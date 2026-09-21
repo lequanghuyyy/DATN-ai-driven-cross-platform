@@ -1,17 +1,27 @@
-// Used only during initial bootstrap. Pin direct npm dependencies to resolved lock versions.
-import { readFileSync, writeFileSync } from 'node:fs';
-const directory = new URL('../apps/seller/', import.meta.url);
-const pkgPath = new URL('package.json', directory);
-const lockPath = new URL('package-lock.json', directory);
-const pkg = JSON.parse(readFileSync(pkgPath, 'utf8'));
-const lock = JSON.parse(readFileSync(lockPath, 'utf8'));
-for (const group of ['dependencies', 'devDependencies']) {
-  for (const name of Object.keys(pkg[group] || {})) {
-    const version = lock.packages[`node_modules/${name}`]?.version;
-    if (!version) throw new Error(`Missing resolved version: ${name}`);
-    pkg[group][name] = version;
-    lock.packages[''][group][name] = version;
+// Bootstrap dependency locks when starting from an initial source export.
+// Existing locks are respected; this is not a dependency-upgrade command.
+import { existsSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+
+const root = new URL('../', import.meta.url);
+const api = new URL('apps/api/', root);
+const seller = new URL('apps/seller/', root);
+
+function run(command, args, cwd) {
+  const windowsNpm = process.platform === 'win32' && command === 'npm';
+  // These npm subcommands are constants, not user input.
+  const executable = windowsNpm ? (process.env.ComSpec || 'cmd.exe') : command;
+  const parameters = windowsNpm ? ['/d', '/s', '/c', `npm ${args.join(' ')}`] : args;
+  const result = spawnSync(executable, parameters, {
+    cwd: fileURLToPath(cwd), stdio: 'inherit', shell: false,
+  });
+  if (result.error || result.status !== 0) {
+    console.error(`Could not complete ${command}. Check the required version, PATH and network access.`);
+    process.exit(result.status || 1);
   }
 }
-writeFileSync(pkgPath, `${JSON.stringify(pkg, null, 2)}\n`);
-writeFileSync(lockPath, `${JSON.stringify(lock, null, 2)}\n`);
+
+run('go', existsSync(new URL('go.sum', api)) ? ['mod', 'download'] : ['mod', 'tidy'], api);
+run('npm', [existsSync(new URL('package-lock.json', seller)) ? 'ci' : 'install'], seller);
+console.log('Dependency files are ready. Review and commit any newly generated lockfiles.');

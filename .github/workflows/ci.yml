@@ -64,6 +64,13 @@ jobs:
             (cd apps/seller && npm ci)
           fi
           { go version; node --version; npm --version; docker compose version; } | tee evidence/toolchain.txt
+      - name: Record dependency audit for review
+        shell: bash
+        run: |
+          cd apps/seller
+          npm audit --json > ../../evidence/npm-audit.json || true
+          npm audit > ../../evidence/npm-audit.txt || true
+          cat ../../evidence/npm-audit.txt
       - name: Test Go including PostgreSQL integration
         shell: bash
         run: |
@@ -97,7 +104,10 @@ jobs:
           npm run test:e2e | tee ../../evidence/e2e-tests.txt
       - name: Collect logs
         if: always()
-        run: docker compose logs --no-color --tail=150 > evidence/compose-logs.txt 2>&1 || true
+        run: |
+          if [ -f .env ]; then
+            docker compose logs --no-color --tail=150 > evidence/compose-logs.txt 2>&1 || true
+          fi
       - name: Save lockfiles and formatted Go for first bootstrap only
         if: success() && steps.deps.outputs.needs-locks == 'true'
         uses: actions/upload-artifact@v4
@@ -136,7 +146,10 @@ jobs:
           retention-days: 14
       - name: Stop development services
         if: always()
-        run: docker compose down --remove-orphans
+        run: |
+          if [ -f .env ]; then
+            docker compose down --remove-orphans
+          fi
 
   save-initial-locks:
     needs: verify
