@@ -1,0 +1,14 @@
+{
+  "openapi": "3.0.3",
+  "info": {"title": "DATT Foundation API", "version": "0.1.0", "description": "Day 1 only. Inventory, reservations, auth, channels and AI are not implemented."},
+  "paths": {
+    "/health/live": {"get": {"operationId": "getLiveness", "summary": "Process is alive; does not query DB", "responses": {"200": {"description": "Alive", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Health"}}}}}}},
+    "/health/ready": {"get": {"operationId": "getReadiness", "summary": "Check PostgreSQL with bounded timeout", "responses": {"200": {"description": "Database reachable", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Health"}}}}, "503": {"description": "Database unavailable", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Health"}}}}}}},
+    "/api/v1/system": {"get": {"operationId": "getSystem", "summary": "Actual implementation stage", "responses": {"200": {"description": "Foundation metadata", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/System"}}}}}}},
+    "/api/v1/openapi.json": {"get": {"operationId": "getOpenAPI", "responses": {"200": {"description": "This specification"}}}}
+  },
+  "components": {"schemas": {
+    "Health": {"type": "object", "required": ["status", "service", "version"], "properties": {"status": {"type": "string", "enum": ["ok", "ready", "not_ready"]}, "service": {"type": "string"}, "version": {"type": "string"}, "database": {"type": "string", "enum": ["up", "unavailable"]}}},
+    "System": {"type": "object", "required": ["service", "version", "stage", "inventory_ready", "marketplace_connected", "ai_ready"], "properties": {"service": {"type": "string"}, "version": {"type": "string"}, "stage": {"type": "string", "enum": ["foundation"]}, "inventory_ready": {"type": "boolean"}, "marketplace_connected": {"type": "boolean"}, "ai_ready": {"type": "boolean"}}}
+  }}
+}
