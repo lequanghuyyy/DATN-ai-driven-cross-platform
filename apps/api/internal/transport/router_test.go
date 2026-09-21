@@ -1,36 +1,90 @@
 package transport
 
 import (
- "context"
- "encoding/json"
- "io"
- "log/slog"
- "net/http"
- "net/http/httptest"
- "strings"
- "testing"
- "time"
- "github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/health"
+	"context"
+	"encoding/json"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/health"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
 )
 
 type pingOK struct{}
-func(pingOK)Ping(context.Context)error{return nil}
-func testRouter()http.Handler{return New(health.Handler{DB:pingOK{},Timeout:time.Second,Version:"test"},[]string{"http://localhost:5173","capacitor://localhost"},slog.New(slog.NewJSONHandler(io.Discard,nil)))}
-func TestRoutes(t *testing.T){
- for _,tc:=range []struct{method,path string;code int}{{"GET","/health/live",200},{"GET","/health/ready",200},{"GET","/api/v1/system",200},{"GET","/api/v1/openapi.json",200},{"GET","/api/v1/inventory/demo",404},{"POST","/health/live",405}}{
-  t.Run(tc.method+tc.path,func(t *testing.T){w:=httptest.NewRecorder();testRouter().ServeHTTP(w,httptest.NewRequest(tc.method,tc.path,nil));if w.Code!=tc.code{t.Fatalf("status=%d body=%s",w.Code,w.Body.String())};if !json.Valid(w.Body.Bytes()){t.Fatal("response is not JSON")};if len(w.Header().Get("X-Request-ID"))!=32{t.Fatal("missing request id")}})
- }
+
+func (pingOK) Ping(context.Context) error { return nil }
+func testRouter() http.Handler {
+	return New(health.Handler{DB: pingOK{}, Timeout: time.Second, Version: "test"}, []string{"http://localhost:5173", "capacitor://localhost"}, slog.New(slog.NewJSONHandler(io.Discard, nil)))
 }
-func TestCORS(t *testing.T){
- for _,tc:=range []struct{origin string;code int}{{"http://localhost:5173",200},{"capacitor://localhost",200},{"https://evil.example",403},{"null",403}}{
-  t.Run(tc.origin,func(t *testing.T){r:=httptest.NewRequest("GET","/health/live",nil);r.Header.Set("Origin",tc.origin);w:=httptest.NewRecorder();testRouter().ServeHTTP(w,r);if w.Code!=tc.code{t.Fatalf("status=%d",w.Code)};if tc.code==200&&w.Header().Get("Access-Control-Allow-Origin")!=tc.origin{t.Fatal("missing exact origin")}})
- }
- r:=httptest.NewRequest("OPTIONS","/health/ready",nil);r.Header.Set("Origin","http://localhost:5173");r.Header.Set("Access-Control-Request-Method","GET");w:=httptest.NewRecorder();testRouter().ServeHTTP(w,r);if w.Code!=204{t.Fatal(w.Code)}
+func TestRoutes(t *testing.T) {
+	for _, tc := range []struct {
+		method, path string
+		code         int
+	}{{"GET", "/health/live", 200}, {"GET", "/health/ready", 200}, {"GET", "/api/v1/system", 200}, {"GET", "/api/v1/openapi.json", 200}, {"GET", "/api/v1/inventory/demo", 404}, {"POST", "/health/live", 405}} {
+		t.Run(tc.method+tc.path, func(t *testing.T) {
+			w := httptest.NewRecorder()
+			testRouter().ServeHTTP(w, httptest.NewRequest(tc.method, tc.path, nil))
+			if w.Code != tc.code {
+				t.Fatalf("status=%d body=%s", w.Code, w.Body.String())
+			}
+			if !json.Valid(w.Body.Bytes()) {
+				t.Fatal("response is not JSON")
+			}
+			if len(w.Header().Get("X-Request-ID")) != 32 {
+				t.Fatal("missing request id")
+			}
+		})
+	}
 }
-func TestRecoveryDoesNotLeak(t *testing.T){
- h:=observe(slog.New(slog.NewJSONHandler(io.Discard,nil)))(http.HandlerFunc(func(http.ResponseWriter,*http.Request){panic("DB_PASSWORD=secret")}));w:=httptest.NewRecorder();h.ServeHTTP(w,httptest.NewRequest("GET","/",nil))
- if w.Code!=500 || strings.Contains(w.Body.String(),"secret"){t.Fatalf("unsafe error: %s",w.Body.String())}
+func TestCORS(t *testing.T) {
+	for _, tc := range []struct {
+		origin string
+		code   int
+	}{{"http://localhost:5173", 200}, {"capacitor://localhost", 200}, {"https://evil.example", 403}, {"null", 403}} {
+		t.Run(tc.origin, func(t *testing.T) {
+			r := httptest.NewRequest("GET", "/health/live", nil)
+			r.Header.Set("Origin", tc.origin)
+			w := httptest.NewRecorder()
+			testRouter().ServeHTTP(w, r)
+			if w.Code != tc.code {
+				t.Fatalf("status=%d", w.Code)
+			}
+			if tc.code == 200 && w.Header().Get("Access-Control-Allow-Origin") != tc.origin {
+				t.Fatal("missing exact origin")
+			}
+		})
+	}
+	r := httptest.NewRequest("OPTIONS", "/health/ready", nil)
+	r.Header.Set("Origin", "http://localhost:5173")
+	r.Header.Set("Access-Control-Request-Method", "GET")
+	w := httptest.NewRecorder()
+	testRouter().ServeHTTP(w, r)
+	if w.Code != 204 {
+		t.Fatal(w.Code)
+	}
 }
-func TestSystemDoesNotClaimUnimplementedFeatures(t *testing.T){
- w:=httptest.NewRecorder();testRouter().ServeHTTP(w,httptest.NewRequest("GET","/api/v1/system",nil));var result struct{Stage string `json:"stage"`;Inventory bool `json:"inventory_ready"`};if err:=json.Unmarshal(w.Body.Bytes(),&result);err!=nil{t.Fatal(err)};if result.Stage!="foundation"||result.Inventory{t.Fatal("incorrect implementation status")}
+func TestRecoveryDoesNotLeak(t *testing.T) {
+	h := observe(slog.New(slog.NewJSONHandler(io.Discard, nil)))(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { panic("DB_PASSWORD=secret") }))
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequest("GET", "/", nil))
+	if w.Code != 500 || strings.Contains(w.Body.String(), "secret") {
+		t.Fatalf("unsafe error: %s", w.Body.String())
+	}
+}
+func TestSystemDoesNotClaimUnimplementedFeatures(t *testing.T) {
+	w := httptest.NewRecorder()
+	testRouter().ServeHTTP(w, httptest.NewRequest("GET", "/api/v1/system", nil))
+	var result struct {
+		Stage     string `json:"stage"`
+		Inventory bool   `json:"inventory_ready"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &result); err != nil {
+		t.Fatal(err)
+	}
+	if result.Stage != "foundation" || result.Inventory {
+		t.Fatal("incorrect implementation status")
+	}
 }
