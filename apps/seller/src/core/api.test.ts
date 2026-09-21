@@ -1,0 +1,34 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { apiBase, loadSnapshot, parseHealth, parseSystem } from './api';
+
+afterEach(() => vi.unstubAllGlobals());
+
+describe('API contract', () => {
+  it('accepts actual health and preserves unavailable state', () => {
+    expect(parseHealth({ status: 'not_ready', service: 'datt-api', version: 'test', database: 'unavailable' }).database).toBe('unavailable');
+  });
+  it.each([null, [], {}, { status: 'ok' }, { status: 'ok', service: 'x', version: 'y', database: 'made-up' }])('rejects invalid health %j', (value) => {
+    expect(() => parseHealth(value)).toThrow();
+  });
+  it('rejects readiness flags expressed as strings', () => {
+    expect(() => parseSystem({ stage: 'foundation', service: 'x', version: '1', inventory_ready: 'false', marketplace_connected: false, ai_ready: false })).toThrow();
+  });
+  it('normalizes an origin and rejects credentials and paths', () => {
+    expect(apiBase('https://api.example.com/')).toBe('https://api.example.com');
+    expect(apiBase('')).toBe('');
+    for (const bad of ['file:///tmp/test', 'https://user:secret@example.com', 'https://example.com/api', 'https://example.com?key=x']) {
+      expect(() => apiBase(bad)).toThrow();
+    }
+  });
+  it('keeps database unavailability, rather than pretending it is healthy', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      const body = url.endsWith('/system')
+        ? { stage: 'foundation', service: 'datt-api', version: 'test', inventory_ready: false, marketplace_connected: false, ai_ready: false }
+        : { status: url.endsWith('/ready') ? 'not_ready' : 'ok', service: 'datt-api', version: 'test', ...(url.endsWith('/ready') ? { database: 'unavailable' } : {}) };
+      return new Response(JSON.stringify(body), { status: url.endsWith('/ready') ? 503 : 200, headers: { 'Content-Type': 'application/json' } });
+    }));
+    const result = await loadSnapshot(new AbortController().signal);
+    expect(result.ready.database).toBe('unavailable');
+    expect(result.system.inventory_ready).toBe(false);
+  });
+});

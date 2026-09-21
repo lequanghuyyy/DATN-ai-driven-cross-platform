@@ -1,0 +1,167 @@
+name: Foundation CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: foundation-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    outputs:
+      needs-locks: ${{ steps.deps.outputs.needs-locks }}
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: datt_test
+          POSTGRES_USER: datt_test
+          POSTGRES_PASSWORD: foundation_ci_only
+        ports: ["5433:5432"]
+        options: >-
+          --health-cmd "pg_isready -U datt_test -d datt_test"
+          --health-interval 5s --health-timeout 3s --health-retries 15
+    env:
+      APP_ENV: test
+      DB_HOST: 127.0.0.1
+      DB_PORT: "5433"
+      DB_NAME: datt_test
+      DB_USER: datt_test
+      DB_PASSWORD: foundation_ci_only
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: apps/api/go.mod
+          cache: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      - name: Resolve first lockfiles or verify existing locks
+        id: deps
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          if [ ! -f apps/api/go.sum ] || [ ! -f apps/seller/package-lock.json ]; then
+            echo 'needs-locks=true' >> "$GITHUB_OUTPUT"
+            (cd apps/api && go mod tidy && gofmt -w .)
+            (cd apps/seller && npm install)
+          else
+            echo 'needs-locks=false' >> "$GITHUB_OUTPUT"
+            (cd apps/api && go mod download && test -z "$(gofmt -l .)")
+            (cd apps/seller && npm ci)
+          fi
+          { go version; node --version; npm --version; docker compose version; } | tee evidence/toolchain.txt
+      - name: Test Go including PostgreSQL integration
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd apps/api
+          go vet ./...
+          go test -mod=readonly -race -tags=integration -count=1 -v ./... | tee ../../evidence/go-tests.txt
+          CGO_ENABLED=0 go build -mod=readonly -trimpath -o "$RUNNER_TEMP/datt-api" ./cmd/server
+      - name: Test and build shared frontend
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd apps/seller
+          npm test | tee ../../evidence/frontend-tests.txt
+          npm run build | tee ../../evidence/frontend-build.txt
+      - name: Build and start actual Compose stack
+        shell: bash
+        run: |
+          set -euo pipefail
+          node scripts/setup.mjs
+          docker compose config --quiet
+          docker compose up --build -d --wait --wait-timeout 180
+          node scripts/smoke.mjs | tee evidence/compose-smoke.txt
+          SMOKE_BASE_URL=http://127.0.0.1:5173 node scripts/smoke.mjs | tee evidence/web-proxy-smoke.txt
+      - name: Test desktop and mobile browser viewport
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd apps/seller
+          npx playwright install --with-deps chromium
+          npm run test:e2e | tee ../../evidence/e2e-tests.txt
+      - name: Collect logs
+        if: always()
+        run: docker compose logs --no-color --tail=150 > evidence/compose-logs.txt 2>&1 || true
+      - name: Save lockfiles and formatted Go for first bootstrap only
+        if: success() && steps.deps.outputs.needs-locks == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: verified-bootstrap-files
+          path: |
+            apps/api/go.mod
+            apps/api/go.sum
+            apps/api/cmd/**/*.go
+            apps/api/internal/**/*.go
+            apps/seller/package-lock.json
+          retention-days: 7
+      - name: Archive verified source without secrets or build caches
+        if: success()
+        shell: bash
+        run: |
+          python - <<'PY'
+          import subprocess, zipfile
+          from pathlib import Path
+          names = subprocess.check_output(['git','ls-files','--cached','--others','--exclude-standard','-z']).decode().split('\0')
+          with zipfile.ZipFile('evidence/datt-foundation-source.zip','w',zipfile.ZIP_DEFLATED) as z:
+              for name in names:
+                  p=Path(name)
+                  if name and p.is_file() and not name.startswith('evidence/') and p.name not in ('.env', '.env.local'):
+                      z.write(p, 'DATT-ai-driven-cross-platform/' + name)
+          PY
+      - name: Upload evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: foundation-evidence
+          path: |
+            evidence/
+            apps/seller/test-results/
+            apps/seller/playwright-report/
+          retention-days: 14
+      - name: Stop development services
+        if: always()
+        run: docker compose down --remove-orphans
+
+  save-initial-locks:
+    needs: verify
+    if: needs.verify.outputs.needs-locks == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: verified-bootstrap-files
+          path: apps
+      - name: Commit only validated dependency locks and Go formatting
+        shell: bash
+        run: |
+          set -euo pipefail
+          git fetch origin main
+          test "$(git rev-parse origin/main)" = "$GITHUB_SHA"
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add apps/api/go.mod apps/api/go.sum apps/api/cmd apps/api/internal apps/seller/package-lock.json
+          if ! git diff --cached --quiet; then
+            git commit -m 'build: lock verified dependencies and format Go foundation'
+            git push origin HEAD:main
+          fi
+          echo "Verified commit: $(git rev-parse HEAD)" >> "$GITHUB_STEP_SUMMARY"
