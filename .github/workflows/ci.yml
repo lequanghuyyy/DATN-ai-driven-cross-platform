@@ -54,7 +54,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p evidence
-          if [ ! -f apps/api/go.sum ] || [ ! -f apps/seller/package-lock.json ]; then
+          if [ ! -f apps/api/go.sum ] || [ ! -f apps/seller/package-lock.json ] || ! node -e "const l=require('./apps/seller/package-lock.json');process.exit(l.packages['node_modules/uuid']?.version==='11.1.1'?0:1)"; then
             echo 'needs-locks=true' >> "$GITHUB_OUTPUT"
             (cd apps/api && go mod tidy && gofmt -w .)
             (cd apps/seller && npm install)
@@ -64,13 +64,13 @@ jobs:
             (cd apps/seller && npm ci)
           fi
           { go version; node --version; npm --version; docker compose version; } | tee evidence/toolchain.txt
-      - name: Record dependency audit for review
+      - name: Record and check dependency audit
         shell: bash
         run: |
+          set -o pipefail
           cd apps/seller
           npm audit --json > ../../evidence/npm-audit.json || true
-          npm audit > ../../evidence/npm-audit.txt || true
-          cat ../../evidence/npm-audit.txt
+          npm audit --audit-level=moderate | tee ../../evidence/npm-audit.txt
       - name: Test Go including PostgreSQL integration
         shell: bash
         run: |
@@ -108,7 +108,7 @@ jobs:
           if [ -f .env ]; then
             docker compose logs --no-color --tail=150 > evidence/compose-logs.txt 2>&1 || true
           fi
-      - name: Save lockfiles and formatted Go for first bootstrap only
+      - name: Save lockfiles and formatted Go for bootstrap only
         if: success() && steps.deps.outputs.needs-locks == 'true'
         uses: actions/upload-artifact@v4
         with:
