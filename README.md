@@ -2,11 +2,11 @@
 
 **React + TypeScript + Vite → Capacitor WebView / Go + chi / PostgreSQL + pgx.**
 
-Repo chung của **Đào Nguyễn Hoàng (52300024)** và **Lê Quang Huy (52300029)**. Đây là bản nền cho công việc của Hoàng ngày **21/09/2026**, không phải sản phẩm đã hoàn tất.
+Repo của **Đào Nguyễn Hoàng (52300024)** và **Lê Quang Huy (52300029)**. Bản nền cho công việc của Hoàng ngày **21/09/2026**, chưa phải sản phẩm bán hàng hoàn chỉnh.
 
 ## Chạy nhanh trên Windows, macOS hoặc Linux
 
-Cài **Git, Node.js 24 LTS và Docker Desktop có Compose**. Với Windows, bật Linux containers/WSL2. Không cần cài Go hoặc PostgreSQL trên máy nếu chạy bằng Docker.
+Cài Git, **Node.js 24 LTS** và **Docker Desktop có Compose**. Windows dùng Linux containers/WSL2. Cách này không yêu cầu cài Go hoặc PostgreSQL trực tiếp trên máy.
 
 ```powershell
 git clone https://github.com/lequanghuyyy/DATT-ai-driven-cross-platform.git
@@ -16,7 +16,7 @@ docker compose up --build -d --wait
 node scripts/smoke.mjs
 ```
 
-Mở **http://localhost:5173**. API ở **http://localhost:8080**. `setup.mjs` sinh mật khẩu database ngẫu nhiên trong `.env`, không ghi đè file đã có và không commit bí mật. Lần build đầu cần mạng để tải image/dependency.
+Mở **http://localhost:5173**. API tại **http://localhost:8080**. Script setup sinh mật khẩu database ngẫu nhiên trong `.env`, không ghi đè cấu hình đã có. Lần build đầu cần mạng tải image/dependency.
 
 ```powershell
 docker compose ps
@@ -24,47 +24,46 @@ docker compose logs --tail=100 api web db
 docker compose down
 ```
 
-`down` giữ volume database. **Không dùng `down -v` khi có dữ liệu cần giữ.** Nếu đổi mật khẩu `.env` sau khi đã tạo volume, PostgreSQL không tự đổi mật khẩu bên trong; hãy dùng lại cấu hình cũ hoặc thay mật khẩu có kiểm soát, không xóa volume để chữa lỗi bừa.
+`down` giữ volume database. **Không dùng `down -v` khi có dữ liệu cần giữ.** Đổi mật khẩu `.env` không tự đổi mật khẩu trong volume PostgreSQL đã khởi tạo; xử lý thay đổi có kiểm soát thay vì xóa dữ liệu.
 
-> Lần khởi tạo đầu, CI tạo `go.sum` và `package-lock.json` rồi chạy test/build/smoke. Job bootstrap chỉ commit lockfile và định dạng Go sau khi kiểm tra thành công trên `main`; các lần sau dùng lock đã commit. Không có workflow tự commit tính năng hoặc cập nhật dependency định kỳ. Nếu lockfile chưa xuất hiện, chạy `node scripts/lock-dependencies.mjs` trước Docker và xem log Actions.
+`go.sum` và `package-lock.json` đã được tạo từ registry, kiểm thử và commit. CI hiện chỉ đọc repo, kiểm lock/test/build và lưu bằng chứng; không còn job tự commit hoặc push mã nguồn.
 
-## Hiện tại có gì?
+## Phạm vi đã có
 
-| Thành phần | Trạng thái ở bản nền |
+| Phần | Nội dung |
 |---|---|
-| Go API, cấu hình, request ID, log JSON, graceful shutdown | Đã có mã và kiểm thử nền |
-| `/health/live`, `/health/ready` | Tách tiến trình API với kết nối PostgreSQL |
-| `/api/v1/system`, `/api/v1/openapi.json` | Thông tin bản nền và hợp đồng các endpoint thực sự tồn tại |
-| React responsive | Trang kiểm tra API/database thật; chức năng sắp làm có nhãn rõ |
-| Capacitor | Cấu hình đóng gói web; Android/iOS cần tạo project và build theo lịch 22/09 |
-| Compose, CI, unit/integration/E2E | Có cấu hình; trạng thái từng lần chạy phải xem GitHub Actions |
-| Inventory Core, đăng nhập, POS, marketplace, worker, AI | **Chưa triển khai**; không được dùng với dữ liệu bán hàng thật |
-| sqlc / goose | Hướng truy vấn/migration đã chốt; bắt đầu cùng schema nghiệp vụ 24/09, không tạo bảng giả để báo hoàn thành |
+| Go API | Cấu hình có kiểm tra, chi router, request ID, JSON log/lỗi, CORS allowlist và graceful shutdown |
+| PostgreSQL | pgx pool; health/readiness; integration test kết nối DB thật |
+| API hiện có | `/health/live`, `/health/ready`, `/api/v1/system`, `/api/v1/openapi.json` |
+| React responsive | Kiểm tra API/DB thật, nút thử lại, trạng thái lỗi; không hiển thị tồn kho giả |
+| Capacitor | Cấu hình đóng gói frontend vào WebView, không có `server.url` tải dev server |
+| Kiểm thử | Go/race/integration, TypeScript/Vitest, production build, Compose và Playwright web |
+| Tài liệu | Kiểm kê nguồn, quyết định stack, kết quả test và hướng dẫn phát triển bằng tiếng Việt |
 
-## Cấu trúc để phát triển tiếp
+**Chưa triển khai:** schema tồn kho, SKU/seed, reserve/confirm, login/role, POS, marketplace, outbox/worker/SSE, AI và thực nghiệm. sqlc/goose bắt đầu cùng schema ngày 24/09, không tạo migration giả để đánh dấu xong. Android/iOS native **chưa được build hoặc chạy trên thiết bị**; Playwright mobile viewport không thay thế việc đó.
+
+## Đọc và phát triển tiếp
 
 ```text
-apps/api/cmd/server/              Khởi động và vòng đời Go API
-apps/api/internal/config/         Đọc/kiểm tra cấu hình
-apps/api/internal/health/         Handler kiểm tra hệ thống
-apps/api/internal/platform/       Hạ tầng database
-apps/api/internal/transport/      Router, middleware, OpenAPI
-apps/api/db/                      Quy ước migration/query; chưa có bảng tồn kho
-apps/seller/src/app/              Khung ứng dụng và giao diện nền
-apps/seller/src/core/             API client dùng chung
-apps/seller/e2e/                  Test trình duyệt gọi API thật
-scripts/                         Setup, chạy dev, smoke, kiểm tra
-.github/workflows/                CI và bootstrap lockfile lần đầu
-docs/audits/                      Biên bản kiểm kê theo ngày
-docs/adr/                         Quyết định kiến trúc
-docs/DEVELOPMENT.md               Hướng dẫn thêm module
+apps/api/cmd/server/          Khởi động và vòng đời Go API
+apps/api/internal/config/    Cấu hình, không log credential
+apps/api/internal/health/    Kiểm tra tiến trình và database
+apps/api/internal/platform/  Kết nối database
+apps/api/internal/transport/ Router, middleware, OpenAPI
+apps/api/db/                 Quy ước SQL migration/query
+apps/seller/src/app/         Khung giao diện responsive
+apps/seller/src/core/        API client và test
+apps/seller/e2e/             Browser test gọi API thật
+scripts/                    Setup, chạy dev và kiểm tra
+.github/workflows/          CI chỉ đọc + artifact bằng chứng
+docs/                       Kiểm kê, kiến trúc và hướng dẫn
 ```
 
-Bắt đầu bằng [biên bản của Hoàng](docs/audits/2026-09-21-hoang.md), [hướng dẫn phát triển](docs/DEVELOPMENT.md) và [quyết định stack](docs/adr/0001-webview-go.md).
+Đọc [kiểm kê ngày 21/09 của Hoàng](docs/audits/2026-09-21-hoang.md), [kết quả kiểm chứng](docs/audits/2026-09-21-test-results.md), [hướng dẫn phát triển](docs/DEVELOPMENT.md), [quyết định stack](docs/adr/0001-webview-go.md) và [ghi chú dependency](docs/DEPENDENCIES.md).
 
-## Chạy dev để sửa code
+## Chạy dev
 
-Cài Go theo `apps/api/go.mod`, Node theo `.nvmrc`. Chạy ở root:
+Cài Go theo `apps/api/go.mod` (1.26.8), Node theo `.nvmrc`. Tại root, terminal thứ nhất:
 
 ```powershell
 node scripts/setup.mjs
@@ -72,7 +71,7 @@ docker compose up -d db --wait
 node scripts/dev-api.mjs
 ```
 
-Terminal khác:
+Terminal thứ hai:
 
 ```powershell
 cd apps/seller
@@ -80,38 +79,35 @@ npm ci
 npm run dev
 ```
 
-Vite proxy `/api` và `/health` đến `127.0.0.1:8080`. Không chạy đồng thời `api` Docker và API dev trên cùng cổng. Xem `docs/DEVELOPMENT.md` để đổi cổng.
+Vite proxy `/api` và `/health` đến `127.0.0.1:8080`. Không chạy container API và Go dev cùng một cổng; dừng stack trước khi đổi chế độ. Đổi cổng phải cập nhật cả proxy/cấu hình tương ứng.
 
 ## Kiểm thử
 
+CI trên Linux chạy `go vet`, `go test -race -tags=integration`, TypeScript, 10 test Vitest hiện tại, build, Compose và 4 test Playwright. Xem **Actions** để biết kết quả của đúng commit; số test tăng theo tiến độ, không cố định tiêu chí bằng số lượng.
+
+PowerShell, khi database đã chạy và có Go/Node: `./scripts/verify.ps1` kiểm Go và PostgreSQL rồi frontend. Dùng `-SkipIntegration` chỉ khi chủ động bỏ bước DB; không được coi đó là đã kiểm DB. Helper PowerShell không chạy race detector khi chưa cấu hình C toolchain; race chạy trong CI Linux.
+
+E2E: chạy Compose toàn bộ, sau đó trong `apps/seller`:
+
 ```powershell
-cd apps/api
-go test -race ./...
-go vet ./...
-cd ../seller
-npm ci
-npm test
-npm run build
+npx playwright install chromium
+npm run test:e2e
 ```
 
-Test PostgreSQL thật: `go test -race -tags=integration ./...` với các biến `DB_*` hợp lệ; hoặc dùng script `scripts/verify.ps1`. Test có tag integration **thất bại**, không skip, khi database bắt buộc không hoạt động. Bản nền chỉ kiểm kết nối DB, chưa kiểm nghiệp vụ tồn kho.
-
-E2E: chạy Compose toàn bộ, sau đó trong `apps/seller` chạy `npx playwright install chromium` và `npm run test:e2e`. Dự án Playwright `mobile-web-viewport` **không phải kiểm thử Android/iOS native**.
-
-## Mobile WebView
+## Chuẩn bị app mobile
 
 ```powershell
 cd apps/seller
 npm ci
-# Tạo .env.local với VITE_API_URL=https://<backend-thuc-su-cua-ban>
+# Tao .env.local voi VITE_API_URL=https://<backend-cua-ban>
 npm run build
 npm run android:add
 npm run mobile:sync
 npm run android:open
 ```
 
-Trên macOS: thay bằng `npm run ios:add` và `npm run ios:open`; cần Xcode. Chỉ `add` một lần cho mỗi nền tảng. Sau khi tạo, commit project native cùng nhóm, không tạo lại và ghi đè mỗi lần build. `localhost` trên điện thoại không phải máy chạy backend. Không có `server.url` tải website từ xa trong cấu hình bàn giao; không nhúng mật khẩu, khóa sàn hoặc khóa model vào frontend.
+Trên macOS, dùng `ios:add`/`ios:open`; cần Xcode. Chỉ `add` một lần mỗi nền tảng. Sau khi nhóm tạo project native, commit và tiếp tục dùng nó, không tạo đè mỗi lần build. Thiết bị cần backend HTTPS thật truy cập được: `localhost` của điện thoại không phải máy chạy API. Đổi `VITE_API_URL` cần build và sync lại.
 
-## Giới hạn và an toàn
+## Giới hạn an toàn
 
-Đây là nền **development**: các cổng Compose chỉ bind loopback; không có auth hoặc TLS reverse proxy production. CORS không phải phân quyền. Chỉ public môi trường sau khi hoàn thành auth/phân quyền, HTTPS và cấu hình secrets theo kế hoạch. Không dùng health endpoint hay UI đẹp làm bằng chứng tính đúng tồn kho. Không có cam kết benchmark “nhanh nhất”.
+Bản này dành cho development, các cổng Compose bind loopback. **Chưa có xác thực hoặc HTTPS production, không dùng dữ liệu bán hàng thật.** CORS không phải phân quyền. Không nhúng khóa sàn/model vào React bundle. Health/DB test không chứng minh chống oversell. Không có tuyên bố backend nhanh nhất khi chưa đo.

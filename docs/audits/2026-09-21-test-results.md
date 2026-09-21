@@ -1,19 +1,37 @@
-# Bằng chứng chạy bản nền — 21/09/2026
+# Kết quả kiểm chứng ngày 21/09/2026 — Hoàng
 
-## Lượt kiểm chứng nền đã quan sát
+## Lượt đã quan sát sau vá dependency
 
-Run: https://github.com/lequanghuyyy/DATT-ai-driven-cross-platform/actions/runs/35578120048
+Run: https://github.com/lequanghuyyy/DATT-ai-driven-cross-platform/actions/runs/35578951176
 
-Commit đầu vào: `00cffbd0654a9d7edeac916b72d53c704445e97c`. Job `verify` và job ghi lockfile đều **success**. Commit ghi lockfile/định dạng: `98e01cc561f37c819c7578a56be1bc5bd4fcf531`.
+Commit đầu vào: `1c3834809324c9046eab04f4045891246e918880`. Job kiểm chứng và job ghi lockfile đều **success**. Lockfile được commit tại `a1d993104ee0bed9e7784198a832ee2ed6eff353`. Sau khi hoàn tất bootstrap, workflow đã được chuyển về chỉ đọc: dùng lock đã commit, không tự push.
 
-- Go vet, build và `go test -race -tags=integration`: đạt. Log có 37 mục PASS, tính cả subtest; 4 package có test. Bao gồm kết nối PostgreSQL thật, route, CORS và kiểm lỗi không rò rỉ thông tin.
-- Vitest: 9 test đạt ở lượt này. TypeScript và Vite production build đạt.
-- Docker Compose: build/start API, PostgreSQL và nginx/web đạt; smoke API trực tiếp và qua web proxy đạt.
-- Playwright: 4 test đạt trên Chromium desktop và mobile viewport. Có ảnh chụp từ browser chạy thật trong artifact.
-- Audit npm ban đầu phát hiện chuỗi UUID có cảnh báo; được xử lý ở commit tiếp theo, xem `docs/DEPENDENCIES.md` và run tương ứng. Không ghi lượt audit ban đầu là sạch.
+| Kiểm tra thực tế | Kết quả đã quan sát |
+|---|---|
+| Go vet và build | Đạt với Go 1.26.8 |
+| `go test -race -tags=integration -count=1` | Đạt; 37 mục PASS tính cả subtest, 4 package có test |
+| PostgreSQL thật | Kết nối, Ping và SELECT 1 đạt; không chỉ dùng mock |
+| Vitest | 10/10, gồm kiểm hợp đồng API và tương thích công cụ xcode/UUID |
+| TypeScript + Vite build | Đạt |
+| Docker Compose | API + PostgreSQL + nginx/web khởi động, health đạt |
+| Smoke API và qua web proxy | Cả hai đạt 3 kiểm tra health/live, health/ready, system |
+| Playwright | 4/4 trên Chromium desktop và mobile browser viewport |
+| npm audit | 0 cảnh báo tại thời điểm kiểm tra; không bảo đảm an toàn tuyệt đối hoặc vĩnh viễn |
 
-Artifact `foundation-evidence` lưu toolchain, test, smoke, ảnh và source ZIP không chứa `.env`. Thời hạn artifact trên GitHub hữu hạn; cần lưu bản bàn giao khi hoàn tất. Link run mới nhất trên trang Actions là nguồn trạng thái của các commit sau đó, không suy kết quả từ file này.
+Toolchain ghi trong artifact: Go 1.26.8, Node 24.20.0, npm 11.19.0, Docker Compose 2.38.2. Ảnh chụp UI từ browser chạy thật, không dựng ảnh kết quả giả.
 
-## Không được suy diễn
+## Theo dõi bằng chứng
 
-Test kết nối database không chứng minh chống oversell. Unit test số ID của xcode không chứng minh iOS đã build. Mobile viewport không phải APK/iOS. PowerShell helper có mã nguồn nhưng chưa được chạy trên máy Windows trong môi trường soạn code. Hôm nay chỉ nghiệm thu nền dự án của Hoàng; các nghiệp vụ tồn kho và công việc của Huy giữ đúng lịch.
+Artifact `foundation-evidence` chứa toolchain, test, smoke, audit, ảnh và source ZIP không có `.env`. Artifact trên Actions được giữ 14 ngày; lưu bản bàn giao cần thiết trước khi hết hạn. ZIP của các run sau có `SOURCE_COMMIT.txt` để xác định phiên bản.
+
+Các thay đổi tài liệu/workflow sau run này phải xem trạng thái đúng commit trên Actions, không suy kết quả từ bảng lịch sử. Source, lockfile và test được lưu trong repo; không chỉ giao ảnh chụp.
+
+## Đối chiếu công việc hôm nay
+
+Có khung Go/chi, PostgreSQL/Compose, hướng dẫn chạy, test nền và biên bản kiểm kê theo hai báo cáo/Plan. Đủ đầu ra của **công việc nền ngày 21/09 của Hoàng**. Không đổi trạng thái công việc của Huy và không đánh dấu nghiệp vụ tồn kho đã xong.
+
+## Chưa kiểm chứng hoặc chưa triển khai
+
+Android APK, iOS native, máy Windows thực tế và PowerShell helper chưa được chạy trong môi trường soạn code. Test xcode chỉ kiểm công cụ sinh ID, không phải build iOS. Mobile viewport không phải ứng dụng native.
+
+Chưa có Inventory Core, reserve/confirm, đăng nhập, POS, adapter thật, worker, AI. Test DB hiện tại không chứng minh chống oversell, xử lý đơn nhiều SKU hoặc transaction nghiệp vụ. Đây là bản nền development, không phải sản phẩm production.
