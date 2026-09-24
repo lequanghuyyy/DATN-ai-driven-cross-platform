@@ -47,14 +47,14 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
           cache-dependency-path: apps/seller/package-lock.json
-      - name: Install locked dependencies
+      - name: Install locked dependencies and check formatting
         shell: bash
         run: |
           set -euo pipefail
           mkdir -p evidence
           test -f apps/api/go.sum
           test -f apps/seller/package-lock.json
-          (cd apps/api && go mod download && gofmt -w .)
+          (cd apps/api && go mod download && test -z "$(gofmt -l .)")
           (cd apps/seller && npm ci)
           git diff --exit-code -- apps/api/go.mod apps/api/go.sum apps/seller/package-lock.json
           { go version; node --version; npm --version; docker compose version; } | tee evidence/toolchain.txt
@@ -65,7 +65,7 @@ jobs:
           cd apps/seller
           npm audit --json > ../../evidence/npm-audit.json || true
           npm audit --audit-level=moderate | tee ../../evidence/npm-audit.txt
-      - name: Install pinned SQL tooling and generate queries
+      - name: Regenerate SQL queries and reject drift
         shell: bash
         run: |
           set -euo pipefail
@@ -73,19 +73,10 @@ jobs:
           go install github.com/sqlc-dev/sqlc/cmd/sqlc@v1.31.1
           goose --version | tee evidence/goose-version.txt
           sqlc version | tee evidence/sqlc-version.txt
+          git ls-files --error-unmatch apps/api/internal/platform/dbgen/db.go
           (cd apps/api && sqlc generate)
-          if git ls-files --error-unmatch apps/api/internal/platform/dbgen/db.go >/dev/null 2>&1; then
-            git diff --exit-code -- apps/api/internal/platform/dbgen
-          fi
-      - name: Upload generated queries and formatted Go
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: verified-go-source
-          path: |
-            apps/api/cmd/**/*.go
-            apps/api/internal/**/*.go
-          retention-days: 7
+          git diff --exit-code -- apps/api/internal/platform/dbgen
+          test -z "$(git ls-files --others --exclude-standard apps/api/internal/platform/dbgen)"
       - name: Validate API contracts
         run: node scripts/verify-contracts.mjs
       - name: Test Go including PostgreSQL integration

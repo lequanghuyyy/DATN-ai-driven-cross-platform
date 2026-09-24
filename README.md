@@ -1,113 +1,117 @@
 # DATT · AI-driven Seller App
 
-**React + TypeScript + Vite → Capacitor WebView / Go + chi / PostgreSQL + pgx.**
+**React + TypeScript + Vite → Capacitor WebView / Go + chi / PostgreSQL + pgx + sqlc + goose.**
 
-Repo của **Đào Nguyễn Hoàng (52300024)** và **Lê Quang Huy (52300029)**. Bản nền cho công việc của Hoàng ngày **21/09/2026**, chưa phải sản phẩm bán hàng hoàn chỉnh.
+Đào Nguyễn Hoàng (52300024) và Lê Quang Huy (52300029). Bản hiện tại: **0.2.0-inventory-read**, công việc Hoàng ngày 22–24/09/2026. Có database và API đọc tồn thật; chưa phải ứng dụng bán hàng hoàn chỉnh.
 
-## Chạy nhanh trên Windows, macOS hoặc Linux
+## Chạy trên Windows / macOS / Linux
 
-Cài Git, **Node.js 24 LTS** và **Docker Desktop có Compose**. Windows dùng Linux containers/WSL2. Cách này không yêu cầu cài Go hoặc PostgreSQL trực tiếp trên máy.
+Cần Git, Node.js 24 LTS và Docker Desktop có Compose. Windows dùng Linux containers/WSL2. Cách này không yêu cầu cài Go/PostgreSQL/goose/sqlc trực tiếp.
 
 ```powershell
 git clone https://github.com/lequanghuyyy/DATT-ai-driven-cross-platform.git
 cd DATT-ai-driven-cross-platform
 node scripts/setup.mjs
 docker compose up --build -d --wait
+docker compose run --rm dbtools seed
 node scripts/smoke.mjs
+node scripts/smoke-inventory.mjs
 ```
 
-Mở **http://localhost:5173**. API tại **http://localhost:8080**. Script setup sinh mật khẩu database ngẫu nhiên trong `.env`, không ghi đè cấu hình đã có. Lần build đầu cần mạng tải image/dependency.
+Repo đã clone: `git pull --ff-only` trước khi chạy các lệnh còn lại. Script setup sinh mật khẩu ngẫu nhiên trong `.env` và không ghi đè cấu hình cũ. Job Compose `migrate` chạy **riêng**, thành công rồi API mới khởi động; binary API không tự sửa schema. Seed được gọi chủ động, chạy lặp không đặt lại tồn đã thay đổi.
+
+Web: **http://localhost:5173**. API: **http://localhost:8080**. UI hiện vẫn là khung kiểm tra kết nối của giai đoạn đầu; màn quản lý tồn kho dành cho công việc frontend của Huy. Đọc dữ liệu qua API:
+
+```powershell
+Invoke-RestMethod http://localhost:8080/api/v1/inventory/SHOE-001-BLK-42
+```
+
+Kết quả seed: `on_hand=10`, `reserved=0`, `safety_buffer=0`, `available_to_sell=10`, UUID ổn định và version 1. Bốn SKU có tồn ban đầu 5/10/7/3 theo báo cáo 19/09. `smoke-inventory.mjs` yêu cầu đúng số dư demo gốc; nếu bạn đã chỉnh tồn thì không reset dữ liệu chỉ để ép smoke pass.
 
 ```powershell
 docker compose ps
-docker compose logs --tail=100 api web db
+docker compose logs --tail=100 api migrate web db
+docker compose run --rm dbtools status
 docker compose down
 ```
 
-`down` giữ volume database. **Không dùng `down -v` khi có dữ liệu cần giữ.** Đổi mật khẩu `.env` không tự đổi mật khẩu trong volume PostgreSQL đã khởi tạo; xử lý thay đổi có kiểm soát thay vì xóa dữ liệu.
+`down` giữ volume. **Không dùng `down -v` khi có dữ liệu cần giữ.** Đổi mật khẩu trong `.env` không tự đổi mật khẩu trong volume DB cũ. Đảo migration có thể xóa dữ liệu; đọc [hướng dẫn database](apps/api/db/README.md) trước khi thao tác.
 
-`go.sum` và `package-lock.json` đã được tạo từ registry, kiểm thử và commit. CI hiện chỉ đọc repo, kiểm lock/test/build và lưu bằng chứng; không còn job tự commit hoặc push mã nguồn.
+## Phạm vi đã có và chưa có
 
-## Phạm vi đã có
-
-| Phần | Nội dung |
+| Phần | Trạng thái |
 |---|---|
-| Go API | Cấu hình có kiểm tra, chi router, request ID, JSON log/lỗi, CORS allowlist và graceful shutdown |
-| PostgreSQL | pgx pool; health/readiness; integration test kết nối DB thật |
-| API hiện có | `/health/live`, `/health/ready`, `/api/v1/system`, `/api/v1/openapi.json` |
-| React responsive | Kiểm tra API/DB thật, nút thử lại, trạng thái lỗi; không hiển thị tồn kho giả |
-| Capacitor | Cấu hình đóng gói frontend vào WebView, không có `server.url` tải dev server |
-| Kiểm thử | Go/race/integration, TypeScript/Vitest, production build, Compose và Playwright web |
-| Tài liệu | Kiểm kê nguồn, quyết định stack, kết quả test và hướng dẫn phát triển bằng tiếng Việt |
+| Go API, config, request ID, log/lỗi JSON, CORS, graceful shutdown | Kế thừa nền đã kiểm thử |
+| Product/Variant/Balance, UUID/SKU, unique/FK/CHECK | Có SQL migration 00001 |
+| Query có kiểu bằng sqlc/pgx | Có mã sinh từ SQL; kiểm sinh lại trong CI |
+| Seed 4 SKU | Một transaction, không reset số dư, chặn production |
+| GET tồn kho | Đọc PostgreSQL thật, tính ATS, 400/404/503 và no-store |
+| Đặc tả reservation | Có tài liệu trạng thái/TTL/lỗi/ví dụ và OpenAPI **đề xuất riêng** |
+| React/Capacitor | Khung responsive/API client, cấu hình đóng gói web; native Android/iOS chưa build/run |
+| Đăng ký sandbox | Hồ sơ đã chuẩn bị, **bị chặn do quyền tài khoản/đăng ký và xác nhận phạm vi**; Issue #2 |
+| Reserve/confirm, release/expire, chống lặp nhiều SKU | **Chưa triển khai HTTP/service**, thuộc các mốc tiếp theo |
+| Login/role, POS, marketplace adapter, outbox/SSE/AI | Chưa triển khai |
 
-**Chưa triển khai:** schema tồn kho, SKU/seed, reserve/confirm, login/role, POS, marketplace, outbox/worker/SSE, AI và thực nghiệm. sqlc/goose bắt đầu cùng schema ngày 24/09, không tạo migration giả để đánh dấu xong. Android/iOS native **chưa được build hoặc chạy trên thiết bị**; Playwright mobile viewport không thay thế việc đó.
+`inventory_ready=false` vẫn đúng: GET chạy được không đồng nghĩa toàn bộ Inventory Core đã nghiệm thu. `inventory_read_available` chỉ mô tả endpoint đã gắn trong router. Health kiểm DB kết nối, không tự chứng minh schema hoặc mọi bất biến tồn kho.
 
-## Đọc và phát triển tiếp
+## API đang có
+
+- `GET /health/live`, `GET /health/ready`.
+- `GET /api/v1/system`, `GET /api/v1/openapi.json`.
+- `GET /api/v1/inventory/{sku}`: canonical SKU, không phân tích chuỗi mã để suy thuộc tính.
+
+POST reserve/sell/release/cancel chỉ nằm trong `docs/contracts/reservations.proposed.openapi.json` với nhãn NOT DEPLOYED; runtime OpenAPI không khai các endpoint chưa chạy.
+
+## Cấu trúc source
 
 ```text
-apps/api/cmd/server/          Khởi động và vòng đời Go API
-apps/api/internal/config/    Cấu hình, không log credential
-apps/api/internal/health/    Kiểm tra tiến trình và database
-apps/api/internal/platform/  Kết nối database
-apps/api/internal/transport/ Router, middleware, OpenAPI
-apps/api/db/                 Quy ước SQL migration/query
-apps/seller/src/app/         Khung giao diện responsive
-apps/seller/src/core/        API client và test
-apps/seller/e2e/             Browser test gọi API thật
-scripts/                    Setup, chạy dev và kiểm tra
-.github/workflows/          CI chỉ đọc + artifact bằng chứng
-docs/                       Kiểm kê, kiến trúc và hướng dẫn
+apps/api/cmd/server/                Khoi dong Go API
+apps/api/cmd/dbtool/                Lenh migration/seed ro rang
+apps/api/db/migrations/             Goose SQL migrations
+apps/api/db/queries/                SQL nguon cho sqlc
+apps/api/internal/modules/inventory/ Model, repository, handler va test
+apps/api/internal/platform/dbgen/   Go duoc sqlc sinh, khong sua tay
+apps/api/internal/platform/seed/    Seed demo an toan
+apps/api/internal/testdb/           Schema rieng cho moi integration test
+apps/api/internal/transport/        Router, middleware, OpenAPI dang chay
+apps/seller/                       React/Vite/Capacitor cua nhom
+scripts/                           Setup, DB CLI, smoke va contract checks
+docs/specs/                        Vong doi va schema
+docs/scope/                        Pham vi, ho so sandbox, draft hoi thay
+docs/audits/                       Bien ban va ket qua kiem chung
 ```
 
-Đọc [kiểm kê ngày 21/09 của Hoàng](docs/audits/2026-09-21-hoang.md), [kết quả kiểm chứng](docs/audits/2026-09-21-test-results.md), [hướng dẫn phát triển](docs/DEVELOPMENT.md), [quyết định stack](docs/adr/0001-webview-go.md) và [ghi chú dependency](docs/DEPENDENCIES.md).
+Đọc [bàn giao 22–24/09](docs/audits/2026-09-22-24-hoang.md), [vòng đời](docs/specs/inventory-lifecycle.md), [schema](docs/specs/inventory-schema.md), [hướng dẫn phát triển](docs/DEVELOPMENT.md), [quyết định stack](docs/adr/0001-webview-go.md).
 
-## Chạy dev
+## Chạy dev không dùng container API
 
-Cài Go theo `apps/api/go.mod` (1.26.8), Node theo `.nvmrc`. Tại root, terminal thứ nhất:
+Cài Go 1.26.8, goose v3.27.3, sqlc v1.31.1 và Node24. Cách cài SQL tooling ở db/README. Tại root:
 
 ```powershell
 node scripts/setup.mjs
 docker compose up -d db --wait
+node scripts/db.mjs up
+node scripts/db.mjs seed
 node scripts/dev-api.mjs
 ```
 
-Terminal thứ hai:
-
-```powershell
-cd apps/seller
-npm ci
-npm run dev
-```
-
-Vite proxy `/api` và `/health` đến `127.0.0.1:8080`. Không chạy container API và Go dev cùng một cổng; dừng stack trước khi đổi chế độ. Đổi cổng phải cập nhật cả proxy/cấu hình tương ứng.
+Terminal khác: `cd apps/seller`, `npm ci`, `npm run dev`. Vite proxy API tới cổng 8080. Không chạy container API và Go dev cùng cổng. Đổi cổng phải chỉnh cả proxy và CORS origin tương ứng.
 
 ## Kiểm thử
 
-CI trên Linux chạy `go vet`, `go test -race -tags=integration`, TypeScript, 10 test Vitest hiện tại, build, Compose và 4 test Playwright. Xem **Actions** để biết kết quả của đúng commit; số test tăng theo tiến độ, không cố định tiêu chí bằng số lượng.
-
-PowerShell, khi database đã chạy và có Go/Node: `./scripts/verify.ps1` kiểm Go và PostgreSQL rồi frontend. Dùng `-SkipIntegration` chỉ khi chủ động bỏ bước DB; không được coi đó là đã kiểm DB. Helper PowerShell không chạy race detector khi chưa cấu hình C toolchain; race chạy trong CI Linux.
-
-E2E: chạy Compose toàn bộ, sau đó trong `apps/seller`:
-
 ```powershell
-npx playwright install chromium
-npm run test:e2e
+node scripts/verify-contracts.mjs
+./scripts/verify.ps1
 ```
 
-## Chuẩn bị app mobile
+PowerShell kiểm Go, PostgreSQL tích hợp và frontend; cần goose/DB test sẵn sàng. `-SkipIntegration` chủ động bỏ DB test, không được coi đã kiểm database. CI Linux chạy thêm race detector và toàn bộ Compose + Playwright. Mỗi test DB mới dùng schema ngẫu nhiên riêng, không DROP/TRUNCATE public schema.
 
-```powershell
-cd apps/seller
-npm ci
-# Tao .env.local voi VITE_API_URL=https://<backend-cua-ban>
-npm run build
-npm run android:add
-npm run mobile:sync
-npm run android:open
-```
+Bộ test gồm: đọc 4 SKU, reserved/buffer khác 0, lỗi unique/FK/CHECK/null, seed lặp không reset, seed lỗi rollback, đổi SKU giữ UUID, thiếu balance/DB, migration up/down/up và DDL lỗi rollback. Test ví dụ lifecycle không thay thế API ghi chưa tồn tại. Số test và trạng thái thật xem Actions ở đúng commit và artifact `inventory-read-evidence`.
 
-Trên macOS, dùng `ios:add`/`ios:open`; cần Xcode. Chỉ `add` một lần mỗi nền tảng. Sau khi nhóm tạo project native, commit và tiếp tục dùng nó, không tạo đè mỗi lần build. Thiết bị cần backend HTTPS thật truy cập được: `localhost` của điện thoại không phải máy chạy API. Đổi `VITE_API_URL` cần build và sync lại.
+Sau khi Compose chạy: `cd apps/seller`, `npx playwright install chromium`, `npm run test:e2e`. Mobile browser viewport không phải kiểm native Android/iOS.
 
-## Giới hạn an toàn
+## Mobile và an toàn
 
-Bản này dành cho development, các cổng Compose bind loopback. **Chưa có xác thực hoặc HTTPS production, không dùng dữ liệu bán hàng thật.** CORS không phải phân quyền. Không nhúng khóa sàn/model vào React bundle. Health/DB test không chứng minh chống oversell. Không có tuyên bố backend nhanh nhất khi chưa đo.
+Capacitor dùng React bundle, không `server.url` dev server. Khi triển khai mobile: tạo `.env.local` với `VITE_API_URL` là HTTPS backend thiết bị truy cập được; build rồi cap sync. iOS cần macOS/Xcode. Native project được tạo/kiểm theo nhiệm vụ của Huy; không tự ghi rằng đã build chỉ vì có cấu hình.
+
+Các cổng Compose chỉ bind loopback. **Chưa có xác thực hoặc HTTPS production; không đưa dữ liệu bán hàng thật vào đây.** CORS không phải phân quyền. Không commit `.env`, khóa sàn/model, chứng chỉ ký hoặc dữ liệu cá nhân. CI không tự push/merge code. PR #1 của Huy không bị thay đổi trong công việc này.

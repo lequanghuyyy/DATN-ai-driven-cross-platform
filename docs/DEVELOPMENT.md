@@ -1,37 +1,37 @@
-# Hướng dẫn phát triển
+# Phát triển tiếp từ mốc schema/read 24/09
 
-## Đọc code theo luồng
+## Luồng hiện tại
 
-`cmd/server/main.go` đọc cấu hình → mở pgx pool → tạo router → phục vụ HTTP → nhận tín hiệu tắt → dừng request và đóng pool. Router dùng handler health; handler không tự tạo kết nối DB. Thông tin nhạy cảm không được ghi vào log, panic value hoặc JSON lỗi.
+`cmd/server/main.go` → config → pgx pool → chi router → inventory.Handler → inventory.Repository → sqlc query → PostgreSQL. API nhận và kiểm SKU, query có timeout, trả snapshot hoặc lỗi không lộ dữ liệu kết nối. Migration/seed nằm ở `cmd/dbtool`, không chạy bên trong startup API.
 
-Frontend: `src/main.tsx` → `app/App.tsx` → `core/api.ts` → Go API. API client xác minh JSON, kiểm HTTP status và hỗ trợ hủy request. Không có số lượng tồn kho giả. `planned` chỉ là danh sách nhãn chức năng tương lai.
+Mở theo thứ tự: `docs/specs/inventory-lifecycle.md`, `inventory-schema.md`, `internal/modules/inventory`, SQL migration/query, generated code để đối chiếu. Không sửa tay `dbgen`.
 
-## Cách thêm module từ ngày 23–24/09
+Giao diện React hiện vẫn kiểm tra kết nối. Luồng frontend `main.tsx` → `App.tsx` → `core/api.ts`. Khi Huy dựng màn kho, thêm `features/inventory/`; dữ liệu tồn lấy từ server, không tự coi cache của trình duyệt là tồn chuẩn. Không thay toàn bộ giao diện để giả rằng các module đã hoàn thành.
 
-Tạo `apps/api/internal/modules/inventory/` khi bắt đầu nghiệp vụ. Bắt đầu với `handler.go`, `service.go`, `repository.go` và test cạnh file. Chỉ tách package nhỏ hơn khi module thực sự lớn. Handler parse/validate request; service quản lý quy tắc và transaction; repository thực hiện truy vấn có tham số. Mỗi thay đổi hợp đồng phải cập nhật OpenAPI và API client/test.
+## Nối sang công việc reserve/confirm ngày 25/09
 
-Tạo `apps/seller/src/features/inventory/` khi có màn tồn kho. Component hiển thị số do server trả về, không dùng state của trình duyệt như nguồn tồn kho. Giao diện nhập sai được báo dễ hiểu nhưng server vẫn validate lại.
+Thêm schema order/reservation và service nghiệp vụ theo đặc tả; handler chỉ parse/validate. Service giữ ranh giới transaction. Repository nhận transaction khi nhiều truy vấn phải commit cùng nhau. Giữ các package đơn giản, không tạo interface trống không dùng.
 
-Mọi bảng nghiệp vụ đi qua SQL migration đã commit. Dùng goose/sqlc ở mốc schema; xem `apps/api/db/README.md`. Không dùng ORM auto-migrate khi khởi động API. Không tự tạo sẵn hàng chục module trống, không chạy migration phá dữ liệu lúc app mở.
+Reserve kiểm ATS; confirm kiểm lượng đã giữ của reservation, không kiểm ATS như một đơn mới. Một transaction cập nhật balance + reservation + version. Khi thêm ledger/outbox phải đưa vào cùng transaction tương ứng. Không gọi sàn/AI khi giữ khóa DB. Phải có test rollback/lặp confirm và sau đó tranh chấp bằng nhiều kết nối thật; `go test -race` không thay test database.
 
-## Windows
+Hợp đồng đề xuất ở docs/contracts chưa được runtime expose. Khi triển khai một route, chuyển hợp đồng đã xác minh vào runtime OpenAPI, cập nhật client/test, rồi điều chỉnh script kiểm tra deployed/proposed cho đúng phạm vi mới. Không sửa script chỉ để che một route chưa có handler.
 
-README ưu tiên PowerShell; không cần Make. `scripts/setup.mjs` và `dev-api.mjs` chạy trên Node để tránh cách đọc `.env` khác nhau giữa shell. Go dùng module độc lập ở `apps/api`, npm ở `apps/seller`.
+## Quy ước thay đổi database
 
-Nếu đổi cổng DB/API trong `.env`, script dev API đọc cổng tương ứng. Vite proxy mặc định 8080; đổi proxy khi backend dùng cổng khác. Có thể thay proxy bằng `VITE_API_URL` và cập nhật CORS_ORIGINS. Không dùng wildcard origin cùng credential.
+Migration mới theo số tăng dần; dùng goose v3.27.3. Query nguồn có tên sqlc; sinh bằng sqlc v1.31.1, commit đầu ra và CI kiểm không diff. Seed demo chỉ tạo thiếu, không reset. Muốn reset test dùng schema disposable, không sửa seed thành TRUNCATE.
 
-## Quy ước Git
+Các trường version/updated_at phải được writer tương lai tăng/cập nhật nguyên tử. Hiện endpoint chỉ đọc; DB admin tự sửa ngoài service không được coi là luồng nghiệp vụ đã hỗ trợ.
 
-Commit ngắn, một thay đổi có ý nghĩa: `feat`, `fix`, `test`, `docs`, `chore`. Không force-push lịch sử chung. Pull trước khi tiếp tục việc; thay đổi đồng thời cần rebase/merge có kiểm tra. Nhánh `main` không tự động deploy production.
+## Môi trường và an toàn
 
-`.env`, node_modules, dist, coverage, key/signing files không commit. `.env.example` chỉ có mẫu. Dependency khóa bằng `go.mod/go.sum/package-lock.json`; CI dùng `npm ci` sau bootstrap. Việc nâng phiên bản phải đi cùng test, không tùy ý dùng `@latest` lúc phát hành.
+Windows: dùng PowerShell/Node scripts; không bắt buộc Make. Root `.env` chứa cấu hình Compose; apps/seller `.env.local` chỉ chứa cấu hình build công khai. Password không đưa vào command line, log hoặc bundle.
 
-## An toàn và phạm vi
+Cài Go theo go.mod và Node theo .nvmrc. Khi dùng script verify cần goose; DB integration chạy APP_ENV=test và tạo schema riêng. Không chạy test với tài khoản production. Postgres/Go/Seller cùng version nguồn khi debug; tránh trộn container cũ với dev API mới.
 
-Đây là bản dev chỉ bind loopback, chưa có login/role, không public ra Internet cho cửa hàng thật. Production cần HTTPS và xác thực theo kế hoạch; cấu hình DB production yêu cầu verify-full. API auth/CSRF, lifecycle mobile và lựa chọn cách lưu phiên sẽ được đặc tả trước khi triển khai 01/10.
+Local chỉ loopback; public phải bổ sung auth/role, HTTPS, giới hạn request và quy tắc session trước. Khi thêm SSE cần sửa WriteTimeout, proxy buffering/reconnect cho phù hợp; cấu hình REST hiện tại không được coi đã phục vụ streaming đúng.
 
-Khi thêm SSE cần rà lại write timeout, proxy buffering và reconnect. Không áp dụng cấu hình REST hiện tại rồi coi SSE đã ổn. Outbox, worker và chính sách AI chưa tồn tại trong bản này.
+## Hợp tác
 
-## Kiểm chứng không được đánh tráo
+Pull trước khi làm; không force-push lịch sử chung. PR #1 của Huy là tài liệu riêng đang mở; không tự merge hoặc đánh dấu công việc Huy xong. Commit theo feat/fix/test/docs/chore với phạm vi rõ. Main chỉ được cập nhật sau khi các kiểm tra cần thiết đạt.
 
-`/health/live` chỉ nói tiến trình đang phản hồi. `/health/ready` kiểm DB; database down trả 503 và không lộ lỗi kết nối. Cả hai không kiểm bất biến tồn kho. CI test/race kiểm mã Go; test tranh chấp PostgreSQL phải viết riêng khi có reservation. Playwright viewport không thay Android/iOS build/run.
+Bằng chứng CI phải gắn đúng SHA. Không đánh tráo dữ liệu seed/simulator thành dữ liệu sàn, bản proposed thành route deployed hoặc mobile viewport thành app native. Xem Issue #2 cho quyền sandbox còn thiếu.

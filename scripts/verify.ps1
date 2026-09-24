@@ -6,7 +6,12 @@ $Keys = @('APP_ENV','DB_HOST','DB_PORT','DB_NAME','DB_USER','DB_PASSWORD','DB_SS
 $Previous = @{}
 foreach ($Key in $Keys) { $Previous[$Key] = [Environment]::GetEnvironmentVariable($Key, 'Process') }
 try {
+  Push-Location $Root
+  try { node scripts/verify-contracts.mjs; Check-Exit } finally { Pop-Location }
   if (-not $SkipIntegration) {
+    if (-not $env:GOOSE_BIN -and -not (Get-Command goose -ErrorAction SilentlyContinue)) {
+      throw 'Install goose v3.27.3 or set GOOSE_BIN before database integration tests.'
+    }
     $EnvPath = Join-Path $Root '.env'
     if (-not (Test-Path $EnvPath)) { throw 'Run node scripts/setup.mjs and start the Compose database first.' }
     $Local = @{}
@@ -23,11 +28,11 @@ try {
   try {
     go vet ./...; Check-Exit
     go test -count=1 ./...; Check-Exit
-    if (-not $SkipIntegration) { go test -tags=integration -count=1 ./...; Check-Exit }
+    if (-not $SkipIntegration) { go test -tags=integration -count=1 -timeout=5m ./...; Check-Exit }
   } finally { Pop-Location }
   Push-Location "$Root/apps/seller"
   try { npm ci; Check-Exit; npm test; Check-Exit; npm run build; Check-Exit } finally { Pop-Location }
 } finally {
   foreach ($Key in $Keys) { [Environment]::SetEnvironmentVariable($Key, $Previous[$Key], 'Process') }
 }
-Write-Host 'Requested checks passed. Playwright, native mobile and future inventory tests are separate.'
+Write-Host 'Requested checks passed. Reservation writes and native mobile tests are not part of this read-only milestone.'

@@ -2,36 +2,46 @@
 package inventory
 
 import (
- "errors"
- "regexp"
+	"errors"
+	"regexp"
 )
+
 var (
- ErrInvalidSKU = errors.New("invalid canonical SKU")
- ErrNotFound = errors.New("SKU not found")
- ErrInconsistent = errors.New("inventory integrity error")
+	ErrInvalidSKU   = errors.New("invalid canonical SKU")
+	ErrNotFound     = errors.New("SKU not found")
+	ErrInconsistent = errors.New("inventory integrity error")
 )
 var skuPattern = regexp.MustCompile(`^[A-Z0-9][A-Z0-9._-]{0,63}$`)
+
 // Do not infer variant attributes from the business identifier or silently rename it.
 func ValidateSKU(sku string) error {
- if !skuPattern.MatchString(sku) { return ErrInvalidSKU }; return nil
+	if !skuPattern.MatchString(sku) {
+		return ErrInvalidSKU
+	}
+	return nil
 }
+
 type Balance struct {
- OnHand int64 `json:"on_hand"`
- Reserved int64 `json:"reserved"`
- SafetyBuffer int64 `json:"safety_buffer"`
+	OnHand       int64 `json:"on_hand"`
+	Reserved     int64 `json:"reserved"`
+	SafetyBuffer int64 `json:"safety_buffer"`
 }
+
 func (b Balance) AvailableToSell() (int64, error) {
- // Subtract rather than add so adversarial large inputs cannot overflow.
- if b.OnHand < 0 || b.Reserved < 0 || b.SafetyBuffer < 0 || b.Reserved > b.OnHand || b.SafetyBuffer > b.OnHand-b.Reserved { return 0, ErrInconsistent }
- return b.OnHand-b.Reserved-b.SafetyBuffer, nil
+	// Subtract rather than add so adversarial large inputs cannot overflow.
+	if b.OnHand < 0 || b.Reserved < 0 || b.SafetyBuffer < 0 || b.Reserved > b.OnHand || b.SafetyBuffer > b.OnHand-b.Reserved {
+		return 0, ErrInconsistent
+	}
+	return b.OnHand - b.Reserved - b.SafetyBuffer, nil
 }
+
 type Snapshot struct {
- VariantID string `json:"variant_id"`
- ProductID string `json:"product_id"`
- SKU string `json:"sku"`
- Color string `json:"color"`
- Size string `json:"size"`
- Balance
- AvailableToSell int64 `json:"available_to_sell"`
- Version int64 `json:"version"`
+	VariantID string `json:"variant_id"`
+	ProductID string `json:"product_id"`
+	SKU       string `json:"sku"`
+	Color     string `json:"color"`
+	Size      string `json:"size"`
+	Balance
+	AvailableToSell int64 `json:"available_to_sell"`
+	Version         int64 `json:"version"`
 }
