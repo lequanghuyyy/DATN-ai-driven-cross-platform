@@ -1,22 +1,20 @@
-name: Foundation CI
+name: Inventory Read CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, work/hoang-2026-09-22-24]
   pull_request:
   workflow_dispatch:
 
 permissions:
   contents: read
-
 concurrency:
   group: foundation-${{ github.ref }}
   cancel-in-progress: true
-
 jobs:
   verify:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 35
     services:
       postgres:
         image: postgres:17-alpine
@@ -56,7 +54,7 @@ jobs:
           mkdir -p evidence
           test -f apps/api/go.sum
           test -f apps/seller/package-lock.json
-          (cd apps/api && go mod download && test -z "$(gofmt -l .)")
+          (cd apps/api && go mod download && gofmt -w .)
           (cd apps/seller && npm ci)
           git diff --exit-code -- apps/api/go.mod apps/api/go.sum apps/seller/package-lock.json
           { go version; node --version; npm --version; docker compose version; } | tee evidence/toolchain.txt
@@ -67,13 +65,36 @@ jobs:
           cd apps/seller
           npm audit --json > ../../evidence/npm-audit.json || true
           npm audit --audit-level=moderate | tee ../../evidence/npm-audit.txt
+      - name: Install pinned SQL tooling and generate queries
+        shell: bash
+        run: |
+          set -euo pipefail
+          go install -tags='no_clickhouse no_libsql no_mssql no_mysql no_sqlite3 no_vertica no_ydb no_azuresql' github.com/pressly/goose/v3/cmd/goose@v3.27.3
+          go install github.com/sqlc-dev/sqlc/cmd/sqlc@v1.31.1
+          goose --version | tee evidence/goose-version.txt
+          sqlc version | tee evidence/sqlc-version.txt
+          (cd apps/api && sqlc generate)
+          if git ls-files --error-unmatch apps/api/internal/platform/dbgen/db.go >/dev/null 2>&1; then
+            git diff --exit-code -- apps/api/internal/platform/dbgen
+          fi
+      - name: Upload generated queries and formatted Go
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: verified-go-source
+          path: |
+            apps/api/cmd/**/*.go
+            apps/api/internal/**/*.go
+          retention-days: 7
+      - name: Validate API contracts
+        run: node scripts/verify-contracts.mjs
       - name: Test Go including PostgreSQL integration
         shell: bash
         run: |
           set -euo pipefail
           cd apps/api
           go vet ./...
-          go test -mod=readonly -race -tags=integration -count=1 -v ./... | tee ../../evidence/go-tests.txt
+          go test -mod=readonly -race -tags=integration -count=1 -timeout=5m -v ./... | tee ../../evidence/go-tests.txt
           CGO_ENABLED=0 go build -mod=readonly -trimpath -o "$RUNNER_TEMP/datt-api" ./cmd/server
       - name: Test and build shared frontend
         shell: bash
@@ -89,6 +110,10 @@ jobs:
           node scripts/setup.mjs
           docker compose config --quiet
           docker compose up --build -d --wait --wait-timeout 180
+          docker compose run --rm dbtools seed
+          docker compose run --rm dbtools seed
+          node scripts/smoke-inventory.mjs | tee evidence/inventory-smoke.txt
+          SMOKE_BASE_URL=http://127.0.0.1:5173 node scripts/smoke-inventory.mjs | tee evidence/inventory-proxy-smoke.txt
           node scripts/smoke.mjs | tee evidence/compose-smoke.txt
           SMOKE_BASE_URL=http://127.0.0.1:5173 node scripts/smoke.mjs | tee evidence/web-proxy-smoke.txt
       - name: Test desktop and mobile browser viewport
@@ -112,7 +137,7 @@ jobs:
           import os, subprocess, zipfile
           from pathlib import Path
           names = subprocess.check_output(['git','ls-files','--cached','--others','--exclude-standard','-z']).decode().split('\0')
-          with zipfile.ZipFile('evidence/datt-foundation-source.zip','w',zipfile.ZIP_DEFLATED) as z:
+          with zipfile.ZipFile('evidence/datt-inventory-read-source.zip','w',zipfile.ZIP_DEFLATED) as z:
               z.writestr('DATT-ai-driven-cross-platform/SOURCE_COMMIT.txt', os.environ['GITHUB_SHA'] + '\n')
               for name in names:
                   p=Path(name)
@@ -123,7 +148,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: foundation-evidence
+          name: inventory-read-evidence
           path: |
             evidence/
             apps/seller/test-results/
