@@ -1,0 +1,60 @@
+import { channels } from './channels';
+import { recommendations } from './ai';
+import { inventorySnapshots } from './inventory';
+import { orders } from './orders';
+import { products } from './products';
+import type { InventorySnapshot, Order, Product, Recommendation, SalesChannel } from '../features/shared/types';
+
+export type DemoMode = 'default' | 'loading' | 'empty' | 'error';
+
+function pause(): Promise<void> {
+  return new Promise(resolve => globalThis.setTimeout(resolve, 120));
+}
+
+async function respond<T>(value: T, mode: DemoMode): Promise<T> {
+  if (mode === 'loading') await new Promise(resolve => globalThis.setTimeout(resolve, 900));
+  else await pause();
+  if (mode === 'error') throw new Error('Mock API hiện không phản hồi. Hãy thử lại.');
+  return value;
+}
+
+export function demoMode(search: string): DemoMode {
+  const value = new URLSearchParams(search).get('demo');
+  return value === 'loading' || value === 'empty' || value === 'error' ? value : 'default';
+}
+
+export function getProducts(mode: DemoMode): Promise<Product[]> {
+  return respond(mode === 'empty' ? [] : products, mode);
+}
+
+export function getProduct(id: string, mode: DemoMode): Promise<Product | undefined> {
+  return respond(mode === 'empty' ? undefined : products.find(product => product.id === id), mode);
+}
+
+export function getInventory(mode: DemoMode): Promise<InventorySnapshot[]> {
+  return respond(mode === 'empty' ? [] : inventorySnapshots, mode);
+}
+
+export function getOrders(mode: DemoMode): Promise<Order[]> {
+  return respond(mode === 'empty' ? [] : orders, mode);
+}
+
+export function getOrder(id: string, mode: DemoMode): Promise<Order | undefined> {
+  return respond(mode === 'empty' ? undefined : orders.find(order => order.id === id), mode);
+}
+
+export function getChannels(mode: DemoMode): Promise<SalesChannel[]> {
+  return respond(mode === 'empty' ? [] : channels, mode);
+}
+
+export function getChannel(id: string, mode: DemoMode): Promise<SalesChannel | undefined> {
+  return respond(mode === 'empty' ? undefined : channels.find(channel => channel.id === id), mode);
+}
+
+export function getRecommendations(mode: DemoMode): Promise<Recommendation[]> {
+  return respond(mode === 'empty' ? [] : recommendations, mode);
+}
+
+export function getRecommendation(id: string, mode: DemoMode): Promise<Recommendation | undefined> {
+  return respond(mode === 'empty' ? undefined : recommendations.find(recommendation => recommendation.id === id), mode);
+}

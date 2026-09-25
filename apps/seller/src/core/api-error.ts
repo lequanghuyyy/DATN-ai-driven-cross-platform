@@ -1,0 +1,52 @@
+export interface ApiError {
+  code: string;
+  message: string;
+  details?: Record<string, unknown>;
+  request_id: string;
+}
+
+export interface ErrorPresentation {
+  title: string;
+  detail: string;
+  requestId?: string;
+}
+
+function record(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+export class ApiRequestError extends Error {
+  readonly code: string;
+  readonly details?: Record<string, unknown>;
+  readonly requestId: string;
+
+  constructor(error: ApiError) {
+    super(error.message);
+    this.name = 'ApiRequestError';
+    this.code = error.code;
+    this.details = error.details;
+    this.requestId = error.request_id;
+  }
+}
+
+export function parseApiError(value: unknown): ApiError {
+  if (!record(value) || !record(value.error) || typeof value.error.code !== 'string' || typeof value.error.message !== 'string' || typeof value.error.request_id !== 'string' || (value.error.details !== undefined && !record(value.error.details))) {
+    throw new Error('Phản hồi lỗi API không đúng định dạng.');
+  }
+  return value.error as unknown as ApiError;
+}
+
+export function presentApiError(error: unknown): ErrorPresentation {
+  if (!(error instanceof ApiRequestError)) {
+    return { title: 'Không thể tải dữ liệu', detail: 'Không thể kết nối API. Hãy kiểm tra kết nối rồi thử lại.' };
+  }
+  const presentations: Record<string, Omit<ErrorPresentation, 'requestId'>> = {
+    VALIDATION_ERROR: { title: 'Dữ liệu chưa hợp lệ', detail: 'Kiểm tra lại các trường đã nhập rồi thử lại.' },
+    SKU_NOT_FOUND: { title: 'Không tìm thấy SKU', detail: 'SKU không tồn tại. Kiểm tra lại mã rồi thử lại.' },
+    ORDER_NOT_FOUND: { title: 'Không tìm thấy đơn hàng', detail: 'Đơn hàng không tồn tại hoặc không còn khả dụng.' },
+    INSUFFICIENT_STOCK: { title: 'Không đủ tồn kho', detail: 'Backend từ chối thao tác vì tồn khả dụng không đủ. Hãy đọc lại snapshot.' },
+    INTERNAL_ERROR: { title: 'Máy chủ gặp sự cố', detail: 'Thử lại sau. Nếu lỗi tiếp diễn, gửi request ID cho bộ phận hỗ trợ.' },
+  };
+  const presentation = presentations[error.code] ?? { title: 'Không thể tải dữ liệu', detail: 'API trả về lỗi chưa được hỗ trợ.' };
+  return { ...presentation, requestId: error.requestId };
+}

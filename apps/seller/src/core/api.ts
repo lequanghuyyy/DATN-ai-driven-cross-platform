@@ -1,3 +1,5 @@
+import { ApiRequestError, parseApiError } from './api-error';
+
 export interface Health {
   status: 'ok' | 'ready' | 'not_ready';
   service: string;
@@ -52,13 +54,20 @@ async function request(path: string, signal: AbortSignal, acceptUnavailable = fa
   const response = await fetch(`${apiBase()}${path}`, {
     signal, headers: { Accept: 'application/json' }, cache: 'no-store',
   });
-  if (!response.ok && !(acceptUnavailable && response.status === 503)) {
-    throw new Error(`Không kết nối được API (HTTP ${response.status}).`);
-  }
   if (!response.headers.get('content-type')?.includes('application/json')) {
     throw new Error('Địa chỉ đang trả trang web, không phải JSON của API.');
   }
-  return response.json();
+  const body: unknown = await response.json();
+  if (!response.ok && !(acceptUnavailable && response.status === 503)) {
+    try {
+      const error = parseApiError(body);
+      throw new ApiRequestError(error);
+    } catch (error) {
+      if (error instanceof Error && error.message !== 'Phản hồi lỗi API không đúng định dạng.') throw error;
+      throw new Error(`Không kết nối được API (HTTP ${response.status}).`);
+    }
+  }
+  return body;
 }
 
 export async function loadSnapshot(signal: AbortSignal): Promise<Snapshot> {

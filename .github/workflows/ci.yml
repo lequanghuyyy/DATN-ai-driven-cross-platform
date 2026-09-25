@@ -78,7 +78,9 @@ jobs:
           git diff --exit-code -- apps/api/internal/platform/dbgen
           test -z "$(git ls-files --others --exclude-standard apps/api/internal/platform/dbgen)"
       - name: Validate API contracts
-        run: node scripts/verify-contracts.mjs
+        run: |
+          node scripts/verify-contracts.mjs
+          (cd apps/seller && npm run validate:contracts)
       - name: Test Go including PostgreSQL integration
         shell: bash
         run: |

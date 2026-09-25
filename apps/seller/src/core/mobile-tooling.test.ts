@@ -14,7 +14,7 @@ it('keeps Capacitor production packaging local to the Vite bundle', () => {
 
 it('labels browser viewport checks as non-native evidence', () => {
   const playwright = readFileSync(resolve(import.meta.dirname, '../../playwright.config.ts'), 'utf8');
-  expect(playwright).toContain("name: 'mobile-web-viewport'");
+  expect(playwright).toContain("name: 'mobile-390x844'");
   expect(playwright).not.toContain('ios-native');
 });
 
