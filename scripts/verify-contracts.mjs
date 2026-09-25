@@ -33,14 +33,18 @@ for (const doc of [live, proposed, sellerProposed]) {
           return resolved.in === 'path' && resolved.name === match[1] && resolved.required;
         }));
       }
-      if (doc === live) assert.ok(['get'].includes(method), 'planned writes leaked into runtime contract');
+      if (doc === live) {
+        const deployedWritePaths = new Set(['/api/v1/inventory/reserve', '/api/v1/inventory/sell']);
+        assert.ok(method === 'get' || (method === 'post' && deployedWritePaths.has(path)), 'undeployed operation leaked into runtime contract');
+      }
     }
   }
 }
 assert.ok(live.paths['/api/v1/inventory/{sku}'].get);
 assert.equal(proposed['x-status'], 'proposed-not-deployed');
 assert.equal(sellerProposed['x-status'], 'proposed-not-deployed');
-assert.equal(live.paths['/api/v1/inventory/reserve'], undefined);
+assert.ok(live.paths['/api/v1/inventory/reserve']?.post);
+assert.ok(live.paths['/api/v1/inventory/sell']?.post);
 for (const path of ['/api/v1/products', '/api/v1/orders', '/api/v1/channels', '/api/v1/ai/recommendations']) assert.equal(live.paths[path], undefined);
 assert.ok(sellerProposed.paths['/api/v1/products'].get);
 assert.ok(sellerProposed.paths['/api/v1/inventory'].get);
