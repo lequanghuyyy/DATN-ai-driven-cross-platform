@@ -15,11 +15,12 @@ import (
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/config"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/health"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/inventory"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/reservations"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/database"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/transport"
 )
 
-var version = "0.2.0-inventory-read"
+var version = "0.3.0-reservations"
 
 func main() {
 	probe := flag.Bool("healthcheck", false, "Probe local readiness and exit (for Docker)")
@@ -42,7 +43,6 @@ func main() {
 		os.Exit(1)
 	}
 }
-
 func run(logger *slog.Logger) error {
 	cfg, err := config.Load()
 	if err != nil {
@@ -55,7 +55,12 @@ func run(logger *slog.Logger) error {
 		return err
 	}
 	defer pool.Close()
-	router := transport.New(health.Handler{DB: pool, Timeout: cfg.DBTimeout, Version: version}, cfg.AllowedOrigins, logger, inventory.NewRepository(pool))
+	deps := transport.Dependencies{Inventory: inventory.NewRepository(pool)}
+	// Write routes remain development/test-only until authentication is implemented.
+	if cfg.Env != "production" {
+		deps.Reservations = reservations.NewService(pool)
+	}
+	router := transport.New(health.Handler{DB: pool, Timeout: cfg.DBTimeout, Version: version}, cfg.AllowedOrigins, logger, deps)
 	server := &http.Server{Addr: cfg.HTTPAddr, Handler: router, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 15 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 1 << 20}
 	listener, err := net.Listen("tcp", cfg.HTTPAddr)
 	if err != nil {

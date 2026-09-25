@@ -45,8 +45,7 @@ func TestSeedAndReadEverySKU(t *testing.T) {
 			}
 		})
 	}
-	_, err := repo.Get(context.Background(), "UNKNOWN")
-	if !errors.Is(err, ErrNotFound) {
+	if _, err := repo.Get(context.Background(), "UNKNOWN"); !errors.Is(err, ErrNotFound) {
 		t.Fatal(err)
 	}
 	if _, err := d.Pool.Exec(context.Background(), `UPDATE inventory_balances SET reserved=2,safety_buffer=1 WHERE variant_id=$1::uuid`, variant42); err != nil {
@@ -152,8 +151,7 @@ func TestMissingBalanceIsNotFakeZeroStock(t *testing.T) {
 	if _, err := d.Pool.Exec(context.Background(), `DELETE FROM inventory_balances WHERE variant_id=$1::uuid`, variant42); err != nil {
 		t.Fatal(err)
 	}
-	_, err := NewRepository(d.Pool).Get(context.Background(), "SHOE-001-BLK-42")
-	if !errors.Is(err, ErrInconsistent) {
+	if _, err := NewRepository(d.Pool).Get(context.Background(), "SHOE-001-BLK-42"); !errors.Is(err, ErrInconsistent) {
 		t.Fatal(err)
 	}
 }
@@ -180,12 +178,13 @@ func TestMigrationUpDownUpAndTransactionalFailure(t *testing.T) {
 	if err := d.Migrate(d.MigrationDir, "up"); err != nil {
 		t.Fatal(err)
 	}
-	if err := d.Migrate(d.MigrationDir, "down"); err != nil {
+	// This disposable schema has no holds. Reset all versions, not only the newest one.
+	if err := d.Migrate(d.MigrationDir, "reset"); err != nil {
 		t.Fatal(err)
 	}
 	var exists bool
 	if err := d.Pool.QueryRow(ctx, `SELECT to_regclass('inventory_balances') IS NOT NULL`).Scan(&exists); err != nil || exists {
-		t.Fatal("down did not remove table")
+		t.Fatal("reset did not remove table")
 	}
 	if err := d.Migrate(d.MigrationDir, "up"); err != nil {
 		t.Fatal(err)
@@ -193,13 +192,25 @@ func TestMigrationUpDownUpAndTransactionalFailure(t *testing.T) {
 	if err := seed.Apply(ctx, d.Pool, "test"); err != nil {
 		t.Fatal(err)
 	}
-	// A migration that fails after DDL must roll back DDL and version metadata.
 	dir := t.TempDir()
-	original, err := os.ReadFile(filepath.Join(d.MigrationDir, "00001_inventory.sql"))
+	files, err := os.ReadDir(d.MigrationDir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = os.WriteFile(filepath.Join(dir, "00001_inventory.sql"), original, 0600); err != nil {
+	for _, file := range files {
+		if !strings.HasSuffix(file.Name(), ".sql") {
+			continue
+		}
+		content, err := os.ReadFile(filepath.Join(d.MigrationDir, file.Name()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = os.WriteFile(filepath.Join(dir, file.Name()), content, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var beforeVersion int
+	if err = d.Pool.QueryRow(ctx, `SELECT max(version_id) FROM goose_db_version WHERE is_applied`).Scan(&beforeVersion); err != nil {
 		t.Fatal(err)
 	}
 	bad := `-- +goose Up
@@ -208,7 +219,7 @@ SELECT 1 / 0;
 -- +goose Down
 DROP TABLE rollback_probe;
 `
-	if err = os.WriteFile(filepath.Join(dir, "00002_intentional_failure.sql"), []byte(bad), 0600); err != nil {
+	if err = os.WriteFile(filepath.Join(dir, "00003_intentional_failure.sql"), []byte(bad), 0600); err != nil {
 		t.Fatal(err)
 	}
 	if err = d.Migrate(dir, "up"); err == nil {
@@ -218,7 +229,7 @@ DROP TABLE rollback_probe;
 		t.Fatal("failed migration leaked DDL")
 	}
 	var version int
-	if err = d.Pool.QueryRow(ctx, `SELECT max(version_id) FROM goose_db_version WHERE is_applied`).Scan(&version); err != nil || version != 1 {
+	if err = d.Pool.QueryRow(ctx, `SELECT max(version_id) FROM goose_db_version WHERE is_applied`).Scan(&version); err != nil || version != beforeVersion {
 		t.Fatalf("version=%d %v", version, err)
 	}
 	if got, err := NewRepository(d.Pool).Get(ctx, "SHOE-001-BLK-42"); err != nil || got.OnHand != 10 {

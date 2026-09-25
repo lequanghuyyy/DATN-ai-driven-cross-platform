@@ -17,6 +17,15 @@ type InventoryBalance struct {
 	UpdatedAt    pgtype.Timestamptz `json:"updated_at"`
 }
 
+type InventoryCommand struct {
+	Operation   string             `json:"operation"`
+	RequestKey  string             `json:"request_key"`
+	Fingerprint string             `json:"fingerprint"`
+	HttpStatus  int16              `json:"http_status"`
+	Response    []byte             `json:"response"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+}
+
 type Product struct {
 	ID        pgtype.UUID        `json:"id"`
 	Name      string             `json:"name"`
@@ -35,4 +44,16 @@ type ProductVariant struct {
 	IsActive  bool               `json:"is_active"`
 	CreatedAt pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt pgtype.Timestamptz `json:"updated_at"`
+}
+
+type Reservation struct {
+	ID          pgtype.UUID        `json:"id"`
+	VariantID   pgtype.UUID        `json:"variant_id"`
+	OrderID     pgtype.UUID        `json:"order_id"`
+	Quantity    int32              `json:"quantity"`
+	Status      string             `json:"status"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+	ExpiresAt   pgtype.Timestamptz `json:"expires_at"`
+	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
+	ConfirmedAt pgtype.Timestamptz `json:"confirmed_at"`
 }

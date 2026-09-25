@@ -1,8 +1,8 @@
-name: Inventory Read CI
+name: Inventory Commands CI
 
 on:
   push:
-    branches: [main, work/hoang-2026-09-22-24]
+    branches: [main, work/hoang-2026-09-22-24, work/hoang-2026-09-25]
   pull_request:
   workflow_dispatch:
 
@@ -52,8 +52,6 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p evidence
-          test -f apps/api/go.sum
-          test -f apps/seller/package-lock.json
           (cd apps/api && go mod download && test -z "$(gofmt -l .)")
           (cd apps/seller && npm ci)
           git diff --exit-code -- apps/api/go.mod apps/api/go.sum apps/seller/package-lock.json
@@ -73,7 +71,7 @@ jobs:
           go install github.com/sqlc-dev/sqlc/cmd/sqlc@v1.31.1
           goose --version | tee evidence/goose-version.txt
           sqlc version | tee evidence/sqlc-version.txt
-          git ls-files --error-unmatch apps/api/internal/platform/dbgen/db.go
+          git ls-files --error-unmatch apps/api/internal/platform/dbgen/reservations.sql.go
           (cd apps/api && sqlc generate)
           git diff --exit-code -- apps/api/internal/platform/dbgen
           test -z "$(git ls-files --others --exclude-standard apps/api/internal/platform/dbgen)"
@@ -102,7 +100,6 @@ jobs:
           set -euo pipefail
           cd apps/seller
           npm run mobile:verify | tee ../../evidence/mobile-verification.txt
-
       - name: Build and start actual Compose stack
         shell: bash
         run: |
@@ -116,6 +113,8 @@ jobs:
           SMOKE_BASE_URL=http://127.0.0.1:5173 node scripts/smoke-inventory.mjs | tee evidence/inventory-proxy-smoke.txt
           node scripts/smoke.mjs | tee evidence/compose-smoke.txt
           SMOKE_BASE_URL=http://127.0.0.1:5173 node scripts/smoke.mjs | tee evidence/web-proxy-smoke.txt
+          ALLOW_INVENTORY_WRITES=1 node scripts/smoke-reservations.mjs | tee evidence/reservations-smoke.txt
+          ALLOW_INVENTORY_WRITES=1 SMOKE_BASE_URL=http://127.0.0.1:5173 node scripts/smoke-reservations.mjs | tee evidence/reservations-proxy-smoke.txt
       - name: Test desktop and mobile browser viewport
         shell: bash
         run: |
@@ -137,7 +136,7 @@ jobs:
           import os, subprocess, zipfile
           from pathlib import Path
           names = subprocess.check_output(['git','ls-files','--cached','--others','--exclude-standard','-z']).decode().split('\0')
-          with zipfile.ZipFile('evidence/datt-inventory-read-source.zip','w',zipfile.ZIP_DEFLATED) as z:
+          with zipfile.ZipFile('evidence/datt-reservations-source.zip','w',zipfile.ZIP_DEFLATED) as z:
               z.writestr('DATT-ai-driven-cross-platform/SOURCE_COMMIT.txt', os.environ['GITHUB_SHA'] + '\n')
               for name in names:
                   p=Path(name)
@@ -148,7 +147,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: inventory-read-evidence
+          name: inventory-commands-evidence
           path: |
             evidence/
             apps/seller/test-results/

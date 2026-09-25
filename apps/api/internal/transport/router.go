@@ -14,6 +14,7 @@ import (
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/health"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/inventory"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/reservations"
 )
 
 //go:embed openapi.json
@@ -25,34 +26,42 @@ func requestID(r *http.Request) string {
 	id, _ := r.Context().Value(requestIDKey{}).(string)
 	return id
 }
-
 func respond(w http.ResponseWriter, code int, body any) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(code)
 	_ = json.NewEncoder(w).Encode(body)
 }
-
 func fail(w http.ResponseWriter, r *http.Request, code int, key, message string) {
 	respond(w, code, map[string]any{"error": map[string]string{"code": key, "message": message, "request_id": requestID(r)}})
 }
 
-func New(h health.Handler, origins []string, logger *slog.Logger, readers ...inventory.Reader) http.Handler {
+type Dependencies struct {
+	Inventory    inventory.Reader
+	Reservations reservations.Commands
+}
+
+func New(h health.Handler, origins []string, logger *slog.Logger, dependencies ...Dependencies) http.Handler {
 	r := chi.NewRouter()
 	r.Use(observe(logger))
 	r.Use(cors(origins))
 	r.Use(middleware.StripSlashes)
-	var reader inventory.Reader
-	if len(readers) > 0 {
-		reader = readers[0]
+	var deps Dependencies
+	if len(dependencies) > 0 {
+		deps = dependencies[0]
 	}
-	if reader != nil {
-		r.Get("/api/v1/inventory/{sku}", inventory.Handler{Reader: reader, Timeout: h.Timeout}.Read)
+	if deps.Inventory != nil {
+		r.Get("/api/v1/inventory/{sku}", inventory.Handler{Reader: deps.Inventory, Timeout: h.Timeout}.Read)
+	}
+	if deps.Reservations != nil {
+		handler := reservations.Handler{Service: deps.Reservations, Timeout: h.Timeout}
+		r.Post("/api/v1/inventory/reserve", handler.Reserve)
+		r.Post("/api/v1/inventory/sell", handler.Confirm)
 	}
 	r.Get("/health/live", h.Live)
 	r.Get("/health/ready", h.Ready)
 	r.Get("/api/v1/system", func(w http.ResponseWriter, r *http.Request) {
-		respond(w, 200, map[string]any{"service": "datt-api", "version": h.Version, "stage": "foundation", "inventory_ready": false, "inventory_read_available": reader != nil, "marketplace_connected": false, "ai_ready": false})
+		respond(w, 200, map[string]any{"service": "datt-api", "version": h.Version, "stage": "foundation", "inventory_ready": false, "inventory_read_available": deps.Inventory != nil, "inventory_write_available": deps.Reservations != nil, "marketplace_connected": false, "ai_ready": false})
 	})
 	r.Get("/api/v1/openapi.json", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
@@ -102,7 +111,7 @@ func observe(logger *slog.Logger) func(http.Handler) http.Handler {
 	}
 }
 
-// Exact origins only. CORS is not authentication; business APIs must add auth later.
+// Exact origins only. CORS is not authentication; auth/RBAC is a later milestone.
 func cors(origins []string) func(http.Handler) http.Handler {
 	allowed := make(map[string]bool, len(origins))
 	for _, o := range origins {
@@ -127,8 +136,8 @@ func cors(origins []string) func(http.Handler) http.Handler {
 					fail(w, r, 403, "ORIGIN_REQUIRED", "Preflight requires an origin")
 					return
 				}
-				w.Header().Set("Access-Control-Allow-Methods", "GET, HEAD, OPTIONS")
-				w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Request-ID")
+				w.Header().Set("Access-Control-Allow-Methods", "GET, HEAD, POST, OPTIONS")
+				w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Request-ID, Idempotency-Key")
 				w.Header().Set("Access-Control-Max-Age", "600")
 				w.WriteHeader(http.StatusNoContent)
 				return
