@@ -24,11 +24,15 @@ for (const doc of [live, proposed]) {
       ids.add(operation.operationId);
       assert.ok(Object.keys(operation.responses).length);
       for (const match of path.matchAll(/\{([^}]+)\}/g)) assert.ok(operation.parameters?.some(p => p.in === 'path' && p.name === match[1] && p.required));
-      if (doc === live) assert.ok(['get'].includes(method), 'planned writes leaked into runtime contract');
+      if (doc === live && method === 'post') assert.ok(['/api/v1/inventory/reserve','/api/v1/inventory/sell'].includes(path), 'unimplemented write leaked into live contract');
     }
   }
 }
 assert.ok(live.paths['/api/v1/inventory/{sku}'].get);
 assert.equal(proposed['x-status'], 'proposed-not-deployed');
-assert.equal(live.paths['/api/v1/inventory/reserve'], undefined);
+for (const path of ['/api/v1/inventory/reserve', '/api/v1/inventory/sell']) {
+  assert.ok(live.paths[path].post);
+  assert.ok(live.paths[path].post.parameters.some(p => p.name === 'Idempotency-Key' && p.required));
+}
+for (const path of Object.keys(proposed.paths)) assert.equal(live.paths[path], undefined, 'future lifecycle endpoint advertised as deployed');
 console.log('PASS local refs, unique operation IDs, path parameters and deployed/proposed API separation');

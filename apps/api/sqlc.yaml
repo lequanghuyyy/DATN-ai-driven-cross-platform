@@ -8,6 +8,6 @@ sql:
         package: dbgen
         out: internal/platform/dbgen
         sql_package: pgx/v5
-        initialisms: [id, sku]
+        initialisms: [id, sku, ttl]
         emit_json_tags: true
         emit_empty_slices: true
