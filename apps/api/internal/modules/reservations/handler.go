@@ -55,11 +55,21 @@ func decodeCommand(w http.ResponseWriter, r *http.Request, target any) bool {
 		return false
 	}
 	keys := map[string]bool{}
+	allowed := map[string]bool{}
+	switch target.(type) {
+	case *ReserveRequest:
+		allowed = map[string]bool{"sku": true, "order_id": true, "quantity": true, "ttl_seconds": true}
+	case *ConfirmRequest:
+		allowed = map[string]bool{"reservation_id": true}
+	default:
+		writeError(w, 400, "VALIDATION_ERROR", "Unsupported command")
+		return false
+	}
 	for d.More() {
 		token, err = d.Token()
 		name, ok := token.(string)
-		if err != nil || !ok || keys[name] {
-			writeError(w, 400, "VALIDATION_ERROR", "Invalid or duplicate JSON field")
+		if err != nil || !ok || keys[name] || !allowed[name] {
+			writeError(w, 400, "VALIDATION_ERROR", "Unknown or duplicate JSON field")
 			return false
 		}
 		keys[name] = true
