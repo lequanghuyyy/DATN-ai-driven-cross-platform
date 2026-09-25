@@ -94,6 +94,13 @@ jobs:
           cd apps/seller
           npm test | tee ../../evidence/frontend-tests.txt
           npm run build | tee ../../evidence/frontend-build.txt
+      - name: Verify Capacitor mobile packaging and native prerequisites
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd apps/seller
+          npm run mobile:verify | tee ../../evidence/mobile-verification.txt
+
       - name: Build and start actual Compose stack
         shell: bash
         run: |

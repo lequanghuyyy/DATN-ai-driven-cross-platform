@@ -32,6 +32,8 @@ try {
   } finally { Pop-Location }
   Push-Location "$Root/apps/seller"
   try { npm ci; Check-Exit; npm test; Check-Exit; npm run build; Check-Exit } finally { Pop-Location }
+  Push-Location $Root
+  try { node scripts/verify-mobile.mjs; Check-Exit } finally { Pop-Location }
 } finally {
   foreach ($Key in $Keys) { [Environment]::SetEnvironmentVariable($Key, $Previous[$Key], 'Process') }
 }

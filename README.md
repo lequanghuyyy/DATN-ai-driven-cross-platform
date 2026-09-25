@@ -47,7 +47,7 @@ docker compose down
 | Seed 4 SKU | Một transaction, không reset số dư, chặn production |
 | GET tồn kho | Đọc PostgreSQL thật, tính ATS, 400/404/503 và no-store |
 | Đặc tả reservation | Có tài liệu trạng thái/TTL/lỗi/ví dụ và OpenAPI **đề xuất riêng** |
-| React/Capacitor | Khung responsive/API client, cấu hình đóng gói web; native Android/iOS chưa build/run |
+| React/Capacitor | Frontend production đóng gói qua Capacitor WebView; native Android/iOS được kiểm riêng bằng evidence, không dùng browser viewport thay thế |
 | Đăng ký sandbox | Hồ sơ đã chuẩn bị, **bị chặn do quyền tài khoản/đăng ký và xác nhận phạm vi**; Issue #2 |
 | Reserve/confirm, release/expire, chống lặp nhiều SKU | **Chưa triển khai HTTP/service**, thuộc các mốc tiếp theo |
 | Login/role, POS, marketplace adapter, outbox/SSE/AI | Chưa triển khai |
@@ -109,6 +109,8 @@ PowerShell kiểm Go, PostgreSQL tích hợp và frontend; cần goose/DB test s
 Bộ test gồm: đọc 4 SKU, reserved/buffer khác 0, lỗi unique/FK/CHECK/null, seed lặp không reset, seed lỗi rollback, đổi SKU giữ UUID, thiếu balance/DB, migration up/down/up và DDL lỗi rollback. Test ví dụ lifecycle không thay thế API ghi chưa tồn tại. Số test và trạng thái thật xem Actions ở đúng commit và artifact `inventory-read-evidence`.
 
 Sau khi Compose chạy: `cd apps/seller`, `npx playwright install chromium`, `npm run test:e2e`. Mobile browser viewport không phải kiểm native Android/iOS.
+
+Đường kiểm native và evidence: `npm run mobile:verify`. Script build frontend vào `dist`, kiểm cấu hình Capacitor, thử tạo/sync/build Android và ghi `evidence/mobile/`. Nếu thiếu Android SDK/emulator/device, trạng thái phải là `BLOCKED`; nếu chạy trên Windows/Linux, iOS cũng là `BLOCKED` vì cần macOS/Xcode. Xem [hướng dẫn mobile](docs/mobile/README.md) và [lịch máy iOS](docs/mobile/ios-machine-schedule.md).
 
 ## Mobile và an toàn
 

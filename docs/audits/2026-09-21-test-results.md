@@ -32,6 +32,12 @@ Có khung Go/chi, PostgreSQL/Compose, hướng dẫn chạy, test nền và biê
 
 ## Chưa kiểm chứng hoặc chưa triển khai
 
+## Kiểm tra đường mobile ngày 24/09/2026
+
+`apps/seller` đã build production thành công và `npx cap sync android` đã copy bundle vào `android/app/src/main/assets/public`. Bằng chứng được tạo bởi `npm run mobile:verify`; native Android run bị **Blocked** trên máy Windows hiện tại vì chưa có `ANDROID_SDK_ROOT`/`ANDROID_HOME` và `adb`, nên chưa có APK/device log. iOS native cũng **Blocked** vì máy hiện tại không phải macOS và không có Xcode. Lịch máy macOS/Xcode nằm ở `docs/mobile/ios-machine-schedule.md`. Lượt chạy quan sát ghi Node v24.9.0, npm 11.17.0, Capacitor 8.5.2, Java 21.0.1, Windows 11 build 26200; Gradle/adb/Xcode không khả dụng.
+
+Playwright `mobile-web-viewport` vẫn chỉ là browser evidence, không phải Android APK hoặc iOS native.
+
 Android APK, iOS native, máy Windows thực tế và PowerShell helper chưa được chạy trong môi trường soạn code. Test xcode chỉ kiểm công cụ sinh ID, không phải build iOS. Mobile viewport không phải ứng dụng native.
 
 Chưa có Inventory Core, reserve/confirm, đăng nhập, POS, adapter thật, worker, AI. Test DB hiện tại không chứng minh chống oversell, xử lý đơn nhiều SKU hoặc transaction nghiệp vụ. Đây là bản nền development, không phải sản phẩm production.
