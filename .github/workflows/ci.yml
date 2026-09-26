@@ -1,8 +1,8 @@
-name: Inventory Commands CI
+name: Inventory Concurrency CI
 
 on:
   push:
-    branches: [main, work/hoang-2026-09-22-24, work/hoang-2026-09-25]
+    branches: [main, work/hoang-2026-09-22-24, work/hoang-2026-09-25, work/hoang-2026-09-26]
   pull_request:
   workflow_dispatch:
 
@@ -87,6 +87,12 @@ jobs:
           go vet ./...
           go test -mod=readonly -race -tags=integration -count=1 -timeout=5m -v ./... | tee ../../evidence/go-tests.txt
           CGO_ENABLED=0 go build -mod=readonly -trimpath -o "$RUNNER_TEMP/datt-api" ./cmd/server
+      - name: Repeat deterministic PostgreSQL contention tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd apps/api
+          go test -mod=readonly -race -tags=integration -run '^TestSep26' -count=5 -timeout=3m -v ./internal/transport | tee ../../evidence/concurrency-repeat.txt
       - name: Test and build shared frontend
         shell: bash
         run: |
@@ -121,7 +127,9 @@ jobs:
           set -euo pipefail
           cd apps/seller
           npx playwright install --with-deps chromium
-          npm run test:e2e | tee ../../evidence/e2e-tests.txt
+          E2E_BASE_URL=http://127.0.0.1:5173 npm run test:e2e | tee ../../evidence/e2e-tests.txt
+      - name: Summarize measured contention evidence
+        run: node scripts/summarize-concurrency.mjs
       - name: Collect logs
         if: always()
         run: |
@@ -136,7 +144,7 @@ jobs:
           import os, subprocess, zipfile
           from pathlib import Path
           names = subprocess.check_output(['git','ls-files','--cached','--others','--exclude-standard','-z']).decode().split('\0')
-          with zipfile.ZipFile('evidence/datt-reservations-source.zip','w',zipfile.ZIP_DEFLATED) as z:
+          with zipfile.ZipFile('evidence/datt-sep26-source.zip','w',zipfile.ZIP_DEFLATED) as z:
               z.writestr('DATT-ai-driven-cross-platform/SOURCE_COMMIT.txt', os.environ['GITHUB_SHA'] + '\n')
               for name in names:
                   p=Path(name)
@@ -147,7 +155,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: inventory-commands-evidence
+          name: inventory-concurrency-evidence
           path: |
             evidence/
             apps/seller/test-results/

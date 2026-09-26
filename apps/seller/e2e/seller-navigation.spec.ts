@@ -31,7 +31,8 @@ test('mobile bottom navigation and More menu reach every area', async ({ page },
   test.skip(testInfo.project.name !== 'mobile-390x844', 'mobile navigation coverage');
   await page.goto('/');
   const quickNavigation = page.getByRole('navigation', { name: 'Điều hướng nhanh' });
-  for (const [label, path, content] of sections.slice(0, 4)) {
+  // Only products, inventory and orders are direct tabs. Channels and AI live in More.
+  for (const [label, path, content] of sections.slice(0, 3)) {
     await quickNavigation.getByRole('button', { name: label, exact: true }).click();
     await expect(page).toHaveURL(new RegExp(`${path}$`));
     await expect(page.getByText(content, { exact: false })).toBeVisible();
