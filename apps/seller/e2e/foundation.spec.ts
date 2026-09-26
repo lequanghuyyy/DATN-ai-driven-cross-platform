@@ -9,15 +9,17 @@ test('foundation shows actual API and database state, not fake inventory', async
   expect(await ready.json()).toMatchObject({ status: 'ready', database: 'up' });
   const system = await request.get('/api/v1/system');
   expect(system.status()).toBe(200);
-  const metadata = await system.json();
+  const metadata: unknown = await system.json();
   expect(metadata).toMatchObject({ inventory_ready: false, inventory_read_available: true, inventory_write_available: true });
+  expect(metadata).toMatchObject({ version: expect.any(String) });
+  const version = (metadata as { version: string }).version;
 
   const actualReady = page.waitForResponse(response => new URL(response.url()).pathname === '/health/ready' && response.status() === 200);
   await page.goto('/');
   expect((await actualReady).headers()['x-request-id']).toBeTruthy();
   await expect(page.getByRole('heading', { name: 'Không gian bán hàng', exact: true })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Backend và database đã kết nối' })).toBeVisible();
-  await expect(page.getByText('test', { exact: true })).toBeVisible();
+  await expect(page.getByText(version, { exact: true })).toBeVisible();
   await expect(page.getByText(/^Kiểm tra lúc /)).toBeVisible();
   await expect(page.getByText('Không hiển thị dữ liệu kết nối giả', { exact: true })).toHaveCount(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
