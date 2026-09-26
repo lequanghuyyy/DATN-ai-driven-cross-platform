@@ -2,7 +2,9 @@
 
 **React + TypeScript + Vite → Capacitor WebView / Go + chi / PostgreSQL + pgx + sqlc + goose.**
 
-Đào Nguyễn Hoàng (52300024) và Lê Quang Huy (52300029). Bản **0.3.0-reservations**, công việc Hoàng ngày **25/09/2026**: API đọc tồn, giữ hàng và xác nhận bán thật trong PostgreSQL. Chưa phải ứng dụng bán hàng hoàn chỉnh.
+Đào Nguyễn Hoàng (52300024) và Lê Quang Huy (52300029). API **0.3.0-reservations**: đọc tồn, giữ hàng và xác nhận bán thật trong PostgreSQL. Cập nhật kiểm thử **26/09/2026**: tranh chấp hai request và rà soát các mốc trước. Chưa phải ứng dụng bán hàng hoàn chỉnh.
+
+Đọc [bàn giao và kiểm tra 21–26/09](docs/audits/2026-09-26-hoang.md), [phương pháp kiểm thử tranh chấp](docs/specs/inventory-concurrency.md). Báo cáo kết quả phải gắn với đúng SHA và Actions run, không suy từ trạng thái của commit cũ.
 
 ## Chạy trên Windows / macOS / Linux
 
@@ -19,7 +21,7 @@ node scripts/smoke.mjs
 
 Repo đã clone: `git pull --ff-only` trước khi chạy các lệnh còn lại. Script setup sinh mật khẩu ngẫu nhiên trong `.env`, không ghi đè cấu hình cũ. Job Compose `migrate` chạy riêng; thành công rồi API mới khởi động, API không tự sửa schema. Seed gọi chủ động, chạy lặp không đặt lại lượng tồn đã thay đổi.
 
-Web: **http://localhost:5173**. API: **http://localhost:8080**. UI hiện vẫn là khung kiểm tra kết nối; màn quản lý tồn kho thuộc công việc frontend của Huy. Thử API:
+Web: **http://localhost:5173**. API: **http://localhost:8080**. Dashboard kiểm kết nối thật; các màn Seller skeleton của Huy đang có dữ liệu mẫu được gắn nhãn mock, không coi là đã nối API tồn kho/đơn/sàn/AI. Thử API thật:
 
 ```powershell
 Invoke-RestMethod http://localhost:8080/api/v1/inventory/SHOE-001-BLK-42
@@ -36,7 +38,7 @@ docker compose down
 
 `down` giữ volume. **Không dùng `down -v` khi có dữ liệu cần giữ.** Đổi mật khẩu `.env` không tự đổi mật khẩu trong DB cũ. Migration 00002 thêm reservation nhưng giữ dữ liệu hiện có; downgrade bị chặn khi còn ACTIVE hold. Không reset/xóa reservation đang giữ chỉ để vượt qua guard. Đọc [hướng dẫn database](apps/api/db/README.md) trước khi thao tác.
 
-## Reserve và confirm — mới ngày 25/09
+## Reserve và confirm
 
 Các lệnh sau bán một đơn vị trong **database demo**, không dùng dữ liệu cửa hàng thật:
 
@@ -66,9 +68,10 @@ Reserve tăng `reserved`, giữ nguyên `on_hand`; confirm giảm cả hai và t
 | Query sqlc/pgx | Mã sinh đã commit, CI sinh lại phải không diff |
 | Seed 4 SKU, GET tồn kho | Dữ liệu thật, không reset số dư, không giả tồn bằng 0 khi lỗi |
 | Reserve/confirm một SKU | API/service PostgreSQL; thiếu tồn, lặp xác nhận, rollback và lazy expiry |
+| Tranh chấp cuối tồn | Test hai HTTP server/hai PID PostgreSQL, quan sát khóa thật, buffer và chèn lỗi giữa request cạnh tranh |
 | Replay tối thiểu | Same key/same input trả response gốc; khác input 409; single-shop scope |
-| React/Capacitor | Giữ frontend production đóng gói qua WebView và kiểm native riêng của Huy |
-| Đăng ký sandbox | Hồ sơ chuẩn bị; vẫn theo Issue #2, không tự nhận quyền đã được cấp |
+| React/Capacitor | Giữ frontend dùng chung và skeleton của Huy; kiểm native riêng |
+| Đăng ký sandbox | Hồ sơ chuẩn bị; vẫn theo Issue #2, chưa có bằng chứng quyền đã được cấp |
 | Release/cancel, worker expiry, nhiều SKU, sổ biến động, đơn/POS | Chưa hoàn thành; tiếp tục đúng Plan |
 | Login/role, marketplace adapter, outbox/SSE/AI | Chưa triển khai |
 
@@ -95,10 +98,10 @@ apps/api/internal/modules/reservations/ Transaction service, command handler va 
 apps/api/internal/platform/dbgen/     Go duoc sqlc sinh, khong sua tay
 apps/api/internal/platform/seed/      Seed demo an toan
 apps/api/internal/testdb/             Schema rieng cho moi integration test
-apps/api/internal/transport/          Router, middleware, OpenAPI dang chay
+apps/api/internal/transport/          Router, middleware, OpenAPI va test HTTP tranh chap
 apps/seller/                         React/Vite/Capacitor cua nhom
-scripts/                             Setup, DB CLI, smoke va contract checks
-docs/specs/                          Vong doi, schema va reserve/confirm
+scripts/                             Setup, DB CLI, smoke, contract va evidence checks
+docs/specs/                          Vong doi, schema, reserve/confirm va concurrency
 docs/scope/                          Pham vi, ho so sandbox, draft hoi thay
 docs/audits/                         Bien ban va ket qua kiem chung
 ```
@@ -128,7 +131,15 @@ node scripts/verify-contracts.mjs
 
 PowerShell kiểm Go, PostgreSQL tích hợp và frontend; cần goose/DB test sẵn sàng. `-SkipIntegration` chủ động bỏ DB test, không được coi là đã kiểm DB. CI Linux chạy thêm race detector, sqlc drift, Compose và Playwright. DB test dùng schema ngẫu nhiên riêng, không DROP/TRUNCATE public schema.
 
-Reserve/confirm được kiểm trên PostgreSQL thật: ATS=0, buffer, replay, khóa đồng thời, timeout, lỗi giữa bước tăng/giảm tồn, lỗi deferred lúc COMMIT và expiry. Trigger lỗi chỉ tạo trong schema test. Bộ test GET/schema/seed/migration cũ vẫn chạy. Xem Actions của đúng commit, artifact `inventory-commands-evidence`; kết quả mới không được suy từ badge của commit cũ.
+Từ apps/api, sau khi cấu hình APP_ENV=test và DB test:
+
+```powershell
+go test -mod=readonly -race -tags=integration -run '^TestSep26' -count=5 -timeout=3m -v ./internal/transport
+```
+
+Race detector cần C toolchain. Lệnh này chạy test trong schema tạm, không tiêu thụ hàng demo public. Test giữ hai kết nối chờ khóa thật rồi mở cổng, kiểm một 200/một 409, R=1/ATS=0, không có bản ghi dở dang. Test lỗi giữa transaction và deferred COMMIT còn chứng minh request đang chờ tiếp tục thành công sau rollback. Xem [hướng dẫn chi tiết](docs/specs/inventory-concurrency.md).
+
+Bộ test GET/schema/seed/migration/ATS=0/replay/timeout/expiry của các ngày trước vẫn chạy. Xem Actions của đúng commit, artifact **inventory-concurrency-evidence**, đặc biệt `concurrency-summary.json` và raw logs. Kết quả mới không được suy từ badge của commit cũ.
 
 Smoke ghi có chủ đích (mỗi lượt tiêu thụ một đơn vị demo WHT-42):
 
@@ -138,12 +149,22 @@ node scripts/smoke-reservations.mjs
 Remove-Item Env:ALLOW_INVENTORY_WRITES
 ```
 
-Sau khi Compose chạy: `cd apps/seller`, `npx playwright install chromium`, `npm run test:e2e`. Browser mobile viewport không thay kiểm native Android/iOS.
+Để kiểm web production của Compose đang chạy:
 
-Đường kiểm native và evidence của Huy: `npm run mobile:verify`. Script build frontend vào `dist`, kiểm Capacitor, thử tạo/sync/build Android và ghi `evidence/mobile/`. Thiếu SDK/emulator/device phải ghi BLOCKED; Windows/Linux không có macOS/Xcode để kiểm iOS. Xem [hướng dẫn mobile](docs/mobile/README.md) và [lịch máy iOS](docs/mobile/ios-machine-schedule.md). Lượt backend này không đánh dấu công việc mobile thay Huy.
+```powershell
+cd apps/seller
+npx playwright install chromium
+$env:E2E_BASE_URL = 'http://127.0.0.1:5173'
+npm run test:e2e
+Remove-Item Env:E2E_BASE_URL
+```
+
+Có E2E_BASE_URL thì Playwright dùng server đó, không mở Vite chồng lên cùng cổng. Không đặt URL thì Playwright quản lý Vite, nhưng các test tích hợp health vẫn cần backend Go/PostgreSQL. Success path không mock health/system. Màn skeleton mẫu vẫn được ghi rõ là mock.
+
+Đường kiểm native và evidence của Huy: `npm run mobile:verify`. Script build frontend vào `dist`, kiểm Capacitor, thử tạo/sync/build Android và ghi `evidence/mobile/`. Thiếu SDK/emulator/device phải ghi BLOCKED; Windows/Linux không có macOS/Xcode để kiểm iOS. Xem [hướng dẫn mobile](docs/mobile/README.md) và [lịch máy iOS](docs/mobile/ios-machine-schedule.md). Exit 0 của script kiểm điều kiện không thay bằng chứng native build/run. Không thay trạng thái công việc mobile của Huy.
 
 ## Mobile và an toàn
 
 Capacitor dùng React bundle, không `server.url` dev server. `VITE_API_URL` phải là HTTPS backend thiết bị truy cập được; đổi địa chỉ cần build rồi sync. Native project của Huy được giữ nguyên, không coi có cấu hình là đã test native.
 
-Các cổng Compose chỉ bind loopback. **Chưa có auth/HTTPS production; không đưa dữ liệu bán hàng thật vào đây.** CORS không phải phân quyền. Không commit `.env`, khóa sàn/model, chứng chỉ ký hoặc dữ liệu cá nhân. CI bàn giao chỉ đọc; workflow lưu mã sinh một lần đã được gỡ, không tự push/merge các tính năng tiếp theo.
+Các cổng Compose chỉ bind loopback. **Chưa có auth/HTTPS production; không đưa dữ liệu bán hàng thật vào đây.** CORS không phải phân quyền. Không commit `.env`, khóa sàn/model, chứng chỉ ký hoặc dữ liệu cá nhân. CI chỉ đọc, không tự push/merge các tính năng tiếp theo. Không suy khả năng chịu tải hoặc giảm oversell đa kênh từ các test nguyên tử một SKU.
