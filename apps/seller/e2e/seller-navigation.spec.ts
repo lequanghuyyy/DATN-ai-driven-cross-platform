@@ -1,8 +1,9 @@
 import { expect, test } from '@playwright/test';
 
+const seededSku = 'SHOE-001-BLK-42';
 const sections = [
   ['Sản phẩm', '/products', 'Áo khoác Urban'],
-  ['Kho', '/inventory', 'JACKET-URBAN-BLK-M'],
+  ['Kho', '/inventory', null],
   ['Đơn hàng', '/orders', 'ORD-DEMO-001'],
   ['Kênh bán', '/channels', 'TikTok Shop'],
   ['AI', '/ai', 'Safety buffer review'],
@@ -10,6 +11,19 @@ const sections = [
 
 async function expectNoHorizontalOverflow(page: import('@playwright/test').Page) {
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+}
+
+async function submitInventoryLookup(page: import('@playwright/test').Page, sku: string, status: number) {
+  const response = page.waitForResponse(candidate => new URL(candidate.url()).pathname === `/api/v1/inventory/${sku}` && candidate.status() === status);
+  await page.getByLabel('Canonical SKU').fill(sku);
+  await page.getByRole('button', { name: 'Tra cứu tồn' }).click();
+  await response;
+}
+
+async function expectSeededInventory(page: import('@playwright/test').Page) {
+  await expect(page.getByRole('heading', { name: 'Nhập SKU để tra cứu' })).toBeVisible();
+  await submitInventoryLookup(page, seededSku, 200);
+  await expect(page.getByTestId(`inventory-${seededSku}`)).toContainText('available_to_sell');
 }
 
 test('navigates among the five Seller App skeleton areas on desktop', async ({ page }, testInfo) => {
@@ -20,8 +34,11 @@ test('navigates among the five Seller App skeleton areas on desktop', async ({ p
   for (const [label, path, content] of sections) {
     await sidebar.getByRole('button', { name: label, exact: true }).click();
     await expect(page).toHaveURL(new RegExp(`${path}$`));
-    await expect(page.getByText(content, { exact: false })).toBeVisible();
-    await expect(page.getByLabel('Trạng thái dữ liệu')).toContainText('Chưa kết nối API runtime.');
+    if (path === '/inventory') await expectSeededInventory(page);
+    else {
+      await expect(page.getByText(content, { exact: false })).toBeVisible();
+      await expect(page.getByLabel('Trạng thái dữ liệu')).toContainText('Chưa kết nối API runtime.');
+    }
     await page.goto('/');
   }
   await expectNoHorizontalOverflow(page);
@@ -34,7 +51,8 @@ test('mobile bottom navigation and More menu reach every area', async ({ page },
   for (const [label, path, content] of sections.slice(0, 3)) {
     await quickNavigation.getByRole('button', { name: label, exact: true }).click();
     await expect(page).toHaveURL(new RegExp(`${path}$`));
-    await expect(page.getByText(content, { exact: false })).toBeVisible();
+    if (path === '/inventory') await expectSeededInventory(page);
+    else await expect(page.getByText(content, { exact: false })).toBeVisible();
   }
   await quickNavigation.getByRole('button', { name: 'Thêm', exact: true }).click();
   await quickNavigation.getByRole('button', { name: 'Kênh bán', exact: true }).click();
@@ -47,8 +65,9 @@ test('mobile bottom navigation and More menu reach every area', async ({ page },
   await expectNoHorizontalOverflow(page);
 });
 
-test('shows explicit empty and error mock states', async ({ page }) => {
-  await page.goto('/inventory?demo=empty');
+test('shows explicit API not-found and mock error states', async ({ page }) => {
+  await page.goto('/inventory');
+  await submitInventoryLookup(page, 'UNKNOWN', 404);
   await expect(page.getByText('Không tìm thấy SKU', { exact: true })).toBeVisible();
   await page.goto('/orders?demo=error');
   await expect(page.getByText('Không thể tải dữ liệu', { exact: true })).toBeVisible();
@@ -56,6 +75,6 @@ test('shows explicit empty and error mock states', async ({ page }) => {
 
 test('keeps inventory cards within the viewport', async ({ page }) => {
   await page.goto('/inventory');
-  await expect(page.getByTestId('inventory-JACKET-URBAN-BLK-M')).toContainText('available_to_sell');
+  await expectSeededInventory(page);
   await expectNoHorizontalOverflow(page);
 });
