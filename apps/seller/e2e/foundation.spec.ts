@@ -14,7 +14,9 @@ test('foundation shows actual API and database state, not fake inventory', async
   await page.goto('/');
   await expect(page.getByRole('heading', { name: 'Không gian bán hàng', exact: true })).toBeVisible({ timeout: 10_000 });
   await expect(page.getByRole('heading', { name: 'Backend và database đã kết nối' })).toBeVisible();
-  await expect(page.getByText('Không hiển thị dữ liệu kết nối giả', { exact: true })).toBeVisible();
+  await expect(page.getByText('test', { exact: true })).toBeVisible();
+  await expect(page.getByText(/^Kiểm tra lúc /)).toBeVisible();
+  await expect(page.getByText('Không hiển thị dữ liệu kết nối giả', { exact: true })).toHaveCount(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await page.getByRole('button', { name: 'Kiểm tra lại' }).click();
   await expect(page.getByRole('heading', { name: 'Backend và database đã kết nối' })).toBeVisible();
