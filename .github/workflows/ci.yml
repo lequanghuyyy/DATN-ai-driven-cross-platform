@@ -98,6 +98,9 @@ jobs:
         run: |
           set -euo pipefail
           cd apps/seller
+          npm run validate:contracts
+          npm run api:check
+          npm run check:secrets
           npm test | tee ../../evidence/frontend-tests.txt
           npm run build | tee ../../evidence/frontend-build.txt
       - name: Verify Capacitor mobile packaging and native prerequisites

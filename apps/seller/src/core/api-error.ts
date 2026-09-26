@@ -42,9 +42,12 @@ export function presentApiError(error: unknown): ErrorPresentation {
   }
   const presentations: Record<string, Omit<ErrorPresentation, 'requestId'>> = {
     VALIDATION_ERROR: { title: 'Dữ liệu chưa hợp lệ', detail: 'Kiểm tra lại các trường đã nhập rồi thử lại.' },
+    INVALID_SKU: { title: 'SKU chưa hợp lệ', detail: 'Dùng canonical SKU gồm chữ hoa, số, chấm, gạch nối hoặc gạch dưới.' },
     SKU_NOT_FOUND: { title: 'Không tìm thấy SKU', detail: 'SKU không tồn tại. Kiểm tra lại mã rồi thử lại.' },
     ORDER_NOT_FOUND: { title: 'Không tìm thấy đơn hàng', detail: 'Đơn hàng không tồn tại hoặc không còn khả dụng.' },
     INSUFFICIENT_STOCK: { title: 'Không đủ tồn kho', detail: 'Backend từ chối thao tác vì tồn khả dụng không đủ. Hãy đọc lại snapshot.' },
+    INVENTORY_UNAVAILABLE: { title: 'Kho tạm thời không khả dụng', detail: 'Backend chưa thể đọc tồn kho. Hãy thử lại sau.' },
+    INVENTORY_INCONSISTENT: { title: 'Tồn kho cần đối soát', detail: 'Backend phát hiện dữ liệu tồn không nhất quán; không hiển thị số lượng thay thế.' },
     INTERNAL_ERROR: { title: 'Máy chủ gặp sự cố', detail: 'Thử lại sau. Nếu lỗi tiếp diễn, gửi request ID cho bộ phận hỗ trợ.' },
   };
   const presentation = presentations[error.code] ?? { title: 'Không thể tải dữ liệu', detail: 'API trả về lỗi chưa được hỗ trợ.' };

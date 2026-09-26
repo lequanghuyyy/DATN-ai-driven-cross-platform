@@ -34,7 +34,7 @@ export function App() {
   if (route.name === 'dashboard') page = <DashboardPage />;
   else if (route.name === 'products') page = <ProductsPage mode={mode} />;
   else if (route.name === 'product-detail' && route.id) page = <ProductDetailPage id={route.id} mode={mode} />;
-  else if (route.name === 'inventory') page = <InventoryPage mode={mode} />;
+  else if (route.name === 'inventory') page = <InventoryPage />;
   else if (route.name === 'orders') page = <OrdersPage mode={mode} />;
   else if (route.name === 'order-detail' && route.id) page = <OrderDetailPage id={route.id} mode={mode} />;
   else if (route.name === 'channels') page = <ChannelsPage mode={mode} />;
