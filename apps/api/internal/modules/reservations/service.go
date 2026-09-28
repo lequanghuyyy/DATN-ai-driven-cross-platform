@@ -258,7 +258,6 @@ func (s *Service) Confirm(ctx context.Context, key string, input ConfirmRequest)
 	})
 }
 
-
 // Release returns held quantity without changing physical on_hand.
 // Cancel has the same balance effect but records a distinct terminal reason/state.
 // Expire is an explicit expiry transition intended for a future sweeper and tests.
