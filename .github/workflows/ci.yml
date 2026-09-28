@@ -52,7 +52,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p evidence
-          (cd apps/api && go mod download && files="$(gofmt -l .)"; printf "Unformatted Go files:\\n%s\\n" "$files"; test -z "$files")
+          (cd apps/api && go mod download && files="$(gofmt -l .)"; if [ -n "$files" ]; then printf "Unformatted Go files:\\n%s\\n" "$files"; gofmt -d $files; exit 1; fi)
           (cd apps/seller && npm ci)
           git diff --exit-code -- apps/api/go.mod apps/api/go.sum apps/seller/package-lock.json
           { go version; node --version; npm --version; docker compose version; } | tee evidence/toolchain.txt
