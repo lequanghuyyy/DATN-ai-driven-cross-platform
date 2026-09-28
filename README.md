@@ -2,7 +2,7 @@
 
 **React + TypeScript + Vite → Capacitor WebView / Go + chi / PostgreSQL + pgx + sqlc + goose.**
 
-Đào Nguyễn Hoàng (52300024) và Lê Quang Huy (52300029). API **0.3.0-reservations**: đọc tồn, giữ hàng và xác nhận bán thật trong PostgreSQL. Cập nhật kiểm thử **26/09/2026**: tranh chấp hai request và rà soát các mốc trước. Chưa phải ứng dụng bán hàng hoàn chỉnh.
+Đào Nguyễn Hoàng (52300024) và Lê Quang Huy (52300029). API **0.4.0-lifecycle**: đọc tồn, giữ/xác nhận, release/cancel và explicit expiry thật trong PostgreSQL. Cập nhật **28/09/2026**: vòng đời terminal và tranh chấp confirm ↔ expire. Chưa phải ứng dụng bán hàng hoàn chỉnh.
 
 Đọc [bàn giao và kiểm tra 21–26/09](docs/audits/2026-09-26-hoang.md), [phương pháp kiểm thử tranh chấp](docs/specs/inventory-concurrency.md). Báo cáo kết quả phải gắn với đúng SHA và Actions run, không suy từ trạng thái của commit cũ.
 
@@ -38,7 +38,7 @@ docker compose down
 
 `down` giữ volume. **Không dùng `down -v` khi có dữ liệu cần giữ.** Đổi mật khẩu `.env` không tự đổi mật khẩu trong DB cũ. Migration 00002 thêm reservation nhưng giữ dữ liệu hiện có; downgrade bị chặn khi còn ACTIVE hold. Không reset/xóa reservation đang giữ chỉ để vượt qua guard. Đọc [hướng dẫn database](apps/api/db/README.md) trước khi thao tác.
 
-## Reserve và confirm
+## Vòng đời reservation
 
 Các lệnh sau bán một đơn vị trong **database demo**, không dùng dữ liệu cửa hàng thật:
 
@@ -67,12 +67,12 @@ Reserve tăng `reserved`, giữ nguyên `on_hand`; confirm giảm cả hai và t
 | Reservation và replay command | SQL migration 00002; transaction cùng balance |
 | Query sqlc/pgx | Mã sinh đã commit, CI sinh lại phải không diff |
 | Seed 4 SKU, GET tồn kho | Dữ liệu thật, không reset số dư, không giả tồn bằng 0 khi lỗi |
-| Reserve/confirm một SKU | API/service PostgreSQL; thiếu tồn, lặp xác nhận, rollback và lazy expiry |
+| Reserve/confirm/release/cancel/expire một SKU | API/service PostgreSQL; terminal state idempotent, TTL theo giờ DB, rollback và tranh chấp confirm ↔ expire |
 | Tranh chấp cuối tồn | Test hai HTTP server/hai PID PostgreSQL, quan sát khóa thật, buffer và chèn lỗi giữa request cạnh tranh |
 | Replay tối thiểu | Same key/same input trả response gốc; khác input 409; single-shop scope |
 | React/Capacitor | Giữ frontend dùng chung và skeleton của Huy; kiểm native riêng |
 | Đăng ký sandbox | Hồ sơ chuẩn bị; vẫn theo Issue #2, chưa có bằng chứng quyền đã được cấp |
-| Release/cancel, worker expiry, nhiều SKU, sổ biến động, đơn/POS | Chưa hoàn thành; tiếp tục đúng Plan |
+| Background expiry worker, nhiều SKU, sổ biến động, đơn/POS | Chưa hoàn thành; explicit expire đã có nhưng worker quét nền thuộc mốc sau |
 | Login/role, marketplace adapter, outbox/SSE/AI | Chưa triển khai |
 
 `inventory_ready=false` vẫn đúng: chưa nghiệm thu toàn bộ Core. `inventory_read_available` và `inventory_write_available` chỉ mô tả route được bật. Write routes bị tắt ở APP_ENV=production cho đến khi có auth. Health chỉ kiểm kết nối DB, không chứng minh toàn bộ bất biến hoặc đồng bộ đa kênh.
@@ -82,9 +82,9 @@ Reserve tăng `reserved`, giữ nguyên `on_hand`; confirm giảm cả hai và t
 - `GET /health/live`, `GET /health/ready`.
 - `GET /api/v1/system`, `GET /api/v1/openapi.json`.
 - `GET /api/v1/inventory/{sku}`.
-- `POST /api/v1/inventory/reserve`, `POST /api/v1/inventory/sell` (development/test, bắt buộc Idempotency-Key).
+- `POST /api/v1/inventory/reserve`, `sell`, `release`, `cancel`, `expire` (development/test, bắt buộc Idempotency-Key).
 
-OpenAPI runtime mô tả hai API ghi đã có. `docs/contracts/reservations.proposed.openapi.json` chỉ giữ release/cancel chưa triển khai. Lazy expiry khi confirm không thay worker quét hết hạn; hold chưa được xử lý vẫn nằm trong reserved.
+OpenAPI runtime mô tả các API vòng đời đã triển khai. Explicit expiry/lazy expiry không thay worker quét nền; worker vẫn là mốc sau. `inventory_ready=false` cho tới khi Core được nghiệm thu đầy đủ.
 
 ## Cấu trúc source
 

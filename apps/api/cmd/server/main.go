@@ -20,7 +20,7 @@ import (
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/transport"
 )
 
-var version = "0.3.0-reservations"
+var version = "0.4.0-lifecycle"
 
 func main() {
 	probe := flag.Bool("healthcheck", false, "Probe local readiness and exit (for Docker)")
