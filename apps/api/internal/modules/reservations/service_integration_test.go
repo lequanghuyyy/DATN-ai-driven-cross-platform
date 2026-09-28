@@ -321,8 +321,14 @@ func TestDeadlineWhileWaitingForBalanceRollsBack(t *testing.T) {
 func TestCannotDowngradeAwayActiveHolds(t *testing.T) {
 	d, s := fixture(t)
 	reserve(t, s, "key", 1)
+	// 00003 only widens the replay-operation CHECK and may safely roll back
+	// when no lifecycle replay command exists. 00002 owns reservations and must
+	// still refuse to disappear while an ACTIVE hold backs reserved stock.
+	if err := d.Migrate(d.MigrationDir, "down"); err != nil {
+		t.Fatalf("rollback of migration 00003 should be safe here: %v", err)
+	}
 	if err := d.Migrate(d.MigrationDir, "down"); err == nil {
-		t.Fatal("unsafe downgrade accepted")
+		t.Fatal("unsafe downgrade of reservation migration accepted")
 	}
 	assertBalance(t, d, 10, 1, 0, 2)
 	var version int
