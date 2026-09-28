@@ -165,7 +165,6 @@ func (h Handler) perform(w http.ResponseWriter, r *http.Request, confirm bool) {
 func (h Handler) Reserve(w http.ResponseWriter, r *http.Request) { h.perform(w, r, false) }
 func (h Handler) Confirm(w http.ResponseWriter, r *http.Request) { h.perform(w, r, true) }
 
-
 func (h Handler) performLifecycle(w http.ResponseWriter, r *http.Request, operation string) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
