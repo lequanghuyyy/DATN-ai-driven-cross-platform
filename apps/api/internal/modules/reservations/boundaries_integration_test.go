@@ -123,6 +123,11 @@ func TestExpiryClockIsReadAfterWaitingForLock(t *testing.T) {
 
 func TestMigrationUpgradePreservesExistingStock(t *testing.T) {
 	d, _ := fixture(t)
+	// 00003 only widens command-operation validation. Roll it back first, then
+	// rollback 00002 so this test still verifies the reservation migration itself.
+	if err := d.Migrate(d.MigrationDir, "down"); err != nil {
+		t.Fatal(err)
+	}
 	if err := d.Migrate(d.MigrationDir, "down"); err != nil {
 		t.Fatal(err)
 	}

@@ -34,19 +34,20 @@ for (const doc of [live, proposed, sellerProposed]) {
         }));
       }
       if (doc === live) {
-        const deployedWritePaths = new Set(['/api/v1/inventory/reserve', '/api/v1/inventory/sell']);
+        const deployedWritePaths = new Set(['/api/v1/inventory/reserve', '/api/v1/inventory/sell', '/api/v1/inventory/release', '/api/v1/inventory/cancel', '/api/v1/inventory/expire']);
         assert.ok(method === 'get' || (method === 'post' && deployedWritePaths.has(path)), 'undeployed operation leaked into runtime contract');
       }
     }
   }
 }
 assert.ok(live.paths['/api/v1/inventory/{sku}'].get);
-assert.equal(proposed['x-status'], 'proposed-not-deployed');
+assert.equal(proposed['x-status'], 'superseded-by-runtime');
 assert.equal(sellerProposed['x-status'], 'proposed-not-deployed');
 assert.ok(live.paths['/api/v1/inventory/reserve']?.post);
 assert.ok(live.paths['/api/v1/inventory/sell']?.post);
+for (const path of ['/api/v1/inventory/release', '/api/v1/inventory/cancel', '/api/v1/inventory/expire']) assert.ok(live.paths[path]?.post);
 for (const path of ['/api/v1/products', '/api/v1/orders', '/api/v1/channels', '/api/v1/ai/recommendations']) assert.equal(live.paths[path], undefined);
 assert.ok(sellerProposed.paths['/api/v1/products'].get);
 assert.ok(sellerProposed.paths['/api/v1/inventory'].get);
 assert.ok(sellerProposed.components.schemas.Error.properties.error.properties.details);
-console.log('PASS local refs, unique operation IDs, path parameters and deployed/proposed API separation');
+console.log('PASS local refs, unique operation IDs, path parameters and runtime/superseded/proposed API separation');

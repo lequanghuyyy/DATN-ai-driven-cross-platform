@@ -57,6 +57,9 @@ func New(h health.Handler, origins []string, logger *slog.Logger, dependencies .
 		handler := reservations.Handler{Service: deps.Reservations, Timeout: h.Timeout}
 		r.Post("/api/v1/inventory/reserve", handler.Reserve)
 		r.Post("/api/v1/inventory/sell", handler.Confirm)
+		r.Post("/api/v1/inventory/release", handler.Release)
+		r.Post("/api/v1/inventory/cancel", handler.Cancel)
+		r.Post("/api/v1/inventory/expire", handler.Expire)
 	}
 	r.Get("/health/live", h.Live)
 	r.Get("/health/ready", h.Ready)

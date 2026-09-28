@@ -1,6 +1,6 @@
 # Đặc tả vòng đời tồn kho — công việc Hoàng 23/09/2026
 
-Ngày thực hiện/cập nhật: **24/09/2026**. Đây là đặc tả để triển khai tăng dần, không phải tuyên bố mọi thao tác đã có code. Mốc 24/09 chỉ triển khai migration, seed và **GET tồn kho**. POST reserve/confirm thuộc 25/09; giải phóng/hết hạn/chống lặp theo các ngày tiếp theo trong Plan.
+Ngày thực hiện/cập nhật: **28/09/2026**. Tài liệu khởi đầu là đặc tả tăng dần; đến 28/09, GET tồn, reserve/confirm và các chuyển trạng thái release/cancel/explicit-expire đã có code + integration test. Background expiry worker và reservation nhiều SKU vẫn thuộc các mốc sau.
 
 ## 1. Nguồn và các quyết định của nhóm
 
@@ -78,7 +78,7 @@ Ngay cả khi khác khóa, confirm một reservation CONFIRMED trả lại cùng
 
 ## 7. Hợp đồng API và lỗi
 
-[OpenAPI đang triển khai](../../apps/api/internal/transport/openapi.json) chỉ có health/system và GET `/api/v1/inventory/{sku}`. [OpenAPI reservation đề xuất](../contracts/reservations.proposed.openapi.json) có nhãn PROPOSED / NOT DEPLOYED, không được quảng bá như endpoint đang chạy.
+[OpenAPI runtime](../../apps/api/internal/transport/openapi.json) hiện công bố GET tồn và POST `reserve`, `sell`, `release`, `cancel`, `expire`. File hợp đồng đề xuất cũ chỉ còn giá trị lịch sử; runtime OpenAPI và test của đúng commit là nguồn xác nhận endpoint đã triển khai.
 
 | HTTP | Mã | Cách xử lý của client |
 |---|---|---|
@@ -103,6 +103,6 @@ Mốc này chưa có session lock. Khi triển khai phải chốt budget phiên 
 23/09: tài liệu này, ví dụ trước/sau, bảng trạng thái/lỗi và OpenAPI tách deployed/proposed.
 24/09: migration/seed/read hoạt động thật, ràng buộc DB và kiểm thử đọc/rollback.
 25–26/09: service/API reserve/confirm và tranh chấp cuối tồn.
-28–29/09: release/cancel/expire, chống lặp, nhiều SKU.
+28/09: release/cancel/explicit-expire, replay terminal và tranh chấp confirm ↔ expire. 29/09: mở rộng idempotency/multiple-SKU theo Plan.
 
 Không đánh dấu các mốc tương lai là đã hoàn thành chỉ vì đã viết đặc tả.

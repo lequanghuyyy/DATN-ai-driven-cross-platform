@@ -125,6 +125,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/inventory/release": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Release an ACTIVE hold before its database deadline. Returning the same RELEASED reservation again is a no-op. If the deadline has already passed, expiry wins, stock is released once, and the endpoint returns 410. */
+        post: operations["releaseReservation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/inventory/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Cancel an ACTIVE hold before its database deadline. Returning the same CANCELLED reservation again is a no-op. If the deadline has already passed, expiry wins, stock is released once, and the endpoint returns 410. */
+        post: operations["cancelReservation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/inventory/expire": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Explicitly expire an ACTIVE hold only when database time is at or after expires_at. Before the deadline this is 409. Repeating EXPIRED is a no-op. Intended as the transaction primitive for a later sweeper. */
+        post: operations["expireReservation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -477,6 +528,89 @@ export interface operations {
             404: components["responses"]["WriteNotFound"];
             409: components["responses"]["WriteConflict"];
             410: components["responses"]["WriteExpired"];
+            413: components["responses"]["TooLarge"];
+            415: components["responses"]["MediaType"];
+            503: components["responses"]["WriteUnavailable"];
+        };
+    };
+    releaseReservation: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    reservation_id: string;
+                };
+            };
+        };
+        responses: {
+            200: components["responses"]["WriteSuccess"];
+            400: components["responses"]["WriteBadRequest"];
+            404: components["responses"]["WriteNotFound"];
+            409: components["responses"]["WriteConflict"];
+            410: components["responses"]["WriteExpired"];
+            413: components["responses"]["TooLarge"];
+            415: components["responses"]["MediaType"];
+            503: components["responses"]["WriteUnavailable"];
+        };
+    };
+    cancelReservation: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    reservation_id: string;
+                };
+            };
+        };
+        responses: {
+            200: components["responses"]["WriteSuccess"];
+            400: components["responses"]["WriteBadRequest"];
+            404: components["responses"]["WriteNotFound"];
+            409: components["responses"]["WriteConflict"];
+            410: components["responses"]["WriteExpired"];
+            413: components["responses"]["TooLarge"];
+            415: components["responses"]["MediaType"];
+            503: components["responses"]["WriteUnavailable"];
+        };
+    };
+    expireReservation: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    reservation_id: string;
+                };
+            };
+        };
+        responses: {
+            200: components["responses"]["WriteSuccess"];
+            400: components["responses"]["WriteBadRequest"];
+            404: components["responses"]["WriteNotFound"];
+            409: components["responses"]["WriteConflict"];
             413: components["responses"]["TooLarge"];
             415: components["responses"]["MediaType"];
             503: components["responses"]["WriteUnavailable"];

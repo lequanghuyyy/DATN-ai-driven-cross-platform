@@ -1,4 +1,4 @@
-// Package reservations owns single-SKU reserve/confirm use cases, not order or AI policy logic.
+// Package reservations owns the single-SKU reservation lifecycle, not order or AI policy logic.
 package reservations
 
 import (
@@ -42,6 +42,10 @@ type ConfirmRequest struct {
 	ReservationID string `json:"reservation_id"`
 }
 
+type LifecycleRequest struct {
+	ReservationID string `json:"reservation_id"`
+}
+
 type Reservation struct {
 	ID          string     `json:"id"`
 	VariantID   string     `json:"variant_id"`
@@ -70,6 +74,14 @@ func (r ReserveRequest) normalized() (ReserveRequest, error) {
 	}
 	r.OrderID = strings.ToLower(r.OrderID)
 	r.TTLSeconds = &ttl
+	return r, nil
+}
+
+func (r LifecycleRequest) normalized() (LifecycleRequest, error) {
+	if !validUUID(r.ReservationID) {
+		return r, ErrValidation
+	}
+	r.ReservationID = strings.ToLower(r.ReservationID)
 	return r, nil
 }
 

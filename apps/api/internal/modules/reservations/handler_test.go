@@ -32,6 +32,15 @@ func (s *commandStub) Reserve(ctx context.Context, _ string, _ ReserveRequest) (
 func (s *commandStub) Confirm(ctx context.Context, k string, _ ConfirmRequest) (Reservation, error) {
 	return s.Reserve(ctx, k, ReserveRequest{})
 }
+func (s *commandStub) Release(ctx context.Context, k string, _ LifecycleRequest) (Reservation, error) {
+	return s.Reserve(ctx, k, ReserveRequest{})
+}
+func (s *commandStub) Cancel(ctx context.Context, k string, _ LifecycleRequest) (Reservation, error) {
+	return s.Reserve(ctx, k, ReserveRequest{})
+}
+func (s *commandStub) Expire(ctx context.Context, k string, _ LifecycleRequest) (Reservation, error) {
+	return s.Reserve(ctx, k, ReserveRequest{})
+}
 
 func TestCommandBodyValidation(t *testing.T) {
 	valid := `{"sku":"A","order_id":"30000000-0000-4000-8000-000000000001","quantity":1}`

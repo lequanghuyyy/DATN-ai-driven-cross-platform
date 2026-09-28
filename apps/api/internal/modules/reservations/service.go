@@ -24,7 +24,7 @@ type outcome struct {
 	expired     bool
 }
 
-func (s *Service) execute(ctx context.Context, operation, key, hash string, action func(*dbgen.Queries) (outcome, error)) (Reservation, error) {
+func (s *Service) execute(ctx context.Context, operation, key, hash string, action func(pgx.Tx, *dbgen.Queries) (outcome, error)) (Reservation, error) {
 	if s == nil || s.pool == nil {
 		return Reservation{}, ErrUnavailable
 	}
@@ -62,7 +62,7 @@ func (s *Service) execute(ctx context.Context, operation, key, hash string, acti
 		}
 		result.expired = saved.HttpStatus == 410
 	} else {
-		result, err = action(q)
+		result, err = action(tx, q)
 		if err != nil {
 			return Reservation{}, err
 		}
@@ -129,7 +129,7 @@ func (s *Service) Reserve(ctx context.Context, key string, input ReserveRequest)
 	if err != nil {
 		return Reservation{}, err
 	}
-	return s.execute(ctx, "reserve", key, hash, func(q *dbgen.Queries) (outcome, error) {
+	return s.execute(ctx, "reserve", key, hash, func(_ pgx.Tx, q *dbgen.Queries) (outcome, error) {
 		variant, err := q.LookupReservableVariant(ctx, input.SKU)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return outcome{}, inventory.ErrNotFound
@@ -179,7 +179,7 @@ func (s *Service) Confirm(ctx context.Context, key string, input ConfirmRequest)
 	if err != nil {
 		return Reservation{}, err
 	}
-	return s.execute(ctx, "sell", key, hash, func(q *dbgen.Queries) (outcome, error) {
+	return s.execute(ctx, "sell", key, hash, func(_ pgx.Tx, q *dbgen.Queries) (outcome, error) {
 		// Identity lookup is non-locking. Variant/quantity are immutable in this API.
 		// Every state transition must lock balance BEFORE locking the reservation row.
 		variantID, err := q.ReservationVariantID(ctx, input.ReservationID)
@@ -255,5 +255,139 @@ func (s *Service) Confirm(ctx context.Context, key string, input ConfirmRequest)
 		}
 		// Lazy expiry MUST COMMIT release + EXPIRED before reporting HTTP 410.
 		return outcome{reservation: r, expired: expired}, nil
+	})
+}
+
+// Release returns held quantity without changing physical on_hand.
+// Cancel has the same balance effect but records a distinct terminal reason/state.
+// Expire is an explicit expiry transition intended for a future sweeper and tests.
+// All three use the same balance -> reservation lock order as Confirm.
+func (s *Service) Release(ctx context.Context, key string, input LifecycleRequest) (Reservation, error) {
+	return s.transition(ctx, "release", "RELEASED", key, input)
+}
+
+func (s *Service) Cancel(ctx context.Context, key string, input LifecycleRequest) (Reservation, error) {
+	return s.transition(ctx, "cancel", "CANCELLED", key, input)
+}
+
+func (s *Service) Expire(ctx context.Context, key string, input LifecycleRequest) (Reservation, error) {
+	return s.transition(ctx, "expire", "EXPIRED", key, input)
+}
+
+func markLifecycleState(ctx context.Context, tx pgx.Tx, reservationID, status string, decidedAt time.Time) ([]byte, error) {
+	const statement = `
+UPDATE reservations
+SET status = $1::text, updated_at = $2::timestamptz
+WHERE id = $3::text::uuid
+  AND status = 'ACTIVE'
+  AND (
+    ($1::text = 'EXPIRED' AND expires_at <= $2::timestamptz)
+    OR ($1::text IN ('RELEASED','CANCELLED') AND expires_at > $2::timestamptz)
+  )
+RETURNING to_jsonb(reservations)::jsonb`
+	var raw []byte
+	err := tx.QueryRow(ctx, statement, status, decidedAt, reservationID).Scan(&raw)
+	return raw, err
+}
+
+func (s *Service) transition(ctx context.Context, operation, target, key string, input LifecycleRequest) (Reservation, error) {
+	if !keyPattern.MatchString(key) {
+		return Reservation{}, ErrValidation
+	}
+	input, err := input.normalized()
+	if err != nil {
+		return Reservation{}, err
+	}
+	hash, err := fingerprint(input)
+	if err != nil {
+		return Reservation{}, err
+	}
+	return s.execute(ctx, operation, key, hash, func(tx pgx.Tx, q *dbgen.Queries) (outcome, error) {
+		variantID, err := q.ReservationVariantID(ctx, input.ReservationID)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return outcome{}, ErrNotFound
+		}
+		if err != nil {
+			return outcome{}, err
+		}
+		b, err := lockBalance(ctx, q, variantID)
+		if err != nil {
+			return outcome{}, err
+		}
+		raw, err := q.LockReservation(ctx, input.ReservationID)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return outcome{}, ErrNotFound
+		}
+		if err != nil {
+			return outcome{}, err
+		}
+		r, err := decodeReservation(raw)
+		if err != nil {
+			return outcome{}, err
+		}
+		if r.VariantID != variantID {
+			return outcome{}, inventory.ErrInconsistent
+		}
+
+		switch r.Status {
+		case target:
+			// Same terminal action with another idempotency key is still a no-op success.
+			return outcome{reservation: r}, nil
+		case "EXPIRED":
+			if target == "EXPIRED" {
+				return outcome{reservation: r}, nil
+			}
+			return outcome{reservation: r, expired: true}, nil
+		case "ACTIVE":
+		default:
+			return outcome{}, ErrStateConflict
+		}
+
+		clock, err := q.ReservationClock(ctx)
+		if err != nil {
+			return outcome{}, err
+		}
+		if !clock.Valid {
+			return outcome{}, inventory.ErrInconsistent
+		}
+		due := !clock.Time.Before(r.ExpiresAt)
+		if target == "EXPIRED" && !due {
+			return outcome{}, ErrStateConflict
+		}
+		finalStatus := target
+		reportExpired := false
+		if target != "EXPIRED" && due {
+			// TTL wins at the deadline even when a release/cancel request was already waiting.
+			finalStatus = "EXPIRED"
+			reportExpired = true
+		}
+		if b.Reserved < int64(r.Quantity) {
+			return outcome{}, inventory.ErrInconsistent
+		}
+		changed, err := q.ReleaseExpiredQuantity(ctx, dbgen.ReleaseExpiredQuantityParams{
+			VariantID: variantID,
+			Quantity:  r.Quantity,
+		})
+		if err != nil {
+			return outcome{}, err
+		}
+		if changed != 1 {
+			return outcome{}, inventory.ErrInconsistent
+		}
+		raw, err = markLifecycleState(ctx, tx, r.ID, finalStatus, clock.Time)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return outcome{}, inventory.ErrInconsistent
+		}
+		if err != nil {
+			return outcome{}, err
+		}
+		r, err = decodeReservation(raw)
+		if err != nil {
+			return outcome{}, err
+		}
+		if _, err := lockBalance(ctx, q, variantID); err != nil {
+			return outcome{}, err
+		}
+		return outcome{reservation: r, expired: reportExpired}, nil
 	})
 }
