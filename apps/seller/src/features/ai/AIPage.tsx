@@ -1,7 +1,8 @@
 import { getRecommendations, type DemoMode } from '../../mocks/mock-api';
 import { href, navigate } from '../../app/routes';
-import { MockDataNotice } from '../shared/MockDataNotice';
-import { EmptyState, ErrorState, LoadingState, PageHeader } from '../shared/ScreenState';
+import { MockDataNotice } from '../../components/common/MockDataNotice';
+import { EmptyState, ErrorState, LoadingState } from '../../components/common/ScreenState';
+import { PageHeader } from '../../components/common/PageHeader';
 import { useMockData } from '../shared/useMockData';
 
 export function AIPage({ mode }: { mode: DemoMode }) {

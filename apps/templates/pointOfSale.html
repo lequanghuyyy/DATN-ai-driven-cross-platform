@@ -1,0 +1,654 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta content="width=device-width, initial-scale=1.0" name="viewport"><meta content="web_dashboard" name="shell-type"><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=Manrope:wght@600;700;800&amp;display=swap" rel="stylesheet"><link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"><style>@layer base{html,body{margin:0;padding:0;}body{overscroll-behavior:none;}main>:first-child{margin-top:0!important;}main>:last-child{margin-bottom:0!important;}}::-webkit-scrollbar{display:none;}</style><script src="https://cdn.tailwindcss.com"></script><script id="tailwind-config">tailwind.config = { darkMode: "class", theme: { extend: { "colors": { "slate-button": "#444444", "badge-progress-bg": "#d1fae5", "on-tertiary-fixed": "#3a0a00", "secondary-fixed": "#eae1d7", "apricot": "#f8ad40", "on-primary-container": "#898888", "traffic-minimize": "#febc20", "on-secondary-container": "#69645c", "on-surface": "#1a1c1c", "badge-neutral-bg": "#dbeafa", "primary-fixed": "#e5e2e1", "on-primary-fixed-variant": "#474746", "outline": "#747878", "on-tertiary-fixed-variant": "#852400", "graphite": "#666666", "on-primary": "#ffffff", "badge-blocked-bg": "#fde68a", "secondary-fixed-dim": "#cdc5bc", "error-container": "#ffdad6", "surface-container-low": "#f4f3f3", "on-secondary-fixed-variant": "#4b463f", "on-surface-variant": "#444748", "surface-container": "#eeeeee", "surface-variant": "#e2e2e2", "secondary-container": "#eae1d7", "on-tertiary-container": "#eb5827", "on-background": "#1a1c1c", "primary-container": "#212121", "background": "#f9f9f9", "traffic-maximize": "#28c840", "on-primary-fixed": "#1b1c1c", "tertiary": "#1d0300", "inverse-on-surface": "#f1f1f1", "cool-white": "#dbeefa", "on-secondary": "#ffffff", "on-error": "#ffffff", "tertiary-fixed-dim": "#ffb59f", "badge-neutral-text": "#1e40af", "tertiary-fixed": "#ffdbd0", "on-error-container": "#93000a", "badge-blocked-text": "#924000", "carbon": "#000000", "primary": "#0a0a0a", "error": "#ba1a1a", "badge-progress-text": "#065f46", "surface-bright": "#f9f9f9", "surface": "#f9f9f9", "inverse-surface": "#2f3131", "primary-fixed-dim": "#c8c6c5", "outline-variant": "#c4c7c7", "surface-tint": "#5f5e5e", "smoke": "#8e8e8e", "tertiary-container": "#440e00", "pure-white": "#ffffff", "surface-container-highest": "#e2e2e2", "surface-container-lowest": "#ffffff", "inverse-primary": "#c8c6c5", "traffic-close": "#ff5f57", "secondary": "#635e56", "surface-dim": "#dadada", "surface-container-high": "#e8e8e8", "on-tertiary": "#ffffff", "on-secondary-fixed": "#1f1b15" }, "borderRadius": { "DEFAULT": "0.25rem", "lg": "0.5rem", "xl": "0.75rem", "full": "9999px" }, "spacing": { "space-sm": "0.5rem", "space-md": "1rem", "margin": "1rem", "space-xs": "0.25rem", "gutter": "1rem", "space-xl": "2.5rem", "margin-desktop": "3rem", "gutter-desktop": "1.5rem", "space-lg": "1.5rem", "margin-tablet": "2rem" }, "fontFamily": { "headline-sm": ["Inter"], "body-sm-semibold": ["Inter"], "caption": ["Inter"], "display": ["Manrope"], "headline-md-mobile": ["Manrope"], "display-mobile": ["Manrope"], "headline-lg": ["Manrope"], "headline-md": ["Manrope"], "body-lg": ["Inter"], "body-sm": ["Inter"], "subheading": ["Inter"], "headline-lg-mobile": ["Manrope"] }, "fontSize": { "headline-sm": ["22px", { "lineHeight": "30px", "letterSpacing": "-0.01em", "fontWeight": "600" }], "body-sm-semibold": ["14px", { "lineHeight": "22px", "letterSpacing": "0em", "fontWeight": "600" }], "caption": ["10px", { "lineHeight": "12px", "letterSpacing": "0.01em", "fontWeight": "600" }], "display": ["72px", { "lineHeight": "72px", "letterSpacing": "-0.045em", "fontWeight": "800" }], "headline-md-mobile": ["26px", { "lineHeight": "32px", "letterSpacing": "-0.02em", "fontWeight": "700" }], "display-mobile": ["40px", { "lineHeight": "44px", "letterSpacing": "-0.035em", "fontWeight": "800" }], "headline-lg": ["52px", { "lineHeight": "58px", "letterSpacing": "-0.035em", "fontWeight": "700" }], "headline-md": ["38px", { "lineHeight": "42px", "letterSpacing": "-0.025em", "fontWeight": "700" }], "body-lg": ["16px", { "lineHeight": "24px", "letterSpacing": "0em", "fontWeight": "400" }], "body-sm": ["14px", { "lineHeight": "22px", "letterSpacing": "0em", "fontWeight": "400" }], "subheading": ["20px", { "lineHeight": "28px", "letterSpacing": "-0.01em", "fontWeight": "600" }], "headline-lg-mobile": ["32px", { "lineHeight": "38px", "letterSpacing": "-0.025em", "fontWeight": "700" }] } } } };</script></head><body class="bg-surface font-body-sm text-body-sm text-on-surface antialiased"><aside class="fixed left-0 top-0 h-screen w-[260px] bg-pure-white border-r border-surface-container-highest z-50 flex flex-col justify-between"><div class="flex flex-col flex-1 overflow-y-auto"><div class="h-16 px-space-lg flex items-center gap-space-sm border-b border-surface-container-highest shrink-0"><div class="w-8 h-8 rounded-lg bg-primary-container flex items-center justify-center"><span class="material-symbols-outlined text-pure-white text-[18px]">sync_alt</span></div><div class="flex flex-col"><span class="font-display text-subheading font-bold tracking-tight text-primary leading-none">OMNISYNC</span><span class="font-caption text-caption uppercase tracking-wider text-graphite mt-0.5">Commerce Hub</span></div></div><div class="px-space-md py-space-sm"><nav class="flex flex-col gap-1" data-active-classes="bg-primary-container text-pure-white font-body-sm-semibold rounded-lg shadow-sm"><a class="flex items-center px-3 py-2 rounded-lg text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface transition-all font-body-sm text-body-sm gap-2.5" data-path="overview" href="#"><svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7"></rect><rect x="14" y="3" width="7" height="7"></rect><rect x="14" y="14" width="7" height="7"></rect><rect x="3" y="14" width="7" height="7"></rect></svg><span class="">Overview</span></a><a class="flex items-center px-3 py-2 rounded-lg text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface transition-all font-body-sm text-body-sm gap-2.5" data-path="products" href="#"><svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"></path><polyline points="3.27 6.96 12 12.01 20.73 6.96"></polyline><line x1="12" y1="22.08" x2="12" y2="12"></line></svg><span class="">Products</span></a><a class="flex items-center px-3 py-2 rounded-lg text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface transition-all font-body-sm text-body-sm gap-2.5" data-path="inventory" href="#"><svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="5" rx="1"></rect><path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8"></path><path d="M10 12h4"></path></svg><span class="">Inventory</span></a><a class="flex items-center pl-7 pr-3 py-1.5 rounded-lg text-graphite hover:bg-surface-container-low hover:text-on-surface transition-all font-body-sm text-body-sm gap-2" data-path="inventory-detail" href="#"><span class="w-1.5 h-1.5 rounded-full bg-graphite shrink-0"></span><span class="">Inventory Detail</span></a><a class="flex items-center px-3 py-2 rounded-lg text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface transition-all font-body-sm text-body-sm gap-2.5" data-path="orders" href="#"><svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"></path><line x1="3" y1="6" x2="21" y2="6"></line><path d="M16 10a4 4 0 0 1-8 0"></path></svg><span class="">Orders</span></a><a aria-current="page" class="flex items-center px-3 py-2 transition-all bg-primary-container text-pure-white font-body-sm-semibold rounded-lg shadow-sm gap-2.5" data-path="pos" href="#"><svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="2"></rect><line x1="2" y1="10" x2="22" y2="10"></line><line x1="7" y1="15" x2="7.01" y2="15"></line><line x1="11" y1="15" x2="13" y2="15"></line></svg><span class="">POS</span></a><a class="flex items-center px-3 py-2 rounded-lg text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface transition-all font-body-sm text-body-sm gap-2.5" data-path="sales-channels" href="#"><svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path><polyline points="9 22 9 12 15 12 15 22"></polyline></svg><span class="">Sales Channels</span></a><a class="flex items-center px-3 py-2 rounded-lg text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface transition-all font-body-sm text-body-sm gap-2.5" data-path="sync-center" href="#"><svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"></polyline><polyline points="1 20 1 14 7 14"></polyline><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path></svg><span class="">Sync Center</span></a><a class="flex items-center px-3 py-2 rounded-lg text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface transition-all font-body-sm text-body-sm gap-2.5" data-path="ai-automation" href="#"><svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83"></path></svg><span class="">AI &amp; Automation</span></a><a class="flex items-center px-3 py-2 rounded-lg text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface transition-all font-body-sm text-body-sm gap-2.5" data-path="reports" href="#"><svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"></line><line x1="12" y1="20" x2="12" y2="4"></line><line x1="6" y1="20" x2="6" y2="14"></line></svg><span class="">Reports</span></a><a class="flex items-center px-3 py-2 rounded-lg text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface transition-all font-body-sm text-body-sm gap-2.5" data-path="settings" href="#"><svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg><span class="">Settings</span></a></nav></div></div><div class="p-space-md border-t border-surface-container-highest bg-surface-container-lowest flex flex-col gap-space-sm shrink-0"><div class="flex items-center justify-between p-2 rounded-lg bg-surface-container-low"><div class="flex flex-col min-w-0 pr-1"><span class="font-body-sm-semibold text-body-sm-semibold text-on-surface truncate">Apex Store Ltd</span><span class="font-caption text-caption text-graphite truncate">Omnichannel Multi-Node</span></div><span class="material-symbols-outlined text-graphite text-[18px] shrink-0">unfold_more</span></div><div class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-badge-progress-bg text-badge-progress-text"><span class="w-2 h-2 rounded-full bg-traffic-maximize shrink-0 animate-pulse"></span><span class="font-caption text-caption font-semibold tracking-wide truncate">All Systems Synced</span></div></div></aside><div class="pl-[260px]"><header class="fixed top-0 left-[260px] right-0 h-16 bg-pure-white/95 backdrop-blur-md border-b border-surface-container-highest z-40 px-space-lg flex items-center justify-between shadow-[0_1px_8px_rgba(0,0,0,0.02)] gap-space-md"><div class="flex items-center gap-space-md flex-1 max-w-xl"><div class="relative w-full flex items-center"><span class="material-symbols-outlined text-smoke text-[20px] absolute left-3 pointer-events-none">search</span><input class="w-full h-10 pl-10 pr-9 rounded-lg bg-surface-container-low text-on-surface placeholder:text-smoke font-body-sm text-body-sm border border-surface-container-highest focus:outline-none focus:border-primary-container focus:bg-pure-white transition-all" placeholder="Search products, SKUs, transactions..." type="text"><kbd class="absolute right-3 px-1.5 py-0.5 rounded border border-surface-container-highest bg-pure-white text-[11px] font-caption text-graphite pointer-events-none">/</kbd></div></div><div class="flex items-center gap-space-sm shrink-0"><div class="hidden xl:flex items-center gap-1.5 px-2.5 py-1 rounded-full border border-surface-container-highest bg-surface-container-low text-on-surface-variant"><span class="w-2 h-2 rounded-full bg-traffic-maximize animate-pulse"></span><span class="font-caption text-caption font-medium">Global Sync Active</span></div><div class="hidden md:flex items-center gap-1 px-2.5 py-1 rounded-lg border border-surface-container-highest bg-pure-white text-on-surface text-caption font-caption"><span class="material-symbols-outlined text-[16px] text-graphite">storefront</span><span class="font-medium truncate max-w-[140px]">Flagship Store - District 1</span><span class="material-symbols-outlined text-[14px] text-graphite">expand_more</span></div><div class="hidden md:flex items-center gap-1 px-2.5 py-1 rounded-lg border border-surface-container-highest bg-pure-white text-on-surface text-caption font-caption"><span class="material-symbols-outlined text-[16px] text-graphite">warehouse</span><span class="font-medium truncate max-w-[130px]">Central Hub - WH-01</span><span class="material-symbols-outlined text-[14px] text-graphite">expand_more</span></div><div class="hidden lg:flex items-center gap-1.5 px-2.5 py-1 rounded-full border border-surface-container-highest bg-badge-progress-bg text-badge-progress-text"><span class="w-2 h-2 rounded-full bg-traffic-maximize"></span><span class="font-caption text-caption font-semibold">Backend Live • 24ms</span></div><div class="h-6 w-px bg-surface-container-highest mx-0.5"></div><button class="w-9 h-9 rounded-lg flex items-center justify-center text-on-surface-variant hover:bg-surface-container-low relative transition-colors" type="button"><span class="material-symbols-outlined text-[20px]">notifications</span><span class="absolute top-2 right-2 w-2 h-2 rounded-full bg-on-tertiary-container"></span></button><div class="flex items-center gap-space-sm pl-1"><div class="w-8 h-8 rounded-full bg-primary flex items-center justify-center"><span class="material-symbols-outlined text-on-primary text-[18px]">person</span></div><div class="hidden sm:flex flex-col"><span class="font-body-sm-semibold text-body-sm-semibold text-on-surface leading-tight">Linh Nguyen</span><span class="font-caption text-caption text-graphite leading-none">Shift Lead</span></div></div></div></header><main class="w-full pt-16 bg-surface min-h-screen"><div class="flex flex-col w-full px-space-md md:px-margin-tablet lg:px-margin-desktop py-space-lg gap-space-lg">
+<!-- Top Operational Header Bar -->
+<section class="flex flex-col gap-space-sm bg-pure-white p-space-md md:p-space-lg rounded-xl shadow-sm">
+<div class="flex flex-col lg:flex-row lg:items-center justify-between gap-space-md">
+<div class="flex flex-col gap-1">
+<div class="flex flex-wrap items-center gap-space-sm">
+<h1 class="font-display text-subheading md:text-headline-sm text-primary tracking-tight font-bold">Point of Sale</h1>
+<span class="inline-flex items-center px-2.5 py-0.5 rounded-full font-caption text-caption bg-surface-container-high text-on-surface-variant font-semibold">Store Counter Terminal #02</span>
+<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full font-caption text-caption bg-badge-progress-bg text-badge-progress-text font-semibold">
+<span class="w-1.5 h-1.5 rounded-full bg-traffic-maximize animate-pulse"></span>
+            Online Core Active (Sync Latency 18ms)
+          </span>
+<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded font-caption text-caption bg-surface-container text-graphite">
+<span class="material-symbols-outlined text-[13px]">lock</span>
+            Idempotency Guarded
+          </span>
+</div>
+<p class="font-body-sm text-body-sm text-graphite">
+          Direct in-store sales synchronized with central inventory pool. Available to Sell reflects live allocations.
+        </p>
+</div>
+<div class="flex flex-wrap items-center gap-2">
+<button class="inline-flex items-center gap-1.5 bg-carbon text-on-primary px-3.5 py-2 rounded-lg font-body-sm-semibold text-body-sm-semibold shadow-sm hover:opacity-90 active:scale-[0.99] transition-all" id="btn-new-sale-main" type="button">
+<span class="material-symbols-outlined text-[18px]">add</span>
+          New Sale
+          <kbd class="ml-1 px-1.5 py-0.2 rounded bg-primary-container text-[10px] text-pure-white uppercase font-caption">Ctrl+N</kbd>
+</button>
+<button class="inline-flex items-center gap-1 bg-surface-container-low text-on-surface hover:bg-surface-container px-3 py-2 rounded-lg font-body-sm-semibold text-body-sm transition-all" type="button">
+<span class="material-symbols-outlined text-[18px] text-graphite">receipt_long</span>
+          Shift Summary
+        </button>
+<button class="inline-flex items-center gap-1 bg-surface-container-low text-on-surface hover:bg-surface-container px-3 py-2 rounded-lg font-body-sm-semibold text-body-sm transition-all" type="button">
+<span class="material-symbols-outlined text-[18px] text-graphite">pause_circle</span>
+          Hold Queue
+          <span class="w-4 h-4 rounded-full bg-traffic-minimize text-on-surface font-caption text-caption flex items-center justify-center font-bold">2</span>
+</button>
+</div>
+</div>
+<!-- Metadata strip -->
+<div class="flex flex-wrap items-center gap-y-2 gap-x-6 pt-3 mt-1 bg-surface-container-low px-3 py-2 rounded-lg text-graphite font-caption text-caption">
+<div class="flex items-center gap-1.5">
+<span class="material-symbols-outlined text-[15px] text-primary">storefront</span>
+<span class="">Store: <strong class="text-on-surface font-semibold">Flagship Boutique — D1 (Ho Chi Minh)</strong></span>
+</div>
+<div class="flex items-center gap-1.5">
+<span class="material-symbols-outlined text-[15px] text-primary">warehouse</span>
+<span class="">Source: <strong class="text-on-surface font-semibold">Central Warehouse WH-01</strong></span>
+</div>
+<div class="flex items-center gap-1.5">
+<span class="material-symbols-outlined text-[15px] text-primary">badge</span>
+<span class="">Cashier: <strong class="text-on-surface font-semibold">Linh Nguyen (ID: EMP-8842)</strong></span>
+</div>
+<div class="ml-auto hidden xl:flex items-center gap-1.5 text-graphite">
+<span class="w-2 h-2 rounded-full bg-traffic-maximize"></span>
+<span class="">Formula: <code class="text-primary font-mono font-medium">ATS = On Hand - Reserved - Buffer</code></span>
+</div>
+</div>
+</section>
+<!-- Interactive Simulator Switcher Drawer -->
+<section class="bg-pure-white p-space-md rounded-xl shadow-sm flex flex-col gap-space-sm">
+<div class="flex items-center justify-between flex-wrap gap-2">
+<div class="flex items-center gap-2">
+<span class="material-symbols-outlined text-graphite text-[20px]">science</span>
+<span class="font-body-sm-semibold text-body-sm-semibold text-on-surface">Terminal Event Simulator:</span>
+<span class="font-caption text-caption text-graphite">Simulate real-time omnichannel backend responses &amp; edge cases</span>
+</div>
+<div class="inline-flex rounded-lg bg-surface-container-low p-1 gap-1">
+<button class="sim-tab-btn px-2.5 py-1 rounded font-caption text-caption font-semibold bg-pure-white text-on-surface shadow-xs transition-all" id="sim-btn-normal" type="button">
+          Default Active Sale
+        </button>
+<button class="sim-tab-btn px-2.5 py-1 rounded font-caption text-caption font-semibold text-on-surface-variant hover:text-on-surface transition-all" id="sim-btn-conflict" type="button">
+          Concurrent Conflict Alert
+        </button>
+<button class="sim-tab-btn px-2.5 py-1 rounded font-caption text-caption font-semibold text-on-surface-variant hover:text-on-surface transition-all" id="sim-btn-network" type="button">
+          Network Outage / Lock
+        </button>
+<button class="sim-tab-btn px-2.5 py-1 rounded font-caption text-caption font-semibold text-on-surface-variant hover:text-on-surface transition-all" id="sim-btn-success" type="button">
+          Success Confirmation
+        </button>
+</div>
+</div>
+<!-- Alert Drawer: Concurrency Conflict -->
+<div class="hidden bg-badge-blocked-bg text-badge-blocked-text p-3.5 rounded-lg flex-col md:flex-row md:items-center justify-between gap-3 animate-fadeIn" id="sim-banner-conflict">
+<div class="flex items-start gap-2.5">
+<span class="material-symbols-outlined text-[20px] text-badge-blocked-text shrink-0">warning</span>
+<div class="flex flex-col">
+<span class="font-body-sm-semibold text-body-sm-semibold leading-tight">Central Allocation Changed During Transaction</span>
+<span class="font-caption text-caption leading-relaxed mt-0.5">
+            SKU <strong>SHOE-001-BLK-42</strong> now only has <strong>1 unit available</strong> at WH-01. An online order booked 1 unit 3 seconds ago via Mobile App channel.
+          </span>
+</div>
+</div>
+<div class="flex items-center gap-2 shrink-0">
+<button class="px-2.5 py-1.5 rounded font-caption text-caption font-bold bg-carbon text-pure-white hover:opacity-90" id="btn-fix-conflict" type="button">Auto-Adjust Qty to 1</button>
+<button class="px-2.5 py-1.5 rounded font-caption text-caption bg-surface-container text-on-surface hover:bg-surface-variant" onclick="document.getElementById('sim-banner-conflict').classList.add('hidden')" type="button">Dismiss</button>
+</div>
+</div>
+<!-- Alert Drawer: Network Offline -->
+<div class="hidden bg-error-container text-on-error-container p-3.5 rounded-lg flex-col md:flex-row md:items-center justify-between gap-3 animate-fadeIn" id="sim-banner-network">
+<div class="flex items-start gap-2.5">
+<span class="material-symbols-outlined text-[20px] text-error shrink-0">cloud_off</span>
+<div class="flex flex-col">
+<span class="font-body-sm-semibold text-body-sm-semibold leading-tight">Central Mutex Node Disconnected</span>
+<span class="font-caption text-caption leading-relaxed mt-0.5">
+            Unable to acquire real-time atomic inventory locks. Duplicate submission blocked by Idempotency Key <code class="bg-pure-white px-1.5 py-0.5 rounded text-primary font-mono text-[11px]">#pos_77a9b</code>.
+          </span>
+</div>
+</div>
+<div class="flex items-center gap-2 shrink-0">
+<button class="px-2.5 py-1.5 rounded font-caption text-caption font-bold bg-error text-on-error hover:opacity-90" type="button">Retry Reconnect (24ms)</button>
+<button class="px-2.5 py-1.5 rounded font-caption text-caption bg-pure-white text-on-surface hover:bg-surface-container" onclick="document.getElementById('sim-banner-network').classList.add('hidden')" type="button">Dismiss</button>
+</div>
+</div>
+<!-- Alert Drawer: Sale Success -->
+<div class="hidden bg-badge-progress-bg text-badge-progress-text p-4 rounded-lg flex flex-col md:flex-row md:items-center justify-between gap-4 animate-fadeIn" id="sim-banner-success">
+<div class="flex items-start gap-3">
+<span class="material-symbols-outlined text-[24px] text-badge-progress-text shrink-0">task_alt</span>
+<div class="flex flex-col">
+<div class="flex items-center gap-2">
+<span class="font-body-sm-semibold text-body-sm-semibold text-badge-progress-text">Order POS-2026-00127 Finalized Successfully</span>
+<span class="font-caption text-caption bg-pure-white text-badge-progress-text font-bold px-2 py-0.5 rounded-full shadow-xs">Channel: POS (Cash Counter)</span>
+</div>
+<span class="font-caption text-caption text-badge-progress-text/90 mt-1">
+            Total 3 items processed. Central database decreased on-hand balance and flushed locks in 14ms.
+          </span>
+</div>
+</div>
+<div class="flex items-center gap-2 shrink-0">
+<button class="px-3 py-1.5 rounded bg-pure-white text-on-surface hover:bg-surface-container font-caption text-caption font-semibold flex items-center gap-1 shadow-xs" type="button">
+<span class="material-symbols-outlined text-[16px]">print</span>
+          Thermal Receipt
+        </button>
+<button class="px-3 py-1.5 rounded bg-carbon text-pure-white hover:opacity-90 font-caption text-caption font-semibold" type="button">
+          View in Orders
+        </button>
+</div>
+</div>
+</section>
+<!-- Two Column Main Layout -->
+<div class="grid grid-cols-1 lg:grid-cols-12 gap-space-lg items-start">
+<!-- LEFT COLUMN: Product Catalog (7 cols = ~58-60%) -->
+<div class="lg:col-span-7 flex flex-col gap-space-md">
+<!-- Search, Scanner & Filter Matrix -->
+<div class="bg-pure-white p-space-md rounded-xl shadow-sm flex flex-col gap-space-sm">
+<div class="flex flex-col sm:flex-row items-stretch gap-2">
+<div class="relative flex-1">
+<span class="material-symbols-outlined text-smoke text-[20px] absolute left-3 top-3">search</span>
+<input class="w-full h-11 pl-10 pr-9 rounded-lg bg-surface-container-low text-on-surface font-body-sm text-body-sm focus:outline-none focus:bg-pure-white transition-all shadow-inner" id="product-search-input" placeholder="Search product, SKU, color or size (e.g. SHOE-001, Cream, 42)..." type="text">
+<span class="material-symbols-outlined text-smoke text-[18px] absolute right-3 top-3 cursor-pointer hover:text-on-surface">tune</span>
+</div>
+<button class="h-11 px-3.5 rounded-lg bg-surface-container text-on-surface hover:bg-surface-container-high flex items-center justify-center gap-1.5 font-body-sm-semibold text-body-sm shrink-0 transition-colors" type="button">
+<span class="material-symbols-outlined text-[18px] text-primary">barcode_scanner</span>
+            Scan Barcode
+            <kbd class="px-1.5 py-0.5 rounded bg-pure-white text-[10px] text-graphite font-caption font-bold">F2</kbd>
+</button>
+</div>
+<!-- Category Pills -->
+<div class="flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar pt-1">
+<button class="cat-pill px-3 py-1.5 rounded-full font-caption text-caption font-semibold bg-carbon text-pure-white whitespace-nowrap" type="button">All Items (142)</button>
+<button class="cat-pill px-3 py-1.5 rounded-full font-caption text-caption font-semibold bg-surface-container-low text-on-surface-variant hover:bg-surface-container whitespace-nowrap" type="button">Shoes (58)</button>
+<button class="cat-pill px-3 py-1.5 rounded-full font-caption text-caption font-semibold bg-surface-container-low text-on-surface-variant hover:bg-surface-container whitespace-nowrap" type="button">Bags &amp; Leather (44)</button>
+<button class="cat-pill px-3 py-1.5 rounded-full font-caption text-caption font-semibold bg-surface-container-low text-on-surface-variant hover:bg-surface-container whitespace-nowrap" type="button">Accessories &amp; Care (40)</button>
+</div>
+<!-- Secondary Filters & Status row -->
+<div class="flex flex-wrap items-center justify-between gap-2 pt-2 bg-surface-container-low px-3 py-2 rounded-lg">
+<div class="flex items-center gap-3">
+<div class="flex items-center gap-1 font-caption text-caption text-graphite">
+<span class="">Color:</span>
+<select class="bg-pure-white text-on-surface font-caption text-caption py-0.5 px-2 rounded focus:outline-none">
+<option>All Colors</option>
+<option>Black</option>
+<option>Cream White</option>
+<option>Tan Brown</option>
+<option>Espresso Brown</option>
+<option>Olive Green</option>
+<option>Charcoal</option>
+</select>
+</div>
+<div class="flex items-center gap-1 font-caption text-caption text-graphite">
+<span class="">Size:</span>
+<select class="bg-pure-white text-on-surface font-caption text-caption py-0.5 px-2 rounded focus:outline-none">
+<option>All Sizes</option>
+<option>38</option>
+<option>39</option>
+<option>40</option>
+<option>41</option>
+<option>42</option>
+<option>M</option>
+<option>L</option>
+<option>One Size</option>
+</select>
+</div>
+</div>
+<div class="font-caption text-caption text-graphite flex items-center gap-1.5">
+<span class="w-1.5 h-1.5 rounded-full bg-graphite"></span>
+<span class="">Showing <strong>6 items</strong> in current terminal view</span>
+</div>
+</div>
+</div>
+<!-- High-Density Product Catalog Grid -->
+<div class="grid grid-cols-1 sm:grid-cols-2 gap-space-md">
+<!-- Product 1 -->
+<div class="bg-pure-white p-space-md rounded-xl shadow-sm hover:shadow-md transition-shadow flex flex-col justify-between gap-space-sm group">
+<div class="flex gap-space-sm">
+<div class="w-16 h-16 rounded-lg bg-surface-container shrink-0 overflow-hidden relative">
+<img class="w-full h-full object-cover group-hover:scale-105 transition-transform" data-alt="Close up product photography of modern black running shoes with breathable textured knit mesh against warm studio concrete background, minimal luxury apparel style" src="https://lh3.googleusercontent.com/aida-public/AB6AXuCtKx6qAoWDXtAo9DnHdRCPdF2cm-nEwwmlR6BDBN2lYScsbGhA6ePoMtJ34JPoLKUukUkGV7IZ96sGHBHy_yqzCRJxmXHDXN9wlYbshz9UoqaS66FBS3zZu_kRkknshbyGiU3WJqovwtIdclzKHjWFBwWe8cGZ5Qm5lC3QB6biHoRF8p-i0W6HOdfXXroeS33Y0OZOA09jXHs8KdRGqFu1wNynL6CVaRt587Mm5SsgZ2cEofs_OSApew">
+</div>
+<div class="flex flex-col min-w-0 flex-1">
+<div class="flex items-start justify-between gap-1">
+<h3 class="font-body-sm-semibold text-body-sm-semibold text-primary truncate">AeroGlide Runner 001</h3>
+<span class="inline-flex items-center px-2 py-0.5 rounded-full font-caption text-caption bg-badge-progress-bg text-badge-progress-text font-bold shrink-0">In Stock (8)</span>
+</div>
+<span class="font-caption text-caption text-graphite">Black / Size 42</span>
+<span class="font-caption text-caption font-mono text-smoke">SHOE-001-BLK-42</span>
+<span class="font-display text-body-sm-semibold text-primary font-bold mt-1">1,850,000 ₫</span>
+</div>
+</div>
+<div class="flex items-center justify-between pt-2 bg-surface-container-low px-2.5 py-1.5 rounded-lg text-graphite font-caption text-caption">
+<span class="">On Hand: <strong class="text-on-surface">12</strong></span>
+<span class="">Res: <strong class="text-on-surface">2</strong></span>
+<span class="">Buffer: <strong class="text-on-surface">2</strong></span>
+<span class="text-badge-progress-text font-semibold">ATS: 8</span>
+</div>
+<div class="flex items-center gap-2 pt-1">
+<button class="flex-1 bg-carbon text-on-primary hover:opacity-90 py-2 rounded-lg font-body-sm-semibold text-body-sm-semibold flex items-center justify-center gap-1 active:scale-[0.98] transition-all" id="add-btn-1" type="button">
+<span class="material-symbols-outlined text-[16px]">add_shopping_cart</span>
+              Add to Sale
+            </button>
+<div class="flex items-center rounded-lg bg-surface-container p-0.5">
+<button class="w-7 h-7 flex items-center justify-center font-bold text-on-surface hover:bg-pure-white rounded transition-colors text-caption" type="button">-</button>
+<span class="w-6 text-center font-caption text-caption font-bold">1</span>
+<button class="w-7 h-7 flex items-center justify-center font-bold text-on-surface hover:bg-pure-white rounded transition-colors text-caption" type="button">+</button>
+</div>
+</div>
+</div>
+<!-- Product 2 -->
+<div class="bg-pure-white p-space-md rounded-xl shadow-sm hover:shadow-md transition-shadow flex flex-col justify-between gap-space-sm group">
+<div class="flex gap-space-sm">
+<div class="w-16 h-16 rounded-lg bg-surface-container shrink-0 overflow-hidden relative">
+<img class="w-full h-full object-cover group-hover:scale-105 transition-transform" data-alt="Studio shot of cream off-white high performance running sneaker with soft ivory accents and warm editorial soft lighting on neutral table" src="https://lh3.googleusercontent.com/aida-public/AB6AXuAm_Sipj4IVUNhBcvF6gZYOT5rAUSe3pWRTUVdydptJLMYAr7zILVXepAXJDRv9hqbgHzv4KTXDJs604LQwrj9Sn3SdLsn98MbI2JRFd4SNcuNTo_chFvmnCek1PaSIFoxS21BSTlv-LYGaA8xaNfvrwKljz1qDlTjz_2PzuTiDe5kt8gUqIPwhLJ0RQ8Z_zj9GuluWVHYWS7kxGFfavhxV3vfQ2JKlu_7V-F5_3_DHnBEhS4KTFbfgDA">
+</div>
+<div class="flex flex-col min-w-0 flex-1">
+<div class="flex items-start justify-between gap-1">
+<h3 class="font-body-sm-semibold text-body-sm-semibold text-primary truncate">AeroGlide Runner 001</h3>
+<span class="inline-flex items-center px-2 py-0.5 rounded-full font-caption text-caption bg-badge-blocked-bg text-badge-blocked-text font-bold shrink-0">Low Stock (2)</span>
+</div>
+<span class="font-caption text-caption text-graphite">Cream White / Size 39</span>
+<span class="font-caption text-caption font-mono text-smoke">SHOE-001-CRM-39</span>
+<span class="font-display text-body-sm-semibold text-primary font-bold mt-1">1,850,000 ₫</span>
+</div>
+</div>
+<div class="flex items-center justify-between pt-2 bg-surface-container-low px-2.5 py-1.5 rounded-lg text-graphite font-caption text-caption">
+<span class="">On Hand: <strong class="text-on-surface">5</strong></span>
+<span class="">Res: <strong class="text-on-surface">2</strong></span>
+<span class="">Buffer: <strong class="text-on-surface">1</strong></span>
+<span class="text-badge-blocked-text font-semibold">ATS: 2</span>
+</div>
+<div class="flex items-center gap-2 pt-1">
+<button class="w-full bg-carbon text-on-primary hover:opacity-90 py-2 rounded-lg font-body-sm-semibold text-body-sm-semibold flex items-center justify-center gap-1 active:scale-[0.98] transition-all" id="add-btn-2" type="button">
+<span class="material-symbols-outlined text-[16px]">add_shopping_cart</span>
+              Add to Sale
+            </button>
+</div>
+</div>
+<!-- Product 3 -->
+<div class="bg-pure-white p-space-md rounded-xl shadow-sm hover:shadow-md transition-shadow flex flex-col justify-between gap-space-sm group">
+<div class="flex gap-space-sm">
+<div class="w-16 h-16 rounded-lg bg-surface-container shrink-0 overflow-hidden relative">
+<img class="w-full h-full object-cover group-hover:scale-105 transition-transform" data-alt="Artisanal tan brown full-grain leather tote bag with brass hardware and refined stitched handles on a warm light oak surface in a high-end boutique" src="https://lh3.googleusercontent.com/aida-public/AB6AXuBmyZUEfwbJvzGuB1FguOAbpaIFvaCq3AwnBikb7Ez-r-LQcFv1K0G3acGNOvpJ81s634YFbh2YPT-8QaTGDm5xAhEIrN6NXcwO_0QKo_0IuTSFOTQIrnRfZ836_WiEO4zb_-Bj6VM8sGTART0zRdFqVPfCuivXqNIgYSyUNCGvqv-s6PknFpCGZXXm4AgBctoMETmLTxGBTmaUVdT0LGUsMyYy2wyFujUqBj3tUa2OW_LUFEKSA_nGhQ">
+</div>
+<div class="flex flex-col min-w-0 flex-1">
+<div class="flex items-start justify-between gap-1">
+<h3 class="font-body-sm-semibold text-body-sm-semibold text-primary truncate">Minimalist Leather Tote</h3>
+<span class="inline-flex items-center px-2 py-0.5 rounded-full font-caption text-caption bg-badge-progress-bg text-badge-progress-text font-bold shrink-0">In Stock (10)</span>
+</div>
+<span class="font-caption text-caption text-graphite">Tan Brown / One Size</span>
+<span class="font-caption text-caption font-mono text-smoke">BAG-TOT-TAN-01</span>
+<span class="font-display text-body-sm-semibold text-primary font-bold mt-1">2,450,000 ₫</span>
+</div>
+</div>
+<div class="flex items-center justify-between pt-2 bg-surface-container-low px-2.5 py-1.5 rounded-lg text-graphite font-caption text-caption">
+<span class="">On Hand: <strong class="text-on-surface">15</strong></span>
+<span class="">Res: <strong class="text-on-surface">3</strong></span>
+<span class="">Buffer: <strong class="text-on-surface">2</strong></span>
+<span class="text-badge-progress-text font-semibold">ATS: 10</span>
+</div>
+<div class="flex items-center gap-2 pt-1">
+<button class="w-full bg-carbon text-on-primary hover:opacity-90 py-2 rounded-lg font-body-sm-semibold text-body-sm-semibold flex items-center justify-center gap-1 active:scale-[0.98] transition-all" id="add-btn-3" type="button">
+<span class="material-symbols-outlined text-[16px]">add_shopping_cart</span>
+              Add to Sale
+            </button>
+</div>
+</div>
+<!-- Product 4: Out of Stock with detailed ATS calculation -->
+<div class="bg-pure-white p-space-md rounded-xl shadow-sm opacity-75 flex flex-col justify-between gap-space-sm relative">
+<div class="flex gap-space-sm">
+<div class="w-16 h-16 rounded-lg bg-surface-container shrink-0 overflow-hidden relative grayscale">
+<img class="w-full h-full object-cover" data-alt="Classic handcrafted espresso brown leather oxford derbies dress shoes on neutral textured stone slab, luxury gentleman footwear editorial" src="https://lh3.googleusercontent.com/aida-public/AB6AXuD7-LyJmcSORxYSlfvBRbRyx-MPWahUHLtnIdyx-pmm1mvxlAlmOKnv16-pICbBpv0y0F3qKuUfxml1lmXJHbp6BTUTUMNeSQ8Gdrm-Ecl5U7BrJfv0ThraaqGQdSjnN0kT6tPW0IdhPXaY7YB9SA7eQBIHblT7mXXDsumjKl48K-E61CjNGlDluh1nLSaI6c-2lCbQQa7mZ9ulGQdarA0BBKTYHOuxt6tf4xh9l4K2mMmFEmkMXOavmQ">
+</div>
+<div class="flex flex-col min-w-0 flex-1">
+<div class="flex items-start justify-between gap-1">
+<h3 class="font-body-sm-semibold text-body-sm-semibold text-graphite truncate">Nordic Oxford Derbies</h3>
+<span class="inline-flex items-center px-2 py-0.5 rounded-full font-caption text-caption bg-surface-container-high text-graphite font-bold shrink-0">Out of Stock (0)</span>
+</div>
+<span class="font-caption text-caption text-smoke">Espresso Brown / Size 41</span>
+<span class="font-caption text-caption font-mono text-smoke">SHOE-OXF-BRN-41</span>
+<span class="font-display text-body-sm-semibold text-graphite font-bold mt-1">2,200,000 ₫</span>
+</div>
+</div>
+<div class="flex items-center justify-between pt-2 bg-surface-container-low px-2.5 py-1.5 rounded-lg text-graphite font-caption text-caption">
+<span class="">On Hand: 3</span>
+<span class="">Res: 2</span>
+<span class="">Buffer: 1</span>
+<span class="text-error font-bold">ATS: 0</span>
+</div>
+<div class="pt-1">
+<button class="w-full bg-surface-container text-smoke py-2 rounded-lg font-body-sm-semibold text-body-sm flex items-center justify-center gap-1 cursor-not-allowed" disabled="" type="button">
+<span class="material-symbols-outlined text-[16px]">block</span>
+              Sold Out (Central Pool Zero)
+            </button>
+</div>
+</div>
+<!-- Product 5 -->
+<div class="bg-pure-white p-space-md rounded-xl shadow-sm hover:shadow-md transition-shadow flex flex-col justify-between gap-space-sm group">
+<div class="flex gap-space-sm">
+<div class="w-16 h-16 rounded-lg bg-surface-container shrink-0 overflow-hidden relative">
+<img class="w-full h-full object-cover group-hover:scale-105 transition-transform" data-alt="Rugged military-inspired olive green canvas utility crossbody bag with matte black alloy buckles resting against an architectural backdrop" src="https://lh3.googleusercontent.com/aida-public/AB6AXuD0QO_wxcdr9FBXGiLbtgWtZMBTBYfbN6wWg4SNmCdT6TTB5SpnQ2ONjRgXf29fNGGGI9rF0AR4b4EnpatepXlYuaDy7AD4XF3rhsiJnDEmy2VKBwl0808QKqAn-FkVIygBNGLXoa2bABT45-y18qcxYjAhOPBsoAsg7iW9pd9MgJ1LlCYO0zBY4dRXFnRa1gmwq0pcNmswLhIxx-NhavkqIhI-xPI09wKPpjg_l2A6nQCAOe-IXOdROw">
+</div>
+<div class="flex flex-col min-w-0 flex-1">
+<div class="flex items-start justify-between gap-1">
+<h3 class="font-body-sm-semibold text-body-sm-semibold text-primary truncate">Canvas Utility Crossbody</h3>
+<span class="inline-flex items-center px-2 py-0.5 rounded-full font-caption text-caption bg-badge-progress-bg text-badge-progress-text font-bold shrink-0">In Stock (7)</span>
+</div>
+<span class="font-caption text-caption text-graphite">Olive Green / Medium</span>
+<span class="font-caption text-caption font-mono text-smoke">BAG-CRB-OLV-M</span>
+<span class="font-display text-body-sm-semibold text-primary font-bold mt-1">1,150,000 ₫</span>
+</div>
+</div>
+<div class="flex items-center justify-between pt-2 bg-surface-container-low px-2.5 py-1.5 rounded-lg text-graphite font-caption text-caption">
+<span class="">On Hand: <strong class="text-on-surface">9</strong></span>
+<span class="">Res: <strong class="text-on-surface">1</strong></span>
+<span class="">Buffer: <strong class="text-on-surface">1</strong></span>
+<span class="text-badge-progress-text font-semibold">ATS: 7</span>
+</div>
+<div class="pt-1">
+<button class="w-full bg-carbon text-on-primary hover:opacity-90 py-2 rounded-lg font-body-sm-semibold text-body-sm-semibold flex items-center justify-center gap-1 active:scale-[0.98] transition-all" id="add-btn-5" type="button">
+<span class="material-symbols-outlined text-[16px]">add_shopping_cart</span>
+              Add to Sale
+            </button>
+</div>
+</div>
+<!-- Product 6 -->
+<div class="bg-pure-white p-space-md rounded-xl shadow-sm hover:shadow-md transition-shadow flex flex-col justify-between gap-space-sm group">
+<div class="flex gap-space-sm">
+<div class="w-16 h-16 rounded-lg bg-surface-container shrink-0 overflow-hidden relative">
+<img class="w-full h-full object-cover group-hover:scale-105 transition-transform" data-alt="Refined charcoal dark grey relaxed linen overshirt garment draped gently over minimal timber stool with soft editorial rim lighting" src="https://lh3.googleusercontent.com/aida-public/AB6AXuCBicJGfzlfpaVEjAdFNPU--b31_qXQhz3teKTl6ObOgAXteH3DaTGHYNST4SjHHdQaum9JN5VU4-RKRieope1GoCYO-UH0uUt9UqjHncPj3fL2OkVeOeUlycfBQs-2zm9UqhkrLfN1pgZKurkCmcxEHvj9_F2dFazOIvkN8Gfkbd_xFV3tIOEWsgckuh8TPFBUkLlhz5J8E9iJUM7nVebc9UKmTR19ee7YT0o12HT3K7x7j7meK7UbFg">
+</div>
+<div class="flex flex-col min-w-0 flex-1">
+<div class="flex items-start justify-between gap-1">
+<h3 class="font-body-sm-semibold text-body-sm-semibold text-primary truncate">Silk-Touch Linen Overshirt</h3>
+<span class="inline-flex items-center px-2 py-0.5 rounded-full font-caption text-caption bg-badge-blocked-bg text-badge-blocked-text font-bold shrink-0">Low Stock (1)</span>
+</div>
+<span class="font-caption text-caption text-graphite">Charcoal / Size L</span>
+<span class="font-caption text-caption font-mono text-smoke">APP-LSH-CHR-L</span>
+<span class="font-display text-body-sm-semibold text-primary font-bold mt-1">1,450,000 ₫</span>
+</div>
+</div>
+<div class="flex items-center justify-between pt-2 bg-surface-container-low px-2.5 py-1.5 rounded-lg text-graphite font-caption text-caption">
+<span class="">On Hand: <strong class="text-on-surface">6</strong></span>
+<span class="">Res: <strong class="text-on-surface">4</strong></span>
+<span class="">Buffer: <strong class="text-on-surface">1</strong></span>
+<span class="text-badge-blocked-text font-semibold">ATS: 1</span>
+</div>
+<div class="pt-1">
+<button class="w-full bg-carbon text-on-primary hover:opacity-90 py-2 rounded-lg font-body-sm-semibold text-body-sm-semibold flex items-center justify-center gap-1 active:scale-[0.98] transition-all" id="add-btn-6" type="button">
+<span class="material-symbols-outlined text-[16px]">add_shopping_cart</span>
+              Add to Sale
+            </button>
+</div>
+</div>
+</div>
+<!-- Quick Metrics Strip -->
+<div class="grid grid-cols-3 gap-space-sm bg-pure-white p-3.5 rounded-xl shadow-sm">
+<div class="flex flex-col">
+<span class="font-caption text-caption uppercase tracking-wider text-graphite">Total Session Sales</span>
+<span class="font-display text-body-sm-semibold text-primary font-bold">18,340,000 ₫</span>
+</div>
+<div class="flex flex-col">
+<span class="font-caption text-caption uppercase tracking-wider text-graphite">Units Moved</span>
+<span class="font-display text-body-sm-semibold text-primary font-bold">9 items</span>
+</div>
+<div class="flex flex-col">
+<span class="font-caption text-caption uppercase tracking-wider text-graphite">Inventory Health</span>
+<span class="font-body-sm-semibold text-body-sm-semibold text-badge-progress-text">99.8% Sync Match</span>
+</div>
+</div>
+</div>
+<!-- RIGHT COLUMN: Current Sale Panel (5 cols = ~40-42%) -->
+<div class="lg:col-span-5 flex flex-col gap-space-md lg:sticky lg:top-20">
+<!-- Current Sale Register Card -->
+<div class="bg-pure-white rounded-xl shadow-md p-space-md md:p-space-lg flex flex-col gap-space-md">
+<!-- Header & Customer Assign -->
+<div class="flex items-start justify-between gap-space-sm pb-space-sm">
+<div class="flex flex-col">
+<div class="flex items-center gap-2">
+<h2 class="font-display text-subheading text-primary font-bold tracking-tight">Current Sale</h2>
+<span class="w-2 h-2 rounded-full bg-traffic-maximize"></span>
+</div>
+<div class="flex items-center gap-1.5 mt-1">
+<span class="material-symbols-outlined text-[15px] text-graphite">account_circle</span>
+<span class="font-caption text-caption font-semibold text-on-surface">Walk-in Customer (In-Store Guest)</span>
+<button class="font-caption text-caption text-primary underline hover:text-graphite ml-1" type="button">Assign Member (+)</button>
+</div>
+</div>
+<div class="flex items-center gap-1">
+<button class="p-1.5 rounded-lg text-graphite hover:text-on-surface hover:bg-surface-container transition-colors" id="btn-hold-sale" title="Hold Order" type="button">
+<span class="material-symbols-outlined text-[18px]">pause</span>
+</button>
+<button class="p-1.5 rounded-lg text-graphite hover:text-error hover:bg-error-container transition-colors" id="btn-clear-cart" title="Clear Cart" type="button">
+<span class="material-symbols-outlined text-[18px]">delete_sweep</span>
+</button>
+</div>
+</div>
+<!-- Cart Items List Container -->
+<div class="flex flex-col gap-space-sm max-h-[380px] overflow-y-auto pr-1" id="cart-item-list">
+<!-- Line Item 1 -->
+<div class="flex flex-col gap-2 p-3 rounded-lg bg-surface-container-low transition-all" id="cart-row-1">
+<div class="flex items-start justify-between gap-2">
+<div class="flex flex-col min-w-0">
+<span class="font-body-sm-semibold text-body-sm-semibold text-primary truncate">AeroGlide Runner 001</span>
+<span class="font-caption text-caption text-graphite">Black / Size 42 • <span class="font-mono">SHOE-001-BLK-42</span></span>
+</div>
+<button class="text-smoke hover:text-error transition-colors p-0.5" onclick="document.getElementById('cart-row-1').remove(); updateTotals();" type="button">
+<span class="material-symbols-outlined text-[16px]">close</span>
+</button>
+</div>
+<div class="flex items-center justify-between pt-1">
+<div class="flex items-center gap-2">
+<div class="flex items-center rounded-md bg-pure-white shadow-xs">
+<button class="w-6 h-6 flex items-center justify-center font-bold text-on-surface hover:bg-surface-container rounded-l transition-colors text-caption" onclick="decrementCartItem('qty-item-1', 1)" type="button">-</button>
+<span class="w-8 text-center font-caption text-caption font-bold" id="qty-item-1">2</span>
+<button class="w-6 h-6 flex items-center justify-center font-bold text-on-surface hover:bg-surface-container rounded-r transition-colors text-caption" onclick="incrementCartItem('qty-item-1', 8)" type="button">+</button>
+</div>
+<span class="font-caption text-caption text-graphite">Max available: 8</span>
+</div>
+<div class="flex flex-col items-end">
+<span class="font-display text-body-sm-semibold font-bold text-primary" id="price-item-1">3,700,000 ₫</span>
+<span class="font-caption text-caption text-smoke">@ 1,850,000 ₫</span>
+</div>
+</div>
+</div>
+<!-- Line Item 2 -->
+<div class="flex flex-col gap-2 p-3 rounded-lg bg-surface-container-low transition-all" id="cart-row-2">
+<div class="flex items-start justify-between gap-2">
+<div class="flex flex-col min-w-0">
+<span class="font-body-sm-semibold text-body-sm-semibold text-primary truncate">Minimalist Leather Tote Bag</span>
+<span class="font-caption text-caption text-graphite">Tan Brown / One Size • <span class="font-mono">BAG-TOT-TAN-01</span></span>
+</div>
+<button class="text-smoke hover:text-error transition-colors p-0.5" onclick="document.getElementById('cart-row-2').remove(); updateTotals();" type="button">
+<span class="material-symbols-outlined text-[16px]">close</span>
+</button>
+</div>
+<div class="flex items-center justify-between pt-1">
+<div class="flex items-center gap-2">
+<div class="flex items-center rounded-md bg-pure-white shadow-xs">
+<button class="w-6 h-6 flex items-center justify-center font-bold text-on-surface hover:bg-surface-container rounded-l transition-colors text-caption" onclick="decrementCartItem('qty-item-2', 1)" type="button">-</button>
+<span class="w-8 text-center font-caption text-caption font-bold" id="qty-item-2">1</span>
+<button class="w-6 h-6 flex items-center justify-center font-bold text-on-surface hover:bg-surface-container rounded-r transition-colors text-caption" onclick="incrementCartItem('qty-item-2', 10)" type="button">+</button>
+</div>
+<span class="font-caption text-caption text-graphite">Max available: 10</span>
+</div>
+<div class="flex flex-col items-end">
+<span class="font-display text-body-sm-semibold font-bold text-primary" id="price-item-2">2,450,000 ₫</span>
+<span class="font-caption text-caption text-smoke">@ 2,450,000 ₫</span>
+</div>
+</div>
+</div>
+</div>
+<!-- Voucher / In-Store Promotion Field -->
+<div class="flex flex-col gap-1.5 pt-2">
+<div class="flex items-center gap-2">
+<input class="flex-1 h-9 px-3 rounded-lg bg-surface-container-low text-on-surface font-body-sm text-caption focus:outline-none focus:bg-pure-white" placeholder="Promo / VIP Voucher Code..." type="text" value="WELCOME-INSTORE">
+<button class="h-9 px-3.5 rounded-lg bg-carbon text-on-primary font-caption text-caption font-bold hover:opacity-90 transition-all" type="button">APPLY</button>
+</div>
+<div class="flex items-center justify-between px-2 py-1 rounded bg-badge-progress-bg text-badge-progress-text font-caption text-caption">
+<span class="flex items-center gap-1 font-semibold">
+<span class="material-symbols-outlined text-[14px]">local_offer</span>
+              VIP Welcome In-Store
+            </span>
+<span class="font-bold">-150,000 ₫</span>
+</div>
+</div>
+<!-- Financial Calculations Summary -->
+<div class="flex flex-col gap-2 pt-2 bg-surface-container-low p-3.5 rounded-lg">
+<div class="flex items-center justify-between font-caption text-caption text-graphite">
+<span id="cart-item-count-label" class="">Subtotal (3 items)</span>
+<span class="font-semibold text-on-surface" id="subtotal-val">6,150,000 ₫</span>
+</div>
+<div class="flex items-center justify-between font-caption text-caption text-badge-progress-text">
+<span class="">In-Store Voucher Discount</span>
+<span class="font-semibold">-150,000 ₫</span>
+</div>
+<div class="flex items-center justify-between font-caption text-caption text-graphite">
+<span class="">Tax (8% VAT included)</span>
+<span class="font-mono text-smoke">444,444 ₫</span>
+</div>
+<div class="pt-2 mt-1 flex items-baseline justify-between">
+<div class="flex flex-col">
+<span class="font-caption text-caption uppercase tracking-wider font-bold text-graphite">Total Payable</span>
+<span class="font-caption text-[11px] text-smoke">Net after central tax calculation</span>
+</div>
+<span class="font-display text-subheading md:text-headline-sm font-extrabold text-primary" id="grand-total-val">6,000,000 ₫</span>
+</div>
+</div>
+<!-- Strict Operational Safety Guarantee Badge -->
+<div class="flex items-start gap-2 p-2.5 rounded-lg bg-surface-container text-graphite font-caption text-[11px] leading-tight">
+<span class="material-symbols-outlined text-[16px] text-primary shrink-0 mt-0.5">verified_user</span>
+<span class="">Central Mutex Lock Active. Inventory will only be deducted after Backend Server confirms creation. No optimistic frontend calculation.</span>
+</div>
+<!-- Action Buttons -->
+<div class="flex flex-col gap-2 pt-1">
+<button class="w-full bg-carbon text-on-primary hover:opacity-90 py-3.5 rounded-lg font-display text-body-sm-semibold font-bold flex items-center justify-center gap-2 shadow-md hover:shadow-lg active:scale-[0.99] transition-all" id="btn-confirm-sale" type="button">
+<span class="material-symbols-outlined text-[20px]">payments</span>
+            Confirm Sale (F9)
+          </button>
+<button class="w-full bg-pure-white text-graphite hover:text-on-surface hover:bg-surface-container-low py-2.5 rounded-lg font-body-sm text-body-sm font-semibold transition-all" id="btn-cancel-sale" type="button">
+            Cancel Sale
+          </button>
+</div>
+</div>
+</div>
+</div>
+</div>
+<script>
+  // Simple micro-interactions and state switcher logic
+  const simBtns = {
+    normal: document.getElementById('sim-btn-normal'),
+    conflict: document.getElementById('sim-btn-conflict'),
+    network: document.getElementById('sim-btn-network'),
+    success: document.getElementById('sim-btn-success'),
+  };
+
+  const banners = {
+    conflict: document.getElementById('sim-banner-conflict'),
+    network: document.getElementById('sim-banner-network'),
+    success: document.getElementById('sim-banner-success'),
+  };
+
+  function setSimActive(activeKey) {
+    Object.keys(simBtns).forEach(k => {
+      if (k === activeKey) {
+        simBtns[k].className = 'sim-tab-btn px-2.5 py-1 rounded font-caption text-caption font-semibold bg-carbon text-pure-white shadow-xs transition-all';
+      } else {
+        simBtns[k].className = 'sim-tab-btn px-2.5 py-1 rounded font-caption text-caption font-semibold text-on-surface-variant hover:text-on-surface transition-all';
+      }
+    });
+
+    // Hide all banners first
+    Object.values(banners).forEach(b => b.classList.add('hidden'));
+
+    if (activeKey === 'conflict') banners.conflict.classList.remove('hidden');
+    if (activeKey === 'network') banners.network.classList.remove('hidden');
+    if (activeKey === 'success') banners.success.classList.remove('hidden');
+  }
+
+  simBtns.normal.addEventListener('click', () => setSimActive('normal'));
+  simBtns.conflict.addEventListener('click', () => setSimActive('conflict'));
+  simBtns.network.addEventListener('click', () => setSimActive('network'));
+  simBtns.success.addEventListener('click', () => setSimActive('success'));
+
+  // Checkout trigger
+  document.getElementById('btn-confirm-sale').addEventListener('click', () => {
+    setSimActive('success');
+  });
+
+  // Hotkey simulation
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'F9') {
+      e.preventDefault();
+      setSimActive('success');
+    }
+  });
+
+  // Quantity helpers
+  window.incrementCartItem = function(elementId, maxAvailable) {
+    const el = document.getElementById(elementId);
+    if (!el) return;
+    let val = parseInt(el.innerText, 10);
+    if (val < maxAvailable) {
+      el.innerText = val + 1;
+      updateTotals();
+    }
+  };
+
+  window.decrementCartItem = function(elementId, minVal) {
+    const el = document.getElementById(elementId);
+    if (!el) return;
+    let val = parseInt(el.innerText, 10);
+    if (val > minVal) {
+      el.innerText = val - 1;
+      updateTotals();
+    }
+  };
+
+  window.updateTotals = function() {
+    const q1 = document.getElementById('qty-item-1');
+    const q2 = document.getElementById('qty-item-2');
+    let totalItems = 0;
+    let subtotal = 0;
+
+    if (q1) {
+      const v1 = parseInt(q1.innerText, 10);
+      totalItems += v1;
+      subtotal += v1 * 1850000;
+      document.getElementById('price-item-1').innerText = (v1 * 1850000).toLocaleString('vi-VN') + ' ₫';
+    }
+
+    if (q2) {
+      const v2 = parseInt(q2.innerText, 10);
+      totalItems += v2;
+      subtotal += v2 * 2450000;
+      document.getElementById('price-item-2').innerText = (v2 * 2450000).toLocaleString('vi-VN') + ' ₫';
+    }
+
+    const discount = totalItems > 0 ? 150000 : 0;
+    const grandTotal = Math.max(0, subtotal - discount);
+
+    document.getElementById('cart-item-count-label').innerText = `Subtotal (${totalItems} items)`;
+    document.getElementById('subtotal-val').innerText = subtotal.toLocaleString('vi-VN') + ' ₫';
+    document.getElementById('grand-total-val').innerText = grandTotal.toLocaleString('vi-VN') + ' ₫';
+  };
+
+  // Conflict resolution action
+  document.getElementById('btn-fix-conflict').addEventListener('click', () => {
+    const q1 = document.getElementById('qty-item-1');
+    if (q1) {
+      q1.innerText = '1';
+      updateTotals();
+    }
+    banners.conflict.classList.add('hidden');
+    setSimActive('normal');
+  });
+
+  // Clear cart
+  document.getElementById('btn-clear-cart').addEventListener('click', () => {
+    document.getElementById('cart-item-list').innerHTML = '<div class="p-6 text-center text-graphite font-body-sm">Cart is currently empty. Scan or click items on the left to add to sale.</div>';
+    document.getElementById('cart-item-count-label').innerText = 'Subtotal (0 items)';
+    document.getElementById('subtotal-val').innerText = '0 ₫';
+    document.getElementById('grand-total-val').innerText = '0 ₫';
+  });
+</script></main></div>
+
+</body></html>

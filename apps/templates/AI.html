@@ -1,0 +1,1339 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta content="width=device-width, initial-scale=1.0" name="viewport"><meta content="web_dashboard" name="shell-type"><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=Manrope:wght@600;700;800&amp;display=swap" rel="stylesheet"><link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"><style>@layer base{html,body{margin:0;padding:0;}body{overscroll-behavior:none;}main>:first-child{margin-top:0!important;}main>:last-child{margin-bottom:0!important;}}::-webkit-scrollbar{display:none;}</style><script src="https://cdn.tailwindcss.com"></script><script id="tailwind-config">tailwind.config = { darkMode: "class", theme: { extend: { "colors": { "slate-button": "#444444", "badge-progress-bg": "#d1fae5", "on-tertiary-fixed": "#3a0a00", "secondary-fixed": "#eae1d7", "apricot": "#f8ad40", "on-primary-container": "#898888", "traffic-minimize": "#febc20", "on-secondary-container": "#69645c", "on-surface": "#1a1c1c", "badge-neutral-bg": "#dbeafa", "primary-fixed": "#e5e2e1", "on-primary-fixed-variant": "#474746", "outline": "#747878", "on-tertiary-fixed-variant": "#852400", "graphite": "#666666", "on-primary": "#ffffff", "badge-blocked-bg": "#fde68a", "secondary-fixed-dim": "#cdc5bc", "error-container": "#ffdad6", "surface-container-low": "#f4f3f3", "on-secondary-fixed-variant": "#4b463f", "on-surface-variant": "#444748", "surface-container": "#eeeeee", "surface-variant": "#e2e2e2", "secondary-container": "#eae1d7", "on-tertiary-container": "#eb5827", "on-background": "#1a1c1c", "primary-container": "#212121", "background": "#f9f9f9", "traffic-maximize": "#28c840", "on-primary-fixed": "#1b1c1c", "tertiary": "#1d0300", "inverse-on-surface": "#f1f1f1", "cool-white": "#dbeefa", "on-secondary": "#ffffff", "on-error": "#ffffff", "tertiary-fixed-dim": "#ffb59f", "badge-neutral-text": "#1e40af", "tertiary-fixed": "#ffdbd0", "on-error-container": "#93000a", "badge-blocked-text": "#924000", "carbon": "#000000", "primary": "#0a0a0a", "error": "#ba1a1a", "badge-progress-text": "#065f46", "surface-bright": "#f9f9f9", "surface": "#f9f9f9", "inverse-surface": "#2f3131", "primary-fixed-dim": "#c8c6c5", "outline-variant": "#c4c7c7", "surface-tint": "#5f5e5e", "smoke": "#8e8e8e", "tertiary-container": "#440e00", "pure-white": "#ffffff", "surface-container-highest": "#e2e2e2", "surface-container-lowest": "#ffffff", "inverse-primary": "#c8c6c5", "traffic-close": "#ff5f57", "secondary": "#635e56", "surface-dim": "#dadada", "surface-container-high": "#e8e8e8", "on-tertiary": "#ffffff", "on-secondary-fixed": "#1f1b15" }, "borderRadius": { "DEFAULT": "0.25rem", "lg": "0.5rem", "xl": "0.75rem", "full": "9999px" }, "spacing": { "space-sm": "0.5rem", "space-md": "1rem", "margin": "1rem", "space-xs": "0.25rem", "gutter": "1rem", "space-xl": "2.5rem", "margin-desktop": "3rem", "gutter-desktop": "1.5rem", "space-lg": "1.5rem", "margin-tablet": "2rem" }, "fontFamily": { "headline-sm": ["Inter"], "body-sm-semibold": ["Inter"], "caption": ["Inter"], "display": ["Manrope"], "headline-md-mobile": ["Manrope"], "display-mobile": ["Manrope"], "headline-lg": ["Manrope"], "headline-md": ["Manrope"], "body-lg": ["Inter"], "body-sm": ["Inter"], "subheading": ["Inter"], "headline-lg-mobile": ["Manrope"] }, "fontSize": { "headline-sm": ["22px", { "lineHeight": "30px", "letterSpacing": "-0.01em", "fontWeight": "600" }], "body-sm-semibold": ["14px", { "lineHeight": "22px", "letterSpacing": "0em", "fontWeight": "600" }], "caption": ["10px", { "lineHeight": "12px", "letterSpacing": "0.01em", "fontWeight": "600" }], "display": ["72px", { "lineHeight": "72px", "letterSpacing": "-0.045em", "fontWeight": "800" }], "headline-md-mobile": ["26px", { "lineHeight": "32px", "letterSpacing": "-0.02em", "fontWeight": "700" }], "display-mobile": ["40px", { "lineHeight": "44px", "letterSpacing": "-0.035em", "fontWeight": "800" }], "headline-lg": ["52px", { "lineHeight": "58px", "letterSpacing": "-0.035em", "fontWeight": "700" }], "headline-md": ["38px", { "lineHeight": "42px", "letterSpacing": "-0.025em", "fontWeight": "700" }], "body-lg": ["16px", { "lineHeight": "24px", "letterSpacing": "0em", "fontWeight": "400" }], "body-sm": ["14px", { "lineHeight": "22px", "letterSpacing": "0em", "fontWeight": "400" }], "subheading": ["20px", { "lineHeight": "28px", "letterSpacing": "-0.01em", "fontWeight": "600" }], "headline-lg-mobile": ["32px", { "lineHeight": "38px", "letterSpacing": "-0.025em", "fontWeight": "700" }] } } } };</script></head><body class="bg-surface font-body-sm text-body-sm text-on-surface antialiased"><aside class="fixed left-0 top-0 h-screen w-[260px] bg-pure-white border-r border-surface-container-highest z-50 flex flex-col justify-between"><div class="flex flex-col flex-1 overflow-y-auto"><div class="h-16 px-space-lg flex items-center gap-space-sm border-b border-surface-container-highest shrink-0"><div class="w-8 h-8 rounded-lg bg-primary-container flex items-center justify-center"><span class="material-symbols-outlined text-pure-white text-[18px]">sync_alt</span></div><div class="flex flex-col"><span class="font-display text-subheading font-bold tracking-tight text-primary leading-none">OMNISYNC</span><span class="font-caption text-caption uppercase tracking-wider text-graphite mt-0.5">Commerce Hub</span></div></div><div class="px-space-md py-space-sm"><nav class="flex flex-col gap-1" data-active-classes="bg-primary-container text-pure-white font-body-sm-semibold rounded-lg shadow-sm"><a class="flex items-center gap-space-sm px-3 py-2 rounded-lg text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface transition-all" data-path="dashboard" href="#"><span class="material-symbols-outlined text-[20px]">grid_view</span><span class="font-body-sm text-body-sm">Overview</span></a><a class="flex items-center gap-space-sm px-3 py-2 rounded-lg text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface transition-all" data-path="products" href="#"><span class="material-symbols-outlined text-[20px]">inventory_2</span><span class="font-body-sm text-body-sm">Products</span></a><a class="flex items-center gap-space-sm px-3 py-2 rounded-lg text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface transition-all" data-path="inventory" href="#"><span class="material-symbols-outlined text-[20px]">warehouse</span><span class="font-body-sm text-body-sm">Inventory</span></a><a class="flex items-center gap-space-sm px-3 py-2 rounded-lg text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface transition-all" data-path="orders" href="#"><span class="material-symbols-outlined text-[20px]">shopping_bag</span><span class="font-body-sm text-body-sm">Orders</span></a><a class="flex items-center gap-space-sm px-3 py-2 rounded-lg text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface transition-all" data-path="sales-channels" href="#"><span class="material-symbols-outlined text-[20px]">storefront</span><span class="font-body-sm text-body-sm">Sales Channels</span></a><a class="flex items-center gap-space-sm px-3 py-2 rounded-lg text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface transition-all" data-path="sync-monitor" href="#"><span class="material-symbols-outlined text-[20px]">sync</span><span class="font-body-sm text-body-sm">Sync Monitor</span></a><a aria-current="page" class="flex items-center gap-space-sm px-3 py-2 transition-all bg-primary-container text-pure-white font-body-sm-semibold rounded-lg shadow-sm" data-path="ai-insights" href="#"><span class="material-symbols-outlined text-[20px]">auto_awesome</span><span class="font-body-sm text-body-sm">AI Insights</span></a><a class="flex items-center gap-space-sm px-3 py-2 rounded-lg text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface transition-all" data-path="reports" href="#"><span class="material-symbols-outlined text-[20px]">analytics</span><span class="font-body-sm text-body-sm">Reports</span></a><a class="flex items-center gap-space-sm px-3 py-2 rounded-lg text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface transition-all" data-path="settings" href="#"><span class="material-symbols-outlined text-[20px]">settings</span><span class="font-body-sm text-body-sm">Settings</span></a></nav></div></div><div class="p-space-md border-t border-surface-container-highest bg-surface-container-lowest flex flex-col gap-space-sm shrink-0"><div class="flex items-center justify-between p-2 rounded-lg bg-surface-container-low"><div class="flex flex-col min-w-0 pr-1"><span class="font-body-sm-semibold text-body-sm-semibold text-on-surface truncate">Apex Store Ltd</span><span class="font-caption text-caption text-graphite truncate">Omnichannel Multi-Node</span></div><span class="material-symbols-outlined text-graphite text-[18px] shrink-0">unfold_more</span></div><div class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-badge-progress-bg text-badge-progress-text"><span class="w-2 h-2 rounded-full bg-traffic-maximize shrink-0 animate-pulse"></span><span class="font-caption text-caption font-semibold tracking-wide truncate">All Systems Synced</span></div></div></aside><div class="pl-[260px]"><header class="fixed top-0 left-[260px] right-0 h-16 bg-pure-white/95 backdrop-blur-md border-b border-surface-container-highest z-40 px-space-lg flex items-center justify-between shadow-[0_1px_8px_rgba(0,0,0,0.02)]"><div class="flex items-center flex-1 max-w-xl"><div class="relative w-full flex items-center"><span class="material-symbols-outlined text-smoke text-[20px] absolute left-3 pointer-events-none">search</span><input class="w-full h-10 pl-10 pr-4 rounded-lg bg-surface-container-low text-on-surface placeholder:text-smoke font-body-sm text-body-sm border border-surface-container-highest focus:outline-none focus:border-primary-container focus:bg-pure-white transition-all" placeholder="Search products, SKUs, sync events, logs... [Ctrl+K]" type="text"></div></div><div class="flex items-center gap-space-md"><div class="hidden lg:flex items-center gap-2 px-3 py-1 rounded-full border border-surface-container-highest bg-surface-container-low text-on-surface-variant"><span class="w-2 h-2 rounded-full bg-traffic-maximize"></span><span class="font-caption text-caption font-medium">5 Channels Active • 0 Conflicts</span></div><div class="flex items-center gap-1"><button class="w-9 h-9 rounded-lg flex items-center justify-center text-on-surface-variant hover:bg-surface-container-low transition-colors" type="button"><span class="material-symbols-outlined text-[20px]">help_outline</span></button><button class="w-9 h-9 rounded-lg flex items-center justify-center text-on-surface-variant hover:bg-surface-container-low relative transition-colors" type="button"><span class="material-symbols-outlined text-[20px]">notifications</span><span class="absolute top-2 right-2 w-2 h-2 rounded-full bg-on-tertiary-container"></span></button></div><div class="h-6 w-px bg-surface-container-highest"></div><div class="flex items-center gap-space-sm pl-1"><div class="w-8 h-8 rounded-full bg-primary flex items-center justify-center"><span class="material-symbols-outlined text-on-primary text-[18px]">person</span></div><div class="hidden sm:flex flex-col"><span class="font-body-sm-semibold text-body-sm-semibold text-on-surface leading-tight">Apex Admin</span><span class="font-caption text-caption text-graphite leading-none">Store Owner</span></div></div></div></header><main class="w-full pt-16 bg-surface min-h-screen"><div class="flex flex-col w-full">
+<!-- Interactive Script for Tab, Drawer, Modal, and Collapsible Handling -->
+<script>
+    function switchTab(evt, tabId) {
+      document.querySelectorAll('.tab-btn').forEach(btn => {
+        btn.classList.remove('bg-primary-container', 'text-pure-white', 'shadow-sm');
+        btn.classList.add('bg-pure-white', 'text-on-surface-variant');
+      });
+      evt.currentTarget.classList.remove('bg-pure-white', 'text-on-surface-variant');
+      evt.currentTarget.classList.add('bg-primary-container', 'text-pure-white', 'shadow-sm');
+    }
+
+    function toggleRowDetails(id) {
+      const row = document.getElementById(id);
+      if (row) {
+        row.classList.toggle('hidden');
+      }
+    }
+
+    function openModelDrawer() {
+      const drawer = document.getElementById('model-config-drawer');
+      if (drawer) drawer.classList.remove('hidden');
+    }
+
+    function closeModelDrawer() {
+      const drawer = document.getElementById('model-config-drawer');
+      if (drawer) drawer.classList.add('hidden');
+    }
+
+    function openConfirmModal() {
+      const modal = document.getElementById('confirm-buffer-modal');
+      if (modal) modal.classList.remove('hidden');
+    }
+
+    function closeConfirmModal() {
+      const modal = document.getElementById('confirm-buffer-modal');
+      if (modal) modal.classList.add('hidden');
+    }
+
+    function toggleDevDiagnostics() {
+      const diag = document.getElementById('dev-diagnostics-content');
+      const icon = document.getElementById('dev-diagnostics-icon');
+      if (diag) {
+        diag.classList.toggle('hidden');
+        if (icon) {
+          icon.textContent = diag.classList.contains('hidden') ? 'expand_more' : 'expand_less';
+        }
+      }
+    }
+  </script>
+<!-- SLIDE-OVER CONFIGURATION DRAWER (Demand Forecast LSTM-small-v1) -->
+<div class="fixed inset-0 z-50 hidden" id="model-config-drawer">
+<!-- Semi-transparent backdrop -->
+<div class="absolute inset-0 bg-carbon/40 backdrop-blur-xs transition-opacity" onclick="closeModelDrawer()"></div>
+<div class="fixed inset-y-0 right-0 max-w-full flex pl-10">
+<div class="w-screen max-w-md bg-pure-white shadow-2xl flex flex-col justify-between border-l border-surface-container-highest">
+<!-- Drawer Header -->
+<div class="p-space-lg border-b border-surface-container-highest flex items-center justify-between">
+<div class="flex items-center gap-2">
+<div class="w-8 h-8 rounded-lg bg-surface-container-low flex items-center justify-center text-primary">
+<span class="material-symbols-outlined text-[20px]">tune</span>
+</div>
+<div class="flex flex-col">
+<h3 class="font-subheading text-subheading font-bold text-on-surface">Configure Model</h3>
+<span class="font-caption text-caption text-graphite">Demand Forecast Engine</span>
+</div>
+</div>
+<button class="w-8 h-8 rounded-lg flex items-center justify-center text-graphite hover:bg-surface-container-low hover:text-on-surface transition-colors" onclick="closeModelDrawer()" type="button">
+<span class="material-symbols-outlined text-[20px]">close</span>
+</button>
+</div>
+<!-- Drawer Body / Form Fields -->
+<div class="p-space-lg flex-1 overflow-y-auto flex flex-col gap-space-md">
+<!-- Feature Field (Read-only) -->
+<div class="flex flex-col gap-1.5">
+<label class="font-caption text-caption uppercase font-semibold text-graphite">Feature</label>
+<input class="h-10 px-3 rounded-lg bg-surface-container-low text-on-surface font-body-sm-semibold border border-surface-container-highest cursor-not-allowed text-xs" readonly="" type="text" value="Demand Forecast (24h Velocity)">
+</div>
+<!-- Selected Model Dropdown -->
+<div class="flex flex-col gap-1.5">
+<label class="font-caption text-caption uppercase font-semibold text-graphite">Selected Model</label>
+<select class="h-10 px-3 rounded-lg bg-pure-white text-on-surface font-body-sm text-xs border border-surface-container-highest focus:outline-none focus:border-primary-container" style="box-shadow: inset 0 0 0 1.5px #e0e0e0;">
+<option selected="">LSTM-small-v1 [Recommended]</option>
+<option>Prophet-Lite-v2</option>
+<option>Chronos-Small</option>
+</select>
+</div>
+<!-- Model Type Selection -->
+<div class="flex flex-col gap-1.5">
+<label class="font-caption text-caption uppercase font-semibold text-graphite">Model Execution Type</label>
+<div class="grid grid-cols-2 gap-2">
+<label class="flex items-center gap-2 p-2.5 rounded-lg border-2 border-primary-container bg-surface-container-low cursor-pointer">
+<input checked="" class="accent-primary" name="model_type" type="radio">
+<div class="flex flex-col">
+<span class="font-body-sm-semibold text-xs text-on-surface">Local In-Process</span>
+<span class="font-caption text-[11px] text-graphite">Zero network latency</span>
+</div>
+</label>
+<label class="flex items-center gap-2 p-2.5 rounded-lg border border-surface-container-highest hover:bg-surface-container-low cursor-pointer">
+<input class="accent-primary" name="model_type" type="radio">
+<div class="flex flex-col">
+<span class="font-body-sm-semibold text-xs text-on-surface">External API</span>
+<span class="font-caption text-[11px] text-graphite">Cloud cluster</span>
+</div>
+</label>
+</div>
+</div>
+<!-- Version Input -->
+<div class="flex flex-col gap-1.5">
+<label class="font-caption text-caption uppercase font-semibold text-graphite">Model Version</label>
+<input class="h-10 px-3 rounded-lg bg-pure-white text-on-surface font-mono text-xs border border-surface-container-highest focus:outline-none focus:border-primary-container" style="box-shadow: inset 0 0 0 1.5px #e0e0e0;" type="text" value="v1.3">
+</div>
+<!-- Fallback Model Selection -->
+<div class="flex flex-col gap-1.5">
+<label class="font-caption text-caption uppercase font-semibold text-graphite">Automatic Fallback Model</label>
+<select class="h-10 px-3 rounded-lg bg-pure-white text-on-surface font-body-sm text-xs border border-surface-container-highest focus:outline-none focus:border-primary-container" style="box-shadow: inset 0 0 0 1.5px #e0e0e0;">
+<option selected="">Naive 7-Day Moving Average [Deterministic]</option>
+<option>Last 24h Carryover</option>
+<option>Static Buffer Zero</option>
+</select>
+<span class="font-caption text-[11px] text-graphite">Engaged immediately if inference timeout &gt; 200ms occurs.</span>
+</div>
+<!-- Forecast Horizon Contract -->
+<div class="flex flex-col gap-1.5">
+<label class="font-caption text-caption uppercase font-semibold text-graphite">Input Contract &amp; Forecast Horizon</label>
+<div class="p-2.5 rounded-lg bg-surface-container-low border border-surface-container-highest text-xs text-on-surface-variant flex items-start gap-2">
+<span class="material-symbols-outlined text-[16px] text-graphite shrink-0 mt-0.5">schedule</span>
+<span>24-hour predictive velocity horizon (7-day historical lookback window with 15-minute sync granularity).</span>
+</div>
+</div>
+<!-- Model Status & Latency Badge -->
+<div class="flex items-center justify-between p-3 rounded-lg bg-surface-container-low border border-surface-container-highest">
+<div class="flex items-center gap-2">
+<span class="w-2.5 h-2.5 rounded-full bg-traffic-maximize"></span>
+<span class="font-body-sm-semibold text-xs text-on-surface">Health Status: Healthy</span>
+</div>
+<span class="font-mono text-xs text-graphite">P95 Latency: 42ms</span>
+</div>
+<!-- Amber Warning Callout Box -->
+<div class="p-space-sm rounded-lg bg-badge-blocked-bg/40 border border-badge-blocked-bg text-badge-blocked-text text-xs flex items-start gap-2.5 leading-relaxed">
+<span class="text-base leading-none">⚠️</span>
+<p>
+<strong class="font-semibold text-on-surface">Non-Destructive Guardrail:</strong> Changing the model affects future AI evaluations only. Inventory is never modified directly by a model.
+          </p>
+</div>
+</div>
+<!-- Action Footer -->
+<div class="p-space-lg border-t border-surface-container-highest flex items-center justify-end gap-space-sm bg-surface-container-lowest">
+<button class="h-10 px-4 rounded-lg bg-pure-white text-on-surface font-body-sm-semibold text-xs border border-surface-container-highest hover:bg-surface-container-low transition-colors" onclick="closeModelDrawer()" style="box-shadow: inset 0 0 0 1.5px #e0e0e0;" type="button">
+          Cancel
+        </button>
+<button class="h-10 px-4 rounded-lg bg-carbon text-pure-white font-body-sm-semibold text-xs hover:bg-primary-container transition-all flex items-center gap-1.5 shadow-sm" onclick="closeModelDrawer()" type="button">
+<span class="material-symbols-outlined text-[16px]">save</span>
+          Save Configuration
+        </button>
+</div>
+</div>
+</div>
+</div>
+<!-- CONFIRM SAFETY BUFFER RECOMMENDATION MODAL -->
+<div class="fixed inset-0 z-50 hidden" id="confirm-buffer-modal">
+<div class="fixed inset-0 bg-carbon/50 backdrop-blur-xs flex items-center justify-center p-4">
+<div class="w-full max-w-lg bg-pure-white rounded-xl shadow-2xl border border-surface-container-highest overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+<!-- Modal Header -->
+<div class="px-space-lg py-space-md bg-surface-container-low border-b border-surface-container-highest flex items-center justify-between">
+<div class="flex items-center gap-2.5">
+<div class="w-8 h-8 rounded-lg bg-badge-blocked-bg text-badge-blocked-text flex items-center justify-center shrink-0">
+<span class="material-symbols-outlined text-[18px]">verified_user</span>
+</div>
+<div class="flex flex-col">
+<h3 class="font-body-sm-semibold text-body-sm-semibold text-on-surface">Confirm Safety Buffer Recommendation</h3>
+<span class="font-caption text-caption text-graphite">Human Sign-off Required • Core Ledger Handshake</span>
+</div>
+</div>
+<button class="w-7 h-7 rounded-lg flex items-center justify-center text-graphite hover:bg-surface-container transition-colors" onclick="closeConfirmModal()" type="button">
+<span class="material-symbols-outlined text-[18px]">close</span>
+</button>
+</div>
+<!-- Modal Body -->
+<div class="p-space-lg flex flex-col gap-space-md">
+<!-- Target Product Overview -->
+<div class="flex items-center gap-space-sm p-3 rounded-lg bg-surface-container-low border border-surface-container-highest">
+<div class="w-10 h-10 rounded bg-pure-white shrink-0 overflow-hidden flex items-center justify-center border border-surface-container-highest">
+<img class="w-full h-full object-cover" data-alt="Black running shoe side profile product thumbnail" src="https://lh3.googleusercontent.com/aida-public/AB6AXuCkQ3NxRvnZRnp3Qzg-5Ue4ytson9L2qvMs1ghYR8bqbumKsq3TVd1DAFO9hwak57dopoIzJsT2dEMrLO6Cs-mAaCUCyqydgwFMh2rgfB6V1_9LCV-vB-udhjFaQarQcdDA8rSbD0zUOkfahyMQYRgOCw53jNR3N_o-qq8MyRi0wAT9EbeT9B7TSnbWcrwvX66Iwbxn5uaGtwac7rrkEBXGFZZ53gq1QGIZyrHfkhmPe9W8m6qEzJ52Yg">
+</div>
+<div class="flex flex-col min-w-0">
+<span class="font-body-sm-semibold text-xs text-on-surface truncate">AeroGlide Runner • 42 • Black</span>
+<span class="font-caption text-caption text-graphite font-mono">SKU: SHOE-001-BLK-42</span>
+</div>
+</div>
+<!-- Strict Applied vs Suggested Comparative Matrix -->
+<div class="grid grid-cols-2 gap-space-sm">
+<div class="p-3 rounded-lg bg-surface-container-low border border-surface-container-highest flex flex-col">
+<span class="font-caption text-caption uppercase text-graphite font-semibold">Current Applied Safety Buffer</span>
+<span class="font-headline-sm text-headline-sm font-bold text-on-surface mt-1">2 units</span>
+<span class="font-caption text-[11px] text-graphite mt-0.5">Active business rule</span>
+</div>
+<div class="p-3 rounded-lg bg-badge-blocked-bg/40 border border-badge-blocked-bg flex flex-col">
+<span class="font-caption text-caption uppercase text-badge-blocked-text font-bold">AI Suggested Safety Buffer</span>
+<span class="font-headline-sm text-headline-sm font-bold text-badge-blocked-text mt-1">5 units (+3)</span>
+<span class="font-caption text-[11px] text-graphite mt-0.5">Recommended target</span>
+</div>
+</div>
+<!-- Core Ledger Impact Confirmation -->
+<div class="p-3 rounded-lg bg-badge-neutral-bg/40 border border-badge-neutral-bg flex items-center justify-between text-xs">
+<div class="flex flex-col">
+<span class="font-body-sm-semibold text-badge-neutral-text">Available to Sell Impact:</span>
+<span class="font-caption text-graphite">Calculated strictly by Central Core Ledger</span>
+</div>
+<div class="flex items-center gap-1.5 font-mono font-bold text-on-surface text-sm">
+<span>14 units</span>
+<span class="material-symbols-outlined text-[16px] text-graphite">arrow_forward</span>
+<span class="text-on-tertiary-container">11 units</span>
+</div>
+</div>
+<!-- Inference Reasoning & Model Details -->
+<div class="flex flex-col gap-1 text-xs">
+<span class="font-caption uppercase text-graphite font-semibold">Inference Reasoning &amp; Origin:</span>
+<p class="text-on-surface-variant leading-relaxed">
+            Predicted sales velocity surge (+145%) due to viral TikTok campaign. Cross-channel collision protection active between Shopify and TikTok Shop.
+          </p>
+<div class="flex items-center gap-3 mt-1 text-graphite text-[11px]">
+<span>Model: <strong class="text-on-surface font-mono">LSTM-small-v1</strong></span>
+<span>•</span>
+<span>Version: <strong class="text-on-surface font-mono">v1.3 Local</strong></span>
+<span>•</span>
+<span>Model Score: <strong class="text-on-surface font-mono">0.894</strong></span>
+</div>
+</div>
+<!-- Manual Override Section (with mandatory reason) -->
+<div class="pt-2 border-t border-surface-container-highest flex flex-col gap-2">
+<div class="flex items-center justify-between">
+<span class="font-caption text-caption uppercase font-semibold text-graphite">Manual Override (Optional)</span>
+<span class="font-caption text-[11px] text-smoke">Requires justification</span>
+</div>
+<div class="grid grid-cols-3 gap-2">
+<input class="h-9 px-3 rounded-lg bg-pure-white text-on-surface text-xs font-mono border border-surface-container-highest" placeholder="Custom Buffer" type="number" value="5">
+<input class="col-span-2 h-9 px-3 rounded-lg bg-pure-white text-on-surface text-xs border border-surface-container-highest" placeholder="Mandatory operator reason..." type="text">
+</div>
+</div>
+</div>
+<!-- Modal Footer -->
+<div class="px-space-lg py-space-md bg-surface-container-low border-t border-surface-container-highest flex items-center justify-end gap-space-sm">
+<button class="h-9 px-3.5 rounded-lg bg-pure-white text-on-surface font-body-sm-semibold text-xs border border-surface-container-highest hover:bg-surface-container-lowest transition-colors" onclick="closeConfirmModal()" style="box-shadow: inset 0 0 0 1.5px #e0e0e0;" type="button">
+          Dismiss
+        </button>
+<button class="h-9 px-4 rounded-lg bg-carbon text-pure-white font-body-sm-semibold text-xs hover:bg-primary-container transition-all flex items-center gap-1.5 shadow-sm" onclick="closeConfirmModal()" type="button">
+<span class="material-symbols-outlined text-[16px] text-traffic-maximize">check_circle</span>
+          Confirm &amp; Apply (Human Sign-off)
+        </button>
+</div>
+</div>
+</div>
+</div>
+<!-- Page Container: 1200px max canvas, 4px grid rhythm, editorial padding -->
+<div class="w-full max-w-[1200px] mx-auto px-margin md:px-margin-tablet lg:px-margin-desktop py-space-lg flex flex-col gap-space-xl">
+<!-- PAGE HEADER -->
+<header class="flex flex-col lg:flex-row lg:items-end justify-between gap-space-md">
+<div class="flex flex-col gap-space-xs max-w-3xl">
+<!-- Eyebrow & Safe Telemetry -->
+<div class="flex items-center gap-space-sm flex-wrap">
+<span class="font-caption text-caption uppercase tracking-wider text-graphite font-semibold">
+            Operational Decision-Support • Safe Automated Inventory Intelligence
+          </span>
+<span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-badge-progress-bg text-badge-progress-text font-caption text-caption font-semibold">
+<span class="w-1.5 h-1.5 rounded-full bg-traffic-maximize animate-pulse"></span>
+            Models Active &amp; Guarded
+          </span>
+</div>
+<!-- Title -->
+<h1 class="font-headline-lg text-headline-lg font-bold text-on-surface tracking-tight">
+          AI &amp; Automation
+        </h1>
+<!-- Description -->
+<p class="font-body-lg text-body-lg text-on-surface-variant">
+          Supervise machine-learning inference engines, validate dynamic safety buffer recommendations, inspect cross-channel anomaly signals, and govern inventory locking policies.
+        </p>
+</div>
+<!-- Standard Seller Action Buttons (Developer sweeps removed) -->
+<div class="flex items-center gap-space-sm shrink-0 flex-wrap">
+<button class="h-10 px-3.5 rounded-lg bg-pure-white text-on-surface font-body-sm-semibold text-body-sm-semibold shadow-sm hover:bg-surface-container-low transition-colors flex items-center gap-1.5" style="box-shadow: inset 0 0 0 1.5px #e0e0e0;" type="button">
+<span class="material-symbols-outlined text-[18px] text-graphite">receipt_long</span>
+          Inference Logs
+        </button>
+<button class="h-10 px-4 rounded-lg bg-carbon text-pure-white font-body-sm-semibold text-body-sm-semibold hover:bg-primary-container transition-all flex items-center gap-2 shadow-sm" style="box-shadow: inset 0 0 0 1.5px #212121;" type="button">
+<span class="material-symbols-outlined text-[18px] text-apricot">bolt</span>
+          Policy &amp; Governance
+        </button>
+</div>
+</header>
+<!-- INVENTORY FORMULA NOTICE CALLOUT -->
+<div class="p-space-md rounded-lg bg-surface-container-low text-on-surface flex items-start gap-space-md" style="box-shadow: inset 0 0 0 1.5px #e0e0e0;">
+<div class="w-8 h-8 rounded-lg bg-pure-white text-primary flex items-center justify-center shrink-0 shadow-sm">
+<span class="material-symbols-outlined text-[18px]">verified</span>
+</div>
+<div class="flex flex-col md:flex-row md:items-center justify-between gap-space-sm flex-1 min-w-0">
+<div class="flex flex-col">
+<span class="font-body-sm-semibold text-body-sm-semibold text-on-surface">Mathematical Rule Guardrail</span>
+<span class="font-body-sm text-body-sm text-on-surface-variant">
+<span class="font-semibold text-carbon">Available to Sell = On Hand - Reserved - Safety Buffer.</span>
+            The central backend calculates all values. The frontend and AI layers do not mutate inventory business logic locally.
+          </span>
+</div>
+<div class="flex items-center gap-2 shrink-0">
+<span class="px-2.5 py-1 rounded-full bg-badge-neutral-bg text-badge-neutral-text font-caption text-caption font-semibold uppercase">
+            Deterministic Engine Active
+          </span>
+</div>
+</div>
+</div>
+<!-- PILL-STYLE NAVIGATION TABS (MODELS TAB HIGHLIGHTED) -->
+<div class="flex items-center gap-space-xs overflow-x-auto pb-1 no-scrollbar">
+<button class="tab-btn px-4 py-2 rounded-lg bg-pure-white text-on-surface-variant font-body-sm-semibold text-body-sm-semibold hover:bg-surface-container-low flex items-center gap-2 shrink-0 transition-all shadow-sm" onclick="switchTab(event, 'overview')" style="box-shadow: inset 0 0 0 1.5px #e0e0e0;" type="button">
+<span>Overview</span>
+<span class="px-2 py-0.5 rounded-full bg-surface-container text-graphite text-[11px] font-caption">5 Insights</span>
+</button>
+<button class="tab-btn px-4 py-2 rounded-lg bg-primary-container text-pure-white font-body-sm-semibold text-body-sm-semibold flex items-center gap-2 shrink-0 transition-all shadow-sm" onclick="switchTab(event, 'models')" type="button">
+<span>Models</span>
+<span class="px-2 py-0.5 rounded-full bg-pure-white/20 text-pure-white text-[11px] font-caption">4 Active</span>
+</button>
+<button class="tab-btn px-4 py-2 rounded-lg bg-pure-white text-on-surface-variant font-body-sm-semibold text-body-sm-semibold hover:bg-surface-container-low flex items-center gap-2 shrink-0 transition-all shadow-sm" onclick="switchTab(event, 'demand')" style="box-shadow: inset 0 0 0 1.5px #e0e0e0;" type="button">
+<span>Demand Forecast</span>
+<span class="px-2 py-0.5 rounded-full bg-badge-neutral-bg text-badge-neutral-text text-[11px] font-caption font-medium">24h Horizon</span>
+</button>
+<button class="tab-btn px-4 py-2 rounded-lg bg-pure-white text-on-surface-variant font-body-sm-semibold text-body-sm-semibold hover:bg-surface-container-low flex items-center gap-2 shrink-0 transition-all shadow-sm" onclick="switchTab(event, 'buffer')" style="box-shadow: inset 0 0 0 1.5px #e0e0e0;" type="button">
+<span>Safety Buffer</span>
+<span class="px-2 py-0.5 rounded-full bg-badge-blocked-bg text-badge-blocked-text text-[11px] font-caption font-semibold">2 Review Pending</span>
+</button>
+<button class="tab-btn px-4 py-2 rounded-lg bg-pure-white text-on-surface-variant font-body-sm-semibold text-body-sm-semibold hover:bg-surface-container-low flex items-center gap-2 shrink-0 transition-all shadow-sm" onclick="switchTab(event, 'sync')" style="box-shadow: inset 0 0 0 1.5px #e0e0e0;" type="button">
+<span>Sync Health</span>
+<span class="px-2 py-0.5 rounded-full bg-error-container text-on-error-container text-[11px] font-caption font-semibold">1 Anomaly Alert</span>
+</button>
+<button class="tab-btn px-4 py-2 rounded-lg bg-pure-white text-on-surface-variant font-body-sm-semibold text-body-sm-semibold hover:bg-surface-container-low flex items-center gap-2 shrink-0 transition-all shadow-sm" onclick="switchTab(event, 'policy')" style="box-shadow: inset 0 0 0 1.5px #e0e0e0;" type="button">
+<span>Session Policy</span>
+<span class="px-2 py-0.5 rounded-full bg-cool-white text-badge-neutral-text text-[11px] font-caption">1 Lock Active</span>
+</button>
+<button class="tab-btn px-4 py-2 rounded-lg bg-pure-white text-on-surface-variant font-body-sm-semibold text-body-sm-semibold hover:bg-surface-container-low flex items-center gap-2 shrink-0 transition-all shadow-sm" onclick="switchTab(event, 'audit')" style="box-shadow: inset 0 0 0 1.5px #e0e0e0;" type="button">
+<span>AI Activity</span>
+<span class="px-2 py-0.5 rounded-full bg-surface-container text-graphite text-[11px] font-caption">Audit Stream</span>
+</button>
+</div>
+<!-- 5 KEY KPI SUMMARY CARDS -->
+<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-space-md">
+<!-- Card 1 -->
+<div class="p-space-md rounded-lg bg-pure-white flex flex-col justify-between shadow-sm relative overflow-hidden" style="box-shadow: inset 0 0 0 1.5px #e0e0e0;">
+<div class="flex items-center justify-between text-graphite">
+<span class="font-caption text-caption uppercase tracking-wider font-semibold">Active AI Features</span>
+<span class="material-symbols-outlined text-[18px]">memory</span>
+</div>
+<div class="my-space-sm">
+<span class="font-headline-md text-headline-md font-bold text-on-surface tracking-tight leading-none">4 / 4</span>
+<span class="block font-caption text-caption text-graphite mt-1 truncate">Demand, Buffer, Anomaly, Burst Guard</span>
+</div>
+<div class="flex items-center gap-1.5 text-badge-progress-text font-caption text-caption font-semibold">
+<span class="w-1.5 h-1.5 rounded-full bg-traffic-maximize"></span>
+          All Systems Guarded
+        </div>
+</div>
+<!-- Card 2 -->
+<div class="p-space-md rounded-lg bg-pure-white flex flex-col justify-between shadow-sm relative overflow-hidden" style="box-shadow: inset 0 0 0 1.5px #e0e0e0;">
+<div class="flex items-center justify-between text-graphite">
+<span class="font-caption text-caption uppercase tracking-wider font-semibold">Model Health</span>
+<span class="material-symbols-outlined text-[18px]">ecg_heart</span>
+</div>
+<div class="my-space-sm">
+<span class="font-headline-md text-headline-md font-bold text-on-surface tracking-tight leading-none">99.8%</span>
+<span class="block font-caption text-caption text-graphite mt-1 truncate">P95 Latency: 42ms • 0 Crashes</span>
+</div>
+<div class="flex items-center gap-1.5 text-badge-progress-text font-caption text-caption font-semibold">
+<span class="material-symbols-outlined text-[14px]">speed</span>
+          Target: &lt;100ms In-Process
+        </div>
+</div>
+<!-- Card 3 -->
+<div class="p-space-md rounded-lg bg-pure-white flex flex-col justify-between shadow-sm relative overflow-hidden" style="box-shadow: inset 0 0 0 1.5px #e0e0e0;">
+<div class="flex items-center justify-between text-graphite">
+<span class="font-caption text-caption uppercase tracking-wider font-semibold">Pending Decisions</span>
+<span class="material-symbols-outlined text-[18px] text-apricot">pending_actions</span>
+</div>
+<div class="my-space-sm">
+<span class="font-headline-md text-headline-md font-bold text-on-surface tracking-tight leading-none">2 Items</span>
+<span class="block font-caption text-caption text-graphite mt-1 truncate">Action Required on Buffers</span>
+</div>
+<div class="flex items-center gap-1.5 text-badge-blocked-text font-caption text-caption font-semibold">
+<span class="w-1.5 h-1.5 rounded-full bg-traffic-minimize"></span>
+          Requires Human Sign-off
+        </div>
+</div>
+<!-- Card 4 -->
+<div class="p-space-md rounded-lg bg-pure-white flex flex-col justify-between shadow-sm relative overflow-hidden" style="box-shadow: inset 0 0 0 1.5px #e0e0e0;">
+<div class="flex items-center justify-between text-graphite">
+<span class="font-caption text-caption uppercase tracking-wider font-semibold">Sync Alerts</span>
+<span class="material-symbols-outlined text-[18px] text-on-tertiary-container">notifications_active</span>
+</div>
+<div class="my-space-sm">
+<span class="font-headline-md text-headline-md font-bold text-on-surface tracking-tight leading-none">1 Anomaly</span>
+<span class="block font-caption text-caption text-graphite mt-1 truncate">Shopee SG Latency Drift</span>
+</div>
+<div class="flex items-center gap-1.5 text-on-tertiary-container font-caption text-caption font-semibold">
+<span class="w-1.5 h-1.5 rounded-full bg-traffic-close"></span>
+          Anomaly Score: 0.72 (Cut-off: 0.65)
+        </div>
+</div>
+<!-- Card 5 -->
+<div class="p-space-md rounded-lg bg-pure-white flex flex-col justify-between shadow-sm relative overflow-hidden" style="box-shadow: inset 0 0 0 1.5px #e0e0e0;">
+<div class="flex items-center justify-between text-graphite">
+<span class="font-caption text-caption uppercase tracking-wider font-semibold">Fallback Events Today</span>
+<span class="material-symbols-outlined text-[18px]">history_toggle_off</span>
+</div>
+<div class="my-space-sm">
+<span class="font-headline-md text-headline-md font-bold text-on-surface tracking-tight leading-none">1 Safe Fallback</span>
+<span class="block font-caption text-caption text-graphite mt-1 truncate">LSTM Timeout → Naive Avg</span>
+</div>
+<div class="flex items-center gap-1.5 text-badge-neutral-text font-caption text-caption font-semibold">
+<span class="material-symbols-outlined text-[14px]">shield</span>
+          Zero Logic Failure
+        </div>
+</div>
+</div>
+<!-- SECTION: MODEL CONFIGURATION TABLE (REQUIREMENT 1) -->
+<section class="flex flex-col gap-space-md">
+<div class="flex flex-col md:flex-row md:items-end justify-between gap-space-sm">
+<div class="flex flex-col">
+<div class="flex items-center gap-2">
+<h2 class="font-headline-sm text-headline-sm font-bold text-on-surface tracking-tight">
+          Model Configuration &amp; Health Registry
+        </h2>
+<span class="px-2 py-0.5 rounded-full bg-badge-progress-bg text-badge-progress-text font-caption text-caption font-semibold">
+          Live Runtime Engines
+        </span>
+</div>
+<p class="font-body-sm text-body-sm text-on-surface-variant">
+        Inspect active intelligence models, execution environments, and deterministic fallback targets. Modifications alter future evaluations only.
+      </p>
+</div>
+<div class="flex items-center gap-2">
+<span class="font-caption text-caption text-graphite">P95 In-Process: <strong class="text-on-surface font-mono">42ms</strong></span>
+</div>
+</div>
+<div class="rounded-lg bg-pure-white overflow-hidden shadow-sm border border-surface-container-highest">
+<div class="overflow-x-auto">
+<table class="w-full text-left border-collapse">
+<thead>
+<tr class="bg-surface-container-low border-b border-surface-container-highest h-10">
+<th class="px-4 py-2 font-caption text-caption uppercase text-graphite font-bold tracking-wider">Feature</th>
+<th class="px-3 py-2 font-caption text-caption uppercase text-graphite font-bold tracking-wider">Selected Model</th>
+<th class="px-3 py-2 font-caption text-caption uppercase text-graphite font-bold tracking-wider text-center">Model Type</th>
+<th class="px-3 py-2 font-caption text-caption uppercase text-graphite font-bold tracking-wider text-center">Version</th>
+<th class="px-3 py-2 font-caption text-caption uppercase text-graphite font-bold tracking-wider">Health Status</th>
+<th class="px-3 py-2 font-caption text-caption uppercase text-graphite font-bold tracking-wider">Fallback Model</th>
+<th class="px-3 py-2 font-caption text-caption uppercase text-graphite font-bold tracking-wider">Last Updated</th>
+<th class="px-4 py-2 font-caption text-caption uppercase text-graphite font-bold tracking-wider text-right">Action</th>
+</tr>
+</thead>
+<tbody class="divide-y divide-surface-container-highest font-body-sm text-body-sm text-on-surface">
+<!-- Row 1: Demand Forecast -->
+<tr class="h-12 hover:bg-surface-container-low/60 transition-colors">
+<td class="px-4 py-2">
+<div class="flex items-center gap-2">
+<span class="material-symbols-outlined text-[18px] text-graphite">trending_up</span>
+<span class="font-body-sm-semibold text-on-surface">Demand Forecast</span>
+</div>
+</td>
+<td class="px-3 py-2 font-mono text-xs font-semibold text-on-surface">LSTM-small-v1</td>
+<td class="px-3 py-2 text-center">
+<span class="inline-flex items-center px-2 py-0.5 rounded-full bg-surface-container-high text-on-surface font-caption text-[11px] font-semibold">Local</span>
+</td>
+<td class="px-3 py-2 font-mono text-xs text-graphite text-center">v1.3</td>
+<td class="px-3 py-2">
+<span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-badge-progress-bg text-badge-progress-text font-caption text-caption font-semibold">
+<span class="w-1.5 h-1.5 rounded-full bg-traffic-maximize"></span> Healthy
+              </span>
+</td>
+<td class="px-3 py-2 text-xs text-graphite font-medium">Naive 7-Day Moving Avg</td>
+<td class="px-3 py-2 text-xs text-graphite">Today 09:30 UTC</td>
+<td class="px-4 py-2 text-right">
+<button class="h-8 px-3 rounded-lg bg-pure-white text-on-surface font-caption text-caption font-semibold border border-surface-container-highest hover:bg-surface-container-low transition-colors" onclick="openModelDrawer()" style="box-shadow: inset 0 0 0 1.5px #e0e0e0;" type="button">
+                Edit
+              </button>
+</td>
+</tr>
+<!-- Row 2: Sync Health Anomaly -->
+<tr class="h-12 hover:bg-surface-container-low/60 transition-colors">
+<td class="px-4 py-2">
+<div class="flex items-center gap-2">
+<span class="material-symbols-outlined text-[18px] text-graphite">radar</span>
+<span class="font-body-sm-semibold text-on-surface">Sync Health Anomaly Detection</span>
+</div>
+</td>
+<td class="px-3 py-2 font-mono text-xs font-semibold text-on-surface">Isolation Forest</td>
+<td class="px-3 py-2 text-center">
+<span class="inline-flex items-center px-2 py-0.5 rounded-full bg-surface-container-high text-on-surface font-caption text-[11px] font-semibold">Local</span>
+</td>
+<td class="px-3 py-2 font-mono text-xs text-graphite text-center">v1.0</td>
+<td class="px-3 py-2">
+<span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-badge-blocked-bg text-badge-blocked-text font-caption text-caption font-semibold">
+<span class="w-1.5 h-1.5 rounded-full bg-traffic-minimize"></span> Fallback Active ⚠
+              </span>
+</td>
+<td class="px-3 py-2 text-xs text-graphite font-medium">Rule-based Hard Threshold (&gt;3.0s)</td>
+<td class="px-3 py-2 text-xs text-graphite">Yesterday 18:40 UTC</td>
+<td class="px-4 py-2 text-right">
+<button class="h-8 px-3 rounded-lg bg-pure-white text-on-surface font-caption text-caption font-semibold border border-surface-container-highest hover:bg-surface-container-low transition-colors" style="box-shadow: inset 0 0 0 1.5px #e0e0e0;" type="button">
+                Edit
+              </button>
+</td>
+</tr>
+<!-- Row 3: Dynamic Safety Buffer -->
+<tr class="h-12 hover:bg-surface-container-low/60 transition-colors">
+<td class="px-4 py-2">
+<div class="flex items-center gap-2">
+<span class="material-symbols-outlined text-[18px] text-graphite">shield</span>
+<span class="font-body-sm-semibold text-on-surface">Dynamic Safety Buffer Policy</span>
+</div>
+</td>
+<td class="px-3 py-2 font-mono text-xs font-semibold text-on-surface">Poisson-Buffer-v2</td>
+<td class="px-3 py-2 text-center">
+<span class="inline-flex items-center px-2 py-0.5 rounded-full bg-badge-neutral-bg text-badge-neutral-text font-caption text-[11px] font-semibold">External API</span>
+</td>
+<td class="px-3 py-2 font-mono text-xs text-graphite text-center">v2.1</td>
+<td class="px-3 py-2">
+<span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-badge-progress-bg text-badge-progress-text font-caption text-caption font-semibold">
+<span class="w-1.5 h-1.5 rounded-full bg-traffic-maximize"></span> Calibrated
+              </span>
+</td>
+<td class="px-3 py-2 text-xs text-graphite font-medium">Baseline Min-Max Window</td>
+<td class="px-3 py-2 text-xs text-graphite">Today 07:15 UTC</td>
+<td class="px-4 py-2 text-right">
+<button class="h-8 px-3 rounded-lg bg-pure-white text-on-surface font-caption text-caption font-semibold border border-surface-container-highest hover:bg-surface-container-low transition-colors" style="box-shadow: inset 0 0 0 1.5px #e0e0e0;" type="button">
+                Edit
+              </button>
+</td>
+</tr>
+<!-- Row 4: Burst Inventory Lock -->
+<tr class="h-12 hover:bg-surface-container-low/60 transition-colors">
+<td class="px-4 py-2">
+<div class="flex items-center gap-2">
+<span class="material-symbols-outlined text-[18px] text-graphite">lock_clock</span>
+<span class="font-body-sm-semibold text-on-surface">Burst Inventory Protection</span>
+</div>
+</td>
+<td class="px-3 py-2 font-mono text-xs font-semibold text-on-surface">Heuristic Guard</td>
+<td class="px-3 py-2 text-center">
+<span class="inline-flex items-center px-2 py-0.5 rounded-full bg-surface-container-high text-on-surface font-caption text-[11px] font-semibold">Local</span>
+</td>
+<td class="px-3 py-2 font-mono text-xs text-graphite text-center">v1.2</td>
+<td class="px-3 py-2">
+<span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-badge-progress-bg text-badge-progress-text font-caption text-caption font-semibold">
+<span class="w-1.5 h-1.5 rounded-full bg-traffic-maximize"></span> Healthy
+              </span>
+</td>
+<td class="px-3 py-2 text-xs text-graphite font-medium">Hard Mutex Distributed Lock</td>
+<td class="px-3 py-2 text-xs text-graphite">3 days ago</td>
+<td class="px-4 py-2 text-right">
+<button class="h-8 px-3 rounded-lg bg-pure-white text-on-surface font-caption text-caption font-semibold border border-surface-container-highest hover:bg-surface-container-low transition-colors" style="box-shadow: inset 0 0 0 1.5px #e0e0e0;" type="button">
+                Edit
+              </button>
+</td>
+</tr>
+</tbody>
+</table>
+</div>
+</div>
+</section>
+<!-- SECTION 1: AI OPERATIONAL INSIGHTS (PENDING HUMAN DECISION) -->
+<section class="flex flex-col gap-space-md">
+<div class="flex items-center justify-between">
+<div class="flex items-center gap-space-sm">
+<span class="w-2.5 h-2.5 rounded-full bg-on-tertiary-container"></span>
+<h2 class="font-headline-sm text-headline-sm font-bold text-on-surface tracking-tight">
+            AI Operational Insights <span class="font-normal text-graphite text-body-sm">(Pending Human Decision)</span>
+</h2>
+</div>
+<span class="font-caption text-caption text-graphite uppercase font-semibold">Advisory Tier 1 Priority</span>
+</div>
+<div class="grid grid-cols-1 lg:grid-cols-2 gap-space-md">
+<!-- DECISION CARD 1: DYNAMIC SAFETY BUFFER REVIEW -->
+<div class="p-space-lg rounded-lg bg-pure-white flex flex-col justify-between shadow-sm" style="box-shadow: inset 0 0 0 1.5px #e0e0e0;">
+<div class="flex flex-col gap-space-sm">
+<div class="flex items-center justify-between flex-wrap gap-2">
+<span class="px-2.5 py-1 rounded-full bg-badge-blocked-bg text-badge-blocked-text font-caption text-caption font-bold tracking-wide uppercase">
+                HIGH DEMAND EXPECTED
+              </span>
+<div class="flex items-center gap-2 text-graphite font-caption text-caption">
+<span>Model: <strong class="text-on-surface">LSTM-small-v1 (v1.3 Local)</strong></span>
+<span>•</span>
+<span>Model Score: <strong class="text-on-surface">0.894</strong></span>
+</div>
+</div>
+<div class="flex items-start gap-space-md mt-1">
+<div class="w-14 h-14 rounded-lg bg-surface-container-low shrink-0 overflow-hidden flex items-center justify-center border border-surface-container-highest">
+<img class="w-full h-full object-cover" data-alt="Close-up product photograph of black running shoes on minimalist editorial background with soft neutral lighting" src="https://lh3.googleusercontent.com/aida-public/AB6AXuA-YFPrxm8aMG-L16qvjOUk-piEzOZKCMN6euM3qtlcLeJ4RxNrd03a65ZipFTJ_eE19WJn1qTN6lv7BKWaXYe6egcUARU2fEIvbkZR6b1yt9xl5MwapQPYBaFZdywSn-LF-9vJMFNNEiapbtNgTIU-uQ6wHUiuUI0Gps_L07LEmsz6IbMXJ9PqMX8puSzrBc7-S13qmJb3a97D3P6CdJoUXjyKgOlZiZ2REPNkZtKHl1vxOdRa_XM-uQ">
+</div>
+<div class="flex flex-col min-w-0">
+<span class="font-caption text-caption font-semibold text-graphite uppercase tracking-wide">SHOE-001-BLK-42</span>
+<span class="font-subheading text-subheading font-bold text-on-surface truncate">AeroGlide Runner • 42 - Black</span>
+<span class="font-caption text-caption text-graphite mt-0.5">Footwear &gt; Running &gt; Core Stock</span>
+</div>
+</div>
+<div class="p-space-sm rounded-lg bg-surface-container-low text-on-surface font-body-sm text-body-sm flex items-start gap-2">
+<span class="material-symbols-outlined text-apricot text-[18px] shrink-0 mt-0.5">auto_awesome</span>
+<div class="flex flex-col gap-0.5">
+<p class="text-on-surface-variant">
+<strong class="text-on-surface">Inference Context:</strong> Predicted sales spike (+145%) in next 24h due to viral TikTok campaign. Cross-channel collision risk is elevated between Shopify and TikTok Shop.
+  </p>
+<span class="text-[11px] text-graphite italic">This score is model-specific and should not be interpreted as a probability unless calibrated.</span>
+</div>
+</div>
+<!-- STRICT APPLIED VS SUGGESTED COMPARISON METRIC BOX -->
+<div class="grid grid-cols-3 gap-space-sm p-space-sm rounded-lg bg-surface-container-low" style="box-shadow: inset 0 0 0 1px #e0e0e0;">
+<div class="flex flex-col">
+<span class="font-caption text-caption uppercase text-graphite">Current Applied Safety Buffer</span>
+<span class="font-body-sm-semibold text-body-sm-semibold text-on-surface mt-0.5">2 units</span>
+<span class="font-caption text-caption text-graphite">Active Core</span>
+</div>
+<div class="flex flex-col">
+<span class="font-caption text-caption uppercase text-on-tertiary-container font-semibold">AI Suggested Safety Buffer</span>
+<span class="font-body-sm-semibold text-body-sm-semibold text-on-tertiary-container mt-0.5">5 units (+3)</span>
+<span class="font-caption text-caption text-graphite">Buffer Protection</span>
+</div>
+<div class="flex flex-col">
+<span class="font-caption text-caption uppercase text-graphite">Impact on Available</span>
+<span class="font-body-sm-semibold text-body-sm-semibold text-on-surface mt-0.5">14 → 11 units</span>
+<span class="font-caption text-caption text-graphite">Backend verification</span>
+</div>
+</div>
+</div>
+<div class="flex items-center justify-between gap-space-sm pt-space-md border-t border-surface-container-highest mt-space-md flex-wrap">
+<button class="font-caption text-caption text-smoke hover:text-on-surface font-medium underline" type="button">
+              Dismiss Recommendation
+            </button>
+<div class="flex items-center gap-2">
+<button class="h-9 px-3 rounded-lg bg-pure-white text-on-surface font-body-sm-semibold text-body-sm-semibold hover:bg-surface-container-low text-xs" style="box-shadow: inset 0 0 0 1.5px #e0e0e0;" type="button">
+                Keep Current (2)
+              </button>
+<button class="h-9 px-3.5 rounded-lg bg-carbon text-pure-white font-body-sm-semibold text-body-sm-semibold hover:bg-primary-container text-xs flex items-center gap-1.5 shadow-sm" onclick="openConfirmModal()" style="box-shadow: inset 0 0 0 1.5px #212121;" type="button">
+<span class="material-symbols-outlined text-[16px] text-traffic-maximize">check_circle</span>
+                Review &amp; Apply
+              </button>
+</div>
+</div>
+</div>
+<!-- DECISION CARD 2: SYNC LATENCY DRIFT ANOMALY -->
+<div class="p-space-lg rounded-lg bg-pure-white flex flex-col justify-between shadow-sm" style="box-shadow: inset 0 0 0 1.5px #e0e0e0;">
+<div class="flex flex-col gap-space-sm">
+<div class="flex items-center justify-between flex-wrap gap-2">
+<span class="px-2.5 py-1 rounded-full bg-error-container text-on-error-container font-caption text-caption font-bold tracking-wide uppercase">
+                SYNC LATENCY ANOMALY
+              </span>
+<div class="flex items-center gap-2 text-graphite font-caption text-caption">
+<span>Model: <strong class="text-on-surface">Isolation Forest v1 (Local)</strong></span>
+<span>•</span>
+<span>Anomaly Score: <strong class="text-error font-mono">0.72</strong> (Cut-off: 0.65)</span>
+</div>
+</div>
+<div class="flex items-start gap-space-md mt-1">
+<div class="w-14 h-14 rounded-lg bg-surface-container-low shrink-0 flex items-center justify-center border border-surface-container-highest text-on-tertiary-container">
+<span class="material-symbols-outlined text-[28px]">hub</span>
+</div>
+<div class="flex flex-col min-w-0">
+<span class="font-caption text-caption font-semibold text-graphite uppercase tracking-wide">GATEWAY-SG-01</span>
+<span class="font-subheading text-subheading font-bold text-on-surface truncate">Shopee SG Channel Gateway</span>
+<span class="font-caption text-caption text-graphite mt-0.5">Cross-border Sync Node • Region: Southeast Asia</span>
+</div>
+</div>
+<div class="p-space-sm rounded-lg bg-surface-container-low text-on-surface font-body-sm text-body-sm flex items-start gap-2">
+<span class="material-symbols-outlined text-error text-[18px] shrink-0 mt-0.5">warning</span>
+<div class="flex flex-col gap-0.5">
+<p class="text-on-surface-variant">
+<strong class="text-on-surface">Inference Context:</strong> Sync roundtrip latency jumped to 4.2s (baseline: 1.1s). Anomaly Score exceeds alert threshold (0.65). 3 outbound balance updates queued with backoff.
+  </p>
+<span class="text-[11px] text-graphite italic">This score is model-specific and should not be interpreted as a probability unless calibrated.</span>
+</div>
+</div>
+<!-- COMPARISON METRIC BOX -->
+<div class="grid grid-cols-3 gap-space-sm p-space-sm rounded-lg bg-surface-container-low" style="box-shadow: inset 0 0 0 1px #e0e0e0;">
+<div class="flex flex-col">
+<span class="font-caption text-caption uppercase text-graphite">Normal Baseline</span>
+<span class="font-body-sm-semibold text-body-sm-semibold text-on-surface mt-0.5">1.2s P95</span>
+<span class="font-caption text-caption text-graphite">Past 7 days avg</span>
+</div>
+<div class="flex flex-col">
+<span class="font-caption text-caption uppercase text-error font-semibold">Observed Latency</span>
+<span class="font-body-sm-semibold text-body-sm-semibold text-error mt-0.5">4.2s P95</span>
+<span class="font-caption text-caption text-graphite">+250% Deviation</span>
+</div>
+<div class="flex flex-col">
+<span class="font-caption text-caption uppercase text-graphite">Recommended Action</span>
+<span class="font-body-sm-semibold text-body-sm-semibold text-on-surface mt-0.5">Engage Retry Cap</span>
+<span class="font-caption text-caption text-graphite">Rate limiter ready</span>
+</div>
+</div>
+</div>
+<div class="flex items-center justify-between gap-space-sm pt-space-md border-t border-surface-container-highest mt-space-md flex-wrap">
+<button class="font-caption text-caption text-smoke hover:text-on-surface font-medium underline" type="button">
+              Mute Alert (1h)
+            </button>
+<div class="flex items-center gap-2">
+<button class="h-9 px-3 rounded-lg bg-pure-white text-on-surface font-body-sm-semibold text-body-sm-semibold hover:bg-surface-container-low text-xs" style="box-shadow: inset 0 0 0 1.5px #e0e0e0;" type="button">
+                Test Gateway Ping
+              </button>
+<button class="h-9 px-3.5 rounded-lg bg-carbon text-pure-white font-body-sm-semibold text-body-sm-semibold hover:bg-primary-container text-xs flex items-center gap-1.5 shadow-sm" style="box-shadow: inset 0 0 0 1.5px #212121;" type="button">
+<span class="material-symbols-outlined text-[16px]">troubleshoot</span>
+                View Sync Health Detail
+              </button>
+</div>
+</div>
+</div>
+</div>
+</section>
+<!-- SECTION 2: SAFETY BUFFER DECISION & OVERRIDE MATRIX -->
+<section class="flex flex-col gap-space-md">
+<div class="flex flex-col md:flex-row md:items-end justify-between gap-space-sm">
+<div class="flex flex-col">
+<div class="flex items-center gap-2">
+<h2 class="font-headline-sm text-headline-sm font-bold text-on-surface tracking-tight">
+              Safety Buffer Decision &amp; Override Matrix
+            </h2>
+<span class="px-2 py-0.5 rounded-full bg-badge-neutral-bg text-badge-neutral-text font-caption text-caption font-semibold">
+              Live Evaluation
+            </span>
+</div>
+<p class="font-body-sm text-body-sm text-on-surface-variant">
+            Explicit audit trail showing Current Applied Business Buffer vs. AI Recommendation. No automated mutations take place without operator verification.
+          </p>
+</div>
+<!-- Filter Bar -->
+<div class="flex items-center gap-2 flex-wrap">
+<div class="relative">
+<span class="material-symbols-outlined text-smoke text-[18px] absolute left-2.5 top-2.5 pointer-events-none">filter_list</span>
+<input class="h-9 pl-8 pr-3 rounded-lg bg-pure-white text-on-surface placeholder:text-smoke font-body-sm text-xs border border-surface-container-highest focus:outline-none focus:border-primary-container" placeholder="Filter SKU / Name..." style="box-shadow: inset 0 0 0 1.5px #e0e0e0;" type="text">
+</div>
+<select class="h-9 px-3 rounded-lg bg-pure-white text-on-surface font-body-sm text-xs border-r-8 border-transparent focus:outline-none cursor-pointer" style="box-shadow: inset 0 0 0 1.5px #e0e0e0;">
+<option>All Statuses (4)</option>
+<option>Review Required (2)</option>
+<option>Stable / Matched (1)</option>
+<option>Optimization Opp (1)</option>
+</select>
+<button class="h-9 px-3 rounded-lg bg-pure-white text-on-surface font-body-sm-semibold text-xs hover:bg-surface-container-low transition-colors" style="box-shadow: inset 0 0 0 1.5px #e0e0e0;" type="button">
+            Export Matrix
+          </button>
+</div>
+</div>
+<!-- High-Density Inventory Matrix Table Container -->
+<div class="rounded-lg bg-pure-white overflow-hidden shadow-sm border border-surface-container-highest">
+<div class="overflow-x-auto">
+<table class="w-full text-left border-collapse">
+<thead>
+<tr class="bg-surface-container-low border-b border-surface-container-highest h-10">
+<th class="px-4 py-2 font-caption text-caption uppercase text-graphite font-bold tracking-wider">SKU &amp; Product</th>
+<th class="px-3 py-2 font-caption text-caption uppercase text-graphite font-bold tracking-wider text-right">Physical On Hand</th>
+<th class="px-3 py-2 font-caption text-caption uppercase text-graphite font-bold tracking-wider text-right">Reserved</th>
+<th class="px-3 py-2 font-caption text-caption uppercase text-graphite font-bold tracking-wider text-center">Applied Buffer</th>
+<th class="px-3 py-2 font-caption text-caption uppercase text-graphite font-bold tracking-wider text-center">AI Suggested</th>
+<th class="px-3 py-2 font-caption text-caption uppercase text-graphite font-bold tracking-wider">Forecast Driver</th>
+<th class="px-3 py-2 font-caption text-caption uppercase text-graphite font-bold tracking-wider">Model / Version</th>
+<th class="px-3 py-2 font-caption text-caption uppercase text-graphite font-bold tracking-wider">Inference Status</th>
+<th class="px-4 py-2 font-caption text-caption uppercase text-graphite font-bold tracking-wider text-right">Actions</th>
+</tr>
+</thead>
+<tbody class="divide-y divide-surface-container-highest font-body-sm text-body-sm text-on-surface">
+<!-- ROW 1: SHOE-001-BLK-42 (Review Required) -->
+<tr class="h-12 hover:bg-surface-container-low/60 transition-colors">
+<td class="px-4 py-2">
+<div class="flex items-center gap-space-sm">
+<div class="w-8 h-8 rounded bg-surface-container shrink-0 overflow-hidden flex items-center justify-center">
+<img class="w-full h-full object-cover" data-alt="Black running shoe side profile product thumbnail on clear neutral studio floor" src="https://lh3.googleusercontent.com/aida-public/AB6AXuCkQ3NxRvnZRnp3Qzg-5Ue4ytson9L2qvMs1ghYR8bqbumKsq3TVd1DAFO9hwak57dopoIzJsT2dEMrLO6Cs-mAaCUCyqydgwFMh2rgfB6V1_9LCV-vB-udhjFaQarQcdDA8rSbD0zUOkfahyMQYRgOCw53jNR3N_o-qq8MyRi0wAT9EbeT9B7TSnbWcrwvX66Iwbxn5uaGtwac7rrkEBXGFZZ53gq1QGIZyrHfkhmPe9W8m6qEzJ52Yg">
+</div>
+<div class="flex flex-col min-w-0">
+<span class="font-body-sm-semibold text-body-sm-semibold text-on-surface truncate">AeroGlide Runner</span>
+<span class="font-caption text-caption text-graphite font-mono">SHOE-001-BLK-42 • 42 Black</span>
+</div>
+</div>
+</td>
+<td class="px-3 py-2 text-right font-mono font-medium">20</td>
+<td class="px-3 py-2 text-right font-mono font-medium text-graphite">4</td>
+<td class="px-3 py-2 text-center">
+<span class="inline-flex items-center justify-center px-2 py-0.5 rounded bg-surface-container-high text-on-surface font-mono font-semibold text-xs">
+                    2
+                  </span>
+</td>
+<td class="px-3 py-2 text-center">
+<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-badge-blocked-bg text-badge-blocked-text font-mono font-bold text-xs" style="box-shadow: inset 0 0 0 1px #d97706;">
+                    5 (+3)
+                  </span>
+</td>
+<td class="px-3 py-2">
+<div class="flex items-center gap-1.5 text-xs text-on-surface">
+<span class="w-2 h-2 rounded-full bg-apricot shrink-0"></span>
+<span class="truncate">TikTok live flash (+18 units / 24h)</span>
+</div>
+</td>
+<td class="px-3 py-2 font-mono text-xs text-graphite">LSTM-small-v1 (v1.3)</td>
+<td class="px-3 py-2">
+<span class="inline-flex items-center gap-1 text-xs text-badge-progress-text font-medium">
+<span class="w-1.5 h-1.5 rounded-full bg-traffic-maximize"></span>
+                    12m ago • Fresh
+                  </span>
+</td>
+<td class="px-4 py-2 text-right">
+<div class="flex items-center justify-end gap-1.5">
+<button class="h-7 px-2.5 rounded bg-carbon text-pure-white font-caption text-caption font-semibold hover:bg-primary-container shadow-sm" onclick="openConfirmModal()" type="button">
+                      Review &amp; Apply
+                    </button>
+<button class="h-7 w-7 rounded flex items-center justify-center text-graphite hover:bg-surface-container transition-colors" onclick="toggleRowDetails('detail-row-1')" title="Inspect Reasoning" type="button">
+<span class="material-symbols-outlined text-[16px]">tune</span>
+</button>
+</div>
+</td>
+</tr>
+<!-- EXPANDABLE DRAWER ROW 1 (Standardized Confidence Presentation) -->
+<tr class="hidden bg-surface-container-low/80" id="detail-row-1">
+<td class="px-6 py-3 border-b border-surface-container-highest" colspan="9">
+<div class="p-space-sm rounded bg-pure-white border border-surface-container-highest flex flex-col md:flex-row items-center justify-between gap-4">
+<div class="flex flex-col gap-1 text-xs">
+<span class="font-body-sm-semibold text-on-surface">Model Diagnostic Breakdown:</span>
+<p class="text-graphite">
+  Model Score: <strong class="text-on-surface font-mono">0.894</strong> (Historical Mean Absolute Error: <strong class="font-mono">1.1 units</strong>). If confirmed, Available to Sell adjusts immediately from <strong class="text-on-surface">14 units</strong> down to <strong class="text-on-surface">11 units</strong> across Shopify, Amazon, and TikTok Shop channels simultaneously.
+</p>
+<span class="text-[11px] text-graphite italic">This score is model-specific and should not be interpreted as a probability unless calibrated.</span>
+</div>
+<div class="flex items-center gap-2 shrink-0">
+<button class="px-3 py-1.5 rounded bg-primary-container text-pure-white font-caption text-caption font-semibold" onclick="openConfirmModal()" type="button">
+                        Confirm Buffer = 5
+                      </button>
+</div>
+</div>
+</td>
+</tr>
+<!-- ROW 2: BAG-TOT-TAN-01 (Stable / Matched) -->
+<tr class="h-12 hover:bg-surface-container-low/60 transition-colors">
+<td class="px-4 py-2">
+<div class="flex items-center gap-space-sm">
+<div class="w-8 h-8 rounded bg-surface-container shrink-0 overflow-hidden flex items-center justify-center">
+<img class="w-full h-full object-cover" data-alt="Tan leather tote bag studio shot with warm tones on structured off-white background" src="https://lh3.googleusercontent.com/aida-public/AB6AXuCXYXeHvCHtUJIXAksht6DrL6thkHsMzwlj_c38yBw5tQDlCtAgBgT40c9vaIQdebzxc36JEmDer6z6I1eSbTHKebDdUgWeGGw9_RbYI0JbXAkzQIo4G3UKqxhaE89EwZffGRlyEm-EWzyVhwk1yfbjHWAiduiDmGSWAZ8PvV-hF6m_T8q05YLYWdCL4pviCpXg_GUrnGtTwTmGSMIhlQESqyNcq6ciWFRn9tvK5Q4hHVx-SAKn1WYELA">
+</div>
+<div class="flex flex-col min-w-0">
+<span class="font-body-sm-semibold text-body-sm-semibold text-on-surface truncate">Leather Tote Bag</span>
+<span class="font-caption text-caption text-graphite font-mono">BAG-TOT-TAN-01 • Tan OneSize</span>
+</div>
+</div>
+</td>
+<td class="px-3 py-2 text-right font-mono font-medium">15</td>
+<td class="px-3 py-2 text-right font-mono font-medium text-graphite">3</td>
+<td class="px-3 py-2 text-center">
+<span class="inline-flex items-center justify-center px-2 py-0.5 rounded bg-surface-container-high text-on-surface font-mono font-semibold text-xs">
+                    2
+                  </span>
+</td>
+<td class="px-3 py-2 text-center">
+<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-badge-progress-bg text-badge-progress-text font-mono font-bold text-xs">
+                    2 (Matched)
+                  </span>
+</td>
+<td class="px-3 py-2">
+<div class="flex items-center gap-1.5 text-xs text-on-surface">
+<span class="w-2 h-2 rounded-full bg-traffic-maximize shrink-0"></span>
+<span class="truncate">Normal baseline (3.2 u/day)</span>
+</div>
+</td>
+<td class="px-3 py-2 font-mono text-xs text-graphite">LSTM-small-v1 (v1.3)</td>
+<td class="px-3 py-2">
+<span class="inline-flex items-center gap-1 text-xs text-badge-progress-text font-medium">
+<span class="w-1.5 h-1.5 rounded-full bg-traffic-maximize"></span>
+                    24m ago • Stable
+                  </span>
+</td>
+<td class="px-4 py-2 text-right">
+<div class="flex items-center justify-end gap-1.5">
+<span class="px-2 py-1 rounded bg-surface-container-low text-graphite font-caption text-caption font-semibold">
+                      In Sync
+                    </span>
+<button class="h-7 w-7 rounded flex items-center justify-center text-graphite hover:bg-surface-container transition-colors" title="Lock Override" type="button">
+<span class="material-symbols-outlined text-[16px]">lock_open</span>
+</button>
+</div>
+</td>
+</tr>
+<!-- ROW 3: SHOE-001-CRM-39 (Review Required) -->
+<tr class="h-12 hover:bg-surface-container-low/60 transition-colors">
+<td class="px-4 py-2">
+<div class="flex items-center gap-space-sm">
+<div class="w-8 h-8 rounded bg-surface-container shrink-0 overflow-hidden flex items-center justify-center">
+<img class="w-full h-full object-cover" data-alt="Cream white sports sneaker product shot on neutral ivory surface" src="https://lh3.googleusercontent.com/aida-public/AB6AXuDurTeIVYwGanqI7DsQBMA-qApfzOGPGCHmoWnCOCKGPFq9dqvXup2Sk8YkKgaNpREHfQUZlnis6g714Na06gfH37-JNjcdlg_dfzgDx2xyjbMxtEQp6uFlU6o2ApFKrD3j8MOBXtAUQTFtYpmf64exCVYxltp6bMSMi-yGA1IVFKfuRQTnx5PhER7TLmXTFzoXuNEMqi5kfJjBDmpHvf1Ty3oUz32QJ80R9iVIeDuDZhzSI4964JqmXw">
+</div>
+<div class="flex flex-col min-w-0">
+<span class="font-body-sm-semibold text-body-sm-semibold text-on-surface truncate">AeroGlide Runner Cream</span>
+<span class="font-caption text-caption text-graphite font-mono">SHOE-001-CRM-39 • 39 Cream</span>
+</div>
+</div>
+</td>
+<td class="px-3 py-2 text-right font-mono font-medium">8</td>
+<td class="px-3 py-2 text-right font-mono font-medium text-graphite">2</td>
+<td class="px-3 py-2 text-center">
+<span class="inline-flex items-center justify-center px-2 py-0.5 rounded bg-surface-container-high text-on-surface font-mono font-semibold text-xs">
+                    1
+                  </span>
+</td>
+<td class="px-3 py-2 text-center">
+<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-badge-blocked-bg text-badge-blocked-text font-mono font-bold text-xs" style="box-shadow: inset 0 0 0 1px #d97706;">
+                    3 (+2)
+                  </span>
+</td>
+<td class="px-3 py-2">
+<div class="flex items-center gap-1.5 text-xs text-on-surface">
+<span class="w-2 h-2 rounded-full bg-apricot shrink-0"></span>
+<span class="truncate">Weekend supplier delay forecast</span>
+</div>
+</td>
+<td class="px-3 py-2 font-mono text-xs text-graphite">LSTM-small-v1 (v1.3)</td>
+<td class="px-3 py-2">
+<span class="inline-flex items-center gap-1 text-xs text-badge-blocked-text font-medium">
+<span class="w-1.5 h-1.5 rounded-full bg-traffic-minimize"></span>
+                    35m ago • Pending
+                  </span>
+</td>
+<td class="px-4 py-2 text-right">
+<div class="flex items-center justify-end gap-1.5">
+<button class="h-7 px-2.5 rounded bg-carbon text-pure-white font-caption text-caption font-semibold hover:bg-primary-container shadow-sm" type="button">
+                      Review &amp; Apply
+                    </button>
+<button class="h-7 w-7 rounded flex items-center justify-center text-graphite hover:bg-surface-container transition-colors" type="button">
+<span class="material-symbols-outlined text-[16px]">tune</span>
+</button>
+</div>
+</td>
+</tr>
+<!-- ROW 4: APP-LSH-CHR-L (Optimization Opportunity) -->
+<tr class="h-12 hover:bg-surface-container-low/60 transition-colors">
+<td class="px-4 py-2">
+<div class="flex items-center gap-space-sm">
+<div class="w-8 h-8 rounded bg-surface-container shrink-0 overflow-hidden flex items-center justify-center">
+<img class="w-full h-full object-cover" data-alt="Charcoal gray silk apparel blouse folded neatly on minimalist textured background" src="https://lh3.googleusercontent.com/aida-public/AB6AXuAG_YCVveA97RV3s0soG5WawxODGHkI7k0GbkumS-vOhfAp-JtclZ1N38nOi5MAvNqWggl60lhDG0q7cRedZ0z0SYzEAAbeZwA7A9NJuTN7bJd1hkzk3xRZ1w0oqNm9Xb8MNRsI5cTOcWNvpR3NnaHuVprQEf1P2k6mSU5S3gvoFTyAQE2w-ZmoeCFX2j7idRoEez4ZIfHG9QUpmjMhJOkHv2QdsjPDJvHDUAxAqNCzmR5PrnobnoI0Mw">
+</div>
+<div class="flex flex-col min-w-0">
+<span class="font-body-sm-semibold text-body-sm-semibold text-on-surface truncate">Silk Shirt Charcoal</span>
+<span class="font-caption text-caption text-graphite font-mono">APP-LSH-CHR-L • Large Charcoal</span>
+</div>
+</div>
+</td>
+<td class="px-3 py-2 text-right font-mono font-medium">12</td>
+<td class="px-3 py-2 text-right font-mono font-medium text-graphite">1</td>
+<td class="px-3 py-2 text-center">
+<span class="inline-flex items-center justify-center px-2 py-0.5 rounded bg-surface-container-high text-on-surface font-mono font-semibold text-xs">
+                    2
+                  </span>
+</td>
+<td class="px-3 py-2 text-center">
+<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-badge-neutral-bg text-badge-neutral-text font-mono font-bold text-xs">
+                    1 (-1)
+                  </span>
+</td>
+<td class="px-3 py-2">
+<div class="flex items-center gap-1.5 text-xs text-on-surface">
+<span class="w-2 h-2 rounded-full bg-smoke shrink-0"></span>
+<span class="truncate">Velocity dip (-30% over 72h)</span>
+</div>
+</td>
+<td class="px-3 py-2 font-mono text-xs text-graphite">LSTM-small-v1 (v1.3)</td>
+<td class="px-3 py-2">
+<span class="inline-flex items-center gap-1 text-xs text-badge-neutral-text font-medium">
+<span class="w-1.5 h-1.5 rounded-full bg-badge-neutral-text"></span>
+                    1h ago • Releasable
+                  </span>
+</td>
+<td class="px-4 py-2 text-right">
+<div class="flex items-center justify-end gap-1.5">
+<button class="h-7 px-2.5 rounded bg-pure-white text-on-surface font-caption text-caption font-semibold border border-surface-container-highest hover:bg-surface-container-low" type="button">
+                      Release 1 Unit
+                    </button>
+<button class="h-7 w-7 rounded flex items-center justify-center text-graphite hover:bg-surface-container transition-colors" type="button">
+<span class="material-symbols-outlined text-[16px]">history</span>
+</button>
+</div>
+</td>
+</tr>
+</tbody>
+</table>
+</div>
+<!-- Table Footer / Metadata Note -->
+<div class="px-space-md py-space-sm bg-surface-container-low flex flex-col sm:flex-row items-center justify-between text-graphite text-xs gap-2">
+<span>Showing 4 of 4 prioritized SKUs evaluated by dynamic policy engine.</span>
+<div class="flex items-center gap-4">
+<span class="font-mono">Central Core Engine: v4.8.1-live</span>
+<span class="font-mono">P95 Inference latency: 42ms</span>
+</div>
+</div>
+</div>
+</section>
+<!-- SECTION 5: SPECIALIZED AI ERROR & FAILURE STATES PANEL (REQUIREMENT 5) -->
+<section class="flex flex-col gap-space-md">
+<div class="flex items-center justify-between">
+<div class="flex items-center gap-2">
+<h2 class="font-headline-sm text-headline-sm font-bold text-on-surface tracking-tight">
+        AI Engine Health &amp; Failure States
+      </h2>
+<span class="px-2 py-0.5 rounded-full bg-error-container text-on-error-container font-caption text-caption font-semibold">
+        Transparent Error Governance
+      </span>
+</div>
+<span class="font-caption text-caption text-graphite">Deterministic Resilience Active</span>
+</div>
+<!-- Detailed Active Fallback Banner Card -->
+<div class="p-space-md rounded-lg bg-pure-white border-l-4 border-l-apricot shadow-sm flex flex-col gap-space-sm" style="box-shadow: inset 0 0 0 1.5px #e0e0e0;">
+<div class="flex items-center justify-between flex-wrap gap-2">
+<div class="flex items-center gap-2">
+<span class="px-2.5 py-0.5 rounded-full bg-badge-blocked-bg text-badge-blocked-text font-caption text-caption font-bold uppercase tracking-wide">
+          Fallback Activated
+        </span>
+<span class="font-body-sm-semibold text-on-surface text-xs">SKU: SHOE-001-BLK-42 (Demand Forecast Engine)</span>
+</div>
+<span class="font-mono text-graphite text-xs">Generated Time: 10:31:18 UTC</span>
+</div>
+<div class="grid grid-cols-1 md:grid-cols-4 gap-3 p-3 rounded-lg bg-surface-container-low text-xs">
+<div class="flex flex-col">
+<span class="font-caption text-graphite uppercase">Requested Model</span>
+<span class="font-mono font-semibold text-on-surface mt-0.5">LSTM-small-v1</span>
+</div>
+<div class="flex flex-col">
+<span class="font-caption text-graphite uppercase">Effective Fallback Model</span>
+<span class="font-mono font-semibold text-badge-neutral-text mt-0.5">Naive 7-Day Moving Average</span>
+</div>
+<div class="flex flex-col">
+<span class="font-caption text-graphite uppercase">Fallback Reason</span>
+<span class="font-medium text-error mt-0.5">Inference Timeout (&gt;200ms breached at 210ms)</span>
+</div>
+<div class="flex flex-col">
+<span class="font-caption text-graphite uppercase">Fallback Validity</span>
+<span class="font-medium text-on-surface mt-0.5">Valid until scheduled batch (11:00 UTC)</span>
+</div>
+</div>
+</div>
+<!-- Standard Error States Classification Matrix -->
+<div class="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-5 gap-3">
+<!-- State 1 -->
+<div class="p-3 rounded-lg bg-pure-white border border-surface-container-highest flex flex-col justify-between">
+<div class="flex flex-col gap-1">
+<div class="flex items-center gap-1.5 text-on-surface font-body-sm-semibold text-xs">
+<span class="w-2 h-2 rounded-full bg-graphite shrink-0"></span>
+<span>Model Unavailable</span>
+</div>
+<p class="font-caption text-graphite mt-1">Service daemon restarting or cold booting.</p>
+</div>
+<span class="mt-2 text-[11px] text-badge-neutral-text font-medium">Routes to local static rule</span>
+</div>
+<!-- State 2 -->
+<div class="p-3 rounded-lg bg-pure-white border border-surface-container-highest flex flex-col justify-between">
+<div class="flex flex-col gap-1">
+<div class="flex items-center gap-1.5 text-on-surface font-body-sm-semibold text-xs">
+<span class="w-2 h-2 rounded-full bg-apricot shrink-0"></span>
+<span>Inference Timeout</span>
+</div>
+<p class="font-caption text-graphite mt-1">Latency exceeds 200ms deadline ceiling.</p>
+</div>
+<span class="mt-2 text-[11px] text-badge-neutral-text font-medium">Falls back to 7-Day Naive</span>
+</div>
+<!-- State 3 -->
+<div class="p-3 rounded-lg bg-pure-white border border-surface-container-highest flex flex-col justify-between">
+<div class="flex flex-col gap-1">
+<div class="flex items-center gap-1.5 text-on-surface font-body-sm-semibold text-xs">
+<span class="w-2 h-2 rounded-full bg-traffic-minimize shrink-0"></span>
+<span>External API Quota</span>
+</div>
+<p class="font-caption text-graphite mt-1">Cloud rate limiter or credential pause.</p>
+</div>
+<span class="mt-2 text-[11px] text-badge-neutral-text font-medium">Switches to Local Engine</span>
+</div>
+<!-- State 4 -->
+<div class="p-3 rounded-lg bg-pure-white border border-surface-container-highest flex flex-col justify-between">
+<div class="flex flex-col gap-1">
+<div class="flex items-center gap-1.5 text-on-surface font-body-sm-semibold text-xs">
+<span class="w-2 h-2 rounded-full bg-smoke shrink-0"></span>
+<span>Stale Forecast</span>
+</div>
+<p class="font-caption text-graphite mt-1">Cached data older than 4h marked invalid.</p>
+</div>
+<span class="mt-2 text-[11px] text-badge-neutral-text font-medium">Requires fresh sweep</span>
+</div>
+<!-- State 5 -->
+<div class="p-3 rounded-lg bg-pure-white border border-surface-container-highest flex flex-col justify-between">
+<div class="flex flex-col gap-1">
+<div class="flex items-center gap-1.5 text-on-surface font-body-sm-semibold text-xs">
+<span class="w-2 h-2 rounded-full bg-traffic-close shrink-0"></span>
+<span>Invalid Output</span>
+</div>
+<p class="font-caption text-graphite mt-1">Schema violation rejected by validation.</p>
+</div>
+<span class="mt-2 text-[11px] text-badge-neutral-text font-medium">Keeps current applied buffer</span>
+</div>
+</div>
+</section>
+<!-- SECTION 3 & 4 IN TWO-COLUMN SPLIT GRID -->
+<div class="grid grid-cols-1 lg:grid-cols-12 gap-space-lg">
+<!-- SECTION 3: ACTIVE MODEL CONFIGURATIONS & FALLBACK GUARDRAILS (7 Cols) -->
+<section class="lg:col-span-7 flex flex-col gap-space-md">
+<div class="flex items-center justify-between">
+<div class="flex items-center gap-2">
+<h2 class="font-headline-sm text-headline-sm font-bold text-on-surface tracking-tight">
+              Operational Routing &amp; Locks
+            </h2>
+<span class="px-2 py-0.5 rounded-full bg-badge-progress-bg text-badge-progress-text font-caption text-caption font-semibold">
+              Fail-Safe Guarded
+            </span>
+</div>
+<button class="font-caption text-caption text-graphite hover:text-on-surface font-medium underline" onclick="openModelDrawer()" type="button">
+            Configure Models
+          </button>
+</div>
+<div class="flex flex-col gap-space-sm">
+<!-- Config Card 1 -->
+<div class="p-space-md rounded-lg bg-pure-white shadow-sm flex flex-col gap-space-xs" style="box-shadow: inset 0 0 0 1.5px #e0e0e0;">
+<div class="flex items-start justify-between">
+<div class="flex items-center gap-2.5">
+<div class="w-8 h-8 rounded bg-surface-container-low flex items-center justify-center text-primary">
+<span class="material-symbols-outlined text-[20px]">trending_up</span>
+</div>
+<div class="flex flex-col">
+<span class="font-body-sm-semibold text-body-sm-semibold text-on-surface">Demand Forecast Engine</span>
+<span class="font-caption text-caption text-graphite">24-hour predictive velocity calculation</span>
+</div>
+</div>
+<span class="px-2 py-0.5 rounded-full bg-badge-progress-bg text-badge-progress-text font-caption text-caption font-semibold">
+                Operational
+              </span>
+</div>
+<div class="mt-2 grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+<div class="p-2 rounded bg-surface-container-low">
+<span class="text-graphite font-caption uppercase block">Primary Machine Learning Engine</span>
+<span class="font-body-sm-semibold text-on-surface font-mono mt-0.5 block">LSTM-small-v1 (Local v1.3)</span>
+<span class="text-[11px] text-graphite">Timeout ceiling: 200ms • In-process execution</span>
+</div>
+<div class="p-2 rounded bg-surface-container-low">
+<span class="text-graphite font-caption uppercase block">Automatic Deterministic Fallback</span>
+<span class="font-body-sm-semibold text-on-surface font-mono mt-0.5 block">Naive 7-Day Moving Average</span>
+<span class="text-[11px] text-badge-progress-text">Fallback triggers gracefully on latency breach</span>
+</div>
+</div>
+</div>
+<!-- Config Card 2 -->
+<div class="p-space-md rounded-lg bg-pure-white shadow-sm flex flex-col gap-space-xs" style="box-shadow: inset 0 0 0 1.5px #e0e0e0;">
+<div class="flex items-start justify-between">
+<div class="flex items-center gap-2.5">
+<div class="w-8 h-8 rounded bg-surface-container-low flex items-center justify-center text-primary">
+<span class="material-symbols-outlined text-[20px]">radar</span>
+</div>
+<div class="flex flex-col">
+<span class="font-body-sm-semibold text-body-sm-semibold text-on-surface">Sync Anomaly Detection</span>
+<span class="font-caption text-caption text-graphite">Gateway latency drift &amp; burst conflict identification</span>
+</div>
+</div>
+<span class="px-2 py-0.5 rounded-full bg-badge-progress-bg text-badge-progress-text font-caption text-caption font-semibold">
+                Operational
+              </span>
+</div>
+<div class="mt-2 grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+<div class="p-2 rounded bg-surface-container-low">
+<span class="text-graphite font-caption uppercase block">Primary Machine Learning Engine</span>
+<span class="font-body-sm-semibold text-on-surface font-mono mt-0.5 block">Isolation Forest (Local v1.0)</span>
+<span class="text-[11px] text-graphite">Anomaly cut-off: 0.65 threshold</span>
+</div>
+<div class="p-2 rounded bg-surface-container-low">
+<span class="text-graphite font-caption uppercase block">Automatic Deterministic Fallback</span>
+<span class="font-body-sm-semibold text-on-surface font-mono mt-0.5 block">Rule-based Hard Threshold (&gt;3.0s)</span>
+<span class="text-[11px] text-badge-progress-text">Zero dependence on external cloud inference</span>
+</div>
+</div>
+</div>
+<!-- Config Card 3 -->
+<div class="p-space-md rounded-lg bg-pure-white shadow-sm flex flex-col gap-space-xs" style="box-shadow: inset 0 0 0 1.5px #e0e0e0;">
+<div class="flex items-start justify-between">
+<div class="flex items-center gap-2.5">
+<div class="w-8 h-8 rounded bg-surface-container-low flex items-center justify-center text-primary">
+<span class="material-symbols-outlined text-[20px]">lock_clock</span>
+</div>
+<div class="flex flex-col">
+<span class="font-body-sm-semibold text-body-sm-semibold text-on-surface">Burst Inventory Lock Policy</span>
+<span class="font-caption text-caption text-graphite">Rapid multi-channel collision prevention during flashes</span>
+</div>
+</div>
+<span class="px-2 py-0.5 rounded-full bg-badge-neutral-bg text-badge-neutral-text font-caption text-caption font-semibold">
+                1 SKU Active Lock
+              </span>
+</div>
+<div class="mt-2 grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+<div class="p-2 rounded bg-surface-container-low">
+<span class="text-graphite font-caption uppercase block">Policy Trigger Mode</span>
+<span class="font-body-sm-semibold text-on-surface font-mono mt-0.5 block">Velocity Spike Guard (&gt;5 orders/min)</span>
+<span class="text-[11px] text-graphite">Lock TTL: 15 minutes window</span>
+</div>
+<div class="p-2 rounded bg-surface-container-low">
+<span class="text-graphite font-caption uppercase block">Active Locked Target</span>
+<span class="font-body-sm-semibold text-on-surface font-mono mt-0.5 block">SHOE-001-BLK-42 (TikTok Node)</span>
+<span class="text-[11px] text-on-tertiary-container font-medium">Expires in 6m 14s</span>
+</div>
+</div>
+</div>
+</div>
+</section>
+<!-- SECTION 4: TRANSPARENT AUDIT & FALLBACK STREAM (5 Cols) -->
+<section class="lg:col-span-5 flex flex-col gap-space-md">
+<div class="flex items-center justify-between">
+<div class="flex items-center gap-2">
+<h2 class="font-headline-sm text-headline-sm font-bold text-on-surface tracking-tight">
+              Inference Audit Stream
+            </h2>
+<span class="w-2 h-2 rounded-full bg-traffic-maximize animate-pulse"></span>
+</div>
+<span class="font-caption text-caption text-graphite uppercase font-semibold">Live Logs</span>
+</div>
+<div class="p-space-md rounded-lg bg-pure-white shadow-sm flex flex-col gap-space-md flex-1" style="box-shadow: inset 0 0 0 1.5px #e0e0e0;">
+<div class="flex items-center justify-between border-b border-surface-container-highest pb-2">
+<span class="font-caption text-caption text-graphite uppercase font-semibold">Chronological Event Trail</span>
+<span class="font-caption text-caption text-graphite font-mono">UTC Timestamp</span>
+</div>
+<!-- Log Item 1: Fallback occurred -->
+<div class="flex flex-col gap-1 pb-space-sm border-b border-surface-container-highest">
+<div class="flex items-center justify-between text-xs">
+<span class="font-mono text-graphite font-medium">10:31:18 UTC</span>
+<span class="px-2 py-0.5 rounded bg-badge-blocked-bg text-badge-blocked-text font-caption text-caption font-semibold">
+                Fallback Triggered
+              </span>
+</div>
+<div class="flex items-center gap-1.5 font-body-sm-semibold text-on-surface text-xs mt-0.5">
+<span>Demand Forecast:</span>
+<span class="font-mono text-graphite">SHOE-001-BLK-42</span>
+</div>
+<p class="text-xs text-graphite">
+              Requested: <code class="text-on-surface">LSTM-v1</code> → Effective: <strong class="text-on-surface">Naive Forecast (12 units)</strong>. Reason: Model inference timed out at 210ms (&gt;200ms limit). Zero operational interruption.
+            </p>
+</div>
+<!-- Log Item 2: Merchant Confirmed -->
+<div class="flex flex-col gap-1 pb-space-sm border-b border-surface-container-highest">
+<div class="flex items-center justify-between text-xs">
+<span class="font-mono text-graphite font-medium">10:28:05 UTC</span>
+<span class="px-2 py-0.5 rounded bg-badge-progress-bg text-badge-progress-text font-caption text-caption font-semibold">
+                Operator Sign-off
+              </span>
+</div>
+<div class="flex items-center gap-1.5 font-body-sm-semibold text-on-surface text-xs mt-0.5">
+<span>Safety Buffer:</span>
+<span class="font-mono text-graphite">BAG-TOT-TAN-01</span>
+</div>
+<p class="text-xs text-graphite">
+              Requested: <code class="text-on-surface">LSTM-small-v1</code>. Suggested Buffer = 2. Confirmed &amp; signed off by <strong class="text-on-surface">Apex Admin</strong>. Available to Sell verified at 10 units.
+            </p>
+</div>
+<!-- Log Item 3: Anomaly Raised -->
+<div class="flex flex-col gap-1 pb-space-sm border-b border-surface-container-highest">
+<div class="flex items-center justify-between text-xs">
+<span class="font-mono text-graphite font-medium">10:15:42 UTC</span>
+<span class="px-2 py-0.5 rounded bg-error-container text-on-error-container font-caption text-caption font-semibold">
+                Anomaly Flagged
+              </span>
+</div>
+<div class="flex items-center gap-1.5 font-body-sm-semibold text-on-surface text-xs mt-0.5">
+<span>Sync Health Monitor:</span>
+<span class="font-mono text-graphite">Gateway-SG-01</span>
+</div>
+<p class="text-xs text-graphite">
+              Isolation Forest generated anomaly score <strong class="text-error font-mono">0.72</strong> (&gt;0.65 threshold). Rate limiter activated advisory dispatch.
+            </p>
+</div>
+<!-- Log Item 4: Routine Sweep -->
+<div class="flex flex-col gap-1">
+<div class="flex items-center justify-between text-xs">
+<span class="font-mono text-graphite font-medium">10:00:00 UTC</span>
+<span class="px-2 py-0.5 rounded bg-surface-container text-graphite font-caption text-caption font-semibold">
+                Hourly Sweep
+              </span>
+</div>
+<p class="text-xs text-graphite">
+              Periodic batch sweep executed across 1,420 catalog SKUs. 4 pending recommendations flagged for manual operator review.
+            </p>
+</div>
+</div>
+</section>
+</div>
+<!-- SECTION: COLLAPSIBLE DEVELOPER DIAGNOSTICS (REQUIREMENT 2) -->
+<section class="rounded-lg bg-surface-container-low border border-surface-container-highest overflow-hidden">
+<button class="w-full px-space-md py-space-sm flex items-center justify-between text-left hover:bg-surface-container transition-colors" onclick="toggleDevDiagnostics()" type="button">
+<div class="flex items-center gap-2">
+<span class="material-symbols-outlined text-[20px] text-graphite">terminal</span>
+<div class="flex flex-col">
+<span class="font-body-sm-semibold text-xs text-on-surface">Developer Diagnostics (Admin / Developer Role Only)</span>
+<span class="font-caption text-[11px] text-graphite">Restricted administrative sandbox. Not part of normal seller operations.</span>
+</div>
+</div>
+<span class="material-symbols-outlined text-graphite" id="dev-diagnostics-icon">expand_more</span>
+</button>
+<div class="hidden p-space-md border-t border-surface-container-highest bg-pure-white flex flex-col gap-space-sm" id="dev-diagnostics-content">
+<div class="flex items-center justify-between flex-wrap gap-2 text-xs">
+<span class="text-graphite font-mono">Telemetry Endpoint: localhost:9092/metrics/infer</span>
+<div class="flex items-center gap-2">
+<button class="h-8 px-3 rounded bg-surface-container-low hover:bg-surface-container text-on-surface font-caption text-caption font-semibold border border-surface-container-highest transition-colors flex items-center gap-1.5" type="button">
+<span class="material-symbols-outlined text-[16px]">sync</span>
+          Run Test Model Sweep
+        </button>
+<button class="h-8 px-3 rounded bg-surface-container-low hover:bg-surface-container text-on-surface font-caption text-caption font-semibold border border-surface-container-highest transition-colors flex items-center gap-1.5" type="button">
+<span class="material-symbols-outlined text-[16px]">bug_report</span>
+          Simulate Collision
+        </button>
+<button class="h-8 px-3 rounded bg-carbon text-pure-white font-caption text-caption font-semibold transition-colors flex items-center gap-1.5" type="button">
+<span class="material-symbols-outlined text-[16px]">code</span>
+          Inspect Raw Telemetry (JSON)
+        </button>
+</div>
+</div>
+<pre class="p-3 rounded bg-surface-container-low border border-surface-container-highest font-mono text-[11px] text-graphite overflow-x-auto leading-relaxed">[2025-05-18 10:31:18.421 UTC] [WARN] [INFER_ENGINE_LOCAL] Model 'LSTM-small-v1' breached SLA (elapsed: 210ms, cap: 200ms).
+[2025-05-18 10:31:18.422 UTC] [INFO] [FALLBACK_DISPATCH] Activating 'NAIVE_7D_AVG' for SKU: SHOE-001-BLK-42.
+[2025-05-18 10:31:18.423 UTC] [INFO] [CORE_LEDGER_SYNC] Available to Sell preserved at 14 units. Zero silent mutation.</pre>
+</div>
+</section>
+<!-- ZERO-SILENT-MUTATION POLICY BANNER (DARK CARBON CALLOUT BANNER) -->
+<div class="p-space-lg rounded-lg bg-carbon text-pure-white flex flex-col md:flex-row md:items-center justify-between gap-space-md shadow-xl" style="box-shadow: 8px 8px 0px 0px #212121;">
+<div class="flex items-start gap-space-md max-w-2xl">
+<div class="w-10 h-10 rounded-lg bg-pure-white/10 flex items-center justify-center shrink-0 text-apricot mt-0.5">
+<span class="material-symbols-outlined text-[24px]">verified_user</span>
+</div>
+<div class="flex flex-col">
+<h3 class="font-subheading text-subheading font-bold tracking-tight text-pure-white">
+            Zero-Silent-Mutation Policy Enforced
+          </h3>
+<p class="font-body-sm text-body-sm text-surface-container-highest/80 mt-1">
+            OmniSync AI engines operate strictly as a non-destructive advisory service. Inventory allocations, safety buffers, and synchronization rules require merchant confirmation or explicitly pre-authorized policy thresholds. Available to Sell is verified and calculated exclusively by the Central Core.
+          </p>
+</div>
+</div>
+<div class="flex items-center gap-space-sm shrink-0 flex-wrap">
+<button class="h-10 px-4 rounded-lg bg-pure-white/10 text-pure-white hover:bg-pure-white/20 font-body-sm-semibold text-body-sm-semibold transition-colors flex items-center gap-1.5 text-xs" type="button">
+<span class="material-symbols-outlined text-[16px]">tune</span>
+          Configure Thresholds
+        </button>
+<button class="h-10 px-4 rounded-lg bg-pure-white text-carbon hover:bg-surface-container-highest font-body-sm-semibold text-body-sm-semibold transition-colors flex items-center gap-1.5 text-xs shadow-sm" type="button">
+<span class="material-symbols-outlined text-[16px]">download</span>
+          Download Audit Log (CSV)
+        </button>
+
+</div></main></div></body></html>

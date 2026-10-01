@@ -1,7 +1,8 @@
 import { useRef, useState } from 'react';
 import { getInventoryBySku, type InventorySnapshot } from '../../api/inventory';
 import { ApiRequestError } from '../../core/api-error';
-import { EmptyState, ErrorState, LoadingState, PageHeader } from '../shared/ScreenState';
+import { EmptyState, ErrorState, LoadingState } from '../../components/common/ScreenState';
+import { PageHeader } from '../../components/common/PageHeader';
 
 type LookupState = 'idle' | 'loading' | 'success' | 'error';
 

@@ -1,3 +1,58 @@
+@import "tailwindcss";
+
+@theme {
+  --font-body: Inter, ui-sans-serif, system-ui, sans-serif;
+  --font-display: Manrope, ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+
+  --color-carbon: #000000;
+  --color-pure-white: #ffffff;
+  --color-graphite: #666666;
+  --color-surface: #f9f9f9;
+  --color-surface-bright: #f9f9f9;
+  --color-surface-container-low: #f4f3f3;
+  --color-surface-container: #eeeeee;
+  --color-surface-container-high: #e8e8e8;
+  --color-surface-container-highest: #e2e2e2;
+  --color-on-surface: #1a1c1c;
+  --color-on-surface-variant: #444748;
+  --color-outline: #747878;
+  --color-outline-variant: #c4c7c7;
+  --color-primary: #0a0a0a;
+  --color-primary-container: #212121;
+  --color-on-primary: #ffffff;
+  --color-secondary: #635e56;
+  --color-secondary-fixed: #eae1d7;
+  --color-on-tertiary-container: #eb5827;
+  --color-tertiary-container: #440e00;
+  --color-apricot: #f8ad40;
+  --color-error: #ba1a1a;
+  --color-error-container: #ffdad6;
+  --color-on-error-container: #93000a;
+  --color-badge-progress-bg: #d1fae5;
+  --color-badge-progress-text: #065f46;
+  --color-badge-blocked-bg: #fde68a;
+  --color-badge-blocked-text: #924000;
+  --color-badge-neutral-bg: #dbeafe;
+  --color-badge-neutral-text: #1e40af;
+  --color-traffic-maximize: #28c840;
+  --color-traffic-minimize: #febc20;
+
+  --radius-card: 0.75rem;
+  --radius-control: 0.5rem;
+  --shadow-artifact: 0 0 0 1px rgb(4 23 43 / 5%), 0 20px 25px -5px rgb(0 0 0 / 10%), 0 8px 10px -6px rgb(0 0 0 / 10%);
+  --shadow-card: 0 1px 3px rgb(0 0 0 / 8%);
+
+  --text-caption: 0.6875rem;
+  --text-caption--line-height: 1rem;
+  --text-body-sm: 0.8125rem;
+  --text-body-sm--line-height: 1.25rem;
+  --text-subheading: 1.25rem;
+  --text-subheading--line-height: 1.75rem;
+  --text-headline-md: 2rem;
+  --text-headline-md--line-height: 2.5rem;
+}
+
 :root {
   --ink: #17191c;
   --paper: #ffffff;
@@ -19,10 +74,12 @@
   text-rendering: optimizeLegibility;
 }
 * { box-sizing: border-box; }
+html { color-scheme: light; }
 body { margin: 0; min-width: 320px; background: var(--paper); }
-button, input { font: inherit; }
+button, input, select, textarea { font: inherit; }
 button { cursor: pointer; }
-button:focus-visible, input:focus-visible { outline: 3px solid var(--brown); outline-offset: 3px; }
+button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, a:focus-visible { outline: 3px solid var(--brown); outline-offset: 3px; }
+.material-symbols-outlined { display: inline-block; flex: 0 0 auto; width: 1em; overflow: hidden; font-family: "Material Symbols Outlined"; font-style: normal; font-weight: 400; line-height: 1; letter-spacing: normal; text-transform: none; white-space: nowrap; word-wrap: normal; direction: ltr; font-variation-settings: "FILL" 0, "wght" 400, "GRAD" 0, "opsz" 24; }
 .app-shell { min-height: 100dvh; display: grid; grid-template-columns: 246px minmax(0, 1fr); background: var(--paper); }
 .sidebar { position: sticky; top: 0; height: 100dvh; padding: 28px 16px; display: flex; flex-direction: column; border-right: 1px solid var(--line); background: var(--fog); }
 .brand { border: 0; background: transparent; display: flex; gap: 11px; align-items: center; text-align: left; font-size: 18px; letter-spacing: -.03em; color: var(--ink); padding: 0 8px; font-weight: 500; }

@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 
 const seededSku = 'SHOE-001-BLK-42';
 const sections = [
-  ['Sản phẩm', '/products', 'Áo khoác Urban'],
+  ['Sản phẩm', '/products', 'Pro Lightweight Runner 001'],
   ['Kho', '/inventory', null],
   ['Đơn hàng', '/orders', 'ORD-DEMO-001'],
   ['Kênh bán', '/channels', 'TikTok Shop'],

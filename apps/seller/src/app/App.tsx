@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { AppShell } from './layout/AppShell';
+import { RootLayout } from '../layouts/RootLayout';
 import { parseRoute, type Route } from './routes';
 import { demoMode } from '../mocks/mock-api';
 import { DashboardPage } from '../features/dashboard/DashboardPage';
@@ -42,5 +42,5 @@ export function App() {
   else if (route.name === 'ai') page = <AIPage mode={mode} />;
   else if (route.name === 'ai-detail' && route.id) page = <RecommendationDetailPage id={route.id} mode={mode} />;
   else page = <NotFoundPage />;
-  return <AppShell route={route}>{page}</AppShell>;
+  return <RootLayout route={route}>{page}</RootLayout>;
 }

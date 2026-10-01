@@ -3,7 +3,8 @@ import { recommendations } from './ai';
 import { inventorySnapshots } from './inventory';
 import { orders } from './orders';
 import { products } from './products';
-import type { InventorySnapshot, Order, Product, Recommendation, SalesChannel } from '../features/shared/types';
+import type { InventorySnapshot, Order, Recommendation, SalesChannel } from '../features/shared/types';
+import type { ProductCatalogItem } from '../features/products/product.types';
 
 export type DemoMode = 'default' | 'loading' | 'empty' | 'error';
 
@@ -23,11 +24,11 @@ export function demoMode(search: string): DemoMode {
   return value === 'loading' || value === 'empty' || value === 'error' ? value : 'default';
 }
 
-export function getProducts(mode: DemoMode): Promise<Product[]> {
+export function getProducts(mode: DemoMode): Promise<ProductCatalogItem[]> {
   return respond(mode === 'empty' ? [] : products, mode);
 }
 
-export function getProduct(id: string, mode: DemoMode): Promise<Product | undefined> {
+export function getProduct(id: string, mode: DemoMode): Promise<ProductCatalogItem | undefined> {
   return respond(mode === 'empty' ? undefined : products.find(product => product.id === id), mode);
 }
 

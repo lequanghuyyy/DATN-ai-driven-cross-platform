@@ -1,8 +1,9 @@
 import { useCallback } from 'react';
 import { getOrder, type DemoMode } from '../../mocks/mock-api';
 import { navigate } from '../../app/routes';
-import { MockDataNotice } from '../shared/MockDataNotice';
-import { EmptyState, ErrorState, LoadingState, PageHeader } from '../shared/ScreenState';
+import { MockDataNotice } from '../../components/common/MockDataNotice';
+import { EmptyState, ErrorState, LoadingState } from '../../components/common/ScreenState';
+import { PageHeader } from '../../components/common/PageHeader';
 import { useMockData } from '../shared/useMockData';
 
 export function OrderDetailPage({ id, mode }: { id: string; mode: DemoMode }) {

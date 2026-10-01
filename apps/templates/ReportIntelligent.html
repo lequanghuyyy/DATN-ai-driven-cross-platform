@@ -1,0 +1,770 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta content="width=device-width, initial-scale=1.0" name="viewport"><meta content="web_dashboard" name="shell-type"><link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet"><link href="https://fonts.googleapis.com" rel="preconnect"><link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&amp;family=Manrope:wght@700;800&amp;display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"><style>@layer base{html,body{margin:0;padding:0;}body{overscroll-behavior:none;}main>:first-child{margin-top:0!important;}main>:last-child{margin-bottom:0!important;}}::-webkit-scrollbar{display:none;}</style><script src="https://cdn.tailwindcss.com"></script><script id="tailwind-config">tailwind.config = { darkMode: "class", theme: { extend: { "colors": { "badge-neutral-text": "#1e40af", "apricot": "#f8ad40", "error-container": "#ffdad6", "on-error-container": "#93000a", "tertiary-fixed": "#ffdbd0", "surface-container-low": "#f4f3f3", "on-surface-variant": "#444748", "secondary-fixed-dim": "#cdc5bc", "on-primary": "#ffffff", "slate-button": "#444444", "primary-container": "#212121", "surface-container-lowest": "#ffffff", "inverse-on-surface": "#f1f1f1", "on-tertiary-fixed": "#3a0a00", "pure-white": "#ffffff", "surface-tint": "#5f5e5e", "tertiary-container": "#440e00", "outline-variant": "#c4c7c7", "badge-neutral-bg": "#dbeafa", "on-secondary-fixed-variant": "#4b463f", "on-tertiary-fixed-variant": "#852400", "surface-container-highest": "#e2e2e2", "tertiary-fixed-dim": "#ffb59f", "surface-dim": "#dadada", "on-error": "#ffffff", "primary-fixed-dim": "#c8c6c5", "on-primary-fixed": "#1b1c1c", "surface-bright": "#f9f9f9", "error": "#ba1a1a", "outline": "#747878", "on-tertiary-container": "#eb5827", "on-surface": "#1a1c1c", "badge-blocked-bg": "#fde68a", "badge-blocked-text": "#924000", "on-secondary-fixed": "#1f1b15", "smoke": "#8e8e8e", "badge-progress-bg": "#d1fae5", "traffic-maximize": "#28c840", "badge-progress-text": "#065f46", "on-primary-container": "#898888", "inverse-primary": "#c8c6c5", "carbon": "#000000", "on-tertiary": "#ffffff", "traffic-minimize": "#febc20", "secondary": "#635e56", "on-secondary-container": "#69645c", "secondary-fixed": "#eae1d7", "secondary-container": "#eae1d7", "background": "#f9f9f9", "surface-variant": "#e2e2e2", "tertiary": "#1d0300", "surface": "#f9f9f9", "graphite": "#666666", "cool-white": "#dbeefa", "on-primary-fixed-variant": "#474746", "on-secondary": "#ffffff", "traffic-close": "#ff5f57", "primary": "#0a0a0a", "surface-container": "#eeeeee", "inverse-surface": "#2f3131", "on-background": "#1a1c1c", "primary-fixed": "#e5e2e1", "surface-container-high": "#e8e8e8" }, "borderRadius": { "DEFAULT": "0.25rem", "lg": "0.5rem", "xl": "0.75rem", "full": "9999px" }, "spacing": { "margin": "1rem", "gutter": "1rem", "margin-tablet": "2rem", "margin-desktop": "3rem", "gutter-desktop": "1.5rem", "space-lg": "1.5rem", "space-sm": "0.5rem", "space-xl": "2.5rem", "space-xs": "0.25rem", "space-md": "1rem" }, "fontFamily": { "caption": [ "Inter" ], "headline-sm": [ "Inter" ], "headline-md-mobile": [ "Manrope" ], "headline-lg-mobile": [ "Manrope" ], "headline-lg": [ "Manrope" ], "body-sm-semibold": [ "Inter" ], "body-lg": [ "Inter" ], "display-mobile": [ "Manrope" ], "headline-md": [ "Manrope" ], "subheading": [ "Inter" ], "display": [ "Manrope" ], "body-sm": [ "Inter" ] }, "fontSize": { "caption": [ "10px", { "lineHeight": "12px", "letterSpacing": "0.01em", "fontWeight": "600" } ], "headline-sm": [ "22px", { "lineHeight": "30px", "letterSpacing": "-0.01em", "fontWeight": "600" } ], "headline-md-mobile": [ "26px", { "lineHeight": "32px", "letterSpacing": "-0.02em", "fontWeight": "700" } ], "headline-lg-mobile": [ "32px", { "lineHeight": "38px", "letterSpacing": "-0.025em", "fontWeight": "700" } ], "headline-lg": [ "52px", { "lineHeight": "58px", "letterSpacing": "-0.035em", "fontWeight": "700" } ], "body-sm-semibold": [ "14px", { "lineHeight": "22px", "letterSpacing": "0em", "fontWeight": "600" } ], "body-lg": [ "16px", { "lineHeight": "24px", "letterSpacing": "0em", "fontWeight": "400" } ], "display-mobile": [ "40px", { "lineHeight": "44px", "letterSpacing": "-0.035em", "fontWeight": "800" } ], "headline-md": [ "38px", { "lineHeight": "42px", "letterSpacing": "-0.025em", "fontWeight": "700" } ], "subheading": [ "20px", { "lineHeight": "28px", "letterSpacing": "-0.01em", "fontWeight": "600" } ], "display": [ "72px", { "lineHeight": "72px", "letterSpacing": "-0.045em", "fontWeight": "800" } ], "body-sm": [ "14px", { "lineHeight": "22px", "letterSpacing": "0em", "fontWeight": "400" } ] } } } };</script></head><body class="bg-surface font-body-sm text-on-surface antialiased"><aside class="fixed left-0 top-0 h-screen w-64 bg-surface-container-lowest border-r border-outline-variant/50 z-50 flex flex-col justify-between select-none"><div class="flex flex-col flex-1 overflow-y-auto"><div class="h-16 px-space-lg flex items-center gap-space-sm border-b border-outline-variant/30"><div class="w-8 h-8 rounded-lg bg-primary flex items-center justify-center"><span class="material-symbols-outlined text-pure-white text-[18px]">hub</span></div><div class="flex flex-col leading-none"><span class="font-headline-sm text-body-sm-semibold font-bold tracking-tight text-primary">OMNISYNC</span><span class="font-caption text-caption uppercase text-smoke tracking-wider">Commerce Hub</span></div></div><div class="px-space-md py-space-sm"><span class="px-space-sm font-caption text-caption uppercase text-smoke tracking-wider font-semibold">Operations</span></div><nav class="flex-1 px-space-sm space-y-space-xs" data-active-classes="bg-primary-container text-pure-white font-body-sm-semibold"><a class="flex items-center gap-space-sm px-space-md py-space-sm rounded-lg text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-colors font-body-sm" data-path="overview" href="#"><span class="material-symbols-outlined text-[20px]">grid_view</span><span class="">Overview</span></a><a class="flex items-center gap-space-sm px-space-md py-space-sm rounded-lg text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-colors font-body-sm" data-path="products" href="#"><span class="material-symbols-outlined text-[20px]">inventory_2</span><span class="">Products</span></a><a class="flex items-center gap-space-sm px-space-md py-space-sm rounded-lg text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-colors font-body-sm" data-path="inventory" href="#"><span class="material-symbols-outlined text-[20px]">warehouse</span><span class="">Inventory</span></a><a class="flex items-center gap-space-sm px-space-md py-space-sm rounded-lg text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-colors font-body-sm" data-path="orders" href="#"><span class="material-symbols-outlined text-[20px]">receipt_long</span><span class="">Orders</span></a><a class="flex items-center gap-space-sm px-space-md py-space-sm rounded-lg text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-colors font-body-sm" data-path="pos" href="#"><span class="material-symbols-outlined text-[20px]">point_of_sale</span><span class="">POS</span></a><a class="flex items-center gap-space-sm px-space-md py-space-sm rounded-lg text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-colors font-body-sm" data-path="sales-channels" href="#"><span class="material-symbols-outlined text-[20px]">storefront</span><span class="">Sales Channels</span></a><a class="flex items-center justify-between px-space-md py-space-sm rounded-lg text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-colors font-body-sm" data-path="sync-monitor" href="#"><div class="flex items-center gap-space-sm"><span class="material-symbols-outlined text-[20px]">sync_alt</span><span class="">Sync Monitor</span></div><span class="w-2 h-2 rounded-full bg-traffic-maximize"></span></a><a class="flex items-center gap-space-sm px-space-md py-space-sm rounded-lg text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-colors font-body-sm" data-path="ai-automation" href="#"><span class="material-symbols-outlined text-[20px]">neurology</span><span class="">AI &amp; Automation</span></a><a aria-current="page" class="flex items-center gap-space-sm px-space-md py-space-sm rounded-lg transition-colors bg-primary-container text-pure-white font-body-sm-semibold" data-path="reports" href="#"><span class="material-symbols-outlined text-[20px]">analytics</span><span class="">Reports</span></a><a class="flex items-center gap-space-sm px-space-md py-space-sm rounded-lg text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-colors font-body-sm" data-path="settings" href="#"><span class="material-symbols-outlined text-[20px]">settings</span><span class="">Settings</span></a></nav></div><div class="p-space-md border-t border-outline-variant/30 bg-surface-container-lowest"><div class="p-space-sm rounded-lg bg-surface-container-low border border-outline-variant/40 flex flex-col gap-space-xs"><div class="flex items-center gap-space-xs"><span class="material-symbols-outlined text-traffic-maximize text-[14px]">verified</span><span class="font-caption text-caption uppercase text-primary font-bold tracking-tight truncate">Apex Store Ltd</span></div><div class="flex flex-col text-[11px] leading-tight text-smoke font-body-sm"><span class="truncate">Omnichannel Multi-Node</span><span class="text-badge-progress-text font-semibold flex items-center gap-1 mt-0.5"><span class="w-1.5 h-1.5 rounded-full bg-traffic-maximize inline-block"></span>All Systems Synced</span></div></div></div></aside><div class="pl-64"><header class="fixed top-0 left-64 right-0 h-16 bg-surface-container-lowest/90 backdrop-blur-xl border-b border-outline-variant/50 z-40 px-space-lg flex items-center justify-between"><div class="flex items-center gap-space-md flex-1 max-w-lg"><div class="flex items-center w-full px-space-md py-1.5 bg-surface-container-low rounded-lg border border-outline-variant/50 gap-space-sm"><span class="material-symbols-outlined text-smoke text-[18px]">search</span><span class="text-body-sm text-smoke flex-1 select-none">Search products, orders, skus...</span><kbd class="px-1.5 py-0.5 text-caption font-caption text-on-surface-variant bg-surface-container-lowest border border-outline-variant/60 rounded shadow-sm">Ctrl+K</kbd></div><div class="hidden xl:flex items-center gap-2 px-space-md py-1.5 rounded-full bg-badge-progress-bg text-badge-progress-text font-caption text-caption whitespace-nowrap"><span class="text-traffic-maximize text-caption">●</span><span class="">5 Channels Active • 0 Conflicts</span></div></div><div class="flex items-center gap-space-md"><button class="w-9 h-9 rounded-lg flex items-center justify-center text-on-surface-variant hover:bg-surface-container-high transition-colors" title="Documentation &amp; Support"><span class="material-symbols-outlined text-[20px]">help_outline</span></button><button class="relative w-9 h-9 rounded-lg flex items-center justify-center text-on-surface-variant hover:bg-surface-container-high transition-colors" title="Notifications"><span class="material-symbols-outlined text-[20px]">notifications</span><span class="absolute top-2 right-2 w-2 h-2 rounded-full bg-on-tertiary-container ring-2 ring-pure-white"></span></button><div class="h-5 w-px bg-outline-variant/40"></div><div class="flex items-center gap-space-sm pl-space-xs"><div class="flex flex-col text-right leading-none hidden sm:flex"><span class="font-body-sm-semibold text-primary">Apex Admin</span><span class="font-caption text-caption text-smoke mt-0.5">Store Owner</span></div><div class="w-8 h-8 rounded-full bg-primary flex items-center justify-center"><span class="material-symbols-outlined text-on-primary text-[18px]">person</span></div></div></div></header><main class="w-full pt-16 bg-surface min-h-screen"><div class="flex flex-col w-full">
+<!-- Main Operational Container (Max 1200px equivalent canvas, 4px modular cadence) -->
+<div class="w-full max-w-[1200px] mx-auto px-margin md:px-margin-tablet lg:px-margin-desktop py-space-lg flex flex-col gap-space-lg">
+<!-- PAGE HEADER BLOCK: Editorial & Crisp -->
+<header class="flex flex-col lg:flex-row lg:items-end justify-between gap-space-md">
+<div class="flex flex-col gap-space-xs max-w-3xl">
+<div class="inline-flex items-center gap-2 px-2.5 py-1 rounded-full bg-badge-progress-bg text-badge-progress-text w-fit">
+<span class="w-2 h-2 rounded-full bg-traffic-maximize inline-block animate-pulse"></span>
+<span class="font-caption text-caption tracking-wider uppercase font-semibold">Operational Analytics &amp; Telemetry ● Multi-Channel Performance</span>
+</div>
+<h1 class="font-headline-lg text-headline-lg-mobile lg:text-headline-lg font-bold text-primary tracking-tight">
+          Reports &amp; Intelligence
+        </h1>
+<p class="font-body-lg text-body-lg text-on-surface-variant font-normal">
+          Executive operational reporting for omnichannel sales velocity, multi-node inventory allocation, channel share, and gateway synchronization latency.
+        </p>
+</div>
+<!-- Real-time sync ticker chip -->
+<div class="flex items-center gap-space-sm bg-surface-container-low px-space-md py-space-sm rounded-lg shadow-sm">
+<span class="material-symbols-outlined text-[18px] text-badge-progress-text">sync</span>
+<div class="flex flex-col">
+<span class="font-caption text-caption uppercase text-smoke tracking-wider">Telemetry Engine</span>
+<span class="font-body-sm-semibold text-body-sm-semibold text-primary">Ledger Lock: 14:02:18 UTC</span>
+</div>
+</div>
+</header>
+<!-- GLOBAL CONTROL & FILTER BAR -->
+<section class="bg-surface-container-lowest rounded-lg p-space-md shadow-sm flex flex-col xl:flex-row xl:items-center justify-between gap-space-md">
+<!-- Left Filters -->
+<div class="flex flex-wrap items-center gap-space-sm">
+<!-- Date Range Pill Group -->
+<div class="inline-flex items-center bg-surface-container-low p-1 rounded-lg">
+<button class="px-3 py-1.5 rounded text-on-surface-variant hover:text-on-surface font-body-sm-semibold text-body-sm transition-colors" type="button">Today</button>
+<button class="px-3 py-1.5 rounded bg-primary text-on-primary font-body-sm-semibold text-body-sm shadow-sm transition-colors" type="button">Last 7 Days</button>
+<button class="px-3 py-1.5 rounded text-on-surface-variant hover:text-on-surface font-body-sm-semibold text-body-sm transition-colors" type="button">Last 30 Days</button>
+<button class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded text-on-surface-variant hover:text-on-surface font-body-sm-semibold text-body-sm transition-colors" type="button">
+<span class="material-symbols-outlined text-[16px]">calendar_month</span>
+<span class="">Custom</span>
+</button>
+</div>
+<div class="h-6 w-px bg-surface-container-high hidden sm:block"></div>
+<!-- Sales Channel Select -->
+<div class="relative min-w-[220px]">
+<select class="w-full h-11 px-3.5 pr-8 bg-surface-container-low rounded-lg font-body-sm text-body-sm text-on-surface appearance-none focus:outline-none focus:bg-surface-container-lowest transition-colors cursor-pointer">
+<option>All Channels (POS, Shopee, TikTok, Lazada)</option>
+<option>Shopee SG (Live Node 01)</option>
+<option>TikTok Shop APAC</option>
+<option>Flagship Store POS (D1)</option>
+<option>Lazada SG Enterprise</option>
+</select>
+<span class="material-symbols-outlined absolute right-3 top-3 pointer-events-none text-smoke text-[18px]">expand_more</span>
+</div>
+<!-- Product Category Select -->
+<div class="relative min-w-[200px]">
+<select class="w-full h-11 px-3.5 pr-8 bg-surface-container-low rounded-lg font-body-sm text-body-sm text-on-surface appearance-none focus:outline-none focus:bg-surface-container-lowest transition-colors cursor-pointer">
+<option>All Categories (Footwear, Leather, Garments)</option>
+<option>Footwear &amp; Athletic</option>
+<option>Leather Goods &amp; Accessories</option>
+<option>Apparel &amp; Tailored</option>
+</select>
+<span class="material-symbols-outlined absolute right-3 top-3 pointer-events-none text-smoke text-[18px]">expand_more</span>
+</div>
+</div>
+<!-- Action Buttons -->
+<div class="flex items-center gap-space-sm flex-wrap">
+<button class="h-11 px-4 rounded-lg bg-surface-container-lowest text-primary hover:bg-surface-container-low font-body-sm-semibold text-body-sm inline-flex items-center gap-2 shadow-sm transition-colors" type="button">
+<span class="material-symbols-outlined text-[18px]">table_view</span>
+<span class="">Export CSV</span>
+</button>
+<button class="h-11 px-4 rounded-lg bg-surface-container-lowest text-primary hover:bg-surface-container-low font-body-sm-semibold text-body-sm inline-flex items-center gap-2 shadow-sm transition-colors" type="button">
+<span class="material-symbols-outlined text-[18px]">download</span>
+<span class="">Export Current View</span>
+</button>
+<button class="h-11 px-5 rounded-lg bg-primary text-on-primary hover:bg-primary-container font-body-sm-semibold text-body-sm inline-flex items-center gap-2 shadow-md transition-colors" type="button">
+<span class="material-symbols-outlined text-[18px]">schedule_send</span>
+<span class="">Schedule Report</span>
+</button>
+</div>
+</section>
+<!-- INTERNAL NAVIGATION TABS -->
+<nav aria-label="Report Views" class="flex items-center gap-2 overflow-x-auto pb-1">
+<button class="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-primary text-on-primary font-body-sm-semibold text-body-sm shadow-sm whitespace-nowrap">
+<span class="">Overview</span>
+<span class="px-2 py-0.5 rounded-full bg-surface-container-high text-primary font-caption text-caption">Key Trends</span>
+</button>
+<button class="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-surface-container-lowest text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface font-body-sm-semibold text-body-sm shadow-sm whitespace-nowrap transition-colors">
+<span class="">Sales</span>
+<span class="text-caption font-caption text-smoke">2,840 Orders</span>
+</button>
+<button class="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-surface-container-lowest text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface font-body-sm-semibold text-body-sm shadow-sm whitespace-nowrap transition-colors">
+<span class="">Inventory</span>
+<span class="text-caption font-caption text-badge-progress-text font-bold">ATS: 98.4%</span>
+</button>
+<button class="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-surface-container-lowest text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface font-body-sm-semibold text-body-sm shadow-sm whitespace-nowrap transition-colors">
+<span class="">Channels</span>
+<span class="text-caption font-caption text-smoke">4 Active Nodes</span>
+</button>
+<button class="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-surface-container-lowest text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface font-body-sm-semibold text-body-sm shadow-sm whitespace-nowrap transition-colors">
+<span class="">Synchronization</span>
+<span class="text-caption font-caption text-badge-progress-text">99.2% Health</span>
+</button>
+</nav>
+<!-- CONTENT SECTION 1: TOP KPI METRIC CARDS (6 Columns) -->
+<section class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-space-md">
+<!-- Card 1 -->
+<div class="bg-surface-container-lowest p-space-md rounded-lg shadow-sm flex flex-col justify-between hover:shadow-md transition-shadow">
+<div class="flex items-center justify-between text-smoke mb-2">
+<span class="font-caption text-caption uppercase tracking-wider">Total Orders</span>
+<span class="material-symbols-outlined text-[18px]">receipt_long</span>
+</div>
+<div class="flex flex-col">
+<span class="font-headline-md text-headline-sm font-bold text-primary tracking-tight">2,840</span>
+<div class="flex items-center gap-1.5 mt-1.5">
+<span class="inline-flex items-center px-1.5 py-0.5 rounded-full bg-badge-progress-bg text-badge-progress-text font-caption text-caption font-semibold">
+              ↑ +12.4%
+            </span>
+<span class="font-caption text-caption text-smoke">vs prev 7d</span>
+</div>
+</div>
+</div>
+<!-- Card 2 -->
+<div class="bg-surface-container-lowest p-space-md rounded-lg shadow-sm flex flex-col justify-between hover:shadow-md transition-shadow">
+<div class="flex items-center justify-between text-smoke mb-2">
+<span class="font-caption text-caption uppercase tracking-wider">Units Sold</span>
+<span class="material-symbols-outlined text-[18px]">package_2</span>
+</div>
+<div class="flex flex-col">
+<span class="font-headline-md text-headline-sm font-bold text-primary tracking-tight">3,118</span>
+<div class="flex items-center gap-1 mt-1.5 text-smoke font-caption text-caption">
+<span class="">Avg order size:</span>
+<span class="font-semibold text-on-surface">1.1 units</span>
+</div>
+</div>
+</div>
+<!-- Card 3 -->
+<div class="bg-surface-container-lowest p-space-md rounded-lg shadow-sm flex flex-col justify-between hover:shadow-md transition-shadow">
+<div class="flex items-center justify-between text-smoke mb-2">
+<span class="font-caption text-caption uppercase tracking-wider">Cancelled Orders</span>
+<span class="material-symbols-outlined text-[18px]">cancel</span>
+</div>
+<div class="flex flex-col">
+<span class="font-headline-md text-headline-sm font-bold text-primary tracking-tight">34</span>
+<div class="flex items-center gap-1.5 mt-1.5">
+<span class="inline-flex items-center px-1.5 py-0.5 rounded-full bg-badge-neutral-bg text-badge-neutral-text font-caption text-caption font-semibold">
+              1.2% Rate
+            </span>
+<span class="font-caption text-caption text-traffic-maximize font-semibold">Optimal</span>
+</div>
+</div>
+</div>
+<!-- Card 4 -->
+<div class="bg-surface-container-lowest p-space-md rounded-lg shadow-sm flex flex-col justify-between hover:shadow-md transition-shadow">
+<div class="flex items-center justify-between text-smoke mb-2">
+<span class="font-caption text-caption uppercase tracking-wider">Avg Daily Sales</span>
+<span class="material-symbols-outlined text-[18px]">speed</span>
+</div>
+<div class="flex flex-col">
+<span class="font-headline-md text-headline-sm font-bold text-primary tracking-tight">405 <span class="text-caption font-caption text-smoke font-normal">units/d</span></span>
+<div class="flex items-center gap-1 mt-1.5 text-smoke font-caption text-caption">
+<span class="">Peak:</span>
+<span class="font-semibold text-primary">540 (Fri)</span>
+</div>
+</div>
+</div>
+<!-- Card 5 -->
+<div class="bg-surface-container-lowest p-space-md rounded-lg shadow-sm flex flex-col justify-between hover:shadow-md transition-shadow">
+<div class="flex items-center justify-between text-smoke mb-2">
+<span class="font-caption text-caption uppercase tracking-wider">Current Inventory</span>
+<span class="material-symbols-outlined text-[18px]">warehouse</span>
+</div>
+<div class="flex flex-col">
+<span class="font-headline-md text-headline-sm font-bold text-primary tracking-tight">14,820</span>
+<div class="flex items-center gap-1 mt-1.5 text-smoke font-caption text-caption truncate">
+<span class="">Across 3 fulfillment hubs</span>
+</div>
+</div>
+</div>
+<!-- Card 6 -->
+<div class="bg-surface-container-lowest p-space-md rounded-lg shadow-sm flex flex-col justify-between hover:shadow-md transition-shadow">
+<div class="flex items-center justify-between text-smoke mb-2">
+<span class="font-caption text-caption uppercase tracking-wider">Low Stock SKUs</span>
+<span class="material-symbols-outlined text-[18px] text-badge-blocked-text">warning</span>
+</div>
+<div class="flex flex-col">
+<span class="font-headline-md text-headline-sm font-bold text-primary tracking-tight">7 SKUs</span>
+<div class="flex items-center gap-1.5 mt-1.5">
+<span class="inline-flex items-center px-1.5 py-0.5 rounded-full bg-badge-blocked-bg text-badge-blocked-text font-caption text-caption font-semibold">
+              Warning +3
+            </span>
+<span class="font-caption text-caption text-smoke">prev 4</span>
+</div>
+</div>
+</div>
+</section>
+<!-- CONTENT SECTION 2: COMPACT OPERATIONAL "KEY CHANGES" SUMMARY PANEL -->
+<section class="bg-surface-container-lowest rounded-lg border border-outline-variant/40 p-space-md shadow-sm flex flex-col gap-space-md"><div class="flex flex-col sm:flex-row sm:items-center justify-between gap-space-sm border-b border-outline-variant/30 pb-space-sm"><div class="flex items-center gap-space-sm"><div class="w-9 h-9 rounded-lg bg-surface-container-low flex items-center justify-center text-primary shrink-0 border border-outline-variant/40"><span class="material-symbols-outlined text-[20px]">fact_check</span></div><div class="flex flex-col"><span class="font-caption text-caption uppercase tracking-wider text-smoke">Operational Observations &amp; Real-Time State Drift</span><h2 class="font-headline-sm text-body-sm-semibold font-bold text-primary">Key Inventory &amp; Channel State Changes</h2></div></div><div class="inline-flex items-center gap-2 px-2.5 py-1 rounded-full bg-surface-container-low border border-outline-variant/50 text-caption font-caption text-on-surface-variant w-fit"><span class="w-2 h-2 rounded-full bg-traffic-maximize inline-block"></span><span class="font-semibold text-primary">3 Active Signals</span><span class="text-smoke">• Telemetry Synchronized</span></div></div><div class="grid grid-cols-1 md:grid-cols-3 gap-space-md"><div class="bg-surface-container-lowest border border-outline-variant/50 rounded-lg p-space-md flex flex-col justify-between hover:shadow-md transition-shadow gap-space-sm"><div class="flex flex-col gap-2"><div class="flex items-center justify-between"><span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-badge-progress-bg text-badge-progress-text font-caption text-caption font-semibold"><span class="w-1.5 h-1.5 rounded-full bg-traffic-maximize"></span>Growth Notice</span><span class="font-caption text-caption text-smoke">TikTok Shop APAC</span></div><p class="font-body-sm text-body-sm text-on-surface leading-snug">Sales velocity surges across viral fashion apparel driven by TikTok flash campaigns.</p><div class="bg-surface-container-low p-2 rounded border border-outline-variant/30 flex items-center justify-between"><span class="text-caption font-caption text-smoke">Sales Velocity</span><span class="font-body-sm-semibold text-badge-progress-text font-bold flex items-center gap-1"><span class="material-symbols-outlined text-[14px]">trending_up</span>+12.4% vs 7D</span></div></div><div class="pt-2 border-t border-outline-variant/30"><a class="inline-flex items-center gap-1 text-caption font-caption font-semibold text-primary hover:text-on-tertiary-container transition-colors group" href="#"><span class="material-symbols-outlined text-[15px]">local_offer</span><span class="">View Campaign SKUs</span><span class="material-symbols-outlined text-[14px] transition-transform group-hover:translate-x-1">arrow_forward</span></a></div></div><div class="bg-surface-container-lowest border border-outline-variant/50 rounded-lg p-space-md flex flex-col justify-between hover:shadow-md transition-shadow gap-space-sm"><div class="flex flex-col gap-2"><div class="flex items-center justify-between"><span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-badge-blocked-bg text-badge-blocked-text font-caption text-caption font-semibold"><span class="material-symbols-outlined text-[12px]">warning</span>Inventory Attention</span><span class="font-caption text-caption text-smoke">Multi-Warehouse</span></div><p class="font-body-sm text-body-sm text-on-surface leading-snug"><span class="font-semibold text-primary">AeroGlide #42</span> &amp; <span class="font-semibold text-primary">Silk Shirt Charcoal</span> rapidly approaching central safety buffers.</p><div class="bg-surface-container-low p-2 rounded border border-outline-variant/30 flex items-center justify-between"><span class="text-caption font-caption text-smoke">Low Stock SKUs</span><div class="flex items-center gap-1.5"><span class="text-caption font-caption text-on-surface-variant font-mono">4 → 7 SKUs</span><span class="inline-flex items-center px-1.5 py-0.2 rounded bg-badge-blocked-bg text-badge-blocked-text font-caption text-[10px] font-bold">+3</span></div></div></div><div class="pt-2 border-t border-outline-variant/30"><a class="inline-flex items-center gap-1 text-caption font-caption font-semibold text-primary hover:text-on-tertiary-container transition-colors group" href="#"><span class="material-symbols-outlined text-[15px]">inventory_2</span><span class="">Review 7 Low-Stock SKUs</span><span class="material-symbols-outlined text-[14px] transition-transform group-hover:translate-x-1">arrow_forward</span></a></div></div><div class="bg-surface-container-lowest border border-outline-variant/50 rounded-lg p-space-md flex flex-col justify-between hover:shadow-md transition-shadow gap-space-sm"><div class="flex flex-col gap-2"><div class="flex items-center justify-between"><span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-error-container text-on-error-container font-caption text-caption font-semibold"><span class="material-symbols-outlined text-[12px]">bolt</span>Latency Alert</span><span class="font-caption text-caption text-smoke">Shopee Live Node</span></div><p class="font-body-sm text-body-sm text-on-surface leading-snug">Gateway queue throttling detected during 20:00–22:00 UTC peak sync traffic window.</p><div class="bg-surface-container-low p-2 rounded border border-outline-variant/30 flex items-center justify-between"><span class="text-caption font-caption text-smoke">P95 Latency</span><div class="flex items-center gap-1.5"><span class="text-caption font-caption text-on-surface-variant font-mono">1.2s → 2.8s</span><span class="inline-flex items-center px-1.5 py-0.2 rounded bg-error-container text-on-error-container font-caption text-[10px] font-bold">+133%</span></div></div></div><div class="pt-2 border-t border-outline-variant/30"><a class="inline-flex items-center gap-1 text-caption font-caption font-semibold text-primary hover:text-on-tertiary-container transition-colors group" href="#"><span class="material-symbols-outlined text-[15px]">sync_problem</span><span class="">Inspect Gateway Stream</span><span class="material-symbols-outlined text-[14px] transition-transform group-hover:translate-x-1">arrow_forward</span></a></div></div></div></section>
+<!-- CONTENT SECTION 3: ANALYTICAL VISUALS (2-Column Grid: 60% / 40%) -->
+<section class="grid grid-cols-1 lg:grid-cols-12 gap-space-md">
+<!-- Left Chart Card (60% -> col-span-7) -->
+<div class="lg:col-span-7 bg-surface-container-lowest rounded-lg p-space-lg shadow-sm flex flex-col justify-between">
+<div class="flex flex-col sm:flex-row sm:items-center justify-between pb-space-md gap-2">
+<div>
+<span class="font-caption text-caption uppercase text-smoke tracking-wider">Velocity Telemetry</span>
+<h2 class="font-subheading text-subheading font-bold text-primary">Sales Velocity &amp; Units Sold Over Time</h2>
+</div>
+<div class="flex items-center gap-3">
+<div class="flex items-center gap-1.5 font-caption text-caption text-on-surface-variant">
+<span class="w-3 h-3 rounded-sm bg-primary inline-block"></span>
+<span class="">Orders</span>
+</div>
+<div class="flex items-center gap-1.5 font-caption text-caption text-on-surface-variant">
+<span class="w-3 h-1 rounded bg-on-tertiary-container inline-block"></span>
+<span class="">Units Trend</span>
+</div>
+<div class="flex items-center gap-1.5 font-caption text-caption text-on-surface-variant">
+<span class="w-2.5 h-2.5 rounded-sm bg-surface-container-highest inline-block"></span>
+<span class="">Cancelled</span>
+</div>
+</div>
+</div>
+<!-- Inline SVG Visualization (Under 2KB, Dual Metric) -->
+<div class="relative w-full h-64 mt-2">
+<svg class="w-full h-full overflow-visible" preserveAspectRatio="none" viewBox="0 0 700 240">
+<!-- Background Grid Lines -->
+<line stroke="#eeeeee" stroke-dasharray="3 3" stroke-width="1" x1="40" x2="680" y1="20" y2="20"></line>
+<line stroke="#eeeeee" stroke-dasharray="3 3" stroke-width="1" x1="40" x2="680" y1="75" y2="75"></line>
+<line stroke="#eeeeee" stroke-dasharray="3 3" stroke-width="1" x1="40" x2="680" y1="130" y2="130"></line>
+<line stroke="#e8e8e8" stroke-width="1.5" x1="40" x2="680" y1="185" y2="185"></line>
+<!-- Y-Axis Labels -->
+<text fill="#8e8e8e" font-family="Inter" font-size="10" text-anchor="end" x="32" y="24">600</text>
+<text fill="#8e8e8e" font-family="Inter" font-size="10" text-anchor="end" x="32" y="79">400</text>
+<text fill="#8e8e8e" font-family="Inter" font-size="10" text-anchor="end" x="32" y="134">200</text>
+<text fill="#8e8e8e" font-family="Inter" font-size="10" text-anchor="end" x="32" y="189">0</text>
+<!-- Mon: 380 orders (cancel 4) -->
+<g class="cursor-pointer group">
+<rect class="transition-opacity group-hover:opacity-80" fill="#0a0a0a" height="105" rx="4" width="34" x="75" y="80"></rect>
+<rect fill="#ba1a1a" height="3" rx="1" width="34" x="75" y="182"></rect>
+<text fill="#0a0a0a" font-family="Inter" font-size="11" font-weight="600" text-anchor="middle" x="92" y="72">380</text>
+<text fill="#444748" font-family="Inter" font-size="11" text-anchor="middle" x="92" y="206">Mon</text>
+</g>
+<!-- Tue: 410 orders (cancel 5) -->
+<g class="cursor-pointer group">
+<rect class="transition-opacity group-hover:opacity-80" fill="#0a0a0a" height="113" rx="4" width="34" x="160" y="72"></rect>
+<rect fill="#ba1a1a" height="4" rx="1" width="34" x="160" y="181"></rect>
+<text fill="#0a0a0a" font-family="Inter" font-size="11" font-weight="600" text-anchor="middle" x="177" y="64">410</text>
+<text fill="#444748" font-family="Inter" font-size="11" text-anchor="middle" x="177" y="206">Tue</text>
+</g>
+<!-- Wed: 395 orders (cancel 6) -->
+<g class="cursor-pointer group">
+<rect class="transition-opacity group-hover:opacity-80" fill="#0a0a0a" height="109" rx="4" width="34" x="245" y="76"></rect>
+<rect fill="#ba1a1a" height="5" rx="1" width="34" x="245" y="180"></rect>
+<text fill="#0a0a0a" font-family="Inter" font-size="11" font-weight="600" text-anchor="middle" x="262" y="68">395</text>
+<text fill="#444748" font-family="Inter" font-size="11" text-anchor="middle" x="262" y="206">Wed</text>
+</g>
+<!-- Thu: 440 orders (cancel 3) -->
+<g class="cursor-pointer group">
+<rect class="transition-opacity group-hover:opacity-80" fill="#0a0a0a" height="121" rx="4" width="34" x="330" y="64"></rect>
+<rect fill="#ba1a1a" height="3" rx="1" width="34" x="330" y="182"></rect>
+<text fill="#0a0a0a" font-family="Inter" font-size="11" font-weight="600" text-anchor="middle" x="347" y="56">440</text>
+<text fill="#444748" font-family="Inter" font-size="11" text-anchor="middle" x="347" y="206">Thu</text>
+</g>
+<!-- Fri: 540 orders (peak, cancel 7) -->
+<g class="cursor-pointer group">
+<rect class="transition-opacity group-hover:opacity-80" fill="#0a0a0a" height="148" rx="4" width="34" x="415" y="37"></rect>
+<rect fill="#ba1a1a" height="6" rx="1" width="34" x="415" y="179"></rect>
+<text fill="#eb5827" font-family="Inter" font-size="11" font-weight="700" text-anchor="middle" x="432" y="29">540 ★</text>
+<text fill="#0a0a0a" font-family="Inter" font-size="11" font-weight="600" text-anchor="middle" x="432" y="206">Fri</text>
+</g>
+<!-- Sat: 510 orders (cancel 5) -->
+<g class="cursor-pointer group">
+<rect class="transition-opacity group-hover:opacity-80" fill="#0a0a0a" height="140" rx="4" width="34" x="500" y="45"></rect>
+<rect fill="#ba1a1a" height="4" rx="1" width="34" x="500" y="181"></rect>
+<text fill="#0a0a0a" font-family="Inter" font-size="11" font-weight="600" text-anchor="middle" x="517" y="37">510</text>
+<text fill="#444748" font-family="Inter" font-size="11" text-anchor="middle" x="517" y="206">Sat</text>
+</g>
+<!-- Sun: 443 orders (cancel 4) -->
+<g class="cursor-pointer group">
+<rect class="transition-opacity group-hover:opacity-80" fill="#0a0a0a" height="122" rx="4" width="34" x="585" y="63"></rect>
+<rect fill="#ba1a1a" height="3" rx="1" width="34" x="585" y="182"></rect>
+<text fill="#0a0a0a" font-family="Inter" font-size="11" font-weight="600" text-anchor="middle" x="602" y="55">443</text>
+<text fill="#444748" font-family="Inter" font-size="11" text-anchor="middle" x="602" y="206">Sun</text>
+</g>
+<!-- Units Sold Trend Path (Overlaid Ember Ribbon) -->
+<polyline fill="none" points="92,68 177,58 262,64 347,50 432,24 517,31 602,48" stroke="#eb5827" stroke-linecap="round" stroke-linejoin="round" stroke-width="3"></polyline>
+<!-- Trend Data Nodes -->
+<circle cx="92" cy="68" fill="#ffffff" r="4" stroke="#eb5827" stroke-width="2"></circle>
+<circle cx="177" cy="58" fill="#ffffff" r="4" stroke="#eb5827" stroke-width="2"></circle>
+<circle cx="262" cy="64" fill="#ffffff" r="4" stroke="#eb5827" stroke-width="2"></circle>
+<circle cx="347" cy="50" fill="#ffffff" r="4" stroke="#eb5827" stroke-width="2"></circle>
+<circle cx="432" cy="24" fill="#eb5827" r="5" stroke="#ffffff" stroke-width="2"></circle>
+<circle cx="517" cy="31" fill="#ffffff" r="4" stroke="#eb5827" stroke-width="2"></circle>
+<circle cx="602" cy="48" fill="#ffffff" r="4" stroke="#eb5827" stroke-width="2"></circle>
+</svg>
+</div>
+<div class="mt-4 pt-3 flex items-center justify-between font-caption text-caption text-smoke">
+<span class="">Weekly aggregate: 2,840 completed orders • 3,118 gross inventory items shipped</span>
+<span class="text-badge-progress-text font-semibold flex items-center gap-1">
+<span class="material-symbols-outlined text-[14px]">check_circle</span> 100% Reconciliation Accuracy
+          </span>
+</div>
+</div>
+<!-- Right Chart Card (40% -> col-span-5) -->
+<div class="lg:col-span-5 bg-surface-container-lowest rounded-lg p-space-lg shadow-sm flex flex-col justify-between">
+<div class="pb-space-md">
+<span class="font-caption text-caption uppercase text-smoke tracking-wider">Channel Distribution</span>
+<h2 class="font-subheading text-subheading font-bold text-primary">Sales Volume by Channel Share</h2>
+<p class="font-body-sm text-body-sm text-on-surface-variant mt-1">Multi-channel routing split for past 7 operational days.</p>
+</div>
+<!-- Proportional Channel Volume Bars -->
+<div class="flex flex-col gap-space-md my-auto">
+<!-- Shopee -->
+<div class="flex flex-col gap-1.5">
+<div class="flex items-center justify-between text-body-sm">
+<div class="flex items-center gap-2">
+<span class="w-6 h-6 rounded bg-[#ee4d2d]/10 text-[#ee4d2d] flex items-center justify-center font-bold text-[11px]">S</span>
+<span class="font-body-sm-semibold text-primary">Shopee Sandbox / Live</span>
+</div>
+<div class="flex items-center gap-2">
+<span class="font-caption text-caption text-smoke">1,192 orders</span>
+<span class="font-body-sm-semibold text-primary">42%</span>
+</div>
+</div>
+<div class="w-full h-3 rounded-full bg-surface-container-high overflow-hidden">
+<div class="h-full bg-primary rounded-full transition-all duration-500" style="width: 42%;"></div>
+</div>
+</div>
+<!-- TikTok -->
+<div class="flex flex-col gap-1.5">
+<div class="flex items-center justify-between text-body-sm">
+<div class="flex items-center gap-2">
+<span class="w-6 h-6 rounded bg-black/10 text-black flex items-center justify-center font-bold text-[11px]">TT</span>
+<span class="font-body-sm-semibold text-primary">TikTok Shop APAC</span>
+</div>
+<div class="flex items-center gap-2">
+<span class="font-caption text-caption text-smoke">880 orders</span>
+<span class="font-body-sm-semibold text-primary">31%</span>
+</div>
+</div>
+<div class="w-full h-3 rounded-full bg-surface-container-high overflow-hidden">
+<div class="h-full bg-slate-button rounded-full transition-all duration-500" style="width: 31%;"></div>
+</div>
+</div>
+<!-- Physical POS -->
+<div class="flex flex-col gap-1.5">
+<div class="flex items-center justify-between text-body-sm">
+<div class="flex items-center gap-2">
+<span class="w-6 h-6 rounded bg-badge-neutral-bg text-badge-neutral-text flex items-center justify-center font-bold text-[11px]">POS</span>
+<span class="font-body-sm-semibold text-primary">Physical POS (Flagship D1)</span>
+</div>
+<div class="flex items-center gap-2">
+<span class="font-caption text-caption text-smoke">512 orders</span>
+<span class="font-body-sm-semibold text-primary">18%</span>
+</div>
+</div>
+<div class="w-full h-3 rounded-full bg-surface-container-high overflow-hidden">
+<div class="h-full bg-secondary rounded-full transition-all duration-500" style="width: 18%;"></div>
+</div>
+</div>
+<!-- Lazada -->
+<div class="flex flex-col gap-1.5">
+<div class="flex items-center justify-between text-body-sm">
+<div class="flex items-center gap-2">
+<span class="w-6 h-6 rounded bg-[#0f146d]/10 text-[#0f146d] flex items-center justify-center font-bold text-[11px]">L</span>
+<span class="font-body-sm-semibold text-primary">Lazada SG Direct</span>
+</div>
+<div class="flex items-center gap-2">
+<span class="font-caption text-caption text-smoke">256 orders</span>
+<span class="font-body-sm-semibold text-primary">9%</span>
+</div>
+</div>
+<div class="w-full h-3 rounded-full bg-surface-container-high overflow-hidden">
+<div class="h-full bg-smoke rounded-full transition-all duration-500" style="width: 9%;"></div>
+</div>
+</div>
+</div>
+<div class="mt-4 pt-3 flex items-center justify-between font-caption text-caption text-smoke">
+<span class="">Active Nodes: 4 online channels</span>
+<span class="text-primary font-body-sm-semibold">No sync bottlenecks detected</span>
+</div>
+</div>
+</section>
+<!-- CONTENT SECTION 4: TOP SELLING PRODUCTS & INVENTORY ATS RISK TABLE -->
+<section class="bg-surface-container-lowest rounded-lg shadow-sm overflow-hidden flex flex-col">
+<!-- Section Header with Central Inventory Formula Formula Banner -->
+<div class="p-space-lg flex flex-col lg:flex-row lg:items-center justify-between gap-space-md">
+<div class="flex flex-col gap-1">
+<div class="flex items-center gap-2">
+<span class="material-symbols-outlined text-[20px] text-primary">inventory</span>
+<h2 class="font-subheading text-subheading font-bold text-primary">
+              Top Selling SKUs &amp; Central Inventory Formula Allocation
+            </h2>
+</div>
+<p class="font-body-sm text-body-sm text-on-surface-variant">Real-time Available to Sell (ATS) calculation across connected multi-channel gateways.</p>
+</div>
+<!-- Formula Callout Badge -->
+<div class="bg-surface-container-low px-space-md py-2.5 rounded-lg flex items-center gap-2 max-w-xl">
+<span class="material-symbols-outlined text-smoke text-[18px]">functions</span>
+<span class="font-caption text-caption text-on-surface leading-tight">
+<strong class="font-semibold text-primary">Mathematical Model:</strong>
+            Available to Sell = On Hand − Reserved − Safety Buffer (Deterministic Core Engine)
+          </span>
+</div>
+</div>
+<!-- High-Density Data Matrix -->
+<div class="overflow-x-auto w-full">
+<table class="w-full text-left font-body-sm text-body-sm border-collapse">
+<thead>
+<tr class="bg-surface-container h-10 text-graphite font-caption text-caption uppercase tracking-wider">
+<th class="px-space-md font-semibold min-w-[240px]">Product &amp; Variant</th>
+<th class="px-space-md font-semibold min-w-[140px]">Canonical SKU</th>
+<th class="px-space-md font-semibold text-right">Units Sold (7d)</th>
+<th class="px-space-md font-semibold text-right">On Hand</th>
+<th class="px-space-md font-semibold text-right">Reserved</th>
+<th class="px-space-md font-semibold text-right">Safety Buffer</th>
+<th class="px-space-md font-semibold text-right">ATS Available</th>
+<th class="px-space-md font-semibold text-center">Stock Status</th>
+<th class="px-space-md font-semibold">Top Channel</th>
+<th class="px-space-md font-semibold text-center">Actions</th>
+</tr>
+</thead>
+<tbody class="divide-y-0 text-on-surface">
+<!-- Row 1: Low Stock Alert -->
+<tr class="h-12 hover:bg-surface-container-low transition-colors bg-surface-container-lowest">
+<td class="px-space-md py-2">
+<div class="flex items-center gap-space-sm">
+<img class="w-9 h-9 rounded object-cover bg-surface-container-high shrink-0" data-alt="Black minimalist athletic running shoe isolated on pristine neutral grey studio background, high commercial product photography with dramatic soft directional lighting." src="https://lh3.googleusercontent.com/aida-public/AB6AXuBj2gEGePBdmv7DphMArCTbgM6IGQs8GFyyaFOrDdHRA4Hvy0CeNdb5_mlZ_Rr4tJ0zEWn5ROoc7JSFwDz89evvz6x1b5CmXmRfJr_9Uk_pM25R_426kvWq87PH5YXgMLLPsEQ6KDGkl_qL--dk4uXB8yI2ZjuAj36EgCJS31JE6VaIWZ-b68OTxR4Uy93ArmejGSjtcu9MRSPhIGoZASaY9EFacVLTUrumUuIV_vd-QCH0M5VRKleNMA">
+<div class="flex flex-col leading-tight min-w-0">
+<span class="font-body-sm-semibold text-primary truncate">AeroGlide Runner</span>
+<span class="font-caption text-caption text-smoke truncate">Variant: Size 42 • Black Obsidian</span>
+</div>
+</div>
+</td>
+<td class="px-space-md font-mono text-caption text-on-surface-variant">SHOE-001-BLK-42</td>
+<td class="px-space-md text-right font-semibold text-primary">612</td>
+<td class="px-space-md text-right font-mono">140</td>
+<td class="px-space-md text-right font-mono text-badge-neutral-text font-semibold">85</td>
+<td class="px-space-md text-right font-mono text-smoke">40</td>
+<td class="px-space-md text-right font-mono font-bold text-badge-blocked-text">15</td>
+<td class="px-space-md text-center">
+<span class="inline-flex items-center px-2 py-0.5 rounded-full bg-badge-blocked-bg text-badge-blocked-text font-caption text-caption font-semibold">
+                  Low Stock
+                </span>
+</td>
+<td class="px-space-md">
+<div class="flex items-center gap-1.5">
+<span class="w-2 h-2 rounded-full bg-[#ee4d2d]"></span>
+<span class="text-caption font-caption text-primary">Shopee (58%)</span>
+</div>
+</td>
+<td class="px-space-md text-center">
+<div class="inline-flex items-center gap-1">
+<button class="p-1 hover:bg-surface-container-high rounded text-on-surface-variant hover:text-primary transition-colors" title="View SKU History">
+<span class="material-symbols-outlined text-[18px]">history</span>
+</button>
+<button class="p-1 hover:bg-surface-container-high rounded text-on-surface-variant hover:text-primary transition-colors" title="Inspect Sync">
+<span class="material-symbols-outlined text-[18px]">sync_alt</span>
+</button>
+</div>
+</td>
+</tr>
+<!-- Row 2: In Stock Stable -->
+<tr class="h-12 hover:bg-surface-container-low transition-colors bg-surface-container-low/30">
+<td class="px-space-md py-2">
+<div class="flex items-center gap-space-sm">
+<img class="w-9 h-9 rounded object-cover bg-surface-container-high shrink-0" data-alt="Cognac brown full grain Italian leather tote bag on clean editorial tabletop, soft warm ambient sunlight casting refined shadow accents, ultra sharp luxury accessory detail." src="https://lh3.googleusercontent.com/aida-public/AB6AXuDW52xN3BG3j8G22U-SggBlVb9GRIL-YZPVtjFUApkqmonzrLM_m38g0EWxPoDZZHtf5zyjaqmr-fgH9Oyx6TW2099h2oiX7AKzQ4s6OzSbVdNXKbW10pn1l9R5Ocdy_E13uxCpayvU7O_hb1JuD0k4Z2-BvimUl_pffsdyW1YA_HeE4bDqw9UTtJvzfzQm59x9qhx3wfAhaBNNEAHaSZu43AetrgvZXyNXYE3I8oJo-ar4WdQCDcne5A">
+<div class="flex flex-col leading-tight min-w-0">
+<span class="font-body-sm-semibold text-primary truncate">Minimalist Leather Tote</span>
+<span class="font-caption text-caption text-smoke truncate">Variant: Tan Caramel • OneSize</span>
+</div>
+</div>
+</td>
+<td class="px-space-md font-mono text-caption text-on-surface-variant">BAG-204-TAN-OS</td>
+<td class="px-space-md text-right font-semibold text-primary">488</td>
+<td class="px-space-md text-right font-mono">520</td>
+<td class="px-space-md text-right font-mono text-badge-neutral-text font-semibold">42</td>
+<td class="px-space-md text-right font-mono text-smoke">50</td>
+<td class="px-space-md text-right font-mono font-bold text-badge-progress-text">428</td>
+<td class="px-space-md text-center">
+<span class="inline-flex items-center px-2 py-0.5 rounded-full bg-badge-progress-bg text-badge-progress-text font-caption text-caption font-semibold">
+                  In Stock
+                </span>
+</td>
+<td class="px-space-md">
+<div class="flex items-center gap-1.5">
+<span class="w-2 h-2 rounded-full bg-black"></span>
+<span class="text-caption font-caption text-primary">TikTok Shop (44%)</span>
+</div>
+</td>
+<td class="px-space-md text-center">
+<div class="inline-flex items-center gap-1">
+<button class="p-1 hover:bg-surface-container-high rounded text-on-surface-variant hover:text-primary transition-colors" title="View SKU History">
+<span class="material-symbols-outlined text-[18px]">history</span>
+</button>
+<button class="p-1 hover:bg-surface-container-high rounded text-on-surface-variant hover:text-primary transition-colors" title="Inspect Sync">
+<span class="material-symbols-outlined text-[18px]">sync_alt</span>
+</button>
+</div>
+</td>
+</tr>
+<!-- Row 3: In Stock Stable -->
+<tr class="h-12 hover:bg-surface-container-low transition-colors bg-surface-container-lowest">
+<td class="px-space-md py-2">
+<div class="flex items-center gap-space-sm">
+<img class="w-9 h-9 rounded object-cover bg-surface-container-high shrink-0" data-alt="Classic handcrafted espresso dark brown leather Oxford dress derbies on textured newsprint paper studio setting, sharp artisanal leatherwork with subtle natural lighting." src="https://lh3.googleusercontent.com/aida-public/AB6AXuBTuAR7_dtYRvymgJZYS0cqq32L3QiLCQacXy7vKNpEnuhfMJ3GLDXMy_zLvS9gPuHZnFjhSgWI7yCErbm2Le-OLBpClb0O4YFvEliPdwNgMQUCz1_9SuT3A59AuKvygnnZxquHb3lsY5efcRNrkptmiad6ATHICBf7ufR8G3JTEukHXfo3OgMPw1O9c1tjpQ3xXyWBZyrtLQhbOhhG7fmY3Bb-LXhIhRF0yz61kX5oqmzihk0PbA2Z8Q">
+<div class="flex flex-col leading-tight min-w-0">
+<span class="font-body-sm-semibold text-primary truncate">Nordic Oxford Derbies</span>
+<span class="font-caption text-caption text-smoke truncate">Variant: Size 41 • Espresso Grain</span>
+</div>
+</div>
+</td>
+<td class="px-space-md font-mono text-caption text-on-surface-variant">SHOE-112-ESP-41</td>
+<td class="px-space-md text-right font-semibold text-primary">394</td>
+<td class="px-space-md text-right font-mono">310</td>
+<td class="px-space-md text-right font-mono text-badge-neutral-text font-semibold">28</td>
+<td class="px-space-md text-right font-mono text-smoke">30</td>
+<td class="px-space-md text-right font-mono font-bold text-badge-progress-text">252</td>
+<td class="px-space-md text-center">
+<span class="inline-flex items-center px-2 py-0.5 rounded-full bg-badge-progress-bg text-badge-progress-text font-caption text-caption font-semibold">
+                  In Stock
+                </span>
+</td>
+<td class="px-space-md">
+<div class="flex items-center gap-1.5">
+<span class="w-2 h-2 rounded-full bg-badge-neutral-text"></span>
+<span class="text-caption font-caption text-primary">POS Store D1 (62%)</span>
+</div>
+</td>
+<td class="px-space-md text-center">
+<div class="inline-flex items-center gap-1">
+<button class="p-1 hover:bg-surface-container-high rounded text-on-surface-variant hover:text-primary transition-colors" title="View SKU History">
+<span class="material-symbols-outlined text-[18px]">history</span>
+</button>
+<button class="p-1 hover:bg-surface-container-high rounded text-on-surface-variant hover:text-primary transition-colors" title="Inspect Sync">
+<span class="material-symbols-outlined text-[18px]">sync_alt</span>
+</button>
+</div>
+</td>
+</tr>
+<!-- Row 4: Critical Depleted Buffer -->
+<tr class="h-12 hover:bg-surface-container-low transition-colors bg-surface-container-low/30">
+<td class="px-space-md py-2">
+<div class="flex items-center gap-space-sm">
+<div class="w-9 h-9 rounded bg-surface-container-high flex items-center justify-center text-primary font-bold text-caption shrink-0">
+<span class="material-symbols-outlined text-[18px]">apparel</span>
+</div>
+<div class="flex flex-col leading-tight min-w-0">
+<span class="font-body-sm-semibold text-primary truncate">Silk Crepe Tailored Shirt</span>
+<span class="font-caption text-caption text-smoke truncate">Variant: Size M • Charcoal Deep</span>
+</div>
+</div>
+</td>
+<td class="px-space-md font-mono text-caption text-on-surface-variant">APP-045-CHR-MD</td>
+<td class="px-space-md text-right font-semibold text-primary">315</td>
+<td class="px-space-md text-right font-mono">48</td>
+<td class="px-space-md text-right font-mono text-badge-neutral-text font-semibold">36</td>
+<td class="px-space-md text-right font-mono text-smoke">15</td>
+<td class="px-space-md text-right font-mono font-bold text-error">-3</td>
+<td class="px-space-md text-center">
+<span class="inline-flex items-center px-2 py-0.5 rounded-full bg-error-container text-on-error-container font-caption text-caption font-semibold">
+                  Critical (-3)
+                </span>
+</td>
+<td class="px-space-md">
+<div class="flex items-center gap-1.5">
+<span class="w-2 h-2 rounded-full bg-[#ee4d2d]"></span>
+<span class="text-caption font-caption text-primary">Shopee SG (71%)</span>
+</div>
+</td>
+<td class="px-space-md text-center">
+<div class="inline-flex items-center gap-1">
+<button class="p-1 hover:bg-surface-container-high rounded text-on-surface-variant hover:text-primary transition-colors" title="View SKU History">
+<span class="material-symbols-outlined text-[18px]">history</span>
+</button>
+<button class="p-1 hover:bg-surface-container-high rounded text-on-surface-variant hover:text-primary transition-colors" title="Inspect Sync">
+<span class="material-symbols-outlined text-[18px]">sync_alt</span>
+</button>
+</div>
+</td>
+</tr>
+<!-- Row 5: In Stock -->
+<tr class="h-12 hover:bg-surface-container-low transition-colors bg-surface-container-lowest">
+<td class="px-space-md py-2">
+<div class="flex items-center gap-space-sm">
+<div class="w-9 h-9 rounded bg-surface-container-high flex items-center justify-center text-primary font-bold text-caption shrink-0">
+<span class="material-symbols-outlined text-[18px]">watch</span>
+</div>
+<div class="flex flex-col leading-tight min-w-0">
+<span class="font-body-sm-semibold text-primary truncate">Chronograph Automatic 38mm</span>
+<span class="font-caption text-caption text-smoke truncate">Variant: Matte Silver • Steel Mesh</span>
+</div>
+</div>
+</td>
+<td class="px-space-md font-mono text-caption text-on-surface-variant">ACC-908-SLV-38</td>
+<td class="px-space-md text-right font-semibold text-primary">284</td>
+<td class="px-space-md text-right font-mono">195</td>
+<td class="px-space-md text-right font-mono text-badge-neutral-text font-semibold">14</td>
+<td class="px-space-md text-right font-mono text-smoke">25</td>
+<td class="px-space-md text-right font-mono font-bold text-badge-progress-text">156</td>
+<td class="px-space-md text-center">
+<span class="inline-flex items-center px-2 py-0.5 rounded-full bg-badge-progress-bg text-badge-progress-text font-caption text-caption font-semibold">
+                  In Stock
+                </span>
+</td>
+<td class="px-space-md">
+<div class="flex items-center gap-1.5">
+<span class="w-2 h-2 rounded-full bg-[#0f146d]"></span>
+<span class="text-caption font-caption text-primary">Lazada Direct (52%)</span>
+</div>
+</td>
+<td class="px-space-md text-center">
+<div class="inline-flex items-center gap-1">
+<button class="p-1 hover:bg-surface-container-high rounded text-on-surface-variant hover:text-primary transition-colors" title="View SKU History">
+<span class="material-symbols-outlined text-[18px]">history</span>
+</button>
+<button class="p-1 hover:bg-surface-container-high rounded text-on-surface-variant hover:text-primary transition-colors" title="Inspect Sync">
+<span class="material-symbols-outlined text-[18px]">sync_alt</span>
+</button>
+</div>
+</td>
+</tr>
+</tbody>
+</table>
+</div>
+<!-- Table Footer Metadata -->
+<div class="p-space-md bg-surface-container-low flex flex-col sm:flex-row sm:items-center justify-between gap-space-sm font-caption text-caption text-smoke">
+<span class="">Showing 5 of 342 active tracked SKUs</span>
+<div class="flex items-center gap-4">
+<button class="hover:text-primary transition-colors font-semibold">Download Filtered Table (.CSV)</button>
+<span class="">•</span>
+<button class="hover:text-primary transition-colors font-semibold">View Next 50 SKUs →</button>
+</div>
+</div>
+</section>
+<!-- CONTENT SECTION 5: SYNCHRONIZATION & GATEWAY RELIABILITY SUMMARY ROW (3 Cards) -->
+<section class="grid grid-cols-1 md:grid-cols-3 gap-space-md">
+<!-- Telemetry Card 1 -->
+<div class="bg-surface-container-lowest p-space-lg rounded-lg shadow-sm flex flex-col justify-between">
+<div class="flex items-center justify-between pb-space-sm">
+<span class="font-caption text-caption uppercase text-smoke tracking-wider">Gateway Performance</span>
+<span class="w-2 h-2 rounded-full bg-traffic-maximize"></span>
+</div>
+<div class="flex flex-col gap-2">
+<div class="flex items-baseline justify-between">
+<span class="font-body-sm text-body-sm text-on-surface-variant">Total Sync Events</span>
+<span class="font-mono text-body-sm-semibold font-bold text-primary">142,890</span>
+</div>
+<div class="flex items-baseline justify-between">
+<span class="font-body-sm text-body-sm text-on-surface-variant">Success Rate</span>
+<span class="font-body-sm-semibold text-badge-progress-text font-bold">99.2%</span>
+</div>
+<div class="flex items-baseline justify-between">
+<span class="font-body-sm text-body-sm text-on-surface-variant">P95 Latency</span>
+<span class="font-mono text-body-sm-semibold text-primary">1.4s</span>
+</div>
+<div class="flex items-baseline justify-between">
+<span class="font-body-sm text-body-sm text-on-surface-variant">Unresolved Conflicts</span>
+<span class="font-mono text-body-sm-semibold text-primary">1 event</span>
+</div>
+</div>
+<div class="mt-4 pt-3 text-caption font-caption text-smoke">
+          Real-time telemetry updated every 30 seconds
+        </div>
+</div>
+<!-- Telemetry Card 2 -->
+<div class="bg-surface-container-lowest p-space-lg rounded-lg shadow-sm flex flex-col justify-between">
+<div class="flex items-center justify-between pb-space-sm">
+<span class="font-caption text-caption uppercase text-smoke tracking-wider">Failure Breakdown</span>
+<span class="material-symbols-outlined text-[18px] text-smoke">pie_chart</span>
+</div>
+<div class="flex flex-col gap-2.5">
+<!-- Stacked bar -->
+<div class="w-full h-3 rounded-full bg-surface-container-high overflow-hidden flex">
+<div class="h-full bg-primary" style="width: 48%;" title="Rate Limit: 48%"></div>
+<div class="h-full bg-on-tertiary-container" style="width: 28%;" title="Timeout: 28%"></div>
+<div class="h-full bg-apricot" style="width: 16%;" title="Missing Mapping: 16%"></div>
+<div class="h-full bg-smoke" style="width: 8%;" title="Auth: 8%"></div>
+</div>
+<!-- Legend Key -->
+<div class="grid grid-cols-2 gap-2 text-caption font-caption">
+<div class="flex items-center gap-1.5">
+<span class="w-2 h-2 rounded bg-primary"></span>
+<span class="text-on-surface-variant">Rate Limit (48%)</span>
+</div>
+<div class="flex items-center gap-1.5">
+<span class="w-2 h-2 rounded bg-on-tertiary-container"></span>
+<span class="text-on-surface-variant">Timeout (28%)</span>
+</div>
+<div class="flex items-center gap-1.5">
+<span class="w-2 h-2 rounded bg-apricot"></span>
+<span class="text-on-surface-variant">Missing Map (16%)</span>
+</div>
+<div class="flex items-center gap-1.5">
+<span class="w-2 h-2 rounded bg-smoke"></span>
+<span class="text-on-surface-variant">Auth Handshake (8%)</span>
+</div>
+</div>
+</div>
+<div class="mt-4 pt-3 text-caption font-caption text-smoke">
+          Automatic retry queue handling 94% of timeouts
+        </div>
+</div>
+<!-- Telemetry Card 3 -->
+<div class="bg-surface-container-lowest p-space-lg rounded-lg shadow-sm flex flex-col justify-between">
+<div class="flex items-center justify-between pb-space-sm">
+<span class="font-caption text-caption uppercase text-smoke tracking-wider">Gateway Diagnostics</span>
+<span class="material-symbols-outlined text-[18px] text-badge-progress-text">tune</span>
+</div>
+<div class="flex flex-col gap-2">
+<p class="font-body-sm text-body-sm text-on-surface leading-normal">
+            Need deep transaction traces or channel payload payloads? Access the real-time event ledger directly.
+          </p>
+<div class="p-2.5 rounded bg-surface-container-low text-caption font-caption text-smoke flex items-center gap-2">
+<span class="material-symbols-outlined text-[16px] text-primary">router</span>
+<span class="">Connected to Central Event Bus v3.8</span>
+</div>
+</div>
+<div class="mt-4 pt-3">
+<a class="inline-flex items-center gap-1.5 font-body-sm-semibold text-body-sm text-primary hover:text-on-tertiary-container transition-colors group" href="#">
+<span class="">Inspect Live Stream in Sync Center</span>
+<span class="material-symbols-outlined text-[18px] transition-transform group-hover:translate-x-1">arrow_forward</span>
+</a>
+</div>
+</div>
+</section>
+<!-- FOOTER CALLOUT: Dark Carbon Immutable Ledger Audit Banner -->
+<footer class="bg-carbon text-on-primary rounded-lg p-space-lg shadow-xl flex flex-col lg:flex-row lg:items-center justify-between gap-space-md">
+<div class="flex items-center gap-space-md">
+<div class="w-12 h-12 rounded-lg bg-surface-container-highest/20 flex items-center justify-center shrink-0">
+<span class="material-symbols-outlined text-[24px] text-pure-white">verified_user</span>
+</div>
+<div class="flex flex-col">
+<div class="flex items-center gap-2">
+<span class="font-subheading text-body-sm-semibold font-bold text-pure-white">
+              Operational Data Export &amp; Audit Integrity
+            </span>
+<span class="px-2 py-0.5 rounded text-[10px] uppercase font-caption bg-surface-container-highest/30 text-pure-white">Deterministic</span>
+</div>
+<p class="font-body-sm text-body-sm text-cool-white/80 max-w-2xl mt-0.5">
+            Reports are calculated based on immutable ledger entries. Zero optimistic calculations applied in frontend. Compliant with multi-node retail reconciliation standards.
+          </p>
+</div>
+</div>
+<div class="flex items-center gap-space-sm shrink-0">
+<button class="h-11 px-5 rounded-lg bg-pure-white text-carbon hover:bg-surface-bright font-body-sm-semibold text-body-sm inline-flex items-center gap-2 transition-colors shadow-sm" type="button">
+<span class="material-symbols-outlined text-[18px]">folder_zip</span>
+<span class="">Download Full Audit Package (ZIP)</span>
+</button>
+</div>
+</footer>
+</div>
+</div>
+<script>
+ 
+  document.querySelectorAll('section button').forEach(button => {
+    button.addEventListener('click', function() {
+      if (this.parentElement.classList.contains('bg-surface-container-low')) {
+        const siblings = this.parentElement.querySelectorAll('button');
+        siblings.forEach(sib => {
+          sib.classList.remove('bg-primary', 'text-on-primary', 'shadow-sm');
+          sib.classList.add('text-on-surface-variant');
+        });
+        this.classList.remove('text-on-surface-variant');
+        this.classList.add('bg-primary', 'text-on-primary', 'shadow-sm');
+      }
+    });
+  });
+</script></main></div>
+
+</body></html>

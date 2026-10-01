@@ -24,3 +24,6 @@
 **/ios/**/xcuserdata/
 evidence/mobile/
 .ci/
+
+# Locally installed agent skill bundles (tooling only, not app source)
+/.agents/

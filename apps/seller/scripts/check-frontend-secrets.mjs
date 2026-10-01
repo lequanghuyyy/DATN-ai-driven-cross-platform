@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -13,7 +13,9 @@ const findings = [];
 
 for (const file of files) {
   if (!/\.(?:[cm]?[jt]sx?|json|ya?ml|env|html|css)$/i.test(file) || file.endsWith('.env.example') || file.endsWith('check-frontend-secrets.mjs')) continue;
-  const content = readFileSync(resolve(root, file), 'utf8');
+  const absolutePath = resolve(root, file);
+  if (!existsSync(absolutePath)) continue;
+  const content = readFileSync(absolutePath, 'utf8');
   if (forbidden.test(content)) findings.push(file);
 }
 

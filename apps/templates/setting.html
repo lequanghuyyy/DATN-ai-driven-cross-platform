@@ -1,0 +1,662 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta content="width=device-width, initial-scale=1.0" name="viewport"><meta content="web_dashboard" name="shell-type"><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=Manrope:wght@600;700;800&amp;display=swap" rel="stylesheet"><link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"><style>@layer base{html,body{margin:0;padding:0;}body{overscroll-behavior:none;}main>:first-child{margin-top:0!important;}main>:last-child{margin-bottom:0!important;}}::-webkit-scrollbar{display:none;}</style><script src="https://cdn.tailwindcss.com"></script><script id="tailwind-config">tailwind.config = { darkMode: "class", theme: { extend: { "colors": { "slate-button": "#444444", "badge-progress-bg": "#d1fae5", "on-tertiary-fixed": "#3a0a00", "secondary-fixed": "#eae1d7", "apricot": "#f8ad40", "on-primary-container": "#898888", "traffic-minimize": "#febc20", "on-secondary-container": "#69645c", "on-surface": "#1a1c1c", "badge-neutral-bg": "#dbeafa", "primary-fixed": "#e5e2e1", "on-primary-fixed-variant": "#474746", "outline": "#747878", "on-tertiary-fixed-variant": "#852400", "graphite": "#666666", "on-primary": "#ffffff", "badge-blocked-bg": "#fde68a", "secondary-fixed-dim": "#cdc5bc", "error-container": "#ffdad6", "surface-container-low": "#f4f3f3", "on-secondary-fixed-variant": "#4b463f", "on-surface-variant": "#444748", "surface-container": "#eeeeee", "surface-variant": "#e2e2e2", "secondary-container": "#eae1d7", "on-tertiary-container": "#eb5827", "on-background": "#1a1c1c", "primary-container": "#212121", "background": "#f9f9f9", "traffic-maximize": "#28c840", "on-primary-fixed": "#1b1c1c", "tertiary": "#1d0300", "inverse-on-surface": "#f1f1f1", "cool-white": "#dbeefa", "on-secondary": "#ffffff", "on-error": "#ffffff", "tertiary-fixed-dim": "#ffb59f", "badge-neutral-text": "#1e40af", "tertiary-fixed": "#ffdbd0", "on-error-container": "#93000a", "badge-blocked-text": "#924000", "carbon": "#000000", "primary": "#0a0a0a", "error": "#ba1a1a", "badge-progress-text": "#065f46", "surface-bright": "#f9f9f9", "surface": "#f9f9f9", "inverse-surface": "#2f3131", "primary-fixed-dim": "#c8c6c5", "outline-variant": "#c4c7c7", "surface-tint": "#5f5e5e", "smoke": "#8e8e8e", "tertiary-container": "#440e00", "pure-white": "#ffffff", "surface-container-highest": "#e2e2e2", "surface-container-lowest": "#ffffff", "inverse-primary": "#c8c6c5", "traffic-close": "#ff5f57", "secondary": "#635e56", "surface-dim": "#dadada", "surface-container-high": "#e8e8e8", "on-tertiary": "#ffffff", "on-secondary-fixed": "#1f1b15" }, "borderRadius": { "DEFAULT": "0.25rem", "lg": "0.5rem", "xl": "0.75rem", "full": "9999px" }, "spacing": { "space-sm": "0.5rem", "space-md": "1rem", "margin": "1rem", "space-xs": "0.25rem", "gutter": "1rem", "space-xl": "2.5rem", "margin-desktop": "3rem", "gutter-desktop": "1.5rem", "space-lg": "1.5rem", "margin-tablet": "2rem" }, "fontFamily": { "headline-sm": ["Inter"], "body-sm-semibold": ["Inter"], "caption": ["Inter"], "display": ["Manrope"], "headline-md-mobile": ["Manrope"], "display-mobile": ["Manrope"], "headline-lg": ["Manrope"], "headline-md": ["Manrope"], "body-lg": ["Inter"], "body-sm": ["Inter"], "subheading": ["Inter"], "headline-lg-mobile": ["Manrope"] }, "fontSize": { "headline-sm": ["22px", { "lineHeight": "30px", "letterSpacing": "-0.01em", "fontWeight": "600" }], "body-sm-semibold": ["14px", { "lineHeight": "22px", "letterSpacing": "0em", "fontWeight": "600" }], "caption": ["10px", { "lineHeight": "12px", "letterSpacing": "0.01em", "fontWeight": "600" }], "display": ["72px", { "lineHeight": "72px", "letterSpacing": "-0.045em", "fontWeight": "800" }], "headline-md-mobile": ["26px", { "lineHeight": "32px", "letterSpacing": "-0.02em", "fontWeight": "700" }], "display-mobile": ["40px", { "lineHeight": "44px", "letterSpacing": "-0.035em", "fontWeight": "800" }], "headline-lg": ["52px", { "lineHeight": "58px", "letterSpacing": "-0.035em", "fontWeight": "700" }], "headline-md": ["38px", { "lineHeight": "42px", "letterSpacing": "-0.025em", "fontWeight": "700" }], "body-lg": ["16px", { "lineHeight": "24px", "letterSpacing": "0em", "fontWeight": "400" }], "body-sm": ["14px", { "lineHeight": "22px", "letterSpacing": "0em", "fontWeight": "400" }], "subheading": ["20px", { "lineHeight": "28px", "letterSpacing": "-0.01em", "fontWeight": "600" }], "headline-lg-mobile": ["32px", { "lineHeight": "38px", "letterSpacing": "-0.025em", "fontWeight": "700" }] } } } };</script></head><body class="bg-surface font-body-sm text-body-sm text-on-surface antialiased"><aside class="fixed left-0 top-0 h-screen w-[260px] bg-pure-white border-r border-surface-container-highest z-50 flex flex-col justify-between"><div class="flex flex-col flex-1 overflow-y-auto"><div class="h-16 px-space-lg flex items-center gap-space-sm border-b border-surface-container-highest shrink-0"><div class="w-8 h-8 rounded-lg bg-primary-container flex items-center justify-center"><span class="material-symbols-outlined text-pure-white text-[18px]">sync_alt</span></div><div class="flex flex-col"><span class="font-display text-subheading font-bold tracking-tight text-primary leading-none">OMNISYNC</span><span class="font-caption text-caption uppercase tracking-wider text-graphite mt-0.5">Commerce Hub</span></div></div><div class="px-space-md py-space-sm"><nav class="flex flex-col gap-1" data-active-classes="bg-primary-container text-pure-white font-body-sm-semibold rounded-lg shadow-sm"><a class="flex items-center gap-space-sm px-3 py-2 rounded-lg text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface transition-all" data-path="overview" href="#"><span class="material-symbols-outlined text-[20px]">grid_view</span><span class="font-body-sm text-body-sm">Overview</span></a><a class="flex items-center gap-space-sm px-3 py-2 rounded-lg text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface transition-all" data-path="products" href="#"><span class="material-symbols-outlined text-[20px]">inventory_2</span><span class="font-body-sm text-body-sm">Products</span></a><a class="flex items-center gap-space-sm px-3 py-2 rounded-lg text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface transition-all" data-path="inventory" href="#"><span class="material-symbols-outlined text-[20px]">warehouse</span><span class="font-body-sm text-body-sm">Inventory</span></a><a class="flex items-center gap-space-sm px-3 py-2 rounded-lg text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface transition-all" data-path="orders" href="#"><span class="material-symbols-outlined text-[20px]">shopping_bag</span><span class="font-body-sm text-body-sm">Orders</span></a><a class="flex items-center gap-space-sm px-3 py-2 rounded-lg text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface transition-all" data-path="pos" href="#"><span class="material-symbols-outlined text-[20px]">point_of_sale</span><span class="font-body-sm text-body-sm">POS</span></a><a class="flex items-center gap-space-sm px-3 py-2 rounded-lg text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface transition-all" data-path="sales-channels" href="#"><span class="material-symbols-outlined text-[20px]">storefront</span><span class="font-body-sm text-body-sm">Sales Channels</span></a><a class="flex items-center gap-space-sm px-3 py-2 rounded-lg text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface transition-all" data-path="sync-monitor" href="#"><span class="material-symbols-outlined text-[20px]">sync</span><span class="font-body-sm text-body-sm">Sync Monitor</span></a><a class="flex items-center gap-space-sm px-3 py-2 rounded-lg text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface transition-all" data-path="ai-automation" href="#"><span class="material-symbols-outlined text-[20px]">auto_awesome</span><span class="font-body-sm text-body-sm">AI &amp; Automation</span></a><a class="flex items-center gap-space-sm px-3 py-2 rounded-lg text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface transition-all" data-path="reports" href="#"><span class="material-symbols-outlined text-[20px]">analytics</span><span class="font-body-sm text-body-sm">Reports</span></a><a aria-current="page" class="flex items-center gap-space-sm px-3 py-2 transition-all bg-primary-container text-pure-white font-body-sm-semibold rounded-lg shadow-sm" data-path="settings" href="#"><span class="material-symbols-outlined text-[20px]">settings</span><span class="font-body-sm text-body-sm">Settings</span></a></nav></div></div><div class="p-space-md border-t border-surface-container-highest bg-surface-container-lowest flex flex-col gap-space-sm shrink-0"><div class="flex items-center justify-between p-2 rounded-lg bg-surface-container-low"><div class="flex flex-col min-w-0 pr-1"><span class="font-body-sm-semibold text-body-sm-semibold text-on-surface truncate">Apex Store Ltd</span><span class="font-caption text-caption text-graphite truncate">Omnichannel Multi-Node</span></div><span class="material-symbols-outlined text-graphite text-[18px] shrink-0">unfold_more</span></div><div class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-badge-progress-bg text-badge-progress-text"><span class="w-2 h-2 rounded-full bg-traffic-maximize shrink-0 animate-pulse"></span><span class="font-caption text-caption font-semibold tracking-wide truncate">All Systems Synced</span></div></div></aside><div class="pl-[260px]"><header class="fixed top-0 left-[260px] right-0 h-16 bg-pure-white/95 backdrop-blur-md border-b border-surface-container-highest z-40 px-space-lg flex items-center justify-between shadow-[0_1px_8px_rgba(0,0,0,0.02)]"><div class="flex items-center flex-1 max-w-xl"><div class="relative w-full flex items-center"><span class="material-symbols-outlined text-smoke text-[20px] absolute left-3 pointer-events-none">search</span><input class="w-full h-10 pl-10 pr-4 rounded-lg bg-surface-container-low text-on-surface placeholder:text-smoke font-body-sm text-body-sm border border-surface-container-highest focus:outline-none focus:border-primary-container focus:bg-pure-white transition-all" placeholder="Search products, SKUs, sync events, logs... [Ctrl+K]" type="text"></div></div><div class="flex items-center gap-space-md"><div class="hidden lg:flex items-center gap-2 px-3 py-1 rounded-full border border-surface-container-highest bg-surface-container-low text-on-surface-variant"><span class="w-2 h-2 rounded-full bg-traffic-maximize"></span><span class="font-caption text-caption font-medium">● 5 Channels Active • 0 Conflicts</span></div><div class="flex items-center gap-1"><button class="w-9 h-9 rounded-lg flex items-center justify-center text-on-surface-variant hover:bg-surface-container-low transition-colors" type="button"><span class="material-symbols-outlined text-[20px]">help_outline</span></button><button class="w-9 h-9 rounded-lg flex items-center justify-center text-on-surface-variant hover:bg-surface-container-low relative transition-colors" type="button"><span class="material-symbols-outlined text-[20px]">notifications</span><span class="absolute top-2 right-2 w-2 h-2 rounded-full bg-on-tertiary-container"></span></button></div><div class="h-6 w-px bg-surface-container-highest"></div><div class="flex items-center gap-space-sm pl-1"><div class="w-8 h-8 rounded-full bg-primary flex items-center justify-center"><span class="material-symbols-outlined text-on-primary text-[18px]">person</span></div><div class="hidden sm:flex flex-col"><span class="font-body-sm-semibold text-body-sm-semibold text-on-surface leading-tight">Apex Admin</span><span class="font-caption text-caption text-graphite leading-none">Store Owner</span></div></div></div></header><main class="w-full pt-16 bg-surface min-h-screen"><div class="flex flex-col w-full">
+<!-- Content Canvas: Constrained to max-w-[1200px] with responsive padding -->
+<div class="w-full max-w-[1200px] mx-auto px-margin md:px-margin-tablet lg:px-margin-desktop py-space-xl flex flex-col gap-space-xl">
+<!-- 1. PAGE HEADER -->
+<header class="flex flex-col md:flex-row md:items-end justify-between gap-space-lg pb-space-lg border-b border-surface-container-highest">
+<div class="flex flex-col gap-1.5 max-w-2xl">
+<div class="flex items-center gap-2">
+<span class="w-1.5 h-1.5 rounded-full bg-on-tertiary-container"></span>
+<span class="font-caption text-caption uppercase tracking-wider text-graphite font-semibold">System Configuration &amp; Preferences</span>
+</div>
+<h1 class="font-display text-headline-md lg:text-headline-lg font-bold text-primary tracking-tight">Settings</h1>
+<p class="font-body-sm text-body-sm text-on-surface-variant leading-relaxed">
+          Manage merchant profile, primary warehouse node, administrative access, alert preferences, and operational environment parameters.
+        </p>
+</div>
+<!-- User context pill + quick auth actions -->
+<div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 shrink-0">
+<div class="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-surface-container-lowest border border-surface-container-highest text-on-surface shadow-sm">
+<span class="material-symbols-outlined text-[16px] text-badge-progress-text">verified_user</span>
+<span class="font-caption text-caption font-semibold">Apex Admin • Store Owner</span>
+</div>
+<div class="flex items-center gap-1.5">
+<button class="px-3 py-1.5 rounded-lg bg-pure-white hover:bg-surface-container-low text-on-surface font-body-sm-semibold text-caption border border-surface-container-highest transition-colors" type="button">
+            Change Password
+          </button>
+<button class="px-3 py-1.5 rounded-lg bg-pure-white hover:bg-error-container text-error font-body-sm-semibold text-caption border border-surface-container-highest hover:border-error-container transition-colors flex items-center gap-1" type="button">
+<span class="material-symbols-outlined text-[14px]">logout</span>
+<span>Sign Out</span>
+</button>
+</div>
+</div>
+</header>
+<!-- 2. INNER SETTINGS NAVIGATION (Horizontal Tab Bar with sticky scroll) -->
+<nav aria-label="Settings Sections" class="flex items-center gap-2 overflow-x-auto pb-1 border-b border-surface-container-highest scrollbar-none">
+<button class="tab-pill group flex items-center gap-2 px-4 py-2 rounded-lg bg-primary text-pure-white font-body-sm-semibold text-body-sm transition-all shadow-sm" id="tab-btn-store" onclick="switchSettingsTab('store')" type="button">
+<span class="material-symbols-outlined text-[18px]">storefront</span>
+<span>Store</span>
+</button>
+<button class="tab-pill group flex items-center gap-2 px-4 py-2 rounded-lg bg-pure-white text-on-surface-variant hover:text-on-surface hover:bg-surface-container-low font-body-sm-semibold text-body-sm border border-surface-container-highest transition-all" id="tab-btn-warehouse" onclick="switchSettingsTab('warehouse')" type="button">
+<span class="material-symbols-outlined text-[18px]">warehouse</span>
+<span>Warehouse</span>
+<span class="px-1.5 py-0.5 rounded text-[10px] font-caption bg-surface-container text-graphite group-hover:bg-surface-container-high">1 Central Node</span>
+</button>
+<button class="tab-pill group flex items-center gap-2 px-4 py-2 rounded-lg bg-pure-white text-on-surface-variant hover:text-on-surface hover:bg-surface-container-low font-body-sm-semibold text-body-sm border border-surface-container-highest transition-all" id="tab-btn-users" onclick="switchSettingsTab('users')" type="button">
+<span class="material-symbols-outlined text-[18px]">group</span>
+<span>Users &amp; Roles</span>
+<span class="px-1.5 py-0.5 rounded text-[10px] font-caption bg-surface-container text-graphite group-hover:bg-surface-container-high">4 Members</span>
+</button>
+<button class="tab-pill group flex items-center gap-2 px-4 py-2 rounded-lg bg-pure-white text-on-surface-variant hover:text-on-surface hover:bg-surface-container-low font-body-sm-semibold text-body-sm border border-surface-container-highest transition-all" id="tab-btn-preferences" onclick="switchSettingsTab('preferences')" type="button">
+<span class="material-symbols-outlined text-[18px]">tune</span>
+<span>Preferences</span>
+</button>
+<button class="tab-pill group flex items-center gap-2 px-4 py-2 rounded-lg bg-pure-white text-on-surface-variant hover:text-on-surface hover:bg-surface-container-low font-body-sm-semibold text-body-sm border border-surface-container-highest transition-all" id="tab-btn-system" onclick="switchSettingsTab('system')" type="button">
+<span class="material-symbols-outlined text-[18px]">terminal</span>
+<span>System Information</span>
+<span class="px-1.5 py-0.5 rounded text-[10px] font-caption bg-badge-progress-bg text-badge-progress-text">Healthy v1.0.4</span>
+</button>
+</nav>
+<!-- SETTINGS PANELS WRAPPER -->
+<div class="flex flex-col gap-space-xl">
+<!-- SECTION 1: STORE INFORMATION -->
+<section class="settings-section flex flex-col gap-space-md" id="section-store">
+<div class="flex items-center justify-between">
+<div class="flex items-center gap-2">
+<span class="font-caption text-caption uppercase tracking-wider text-graphite font-bold">Section 01</span>
+<span class="text-graphite">•</span>
+<h2 class="font-subheading text-subheading text-primary font-bold">Store Profile &amp; Commerce Entities</h2>
+</div>
+<span class="font-caption text-caption text-graphite">Canonical SG Entity</span>
+</div>
+<div class="bg-pure-white rounded-lg border border-surface-container-highest p-6 md:p-8 flex flex-col gap-8 shadow-sm">
+<!-- Form 2-Column Grid -->
+<div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+<!-- Store Name -->
+<div class="flex flex-col gap-2">
+<label class="font-body-sm-semibold text-caption uppercase text-on-surface tracking-wider" for="store-name">Store Name</label>
+<div class="relative flex items-center">
+<input class="w-full h-11 px-4 pr-10 rounded-lg bg-pure-white text-on-surface font-body-sm text-body-sm border border-surface-container-highest focus:border-primary-container focus:outline-none transition-all" id="store-name" type="text" value="Apex Store Official">
+<span class="material-symbols-outlined text-traffic-maximize text-[20px] absolute right-3 pointer-events-none" title="Verified Name">check_circle</span>
+</div>
+<p class="font-caption text-caption text-graphite">Public brand descriptor across all external marketplaces</p>
+</div>
+<!-- Store Code -->
+<div class="flex flex-col gap-2">
+<div class="flex items-center justify-between">
+<label class="font-body-sm-semibold text-caption uppercase text-on-surface tracking-wider" for="store-code">Store Code</label>
+<span class="px-2 py-0.5 rounded text-[10px] font-caption bg-surface-container-high text-graphite uppercase font-semibold">Locked</span>
+</div>
+<div class="relative flex items-center">
+<input class="w-full h-11 px-4 rounded-lg bg-surface-container-low text-on-surface-variant font-mono text-body-sm border border-surface-container-highest cursor-not-allowed select-all" id="store-code" readonly="" type="text" value="APX-STORE-SG01">
+<span class="material-symbols-outlined text-smoke text-[18px] absolute right-3 pointer-events-none">lock</span>
+</div>
+<p class="font-caption text-caption text-graphite">Canonical identifier used in marketplace webhooks &amp; sync queues</p>
+</div>
+<!-- Business Registered Name -->
+<div class="flex flex-col gap-2">
+<label class="font-body-sm-semibold text-caption uppercase text-on-surface tracking-wider" for="reg-name">Business Registered Name</label>
+<input class="w-full h-11 px-4 rounded-lg bg-pure-white text-on-surface font-body-sm text-body-sm border border-surface-container-highest focus:border-primary-container focus:outline-none transition-all" id="reg-name" type="text" value="Nordic Retail Group Pte. Ltd.">
+<p class="font-caption text-caption text-graphite">Legal registered entity for invoice headers and settlement reports</p>
+</div>
+<!-- Contact Phone -->
+<div class="flex flex-col gap-2">
+<label class="font-body-sm-semibold text-caption uppercase text-on-surface tracking-wider" for="contact-phone">Contact Phone</label>
+<div class="relative flex items-center">
+<span class="material-symbols-outlined text-smoke text-[18px] absolute left-3 pointer-events-none">call</span>
+<input class="w-full h-11 pl-10 pr-4 rounded-lg bg-pure-white text-on-surface font-body-sm text-body-sm border border-surface-container-highest focus:border-primary-container focus:outline-none transition-all" id="contact-phone" type="text" value="+65 6789 0123">
+</div>
+<p class="font-caption text-caption text-graphite">Operations duty contact for carrier dispatch and delivery sync</p>
+</div>
+<!-- Official Support Email -->
+<div class="flex flex-col gap-2">
+<label class="font-body-sm-semibold text-caption uppercase text-on-surface tracking-wider" for="support-email">Official Support Email</label>
+<div class="relative flex items-center">
+<span class="material-symbols-outlined text-smoke text-[18px] absolute left-3 pointer-events-none">mail</span>
+<input class="w-full h-11 pl-10 pr-4 rounded-lg bg-pure-white text-on-surface font-body-sm text-body-sm border border-surface-container-highest focus:border-primary-container focus:outline-none transition-all" id="support-email" type="email" value="admin@apexstore.sg">
+</div>
+<p class="font-caption text-caption text-graphite">Receives critical error escalations, dispute pings, and rate limit alerts</p>
+</div>
+<!-- Store Headquarters Address -->
+<div class="flex flex-col gap-2">
+<label class="font-body-sm-semibold text-caption uppercase text-on-surface tracking-wider" for="hq-address">Store Headquarters Address</label>
+<div class="relative flex items-center">
+<span class="material-symbols-outlined text-smoke text-[18px] absolute left-3 pointer-events-none">location_on</span>
+<input class="w-full h-11 pl-10 pr-4 rounded-lg bg-pure-white text-on-surface font-body-sm text-body-sm border border-surface-container-highest focus:border-primary-container focus:outline-none transition-all" id="hq-address" type="text" value="79 Robinson Road, #14-01, Singapore 068897">
+</div>
+<p class="font-caption text-caption text-graphite">Official billing address &amp; ACRA recorded registry</p>
+</div>
+<!-- Default Timezone Dropdown -->
+<div class="flex flex-col gap-2">
+<label class="font-body-sm-semibold text-caption uppercase text-on-surface tracking-wider" for="store-tz">Default Timezone</label>
+<div class="relative flex items-center">
+<select class="w-full h-11 px-4 pr-10 rounded-lg bg-pure-white text-on-surface font-body-sm text-body-sm border border-surface-container-highest focus:border-primary-container focus:outline-none appearance-none cursor-pointer" id="store-tz">
+<option selected="">UTC+08:00 (Singapore, Kuala Lumpur)</option>
+<option>UTC+07:00 (Bangkok, Jakarta)</option>
+<option>UTC+09:00 (Tokyo, Seoul)</option>
+<option>UTC+00:00 (London, GMT)</option>
+</select>
+<span class="material-symbols-outlined text-graphite text-[20px] absolute right-3 pointer-events-none">expand_more</span>
+</div>
+<p class="font-caption text-caption text-graphite">All sales batch timestamps and ledger reconciliation run on this zone</p>
+</div>
+<!-- Base Operating Currency Dropdown -->
+<div class="flex flex-col gap-2">
+<label class="font-body-sm-semibold text-caption uppercase text-on-surface tracking-wider" for="store-curr">Base Operating Currency</label>
+<div class="relative flex items-center">
+<select class="w-full h-11 px-4 pr-10 rounded-lg bg-pure-white text-on-surface font-body-sm text-body-sm border border-surface-container-highest focus:border-primary-container focus:outline-none appearance-none cursor-pointer" id="store-curr">
+<option selected="">SGD ($) - Singapore Dollar</option>
+<option>USD ($) - US Dollar</option>
+<option>MYR (RM) - Malaysian Ringgit</option>
+<option>IDR (Rp) - Indonesian Rupiah</option>
+</select>
+<span class="material-symbols-outlined text-graphite text-[20px] absolute right-3 pointer-events-none">expand_more</span>
+</div>
+<p class="font-caption text-caption text-graphite">Underlying valuation base for GMV, channel balance, and price conversions</p>
+</div>
+</div>
+<!-- Operational Association summary strip -->
+<div class="rounded-lg bg-surface-container-low p-4 flex flex-col md:flex-row md:items-center justify-between gap-4 border border-surface-container-highest">
+<div class="flex items-center gap-3">
+<div class="w-9 h-9 rounded-lg bg-pure-white border border-surface-container-highest flex items-center justify-center shrink-0">
+<span class="material-symbols-outlined text-on-surface-variant text-[20px]">hub</span>
+</div>
+<div class="flex flex-col">
+<span class="font-body-sm-semibold text-body-sm text-on-surface">Default Sales Channel Routing</span>
+<span class="font-caption text-caption text-graphite">Shopee Sandbox / Flagship (Auto-routes unassigned listings)</span>
+</div>
+</div>
+<div class="h-8 w-px bg-surface-container-highest hidden md:block"></div>
+<div class="flex items-center gap-3">
+<div class="w-9 h-9 rounded-lg bg-pure-white border border-surface-container-highest flex items-center justify-center shrink-0">
+<span class="material-symbols-outlined text-on-surface-variant text-[20px]">local_shipping</span>
+</div>
+<div class="flex flex-col">
+<span class="font-body-sm-semibold text-body-sm text-on-surface">Default Fulfillment Source</span>
+<span class="font-caption text-caption text-graphite">Main Warehouse (WH-001)</span>
+</div>
+</div>
+<span class="inline-flex items-center gap-1 font-caption text-caption text-badge-progress-text px-2.5 py-1 rounded bg-badge-progress-bg font-semibold shrink-0">
+<span class="w-1.5 h-1.5 rounded-full bg-traffic-maximize"></span>
+              Synchronized
+            </span>
+</div>
+<!-- Action Row -->
+<div class="flex items-center justify-between pt-4 border-t border-surface-container-highest">
+<span class="font-caption text-caption text-graphite">Last verified by Apex Admin on Today at 09:42 SGT</span>
+<div class="flex items-center gap-3">
+<button class="px-4 py-2.5 rounded-lg bg-pure-white text-on-surface font-body-sm-semibold text-body-sm border border-surface-container-highest hover:bg-surface-container-low transition-colors" type="button">
+                Discard Changes
+              </button>
+<button class="px-5 py-2.5 rounded-lg bg-carbon text-on-primary font-body-sm-semibold text-body-sm hover:bg-primary-container transition-colors shadow-sm flex items-center gap-2" onclick="alert('Store configuration successfully saved.')" type="button">
+<span class="material-symbols-outlined text-[18px]">save</span>
+<span>Save Changes</span>
+</button>
+</div>
+</div>
+</div>
+</section>
+<!-- SECTION 2: CENTRAL WAREHOUSE NODE -->
+<section class="settings-section flex flex-col gap-space-md" id="section-warehouse">
+<div class="flex items-center justify-between">
+<div class="flex items-center gap-2">
+<span class="font-caption text-caption uppercase tracking-wider text-graphite font-bold">Section 02</span>
+<span class="text-graphite">•</span>
+<h2 class="font-subheading text-subheading text-primary font-bold">Primary Warehouse Node</h2>
+</div>
+<span class="font-caption text-caption text-graphite">Deterministic Ledger Source</span>
+</div>
+<div class="bg-pure-white rounded-lg border border-surface-container-highest p-6 md:p-8 flex flex-col gap-6 shadow-sm">
+<div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-6 border-b border-surface-container-highest">
+<div class="flex items-start gap-4">
+<div class="w-12 h-12 rounded-lg bg-surface-container flex items-center justify-center shrink-0">
+<span class="material-symbols-outlined text-primary text-[24px]">warehouse</span>
+</div>
+<div class="flex flex-col">
+<div class="flex items-center gap-2.5">
+<h3 class="font-body-sm-semibold text-headline-sm text-on-surface">Main Central Fulfillment Hub</h3>
+<span class="px-2 py-0.5 rounded-full text-caption font-caption font-semibold bg-badge-progress-bg text-badge-progress-text">Active Node</span>
+<span class="font-mono text-caption text-graphite px-2 py-0.5 rounded bg-surface-container font-semibold">WH-001</span>
+</div>
+<p class="font-body-sm text-body-sm text-on-surface-variant mt-1">
+                  Single central inventory source for deterministic Available to Sell (ATS) calculations across all active marketplace channels.
+                </p>
+<div class="flex items-center gap-2 mt-2 text-graphite font-caption text-caption">
+<span class="material-symbols-outlined text-[16px]">pin_drop</span>
+<span>20 Tuas South Ave 14, Singapore 637312</span>
+</div>
+</div>
+</div>
+<button class="self-start lg:self-center px-3.5 py-2 rounded-lg bg-pure-white hover:bg-surface-container-low text-on-surface font-body-sm-semibold text-body-sm border border-surface-container-highest transition-colors flex items-center gap-1.5 shrink-0" type="button">
+<span class="material-symbols-outlined text-[18px]">tune</span>
+<span>Node Parameters</span>
+</button>
+</div>
+<!-- Inventory Metric Summary Banner (Read-only summary) -->
+<div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+<div class="p-3.5 rounded-lg bg-surface-container-low border border-surface-container-highest flex flex-col">
+<span class="font-caption text-caption uppercase tracking-wider text-graphite font-semibold">Tracked SKUs</span>
+<span class="font-display text-subheading text-primary font-bold mt-1">342</span>
+<span class="font-caption text-caption text-graphite mt-0.5">Active SKUs cataloged</span>
+</div>
+<div class="p-3.5 rounded-lg bg-surface-container-low border border-surface-container-highest flex flex-col">
+<span class="font-caption text-caption uppercase tracking-wider text-graphite font-semibold">On Hand</span>
+<span class="font-display text-subheading text-primary font-bold mt-1">14,820</span>
+<span class="font-caption text-caption text-graphite mt-0.5">Physical units in racks</span>
+</div>
+<div class="p-3.5 rounded-lg bg-surface-container-low border border-surface-container-highest flex flex-col">
+<span class="font-caption text-caption uppercase tracking-wider text-graphite font-semibold">Reserved</span>
+<span class="font-display text-subheading text-badge-neutral-text font-bold mt-1">1,124</span>
+<span class="font-caption text-caption text-graphite mt-0.5">Committed to pending orders</span>
+</div>
+<div class="p-3.5 rounded-lg bg-surface-container-low border border-surface-container-highest flex flex-col">
+<span class="font-caption text-caption uppercase tracking-wider text-graphite font-semibold">Safety Buffer</span>
+<span class="font-display text-subheading text-badge-blocked-text font-bold mt-1">410</span>
+<span class="font-caption text-caption text-graphite mt-0.5">Reserved oversell threshold</span>
+</div>
+<div class="p-3.5 rounded-lg bg-pure-white border-2 border-primary col-span-2 sm:col-span-1 flex flex-col justify-between">
+<div>
+<span class="font-caption text-caption uppercase tracking-wider text-primary font-bold">Available to Sell</span>
+<div class="font-display text-subheading text-primary font-bold mt-1">13,286</div>
+</div>
+<span class="font-caption text-caption text-badge-progress-text font-semibold flex items-center gap-1 mt-0.5">
+<span class="material-symbols-outlined text-[14px]">bolt</span>
+                Broadcasted to Channels
+              </span>
+</div>
+</div>
+<!-- Bottom guidance note -->
+<div class="flex items-center gap-2.5 p-3 rounded-lg bg-secondary-fixed/30 text-on-surface">
+<span class="material-symbols-outlined text-secondary text-[20px] shrink-0">info</span>
+<p class="font-body-sm text-body-sm leading-normal">
+              Multi-warehouse transfer and split-routing policies are configured under the <a class="font-body-sm-semibold text-primary underline decoration-outline hover:text-on-surface" href="#">Inventory allocations</a> module. All remote POS terminals currently deduct from this primary hub.
+            </p>
+</div>
+</div>
+</section>
+<!-- SECTION 3: USERS & ROLES OVERVIEW -->
+<section class="settings-section flex flex-col gap-space-md" id="section-users">
+<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+<div class="flex items-center gap-2">
+<span class="font-caption text-caption uppercase tracking-wider text-graphite font-bold">Section 03</span>
+<span class="text-graphite">•</span>
+<h2 class="font-subheading text-subheading text-primary font-bold">Team Access &amp; Role Scopes</h2>
+</div>
+<button class="self-start sm:self-auto px-4 py-2 rounded-lg bg-primary text-pure-white font-body-sm-semibold text-body-sm hover:bg-carbon transition-colors flex items-center gap-2 shadow-sm" onclick="alert('User invitation modal trigger')" type="button">
+<span class="material-symbols-outlined text-[18px]">person_add</span>
+<span>Invite User</span>
+</button>
+</div>
+<div class="bg-pure-white rounded-lg border border-surface-container-highest overflow-hidden shadow-sm flex flex-col">
+<!-- Users Table Container -->
+<div class="overflow-x-auto">
+<table class="w-full text-left border-collapse">
+<thead>
+<tr class="h-10 bg-surface-container-low border-b border-surface-container-highest">
+<th class="px-6 font-caption text-caption uppercase tracking-wider text-graphite font-semibold">User</th>
+<th class="px-6 font-caption text-caption uppercase tracking-wider text-graphite font-semibold">Role Scope</th>
+<th class="px-6 font-caption text-caption uppercase tracking-wider text-graphite font-semibold">Status</th>
+<th class="px-6 font-caption text-caption uppercase tracking-wider text-graphite font-semibold">Last Session</th>
+<th class="px-6 font-caption text-caption uppercase tracking-wider text-graphite font-semibold text-right">Actions</th>
+</tr>
+</thead>
+<tbody class="divide-y divide-surface-container-highest font-body-sm text-body-sm">
+<!-- Row 1: Apex Admin (You) -->
+<tr class="h-14 hover:bg-surface-container-low/50 transition-colors">
+<td class="px-6">
+<div class="flex items-center gap-3">
+<div class="w-8 h-8 rounded-full bg-primary text-pure-white flex items-center justify-center font-display text-caption font-bold">
+                        AA
+                      </div>
+<div class="flex flex-col">
+<span class="font-body-sm-semibold text-body-sm text-primary flex items-center gap-1.5">
+                          Apex Admin
+                          <span class="font-caption text-caption px-1.5 py-0.5 rounded bg-surface-container-high text-on-surface-variant font-medium">You</span>
+</span>
+<span class="font-caption text-caption text-graphite font-mono">admin@apexstore.sg</span>
+</div>
+</div>
+</td>
+<td class="px-6">
+<span class="px-2.5 py-1 rounded-full text-caption font-caption font-semibold bg-primary text-pure-white">Admin</span>
+</td>
+<td class="px-6">
+<span class="inline-flex items-center gap-1.5 text-badge-progress-text font-caption text-caption font-semibold">
+<span class="w-2 h-2 rounded-full bg-traffic-maximize"></span>
+                      Active
+                    </span>
+</td>
+<td class="px-6 text-on-surface-variant font-caption text-caption">12 mins ago • Web Session</td>
+<td class="px-6 text-right">
+<span class="font-caption text-caption text-smoke font-semibold uppercase">Full Authority</span>
+</td>
+</tr>
+<!-- Row 2: Marcus Chen -->
+<tr class="h-14 hover:bg-surface-container-low/50 transition-colors">
+<td class="px-6">
+<div class="flex items-center gap-3">
+<div class="w-8 h-8 rounded-full bg-surface-container text-on-surface flex items-center justify-center font-display text-caption font-bold">
+                        MC
+                      </div>
+<div class="flex flex-col">
+<span class="font-body-sm-semibold text-body-sm text-primary">Marcus Chen</span>
+<span class="font-caption text-caption text-graphite font-mono">marcus.c@apexstore.sg</span>
+</div>
+</div>
+</td>
+<td class="px-6">
+<span class="px-2.5 py-1 rounded-full text-caption font-caption font-semibold bg-primary text-pure-white">Admin</span>
+</td>
+<td class="px-6">
+<span class="inline-flex items-center gap-1.5 text-badge-progress-text font-caption text-caption font-semibold">
+<span class="w-2 h-2 rounded-full bg-traffic-maximize"></span>
+                      Active
+                    </span>
+</td>
+<td class="px-6 text-on-surface-variant font-caption text-caption">2 hours ago</td>
+<td class="px-6 text-right">
+<div class="flex items-center justify-end gap-2 font-caption text-caption font-semibold">
+<button class="text-on-surface hover:text-primary transition-colors" type="button">Edit Role</button>
+<span class="text-surface-container-highest">•</span>
+<button class="text-error hover:underline transition-colors" type="button">Disable</button>
+</div>
+</td>
+</tr>
+<!-- Row 3: Sarah Jenkins -->
+<tr class="h-14 hover:bg-surface-container-low/50 transition-colors">
+<td class="px-6">
+<div class="flex items-center gap-3">
+<div class="w-8 h-8 rounded-full bg-surface-container text-on-surface flex items-center justify-center font-display text-caption font-bold">
+                        SJ
+                      </div>
+<div class="flex flex-col">
+<span class="font-body-sm-semibold text-body-sm text-primary">Sarah Jenkins</span>
+<span class="font-caption text-caption text-graphite font-mono">sarah.j@apexstore.sg</span>
+</div>
+</div>
+</td>
+<td class="px-6">
+<span class="px-2.5 py-1 rounded-full text-caption font-caption font-semibold bg-surface-container-high text-on-surface-variant">Staff</span>
+</td>
+<td class="px-6">
+<span class="inline-flex items-center gap-1.5 text-badge-progress-text font-caption text-caption font-semibold">
+<span class="w-2 h-2 rounded-full bg-traffic-maximize"></span>
+                      Active
+                    </span>
+</td>
+<td class="px-6 text-on-surface-variant font-caption text-caption">Yesterday 18:40 • POS #01</td>
+<td class="px-6 text-right">
+<div class="flex items-center justify-end gap-2 font-caption text-caption font-semibold">
+<button class="text-on-surface hover:text-primary transition-colors" type="button">Edit Role</button>
+<span class="text-surface-container-highest">•</span>
+<button class="text-error hover:underline transition-colors" type="button">Disable</button>
+</div>
+</td>
+</tr>
+<!-- Row 4: David Lee (Suspended) -->
+<tr class="h-14 bg-surface-container-low/20 hover:bg-surface-container-low transition-colors">
+<td class="px-6">
+<div class="flex items-center gap-3">
+<div class="w-8 h-8 rounded-full bg-surface-container-high text-smoke flex items-center justify-center font-display text-caption font-bold">
+                        DL
+                      </div>
+<div class="flex flex-col">
+<span class="font-body-sm-semibold text-body-sm text-on-surface-variant">David Lee</span>
+<span class="font-caption text-caption text-smoke font-mono">david.pos@apexstore.sg</span>
+</div>
+</div>
+</td>
+<td class="px-6">
+<span class="px-2.5 py-1 rounded-full text-caption font-caption font-semibold bg-surface-container-high text-smoke">Staff</span>
+</td>
+<td class="px-6">
+<span class="inline-flex items-center gap-1.5 text-badge-blocked-text font-caption text-caption font-semibold px-2 py-0.5 rounded-full bg-badge-blocked-bg">
+<span class="w-1.5 h-1.5 rounded-full bg-traffic-minimize"></span>
+                      Suspended
+                    </span>
+</td>
+<td class="px-6 text-smoke font-caption text-caption">5 days ago</td>
+<td class="px-6 text-right">
+<div class="flex items-center justify-end gap-2 font-caption text-caption font-semibold">
+<button class="text-traffic-maximize hover:underline font-bold transition-colors" type="button">Enable</button>
+<span class="text-surface-container-highest">•</span>
+<button class="text-on-surface-variant hover:text-primary transition-colors" type="button">Edit</button>
+</div>
+</td>
+</tr>
+</tbody>
+</table>
+</div>
+<!-- Role Capability Summary Box -->
+<div class="p-6 bg-surface-container-low border-t border-surface-container-highest flex flex-col md:flex-row gap-6">
+<div class="flex-1 flex flex-col gap-2">
+<div class="flex items-center gap-2">
+<span class="px-2 py-0.5 rounded text-[10px] font-caption bg-primary text-pure-white font-semibold">Admin</span>
+<span class="font-body-sm-semibold text-body-sm text-on-surface">Superuser Capability Scope</span>
+</div>
+<p class="font-caption text-caption text-graphite leading-relaxed">
+                Full channel configuration, manual inventory adjustments, webhook retry controls, AI threshold policy modifications, and merchant user invites.
+              </p>
+</div>
+<div class="h-auto w-px bg-surface-container-highest hidden md:block"></div>
+<div class="flex-1 flex flex-col gap-2">
+<div class="flex items-center gap-2">
+<span class="px-2 py-0.5 rounded text-[10px] font-caption bg-surface-container-high text-on-surface font-semibold">Staff</span>
+<span class="font-body-sm-semibold text-body-sm text-on-surface">Store Operation Capability Scope</span>
+</div>
+<p class="font-caption text-caption text-graphite leading-relaxed">
+                POS register access, customer-facing checkout, read-only catalog browsing, order fulfillment lookup. Blocked from administrative settings and AI models.
+              </p>
+</div>
+</div>
+<!-- Authoritative Security callout -->
+<div class="px-6 py-3 bg-surface-container border-t border-surface-container-highest flex items-center gap-2">
+<span class="material-symbols-outlined text-smoke text-[18px]">verified</span>
+<span class="font-caption text-caption text-graphite">
+              Permissions are authoritatively enforced by backend JWT scopes on every API route. UI controls strictly reflect runtime role capabilities.
+            </span>
+</div>
+</div>
+</section>
+<!-- SECTION 4: PREFERENCES & NOTIFICATION TOGGLES -->
+<section class="settings-section flex flex-col gap-space-md" id="section-preferences">
+<div class="flex items-center justify-between">
+<div class="flex items-center gap-2">
+<span class="font-caption text-caption uppercase tracking-wider text-graphite font-bold">Section 04</span>
+<span class="text-graphite">•</span>
+<h2 class="font-subheading text-subheading text-primary font-bold">Interface Preferences &amp; Notification Triggers</h2>
+</div>
+<span class="font-caption text-caption text-graphite">Real-time Polling Rules</span>
+</div>
+<div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+<!-- Column A: App Display Preferences -->
+<div class="bg-pure-white rounded-lg border border-surface-container-highest p-6 flex flex-col gap-5 shadow-sm">
+<div class="flex items-center gap-2.5 pb-4 border-b border-surface-container-highest">
+<span class="material-symbols-outlined text-primary text-[20px]">display_settings</span>
+<h3 class="font-body-sm-semibold text-subheading text-primary">Display Preferences</h3>
+</div>
+<div class="flex flex-col gap-4">
+<!-- Language -->
+<div class="flex items-center justify-between">
+<div class="flex flex-col">
+<span class="font-body-sm-semibold text-body-sm text-on-surface">Interface Language</span>
+<span class="font-caption text-caption text-graphite">Primary operational dialect</span>
+</div>
+<select class="h-9 px-3 rounded-lg bg-surface-container-low text-on-surface font-body-sm text-body-sm border border-surface-container-highest focus:outline-none cursor-pointer">
+<option selected="">English (US)</option>
+<option>English (UK)</option>
+<option>Chinese (Simplified)</option>
+<option>Bahasa Melayu</option>
+</select>
+</div>
+<!-- Date Format -->
+<div class="flex items-center justify-between">
+<div class="flex flex-col">
+<span class="font-body-sm-semibold text-body-sm text-on-surface">Date &amp; Timestamp Format</span>
+<span class="font-caption text-caption text-graphite">Standard audit time representation</span>
+</div>
+<select class="h-9 px-3 rounded-lg bg-surface-container-low text-on-surface font-body-sm text-body-sm border border-surface-container-highest focus:outline-none cursor-pointer">
+<option selected="">YYYY-MM-DD (24-hour UTC/Local)</option>
+<option>DD/MM/YYYY (12-hour AM/PM)</option>
+<option>MM/DD/YYYY (12-hour AM/PM)</option>
+</select>
+</div>
+<!-- Table Density -->
+<div class="flex items-center justify-between">
+<div class="flex flex-col">
+<span class="font-body-sm-semibold text-body-sm text-on-surface">Data Table Pagination</span>
+<span class="font-caption text-caption text-graphite">Records visible before virtual scrolling</span>
+</div>
+<select class="h-9 px-3 rounded-lg bg-surface-container-low text-on-surface font-body-sm text-body-sm border border-surface-container-highest focus:outline-none cursor-pointer">
+<option selected="">Comfortable (25 items/page)</option>
+<option>Dense (50 items/page)</option>
+<option>Ultra Dense (100 items/page)</option>
+</select>
+</div>
+<!-- Default Home -->
+<div class="flex items-center justify-between">
+<div class="flex flex-col">
+<span class="font-body-sm-semibold text-body-sm text-on-surface">Landing Screen</span>
+<span class="font-caption text-caption text-graphite">Default view loaded upon sign in</span>
+</div>
+<select class="h-9 px-3 rounded-lg bg-surface-container-low text-on-surface font-body-sm text-body-sm border border-surface-container-highest focus:outline-none cursor-pointer">
+<option selected="">Dashboard Overview</option>
+<option>Sync Monitor (Real-Time)</option>
+<option>Inventory Matrix</option>
+<option>POS Terminal</option>
+</select>
+</div>
+</div>
+</div>
+<!-- Column B: Notification & Alert Toggles -->
+<div class="bg-pure-white rounded-lg border border-surface-container-highest p-6 flex flex-col gap-5 shadow-sm">
+<div class="flex items-center gap-2.5 pb-4 border-b border-surface-container-highest">
+<span class="material-symbols-outlined text-primary text-[20px]">notifications_active</span>
+<h3 class="font-body-sm-semibold text-subheading text-primary">Automated Alert Triggers</h3>
+</div>
+<div class="flex flex-col gap-4">
+<!-- Toggle 1: Low Stock -->
+<label class="flex items-start justify-between gap-4 cursor-pointer">
+<div class="flex flex-col pr-2">
+<span class="font-body-sm-semibold text-body-sm text-on-surface">Low Stock Safety Alerts</span>
+<span class="font-caption text-caption text-graphite">Trigger immediate banner when ATS drops below designated safety threshold</span>
+</div>
+<input checked="" class="sr-only peer" type="checkbox">
+<div class="w-11 h-6 bg-surface-container-highest rounded-full peer peer-checked:bg-carbon peer-checked:after:translate-x-full peer-checked:after:border-pure-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-pure-white after:border-surface-container-highest after:border after:rounded-full after:h-5 after:w-5 after:transition-all shrink-0 relative"></div>
+</label>
+<!-- Toggle 2: Sync Gateway Failure -->
+<label class="flex items-start justify-between gap-4 cursor-pointer">
+<div class="flex flex-col pr-2">
+<span class="font-body-sm-semibold text-body-sm text-on-surface">Sync Gateway Failure</span>
+<span class="font-caption text-caption text-graphite">Immediate broadcast when marketplace webhook times out &gt; 3 attempts</span>
+</div>
+<input checked="" class="sr-only peer" type="checkbox">
+<div class="w-11 h-6 bg-surface-container-highest rounded-full peer peer-checked:bg-on-tertiary-container peer-checked:after:translate-x-full peer-checked:after:border-pure-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-pure-white after:border-surface-container-highest after:border after:rounded-full after:h-5 after:w-5 after:transition-all shrink-0 relative"></div>
+</label>
+<!-- Toggle 3: AI Recommendation Alerts -->
+<label class="flex items-start justify-between gap-4 cursor-pointer">
+<div class="flex flex-col pr-2">
+<span class="font-body-sm-semibold text-body-sm text-on-surface">AI Dynamic Buffer Adjustments</span>
+<span class="font-caption text-caption text-graphite">Notify inventory manager when seasonal forecast suggests buffer shifts</span>
+</div>
+<input checked="" class="sr-only peer" type="checkbox">
+<div class="w-11 h-6 bg-surface-container-highest rounded-full peer peer-checked:bg-carbon peer-checked:after:translate-x-full peer-checked:after:border-pure-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-pure-white after:border-surface-container-highest after:border after:rounded-full after:h-5 after:w-5 after:transition-all shrink-0 relative"></div>
+</label>
+<!-- Toggle 4: Marketplace Disconnects -->
+<label class="flex items-start justify-between gap-4 cursor-pointer">
+<div class="flex flex-col pr-2">
+<span class="font-body-sm-semibold text-body-sm text-on-surface">Marketplace Channel Disconnects</span>
+<span class="font-caption text-caption text-graphite">High-priority operational alert for impending OAuth token expiration</span>
+</div>
+<input checked="" class="sr-only peer" type="checkbox">
+<div class="w-11 h-6 bg-surface-container-highest rounded-full peer peer-checked:bg-on-tertiary-container peer-checked:after:translate-x-full peer-checked:after:border-pure-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-pure-white after:border-surface-container-highest after:border after:rounded-full after:h-5 after:w-5 after:transition-all shrink-0 relative"></div>
+</label>
+</div>
+</div>
+</div>
+</section>
+<!-- SECTION 5: SYSTEM INFORMATION (Read-only telemetry footer block) -->
+<section class="settings-section flex flex-col gap-space-md mb-8" id="section-system">
+<div class="flex items-center justify-between">
+<div class="flex items-center gap-2">
+<span class="font-caption text-caption uppercase tracking-wider text-graphite font-bold">Section 05</span>
+<span class="text-graphite">•</span>
+<h2 class="font-subheading text-subheading text-primary font-bold">Runtime Infrastructure &amp; Vault Telemetry</h2>
+</div>
+<span class="font-caption text-caption text-badge-progress-text font-semibold flex items-center gap-1">
+<span class="w-2 h-2 rounded-full bg-traffic-maximize animate-pulse"></span>
+            Node Nominal
+          </span>
+</div>
+<div class="bg-primary-container text-pure-white rounded-lg p-6 md:p-8 flex flex-col gap-6 shadow-sm">
+<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+<!-- App Version -->
+<div class="flex flex-col gap-1">
+<span class="font-caption text-caption text-graphite uppercase tracking-wider font-semibold">Engine Version</span>
+<span class="font-display text-body-sm-semibold text-pure-white font-mono">v1.0.4-prod</span>
+<span class="font-caption text-caption text-graphite">Build #202502-884</span>
+</div>
+<!-- Core Engine -->
+<div class="flex flex-col gap-1">
+<span class="font-caption text-caption text-graphite uppercase tracking-wider font-semibold">State Engine</span>
+<span class="font-display text-body-sm-semibold text-pure-white font-mono">Ledger v4.8.1-live</span>
+<span class="font-caption text-caption text-graphite">Zero Frontend Math Guaranteed</span>
+</div>
+<!-- AI Status -->
+<div class="flex flex-col gap-1">
+<span class="font-caption text-caption text-graphite uppercase tracking-wider font-semibold">AI Intelligence Engine</span>
+<span class="font-display text-body-sm-semibold text-pure-white flex items-center gap-1.5 font-mono">
+<span class="w-2 h-2 rounded-full bg-traffic-maximize"></span>
+                Connected
+              </span>
+<span class="font-caption text-caption text-graphite">Local LSTM Inference Active</span>
+</div>
+<!-- Stream -->
+<div class="flex flex-col gap-1">
+<span class="font-caption text-caption text-graphite uppercase tracking-wider font-semibold">Real-Time Sync Stream</span>
+<span class="font-display text-body-sm-semibold text-pure-white flex items-center gap-1.5 font-mono">
+                SSE Active
+              </span>
+<span class="font-caption text-caption text-badge-progress-bg font-mono">14.2 ops/min throughput</span>
+</div>
+</div>
+<!-- Security Notice -->
+<div class="pt-5 border-t border-slate-button flex items-start gap-3">
+<span class="material-symbols-outlined text-smoke text-[20px] shrink-0 mt-0.5">enhanced_encryption</span>
+<div class="flex flex-col">
+<span class="font-body-sm-semibold text-caption uppercase tracking-wider text-pure-white font-semibold">Zero-Knowledge Security Assurance</span>
+<p class="font-caption text-caption text-smoke leading-relaxed mt-0.5">
+                Raw marketplace OAuth tokens, webhook HMAC secrets, and banking settlement credentials reside strictly inside hardware-isolated KMS enclaves and are completely omitted from client DOM inspection.
+              </p>
+</div>
+</div>
+</div>
+</section>
+</div>
+</div>
+</div>
+<script>
+  function switchSettingsTab(tabName) {
+    const tabs = ['store', 'warehouse', 'users', 'preferences', 'system'];
+    const activeClasses = ['bg-primary', 'text-pure-white', 'shadow-sm'];
+    const inactiveClasses = ['bg-pure-white', 'text-on-surface-variant', 'border', 'border-surface-container-highest'];
+
+    tabs.forEach(t => {
+      const btn = document.getElementById('tab-btn-' + t);
+      const section = document.getElementById('section-' + t);
+      if (!btn) return;
+
+      if (t === tabName) {
+        btn.classList.add(...activeClasses);
+        btn.classList.remove(...inactiveClasses);
+        if (section) {
+          section.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+      } else {
+        btn.classList.remove(...activeClasses);
+        btn.classList.add(...inactiveClasses);
+      }
+    });
+  }
+</script></main></div></body></html>

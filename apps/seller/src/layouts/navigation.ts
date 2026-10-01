@@ -1,0 +1,33 @@
+import type { Route } from '../app/routes';
+
+export type NavigationRouteName = 'dashboard' | 'products' | 'inventory' | 'orders' | 'channels' | 'ai';
+
+export interface NavigationItem {
+  name: NavigationRouteName;
+  label: string;
+  icon: string;
+}
+
+export const navigationItems: readonly NavigationItem[] = [
+  { name: 'dashboard', label: 'Tổng quan', icon: 'space_dashboard' },
+  { name: 'products', label: 'Sản phẩm', icon: 'inventory_2' },
+  { name: 'inventory', label: 'Kho', icon: 'warehouse' },
+  { name: 'orders', label: 'Đơn hàng', icon: 'receipt_long' },
+  { name: 'channels', label: 'Kênh bán', icon: 'hub' },
+  { name: 'ai', label: 'AI', icon: 'neurology' },
+];
+
+const parentRoutes: Partial<Record<Route['name'], NavigationRouteName>> = {
+  'product-detail': 'products',
+  'order-detail': 'orders',
+  'channel-detail': 'channels',
+  'ai-detail': 'ai',
+};
+
+export function isNavigationActive(route: Route, name: NavigationRouteName): boolean {
+  return route.name === name || parentRoutes[route.name] === name;
+}
+
+export function currentNavigationLabel(route: Route): string {
+  return navigationItems.find((item) => isNavigationActive(route, item.name))?.label ?? 'Không tìm thấy';
+}

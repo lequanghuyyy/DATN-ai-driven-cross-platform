@@ -1,0 +1,822 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta content="width=device-width, initial-scale=1.0" name="viewport"><meta content="web_dashboard" name="shell-type"><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=Manrope:wght@600;700;800&amp;display=swap" rel="stylesheet"><link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"><style>@layer base{html,body{margin:0;padding:0;}body{overscroll-behavior:none;}main>:first-child{margin-top:0!important;}main>:last-child{margin-bottom:0!important;}}::-webkit-scrollbar{display:none;}</style><script src="https://cdn.tailwindcss.com"></script><script id="tailwind-config">tailwind.config = { darkMode: "class", theme: { extend: { "colors": { "slate-button": "#444444", "badge-progress-bg": "#d1fae5", "on-tertiary-fixed": "#3a0a00", "secondary-fixed": "#eae1d7", "apricot": "#f8ad40", "on-primary-container": "#898888", "traffic-minimize": "#febc20", "on-secondary-container": "#69645c", "on-surface": "#1a1c1c", "badge-neutral-bg": "#dbeafa", "primary-fixed": "#e5e2e1", "on-primary-fixed-variant": "#474746", "outline": "#747878", "on-tertiary-fixed-variant": "#852400", "graphite": "#666666", "on-primary": "#ffffff", "badge-blocked-bg": "#fde68a", "secondary-fixed-dim": "#cdc5bc", "error-container": "#ffdad6", "surface-container-low": "#f4f3f3", "on-secondary-fixed-variant": "#4b463f", "on-surface-variant": "#444748", "surface-container": "#eeeeee", "surface-variant": "#e2e2e2", "secondary-container": "#eae1d7", "on-tertiary-container": "#eb5827", "on-background": "#1a1c1c", "primary-container": "#212121", "background": "#f9f9f9", "traffic-maximize": "#28c840", "on-primary-fixed": "#1b1c1c", "tertiary": "#1d0300", "inverse-on-surface": "#f1f1f1", "cool-white": "#dbeefa", "on-secondary": "#ffffff", "on-error": "#ffffff", "tertiary-fixed-dim": "#ffb59f", "badge-neutral-text": "#1e40af", "tertiary-fixed": "#ffdbd0", "on-error-container": "#93000a", "badge-blocked-text": "#924000", "carbon": "#000000", "primary": "#0a0a0a", "error": "#ba1a1a", "badge-progress-text": "#065f46", "surface-bright": "#f9f9f9", "surface": "#f9f9f9", "inverse-surface": "#2f3131", "primary-fixed-dim": "#c8c6c5", "outline-variant": "#c4c7c7", "surface-tint": "#5f5e5e", "smoke": "#8e8e8e", "tertiary-container": "#440e00", "pure-white": "#ffffff", "surface-container-highest": "#e2e2e2", "surface-container-lowest": "#ffffff", "inverse-primary": "#c8c6c5", "traffic-close": "#ff5f57", "secondary": "#635e56", "surface-dim": "#dadada", "surface-container-high": "#e8e8e8", "on-tertiary": "#ffffff", "on-secondary-fixed": "#1f1b15" }, "borderRadius": { "DEFAULT": "0.25rem", "lg": "0.5rem", "xl": "0.75rem", "full": "9999px" }, "spacing": { "space-sm": "0.5rem", "space-md": "1rem", "margin": "1rem", "space-xs": "0.25rem", "gutter": "1rem", "space-xl": "2.5rem", "margin-desktop": "3rem", "gutter-desktop": "1.5rem", "space-lg": "1.5rem", "margin-tablet": "2rem" }, "fontFamily": { "headline-sm": ["Inter"], "body-sm-semibold": ["Inter"], "caption": ["Inter"], "display": ["Manrope"], "headline-md-mobile": ["Manrope"], "display-mobile": ["Manrope"], "headline-lg": ["Manrope"], "headline-md": ["Manrope"], "body-lg": ["Inter"], "body-sm": ["Inter"], "subheading": ["Inter"], "headline-lg-mobile": ["Manrope"] }, "fontSize": { "headline-sm": ["22px", { "lineHeight": "30px", "letterSpacing": "-0.01em", "fontWeight": "600" }], "body-sm-semibold": ["14px", { "lineHeight": "22px", "letterSpacing": "0em", "fontWeight": "600" }], "caption": ["10px", { "lineHeight": "12px", "letterSpacing": "0.01em", "fontWeight": "600" }], "display": ["72px", { "lineHeight": "72px", "letterSpacing": "-0.045em", "fontWeight": "800" }], "headline-md-mobile": ["26px", { "lineHeight": "32px", "letterSpacing": "-0.02em", "fontWeight": "700" }], "display-mobile": ["40px", { "lineHeight": "44px", "letterSpacing": "-0.035em", "fontWeight": "800" }], "headline-lg": ["52px", { "lineHeight": "58px", "letterSpacing": "-0.035em", "fontWeight": "700" }], "headline-md": ["38px", { "lineHeight": "42px", "letterSpacing": "-0.025em", "fontWeight": "700" }], "body-lg": ["16px", { "lineHeight": "24px", "letterSpacing": "0em", "fontWeight": "400" }], "body-sm": ["14px", { "lineHeight": "22px", "letterSpacing": "0em", "fontWeight": "400" }], "subheading": ["20px", { "lineHeight": "28px", "letterSpacing": "-0.01em", "fontWeight": "600" }], "headline-lg-mobile": ["32px", { "lineHeight": "38px", "letterSpacing": "-0.025em", "fontWeight": "700" }] } } } };</script></head><body class="bg-surface font-body-sm text-body-sm text-on-surface antialiased"><aside class="fixed left-0 top-0 h-screen w-[260px] bg-pure-white border-r border-surface-container-highest z-50 flex flex-col justify-between"><div class="flex flex-col flex-1 overflow-y-auto"><div class="h-16 px-space-lg flex items-center gap-space-sm border-b border-surface-container-highest shrink-0"><div class="w-8 h-8 rounded-lg bg-primary-container flex items-center justify-center"><span class="material-symbols-outlined text-pure-white text-[18px]">sync_alt</span></div><div class="flex flex-col"><span class="font-display text-subheading font-bold tracking-tight text-primary leading-none">OMNISYNC</span><span class="font-caption text-caption uppercase tracking-wider text-graphite mt-0.5">Commerce Hub</span></div></div><div class="px-space-md py-space-sm"><nav class="flex flex-col gap-1" data-active-classes="bg-primary-container text-pure-white font-body-sm-semibold rounded-lg shadow-sm"><a class="flex items-center gap-space-sm px-3 py-2 rounded-lg text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface transition-all" data-path="dashboard" href="#"><span class="material-symbols-outlined text-[20px]">grid_view</span><span class="font-body-sm text-body-sm">Overview</span></a><a aria-current="page" class="flex items-center gap-space-sm px-3 py-2 transition-all bg-primary-container text-pure-white font-body-sm-semibold rounded-lg shadow-sm" data-path="products" href="#"><span class="material-symbols-outlined text-[20px]">inventory_2</span><span class="font-body-sm text-body-sm">Products</span></a><a class="flex items-center gap-space-sm px-3 py-2 rounded-lg text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface transition-all" data-path="inventory" href="#"><span class="material-symbols-outlined text-[20px]">warehouse</span><span class="font-body-sm text-body-sm">Inventory</span></a><a class="flex items-center gap-space-sm px-3 py-2 rounded-lg text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface transition-all" data-path="orders" href="#"><span class="material-symbols-outlined text-[20px]">shopping_bag</span><span class="font-body-sm text-body-sm">Orders</span></a><a class="flex items-center gap-space-sm px-3 py-2 rounded-lg text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface transition-all" data-path="sales-channels" href="#"><span class="material-symbols-outlined text-[20px]">storefront</span><span class="font-body-sm text-body-sm">Sales Channels</span></a><a class="flex items-center gap-space-sm px-3 py-2 rounded-lg text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface transition-all" data-path="sync-monitor" href="#"><span class="material-symbols-outlined text-[20px]">sync</span><span class="font-body-sm text-body-sm">Sync Monitor</span></a><a class="flex items-center gap-space-sm px-3 py-2 rounded-lg text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface transition-all" data-path="ai-insights" href="#"><span class="material-symbols-outlined text-[20px]">auto_awesome</span><span class="font-body-sm text-body-sm">AI Insights</span></a><a class="flex items-center gap-space-sm px-3 py-2 rounded-lg text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface transition-all" data-path="reports" href="#"><span class="material-symbols-outlined text-[20px]">analytics</span><span class="font-body-sm text-body-sm">Reports</span></a><a class="flex items-center gap-space-sm px-3 py-2 rounded-lg text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface transition-all" data-path="settings" href="#"><span class="material-symbols-outlined text-[20px]">settings</span><span class="font-body-sm text-body-sm">Settings</span></a></nav></div></div><div class="p-space-md border-t border-surface-container-highest bg-surface-container-lowest flex flex-col gap-space-sm shrink-0"><div class="flex items-center justify-between p-2 rounded-lg bg-surface-container-low"><div class="flex flex-col min-w-0 pr-1"><span class="font-body-sm-semibold text-body-sm-semibold text-on-surface truncate">Apex Store Ltd</span><span class="font-caption text-caption text-graphite truncate">Omnichannel Multi-Node</span></div><span class="material-symbols-outlined text-graphite text-[18px] shrink-0">unfold_more</span></div><div class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-badge-progress-bg text-badge-progress-text"><span class="w-2 h-2 rounded-full bg-traffic-maximize shrink-0 animate-pulse"></span><span class="font-caption text-caption font-semibold tracking-wide truncate">All Systems Synced</span></div></div></aside><div class="pl-[260px]"><header class="fixed top-0 left-[260px] right-0 h-16 bg-pure-white/95 backdrop-blur-md border-b border-surface-container-highest z-40 px-space-lg flex items-center justify-between shadow-[0_1px_8px_rgba(0,0,0,0.02)]"><div class="flex items-center flex-1 max-w-xl"><div class="relative w-full flex items-center"><span class="material-symbols-outlined text-smoke text-[20px] absolute left-3 pointer-events-none">search</span><input class="w-full h-10 pl-10 pr-4 rounded-lg bg-surface-container-low text-on-surface placeholder:text-smoke font-body-sm text-body-sm border border-surface-container-highest focus:outline-none focus:border-primary-container focus:bg-pure-white transition-all" placeholder="Search products, SKUs, orders, channels... [Ctrl+K]" type="text"></div></div><div class="flex items-center gap-space-md"><div class="hidden lg:flex items-center gap-2 px-3 py-1 rounded-full border border-surface-container-highest bg-surface-container-low text-on-surface-variant"><span class="w-2 h-2 rounded-full bg-traffic-maximize"></span><span class="font-caption text-caption font-medium">5 Channels Active • 0 Conflicts</span></div><div class="flex items-center gap-1"><button class="w-9 h-9 rounded-lg flex items-center justify-center text-on-surface-variant hover:bg-surface-container-low transition-colors" type="button"><span class="material-symbols-outlined text-[20px]">help_outline</span></button><button class="w-9 h-9 rounded-lg flex items-center justify-center text-on-surface-variant hover:bg-surface-container-low relative transition-colors" type="button"><span class="material-symbols-outlined text-[20px]">notifications</span><span class="absolute top-2 right-2 w-2 h-2 rounded-full bg-on-tertiary-container"></span></button></div><div class="h-6 w-px bg-surface-container-highest"></div><div class="flex items-center gap-space-sm pl-1"><div class="w-8 h-8 rounded-full bg-primary flex items-center justify-center"><span class="material-symbols-outlined text-on-primary text-[18px]">person</span></div><div class="hidden sm:flex flex-col"><span class="font-body-sm-semibold text-body-sm-semibold text-on-surface leading-tight">Apex Admin</span><span class="font-caption text-caption text-graphite leading-none">Store Owner</span></div></div></div></header><main class="w-full pt-16 bg-surface min-h-screen"><div class="flex flex-col w-full">
+<div class="w-full max-w-[1240px] mx-auto px-space-md sm:px-gutter-desktop py-space-lg flex flex-col gap-space-lg">
+<!-- Top Context & Header Row -->
+<section class="flex flex-col md:flex-row md:items-end justify-between gap-space-md">
+<div class="flex flex-col gap-1">
+<div class="flex items-center gap-2">
+<span class="font-caption text-caption uppercase tracking-wider text-graphite font-semibold">Catalog Infrastructure</span>
+<span class="inline-block w-1.5 h-1.5 rounded-full bg-traffic-maximize"></span>
+<span class="font-caption text-caption text-badge-progress-text font-medium">Realtime Cross-Channel Sync</span>
+</div>
+<h1 class="font-headline-md text-headline-md text-carbon tracking-tight font-display">Product Management</h1>
+<p class="font-body-sm text-body-sm text-on-surface-variant max-w-2xl">
+          Manage unified catalog metadata, SKU channel bindings, inventory allocations, and live marketplace listings across Southeast Asian touchpoints.
+        </p>
+</div>
+<!-- Action Cluster -->
+<div class="flex items-center flex-wrap gap-space-sm shrink-0">
+<button class="h-10 px-4 rounded-lg bg-pure-white text-on-surface hover:bg-surface-container-low transition-colors shadow-sm flex items-center gap-2 font-body-sm-semibold text-body-sm-semibold" style="box-shadow: inset 0 0 0 1px #e0e0e0;" type="button">
+<span class="material-symbols-outlined text-[18px] text-graphite">file_download</span>
+<span>Export CSV</span>
+</button>
+<button class="h-10 px-4 rounded-lg bg-pure-white text-on-surface hover:bg-surface-container-low transition-colors shadow-sm flex items-center gap-2 font-body-sm-semibold text-body-sm-semibold" style="box-shadow: inset 0 0 0 1px #e0e0e0;" type="button">
+<span class="material-symbols-outlined text-[18px] text-graphite">file_upload</span>
+<span>Import Products</span>
+</button>
+<button class="h-10 px-4 rounded-lg bg-carbon text-on-primary hover:bg-primary-container transition-all flex items-center gap-2 font-body-sm-semibold text-body-sm-semibold shadow-md active:translate-y-px" type="button">
+<span class="material-symbols-outlined text-[18px]">add</span>
+<span>Add Product</span>
+</button>
+</div>
+</section>
+<!-- Quick Metric Ribbons (Subtle Paper Layering) -->
+<section class="grid grid-cols-2 md:grid-cols-4 gap-space-md">
+<div class="bg-pure-white p-space-md rounded-lg shadow-sm flex flex-col justify-between" style="box-shadow: inset 0 0 0 1px #e0e0e0;">
+<span class="font-caption text-caption uppercase tracking-wider text-graphite">Total Master SKUs</span>
+<div class="flex items-baseline justify-between mt-2">
+<span class="font-display font-bold text-headline-sm text-carbon">1,482</span>
+<span class="font-caption text-caption text-badge-progress-text bg-badge-progress-bg px-2 py-0.5 rounded-full font-semibold">+14 this wk</span>
+</div>
+</div>
+<div class="bg-pure-white p-space-md rounded-lg shadow-sm flex flex-col justify-between" style="box-shadow: inset 0 0 0 1px #e0e0e0;">
+<span class="font-caption text-caption uppercase tracking-wider text-graphite">Active Listings</span>
+<div class="flex items-baseline justify-between mt-2">
+<span class="font-display font-bold text-headline-sm text-carbon">4,120</span>
+<span class="font-caption text-caption text-on-surface-variant font-medium">96.8% health</span>
+</div>
+</div>
+<div class="bg-pure-white p-space-md rounded-lg shadow-sm flex flex-col justify-between" style="box-shadow: inset 0 0 0 1px #e0e0e0;">
+<span class="font-caption text-caption uppercase tracking-wider text-graphite">Low Stock Flags</span>
+<div class="flex items-baseline justify-between mt-2">
+<span class="font-display font-bold text-headline-sm text-badge-blocked-text">24</span>
+<span class="font-caption text-caption text-badge-blocked-text bg-badge-blocked-bg px-2 py-0.5 rounded-full font-semibold">Requires reorder</span>
+</div>
+</div>
+<div class="bg-pure-white p-space-md rounded-lg shadow-sm flex flex-col justify-between" style="box-shadow: inset 0 0 0 1px #e0e0e0;">
+<span class="font-caption text-caption uppercase tracking-wider text-graphite">Out of Stock Buffer</span>
+<div class="flex items-baseline justify-between mt-2">
+<span class="font-display font-bold text-headline-sm text-error">9</span>
+<span class="font-caption text-caption text-on-error-container bg-error-container px-2 py-0.5 rounded-full font-semibold">Channels paused</span>
+</div>
+</div>
+</section>
+<!-- Search & Filter Console -->
+<section class="bg-pure-white rounded-lg p-space-md shadow-sm flex flex-col gap-space-md" style="box-shadow: inset 0 0 0 1px #e0e0e0;">
+<!-- Search Input Line -->
+<div class="relative w-full">
+<span class="material-symbols-outlined absolute left-3.5 top-1/2 -translate-y-1/2 text-smoke text-[20px] pointer-events-none">search</span>
+<input class="w-full h-11 pl-11 pr-10 rounded-lg bg-surface text-on-surface placeholder:text-smoke font-body-sm text-body-sm focus:outline-none focus:bg-pure-white transition-all" onblur="this.style.boxShadow='inset 0 0 0 1.5px #e0e0e0'" onfocus="this.style.boxShadow='inset 0 0 0 1.5px #212121'" placeholder="Search by product name, master SKU, barcode (UPC/EAN), brand, or category..." style="box-shadow: inset 0 0 0 1.5px #e0e0e0;" type="text">
+<button class="absolute right-3 top-1/2 -translate-y-1/2 text-smoke hover:text-on-surface" type="button">
+<span class="material-symbols-outlined text-[18px]">mic</span>
+</button>
+</div>
+<!-- Segmented Dropdowns & Quick Matrix -->
+<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-space-sm">
+<!-- Category Filter -->
+<div class="relative">
+<label class="font-caption text-caption uppercase tracking-wider text-graphite block mb-1">Category</label>
+<div class="relative">
+<select class="w-full h-10 pl-3 pr-8 rounded-lg bg-pure-white font-body-sm text-body-sm text-on-surface appearance-none focus:outline-none cursor-pointer" style="box-shadow: inset 0 0 0 1px #e0e0e0;">
+<option selected="">All Categories (Footwear, Apparel, Accessories)</option>
+<option>Athletic Footwear</option>
+<option>Casual Footwear</option>
+<option>Apparel / Tops</option>
+<option>Apparel / Outerwear</option>
+<option>Leather Goods &amp; Wallets</option>
+<option>Gear &amp; Hydration</option>
+</select>
+<span class="material-symbols-outlined absolute right-2.5 top-1/2 -translate-y-1/2 text-graphite pointer-events-none text-[18px]">expand_more</span>
+</div>
+</div>
+<!-- Product Status Filter -->
+<div class="relative">
+<label class="font-caption text-caption uppercase tracking-wider text-graphite block mb-1">Product Status</label>
+<div class="relative">
+<select class="w-full h-10 pl-3 pr-8 rounded-lg bg-pure-white font-body-sm text-body-sm text-on-surface appearance-none focus:outline-none cursor-pointer" style="box-shadow: inset 0 0 0 1px #e0e0e0;">
+<option selected="">All Statuses (Active, Draft, Archived)</option>
+<option>Active</option>
+<option>Draft</option>
+<option>Under Review</option>
+<option>Archived</option>
+</select>
+<span class="material-symbols-outlined absolute right-2.5 top-1/2 -translate-y-1/2 text-graphite pointer-events-none text-[18px]">expand_more</span>
+</div>
+</div>
+<!-- Sales Channel Filter -->
+<div class="relative">
+<label class="font-caption text-caption uppercase tracking-wider text-graphite block mb-1">Sales Channel</label>
+<div class="relative">
+<select class="w-full h-10 pl-3 pr-8 rounded-lg bg-pure-white font-body-sm text-body-sm text-on-surface appearance-none focus:outline-none cursor-pointer" style="box-shadow: inset 0 0 0 1px #e0e0e0;">
+<option selected="">All Channels (Shopee, TikTok, Lazada, Web)</option>
+<option>Shopee Mall SG &amp; MY</option>
+<option>TikTok Shop SEA</option>
+<option>Lazada LazMall</option>
+<option>Shopify Online Storefront</option>
+<option>Direct Retail POS</option>
+</select>
+<span class="material-symbols-outlined absolute right-2.5 top-1/2 -translate-y-1/2 text-graphite pointer-events-none text-[18px]">expand_more</span>
+</div>
+</div>
+<!-- Inventory Threshold Filter -->
+<div class="relative">
+<label class="font-caption text-caption uppercase tracking-wider text-graphite block mb-1">Inventory Status</label>
+<div class="relative">
+<select class="w-full h-10 pl-3 pr-8 rounded-lg bg-pure-white font-body-sm text-body-sm text-on-surface appearance-none focus:outline-none cursor-pointer" style="box-shadow: inset 0 0 0 1px #e0e0e0;">
+<option selected="">All Stock (In Stock, Low Stock, OOS)</option>
+<option>Healthy Buffer (&gt; 50 units)</option>
+<option>Low Stock Alert (&lt; 20 units)</option>
+<option>Critical Stock (&lt; 5 units)</option>
+<option>Depleted / Out of Stock (0 units)</option>
+</select>
+<span class="material-symbols-outlined absolute right-2.5 top-1/2 -translate-y-1/2 text-graphite pointer-events-none text-[18px]">expand_more</span>
+</div>
+</div>
+</div>
+<!-- Action & View Controls Bar -->
+<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-space-sm pt-2 border-t border-surface-container-highest">
+<div class="flex items-center gap-space-sm">
+<div class="relative">
+<button class="h-9 px-3 rounded bg-surface-container-low hover:bg-surface-container-high transition-colors font-body-sm text-body-sm text-on-surface flex items-center gap-1.5" id="bulkMenuBtn" style="box-shadow: inset 0 0 0 1px #e0e0e0;" type="button">
+<span class="material-symbols-outlined text-[18px] text-graphite">tune</span>
+<span>Bulk Actions</span>
+<span class="material-symbols-outlined text-[16px] text-graphite">arrow_drop_down</span>
+</button>
+<div class="hidden absolute left-0 mt-1 w-48 bg-pure-white rounded-lg shadow-xl py-1 z-20" id="bulkDropdown" style="box-shadow: inset 0 0 0 1px #e0e0e0;">
+<button class="w-full px-3 py-2 text-left font-body-sm text-body-sm text-on-surface hover:bg-surface-container-low flex items-center gap-2">
+<span class="material-symbols-outlined text-[18px] text-graphite">edit</span> Bulk Edit Metadata
+              </button>
+<button class="w-full px-3 py-2 text-left font-body-sm text-body-sm text-on-surface hover:bg-surface-container-low flex items-center gap-2">
+<span class="material-symbols-outlined text-[18px] text-traffic-maximize">sync</span> Sync Selected Channels
+              </button>
+<button class="w-full px-3 py-2 text-left font-body-sm text-body-sm text-on-surface hover:bg-surface-container-low flex items-center gap-2">
+<span class="material-symbols-outlined text-[18px] text-graphite">label</span> Update Channel Tags
+              </button>
+<div class="h-px bg-surface-container-highest my-1"></div>
+<button class="w-full px-3 py-2 text-left font-body-sm text-body-sm text-error hover:bg-error-container flex items-center gap-2">
+<span class="material-symbols-outlined text-[18px] text-error">archive</span> Archive Selected
+              </button>
+</div>
+</div>
+<div class="flex items-center gap-2 pl-2">
+<span class="w-2 h-2 rounded-full bg-traffic-maximize"></span>
+<span class="font-body-sm text-body-sm text-graphite">
+              Showing <span class="font-body-sm-semibold text-body-sm-semibold text-on-surface">1–6</span> of <span class="font-body-sm-semibold text-body-sm-semibold text-on-surface">428</span> products
+            </span>
+</div>
+</div>
+<div class="flex items-center gap-2">
+<button class="h-9 px-3 rounded bg-surface-container-low hover:bg-surface-container text-graphite hover:text-on-surface text-caption font-semibold flex items-center gap-1.5 transition-colors">
+<span class="material-symbols-outlined text-[16px]">restart_alt</span>
+<span>Reset Filters</span>
+</button>
+<div class="h-4 w-px bg-surface-container-highest"></div>
+<button class="w-8 h-8 rounded flex items-center justify-center bg-carbon text-on-primary">
+<span class="material-symbols-outlined text-[18px]">table_rows</span>
+</button>
+<button class="w-8 h-8 rounded flex items-center justify-center bg-surface-container-low text-graphite hover:text-on-surface">
+<span class="material-symbols-outlined text-[18px]">grid_view</span>
+</button>
+</div>
+</div>
+</section>
+<!-- Master Product Matrix Table -->
+<section class="bg-pure-white rounded-lg shadow-sm overflow-hidden flex flex-col" style="box-shadow: inset 0 0 0 1px #e0e0e0;">
+<div class="w-full overflow-x-auto">
+<table class="w-full text-left border-collapse min-w-[1080px]">
+<thead>
+<tr class="h-10 bg-surface-container-low border-b border-surface-container-highest">
+<th class="w-12 px-3 text-center">
+<input class="w-4 h-4 rounded cursor-pointer accent-carbon align-middle" id="selectAllCheckbox" type="checkbox">
+</th>
+<th class="py-2 px-3 font-caption text-caption uppercase tracking-wider text-graphite font-semibold min-w-[280px]">
+                Product &amp; Master SKU
+              </th>
+<th class="py-2 px-3 font-caption text-caption uppercase tracking-wider text-graphite font-semibold w-36">
+                Category
+              </th>
+<th class="py-2 px-3 font-caption text-caption uppercase tracking-wider text-graphite font-semibold w-36">
+                Variants / SKUs
+              </th>
+<th class="py-2 px-3 font-caption text-caption uppercase tracking-wider text-graphite font-semibold w-48">
+                Stock &amp; Allocation
+              </th>
+<th class="py-2 px-3 font-caption text-caption uppercase tracking-wider text-graphite font-semibold min-w-[200px]">
+                Sales Channels
+              </th>
+<th class="py-2 px-3 font-caption text-caption uppercase tracking-wider text-graphite font-semibold w-32">
+                Status
+              </th>
+<th class="py-2 px-3 font-caption text-caption uppercase tracking-wider text-graphite font-semibold w-28">
+                Updated
+              </th>
+<th class="py-2 px-3 font-caption text-caption uppercase tracking-wider text-graphite font-semibold text-right w-28 pr-4">
+                Actions
+              </th>
+</tr>
+</thead>
+<tbody class="divide-y divide-surface-container-highest font-body-sm text-body-sm">
+<!-- Row 1: Pro Lightweight Runner 001 -->
+<tr class="h-16 hover:bg-surface-container-low/60 transition-colors group">
+<td class="px-3 text-center">
+<input class="row-checkbox w-4 h-4 rounded cursor-pointer accent-carbon align-middle" type="checkbox">
+</td>
+<td class="py-2 px-3">
+<div class="flex items-center gap-3">
+<div class="w-12 h-12 rounded-md bg-surface-container overflow-hidden shrink-0 flex items-center justify-center relative shadow-sm" style="box-shadow: inset 0 0 0 1px #e0e0e0;">
+<img class="w-full h-full object-cover" data-alt="Editorial commercial product photography of a modern aerodynamic athletic running shoe in matte black and neon lime details resting on a concrete minimalist plinth with soft studio softbox lighting and sharp crisp silhouette." src="https://lh3.googleusercontent.com/aida-public/AB6AXuDzMqOA-BCnbED6H64Tv3rDi4wimVd3VzZbT0DkM-TRcXmtTh08O19Dp65lfAUEWBo7gk4x9rO86D5g6fLG7YrIbFKBMAVOTVzf97JAaAsJi5fPFmTeW5tsB3c0g-LURuP-XiYYzzAv-uK2BbHgTG6qetTp_l59qqgSMSGzEhLN4r62sna2OR68_WlRDmEytT50KGRrZ8Wfxy34631jjRVFbrdNy0PpxC2jbp7Tv3CVqxNPYEsRQmmPfA">
+</div>
+<div class="flex flex-col min-w-0">
+<span class="font-body-sm-semibold text-body-sm-semibold text-on-surface truncate group-hover:text-carbon">Pro Lightweight Runner 001</span>
+<div class="flex items-center gap-2 mt-0.5">
+<span class="font-caption text-caption font-mono text-graphite">MSKU-RUN-4819</span>
+<span class="w-1 h-1 rounded-full bg-surface-container-highest"></span>
+<span class="font-caption text-caption text-smoke">Apex Kinetic</span>
+</div>
+</div>
+</div>
+</td>
+<td class="py-2 px-3">
+<span class="px-2 py-0.5 rounded bg-surface-container font-caption text-caption font-medium text-on-surface">Athletic Footwear</span>
+</td>
+<td class="py-2 px-3">
+<div class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-secondary-fixed text-on-secondary-fixed font-caption text-caption font-semibold">
+<span class="material-symbols-outlined text-[14px]">dashboard_customize</span>
+<span>4 Variants / 4 SKUs</span>
+</div>
+</td>
+<td class="py-2 px-3">
+<div class="flex flex-col gap-1">
+<div class="flex items-center justify-between text-caption font-medium">
+<span class="text-on-surface">Total: <strong class="font-semibold">280</strong></span>
+<span class="text-badge-progress-text">Avail: <strong>245</strong></span>
+</div>
+<div class="w-full h-1.5 bg-surface-container rounded-full overflow-hidden">
+<div class="h-full bg-traffic-maximize rounded-full" style="width: 87.5%;"></div>
+</div>
+<span class="font-caption text-caption text-graphite">35 allocated to open orders</span>
+</div>
+</td>
+<td class="py-2 px-3">
+<div class="flex items-center flex-wrap gap-1">
+<span class="px-2 py-0.5 rounded-full text-caption font-semibold bg-badge-neutral-bg text-badge-neutral-text">Shopee</span>
+<span class="px-2 py-0.5 rounded-full text-caption font-semibold bg-badge-progress-bg text-badge-progress-text">TikTok</span>
+<span class="px-2 py-0.5 rounded-full text-caption font-semibold bg-badge-neutral-bg text-badge-neutral-text">Lazada</span>
+<span class="px-2 py-0.5 rounded-full text-caption font-semibold bg-surface-container-high text-on-surface">Web</span>
+</div>
+</td>
+<td class="py-2 px-3">
+<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full font-caption text-caption font-semibold bg-badge-progress-bg text-badge-progress-text">
+<span class="w-1.5 h-1.5 rounded-full bg-traffic-maximize"></span>
+                  Active
+                </span>
+</td>
+<td class="py-2 px-3">
+<div class="flex flex-col">
+<span class="font-caption text-caption font-medium text-on-surface">Today</span>
+<span class="font-caption text-caption text-graphite">10:24 AM</span>
+</div>
+</td>
+<td class="py-2 px-3 text-right pr-4">
+<div class="inline-flex items-center gap-1">
+<button class="h-7 px-2 rounded bg-surface-container-low hover:bg-surface-container text-on-surface font-caption text-caption font-semibold" type="button">Edit</button>
+<button class="h-7 px-2 rounded bg-surface-container-low hover:bg-surface-container text-graphite hover:text-on-surface font-caption text-caption font-semibold" type="button">Variants</button>
+<button class="w-7 h-7 rounded flex items-center justify-center text-graphite hover:text-on-surface hover:bg-surface-container" type="button">
+<span class="material-symbols-outlined text-[16px]">more_vert</span>
+</button>
+</div>
+</td>
+</tr>
+<!-- Row 2: Oversized Boxy Heavy Tee -->
+<tr class="h-16 hover:bg-surface-container-low/60 transition-colors group">
+<td class="px-3 text-center">
+<input class="row-checkbox w-4 h-4 rounded cursor-pointer accent-carbon align-middle" type="checkbox">
+</td>
+<td class="py-2 px-3">
+<div class="flex items-center gap-3">
+<div class="w-12 h-12 rounded-md bg-surface-container overflow-hidden shrink-0 flex items-center justify-center relative shadow-sm" style="box-shadow: inset 0 0 0 1px #e0e0e0;">
+<img class="w-full h-full object-cover" data-alt="Editorial flat lay garment shot of an oversized heavyweight washed black cotton t-shirt neatly folded on an off-white canvas surface with subtle organic cotton texture and brand collar label showing." src="https://lh3.googleusercontent.com/aida-public/AB6AXuASbsBlg-tM5V87S0zQT_3Qv1nIzFgBXiN82NEa42SjDa2bXJkjDJ51xBdhHssVebp_8xqGAsLztCbum8GAmbvLPkdV69Ty2I1YxQ6PCq934dNoJCEHQ4IWwTDhZTVfCFFz2jeTgKRYwE33sh6w_xQzPGysjoVHHgYHA-DV9d8y7dbmk9SKDV-8rQktZTB2p0DWShtiB_wqDbmGkyONAhEFhRm-Go0nZ0ACzIL_I_Snwh9guYvoOqAwIw">
+</div>
+<div class="flex flex-col min-w-0">
+<span class="font-body-sm-semibold text-body-sm-semibold text-on-surface truncate group-hover:text-carbon">Oversized Boxy Heavy Tee</span>
+<div class="flex items-center gap-2 mt-0.5">
+<span class="font-caption text-caption font-mono text-graphite">MSKU-TEE-1092</span>
+<span class="w-1 h-1 rounded-full bg-surface-container-highest"></span>
+<span class="font-caption text-caption text-smoke">Apex Atelier</span>
+</div>
+</div>
+</div>
+</td>
+<td class="py-2 px-3">
+<span class="px-2 py-0.5 rounded bg-surface-container font-caption text-caption font-medium text-on-surface">Apparel / Tops</span>
+</td>
+<td class="py-2 px-3">
+<div class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-secondary-fixed text-on-secondary-fixed font-caption text-caption font-semibold">
+<span class="material-symbols-outlined text-[14px]">dashboard_customize</span>
+<span>6 Variants / 6 SKUs</span>
+</div>
+</td>
+<td class="py-2 px-3">
+<div class="flex flex-col gap-1">
+<div class="flex items-center justify-between text-caption font-medium">
+<span class="text-on-surface">Total: <strong class="font-semibold">520</strong></span>
+<span class="text-badge-progress-text">Avail: <strong>490</strong></span>
+</div>
+<div class="w-full h-1.5 bg-surface-container rounded-full overflow-hidden">
+<div class="h-full bg-traffic-maximize rounded-full" style="width: 94.2%;"></div>
+</div>
+<span class="font-caption text-caption text-graphite">30 buffer hold</span>
+</div>
+</td>
+<td class="py-2 px-3">
+<div class="flex items-center flex-wrap gap-1">
+<span class="px-2 py-0.5 rounded-full text-caption font-semibold bg-badge-neutral-bg text-badge-neutral-text">Shopee</span>
+<span class="px-2 py-0.5 rounded-full text-caption font-semibold bg-badge-progress-bg text-badge-progress-text">TikTok</span>
+<span class="px-2 py-0.5 rounded-full text-caption font-semibold bg-badge-neutral-bg text-badge-neutral-text">Lazada</span>
+<span class="px-2 py-0.5 rounded-full text-caption font-semibold bg-surface-container-high text-on-surface">Web</span>
+<span class="px-2 py-0.5 rounded-full text-caption font-semibold bg-secondary-container text-on-secondary-container">POS</span>
+</div>
+</td>
+<td class="py-2 px-3">
+<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full font-caption text-caption font-semibold bg-badge-progress-bg text-badge-progress-text">
+<span class="w-1.5 h-1.5 rounded-full bg-traffic-maximize"></span>
+                  Active
+                </span>
+</td>
+<td class="py-2 px-3">
+<div class="flex flex-col">
+<span class="font-caption text-caption font-medium text-on-surface">Today</span>
+<span class="font-caption text-caption text-graphite">08:15 AM</span>
+</div>
+</td>
+<td class="py-2 px-3 text-right pr-4">
+<div class="inline-flex items-center gap-1">
+<button class="h-7 px-2 rounded bg-surface-container-low hover:bg-surface-container text-on-surface font-caption text-caption font-semibold" type="button">Edit</button>
+<button class="h-7 px-2 rounded bg-surface-container-low hover:bg-surface-container text-graphite hover:text-on-surface font-caption text-caption font-semibold" type="button">Variants</button>
+<button class="w-7 h-7 rounded flex items-center justify-center text-graphite hover:text-on-surface hover:bg-surface-container" type="button">
+<span class="material-symbols-outlined text-[16px]">more_vert</span>
+</button>
+</div>
+</td>
+</tr>
+<!-- Row 3: Minimalist Leather Zip Wallet -->
+<tr class="h-16 hover:bg-surface-container-low/60 transition-colors group bg-badge-blocked-bg/10">
+<td class="px-3 text-center">
+<input class="row-checkbox w-4 h-4 rounded cursor-pointer accent-carbon align-middle" type="checkbox">
+</td>
+<td class="py-2 px-3">
+<div class="flex items-center gap-3">
+<div class="w-12 h-12 rounded-md bg-surface-container overflow-hidden shrink-0 flex items-center justify-center relative shadow-sm" style="box-shadow: inset 0 0 0 1px #e0e0e0;">
+<img class="w-full h-full object-cover" data-alt="Editorial luxury accessory close-up of a cognac brown full-grain leather zip wallet with brass hardware resting on raw linen fabric in warm natural afternoon sunlight." src="https://lh3.googleusercontent.com/aida-public/AB6AXuARuVrN2Bgg3uKHBYs2J2wtPShljvcJt_-B5T5iHvbqtN0E-8K7jg3qcydt6cLLP-VLd_pMx2OWAekgMVGp5StPWGUd-8csWa0m1atX9MYbMgMx6WIcmV70j75lMHC9CTqxxqWDSI8q1YhLInUjFo6OAQ-_4nCfl62U32Qwcjhz_97b0U9SkKOYTMofeE774CW_hdnOnjPiS2V-VI1QRSRqj1FHGLQk7sL2sNjoLqTnfMBOdgX7Ri7vZg">
+</div>
+<div class="flex flex-col min-w-0">
+<span class="font-body-sm-semibold text-body-sm-semibold text-on-surface truncate group-hover:text-carbon">Minimalist Leather Zip Wallet</span>
+<div class="flex items-center gap-2 mt-0.5">
+<span class="font-caption text-caption font-mono text-graphite">MSKU-WLT-9930</span>
+<span class="w-1 h-1 rounded-full bg-surface-container-highest"></span>
+<span class="font-caption text-caption text-smoke">Apex Goods</span>
+</div>
+</div>
+</div>
+</td>
+<td class="py-2 px-3">
+<span class="px-2 py-0.5 rounded bg-surface-container font-caption text-caption font-medium text-on-surface">Leather Goods</span>
+</td>
+<td class="py-2 px-3">
+<div class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-secondary-fixed text-on-secondary-fixed font-caption text-caption font-semibold">
+<span class="material-symbols-outlined text-[14px]">dashboard_customize</span>
+<span>2 Variants / 2 SKUs</span>
+</div>
+</td>
+<td class="py-2 px-3">
+<div class="flex flex-col gap-1">
+<div class="flex items-center justify-between text-caption font-medium">
+<span class="text-on-surface">Total: <strong class="font-semibold">18</strong></span>
+<span class="text-badge-blocked-text">Avail: <strong>4</strong></span>
+</div>
+<div class="w-full h-1.5 bg-surface-container rounded-full overflow-hidden">
+<div class="h-full bg-traffic-minimize rounded-full" style="width: 22%;"></div>
+</div>
+<span class="font-caption text-caption text-badge-blocked-text font-semibold">Under threshold buffer (10)</span>
+</div>
+</td>
+<td class="py-2 px-3">
+<div class="flex items-center flex-wrap gap-1">
+<span class="px-2 py-0.5 rounded-full text-caption font-semibold bg-surface-container-high text-on-surface">Web</span>
+<span class="px-2 py-0.5 rounded-full text-caption font-semibold bg-secondary-container text-on-secondary-container">POS</span>
+</div>
+</td>
+<td class="py-2 px-3">
+<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full font-caption text-caption font-semibold bg-badge-blocked-bg text-badge-blocked-text">
+<span class="w-1.5 h-1.5 rounded-full bg-traffic-minimize"></span>
+                  Low Stock
+                </span>
+</td>
+<td class="py-2 px-3">
+<div class="flex flex-col">
+<span class="font-caption text-caption font-medium text-on-surface">Yesterday</span>
+<span class="font-caption text-caption text-graphite">16:45</span>
+</div>
+</td>
+<td class="py-2 px-3 text-right pr-4">
+<div class="inline-flex items-center gap-1">
+<button class="h-7 px-2 rounded bg-surface-container-low hover:bg-surface-container text-on-surface font-caption text-caption font-semibold" type="button">Edit</button>
+<button class="h-7 px-2 rounded bg-surface-container-low hover:bg-surface-container text-graphite hover:text-on-surface font-caption text-caption font-semibold" type="button">Variants</button>
+<button class="w-7 h-7 rounded flex items-center justify-center text-graphite hover:text-on-surface hover:bg-surface-container" type="button">
+<span class="material-symbols-outlined text-[16px]">more_vert</span>
+</button>
+</div>
+</td>
+</tr>
+<!-- Row 4: Thermal Insulated Water Bottle 750ml -->
+<tr class="h-16 hover:bg-surface-container-low/60 transition-colors group bg-error-container/20">
+<td class="px-3 text-center">
+<input class="row-checkbox w-4 h-4 rounded cursor-pointer accent-carbon align-middle" type="checkbox">
+</td>
+<td class="py-2 px-3">
+<div class="flex items-center gap-3">
+<div class="w-12 h-12 rounded-md bg-surface-container overflow-hidden shrink-0 flex items-center justify-center relative shadow-sm" style="box-shadow: inset 0 0 0 1px #e0e0e0;">
+<img class="w-full h-full object-cover" data-alt="Modern industrial studio product shot of a powder-coated sage green stainless steel vacuum water bottle standing upright with condensation droplets and natural morning window light." src="https://lh3.googleusercontent.com/aida-public/AB6AXuCw_C8zGzfZ7BpLWEIrJd3x_nXw-sc8Tksjdob7Oh1V0DP8dWCE80vixRSf7ddqGoRvQyFzrAM7AaR6QqZaYGwAq2VlqxCswJbp2xY7OC1q7gA6MypnDoKiZqwK9NQ8fmDV-ox8xb3rCV1mJORbMvqhmELev1ash71UTLFcAypj_VPnbYYPF4rUR5VQ-mPABufzFJXc2jxz2PHQKKZ5Lagjg-XlaPEnDH2U7dpnOIRqZKOEhQYvit6eJg">
+</div>
+<div class="flex flex-col min-w-0">
+<span class="font-body-sm-semibold text-body-sm-semibold text-on-surface truncate group-hover:text-carbon">Thermal Insulated Water Bottle 750ml</span>
+<div class="flex items-center gap-2 mt-0.5">
+<span class="font-caption text-caption font-mono text-graphite">MSKU-BOT-750</span>
+<span class="w-1 h-1 rounded-full bg-surface-container-highest"></span>
+<span class="font-caption text-caption text-smoke">Apex Hydro</span>
+</div>
+</div>
+</div>
+</td>
+<td class="py-2 px-3">
+<span class="px-2 py-0.5 rounded bg-surface-container font-caption text-caption font-medium text-on-surface">Accessories</span>
+</td>
+<td class="py-2 px-3">
+<div class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-secondary-fixed text-on-secondary-fixed font-caption text-caption font-semibold">
+<span class="material-symbols-outlined text-[14px]">dashboard_customize</span>
+<span>3 Variants / 3 SKUs</span>
+</div>
+</td>
+<td class="py-2 px-3">
+<div class="flex flex-col gap-1">
+<div class="flex items-center justify-between text-caption font-medium">
+<span class="text-error font-semibold">Total: 0</span>
+<span class="text-error font-semibold">Avail: 0</span>
+</div>
+<div class="w-full h-1.5 bg-surface-container rounded-full overflow-hidden">
+<div class="h-full bg-error rounded-full" style="width: 0%;"></div>
+</div>
+<span class="font-caption text-caption text-error font-semibold">Auto-delisted on marketplaces</span>
+</div>
+</td>
+<td class="py-2 px-3">
+<div class="flex items-center flex-wrap gap-1 opacity-60">
+<span class="px-2 py-0.5 rounded-full text-caption font-semibold bg-surface-variant text-on-surface line-through">Shopee</span>
+<span class="px-2 py-0.5 rounded-full text-caption font-semibold bg-surface-variant text-on-surface line-through">TikTok</span>
+<span class="px-2 py-0.5 rounded-full text-caption font-semibold bg-surface-variant text-on-surface line-through">Lazada</span>
+</div>
+</td>
+<td class="py-2 px-3">
+<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full font-caption text-caption font-semibold bg-error-container text-on-error-container">
+<span class="w-1.5 h-1.5 rounded-full bg-error"></span>
+                  Out of Stock
+                </span>
+</td>
+<td class="py-2 px-3">
+<div class="flex flex-col">
+<span class="font-caption text-caption font-medium text-on-surface">2 days ago</span>
+<span class="font-caption text-caption text-graphite">11:10</span>
+</div>
+</td>
+<td class="py-2 px-3 text-right pr-4">
+<div class="inline-flex items-center gap-1">
+<button class="h-7 px-2 rounded bg-surface-container-low hover:bg-surface-container text-on-surface font-caption text-caption font-semibold" type="button">Edit</button>
+<button class="h-7 px-2 rounded bg-surface-container-low hover:bg-surface-container text-graphite hover:text-on-surface font-caption text-caption font-semibold" type="button">Restock</button>
+<button class="w-7 h-7 rounded flex items-center justify-center text-graphite hover:text-on-surface hover:bg-surface-container" type="button">
+<span class="material-symbols-outlined text-[16px]">more_vert</span>
+</button>
+</div>
+</td>
+</tr>
+<!-- Row 5: Performance Grip Training Socks (3-Pack) -->
+<tr class="h-16 hover:bg-surface-container-low/60 transition-colors group">
+<td class="px-3 text-center">
+<input class="row-checkbox w-4 h-4 rounded cursor-pointer accent-carbon align-middle" type="checkbox">
+</td>
+<td class="py-2 px-3">
+<div class="flex items-center gap-3">
+<div class="w-12 h-12 rounded-md bg-surface-container overflow-hidden shrink-0 flex items-center justify-center relative shadow-sm" style="box-shadow: inset 0 0 0 1px #e0e0e0;">
+<img class="w-full h-full object-cover" data-alt="Packaged commercial athletic apparel product shot of a 3-pack of athletic ribbed crew socks with minimal black branding stripe in premium paper wrap sleeve." src="https://lh3.googleusercontent.com/aida-public/AB6AXuA3CxAxxG8M6FgYCZOw_O0-NFhNhJGrunrfsEFXtW3-o1mtntitKn6uj8Lme2jHtSrcCCuCJ8fExLR4KE_e7x61Q3vBtxyubc17DguIU075key3HJr_387pP9ilZDIRT0pR7dOBI749GGb7iuOCKNNLKoiECGvA82suIytH4xDfSzmSsbUSIjyGqRKW8iqdUvozdBrHXIozysI3nL31vqZSA47_DqU7hZ8hzX4qiW5Mc9vp1Y8T2NVpsg">
+</div>
+<div class="flex flex-col min-w-0">
+<span class="font-body-sm-semibold text-body-sm-semibold text-on-surface truncate group-hover:text-carbon">Performance Grip Training Socks (3-Pack)</span>
+<div class="flex items-center gap-2 mt-0.5">
+<span class="font-caption text-caption font-mono text-graphite">MSKU-SCK-302</span>
+<span class="w-1 h-1 rounded-full bg-surface-container-highest"></span>
+<span class="font-caption text-caption text-smoke">Apex Kinetic</span>
+</div>
+</div>
+</div>
+</td>
+<td class="py-2 px-3">
+<span class="px-2 py-0.5 rounded bg-surface-container font-caption text-caption font-medium text-on-surface">Accessories</span>
+</td>
+<td class="py-2 px-3">
+<div class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-secondary-fixed text-on-secondary-fixed font-caption text-caption font-semibold">
+<span class="material-symbols-outlined text-[14px]">dashboard_customize</span>
+<span>2 Variants / 2 SKUs</span>
+</div>
+</td>
+<td class="py-2 px-3">
+<div class="flex flex-col gap-1">
+<div class="flex items-center justify-between text-caption font-medium">
+<span class="text-on-surface">Total: <strong class="font-semibold">1,420</strong></span>
+<span class="text-badge-progress-text">Avail: <strong>1,380</strong></span>
+</div>
+<div class="w-full h-1.5 bg-surface-container rounded-full overflow-hidden">
+<div class="h-full bg-traffic-maximize rounded-full" style="width: 97%;"></div>
+</div>
+<span class="font-caption text-caption text-graphite">40 pending checkout reserves</span>
+</div>
+</td>
+<td class="py-2 px-3">
+<div class="flex items-center flex-wrap gap-1">
+<span class="px-2 py-0.5 rounded-full text-caption font-semibold bg-badge-neutral-bg text-badge-neutral-text">Shopee</span>
+<span class="px-2 py-0.5 rounded-full text-caption font-semibold bg-badge-progress-bg text-badge-progress-text">TikTok</span>
+<span class="px-2 py-0.5 rounded-full text-caption font-semibold bg-badge-neutral-bg text-badge-neutral-text">Lazada</span>
+<span class="px-2 py-0.5 rounded-full text-caption font-semibold bg-surface-container-high text-on-surface">Web</span>
+</div>
+</td>
+<td class="py-2 px-3">
+<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full font-caption text-caption font-semibold bg-badge-progress-bg text-badge-progress-text">
+<span class="w-1.5 h-1.5 rounded-full bg-traffic-maximize"></span>
+                  Active
+                </span>
+</td>
+<td class="py-2 px-3">
+<div class="flex flex-col">
+<span class="font-caption text-caption font-medium text-on-surface">3 days ago</span>
+<span class="font-caption text-caption text-graphite">14:02</span>
+</div>
+</td>
+<td class="py-2 px-3 text-right pr-4">
+<div class="inline-flex items-center gap-1">
+<button class="h-7 px-2 rounded bg-surface-container-low hover:bg-surface-container text-on-surface font-caption text-caption font-semibold" type="button">Edit</button>
+<button class="h-7 px-2 rounded bg-surface-container-low hover:bg-surface-container text-graphite hover:text-on-surface font-caption text-caption font-semibold" type="button">Variants</button>
+<button class="w-7 h-7 rounded flex items-center justify-center text-graphite hover:text-on-surface hover:bg-surface-container" type="button">
+<span class="material-symbols-outlined text-[16px]">more_vert</span>
+</button>
+</div>
+</td>
+</tr>
+<!-- Row 6: Corduroy Overshirt Autumn Edition -->
+<tr class="h-16 hover:bg-surface-container-low/60 transition-colors group">
+<td class="px-3 text-center">
+<input class="row-checkbox w-4 h-4 rounded cursor-pointer accent-carbon align-middle" type="checkbox">
+</td>
+<td class="py-2 px-3">
+<div class="flex items-center gap-3">
+<div class="w-12 h-12 rounded-md bg-surface-container overflow-hidden shrink-0 flex items-center justify-center relative shadow-sm" style="box-shadow: inset 0 0 0 1px #e0e0e0;">
+<img class="w-full h-full object-cover" data-alt="Editorial lookbook photograph of a deep olive green fine-wale corduroy overshirt jacket hanging against a warm plaster studio wall with tortoise shell buttons and patch pockets." src="https://lh3.googleusercontent.com/aida-public/AB6AXuCHBdzZK565CchsGS2E57DAZSa53f0Hel5Oaqcmy1pr_9GKR-COjjjOZWdsZ_Q_ZbTEI1noZnIyy67v_i-NpxeU9-aPumW696m892D2QO2XNzrJypNTBbrQ-X4OGBNv1NRXiLpoHe7q7S_-zS3N4fm2t40dvc13pNBtgSLBzeXbgjlLNg7UzRDDnVDHQnIcJ5aLuFRGy8MhfHzMY14obMp9ND0AhEhxW6oy6K29kJ5lunRxk7Rsjuft8w">
+</div>
+<div class="flex flex-col min-w-0">
+<span class="font-body-sm-semibold text-body-sm-semibold text-on-surface truncate group-hover:text-carbon">Corduroy Overshirt Autumn Edition</span>
+<div class="flex items-center gap-2 mt-0.5">
+<span class="font-caption text-caption font-mono text-graphite">MSKU-SHT-8841</span>
+<span class="w-1 h-1 rounded-full bg-surface-container-highest"></span>
+<span class="font-caption text-caption text-smoke">Apex Atelier</span>
+</div>
+</div>
+</div>
+</td>
+<td class="py-2 px-3">
+<span class="px-2 py-0.5 rounded bg-surface-container font-caption text-caption font-medium text-on-surface">Outerwear</span>
+</td>
+<td class="py-2 px-3">
+<div class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-secondary-fixed text-on-secondary-fixed font-caption text-caption font-semibold">
+<span class="material-symbols-outlined text-[14px]">dashboard_customize</span>
+<span>5 Variants / 5 SKUs</span>
+</div>
+</td>
+<td class="py-2 px-3">
+<div class="flex flex-col gap-1">
+<div class="flex items-center justify-between text-caption font-medium">
+<span class="text-on-surface">Total: <strong class="font-semibold">88</strong></span>
+<span class="text-badge-progress-text">Avail: <strong>72</strong></span>
+</div>
+<div class="w-full h-1.5 bg-surface-container rounded-full overflow-hidden">
+<div class="h-full bg-traffic-maximize rounded-full" style="width: 81.8%;"></div>
+</div>
+<span class="font-caption text-caption text-graphite">16 reserved for Shopee Flash</span>
+</div>
+</td>
+<td class="py-2 px-3">
+<div class="flex items-center flex-wrap gap-1">
+<span class="px-2 py-0.5 rounded-full text-caption font-semibold bg-badge-neutral-bg text-badge-neutral-text">Shopee</span>
+<span class="px-2 py-0.5 rounded-full text-caption font-semibold bg-badge-neutral-bg text-badge-neutral-text">Lazada</span>
+<span class="px-2 py-0.5 rounded-full text-caption font-semibold bg-surface-container-high text-on-surface">Web</span>
+</div>
+</td>
+<td class="py-2 px-3">
+<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full font-caption text-caption font-semibold bg-badge-progress-bg text-badge-progress-text">
+<span class="w-1.5 h-1.5 rounded-full bg-traffic-maximize"></span>
+                  Active
+                </span>
+</td>
+<td class="py-2 px-3">
+<div class="flex flex-col">
+<span class="font-caption text-caption font-medium text-on-surface">Nov 12</span>
+<span class="font-caption text-caption text-graphite">09:18</span>
+</div>
+</td>
+<td class="py-2 px-3 text-right pr-4">
+<div class="inline-flex items-center gap-1">
+<button class="h-7 px-2 rounded bg-surface-container-low hover:bg-surface-container text-on-surface font-caption text-caption font-semibold" type="button">Edit</button>
+<button class="h-7 px-2 rounded bg-surface-container-low hover:bg-surface-container text-graphite hover:text-on-surface font-caption text-caption font-semibold" type="button">Variants</button>
+<button class="w-7 h-7 rounded flex items-center justify-center text-graphite hover:text-on-surface hover:bg-surface-container" type="button">
+<span class="material-symbols-outlined text-[16px]">more_vert</span>
+</button>
+</div>
+</td>
+</tr>
+<!-- Row 7: Heavyweight French Terry Hoodie -->
+<tr class="h-16 hover:bg-surface-container-low/60 transition-colors group">
+<td class="px-3 text-center">
+<input class="row-checkbox w-4 h-4 rounded cursor-pointer accent-carbon align-middle" type="checkbox">
+</td>
+<td class="py-2 px-3">
+<div class="flex items-center gap-3">
+<div class="w-12 h-12 rounded-md bg-surface-container overflow-hidden shrink-0 flex items-center justify-center relative shadow-sm" style="box-shadow: inset 0 0 0 1px #e0e0e0;">
+<img class="w-full h-full object-cover" data-alt="Minimalist studio apparel flatlay of a heather oatmeal French terry heavyweight pullover hoodie with thick double-stitched hood and ribbed hem on soft neutral stone background." src="https://lh3.googleusercontent.com/aida-public/AB6AXuCTBZ2-U4_XKB52fE0X28r73RwCHiLQB_cKv1yh6wphdXMAwJ0eSwL7gaRN8w-BHRnyq6L8mtkS_9pOGZzpv-_8aQN3sKEQLu9Rz_aBfze8L5pDzsNKlksZRT_RnZLM5CVx14az_9wPFfHrx5yMpbnIxJ-m0HWv1LV_K_pzgCw852G8JK_HkDBnsw4ULJBA7gccLLMTHmuJPgWXOlckXWBrmgpVPOS9yTmhmExt5kaUGMGQC9pHTXpZCw">
+</div>
+<div class="flex flex-col min-w-0">
+<span class="font-body-sm-semibold text-body-sm-semibold text-on-surface truncate group-hover:text-carbon">Heavyweight French Terry Hoodie</span>
+<div class="flex items-center gap-2 mt-0.5">
+<span class="font-caption text-caption font-mono text-graphite">MSKU-HD-4401</span>
+<span class="w-1 h-1 rounded-full bg-surface-container-highest"></span>
+<span class="font-caption text-caption text-smoke">Apex Atelier</span>
+</div>
+</div>
+</div>
+</td>
+<td class="py-2 px-3">
+<span class="px-2 py-0.5 rounded bg-surface-container font-caption text-caption font-medium text-on-surface">Apparel / Tops</span>
+</td>
+<td class="py-2 px-3">
+<div class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-secondary-fixed text-on-secondary-fixed font-caption text-caption font-semibold">
+<span class="material-symbols-outlined text-[14px]">dashboard_customize</span>
+<span>4 Variants / 4 SKUs</span>
+</div>
+</td>
+<td class="py-2 px-3">
+<div class="flex flex-col gap-1">
+<div class="flex items-center justify-between text-caption font-medium">
+<span class="text-on-surface">Total: <strong class="font-semibold">310</strong></span>
+<span class="text-badge-progress-text">Avail: <strong>290</strong></span>
+</div>
+<div class="w-full h-1.5 bg-surface-container rounded-full overflow-hidden">
+<div class="h-full bg-traffic-maximize rounded-full" style="width: 93.5%;"></div>
+</div>
+<span class="font-caption text-caption text-graphite">20 cross-docking hold</span>
+</div>
+</td>
+<td class="py-2 px-3">
+<div class="flex items-center flex-wrap gap-1">
+<span class="px-2 py-0.5 rounded-full text-caption font-semibold bg-badge-neutral-bg text-badge-neutral-text">Shopee</span>
+<span class="px-2 py-0.5 rounded-full text-caption font-semibold bg-badge-progress-bg text-badge-progress-text">TikTok</span>
+<span class="px-2 py-0.5 rounded-full text-caption font-semibold bg-surface-container-high text-on-surface">Web</span>
+</div>
+</td>
+<td class="py-2 px-3">
+<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full font-caption text-caption font-semibold bg-badge-neutral-bg text-badge-neutral-text">
+<span class="w-1.5 h-1.5 rounded-full bg-badge-neutral-text"></span>
+                  Draft
+                </span>
+</td>
+<td class="py-2 px-3">
+<div class="flex flex-col">
+<span class="font-caption text-caption font-medium text-on-surface">Nov 10</span>
+<span class="font-caption text-caption text-graphite">17:40</span>
+</div>
+</td>
+<td class="py-2 px-3 text-right pr-4">
+<div class="inline-flex items-center gap-1">
+<button class="h-7 px-2 rounded bg-surface-container-low hover:bg-surface-container text-on-surface font-caption text-caption font-semibold" type="button">Edit</button>
+<button class="h-7 px-2 rounded bg-surface-container-low hover:bg-surface-container text-graphite hover:text-on-surface font-caption text-caption font-semibold" type="button">Publish</button>
+<button class="w-7 h-7 rounded flex items-center justify-center text-graphite hover:text-on-surface hover:bg-surface-container" type="button">
+<span class="material-symbols-outlined text-[16px]">more_vert</span>
+</button>
+</div>
+</td>
+</tr>
+</tbody>
+</table>
+</div>
+<!-- Pagination & Density Control Footer -->
+<div class="p-space-md bg-surface-container-lowest border-t border-surface-container-highest flex flex-col sm:flex-row items-center justify-between gap-space-md">
+<!-- Item Counters -->
+<div class="flex items-center gap-space-md">
+<span class="font-body-sm text-body-sm text-graphite">
+            Showing <span class="font-body-sm-semibold text-body-sm-semibold text-on-surface">1</span> to <span class="font-body-sm-semibold text-body-sm-semibold text-on-surface">6</span> of <span class="font-body-sm-semibold text-body-sm-semibold text-on-surface">428</span> items
+          </span>
+<div class="h-4 w-px bg-surface-container-highest"></div>
+<div class="flex items-center gap-1.5">
+<span class="font-caption text-caption text-graphite">Rows:</span>
+<select class="h-8 px-2 rounded bg-surface-container-low font-body-sm text-body-sm text-on-surface border-none focus:outline-none cursor-pointer">
+<option>10 per page</option>
+<option selected="">25 per page</option>
+<option>50 per page</option>
+<option>100 per page</option>
+</select>
+</div>
+</div>
+<!-- Pagination Controls -->
+<div class="flex items-center gap-1">
+<button class="h-9 px-3 rounded-lg bg-pure-white text-smoke font-body-sm text-body-sm flex items-center gap-1 cursor-not-allowed opacity-60" disabled="" style="box-shadow: inset 0 0 0 1px #e0e0e0;" type="button">
+<span class="material-symbols-outlined text-[18px]">chevron_left</span>
+<span class="hidden sm:inline">Previous</span>
+</button>
+<button class="w-9 h-9 rounded-lg bg-carbon text-on-primary font-body-sm-semibold text-body-sm-semibold flex items-center justify-center" type="button">1</button>
+<button class="w-9 h-9 rounded-lg bg-pure-white text-on-surface hover:bg-surface-container-low font-body-sm text-body-sm flex items-center justify-center" style="box-shadow: inset 0 0 0 1px #e0e0e0;" type="button">2</button>
+<button class="w-9 h-9 rounded-lg bg-pure-white text-on-surface hover:bg-surface-container-low font-body-sm text-body-sm flex items-center justify-center" style="box-shadow: inset 0 0 0 1px #e0e0e0;" type="button">3</button>
+<span class="w-8 text-center text-graphite font-body-sm text-body-sm select-none">•••</span>
+<button class="w-9 h-9 rounded-lg bg-pure-white text-on-surface hover:bg-surface-container-low font-body-sm text-body-sm flex items-center justify-center" style="box-shadow: inset 0 0 0 1px #e0e0e0;" type="button">43</button>
+<button class="h-9 px-3 rounded-lg bg-pure-white text-on-surface hover:bg-surface-container-low font-body-sm text-body-sm flex items-center gap-1" style="box-shadow: inset 0 0 0 1px #e0e0e0;" type="button">
+<span class="hidden sm:inline">Next</span>
+<span class="material-symbols-outlined text-[18px]">chevron_right</span>
+</button>
+</div>
+</div>
+</section>
+<!-- Contextual Master Sync Advisory Banner -->
+<section class="bg-primary-container text-pure-white rounded-lg p-space-md flex flex-col md:flex-row items-center justify-between gap-space-md shadow-lg">
+<div class="flex items-center gap-space-md">
+<div class="w-10 h-10 rounded-lg bg-pure-white/10 flex items-center justify-center shrink-0">
+<span class="material-symbols-outlined text-pure-white text-[22px]">cloud_sync</span>
+</div>
+<div class="flex flex-col">
+<span class="font-body-sm-semibold text-body-sm-semibold text-pure-white">Cross-Marketplace Inventory Guard is Active</span>
+<p class="font-caption text-caption text-graphite text-surface-variant max-w-xl">
+            When inventory drops below safety buffers, Omnisync automatically throttles external channel allocations to prevent double-selling across Shopee, TikTok Shop, and Lazada.
+          </p>
+</div>
+</div>
+<div class="flex items-center gap-2 shrink-0">
+<button class="h-9 px-3 rounded-lg bg-pure-white/10 hover:bg-pure-white/20 text-pure-white font-caption text-caption font-semibold transition-colors">
+          Configure Channel Buffers
+        </button>
+<button class="h-9 px-4 rounded-lg bg-on-tertiary-container hover:bg-opacity-90 text-on-tertiary font-body-sm-semibold text-body-sm-semibold transition-colors flex items-center gap-1.5">
+<span class="material-symbols-outlined text-[16px]">bolt</span>
+<span>Run Global Resync</span>
+</button>
+</div>
+</section>
+</div>
+</div>
+<script>
+  // Simple vanilla micro-interactions for bulk action popover and selection controls
+  const bulkBtn = document.getElementById('bulkMenuBtn');
+  const bulkDropdown = document.getElementById('bulkDropdown');
+  const selectAll = document.getElementById('selectAllCheckbox');
+  const rowCheckboxes = document.querySelectorAll('.row-checkbox');
+
+  if (bulkBtn && bulkDropdown) {
+    bulkBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      bulkDropdown.classList.toggle('hidden');
+    });
+
+    document.addEventListener('click', (e) => {
+      if (!bulkDropdown.contains(e.target) && !bulkBtn.contains(e.target)) {
+        bulkDropdown.classList.add('hidden');
+      }
+    });
+  }
+
+  if (selectAll && rowCheckboxes.length > 0) {
+    selectAll.addEventListener('change', () => {
+      rowCheckboxes.forEach((cb) => {
+        cb.checked = selectAll.checked;
+        const row = cb.closest('tr');
+        if (selectAll.checked) {
+          row.classList.add('bg-surface-container-low/90');
+        } else {
+          row.classList.remove('bg-surface-container-low/90');
+        }
+      });
+    });
+
+    rowCheckboxes.forEach((cb) => {
+      cb.addEventListener('change', () => {
+        const row = cb.closest('tr');
+        if (cb.checked) {
+          row.classList.add('bg-surface-container-low/90');
+        } else {
+          row.classList.remove('bg-surface-container-low/90');
+        }
+        const allChecked = Array.from(rowCheckboxes).every(c => c.checked);
+        selectAll.checked = allChecked;
+      });
+    });
+  }
+</script></main></div></body></html>
