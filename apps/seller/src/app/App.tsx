@@ -31,6 +31,11 @@ const ReportsPage = lazy(async () => {
   return { default: module.ReportsPage };
 });
 
+const POSPage = lazy(async () => {
+  const module = await import('../features/pos/POSPage');
+  return { default: module.POSPage };
+});
+
 function currentRoute(): Route {
   return parseRoute(window.location.pathname);
 }
@@ -55,6 +60,7 @@ export function App() {
   else if (route.name === 'inventory-detail' && route.id) page = <InventoryDetailPage sku={route.id} mode={mode} />;
   else if (route.name === 'orders') page = <OrdersPage mode={mode} />;
   else if (route.name === 'order-detail' && route.id) page = <OrderDetailPage id={route.id} mode={mode} />;
+  else if (route.name === 'pos') page = <POSPage mode={mode} />;
   else if (route.name === 'channels') page = <ChannelsPage mode={mode} />;
   else if (route.name === 'channel-detail' && route.id) page = <ChannelDetailPage id={route.id} mode={mode} />;
   else if (route.name === 'sync') page = <SyncPage mode={mode} />;
