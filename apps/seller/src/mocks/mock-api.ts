@@ -8,6 +8,7 @@ import { inventoryDetailFixtureBySku } from './inventory-detail';
 import { settingsFixture } from './settings';
 import { syncFixture } from './sync';
 import { reportFixture } from './reports';
+import { posFixture } from './pos';
 import type { InventorySnapshot } from '../features/shared/types';
 import type { Order } from '../features/orders/order.types';
 import type { SalesChannel } from '../features/channels/channel.types';
@@ -18,6 +19,7 @@ import type { InventoryDetailFixture } from '../features/inventory/inventory-det
 import type { SettingsFixture } from '../features/settings/settings.types';
 import type { SyncFixture } from '../features/sync/sync.types';
 import type { ReportFixture } from '../features/reports/report.types';
+import type { PosFixture } from '../features/pos/pos.types';
 
 export type DemoMode = 'default' | 'loading' | 'empty' | 'error';
 
@@ -91,4 +93,8 @@ export function getSyncFixture(mode: DemoMode): Promise<SyncFixture | undefined>
 
 export function getReportFixture(mode: DemoMode): Promise<ReportFixture | undefined> {
   return respond(mode === 'empty' ? undefined : reportFixture, mode);
+}
+
+export function getPosFixture(mode: DemoMode): Promise<PosFixture | undefined> {
+  return respond(mode === 'empty' ? undefined : posFixture, mode);
 }
