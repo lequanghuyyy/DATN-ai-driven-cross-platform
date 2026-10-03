@@ -18,6 +18,7 @@ describe('RootLayout', () => {
 
     const mobileNavigation = screen.getByRole('navigation', { name: 'Điều hướng nhanh' });
     fireEvent.click(within(mobileNavigation).getByRole('button', { name: 'Thêm' }));
+    expect(within(mobileNavigation).getByRole('menuitem', { name: 'POS' })).toBeInTheDocument();
     expect(within(mobileNavigation).getByRole('menuitem', { name: 'Kênh bán' })).toBeInTheDocument();
     expect(within(mobileNavigation).getByRole('menuitem', { name: 'Đồng bộ' })).toBeInTheDocument();
     expect(within(mobileNavigation).getByRole('menuitem', { name: 'Báo cáo' })).toBeInTheDocument();
