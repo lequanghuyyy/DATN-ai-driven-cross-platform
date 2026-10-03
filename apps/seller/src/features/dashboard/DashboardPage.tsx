@@ -7,7 +7,7 @@ import { RecentSyncTable } from './components/RecentSyncTable';
 import { SalesByChannelCard } from './components/SalesByChannelCard';
 import { SalesOverviewCard } from './components/SalesOverviewCard';
 import { SystemHealthPanel } from './components/SystemHealthPanel';
-import { useSystemSnapshot } from './hooks/useSystemSnapshot';
+import { useSystemSnapshot } from '../shared/useSystemSnapshot';
 
 export function DashboardPage() {
   const { checked, error, loading, refresh, snapshot } = useSystemSnapshot();

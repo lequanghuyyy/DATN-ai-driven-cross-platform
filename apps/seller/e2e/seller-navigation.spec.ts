@@ -6,7 +6,9 @@ const sections = [
   ['Kho', '/inventory', null],
   ['Đơn hàng', '/orders', 'ORD-DEMO-001'],
   ['Kênh bán', '/channels', 'TikTok Shop'],
+  ['Đồng bộ', '/sync', 'EV-90241'],
   ['AI', '/ai', 'Safety buffer review'],
+  ['Cài đặt', '/settings', 'Apex Store Official'],
 ] as const;
 
 async function expectNoHorizontalOverflow(page: import('@playwright/test').Page) {
@@ -15,7 +17,7 @@ async function expectNoHorizontalOverflow(page: import('@playwright/test').Page)
 
 async function submitInventoryLookup(page: import('@playwright/test').Page, sku: string, status: number) {
   const response = page.waitForResponse(candidate => new URL(candidate.url()).pathname === `/api/v1/inventory/${sku}` && candidate.status() === status);
-  await page.getByLabel('Canonical SKU').fill(sku);
+  await page.getByRole('textbox', { name: 'Canonical SKU', exact: true }).fill(sku);
   await page.getByRole('button', { name: 'Tra cứu tồn' }).click();
   await response;
 }
@@ -26,7 +28,7 @@ async function expectSeededInventory(page: import('@playwright/test').Page) {
   await expect(page.getByTestId(`inventory-${seededSku}`)).toContainText('available_to_sell');
 }
 
-test('navigates among the five Seller App skeleton areas on desktop', async ({ page }, testInfo) => {
+test('navigates among the Seller App areas on desktop', async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== 'desktop-1440x900', 'desktop navigation coverage');
   await page.goto('/');
   await expect(page.getByRole('heading', { name: 'Không gian bán hàng' })).toBeVisible();
@@ -36,7 +38,7 @@ test('navigates among the five Seller App skeleton areas on desktop', async ({ p
     await expect(page).toHaveURL(new RegExp(`${path}$`));
     if (path === '/inventory') await expectSeededInventory(page);
     else {
-      await expect(page.getByText(content, { exact: false })).toBeVisible();
+      await expect(page.locator('main')).toContainText(content);
       await expect(page.getByLabel('Trạng thái dữ liệu')).toContainText('Chưa kết nối API runtime.');
     }
     await page.goto('/');
@@ -52,16 +54,24 @@ test('mobile bottom navigation and More menu reach every area', async ({ page },
     await quickNavigation.getByRole('button', { name: label, exact: true }).click();
     await expect(page).toHaveURL(new RegExp(`${path}$`));
     if (path === '/inventory') await expectSeededInventory(page);
-    else await expect(page.getByText(content, { exact: false })).toBeVisible();
+    else await expect(page.locator('main')).toContainText(content);
   }
   await quickNavigation.getByRole('button', { name: 'Thêm', exact: true }).click();
   await quickNavigation.getByRole('button', { name: 'Kênh bán', exact: true }).click();
   await expect(page).toHaveURL(/\/channels$/);
   await expect(page.getByText('TikTok Shop', { exact: false })).toBeVisible();
   await quickNavigation.getByRole('button', { name: 'Thêm', exact: true }).click();
+  await quickNavigation.getByRole('button', { name: 'Đồng bộ', exact: true }).click();
+  await expect(page).toHaveURL(/\/sync$/);
+  await expect(page.locator('main')).toContainText('EV-90241');
+  await quickNavigation.getByRole('button', { name: 'Thêm', exact: true }).click();
   await quickNavigation.getByRole('button', { name: 'AI', exact: true }).click();
   await expect(page).toHaveURL(/\/ai$/);
   await expect(page.getByText('Safety buffer review', { exact: false })).toBeVisible();
+  await quickNavigation.getByRole('button', { name: 'Thêm', exact: true }).click();
+  await quickNavigation.getByRole('button', { name: 'Cài đặt', exact: true }).click();
+  await expect(page).toHaveURL(/\/settings$/);
+  await expect(page.getByText('Apex Store Official', { exact: true })).toBeVisible();
   await expectNoHorizontalOverflow(page);
 });
 

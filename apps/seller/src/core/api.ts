@@ -15,6 +15,8 @@ export interface SystemInfo {
   version: string;
   stage: 'foundation';
   inventory_ready: boolean;
+  inventory_read_available?: boolean;
+  inventory_write_available?: boolean;
   marketplace_connected: boolean;
   ai_ready: boolean;
 }
@@ -37,6 +39,8 @@ export function parseHealth(value: unknown): Health {
 export function parseSystem(value: unknown): SystemInfo {
   if (!record(value) || value.stage !== 'foundation' || typeof value.service !== 'string' ||
       typeof value.version !== 'string' || typeof value.inventory_ready !== 'boolean' ||
+      (value.inventory_read_available !== undefined && typeof value.inventory_read_available !== 'boolean') ||
+      (value.inventory_write_available !== undefined && typeof value.inventory_write_available !== 'boolean') ||
       typeof value.marketplace_connected !== 'boolean' || typeof value.ai_ready !== 'boolean') {
     throw new Error('Phản hồi thông tin phiên bản không đúng định dạng.');
   }

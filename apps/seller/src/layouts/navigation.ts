@@ -1,6 +1,6 @@
 import type { Route } from '../app/routes';
 
-export type NavigationRouteName = 'dashboard' | 'products' | 'inventory' | 'orders' | 'channels' | 'ai';
+export type NavigationRouteName = 'dashboard' | 'products' | 'inventory' | 'orders' | 'channels' | 'sync' | 'ai' | 'settings';
 
 export interface NavigationItem {
   name: NavigationRouteName;
@@ -14,7 +14,9 @@ export const navigationItems: readonly NavigationItem[] = [
   { name: 'inventory', label: 'Kho', icon: 'warehouse' },
   { name: 'orders', label: 'Đơn hàng', icon: 'receipt_long' },
   { name: 'channels', label: 'Kênh bán', icon: 'hub' },
+  { name: 'sync', label: 'Đồng bộ', icon: 'sync_alt' },
   { name: 'ai', label: 'AI', icon: 'neurology' },
+  { name: 'settings', label: 'Cài đặt', icon: 'settings' },
 ];
 
 const parentRoutes: Partial<Record<Route['name'], NavigationRouteName>> = {

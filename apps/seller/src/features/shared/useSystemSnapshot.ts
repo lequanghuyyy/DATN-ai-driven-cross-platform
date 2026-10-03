@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { loadSnapshot, type Snapshot } from '../../../core/api';
+import { loadSnapshot, type Snapshot } from '../../core/api';
 
 export interface SystemSnapshotState {
   snapshot: Snapshot | null;

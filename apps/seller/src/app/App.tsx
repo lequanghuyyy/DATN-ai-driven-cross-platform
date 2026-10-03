@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react';
 import { RootLayout } from '../layouts/RootLayout';
 import { parseRoute, type Route } from './routes';
 import { demoMode } from '../mocks/mock-api';
@@ -13,7 +13,18 @@ import { ChannelsPage } from '../features/channels/ChannelsPage';
 import { ChannelDetailPage } from '../features/channels/ChannelDetailPage';
 import { AIPage } from '../features/ai/AIPage';
 import { RecommendationDetailPage } from '../features/ai/RecommendationDetailPage';
+import { LoadingState } from '../components/common/ScreenState';
 import { navigate } from './routes';
+
+const SettingsPage = lazy(async () => {
+  const module = await import('../features/settings/SettingsPage');
+  return { default: module.SettingsPage };
+});
+
+const SyncPage = lazy(async () => {
+  const module = await import('../features/sync/SyncPage');
+  return { default: module.SyncPage };
+});
 
 function currentRoute(): Route {
   return parseRoute(window.location.pathname);
@@ -41,8 +52,10 @@ export function App() {
   else if (route.name === 'order-detail' && route.id) page = <OrderDetailPage id={route.id} mode={mode} />;
   else if (route.name === 'channels') page = <ChannelsPage mode={mode} />;
   else if (route.name === 'channel-detail' && route.id) page = <ChannelDetailPage id={route.id} mode={mode} />;
+  else if (route.name === 'sync') page = <SyncPage mode={mode} />;
   else if (route.name === 'ai') page = <AIPage mode={mode} />;
   else if (route.name === 'ai-detail' && route.id) page = <RecommendationDetailPage id={route.id} mode={mode} />;
+  else if (route.name === 'settings') page = <SettingsPage mode={mode} />;
   else page = <NotFoundPage />;
-  return <RootLayout route={route}>{page}</RootLayout>;
+  return <RootLayout route={route}><Suspense fallback={<section className="mx-auto w-full max-w-[1240px] py-8"><LoadingState label="Đang mở configuration ledger…" /></section>}>{page}</Suspense></RootLayout>;
 }

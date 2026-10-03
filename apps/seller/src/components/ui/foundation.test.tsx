@@ -1,9 +1,11 @@
+import { useState } from 'react';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cn } from '../../lib/cn';
 import { Button } from './Button';
 import { Input } from './Input';
 import { Modal } from './Modal';
+import { Tabs } from './Tabs';
 
 afterEach(cleanup);
 
@@ -31,5 +33,16 @@ describe('shared UI foundation', () => {
     expect(screen.getByRole('dialog', { name: 'Xác nhận thao tác' })).toHaveAttribute('aria-modal', 'true');
     fireEvent.keyDown(document, { key: 'Escape' });
     expect(onClose).toHaveBeenCalledOnce();
+  });
+
+  it('moves shared tabs with arrow keys and exposes panel relationships', () => {
+    function TestTabs() {
+      const [value, setValue] = useState<'one' | 'two'>('one');
+      return <Tabs ariaLabel="Test tabs" idPrefix="test" items={[{ value: 'one', label: 'One' }, { value: 'two', label: 'Two' }]} value={value} onValueChange={setValue} />;
+    }
+    render(<TestTabs />);
+    fireEvent.keyDown(screen.getByRole('tab', { name: 'One' }), { key: 'ArrowRight' });
+    expect(screen.getByRole('tab', { name: 'Two' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('tab', { name: 'Two' })).toHaveAttribute('aria-controls', 'test-panel-two');
   });
 });
