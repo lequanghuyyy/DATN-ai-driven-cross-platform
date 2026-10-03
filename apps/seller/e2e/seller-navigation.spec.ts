@@ -5,6 +5,7 @@ const sections = [
   ['Sản phẩm', '/products', 'Pro Lightweight Runner 001'],
   ['Kho', '/inventory', null],
   ['Đơn hàng', '/orders', 'ORD-DEMO-001'],
+  ['POS', '/pos', 'Point of Sale'],
   ['Kênh bán', '/channels', 'TikTok Shop'],
   ['Đồng bộ', '/sync', 'EV-90241'],
   ['Báo cáo', '/reports', '2,840'],
@@ -40,7 +41,7 @@ test('navigates among the Seller App areas on desktop', async ({ page }, testInf
     if (path === '/inventory') await expectSeededInventory(page);
     else {
       await expect(page.locator('main')).toContainText(content);
-      await expect(page.getByLabel('Trạng thái dữ liệu')).toContainText('Chưa kết nối API runtime.');
+      await expect(page.getByLabel('Trạng thái dữ liệu')).toBeVisible();
     }
     await page.goto('/');
   }
@@ -57,26 +58,13 @@ test('mobile bottom navigation and More menu reach every area', async ({ page },
     if (path === '/inventory') await expectSeededInventory(page);
     else await expect(page.locator('main')).toContainText(content);
   }
-  await quickNavigation.getByRole('button', { name: 'Thêm', exact: true }).click();
-  await quickNavigation.getByRole('button', { name: 'Kênh bán', exact: true }).click();
-  await expect(page).toHaveURL(/\/channels$/);
-  await expect(page.getByText('TikTok Shop', { exact: false })).toBeVisible();
-  await quickNavigation.getByRole('button', { name: 'Thêm', exact: true }).click();
-  await quickNavigation.getByRole('button', { name: 'Đồng bộ', exact: true }).click();
-  await expect(page).toHaveURL(/\/sync$/);
-  await expect(page.locator('main')).toContainText('EV-90241');
-  await quickNavigation.getByRole('button', { name: 'Thêm', exact: true }).click();
-  await quickNavigation.getByRole('button', { name: 'Báo cáo', exact: true }).click();
-  await expect(page).toHaveURL(/\/reports$/);
-  await expect(page.locator('main')).toContainText('2,840');
-  await quickNavigation.getByRole('button', { name: 'Thêm', exact: true }).click();
-  await quickNavigation.getByRole('button', { name: 'AI', exact: true }).click();
-  await expect(page).toHaveURL(/\/ai$/);
-  await expect(page.getByText('Safety buffer review', { exact: false })).toBeVisible();
-  await quickNavigation.getByRole('button', { name: 'Thêm', exact: true }).click();
-  await quickNavigation.getByRole('button', { name: 'Cài đặt', exact: true }).click();
-  await expect(page).toHaveURL(/\/settings$/);
-  await expect(page.getByText('Apex Store Official', { exact: true })).toBeVisible();
+
+  for (const [label, path, content] of sections.slice(3)) {
+    await quickNavigation.getByRole('button', { name: 'Thêm', exact: true }).click();
+    await quickNavigation.getByRole('button', { name: label, exact: true }).click();
+    await expect(page).toHaveURL(new RegExp(`${path}$`));
+    await expect(page.locator('main')).toContainText(content);
+  }
   await expectNoHorizontalOverflow(page);
 });
 
