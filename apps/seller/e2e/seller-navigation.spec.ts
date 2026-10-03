@@ -7,6 +7,7 @@ const sections = [
   ['Đơn hàng', '/orders', 'ORD-DEMO-001'],
   ['Kênh bán', '/channels', 'TikTok Shop'],
   ['Đồng bộ', '/sync', 'EV-90241'],
+  ['Báo cáo', '/reports', '2,840'],
   ['AI', '/ai', 'Safety buffer review'],
   ['Cài đặt', '/settings', 'Apex Store Official'],
 ] as const;
@@ -64,6 +65,10 @@ test('mobile bottom navigation and More menu reach every area', async ({ page },
   await quickNavigation.getByRole('button', { name: 'Đồng bộ', exact: true }).click();
   await expect(page).toHaveURL(/\/sync$/);
   await expect(page.locator('main')).toContainText('EV-90241');
+  await quickNavigation.getByRole('button', { name: 'Thêm', exact: true }).click();
+  await quickNavigation.getByRole('button', { name: 'Báo cáo', exact: true }).click();
+  await expect(page).toHaveURL(/\/reports$/);
+  await expect(page.locator('main')).toContainText('2,840');
   await quickNavigation.getByRole('button', { name: 'Thêm', exact: true }).click();
   await quickNavigation.getByRole('button', { name: 'AI', exact: true }).click();
   await expect(page).toHaveURL(/\/ai$/);

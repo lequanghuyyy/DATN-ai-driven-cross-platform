@@ -1,6 +1,6 @@
 import type { Route } from '../app/routes';
 
-export type NavigationRouteName = 'dashboard' | 'products' | 'inventory' | 'orders' | 'channels' | 'sync' | 'ai' | 'settings';
+export type NavigationRouteName = 'dashboard' | 'products' | 'inventory' | 'orders' | 'channels' | 'sync' | 'reports' | 'ai' | 'settings';
 
 export interface NavigationItem {
   name: NavigationRouteName;
@@ -15,6 +15,7 @@ export const navigationItems: readonly NavigationItem[] = [
   { name: 'orders', label: 'Đơn hàng', icon: 'receipt_long' },
   { name: 'channels', label: 'Kênh bán', icon: 'hub' },
   { name: 'sync', label: 'Đồng bộ', icon: 'sync_alt' },
+  { name: 'reports', label: 'Báo cáo', icon: 'monitoring' },
   { name: 'ai', label: 'AI', icon: 'neurology' },
   { name: 'settings', label: 'Cài đặt', icon: 'settings' },
 ];

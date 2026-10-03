@@ -20,6 +20,7 @@ describe('RootLayout', () => {
     fireEvent.click(within(mobileNavigation).getByRole('button', { name: 'Thêm' }));
     expect(within(mobileNavigation).getByRole('menuitem', { name: 'Kênh bán' })).toBeInTheDocument();
     expect(within(mobileNavigation).getByRole('menuitem', { name: 'Đồng bộ' })).toBeInTheDocument();
+    expect(within(mobileNavigation).getByRole('menuitem', { name: 'Báo cáo' })).toBeInTheDocument();
     expect(within(mobileNavigation).getByRole('menuitem', { name: 'Cài đặt' })).toBeInTheDocument();
   });
 });

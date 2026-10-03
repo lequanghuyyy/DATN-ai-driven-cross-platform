@@ -1,4 +1,4 @@
-export type RouteName = 'dashboard' | 'products' | 'product-detail' | 'inventory' | 'inventory-detail' | 'orders' | 'order-detail' | 'channels' | 'channel-detail' | 'sync' | 'ai' | 'ai-detail' | 'settings' | 'not-found';
+export type RouteName = 'dashboard' | 'products' | 'product-detail' | 'inventory' | 'inventory-detail' | 'orders' | 'order-detail' | 'channels' | 'channel-detail' | 'sync' | 'reports' | 'ai' | 'ai-detail' | 'settings' | 'not-found';
 
 export interface Route {
   name: RouteName;
@@ -18,6 +18,7 @@ export function parseRoute(pathname: string): Route {
   if (parts.length === 1 && section === 'channels') return { name: 'channels' };
   if (parts.length === 2 && section === 'channels' && id) return { name: 'channel-detail', id };
   if (parts.length === 1 && section === 'sync') return { name: 'sync' };
+  if (parts.length === 1 && section === 'reports') return { name: 'reports' };
   if (parts.length === 1 && section === 'ai') return { name: 'ai' };
   if (parts.length === 2 && section === 'ai' && id) return { name: 'ai-detail', id };
   if (parts.length === 1 && section === 'settings') return { name: 'settings' };
@@ -35,6 +36,7 @@ export function href(route: Route): string {
   if (route.name === 'channels') return '/channels';
   if (route.name === 'channel-detail' && route.id) return `/channels/${route.id}`;
   if (route.name === 'sync') return '/sync';
+  if (route.name === 'reports') return '/reports';
   if (route.name === 'ai') return '/ai';
   if (route.name === 'ai-detail' && route.id) return `/ai/${route.id}`;
   if (route.name === 'settings') return '/settings';

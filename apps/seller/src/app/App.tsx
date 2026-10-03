@@ -26,6 +26,11 @@ const SyncPage = lazy(async () => {
   return { default: module.SyncPage };
 });
 
+const ReportsPage = lazy(async () => {
+  const module = await import('../features/reports/ReportsPage');
+  return { default: module.ReportsPage };
+});
+
 function currentRoute(): Route {
   return parseRoute(window.location.pathname);
 }
@@ -53,6 +58,7 @@ export function App() {
   else if (route.name === 'channels') page = <ChannelsPage mode={mode} />;
   else if (route.name === 'channel-detail' && route.id) page = <ChannelDetailPage id={route.id} mode={mode} />;
   else if (route.name === 'sync') page = <SyncPage mode={mode} />;
+  else if (route.name === 'reports') page = <ReportsPage mode={mode} />;
   else if (route.name === 'ai') page = <AIPage mode={mode} />;
   else if (route.name === 'ai-detail' && route.id) page = <RecommendationDetailPage id={route.id} mode={mode} />;
   else if (route.name === 'settings') page = <SettingsPage mode={mode} />;

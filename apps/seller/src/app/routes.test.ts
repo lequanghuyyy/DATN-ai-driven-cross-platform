@@ -9,6 +9,7 @@ it('parses Seller App area routes and details', () => {
   expect(parseRoute('/orders/order-1')).toEqual({ name: 'order-detail', id: 'order-1' });
   expect(parseRoute('/channels/channel-1')).toEqual({ name: 'channel-detail', id: 'channel-1' });
   expect(parseRoute('/sync')).toEqual({ name: 'sync' });
+  expect(parseRoute('/reports')).toEqual({ name: 'reports' });
   expect(parseRoute('/ai/recommendation-1')).toEqual({ name: 'ai-detail', id: 'recommendation-1' });
   expect(parseRoute('/settings')).toEqual({ name: 'settings' });
   expect(parseRoute('/missing')).toEqual({ name: 'not-found' });
@@ -19,4 +20,5 @@ it('serializes typed detail routes', () => {
   expect(href({ name: 'inventory-detail', id: 'SHOE-001-BLK-42' })).toBe('/inventory/SHOE-001-BLK-42');
   expect(href({ name: 'settings' })).toBe('/settings');
   expect(href({ name: 'sync' })).toBe('/sync');
+  expect(href({ name: 'reports' })).toBe('/reports');
 });

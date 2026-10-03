@@ -7,6 +7,7 @@ import { inventoryManagementRows } from './inventory-management';
 import { inventoryDetailFixtureBySku } from './inventory-detail';
 import { settingsFixture } from './settings';
 import { syncFixture } from './sync';
+import { reportFixture } from './reports';
 import type { InventorySnapshot } from '../features/shared/types';
 import type { Order } from '../features/orders/order.types';
 import type { SalesChannel } from '../features/channels/channel.types';
@@ -16,6 +17,7 @@ import type { InventoryLedgerRow } from '../features/inventory/inventory.types';
 import type { InventoryDetailFixture } from '../features/inventory/inventory-detail.types';
 import type { SettingsFixture } from '../features/settings/settings.types';
 import type { SyncFixture } from '../features/sync/sync.types';
+import type { ReportFixture } from '../features/reports/report.types';
 
 export type DemoMode = 'default' | 'loading' | 'empty' | 'error';
 
@@ -85,4 +87,8 @@ export function getSettingsFixture(mode: DemoMode): Promise<SettingsFixture | un
 
 export function getSyncFixture(mode: DemoMode): Promise<SyncFixture | undefined> {
   return respond(mode === 'empty' ? undefined : syncFixture, mode);
+}
+
+export function getReportFixture(mode: DemoMode): Promise<ReportFixture | undefined> {
+  return respond(mode === 'empty' ? undefined : reportFixture, mode);
 }
