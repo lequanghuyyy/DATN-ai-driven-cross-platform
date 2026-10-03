@@ -1,14 +1,20 @@
 import { useCallback } from 'react';
-import { getChannel, type DemoMode } from '../../mocks/mock-api';
 import { navigate } from '../../app/routes';
 import { MockDataNotice } from '../../components/common/MockDataNotice';
 import { EmptyState, ErrorState, LoadingState } from '../../components/common/ScreenState';
-import { PageHeader } from '../../components/common/PageHeader';
+import { Button } from '../../components/ui/Button';
+import { Card } from '../../components/ui/Card';
+import { getChannel, type DemoMode } from '../../mocks/mock-api';
 import { useMockData } from '../shared/useMockData';
+import { ChannelDetailHeader } from './components/ChannelDetailHeader';
+import { ChannelEvidencePanel } from './components/ChannelEvidencePanel';
+import { ChannelMappingLedger } from './components/ChannelMappingLedger';
 
 export function ChannelDetailPage({ id, mode }: { id: string; mode: DemoMode }) {
   const loadChannel = useCallback((currentMode: DemoMode) => getChannel(id, currentMode), [id]);
   const { value: channel, error, loading, refresh } = useMockData(loadChannel, mode);
-  return <section className="page"><button className="text-action back-link" type="button" onClick={() => navigate('/channels')}>← Kênh bán</button><PageHeader eyebrow="INTEGRATIONS / CHANNEL DETAIL" title={channel?.name ?? 'Chi tiết kênh'} description="Capability và trạng thái đồng bộ chỉ đọc." /><MockDataNotice />
-    {loading ? <LoadingState /> : error ? <ErrorState error={error} retry={refresh} /> : !channel ? <EmptyState title="Không tìm thấy kênh" detail="Dữ liệu mẫu không có channel được yêu cầu." /> : <article className="detail-card"><div className="record-card-top"><span className={`status-tag status-${channel.status}`}>{channel.status}</span><span>{channel.type}</span></div><h2>{channel.summary}</h2><dl className="definition-list"><div><dt>SKU mappings</dt><dd>{channel.mapping_count}</dd></div><div><dt>Last sync</dt><dd>{channel.last_sync}</dd></div></dl><p className="field-note">Retry sync và reauthorize chỉ được bật sau khi backend có endpoint đã xác thực.</p></article>}</section>;
+  if (loading) return <section className="mx-auto py-8"><LoadingState label="Đang tải endpoint fixture…" /></section>;
+  if (error) return <section className="mx-auto grid max-w-[1200px] gap-4 py-8"><ErrorState error={error} retry={refresh} /></section>;
+  if (!channel) return <section className="mx-auto grid max-w-[1200px] gap-4 py-8"><Button variant="ghost" onClick={() => navigate('/channels')} className="justify-self-start">← Kênh bán</Button><EmptyState title="Không tìm thấy kênh" detail="Dữ liệu mẫu không có channel được yêu cầu." /></section>;
+  return <section className="mx-auto flex w-full max-w-[1200px] flex-col gap-6 py-8"><ChannelDetailHeader channel={channel} /><MockDataNotice detail="Endpoint facts, permissions, mappings và sync timestamps là fixture. Backend marketplace_connected hiện false và chưa triển khai channel API." className="mb-0" /><ChannelEvidencePanel channel={channel} /><ChannelMappingLedger channel={channel} /><Card variant="muted" className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center"><div><h2 className="font-display text-lg font-bold text-on-surface">Sync jobs</h2><p className="mt-1 font-body text-body-sm text-graphite">Không có deployed sync-job read hoặc command endpoint.</p></div><Button disabled title="Chưa có sync-job API">Yêu cầu sync</Button></Card></section>;
 }

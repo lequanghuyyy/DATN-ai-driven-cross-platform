@@ -1,7 +1,38 @@
-import type { Order } from '../features/shared/types';
+import type { Order, OrderChannelId, OrderLifecycleEvent, OrderStatus } from '../features/orders/order.types';
+
+const channels: Record<OrderChannelId, Order['channel']> = {
+  shopee: { id: 'shopee', code: 'SH', name: 'Shopee Mall SG', mode: 'active', colorClass: 'bg-[#ee4d2d]' },
+  tiktok: { id: 'tiktok', code: 'TK', name: 'TikTok Shop Simulation', mode: 'simulation', colorClass: 'bg-carbon' },
+  pos: { id: 'pos', code: 'POS', name: 'Orchard Retail Node', mode: 'active', colorClass: 'bg-[#1e40af]' },
+  lazada: { id: 'lazada', code: 'LZ', name: 'Lazada SG Planned', mode: 'planned', colorClass: 'bg-[#0f146d]' },
+  web: { id: 'web', code: 'CW', name: 'Online Cart Node', mode: 'active', colorClass: 'bg-[#635e56]' },
+};
+
+function lifecycle(current: 'reserved' | 'confirmed' | 'completed' | 'cancelled' | 'pending'): OrderLifecycleEvent[] {
+  const steps: OrderLifecycleEvent[] = [
+    { id: 'received', label: 'Order received', detail: 'Fixture webhook accepted by the order stream.', timestamp: '14:18:00 SGT', state: 'complete' },
+    { id: 'reserved', label: 'Inventory reserved', detail: 'Reservation fixture linked to the canonical SKU.', timestamp: '14:18:02 SGT', state: current === 'pending' ? 'upcoming' : 'complete' },
+    { id: 'confirmed', label: 'Order confirmed', detail: 'Address and payment fixture verified.', timestamp: '14:20:15 SGT', state: current === 'confirmed' ? 'current' : current === 'completed' ? 'complete' : 'upcoming' },
+    { id: 'completed', label: current === 'cancelled' ? 'Order cancelled' : 'Order completed', detail: current === 'cancelled' ? 'Fixture reservation marked released.' : 'Carrier dispatch and delivery confirmation.', timestamp: current === 'completed' || current === 'cancelled' ? 'Completed' : 'Upcoming', state: current === 'completed' || current === 'cancelled' ? 'current' : 'upcoming' },
+  ];
+  if (current === 'reserved') steps[1] = { ...steps[1]!, state: 'current' };
+  if (current === 'pending') steps[0] = { ...steps[0]!, state: 'current' };
+  return steps;
+}
+
+const audit = [
+  { id: 'audit-1', time: '14:18:02 SGT', event: 'Inventory reserved', mutation: 'Pending → Reserved', actor: 'Fixture ingestion' },
+  { id: 'audit-2', time: '14:20:15 SGT', event: 'Order confirmed', mutation: 'Reserved → Confirmed', actor: 'Apex Admin' },
+  { id: 'audit-3', time: '14:22:40 SGT', event: 'Pick slip previewed', mutation: 'Confirmed → Processing', actor: 'Sarah Jenkins' },
+];
+
+export const orderStatusCounts: Record<'all' | OrderStatus, number> = { all: 1420, pending: 18, reserved: 42, confirmed: 65, completed: 962, cancelled: 28, returned: 14 };
 
 export const orders: Order[] = [
-  { id: '20000000-0000-4000-8000-000000000001', reference: 'ORD-DEMO-001', status: 'pending', channel: 'POS demo', item_count: 2, total_value: '1.280.000 ₫', updated_at: '2026-09-25T10:30:00Z', items: [{ sku: 'JACKET-URBAN-BLK-M', quantity: 1 }, { sku: 'TEE-ESS-WHT-S', quantity: 1 }] },
-  { id: '20000000-0000-4000-8000-000000000002', reference: 'ORD-DEMO-002', status: 'confirmed', channel: 'TikTok Shop demo', item_count: 1, total_value: '640.000 ₫', updated_at: '2026-09-24T16:20:00Z', items: [{ sku: 'JACKET-URBAN-BGE-L', quantity: 1 }] },
-  { id: '20000000-0000-4000-8000-000000000003', reference: 'ORD-DEMO-003', status: 'cancelled', channel: 'Website demo', item_count: 3, total_value: '890.000 ₫', updated_at: '2026-09-24T09:12:00Z', items: [{ sku: 'TEE-ESS-WHT-S', quantity: 3 }] },
+  { id: '20000000-0000-4000-8000-000000000001', reference: 'ORD-DEMO-001', marketplaceReference: '#SHP-2410981', externalId: '241024-SP-8994102', status: 'reserved', channel: channels.shopee, customer: { name: 'Sarah Jenkins', location: 'Singapore, SG 730129' }, itemCount: 1, total: { amount: 129, currency: 'SGD', formatted: '$129.00 SGD' }, paymentStatus: 'Settled · External Gateway', fulfillmentStatus: 'processing', inventoryStatus: 'Reserved locked · WH-001 Jurong', placedAt: '2026-10-02T14:18:00+08:00', updatedAt: '2026-10-02T14:22:40+08:00', items: [{ sku: 'SHOE-001-BLK-42', name: 'Pro Lightweight Runner 001', variant: 'Đen / EU 42', quantity: 1, total: { amount: 129, currency: 'SGD', formatted: '$129.00 SGD' }, warehouse: 'WH-001 · Jurong Central Hub', inventoryStatus: 'Reserved locked' }], lifecycle: lifecycle('reserved'), audit },
+  { id: '20000000-0000-4000-8000-000000000002', reference: 'ORD-DEMO-002', marketplaceReference: '#TTS-9812401', externalId: 'TT-9812401', status: 'confirmed', channel: channels.tiktok, customer: { name: 'Kenji Tan', location: 'Kuala Lumpur, MY' }, itemCount: 2, total: { amount: 78.4, currency: 'USD', formatted: '$78.40 USD' }, paymentStatus: 'Settled · External Gateway', fulfillmentStatus: 'awaiting_dispatch', inventoryStatus: 'Reserved locked · WH-002 Changi', placedAt: '2026-10-02T13:44:00+08:00', updatedAt: '2026-10-02T14:05:00+08:00', items: [{ sku: 'BOTL-AERO-750', name: 'Aeroflow Hydration Flask', variant: 'Carbon / 750ml', quantity: 2, total: { amount: 78.4, currency: 'USD', formatted: '$78.40 USD' }, warehouse: 'WH-002 · Changi', inventoryStatus: 'Reserved locked' }], lifecycle: lifecycle('confirmed'), audit: [] },
+  { id: '20000000-0000-4000-8000-000000000003', reference: 'ORD-DEMO-003', marketplaceReference: '#SFY-11094', externalId: 'WEB-11094', status: 'cancelled', channel: channels.web, customer: { name: 'Marcus Sterling', location: 'Sydney, AU' }, itemCount: 1, total: { amount: 345, currency: 'USD', formatted: '$345.00 USD' }, paymentStatus: 'Refunded', fulfillmentStatus: 'cancelled', inventoryStatus: 'Released / restocked', placedAt: '2026-10-01T18:30:00+08:00', updatedAt: '2026-10-02T09:10:00+08:00', items: [{ sku: 'JKT-APX-CHR-M', name: 'Apex Storm Shell Jacket', variant: 'Charcoal / M', quantity: 1, total: { amount: 345, currency: 'USD', formatted: '$345.00 USD' }, warehouse: 'WH-001 · Jurong Central Hub', inventoryStatus: 'Released / restocked' }], lifecycle: lifecycle('cancelled'), audit: [] },
+  { id: '20000000-0000-4000-8000-000000000004', reference: 'ORD-DEMO-004', marketplaceReference: '#POS-09418', externalId: 'POS-09418', status: 'completed', channel: channels.pos, customer: { name: 'Walk-in Customer', location: 'Counter POS 02' }, itemCount: 1, total: { amount: 89, currency: 'SGD', formatted: '$89.00 SGD' }, paymentStatus: 'Settled · POS Terminal', fulfillmentStatus: 'delivered', inventoryStatus: 'Instant deducted · Storefront floor', placedAt: '2026-10-02T12:14:00+08:00', updatedAt: '2026-10-02T12:15:00+08:00', items: [{ sku: 'BAG-SLG-4L-OLV', name: 'Tactical Daily Sling 4L', variant: 'Olive Drab', quantity: 1, total: { amount: 89, currency: 'SGD', formatted: '$89.00 SGD' }, warehouse: 'Orchard Retail Node', inventoryStatus: 'Instant deducted' }], lifecycle: lifecycle('completed'), audit: [] },
+  { id: '20000000-0000-4000-8000-000000000005', reference: 'ORD-DEMO-005', marketplaceReference: '#LZD-5509211', externalId: 'LZ-5509211', status: 'confirmed', channel: channels.lazada, customer: { name: 'Aileen Lim', location: 'Singapore, SG' }, itemCount: 2, total: { amount: 48, currency: 'SGD', formatted: '$48.00 SGD' }, paymentStatus: 'Settled · External Gateway', fulfillmentStatus: 'processing', inventoryStatus: 'Reserved locked · WH-001 Jurong', placedAt: '2026-10-02T11:58:00+08:00', updatedAt: '2026-10-02T12:20:00+08:00', items: [{ sku: 'ACC-MRN-GRY-L', name: 'Merino Cushion Socks 3-Pack', variant: 'Grey Heather / L', quantity: 2, total: { amount: 48, currency: 'SGD', formatted: '$48.00 SGD' }, warehouse: 'WH-001 · Jurong Central Hub', inventoryStatus: 'Reserved locked' }], lifecycle: lifecycle('confirmed'), audit: [] },
+  { id: '20000000-0000-4000-8000-000000000006', reference: 'ORD-DEMO-006', marketplaceReference: '#SHP-2410840', externalId: 'SP-2410840', status: 'pending', channel: channels.shopee, customer: { name: 'Nurul Huda', location: 'Johor Bahru, MY' }, itemCount: 1, total: { amount: 142, currency: 'MYR', formatted: 'RM 142.00' }, paymentStatus: 'Authorization held', fulfillmentStatus: 'pending_clearance', inventoryStatus: 'Awaiting clearance · TTL fixture', placedAt: '2026-10-02T10:42:00+08:00', updatedAt: '2026-10-02T10:44:00+08:00', items: [{ sku: 'HAT-AERO-NVY-OS', name: 'AeroCap Ventilated Hat', variant: 'Deep Navy / OS', quantity: 1, total: { amount: 142, currency: 'MYR', formatted: 'RM 142.00' }, warehouse: 'WH-001 · Jurong Central Hub', inventoryStatus: 'Awaiting clearance' }], lifecycle: lifecycle('pending'), audit: [] },
 ];

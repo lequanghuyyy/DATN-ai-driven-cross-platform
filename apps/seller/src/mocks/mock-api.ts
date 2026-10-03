@@ -3,8 +3,15 @@ import { recommendations } from './ai';
 import { inventorySnapshots } from './inventory';
 import { orders } from './orders';
 import { products } from './products';
-import type { InventorySnapshot, Order, Recommendation, SalesChannel } from '../features/shared/types';
+import { inventoryManagementRows } from './inventory-management';
+import { inventoryDetailFixtureBySku } from './inventory-detail';
+import type { InventorySnapshot } from '../features/shared/types';
+import type { Order } from '../features/orders/order.types';
+import type { SalesChannel } from '../features/channels/channel.types';
+import type { Recommendation } from '../features/ai/ai.types';
 import type { ProductCatalogItem } from '../features/products/product.types';
+import type { InventoryLedgerRow } from '../features/inventory/inventory.types';
+import type { InventoryDetailFixture } from '../features/inventory/inventory-detail.types';
 
 export type DemoMode = 'default' | 'loading' | 'empty' | 'error';
 
@@ -34,6 +41,14 @@ export function getProduct(id: string, mode: DemoMode): Promise<ProductCatalogIt
 
 export function getInventory(mode: DemoMode): Promise<InventorySnapshot[]> {
   return respond(mode === 'empty' ? [] : inventorySnapshots, mode);
+}
+
+export function getInventoryManagementRows(mode: DemoMode): Promise<InventoryLedgerRow[]> {
+  return respond(mode === 'empty' ? [] : inventoryManagementRows, mode);
+}
+
+export function getInventoryDetailFixture(sku: string, mode: DemoMode): Promise<InventoryDetailFixture | undefined> {
+  return respond(mode === 'empty' ? undefined : inventoryDetailFixtureBySku(sku), mode);
 }
 
 export function getOrders(mode: DemoMode): Promise<Order[]> {

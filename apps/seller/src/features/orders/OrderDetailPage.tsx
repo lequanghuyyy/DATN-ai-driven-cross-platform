@@ -1,14 +1,16 @@
 import { useCallback } from 'react';
-import { getOrder, type DemoMode } from '../../mocks/mock-api';
 import { navigate } from '../../app/routes';
 import { MockDataNotice } from '../../components/common/MockDataNotice';
 import { EmptyState, ErrorState, LoadingState } from '../../components/common/ScreenState';
-import { PageHeader } from '../../components/common/PageHeader';
+import { Button } from '../../components/ui/Button';
+import { getOrder, type DemoMode } from '../../mocks/mock-api';
 import { useMockData } from '../shared/useMockData';
+import { OrderDetailPanel } from './components/OrderDetailPanel';
 
 export function OrderDetailPage({ id, mode }: { id: string; mode: DemoMode }) {
   const loadOrder = useCallback((currentMode: DemoMode) => getOrder(id, currentMode), [id]);
   const { value: order, error, loading, refresh } = useMockData(loadOrder, mode);
-  return <section className="page"><button className="text-action back-link" type="button" onClick={() => navigate('/orders')}>← Đơn hàng</button><PageHeader eyebrow="OPERATIONS / ORDER DETAIL" title={order?.reference ?? 'Chi tiết đơn'} description="Thông tin line-item chỉ đọc từ dữ liệu mock." /><MockDataNotice />
-    {loading ? <LoadingState /> : error ? <ErrorState error={error} retry={refresh} /> : !order ? <EmptyState title="Không tìm thấy đơn" detail="Dữ liệu mẫu không có đơn được yêu cầu." /> : <article className="detail-card"><div className="record-card-top"><span className="status-tag">{order.status}</span><span>{order.channel}</span></div><h2>{order.total_value}</h2><div className="detail-list">{order.items.map(item => <div className="detail-row static" key={item.sku}><span><strong>{item.sku}</strong><small>Canonical SKU</small></span><span>× {item.quantity}</span></div>)}</div><p className="field-note">Các thao tác confirm/cancel/release chưa được UI thực hiện vì backend chưa công bố command runtime.</p></article>}</section>;
+  return <section className="mx-auto flex w-full max-w-[920px] flex-col gap-6 py-8"><Button variant="ghost" onClick={() => navigate('/orders')} className="justify-self-start self-start">← Đơn hàng</Button><div><span className="font-body text-caption font-semibold uppercase tracking-[0.16em] text-graphite">Operations / order detail</span><h1 className="mt-2 font-display text-[clamp(2rem,5vw,3rem)] font-bold tracking-tight text-on-surface">{order?.reference ?? 'Chi tiết đơn hàng'}</h1><p className="mt-2 font-body text-body-sm text-graphite">Read-only order dossier dùng chung với preview trong order ledger.</p></div><MockDataNotice detail="Order aggregate, lifecycle và audit đang là fixture; không có mutation nào được gửi tới reservation runtime." className="mb-0" />
+    {loading ? <LoadingState /> : error ? <ErrorState error={error} retry={refresh} /> : !order ? <EmptyState title="Không tìm thấy đơn" detail="Dữ liệu mẫu không có đơn được yêu cầu." /> : <OrderDetailPanel order={order} showAudit />}
+  </section>;
 }

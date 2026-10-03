@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApiRequestError, parseApiError } from '../../core/api-error';
 import { InventoryPage } from './InventoryPage';
@@ -73,5 +73,46 @@ describe('InventoryPage', () => {
     await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Kho tạm thời không khả dụng'));
     fireEvent.click(screen.getByRole('button', { name: 'Thử lại' }));
     expect(getInventoryBySku).toHaveBeenCalledTimes(2);
+  });
+
+  it('filters the fixture ledger without replacing the API inspector', async () => {
+    render(<InventoryPage />);
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Canonical inventory ledger' })).toBeInTheDocument());
+
+    fireEvent.change(screen.getByLabelText('Tìm kiếm ledger'), { target: { value: 'WLT-ZIP-TAN-01' } });
+    await waitFor(() => expect(screen.getByRole('table')).toHaveTextContent('Vintage Leather Zip Wallet'));
+    expect(screen.getByRole('table')).not.toHaveTextContent('Pro Lightweight Runner 001');
+    expect(screen.getByRole('heading', { name: 'Canonical SKU snapshot inspector' })).toBeInTheDocument();
+  });
+
+  it('uses a ledger SKU to request a backend snapshot', async () => {
+    getInventoryBySku.mockResolvedValue(snapshot);
+    render(<InventoryPage />);
+    await waitFor(() => expect(screen.getByRole('table')).toBeInTheDocument());
+
+    const row = within(screen.getByRole('table')).getByText('SHOE-001-BLK-42').closest('tr');
+    expect(row).not.toBeNull();
+    fireEvent.click(within(row as HTMLTableRowElement).getByRole('button', { name: 'Snapshot API' }));
+
+    await waitFor(() => expect(screen.getByTestId('inventory-SHOE-001-BLK-42')).toBeInTheDocument());
+    expect(getInventoryBySku).toHaveBeenCalledWith('SHOE-001-BLK-42', expect.any(AbortSignal));
+  });
+
+  it('opens the typed inventory detail route from the ledger', async () => {
+    render(<InventoryPage />);
+    await waitFor(() => expect(screen.getByRole('table')).toBeInTheDocument());
+    const row = within(screen.getByRole('table')).getByText('SHOE-001-BLK-42').closest('tr');
+    expect(row).not.toBeNull();
+    fireEvent.click(within(row as HTMLTableRowElement).getByRole('button', { name: 'Chi tiết' }));
+    expect(window.location.pathname).toBe('/inventory/SHOE-001-BLK-42');
+  });
+
+  it('supports explicit empty and fixture error states', async () => {
+    const { unmount } = render(<InventoryPage mode="empty" />);
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Chưa có SKU trong ledger' })).toBeInTheDocument());
+    unmount();
+
+    render(<InventoryPage mode="error" />);
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Không thể kết nối API'));
   });
 });

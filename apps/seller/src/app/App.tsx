@@ -6,6 +6,7 @@ import { DashboardPage } from '../features/dashboard/DashboardPage';
 import { ProductsPage } from '../features/products/ProductsPage';
 import { ProductDetailPage } from '../features/products/ProductDetailPage';
 import { InventoryPage } from '../features/inventory/InventoryPage';
+import { InventoryDetailPage } from '../features/inventory/InventoryDetailPage';
 import { OrdersPage } from '../features/orders/OrdersPage';
 import { OrderDetailPage } from '../features/orders/OrderDetailPage';
 import { ChannelsPage } from '../features/channels/ChannelsPage';
@@ -34,7 +35,8 @@ export function App() {
   if (route.name === 'dashboard') page = <DashboardPage />;
   else if (route.name === 'products') page = <ProductsPage mode={mode} />;
   else if (route.name === 'product-detail' && route.id) page = <ProductDetailPage id={route.id} mode={mode} />;
-  else if (route.name === 'inventory') page = <InventoryPage />;
+  else if (route.name === 'inventory') page = <InventoryPage mode={mode} />;
+  else if (route.name === 'inventory-detail' && route.id) page = <InventoryDetailPage sku={route.id} mode={mode} />;
   else if (route.name === 'orders') page = <OrdersPage mode={mode} />;
   else if (route.name === 'order-detail' && route.id) page = <OrderDetailPage id={route.id} mode={mode} />;
   else if (route.name === 'channels') page = <ChannelsPage mode={mode} />;

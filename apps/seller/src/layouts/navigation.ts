@@ -19,6 +19,7 @@ export const navigationItems: readonly NavigationItem[] = [
 
 const parentRoutes: Partial<Record<Route['name'], NavigationRouteName>> = {
   'product-detail': 'products',
+  'inventory-detail': 'inventory',
   'order-detail': 'orders',
   'channel-detail': 'channels',
   'ai-detail': 'ai',

@@ -1,64 +1,72 @@
-import { useRef, useState } from 'react';
-import { getInventoryBySku, type InventorySnapshot } from '../../api/inventory';
-import { ApiRequestError } from '../../core/api-error';
+import { useDeferredValue, useState } from 'react';
+import { href, navigate } from '../../app/routes';
 import { EmptyState, ErrorState, LoadingState } from '../../components/common/ScreenState';
-import { PageHeader } from '../../components/common/PageHeader';
+import { MockDataNotice } from '../../components/common/MockDataNotice';
+import { Button } from '../../components/ui/Button';
+import { getInventoryManagementRows, type DemoMode } from '../../mocks/mock-api';
+import { useMockData } from '../shared/useMockData';
+import { InventoryAllocationBanner } from './components/InventoryAllocationBanner';
+import { InventoryFiltersPanel } from './components/InventoryFiltersPanel';
+import { InventoryHeader } from './components/InventoryHeader';
+import { InventoryLedger } from './components/InventoryLedger';
+import { InventoryMetricGrid } from './components/InventoryMetricGrid';
+import { InventorySnapshotInspector } from './components/InventorySnapshotInspector';
+import { useInventoryLookup } from './hooks/useInventoryLookup';
+import type { InventoryFilters } from './inventory.types';
+import { filterInventoryRows, initialInventoryFilters } from './inventory.utils';
 
-type LookupState = 'idle' | 'loading' | 'success' | 'error';
+export function InventoryPage({ mode = 'default' }: { mode?: DemoMode }) {
+  const { value, error, loading, refresh } = useMockData(getInventoryManagementRows, mode);
+  const [filters, setFilters] = useState<InventoryFilters>(initialInventoryFilters);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
+  const deferredQuery = useDeferredValue(filters.query);
+  const lookup = useInventoryLookup(new URLSearchParams(window.location.search).get('sku') ?? '');
+  const rows = value ?? [];
+  const filteredRows = filterInventoryRows(rows, { ...filters, query: deferredQuery });
+  const filtersActive = filters.query.trim() !== '' || filters.product !== 'all' || filters.status !== 'all' || filters.channel !== 'all' || filters.location !== 'central' || filters.quick !== 'all';
 
-export function InventoryPage() {
-  const initialSku = new URLSearchParams(window.location.search).get('sku') ?? '';
-  const [sku, setSku] = useState(initialSku);
-  const [submittedSku, setSubmittedSku] = useState('');
-  const [state, setState] = useState<LookupState>('idle');
-  const [snapshot, setSnapshot] = useState<InventorySnapshot | null>(null);
-  const [error, setError] = useState<unknown>(null);
-  const active = useRef<AbortController | null>(null);
+  const toggleRow = (id: string) => setSelectedIds((current) => {
+    const next = new Set(current);
+    if (next.has(id)) next.delete(id); else next.add(id);
+    return next;
+  });
 
-  async function lookup(value = sku) {
-    const canonicalSku = value.trim();
-    if (!canonicalSku) {
-      setSubmittedSku('');
-      setSnapshot(null);
-      setError(null);
-      setState('idle');
-      return;
+  const toggleAll = () => setSelectedIds((current) => {
+    const next = new Set(current);
+    const allSelected = filteredRows.length > 0 && filteredRows.every((row) => next.has(row.id));
+    for (const row of filteredRows) {
+      if (allSelected) next.delete(row.id); else next.add(row.id);
     }
+    return next;
+  });
 
-    active.current?.abort();
-    const controller = new AbortController();
-    active.current = controller;
-    setSubmittedSku(canonicalSku);
-    setState('loading');
-    setError(null);
-    setSnapshot(null);
-    try {
-      const result = await getInventoryBySku(canonicalSku, controller.signal);
-      if (active.current !== controller) return;
-      setSnapshot(result);
-      setState('success');
-    } catch (nextError) {
-      if (active.current !== controller) return;
-      setError(nextError);
-      setState('error');
-    }
-  }
+  const resetFilters = () => {
+    setFilters(initialInventoryFilters);
+    setSelectedIds(new Set());
+  };
 
-  function submit(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    void lookup();
-  }
+  const inspectSku = (sku: string) => {
+    void lookup.lookup(sku);
+    window.requestAnimationFrame(() => {
+      const inspector = document.getElementById('api-snapshot-inspector');
+      if (typeof inspector?.scrollIntoView === 'function') inspector.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+  };
 
-  const notFound = error instanceof ApiRequestError && error.code === 'SKU_NOT_FOUND';
-
-  return <section className="page"><PageHeader eyebrow="INVENTORY / READ-ONLY" title="Kho" description="Tra cứu một canonical SKU từ Go API. Các số lượng được backend trả về nguyên trạng." />
-    <form className="inventory-lookup" onSubmit={submit}>
-      <label className="search-field">Tra cứu theo canonical SKU<input aria-label="Canonical SKU" value={sku} onChange={event => setSku(event.target.value)} placeholder="SHOE-001-BLK-42" disabled={state === 'loading'} /></label>
-      <button className="button-primary" type="submit" disabled={state === 'loading'}>{state === 'loading' ? 'Đang đọc…' : 'Tra cứu tồn'}</button>
-    </form>
-    {state === 'idle' && <EmptyState title="Nhập SKU để tra cứu" detail="Chưa có request tồn kho. Nhập canonical SKU, ví dụ SHOE-001-BLK-42." />}
-    {state === 'loading' && <LoadingState label="Đang đọc snapshot tồn từ Go API…" />}
-    {state === 'error' && (notFound ? <EmptyState title="Không tìm thấy SKU" detail={`SKU ${submittedSku} không tồn tại. Kiểm tra lại mã rồi thử lại.`} /> : <ErrorState error={error} retry={() => void lookup(submittedSku)} />)}
-    {state === 'success' && snapshot && <article className="inventory-card inventory-result" data-testid={`inventory-${snapshot.sku}`}><div className="record-card-top"><span className="status-tag status-connected">Snapshot Go API</span><span>v{snapshot.version}</span></div><h2>{snapshot.sku}</h2><p>{snapshot.color} · Size {snapshot.size}</p><dl className="inventory-metrics"><div><dt>on_hand</dt><dd>{snapshot.on_hand}</dd></div><div><dt>reserved</dt><dd>{snapshot.reserved}</dd></div><div><dt>safety_buffer</dt><dd>{snapshot.safety_buffer}</dd></div><div className="available"><dt>available_to_sell</dt><dd>{snapshot.available_to_sell}</dd></div></dl><dl className="definition-list"><div><dt>variant_id</dt><dd>{snapshot.variant_id}</dd></div><div><dt>product_id</dt><dd>{snapshot.product_id}</dd></div></dl><p className="field-note">available_to_sell là giá trị do backend trả về; React không tính lại tồn khả dụng.</p><button className="button-ghost" type="button" onClick={() => void lookup(snapshot.sku)}>Làm mới snapshot</button></article>}
-  </section>;
+  return (
+    <section className="mx-auto flex w-full max-w-[1240px] flex-col gap-7 py-8">
+      <InventoryHeader />
+      <InventoryAllocationBanner />
+      <MockDataNotice detail="Metric, bộ lọc, trạng thái kênh và inventory ledger bên dưới là fixture. Chỉ Snapshot Inspector gọi Go API thật." className="mb-0" />
+      <InventoryMetricGrid />
+      <InventoryFiltersPanel filters={filters} rows={rows} onChange={setFilters} />
+      <div className="flex flex-wrap items-center justify-between gap-3"><p className="font-body text-body-sm text-graphite"><strong className="text-on-surface">{filteredRows.length}</strong> fixture records phù hợp</p>{filtersActive ? <Button variant="ghost" size="sm" onClick={resetFilters}>Đặt lại bộ lọc</Button> : null}</div>
+      {loading ? <LoadingState label="Đang tải inventory ledger mẫu…" /> : null}
+      {!loading && error ? <ErrorState error={error} retry={refresh} /> : null}
+      {!loading && !error && rows.length === 0 ? <EmptyState title="Chưa có SKU trong ledger" detail="Inventory management fixture đang ở trạng thái empty." /> : null}
+      {!loading && !error && rows.length > 0 && filteredRows.length === 0 ? <div className="grid gap-3"><EmptyState title="Không có SKU phù hợp" detail="Thử đổi từ khóa, vị trí hoặc bộ lọc nhanh tồn kho." /><Button variant="secondary" onClick={resetFilters} className="justify-self-start">Đặt lại bộ lọc</Button></div> : null}
+      {!loading && !error && filteredRows.length > 0 ? <InventoryLedger rows={filteredRows} totalFixtureRows={rows.length} selectedIds={selectedIds} onToggle={toggleRow} onToggleAll={toggleAll} onInspect={inspectSku} onOpenDetail={(sku) => navigate(href({ name: 'inventory-detail', id: sku }))} /> : null}
+      <InventorySnapshotInspector sku={lookup.sku} submittedSku={lookup.submittedSku} state={lookup.state} snapshot={lookup.snapshot} error={lookup.error} onSkuChange={lookup.setSku} onLookup={(sku) => void lookup.lookup(sku)} />
+    </section>
+  );
 }

@@ -12,6 +12,6 @@ export default defineConfig({
       '/api': 'http://127.0.0.1:8080',
     },
   },
-  test: { environment: 'jsdom', setupFiles: ['./src/test/setup.ts'], include: ['src/**/*.test.ts', 'src/**/*.test.tsx'] },
+  test: { environment: 'jsdom', setupFiles: ['./src/test/setup.ts'], include: ['src/**/*.test.ts', 'src/**/*.test.tsx'], maxWorkers: 4 },
   build: { sourcemap: false },
 });
