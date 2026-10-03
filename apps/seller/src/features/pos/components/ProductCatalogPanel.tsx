@@ -1,0 +1,106 @@
+import { useMemo, useState } from 'react';
+import { Button } from '../../../components/ui/Button';
+import { Select } from '../../../components/ui/Select';
+import { cn } from '../../../lib/cn';
+import type { PosCategory, PosProductFixture } from '../pos.types';
+import { ProductCard } from './ProductCard';
+
+const categoryOptions: ReadonlyArray<{ value: 'all' | PosCategory; label: string; count: number }> = [
+  { value: 'all', label: 'Tất cả', count: 142 },
+  { value: 'shoes', label: 'Giày', count: 58 },
+  { value: 'bags', label: 'Túi & Da', count: 44 },
+  { value: 'accessories', label: 'Phụ kiện', count: 40 },
+];
+
+export function ProductCatalogPanel({
+  products,
+  onAdd,
+  metrics,
+}: {
+  products: PosProductFixture[];
+  onAdd: (product: PosProductFixture) => void;
+  metrics: { totalSalesDisplay: string; unitsMoved: string; inventoryHealth: string };
+}) {
+  const [search, setSearch] = useState('');
+  const [category, setCategory] = useState<'all' | PosCategory>('all');
+  const [color, setColor] = useState('all');
+  const [size, setSize] = useState('all');
+
+  const colors = useMemo(() => Array.from(new Set(products.map((product) => product.color))), [products]);
+  const sizes = useMemo(() => Array.from(new Set(products.map((product) => product.size))), [products]);
+
+  const filtered = products.filter((product) => {
+    const query = search.trim().toLocaleLowerCase('vi');
+    const matchesSearch = !query || [product.name, product.sku, product.variant].some((value) => value.toLocaleLowerCase('vi').includes(query));
+    const matchesCategory = category === 'all' || product.category === category;
+    const matchesColor = color === 'all' || product.color === color;
+    const matchesSize = size === 'all' || product.size === size;
+    return matchesSearch && matchesCategory && matchesColor && matchesSize;
+  });
+
+  return (
+    <section className="grid gap-5" aria-label="Danh mục sản phẩm POS">
+      <div className="grid gap-4 rounded-card border border-outline-variant/60 bg-pure-white p-4 shadow-card sm:p-5">
+        <div className="grid gap-3 sm:grid-cols-[1fr_auto]">
+          <label className="relative block">
+            <span className="sr-only">Tìm sản phẩm POS</span>
+            <span className="material-symbols-outlined pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-lg text-graphite" aria-hidden="true">search</span>
+            <input
+              aria-label="Tìm sản phẩm POS"
+              className="min-h-11 w-full rounded-control border border-outline-variant bg-pure-white pl-10 pr-3 font-body text-body-sm text-on-surface outline-none focus:border-carbon focus:ring-2 focus:ring-carbon/20"
+              placeholder="Tìm tên sản phẩm, SKU..."
+              type="search"
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+            />
+          </label>
+          <Button disabled variant="secondary" aria-label="Quét mã vạch" leadingIcon={<span className="material-symbols-outlined text-lg" aria-hidden="true">barcode_scanner</span>}>Quét mã vạch</Button>
+        </div>
+        <div className="flex max-w-full gap-2 overflow-x-auto pb-1" aria-label="Lọc danh mục POS">
+          {categoryOptions.map((option) => (
+            <button
+              aria-pressed={category === option.value}
+              className={cn('min-h-9 shrink-0 rounded-full px-3 font-body text-caption font-bold transition-colors', category === option.value ? 'bg-carbon text-pure-white' : 'bg-surface-container-low text-graphite hover:text-on-surface')}
+              key={option.value}
+              type="button"
+              onClick={() => setCategory(option.value)}
+            >
+              {option.label} ({option.count})
+            </button>
+          ))}
+        </div>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Select label="Màu sắc" value={color} onChange={(event) => setColor(event.target.value)}>
+            <option value="all">Tất cả màu</option>
+            {colors.map((value) => <option key={value} value={value}>{value}</option>)}
+          </Select>
+          <Select label="Kích thước" value={size} onChange={(event) => setSize(event.target.value)}>
+            <option value="all">Tất cả kích thước</option>
+            {sizes.map((value) => <option key={value} value={value}>{value}</option>)}
+          </Select>
+        </div>
+      </div>
+
+      {filtered.length > 0 ? (
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          {filtered.map((product) => <ProductCard key={product.id} product={product} onAdd={onAdd} />)}
+        </div>
+      ) : (
+        <div className="rounded-card bg-surface-container-low p-6 font-body text-body-sm text-graphite">Không có sản phẩm phù hợp với bộ lọc hiện tại.</div>
+      )}
+
+      <dl className="grid gap-px overflow-hidden rounded-card bg-outline-variant/50 sm:grid-cols-3" aria-label="Chỉ số ca bán POS">
+        {[
+          ['Tổng doanh thu ca', metrics.totalSalesDisplay],
+          ['Số lượng đã bán', metrics.unitsMoved],
+          ['Sức khỏe tồn kho', metrics.inventoryHealth],
+        ].map(([label, value]) => (
+          <div className="bg-carbon p-4 text-pure-white" key={label}>
+            <dt className="font-body text-caption font-bold uppercase tracking-[0.1em] text-pure-white/50">{label}</dt>
+            <dd className="mt-2 font-display text-lg font-bold">{value}</dd>
+          </div>
+        ))}
+      </dl>
+    </section>
+  );
+}
