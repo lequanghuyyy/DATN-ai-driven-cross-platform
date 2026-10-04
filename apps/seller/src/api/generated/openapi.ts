@@ -532,6 +532,8 @@ export interface components {
             placed_at: string;
             /** Format: date-time */
             updated_at: string;
+            /** @description Why this order was cancelled. Present if and only if status is 'cancelled' — the database enforces both directions of that, so a client never has to infer a missing reason. A cancellation puts units back on the shelf, which is why it is the one transition a person has to be able to explain afterwards. Note that the text lives in the idempotency ledger only as a SHA-256 digest, so this is the first time it can be read back; order_status_history keeps it after the order has moved on. */
+            cancelled_reason?: string | null;
             /** @description Present on a create or a single-order read. Omitted from the list, which is a summary view. */
             items?: components["schemas"]["OrderItem"][];
         };

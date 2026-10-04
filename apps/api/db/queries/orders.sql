@@ -27,7 +27,7 @@ SET item_count = totals.item_count, total_minor = totals.total_minor,
 FROM totals WHERE o.id = sqlc.arg(order_id)::text::uuid
 RETURNING o.id::text, o.reference, o.external_id, o.channel_code, o.status, o.payment_status,
     o.fulfillment_status, o.customer_name, o.customer_phone, o.currency, o.item_count,
-    o.total_minor, o.placed_at, o.updated_at;
+    o.total_minor, o.placed_at, o.updated_at, o.cancelled_reason;
 
 -- name: InsertOrderItem :one
 INSERT INTO order_items(order_id, variant_id, reservation_id, sku, name, quantity, unit_price_minor)
@@ -40,7 +40,7 @@ RETURNING id::text, order_id::text, variant_id::text, reservation_id::text, sku,
 -- name: GetOrder :one
 SELECT o.id::text, o.reference, o.external_id, o.channel_code, o.status, o.payment_status,
        o.fulfillment_status, o.customer_name, o.customer_phone, o.currency, o.item_count,
-       o.total_minor, o.placed_at, o.updated_at,
+       o.total_minor, o.placed_at, o.updated_at, o.cancelled_reason,
        COALESCE(
            (SELECT jsonb_agg(jsonb_build_object(
                'variant_id', i.variant_id, 'reservation_id', i.reservation_id, 'sku', i.sku,
@@ -57,7 +57,7 @@ WHERE o.id = sqlc.arg(order_id)::text::uuid;
 -- the walk is total and stable even when a batch lands on the same timestamp.
 SELECT o.id::text, o.reference, o.external_id, o.channel_code, o.status, o.payment_status,
        o.fulfillment_status, o.customer_name, o.customer_phone, o.currency, o.item_count,
-       o.total_minor, o.placed_at, o.updated_at
+       o.total_minor, o.placed_at, o.updated_at, o.cancelled_reason
 FROM orders o
 WHERE (o.placed_at, o.id) < (sqlc.arg(cursor_placed_at)::timestamptz, sqlc.arg(cursor_id)::text::uuid)
   AND (sqlc.narg(status_filter)::text IS NULL OR o.status = sqlc.narg(status_filter)::text)
@@ -86,12 +86,22 @@ SELECT status FROM orders WHERE id = sqlc.arg(order_id)::text::uuid;
 -- parcel as not yet picked. Cancel sets it to 'returned' because the units come back.
 -- payment_status is untouched: this API has no payment provider and must not imply it does.
 -- updated_at is the transaction clock, never the request's.
+--
+-- cancelled_reason is set in the SAME UPDATE as the status, not by a second statement after
+-- it. Two statements would leave a window where the order reads as cancelled with no reason —
+-- and orders_cancelled_reason_matches_status rejects exactly that state, so the window would
+-- either be caught by the constraint as a spurious error or need the constraint dropped, and
+-- both outcomes are worse than one statement. A fulfilment step writes NULL here, which is
+-- what makes the reason disappear with the cancellation rather than linger on a shipped order.
 WITH allowed AS (
     SELECT sqlc.arg(from_status)::text AS from_status, sqlc.arg(to_status)::text AS to_status,
            sqlc.arg(to_fulfillment)::text AS to_fulfillment
 )
 UPDATE orders o
 SET status = allowed.to_status, fulfillment_status = allowed.to_fulfillment,
+    cancelled_reason = CASE WHEN allowed.to_status = 'cancelled'
+                            THEN sqlc.narg(cancel_reason)::text
+                            ELSE NULL END,
     updated_at = clock_timestamp()
 FROM allowed
 WHERE o.id = sqlc.arg(order_id)::text::uuid AND o.status = allowed.from_status
@@ -102,7 +112,30 @@ WHERE o.id = sqlc.arg(order_id)::text::uuid AND o.status = allowed.from_status
       )
 RETURNING o.id::text, o.reference, o.external_id, o.channel_code, o.status, o.payment_status,
     o.fulfillment_status, o.customer_name, o.customer_phone, o.currency, o.item_count,
-    o.total_minor, o.placed_at, o.updated_at;
+    o.total_minor, o.placed_at, o.updated_at, o.cancelled_reason;
+
+-- name: RecordOrderStatusChange :one
+-- The append-only half of the audit trail: what the order looked like before this move, what
+-- it looks like now, and — for a cancellation — why.
+--
+-- Written in the caller's transaction immediately after TransitionOrderStatus, so the history
+-- and the status it describes commit together or neither does. A reason recorded outside the
+-- transaction that changed the status could outlive a rollback and describe a move that never
+-- happened.
+INSERT INTO order_status_history (order_id, from_status, to_status, reason)
+VALUES (sqlc.arg(order_id)::text::uuid, sqlc.arg(from_status)::text,
+        sqlc.arg(to_status)::text, sqlc.narg(reason)::text)
+RETURNING id, order_id::text, from_status, to_status, reason, changed_at;
+
+-- name: ListOrderStatusHistory :many
+-- Keyset, never OFFSET: the history grows with every move, and a page that shifts under the
+-- reader turns "what happened next" into a different question on each page.
+SELECT id, order_id::text, from_status, to_status, reason, changed_at
+FROM order_status_history
+WHERE order_id = sqlc.arg(order_id)::text::uuid
+  AND (id, changed_at) < (sqlc.arg(cursor_id)::bigint, sqlc.arg(cursor_changed_at)::timestamptz)
+ORDER BY changed_at DESC, id DESC
+LIMIT sqlc.arg(page_limit)::integer;
 
 -- name: ReturnCancelledOrderStock :many
 -- Gives the units of a cancelled order back to physical stock, per variant.

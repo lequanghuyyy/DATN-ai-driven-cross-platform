@@ -23,7 +23,7 @@ SET item_count = totals.item_count, total_minor = totals.total_minor,
 FROM totals WHERE o.id = $1::text::uuid
 RETURNING o.id::text, o.reference, o.external_id, o.channel_code, o.status, o.payment_status,
     o.fulfillment_status, o.customer_name, o.customer_phone, o.currency, o.item_count,
-    o.total_minor, o.placed_at, o.updated_at
+    o.total_minor, o.placed_at, o.updated_at, o.cancelled_reason
 `
 
 type FinalizeOrderRow struct {
@@ -41,6 +41,7 @@ type FinalizeOrderRow struct {
 	TotalMinor        int64              `json:"total_minor"`
 	PlacedAt          pgtype.Timestamptz `json:"placed_at"`
 	UpdatedAt         pgtype.Timestamptz `json:"updated_at"`
+	CancelledReason   pgtype.Text        `json:"cancelled_reason"`
 }
 
 // item_count and total_minor come from the items actually written, not from the request.
@@ -68,6 +69,7 @@ func (q *Queries) FinalizeOrder(ctx context.Context, orderID string) (FinalizeOr
 		&i.TotalMinor,
 		&i.PlacedAt,
 		&i.UpdatedAt,
+		&i.CancelledReason,
 	)
 	return i, err
 }
@@ -75,7 +77,7 @@ func (q *Queries) FinalizeOrder(ctx context.Context, orderID string) (FinalizeOr
 const getOrder = `-- name: GetOrder :one
 SELECT o.id::text, o.reference, o.external_id, o.channel_code, o.status, o.payment_status,
        o.fulfillment_status, o.customer_name, o.customer_phone, o.currency, o.item_count,
-       o.total_minor, o.placed_at, o.updated_at,
+       o.total_minor, o.placed_at, o.updated_at, o.cancelled_reason,
        COALESCE(
            (SELECT jsonb_agg(jsonb_build_object(
                'variant_id', i.variant_id, 'reservation_id', i.reservation_id, 'sku', i.sku,
@@ -103,6 +105,7 @@ type GetOrderRow struct {
 	TotalMinor        int64              `json:"total_minor"`
 	PlacedAt          pgtype.Timestamptz `json:"placed_at"`
 	UpdatedAt         pgtype.Timestamptz `json:"updated_at"`
+	CancelledReason   pgtype.Text        `json:"cancelled_reason"`
 	Items             interface{}        `json:"items"`
 }
 
@@ -124,6 +127,7 @@ func (q *Queries) GetOrder(ctx context.Context, orderID string) (GetOrderRow, er
 		&i.TotalMinor,
 		&i.PlacedAt,
 		&i.UpdatedAt,
+		&i.CancelledReason,
 		&i.Items,
 	)
 	return i, err
@@ -304,10 +308,69 @@ func (q *Queries) ListOrderItemVariants(ctx context.Context, orderID string) ([]
 	return items, nil
 }
 
+const listOrderStatusHistory = `-- name: ListOrderStatusHistory :many
+SELECT id, order_id::text, from_status, to_status, reason, changed_at
+FROM order_status_history
+WHERE order_id = $1::text::uuid
+  AND (id, changed_at) < ($2::bigint, $3::timestamptz)
+ORDER BY changed_at DESC, id DESC
+LIMIT $4::integer
+`
+
+type ListOrderStatusHistoryParams struct {
+	OrderID         string             `json:"order_id"`
+	CursorID        int64              `json:"cursor_id"`
+	CursorChangedAt pgtype.Timestamptz `json:"cursor_changed_at"`
+	PageLimit       int32              `json:"page_limit"`
+}
+
+type ListOrderStatusHistoryRow struct {
+	ID         int64              `json:"id"`
+	OrderID    string             `json:"order_id"`
+	FromStatus string             `json:"from_status"`
+	ToStatus   string             `json:"to_status"`
+	Reason     pgtype.Text        `json:"reason"`
+	ChangedAt  pgtype.Timestamptz `json:"changed_at"`
+}
+
+// Keyset, never OFFSET: the history grows with every move, and a page that shifts under the
+// reader turns "what happened next" into a different question on each page.
+func (q *Queries) ListOrderStatusHistory(ctx context.Context, arg ListOrderStatusHistoryParams) ([]ListOrderStatusHistoryRow, error) {
+	rows, err := q.db.Query(ctx, listOrderStatusHistory,
+		arg.OrderID,
+		arg.CursorID,
+		arg.CursorChangedAt,
+		arg.PageLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListOrderStatusHistoryRow{}
+	for rows.Next() {
+		var i ListOrderStatusHistoryRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.OrderID,
+			&i.FromStatus,
+			&i.ToStatus,
+			&i.Reason,
+			&i.ChangedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listOrders = `-- name: ListOrders :many
 SELECT o.id::text, o.reference, o.external_id, o.channel_code, o.status, o.payment_status,
        o.fulfillment_status, o.customer_name, o.customer_phone, o.currency, o.item_count,
-       o.total_minor, o.placed_at, o.updated_at
+       o.total_minor, o.placed_at, o.updated_at, o.cancelled_reason
 FROM orders o
 WHERE (o.placed_at, o.id) < ($1::timestamptz, $2::text::uuid)
   AND ($3::text IS NULL OR o.status = $3::text)
@@ -339,6 +402,7 @@ type ListOrdersRow struct {
 	TotalMinor        int64              `json:"total_minor"`
 	PlacedAt          pgtype.Timestamptz `json:"placed_at"`
 	UpdatedAt         pgtype.Timestamptz `json:"updated_at"`
+	CancelledReason   pgtype.Text        `json:"cancelled_reason"`
 }
 
 // Keyset on the total order (placed_at, id). Rows sharing a placed_at are broken by id, so
@@ -373,6 +437,7 @@ func (q *Queries) ListOrders(ctx context.Context, arg ListOrdersParams) ([]ListO
 			&i.TotalMinor,
 			&i.PlacedAt,
 			&i.UpdatedAt,
+			&i.CancelledReason,
 		); err != nil {
 			return nil, err
 		}
@@ -382,6 +447,55 @@ func (q *Queries) ListOrders(ctx context.Context, arg ListOrdersParams) ([]ListO
 		return nil, err
 	}
 	return items, nil
+}
+
+const recordOrderStatusChange = `-- name: RecordOrderStatusChange :one
+INSERT INTO order_status_history (order_id, from_status, to_status, reason)
+VALUES ($1::text::uuid, $2::text,
+        $3::text, $4::text)
+RETURNING id, order_id::text, from_status, to_status, reason, changed_at
+`
+
+type RecordOrderStatusChangeParams struct {
+	OrderID    string      `json:"order_id"`
+	FromStatus string      `json:"from_status"`
+	ToStatus   string      `json:"to_status"`
+	Reason     pgtype.Text `json:"reason"`
+}
+
+type RecordOrderStatusChangeRow struct {
+	ID         int64              `json:"id"`
+	OrderID    string             `json:"order_id"`
+	FromStatus string             `json:"from_status"`
+	ToStatus   string             `json:"to_status"`
+	Reason     pgtype.Text        `json:"reason"`
+	ChangedAt  pgtype.Timestamptz `json:"changed_at"`
+}
+
+// The append-only half of the audit trail: what the order looked like before this move, what
+// it looks like now, and — for a cancellation — why.
+//
+// Written in the caller's transaction immediately after TransitionOrderStatus, so the history
+// and the status it describes commit together or neither does. A reason recorded outside the
+// transaction that changed the status could outlive a rollback and describe a move that never
+// happened.
+func (q *Queries) RecordOrderStatusChange(ctx context.Context, arg RecordOrderStatusChangeParams) (RecordOrderStatusChangeRow, error) {
+	row := q.db.QueryRow(ctx, recordOrderStatusChange,
+		arg.OrderID,
+		arg.FromStatus,
+		arg.ToStatus,
+		arg.Reason,
+	)
+	var i RecordOrderStatusChangeRow
+	err := row.Scan(
+		&i.ID,
+		&i.OrderID,
+		&i.FromStatus,
+		&i.ToStatus,
+		&i.Reason,
+		&i.ChangedAt,
+	)
+	return i, err
 }
 
 const returnCancelledOrderStock = `-- name: ReturnCancelledOrderStock :many
@@ -450,14 +564,17 @@ func (q *Queries) ReturnCancelledOrderStock(ctx context.Context, orderID string)
 
 const transitionOrderStatus = `-- name: TransitionOrderStatus :one
 WITH allowed AS (
-    SELECT $2::text AS from_status, $3::text AS to_status,
-           $4::text AS to_fulfillment
+    SELECT $3::text AS from_status, $4::text AS to_status,
+           $5::text AS to_fulfillment
 )
 UPDATE orders o
 SET status = allowed.to_status, fulfillment_status = allowed.to_fulfillment,
+    cancelled_reason = CASE WHEN allowed.to_status = 'cancelled'
+                            THEN $1::text
+                            ELSE NULL END,
     updated_at = clock_timestamp()
 FROM allowed
-WHERE o.id = $1::text::uuid AND o.status = allowed.from_status
+WHERE o.id = $2::text::uuid AND o.status = allowed.from_status
   AND (allowed.from_status, allowed.to_status) IN (
         ('placed','confirmed'), ('confirmed','packed'), ('packed','shipped'),
         ('shipped','delivered'), ('placed','cancelled'), ('confirmed','cancelled'),
@@ -465,14 +582,15 @@ WHERE o.id = $1::text::uuid AND o.status = allowed.from_status
       )
 RETURNING o.id::text, o.reference, o.external_id, o.channel_code, o.status, o.payment_status,
     o.fulfillment_status, o.customer_name, o.customer_phone, o.currency, o.item_count,
-    o.total_minor, o.placed_at, o.updated_at
+    o.total_minor, o.placed_at, o.updated_at, o.cancelled_reason
 `
 
 type TransitionOrderStatusParams struct {
-	OrderID       string `json:"order_id"`
-	FromStatus    string `json:"from_status"`
-	ToStatus      string `json:"to_status"`
-	ToFulfillment string `json:"to_fulfillment"`
+	CancelReason  pgtype.Text `json:"cancel_reason"`
+	OrderID       string      `json:"order_id"`
+	FromStatus    string      `json:"from_status"`
+	ToStatus      string      `json:"to_status"`
+	ToFulfillment string      `json:"to_fulfillment"`
 }
 
 type TransitionOrderStatusRow struct {
@@ -490,6 +608,7 @@ type TransitionOrderStatusRow struct {
 	TotalMinor        int64              `json:"total_minor"`
 	PlacedAt          pgtype.Timestamptz `json:"placed_at"`
 	UpdatedAt         pgtype.Timestamptz `json:"updated_at"`
+	CancelledReason   pgtype.Text        `json:"cancelled_reason"`
 }
 
 // The whole transition guard lives in the WHERE clause so the decision and the write are
@@ -506,8 +625,16 @@ type TransitionOrderStatusRow struct {
 // parcel as not yet picked. Cancel sets it to 'returned' because the units come back.
 // payment_status is untouched: this API has no payment provider and must not imply it does.
 // updated_at is the transaction clock, never the request's.
+//
+// cancelled_reason is set in the SAME UPDATE as the status, not by a second statement after
+// it. Two statements would leave a window where the order reads as cancelled with no reason —
+// and orders_cancelled_reason_matches_status rejects exactly that state, so the window would
+// either be caught by the constraint as a spurious error or need the constraint dropped, and
+// both outcomes are worse than one statement. A fulfilment step writes NULL here, which is
+// what makes the reason disappear with the cancellation rather than linger on a shipped order.
 func (q *Queries) TransitionOrderStatus(ctx context.Context, arg TransitionOrderStatusParams) (TransitionOrderStatusRow, error) {
 	row := q.db.QueryRow(ctx, transitionOrderStatus,
+		arg.CancelReason,
 		arg.OrderID,
 		arg.FromStatus,
 		arg.ToStatus,
@@ -529,6 +656,7 @@ func (q *Queries) TransitionOrderStatus(ctx context.Context, arg TransitionOrder
 		&i.TotalMinor,
 		&i.PlacedAt,
 		&i.UpdatedAt,
+		&i.CancelledReason,
 	)
 	return i, err
 }

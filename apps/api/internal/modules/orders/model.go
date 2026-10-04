@@ -75,6 +75,22 @@ type Order struct {
 	PlacedAt          time.Time `json:"placed_at"`
 	UpdatedAt         time.Time `json:"updated_at"`
 	Items             []Item    `json:"items,omitempty"`
+	// CancelledReason is the text a person supplied when cancelling. It is present only on a
+	// cancelled order, and orders_cancelled_reason_matches_status enforces that both ways in
+	// the database rather than trusting a writer here.
+	//
+	// It is exposed because a cancellation is the one transition that has to be explicable
+	// afterwards: the units go back on the shelf, and "why" is a question an operator will ask.
+	CancelledReason *string `json:"cancelled_reason,omitempty"`
+}
+
+// StatusChange is one entry in an order's transition history.
+type StatusChange struct {
+	FromStatus string `json:"from_status"`
+	ToStatus   string `json:"to_status"`
+	// Reason is set only for a cancellation, matching the order column above.
+	Reason    *string   `json:"reason,omitempty"`
+	ChangedAt time.Time `json:"changed_at"`
 }
 
 func (r CreateRequest) normalized() (CreateRequest, error) {
@@ -176,8 +192,13 @@ type TransitionRequest struct {
 	Status string `json:"status"`
 	// Reason is required for a cancellation and ignored for a fulfilment step. Cancelling
 	// puts stock back on the shelf, so it is the one transition a person has to be able to
-	// explain afterwards. It rides in the idempotency fingerprint and in inventory_commands
-	// alongside the order, which is where the audit trail already lives.
+	// explain afterwards.
+	//
+	// It is stored, not merely fingerprinted. It lands in two places: orders.cancelled_reason,
+	// which is what reading the order back gives you, and order_status_history, which keeps
+	// the text after the order has moved on. The idempotency fingerprint carries it too, but
+	// only as a digest — that proves a replay repeated the same request, and says nothing
+	// about what the reason said. See db/migrations/00008.
 	Reason string `json:"reason,omitempty"`
 }
 

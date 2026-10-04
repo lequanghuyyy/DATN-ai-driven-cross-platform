@@ -326,6 +326,7 @@ func (s *Service) Transition(ctx context.Context, orderID, key string, input Tra
 		FromStatus:    current,
 		ToStatus:      input.Status,
 		ToFulfillment: fulfillment,
+		CancelReason:  nullableText(input.Reason),
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		// Another writer moved the status between the read above and this UPDATE. Its
@@ -333,6 +334,19 @@ func (s *Service) Transition(ctx context.Context, orderID, key string, input Tra
 		return Order{}, ErrStateConflict
 	}
 	if err != nil {
+		return Order{}, err
+	}
+
+	// The append-only history, written in this transaction rather than after the commit.
+	// A reason recorded outside the transaction that changed the status could outlive a
+	// rollback and describe a move that never happened — an audit trail that lies about the
+	// one thing it exists to record.
+	if _, err := q.RecordOrderStatusChange(ctx, dbgen.RecordOrderStatusChangeParams{
+		OrderID:    strings.ToLower(orderID),
+		FromStatus: current,
+		ToStatus:   input.Status,
+		Reason:     nullableText(input.Reason),
+	}); err != nil {
 		return Order{}, err
 	}
 
@@ -472,6 +486,11 @@ func (s *Service) List(ctx context.Context, page ListParams) (OrderList, error) 
 
 // nullableText maps "" to SQL NULL. An empty customer name is not the same fact as a
 // customer name that happens to be blank, and "unknown" should not read back as "".
+//
+// The same rule is mandatory rather than cosmetic for a cancellation reason:
+// orders_cancelled_reason_matches_status reads NULL as "this order is not cancelled", so a
+// fulfilment step that stored "" instead would fail the constraint, and one that stored a
+// blank as if it were a reason would put text on the record that no person ever typed.
 func nullableText(value string) pgtype.Text {
 	return pgtype.Text{String: value, Valid: value != ""}
 }
@@ -499,6 +518,10 @@ func toOrder(row dbgen.FinalizeOrderRow, items []Item) Order {
 	if row.CustomerPhone.Valid {
 		v := row.CustomerPhone.String
 		o.CustomerPhone = &v
+	}
+	if row.CancelledReason.Valid {
+		v := row.CancelledReason.String
+		o.CancelledReason = &v
 	}
 	if row.PlacedAt.Valid {
 		o.PlacedAt = row.PlacedAt.Time.UTC()
@@ -536,6 +559,10 @@ func toListOrder(row dbgen.ListOrdersRow) Order {
 		v := row.CustomerPhone.String
 		o.CustomerPhone = &v
 	}
+	if row.CancelledReason.Valid {
+		v := row.CancelledReason.String
+		o.CancelledReason = &v
+	}
 	if row.PlacedAt.Valid {
 		o.PlacedAt = row.PlacedAt.Time.UTC()
 	}
@@ -552,6 +579,7 @@ func decodeOrderRow(row dbgen.GetOrderRow) (Order, error) {
 		FulfillmentStatus: row.FulfillmentStatus, CustomerName: row.CustomerName,
 		CustomerPhone: row.CustomerPhone, Currency: row.Currency, ItemCount: row.ItemCount,
 		TotalMinor: row.TotalMinor, PlacedAt: row.PlacedAt, UpdatedAt: row.UpdatedAt,
+		CancelledReason: row.CancelledReason,
 	}, nil)
 	if !validUUID(o.ID) {
 		return o, inventory.ErrInconsistent
