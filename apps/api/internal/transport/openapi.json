@@ -842,6 +842,171 @@
         }
       }
     },
+    "/api/v1/reservations": {
+      "get": {
+        "operationId": "listReservations",
+        "summary": "Page through the hold ledger, newest first",
+        "description": "The audit surface for reservations, which is otherwise unobservable: the only other evidence a hold existed is the aggregate `reserved` figure on /api/v1/inventory. Together with /health/ready this makes a sweeper auditable — readiness says whether the worker is alive, and this says what it actually released. Keyset pagination on (created_at DESC, id DESC); next_cursor is omitted on the last page. An unknown status is a 400 rather than a filter that silently matches nothing, because a typo'd status returning an empty page reads as 'no holds are stuck'.",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 25
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "description": "Opaque next_cursor from a previous page. Never construct one.",
+            "schema": {
+              "type": "string",
+              "maxLength": 512
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "description": "Repeatable and comma-separated, so 'what is stuck' is one query rather than four. ?status=ACTIVE&status=EXPIRED and ?status=ACTIVE,EXPIRED mean the same thing.",
+            "style": "form",
+            "explode": true,
+            "schema": {
+              "type": "array",
+              "maxItems": 5,
+              "items": {
+                "type": "string",
+                "enum": [
+                  "ACTIVE",
+                  "CONFIRMED",
+                  "RELEASED",
+                  "EXPIRED",
+                  "CANCELLED"
+                ]
+              }
+            }
+          },
+          {
+            "name": "variant_id",
+            "in": "query",
+            "required": false,
+            "description": "Only holds against this variant. Must be a UUID; anything else is a 400.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "order_id",
+            "in": "query",
+            "required": false,
+            "description": "Only holds correlated with this order id. Matches order_id, which for order-created holds IS the order id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One page of holds",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReservationList"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "VALIDATION_ERROR",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "INVENTORY_UNAVAILABLE or INVENTORY_INCONSISTENT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/reservations/{reservationId}": {
+      "get": {
+        "operationId": "getReservation",
+        "summary": "Read one hold",
+        "description": "The single-hold audit read. Deliberately outside the idempotency machinery: that machinery exists so a retried WRITE cannot apply twice, and there is no such hazard in reading a row. is_due describes the clock, not the sweeper — a row stays ACTIVE until the sweeper or a lazy expiry writes it.",
+        "parameters": [
+          {
+            "name": "reservationId",
+            "in": "path",
+            "required": true,
+            "description": "Reservation UUID. Upper and lower case both accepted.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One hold",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReservationView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "VALIDATION_ERROR",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "RESERVATION_NOT_FOUND",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "INVENTORY_UNAVAILABLE or INVENTORY_INCONSISTENT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/orders": {
       "post": {
         "operationId": "createOrder",
@@ -1370,6 +1535,10 @@
           "inventory_write_available": {
             "type": "boolean",
             "description": "Whether development/test write routes are registered"
+          },
+          "reservation_audit_available": {
+            "type": "boolean",
+            "description": "Whether the reservation audit read routes are registered. Unlike inventory_write_available this stays true at APP_ENV=production: reading the hold ledger exposes nothing the inventory read route does not, and withholding it would remove the only way to find a stuck hold in the environment where the write routes are already withheld."
           },
           "catalog_available": {
             "type": "boolean",
@@ -2045,6 +2214,111 @@
             "type": "string",
             "format": "date-time",
             "nullable": true
+          }
+        }
+      },
+      "ReservationView": {
+        "type": "object",
+        "description": "A Reservation plus the facts an auditor cannot derive from it without a second query. The audit routes return this shape; the write routes return a plain Reservation, because a replay must reproduce the original bytes exactly and is_due/is_held are only true at the instant the row was read.",
+        "required": [
+          "id",
+          "variant_id",
+          "order_id",
+          "quantity",
+          "status",
+          "created_at",
+          "expires_at",
+          "updated_at",
+          "confirmed_at",
+          "sku",
+          "is_due",
+          "is_held",
+          "has_order"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "variant_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "order_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "A correlation UUID. For holds created by POST /api/v1/orders it is that order's id; for holds created by POST /api/v1/inventory/reserve it identifies nothing and has no row behind it. has_order is the honest answer to which."
+          },
+          "quantity": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "ACTIVE",
+              "CONFIRMED",
+              "RELEASED",
+              "EXPIRED",
+              "CANCELLED"
+            ]
+          },
+          "sku": {
+            "type": "string",
+            "description": "So the ledger can be read without a lookup per row."
+          },
+          "is_due": {
+            "type": "boolean",
+            "description": "True for an ACTIVE hold whose deadline has passed. This is a statement about the clock, NOT about the sweeper having run: the row stays ACTIVE until the sweeper or a lazy expiry writes it. These flags are true only as of the response and go stale — a client that treats is_due as 'already released' will double-sell the units."
+          },
+          "is_held": {
+            "type": "boolean",
+            "description": "True only while an ACTIVE hold is still within its deadline. Exactly one of is_due/is_held is true while a hold is ACTIVE; both are false for every other status."
+          },
+          "has_order": {
+            "type": "boolean",
+            "description": "True if an orders row with this id existed when the response was built. False for a hold made through the standalone reserve route. Not a referential guarantee in either direction."
+          },
+          "order_reference": {
+            "type": "string",
+            "nullable": true,
+            "description": "Present only when has_order is true."
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "confirmed_at": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          }
+        }
+      },
+      "ReservationList": {
+        "type": "object",
+        "required": [
+          "reservations"
+        ],
+        "properties": {
+          "reservations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReservationView"
+            }
+          },
+          "next_cursor": {
+            "type": "string",
+            "description": "Opaque. Omitted entirely when the page was not full; never construct one."
           }
         }
       }

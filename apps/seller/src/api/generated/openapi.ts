@@ -253,6 +253,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/reservations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Page through the hold ledger, newest first
+         * @description The audit surface for reservations, which is otherwise unobservable: the only other evidence a hold existed is the aggregate `reserved` figure on /api/v1/inventory. Together with /health/ready this makes a sweeper auditable — readiness says whether the worker is alive, and this says what it actually released. Keyset pagination on (created_at DESC, id DESC); next_cursor is omitted on the last page. An unknown status is a 400 rather than a filter that silently matches nothing, because a typo'd status returning an empty page reads as 'no holds are stuck'.
+         */
+        get: operations["listReservations"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/reservations/{reservationId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read one hold
+         * @description The single-hold audit read. Deliberately outside the idempotency machinery: that machinery exists so a retried WRITE cannot apply twice, and there is no such hazard in reading a row. is_due describes the clock, not the sweeper — a row stays ACTIVE until the sweeper or a lazy expiry writes it.
+         */
+        get: operations["getReservation"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/orders": {
         parameters: {
             query?: never;
@@ -331,6 +371,8 @@ export interface components {
             inventory_read_available?: boolean;
             /** @description Whether development/test write routes are registered */
             inventory_write_available?: boolean;
+            /** @description Whether the reservation audit read routes are registered. Unlike inventory_write_available this stays true at APP_ENV=production: reading the hold ledger exposes nothing the inventory read route does not, and withholding it would remove the only way to find a stuck hold in the environment where the write routes are already withheld. */
+            reservation_audit_available?: boolean;
             /** @description Whether the product catalogue routes are registered */
             catalog_available?: boolean;
             /** @description Whether the order routes are registered */
@@ -560,6 +602,44 @@ export interface components {
             updated_at: string;
             /** Format: date-time */
             confirmed_at: string | null;
+        };
+        /** @description A Reservation plus the facts an auditor cannot derive from it without a second query. The audit routes return this shape; the write routes return a plain Reservation, because a replay must reproduce the original bytes exactly and is_due/is_held are only true at the instant the row was read. */
+        ReservationView: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            variant_id: string;
+            /**
+             * Format: uuid
+             * @description A correlation UUID. For holds created by POST /api/v1/orders it is that order's id; for holds created by POST /api/v1/inventory/reserve it identifies nothing and has no row behind it. has_order is the honest answer to which.
+             */
+            order_id: string;
+            quantity: number;
+            /** @enum {string} */
+            status: "ACTIVE" | "CONFIRMED" | "RELEASED" | "EXPIRED" | "CANCELLED";
+            /** @description So the ledger can be read without a lookup per row. */
+            sku: string;
+            /** @description True for an ACTIVE hold whose deadline has passed. This is a statement about the clock, NOT about the sweeper having run: the row stays ACTIVE until the sweeper or a lazy expiry writes it. These flags are true only as of the response and go stale — a client that treats is_due as 'already released' will double-sell the units. */
+            is_due: boolean;
+            /** @description True only while an ACTIVE hold is still within its deadline. Exactly one of is_due/is_held is true while a hold is ACTIVE; both are false for every other status. */
+            is_held: boolean;
+            /** @description True if an orders row with this id existed when the response was built. False for a hold made through the standalone reserve route. Not a referential guarantee in either direction. */
+            has_order: boolean;
+            /** @description Present only when has_order is true. */
+            order_reference?: string | null;
+            /** Format: date-time */
+            expires_at: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+            /** Format: date-time */
+            confirmed_at: string | null;
+        };
+        ReservationList: {
+            reservations: components["schemas"]["ReservationView"][];
+            /** @description Opaque. Omitted entirely when the page was not full; never construct one. */
+            next_cursor?: string;
         };
     };
     responses: {
@@ -1148,6 +1228,104 @@ export interface operations {
                 };
             };
             /** @description PRODUCTS_UNAVAILABLE or PRODUCTS_INCONSISTENT */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    listReservations: {
+        parameters: {
+            query?: {
+                limit?: number;
+                /** @description Opaque next_cursor from a previous page. Never construct one. */
+                cursor?: string;
+                /** @description Repeatable and comma-separated, so 'what is stuck' is one query rather than four. ?status=ACTIVE&status=EXPIRED and ?status=ACTIVE,EXPIRED mean the same thing. */
+                status?: ("ACTIVE" | "CONFIRMED" | "RELEASED" | "EXPIRED" | "CANCELLED")[];
+                /** @description Only holds against this variant. Must be a UUID; anything else is a 400. */
+                variant_id?: string;
+                /** @description Only holds correlated with this order id. Matches order_id, which for order-created holds IS the order id. */
+                order_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of holds */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReservationList"];
+                };
+            };
+            /** @description VALIDATION_ERROR */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description INVENTORY_UNAVAILABLE or INVENTORY_INCONSISTENT */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    getReservation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Reservation UUID. Upper and lower case both accepted. */
+                reservationId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One hold */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReservationView"];
+                };
+            };
+            /** @description VALIDATION_ERROR */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description RESERVATION_NOT_FOUND */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description INVENTORY_UNAVAILABLE or INVENTORY_INCONSISTENT */
             503: {
                 headers: {
                     [name: string]: unknown;

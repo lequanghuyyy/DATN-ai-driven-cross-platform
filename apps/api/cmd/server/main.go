@@ -60,6 +60,12 @@ func run(logger *slog.Logger) error {
 	deps := transport.Dependencies{Inventory: inventory.NewRepository(pool)}
 	deps.InventoryList = inventory.NewRepository(pool)
 	deps.Products = products.NewRepository(pool)
+	// Wired OUTSIDE the production gate below, and deliberately so. The reservation audit
+	// surface is a read: it exposes no more than GET /api/v1/inventory already does, and it is
+	// the only way to answer "which hold is stuck" once the write routes are withheld. Gating
+	// it behind the same check would remove the ledger precisely when an operator most needs
+	// to read it.
+	deps.ReservationReads = reservations.NewService(pool)
 	// Write routes remain development/test-only until authentication is implemented.
 	// Order creation and stock adjustments are wider than a single hold — they move
 	// on_hand with no reservation to trace back to — so they share the same gate.

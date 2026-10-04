@@ -130,6 +130,71 @@ func (q *Queries) GetInventoryCommand(ctx context.Context, arg GetInventoryComma
 	return i, err
 }
 
+const getReservation = `-- name: GetReservation :one
+SELECT r.id::text AS id, r.variant_id::text, v.sku, r.order_id::text, r.quantity, r.status,
+       r.created_at, r.expires_at, r.updated_at, r.confirmed_at,
+       (r.status = 'ACTIVE' AND r.expires_at <= clock_timestamp())::boolean AS is_due,
+       (r.status = 'ACTIVE' AND r.expires_at > clock_timestamp())::boolean AS is_held,
+       (o.id IS NOT NULL)::boolean AS has_order,
+       o.reference AS order_reference
+FROM reservations r
+JOIN product_variants v ON v.id = r.variant_id
+LEFT JOIN orders o ON o.id = r.order_id
+WHERE r.id = $1::text::uuid
+`
+
+type GetReservationRow struct {
+	ID             string             `json:"id"`
+	RVariantID     string             `json:"r_variant_id"`
+	SKU            string             `json:"sku"`
+	ROrderID       string             `json:"r_order_id"`
+	Quantity       int32              `json:"quantity"`
+	Status         string             `json:"status"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+	ExpiresAt      pgtype.Timestamptz `json:"expires_at"`
+	UpdatedAt      pgtype.Timestamptz `json:"updated_at"`
+	ConfirmedAt    pgtype.Timestamptz `json:"confirmed_at"`
+	IsDue          bool               `json:"is_due"`
+	IsHeld         bool               `json:"is_held"`
+	HasOrder       bool               `json:"has_order"`
+	OrderReference pgtype.Text        `json:"order_reference"`
+}
+
+// The audit read: one hold, with everything a reader would otherwise need a second and third
+// query for.
+//
+// The derived flags are statements about the CLOCK, not about what has been done to the row.
+// is_due is true for an ACTIVE hold whose deadline has passed even though the row still says
+// ACTIVE, because nothing writes EXPIRED until the sweeper or a lazy expiry runs. Collapsing
+// the two would tell a client that stock has been released while the balance row still counts
+// the hold — the ledger would be wrong in the direction that loses units.
+//
+// The orders join is a LEFT JOIN on purpose. reservations.order_id is a correlation UUID with
+// no referential guarantee (decision D1): a hold made through POST /api/v1/inventory/reserve
+// names an order this API never created, and an inner join would silently drop every one of
+// them from the audit page — which is most of them.
+func (q *Queries) GetReservation(ctx context.Context, reservationID string) (GetReservationRow, error) {
+	row := q.db.QueryRow(ctx, getReservation, reservationID)
+	var i GetReservationRow
+	err := row.Scan(
+		&i.ID,
+		&i.RVariantID,
+		&i.SKU,
+		&i.ROrderID,
+		&i.Quantity,
+		&i.Status,
+		&i.CreatedAt,
+		&i.ExpiresAt,
+		&i.UpdatedAt,
+		&i.ConfirmedAt,
+		&i.IsDue,
+		&i.IsHeld,
+		&i.HasOrder,
+		&i.OrderReference,
+	)
+	return i, err
+}
+
 const increaseReserved = `-- name: IncreaseReserved :execrows
 UPDATE inventory_balances SET reserved = reserved + $1::integer,
     version = version + 1, updated_at = clock_timestamp()
@@ -175,6 +240,97 @@ func (q *Queries) InsertReservation(ctx context.Context, arg InsertReservationPa
 	var column_1 []byte
 	err := row.Scan(&column_1)
 	return column_1, err
+}
+
+const listReservations = `-- name: ListReservations :many
+SELECT r.id::text AS id, r.variant_id::text, v.sku, r.order_id::text, r.quantity, r.status,
+       r.created_at, r.expires_at, r.updated_at, r.confirmed_at,
+       (r.status = 'ACTIVE' AND r.expires_at <= clock_timestamp())::boolean AS is_due,
+       (r.status = 'ACTIVE' AND r.expires_at > clock_timestamp())::boolean AS is_held,
+       (o.id IS NOT NULL)::boolean AS has_order,
+       o.reference AS order_reference
+FROM reservations r
+JOIN product_variants v ON v.id = r.variant_id
+LEFT JOIN orders o ON o.id = r.order_id
+WHERE (r.created_at, r.id) < ($1::timestamptz, $2::text::uuid)
+  AND ($3::text[] IS NULL OR r.status = ANY($3::text[]))
+  AND ($4::text::uuid IS NULL OR r.variant_id = $4::text::uuid)
+  AND ($5::text::uuid IS NULL OR r.order_id = $5::text::uuid)
+ORDER BY r.created_at DESC, r.id DESC
+LIMIT $6::integer
+`
+
+type ListReservationsParams struct {
+	CursorCreatedAt pgtype.Timestamptz `json:"cursor_created_at"`
+	CursorID        string             `json:"cursor_id"`
+	StatusFilter    []string           `json:"status_filter"`
+	VariantFilter   pgtype.Text        `json:"variant_filter"`
+	OrderFilter     pgtype.Text        `json:"order_filter"`
+	PageLimit       int32              `json:"page_limit"`
+}
+
+type ListReservationsRow struct {
+	ID             string             `json:"id"`
+	RVariantID     string             `json:"r_variant_id"`
+	SKU            string             `json:"sku"`
+	ROrderID       string             `json:"r_order_id"`
+	Quantity       int32              `json:"quantity"`
+	Status         string             `json:"status"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+	ExpiresAt      pgtype.Timestamptz `json:"expires_at"`
+	UpdatedAt      pgtype.Timestamptz `json:"updated_at"`
+	ConfirmedAt    pgtype.Timestamptz `json:"confirmed_at"`
+	IsDue          bool               `json:"is_due"`
+	IsHeld         bool               `json:"is_held"`
+	HasOrder       bool               `json:"has_order"`
+	OrderReference pgtype.Text        `json:"order_reference"`
+}
+
+// The audit walk, newest first. Keyset on (created_at DESC, id DESC), never OFFSET: the
+// sweeper rewrites status and updated_at while a walk is in progress, and an OFFSET walk
+// counts the rows it skips past — so a hold would repeat or vanish depending on how many
+// rows the sweeper touched mid-walk. Neither derived flag depends on the filter, so the
+// cursor remains valid across any of them.
+func (q *Queries) ListReservations(ctx context.Context, arg ListReservationsParams) ([]ListReservationsRow, error) {
+	rows, err := q.db.Query(ctx, listReservations,
+		arg.CursorCreatedAt,
+		arg.CursorID,
+		arg.StatusFilter,
+		arg.VariantFilter,
+		arg.OrderFilter,
+		arg.PageLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListReservationsRow{}
+	for rows.Next() {
+		var i ListReservationsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.RVariantID,
+			&i.SKU,
+			&i.ROrderID,
+			&i.Quantity,
+			&i.Status,
+			&i.CreatedAt,
+			&i.ExpiresAt,
+			&i.UpdatedAt,
+			&i.ConfirmedAt,
+			&i.IsDue,
+			&i.IsHeld,
+			&i.HasOrder,
+			&i.OrderReference,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const lockReservation = `-- name: LockReservation :one

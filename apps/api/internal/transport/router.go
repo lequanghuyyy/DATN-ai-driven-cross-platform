@@ -60,8 +60,15 @@ type Dependencies struct {
 	InventoryList inventory.Lister
 	Adjust        inventory.Adjuster
 	Reservations  reservations.Commands
-	Products      products.Reader
-	Orders        orders.Commands
+	// ReservationReads is a SEPARATE field from Reservations on purpose. In a real
+	// deployment the write routes are withheld at APP_ENV=production because nothing
+	// authenticates the caller, and an audit surface that disappeared with them would be
+	// useless exactly when it matters most: the stock is held, nothing can sell it, and the
+	// only way to see which hold is stuck would be psql. Reading the ledger takes nothing
+	// away that the writes did not already require.
+	ReservationReads reservations.Reader
+	Products         products.Reader
+	Orders           orders.Commands
 }
 
 func New(h health.Handler, origins []string, logger *slog.Logger, dependency *Dependencies) http.Handler {
@@ -89,6 +96,16 @@ func New(h health.Handler, origins []string, logger *slog.Logger, dependency *De
 		r.Post("/api/v1/inventory/cancel", handler.Cancel)
 		r.Post("/api/v1/inventory/expire", handler.Expire)
 	}
+	// The audit routes live OUTSIDE the write block above, gated only on their own reader.
+	// They sit at /api/v1/reservations rather than /api/v1/inventory/reservations on purpose:
+	// /api/v1/inventory/{sku} is a wildcard, and a hold is identified by its own id while a
+	// balance is identified by SKU, so nesting the ledger under inventory would make the two
+	// routes differ only by a parameter that means a different thing in each.
+	if deps.ReservationReads != nil {
+		reader := reservations.ReadHandler{Reader: deps.ReservationReads, Timeout: h.Timeout}
+		r.Get("/api/v1/reservations", reader.List)
+		r.Get("/api/v1/reservations/{reservationId}", reader.Read)
+	}
 	if deps.Adjust != nil {
 		r.Post("/api/v1/inventory/adjust", inventory.AdjustHandler{Service: deps.Adjust, Timeout: h.Timeout}.Adjust)
 	}
@@ -113,7 +130,7 @@ func New(h health.Handler, origins []string, logger *slog.Logger, dependency *De
 		// inventory_ready stays false and stage stays "foundation": sync/oversell are not
 		// implemented, and router_test.go asserts this exact shape. The new flags below
 		// report what is genuinely wired rather than claiming a milestone.
-		respond(w, 200, map[string]any{"service": "datt-api", "version": h.Version, "stage": "foundation", "inventory_ready": false, "inventory_read_available": deps.Inventory != nil, "inventory_write_available": deps.Reservations != nil, "marketplace_connected": false, "ai_ready": false, "catalog_available": deps.Products != nil, "orders_available": deps.Orders != nil, "adjustment_available": deps.Adjust != nil})
+		respond(w, 200, map[string]any{"service": "datt-api", "version": h.Version, "stage": "foundation", "inventory_ready": false, "inventory_read_available": deps.Inventory != nil, "inventory_write_available": deps.Reservations != nil, "reservation_audit_available": deps.ReservationReads != nil, "marketplace_connected": false, "ai_ready": false, "catalog_available": deps.Products != nil, "orders_available": deps.Orders != nil, "adjustment_available": deps.Adjust != nil})
 	})
 	r.Get("/api/v1/openapi.json", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")

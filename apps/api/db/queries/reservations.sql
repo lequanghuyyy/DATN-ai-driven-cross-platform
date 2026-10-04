@@ -21,6 +21,53 @@ FOR SHARE OF v, p;
 SELECT on_hand, reserved, safety_buffer, version FROM inventory_balances
 WHERE variant_id = sqlc.arg(variant_id)::text::uuid FOR UPDATE;
 
+-- The audit read: one hold, with everything a reader would otherwise need a second and third
+-- query for.
+--
+-- The derived flags are statements about the CLOCK, not about what has been done to the row.
+-- is_due is true for an ACTIVE hold whose deadline has passed even though the row still says
+-- ACTIVE, because nothing writes EXPIRED until the sweeper or a lazy expiry runs. Collapsing
+-- the two would tell a client that stock has been released while the balance row still counts
+-- the hold — the ledger would be wrong in the direction that loses units.
+--
+-- The orders join is a LEFT JOIN on purpose. reservations.order_id is a correlation UUID with
+-- no referential guarantee (decision D1): a hold made through POST /api/v1/inventory/reserve
+-- names an order this API never created, and an inner join would silently drop every one of
+-- them from the audit page — which is most of them.
+-- name: GetReservation :one
+SELECT r.id::text AS id, r.variant_id::text, v.sku, r.order_id::text, r.quantity, r.status,
+       r.created_at, r.expires_at, r.updated_at, r.confirmed_at,
+       (r.status = 'ACTIVE' AND r.expires_at <= clock_timestamp())::boolean AS is_due,
+       (r.status = 'ACTIVE' AND r.expires_at > clock_timestamp())::boolean AS is_held,
+       (o.id IS NOT NULL)::boolean AS has_order,
+       o.reference AS order_reference
+FROM reservations r
+JOIN product_variants v ON v.id = r.variant_id
+LEFT JOIN orders o ON o.id = r.order_id
+WHERE r.id = sqlc.arg(reservation_id)::text::uuid;
+
+-- The audit walk, newest first. Keyset on (created_at DESC, id DESC), never OFFSET: the
+-- sweeper rewrites status and updated_at while a walk is in progress, and an OFFSET walk
+-- counts the rows it skips past — so a hold would repeat or vanish depending on how many
+-- rows the sweeper touched mid-walk. Neither derived flag depends on the filter, so the
+-- cursor remains valid across any of them.
+-- name: ListReservations :many
+SELECT r.id::text AS id, r.variant_id::text, v.sku, r.order_id::text, r.quantity, r.status,
+       r.created_at, r.expires_at, r.updated_at, r.confirmed_at,
+       (r.status = 'ACTIVE' AND r.expires_at <= clock_timestamp())::boolean AS is_due,
+       (r.status = 'ACTIVE' AND r.expires_at > clock_timestamp())::boolean AS is_held,
+       (o.id IS NOT NULL)::boolean AS has_order,
+       o.reference AS order_reference
+FROM reservations r
+JOIN product_variants v ON v.id = r.variant_id
+LEFT JOIN orders o ON o.id = r.order_id
+WHERE (r.created_at, r.id) < (sqlc.arg(cursor_created_at)::timestamptz, sqlc.arg(cursor_id)::text::uuid)
+  AND (sqlc.narg(status_filter)::text[] IS NULL OR r.status = ANY(sqlc.narg(status_filter)::text[]))
+  AND (sqlc.narg(variant_filter)::text::uuid IS NULL OR r.variant_id = sqlc.narg(variant_filter)::text::uuid)
+  AND (sqlc.narg(order_filter)::text::uuid IS NULL OR r.order_id = sqlc.narg(order_filter)::text::uuid)
+ORDER BY r.created_at DESC, r.id DESC
+LIMIT sqlc.arg(page_limit)::integer;
+
 -- name: ActiveReservedQuantity :one
 SELECT COALESCE(sum(quantity),0)::bigint FROM reservations
 WHERE variant_id = sqlc.arg(variant_id)::text::uuid AND status = 'ACTIVE';

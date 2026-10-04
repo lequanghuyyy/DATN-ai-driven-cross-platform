@@ -68,10 +68,13 @@ for (const path of ['/api/v1/inventory/release', '/api/v1/inventory/cancel', '/a
 for (const path of [
   '/api/v1/inventory', '/api/v1/inventory/adjust',
   '/api/v1/products', '/api/v1/products/{productId}',
+  '/api/v1/reservations', '/api/v1/reservations/{reservationId}',
   '/api/v1/orders', '/api/v1/orders/{orderId}',
 ]) assert.ok(live.paths[path], `${path} is missing from the runtime contract`);
 assert.ok(live.paths['/api/v1/inventory'].get);
 assert.ok(live.paths['/api/v1/products'].get);
+assert.ok(live.paths['/api/v1/reservations'].get);
+assert.ok(live.paths['/api/v1/reservations/{reservationId}'].get);
 assert.ok(live.paths['/api/v1/products/{productId}'].get);
 assert.ok(live.paths['/api/v1/orders'].post);
 assert.ok(live.paths['/api/v1/orders'].get);
@@ -118,7 +121,7 @@ for (const [path, operations] of Object.entries(live.paths)) {
       `${method.toUpperCase()} ${path} is served by the runtime but missing from seller-app.proposed.openapi.json`);
   }
 }
-assert.ok(promoted.length === 6, `expected 6 promoted operations, found ${promoted.length}: ${promoted.join(', ')}`);
+assert.ok(promoted.length === 8, `expected 8 promoted operations, found ${promoted.length}: ${promoted.join(', ')}`);
 // Money is integer minor units everywhere it crosses the contract, and the `_minor` suffix
 // is what makes that checkable rather than a matter of taste: a price typed as `number` or
 // `string` would let a generated client round a total in a float, which is the failure mode

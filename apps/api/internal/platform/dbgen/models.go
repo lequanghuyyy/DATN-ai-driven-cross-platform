@@ -41,6 +41,7 @@ type Order struct {
 	TotalMinor        int64              `json:"total_minor"`
 	PlacedAt          pgtype.Timestamptz `json:"placed_at"`
 	UpdatedAt         pgtype.Timestamptz `json:"updated_at"`
+	CancelledReason   pgtype.Text        `json:"cancelled_reason"`
 }
 
 type OrderItem struct {
@@ -54,6 +55,15 @@ type OrderItem struct {
 	UnitPriceMinor int64              `json:"unit_price_minor"`
 	LineTotalMinor pgtype.Int8        `json:"line_total_minor"`
 	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+}
+
+type OrderStatusHistory struct {
+	ID         int64              `json:"id"`
+	OrderID    pgtype.UUID        `json:"order_id"`
+	FromStatus string             `json:"from_status"`
+	ToStatus   string             `json:"to_status"`
+	Reason     pgtype.Text        `json:"reason"`
+	ChangedAt  pgtype.Timestamptz `json:"changed_at"`
 }
 
 type Product struct {
