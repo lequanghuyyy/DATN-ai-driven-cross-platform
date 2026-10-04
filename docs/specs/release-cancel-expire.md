@@ -52,6 +52,13 @@ Do cả hai đường đi khóa cùng thứ tự, không có nhánh “confirm x
 
 Endpoint `expire` là primitive transaction cho worker tương lai và để kiểm thử. **Mốc 28/09 chưa có background sweeper.** Hold ACTIVE đã quá hạn chỉ được giải phóng khi confirm/release/cancel/expire chạm vào nó cho tới khi worker được triển khai theo Plan.
 
+> **Cập nhật 04/10/2026 — worker đã có, đoạn trên là trạng thái tại mốc 28/09.** `apps/api/internal/modules/reservations/sweeper.go` chạy nền trong `cmd/server`, quét theo lô (`DueExpiredReservations`, `ORDER BY expires_at, id`) và giải phóng `reserved` qua `ReleaseExpiredQuantity` — cùng cây lệnh mà lazy expiry dùng, có chủ đích, để hai đường không trôi lệch nhau. Hai quyết định còn lại:
+>
+> - Không dùng `SKIP LOCKED`. Hai lần quét chạy đồng thời phải không chia nhỏ cùng một lô rồi mỗi lần chỉ hoàn một phần; lấy lô trong một câu lệnh và để khoá balance tuần tự hóa việc dịch chuyển kho làm cho lần quét đồng thời trở nên idempotent thay vì hoàn trùng.
+> - Lỗi sweeper làm `/health/ready` báo không sẵn sàng, vì một sweeper đang chạy mà không giải phóng gì vẫn hỏng âm thầm theo đúng kiểu lỗi repo này sinh ra để tránh.
+>
+> Sổ giữ chỗ đọc được bằng `GET /api/v1/reservations` (`internal/modules/reservations/reader.go`), nên sweeper không còn là thứ chỉ nhìn thấy qua log và con số `reserved` tổng hợp nữa.
+
 ## Bằng chứng
 
 - Integration tests: `apps/api/internal/modules/reservations/lifecycle_integration_test.go`.

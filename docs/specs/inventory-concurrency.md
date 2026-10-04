@@ -63,6 +63,8 @@ Playwright success đọc health/system thật và kiểm request ID/version; ch
 
 Phạm vi còn lại: release/cancel, sweeper expiry, nhiều SKU, order/ledger, auth, adapter và AI theo Plan; không tự đánh dấu chúng hoàn thành.
 
+> **Cập nhật 04/10/2026.** Release/cancel/expire, sweeper expiry, đơn nhiều SKU và ledger đọc được (`GET /api/v1/reservations`) đã triển khai — xem README. Phần còn lại: auth/RBAC, marketplace adapter, outbox/SSE, AI, và việc nối POS với `POST /api/v1/orders`. Bất biến khoá trong tài liệu này vẫn là ràng buộc: `SELECT … FOR UPDATE` trên `inventory_balances` trước mọi khoá khác, thứ tự do Go quyết định tăng dần theo `variant_id`.
+
 ## Tài liệu kỹ thuật đối chiếu
 
 - https://www.postgresql.org/docs/17/explicit-locking.html

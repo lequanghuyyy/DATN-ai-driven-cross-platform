@@ -30,6 +30,8 @@ Runtime OpenAPI tại `apps/api/internal/transport/openapi.json` chỉ công b�
 
 Endpoint inventory trả `InventorySnapshot` có `on_hand`, `reserved`, `safety_buffer`, `available_to_sell` và `version`. Đây là read milestone; reserve/confirm/release, order, channel và AI **chưa có handler runtime**. Hợp đồng reservation đề xuất phải luôn tách và gắn nhãn `PROPOSED / NOT DEPLOYED` cho đến khi handler, test và runtime OpenAPI cùng được bổ sung.
 
+> **Cập nhật 04/10/2026 — đoạn trên là trạng thái tại thời điểm viết tài liệu này.** Reserve/confirm/release/cancel/expire, `GET /api/v1/inventory`, products, orders và sổ giữ chỗ đã có handler runtime. Channel và AI vẫn chưa có, và `scripts/verify-contracts.mjs` vẫn từ chối quảng bá chúng. Quy tắc tách/gắn nhãn hợp đồng vẫn đúng nguyên vẹn: `docs/contracts/seller-app.proposed.openapi.json` đánh dấu `deployed-by-runtime` cho những operation đã có handler, test và runtime OpenAPI, và `proposed-not-deployed` cho phần còn lại.
+
 ### Quy ước UI/UX áp dụng
 
 Thiết kế kế thừa các nguyên tắc đã thể hiện trong shell hiện có và kiến trúc WebView:

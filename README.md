@@ -68,11 +68,14 @@ Reserve tăng `reserved`, giữ nguyên `on_hand`; confirm giảm cả hai và t
 | Query sqlc/pgx | Mã sinh đã commit, CI sinh lại phải không diff |
 | Seed 4 SKU, GET tồn kho | Dữ liệu thật, không reset số dư, không giả tồn bằng 0 khi lỗi |
 | Reserve/confirm/release/cancel/expire một SKU | API/service PostgreSQL; terminal state idempotent, TTL theo giờ DB, rollback và tranh chấp confirm ↔ expire |
+| Background expiry sweeper | Đã có. `internal/modules/reservations/sweeper.go` quét hold ACTIVE quá hạn theo lô, giải phóng `reserved` qua đúng `ReleaseExpiredQuantity` mà lazy expiry dùng, và báo lỗi ra `/health/ready` |
+| Đơn nhiều SKU (`POST /api/v1/orders`) và chuyển trạng thái đơn | Có; một transaction, khoá balance theo `variant_id` tăng dần, `line_total_minor` là generated column, tiền là integer minor units |
+| Đọc sổ giữ chỗ | `GET /api/v1/reservations` (keyset, mới nhất trước) và `GET /api/v1/reservations/{id}`; `is_due`/`is_held` phản ánh đồng hồ chứ không phản ánh việc sweeper đã chạy |
 | Tranh chấp cuối tồn | Test hai HTTP server/hai PID PostgreSQL, quan sát khóa thật, buffer và chèn lỗi giữa request cạnh tranh |
 | Replay tối thiểu | Same key/same input trả response gốc; khác input 409; single-shop scope |
 | React/Capacitor | Giữ frontend dùng chung và skeleton của Huy; kiểm native riêng |
 | Đăng ký sandbox | Hồ sơ chuẩn bị; vẫn theo Issue #2, chưa có bằng chứng quyền đã được cấp |
-| Background expiry worker, nhiều SKU, sổ biến động, đơn/POS | Chưa hoàn thành; explicit expire đã có nhưng worker quét nền thuộc mốc sau |
+| Background expiry worker, nhiều SKU, sổ biến động, đơn/POS | Đã có ở các dòng trên; POS vẫn chạy fixture, chưa bán qua `POST /api/v1/orders` |
 | Login/role, marketplace adapter, outbox/SSE/AI | Chưa triển khai |
 
 `inventory_ready=false` vẫn đúng: chưa nghiệm thu toàn bộ Core. `inventory_read_available` và `inventory_write_available` chỉ mô tả route được bật. Write routes bị tắt ở APP_ENV=production cho đến khi có auth. Health chỉ kiểm kết nối DB, không chứng minh toàn bộ bất biến hoặc đồng bộ đa kênh.
@@ -81,10 +84,16 @@ Reserve tăng `reserved`, giữ nguyên `on_hand`; confirm giảm cả hai và t
 
 - `GET /health/live`, `GET /health/ready`.
 - `GET /api/v1/system`, `GET /api/v1/openapi.json`.
-- `GET /api/v1/inventory/{sku}`.
+- `GET /api/v1/inventory/{sku}`, `GET /api/v1/inventory` (danh sách, keyset theo `(sku, id)`).
 - `POST /api/v1/inventory/reserve`, `sell`, `release`, `cancel`, `expire` (development/test, bắt buộc Idempotency-Key).
+- `POST /api/v1/inventory/adjust` (development/test; phát issue không bao giờ đẩy `on_hand` xuống dưới `reserved + safety_buffer`).
+- `GET /api/v1/products`, `GET /api/v1/products/{productId}`.
+- `GET /api/v1/reservations`, `GET /api/v1/reservations/{reservationId}`.
+- `POST /api/v1/orders`, `GET /api/v1/orders`, `GET /api/v1/orders/{orderId}`, `PATCH /api/v1/orders/{orderId}` (ghi là development/test).
 
-OpenAPI runtime mô tả các API vòng đời đã triển khai. Explicit expiry/lazy expiry không thay worker quét nền; worker vẫn là mốc sau. `inventory_ready=false` cho tới khi Core được nghiệm thu đầy đủ.
+Hai route đọc sổ giữ chỗ được bật **ngoài** cổng write: ở `APP_ENV=production` mọi write route bị tắt, và một bề mặt audit biến mất đúng lúc nó cần nhất — hàng đang bị giữ, không có gì bán được nó, và cách duy nhất xem hold nào kẹt là `psql`.
+
+OpenAPI runtime mô tả đúng các route đang phục vụ; `test(api): assert the runtime contract and the router describe the same routes` soát hai chiều giữa router và hợp đồng. `inventory_ready=false` cho tới khi Core được nghiệm thu đầy đủ.
 
 ## Cấu trúc source
 

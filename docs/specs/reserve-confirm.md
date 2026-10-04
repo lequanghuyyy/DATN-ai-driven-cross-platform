@@ -2,6 +2,8 @@
 
 Tài liệu implementation bổ sung cho `inventory-lifecycle.md` (đặc tả mục tiêu ngày 23/09). Các phần được triển khai trong bản này: reserve, confirm, replay hai thao tác và lazy expiry lúc confirm. Release/cancel và worker expiry chưa phát hành.
 
+> **Cập nhật 04/10/2026 — đoạn trên là trạng thái tại mốc 25/09.** Release/cancel/expire đã triển khai (xem `release-cancel-expire.md`) và background expiry sweeper đã có (`internal/modules/reservations/sweeper.go`). Hold quá hạn không còn chờ một request chạm vào mới được giải phóng.
+
 ## 1. Luồng transaction
 
 ```text
