@@ -1,0 +1,163 @@
+import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { Page } from '../../api/list';
+import { useApiPage, type FixtureLoader } from './useApiPage';
+
+afterEach(cleanup);
+
+function page<T>(items: T[], nextCursor: string | null = null): Page<T> {
+  return nextCursor === null ? { items, nextCursor: null } : { items, nextCursor };
+}
+
+const rows = (n: number, prefix: string) => Array.from({ length: n }, (_, index) => `${prefix}-${index}`);
+
+describe('useApiPage', () => {
+  it('reports live rows when the API answers', async () => {
+    const loader = vi.fn(async () => page(['a', 'b']));
+    const loadFixture = vi.fn<FixtureLoader<string>>(async () => ['fixture']);
+    const { result } = renderHook(() => useApiPage(loader, loadFixture, 'default'));
+
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(result.current.source).toBe('api');
+    expect(result.current.rows).toEqual(['a', 'b']);
+    expect(loadFixture).not.toHaveBeenCalled();
+  });
+
+  it('falls back to the fixture and says so', async () => {
+    // The fallback is the whole point: the screen keeps working when the API is down, and the
+    // reader can tell. A fallback that rendered live-looking numbers would be a lie.
+    const loader = vi.fn(async () => { throw new Error('offline'); });
+    const loadFixture = vi.fn<FixtureLoader<string>>(async () => ['fixture-1']);
+    const { result } = renderHook(() => useApiPage(loader, loadFixture, 'default'));
+
+    await waitFor(() => expect(result.current.source).toBe('fixture'));
+    expect(result.current.rows).toEqual(['fixture-1']);
+    expect(result.current.error).toBeInstanceOf(Error);
+    // The fallback succeeded, so there is nothing further to report — an error banner over
+    // working rows would claim a failure that did not happen.
+    expect(result.current.fixtureError).toBeNull();
+  });
+
+  it('reports both failures when the fixture also fails', async () => {
+    const loader = vi.fn(async () => { throw new Error('api down'); });
+    const loadFixture = vi.fn<FixtureLoader<string>>(async () => { throw new Error('fixture down'); });
+    const { result } = renderHook(() => useApiPage(loader, loadFixture, 'default'));
+
+    await waitFor(() => expect(result.current.fixtureError).toBeInstanceOf(Error));
+    expect(result.current.rows).toEqual([]);
+    expect(result.current.error).toBeInstanceOf(Error);
+  });
+
+  it('does not claim more pages on the fixture', async () => {
+    // Fixture lists are whole arrays with no cursor. Offering "load more" over them would
+    // append nothing and leave a button that lies.
+    const loader = vi.fn(async () => { throw new Error('offline'); });
+    const { result } = renderHook(() => useApiPage(loader, async () => ['x'], 'default'));
+
+    await waitFor(() => expect(result.current.source).toBe('fixture'));
+    expect(result.current.hasMore).toBe(false);
+  });
+
+  it('accumulates pages instead of replacing them', async () => {
+    const loader = vi.fn(async (cursor: string | null) => (cursor === null ? page(['a', 'b'], 'c1') : page(['c', 'd'], 'c2')));
+    // Declared OUTSIDE the callback on purpose: an inline loader is a fresh arrow on every
+    // render, and if it were a dependency the page would refetch in a loop forever. The fact
+    // that this suite passes at all is the regression guard for that.
+    const loadFixture = vi.fn<FixtureLoader<string>>(async () => []);
+    const { result } = renderHook(() => useApiPage(loader, loadFixture, 'default'));
+
+    await waitFor(() => expect(result.current.hasMore).toBe(true));
+    expect(result.current.rows).toEqual(['a', 'b']);
+
+    await act(async () => { result.current.loadMore(); });
+    // The bug this pins: an effect keyed on the cursor refetches page 1, so "load more" would
+    // leave the reader exactly where they started with page 1 on screen twice.
+    expect(result.current.rows).toEqual(['a', 'b', 'c', 'd']);
+    expect(loader).toHaveBeenNthCalledWith(2, 'c1', expect.any(AbortSignal));
+  });
+
+  it('does not refetch in a loop when the loaders are inline arrows', async () => {
+    // The realistic call site: `useApiPage((c, s) => listInventory(..., s), getRows, mode)`.
+    // Both arguments are new objects on every render, which is exactly what React compares.
+    const loader = vi.fn(async (): Promise<Page<string>> => page(['a']));
+    const { result } = renderHook(() => useApiPage(loader, () => Promise.resolve(['f']), 'default'));
+
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    await act(async () => { await Promise.resolve(); });
+    // One fetch per mount. A dependency array naming either loader would make this count
+    // climb without bound, and the page would never settle.
+    expect(loader).toHaveBeenCalledTimes(1);
+    expect(result.current.rows).toEqual(['a']);
+  });
+
+  it('stops offering pages once the last page omits next_cursor', async () => {
+    // next_cursor is OMITTED, not null, on the final page — treating "absent" and "more" as
+    // the same thing is how a list screen ends up with a permanently enabled Next button.
+    const loader = vi.fn(async (cursor: string | null) => (cursor === null ? page(['a'], 'c1') : page(['b'])));
+    const loadFixture = vi.fn<FixtureLoader<string>>(async () => []);
+    const { result } = renderHook(() => useApiPage(loader, loadFixture, 'default'));
+
+    await waitFor(() => expect(result.current.hasMore).toBe(true));
+    await act(async () => { result.current.loadMore(); });
+    await waitFor(() => expect(result.current.hasMore).toBe(false));
+    expect(result.current.rows).toEqual(['a', 'b']);
+  });
+
+  it('keeps the rows already shown when loading another page fails', async () => {
+    let call = 0;
+    const loader = vi.fn(async (): Promise<Page<string>> => {
+      call += 1;
+      if (call === 1) return page(['a', 'b'], 'c1');
+      throw new Error('page two failed');
+    });
+    const loadFixture = vi.fn<FixtureLoader<string>>(async () => ['fixture']);
+    const { result } = renderHook(() => useApiPage(loader, loadFixture, 'default'));
+
+    await waitFor(() => expect(result.current.hasMore).toBe(true));
+    await act(async () => { result.current.loadMore(); });
+    await waitFor(() => expect(result.current.error).toBeInstanceOf(Error));
+
+    // Page one was correct when it arrived and is still correct. Throwing it away would punish
+    // the reader for the second page's failure — and flipping the badge to "fixture" would be
+    // a lie, because these are still live numbers.
+    expect(result.current.rows).toEqual(['a', 'b']);
+    expect(result.current.source).toBe('api');
+  });
+
+  it('ignores a loadMore with no cursor', async () => {
+    const loader = vi.fn(async () => page(['a']));
+    const loadFixture = vi.fn<FixtureLoader<string>>(async () => []);
+    const { result } = renderHook(() => useApiPage(loader, loadFixture, 'default'));
+
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    await act(async () => { result.current.loadMore(); });
+    expect(loader).toHaveBeenCalledTimes(1);
+  });
+
+  it('re-reads the fixture on refresh after a failure', async () => {
+    // The declared return type matters: an arrow that only throws infers `Promise<never>`,
+    // and `mockResolvedValueOnce` on a `never` mock is a type error — which would push the
+    // recovery case (the one that matters most) out of the suite.
+    const loader = vi.fn(async (): Promise<Page<string>> => { throw new Error('offline'); });
+    const loadFixture = vi.fn<FixtureLoader<string>>(async () => ['fixture']);
+    const { result } = renderHook(() => useApiPage(loader, loadFixture, 'default'));
+
+    await waitFor(() => expect(result.current.source).toBe('fixture'));
+    await act(async () => { result.current.refresh(); });
+    await waitFor(() => expect(loader).toHaveBeenCalledTimes(2));
+
+    // Retry must be able to RECOVER, not just re-render the fallback.
+    loader.mockResolvedValueOnce(page(['live']));
+    await act(async () => { result.current.refresh(); });
+    await waitFor(() => expect(result.current.source).toBe('api'));
+    expect(result.current.rows).toEqual(['live']);
+  });
+
+  it('starts from page one when the fixture list is returned', async () => {
+    const loader = vi.fn(async () => { throw new Error('offline'); });
+    const { result } = renderHook(() => useApiPage(loader, async () => rows(7, 'f'), 'default'));
+
+    await waitFor(() => expect(result.current.source).toBe('fixture'));
+    expect(result.current.rows).toHaveLength(7);
+  });
+});
