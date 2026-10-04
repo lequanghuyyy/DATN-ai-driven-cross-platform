@@ -12,7 +12,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/inventory"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/reservations"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/seed"
@@ -209,6 +208,51 @@ func TestShortfallReachesTheHandlerAsAConflictNotAnOutage(t *testing.T) {
 	}
 	// And nothing moved: a rejected cart must leave the shelf exactly as it was.
 	assertBalance(t, d, v42, balance{onHand: 10, version: 1, ats: 10})
+}
+
+// TestDuplicateReferenceIsAConflictTheCallerCanResolve asserts the second of two sales carrying
+// the same receipt number answers 409 DUPLICATE_REFERENCE.
+//
+// This is the second half of the same defect class as the shortfall above. A UNIQUE violation
+// on orders.reference was reaching the client as 503 ORDERS_UNAVAILABLE "Storage unavailable;
+// retry only with the same idempotency key" — advice that cannot work, because a different key
+// does not change the fact that the reference is taken. Two tills minting in the same second make
+// this a routine outcome, not a hypothetical, and the operator's correct response is to print
+// another receipt number.
+//
+// It is asserted at the handler because that is the only layer where the bug lived: the service
+// already returned the raw *pgconn.PgError and nothing had claimed to translate it.
+func TestDuplicateReferenceIsAConflictTheCallerCanResolve(t *testing.T) {
+	d, s := fixture(t)
+	h := Handler{Service: s, Timeout: 3 * time.Second}
+	post := func(key string) *httptest.ResponseRecorder {
+		body := `{"reference":"ORD-DUP","channel_code":"pos","lines":[{"sku":"` + sku42 + `","quantity":1}]}`
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/orders", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Idempotency-Key", key)
+		rec := httptest.NewRecorder()
+		h.Create(rec, req)
+		return rec
+	}
+
+	if rec := post("dup-key-1"); rec.Code != http.StatusCreated {
+		t.Fatalf("first order: got HTTP %d, want 201; body %s", rec.Code, rec.Body.String())
+	}
+	assertBalance(t, d, v42, balance{onHand: 9, version: 3, ats: 9})
+
+	rec := post("dup-key-2")
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("duplicate reference: got HTTP %d, want 409 — a 503 tells the cashier to retry with the same key, which replays the same 503 forever; body %s", rec.Code, rec.Body.String())
+	}
+	if !strings.Contains(rec.Body.String(), "DUPLICATE_REFERENCE") {
+		t.Fatalf("expected the DUPLICATE_REFERENCE code so a client can tell this from IDEMPOTENCY_CONFLICT, got %s", rec.Body.String())
+	}
+	// The rejected order must not have sold anything: the balance is the FIRST order's, not the
+	// sum of two, and the losing transaction's command claim rolled back with it.
+	assertBalance(t, d, v42, balance{onHand: 9, version: 3, ats: 9})
+	if got := countCommands(t, d, "order"); got != 1 {
+		t.Fatalf("expected 1 committed order command, got %d — the loser kept a claim row", got)
+	}
 }
 
 func TestOrderDeadlineCannotExpireInsideTheCreatingTransaction(t *testing.T) {
@@ -471,6 +515,15 @@ func TestServiceRefusesWorkWhenStorageIsUnavailable(t *testing.T) {
 	}
 }
 
+// TestOrderDoesNotLeaveReservationsStrandedOnRollback proves the rollback is clean, and — just as
+// importantly — proves the translation happens BEFORE the stock move rather than after it.
+//
+// This test used to assert the raw *pgconn.PgError with SQLSTATE 23505. That assertion is a
+// good example of a test pinning a defect: it passed while the client was being told 503
+// "Storage unavailable; retry only with the same idempotency key", because at the service layer
+// the untranslated PgError genuinely is what comes out. Asserting the SENTINEL instead is what
+// makes the test cover the property the caller depends on, and it keeps holding if the
+// translation later grows a second constraint to cover.
 func TestOrderDoesNotLeaveReservationsStrandedOnRollback(t *testing.T) {
 	d, s := fixture(t)
 	mustExec(t, d, `INSERT INTO orders (id,reference,channel_code,currency) VALUES
@@ -479,10 +532,10 @@ func TestOrderDoesNotLeaveReservationsStrandedOnRollback(t *testing.T) {
 	// before any stock moves, and the pre-existing order must survive untouched.
 	_, err := s.Create(context.Background(), "order-dupe-ref",
 		cart("EXISTING-1", Line{SKU: sku42, Quantity: 1}))
-	var pgerr *pgconn.PgError
-	if !errors.As(err, &pgerr) || pgerr.Code != "23505" {
-		t.Fatalf("expected unique violation, got %v", err)
+	if !errors.Is(err, ErrDuplicateReference) {
+		t.Fatalf("expected ErrDuplicateReference, got %v", err)
 	}
+	// And nothing leaked: no balance movement, no stranded hold, no surviving claim row.
 	assertBalance(t, d, v42, balance{onHand: 10, version: 1, ats: 10})
 	var holds int
 	if err := d.Pool.QueryRow(context.Background(), `SELECT count(*) FROM reservations`).Scan(&holds); err != nil {

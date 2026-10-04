@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/inventory"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/reservations"
 )
@@ -18,6 +19,11 @@ var (
 	ErrStateConflict       = errors.New("order state conflict")
 	ErrIdempotencyConflict = errors.New("idempotency key reused with different input")
 	ErrUnavailable         = errors.New("order storage unavailable")
+	// ErrDuplicateReference means the reference is already on another order. It is distinct
+	// from ErrIdempotencyConflict on purpose: a key collision is a programming error to fix,
+	// whereas two legitimate sales producing one receipt number is an operational fact the
+	// caller resolves by minting a different reference.
+	ErrDuplicateReference = errors.New("order reference already used")
 )
 
 // ErrInsufficientStock is an ALIAS, not a second sentinel.
@@ -161,6 +167,22 @@ func text(value string, limit int) string {
 
 func validUUID(s string) bool {
 	return uuidPattern.MatchString(s) && s != "00000000-0000-0000-0000-000000000000"
+}
+
+// duplicateReference reports whether err is the UNIQUE violation on orders.reference.
+//
+// It exists because that violation used to reach the client as 503 ORDERS_UNAVAILABLE
+// "Storage unavailable; retry only with the same idempotency key" — advice that cannot work,
+// since the same key replays the same 503 forever. The database's constraint is the authority
+// on which orders exist; the caller needs it translated, not swallowed.
+//
+// Reference is a human-facing receipt number, so a collision is a real outcome and not a
+// hypothetical: a till deriving it from a timestamp will collide after a wrap, and two tills
+// minting in the same second can collide outright. 409 is the right shape — the request was
+// well-formed, it conflicts with stored state, and a DIFFERENT reference succeeds.
+func duplicateReference(err error) bool {
+	var pgErr *pgconn.PgError
+	return errors.As(err, &pgErr) && pgErr.Code == "23505" && pgErr.ConstraintName == "orders_reference_unique"
 }
 
 // Order lifecycle: fulfil in order, or cancel, and only while the goods are still here.

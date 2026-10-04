@@ -77,7 +77,14 @@ func (s *Service) Create(ctx context.Context, key string, input CreateRequest) (
 		if saved.HttpStatus != 201 {
 			return Order{}, inventory.ErrInconsistent
 		}
-		return decodeOrder(saved.Response)
+		replayed, err := decodeOrder(saved.Response)
+		if errors.Is(err, ErrDuplicateReference) {
+			// Not an inconsistency: the reference is taken by a real, committed order that
+			// this replay never reached. Saying so is the only honest answer — it tells the
+			// caller their number collided, rather than that storage needs reconciliation.
+			return Order{}, ErrDuplicateReference
+		}
+		return replayed, err
 	}
 
 	order, err := s.sell(ctx, tx, q, input)
@@ -160,6 +167,9 @@ func (s *Service) sell(ctx context.Context, tx pgx.Tx, q *dbgen.Queries, input C
 		CustomerPhone: nullableText(input.CustomerPhone),
 		Currency:      currency,
 	})
+	if duplicateReference(err) {
+		return Order{}, ErrDuplicateReference
+	}
 	if err != nil {
 		return Order{}, err
 	}

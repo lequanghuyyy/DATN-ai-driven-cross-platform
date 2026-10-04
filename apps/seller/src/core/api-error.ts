@@ -48,6 +48,10 @@ export function presentApiError(error: unknown): ErrorPresentation {
     PRODUCT_NOT_FOUND: { title: 'Không tìm thấy sản phẩm', detail: 'Sản phẩm không tồn tại hoặc không còn khả dụng.' },
     STATE_CONFLICT: { title: 'Dữ liệu đã thay đổi', detail: 'Mã đã tồn tại hoặc trạng thái hiện tại không cho phép thao tác này. Hãy tải lại rồi thử lại.' },
     IDEMPOTENCY_CONFLICT: { title: 'Yêu cầu trùng khác nội dung', detail: 'Cùng khóa idempotency nhưng giỏ hàng khác. Tải lại đơn cũ trước khi bán tiếp để không bán hai lần.' },
+    // Distinct from IDEMPOTENCY_CONFLICT on purpose: here the KEY is fine and the RECEIPT NUMBER
+    // is taken, so the fix is to mint a new reference, not to reload an order. Telling a cashier
+    // to reload after a number collision sends them to a page that will not explain anything.
+    DUPLICATE_REFERENCE: { title: 'Số hoá đơn đã tồn tại', detail: 'Số hoá đơn này đã thuộc về đơn khác. In lại với số mới rồi bán tiếp; đơn cũ không bị ảnh hưởng.' },
     INSUFFICIENT_BUFFER: { title: 'Không thể giảm tồn kho', detail: 'Mức giảm sẽ đưa tồn xuống dưới số đang giữ chỗ hoặc dưới ngưỡng an toàn.' },
     PRODUCTS_UNAVAILABLE: { title: 'Danh mục tạm thời không khả dụng', detail: 'Backend chưa thể đọc danh mục. Hãy thử lại sau.' },
     PRODUCTS_INCONSISTENT: { title: 'Danh mục cần đối soát', detail: 'Backend phát hiện dữ liệu danh mục không nhất quán.' },

@@ -1486,7 +1486,7 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": {
-                    /** @description Caller-supplied receipt number. Unique across orders; a duplicate is 409 STATE_CONFLICT. */
+                    /** @description Caller-supplied receipt number. Unique across orders; a duplicate is 409 DUPLICATE_REFERENCE — distinct from IDEMPOTENCY_CONFLICT, which means the KEY was reused. Minting a different reference succeeds. */
                     reference: string;
                     /** @description The channel's own id, when it has one. */
                     external_id?: string;
@@ -1530,7 +1530,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description INSUFFICIENT_STOCK, STATE_CONFLICT or IDEMPOTENCY_CONFLICT */
+            /** @description INSUFFICIENT_STOCK, STATE_CONFLICT, DUPLICATE_REFERENCE or IDEMPOTENCY_CONFLICT */
             409: {
                 headers: {
                     [name: string]: unknown;

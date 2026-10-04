@@ -67,6 +67,8 @@ func (h Handler) Create(w http.ResponseWriter, r *http.Request) {
 		fail(409, "STATE_CONFLICT", "A line is inactive or has no price")
 	case errors.Is(err, ErrIdempotencyConflict):
 		fail(409, "IDEMPOTENCY_CONFLICT", "This key was used with a different order")
+	case errors.Is(err, ErrDuplicateReference):
+		fail(409, "DUPLICATE_REFERENCE", "That reference is already on another order; mint a new one")
 	case errors.Is(err, reservations.ErrExpired):
 		fail(410, "RESERVATION_EXPIRED", "The hold expired before the order could be sold")
 	case errors.Is(err, inventory.ErrInconsistent):
