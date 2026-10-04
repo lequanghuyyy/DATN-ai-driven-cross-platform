@@ -376,9 +376,9 @@ WHERE variant_id = $1::text::uuid FOR UPDATE
 `
 
 type LockReservationBalanceRow struct {
-	OnHand       int32 `json:"on_hand"`
-	Reserved     int32 `json:"reserved"`
-	SafetyBuffer int32 `json:"safety_buffer"`
+	OnHand       int64 `json:"on_hand"`
+	Reserved     int64 `json:"reserved"`
+	SafetyBuffer int64 `json:"safety_buffer"`
 	Version      int64 `json:"version"`
 }
 

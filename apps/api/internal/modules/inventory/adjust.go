@@ -170,7 +170,9 @@ func apply(ctx context.Context, q *dbgen.Queries, input AdjustRequest) (adjustOu
 	if err != nil {
 		return adjustOutcome{}, err
 	}
-	b := Balance{OnHand: int64(row.OnHand), Reserved: int64(row.Reserved), SafetyBuffer: int64(row.SafetyBuffer)}
+	// No conversion: the balance columns are bigint (migration 00013), so these match the
+	// int64 fields of Balance directly.
+	b := Balance{OnHand: row.OnHand, Reserved: row.Reserved, SafetyBuffer: row.SafetyBuffer}
 	ats, err := b.AvailableToSell()
 	if err != nil || row.Version < 1 || ats != int64(row.AvailableToSell) {
 		return adjustOutcome{}, ErrInconsistent

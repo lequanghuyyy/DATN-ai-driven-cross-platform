@@ -244,7 +244,11 @@ func lockBalance(ctx context.Context, q *dbgen.Queries, variantID string, verify
 	if err != nil {
 		return inventory.Balance{}, err
 	}
-	b := inventory.Balance{OnHand: int64(row.OnHand), Reserved: int64(row.Reserved), SafetyBuffer: int64(row.SafetyBuffer)}
+	// No conversion: inventory_balances columns are bigint (migration 00013), so the row
+	// types already match inventory.Balance. The int64(...) casts that used to be here
+	// existed only to widen the int32 columns; leaving them would imply a narrowing that
+	// no longer happens anywhere.
+	b := inventory.Balance{OnHand: row.OnHand, Reserved: row.Reserved, SafetyBuffer: row.SafetyBuffer}
 	if _, err := b.AvailableToSell(); err != nil || row.Version <= 0 {
 		return b, inventory.ErrInconsistent
 	}

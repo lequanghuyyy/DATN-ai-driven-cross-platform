@@ -630,3 +630,96 @@ func mustExec(t *testing.T, d *testdb.Database, sql string, args ...any) {
 		t.Fatal(err)
 	}
 }
+
+// TestABalanceCanBeCountedPastTwoPointOneBillion pins the type of the balance columns.
+//
+// Before migration 00013 the three balance columns were `integer`, so on_hand capped at
+// 2,147,483,647. Everything above that column already assumed a wider type: the contract
+// declares these fields integer/int64 in seven schemas, every Go type is int64, and the
+// product listing already summed on_hand as sum(...)::bigint.
+//
+// The failure that motivated the migration was not the ceiling itself but what the ceiling
+// turned into once a stocktake reached it. A receipt can legally push on_hand to the int32
+// maximum, and then EVERY later positive adjustment raised SQLSTATE 22003 inside the UPDATE.
+// No layer catches that error, so it fell through to the handler's catch-all and answered
+// 503 INVENTORY_UNAVAILABLE — "Storage unavailable; retry only with the same idempotency
+// key". Retrying cannot succeed. A 409 would have been honest; a 503 that says retry told
+// the operator to do the one thing guaranteed not to help, indefinitely.
+//
+// So this walks the whole trap, not just the boundary: seat the variant just under the old
+// ceiling, take a receipt that crosses it, confirm the crossing is reflected in on_hand and
+// in available_to_sell, and then take a SECOND receipt to prove the column did not merely
+// reach its new bound but kept working after. That second adjustment is the assertion that
+// would have failed at 503 under the old column type — a single successful crossing would
+// have passed with a lucky value.
+//
+// The fixture is written as a SQL literal rather than computed so the number cannot drift.
+// 2147482647 is one short of the int32 maximum; adding the 100000 below puts the total at
+// 2147582647, which is past 2^31-1 and therefore unrepresentable in an int32 column.
+func TestABalanceCanBeCountedPastTwoPointOneBillion(t *testing.T) {
+	d, s := fixture(t)
+	ctx := context.Background()
+
+	mustExec(t, d, `UPDATE inventory_balances SET on_hand=2147482647, reserved=0, safety_buffer=0
+	               WHERE variant_id=$1::uuid`, v42)
+
+	first, err := s.Adjust(ctx, "past-old-ceiling",
+		AdjustRequest{SKU: sku42, Delta: 100000, Reason: "Kiểm kê kho tổng"})
+	if err != nil {
+		t.Fatalf("a receipt crossing the old int32 ceiling was refused: %v", err)
+	}
+	const afterFirst = int64(2147582647)
+	if first.OnHand != afterFirst {
+		t.Fatalf("on_hand is %d, want %d", first.OnHand, afterFirst)
+	}
+	// AvailableToSell is derived, never stored — so it has to follow too. A balance that
+	// crossed the ceiling but reported a sellable figure below the old maximum would mean
+	// the read path is still narrowing somewhere the write path no longer does.
+	if first.AvailableToSell != afterFirst {
+		t.Fatalf("available_to_sell is %d, want %d", first.AvailableToSell, afterFirst)
+	}
+
+	// The one that actually matters. At this point on_hand is above the old maximum; any
+	// further positive delta used to raise 22003 here, which surfaced as a 503.
+	second, err := s.Adjust(ctx, "after-old-ceiling",
+		AdjustRequest{SKU: sku42, Delta: 100000, Reason: "Kiểm kê đợt hai"})
+	if err != nil {
+		t.Fatalf("a receipt AFTER the old ceiling was refused, which is the 503 trap: %v", err)
+	}
+	if want := afterFirst + 100000; second.OnHand != want {
+		t.Fatalf("on_hand is %d, want %d", second.OnHand, want)
+	}
+
+	// The floor must still hold at these magnitudes. Widening the column removed the int32
+	// overflow, not the rule that an issue may never strand a hold — and the budget CHECK is
+	// the last line of defence for it.
+	//
+	// The magnitudes have to be chosen, not inherited: at on_hand 2,147,682,647 an issue of
+	// 100,000 leaves the balance enormous and breaches nothing. So the balance is first brought
+	// down to a value one permitted delta can cross. on_hand=20 with reserved=10 and
+	// safety_buffer=5 satisfies the budget CHECK (10+5 <= 20) and leaves 10 units of headroom,
+	// which a single permitted issue of 100,000 blows straight past.
+	mustExec(t, d, `UPDATE inventory_balances SET on_hand=20, reserved=10, safety_buffer=5 WHERE variant_id=$1::uuid`, v42)
+	before := read(t, d, v42)
+	if _, err := s.Adjust(ctx, "issue-strands-hold",
+		AdjustRequest{SKU: sku42, Delta: -100000, Reason: "Xuất hàng loạn"}); !errors.Is(err, ErrInsufficientBuffer) {
+		t.Fatalf("an issue that strands a hold returned %v, want ErrInsufficientBuffer", err)
+	}
+	// Refusing is only half the contract: the refusal must leave the balance and its version
+	// untouched, since this endpoint is the one write with nothing else recording what it did.
+	// A refusal that still bumped `version` would report a movement in the audit row that no
+	// quantity change backs.
+	assertBalance(t, d, before)
+
+	// And the audit trail still holds the reason for each movement that did commit.
+	var reasons int
+	if err := d.Pool.QueryRow(ctx,
+		`SELECT count(*) FROM inventory_commands
+		 WHERE operation='adjust' AND request_key IN ('past-old-ceiling','after-old-ceiling')
+		   AND reason IS NOT NULL`).Scan(&reasons); err != nil {
+		t.Fatal(err)
+	}
+	if reasons != 2 {
+		t.Fatalf("%d of the 2 committed adjustments kept a reason, want both", reasons)
+	}
+}

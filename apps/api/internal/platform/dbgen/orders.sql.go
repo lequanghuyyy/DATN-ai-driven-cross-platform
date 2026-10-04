@@ -514,9 +514,9 @@ RETURNING b.variant_id::text AS variant_id, b.on_hand, b.reserved, b.safety_buff
 
 type ReturnCancelledOrderStockRow struct {
 	VariantID    string `json:"variant_id"`
-	OnHand       int32  `json:"on_hand"`
-	Reserved     int32  `json:"reserved"`
-	SafetyBuffer int32  `json:"safety_buffer"`
+	OnHand       int64  `json:"on_hand"`
+	Reserved     int64  `json:"reserved"`
+	SafetyBuffer int64  `json:"safety_buffer"`
 	Version      int64  `json:"version"`
 }
 

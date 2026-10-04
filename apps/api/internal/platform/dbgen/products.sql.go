@@ -29,9 +29,9 @@ type AdjustOnHandParams struct {
 }
 
 type AdjustOnHandRow struct {
-	OnHand          int32 `json:"on_hand"`
-	Reserved        int32 `json:"reserved"`
-	SafetyBuffer    int32 `json:"safety_buffer"`
+	OnHand          int64 `json:"on_hand"`
+	Reserved        int64 `json:"reserved"`
+	SafetyBuffer    int64 `json:"safety_buffer"`
 	Version         int64 `json:"version"`
 	AvailableToSell int64 `json:"available_to_sell"`
 }
