@@ -235,8 +235,8 @@ func TestListWalksEveryVariantWithoutDuplicateOrSkip(t *testing.T) {
 	// A page that comes back short proves the end of the catalogue, and it still carries a
 	// cursor — the client has to make one more request to learn the page was the last. So N
 	// rows at limit 2 is ceil(N/2) pages plus that final empty one: 34 rows is 17 plus 1 = 18,
-// 4 rows is 2 plus 1 = 3. Ending on "cursor present and exactly full" would be correct too,
-// but only the no-duplicate/no-skip guarantee above is what actually matters.
+	// 4 rows is 2 plus 1 = 3. Ending on "cursor present and exactly full" would be correct too,
+	// but only the no-duplicate/no-skip guarantee above is what actually matters.
 	if wantPages := (want+1)/2 + 1; pages != wantPages {
 		t.Fatalf("limit=2 over %d rows produced %d pages, want %d", want, pages, wantPages)
 	}

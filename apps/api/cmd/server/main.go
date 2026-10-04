@@ -68,7 +68,14 @@ func run(logger *slog.Logger) error {
 		deps.Adjust = inventory.NewAdjustService(pool)
 		deps.Orders = orders.NewService(pool)
 	}
-	router := transport.New(health.Handler{DB: pool, Timeout: cfg.DBTimeout, Version: version}, cfg.AllowedOrigins, logger, deps)
+	// Passed as a pointer, deliberately. Dependencies holds interface fields, so a
+	// Dependencies VALUE boxed into the variadic ...Dependencies parameter is non-nil even
+	// when every field inside it is nil — and `deps.Inventory != nil` on a value copy reads
+	// the interface header of the copy, which is set by the boxing, not by the field. Every
+	// route then registers against a nil *Service, and the first call to one panics inside a
+	// method with a value receiver on a nil pointer: the middleware recovers it and answers
+	// 503 ORDERS_UNAVAILABLE, which is indistinguishable from the database being down.
+	router := transport.New(health.Handler{DB: pool, Timeout: cfg.DBTimeout, Version: version}, cfg.AllowedOrigins, logger, &deps)
 	// The sweeper runs in EVERY environment, unlike the write routes above. Releasing an
 	// expired hold is not a privileged mutation: it only restores stock that a hold was
 	// never entitled to keep, and leaving it off in production is exactly how the leak

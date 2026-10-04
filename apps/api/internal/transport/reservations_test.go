@@ -32,7 +32,7 @@ func (writerStub) Expire(context.Context, string, reservations.LifecycleRequest)
 	return reservations.Reservation{Status: "EXPIRED"}, nil
 }
 func TestWriteRoutesAndCORS(t *testing.T) {
-	router := New(health.Handler{DB: pingOK{}, Timeout: time.Second, Version: "test"}, []string{"capacitor://localhost"}, slog.New(slog.NewJSONHandler(io.Discard, nil)), Dependencies{Reservations: writerStub{}})
+	router := New(health.Handler{DB: pingOK{}, Timeout: time.Second, Version: "test"}, []string{"capacitor://localhost"}, slog.New(slog.NewJSONHandler(io.Discard, nil)), &Dependencies{Reservations: writerStub{}})
 	for _, path := range []string{"/api/v1/inventory/reserve", "/api/v1/inventory/sell", "/api/v1/inventory/release", "/api/v1/inventory/cancel", "/api/v1/inventory/expire"} {
 		req := httptest.NewRequest("OPTIONS", path, nil)
 		req.Header.Set("Origin", "capacitor://localhost")

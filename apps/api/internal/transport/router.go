@@ -38,6 +38,23 @@ func fail(w http.ResponseWriter, r *http.Request, code int, key, message string)
 	respond(w, code, map[string]any{"error": map[string]string{"code": key, "message": message, "request_id": requestID(r)}})
 }
 
+// Dependencies is the set of modules a server can wire up. Every field is an interface, so
+// each one is nil-checked individually and a route is registered only for a module that was
+// actually supplied. A zero Dependencies is valid and means "no modules at all", so the
+// argument is a POINTER: pass it as &deps, or nil for a server with no modules.
+//
+// The pointer does not exist to catch a nil interface field — a field is a field whether the
+// struct arrived by pointer or by value, and both spellings put the same values in it. It
+// exists because the parameter used to be variadic (...Dependencies), where a caller had no
+// way to say "no modules at all" except by passing nothing, and the compiler could not catch
+// a caller who passed a bare value. A pointer makes the empty case a single explicit nil.
+//
+// The 503s that motivated this change were NOT caused by the wiring — a route whose module is
+// present and whose storage is not answers 503 with a typed code, and that is correct. The
+// real cause was a replay-ledger CHECK constraint that a deployed database was narrower than
+// its migration file promised; see db/migrations/00007 and docs/DEVELOPMENT.md. The pointer
+// stays because the property is worth having a test for regardless — router_wiring_test.go
+// asserts that a supplied module answers and an absent one does not register.
 type Dependencies struct {
 	Inventory     inventory.Reader
 	InventoryList inventory.Lister
@@ -47,14 +64,14 @@ type Dependencies struct {
 	Orders        orders.Commands
 }
 
-func New(h health.Handler, origins []string, logger *slog.Logger, dependencies ...Dependencies) http.Handler {
+func New(h health.Handler, origins []string, logger *slog.Logger, dependency *Dependencies) http.Handler {
 	r := chi.NewRouter()
 	r.Use(observe(logger))
 	r.Use(cors(origins))
 	r.Use(middleware.StripSlashes)
 	var deps Dependencies
-	if len(dependencies) > 0 {
-		deps = dependencies[0]
+	if dependency != nil {
+		deps = *dependency
 	}
 	if deps.Inventory != nil {
 		r.Get("/api/v1/inventory/{sku}", inventory.Handler{Reader: deps.Inventory, Timeout: h.Timeout}.Read)

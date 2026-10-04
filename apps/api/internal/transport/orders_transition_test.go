@@ -53,7 +53,7 @@ func orderRouter(service orders.Commands) http.Handler {
 		health.Handler{DB: pingOK{}, Timeout: time.Second, Version: "test"},
 		[]string{"capacitor://localhost"},
 		slog.New(slog.NewJSONHandler(io.Discard, nil)),
-		Dependencies{Orders: service},
+		&Dependencies{Orders: service},
 	)
 }
 
@@ -251,7 +251,7 @@ func TestStatusRulesAreTheServicesToEnforce(t *testing.T) {
 // without orders has no transition route at all. cmd/server relies on that to keep every
 // order write off in production until authentication exists.
 func TestNoOrderTransitionRouteWithoutOrders(t *testing.T) {
-	for _, deps := range []Dependencies{{}, {Orders: nil}} {
+	for _, deps := range []*Dependencies{{}, {Orders: nil}} {
 		w := patchOrder(t, orderRouterWith(deps), `{"status":"cancelled","reason":"x"}`, "k")
 		if w.Code != http.StatusNotFound && w.Code != http.StatusMethodNotAllowed {
 			t.Fatalf("transition route exposed without the orders service: %d", w.Code)
@@ -259,7 +259,7 @@ func TestNoOrderTransitionRouteWithoutOrders(t *testing.T) {
 	}
 }
 
-func orderRouterWith(deps Dependencies) http.Handler {
+func orderRouterWith(deps *Dependencies) http.Handler {
 	return New(
 		health.Handler{DB: pingOK{}, Timeout: time.Second, Version: "test"},
 		[]string{"capacitor://localhost"},

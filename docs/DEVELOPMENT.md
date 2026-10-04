@@ -20,6 +20,16 @@ Hợp đồng đề xuất ở docs/contracts chưa được runtime expose. Khi
 
 Migration mới theo số tăng dần; dùng goose v3.27.3. Query nguồn có tên sqlc; sinh bằng sqlc v1.31.1, commit đầu ra và CI kiểm không diff. Seed demo chỉ tạo thiếu, không reset. Muốn reset test dùng schema disposable, không sửa seed thành TRUNCATE.
 
+**Migration đã commit thì đóng băng.** Sửa một file `.sql` đã từng chạy trên database nào đó là thao tác vô hiệu với database đó: goose ghi version vào `goose_db_version` và không bao giờ chạy lại, nên database cũ giữ nguyên constraint cũ trong khi mọi schema tạo mới nhận bản sửa. Hai bên lệch nhau mà không có gì báo.
+
+Đã xảy ra đúng một lần: `00006` được sửa tại `7afcfd6` để thêm `order_cancel` vào CHECK của `inventory_commands.operation`, sau khi nó đã chạy ở `83bfb9b`. Mọi test integration vẫn xanh — `testdb.New` migrate từ version 0 nên luôn thấy bản sửa — trong khi server thật trả 503 cho mọi chuyển trạng thái đơn, vì database dev giữ constraint cũ. Sửa đúng là thêm `00007`; test chặn lại nằm ở `internal/migration_contract_test.go`.
+
+Bài học rút ra, áp dụng cho mọi thay đổi schema sau này:
+
+- Muốn đổi schema thì **thêm migration mới**, không sửa file cũ.
+- Một `operation` mới trong `inventory_commands` phải có migration cho phép nó. Tên operation là string literal ở `adjust.go`, `orders/service.go`, `service.go`; không có gì ràng buộc chúng với CHECK constraint ngoài test ở trên.
+- Test tạo schema mới **không** bắt được loại lỗi này. Muốn bắt thì phải nâng cấp từng version một trên một database đã có, hoặc so file migration với schema sống.
+
 Các trường version/updated_at phải được writer tương lai tăng/cập nhật nguyên tử. Hiện endpoint chỉ đọc; DB admin tự sửa ngoài service không được coi là luồng nghiệp vụ đã hỗ trợ.
 
 ## Môi trường và an toàn

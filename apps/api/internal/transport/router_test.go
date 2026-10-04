@@ -16,8 +16,13 @@ import (
 type pingOK struct{}
 
 func (pingOK) Ping(context.Context) error { return nil }
+
+// testRouter is a server with NO modules at all. Passing nil here rather than a
+// Dependencies value is deliberate: an explicit nil pointer is unambiguous, and the old
+// variadic parameter could not tell "no modules" from "a struct of nils" because boxing
+// filled in the interface header either way. See router.go's Dependencies comment.
 func testRouter() http.Handler {
-	return New(health.Handler{DB: pingOK{}, Timeout: time.Second, Version: "test"}, []string{"http://localhost:5173", "capacitor://localhost"}, slog.New(slog.NewJSONHandler(io.Discard, nil)))
+	return New(health.Handler{DB: pingOK{}, Timeout: time.Second, Version: "test"}, []string{"http://localhost:5173", "capacitor://localhost"}, slog.New(slog.NewJSONHandler(io.Discard, nil)), nil)
 }
 func TestRoutes(t *testing.T) {
 	for _, tc := range []struct {

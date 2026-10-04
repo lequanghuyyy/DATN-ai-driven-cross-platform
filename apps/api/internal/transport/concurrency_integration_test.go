@@ -65,7 +65,7 @@ func newContender(t *testing.T, d *testdb.Database, name string) *contender {
 	handler := transport.New(
 		health.Handler{DB: pool, Timeout: 10 * time.Second, Version: "sep26-test"},
 		[]string{"http://localhost:5173"}, slog.New(slog.NewTextHandler(io.Discard, nil)),
-		transport.Dependencies{Inventory: inventory.NewRepository(pool), Reservations: reservations.NewService(pool)},
+		&transport.Dependencies{Inventory: inventory.NewRepository(pool), Reservations: reservations.NewService(pool)},
 	)
 	c.server = httptest.NewServer(handler)
 	c.server.Client().Timeout = 12 * time.Second
