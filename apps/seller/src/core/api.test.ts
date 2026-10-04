@@ -10,6 +10,16 @@ describe('API contract', () => {
   it.each([null, [], {}, { status: 'ok' }, { status: 'ok', service: 'x', version: 'y', database: 'made-up' }])('rejects invalid health %j', (value) => {
     expect(() => parseHealth(value)).toThrow();
   });
+  it('accepts every sweeper state and rejects a made-up one', () => {
+    // The sweeper field is a warning channel, so an unrecognised value has to be rejected
+    // rather than passed through: a typo in the API would otherwise surface as a health
+    // panel that silently shows nothing.
+    for (const state of ['ok', 'stale', 'never_run'] as const) {
+      expect(parseHealth({ status: 'ready', service: 'x', version: 'y', sweeper: state }).sweeper).toBe(state);
+    }
+    expect(parseHealth({ status: 'ready', service: 'x', version: 'y' }).sweeper).toBeUndefined();
+    expect(() => parseHealth({ status: 'ready', service: 'x', version: 'y', sweeper: 'broken' })).toThrow();
+  });
   it('rejects readiness flags expressed as strings', () => {
     expect(() => parseSystem({ stage: 'foundation', service: 'x', version: '1', inventory_ready: 'false', marketplace_connected: false, ai_ready: false })).toThrow();
   });

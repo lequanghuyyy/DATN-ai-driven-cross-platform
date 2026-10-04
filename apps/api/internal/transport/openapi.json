@@ -1318,6 +1318,15 @@
               "up",
               "unavailable"
             ]
+          },
+          "sweeper": {
+            "type": "string",
+            "description": "State of the background expiry worker, present only when one is configured. A stale sweeper is reported here but does NOT change the status code: the process is still serving, and refusing traffic over a slow background job would look identical to the database being down. 'never_run' means no sweeper has completed a pass, which is a configuration problem rather than a broken worker.",
+            "enum": [
+              "ok",
+              "stale",
+              "never_run"
+            ]
           }
         }
       },

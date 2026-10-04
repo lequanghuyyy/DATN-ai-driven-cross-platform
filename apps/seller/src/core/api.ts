@@ -8,6 +8,15 @@ export interface Health {
   service: string;
   version: string;
   database?: 'up' | 'unavailable';
+  /**
+   * State of the background expiry worker, present only when the API runs one.
+   *
+   * A stale sweeper is a warning, not an outage: the API still serves and the database is
+   * still up, but abandoned holds are piling up. `never_run` means no pass has completed
+   * yet, which is a configuration problem rather than a broken worker — the two need
+   * different responses, so they are different values.
+   */
+  sweeper?: 'ok' | 'stale' | 'never_run';
 }
 
 export interface SystemInfo {
@@ -30,7 +39,8 @@ function record(value: unknown): value is Record<string, unknown> {
 export function parseHealth(value: unknown): Health {
   if (!record(value) || !['ok', 'ready', 'not_ready'].includes(String(value.status)) ||
       typeof value.service !== 'string' || typeof value.version !== 'string' ||
-      (value.database !== undefined && value.database !== 'up' && value.database !== 'unavailable')) {
+      (value.database !== undefined && value.database !== 'up' && value.database !== 'unavailable') ||
+      (value.sweeper !== undefined && !['ok', 'stale', 'never_run'].includes(String(value.sweeper)))) {
     throw new Error('Phản hồi kiểm tra hệ thống không đúng định dạng.');
   }
   return value as unknown as Health;

@@ -68,14 +68,13 @@ func run(logger *slog.Logger) error {
 		deps.Adjust = inventory.NewAdjustService(pool)
 		deps.Orders = orders.NewService(pool)
 	}
-	// Passed as a pointer, deliberately. Dependencies holds interface fields, so a
-	// Dependencies VALUE boxed into the variadic ...Dependencies parameter is non-nil even
-	// when every field inside it is nil — and `deps.Inventory != nil` on a value copy reads
-	// the interface header of the copy, which is set by the boxing, not by the field. Every
-	// route then registers against a nil *Service, and the first call to one panics inside a
-	// method with a value receiver on a nil pointer: the middleware recovers it and answers
-	// 503 ORDERS_UNAVAILABLE, which is indistinguishable from the database being down.
-	router := transport.New(health.Handler{DB: pool, Timeout: cfg.DBTimeout, Version: version}, cfg.AllowedOrigins, logger, &deps)
+	// Passed as a pointer, deliberately. It makes "no modules at all" a single explicit nil
+	// rather than something a caller has to express by omitting a variadic argument.
+	//
+	// The 503s that once followed this line were not caused by the wiring — a module that is
+	// wired and has no storage answers 503 with a typed code, which is correct. They came
+	// from a replay-ledger CHECK constraint that a deployed database was narrower than its
+	// migration file promised; see db/migrations/00007.
 	// The sweeper runs in EVERY environment, unlike the write routes above. Releasing an
 	// expired hold is not a privileged mutation: it only restores stock that a hold was
 	// never entitled to keep, and leaving it off in production is exactly how the leak
@@ -83,12 +82,20 @@ func run(logger *slog.Logger) error {
 	// because `signals` is cancelled the moment shutdown begins, and a sweep already
 	// holding a transaction needs to finish before pool.Close() tears the pool down.
 	sweepDone := make(chan struct{})
+	// A monitor that records every sweep outcome, so a sweeper stuck erroring on every tick
+	// is visible at /health/ready instead of only in the log. Three intervals is the
+	// threshold: enough to ride out one slow pass and one database hiccup without reporting
+	// a healthy worker as broken, tight enough that a genuinely wedged one is noticed in
+	// minutes rather than days.
+	sweepHealth := reservations.NewSweepHealth()
+	maxSweepIdle := 3 * cfg.SweepInterval
 	if cfg.SweepInterval > 0 {
 		sweeper := reservations.NewSweeper(pool, cfg.SweepBatch)
 		sweepCtx, cancelSweep := context.WithCancel(context.Background())
 		go func() {
 			defer close(sweepDone)
 			sweeper.Run(sweepCtx, cfg.SweepInterval, func(expired int, err error) {
+				sweepHealth.Observe(expired, err)
 				if err != nil {
 					logger.Error("reservation sweep failed", "error", err.Error())
 					return
@@ -103,7 +110,14 @@ func run(logger *slog.Logger) error {
 			<-sweepDone
 		}()
 	}
-	server := &http.Server{Addr: cfg.HTTPAddr, Handler: router, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 15 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 1 << 20}
+	// Only attached when a sweeper is actually configured. Readiness must not claim to know
+	// about a worker this process does not run.
+	probe := health.Handler{DB: pool, Timeout: cfg.DBTimeout, Version: version}
+	if cfg.SweepInterval > 0 {
+		probe.Sweeper = sweepHealth
+		probe.MaxSweepIdle = maxSweepIdle
+	}
+	server := &http.Server{Addr: cfg.HTTPAddr, Handler: transport.New(probe, cfg.AllowedOrigins, logger, &deps), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 15 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 1 << 20}
 	listener, err := net.Listen("tcp", cfg.HTTPAddr)
 	if err != nil {
 		return errors.New("cannot listen: check HTTP_ADDR and port availability")
