@@ -76,11 +76,29 @@ Reserve tăng `reserved`, giữ nguyên `on_hand`; confirm giảm cả hai và t
 | Tranh chấp cuối tồn | Test hai HTTP server/hai PID PostgreSQL, quan sát khóa thật, buffer và chèn lỗi giữa request cạnh tranh |
 | Replay tối thiểu | Same key/same input trả response gốc; khác input 409; single-shop scope |
 | React/Capacitor | Giữ frontend dùng chung và skeleton của Huy; kiểm native riêng |
+| Màn hình đọc tồn kho và catalogue | Có. `InventoryPage` và `ProductsPage` gọi `GET /api/v1/inventory` và `GET /api/v1/products`, lùi về fixture khi API lỗi, và **ghi nguồn dữ liệu lên màn hình** (badge xanh "Dữ liệu thật" / vàng "Dữ liệu mẫu") |
 | Đăng ký sandbox | Hồ sơ chuẩn bị; vẫn theo Issue #2, chưa có bằng chứng quyền đã được cấp |
 | Background expiry worker, nhiều SKU, sổ biến động, đơn/POS | Đã có ở các dòng trên; POS vẫn chạy fixture, chưa bán qua `POST /api/v1/orders` |
 | Login/role, marketplace adapter, outbox/SSE/AI | Chưa triển khai |
 
 `inventory_ready=false` vẫn đúng: chưa nghiệm thu toàn bộ Core. `inventory_read_available` và `inventory_write_available` chỉ mô tả route được bật. Write routes bị tắt ở APP_ENV=production cho đến khi có auth. Health chỉ kiểm kết nối DB, không chứng minh toàn bộ bất biến hoặc đồng bộ đa kênh.
+
+### Hai nguồn dữ liệu trên cùng một màn hình
+
+`InventoryPage` và `ProductsPage` đọc API trước, lùi về fixture khi API lỗi. Điều đó có một
+hệ quả bắt buộc: **mọi câu chữ và mọi con số trên màn hình phải đúng với nguồn đang hiển thị.**
+Vì vậy ba điều sau đã bị gỡ bỏ khi nguồn là API, thay vì được giữ lại cho "giao diện đầy đủ":
+
+| Bị gỡ | Vì sao |
+|---|---|
+| Cột giá trên `ProductApiTable` | `ProductSummary` **không có** trường giá nào; bổ sung sẽ là N+1 `GET /api/v1/products/{id}` mỗi dòng |
+| Select kênh bán và trạng thái tồn trên `ProductFiltersPanel` | `ProductSummary` không có binding kênh, cũng không có *state* tồn — chỉ có bốn số cộng sẵn trong SQL |
+| Danh sách danh mục lấy từ `categoryOptions` | Đó là tên hiển thị tiếng Việt của prototype (`Giày thể thao`), còn API trả enum đã lưu (`FOOTWEAR`). Hai tập chuỗi rời nhau: dùng chung là mọi dòng biến mất ngay khi chạm vào bộ lọc |
+
+Số liệu tổng hợp cũng được **đếm từ các dòng đang hiển thị** chứ không lấy nguyên văn từ
+prototype: "1.482 master SKU" cạnh một catalogue 14 dòng là một tuyên bố về một catalogue khác.
+Ở chế độ API, mọi màn hình đều ghi rõ nguồn bằng badge, và nút "Thử lại API" chỉ xuất hiện khi
+ta **biết** API đã thất bại — không phải mỗi lần fixture hiện lên.
 
 ## API đang có
 
