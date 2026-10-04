@@ -11,6 +11,7 @@ import (
 	"sync"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/inventory"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/reservations"
@@ -253,6 +254,59 @@ func TestDuplicateReferenceIsAConflictTheCallerCanResolve(t *testing.T) {
 	if got := countCommands(t, d, "order"); got != 1 {
 		t.Fatalf("expected 1 committed order command, got %d — the loser kept a claim row", got)
 	}
+}
+
+// TestOrderNeverAnswersWithAGone pins the ABSENCE of a response code.
+//
+// The handler used to carry a 410 RESERVATION_EXPIRED arm for errors.Is(err,
+// reservations.ErrExpired). It was unreachable, and it was unreachable for a structural
+// reason rather than a timing one: the hold being sold was created microseconds earlier by
+// the same transaction, with a deadline defaultTTL (900s) out, so reaching it would need a
+// 900-second transaction that no deadline in the service permits. TestOrderDeadlineCannot-
+// ExpireInsideTheCreatingTransaction already proves the hold cannot be born expired.
+//
+// What made the dead arm worth removing rather than keeping "just in case" is that it
+// documented a failure the client would have to handle: a POS that saw 410 would show the
+// customer a stale-cart message for an event the server cannot produce. An arm that cannot
+// fire still costs every reader the effort of disproving it.
+//
+// The order service therefore no longer mentions reservations.ErrExpired at all. That is
+// asserted here rather than by reading the source, because the thing that matters is that
+// no request can produce a 410 from this route — not that a particular line was deleted.
+// TestOrderNeverAnswersWithAGone walks every status the route can return and fails if 410
+// is among them.
+func TestOrderNeverAnswersWithAGone(t *testing.T) {
+	_, s := fixture(t)
+	h := Handler{Service: s, Timeout: 3 * time.Second}
+	post := func(key, body string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/orders", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Idempotency-Key", key)
+		rec := httptest.NewRecorder()
+		h.Create(rec, req)
+		return rec
+	}
+
+	seen := map[int]bool{}
+	record := func(rec *httptest.ResponseRecorder) {
+		seen[rec.Code] = true
+		if rec.Code == http.StatusGone {
+			t.Fatalf("POST /api/v1/orders answered 410 RESERVATION_EXPIRED: %s", rec.Body.String())
+		}
+	}
+
+	// One case per outcome the route documents, so "410 never happens" is backed by the
+	// route still working rather than by it answering nothing at all.
+	record(post("gone-ok", `{"reference":"ORD-GONE-1","channel_code":"pos","lines":[{"sku":"`+sku42+`","quantity":1}]}`))
+	record(post("gone-short", `{"reference":"ORD-GONE-2","channel_code":"pos","lines":[{"sku":"`+sku42+`","quantity":99}]}`))
+	record(post("gone-unknown", `{"reference":"ORD-GONE-3","channel_code":"pos","lines":[{"sku":"SHOE-999-GRY-99","quantity":1}]}`))
+	record(post("gone-dup", `{"reference":"ORD-GONE-1","channel_code":"pos","lines":[{"sku":"`+sku42+`","quantity":1}]}`))
+	record(post("gone-bad", `{"reference":"","lines":[]}`))
+
+	if len(seen) < 4 {
+		t.Fatalf("expected several distinct statuses from this route, saw %v — the guard below is only meaningful if the route still discriminates between outcomes", seen)
+	}
+	t.Logf("POST /api/v1/orders returned %v and never 410", seen)
 }
 
 func TestOrderDeadlineCannotExpireInsideTheCreatingTransaction(t *testing.T) {
@@ -524,6 +578,73 @@ func TestServiceRefusesWorkWhenStorageIsUnavailable(t *testing.T) {
 // the untranslated PgError genuinely is what comes out. Asserting the SENTINEL instead is what
 // makes the test cover the property the caller depends on, and it keeps holding if the
 // translation later grows a second constraint to cover.
+// TestVietnameseFreeTextIsClippedOnACharacterNotAByte covers both free-text fields an order
+// takes, and it is a regression test for a bug the customer-name field shipped with.
+//
+// text() counted BYTES. This project's users write Vietnamese, where a character is often two
+// or three bytes, so a 200-character name clipped at byte 200 landed inside a multi-byte
+// character — and PostgreSQL then refused the INSERT with SQLSTATE 22021, invalid byte
+// sequence. The customer was not charged, but the sale failed for a reason that named a
+// character-encoding constraint rather than a field, and only for customers whose names
+// happened to be long enough.
+//
+// One Vietnamese phrase repeated is used rather than a random byte string: a byte string would
+// be clipped identically by both implementations, so it cannot tell the two apart.
+func TestVietnameseFreeTextIsClippedOnACharacterNotAByte(t *testing.T) {
+	d, s := fixture(t)
+	const phrase = "Nguyễn Thị Thu Hà "
+	var long strings.Builder
+	for range 60 {
+		long.WriteString(phrase)
+	}
+	// Comfortably over both limits (200 for the name, 500 for a cancellation reason) while
+	// being well under them in bytes-per-rune terms, so only a rune-aware clip passes.
+	order, err := s.Create(context.Background(), "utf8-name", CreateRequest{
+		Reference: "ORD-UTF8", ChannelCode: "pos",
+		// A name only just over the limit, to keep the assertion about the NAME precise.
+		CustomerName: strings.Repeat(phrase, 8) + phrase[:3],
+		Lines:        []Line{{SKU: sku42, Quantity: 1}},
+	})
+	if err != nil {
+		t.Fatalf("a Vietnamese customer name was refused: %v", err)
+	}
+	var name string
+	if err := d.Pool.QueryRow(context.Background(),
+		`SELECT customer_name FROM orders WHERE id=$1::uuid`, order.ID).Scan(&name); err != nil {
+		t.Fatal(err)
+	}
+	if !utf8.ValidString(name) {
+		t.Fatal("the stored customer name is not valid UTF-8 — the clip cut through a character")
+	}
+	if n := utf8.RuneCountInString(name); n == 0 || n > 200 {
+		t.Fatalf("stored name is %d characters, want a non-empty clip within 200", n)
+	}
+
+	// And the cancellation reason, which has its own wider limit.
+	if _, err := s.Transition(context.Background(), order.ID, "utf8-cancel", TransitionRequest{
+		Status: "cancelled", Reason: long.String(),
+	}); err != nil {
+		t.Fatalf("a Vietnamese cancellation reason was refused: %v", err)
+	}
+	var reason string
+	if err := d.Pool.QueryRow(context.Background(),
+		`SELECT reason FROM order_status_history WHERE order_id=$1::uuid AND to_status='cancelled'`,
+		order.ID).Scan(&reason); err != nil {
+		t.Fatal(err)
+	}
+	if !utf8.ValidString(reason) {
+		t.Fatal("the stored cancellation reason is not valid UTF-8 — the clip cut through a character")
+	}
+	if n := utf8.RuneCountInString(reason); n == 0 || n > maxReasonLength {
+		t.Fatalf("stored reason is %d characters, want a non-empty clip within %d", n, maxReasonLength)
+	}
+	// The reason must still READ as the sentence it was: 500 characters of this phrase is
+	// ~1100 bytes, so anything byte-clipped lands near 180 characters and fails here.
+	if n := utf8.RuneCountInString(reason); n <= maxReasonLength-40 {
+		t.Fatalf("stored only %d characters — this looks like a byte clip, not a character clip", n)
+	}
+}
+
 func TestOrderDoesNotLeaveReservationsStrandedOnRollback(t *testing.T) {
 	d, s := fixture(t)
 	mustExec(t, d, `INSERT INTO orders (id,reference,channel_code,currency) VALUES

@@ -205,7 +205,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Explicitly expire an ACTIVE hold only when database time is at or after expires_at. Before the deadline this is 409. Repeating EXPIRED is a no-op. Intended as the transaction primitive for a later sweeper. */
+        /** @description Explicitly expire an ACTIVE hold only when database time is at or after expires_at. Before the deadline this is 409. Repeating EXPIRED is a no-op. This route is the operator-facing trigger; the background sweeper is what normally expires holds, and it runs in every environment including production, so a hold left behind by a crashed till is released without anyone calling this. */
         post: operations["expireReservation"];
         delete?: never;
         options?: never;
@@ -1532,15 +1532,6 @@ export interface operations {
             };
             /** @description INSUFFICIENT_STOCK, STATE_CONFLICT, DUPLICATE_REFERENCE or IDEMPOTENCY_CONFLICT */
             409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-            /** @description RESERVATION_EXPIRED */
-            410: {
                 headers: {
                     [name: string]: unknown;
                 };

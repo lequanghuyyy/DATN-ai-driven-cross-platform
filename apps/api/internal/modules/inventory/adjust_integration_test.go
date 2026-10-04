@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/seed"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/testdb"
@@ -219,6 +220,83 @@ func TestAdjustTruncatesRatherThanRefusesAnOverlongReason(t *testing.T) {
 	}
 }
 
+// TestAdjustClippingAMultiByteReasonDoesNotStoreAHalfCharacter is the same bound, tested with
+// the text this product is actually written in.
+//
+// The test above clips a run of ASCII 'k', where every byte is its own character, so a clip
+// landing on any offset is harmless by construction. Vietnamese is not: 'đ' is two bytes and
+// 'ỗ' is three, so slicing at maxReasonLength can land inside one. The result is invalid
+// UTF-8, which PostgreSQL refuses with SQLSTATE 22021 — the whole stocktake is rejected over
+// a character the operator never saw, or the text is silently replaced on the way in.
+//
+// The fixture is built by SEARCHING for a split rather than by picking a phrase and hoping,
+// because "Nhập bổ sung " is 13 bytes — a multiple of 4 — which makes byte 500 land on a
+// character boundary for EVERY prefix of it. An earlier version of this test used that
+// phrase, found no split fixture, called t.Skip, and reported PASS whether or not the clip
+// was safe. A skipped test asserts nothing and still reports success, which is the exact way
+// a real defect survives a suite that is green.
+//
+// So the search spans phrases of differing byte length rather than prefixes of one, and the
+// split is verified before use. If no fixture splits a character the test FAILS: not finding
+// one would mean this assertion can no longer be made, not that there is nothing to assert.
+func TestAdjustClippingAMultiByteReasonDoesNotStoreAHalfCharacter(t *testing.T) {
+	// Byte lengths 2 ('đ'), 3 ('ỗ') and 4+ walk the 500-byte boundary across every possible
+	// residue, so one of them is guaranteed to land mid-character.
+	units := []string{"đ", "ỗ ", "Nhập bổ sung ", "abcđxyz", "Kiểm kê "}
+	var long string
+	for _, unit := range units {
+		for n := 1; n <= maxReasonLength; n++ {
+			candidate := strings.Repeat(unit, n)
+			if utf8.RuneCountInString(candidate) <= maxReasonLength || len(candidate) <= maxReasonLength {
+				continue
+			}
+			if utf8.ValidString(candidate[:maxReasonLength]) {
+				continue // boundary lands between characters; keep looking for one that splits
+			}
+			long = candidate
+			break
+		}
+		if long != "" {
+			break
+		}
+	}
+	if long == "" {
+		t.Fatal("could not construct a reason that splits a character at the limit; this assertion can no longer be made")
+	}
+	t.Logf("fixture is %d bytes / %d runes; byte %d splits a character",
+		len(long), utf8.RuneCountInString(long), maxReasonLength)
+
+	d, s := fixture(t)
+	if _, err := s.Adjust(context.Background(), "utf8-clip-1",
+		AdjustRequest{SKU: sku42, Delta: 1, Reason: long}); err != nil {
+		t.Fatalf("a multi-byte reason was refused outright: %v", err)
+	}
+
+	var stored string
+	if err := d.Pool.QueryRow(context.Background(),
+		`SELECT reason FROM inventory_commands WHERE operation='adjust' AND request_key='utf8-clip-1'`).Scan(&stored); err != nil {
+		t.Fatal(err)
+	}
+	if !utf8.ValidString(stored) {
+		t.Fatalf("the clip cut a multi-byte character in half; stored bytes %x", stored)
+	}
+	// The limit is a character count, matching maxLength in the contract and length() in the
+	// column CHECK. A byte-counting clip keeps far fewer than maxReasonLength characters here,
+	// which is the defect this asserts against.
+	if got := utf8.RuneCountInString(stored); got > maxReasonLength {
+		t.Fatalf("stored reason is %d characters, over the %d bound", got, maxReasonLength)
+	}
+	if got := utf8.RuneCountInString(stored); got != maxReasonLength {
+		t.Fatalf("stored reason is %d characters; a rune clip of an over-limit input should keep exactly %d — a shorter count means the text was cut on a byte boundary",
+			got, maxReasonLength)
+	}
+	if !strings.HasPrefix(long, stored) {
+		t.Fatalf("the clip rewrote the text rather than shortening it; stored %q", stored)
+	}
+	t.Logf("clipped %d bytes / %d runes to %d bytes / %d runes, all valid UTF-8",
+		len(long), utf8.RuneCountInString(long), len(stored), utf8.RuneCountInString(stored))
+}
+
 // TestAdjustReasonRollsBackWithTheMovement it refuses to write. A justification stored against
 // a movement that then failed would be an audit trail describing something that never happened
 // — the same class of lie 00008 refused to accept for order cancellations.
@@ -269,6 +347,52 @@ func TestAdjustReasonIsStoredWhereTheColumnCannotAcceptABlankString(t *testing.T
 	if _, err := d.Pool.Exec(context.Background(),
 		`UPDATE inventory_commands SET reason='' WHERE operation='adjust' AND request_key='null-1'`); err == nil {
 		t.Fatal("the database accepted a blank reason — the CHECK that refuses it is not doing its job")
+	}
+}
+
+// TestAdjustClipsAVietnameseReasonOnACharacterNotAByte is the regression test for a bug the
+// reason column introduced: the clip counted BYTES, so a long Vietnamese justification was cut
+// inside a multi-byte character.
+//
+// The consequence was not cosmetic. PostgreSQL rejects invalid UTF-8 in a text column with
+// SQLSTATE 22021, so the clip produced a string the database refused — a Vietnamese operator
+// writing a full stocktake note would have had the entire movement refused over a 500 limit
+// they never saw, and the error would have named a constraint rather than the reason field.
+//
+// Asserted on validity rather than on an exact prefix: the clip must land on a character
+// boundary, and pinning the precise boundary would make the test fail on any future change to
+// how many characters fit, which is exactly the thing that is allowed to change.
+func TestAdjustClipsAVietnameseReasonOnACharacterNotAByte(t *testing.T) {
+	d, s := fixture(t)
+	// "Nhập " is 4 runes and 9 bytes, so 200 of them clears the 500 limit only if the clip
+	// is measured in characters. Measured in bytes it would have stopped at 500/9 ≈ 55.
+	var long strings.Builder
+	for range 200 {
+		long.WriteString("Nhập ")
+	}
+	got, err := s.Adjust(context.Background(), "viet-1",
+		AdjustRequest{SKU: sku42, Delta: 1, Reason: long.String()})
+	if err != nil {
+		t.Fatalf("a Vietnamese reason was refused outright: %v", err)
+	}
+	if got.OnHand != 11 {
+		t.Fatalf("unexpected adjustment %+v", got)
+	}
+	var stored string
+	if err := d.Pool.QueryRow(context.Background(),
+		`SELECT reason FROM inventory_commands WHERE operation='adjust' AND request_key='viet-1'`).Scan(&stored); err != nil {
+		t.Fatal(err)
+	}
+	if !utf8.ValidString(stored) {
+		t.Fatal("the stored reason is not valid UTF-8 — the clip cut through a character")
+	}
+	if n := utf8.RuneCountInString(stored); n == 0 || n > maxReasonLength {
+		t.Fatalf("stored reason is %d characters, want a non-empty clip within %d", n, maxReasonLength)
+	}
+	// And it kept the text, not just its byte count: 500 CHARACTERS of this phrase is far more
+	// than 500 bytes, which is the whole difference the fix makes.
+	if n := utf8.RuneCountInString(stored); n <= maxReasonLength-40 {
+		t.Fatalf("stored only %d characters — this looks like a byte clip, not a character clip", n)
 	}
 }
 

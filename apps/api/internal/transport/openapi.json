@@ -695,7 +695,7 @@
           }
         },
         "x-development-only": true,
-        "description": "Explicitly expire an ACTIVE hold only when database time is at or after expires_at. Before the deadline this is 409. Repeating EXPIRED is a no-op. Intended as the transaction primitive for a later sweeper."
+        "description": "Explicitly expire an ACTIVE hold only when database time is at or after expires_at. Before the deadline this is 409. Repeating EXPIRED is a no-op. This route is the operator-facing trigger; the background sweeper is what normally expires holds, and it runs in every environment including production, so a hold left behind by a crashed till is released without anyone calling this."
       }
     },
     "/api/v1/products": {
@@ -1250,16 +1250,6 @@
           },
           "409": {
             "description": "INSUFFICIENT_STOCK, STATE_CONFLICT, DUPLICATE_REFERENCE or IDEMPOTENCY_CONFLICT",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "410": {
-            "description": "RESERVATION_EXPIRED",
             "content": {
               "application/json": {
                 "schema": {

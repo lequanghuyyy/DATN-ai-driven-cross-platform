@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/httpjson"
 )
@@ -47,10 +48,20 @@ func (r AdjustRequest) normalized() (AdjustRequest, error) {
 	return r, nil
 }
 
+// text trims a free-text field and clips it to the column width.
+//
+// It counts RUNES, not bytes, because these fields hold Vietnamese. "Nhập " is 4 runes and
+// 9 bytes, so a byte-counting clip of a 500-character reason lands inside a multi-byte
+// character — and PostgreSQL rejects the resulting invalid UTF-8 with SQLSTATE 22021 before
+// the audit row is ever written. A Vietnamese operator writing a long stocktake note would
+// have had the whole movement refused over a limit they never saw.
+//
+// The trailing TrimSpace matters for the same reason: a clip can leave whitespace at the
+// boundary, and a reason ending in whitespace is one normalization away from being blank.
 func text(value string, limit int) string {
 	trimmed := strings.TrimSpace(value)
-	if len(trimmed) > limit {
-		trimmed = strings.TrimSpace(trimmed[:limit])
+	if utf8.RuneCountInString(trimmed) > limit {
+		trimmed = strings.TrimSpace(string([]rune(trimmed)[:limit]))
 	}
 	return trimmed
 }

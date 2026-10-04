@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/inventory"
@@ -157,10 +158,18 @@ func (r CreateRequest) normalized() (CreateRequest, error) {
 
 // text trims a free-text field and caps it at the column width. An empty result stays
 // empty so the caller stores NULL rather than a blank string that reads as real data.
+//
+// It counts RUNES, not bytes, because customer_name and a cancellation reason are written by
+// people and this project's users write Vietnamese. "Nhập " is 4 runes and 9 bytes, so a
+// byte-counting clip of the 200-rune customer_name keeps barely half the characters, and if
+// the boundary lands mid-character PostgreSQL rejects the insert outright with SQLSTATE
+// 22021 — a Vietnamese customer whose name crossed that line would have had their order
+// refused. The limit is documented in characters (OpenAPI maxLength) and enforced in
+// characters (PostgreSQL length()), so counting bytes could only ever disagree with both.
 func text(value string, limit int) string {
 	trimmed := strings.TrimSpace(value)
-	if len(trimmed) > limit {
-		trimmed = strings.TrimSpace(trimmed[:limit])
+	if utf8.RuneCountInString(trimmed) > limit {
+		trimmed = strings.TrimSpace(string([]rune(trimmed)[:limit]))
 	}
 	return trimmed
 }

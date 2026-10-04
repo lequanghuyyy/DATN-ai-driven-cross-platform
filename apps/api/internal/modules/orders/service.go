@@ -195,17 +195,22 @@ func (s *Service) sell(ctx context.Context, tx pgx.Tx, q *dbgen.Queries, input C
 		// Hold inserts the reservation AFTER the balance lock is already held, so a line
 		// that blocks never owns a row that could expire before its own transaction
 		// commits. Sell then converts it inside the same transaction.
+		//
+		// Neither can report reservations.ErrExpired here, and that is structural rather
+		// than a matter of timing. The hold this loop owns was created microseconds earlier
+		// by the line above, with a deadline defaultTTL (900s) out; the earliest it could
+		// reach that deadline is a 900-second transaction, which no deadline in this
+		// service allows. TestOrderDeadlineCannotExpireInsideTheCreatingTransaction pins it
+		// by skewing the clock ten years into the past — a hold that could be born expired
+		// still sells. So an expiry here is not a case to translate but a bug elsewhere, and
+		// this path deliberately lets it surface as one rather than dressing it as a
+		// conflict. The 410 RESERVATION_EXPIRED arm that used to sit in the handler was
+		// therefore unreachable and told the caller a tidy story that could never happen.
 		hold, err := engine.Hold(ctx, l.variantID, orderID, l.quantity, defaultTTL)
-		if errors.Is(err, reservations.ErrExpired) {
-			return Order{}, err
-		}
 		if err != nil {
 			return Order{}, err
 		}
 		if _, err := engine.Sell(ctx, hold.ID); err != nil {
-			if errors.Is(err, reservations.ErrExpired) {
-				return Order{}, ErrStateConflict
-			}
 			return Order{}, err
 		}
 		item, err := q.InsertOrderItem(ctx, dbgen.InsertOrderItemParams{
