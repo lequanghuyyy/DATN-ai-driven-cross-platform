@@ -76,6 +76,9 @@ func (s *Service) Transition(ctx context.Context, productID, key string, input T
 	// exist without its history row, or a history row without its change.
 	claimed, err := q.ClaimInventoryCommand(ctx, dbgen.ClaimInventoryCommandParams{
 		Operation: "product_status", RequestKey: key, Fingerprint: hash,
+		// See the order_cancel note in orders/service.go: a status change records itself on
+		// the product row, so the replay ledger deliberately holds no copy of it.
+		Reason: "",
 	})
 	if err != nil {
 		return Detail{}, err

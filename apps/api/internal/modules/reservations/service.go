@@ -40,7 +40,13 @@ func (s *Service) execute(ctx context.Context, operation, key, hash string, acti
 	q := dbgen.New(tx)
 	// INSERT's unique conflict waits for the winning transaction. No committed result
 	// can exist without the corresponding stock/reservation change, or vice versa.
-	claimed, err := q.ClaimInventoryCommand(ctx, dbgen.ClaimInventoryCommandParams{Operation: operation, RequestKey: key, Fingerprint: hash})
+	claimed, err := q.ClaimInventoryCommand(ctx, dbgen.ClaimInventoryCommandParams{
+		Operation: operation, RequestKey: key, Fingerprint: hash,
+		// A hold is not a human decision needing justification — the reservation row IS the
+		// record, and inventory_commands_reason_not_blank would reject a blank one anyway.
+		// "adjust" is the one operation that carries a reason; see inventory/adjust.go.
+		Reason: "",
+	})
 	if err != nil {
 		return Reservation{}, err
 	}

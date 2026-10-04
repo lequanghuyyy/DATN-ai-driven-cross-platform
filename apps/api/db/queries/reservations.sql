@@ -1,10 +1,11 @@
 -- name: ClaimInventoryCommand :execrows
-INSERT INTO inventory_commands(operation, request_key, fingerprint)
-VALUES(sqlc.arg(operation)::text, sqlc.arg(request_key)::text, sqlc.arg(fingerprint)::text)
+INSERT INTO inventory_commands(operation, request_key, fingerprint, reason)
+VALUES(sqlc.arg(operation)::text, sqlc.arg(request_key)::text, sqlc.arg(fingerprint)::text,
+       NULLIF(sqlc.arg(reason)::text, ''))
 ON CONFLICT (operation, request_key) DO NOTHING;
 
 -- name: GetInventoryCommand :one
-SELECT fingerprint, http_status, response FROM inventory_commands
+SELECT fingerprint, http_status, response, reason FROM inventory_commands
 WHERE operation = sqlc.arg(operation)::text AND request_key = sqlc.arg(request_key)::text;
 
 -- name: CompleteInventoryCommand :execrows

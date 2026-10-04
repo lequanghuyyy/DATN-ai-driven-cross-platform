@@ -32,7 +32,18 @@ func (r AdjustRequest) normalized() (AdjustRequest, error) {
 	if r.Delta > maxAbsDelta || r.Delta < -maxAbsDelta {
 		return r, ErrAdjustValidation
 	}
-	r.Reason = text(r.Reason, 200)
+	r.Reason = text(r.Reason, maxReasonLength)
+	// Required, and required for a specific reason: an adjustment is the only write in this
+	// API that can remove stock with nothing else explaining it. Requiring it here rather than
+	// trusting the client is what makes the stored reason a statement about the move instead
+	// of a statement about the caller's diligence.
+	//
+	// Trimming happens first, so "   " is rejected as blank rather than stored as an empty
+	// justification — the same thing inventory_commands_reason_not_blank refuses in the
+	// database, enforced here so the client gets a 400 instead of a CHECK violation.
+	if r.Reason == "" {
+		return r, ErrAdjustValidation
+	}
 	return r, nil
 }
 
@@ -91,7 +102,7 @@ func (h AdjustHandler) Adjust(w http.ResponseWriter, r *http.Request) {
 	adjustment, err := h.Service.Adjust(ctx, keys[0], input)
 	switch {
 	case errors.Is(err, ErrInvalidSKU), errors.Is(err, ErrAdjustValidation):
-		fail(400, "VALIDATION_ERROR", "Invalid SKU or delta; delta must be between -100000 and 100000 and not zero")
+		fail(400, "VALIDATION_ERROR", "Invalid SKU, delta or reason; delta must be between -100000 and 100000 and not zero, and reason is required")
 	case errors.Is(err, ErrNotFound):
 		fail(404, "SKU_NOT_FOUND", "Canonical SKU was not found")
 	case errors.Is(err, ErrInsufficientBuffer):

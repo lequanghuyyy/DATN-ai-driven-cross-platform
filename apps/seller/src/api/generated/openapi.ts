@@ -937,8 +937,8 @@ export interface operations {
                      * @description Signed. Positive is a receipt, negative is an issue. Zero is refused: an adjustment that changes nothing is a mistake, not a no-op, and accepting it would write an audit row that claims stock moved when it did not. Spelled as `enum` rather than `const` because OpenAPI 3.0.3 schemas validate against the JSON Schema draft-04 subset, where `const` does not exist.
                      */
                     delta: number;
-                    /** @description Free text for the operator. The audit trail is the inventory_commands row written alongside this request, not this field. */
-                    reason?: string;
+                    /** @description Required. The operator's justification, stored on the inventory_commands row written alongside this request. It is required rather than optional because this is one of only two routes in the API that write on_hand with no reservation behind it: an unexplained 40-unit drop is indistinguishable from a bug until you have the sentence that came with it. Whitespace alone is refused, and the text is truncated at 500 rather than rejected, so a client that sends more still gets its movement recorded. This field used to be accepted and then silently dropped — the row held only a SHA-256 fingerprint, which proves a replay carried the same reason and says nothing about what it said. */
+                    reason: string;
                 };
             };
         };
@@ -1645,7 +1645,7 @@ export interface operations {
                      * @enum {string}
                      */
                     status: "confirmed" | "packed" | "shipped" | "delivered" | "cancelled";
-                    /** @description Required when status is cancelled, ignored for a fulfilment step. A cancellation is the one transition that puts physical stock back, so it is the one a person has to be able to explain afterwards. It is recorded with the idempotency claim, which is the audit trail. */
+                    /** @description Required when status is cancelled, ignored for a fulfilment step. A cancellation is the one transition that puts physical stock back, so it is the one a person has to be able to explain afterwards. Stored, not merely fingerprinted: it lands in orders.cancelled_reason (the current reason on the order) and in the append-only order_status_history, either of which alone would be incomplete. The idempotency claim carries only a SHA-256 digest of it — that proves a replay repeated the same request, and says nothing about what the reason said. See migration 00008. */
                     reason?: string;
                 };
             };

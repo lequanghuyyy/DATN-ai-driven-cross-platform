@@ -336,6 +336,92 @@ func TestRetentionMigrationRoundTripKeepsEveryReplayRow(t *testing.T) {
 	  ('adjust','after-round-trip',$1,200,'{}'::jsonb)`, strings.Repeat("f", 64))
 }
 
+// TestAdjustReasonMigrationRoundTripWalksEveryReplayRow walks a database down through 00012
+// and back up, with BOTH kinds of row present: one adjustment that carries a reason, and one
+// that never had one.
+//
+// The reason is the only record of why stock moved, so the Down has to refuse while any
+// adjustment reason exists — the same bargain 00008 struck for cancellation reasons. That
+// refusal is proved here by making the Down fail and asserting it failed for the stated reason,
+// because a Down that merely succeeded would be the bug, and a Down that failed for some
+// unrelated reason would pass a test that only checked for failure.
+//
+// The row with no reason is the other half: it is what 00012 must NOT destroy, since the eight
+// reason-less operations share this table and a migration that could not carry them through a
+// rollback would make the ledger undowngradable the first time anyone used one.
+func TestAdjustReasonMigrationRoundTripWalksEveryReplayRow(t *testing.T) {
+	d := testdb.New(t)
+	if err := seed.Apply(context.Background(), d.Pool, "test"); err != nil {
+		t.Fatal(err)
+	}
+	mustExec(t, d, `INSERT INTO inventory_commands (operation,request_key,fingerprint,http_status,response,reason) VALUES
+	  ('adjust','explained',$1,200,'{}'::jsonb,'Kiểm kê tháng 10')`, strings.Repeat("a", 64))
+	mustExec(t, d, `INSERT INTO inventory_commands (operation,request_key,fingerprint,http_status,response) VALUES
+	  ('reserve','unexplained',$1,201,'{}'::jsonb)`, strings.Repeat("b", 64))
+
+	// With a reason present the Down must refuse rather than discard the justification.
+	err := d.MigrateTo(d.MigrationDir, 11)
+	if err == nil {
+		t.Fatal("the downgrade discarded a recorded adjustment reason; no other table holds that text")
+	}
+	if !strings.Contains(err.Error(), "reason") {
+		t.Fatalf("the downgrade failed for the wrong reason: %v", err)
+	}
+	// And it must have rolled the whole thing back, leaving the column intact.
+	if readInt(t, d, `SELECT count(*)::bigint FROM information_schema.columns
+	   WHERE table_name='inventory_commands' AND column_name='reason' AND table_schema=current_schema()`) != 1 {
+		t.Fatal("a refused downgrade still dropped the reason column")
+	}
+
+	// With the reason removed there is nothing left to protect, so the Down is allowed —
+	// and the reason-less row must survive it.
+	mustExec(t, d, `UPDATE inventory_commands SET reason=NULL WHERE request_key='explained'`)
+	if err := d.MigrateTo(d.MigrationDir, 11); err != nil {
+		t.Fatalf("downgrade to 00011 failed once no reason was left to lose: %v", err)
+	}
+	if readInt(t, d, `SELECT count(*)::bigint FROM information_schema.columns
+	   WHERE table_name='inventory_commands' AND column_name='reason' AND table_schema=current_schema()`) != 0 {
+		t.Fatal("the reason column survived 00012's Down")
+	}
+	if readInt(t, d, `SELECT count(*)::bigint FROM inventory_commands WHERE request_key='unexplained'`) != 1 {
+		t.Fatal("the Down discarded a replay row belonging to an operation that never had a reason")
+	}
+
+	if err := d.Migrate(d.MigrationDir, "up"); err != nil {
+		t.Fatalf("upgrade back to head failed: %v", err)
+	}
+	if readInt(t, d, `SELECT count(*)::bigint FROM inventory_commands WHERE request_key='unexplained'`) != 1 {
+		t.Fatal("the upgrade lost a replay row")
+	}
+	if readInt(t, d, `SELECT count(*)::bigint FROM pg_indexes
+	   WHERE tablename='inventory_commands' AND indexname='inventory_commands_adjust_recent' AND schemaname=current_schema()`) != 1 {
+		t.Fatal("the adjustment reason index did not come back")
+	}
+	// And the table is still writable at the current version, with the reason constraints live.
+	mustExec(t, d, `INSERT INTO inventory_commands (operation,request_key,fingerprint,http_status,response,reason) VALUES
+	  ('adjust','after-round-trip',$1,200,'{}'::jsonb,'kiểm kê')`, strings.Repeat("c", 64))
+}
+
+// TestAdjustReasonIndexIsPartialOnAdjustRows pins the index predicate, for the same reason
+// TestRetentionIndexIsPartialOnCompletedRows pins its own: an index rebuilt without the
+// predicate is not wrong, only slow, and slow is discovered in production rather than here.
+func TestAdjustReasonIndexIsPartialOnAdjustRows(t *testing.T) {
+	d := testdb.New(t)
+	if err := seed.Apply(context.Background(), d.Pool, "test"); err != nil {
+		t.Fatal(err)
+	}
+	var predicate string
+	if err := d.Pool.QueryRow(context.Background(),
+		`SELECT pg_get_expr(i.indpred, i.indrelid) FROM pg_index i
+		 JOIN pg_class c ON c.oid=i.indexrelid JOIN pg_namespace ns ON ns.oid=c.relnamespace
+		 WHERE c.relname='inventory_commands_adjust_recent' AND ns.nspname=current_schema()`).Scan(&predicate); err != nil {
+		t.Fatalf("cannot read the adjustment reason index predicate: %v", err)
+	}
+	if !strings.Contains(predicate, "adjust") {
+		t.Fatalf("index predicate is %q — it indexes all nine operations rather than only adjust", predicate)
+	}
+}
+
 // TestRetentionIndexIsPartialOnCompletedRows pins the index predicate itself.
 //
 // Nothing about the DELETE depends on this — the DELETE carries its own http_status <> 0,

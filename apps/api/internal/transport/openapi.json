@@ -250,7 +250,8 @@
                 "additionalProperties": false,
                 "required": [
                   "sku",
-                  "delta"
+                  "delta",
+                  "reason"
                 ],
                 "properties": {
                   "sku": {
@@ -271,8 +272,9 @@
                   },
                   "reason": {
                     "type": "string",
-                    "maxLength": 200,
-                    "description": "Free text for the operator. The audit trail is the inventory_commands row written alongside this request, not this field."
+                    "minLength": 1,
+                    "maxLength": 500,
+                    "description": "Required. The operator's justification, stored on the inventory_commands row written alongside this request. It is required rather than optional because this is one of only two routes in the API that write on_hand with no reservation behind it: an unexplained 40-unit drop is indistinguishable from a bug until you have the sentence that came with it. Whitespace alone is refused, and the text is truncated at 500 rather than rejected, so a client that sends more still gets its movement recorded. This field used to be accepted and then silently dropped — the row held only a SHA-256 fingerprint, which proves a replay carried the same reason and says nothing about what it said."
                   }
                 }
               }
@@ -1495,7 +1497,7 @@
                   "reason": {
                     "type": "string",
                     "maxLength": 500,
-                    "description": "Required when status is cancelled, ignored for a fulfilment step. A cancellation is the one transition that puts physical stock back, so it is the one a person has to be able to explain afterwards. It is recorded with the idempotency claim, which is the audit trail."
+                    "description": "Required when status is cancelled, ignored for a fulfilment step. A cancellation is the one transition that puts physical stock back, so it is the one a person has to be able to explain afterwards. Stored, not merely fingerprinted: it lands in orders.cancelled_reason (the current reason on the order) and in the append-only order_status_history, either of which alone would be incomplete. The idempotency claim carries only a SHA-256 digest of it — that proves a replay repeated the same request, and says nothing about what the reason said. See migration 00008."
                   }
                 }
               }

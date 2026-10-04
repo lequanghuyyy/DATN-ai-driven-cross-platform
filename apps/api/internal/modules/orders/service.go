@@ -62,6 +62,10 @@ func (s *Service) Create(ctx context.Context, key string, input CreateRequest) (
 	// so a committed order can never exist without its stock movement, or vice versa.
 	claimed, err := q.ClaimInventoryCommand(ctx, dbgen.ClaimInventoryCommandParams{
 		Operation: "order", RequestKey: key, Fingerprint: hash,
+		// A sale is its own explanation — the order and its items are the record — so there
+		// is no operator justification to store here. Empty becomes SQL NULL rather than "",
+		// because inventory_commands_reason_not_blank treats those differently on purpose.
+		Reason: "",
 	})
 	if err != nil {
 		return Order{}, err
@@ -274,6 +278,12 @@ func (s *Service) Transition(ctx context.Context, orderID, key string, input Tra
 	// committed status change can never exist without its stock movement.
 	claimed, err := q.ClaimInventoryCommand(ctx, dbgen.ClaimInventoryCommandParams{
 		Operation: "order_cancel", RequestKey: key, Fingerprint: hash,
+		// A cancellation's reason is NOT repeated here. It already lands in two durable
+		// places — orders.cancelled_reason and order_status_history, both written by the
+		// transition below — and duplicating it into the replay ledger would create a third
+		// copy that could drift from the other two. See migration 00008 for why it is stored
+		// rather than merely fingerprinted.
+		Reason: "",
 	})
 	if err != nil {
 		return Order{}, err

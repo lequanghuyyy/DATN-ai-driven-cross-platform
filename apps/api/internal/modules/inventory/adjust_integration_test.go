@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/seed"
@@ -69,11 +70,11 @@ func TestAdjustReceiptRaisesAvailableToSell(t *testing.T) {
 
 func TestAdjustReplayWithTheSameKeyDoesNotApplyTwice(t *testing.T) {
 	d, s := fixture(t)
-	first, err := s.Adjust(context.Background(), "replay-1", AdjustRequest{SKU: sku42, Delta: 3})
+	first, err := s.Adjust(context.Background(), "replay-1", AdjustRequest{SKU: sku42, Delta: 3, Reason: "stocktake correction"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	second, err := s.Adjust(context.Background(), "replay-1", AdjustRequest{SKU: sku42, Delta: 3})
+	second, err := s.Adjust(context.Background(), "replay-1", AdjustRequest{SKU: sku42, Delta: 3, Reason: "stocktake correction"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -94,10 +95,10 @@ func TestAdjustReplayWithTheSameKeyDoesNotApplyTwice(t *testing.T) {
 
 func TestAdjustKeyReuseWithADifferentDeltaIsAnIdempotencyConflict(t *testing.T) {
 	d, s := fixture(t)
-	if _, err := s.Adjust(context.Background(), "reuse-1", AdjustRequest{SKU: sku42, Delta: 3}); err != nil {
+	if _, err := s.Adjust(context.Background(), "reuse-1", AdjustRequest{SKU: sku42, Delta: 3, Reason: "stocktake correction"}); err != nil {
 		t.Fatal(err)
 	}
-	_, err := s.Adjust(context.Background(), "reuse-1", AdjustRequest{SKU: sku42, Delta: 4})
+	_, err := s.Adjust(context.Background(), "reuse-1", AdjustRequest{SKU: sku42, Delta: 4, Reason: "stocktake correction"})
 	if !errors.Is(err, ErrIdempotencyConflict) {
 		t.Fatalf("expected idempotency conflict, got %v", err)
 	}
@@ -118,14 +119,14 @@ func TestAdjustIssueCannotStrandReservedOrSafetyBuffer(t *testing.T) {
 	   clock_timestamp(),clock_timestamp()+INTERVAL '900 seconds',clock_timestamp())`, v42)
 
 	// One unit below the floor strands the hold.
-	if _, err := s.Adjust(context.Background(), "issue-1", AdjustRequest{SKU: sku42, Delta: -7}); !errors.Is(err, ErrInsufficientBuffer) {
+	if _, err := s.Adjust(context.Background(), "issue-1", AdjustRequest{SKU: sku42, Delta: -7, Reason: "damaged in transit"}); !errors.Is(err, ErrInsufficientBuffer) {
 		t.Fatalf("expected buffer refusal, got %v", err)
 	}
 	assertBalance(t, d, balance{onHand: 10, reserved: 3, safety: 1, version: 5, ats: 6})
 
 	// Exactly the floor is allowed: 3 reserved plus 1 safety is a legal resting place,
 	// and available_to_sell lands on 0 rather than going negative.
-	got, err := s.Adjust(context.Background(), "issue-2", AdjustRequest{SKU: sku42, Delta: -6})
+	got, err := s.Adjust(context.Background(), "issue-2", AdjustRequest{SKU: sku42, Delta: -6, Reason: "damaged in transit"})
 	if err != nil {
 		t.Fatalf("adjustment to the exact floor was refused: %v", err)
 	}
@@ -136,16 +137,145 @@ func TestAdjustIssueCannotStrandReservedOrSafetyBuffer(t *testing.T) {
 
 	// From the floor, every further issue is refused: the remaining units are not ours
 	// to release, even though the caller holds no hold on them.
-	if _, err := s.Adjust(context.Background(), "issue-3", AdjustRequest{SKU: sku42, Delta: -1}); !errors.Is(err, ErrInsufficientBuffer) {
+	if _, err := s.Adjust(context.Background(), "issue-3", AdjustRequest{SKU: sku42, Delta: -1, Reason: "damaged in transit"}); !errors.Is(err, ErrInsufficientBuffer) {
 		t.Fatalf("expected buffer refusal at the floor, got %v", err)
 	}
 	assertBalance(t, d, balance{onHand: 4, reserved: 3, safety: 1, version: 6, ats: 0})
 }
 
+// TestAdjustStoresTheReasonTheOperatorGave proves the sentence survives the request.
+//
+// The reason used to be accepted, fingerprinted, and dropped: inventory_commands held the
+// SHA-256 of the whole request, which proves a replay carried the same reason and says
+// nothing about what it said. An unexplained stock movement was therefore indistinguishable
+// from a bug forever after. Migration 00012 adds the column; this is the writer's half.
+//
+// Read back with SQL rather than through a Go accessor, because the point is that the TEXT is
+// in the database — a getter that reformatted or truncated it would still pass otherwise.
+func TestAdjustStoresTheReasonTheOperatorGave(t *testing.T) {
+	d, s := fixture(t)
+	const why = "Kiểm kê tháng 10: 3 đôi hư hỏng khi vận chuyển, đã kiểm lại tận kho"
+	if _, err := s.Adjust(context.Background(), "reason-1",
+		AdjustRequest{SKU: sku42, Delta: -3, Reason: why}); err != nil {
+		t.Fatal(err)
+	}
+	var got string
+	if err := d.Pool.QueryRow(context.Background(),
+		`SELECT reason FROM inventory_commands WHERE operation='adjust' AND request_key='reason-1'`).Scan(&got); err != nil {
+		t.Fatal(err)
+	}
+	if got != why {
+		t.Fatalf("stored reason is %q, want the operator's sentence verbatim", got)
+	}
+	assertBalance(t, d, balance{onHand: 7, version: 2, ats: 7})
+}
+
+// TestAdjustRefusesAMovementNobodyCanExplain pins the other half of the same decision: the
+// reason is not optional, because an unrecorded justification is the state this migration
+// exists to end. Both blank and whitespace-only are refused, and neither leaves a command row
+// behind — a refused request must not become an audit entry.
+func TestAdjustRefusesAMovementNobodyCanExplain(t *testing.T) {
+	d, s := fixture(t)
+	for name, reason := range map[string]string{"absent": "", "whitespace only": "   \t  "} {
+		if _, err := s.Adjust(context.Background(), "noreason-"+name,
+			AdjustRequest{SKU: sku42, Delta: 5, Reason: reason}); !errors.Is(err, ErrAdjustValidation) {
+			t.Fatalf("%s reason accepted: %v", name, err)
+		}
+	}
+	// Refused twice, and the shelf never moved.
+	assertBalance(t, d, balance{onHand: 10, version: 1, ats: 10})
+	var commands int
+	if err := d.Pool.QueryRow(context.Background(),
+		`SELECT count(*) FROM inventory_commands WHERE operation='adjust'`).Scan(&commands); err != nil {
+		t.Fatal(err)
+	}
+	if commands != 0 {
+		t.Fatalf("a refused adjustment left %d command rows behind", commands)
+	}
+}
+
+// TestAdjustTruncatesRatherThanRefusesAnOverlongReason keeps the bound from becoming a second
+// way to fail: a client that sends 900 characters should still get its movement recorded, with
+// the justification clipped to the column width. Refusing instead would make a long-but-genuine
+// note a reason to lose the stocktake entirely.
+func TestAdjustTruncatesRatherThanRefusesAnOverlongReason(t *testing.T) {
+	d, s := fixture(t)
+	long := strings.Repeat("k", maxReasonLength+400)
+	got, err := s.Adjust(context.Background(), "long-1",
+		AdjustRequest{SKU: sku42, Delta: 1, Reason: long})
+	if err != nil {
+		t.Fatalf("an overlong reason refused the whole movement: %v", err)
+	}
+	if got.OnHand != 11 {
+		t.Fatalf("unexpected adjustment %+v", got)
+	}
+	var stored int
+	if err := d.Pool.QueryRow(context.Background(),
+		`SELECT length(reason) FROM inventory_commands WHERE operation='adjust' AND request_key='long-1'`).Scan(&stored); err != nil {
+		t.Fatal(err)
+	}
+	if stored == 0 || stored > maxReasonLength {
+		t.Fatalf("stored reason is %d characters, want a non-empty clip within %d", stored, maxReasonLength)
+	}
+}
+
+// TestAdjustReasonRollsBackWithTheMovement it refuses to write. A justification stored against
+// a movement that then failed would be an audit trail describing something that never happened
+// — the same class of lie 00008 refused to accept for order cancellations.
+func TestAdjustReasonRollsBackWithTheMovement(t *testing.T) {
+	d, s := fixture(t)
+	// Below the floor: the movement is refused after the claim row already exists.
+	mustExec(t, d, `UPDATE inventory_balances SET on_hand=5,safety_buffer=1,version=3 WHERE variant_id=$1::uuid`, v42)
+	if _, err := s.Adjust(context.Background(), "rollback-1",
+		AdjustRequest{SKU: sku42, Delta: -5, Reason: "written off after stocktake"}); !errors.Is(err, ErrInsufficientBuffer) {
+		t.Fatalf("expected buffer refusal, got %v", err)
+	}
+	var reasons int
+	if err := d.Pool.QueryRow(context.Background(),
+		`SELECT count(*) FROM inventory_commands WHERE operation='adjust' AND reason IS NOT NULL`).Scan(&reasons); err != nil {
+		t.Fatal(err)
+	}
+	if reasons != 0 {
+		t.Fatalf("%d reasons survived a rolled-back movement", reasons)
+	}
+	assertBalance(t, d, balance{onHand: 5, safety: 1, version: 3, ats: 4})
+}
+
+// TestReasonlessOperationsStoreSQLNullNotAnEmptyString pins the distinction the claim query's
+// NULLIF exists to make, because Go's zero value for the new column is "" and not NULL.
+//
+// An empty string would satisfy a nullable column perfectly well while recording a blank
+// justification, and the inventory_commands_reason_not_blank CHECK would then reject it — so
+// every one of the eight reason-less writes failed with SQLSTATE 23514 until this was fixed.
+// Testing it through the claim query rather than through the CHECK keeps the guarantee where a
+// future edit to that query would actually break it.
+func TestAdjustReasonIsStoredWhereTheColumnCannotAcceptABlankString(t *testing.T) {
+	d, s := fixture(t)
+	if _, err := s.Adjust(context.Background(), "null-1",
+		AdjustRequest{SKU: sku42, Delta: 1, Reason: "stocktake"}); err != nil {
+		t.Fatal(err)
+	}
+	var reasons int
+	if err := d.Pool.QueryRow(context.Background(),
+		`SELECT count(*) FROM inventory_commands WHERE operation='adjust' AND reason IS NULL`).Scan(&reasons); err != nil {
+		t.Fatal(err)
+	}
+	if reasons != 0 {
+		t.Fatalf("%d adjustments stored NULL where the operator's sentence was meant", reasons)
+	}
+	// The blank-is-refused half is a DATABASE constraint, not only a Go check, so it is
+	// proved against the constraint directly. A future writer that bypasses normalized()
+	// would otherwise be able to file an empty justification for a movement.
+	if _, err := d.Pool.Exec(context.Background(),
+		`UPDATE inventory_commands SET reason='' WHERE operation='adjust' AND request_key='null-1'`); err == nil {
+		t.Fatal("the database accepted a blank reason — the CHECK that refuses it is not doing its job")
+	}
+}
+
 func TestAdjustRefusesAZeroOrAbsurdDelta(t *testing.T) {
 	d, s := fixture(t)
 	for name, delta := range map[string]int32{"zero": 0, "past ceiling": 100001, "past floor": -100001} {
-		if _, err := s.Adjust(context.Background(), "absurd-"+name, AdjustRequest{SKU: sku42, Delta: delta}); !errors.Is(err, ErrAdjustValidation) {
+		if _, err := s.Adjust(context.Background(), "absurd-"+name, AdjustRequest{SKU: sku42, Delta: delta, Reason: "stocktake"}); !errors.Is(err, ErrAdjustValidation) {
 			t.Fatalf("%s delta accepted: %v", name, err)
 		}
 	}
@@ -154,7 +284,7 @@ func TestAdjustRefusesAZeroOrAbsurdDelta(t *testing.T) {
 
 func TestAdjustRejectsAnUnknownSKUWithoutTouchingStock(t *testing.T) {
 	d, s := fixture(t)
-	if _, err := s.Adjust(context.Background(), "missing", AdjustRequest{SKU: "SHOE-999-GRY-99", Delta: 1}); !errors.Is(err, ErrNotFound) {
+	if _, err := s.Adjust(context.Background(), "missing", AdjustRequest{SKU: "SHOE-999-GRY-99", Delta: 1, Reason: "stocktake"}); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("expected ErrNotFound, got %v", err)
 	}
 	assertBalance(t, d, balance{onHand: 10, version: 1, ats: 10})
@@ -163,14 +293,14 @@ func TestAdjustRejectsAnUnknownSKUWithoutTouchingStock(t *testing.T) {
 func TestAdjustOnAnInactiveProductIsRefused(t *testing.T) {
 	d, s := fixture(t)
 	mustExec(t, d, `UPDATE product_variants SET is_active=false WHERE id=$1::uuid`, v42)
-	if _, err := s.Adjust(context.Background(), "inactive", AdjustRequest{SKU: sku42, Delta: 1}); !errors.Is(err, ErrInconsistent) {
+	if _, err := s.Adjust(context.Background(), "inactive", AdjustRequest{SKU: sku42, Delta: 1, Reason: "stocktake"}); !errors.Is(err, ErrInconsistent) {
 		t.Fatalf("expected refusal, got %v", err)
 	}
 }
 
 func TestAdjustServiceRefusesWorkWithoutStorage(t *testing.T) {
 	s := NewAdjustService(nil)
-	if _, err := s.Adjust(context.Background(), "k", AdjustRequest{SKU: sku42, Delta: 1}); !errors.Is(err, ErrUnavailable) {
+	if _, err := s.Adjust(context.Background(), "k", AdjustRequest{SKU: sku42, Delta: 1, Reason: "stocktake"}); !errors.Is(err, ErrUnavailable) {
 		t.Fatalf("expected ErrUnavailable, got %v", err)
 	}
 }

@@ -74,7 +74,13 @@ export async function listInventory(query: InventoryQuery = {}, signal?: AbortSi
 export interface AdjustInput {
   sku: string;
   delta: number;
-  reason?: string;
+  /**
+   * Required, and this is not optional for the sake of the type checker: an adjustment is the
+   * only write in this API that can remove stock with nothing else explaining it, so the API
+   * rejects a missing or blank reason with 400. The text is stored on the audit row — see
+   * migration 00012 — which is why it cannot be left to a default.
+   */
+  reason: string;
 }
 
 /**

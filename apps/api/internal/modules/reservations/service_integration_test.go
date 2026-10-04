@@ -362,6 +362,31 @@ func TestCannotDowngradeAwayActiveHolds(t *testing.T) {
 	}
 }
 
+// TestHoldStoresSQLNullForAReasonItDoesNotHave pins the NULLIF in ClaimInventoryCommand from
+// this side of the write, which is where the empty-string zero value actually originates.
+//
+// Migration 00012 added inventory_commands.reason for adjustments and a CHECK that refuses a
+// blank justification. Go's zero value for the new column is "", not SQL NULL, so every hold —
+// which has no reason to give — arrived as a blank string and was rejected outright with
+// SQLSTATE 23514, surfacing to callers as 503 INVENTORY_UNAVAILABLE. NULLIF turns the two into
+// one value on the way in; this asserts that it still does.
+func TestHoldStoresSQLNullForAReasonItDoesNotHave(t *testing.T) {
+	d, s := fixture(t)
+	if _, err := s.Reserve(context.Background(), "null-reason-1", ReserveRequest{
+		SKU: sku, OrderID: "30000000-0000-4000-8000-000000000009", Quantity: 1,
+	}); err != nil {
+		t.Fatalf("a hold with no reason was rejected by the reason constraints: %v", err)
+	}
+	var reason *string
+	if err := d.Pool.QueryRow(context.Background(),
+		`SELECT reason FROM inventory_commands WHERE operation='reserve' AND request_key='null-reason-1'`).Scan(&reason); err != nil {
+		t.Fatal(err)
+	}
+	if reason != nil {
+		t.Fatalf("stored %q where NULL was meant — a blank reason is not the same claim as no reason", *reason)
+	}
+}
+
 func TestHTTPReserveConfirmOnRealPostgres(t *testing.T) {
 	d, s := fixture(t)
 	router := chi.NewRouter()

@@ -24,8 +24,9 @@ func (q *Queries) ActiveReservedQuantity(ctx context.Context, variantID string) 
 }
 
 const claimInventoryCommand = `-- name: ClaimInventoryCommand :execrows
-INSERT INTO inventory_commands(operation, request_key, fingerprint)
-VALUES($1::text, $2::text, $3::text)
+INSERT INTO inventory_commands(operation, request_key, fingerprint, reason)
+VALUES($1::text, $2::text, $3::text,
+       NULLIF($4::text, ''))
 ON CONFLICT (operation, request_key) DO NOTHING
 `
 
@@ -33,10 +34,16 @@ type ClaimInventoryCommandParams struct {
 	Operation   string `json:"operation"`
 	RequestKey  string `json:"request_key"`
 	Fingerprint string `json:"fingerprint"`
+	Reason      string `json:"reason"`
 }
 
 func (q *Queries) ClaimInventoryCommand(ctx context.Context, arg ClaimInventoryCommandParams) (int64, error) {
-	result, err := q.db.Exec(ctx, claimInventoryCommand, arg.Operation, arg.RequestKey, arg.Fingerprint)
+	result, err := q.db.Exec(ctx, claimInventoryCommand,
+		arg.Operation,
+		arg.RequestKey,
+		arg.Fingerprint,
+		arg.Reason,
+	)
 	if err != nil {
 		return 0, err
 	}
@@ -120,7 +127,7 @@ func (q *Queries) DueExpiredReservations(ctx context.Context, batchSize int32) (
 }
 
 const getInventoryCommand = `-- name: GetInventoryCommand :one
-SELECT fingerprint, http_status, response FROM inventory_commands
+SELECT fingerprint, http_status, response, reason FROM inventory_commands
 WHERE operation = $1::text AND request_key = $2::text
 `
 
@@ -130,15 +137,21 @@ type GetInventoryCommandParams struct {
 }
 
 type GetInventoryCommandRow struct {
-	Fingerprint string `json:"fingerprint"`
-	HttpStatus  int16  `json:"http_status"`
-	Response    []byte `json:"response"`
+	Fingerprint string      `json:"fingerprint"`
+	HttpStatus  int16       `json:"http_status"`
+	Response    []byte      `json:"response"`
+	Reason      pgtype.Text `json:"reason"`
 }
 
 func (q *Queries) GetInventoryCommand(ctx context.Context, arg GetInventoryCommandParams) (GetInventoryCommandRow, error) {
 	row := q.db.QueryRow(ctx, getInventoryCommand, arg.Operation, arg.RequestKey)
 	var i GetInventoryCommandRow
-	err := row.Scan(&i.Fingerprint, &i.HttpStatus, &i.Response)
+	err := row.Scan(
+		&i.Fingerprint,
+		&i.HttpStatus,
+		&i.Response,
+		&i.Reason,
+	)
 	return i, err
 }
 

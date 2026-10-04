@@ -19,13 +19,26 @@ var (
 )
 
 // AdjustRequest moves physical stock. Delta is signed: positive is a receipt, negative is
-// an issue. There is no separate "reason" column — the audit trail is the inventory_commands
-// row written alongside, which keeps this from becoming a second source of truth.
+// an issue.
+//
+// Reason is the operator's justification and it is REQUIRED, bounded, and stored. This
+// endpoint is one of only two routes in the whole API that write on_hand with no reservation
+// behind it, so it is also the one a person has to be able to explain afterwards: an unexplained
+// 40-unit drop is indistinguishable from a bug until you have the sentence that came with it.
+//
+// It rides on the inventory_commands row written alongside, which is what keeps this from
+// becoming a second source of truth. That row previously held only a SHA-256 fingerprint —
+// which proves a replay carried the same reason and nothing more — so the text itself was
+// never written anywhere. Migration 00012 adds the column; this is the writer that fills it.
 type AdjustRequest struct {
 	SKU    string `json:"sku"`
 	Delta  int32  `json:"delta"`
-	Reason string `json:"reason,omitempty"`
+	Reason string `json:"reason"`
 }
+
+// maxReasonLength bounds the justification at the column width, so an unbounded blob cannot be
+// written into the one table that is deliberately never pruned (see migration 00011).
+const maxReasonLength = 500
 
 // Adjustment is the post-state of one variant's balance.
 type Adjustment struct {
@@ -82,6 +95,15 @@ func (s *AdjustService) Adjust(ctx context.Context, key string, input AdjustRequ
 	q := dbgen.New(tx)
 	claimed, err := q.ClaimInventoryCommand(ctx, dbgen.ClaimInventoryCommandParams{
 		Operation: "adjust", RequestKey: key, Fingerprint: hash,
+		// Written on the CLAIM, not on the completion. That is what makes the reason part of
+		// the same atomic unit as the stock movement: if the delta rolls back, this row does
+		// too, so the audit trail can never show a justification for a movement that did not
+		// happen — or a movement with no justification at all.
+		//
+		// input.normalized() has already guaranteed this is non-blank and within the column
+		// width, so an empty string here (the other eight operations) stores SQL NULL while a
+		// real adjustment stores the operator's sentence.
+		Reason: input.Reason,
 	})
 	if err != nil {
 		return Adjustment{}, err

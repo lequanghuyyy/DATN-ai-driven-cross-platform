@@ -24,6 +24,7 @@ type InventoryCommand struct {
 	HttpStatus  int16              `json:"http_status"`
 	Response    []byte             `json:"response"`
 	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+	Reason      pgtype.Text        `json:"reason"`
 }
 
 type Order struct {
