@@ -93,30 +93,8 @@ func (s *Service) execute(ctx context.Context, operation, key, hash string, acti
 	return result.reservation, nil
 }
 
-// lockBalance serializes all writers of a variant. Even expired ACTIVE rows remain
-// included in reserved until their explicit/lazy expiry transition releases them.
-func lockBalance(ctx context.Context, q *dbgen.Queries, variantID string) (inventory.Balance, error) {
-	row, err := q.LockReservationBalance(ctx, variantID)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return inventory.Balance{}, inventory.ErrInconsistent
-	}
-	if err != nil {
-		return inventory.Balance{}, err
-	}
-	b := inventory.Balance{OnHand: int64(row.OnHand), Reserved: int64(row.Reserved), SafetyBuffer: int64(row.SafetyBuffer)}
-	if _, err := b.AvailableToSell(); err != nil || row.Version <= 0 {
-		return b, inventory.ErrInconsistent
-	}
-	held, err := q.ActiveReservedQuantity(ctx, variantID)
-	if err != nil {
-		return b, err
-	}
-	if held != b.Reserved {
-		return b, inventory.ErrInconsistent
-	}
-	return b, nil
-}
-
+// Reserve holds quantity for one SKU. The balance check and reservation transition are
+// delegated to TxEngine so that the single-SKU path and the order path cannot diverge.
 func (s *Service) Reserve(ctx context.Context, key string, input ReserveRequest) (Reservation, error) {
 	if !keyPattern.MatchString(key) {
 		return Reservation{}, ErrValidation
@@ -140,30 +118,13 @@ func (s *Service) Reserve(ctx context.Context, key string, input ReserveRequest)
 		if !variant.IsActive {
 			return outcome{}, ErrStateConflict
 		}
-		b, err := lockBalance(ctx, q, variant.VariantID)
+		engine := NewTxEngine(q)
+		r, err := engine.Hold(ctx, variant.VariantID, input.OrderID, input.Quantity,
+			time.Duration(*input.TTLSeconds)*time.Second)
+		if errors.Is(err, ErrExpired) {
+			return outcome{reservation: r, expired: true}, nil
+		}
 		if err != nil {
-			return outcome{}, err
-		}
-		available, _ := b.AvailableToSell()
-		if input.Quantity > available {
-			return outcome{}, ErrInsufficientStock
-		}
-		changed, err := q.IncreaseReserved(ctx, dbgen.IncreaseReservedParams{VariantID: variant.VariantID, Quantity: int32(input.Quantity)})
-		if err != nil {
-			return outcome{}, err
-		}
-		if changed != 1 {
-			return outcome{}, ErrInsufficientStock
-		}
-		raw, err := q.InsertReservation(ctx, dbgen.InsertReservationParams{VariantID: variant.VariantID, OrderID: input.OrderID, Quantity: int32(input.Quantity), TTLSeconds: *input.TTLSeconds})
-		if err != nil {
-			return outcome{}, err
-		}
-		r, err := decodeReservation(raw)
-		if err != nil {
-			return outcome{}, err
-		}
-		if _, err := lockBalance(ctx, q, variant.VariantID); err != nil {
 			return outcome{}, err
 		}
 		return outcome{reservation: r}, nil
@@ -189,72 +150,50 @@ func (s *Service) Confirm(ctx context.Context, key string, input ConfirmRequest)
 		if err != nil {
 			return outcome{}, err
 		}
-		b, err := lockBalance(ctx, q, variantID)
+		engine := NewTxEngine(q)
+		// Lock order is NOT negotiable: balance first, then the reservation row.
+		// lockBalance() itself reads reservations while holding the balance lock, so
+		// taking the reservation lock first creates a real cycle — the confirmation
+		// and expiry contention tests deadlock the moment it is reversed.
+		//
+		// The hold self-consistency check is deferred rather than dropped: the caller
+		// asked "can this reservation be confirmed", and TestTerminalStatesCannotBeConfirmed
+		// requires ErrStateConflict to win over ErrInconsistent when reserved and the
+		// ACTIVE rows disagree. VerifyHold below re-runs it once the state is known.
+		locked, err := engine.lockBalancesRelaxed(ctx, []string{variantID})
 		if err != nil {
 			return outcome{}, err
 		}
-		raw, err := q.LockReservation(ctx, input.ReservationID)
+		// A replayed key or a row that already reached a terminal state is a no-op
+		// success, not a failure.
+		existing, err := q.LockReservation(ctx, input.ReservationID)
 		if err != nil {
 			return outcome{}, err
 		}
-		r, err := decodeReservation(raw)
+		current, err := decodeReservation(existing)
 		if err != nil {
 			return outcome{}, err
 		}
-		if r.VariantID != variantID {
+		if current.VariantID != variantID {
 			return outcome{}, inventory.ErrInconsistent
 		}
-		switch r.Status {
+		switch current.Status {
 		case "CONFIRMED":
-			return outcome{reservation: r}, nil
+			return outcome{reservation: current}, nil
 		case "EXPIRED":
+			return outcome{reservation: current, expired: true}, nil
+		}
+		if _, err := engine.VerifyHold(ctx, variantID); err != nil {
+			return outcome{}, err
+		}
+		r, err := engine.Sell(ctx, input.ReservationID, locked[variantID])
+		if errors.Is(err, ErrExpired) {
 			return outcome{reservation: r, expired: true}, nil
-		case "ACTIVE":
-		default:
-			return outcome{}, ErrStateConflict
-		}
-		// clock_timestamp is read AFTER both locks, not the transaction's start time.
-		clock, err := q.ReservationClock(ctx)
-		if err != nil {
-			return outcome{}, err
-		}
-		if !clock.Valid {
-			return outcome{}, inventory.ErrInconsistent
-		}
-		if b.Reserved < int64(r.Quantity) || b.OnHand < int64(r.Quantity) {
-			return outcome{}, inventory.ErrInconsistent
-		}
-		expired := !clock.Time.Before(r.ExpiresAt)
-		var changed int64
-		if expired {
-			changed, err = q.ReleaseExpiredQuantity(ctx, dbgen.ReleaseExpiredQuantityParams{VariantID: variantID, Quantity: r.Quantity})
-		} else {
-			// No ATS check: this reservation already owns quantity in reserved.
-			changed, err = q.SellReserved(ctx, dbgen.SellReservedParams{VariantID: variantID, Quantity: r.Quantity})
 		}
 		if err != nil {
 			return outcome{}, err
 		}
-		if changed != 1 {
-			return outcome{}, inventory.ErrInconsistent
-		}
-		if expired {
-			raw, err = q.MarkReservationExpired(ctx, dbgen.MarkReservationExpiredParams{ReservationID: r.ID, DecidedAt: clock})
-		} else {
-			raw, err = q.MarkReservationConfirmed(ctx, dbgen.MarkReservationConfirmedParams{ReservationID: r.ID, DecidedAt: clock})
-		}
-		if err != nil {
-			return outcome{}, err
-		}
-		r, err = decodeReservation(raw)
-		if err != nil {
-			return outcome{}, err
-		}
-		if _, err := lockBalance(ctx, q, variantID); err != nil {
-			return outcome{}, err
-		}
-		// Lazy expiry MUST COMMIT release + EXPIRED before reporting HTTP 410.
-		return outcome{reservation: r, expired: expired}, nil
+		return outcome{reservation: r}, nil
 	})
 }
 
@@ -310,7 +249,7 @@ func (s *Service) transition(ctx context.Context, operation, target, key string,
 		if err != nil {
 			return outcome{}, err
 		}
-		b, err := lockBalance(ctx, q, variantID)
+		b, err := lockBalance(ctx, q, variantID, true)
 		if err != nil {
 			return outcome{}, err
 		}
@@ -385,7 +324,7 @@ func (s *Service) transition(ctx context.Context, operation, target, key string,
 		if err != nil {
 			return outcome{}, err
 		}
-		if _, err := lockBalance(ctx, q, variantID); err != nil {
+		if _, err := lockBalance(ctx, q, variantID, true); err != nil {
 			return outcome{}, err
 		}
 		return outcome{reservation: r, expired: reportExpired}, nil

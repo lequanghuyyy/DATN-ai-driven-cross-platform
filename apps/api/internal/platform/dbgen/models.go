@@ -26,24 +26,62 @@ type InventoryCommand struct {
 	CreatedAt   pgtype.Timestamptz `json:"created_at"`
 }
 
+type Order struct {
+	ID                pgtype.UUID        `json:"id"`
+	Reference         string             `json:"reference"`
+	ExternalID        pgtype.Text        `json:"external_id"`
+	ChannelCode       string             `json:"channel_code"`
+	Status            string             `json:"status"`
+	PaymentStatus     string             `json:"payment_status"`
+	FulfillmentStatus string             `json:"fulfillment_status"`
+	CustomerName      pgtype.Text        `json:"customer_name"`
+	CustomerPhone     pgtype.Text        `json:"customer_phone"`
+	Currency          string             `json:"currency"`
+	ItemCount         int32              `json:"item_count"`
+	TotalMinor        int64              `json:"total_minor"`
+	PlacedAt          pgtype.Timestamptz `json:"placed_at"`
+	UpdatedAt         pgtype.Timestamptz `json:"updated_at"`
+}
+
+type OrderItem struct {
+	ID             pgtype.UUID        `json:"id"`
+	OrderID        pgtype.UUID        `json:"order_id"`
+	VariantID      pgtype.UUID        `json:"variant_id"`
+	ReservationID  pgtype.UUID        `json:"reservation_id"`
+	SKU            string             `json:"sku"`
+	Name           string             `json:"name"`
+	Quantity       int32              `json:"quantity"`
+	UnitPriceMinor int64              `json:"unit_price_minor"`
+	LineTotalMinor pgtype.Int8        `json:"line_total_minor"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+}
+
 type Product struct {
-	ID        pgtype.UUID        `json:"id"`
-	Name      string             `json:"name"`
-	Category  string             `json:"category"`
-	IsActive  bool               `json:"is_active"`
-	CreatedAt pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt pgtype.Timestamptz `json:"updated_at"`
+	ID          pgtype.UUID        `json:"id"`
+	Name        string             `json:"name"`
+	Category    string             `json:"category"`
+	IsActive    bool               `json:"is_active"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
+	Brand       string             `json:"brand"`
+	Description string             `json:"description"`
+	MasterSKU   pgtype.Text        `json:"master_sku"`
+	Currency    string             `json:"currency"`
+	Status      string             `json:"status"`
 }
 
 type ProductVariant struct {
-	ID        pgtype.UUID        `json:"id"`
-	ProductID pgtype.UUID        `json:"product_id"`
-	SKU       string             `json:"sku"`
-	Color     string             `json:"color"`
-	Size      string             `json:"size"`
-	IsActive  bool               `json:"is_active"`
-	CreatedAt pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt pgtype.Timestamptz `json:"updated_at"`
+	ID               pgtype.UUID        `json:"id"`
+	ProductID        pgtype.UUID        `json:"product_id"`
+	SKU              string             `json:"sku"`
+	Color            string             `json:"color"`
+	Size             string             `json:"size"`
+	IsActive         bool               `json:"is_active"`
+	CreatedAt        pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt        pgtype.Timestamptz `json:"updated_at"`
+	PriceMinor       pgtype.Int8        `json:"price_minor"`
+	Barcode          pgtype.Text        `json:"barcode"`
+	ColorDescription string             `json:"color_description"`
 }
 
 type Reservation struct {

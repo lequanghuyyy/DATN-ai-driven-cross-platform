@@ -324,10 +324,18 @@ func TestCannotDowngradeAwayActiveHolds(t *testing.T) {
 	// 00003 only widens the replay-operation CHECK and may safely roll back
 	// when no lifecycle replay command exists. 00002 owns reservations and must
 	// still refuse to disappear while an ACTIVE hold backs reserved stock.
-	if err := d.Migrate(d.MigrationDir, "down"); err != nil {
-		t.Fatalf("rollback of migration 00003 should be safe here: %v", err)
+	//
+	// Every migration newer than 00002 is rolled back by name rather than by step
+	// count. Counting ("down twice means we reached 00002") silently stopped testing
+	// the reservation guard the moment 00004-00006 were added: the second step then
+	// reverted 00005, which has nothing to refuse, and the real refusal one step
+	// later went unchecked.
+	if err := d.MigrateTo(d.MigrationDir, 2); err != nil {
+		t.Fatalf("rollback of the newer migrations should be safe here: %v", err)
 	}
-	if err := d.Migrate(d.MigrationDir, "down"); err == nil {
+	// down-to N lands AT N; it never attempts to roll migration N back. Migration 00002
+	// is the guarded one, so the refusal is only reachable by asking for 1.
+	if err := d.MigrateTo(d.MigrationDir, 1); err == nil {
 		t.Fatal("unsafe downgrade of reservation migration accepted")
 	}
 	assertBalance(t, d, 10, 1, 0, 2)

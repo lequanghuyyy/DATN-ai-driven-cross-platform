@@ -90,7 +90,11 @@ func (d *Database) Migrate(dir, action string) error {
 	if bin == "" {
 		bin = "goose"
 	}
-	cmd := exec.CommandContext(ctx, bin, "-dir", dir, action)
+	// Split the action: exec.Command passes each element as one argv entry, so a
+	// multi-word action such as "down-to 5" must not arrive as a single "down-to 5"
+	// argument, which goose rejects as an unknown command.
+	args := append([]string{bin, "-dir", dir}, strings.Fields(action)...)
+	cmd := exec.CommandContext(ctx, args[0], args[1:]...)
 	cmd.Env = append(os.Environ(), "GOOSE_DRIVER=postgres", "GOOSE_DBSTRING="+d.URL)
 	output, err := cmd.CombinedOutput()
 	if err != nil {
@@ -101,4 +105,12 @@ func (d *Database) Migrate(dir, action string) error {
 		return fmt.Errorf("goose %s failed: %v %s", action, err, text)
 	}
 	return nil
+}
+
+// MigrateTo lands on an exact migration version. Prefer this over N repeated "down"
+// calls whenever a test asserts which migration refused to roll back: counting steps
+// silently retargets the assertion as soon as a new migration is added, and the guard
+// under test then goes unchecked.
+func (d *Database) MigrateTo(dir string, version int64) error {
+	return d.Migrate(dir, fmt.Sprintf("down-to %d", version))
 }
