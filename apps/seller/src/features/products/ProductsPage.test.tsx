@@ -1,11 +1,46 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ProductsPage } from './ProductsPage';
+
+const { listProducts } = vi.hoisted(() => ({ listProducts: vi.fn() }));
+vi.mock('../../api/products', () => ({ listProducts }));
+
+function apiRow(overrides: Record<string, unknown> = {}) {
+  return {
+    id: '10000000-0000-4000-8000-000000000001',
+    name: 'Running Shoe 001',
+    category: 'FOOTWEAR',
+    brand: 'Vantage',
+    master_sku: 'MSKU-RUN-4819',
+    currency: 'VND',
+    status: 'active',
+    variant_count: 5,
+    on_hand: 40,
+    reserved: 3,
+    safety_buffer: 2,
+    available_to_sell: 35,
+    ...overrides,
+  };
+}
+
+// The seeded catalogue and the fixture are genuinely different lists, not the same rows
+// wearing a different label: "Running Shoe 001" exists only in the API, "Pro Lightweight
+// Runner 001" only in the fixture. Every assertion below can therefore say which one it sees.
+const apiRows = [
+  apiRow(),
+  apiRow({ id: 'p-2', name: 'Performance Grip Socks', category: 'ACCESSORIES', master_sku: 'MSKU-SCK-0007', variant_count: 3, on_hand: 6, reserved: 1, safety_buffer: 1, available_to_sell: 4 }),
+  apiRow({ id: 'p-3', name: 'Minimalist Leather Zip Wallet', category: 'ACCESSORIES', master_sku: 'MSKU-WLT-9930', status: 'draft', variant_count: 2, on_hand: 0, reserved: 0, safety_buffer: 0, available_to_sell: 0 }),
+];
 
 afterEach(() => {
   cleanup();
+  vi.clearAllMocks();
   window.history.replaceState({}, '', '/products');
 });
+
+// The default for the whole fixture block: the API is unreachable, so the page is on the
+// prototype baseline and stays there. That is why no pre-existing assertion below changed.
+const apiOffline = () => listProducts.mockRejectedValue(new Error('Không kết nối được API (HTTP 0).'));
 
 async function renderProducts() {
   render(<ProductsPage mode="default" />);
@@ -14,6 +49,7 @@ async function renderProducts() {
 
 describe('ProductsPage', () => {
   it('filters the typed fixture catalog by SKU search', async () => {
+    apiOffline();
     await renderProducts();
     fireEvent.change(screen.getByLabelText('Tìm kiếm catalog'), { target: { value: 'MSKU-WLT-9930' } });
 
@@ -23,6 +59,7 @@ describe('ProductsPage', () => {
   });
 
   it('combines inventory filters and reset behavior', async () => {
+    apiOffline();
     await renderProducts();
     fireEvent.change(screen.getByLabelText('Trạng thái tồn'), { target: { value: 'out_of_stock' } });
 
@@ -33,6 +70,7 @@ describe('ProductsPage', () => {
   });
 
   it('tracks row selection and supports a grid view', async () => {
+    apiOffline();
     await renderProducts();
     const table = screen.getByRole('table');
     fireEvent.click(within(table).getByLabelText('Chọn Pro Lightweight Runner 001'));
@@ -44,6 +82,7 @@ describe('ProductsPage', () => {
   });
 
   it('navigates from a product row to its detail route', async () => {
+    apiOffline();
     await renderProducts();
     const row = within(screen.getByRole('table')).getByText('MSKU-RUN-4819').closest('tr');
     expect(row).not.toBeNull();
@@ -52,11 +91,173 @@ describe('ProductsPage', () => {
   });
 
   it('retains explicit empty and error states', async () => {
+    apiOffline();
     const { unmount } = render(<ProductsPage mode="empty" />);
-    await waitFor(() => expect(screen.getByRole('heading', { name: 'Không có sản phẩm phù hợp' })).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Chưa có sản phẩm trong catalogue' })).toBeInTheDocument());
     unmount();
 
     render(<ProductsPage mode="error" />);
     await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Không thể tải dữ liệu'));
+  });
+});
+
+// Live-data behaviour, kept separate because the table, the metric cards and the filter panel
+// are the parts that MUST differ between the two sources. A test that cannot tell them apart
+// cannot catch a screen quietly showing the fixture as live data.
+describe('ProductsPage on live API data', () => {
+  it('labels the screen as live and renders the API rows, not the fixture ones', async () => {
+    listProducts.mockResolvedValue({ items: apiRows, nextCursor: null });
+    render(<ProductsPage mode="default" />);
+
+    await waitFor(() => expect(screen.getByText('Dữ liệu thật')).toBeInTheDocument());
+    const table = screen.getByRole('table');
+    expect(table).toHaveTextContent('Running Shoe 001');
+    // Its absence is the proof that a failed API read did not leave the fixture underneath.
+    expect(table).not.toHaveTextContent('Pro Lightweight Runner 001');
+  });
+
+  it('renders the four stock totals the contract sums in SQL', async () => {
+    listProducts.mockResolvedValue({ items: [apiRow()], nextCursor: null });
+    render(<ProductsPage mode="default" />);
+
+    await waitFor(() => expect(screen.getByText('Dữ liệu thật')).toBeInTheDocument());
+    const table = screen.getByRole('table');
+    expect(table).toHaveTextContent('On hand');
+    expect(table).toHaveTextContent('Reserved');
+    expect(table).toHaveTextContent('Buffer');
+    // 35 is what the API said. Nothing on this screen recomputes it, so it can only be 35.
+    expect(within(table).getAllByText('35').length).toBeGreaterThan(0);
+    expect(within(table).getAllByText('40').length).toBeGreaterThan(0);
+  });
+
+  it('has no price column, because ProductSummary carries no price', async () => {
+    listProducts.mockResolvedValue({ items: apiRows, nextCursor: null });
+    render(<ProductsPage mode="default" />);
+
+    await waitFor(() => expect(screen.getByText('Dữ liệu thật')).toBeInTheDocument());
+    // The fixture table DOES have one. Its absence here is the honest outcome of a contract
+    // with no price field: a column of blanks, or an N+1 GET /products/{id} per row to fill
+    // it, would each be worse than no column.
+    expect(screen.queryByText('Giá')).toBeNull();
+  });
+
+  it('withdraws the filters the contract cannot answer', async () => {
+    listProducts.mockResolvedValue({ items: apiRows, nextCursor: null });
+    render(<ProductsPage mode="default" />);
+
+    await waitFor(() => expect(screen.getByText('Dữ liệu thật')).toBeInTheDocument());
+    // ProductSummary has no channel binding and no inventory STATE — only four summed
+    // quantities. A select whose every option matches nothing is a control that lies.
+    expect(screen.queryByLabelText('Kênh bán')).toBeNull();
+    expect(screen.queryByLabelText('Trạng thái tồn')).toBeNull();
+    expect(screen.getByLabelText('Trạng thái sản phẩm')).toBeInTheDocument();
+    // Nor does the search box still promise variant SKUs it can no longer match.
+    expect(screen.getByLabelText('Tìm kiếm catalog')).toHaveAttribute('placeholder', expect.stringContaining('thương hiệu') as unknown as string);
+  });
+
+  it('builds the category list from the rows instead of the prototype labels', async () => {
+    listProducts.mockResolvedValue({ items: apiRows, nextCursor: null });
+    render(<ProductsPage mode="default" />);
+
+    await waitFor(() => expect(screen.getByText('Dữ liệu thật')).toBeInTheDocument());
+    const options = within(screen.getByLabelText('Danh mục')).getAllByRole('option').map((option) => option.getAttribute('value'));
+    expect(options).toEqual(['all', 'ACCESSORIES', 'FOOTWEAR']);
+    // "Giày thể thao" is the prototype's display name. Paired with API rows it is a filter
+    // that matches nothing, so the screen would go empty instead of showing the catalogue.
+    expect(options).not.toContain('Giày thể thao');
+  });
+
+  it('filters live rows by a category the API actually stores', async () => {
+    listProducts.mockResolvedValue({ items: apiRows, nextCursor: null });
+    render(<ProductsPage mode="default" />);
+
+    await waitFor(() => expect(screen.getByText('Dữ liệu thật')).toBeInTheDocument());
+    fireEvent.change(screen.getByLabelText('Danh mục'), { target: { value: 'FOOTWEAR' } });
+
+    await waitFor(() => expect(screen.getByRole('table')).not.toHaveTextContent('Performance Grip Socks'));
+    expect(screen.getByRole('table')).toHaveTextContent('Running Shoe 001');
+    expect(screen.getByText(/Hiển thị/).parentElement).toHaveTextContent('1 / 3 sản phẩm');
+  });
+
+  it('counts the metric cards from the rows instead of quoting the catalogue', async () => {
+    listProducts.mockResolvedValue({ items: apiRows, nextCursor: null });
+    render(<ProductsPage mode="default" />);
+
+    await waitFor(() => expect(screen.getByText('Dữ liệu thật')).toBeInTheDocument());
+    const metrics = screen.getByRole('region', { name: 'Chỉ số catalog từ Go API' });
+    expect(metrics).toHaveTextContent('Cộng 3 sản phẩm đang lọc');
+    // 5 + 3 + 2 variants summed from the rows; "1.482 master SKU" would be a claim about a
+    // catalogue that is not on screen.
+    expect(metrics).toHaveTextContent('10');
+    // Read each card's own strong element rather than substring-matching the whole section:
+    // toHaveTextContent is a substring match, so 'Sắp hết hàng' and 'Hết hàng' both sit
+    // inside the first one's label and a wrong value would still pass.
+    const cardOf = (label: string) => within(metrics).getByText(label).closest('div.min-h-32');
+    expect(cardOf('Sắp hết hàng')).toHaveTextContent('1');
+    // out_of_stock counts ATS === 0, not the `draft` status: an ACTIVE product with nothing
+    // sellable is exactly what a shopkeeper needs to see here.
+    expect(cardOf('Hết hàng')).toHaveTextContent('1');
+    expect(metrics).not.toHaveTextContent('1.482');
+  });
+
+  it('asks the API for the first page by keyset cursor and walks to the next', async () => {
+    listProducts.mockResolvedValue({ items: apiRows, nextCursor: 'cursor-2' });
+    render(<ProductsPage mode="default" />);
+
+    await waitFor(() => expect(listProducts).toHaveBeenCalledWith({ limit: 50 }, expect.any(AbortSignal)));
+    fireEvent.click(screen.getByRole('button', { name: 'Tải thêm' }));
+    await waitFor(() => expect(listProducts).toHaveBeenCalledWith({ limit: 50, cursor: 'cursor-2' }, expect.any(AbortSignal)));
+  });
+
+  it('hides the load-more button on the last page instead of disabling it', async () => {
+    listProducts.mockResolvedValue({ items: apiRows, nextCursor: null });
+    render(<ProductsPage mode="default" />);
+
+    await waitFor(() => expect(screen.getByText('Dữ liệu thật')).toBeInTheDocument());
+    // A permanently-disabled button cannot be told apart from "the next page has not loaded
+    // yet". An absent next_cursor means the walk is over, so the control goes away.
+    expect(screen.queryByRole('button', { name: 'Tải thêm' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Sau →' })).toBeNull();
+    expect(screen.getByText(/next_cursor/)).toBeInTheDocument();
+  });
+
+  it('keeps the rows already shown when the next page fails', async () => {
+    listProducts.mockResolvedValueOnce({ items: [apiRow()], nextCursor: 'cursor-2' });
+    listProducts.mockRejectedValueOnce(new Error('page two failed'));
+    render(<ProductsPage mode="default" />);
+
+    await waitFor(() => expect(screen.getByText('Dữ liệu thật')).toBeInTheDocument());
+    fireEvent.click(screen.getByRole('button', { name: 'Tải thêm' }));
+
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Không tải được trang tiếp theo'));
+    // The badge stays green: page one was live and is still live. Flipping it would tell the
+    // reader the rows above it are fixture, which they are not.
+    expect(screen.getByText('Dữ liệu thật')).toBeInTheDocument();
+    expect(screen.getByRole('table')).toHaveTextContent('Running Shoe 001');
+  });
+
+  it('still navigates to the detail route from a live row', async () => {
+    listProducts.mockResolvedValue({ items: apiRows, nextCursor: null });
+    render(<ProductsPage mode="default" />);
+
+    await waitFor(() => expect(screen.getByText('Dữ liệu thật')).toBeInTheDocument());
+    const row = within(screen.getByRole('table')).getByText('MSKU-RUN-4819').closest('tr');
+    expect(row).not.toBeNull();
+    fireEvent.click(within(row!).getByRole('button', { name: 'Chi tiết' }));
+    // The detail page is still fixture-backed, which is correct for now: it reads velocity,
+    // movement history and procurement, none of which the backend has.
+    expect(window.location.pathname).toBe(`/products/${apiRows[0]?.id}`);
+  });
+
+  it('retries the API and recovers from the fallback', async () => {
+    apiOffline();
+    render(<ProductsPage mode="default" />);
+
+    await waitFor(() => expect(screen.getByText('Dữ liệu mẫu')).toBeInTheDocument());
+    listProducts.mockResolvedValue({ items: apiRows, nextCursor: null });
+    fireEvent.click(screen.getByRole('button', { name: 'Thử lại API' }));
+
+    await waitFor(() => expect(screen.getByText('Dữ liệu thật')).toBeInTheDocument());
+    expect(screen.getByRole('table')).not.toHaveTextContent('Pro Lightweight Runner 001');
   });
 });

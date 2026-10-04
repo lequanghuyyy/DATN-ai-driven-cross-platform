@@ -11,9 +11,15 @@ export interface ProductToolbarProps {
   viewMode: ProductViewMode;
   onReset: () => void;
   onViewModeChange: (mode: ProductViewMode) => void;
+  /**
+   * Set only in fixture mode. The count line names the source out loud because this bar sits
+   * directly above the rows: "12 / 48 bản ghi mẫu" beside live API rows would be a claim
+   * about the data that the badge above it contradicts.
+   */
+  fixtureOnly?: boolean;
 }
 
-export function ProductToolbar({ filtersActive, onReset, onViewModeChange, resultCount, selectedCount, totalCount, viewMode }: ProductToolbarProps) {
+export function ProductToolbar({ filtersActive, onReset, onViewModeChange, resultCount, selectedCount, totalCount, viewMode, fixtureOnly }: ProductToolbarProps) {
   return (
     <div className="flex min-h-12 flex-col justify-between gap-3 border-t border-outline-variant/50 pt-4 sm:flex-row sm:items-center">
       <div className="flex flex-wrap items-center gap-3">
@@ -22,7 +28,7 @@ export function ProductToolbar({ filtersActive, onReset, onViewModeChange, resul
         </Button>
         <span className="flex items-center gap-2 font-body text-body-sm text-graphite" aria-live="polite">
           <span className="size-2 rounded-full bg-traffic-maximize" aria-hidden="true" />
-          Hiển thị <strong className="text-on-surface">{resultCount}</strong> / {totalCount} bản ghi mẫu
+          Hiển thị <strong className="text-on-surface">{resultCount}</strong> / {totalCount} {fixtureOnly ? 'bản ghi mẫu' : 'sản phẩm'}
         </span>
       </div>
       <div className="flex items-center gap-2">

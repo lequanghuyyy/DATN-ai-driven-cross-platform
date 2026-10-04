@@ -3,11 +3,14 @@ import { cn } from '../../../lib/cn';
 import type { ProductCatalogItem, ProductStatus } from '../product.types';
 import { inventoryPercentage } from '../product.utils';
 
-const statusPresentation: Record<ProductStatus, { label: string; tone: 'success' | 'neutral' | 'warning' }> = {
+const statusPresentation: Record<ProductStatus, { label: string; tone: 'success' | 'neutral' | 'warning' | 'danger' }> = {
   active: { label: 'Đang bán', tone: 'success' },
   draft: { label: 'Bản nháp', tone: 'neutral' },
   under_review: { label: 'Đang duyệt', tone: 'warning' },
   archived: { label: 'Đã lưu trữ', tone: 'neutral' },
+  // Not the same as archived: the product is live and sellable, it simply has nothing to sell.
+  // Badged as danger so a catalogue full of these is obvious at a glance.
+  out_of_stock: { label: 'Hết hàng', tone: 'danger' },
 };
 
 const inventoryTone = {

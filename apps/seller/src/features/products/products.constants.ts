@@ -8,6 +8,15 @@ export const productMetrics: readonly Metric[] = [
   { id: 'out-of-stock', label: 'Buffer hết hàng', value: '9', detail: 'Kênh đã tạm dừng', icon: 'block', tone: 'danger' },
 ];
 
+/**
+ * `categoryOptions` is the PROTOTYPE's list: Vietnamese display names.
+ *
+ * GET /api/v1/products has no category query parameter and returns the stored enum verbatim —
+ * `FOOTWEAR`, `APPAREL`, `ACCESSORIES` — which are different strings. So this list drives
+ * the fixture dropdown only; `ProductApiTable` filters API rows with a list built from the
+ * rows themselves, and mixing the two would make every API row vanish the moment a category
+ * filter was touched.
+ */
 export const categoryOptions = ['all', 'Giày thể thao', 'Áo / Tops', 'Áo khoác', 'Đồ da', 'Phụ kiện'] as const;
 
 export const statusOptions: readonly { value: ProductStatus | 'all'; label: string }[] = [
@@ -16,6 +25,7 @@ export const statusOptions: readonly { value: ProductStatus | 'all'; label: stri
   { value: 'draft', label: 'Bản nháp' },
   { value: 'under_review', label: 'Đang duyệt' },
   { value: 'archived', label: 'Đã lưu trữ' },
+  { value: 'out_of_stock', label: 'Hết hàng' },
 ];
 
 export const channelOptions: readonly { value: ProductChannelId | 'all'; label: string }[] = [

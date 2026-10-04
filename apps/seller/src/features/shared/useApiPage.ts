@@ -33,14 +33,29 @@ export interface ApiPage<T> {
   loadMore: () => void;
 }
 
-export function useApiPage<T>(loader: ApiPageLoader<T>, loadFixture: FixtureLoader<T>, mode: DemoMode, limit = 50): ApiPage<T> {
-  const [rows, setRows] = useState<T[] | null>(null);
+/**
+ * `TFixture` defaults to `TApi` because most screens project their API rows into the very
+ * shape the fixture already had, and one type parameter is then enough.
+ *
+ * It has to be parameterisable at all because a screen whose two sources genuinely disagree —
+ * the products catalogue, where the fixture carries variants, prices and channel bindings and
+ * `ProductSummary` carries none of them — cannot render both through a single projection. The
+ * alternative, casting the fallback into the API shape, would make the fixture screen print
+ * empty cells for every field it was actually full of.
+ */
+export function useApiPage<TApi, TFixture = TApi>(loader: ApiPageLoader<TApi>, loadFixture: FixtureLoader<TFixture>, mode: DemoMode, limit = 50): ApiPage<TApi | TFixture> {
+  const [rows, setRows] = useState<(TApi | TFixture)[] | null>(null);
   const [cursor, setCursor] = useState<string | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [fixtureError, setFixtureError] = useState<unknown>(null);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  // Held as state rather than derived from `rows !== null`, because "not loaded yet" and "the
+  // API failed" both leave rows null. Deriving it would label the very first render as
+  // fixture — putting a "Dữ liệu mẫu" badge over a screen that is still loading, and racing
+  // the fixture read so a caller can observe 'fixture' with no fixture rows on it.
+  const [source, setSource] = useState<DataSource>('fixture');
 
   // The loaders are held in refs rather than listed as effect dependencies. Both are inline
   // arrows at the call site (`(cursor, signal) => listInventory(...)`), so their identity
@@ -72,6 +87,7 @@ export function useApiPage<T>(loader: ApiPageLoader<T>, loadFixture: FixtureLoad
       cursorRef.current = result.nextCursor;
       setCursor(result.nextCursor);
       setRows(result.items);
+      setSource('api');
     }).catch((reason: unknown) => {
       if (controller.signal.aborted) return;
       // null, not the previous rows: this is what makes the fixture visible below.
@@ -80,8 +96,11 @@ export function useApiPage<T>(loader: ApiPageLoader<T>, loadFixture: FixtureLoad
       void fixtureRef.current(mode).then((fallback) => {
         if (controller.signal.aborted) return;
         setRows(fallback);
+        setSource('fixture');
       }).catch((fixtureReason: unknown) => {
         if (controller.signal.aborted) return;
+        // Source stays on the fixture it is already showing. If there were never any rows
+        // there is nothing to misrepresent, and 'api' would claim a live page that failed.
         setFixtureError(fixtureReason);
       });
     }).finally(() => {
@@ -122,14 +141,14 @@ export function useApiPage<T>(loader: ApiPageLoader<T>, loadFixture: FixtureLoad
 
   return {
     rows: rows ?? [],
-    hasMore: rows !== null && cursor !== null,
+    hasMore: source === 'api' && cursor !== null,
     loading,
     loadingMore,
     error,
     fixtureError,
-    // A page that resolved is live data. `rows !== null` is the same test the screens already
-    // rely on, so the badge and the numbers can never disagree about which source is shown.
-    source: rows !== null ? 'api' : 'fixture',
+    // A page that resolved is live data; anything else is the fixture baseline or nothing yet.
+    // The badge and the numbers can never disagree, because both read this one field.
+    source,
     refresh,
     loadMore,
   };

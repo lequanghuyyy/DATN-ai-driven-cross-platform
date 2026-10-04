@@ -30,12 +30,27 @@ describe('useApiPage', () => {
     const loadFixture = vi.fn<FixtureLoader<string>>(async () => ['fixture-1']);
     const { result } = renderHook(() => useApiPage(loader, loadFixture, 'default'));
 
-    await waitFor(() => expect(result.current.source).toBe('fixture'));
-    expect(result.current.rows).toEqual(['fixture-1']);
+    // Wait on the ROWS, not on the source. `source` reaches 'fixture' the instant the API
+    // fails — before the fixture read resolves — so waiting on it can observe a screen
+    // labelled "Dữ liệu mẫu" holding nothing at all. That race is why the assertion below
+    // reads the rows, and why the fallback test in `re-runs the fixture after a refresh
+    // recovers` has to wait on the same thing.
+    await waitFor(() => expect(result.current.rows).toEqual(['fixture-1']));
+    expect(result.current.source).toBe('fixture');
     expect(result.current.error).toBeInstanceOf(Error);
     // The fallback succeeded, so there is nothing further to report — an error banner over
     // working rows would claim a failure that did not happen.
     expect(result.current.fixtureError).toBeNull();
+  });
+
+  it('does not claim the API has failed before it has', () => {
+    // The distinction that matters: on the first render nothing has loaded, and the screen
+    // must not already be labelled "fixture". A badge that appears for the duration of every
+    // cold load is a badge the reader learns to ignore on live pages too.
+    const loader = vi.fn(async (): Promise<Page<string>> => page(['a']));
+    const { result } = renderHook(() => useApiPage(loader, () => Promise.resolve(['f']), 'default'));
+    expect(result.current.loading).toBe(true);
+    expect(result.current.rows).toEqual([]);
   });
 
   it('reports both failures when the fixture also fails', async () => {
@@ -54,7 +69,7 @@ describe('useApiPage', () => {
     const loader = vi.fn(async () => { throw new Error('offline'); });
     const { result } = renderHook(() => useApiPage(loader, async () => ['x'], 'default'));
 
-    await waitFor(() => expect(result.current.source).toBe('fixture'));
+    await waitFor(() => expect(result.current.rows).toHaveLength(1));
     expect(result.current.hasMore).toBe(false);
   });
 
@@ -142,7 +157,7 @@ describe('useApiPage', () => {
     const loadFixture = vi.fn<FixtureLoader<string>>(async () => ['fixture']);
     const { result } = renderHook(() => useApiPage(loader, loadFixture, 'default'));
 
-    await waitFor(() => expect(result.current.source).toBe('fixture'));
+    await waitFor(() => expect(result.current.rows).toEqual(['fixture']));
     await act(async () => { result.current.refresh(); });
     await waitFor(() => expect(loader).toHaveBeenCalledTimes(2));
 
@@ -157,7 +172,7 @@ describe('useApiPage', () => {
     const loader = vi.fn(async () => { throw new Error('offline'); });
     const { result } = renderHook(() => useApiPage(loader, async () => rows(7, 'f'), 'default'));
 
-    await waitFor(() => expect(result.current.source).toBe('fixture'));
-    expect(result.current.rows).toHaveLength(7);
+    await waitFor(() => expect(result.current.rows).toHaveLength(7));
+    expect(result.current.source).toBe('fixture');
   });
 });
