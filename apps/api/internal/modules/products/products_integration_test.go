@@ -6,7 +6,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/seed"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/testdb"
@@ -302,6 +304,39 @@ func TestListFiltersByStatusAndSearchTerm(t *testing.T) {
 	}
 	if _, err := repo.List(context.Background(), ListParams{Query: string(make([]byte, 65))}); !errors.Is(err, ErrValidation) {
 		t.Fatalf("expected ErrValidation for an oversized search term, got %v", err)
+	}
+}
+
+// TestSearchAcceptsTheNumberOfCharactersTheContractPromises pins the unit of maxQuery.
+//
+// The OpenAPI description says "at most 64 characters" and the bound was enforced with
+// len(), which counts BYTES. For this catalogue's users that is the wrong unit in the wrong
+// direction: a Vietnamese product name of 30 characters is ~90 bytes, so searching for one
+// was refused as "too long" while an ASCII name of the same length was accepted. The search
+// box is where someone pastes a name off a receipt, so this is a routine input.
+//
+// The oversized case above uses make([]byte, 65), which is 65 NUL bytes — 65 characters AND
+// 65 bytes, so it cannot tell the two units apart. This one is over the limit in characters
+// while staying under it in bytes, which is the input the byte count waved through.
+func TestSearchAcceptsTheNumberOfCharactersTheContractPromises(t *testing.T) {
+	_, repo := fixture(t)
+	ctx := context.Background()
+
+	// 64 characters of Vietnamese: 3 bytes each, 192 bytes total. Well under any byte cap,
+	// and exactly at the documented limit.
+	atLimit := strings.Repeat("ỗ ", 32)
+	if utf8.RuneCountInString(atLimit) != maxQuery {
+		t.Fatalf("fixture is %d characters, want exactly the %d limit", utf8.RuneCountInString(atLimit), maxQuery)
+	}
+	if _, err := repo.List(ctx, ListParams{Query: atLimit}); err != nil {
+		t.Fatalf("a %d-character Vietnamese search was refused at the documented limit: %v", maxQuery, err)
+	}
+
+	// 65 characters is over the limit and must still be refused — the count is not merely
+	// permissive, it moved by exactly one character.
+	overLimit := strings.Repeat("ỗ ", 32) + "ỗ"
+	if _, err := repo.List(ctx, ListParams{Query: overLimit}); !errors.Is(err, ErrValidation) {
+		t.Fatalf("a %d-character search should exceed the %d limit, got %v", utf8.RuneCountInString(overLimit), maxQuery, err)
 	}
 }
 

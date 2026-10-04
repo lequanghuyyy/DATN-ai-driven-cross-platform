@@ -104,11 +104,21 @@ func resetRace(t *testing.T, d *testdb.Database, h, b int) {
 	// row at all instead of one that is merely wrong. Clearing first makes a repeated run
 	// observe the same starting state a first run does.
 	//
-	// Order matters: order_items references orders, and both reference reservations, which
-	// references inventory_balances. Deleting in the wrong order would fail on the
-	// foreign keys and leave a half-reset schema behind.
+	// Order is dictated by the foreign keys and only by them. The previous comment here also
+	// claimed order_items "references reservations"; it does not — order_items carries
+	// reservation_id as a plain column with no foreign key, deliberately, because a hold can
+	// name an order this API never created (decision D1). Naming a constraint that does not
+	// exist is worse than naming none: the next person adds a delete in the order the prose
+	// implies and it fails for a reason the prose promised was fine.
+	//
+	// The two real inbound keys are order_items.order_id -> orders and
+	// order_status_history.order_id -> orders, so the history table has to go before orders
+	// does. It is absent from this list, which is harmless today only because this test's
+	// orders are never cancelled — a cancelled order writes a history row, and the next
+	// DELETE FROM orders then fails on the key.
 	for _, sql := range []string{
 		"DELETE FROM order_items",
+		"DELETE FROM order_status_history",
 		"DELETE FROM orders",
 		"DELETE FROM inventory_commands",
 		"DELETE FROM reservations",

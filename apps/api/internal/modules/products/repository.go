@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -13,6 +14,9 @@ import (
 
 // maxQuery caps a search term so a wildcard-heavy LIKE cannot be used to make the
 // database scan the whole catalogue per request.
+//
+// Counted in CHARACTERS, not bytes, for the same reason as the inventory list: the contract
+// promises "at most 64 characters" and the users of this catalogue search Vietnamese names.
 const maxQuery = 64
 
 // Repository keeps the handle it was built with, not just the generated queries, so it can
@@ -58,7 +62,7 @@ func (r *Repository) List(ctx context.Context, page ListParams) (ProductList, er
 		args.StatusFilter = pgtype.Text{String: page.Status, Valid: true}
 	}
 	if query := strings.TrimSpace(page.Query); query != "" {
-		if len(query) > maxQuery {
+		if utf8.RuneCountInString(query) > maxQuery {
 			return ProductList{}, ErrValidation
 		}
 		args.Query = pgtype.Text{String: query, Valid: true}

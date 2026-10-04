@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/cursor"
@@ -16,6 +17,11 @@ import (
 
 // maxQuery caps a search term so a wildcard-heavy LIKE cannot be used to make the
 // database scan the whole catalogue per request.
+//
+// Counted in CHARACTERS, not bytes, because the OpenAPI description promises "at most 64
+// characters" and this project's users search Vietnamese product names. A byte count would
+// refuse a 30-character name at roughly 21 characters, so the two would disagree about the
+// same input — and the search box is exactly where someone pastes a name off a receipt.
 const maxQuery = 64
 
 // Row is one variant on the inventory screen: identity plus its live balance.
@@ -75,7 +81,7 @@ func (r *Repository) List(ctx context.Context, page ListParams) (InventoryList, 
 		args.CursorID = id
 	}
 	if query := strings.TrimSpace(page.Query); query != "" {
-		if len(query) > maxQuery {
+		if utf8.RuneCountInString(query) > maxQuery {
 			return InventoryList{}, ErrAdjustValidation
 		}
 		args.Query = pgtype.Text{String: query, Valid: true}
