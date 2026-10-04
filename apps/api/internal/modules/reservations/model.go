@@ -17,12 +17,19 @@ import (
 var (
 	ErrValidation          = errors.New("invalid reservation input")
 	ErrNotFound            = errors.New("reservation not found")
-	ErrInsufficientStock   = errors.New("insufficient stock")
 	ErrStateConflict       = errors.New("reservation state conflict")
+	ErrUnavailable         = errors.New("reservation storage unavailable")
 	ErrIdempotencyConflict = errors.New("idempotency key reused with different input")
 	ErrExpired             = errors.New("reservation expired")
-	ErrUnavailable         = errors.New("reservation storage unavailable")
 )
+
+// ErrInsufficientStock is the SHARED sentinel. It used to be declared separately in orders
+// and reservations, with identical text but different identities — and errors.Is compares by
+// identity, never by message. The handler already matched reservations.ErrInsufficientStock,
+// so an order that ran short of stock fell through every case and answered 503 ORDERS_UNAVAILABLE
+// "retry only with the same idempotency key". That is the worst possible answer to give: it
+// tells the cashier to press again, and the retry loop is exactly what would keep failing.
+var ErrInsufficientStock = errors.New("insufficient stock")
 
 var uuidPattern = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
 var keyPattern = regexp.MustCompile(`^[A-Za-z0-9._:-]{1,128}$`)

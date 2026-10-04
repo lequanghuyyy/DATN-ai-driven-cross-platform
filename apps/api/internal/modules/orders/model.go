@@ -9,16 +9,28 @@ import (
 	"time"
 
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/inventory"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/reservations"
 )
 
 var (
 	ErrValidation          = errors.New("invalid order input")
 	ErrNotFound            = errors.New("order not found")
-	ErrInsufficientStock   = errors.New("insufficient stock")
 	ErrStateConflict       = errors.New("order state conflict")
 	ErrIdempotencyConflict = errors.New("idempotency key reused with different input")
 	ErrUnavailable         = errors.New("order storage unavailable")
 )
+
+// ErrInsufficientStock is an ALIAS, not a second sentinel.
+//
+// It used to be declared here as errors.New("insufficient stock") — a distinct value from
+// reservations.ErrInsufficientStock despite carrying the same text. Nothing in this package
+// ever raised it, and the handler deliberately matches the reservations one, so a real
+// stock shortfall fell through every case to the 503 catch-all.
+//
+// errors.Is compares identity, not message. Two sentinels with identical text are two
+// unrelated errors, which is why this is an alias rather than a declaration: one error must
+// have exactly one value, or the type system stops being able to find it.
+var ErrInsufficientStock = reservations.ErrInsufficientStock
 
 var (
 	referencePattern   = regexp.MustCompile(`^[A-Za-z0-9._:-]{1,64}$`)

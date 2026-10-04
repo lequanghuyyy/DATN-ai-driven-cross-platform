@@ -5,6 +5,9 @@ package orders
 import (
 	"context"
 	"errors"
+	"net/http"
+	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -172,6 +175,40 @@ func TestOrderIsAllOrNothingWhenOneLineExceedsAvailable(t *testing.T) {
 	if countCommands(t, d, "order") != 0 {
 		t.Fatal("failed order left a committed command claim")
 	}
+}
+
+// TestShortfallReachesTheHandlerAsAConflictNotAnOutage guards a bug this package shipped once.
+//
+// orders.ErrInsufficientStock and reservations.ErrInsufficientStock were two errors.New calls
+// carrying identical text. errors.Is compares by IDENTITY, never by message, and the handler
+// matches the reservations one — so a cart that ran short of stock fell past every case to the
+// catch-all and answered 503 ORDERS_UNAVAILABLE "Storage unavailable; retry only with the
+// same idempotency key". That is the worst available answer: it instructs the cashier to press
+// F9 again, and every retry would fail the same way.
+//
+// The service-level test above already passed while this was broken, because it matches the
+// value the engine actually raises. Only the identity of that value as it reaches the HANDLER
+// is at stake, so the status code is what is asserted.
+func TestShortfallReachesTheHandlerAsAConflictNotAnOutage(t *testing.T) {
+	if !errors.Is(ErrInsufficientStock, reservations.ErrInsufficientStock) {
+		t.Fatal("orders.ErrInsufficientStock must BE reservations.ErrInsufficientStock, not a copy of it")
+	}
+
+	d, s := fixture(t)
+	h := Handler{Service: s, Timeout: 3 * time.Second}
+	body := `{"reference":"ORD-SHORT","channel_code":"pos","lines":[{"sku":"` + sku42 + `","quantity":99}]}`
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/orders", strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Idempotency-Key", "short-key")
+	rec := httptest.NewRecorder()
+
+	h.Create(rec, req)
+
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("short of stock: got HTTP %d, want 409 — a 503 would tell the cashier to retry a cart that can never succeed", rec.Code)
+	}
+	// And nothing moved: a rejected cart must leave the shelf exactly as it was.
+	assertBalance(t, d, v42, balance{onHand: 10, version: 1, ats: 10})
 }
 
 func TestOrderDeadlineCannotExpireInsideTheCreatingTransaction(t *testing.T) {
