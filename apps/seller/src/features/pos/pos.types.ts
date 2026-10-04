@@ -11,6 +11,7 @@ export interface PosProductFixture {
   color: string;
   size: string;
   priceDisplay: string;
+  /** Integer minor units, straight from `price_minor`. `priceDisplay` is the formatted view. */
   priceValue: number;
   onHand: number;
   reserved: number;
@@ -18,6 +19,8 @@ export interface PosProductFixture {
   ats: number;
   status: PosStockStatus;
   imageAlt: string;
+  /** Absent on fixture rows, which predate the backend and carry no currency at all. */
+  currency?: string;
 }
 
 export interface PosFixture {
@@ -36,4 +39,16 @@ export interface CartItem {
   unitPrice: number;
   qty: number;
   maxQty: number;
+}
+
+/** What one completed sale looked like, for the receipt the till shows afterwards. */
+export interface PosSale {
+  orderId: string;
+  reference: string;
+  status: string;
+  currency: string;
+  totalMinor: number;
+  itemCount: number;
+  /** True when the backend replayed a previous answer instead of selling again. */
+  replayed: boolean;
 }

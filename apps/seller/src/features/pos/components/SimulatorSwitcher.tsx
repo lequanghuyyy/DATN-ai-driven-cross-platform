@@ -13,10 +13,13 @@ export function SimulatorSwitcher({
   mode,
   onModeChange,
   onResolveConflict,
+  canSell,
 }: {
   mode: PosSimMode;
   onModeChange: (mode: PosSimMode) => void;
   onResolveConflict: () => void;
+  /** False in fixture mode, where pressing F9 posts nothing at all. */
+  canSell: boolean;
 }) {
   return (
     <section className="grid gap-3" aria-label="Bộ giả lập trạng thái POS">
@@ -24,7 +27,9 @@ export function SimulatorSwitcher({
       <div id={`pos-panel-${mode}`} role="tabpanel" aria-labelledby={`pos-tab-${mode}`} tabIndex={0}>
         {mode === 'normal' ? (
           <div className="rounded-control border border-outline-variant/60 bg-surface-container-low px-4 py-3 font-body text-body-sm text-graphite">
-            Fixture đang ở trạng thái bán hàng bình thường. Không có request runtime được gửi.
+            {canSell
+              ? 'Bán hàng bình thường. Xác nhận sẽ POST /api/v1/orders với Idempotency-Key sinh từ chính giỏ hàng này.'
+              : 'Fixture đang ở trạng thái bán hàng bình thường. Không có request runtime được gửi.'}
           </div>
         ) : null}
         {mode === 'conflict' ? (
@@ -34,12 +39,12 @@ export function SimulatorSwitcher({
           </div>
         ) : null}
         {mode === 'network' ? (
-          <div className="rounded-control bg-error-container px-4 py-3 font-body text-body-sm text-on-error-container" role="alert">
+          <div className="rounded-control bg-error-container px-4 py-3 font-body text-body-sm text-on-error-container" role="status">
             Không kết nối được mutex node. Khóa giao dịch chưa được xác nhận; idempotency key <code className="font-mono font-bold">pos_77a9b</code>.
           </div>
         ) : null}
         {mode === 'success' ? (
-          <div className="rounded-control bg-badge-progress-bg px-4 py-3 font-body text-body-sm text-badge-progress-text" role="alert">
+          <div className="rounded-control bg-badge-progress-bg px-4 py-3 font-body text-body-sm text-badge-progress-text" role="status">
             Fixture xác nhận thành công: <strong>Order POS-2026-00127</strong> · 3 items · 14ms. Không có order runtime được tạo.
           </div>
         ) : null}

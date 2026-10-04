@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Button } from '../../../components/ui/Button';
-import type { CartItem } from '../pos.types';
+import type { CartItem, PosSale } from '../pos.types';
 import { CartItemRow } from './CartItemRow';
 import { PaymentSummary } from './PaymentSummary';
 
@@ -9,11 +9,24 @@ export function CurrentSalePanel({
   onQtyChange,
   onRemove,
   onClear,
+  onConfirm,
+  submitting,
+  /** False in fixture mode, where there is no endpoint to post the basket to. */
+  canSell,
+  sale,
+  saleError,
+  currency,
 }: {
   items: CartItem[];
   onQtyChange: (sku: string, qty: number) => void;
   onRemove: (sku: string) => void;
   onClear: () => void;
+  onConfirm: () => void;
+  submitting: boolean;
+  canSell: boolean;
+  sale: PosSale | null;
+  saleError: unknown;
+  currency: string;
 }) {
   const [voucherCode, setVoucherCode] = useState('');
   const [voucherApplied, setVoucherApplied] = useState(false);
@@ -64,14 +77,53 @@ export function CurrentSalePanel({
         {voucherApplied ? <span className="w-fit rounded-full bg-badge-progress-bg px-3 py-1 font-body text-caption font-bold text-badge-progress-text">−150.000₫ · VIP Welcome In-Store</span> : null}
       </div>
 
-      <PaymentSummary itemCount={itemCount} subtotal={subtotal} discount={discount} />
+      <PaymentSummary itemCount={itemCount} subtotal={subtotal} discount={discount} currency={currency} />
 
+      {/*
+        The wording changed with the wiring. It used to say the mutex was "active" while the
+        cart was, in fact, unreachable local state; now there is a real transaction behind it,
+        and the note says which one is in force.
+      */}
       <div className="rounded-control bg-surface-container-low p-4 font-body text-caption leading-5 text-graphite">
-        <strong className="text-on-surface">Central Mutex Lock Active.</strong> Tồn kho chỉ được trừ sau khi Backend Server xác nhận giao dịch; trạng thái này hiện chỉ là fixture trình bày.
+        {canSell ? (
+          <><strong className="text-on-surface">Backend transaction active.</strong> Tồn kho chỉ bị trừ sau khi Go API xác nhận cả giỏ trong một transaction; giỏ này chưa động vào kho cho đến lúc đó.</>
+        ) : (
+          <><strong className="text-on-surface">Central Mutex Lock Active.</strong> Tồn kho chỉ được trừ sau khi Backend Server xác nhận giao dịch; trạng thái này hiện chỉ là fixture trình bày.</>
+        )}
       </div>
 
+      {sale ? (
+        <div className="rounded-control bg-badge-progress-bg p-4 font-body text-caption text-badge-progress-text" role="status">
+          <strong className="block font-display text-base">Đã bán · {sale.reference}</strong>
+          {sale.itemCount} sản phẩm · trạng thái <code className="font-mono font-bold">{sale.status}</code> · tổng <span className="font-mono font-bold">{sale.totalMinor.toLocaleString('vi-VN')}</span> minor units
+        </div>
+      ) : null}
+
+      {/*
+        A failed sale is reported here, not in a page-level ErrorState: the cart above is
+        still valid and still sellable, and a full-screen error over a working basket would
+        tell the cashier to start over rather than press F9 again — which is exactly the
+        action that must NOT be a fresh key.
+      */}
+      {saleError ? (
+        <div className="rounded-control bg-error-container p-4 font-body text-caption text-on-error-container" role="alert">
+          <strong className="block font-display text-base">Chưa bán được.</strong>
+          Giỏ vẫn giữ nguyên và giá trùng <code className="font-mono font-bold">Idempotency-Key</code> đã lưu, nên bấm lại là **phát lại** đơn cũ chứ không bán thêm lần nữa. Nếu nguyên nhân là mạng, hãy bấm lại sau khi kết nối trở lại.
+        </div>
+      ) : null}
+
       <div className="grid gap-2">
-        <Button disabled aria-label="Xác nhận bán hàng" size="lg" leadingIcon={<span className="material-symbols-outlined text-lg" aria-hidden="true">point_of_sale</span>}>Xác nhận bán (F9)</Button>
+        <Button
+          disabled={!canSell}
+          loading={submitting}
+          loadingLabel="Đang gửi đơn…"
+          aria-label="Xác nhận bán hàng"
+          size="lg"
+          leadingIcon={<span className="material-symbols-outlined text-lg" aria-hidden="true">point_of_sale</span>}
+          onClick={onConfirm}
+        >
+          {canSell ? 'Xác nhận bán (F9)' : 'Xác nhận bán (F9) — cần Go API'}
+        </Button>
         <Button disabled={items.length === 0} variant="secondary" onClick={onClear}>Hủy đơn</Button>
       </div>
     </aside>

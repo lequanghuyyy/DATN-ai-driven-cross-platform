@@ -5,21 +5,30 @@ import { cn } from '../../../lib/cn';
 import type { PosCategory, PosProductFixture } from '../pos.types';
 import { ProductCard } from './ProductCard';
 
-const categoryOptions: ReadonlyArray<{ value: 'all' | PosCategory; label: string; count: number }> = [
-  { value: 'all', label: 'Tất cả', count: 142 },
-  { value: 'shoes', label: 'Giày', count: 58 },
-  { value: 'bags', label: 'Túi & Da', count: 44 },
-  { value: 'accessories', label: 'Phụ kiện', count: 40 },
+/**
+ * Counted from the products on screen, never quoted.
+ *
+ * These were the prototype's own figures — "Tất cả (142)" over a six-product shelf — which
+ * is a claim about a catalogue that is not the one on screen. Counting also means a
+ * category with no products behind it disappears rather than inviting a click that filters
+ * everything away.
+ */
+const categoryLabels: ReadonlyArray<{ value: 'all' | PosCategory; label: string }> = [
+  { value: 'all', label: 'Tất cả' },
+  { value: 'shoes', label: 'Giày' },
+  { value: 'bags', label: 'Túi & Da' },
+  { value: 'accessories', label: 'Phụ kiện' },
 ];
 
 export function ProductCatalogPanel({
   products,
   onAdd,
+  /** Null in API mode, where the shift totals would have to come from a read endpoint. */
   metrics,
 }: {
   products: PosProductFixture[];
   onAdd: (product: PosProductFixture) => void;
-  metrics: { totalSalesDisplay: string; unitsMoved: string; inventoryHealth: string };
+  metrics: { totalSalesDisplay: string; unitsMoved: string; inventoryHealth: string } | null;
 }) {
   const [search, setSearch] = useState('');
   const [category, setCategory] = useState<'all' | PosCategory>('all');
@@ -28,6 +37,11 @@ export function ProductCatalogPanel({
 
   const colors = useMemo(() => Array.from(new Set(products.map((product) => product.color))), [products]);
   const sizes = useMemo(() => Array.from(new Set(products.map((product) => product.size))), [products]);
+  const categoryCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const product of products) counts.set(product.category, (counts.get(product.category) ?? 0) + 1);
+    return counts;
+  }, [products]);
 
   const filtered = products.filter((product) => {
     const query = search.trim().toLocaleLowerCase('vi');
@@ -57,17 +71,19 @@ export function ProductCatalogPanel({
           <Button disabled variant="secondary" aria-label="Quét mã vạch" leadingIcon={<span className="material-symbols-outlined text-lg" aria-hidden="true">barcode_scanner</span>}>Quét mã vạch</Button>
         </div>
         <div className="flex max-w-full gap-2 overflow-x-auto pb-1" aria-label="Lọc danh mục POS">
-          {categoryOptions.map((option) => (
-            <button
-              aria-pressed={category === option.value}
-              className={cn('min-h-9 shrink-0 rounded-full px-3 font-body text-caption font-bold transition-colors', category === option.value ? 'bg-carbon text-pure-white' : 'bg-surface-container-low text-graphite hover:text-on-surface')}
-              key={option.value}
-              type="button"
-              onClick={() => setCategory(option.value)}
-            >
-              {option.label} ({option.count})
-            </button>
-          ))}
+          {categoryLabels
+            .filter((option) => option.value === 'all' || (categoryCounts.get(option.value) ?? 0) > 0)
+            .map((option) => (
+              <button
+                aria-pressed={category === option.value}
+                className={cn('min-h-9 shrink-0 rounded-full px-3 font-body text-caption font-bold transition-colors', category === option.value ? 'bg-carbon text-pure-white' : 'bg-surface-container-low text-graphite hover:text-on-surface')}
+                key={option.value}
+                type="button"
+                onClick={() => setCategory(option.value)}
+              >
+                {option.label} ({option.value === 'all' ? products.length : categoryCounts.get(option.value) ?? 0})
+              </button>
+            ))}
         </div>
         <div className="grid gap-3 sm:grid-cols-2">
           <Select label="Màu sắc" value={color} onChange={(event) => setColor(event.target.value)}>
@@ -89,18 +105,25 @@ export function ProductCatalogPanel({
         <div className="rounded-card bg-surface-container-low p-6 font-body text-body-sm text-graphite">Không có sản phẩm phù hợp với bộ lọc hiện tại.</div>
       )}
 
-      <dl className="grid gap-px overflow-hidden rounded-card bg-outline-variant/50 sm:grid-cols-3" aria-label="Chỉ số ca bán POS">
-        {[
-          ['Tổng doanh thu ca', metrics.totalSalesDisplay],
-          ['Số lượng đã bán', metrics.unitsMoved],
-          ['Sức khỏe tồn kho', metrics.inventoryHealth],
-        ].map(([label, value]) => (
-          <div className="bg-carbon p-4 text-pure-white" key={label}>
-            <dt className="font-body text-caption font-bold uppercase tracking-[0.1em] text-pure-white/50">{label}</dt>
-            <dd className="mt-2 font-display text-lg font-bold">{value}</dd>
-          </div>
-        ))}
-      </dl>
+      {/*
+        Three cards reading "—" are worse than no cards: they occupy the bottom of the till and
+        assert a shift that has not been read from anywhere. In API mode they are gone until an
+        orders read endpoint can fill them.
+      */}
+      {metrics ? (
+        <dl className="grid gap-px overflow-hidden rounded-card bg-outline-variant/50 sm:grid-cols-3" aria-label="Chỉ số ca bán POS">
+          {[
+            ['Tổng doanh thu ca', metrics.totalSalesDisplay],
+            ['Số lượng đã bán', metrics.unitsMoved],
+            ['Sức khỏe tồn kho', metrics.inventoryHealth],
+          ].map(([label, value]) => (
+            <div className="bg-carbon p-4 text-pure-white" key={label}>
+              <dt className="font-body text-caption font-bold uppercase tracking-[0.1em] text-pure-white/50">{label}</dt>
+              <dd className="mt-2 font-display text-lg font-bold">{value}</dd>
+            </div>
+          ))}
+        </dl>
+      ) : null}
     </section>
   );
 }

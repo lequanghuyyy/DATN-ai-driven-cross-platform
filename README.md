@@ -77,8 +77,9 @@ Reserve tăng `reserved`, giữ nguyên `on_hand`; confirm giảm cả hai và t
 | Replay tối thiểu | Same key/same input trả response gốc; khác input 409; single-shop scope |
 | React/Capacitor | Giữ frontend dùng chung và skeleton của Huy; kiểm native riêng |
 | Màn hình đọc tồn kho và catalogue | Có. `InventoryPage` và `ProductsPage` gọi `GET /api/v1/inventory` và `GET /api/v1/products`, lùi về fixture khi API lỗi, và **ghi nguồn dữ liệu lên màn hình** (badge xanh "Dữ liệu thật" / vàng "Dữ liệu mẫu") |
+| POS bán hàng thật | Có. `POSPage` đọc giá và `available_to_sell` từ `GET /api/v1/inventory`, giới hạn giỏ theo số đó, và gửi `POST /api/v1/orders` với `Idempotency-Key` **sinh từ chính giỏ hàng** — bấm lại sau khi mạng đứt là phát lại đơn cũ, không bán hai lần. Ở chế độ fixture nút xác nhận bị khoá vì không có endpoint để gửi |
 | Đăng ký sandbox | Hồ sơ chuẩn bị; vẫn theo Issue #2, chưa có bằng chứng quyền đã được cấp |
-| Background expiry worker, nhiều SKU, sổ biến động, đơn/POS | Đã có ở các dòng trên; POS vẫn chạy fixture, chưa bán qua `POST /api/v1/orders` |
+| Background expiry worker, nhiều SKU, sổ biến động, đơn/POS | Đã có ở các dòng trên |
 | Login/role, marketplace adapter, outbox/SSE/AI | Chưa triển khai |
 
 `inventory_ready=false` vẫn đúng: chưa nghiệm thu toàn bộ Core. `inventory_read_available` và `inventory_write_available` chỉ mô tả route được bật. Write routes bị tắt ở APP_ENV=production cho đến khi có auth. Health chỉ kiểm kết nối DB, không chứng minh toàn bộ bất biến hoặc đồng bộ đa kênh.
@@ -99,6 +100,31 @@ Số liệu tổng hợp cũng được **đếm từ các dòng đang hiển th
 prototype: "1.482 master SKU" cạnh một catalogue 14 dòng là một tuyên bố về một catalogue khác.
 Ở chế độ API, mọi màn hình đều ghi rõ nguồn bằng badge, và nút "Thử lại API" chỉ xuất hiện khi
 ta **biết** API đã thất bại — không phải mỗi lần fixture hiện lên.
+
+### POS: những gì đã bị gỡ, và vì sao
+
+`POSPage` dùng cùng khuôn đó. Fixture của POS là một **danh sách khác**, không phải cùng dữ
+liệu với nhãn khác: `SHOE-001-BLK-42` được prototype ghi là "AeroGlide Runner 001" giá
+`1.850.000₫`, còn seed ghi "Running Shoe 001" giá `990.000` (`catalog.sql:91`). Vì vậy:
+
+| Bị gỡ ở chế độ API | Vì sao |
+|---|---|
+| Ba thẻ "Chỉ số ca bán" | `₫ 12.4M` là con số của prototype cho một kệ sáu sản phẩm. Không có endpoint đọc đơn nào lấp đầy chúng, nên chúng **biến mất** thay vì hiện ba dấu gạch ngang |
+| Nút "Xác nhận bán" ở chế độ fixture | Fixture là local state; bấm F9 ở đó chỉ là trang trí. Nút được khoá và ghi rõ *cần Go API* thay vì giả vờ bán được |
+| Cảnh báo "Mất mạng / Khóa" đổi từ `role="alert"` sang `role="status"` | Nó không phải lỗi của phiên hiện tại, chỉ là trạng thái của một bộ giả lập; `alert` khiến trình đọc màn hình báo động về một thứ không hỏng |
+
+Giỏ hàng được giới hạn bằng `available_to_sell` **đọc từ API**, không phải bằng `maxQty` lưu trong
+giỏ: giữa lúc thêm vào giỏ và lúc bấm F9, một quầy khác có thể bán mất đơn vị cuối. Số vượt ngưỡng
+được cắt ở tầng API; dòng đã hết hàng bị loại khỏi giỏ trước khi gửi.
+
+Biểu tổng tiền **đọc `total_minor` của đơn đã commit**, không cộng lại ở client — tổng bên server là
+tổng các cột generated `line_total_minor`, và một client tự tính lệch là quầy thu tiền sai.
+
+`Idempotency-Key` sinh từ chính nội dung giỏ (`sku × qty`, sắp xếp) chứ không sinh mỗi lần bấm. Đó
+là điều kiện để bấm F9 lần nữa sau khi mạng đứt **phát lại** đơn cũ thay vì bán thêm. Khi giỏ thay
+đổi — kể cả khi thu ngân xoá giỏ rồi dựng lại đúng giỏ cũ — khóa được sinh lại, vì `Date.now()`
+chỉ có độ phân giải mili giây và một khóa trùng sẽ khiến server phát lại đơn của khách trước cho
+khách sau.
 
 ## API đang có
 
