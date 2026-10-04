@@ -11,6 +11,36 @@ WHERE operation = sqlc.arg(operation)::text AND request_key = sqlc.arg(request_k
 UPDATE inventory_commands SET http_status = sqlc.arg(http_status)::smallint, response = sqlc.arg(response)::jsonb
 WHERE operation = sqlc.arg(operation)::text AND request_key = sqlc.arg(request_key)::text AND http_status = 0;
 
+-- Retention. Deletes a BOUNDED batch of completed replay rows and reports how many went.
+--
+-- Bounded because an unbounded DELETE on the table a hot path writes to would hold locks long
+-- enough to stall the writes it is meant to be protecting the performance of. The caller
+-- loops until it stops getting a full batch back, so a backlog drains without one statement
+-- ever holding more than `limit` rows.
+--
+-- The http_status <> 0 predicate is repeated here even though the partial index already
+-- encodes it. That is deliberate: the index is a performance hint and this is the rule. A
+-- future migration that rebuilt the index without the predicate must not silently widen what
+-- gets deleted, and the one thing this statement must never do is remove a claim row that
+-- belongs to a transaction which has not committed its result yet.
+--
+-- cutoff comes from clock_timestamp() inside the database, never from process time, for the
+-- same reason every deadline in this repo does: a prune whose notion of "old" comes from a
+-- machine's clock would disagree with created_at, which is written by the database.
+-- name: PruneInventoryCommands :execrows
+DELETE FROM inventory_commands
+WHERE (operation, request_key) IN (
+    SELECT operation, request_key FROM inventory_commands
+    WHERE http_status <> 0
+      AND created_at < clock_timestamp() - sqlc.arg(cutoff)::interval
+    ORDER BY created_at
+    LIMIT sqlc.arg(batch_limit)::bigint
+);
+
+-- name: CountPrunableInventoryCommands :one
+SELECT count(*)::bigint FROM inventory_commands
+WHERE http_status <> 0 AND created_at < clock_timestamp() - sqlc.arg(cutoff)::interval;
+
 -- name: LookupReservableVariant :one
 SELECT v.id::text AS variant_id, (v.is_active AND p.is_active)::boolean AS is_active
 FROM product_variants v JOIN products p ON p.id = v.product_id

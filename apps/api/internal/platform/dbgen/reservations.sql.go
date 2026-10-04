@@ -68,6 +68,18 @@ func (q *Queries) CompleteInventoryCommand(ctx context.Context, arg CompleteInve
 	return result.RowsAffected(), nil
 }
 
+const countPrunableInventoryCommands = `-- name: CountPrunableInventoryCommands :one
+SELECT count(*)::bigint FROM inventory_commands
+WHERE http_status <> 0 AND created_at < clock_timestamp() - $1::interval
+`
+
+func (q *Queries) CountPrunableInventoryCommands(ctx context.Context, cutoff pgtype.Interval) (int64, error) {
+	row := q.db.QueryRow(ctx, countPrunableInventoryCommands, cutoff)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const dueExpiredReservations = `-- name: DueExpiredReservations :many
 SELECT id::text AS reservation_id, variant_id::text AS variant_id, quantity::integer AS quantity
 FROM reservations
@@ -443,6 +455,46 @@ type MarkReservationExpiredBatchParams struct {
 // kind of duplication this repository already refuses for the sell invariant.
 func (q *Queries) MarkReservationExpiredBatch(ctx context.Context, arg MarkReservationExpiredBatchParams) (int64, error) {
 	result, err := q.db.Exec(ctx, markReservationExpiredBatch, arg.DecidedAt, arg.ReservationID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const pruneInventoryCommands = `-- name: PruneInventoryCommands :execrows
+DELETE FROM inventory_commands
+WHERE (operation, request_key) IN (
+    SELECT operation, request_key FROM inventory_commands
+    WHERE http_status <> 0
+      AND created_at < clock_timestamp() - $1::interval
+    ORDER BY created_at
+    LIMIT $2::bigint
+)
+`
+
+type PruneInventoryCommandsParams struct {
+	Cutoff     pgtype.Interval `json:"cutoff"`
+	BatchLimit int64           `json:"batch_limit"`
+}
+
+// Retention. Deletes a BOUNDED batch of completed replay rows and reports how many went.
+//
+// Bounded because an unbounded DELETE on the table a hot path writes to would hold locks long
+// enough to stall the writes it is meant to be protecting the performance of. The caller
+// loops until it stops getting a full batch back, so a backlog drains without one statement
+// ever holding more than `limit` rows.
+//
+// The http_status <> 0 predicate is repeated here even though the partial index already
+// encodes it. That is deliberate: the index is a performance hint and this is the rule. A
+// future migration that rebuilt the index without the predicate must not silently widen what
+// gets deleted, and the one thing this statement must never do is remove a claim row that
+// belongs to a transaction which has not committed its result yet.
+//
+// cutoff comes from clock_timestamp() inside the database, never from process time, for the
+// same reason every deadline in this repo does: a prune whose notion of "old" comes from a
+// machine's clock would disagree with created_at, which is written by the database.
+func (q *Queries) PruneInventoryCommands(ctx context.Context, arg PruneInventoryCommandsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, pruneInventoryCommands, arg.Cutoff, arg.BatchLimit)
 	if err != nil {
 		return 0, err
 	}

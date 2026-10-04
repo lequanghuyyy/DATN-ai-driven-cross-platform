@@ -120,6 +120,34 @@ func run(logger *slog.Logger) error {
 			<-sweepDone
 		}()
 	}
+	// The replay-ledger pruner runs on the same reasoning as the sweeper and is NOT behind
+	// the APP_ENV gate. Pruning deletes no live state — only completed idempotency claims
+	// older than the retention window — and inventory_commands is on the write path of every
+	// mutation in this API. A table that grows without bound eventually stops accepting
+	// writes, which would take the whole API down; that is a worse failure than the disk
+	// pressure it prevents, and it is not something a deployment without auth can afford to
+	// defer. Retention defaults to 30 days, well past any realistic client retry.
+	pruneDone := make(chan struct{})
+	if cfg.PruneInterval > 0 && cfg.ReplayRetention > 0 {
+		pruner := reservations.NewPruner(pool, cfg.ReplayRetention, cfg.PruneBatch)
+		pruneCtx, cancelPrune := context.WithCancel(context.Background())
+		go func() {
+			defer close(pruneDone)
+			pruner.Run(pruneCtx, cfg.PruneInterval, func(deleted int64, err error) {
+				if err != nil {
+					logger.Error("command prune failed", "error", err.Error())
+					return
+				}
+				if deleted > 0 {
+					logger.Info("pruned completed replay rows", "deleted", deleted)
+				}
+			})
+		}()
+		defer func() {
+			cancelPrune()
+			<-pruneDone
+		}()
+	}
 	// Only attached when a sweeper is actually configured. Readiness must not claim to know
 	// about a worker this process does not run.
 	probe := health.Handler{DB: pool, Timeout: cfg.DBTimeout, Version: version}

@@ -12,19 +12,26 @@ import (
 )
 
 type Config struct {
-	Env            string
-	HTTPAddr       string
-	DBHost         string
-	DBPort         uint16
-	DBName         string
-	DBUser         string
-	DBPassword     string
-	DBSSLMode      string
-	DBMaxConns     int32
-	DBTimeout      time.Duration
-	SweepInterval  time.Duration
-	SweepBatch     int32
-	AllowedOrigins []string
+	Env           string
+	HTTPAddr      string
+	DBHost        string
+	DBPort        uint16
+	DBName        string
+	DBUser        string
+	DBPassword    string
+	DBSSLMode     string
+	DBMaxConns    int32
+	DBTimeout     time.Duration
+	SweepInterval time.Duration
+	SweepBatch    int32
+	// ReplayRetention and PruneInterval control the replay ledger's retention. They default to
+	// ON, unlike every write route: pruning completed idempotency rows deletes no sales
+	// history and no live state, and a table that grows without bound eventually stops taking
+	// writes, which is the one failure that would take the whole API down with it.
+	ReplayRetention time.Duration
+	PruneInterval   time.Duration
+	PruneBatch      int32
+	AllowedOrigins  []string
 }
 
 func Load() (Config, error) { return From(os.Getenv) }
@@ -75,6 +82,29 @@ func From(get func(string) string) (Config, error) {
 		return c, fmt.Errorf("SWEEP_BATCH must be 1..10000")
 	}
 	c.SweepBatch = int32(batch)
+
+	// Retention for the replay ledger, on for the same reason the sweeper is. The floor is
+	// the important number here: a REPLAY_RETENTION of a few hours is a configuration that
+	// looks reasonable and produces silent double-sells for any client whose network is bad
+	// for longer than that, so a value under a day is rejected at startup rather than
+	// accepted and believed. Zero disables pruning entirely, which is only useful for a
+	// one-shot tool against a database being inspected.
+	c.ReplayRetention, err = time.ParseDuration(value("REPLAY_RETENTION", "720h"))
+	if err != nil || c.ReplayRetention < 0 || c.ReplayRetention > 365*24*time.Hour {
+		return c, fmt.Errorf("REPLAY_RETENTION must be >=0 and <=8760h")
+	}
+	if c.ReplayRetention > 0 && c.ReplayRetention < 24*time.Hour {
+		return c, fmt.Errorf("REPLAY_RETENTION under 24h risks a replayed request executing twice")
+	}
+	c.PruneInterval, err = time.ParseDuration(value("PRUNE_INTERVAL", "1h"))
+	if err != nil || c.PruneInterval < 0 || c.PruneInterval > 24*time.Hour {
+		return c, fmt.Errorf("PRUNE_INTERVAL must be >=0 and <=24h")
+	}
+	pruneBatch, err := strconv.ParseInt(value("PRUNE_BATCH", "500"), 10, 32)
+	if err != nil || pruneBatch < 1 || pruneBatch > 10000 {
+		return c, fmt.Errorf("PRUNE_BATCH must be 1..10000")
+	}
+	c.PruneBatch = int32(pruneBatch)
 	switch c.DBSSLMode {
 	case "disable", "require", "verify-ca", "verify-full":
 	default:

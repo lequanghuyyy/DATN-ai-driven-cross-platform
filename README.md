@@ -72,6 +72,7 @@ Reserve tăng `reserved`, giữ nguyên `on_hand`; confirm giảm cả hai và t
 | Đơn nhiều SKU (`POST /api/v1/orders`) và chuyển trạng thái đơn | Có; một transaction, khoá balance theo `variant_id` tăng dần, `line_total_minor` là generated column, tiền là integer minor units |
 | Đọc sổ giữ chỗ | `GET /api/v1/reservations` (keyset, mới nhất trước) và `GET /api/v1/reservations/{id}`; `is_due`/`is_held` phản ánh đồng hồ chứ không phản ánh việc sweeper đã chạy |
 | Vòng đời catalogue (`products.status`) | Có. `PATCH /api/v1/products/{productId}` là writer duy nhất, và nó ghi `is_active` **cùng một `UPDATE`**; đánh dấu `out_of_stock` bị từ chối khi còn tồn bán được (409 `STOCK_STILL_SELLABLE`) |
+| Retention sổ replay (`inventory_commands`) | Có. `internal/modules/reservations/pruner.go` xoá **theo lô** các dòng replay đã hoàn tất vượt `REPLAY_RETENTION`; chạy ở **mọi** môi trường. Xem [chính sách retention](#chính-sách-retention-sổ-replay) |
 | Tranh chấp cuối tồn | Test hai HTTP server/hai PID PostgreSQL, quan sát khóa thật, buffer và chèn lỗi giữa request cạnh tranh |
 | Replay tối thiểu | Same key/same input trả response gốc; khác input 409; single-shop scope |
 | React/Capacitor | Giữ frontend dùng chung và skeleton của Huy; kiểm native riêng |
@@ -98,6 +99,41 @@ Hai route đọc sổ giữ chỗ được bật **ngoài** cổng write: ở `A
 Cùng lý do đó, route đọc catalogue tách khỏi route ghi (`Products` và `ProductWrites` là hai field của `transport.Dependencies`). Ở `APP_ENV=production` người dùng vẫn xem được danh mục mà không sửa được nó, và `/api/v1/system` báo việc đó bằng `catalog_available` / `catalog_write_available`. Route không bật trả **405**, không phải 404: `GET` trên cùng path đã được đăng ký, nên 404 sẽ chẩn đoán sai — nó nói "đường dẫn không tồn tại" thay vì "phương thức này không được phép".
 
 OpenAPI runtime mô tả đúng các route đang phục vụ; `test(api): assert the runtime contract and the router describe the same routes` soát hai chiều giữa router và hợp đồng. `inventory_ready=false` cho tới khi Core được nghiệm thu đầy đủ.
+
+### Chính sách retention sổ replay
+
+`inventory_commands` là bảng **duy nhất** phình vô hạn trong hệ thống. `reservations`, `orders` và
+`order_items` là lịch sử bán hàng: kích thước của chúng là hệ quả của việc cửa hàng bán được bao
+nhiêu, đó là quyết định kinh doanh chứ không phải lỗi — và xoá chúng là mất dữ liệu vĩnh viễn lần
+đầu tiên dự án này cố ý chịu đựng. Riêng `inventory_commands`, replay chỉ có ích trong một khoảng
+thời gian hữu hạn: client retry một acknowledgement bị mất trong vài giây hoặc vài phút, không
+phải vài tháng.
+
+| Biến | Mặc định | Ý nghĩa |
+|---|---|---|
+| `REPLAY_RETENTION` | `720h` (30 ngày) | Tuổi để một dòng replay đã hoàn tất bị xoá. Dưới 24h → **API từ chối khởi động**. `0` tắt hẳn |
+| `PRUNE_INTERVAL` | `1h` | Chu kỳ quét. `0` tắt hẳn |
+| `PRUNE_BATCH` | `500` | Số dòng tối đa mỗi câu `DELETE` |
+
+Ba quyết định đứng sau những con số đó:
+
+1. **Cửa sổ dài, có chủ đích.** Sai hướng ở đây không phải là "bảng nhỏ hơn lý tưởng" mà là
+   **bán trùng không có dấu hiệu**: một client đã bán thành công, mất phản hồi, rồi retry
+   `Idempotency-Key` cũ *sau khi dòng đó biến mất* — nhận một lần thực thi mới và trừ tồn kho
+   lần thứ hai. Sai theo hướng ngược lại chỉ là một bảng to. Vì thế có trần **24h** cứng khi khởi
+   động: một `REPLAY_RETENTION` vài giờ *trông* hợp lý và sinh ra lỗi im lặng.
+2. **Chỉ xoá dòng `http_status <> 0`.** `http_status = 0` nghĩa là transaction đã chèn claim và
+   chưa commit kết quả. Dòng đó thuộc về transaction đang mở của một connection khác; xoá nó là
+   xoá việc của người khác. Vị từ này được viết lại **trong câu `DELETE`**, không chỉ nằm ở index
+   — index là gợi ý hiệu năng, còn đây là quy tắc.
+3. **Theo lô, không xoá không giới hạn.** Bảng nằm trên đường ghi của *mọi* mutation, nên một
+   `DELETE` không giới hạn sẽ giữ đúng những khoá mà nó sinh ra để bảo vệ. Vòng lặp gọi lại nên tồn
+   đọng vẫn thoát được mà không câu nào giữ quá `PRUNE_BATCH` dòng.
+
+Pruner **không** nằm sau cổng `APP_ENV`, khác với các write route: nó xoá không trạng thái sống nào,
+và một bảng phình vô hạn cuối cùng sẽ ngừng nhận ghi — đó là thất bại nặng hơn áp lực ổ đĩa mà nó
+ngăn được. Nó cũng khác sweeper ở chỗ sweeper bảo vệ một bất biến (mất hàng), còn pruner không bảo
+vệ gì cả — lỗi của nó chỉ là bảng lớn hơn cần, tức vấn đề sức chứa, không phải tính đúng.
 
 ## Cấu trúc source
 

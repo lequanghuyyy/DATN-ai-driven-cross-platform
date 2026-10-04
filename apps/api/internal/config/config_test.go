@@ -4,6 +4,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestDefaultsAndPasswordEscaping(t *testing.T) {
@@ -35,6 +36,12 @@ func TestRejectInvalidConfig(t *testing.T) {
 		{"wildcard origin", "CORS_ORIGINS", "*"}, {"origin path", "CORS_ORIGINS", "https://example.com/path"},
 		{"origin credentials", "CORS_ORIGINS", "https://user:pass@example.com"},
 		{"production tls", "APP_ENV", "production"}, {"unknown env", "APP_ENV", "staging-typo"},
+		{"unparseable retention", "REPLAY_RETENTION", "thirty days"}, {"negative retention", "REPLAY_RETENTION", "-1h"},
+		{"retention over a year", "REPLAY_RETENTION", "8761h"}, {"retention under a day", "REPLAY_RETENTION", "6h"},
+		{"retention just under a day", "REPLAY_RETENTION", "23h59m"},
+		{"unparseable prune interval", "PRUNE_INTERVAL", "hourly"}, {"negative prune interval", "PRUNE_INTERVAL", "-1h"},
+		{"prune interval over a day", "PRUNE_INTERVAL", "25h"}, {"zero prune batch", "PRUNE_BATCH", "0"},
+		{"negative prune batch", "PRUNE_BATCH", "-1"}, {"prune batch over cap", "PRUNE_BATCH", "10001"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -54,5 +61,85 @@ func TestRejectInvalidConfig(t *testing.T) {
 				t.Fatal("credential leaked")
 			}
 		})
+	}
+}
+
+// TestRetentionDefaultsAreLong pins the shipped defaults, because the safety argument for
+// pruning at all rests on them: 30 days is what makes a client retry land inside the replay
+// window, and pruning is on by default in EVERY environment.
+func TestRetentionDefaultsAreLong(t *testing.T) {
+	c, err := From(func(k string) string {
+		if k == "DB_PASSWORD" {
+			return "sensitive-example"
+		}
+		return ""
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.ReplayRetention != 30*24*time.Hour {
+		t.Fatalf("retention default is %v, want 720h", c.ReplayRetention)
+	}
+	if c.PruneInterval != time.Hour {
+		t.Fatalf("prune interval default is %v, want 1h", c.PruneInterval)
+	}
+	if c.PruneBatch != 500 {
+		t.Fatalf("prune batch default is %d, want 500", c.PruneBatch)
+	}
+}
+
+// TestRetentionAcceptsTheFloorItselfAndZero checks the two boundary values the rejection
+// table cannot express. 24h is the shortest window that is safe, so it must be accepted
+// rather than caught by a < instead of a <= — an off-by-one there would refuse the safest
+// configuration an operator can choose. 0 disables pruning and must stay legal: a one-shot
+// tool pointed at a database being inspected has to be able to say "do not touch this".
+func TestRetentionAcceptsTheFloorItselfAndZero(t *testing.T) {
+	for _, tc := range []struct {
+		name, value string
+		want        time.Duration
+	}{
+		{"exactly the floor", "24h", 24 * time.Hour},
+		{"disabled", "0", 0},
+		{"one year", "8760h", 365 * 24 * time.Hour},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c, err := From(func(k string) string {
+				switch k {
+				case "DB_PASSWORD":
+					return "sensitive-example"
+				case "REPLAY_RETENTION":
+					return tc.value
+				}
+				return ""
+			})
+			if err != nil {
+				t.Fatalf("%s must be accepted: %v", tc.value, err)
+			}
+			if c.ReplayRetention != tc.want {
+				t.Fatalf("retention is %v, want %v", c.ReplayRetention, tc.want)
+			}
+		})
+	}
+}
+
+// TestShortRetentionIsRejectedByTheFloorAndNotByParsing pins WHY a short window is refused.
+// A regression that made "6h" fail in ParseDuration rather than in the floor check would
+// still pass the rejection table above, and would silently restore the ability to configure
+// the one setting that produces silent double-sells.
+func TestShortRetentionIsRejectedByTheFloorAndNotByParsing(t *testing.T) {
+	_, err := From(func(k string) string {
+		switch k {
+		case "DB_PASSWORD":
+			return "sensitive-example"
+		case "REPLAY_RETENTION":
+			return "6h"
+		}
+		return ""
+	})
+	if err == nil {
+		t.Fatal("a six-hour replay window must not start")
+	}
+	if !strings.Contains(err.Error(), "24h") {
+		t.Fatalf("the refusal does not name the floor, so an operator cannot fix it: %v", err)
 	}
 }

@@ -12,7 +12,10 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/dbgen"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/seed"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/testdb"
 )
@@ -269,6 +272,100 @@ func TestProductStatusMigrationRoundTripPreservesTheCatalogue(t *testing.T) {
 	}
 	mustExec(t, d, `INSERT INTO inventory_commands (operation,request_key,fingerprint,http_status,response) VALUES
 	  ('product_status','round-trip',$1,200,'{}'::jsonb)`, strings.Repeat("c", 64))
+}
+
+// TestRetentionMigrationRoundTripKeepsEveryReplayRow walks a database down through 00011
+// and back up. The Down drops an index and nothing else, so every replay row must survive
+// both directions — including the ones a pruner has already removed, whose absence is the
+// pruner's decision and not the migration's to undo.
+//
+// The order matters: the prune runs FIRST, on purpose. A Down that deleted rows would look
+// harmless against a database nobody had pruned yet, because there would be nothing old
+// enough to take.
+func TestRetentionMigrationRoundTripKeepsEveryReplayRow(t *testing.T) {
+	d := testdb.New(t)
+	if err := seed.Apply(context.Background(), d.Pool, "test"); err != nil {
+		t.Fatal(err)
+	}
+	// One completed row of an age the pruner will take, one it will keep. Both are
+	// http_status <> 0, so neither is exempt for the reason under test.
+	mustExec(t, d, `INSERT INTO inventory_commands (operation,request_key,fingerprint,http_status,response) VALUES
+	  ('adjust','prune-me',$1,200,'{}'::jsonb)`, strings.Repeat("d", 64))
+	mustExec(t, d, `INSERT INTO inventory_commands (operation,request_key,fingerprint,http_status,response) VALUES
+	  ('adjust','keep-me',$1,201,'{}'::jsonb)`, strings.Repeat("e", 64))
+	mustExec(t, d, `UPDATE inventory_commands SET created_at=clock_timestamp()-INTERVAL '400 days' WHERE request_key='prune-me'`)
+
+	deleted, err := dbgen.New(d.Pool).PruneInventoryCommands(context.Background(), dbgen.PruneInventoryCommandsParams{
+		Cutoff:     pgtype.Interval{Microseconds: (30 * 24 * time.Hour).Microseconds(), Valid: true},
+		BatchLimit: 500,
+	})
+	if err != nil || deleted != 1 {
+		t.Fatalf("the pruner removed %d rows, err=%v; this test cannot exercise the Down without one", deleted, err)
+	}
+
+	if err := d.MigrateTo(d.MigrationDir, 10); err != nil {
+		t.Fatalf("downgrade to 00010 failed: %v", err)
+	}
+	if readInt(t, d, `SELECT count(*)::bigint FROM pg_indexes
+	   WHERE tablename='inventory_commands' AND indexname='inventory_commands_retention' AND schemaname=current_schema()`) != 0 {
+		t.Fatal("the retention index survived 00011's Down")
+	}
+	// The pruned row stays gone. A Down that "restored" it would be inventing history.
+	if readInt(t, d, `SELECT count(*)::bigint FROM inventory_commands WHERE request_key='prune-me'`) != 0 {
+		t.Fatal("the Down resurrected a pruned row")
+	}
+	if readInt(t, d, `SELECT count(*)::bigint FROM inventory_commands WHERE request_key='keep-me'`) != 1 {
+		t.Fatal("the Down discarded a replay row it never had any business touching")
+	}
+
+	if err := d.Migrate(d.MigrationDir, "up"); err != nil {
+		t.Fatalf("upgrade back to head failed: %v", err)
+	}
+	if readInt(t, d, `SELECT count(*)::bigint FROM pg_indexes
+	   WHERE tablename='inventory_commands' AND indexname='inventory_commands_retention' AND schemaname=current_schema()`) != 1 {
+		t.Fatal("the retention index did not come back")
+	}
+	if readInt(t, d, `SELECT count(*)::bigint FROM inventory_commands WHERE request_key='keep-me'`) != 1 {
+		t.Fatal("the upgrade lost the replay row")
+	}
+	// The index is a performance hint, so a round trip that dropped it would be a slow
+	// pruner rather than a wrong one — unless it was dropped in a way the DELETE now misses.
+	// Writing a fresh claim proves the table is still usable at the current version, which
+	// is the assertion that would catch a Down having removed more than the index.
+	mustExec(t, d, `INSERT INTO inventory_commands (operation,request_key,fingerprint,http_status,response) VALUES
+	  ('adjust','after-round-trip',$1,200,'{}'::jsonb)`, strings.Repeat("f", 64))
+}
+
+// TestRetentionIndexIsPartialOnCompletedRows pins the index predicate itself.
+//
+// Nothing about the DELETE depends on this — the DELETE carries its own http_status <> 0,
+// deliberately, so the rule does not live in an index hint. So why assert it? Because the
+// index is what keeps the prune off a sequential scan of the whole ledger, and a migration
+// that rebuilt it WITHOUT the predicate would index the in-flight claims too. That is not
+// wrong — it is only slow — and slow is exactly the kind of regression that would otherwise
+// be discovered in production rather than here.
+func TestRetentionIndexIsPartialOnCompletedRows(t *testing.T) {
+	d := testdb.New(t)
+	if err := seed.Apply(context.Background(), d.Pool, "test"); err != nil {
+		t.Fatal(err)
+	}
+	var predicate string
+	if err := d.Pool.QueryRow(context.Background(),
+		`SELECT pg_get_expr(i.indpred, i.indrelid) FROM pg_index i
+		 JOIN pg_class c ON c.oid=i.indexrelid JOIN pg_namespace ns ON ns.oid=c.relnamespace
+		 WHERE c.relname='inventory_commands_retention' AND ns.nspname=current_schema()`).Scan(&predicate); err != nil {
+		t.Fatalf("cannot read the retention index predicate: %v", err)
+	}
+	if !strings.Contains(predicate, "http_status") {
+		t.Fatalf("the retention index is not partial on completion state: %q", predicate)
+	}
+	if !strings.Contains(predicate, "<>") && !strings.Contains(predicate, "!=") {
+		t.Fatalf("the retention index predicate does not exclude the in-flight rows: %q", predicate)
+	}
+	// Deliberately NOT asserted: that the planner picks this index. A table with a handful of
+	// rows in a test schema is always cheaper to scan, so an EXPLAIN here would assert
+	// PostgreSQL's cost model rather than anything this migration decided. The predicate is
+	// the part that can regress.
 }
 
 // TestReservationsSurviveEveryCatalogueMigration is the regression gate for the original
