@@ -73,6 +73,10 @@ func run(logger *slog.Logger) error {
 		deps.Reservations = reservations.NewService(pool)
 		deps.Adjust = inventory.NewAdjustService(pool)
 		deps.Orders = orders.NewService(pool)
+		// The catalogue lifecycle writer sits in the same gate. It moves no stock, but
+		// archiving a product removes it from LookupReservableVariant and there is no
+		// authentication here to say who may do that.
+		deps.ProductWrites = products.NewService(pool)
 	}
 	// Passed as a pointer, deliberately. It makes "no modules at all" a single explicit nil
 	// rather than something a caller has to express by omitting a variadic argument.

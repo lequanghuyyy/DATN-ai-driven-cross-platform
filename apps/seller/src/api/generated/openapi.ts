@@ -250,7 +250,11 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        patch?: never;
+        /**
+         * Move a product along its lifecycle
+         * @description The only writer of products.status, and — because is_active is derived from status in the same UPDATE — the only writer of products.is_active too. LookupReservableVariant requires v.is_active AND p.is_active, so until this route existed nothing could take a product off the shelf without editing the database by hand, and a hand edit is exactly how the two columns drift apart. A product left archived but still is_active=true reads as sellable at the till while the catalogue shows it gone. The lifecycle edge list is enforced by one conditional UPDATE, so two concurrent transitions cannot both succeed: the loser matches no row and gets 409. Replaying the same key returns the stored response; the same key against a different product or status is 409 IDEMPOTENCY_CONFLICT.
+         */
+        patch: operations["transitionProduct"];
         trace?: never;
     };
     "/api/v1/reservations": {
@@ -375,6 +379,8 @@ export interface components {
             reservation_audit_available?: boolean;
             /** @description Whether the product catalogue routes are registered */
             catalog_available?: boolean;
+            /** @description Whether the catalogue lifecycle write route is registered. False at APP_ENV=production, like every other write here. Read it beside catalog_available: a deployment can serve the catalogue without letting anyone change it, and an operator who cannot tell those two apart sees 'no way to archive a product' as a missing feature when it is a deliberate gate. */
+            catalog_write_available?: boolean;
             /** @description Whether the order routes are registered */
             orders_available?: boolean;
             /** @description Whether the stock adjustment route is registered */
@@ -1220,6 +1226,94 @@ export interface operations {
             };
             /** @description PRODUCT_NOT_FOUND */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description PRODUCTS_UNAVAILABLE or PRODUCTS_INCONSISTENT */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    transitionProduct: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                productId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /**
+                     * @description The status to move to. draft is where a product starts, not a state it can move to. Legal moves: draft to active; active to archived or out_of_stock; out_of_stock back to active. archived is terminal — un-archiving is a separate deliberate operation, not a transition offered because the edge list happened to be symmetric. Anything else is 409 STATE_CONFLICT.
+                     * @enum {string}
+                     */
+                    status: "active" | "draft" | "archived" | "out_of_stock";
+                };
+            };
+        };
+        responses: {
+            /** @description Product detail with its new status */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductDetail"];
+                };
+            };
+            /** @description VALIDATION_ERROR */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description PRODUCT_NOT_FOUND */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description STATE_CONFLICT, STOCK_STILL_SELLABLE or IDEMPOTENCY_CONFLICT */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description PAYLOAD_TOO_LARGE */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description UNSUPPORTED_MEDIA_TYPE */
+            415: {
                 headers: {
                     [name: string]: unknown;
                 };

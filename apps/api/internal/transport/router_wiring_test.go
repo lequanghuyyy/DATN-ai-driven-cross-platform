@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -123,6 +124,7 @@ func TestARouteReachedWithNoStorageNeverPanics(t *testing.T) {
 		Adjust:        inventory.NewAdjustService(nil),
 		Reservations:  reservations.NewService(nil),
 		Products:      products.NewRepository(nil),
+		ProductWrites: products.NewService(nil),
 		Orders:        orders.NewService(nil),
 	}
 	router := routerWith(deps)
@@ -140,6 +142,87 @@ func TestARouteReachedWithNoStorageNeverPanics(t *testing.T) {
 			t.Errorf("%s %s panicked into the recovery middleware instead of returning a typed error",
 				tc.method, tc.path)
 		}
+	}
+
+	// The catalogue writer gets its own pass, because it is reached the other way round: the
+	// Idempotency-Key is checked BEFORE storage, so a request with no key answers 400 even
+	// with a nil pool. That ordering is deliberate — a malformed request is a client error
+	// whether or not the server could have served it — so the probe carries a valid key and
+	// what it is testing is the 503 that follows.
+	req := httptest.NewRequest(http.MethodPatch, "/api/v1/products/10000000-0000-4000-8000-000000000001",
+		strings.NewReader(`{"status":"archived"}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Idempotency-Key", "no-storage-probe")
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Errorf("PATCH /api/v1/products/{id} answered %d with no storage; want 503", rec.Code)
+	}
+	if errorCode(t, rec.Body.Bytes()) == "INTERNAL_ERROR" {
+		t.Error("the catalogue writer panicked into the recovery middleware instead of returning a typed error")
+	}
+}
+
+// A catalogue you may read but not edit is a real deployment — it is exactly what
+// APP_ENV=production produces today — so the read routes must survive the write gate being
+// shut. Testing the reverse direction too is what proves they are two independent fields
+// rather than one that happens to control both.
+func TestTheCatalogueStaysReadableWhenItsWriterIsWithheld(t *testing.T) {
+	readable := routerWith(&Dependencies{Products: products.NewRepository(nil)})
+	for _, path := range []string{"/api/v1/products", "/api/v1/products/10000000-0000-4000-8000-000000000001"} {
+		rec := httptest.NewRecorder()
+		readable.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+		// No storage is wired, so 503 is the correct answer — what matters is that the
+		// route is REGISTERED, which is what a 404 would deny.
+		if rec.Code == http.StatusNotFound {
+			t.Errorf("GET %s is not registered without the catalogue writer", path)
+		}
+	}
+	rec := httptest.NewRecorder()
+	readable.ServeHTTP(rec, httptest.NewRequest(http.MethodPatch, "/api/v1/products/10000000-0000-4000-8000-000000000001", nil))
+	// 405, not 404. GET on that path is registered, so chi matches the route and reports the
+	// method as unsupported. What matters is that PATCH does not reach a handler: a 404 here
+	// would mean the path itself is unknown, which is a different diagnosis for whoever is
+	// reading the response.
+	if rec.Code != http.StatusMethodNotAllowed {
+		t.Errorf("the catalogue writer answered %d with none wired; want 405, the method must not reach a handler", rec.Code)
+	}
+	if errorCode(t, rec.Body.Bytes()) == "" {
+		t.Errorf("a withheld method must still answer a typed error: %s", rec.Body.String())
+	}
+
+	// And with both wired, the write route is present and the flag reports it.
+	full := routerWith(&Dependencies{
+		Products: products.NewRepository(nil), ProductWrites: products.NewService(nil),
+	})
+	rec = httptest.NewRecorder()
+	wired := httptest.NewRequest(http.MethodPatch, "/api/v1/products/10000000-0000-4000-8000-000000000001",
+		strings.NewReader(`{"status":"archived"}`))
+	wired.Header.Set("Content-Type", "application/json")
+	wired.Header.Set("Idempotency-Key", "wiring-probe")
+	full.ServeHTTP(rec, wired)
+	if rec.Code == http.StatusNotFound || rec.Code == http.StatusMethodNotAllowed {
+		t.Errorf("PATCH /api/v1/products/{productId} answered %d even with the writer wired", rec.Code)
+	}
+	// The 503 is what proves the handler ran and found no storage, rather than the route
+	// being absent — the distinction the reachability probe above relies on.
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Errorf("PATCH with a nil pool answered %d; want 503 from the wired handler", rec.Code)
+	}
+	rec = httptest.NewRecorder()
+	full.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/system", nil))
+	var body struct {
+		CatalogWrite *bool `json:"catalog_write_available"`
+		CatalogRead  *bool `json:"catalog_available"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	if body.CatalogWrite == nil || body.CatalogRead == nil {
+		t.Fatalf("/api/v1/system is missing a catalogue capability flag: %s", rec.Body.String())
+	}
+	if !*body.CatalogWrite || !*body.CatalogRead {
+		t.Errorf("catalog_read=%v catalog_write=%v, both were wired", *body.CatalogRead, *body.CatalogWrite)
 	}
 }
 

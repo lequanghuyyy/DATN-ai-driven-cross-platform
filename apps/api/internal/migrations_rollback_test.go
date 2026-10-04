@@ -178,6 +178,99 @@ func TestCannotDowngradeWhileAdjustmentReplayRowsExist(t *testing.T) {
 	}
 }
 
+// TestCannotDowngradeWhileProductStatusHistoryExists pins the guard on 00010's Down.
+// product_status_audit is the only record of why a listing went live or stopped selling, and
+// narrowing the operation CHECK back would leave product_status replay rows that the
+// downgraded version cannot recognise — a client retrying an archive would get a claim
+// conflict about a command that version does not know how to read.
+func TestCannotDowngradeWhileProductStatusHistoryExists(t *testing.T) {
+	d := testdb.New(t)
+	if err := seed.Apply(context.Background(), d.Pool, "test"); err != nil {
+		t.Fatal(err)
+	}
+	mustExec(t, d, `INSERT INTO product_status_audit (product_id,from_status,to_status) VALUES
+	  ('10000000-0000-4000-8000-000000000001','active','archived')`)
+
+	err := d.MigrateTo(d.MigrationDir, 9)
+	if err == nil {
+		t.Fatal("downgrade dropped the catalogue lifecycle history while it existed")
+	}
+	if readInt(t, d, `SELECT count(*)::bigint FROM product_status_audit`) != 1 {
+		t.Fatal("the refused downgrade discarded the history row")
+	}
+	if tableCount(t, d, "product_status_audit") != 1 {
+		t.Fatal("the refused downgrade dropped the table anyway")
+	}
+}
+
+// The same guard, reached through the replay ledger rather than the audit table. These are
+// two independent reasons to refuse and both have to work: history with no replay row is a
+// hand-edited database, replay rows with no history is a crash between the two writes.
+func TestCannotDowngradeWhileProductStatusReplayRowsExist(t *testing.T) {
+	d := testdb.New(t)
+	if err := seed.Apply(context.Background(), d.Pool, "test"); err != nil {
+		t.Fatal(err)
+	}
+	mustExec(t, d, `INSERT INTO inventory_commands (operation,request_key,fingerprint,http_status,response) VALUES
+	  ('product_status','downgrade-guard',$1,200,'{}'::jsonb)`, strings.Repeat("b", 64))
+
+	err := d.MigrateTo(d.MigrationDir, 9)
+	if err == nil {
+		t.Fatal("downgrade narrowed the operation CHECK while a product_status replay row existed")
+	}
+	if readInt(t, d, `SELECT count(*)::bigint FROM inventory_commands WHERE operation='product_status'`) != 1 {
+		t.Fatal("the refused downgrade discarded the replay row")
+	}
+	if readInt(t, d, `SELECT count(*)::bigint FROM pg_constraint c
+	   JOIN pg_namespace ns ON ns.oid=c.connamespace
+	   WHERE c.conname='inventory_commands_operation_check' AND ns.nspname=current_schema()`) != 1 {
+		t.Fatal("the refused downgrade removed the operation constraint anyway")
+	}
+}
+
+// An empty 00010 must roll back cleanly and upgrade again, leaving the catalogue and its
+// stock untouched. A Down that works only when there is nothing to lose is still a Down.
+func TestProductStatusMigrationRoundTripPreservesTheCatalogue(t *testing.T) {
+	d := testdb.New(t)
+	if err := seed.Apply(context.Background(), d.Pool, "test"); err != nil {
+		t.Fatal(err)
+	}
+	before := readInt(t, d, `SELECT on_hand::bigint + reserved::bigint*1000 + safety_buffer::bigint*1000000 + version::bigint*1000000000 FROM inventory_balances WHERE variant_id=$1::uuid`, variant1)
+	statuses := readInt(t, d, `SELECT count(*)::bigint FROM products WHERE status='active'`)
+
+	if err := d.MigrateTo(d.MigrationDir, 9); err != nil {
+		t.Fatalf("downgrade to 00009 failed: %v", err)
+	}
+	if tableCount(t, d, "product_status_audit") != 0 {
+		t.Fatal("product_status_audit survived 00010's Down")
+	}
+	// 00004 owns products.status and 00010 never touched it, so the catalogue is exactly
+	// where an empty downgrade left it.
+	if got := readInt(t, d, `SELECT count(*)::bigint FROM products WHERE status='active'`); got != statuses {
+		t.Fatalf("the catalogue changed across the downgrade: %d active -> %d", statuses, got)
+	}
+	if got := readInt(t, d, `SELECT on_hand::bigint + reserved::bigint*1000 + safety_buffer::bigint*1000000 + version::bigint*1000000000 FROM inventory_balances WHERE variant_id=$1::uuid`, variant1); got != before {
+		t.Fatalf("stock changed across the downgrade: %d -> %d", before, got)
+	}
+
+	if err := d.Migrate(d.MigrationDir, "up"); err != nil {
+		t.Fatalf("upgrade back to head failed: %v", err)
+	}
+	if tableCount(t, d, "product_status_audit") != 1 {
+		t.Fatal("product_status_audit did not come back")
+	}
+	if got := readInt(t, d, `SELECT on_hand::bigint + reserved::bigint*1000 + safety_buffer::bigint*1000000 + version::bigint*1000000000 FROM inventory_balances WHERE variant_id=$1::uuid`, variant1); got != before {
+		t.Fatalf("stock changed across the upgrade: %d -> %d", before, got)
+	}
+	// The widened CHECK must include the new operation after the round trip, or the writer
+	// would fail its very first claim against a freshly migrated database.
+	if readInt(t, d, `SELECT count(*)::bigint FROM inventory_commands`) != 0 {
+		t.Fatal("the round trip wrote rows into the replay ledger")
+	}
+	mustExec(t, d, `INSERT INTO inventory_commands (operation,request_key,fingerprint,http_status,response) VALUES
+	  ('product_status','round-trip',$1,200,'{}'::jsonb)`, strings.Repeat("c", 64))
+}
+
 // TestReservationsSurviveEveryCatalogueMigration is the regression gate for the original
 // two migrations. 00004-00006 add columns and tables around them; the reservation tables
 // and their rows must come through the round trip untouched, because reservations are the

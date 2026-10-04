@@ -42,6 +42,7 @@ for (const doc of [live, proposed, sellerProposed]) {
           'POST /api/v1/inventory/release', 'POST /api/v1/inventory/cancel',
           'POST /api/v1/inventory/expire', 'POST /api/v1/inventory/adjust',
           'POST /api/v1/orders', 'PATCH /api/v1/orders/{orderId}',
+          'PATCH /api/v1/products/{productId}',
         ]);
         assert.ok(method === 'get' || deployedWrites.has(`${method.toUpperCase()} ${path}`), 'undeployed operation leaked into runtime contract');
         // Every runtime write must declare itself development-only, because cmd/server does
@@ -76,6 +77,8 @@ assert.ok(live.paths['/api/v1/products'].get);
 assert.ok(live.paths['/api/v1/reservations'].get);
 assert.ok(live.paths['/api/v1/reservations/{reservationId}'].get);
 assert.ok(live.paths['/api/v1/products/{productId}'].get);
+assert.ok(live.paths['/api/v1/products/{productId}'].patch);
+assert.equal(live.paths['/api/v1/products/{productId}'].patch.operationId, 'transitionProduct');
 assert.ok(live.paths['/api/v1/orders'].post);
 assert.ok(live.paths['/api/v1/orders'].get);
 assert.ok(live.paths['/api/v1/orders/{orderId}'].get);
@@ -121,7 +124,10 @@ for (const [path, operations] of Object.entries(live.paths)) {
       `${method.toUpperCase()} ${path} is served by the runtime but missing from seller-app.proposed.openapi.json`);
   }
 }
-assert.ok(promoted.length === 8, `expected 8 promoted operations, found ${promoted.length}: ${promoted.join(', ')}`);
+// The promoted list is a lower bound on what the runtime serves, and the count is what stops
+// it from quietly shrinking. 8 became 9 when the catalogue lifecycle writer shipped: it is
+// the only way to take a product off the shelf without editing the database by hand.
+assert.equal(promoted.length, 9, `expected 9 promoted operations, found ${promoted.length}: ${promoted.join(', ')}`);
 // Money is integer minor units everywhere it crosses the contract, and the `_minor` suffix
 // is what makes that checkable rather than a matter of taste: a price typed as `number` or
 // `string` would let a generated client round a total in a float, which is the failure mode

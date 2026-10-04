@@ -105,6 +105,25 @@ func (q *Queries) GetProduct(ctx context.Context, productID string) (GetProductR
 	return i, err
 }
 
+const getProductStatus = `-- name: GetProductStatus :one
+SELECT status, is_active::boolean AS is_active FROM products
+WHERE id = $1::text::uuid
+`
+
+type GetProductStatusRow struct {
+	Status   string `json:"status"`
+	IsActive bool   `json:"is_active"`
+}
+
+// Read the product's status under the same transaction that will move it, so the Go
+// lifecycle check decides against the real current value rather than one it inferred.
+func (q *Queries) GetProductStatus(ctx context.Context, productID string) (GetProductStatusRow, error) {
+	row := q.db.QueryRow(ctx, getProductStatus, productID)
+	var i GetProductStatusRow
+	err := row.Scan(&i.Status, &i.IsActive)
+	return i, err
+}
+
 const listInventoryRows = `-- name: ListInventoryRows :many
 SELECT v.id::text AS variant_id, v.product_id::text AS product_id, v.sku, v.color, v.size,
        p.name AS product_name, p.category, v.price_minor, p.currency,
@@ -345,6 +364,53 @@ func (q *Queries) ListProducts(ctx context.Context, arg ListProductsParams) ([]L
 	return items, nil
 }
 
+const productWithheld = `-- name: ProductWithheld :one
+SELECT EXISTS (
+    SELECT 1 FROM product_variants v
+    JOIN inventory_balances b ON b.variant_id = v.id
+    WHERE v.product_id = $1::text::uuid
+      AND b.on_hand::bigint - b.reserved::bigint - b.safety_buffer::bigint > 0
+) AS has_stock
+`
+
+// Whether a status move is withheld because the product's stock disagrees with it.
+//
+// It exists so the caller can tell "that move is not in the lifecycle" from "that move is in
+// the lifecycle but the stock says otherwise" — 400 against 409. Without it, refusing to mark
+// a stocked product out_of_stock is a 409 whose body says nothing about why, and the only way
+// to find out is to go and count the variants.
+func (q *Queries) ProductWithheld(ctx context.Context, productID string) (bool, error) {
+	row := q.db.QueryRow(ctx, productWithheld, productID)
+	var has_stock bool
+	err := row.Scan(&has_stock)
+	return has_stock, err
+}
+
+const recordProductStatusChange = `-- name: RecordProductStatusChange :one
+INSERT INTO product_status_audit(product_id, from_status, to_status)
+VALUES($1::text::uuid, $2::text, $3::text)
+RETURNING changed_at
+`
+
+type RecordProductStatusChangeParams struct {
+	ProductID  string `json:"product_id"`
+	FromStatus string `json:"from_status"`
+	ToStatus   string `json:"to_status"`
+}
+
+// The append-only history, written in this transaction rather than after the commit.
+//
+// A history row recorded outside the transaction that changed the status could outlive a
+// rollback and describe a move that never happened — an audit trail that lies about the one
+// thing it exists to record. The PRIMARY KEY default supplies the id; the CHECK on the table
+// refuses from_status = to_status, so a history row can never claim a no-op was a change.
+func (q *Queries) RecordProductStatusChange(ctx context.Context, arg RecordProductStatusChangeParams) (pgtype.Timestamptz, error) {
+	row := q.db.QueryRow(ctx, recordProductStatusChange, arg.ProductID, arg.FromStatus, arg.ToStatus)
+	var changed_at pgtype.Timestamptz
+	err := row.Scan(&changed_at)
+	return changed_at, err
+}
+
 const resolveOrderVariant = `-- name: ResolveOrderVariant :one
 SELECT v.id::text AS variant_id, v.product_id::text AS product_id, v.sku, p.name AS product_name,
        v.price_minor, p.currency, (v.is_active AND p.is_active)::boolean AS is_active
@@ -377,5 +443,71 @@ func (q *Queries) ResolveOrderVariant(ctx context.Context, sku string) (ResolveO
 		&i.Currency,
 		&i.IsActive,
 	)
+	return i, err
+}
+
+const writeProductStatus = `-- name: WriteProductStatus :one
+UPDATE products p SET
+    status = $1::text,
+    is_active = $1::text IN ('active', 'out_of_stock'),
+    updated_at = clock_timestamp()
+WHERE p.id = $2::text::uuid
+  AND (p.status, $1::text) IN (
+        ('draft', 'active'),
+        ('active', 'archived'), ('active', 'out_of_stock'),
+        ('out_of_stock', 'active'))
+  AND (
+        $1::text <> 'out_of_stock'
+        OR NOT EXISTS (
+            SELECT 1 FROM product_variants v
+            JOIN inventory_balances b ON b.variant_id = v.id
+            WHERE v.product_id = p.id
+              AND b.on_hand::bigint - b.reserved::bigint - b.safety_buffer::bigint > 0))
+RETURNING p.id::text AS id, p.status, p.is_active
+`
+
+type WriteProductStatusParams struct {
+	ToStatus  string `json:"to_status"`
+	ProductID string `json:"product_id"`
+}
+
+type WriteProductStatusRow struct {
+	ID       string `json:"id"`
+	Status   string `json:"status"`
+	IsActive bool   `json:"is_active"`
+}
+
+// The lifecycle move. The whole guard lives in the WHERE clause so the decision and the
+// write are ONE statement. A service that read the product, decided in Go, then wrote would
+// leave a gap where a second caller moves the status in between and this writer's decision
+// was already stale.
+//
+// The allowed moves are an explicit edge list, not "any status that is not terminal". Both
+// readings would eventually disagree with an operator's mental model, and the edge list is
+// the one they can hold in their head. It is mirrored in Go by productTransitions; the test
+// TestSQLProductStatusGuardMatchesTheGoTable fails if the two drift apart.
+//
+// is_active is derived from status IN THE SAME UPDATE, and this is the entire reason the
+// writer exists rather than leaving the column for an administrator to keep in step by hand.
+// Two columns that must agree, written by two writers, agree until the day someone forgets:
+// a product reads as sellable to LookupReservableVariant (which requires
+// v.is_active AND p.is_active) while the catalogue shows it archived, or the reverse. Deriving
+// it in one statement makes that state unreachable rather than merely unlikely.
+//
+//	active, out_of_stock  -> is_active = true  (the product is on sale; 'out_of_stock' is
+//	                                                about the stock, not about the listing)
+//	draft, archived       -> is_active = false
+//
+// 'out_of_stock' is not a free choice. It is a claim that every variant is at zero
+// available-to-sell, so this statement verifies that claim against the same expression the
+// catalogue shows (on_hand - reserved - safety_buffer) and refuses to record it otherwise.
+// Otherwise a person could mark a well-stocked product out of stock and the catalogue would
+// disagree with itself on the next read.
+//
+// updated_at is the transaction clock, never the request's.
+func (q *Queries) WriteProductStatus(ctx context.Context, arg WriteProductStatusParams) (WriteProductStatusRow, error) {
+	row := q.db.QueryRow(ctx, writeProductStatus, arg.ToStatus, arg.ProductID)
+	var i WriteProductStatusRow
+	err := row.Scan(&i.ID, &i.Status, &i.IsActive)
 	return i, err
 }

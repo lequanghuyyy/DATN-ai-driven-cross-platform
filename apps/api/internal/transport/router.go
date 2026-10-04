@@ -68,7 +68,11 @@ type Dependencies struct {
 	// away that the writes did not already require.
 	ReservationReads reservations.Reader
 	Products         products.Reader
-	Orders           orders.Commands
+	// ProductWrites is a SEPARATE field for the same reason ReservationReads is: a catalogue
+	// nobody may edit is a legitimate deployment to run, and collapsing reads and writes into
+	// one field would make "the shop can look but not restock the shelf" inexpressible.
+	ProductWrites products.Writer
+	Orders        orders.Commands
 }
 
 func New(h health.Handler, origins []string, logger *slog.Logger, dependency *Dependencies) http.Handler {
@@ -110,9 +114,21 @@ func New(h health.Handler, origins []string, logger *slog.Logger, dependency *De
 		r.Post("/api/v1/inventory/adjust", inventory.AdjustHandler{Service: deps.Adjust, Timeout: h.Timeout}.Adjust)
 	}
 	if deps.Products != nil {
-		handler := products.Handler{Reader: deps.Products, Timeout: h.Timeout}
+		handler := products.Handler{
+			Reader: deps.Products, Writer: deps.ProductWrites, Timeout: h.Timeout,
+		}
 		r.Get("/api/v1/products", handler.List)
 		r.Get("/api/v1/products/{productId}", handler.Read)
+		// Registered under its OWN gate, and disabled at APP_ENV=production for the same
+		// reason the other writes are: archiving a product takes it off the shelf, and
+		// nothing here authenticates who is allowed to do that.
+		//
+		// It is the only writer of products.is_active, which LookupReservableVariant
+		// requires alongside v.is_active — so this route is what stops a product reading as
+		// sellable while the catalogue shows it archived.
+		if deps.ProductWrites != nil {
+			r.Patch("/api/v1/products/{productId}", handler.Update)
+		}
 	}
 	if deps.Orders != nil {
 		handler := orders.Handler{Service: deps.Orders, Timeout: h.Timeout}
@@ -130,7 +146,7 @@ func New(h health.Handler, origins []string, logger *slog.Logger, dependency *De
 		// inventory_ready stays false and stage stays "foundation": sync/oversell are not
 		// implemented, and router_test.go asserts this exact shape. The new flags below
 		// report what is genuinely wired rather than claiming a milestone.
-		respond(w, 200, map[string]any{"service": "datt-api", "version": h.Version, "stage": "foundation", "inventory_ready": false, "inventory_read_available": deps.Inventory != nil, "inventory_write_available": deps.Reservations != nil, "reservation_audit_available": deps.ReservationReads != nil, "marketplace_connected": false, "ai_ready": false, "catalog_available": deps.Products != nil, "orders_available": deps.Orders != nil, "adjustment_available": deps.Adjust != nil})
+		respond(w, 200, map[string]any{"service": "datt-api", "version": h.Version, "stage": "foundation", "inventory_ready": false, "inventory_read_available": deps.Inventory != nil, "inventory_write_available": deps.Reservations != nil, "reservation_audit_available": deps.ReservationReads != nil, "marketplace_connected": false, "ai_ready": false, "catalog_available": deps.Products != nil, "catalog_write_available": deps.ProductWrites != nil, "orders_available": deps.Orders != nil, "adjustment_available": deps.Adjust != nil})
 	})
 	r.Get("/api/v1/openapi.json", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
@@ -205,10 +221,10 @@ func cors(origins []string) func(http.Handler) http.Handler {
 					fail(w, r, 403, "ORIGIN_REQUIRED", "Preflight requires an origin")
 					return
 				}
-				// PATCH is here for PATCH /api/v1/orders/{orderId}. A browser refuses a
-				// non-simple request whose method is not in this list, so omitting it made the
-				// order-transition route unreachable from the Seller App even though the route
-				// itself worked.
+				// PATCH is here for PATCH /api/v1/orders/{orderId} and
+				// PATCH /api/v1/products/{productId}. A browser refuses a non-simple request
+				// whose method is not in this list, so omitting it made those routes
+				// unreachable from the Seller App even though the routes themselves worked.
 				w.Header().Set("Access-Control-Allow-Methods", "GET, HEAD, POST, PATCH, OPTIONS")
 				w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Request-ID, Idempotency-Key")
 				w.Header().Set("Access-Control-Max-Age", "600")

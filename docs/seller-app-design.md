@@ -111,8 +111,8 @@ Seller App
 |---|---|
 | Mục đích | Tìm, duyệt và xem Product cùng Variant/canonical SKU. |
 | Dữ liệu | Product ID, tên, trạng thái, ảnh thumbnail (nếu có), variant count; detail gồm variants với SKU, màu, size, trạng thái. |
-| Actions | Tìm theo tên/SKU; lọc trạng thái; mở detail; chọn variant để xem tồn. Create/edit chỉ hiện khi backend auth/validation và endpoint đã có. |
-| API dự kiến | `GET /api/v1/products`, `GET /api/v1/products/{productId}`. |
+| Actions | Tìm theo tên/SKU; lọc trạng thái; mở detail; chọn variant để xem tồn. Chuyển trạng thái (draft → active → archived/out_of_stock) qua `PATCH`; `create` vẫn chỉ hiện khi có auth. |
+| API | `GET /api/v1/products`, `GET /api/v1/products/{productId}`, `PATCH /api/v1/products/{productId}`. |
 | States | Skeleton list; empty theo search/filter; error có retry; product không tồn tại; zero variants được nêu rõ. |
 
 ### 4.3. Inventory / Kho
@@ -250,18 +250,24 @@ React chỉ hiển thị `available_to_sell` do API trả về trong snapshot. C
 
 | Resource/endpoint đề xuất | Màn hình | Mục đích tối thiểu | Trạng thái hiện tại |
 |---|---|---|---|
-| `GET /api/v1/products?query=&status=&cursor=&limit=` | Products list | Product summaries, variant count, pagination. | Proposed |
-| `GET /api/v1/products/{productId}` | Product detail | Product và variants/canonical SKU. | Proposed |
+| `GET /api/v1/products?query=&status=&cursor=&limit=` | Products list | Product summaries, variant count, pagination. | **Deployed** |
+| `GET /api/v1/products/{productId}` | Product detail | Product và variants/canonical SKU. | **Deployed** |
 | `GET /api/v1/inventory/{sku}` | Inventory detail | Snapshot tồn của một canonical SKU. | **Deployed** |
-| `GET /api/v1/inventory?query=&cursor=&limit=` | Inventory search/list | Tìm SKU server-side, summary snapshot. | Proposed |
-| `GET /api/v1/orders?status=&channelId=&cursor=&limit=` | Orders list | Order summaries/filter. | Proposed |
-| `GET /api/v1/orders/{orderId}` | Order detail | Lines, status, reservation references. | Proposed |
+| `GET /api/v1/inventory?query=&cursor=&limit=` | Inventory search/list | Tìm SKU server-side, summary snapshot. | **Deployed** |
+| `GET /api/v1/orders?status=&channelId=&cursor=&limit=` | Orders list | Order summaries/filter. | **Deployed** |
+| `GET /api/v1/orders/{orderId}` | Order detail | Lines, status, reservation references. | **Deployed** |
 | `GET /api/v1/channels` | Channels list | Connection/sync summaries. | Proposed |
 | `GET /api/v1/channels/{channelId}` | Channel detail | Capability, last sync, last error safe summary. | Proposed |
 | `GET /api/v1/channels/{channelId}/mappings?cursor=&limit=` | Channel detail | External SKU to canonical SKU mapping. | Proposed |
 | `GET /api/v1/sync-jobs?channelId=&status=&cursor=` | Channels | Job status/history. | Proposed |
 | `GET /api/v1/ai/recommendations?type=&status=&cursor=` | AI list | Recommendation summaries/model metadata. | Proposed |
 | `GET /api/v1/ai/recommendations/{recommendationId}` | AI detail | Evidence/reason/status of a recommendation. | Proposed |
+
+Route **ghi** của catalogue là `PATCH /api/v1/products/{productId}` — writer duy nhất của
+`products.status`, và của `products.is_active` theo cùng một `UPDATE`. Đây là cách duy
+nhất để đưa một sản phẩm khỏi kệ mà không sửa database bằng tay. Route chỉ được đăng ký
+khi `APP_ENV != production`; `/api/v1/system` báo việc này qua `catalog_write_available`,
+nên một client có thể biết mình có thể viết hay không thay vì phát hiện bằng cách thử.
 
 ### Commands deferred until business service exists
 

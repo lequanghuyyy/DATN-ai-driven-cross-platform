@@ -71,6 +71,7 @@ Reserve tăng `reserved`, giữ nguyên `on_hand`; confirm giảm cả hai và t
 | Background expiry sweeper | Đã có. `internal/modules/reservations/sweeper.go` quét hold ACTIVE quá hạn theo lô, giải phóng `reserved` qua đúng `ReleaseExpiredQuantity` mà lazy expiry dùng, và báo lỗi ra `/health/ready` |
 | Đơn nhiều SKU (`POST /api/v1/orders`) và chuyển trạng thái đơn | Có; một transaction, khoá balance theo `variant_id` tăng dần, `line_total_minor` là generated column, tiền là integer minor units |
 | Đọc sổ giữ chỗ | `GET /api/v1/reservations` (keyset, mới nhất trước) và `GET /api/v1/reservations/{id}`; `is_due`/`is_held` phản ánh đồng hồ chứ không phản ánh việc sweeper đã chạy |
+| Vòng đời catalogue (`products.status`) | Có. `PATCH /api/v1/products/{productId}` là writer duy nhất, và nó ghi `is_active` **cùng một `UPDATE`**; đánh dấu `out_of_stock` bị từ chối khi còn tồn bán được (409 `STOCK_STILL_SELLABLE`) |
 | Tranh chấp cuối tồn | Test hai HTTP server/hai PID PostgreSQL, quan sát khóa thật, buffer và chèn lỗi giữa request cạnh tranh |
 | Replay tối thiểu | Same key/same input trả response gốc; khác input 409; single-shop scope |
 | React/Capacitor | Giữ frontend dùng chung và skeleton của Huy; kiểm native riêng |
@@ -88,10 +89,13 @@ Reserve tăng `reserved`, giữ nguyên `on_hand`; confirm giảm cả hai và t
 - `POST /api/v1/inventory/reserve`, `sell`, `release`, `cancel`, `expire` (development/test, bắt buộc Idempotency-Key).
 - `POST /api/v1/inventory/adjust` (development/test; phát issue không bao giờ đẩy `on_hand` xuống dưới `reserved + safety_buffer`).
 - `GET /api/v1/products`, `GET /api/v1/products/{productId}`.
+- `PATCH /api/v1/products/{productId}` (ghi là development/test; đổi `status` và `is_active` trong một câu lệnh, có `Idempotency-Key` và lịch sử `product_status_audit`).
 - `GET /api/v1/reservations`, `GET /api/v1/reservations/{reservationId}`.
 - `POST /api/v1/orders`, `GET /api/v1/orders`, `GET /api/v1/orders/{orderId}`, `PATCH /api/v1/orders/{orderId}` (ghi là development/test).
 
 Hai route đọc sổ giữ chỗ được bật **ngoài** cổng write: ở `APP_ENV=production` mọi write route bị tắt, và một bề mặt audit biến mất đúng lúc nó cần nhất — hàng đang bị giữ, không có gì bán được nó, và cách duy nhất xem hold nào kẹt là `psql`.
+
+Cùng lý do đó, route đọc catalogue tách khỏi route ghi (`Products` và `ProductWrites` là hai field của `transport.Dependencies`). Ở `APP_ENV=production` người dùng vẫn xem được danh mục mà không sửa được nó, và `/api/v1/system` báo việc đó bằng `catalog_available` / `catalog_write_available`. Route không bật trả **405**, không phải 404: `GET` trên cùng path đã được đăng ký, nên 404 sẽ chẩn đoán sai — nó nói "đường dẫn không tồn tại" thay vì "phương thức này không được phép".
 
 OpenAPI runtime mô tả đúng các route đang phục vụ; `test(api): assert the runtime contract and the router describe the same routes` soát hai chiều giữa router và hợp đồng. `inventory_ready=false` cho tới khi Core được nghiệm thu đầy đủ.
 

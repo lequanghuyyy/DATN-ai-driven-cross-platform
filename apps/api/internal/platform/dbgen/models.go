@@ -80,6 +80,15 @@ type Product struct {
 	Status      string             `json:"status"`
 }
 
+// Append-only history of products.status changes. Written in the same transaction as the change itself.
+type ProductStatusAudit struct {
+	ID         pgtype.UUID        `json:"id"`
+	ProductID  pgtype.UUID        `json:"product_id"`
+	FromStatus string             `json:"from_status"`
+	ToStatus   string             `json:"to_status"`
+	ChangedAt  pgtype.Timestamptz `json:"changed_at"`
+}
+
 type ProductVariant struct {
 	ID               pgtype.UUID        `json:"id"`
 	ProductID        pgtype.UUID        `json:"product_id"`

@@ -240,6 +240,7 @@ func allModules() *Dependencies {
 		Reservations:     reservationService,
 		ReservationReads: reservationService,
 		Products:         products.NewRepository(nil),
+		ProductWrites:    products.NewService(nil),
 		Orders:           orders.NewService(nil),
 	}
 }

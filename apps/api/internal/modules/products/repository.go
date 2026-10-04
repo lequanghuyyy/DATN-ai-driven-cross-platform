@@ -120,13 +120,6 @@ func (r *Repository) Get(ctx context.Context, productID string) (Detail, error) 
 	return detail, nil
 }
 
-var statusValues = map[string]bool{
-	StatusActive:     true,
-	StatusDraft:      true,
-	StatusArchived:   true,
-	StatusOutOfStock: true,
-}
-
 func toProduct(row dbgen.ListProductsRow) Product {
 	p := Product{
 		ID: row.ID, Name: row.Name, Category: row.Category, Brand: row.Brand,
