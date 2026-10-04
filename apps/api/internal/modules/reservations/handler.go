@@ -1,16 +1,14 @@
 package reservations
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
-	"io"
-	"mime"
 	"net/http"
 	"time"
 
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/inventory"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/httpjson"
 )
 
 type Commands interface {
@@ -35,30 +33,10 @@ func writeError(w http.ResponseWriter, status int, code, message string) {
 
 // Flat command objects only. Reject duplicate keys rather than silently using the
 // final value; quantities/UUIDs are decoded into concrete types, not float maps.
+// The decoder itself now lives in httpjson so the order and adjust routes enforce
+// byte-for-byte the same rules; TestCommandBodyValidation below still guards it.
 func decodeCommand(w http.ResponseWriter, r *http.Request, target any) bool {
-	mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
-	if err != nil || mediaType != "application/json" || (r.Header.Get("Content-Encoding") != "" && r.Header.Get("Content-Encoding") != "identity") {
-		writeError(w, 415, "UNSUPPORTED_MEDIA_TYPE", "Use application/json without content encoding")
-		return false
-	}
-	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 16*1024))
-	if err != nil {
-		var large *http.MaxBytesError
-		if errors.As(err, &large) {
-			writeError(w, 413, "PAYLOAD_TOO_LARGE", "Command body exceeds 16 KiB")
-		} else {
-			writeError(w, 400, "VALIDATION_ERROR", "Cannot read JSON command")
-		}
-		return false
-	}
-	d := json.NewDecoder(bytes.NewReader(raw))
-	token, err := d.Token()
-	if err != nil || token != json.Delim('{') {
-		writeError(w, 400, "VALIDATION_ERROR", "Expected one JSON object")
-		return false
-	}
-	keys := map[string]bool{}
-	allowed := map[string]bool{}
+	var allowed map[string]bool
 	switch target.(type) {
 	case *ReserveRequest:
 		allowed = map[string]bool{"sku": true, "order_id": true, "quantity": true, "ttl_seconds": true}
@@ -68,36 +46,9 @@ func decodeCommand(w http.ResponseWriter, r *http.Request, target any) bool {
 		writeError(w, 400, "VALIDATION_ERROR", "Unsupported command")
 		return false
 	}
-	for d.More() {
-		token, err = d.Token()
-		name, ok := token.(string)
-		if err != nil || !ok || keys[name] || !allowed[name] {
-			writeError(w, 400, "VALIDATION_ERROR", "Unknown or duplicate JSON field")
-			return false
-		}
-		keys[name] = true
-		var value json.RawMessage
-		if d.Decode(&value) != nil || bytes.Equal(bytes.TrimSpace(value), []byte("null")) {
-			writeError(w, 400, "VALIDATION_ERROR", "Fields cannot be null")
-			return false
-		}
-	}
-	if _, err = d.Token(); err != nil {
-		writeError(w, 400, "VALIDATION_ERROR", "Invalid JSON object")
-		return false
-	}
-	var extra any
-	if d.Decode(&extra) != io.EOF {
-		writeError(w, 400, "VALIDATION_ERROR", "Expected only one JSON object")
-		return false
-	}
-	d = json.NewDecoder(bytes.NewReader(raw))
-	d.DisallowUnknownFields()
-	if d.Decode(target) != nil {
-		writeError(w, 400, "VALIDATION_ERROR", "Unknown field or invalid field type")
-		return false
-	}
-	return true
+	return httpjson.Object(w, r, target, allowed, func(status int, code, message string) {
+		writeError(w, status, code, message)
+	})
 }
 
 func (h Handler) perform(w http.ResponseWriter, r *http.Request, confirm bool) {

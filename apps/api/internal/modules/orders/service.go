@@ -1,0 +1,589 @@
+package orders
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/inventory"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/reservations"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/cursor"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/dbgen"
+)
+
+type Service struct{ pool *pgxpool.Pool }
+
+func NewService(pool *pgxpool.Pool) *Service { return &Service{pool: pool} }
+
+// Create sells every line of a cart inside ONE transaction.
+//
+// Why not call reservations.Service.Reserve/Sell per line? Each of those opens its own
+// transaction and commits on its own. Two transactions that lock balances in different
+// orders deadlock, and a half-committed cart sells lines the customer never paid for.
+// Everything below therefore shares a single pgx.Tx.
+//
+// Lock safety:
+//   - Every balance lock is taken by TxEngine in ascending variant_id order, so two
+//     concurrent multi-line orders cannot hold each other's locks in opposite directions.
+//   - The order row is created inside this transaction and is invisible to everyone else,
+//     so it cannot participate in a lock cycle.
+//   - reservations.order_id has no foreign key to orders, so there is no cycle through
+//     reservations either.
+func (s *Service) Create(ctx context.Context, key string, input CreateRequest) (Order, error) {
+	if s == nil || s.pool == nil {
+		return Order{}, ErrUnavailable
+	}
+	input, err := input.normalized()
+	if err != nil {
+		return Order{}, err
+	}
+	hash, err := fingerprint(input)
+	if err != nil {
+		return Order{}, err
+	}
+	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
+	if err != nil {
+		return Order{}, err
+	}
+	defer func() {
+		cleanup, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		_ = tx.Rollback(cleanup)
+	}()
+	q := dbgen.New(tx)
+	// The claim is inserted FIRST. A unique conflict waits for the winning transaction,
+	// so a committed order can never exist without its stock movement, or vice versa.
+	claimed, err := q.ClaimInventoryCommand(ctx, dbgen.ClaimInventoryCommandParams{
+		Operation: "order", RequestKey: key, Fingerprint: hash,
+	})
+	if err != nil {
+		return Order{}, err
+	}
+	if claimed == 0 {
+		saved, err := q.GetInventoryCommand(ctx, dbgen.GetInventoryCommandParams{Operation: "order", RequestKey: key})
+		if err != nil {
+			return Order{}, err
+		}
+		if saved.Fingerprint != hash {
+			return Order{}, ErrIdempotencyConflict
+		}
+		if saved.HttpStatus != 201 {
+			return Order{}, inventory.ErrInconsistent
+		}
+		return decodeOrder(saved.Response)
+	}
+
+	order, err := s.sell(ctx, tx, q, input)
+	if err != nil {
+		return Order{}, err
+	}
+	// Stored and returned as the SAME bytes. A replay has to be able to reproduce the
+	// original response exactly, and the cheapest way to guarantee that is never to derive
+	// one from the other. DecodeOrder re-checks the id on the way back out, so the
+	// invariant is asserted rather than assumed.
+	body, err := json.Marshal(order)
+	if err != nil {
+		return Order{}, err
+	}
+	replayed, err := decodeOrder(body)
+	if err != nil {
+		return Order{}, err
+	}
+	order = replayed
+	changed, err := q.CompleteInventoryCommand(ctx, dbgen.CompleteInventoryCommandParams{
+		Operation: "order", RequestKey: key, HttpStatus: 201, Response: body,
+	})
+	if err != nil {
+		return Order{}, err
+	}
+	if changed != 1 {
+		return Order{}, inventory.ErrInconsistent
+	}
+	// A commit failure is ambiguous. The caller must retry with the SAME key only.
+	if err := tx.Commit(ctx); err != nil {
+		return Order{}, err
+	}
+	return order, nil
+}
+
+func (s *Service) sell(ctx context.Context, tx pgx.Tx, q *dbgen.Queries, input CreateRequest) (Order, error) {
+	// Resolve SKUs to variants WITHOUT locking. Balances are locked afterwards in a
+	// single ascending sweep; locking here would be a second, unordered lock pass.
+	type line struct {
+		variantID string
+		sku       string
+		name      string
+		price     int64
+		currency  string
+		quantity  int64
+	}
+	resolved := make([]line, 0, len(input.Lines))
+	for _, l := range input.Lines {
+		row, err := q.ResolveOrderVariant(ctx, l.SKU)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return Order{}, inventory.ErrNotFound
+		}
+		if err != nil {
+			return Order{}, err
+		}
+		if !row.IsActive {
+			return Order{}, ErrStateConflict
+		}
+		if !row.PriceMinor.Valid {
+			return Order{}, ErrStateConflict
+		}
+		resolved = append(resolved, line{
+			variantID: row.VariantID, sku: row.SKU, name: row.ProductName,
+			price: row.PriceMinor.Int64, currency: row.Currency, quantity: l.Quantity,
+		})
+	}
+	// All lines must share one currency: a single order total cannot mix them.
+	currency := resolved[0].currency
+	for _, l := range resolved {
+		if l.currency != currency {
+			return Order{}, ErrValidation
+		}
+	}
+
+	created, err := q.InsertOrder(ctx, dbgen.InsertOrderParams{
+		Reference:     input.Reference,
+		ExternalID:    nullableText(input.ExternalID),
+		ChannelCode:   input.ChannelCode,
+		CustomerName:  nullableText(input.CustomerName),
+		CustomerPhone: nullableText(input.CustomerPhone),
+		Currency:      currency,
+	})
+	if err != nil {
+		return Order{}, err
+	}
+	orderID := created.ID
+
+	engine := reservations.NewTxEngine(q)
+	variantIDs := make([]string, 0, len(resolved))
+	for _, l := range resolved {
+		variantIDs = append(variantIDs, l.variantID)
+	}
+	// One ordered lock pass for the whole order, in ascending variant id. That single
+	// global order is what keeps two concurrent multi-line orders from deadlocking.
+	if _, err := engine.LockBalances(ctx, variantIDs); err != nil {
+		return Order{}, err
+	}
+
+	items := make([]Item, 0, len(resolved))
+	for _, l := range resolved {
+		// Hold inserts the reservation AFTER the balance lock is already held, so a line
+		// that blocks never owns a row that could expire before its own transaction
+		// commits. Sell then converts it inside the same transaction.
+		hold, err := engine.Hold(ctx, l.variantID, orderID, l.quantity, defaultTTL)
+		if errors.Is(err, reservations.ErrExpired) {
+			return Order{}, err
+		}
+		if err != nil {
+			return Order{}, err
+		}
+		if _, err := engine.Sell(ctx, hold.ID); err != nil {
+			if errors.Is(err, reservations.ErrExpired) {
+				return Order{}, ErrStateConflict
+			}
+			return Order{}, err
+		}
+		item, err := q.InsertOrderItem(ctx, dbgen.InsertOrderItemParams{
+			OrderID: orderID, VariantID: l.variantID, ReservationID: hold.ID,
+			SKU: l.sku, Name: l.name, Quantity: int32(l.quantity), UnitPriceMinor: l.price,
+		})
+		if err != nil {
+			return Order{}, err
+		}
+		items = append(items, Item{
+			VariantID: item.VariantID, ReservationID: item.ReservationID, SKU: item.SKU,
+			Name: item.Name, Quantity: item.Quantity, UnitPriceMinor: item.UnitPriceMinor,
+			LineTotalMinor: item.LineTotalMinor.Int64,
+		})
+	}
+	// Totals are computed from the items actually written, never from the request.
+	final, err := q.FinalizeOrder(ctx, orderID)
+	if err != nil {
+		return Order{}, err
+	}
+	return toOrder(final, items), nil
+}
+
+// Transition moves an order along its lifecycle, returning the stock of a cancellation
+// to on_hand in the same transaction.
+//
+// Lock order matches every other writer in the system — balances FIRST, in ascending
+// variant_id, then the order row. A cancel that locked the order first would deadlock
+// against Create the moment both touched the same SKU, because Create locks balances
+// before it ever writes an order row.
+//
+// The status decision and the write are one conditional UPDATE, so a concurrent cancel of
+// the same order cannot both succeed: the loser's WHERE clause no longer matches.
+//
+// A cancellation is the only way stock ever comes back through this API. It is deliberately
+// not modelled as a hold: the units are long gone from `reserved`, so there is nothing to
+// release, only to return. That makes this the second route that writes on_hand with no
+// reservation behind it, alongside POST /api/v1/inventory/adjust, and it carries the same
+// exposure — which is why both stay disabled at APP_ENV=production until auth exists.
+func (s *Service) Transition(ctx context.Context, orderID, key string, input TransitionRequest) (Order, error) {
+	if s == nil || s.pool == nil {
+		return Order{}, ErrUnavailable
+	}
+	if !validUUID(orderID) || !keyPattern.MatchString(key) {
+		return Order{}, ErrValidation
+	}
+	input, err := input.normalized()
+	if err != nil {
+		return Order{}, err
+	}
+	hash, err := fingerprint(struct {
+		OrderID string
+		Status  string
+		Reason  string
+	}{OrderID: strings.ToLower(orderID), Status: input.Status, Reason: input.Reason})
+	if err != nil {
+		return Order{}, err
+	}
+	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
+	if err != nil {
+		return Order{}, err
+	}
+	defer func() {
+		cleanup, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		_ = tx.Rollback(cleanup)
+	}()
+	q := dbgen.New(tx)
+	// Same claim-first discipline as Create: a unique conflict waits for the winner, so a
+	// committed status change can never exist without its stock movement.
+	claimed, err := q.ClaimInventoryCommand(ctx, dbgen.ClaimInventoryCommandParams{
+		Operation: "order_cancel", RequestKey: key, Fingerprint: hash,
+	})
+	if err != nil {
+		return Order{}, err
+	}
+	if claimed == 0 {
+		saved, err := q.GetInventoryCommand(ctx, dbgen.GetInventoryCommandParams{
+			Operation: "order_cancel", RequestKey: key,
+		})
+		if err != nil {
+			return Order{}, err
+		}
+		if saved.Fingerprint != hash {
+			return Order{}, ErrIdempotencyConflict
+		}
+		if saved.HttpStatus != 200 {
+			return Order{}, inventory.ErrInconsistent
+		}
+		return decodeOrder(saved.Response)
+	}
+
+	// Resolve the order's variants and lock their balances BEFORE the order row. A
+	// fulfilment step moves no stock, so it skips this entirely and never takes a balance
+	// lock it does not need.
+	stock := map[string]int64{}
+	if input.Status == "cancelled" {
+		items, err := q.ListOrderItemVariants(ctx, strings.ToLower(orderID))
+		if errors.Is(err, pgx.ErrNoRows) {
+			return Order{}, ErrNotFound
+		}
+		if err != nil {
+			return Order{}, err
+		}
+		engine := reservations.NewTxEngine(q)
+		variantIDs := make([]string, 0, len(items))
+		for _, item := range items {
+			stock[item.VariantID] = int64(item.Quantity)
+			variantIDs = append(variantIDs, item.VariantID)
+		}
+		if _, err := engine.LockBalances(ctx, variantIDs); err != nil {
+			return Order{}, err
+		}
+	}
+
+	current, err := q.GetOrderStatus(ctx, strings.ToLower(orderID))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Order{}, ErrNotFound
+	}
+	if err != nil {
+		return Order{}, err
+	}
+	fulfillment, allowed := transitionFulfillment(current, input.Status)
+	if !allowed {
+		// The order exists but this move is not one the lifecycle allows. 409 rather than
+		// 404: the client asked a real question about a real order.
+		return Order{}, ErrStateConflict
+	}
+
+	moved, err := q.TransitionOrderStatus(ctx, dbgen.TransitionOrderStatusParams{
+		OrderID:       strings.ToLower(orderID),
+		FromStatus:    current,
+		ToStatus:      input.Status,
+		ToFulfillment: fulfillment,
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		// Another writer moved the status between the read above and this UPDATE. Its
+		// decision was made against a state that is now gone.
+		return Order{}, ErrStateConflict
+	}
+	if err != nil {
+		return Order{}, err
+	}
+
+	if input.Status == "cancelled" {
+		returned, err := q.ReturnCancelledOrderStock(ctx, strings.ToLower(orderID))
+		if err != nil {
+			return Order{}, err
+		}
+		// Every variant the order touched must have been credited. A shortfall means one of
+		// them has no balance row, which cannot happen for an order that was created
+		// through this API — so this is corruption, and returning half a cancellation would
+		// leave inventory quietly wrong. Roll the whole thing back.
+		if len(returned) != len(stock) {
+			return Order{}, inventory.ErrInconsistent
+		}
+		for _, row := range returned {
+			want := stock[row.VariantID]
+			if want == 0 {
+				return Order{}, inventory.ErrInconsistent
+			}
+			stock[row.VariantID] = 0
+		}
+		for _, outstanding := range stock {
+			if outstanding != 0 {
+				return Order{}, inventory.ErrInconsistent
+			}
+		}
+	}
+
+	order, err := s.hydrate(ctx, q, moved)
+	if err != nil {
+		return Order{}, err
+	}
+	body, err := json.Marshal(order)
+	if err != nil {
+		return Order{}, err
+	}
+	replayed, err := decodeOrder(body)
+	if err != nil {
+		return Order{}, err
+	}
+	changed, err := q.CompleteInventoryCommand(ctx, dbgen.CompleteInventoryCommandParams{
+		Operation: "order_cancel", RequestKey: key, HttpStatus: 200, Response: body,
+	})
+	if err != nil {
+		return Order{}, err
+	}
+	if changed != 1 {
+		return Order{}, inventory.ErrInconsistent
+	}
+	// A commit failure is ambiguous. The caller must retry with the SAME key only.
+	if err := tx.Commit(ctx); err != nil {
+		return Order{}, err
+	}
+	return replayed, nil
+}
+
+// hydrate re-reads an order with its items inside the caller's transaction, so a replayed
+// response carries the same body the first caller was given.
+func (s *Service) hydrate(ctx context.Context, q *dbgen.Queries, moved dbgen.TransitionOrderStatusRow) (Order, error) {
+	row, err := q.GetOrder(ctx, moved.OID)
+	if err != nil {
+		return Order{}, err
+	}
+	return decodeOrderRow(row)
+}
+
+func (s *Service) Get(ctx context.Context, orderID string) (Order, error) {
+	if s == nil || s.pool == nil {
+		return Order{}, ErrUnavailable
+	}
+	if !validUUID(orderID) {
+		return Order{}, ErrValidation
+	}
+	row, err := dbgen.New(s.pool).GetOrder(ctx, strings.ToLower(orderID))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Order{}, ErrNotFound
+	}
+	if err != nil {
+		return Order{}, err
+	}
+	return decodeOrderRow(row)
+}
+
+func (s *Service) List(ctx context.Context, page ListParams) (OrderList, error) {
+	if s == nil || s.pool == nil {
+		return OrderList{}, ErrUnavailable
+	}
+	limit := page.Limit
+	if limit <= 0 || limit > 100 {
+		limit = 25
+	}
+	args := dbgen.ListOrdersParams{PageLimit: int32(limit)}
+	// A cursor is a validated (placed_at, id) pair. Absent means "start from the newest",
+	// which the keyset predicate expresses as the maximum possible timestamp.
+	if page.Cursor == "" {
+		args.CursorPlacedAt = pgtype.Timestamptz{Time: time.Unix(1<<40, 0).UTC(), Valid: true}
+		args.CursorID = "ffffffff-ffff-ffff-ffff-ffffffffffff"
+	} else {
+		placedAt, id, err := cursor.DecodeTime(page.Cursor)
+		if err != nil {
+			return OrderList{}, err
+		}
+		args.CursorPlacedAt = pgtype.Timestamptz{Time: placedAt, Valid: true}
+		args.CursorID = id
+	}
+	if page.Status != "" {
+		if !orderStatusPattern.MatchString(page.Status) {
+			return OrderList{}, ErrValidation
+		}
+		args.StatusFilter = pgtype.Text{String: page.Status, Valid: true}
+	}
+	if page.Channel != "" {
+		if !channelPattern.MatchString(page.Channel) {
+			return OrderList{}, ErrValidation
+		}
+		args.ChannelFilter = pgtype.Text{String: page.Channel, Valid: true}
+	}
+	rows, err := dbgen.New(s.pool).ListOrders(ctx, args)
+	if err != nil {
+		return OrderList{}, err
+	}
+	list := OrderList{Orders: make([]Order, 0, len(rows))}
+	for _, row := range rows {
+		list.Orders = append(list.Orders, toListOrder(row))
+	}
+	// A full page means there may be more. The cursor resumes strictly after the LAST
+	// row returned, which is why the keyset order must be total.
+	if len(rows) == limit && len(rows) > 0 {
+		last := rows[len(rows)-1]
+		if last.PlacedAt.Valid {
+			list.NextCursor = cursor.Encode(last.PlacedAt.Time.UTC().Format(time.RFC3339Nano), last.OID)
+		}
+	}
+	return list, nil
+}
+
+// nullableText maps "" to SQL NULL. An empty customer name is not the same fact as a
+// customer name that happens to be blank, and "unknown" should not read back as "".
+func nullableText(value string) pgtype.Text {
+	return pgtype.Text{String: value, Valid: value != ""}
+}
+
+func toOrder(row dbgen.FinalizeOrderRow, items []Item) Order {
+	o := Order{
+		ID:                row.OID,
+		Reference:         row.Reference,
+		ChannelCode:       row.ChannelCode,
+		Status:            row.Status,
+		PaymentStatus:     row.PaymentStatus,
+		FulfillmentStatus: row.FulfillmentStatus,
+		Currency:          row.Currency,
+		ItemCount:         row.ItemCount,
+		TotalMinor:        row.TotalMinor,
+	}
+	if row.ExternalID.Valid {
+		v := row.ExternalID.String
+		o.ExternalID = &v
+	}
+	if row.CustomerName.Valid {
+		v := row.CustomerName.String
+		o.CustomerName = &v
+	}
+	if row.CustomerPhone.Valid {
+		v := row.CustomerPhone.String
+		o.CustomerPhone = &v
+	}
+	if row.PlacedAt.Valid {
+		o.PlacedAt = row.PlacedAt.Time.UTC()
+	}
+	if row.UpdatedAt.Valid {
+		o.UpdatedAt = row.UpdatedAt.Time.UTC()
+	}
+	if items != nil {
+		o.Items = items
+	}
+	return o
+}
+
+func toListOrder(row dbgen.ListOrdersRow) Order {
+	o := Order{
+		ID:                row.OID,
+		Reference:         row.Reference,
+		ChannelCode:       row.ChannelCode,
+		Status:            row.Status,
+		PaymentStatus:     row.PaymentStatus,
+		FulfillmentStatus: row.FulfillmentStatus,
+		Currency:          row.Currency,
+		ItemCount:         row.ItemCount,
+		TotalMinor:        row.TotalMinor,
+	}
+	if row.ExternalID.Valid {
+		v := row.ExternalID.String
+		o.ExternalID = &v
+	}
+	if row.CustomerName.Valid {
+		v := row.CustomerName.String
+		o.CustomerName = &v
+	}
+	if row.CustomerPhone.Valid {
+		v := row.CustomerPhone.String
+		o.CustomerPhone = &v
+	}
+	if row.PlacedAt.Valid {
+		o.PlacedAt = row.PlacedAt.Time.UTC()
+	}
+	if row.UpdatedAt.Valid {
+		o.UpdatedAt = row.UpdatedAt.Time.UTC()
+	}
+	return o
+}
+
+func decodeOrderRow(row dbgen.GetOrderRow) (Order, error) {
+	o := toOrder(dbgen.FinalizeOrderRow{
+		OID: row.OID, Reference: row.Reference, ExternalID: row.ExternalID,
+		ChannelCode: row.ChannelCode, Status: row.Status, PaymentStatus: row.PaymentStatus,
+		FulfillmentStatus: row.FulfillmentStatus, CustomerName: row.CustomerName,
+		CustomerPhone: row.CustomerPhone, Currency: row.Currency, ItemCount: row.ItemCount,
+		TotalMinor: row.TotalMinor, PlacedAt: row.PlacedAt, UpdatedAt: row.UpdatedAt,
+	}, nil)
+	if !validUUID(o.ID) {
+		return o, inventory.ErrInconsistent
+	}
+	// Items arrive as JSON from a jsonb_agg in the query.
+	if row.Items != nil {
+		encoded, err := json.Marshal(row.Items)
+		if err != nil {
+			return o, inventory.ErrInconsistent
+		}
+		var items []Item
+		if err := json.Unmarshal(encoded, &items); err != nil {
+			return o, inventory.ErrInconsistent
+		}
+		o.Items = items
+	}
+	return o, nil
+}
+
+func fingerprint(value any) (string, error) {
+	encoded, err := json.Marshal(value)
+	if err != nil {
+		return "", err
+	}
+	sum := sha256.Sum256(encoded)
+	return hex.EncodeToString(sum[:]), nil
+}
+
+func decodeOrder(raw []byte) (Order, error) {
+	var o Order
+	if err := json.Unmarshal(raw, &o); err != nil || !validUUID(o.ID) || o.ItemCount <= 0 || o.TotalMinor < 0 {
+		return o, inventory.ErrInconsistent
+	}
+	return o, nil
+}

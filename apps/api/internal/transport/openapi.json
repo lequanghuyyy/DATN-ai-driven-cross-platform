@@ -1,1 +1,2121 @@
-{"openapi":"3.0.3","info":{"title":"DATT Seller API - reservation lifecycle","version":"0.4.0","description":"Development/test API. Single-SKU reserve, confirm, release, cancel and explicit expiry are implemented. Expiry uses database time after locks; a background sweeper is not deployed yet. Write routes are disabled in production until authentication/RBAC is implemented."},"paths":{"/health/live":{"get":{"operationId":"getLiveness","summary":"Process is alive; does not query DB","responses":{"200":{"description":"Alive","content":{"application/json":{"schema":{"$ref":"#/components/schemas/Health"}}}}}}},"/health/ready":{"get":{"operationId":"getReadiness","summary":"Check PostgreSQL with bounded timeout","responses":{"200":{"description":"Database reachable","content":{"application/json":{"schema":{"$ref":"#/components/schemas/Health"}}}},"503":{"description":"Database unavailable","content":{"application/json":{"schema":{"$ref":"#/components/schemas/Health"}}}}}}},"/api/v1/system":{"get":{"operationId":"getSystem","summary":"Actual implementation stage","responses":{"200":{"description":"Foundation metadata","content":{"application/json":{"schema":{"$ref":"#/components/schemas/System"}}}}}}},"/api/v1/openapi.json":{"get":{"operationId":"getOpenAPI","responses":{"200":{"description":"This specification"}}}},"/api/v1/inventory/{sku}":{"get":{"operationId":"getInventoryBySKU","summary":"Read one canonical variant from PostgreSQL","description":"ATS = on_hand - reserved - safety_buffer. UUID is identity. No cache, no write, no attributes inferred from SKU. A missing balance is a 503 integrity error, not stock=0.","parameters":[{"name":"sku","in":"path","required":true,"schema":{"type":"string","pattern":"^[A-Z0-9][A-Z0-9._-]{0,63}$","minLength":1,"maxLength":64},"example":"SHOE-001-BLK-42"}],"responses":{"200":{"description":"Inventory snapshot","content":{"application/json":{"schema":{"$ref":"#/components/schemas/InventorySnapshot"}}}},"400":{"description":"INVALID_SKU","content":{"application/json":{"schema":{"$ref":"#/components/schemas/Error"}}}},"404":{"description":"SKU_NOT_FOUND","content":{"application/json":{"schema":{"$ref":"#/components/schemas/Error"}}}},"500":{"description":"INTERNAL_ERROR","content":{"application/json":{"schema":{"$ref":"#/components/schemas/Error"}}}},"503":{"description":"INVENTORY_UNAVAILABLE or INVENTORY_INCONSISTENT","content":{"application/json":{"schema":{"$ref":"#/components/schemas/Error"}}}}}}},"/api/v1/inventory/reserve":{"post":{"operationId":"reserveInventory","parameters":[{"name":"Idempotency-Key","in":"header","required":true,"schema":{"type":"string","minLength":1,"maxLength":128,"pattern":"^[A-Za-z0-9._:-]{1,128}$"}}],"requestBody":{"required":true,"content":{"application/json":{"schema":{"type":"object","additionalProperties":false,"required":["sku","order_id","quantity"],"properties":{"sku":{"type":"string","pattern":"^[A-Z0-9][A-Z0-9._-]{0,63}$"},"order_id":{"type":"string","format":"uuid"},"quantity":{"type":"integer","minimum":1,"maximum":2147483647},"ttl_seconds":{"type":"integer","minimum":60,"maximum":1800,"default":900}}}}}},"responses":{"200":{"$ref":"#/components/responses/WriteSuccess"},"400":{"$ref":"#/components/responses/WriteBadRequest"},"404":{"$ref":"#/components/responses/WriteNotFound"},"409":{"$ref":"#/components/responses/WriteConflict"},"413":{"$ref":"#/components/responses/TooLarge"},"415":{"$ref":"#/components/responses/MediaType"},"503":{"$ref":"#/components/responses/WriteUnavailable"}},"x-development-only":true,"description":"Requires an operation-scoped Idempotency-Key. Same key and normalized input replay the original committed response. Different input is 409. No automatic key expiry. order_id is a correlation UUID, not an order created by this API."}},"/api/v1/inventory/sell":{"post":{"operationId":"confirmReservation","parameters":[{"name":"Idempotency-Key","in":"header","required":true,"schema":{"type":"string","minLength":1,"maxLength":128,"pattern":"^[A-Za-z0-9._:-]{1,128}$"}}],"requestBody":{"required":true,"content":{"application/json":{"schema":{"type":"object","additionalProperties":false,"required":["reservation_id"],"properties":{"reservation_id":{"type":"string","format":"uuid"}}}}}},"responses":{"200":{"$ref":"#/components/responses/WriteSuccess"},"400":{"$ref":"#/components/responses/WriteBadRequest"},"404":{"$ref":"#/components/responses/WriteNotFound"},"409":{"$ref":"#/components/responses/WriteConflict"},"410":{"$ref":"#/components/responses/WriteExpired"},"413":{"$ref":"#/components/responses/TooLarge"},"415":{"$ref":"#/components/responses/MediaType"},"503":{"$ref":"#/components/responses/WriteUnavailable"}},"x-development-only":true,"description":"Confirm only ACTIVE before the database deadline. No ATS check for already held quantity. Same or different key on CONFIRMED never decrements again. Lazy expiry commits one release before returning 410. Errors use a fresh request_id."}},"/api/v1/inventory/release":{"post":{"operationId":"releaseReservation","parameters":[{"name":"Idempotency-Key","in":"header","required":true,"schema":{"type":"string","minLength":1,"maxLength":128,"pattern":"^[A-Za-z0-9._:-]{1,128}$"}}],"requestBody":{"required":true,"content":{"application/json":{"schema":{"type":"object","additionalProperties":false,"required":["reservation_id"],"properties":{"reservation_id":{"type":"string","format":"uuid"}}}}}},"responses":{"200":{"$ref":"#/components/responses/WriteSuccess"},"400":{"$ref":"#/components/responses/WriteBadRequest"},"404":{"$ref":"#/components/responses/WriteNotFound"},"409":{"$ref":"#/components/responses/WriteConflict"},"410":{"$ref":"#/components/responses/WriteExpired"},"413":{"$ref":"#/components/responses/TooLarge"},"415":{"$ref":"#/components/responses/MediaType"},"503":{"$ref":"#/components/responses/WriteUnavailable"}},"x-development-only":true,"description":"Release an ACTIVE hold before its database deadline. Returning the same RELEASED reservation again is a no-op. If the deadline has already passed, expiry wins, stock is released once, and the endpoint returns 410."}},"/api/v1/inventory/cancel":{"post":{"operationId":"cancelReservation","parameters":[{"name":"Idempotency-Key","in":"header","required":true,"schema":{"type":"string","minLength":1,"maxLength":128,"pattern":"^[A-Za-z0-9._:-]{1,128}$"}}],"requestBody":{"required":true,"content":{"application/json":{"schema":{"type":"object","additionalProperties":false,"required":["reservation_id"],"properties":{"reservation_id":{"type":"string","format":"uuid"}}}}}},"responses":{"200":{"$ref":"#/components/responses/WriteSuccess"},"400":{"$ref":"#/components/responses/WriteBadRequest"},"404":{"$ref":"#/components/responses/WriteNotFound"},"409":{"$ref":"#/components/responses/WriteConflict"},"410":{"$ref":"#/components/responses/WriteExpired"},"413":{"$ref":"#/components/responses/TooLarge"},"415":{"$ref":"#/components/responses/MediaType"},"503":{"$ref":"#/components/responses/WriteUnavailable"}},"x-development-only":true,"description":"Cancel an ACTIVE hold before its database deadline. Returning the same CANCELLED reservation again is a no-op. If the deadline has already passed, expiry wins, stock is released once, and the endpoint returns 410."}},"/api/v1/inventory/expire":{"post":{"operationId":"expireReservation","parameters":[{"name":"Idempotency-Key","in":"header","required":true,"schema":{"type":"string","minLength":1,"maxLength":128,"pattern":"^[A-Za-z0-9._:-]{1,128}$"}}],"requestBody":{"required":true,"content":{"application/json":{"schema":{"type":"object","additionalProperties":false,"required":["reservation_id"],"properties":{"reservation_id":{"type":"string","format":"uuid"}}}}}},"responses":{"200":{"$ref":"#/components/responses/WriteSuccess"},"400":{"$ref":"#/components/responses/WriteBadRequest"},"404":{"$ref":"#/components/responses/WriteNotFound"},"409":{"$ref":"#/components/responses/WriteConflict"},"413":{"$ref":"#/components/responses/TooLarge"},"415":{"$ref":"#/components/responses/MediaType"},"503":{"$ref":"#/components/responses/WriteUnavailable"}},"x-development-only":true,"description":"Explicitly expire an ACTIVE hold only when database time is at or after expires_at. Before the deadline this is 409. Repeating EXPIRED is a no-op. Intended as the transaction primitive for a later sweeper."}}},"components":{"schemas":{"Health":{"type":"object","required":["status","service","version"],"properties":{"status":{"type":"string","enum":["ok","ready","not_ready"]},"service":{"type":"string"},"version":{"type":"string"},"database":{"type":"string","enum":["up","unavailable"]}}},"System":{"type":"object","required":["service","version","stage","inventory_ready","marketplace_connected","ai_ready"],"properties":{"service":{"type":"string"},"version":{"type":"string"},"stage":{"type":"string","enum":["foundation"]},"inventory_ready":{"type":"boolean"},"marketplace_connected":{"type":"boolean"},"ai_ready":{"type":"boolean"},"inventory_read_available":{"type":"boolean","description":"Endpoint capability only, not full Inventory Core acceptance or database readiness."},"inventory_write_available":{"type":"boolean","description":"Whether development/test write routes are registered"}}},"Error":{"type":"object","required":["error"],"properties":{"error":{"type":"object","required":["code","message","request_id"],"properties":{"code":{"type":"string"},"message":{"type":"string"},"request_id":{"type":"string"}}}}},"InventorySnapshot":{"type":"object","required":["variant_id","product_id","sku","color","size","on_hand","reserved","safety_buffer","available_to_sell","version"],"properties":{"variant_id":{"type":"string","format":"uuid"},"product_id":{"type":"string","format":"uuid"},"sku":{"type":"string","pattern":"^[A-Z0-9][A-Z0-9._-]{0,63}$","maxLength":64},"color":{"type":"string"},"size":{"type":"string"},"on_hand":{"type":"integer","format":"int64","minimum":0,"maximum":2147483647},"reserved":{"type":"integer","format":"int64","minimum":0,"maximum":2147483647},"safety_buffer":{"type":"integer","format":"int64","minimum":0,"maximum":2147483647},"available_to_sell":{"type":"integer","format":"int64","minimum":0,"maximum":2147483647},"version":{"type":"integer","format":"int64","minimum":1}}},"Reservation":{"type":"object","required":["id","variant_id","order_id","quantity","status","created_at","expires_at","updated_at","confirmed_at"],"properties":{"id":{"type":"string","format":"uuid"},"variant_id":{"type":"string","format":"uuid"},"quantity":{"type":"integer","minimum":1,"maximum":2147483647},"status":{"type":"string","enum":["ACTIVE","CONFIRMED","RELEASED","EXPIRED","CANCELLED"]},"expires_at":{"type":"string","format":"date-time"},"order_id":{"type":"string","format":"uuid"},"created_at":{"type":"string","format":"date-time"},"updated_at":{"type":"string","format":"date-time"},"confirmed_at":{"type":"string","format":"date-time","nullable":true}}}},"responses":{"WriteSuccess":{"description":"Committed state or same-action replay; no duplicate stock effect","content":{"application/json":{"schema":{"$ref":"#/components/schemas/Reservation"}}}},"WriteBadRequest":{"description":"VALIDATION_ERROR or INVALID_SKU","content":{"application/json":{"schema":{"$ref":"#/components/schemas/Error"}}}},"WriteNotFound":{"description":"SKU_NOT_FOUND or RESERVATION_NOT_FOUND","content":{"application/json":{"schema":{"$ref":"#/components/schemas/Error"}}}},"WriteConflict":{"description":"INSUFFICIENT_STOCK, STATE_CONFLICT or IDEMPOTENCY_CONFLICT","content":{"application/json":{"schema":{"$ref":"#/components/schemas/Error"}}}},"WriteExpired":{"description":"RESERVATION_EXPIRED; expiry release is already committed","content":{"application/json":{"schema":{"$ref":"#/components/schemas/Error"}}}},"WriteUnavailable":{"description":"INVENTORY_UNAVAILABLE or INVENTORY_INCONSISTENT","content":{"application/json":{"schema":{"$ref":"#/components/schemas/Error"}}}},"TooLarge":{"description":"PAYLOAD_TOO_LARGE: maximum 16 KiB","content":{"application/json":{"schema":{"$ref":"#/components/schemas/Error"}}}},"MediaType":{"description":"UNSUPPORTED_MEDIA_TYPE: application/json required, no compression","content":{"application/json":{"schema":{"$ref":"#/components/schemas/Error"}}}}}}}
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "DATT Seller API - inventory, catalogue, orders and reservation lifecycle",
+    "version": "0.5.0",
+    "description": "Development/test API. Inventory read, catalogue listing, orders and single-SKU reserve/confirm/release/cancel/expire are implemented, as is signed stock adjustment and order status transitions. An order holds and sells every line in ONE transaction, so on_hand drops exactly once per unit sold; cancelling one returns its lines in that same transaction. Expiry uses database time after locks, and a background sweeper releases holds whose deadline passed while nobody was looking. Write routes are disabled in production until authentication/RBAC is implemented."
+  },
+  "paths": {
+    "/health/live": {
+      "get": {
+        "operationId": "getLiveness",
+        "summary": "Process is alive; does not query DB",
+        "responses": {
+          "200": {
+            "description": "Alive",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Health"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/health/ready": {
+      "get": {
+        "operationId": "getReadiness",
+        "summary": "Check PostgreSQL with bounded timeout",
+        "responses": {
+          "200": {
+            "description": "Database reachable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Health"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Database unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Health"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/system": {
+      "get": {
+        "operationId": "getSystem",
+        "summary": "Actual implementation stage",
+        "responses": {
+          "200": {
+            "description": "Foundation metadata",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/System"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/openapi.json": {
+      "get": {
+        "operationId": "getOpenAPI",
+        "responses": {
+          "200": {
+            "description": "This specification"
+          }
+        }
+      }
+    },
+    "/api/v1/inventory": {
+      "get": {
+        "operationId": "listInventory",
+        "summary": "Page through every canonical variant with its balance",
+        "description": "Keyset pagination on (sku, id). next_cursor is omitted on the last page; a full page always carries one. available_to_sell = on_hand - reserved - safety_buffer, always computed by SQL and never stored. A variant whose balance row is missing is a 503 integrity error rather than a silently dropped row.",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 25
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "description": "Opaque next_cursor from a previous page. Never construct one.",
+            "schema": {
+              "type": "string",
+              "maxLength": 512
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "description": "Substring search over SKU and product name, at most 64 characters.",
+            "schema": {
+              "type": "string",
+              "maxLength": 64
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One page of variants",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InventoryList"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "VALIDATION_ERROR",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "INVENTORY_UNAVAILABLE or INVENTORY_INCONSISTENT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/inventory/{sku}": {
+      "get": {
+        "operationId": "getInventoryBySKU",
+        "summary": "Read one canonical variant from PostgreSQL",
+        "description": "ATS = on_hand - reserved - safety_buffer. UUID is identity. No cache, no write, no attributes inferred from SKU. A missing balance is a 503 integrity error, not stock=0.",
+        "parameters": [
+          {
+            "name": "sku",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Z0-9][A-Z0-9._-]{0,63}$",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "example": "SHOE-001-BLK-42"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Inventory snapshot",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InventorySnapshot"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "INVALID_SKU",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "SKU_NOT_FOUND",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "INTERNAL_ERROR",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "INVENTORY_UNAVAILABLE or INVENTORY_INCONSISTENT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/inventory/adjust": {
+      "post": {
+        "operationId": "adjustInventory",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9._:-]{1,128}$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "sku",
+                  "delta"
+                ],
+                "properties": {
+                  "sku": {
+                    "type": "string",
+                    "pattern": "^[A-Z0-9][A-Z0-9._-]{0,63}$"
+                  },
+                  "delta": {
+                    "type": "integer",
+                    "format": "int32",
+                    "minimum": -100000,
+                    "maximum": 100000,
+                    "not": {
+                      "enum": [
+                        0
+                      ]
+                    },
+                    "description": "Signed. Positive is a receipt, negative is an issue. Zero is refused: an adjustment that changes nothing is a mistake, not a no-op, and accepting it would write an audit row that claims stock moved when it did not. Spelled as `enum` rather than `const` because OpenAPI 3.0.3 schemas validate against the JSON Schema draft-04 subset, where `const` does not exist."
+                  },
+                  "reason": {
+                    "type": "string",
+                    "maxLength": 200,
+                    "description": "Free text for the operator. The audit trail is the inventory_commands row written alongside this request, not this field."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Balance after the adjustment, or the same-key replay of the original response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Adjustment"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "VALIDATION_ERROR",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "SKU_NOT_FOUND",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "INSUFFICIENT_BUFFER or IDEMPOTENCY_CONFLICT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "PAYLOAD_TOO_LARGE",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "UNSUPPORTED_MEDIA_TYPE",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "INVENTORY_UNAVAILABLE or INVENTORY_INCONSISTENT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-development-only": true,
+        "description": "Signed stock movement, the first write that changes on_hand with no reservation behind it. An ISSUE may never push on_hand below reserved + safety_buffer: that would strand other customers' holds on stock that no longer exists, so it is a clean 409 rather than a database CHECK violation. Same key and same delta replay the stored response without applying twice; a different delta on the same key is 409. A commit failure is ambiguous - retry with the SAME key only."
+      }
+    },
+    "/api/v1/inventory/reserve": {
+      "post": {
+        "operationId": "reserveInventory",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9._:-]{1,128}$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "sku",
+                  "order_id",
+                  "quantity"
+                ],
+                "properties": {
+                  "sku": {
+                    "type": "string",
+                    "pattern": "^[A-Z0-9][A-Z0-9._-]{0,63}$"
+                  },
+                  "order_id": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "quantity": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 2147483647
+                  },
+                  "ttl_seconds": {
+                    "type": "integer",
+                    "minimum": 60,
+                    "maximum": 1800,
+                    "default": 900
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/WriteSuccess"
+          },
+          "400": {
+            "$ref": "#/components/responses/WriteBadRequest"
+          },
+          "404": {
+            "$ref": "#/components/responses/WriteNotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/WriteConflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/TooLarge"
+          },
+          "415": {
+            "$ref": "#/components/responses/MediaType"
+          },
+          "503": {
+            "$ref": "#/components/responses/WriteUnavailable"
+          }
+        },
+        "x-development-only": true,
+        "description": "Requires an operation-scoped Idempotency-Key. Same key and normalized input replay the original committed response. Different input is 409. No automatic key expiry. order_id is a correlation UUID, not an order created by this API."
+      }
+    },
+    "/api/v1/inventory/sell": {
+      "post": {
+        "operationId": "confirmReservation",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9._:-]{1,128}$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "reservation_id"
+                ],
+                "properties": {
+                  "reservation_id": {
+                    "type": "string",
+                    "format": "uuid"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/WriteSuccess"
+          },
+          "400": {
+            "$ref": "#/components/responses/WriteBadRequest"
+          },
+          "404": {
+            "$ref": "#/components/responses/WriteNotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/WriteConflict"
+          },
+          "410": {
+            "$ref": "#/components/responses/WriteExpired"
+          },
+          "413": {
+            "$ref": "#/components/responses/TooLarge"
+          },
+          "415": {
+            "$ref": "#/components/responses/MediaType"
+          },
+          "503": {
+            "$ref": "#/components/responses/WriteUnavailable"
+          }
+        },
+        "x-development-only": true,
+        "description": "Confirm only ACTIVE before the database deadline. No ATS check for already held quantity. Same or different key on CONFIRMED never decrements again. Lazy expiry commits one release before returning 410. Errors use a fresh request_id."
+      }
+    },
+    "/api/v1/inventory/release": {
+      "post": {
+        "operationId": "releaseReservation",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9._:-]{1,128}$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "reservation_id"
+                ],
+                "properties": {
+                  "reservation_id": {
+                    "type": "string",
+                    "format": "uuid"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/WriteSuccess"
+          },
+          "400": {
+            "$ref": "#/components/responses/WriteBadRequest"
+          },
+          "404": {
+            "$ref": "#/components/responses/WriteNotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/WriteConflict"
+          },
+          "410": {
+            "$ref": "#/components/responses/WriteExpired"
+          },
+          "413": {
+            "$ref": "#/components/responses/TooLarge"
+          },
+          "415": {
+            "$ref": "#/components/responses/MediaType"
+          },
+          "503": {
+            "$ref": "#/components/responses/WriteUnavailable"
+          }
+        },
+        "x-development-only": true,
+        "description": "Release an ACTIVE hold before its database deadline. Returning the same RELEASED reservation again is a no-op. If the deadline has already passed, expiry wins, stock is released once, and the endpoint returns 410."
+      }
+    },
+    "/api/v1/inventory/cancel": {
+      "post": {
+        "operationId": "cancelReservation",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9._:-]{1,128}$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "reservation_id"
+                ],
+                "properties": {
+                  "reservation_id": {
+                    "type": "string",
+                    "format": "uuid"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/WriteSuccess"
+          },
+          "400": {
+            "$ref": "#/components/responses/WriteBadRequest"
+          },
+          "404": {
+            "$ref": "#/components/responses/WriteNotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/WriteConflict"
+          },
+          "410": {
+            "$ref": "#/components/responses/WriteExpired"
+          },
+          "413": {
+            "$ref": "#/components/responses/TooLarge"
+          },
+          "415": {
+            "$ref": "#/components/responses/MediaType"
+          },
+          "503": {
+            "$ref": "#/components/responses/WriteUnavailable"
+          }
+        },
+        "x-development-only": true,
+        "description": "Cancel an ACTIVE hold before its database deadline. Returning the same CANCELLED reservation again is a no-op. If the deadline has already passed, expiry wins, stock is released once, and the endpoint returns 410."
+      }
+    },
+    "/api/v1/inventory/expire": {
+      "post": {
+        "operationId": "expireReservation",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9._:-]{1,128}$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "reservation_id"
+                ],
+                "properties": {
+                  "reservation_id": {
+                    "type": "string",
+                    "format": "uuid"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/WriteSuccess"
+          },
+          "400": {
+            "$ref": "#/components/responses/WriteBadRequest"
+          },
+          "404": {
+            "$ref": "#/components/responses/WriteNotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/WriteConflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/TooLarge"
+          },
+          "415": {
+            "$ref": "#/components/responses/MediaType"
+          },
+          "503": {
+            "$ref": "#/components/responses/WriteUnavailable"
+          }
+        },
+        "x-development-only": true,
+        "description": "Explicitly expire an ACTIVE hold only when database time is at or after expires_at. Before the deadline this is 409. Repeating EXPIRED is a no-op. Intended as the transaction primitive for a later sweeper."
+      }
+    },
+    "/api/v1/products": {
+      "get": {
+        "operationId": "listProducts",
+        "summary": "Page through the product catalogue with summed stock totals",
+        "description": "Keyset pagination on (name, id). Totals are summed in SQL over the product's whole variant set, not over the variants a page happens to contain. This endpoint is read-only; nothing in it writes.",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 25
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "description": "Opaque next_cursor from a previous page. Never construct one.",
+            "schema": {
+              "type": "string",
+              "maxLength": 512
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "active",
+                "draft",
+                "archived",
+                "out_of_stock"
+              ]
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "description": "Substring search over name, master SKU and brand, at most 64 characters.",
+            "schema": {
+              "type": "string",
+              "maxLength": 64
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One page of products",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductList"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "VALIDATION_ERROR",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "PRODUCTS_UNAVAILABLE or PRODUCTS_INCONSISTENT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/products/{productId}": {
+      "get": {
+        "operationId": "getProduct",
+        "summary": "Read one product and all of its variants",
+        "description": "Variant rows carry the snapshot of price and barcode the catalogue holds today. price_minor is nullable: a variant with no price cannot be sold through POST /api/v1/orders, which answers 409 STATE_CONFLICT rather than guessing a price.",
+        "parameters": [
+          {
+            "name": "productId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Product detail with variants",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductDetail"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "VALIDATION_ERROR",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "PRODUCT_NOT_FOUND",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "PRODUCTS_UNAVAILABLE or PRODUCTS_INCONSISTENT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/orders": {
+      "post": {
+        "operationId": "createOrder",
+        "summary": "Hold and sell every line of a cart in one transaction",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9._:-]{1,128}$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "reference",
+                  "lines"
+                ],
+                "properties": {
+                  "reference": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9._:-]{1,64}$",
+                    "description": "Caller-supplied receipt number. Unique across orders; a duplicate is 409 STATE_CONFLICT."
+                  },
+                  "external_id": {
+                    "type": "string",
+                    "maxLength": 128,
+                    "description": "The channel's own id, when it has one."
+                  },
+                  "channel_code": {
+                    "type": "string",
+                    "pattern": "^[a-z0-9][a-z0-9_-]{0,31}$",
+                    "default": "pos"
+                  },
+                  "customer_name": {
+                    "type": "string",
+                    "maxLength": 200
+                  },
+                  "customer_phone": {
+                    "type": "string",
+                    "maxLength": 64
+                  },
+                  "lines": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 50,
+                    "description": "At most 50 lines: each locked variant row is held until commit, so this bounds the blast radius of one transaction.",
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "sku",
+                        "quantity"
+                      ],
+                      "properties": {
+                        "sku": {
+                          "type": "string",
+                          "pattern": "^[A-Z0-9][A-Z0-9._-]{0,63}$"
+                        },
+                        "quantity": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 2147483647
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Order committed with every line sold",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Order"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "VALIDATION_ERROR",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "SKU_NOT_FOUND",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "INSUFFICIENT_STOCK, STATE_CONFLICT or IDEMPOTENCY_CONFLICT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "RESERVATION_EXPIRED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "PAYLOAD_TOO_LARGE",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "UNSUPPORTED_MEDIA_TYPE",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "ORDERS_UNAVAILABLE or INVENTORY_INCONSISTENT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-development-only": true,
+        "description": "All-or-nothing. One transaction claims the idempotency key, locks every variant balance in a single global order, then holds and sells each line - so on_hand drops exactly once per unit and reserved returns to zero. If any line cannot be filled the whole order, including the lines that had already passed their availability check, rolls back. Repeated SKUs are MERGED into one line before anything is reserved, so two lines cannot each pass the availability check against the same unit. Same key and same cart replay the stored response exactly; a different cart on the same key is 409. A commit failure is ambiguous - retry with the SAME key only."
+      },
+      "get": {
+        "operationId": "listOrders",
+        "summary": "Page through orders, newest first",
+        "description": "Keyset pagination on (placed_at DESC, id DESC). This is a SUMMARY view: it carries no items. Read one order to get its lines. next_cursor is omitted on the last page.",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 25
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "description": "Opaque next_cursor from a previous page. Never construct one.",
+            "schema": {
+              "type": "string",
+              "maxLength": 512
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "placed",
+                "confirmed",
+                "packed",
+                "shipped",
+                "delivered",
+                "cancelled"
+              ]
+            }
+          },
+          {
+            "name": "channel",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9_-]{0,31}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One page of order summaries",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderList"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "VALIDATION_ERROR",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "ORDERS_UNAVAILABLE or ORDERS_INCONSISTENT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/orders/{orderId}": {
+      "get": {
+        "operationId": "getOrder",
+        "summary": "Read one order with its lines",
+        "description": "Served from the stored response body rather than a live join, so re-reading an order cannot reflect a later catalogue edit. Prices on each item are the snapshot taken at sale time.",
+        "parameters": [
+          {
+            "name": "orderId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Order with items",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Order"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "VALIDATION_ERROR",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "ORDER_NOT_FOUND",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "ORDERS_UNAVAILABLE or ORDERS_INCONSISTENT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "operationId": "transitionOrder",
+        "summary": "Move an order along its lifecycle, returning a cancellation to stock",
+        "parameters": [
+          {
+            "name": "orderId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9._:-]{1,128}$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "status"
+                ],
+                "properties": {
+                  "status": {
+                    "type": "string",
+                    "enum": [
+                      "confirmed",
+                      "packed",
+                      "shipped",
+                      "delivered",
+                      "cancelled"
+                    ],
+                    "description": "The status to move to. Order is created at placed, which is not a target. Legal moves: placed to confirmed or cancelled; confirmed to packed or cancelled; packed to shipped or cancelled; shipped to delivered. delivered and cancelled are terminal. Steps cannot be skipped. Anything else is 409 STATE_CONFLICT."
+                  },
+                  "reason": {
+                    "type": "string",
+                    "maxLength": 500,
+                    "description": "Required when status is cancelled, ignored for a fulfilment step. A cancellation is the one transition that puts physical stock back, so it is the one a person has to be able to explain afterwards. It is recorded with the idempotency claim, which is the audit trail."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Order with its new status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Order"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "VALIDATION_ERROR",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "ORDER_NOT_FOUND",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "STATE_CONFLICT or IDEMPOTENCY_CONFLICT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "PAYLOAD_TOO_LARGE",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "UNSUPPORTED_MEDIA_TYPE",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "ORDERS_UNAVAILABLE, ORDERS_INCONSISTENT or INVENTORY_INCONSISTENT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-development-only": true,
+        "description": "The lifecycle edge list is enforced by one conditional UPDATE, so a concurrent transition of the same order cannot both succeed: the loser matches no row and gets 409. A cancellation returns every line to on_hand in the SAME transaction, after locking those variant balances in the same global ascending order every other writer uses. Cancelling is refused once an order is shipped or delivered, because the units are then with a courier and crediting them would invent stock nobody can pick - returns are a separate flow this API does not implement. Replaying the same key returns the stored response without restocking a second time; the same key against a different order is 409."
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "Health": {
+        "type": "object",
+        "required": [
+          "status",
+          "service",
+          "version"
+        ],
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "ok",
+              "ready",
+              "not_ready"
+            ]
+          },
+          "service": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          },
+          "database": {
+            "type": "string",
+            "enum": [
+              "up",
+              "unavailable"
+            ]
+          }
+        }
+      },
+      "System": {
+        "type": "object",
+        "required": [
+          "service",
+          "version",
+          "stage",
+          "inventory_ready",
+          "marketplace_connected",
+          "ai_ready"
+        ],
+        "properties": {
+          "service": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          },
+          "stage": {
+            "type": "string",
+            "enum": [
+              "foundation"
+            ]
+          },
+          "inventory_ready": {
+            "type": "boolean",
+            "description": "Whole-domain readiness. Still false: sync and oversell prevention across channels are not implemented."
+          },
+          "marketplace_connected": {
+            "type": "boolean"
+          },
+          "ai_ready": {
+            "type": "boolean"
+          },
+          "inventory_read_available": {
+            "type": "boolean",
+            "description": "Endpoint capability only, not full Inventory Core acceptance or database readiness."
+          },
+          "inventory_write_available": {
+            "type": "boolean",
+            "description": "Whether development/test write routes are registered"
+          },
+          "catalog_available": {
+            "type": "boolean",
+            "description": "Whether the product catalogue routes are registered"
+          },
+          "orders_available": {
+            "type": "boolean",
+            "description": "Whether the order routes are registered"
+          },
+          "adjustment_available": {
+            "type": "boolean",
+            "description": "Whether the stock adjustment route is registered"
+          }
+        }
+      },
+      "Error": {
+        "type": "object",
+        "required": [
+          "error"
+        ],
+        "properties": {
+          "error": {
+            "type": "object",
+            "required": [
+              "code",
+              "message",
+              "request_id"
+            ],
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              },
+              "request_id": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      },
+      "InventorySnapshot": {
+        "type": "object",
+        "required": [
+          "variant_id",
+          "product_id",
+          "sku",
+          "color",
+          "size",
+          "on_hand",
+          "reserved",
+          "safety_buffer",
+          "available_to_sell",
+          "version"
+        ],
+        "properties": {
+          "variant_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "product_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sku": {
+            "type": "string",
+            "pattern": "^[A-Z0-9][A-Z0-9._-]{0,63}$",
+            "maxLength": 64
+          },
+          "color": {
+            "type": "string"
+          },
+          "size": {
+            "type": "string"
+          },
+          "on_hand": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "maximum": 2147483647
+          },
+          "reserved": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "maximum": 2147483647
+          },
+          "safety_buffer": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "maximum": 2147483647
+          },
+          "available_to_sell": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "maximum": 2147483647
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          }
+        }
+      },
+      "InventoryList": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "variant_id",
+                "product_id",
+                "sku",
+                "currency",
+                "on_hand",
+                "reserved",
+                "safety_buffer",
+                "available_to_sell",
+                "version"
+              ],
+              "properties": {
+                "variant_id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "product_id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "sku": {
+                  "type": "string",
+                  "pattern": "^[A-Z0-9][A-Z0-9._-]{0,63}$",
+                  "maxLength": 64
+                },
+                "product_name": {
+                  "type": "string"
+                },
+                "category": {
+                  "type": "string"
+                },
+                "color": {
+                  "type": "string"
+                },
+                "size": {
+                  "type": "string"
+                },
+                "price_minor": {
+                  "type": "integer",
+                  "format": "int64",
+                  "nullable": true,
+                  "description": "Integer minor units. Null means the variant has no price and cannot be sold through POST /api/v1/orders."
+                },
+                "currency": {
+                  "type": "string"
+                },
+                "on_hand": {
+                  "type": "integer",
+                  "format": "int64",
+                  "minimum": 0
+                },
+                "reserved": {
+                  "type": "integer",
+                  "format": "int64",
+                  "minimum": 0
+                },
+                "safety_buffer": {
+                  "type": "integer",
+                  "format": "int64",
+                  "minimum": 0
+                },
+                "available_to_sell": {
+                  "type": "integer",
+                  "format": "int64",
+                  "minimum": 0
+                },
+                "version": {
+                  "type": "integer",
+                  "format": "int64",
+                  "minimum": 1
+                }
+              }
+            }
+          },
+          "next_cursor": {
+            "type": "string",
+            "description": "Opaque. Omitted entirely when there is nothing more to walk; never construct one."
+          }
+        }
+      },
+      "Adjustment": {
+        "type": "object",
+        "required": [
+          "variant_id",
+          "sku",
+          "on_hand",
+          "reserved",
+          "safety_buffer",
+          "available_to_sell",
+          "version"
+        ],
+        "properties": {
+          "variant_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sku": {
+            "type": "string"
+          },
+          "on_hand": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "reserved": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "safety_buffer": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "available_to_sell": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          }
+        }
+      },
+      "ProductTotals": {
+        "type": "object",
+        "required": [
+          "variant_count",
+          "on_hand",
+          "reserved",
+          "safety_buffer",
+          "available_to_sell"
+        ],
+        "properties": {
+          "variant_count": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "on_hand": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "reserved": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "safety_buffer": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "available_to_sell": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "description": "Summed in SQL over every variant of this product. Never re-derive it from a page of variant rows."
+          }
+        }
+      },
+      "ProductSummary": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "category",
+          "currency",
+          "status",
+          "variant_count",
+          "on_hand",
+          "reserved",
+          "safety_buffer",
+          "available_to_sell"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "category": {
+            "type": "string"
+          },
+          "brand": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "master_sku": {
+            "type": "string",
+            "description": "Business code only. Never parse attributes out of it; the variant row is the only source of colour and size."
+          },
+          "currency": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "active",
+              "draft",
+              "archived",
+              "out_of_stock"
+            ]
+          },
+          "variant_count": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "on_hand": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "reserved": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "safety_buffer": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "available_to_sell": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
+        }
+      },
+      "ProductVariant": {
+        "type": "object",
+        "required": [
+          "id",
+          "sku",
+          "is_active",
+          "on_hand",
+          "reserved",
+          "safety_buffer",
+          "available_to_sell"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sku": {
+            "type": "string",
+            "pattern": "^[A-Z0-9][A-Z0-9._-]{0,63}$",
+            "maxLength": 64
+          },
+          "color": {
+            "type": "string"
+          },
+          "color_description": {
+            "type": "string"
+          },
+          "size": {
+            "type": "string"
+          },
+          "price_minor": {
+            "type": "integer",
+            "format": "int64",
+            "nullable": true,
+            "description": "Integer minor units. Null means this variant cannot be sold; POST /api/v1/orders answers 409 STATE_CONFLICT rather than guessing a price."
+          },
+          "barcode": {
+            "type": "string",
+            "nullable": true
+          },
+          "is_active": {
+            "type": "boolean",
+            "description": "An inactive variant cannot be reserved, adjusted or ordered."
+          },
+          "on_hand": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "reserved": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "safety_buffer": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "available_to_sell": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
+        }
+      },
+      "ProductDetail": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ProductSummary"
+          },
+          {
+            "type": "object",
+            "required": [
+              "variants"
+            ],
+            "properties": {
+              "variants": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/ProductVariant"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "ProductList": {
+        "type": "object",
+        "required": [
+          "products"
+        ],
+        "properties": {
+          "products": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProductSummary"
+            }
+          },
+          "next_cursor": {
+            "type": "string",
+            "description": "Opaque. Omitted entirely when there is nothing more to walk; never construct one."
+          }
+        }
+      },
+      "OrderItem": {
+        "type": "object",
+        "required": [
+          "variant_id",
+          "reservation_id",
+          "sku",
+          "name",
+          "quantity",
+          "unit_price_minor",
+          "line_total_minor"
+        ],
+        "properties": {
+          "variant_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "reservation_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The hold that moved this stock, and the link from the sale to its audit trail."
+          },
+          "sku": {
+            "type": "string",
+            "description": "Snapshot at sale time. Renaming a SKU later does not rewrite this history."
+          },
+          "name": {
+            "type": "string",
+            "description": "Snapshot at sale time."
+          },
+          "quantity": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 1
+          },
+          "unit_price_minor": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "description": "Integer minor units. Snapshot at sale time. Clients must not perform money arithmetic in floating point."
+          },
+          "line_total_minor": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "description": "Integer minor units, generated by the database as unit_price_minor * quantity so no writer can make it disagree. Clients must not perform money arithmetic in floating point."
+          }
+        }
+      },
+      "Order": {
+        "type": "object",
+        "required": [
+          "id",
+          "reference",
+          "channel_code",
+          "status",
+          "payment_status",
+          "fulfillment_status",
+          "currency",
+          "item_count",
+          "total_minor",
+          "placed_at",
+          "updated_at"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "reference": {
+            "type": "string"
+          },
+          "external_id": {
+            "type": "string",
+            "nullable": true
+          },
+          "channel_code": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "placed",
+              "confirmed",
+              "packed",
+              "shipped",
+              "delivered",
+              "cancelled"
+            ]
+          },
+          "payment_status": {
+            "type": "string"
+          },
+          "fulfillment_status": {
+            "type": "string"
+          },
+          "customer_name": {
+            "type": "string",
+            "nullable": true
+          },
+          "customer_phone": {
+            "type": "string",
+            "nullable": true
+          },
+          "currency": {
+            "type": "string"
+          },
+          "item_count": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0,
+            "description": "UNITS, not lines. Three pairs of shoes is 3 whether the cart listed one line of three or three lines of one. Always equal to the sum of item quantities."
+          },
+          "total_minor": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "description": "Integer minor units, always the sum of line_total_minor. Clients must not perform money arithmetic in floating point."
+          },
+          "placed_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "items": {
+            "type": "array",
+            "description": "Present on a create or a single-order read. Omitted from the list, which is a summary view.",
+            "items": {
+              "$ref": "#/components/schemas/OrderItem"
+            }
+          }
+        }
+      },
+      "OrderList": {
+        "type": "object",
+        "required": [
+          "orders"
+        ],
+        "properties": {
+          "orders": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Order"
+            }
+          },
+          "next_cursor": {
+            "type": "string",
+            "description": "Opaque. Omitted entirely when there is nothing more to walk; never construct one."
+          }
+        }
+      },
+      "Reservation": {
+        "type": "object",
+        "required": [
+          "id",
+          "variant_id",
+          "order_id",
+          "quantity",
+          "status",
+          "created_at",
+          "expires_at",
+          "updated_at",
+          "confirmed_at"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "variant_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "quantity": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "ACTIVE",
+              "CONFIRMED",
+              "RELEASED",
+              "EXPIRED",
+              "CANCELLED"
+            ]
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "order_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "confirmed_at": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          }
+        }
+      }
+    },
+    "responses": {
+      "WriteSuccess": {
+        "description": "Committed state or same-action replay; no duplicate stock effect",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Reservation"
+            }
+          }
+        }
+      },
+      "WriteBadRequest": {
+        "description": "VALIDATION_ERROR or INVALID_SKU",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "WriteNotFound": {
+        "description": "SKU_NOT_FOUND or RESERVATION_NOT_FOUND",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "WriteConflict": {
+        "description": "INSUFFICIENT_STOCK, STATE_CONFLICT or IDEMPOTENCY_CONFLICT",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "WriteExpired": {
+        "description": "RESERVATION_EXPIRED; expiry release is already committed",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "WriteUnavailable": {
+        "description": "INVENTORY_UNAVAILABLE or INVENTORY_INCONSISTENT",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "TooLarge": {
+        "description": "PAYLOAD_TOO_LARGE: maximum 16 KiB",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "MediaType": {
+        "description": "UNSUPPORTED_MEDIA_TYPE: application/json required, no compression",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      }
+    }
+  }
+}

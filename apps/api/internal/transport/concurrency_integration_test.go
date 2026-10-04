@@ -99,7 +99,20 @@ func resetRace(t *testing.T, d *testdb.Database, h, b int) {
 		t.Fatal(err)
 	}
 	defer tx.Rollback(context.Background())
-	for _, sql := range []string{"DELETE FROM inventory_commands", "DELETE FROM reservations"} {
+	// Every id this test generates is derived from round 1, so a second run of the same
+	// test collides with the rows the first run committed — assertRaceState then finds no
+	// row at all instead of one that is merely wrong. Clearing first makes a repeated run
+	// observe the same starting state a first run does.
+	//
+	// Order matters: order_items references orders, and both reference reservations, which
+	// references inventory_balances. Deleting in the wrong order would fail on the
+	// foreign keys and leave a half-reset schema behind.
+	for _, sql := range []string{
+		"DELETE FROM order_items",
+		"DELETE FROM orders",
+		"DELETE FROM inventory_commands",
+		"DELETE FROM reservations",
+	} {
 		if _, err = tx.Exec(ctx, sql); err != nil {
 			t.Fatal(err)
 		}

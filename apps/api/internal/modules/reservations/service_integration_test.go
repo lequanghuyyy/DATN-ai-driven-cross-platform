@@ -27,6 +27,13 @@ const variant = "20000000-0000-4000-8000-000000000002"
 func fixture(t *testing.T) (*testdb.Database, *Service) {
 	t.Helper()
 	d := testdb.New(t)
+	// testdb.New migrates up once, when the schema is created. A sibling test may have rolled
+	// some of it back since, on the shared schema, and a seed that silently lands on a
+	// half-migrated database leaves the failure to surface somewhere unrelated. `up` is a
+	// no-op when everything is already applied, so this costs nothing on a clean schema.
+	if err := d.MigrateBackUp(d.MigrationDir); err != nil {
+		t.Fatal(err)
+	}
 	if err := seed.Apply(context.Background(), d.Pool, "test"); err != nil {
 		t.Fatal(err)
 	}
@@ -320,6 +327,16 @@ func TestDeadlineWhileWaitingForBalanceRollsBack(t *testing.T) {
 
 func TestCannotDowngradeAwayActiveHolds(t *testing.T) {
 	d, s := fixture(t)
+	// This test is the only one that rolls migrations back, and it does it on the schema
+	// every later test in this package shares. Leaving it at 00002 would strip orders,
+	// order_items and the widened inventory_commands CHECK out from under them, so the next
+	// test would fail on a missing table rather than on anything it asserts. Restore before
+	// seeding, not after: the hold this test needs is created against the full schema.
+	t.Cleanup(func() {
+		if err := d.MigrateBackUp(d.MigrationDir); err != nil {
+			t.Errorf("schema left downgraded for the rest of the package: %v", err)
+		}
+	})
 	reserve(t, s, "key", 1)
 	// 00003 only widens the replay-operation CHECK and may safely roll back
 	// when no lifecycle replay command exists. 00002 owns reservations and must

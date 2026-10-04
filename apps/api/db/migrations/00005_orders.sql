@@ -20,6 +20,9 @@ CREATE TABLE orders (
     customer_name text,
     customer_phone text,
     currency char(3) NOT NULL DEFAULT 'VND' CHECK (currency ~ '^[A-Z]{3}$'),
+    -- item_count is UNITS, not lines: three pairs of shoes is 3 whether the cart listed one
+    -- line of three or three lines of one. It is recomputed from the items at write time, so
+    -- the default only has to describe a not-yet-written order.
     item_count integer NOT NULL DEFAULT 0 CHECK (item_count >= 0),
     total_minor bigint NOT NULL DEFAULT 0 CHECK (total_minor >= 0),
     placed_at timestamptz NOT NULL DEFAULT clock_timestamp(),

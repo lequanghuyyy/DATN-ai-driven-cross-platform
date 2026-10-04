@@ -22,6 +22,8 @@ type Config struct {
 	DBSSLMode      string
 	DBMaxConns     int32
 	DBTimeout      time.Duration
+	SweepInterval  time.Duration
+	SweepBatch     int32
 	AllowedOrigins []string
 }
 
@@ -61,6 +63,18 @@ func From(get func(string) string) (Config, error) {
 	if err != nil || c.DBTimeout <= 0 || c.DBTimeout > 30*time.Second {
 		return c, fmt.Errorf("DB_TIMEOUT must be >0 and <=30s")
 	}
+	// The sweeper runs in EVERY environment, including production: leaked holds are a
+	// correctness bug, not a development affordance. A zero value disables it, which is
+	// only useful for a one-shot tool that must not move stock.
+	c.SweepInterval, err = time.ParseDuration(value("SWEEP_INTERVAL", "30s"))
+	if err != nil || c.SweepInterval < 0 || c.SweepInterval > 10*time.Minute {
+		return c, fmt.Errorf("SWEEP_INTERVAL must be >=0 and <=10m")
+	}
+	batch, err := strconv.ParseInt(value("SWEEP_BATCH", "200"), 10, 32)
+	if err != nil || batch < 1 || batch > 10000 {
+		return c, fmt.Errorf("SWEEP_BATCH must be 1..10000")
+	}
+	c.SweepBatch = int32(batch)
 	switch c.DBSSLMode {
 	case "disable", "require", "verify-ca", "verify-full":
 	default:

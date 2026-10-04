@@ -1,8 +1,13 @@
 import type { components } from './generated/openapi';
 import { createApiClient } from './client';
 import { ApiRequestError, parseApiError } from '../core/api-error';
+import { pageOf, type Page } from './list';
 
 export type InventorySnapshot = components['schemas']['InventorySnapshot'];
+// The list rows are inlined in the contract rather than named, so the type is derived from
+// the container. Naming it here would be a copy that can drift from the generated spec
+// without anything failing until a row field changed shape at runtime.
+export type InventoryRow = components['schemas']['InventoryList']['items'][number];
 
 async function responseError(response: Response): Promise<never> {
   if (!response.headers.get('content-type')?.includes('application/json')) {
@@ -34,5 +39,62 @@ export async function getInventoryBySku(sku: string, signal?: AbortSignal): Prom
   }
 
   if (!data) throw new Error('Phản hồi tồn kho không đúng định dạng.');
+  return data;
+}
+
+export interface InventoryQuery {
+  limit?: number;
+  cursor?: string;
+  q?: string;
+}
+
+/**
+ * The variant page POS uses to cap cart quantities. A row missing its balance row fails
+ * the WHOLE page with 503 rather than reading as zero stock (contract D9), so a resolved
+ * page is always trustworthy for `available_to_sell`.
+ */
+export async function listInventory(query: InventoryQuery = {}, signal?: AbortSignal): Promise<Page<InventoryRow>> {
+  const client = createApiClient();
+  const { data, error, response } = await client.GET('/api/v1/inventory', {
+    params: { query },
+    signal,
+    cache: 'no-store',
+  });
+
+  if (!response.ok) {
+    if (error && typeof error === 'object') {
+      throw new ApiRequestError(parseApiError(error));
+    }
+    throw new Error(`Không kết nối được API (HTTP ${response.status}).`);
+  }
+  if (!data) throw new Error('Phản hồi danh sách tồn kho không đúng định dạng.');
+  return pageOf<InventoryRow>(data as unknown as Record<string, unknown>, 'items');
+}
+
+export interface AdjustInput {
+  sku: string;
+  delta: number;
+  reason?: string;
+}
+
+/**
+ * Development-only: the backend does not register this route at APP_ENV=production, so a
+ * production build gets a 404 here. It exists so the demo can move stock without SQL.
+ */
+export async function adjustInventory(input: AdjustInput, idempotencyKey: string, signal?: AbortSignal): Promise<components['schemas']['Adjustment']> {
+  const client = createApiClient();
+  const { data, error, response } = await client.POST('/api/v1/inventory/adjust', {
+    params: { header: { 'Idempotency-Key': idempotencyKey } },
+    body: input,
+    signal,
+  });
+
+  if (!response.ok) {
+    if (error && typeof error === 'object') {
+      throw new ApiRequestError(parseApiError(error));
+    }
+    throw new Error(`Không kết nối được API (HTTP ${response.status}).`);
+  }
+  if (!data) throw new Error('Phản hồi điều chỉnh tồn kho không đúng định dạng.');
   return data;
 }

@@ -15,6 +15,8 @@ import (
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/config"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/health"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/inventory"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/orders"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/products"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/reservations"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/database"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/transport"
@@ -56,11 +58,44 @@ func run(logger *slog.Logger) error {
 	}
 	defer pool.Close()
 	deps := transport.Dependencies{Inventory: inventory.NewRepository(pool)}
+	deps.InventoryList = inventory.NewRepository(pool)
+	deps.Products = products.NewRepository(pool)
 	// Write routes remain development/test-only until authentication is implemented.
+	// Order creation and stock adjustments are wider than a single hold — they move
+	// on_hand with no reservation to trace back to — so they share the same gate.
 	if cfg.Env != "production" {
 		deps.Reservations = reservations.NewService(pool)
+		deps.Adjust = inventory.NewAdjustService(pool)
+		deps.Orders = orders.NewService(pool)
 	}
 	router := transport.New(health.Handler{DB: pool, Timeout: cfg.DBTimeout, Version: version}, cfg.AllowedOrigins, logger, deps)
+	// The sweeper runs in EVERY environment, unlike the write routes above. Releasing an
+	// expired hold is not a privileged mutation: it only restores stock that a hold was
+	// never entitled to keep, and leaving it off in production is exactly how the leak
+	// this fixes would survive into the environment that matters. It needs its own context
+	// because `signals` is cancelled the moment shutdown begins, and a sweep already
+	// holding a transaction needs to finish before pool.Close() tears the pool down.
+	sweepDone := make(chan struct{})
+	if cfg.SweepInterval > 0 {
+		sweeper := reservations.NewSweeper(pool, cfg.SweepBatch)
+		sweepCtx, cancelSweep := context.WithCancel(context.Background())
+		go func() {
+			defer close(sweepDone)
+			sweeper.Run(sweepCtx, cfg.SweepInterval, func(expired int, err error) {
+				if err != nil {
+					logger.Error("reservation sweep failed", "error", err.Error())
+					return
+				}
+				if expired > 0 {
+					logger.Info("reservation sweep released expired holds", "expired", expired)
+				}
+			})
+		}()
+		defer func() {
+			cancelSweep()
+			<-sweepDone
+		}()
+	}
 	server := &http.Server{Addr: cfg.HTTPAddr, Handler: router, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 15 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 1 << 20}
 	listener, err := net.Listen("tcp", cfg.HTTPAddr)
 	if err != nil {

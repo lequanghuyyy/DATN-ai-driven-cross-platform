@@ -114,3 +114,16 @@ func (d *Database) Migrate(dir, action string) error {
 func (d *Database) MigrateTo(dir string, version int64) error {
 	return d.Migrate(dir, fmt.Sprintf("down-to %d", version))
 }
+
+// MigrateBackUp re-applies every migration after a test deliberately rolled some of them
+// back.
+//
+// A test that calls MigrateTo leaves its schema permanently downgraded, and the damage is
+// invisible from inside that test: it passes, and the NEXT test in the package fails for a
+// reason that names a table its own fixture never created. Sharing one schema is what makes
+// this necessary — a fresh schema per test is what would make it unnecessary. Restoring here
+// rather than at each call site means the cleanup cannot be forgotten: a test that rolls the
+// schema back and then panics still leaves the package usable.
+func (d *Database) MigrateBackUp(dir string) error {
+	return d.Migrate(dir, "up")
+}

@@ -1,0 +1,213 @@
+// Package orders closes the sale loop: one order holds and sells every line in a
+// single transaction, so on_hand drops exactly once per unit sold.
+package orders
+
+import (
+	"errors"
+	"regexp"
+	"strings"
+	"time"
+
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/inventory"
+)
+
+var (
+	ErrValidation          = errors.New("invalid order input")
+	ErrNotFound            = errors.New("order not found")
+	ErrInsufficientStock   = errors.New("insufficient stock")
+	ErrStateConflict       = errors.New("order state conflict")
+	ErrIdempotencyConflict = errors.New("idempotency key reused with different input")
+	ErrUnavailable         = errors.New("order storage unavailable")
+)
+
+var (
+	referencePattern   = regexp.MustCompile(`^[A-Za-z0-9._:-]{1,64}$`)
+	channelPattern     = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,31}$`)
+	uuidPattern        = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
+	orderStatusPattern = regexp.MustCompile(`^(placed|confirmed|packed|shipped|delivered|cancelled)$`)
+)
+
+// maxLines bounds how many balance locks one order may hold at once. Every locked row
+// is held until commit, so this is the blast radius of a single transaction.
+const maxLines = 50
+
+const defaultTTL = 900 * time.Second
+
+type Line struct {
+	SKU      string `json:"sku"`
+	Quantity int64  `json:"quantity"`
+}
+
+type CreateRequest struct {
+	Reference     string `json:"reference"`
+	ExternalID    string `json:"external_id,omitempty"`
+	ChannelCode   string `json:"channel_code,omitempty"`
+	CustomerName  string `json:"customer_name,omitempty"`
+	CustomerPhone string `json:"customer_phone,omitempty"`
+	Lines         []Line `json:"lines"`
+}
+
+type Item struct {
+	VariantID      string `json:"variant_id"`
+	ReservationID  string `json:"reservation_id"`
+	SKU            string `json:"sku"`
+	Name           string `json:"name"`
+	Quantity       int32  `json:"quantity"`
+	UnitPriceMinor int64  `json:"unit_price_minor"`
+	LineTotalMinor int64  `json:"line_total_minor"`
+}
+
+// Order carries money as integer minor units. Clients must not perform money
+// arithmetic in floating point; the minor unit is the smallest indivisible amount.
+type Order struct {
+	ID                string    `json:"id"`
+	Reference         string    `json:"reference"`
+	ExternalID        *string   `json:"external_id,omitempty"`
+	ChannelCode       string    `json:"channel_code"`
+	Status            string    `json:"status"`
+	PaymentStatus     string    `json:"payment_status"`
+	FulfillmentStatus string    `json:"fulfillment_status"`
+	CustomerName      *string   `json:"customer_name,omitempty"`
+	CustomerPhone     *string   `json:"customer_phone,omitempty"`
+	Currency          string    `json:"currency"`
+	ItemCount         int32     `json:"item_count"`
+	TotalMinor        int64     `json:"total_minor"`
+	PlacedAt          time.Time `json:"placed_at"`
+	UpdatedAt         time.Time `json:"updated_at"`
+	Items             []Item    `json:"items,omitempty"`
+}
+
+func (r CreateRequest) normalized() (CreateRequest, error) {
+	if !referencePattern.MatchString(r.Reference) || len(r.Lines) == 0 || len(r.Lines) > maxLines {
+		return r, ErrValidation
+	}
+	if r.ChannelCode == "" {
+		r.ChannelCode = "pos"
+	}
+	if !channelPattern.MatchString(r.ChannelCode) {
+		return r, ErrValidation
+	}
+	// Merge duplicate SKUs rather than holding twice for one product. Two lines for the
+	// same variant would otherwise each pass the ATS check against the same stock.
+	merged := make(map[string]int64, len(r.Lines))
+	order := make([]string, 0, len(r.Lines))
+	for _, line := range r.Lines {
+		if err := inventory.ValidateSKU(line.SKU); err != nil {
+			return r, ErrValidation
+		}
+		if line.Quantity < 1 {
+			return r, ErrValidation
+		}
+		if _, seen := merged[line.SKU]; !seen {
+			order = append(order, line.SKU)
+		}
+		merged[line.SKU] += line.Quantity
+	}
+	lines := make([]Line, 0, len(order))
+	var total int64
+	for _, sku := range order {
+		qty := merged[sku]
+		// Guard the aggregate before the database does. A cart that sums past int32
+		// cannot be turned into a single reservation row anyway.
+		total += qty
+		if total > 1<<31-1 {
+			return r, ErrValidation
+		}
+		lines = append(lines, Line{SKU: sku, Quantity: qty})
+	}
+	r.Lines = lines
+	r.CustomerName = text(r.CustomerName, 200)
+	r.CustomerPhone = text(r.CustomerPhone, 64)
+	return r, nil
+}
+
+// text trims a free-text field and caps it at the column width. An empty result stays
+// empty so the caller stores NULL rather than a blank string that reads as real data.
+func text(value string, limit int) string {
+	trimmed := strings.TrimSpace(value)
+	if len(trimmed) > limit {
+		trimmed = strings.TrimSpace(trimmed[:limit])
+	}
+	return trimmed
+}
+
+func validUUID(s string) bool {
+	return uuidPattern.MatchString(s) && s != "00000000-0000-0000-0000-000000000000"
+}
+
+// Order lifecycle: fulfil in order, or cancel, and only while the goods are still here.
+//
+//	placed ──> confirmed ──> packed ──> shipped ──> delivered
+//	   │           │           │            │
+//	   └───────────┴───────────┴────────────┴──> cancelled
+//
+// Two deliberate omissions, both because the alternative is a lie rather than a shortcut:
+//
+//   - There is NO edge into 'shipped' from 'cancelled', and none out of 'shipped' at all.
+//     Once a parcel is with a courier the units are not in the shop, so returning them to
+//     on_hand would make stock that cannot physically be picked. Cancelling a shipped order
+//     belongs to the returns process, which is a separate flow this API does not implement.
+//   - There is no 'placed' ──> 'packed' shortcut. Skipping confirmation is exactly the kind
+//     of convenience that makes a status column stop meaning anything.
+//
+// The same edge list is mirrored in TransitionOrderStatus's SQL. The SQL is what enforces
+// it under concurrency; this table is what lets the handler reject an impossible move with
+// a 400 and a sentence an operator can act on, rather than a bare 409 from a WHERE clause.
+// The test TestSQLTransitionGuardMatchesTheGoTable fails if they ever disagree.
+var orderTransitions = map[string]map[string]string{
+	"placed":    {"confirmed": "pending", "cancelled": "returned"},
+	"confirmed": {"packed": "picking", "cancelled": "returned"},
+	"packed":    {"shipped": "shipped", "cancelled": "returned"},
+	"shipped":   {"delivered": "delivered"},
+	"delivered": {},
+	"cancelled": {},
+}
+
+// transitionFulfillment reports the fulfilment_status a move implies, and whether the move
+// exists at all. The from-status is not checked here — the caller must supply the order's
+// ACTUAL status, never one it inferred, or this becomes a map that always says yes.
+func transitionFulfillment(from, to string) (string, bool) {
+	next, ok := orderTransitions[from][to]
+	return next, ok
+}
+
+// TransitionRequest moves one order along its lifecycle.
+type TransitionRequest struct {
+	Status string `json:"status"`
+	// Reason is required for a cancellation and ignored for a fulfilment step. Cancelling
+	// puts stock back on the shelf, so it is the one transition a person has to be able to
+	// explain afterwards. It rides in the idempotency fingerprint and in inventory_commands
+	// alongside the order, which is where the audit trail already lives.
+	Reason string `json:"reason,omitempty"`
+}
+
+const maxReasonLength = 500
+
+func (r TransitionRequest) normalized() (TransitionRequest, error) {
+	r.Status = strings.TrimSpace(r.Status)
+	if !orderStatusPattern.MatchString(r.Status) || r.Status == "placed" {
+		// 'placed' is where an order is born, not a state it can move to.
+		return r, ErrValidation
+	}
+	r.Reason = text(r.Reason, maxReasonLength)
+	if r.Status == "cancelled" && r.Reason == "" {
+		return r, ErrValidation
+	}
+	if r.Status != "cancelled" {
+		r.Reason = ""
+	}
+	return r, nil
+}
+
+type ListParams struct {
+	Cursor  string
+	Limit   int
+	Status  string
+	Channel string
+}
+
+type OrderList struct {
+	Orders []Order `json:"orders"`
+	// NextCursor is empty when the page was not full, i.e. there is nothing more to walk.
+	NextCursor string `json:"next_cursor,omitempty"`
+}

@@ -11,8 +11,14 @@ RETURNING id::text, reference, external_id, channel_code, status, payment_status
 -- name: FinalizeOrder :one
 -- item_count and total_minor come from the items actually written, not from the request.
 -- A client-supplied total is never trusted.
+--
+-- item_count counts UNITS, not lines: sum(quantity), not count(*). The orders.smoke
+-- assertion compares it against the cart the client sent, and a POS screen shows "3 items"
+-- for three pairs of shoes however they were split across lines. Two lines for one SKU are
+-- merged before they reach here, so the sum can never double-count a single unit.
 WITH totals AS (
-    SELECT count(*)::integer AS item_count, COALESCE(sum(line_total_minor), 0)::bigint AS total_minor
+    SELECT COALESCE(sum(quantity), 0)::integer AS item_count,
+           COALESCE(sum(line_total_minor), 0)::bigint AS total_minor
     FROM order_items WHERE order_id = sqlc.arg(order_id)::text::uuid
 )
 UPDATE orders o
@@ -58,3 +64,84 @@ WHERE (o.placed_at, o.id) < (sqlc.arg(cursor_placed_at)::timestamptz, sqlc.arg(c
   AND (sqlc.narg(channel_filter)::text IS NULL OR o.channel_code = sqlc.narg(channel_filter)::text)
 ORDER BY o.placed_at DESC, o.id DESC
 LIMIT sqlc.arg(page_limit)::integer;
+
+-- name: GetOrderStatus :one
+-- Just the current status. TransitionOrderStatus re-checks it in its own WHERE clause, so
+-- this read is only for building a message the operator can act on; it is never the thing
+-- the decision rests on.
+SELECT status FROM orders WHERE id = sqlc.arg(order_id)::text::uuid;
+
+-- name: TransitionOrderStatus :one
+-- The whole transition guard lives in the WHERE clause so the decision and the write are
+-- ONE statement. A service that read the row, decided in Go, then wrote would leave a gap
+-- where a second caller moves the status in between and the first writer's decision was
+-- already stale.
+--
+-- The allowed moves are an explicit edge list, not "any status that is not terminal". Both
+-- readings would eventually disagree, and the edge list is the one an operator can hold in
+-- their head: fulfil in order, or cancel, and only before the goods leave.
+--
+-- fulfilment_status moves with status on purpose. It is a second column describing the same
+-- physical progress; leaving it at 'pending' on a delivered order would report a shipped
+-- parcel as not yet picked. Cancel sets it to 'returned' because the units come back.
+-- payment_status is untouched: this API has no payment provider and must not imply it does.
+-- updated_at is the transaction clock, never the request's.
+WITH allowed AS (
+    SELECT sqlc.arg(from_status)::text AS from_status, sqlc.arg(to_status)::text AS to_status,
+           sqlc.arg(to_fulfillment)::text AS to_fulfillment
+)
+UPDATE orders o
+SET status = allowed.to_status, fulfillment_status = allowed.to_fulfillment,
+    updated_at = clock_timestamp()
+FROM allowed
+WHERE o.id = sqlc.arg(order_id)::text::uuid AND o.status = allowed.from_status
+  AND (allowed.from_status, allowed.to_status) IN (
+        ('placed','confirmed'), ('confirmed','packed'), ('packed','shipped'),
+        ('shipped','delivered'), ('placed','cancelled'), ('confirmed','cancelled'),
+        ('packed','cancelled')
+      )
+RETURNING o.id::text, o.reference, o.external_id, o.channel_code, o.status, o.payment_status,
+    o.fulfillment_status, o.customer_name, o.customer_phone, o.currency, o.item_count,
+    o.total_minor, o.placed_at, o.updated_at;
+
+-- name: ReturnCancelledOrderStock :many
+-- Gives the units of a cancelled order back to physical stock, per variant.
+--
+-- No floor check, unlike AdjustOnHand: the quantity being returned is stock this order
+-- already took out of on_hand, so adding it back cannot strand anybody's hold. The
+-- safety_buffer column is untouched on purpose — a buffer is a policy setting, not
+-- something a cancellation should quietly change.
+--
+-- UPDATE rather than INSERT ... ON CONFLICT, because an INSERT would have to invent the
+-- other columns. A variant with no balance row is one this order should never have sold
+-- from, and an UPSERT would quietly create it — invented stock for a variant nobody ever
+-- stocked, which is what TestMissingBalanceIsNotFakeZeroStock exists to forbid. The row it
+-- does not move instead surfaces as an inconsistent order in the caller.
+--
+-- Aggregate by variant rather than issuing one statement per item: two lines for the same
+-- SKU must move the balance once, and a per-item loop would bump `version` twice for a
+-- single decision. The sweeper aggregates for the same reason.
+UPDATE inventory_balances b
+SET on_hand = b.on_hand + s.returned, version = b.version + 1,
+    updated_at = clock_timestamp()
+FROM (
+    SELECT variant_id, sum(quantity)::integer AS returned
+    FROM order_items
+    WHERE order_id = sqlc.arg(order_id)::text::uuid
+    GROUP BY variant_id
+) s
+WHERE b.variant_id = s.variant_id
+RETURNING b.variant_id::text AS variant_id, b.on_hand, b.reserved, b.safety_buffer, b.version;
+
+-- name: ListOrderItemVariants :many
+-- Which variants this order touched. Cancel compares this against the rows the stock
+-- return actually moved: a cancel that released SOME of an order's variants has silently
+-- half-restored it, and half-restored is worse than not restored at all, because the next
+-- sale of that SKU double-counts the units.
+--
+-- Aggregation keeps this comparable with ReturnCancelledOrderStock, which also returns one
+-- row per variant rather than one per item.
+SELECT variant_id::text AS variant_id, sum(quantity)::integer AS quantity
+FROM order_items
+WHERE order_id = sqlc.arg(order_id)::text::uuid
+GROUP BY variant_id;

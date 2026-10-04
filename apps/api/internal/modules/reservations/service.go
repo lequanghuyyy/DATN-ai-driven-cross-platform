@@ -159,9 +159,9 @@ func (s *Service) Confirm(ctx context.Context, key string, input ConfirmRequest)
 		// The hold self-consistency check is deferred rather than dropped: the caller
 		// asked "can this reservation be confirmed", and TestTerminalStatesCannotBeConfirmed
 		// requires ErrStateConflict to win over ErrInconsistent when reserved and the
-		// ACTIVE rows disagree. VerifyHold below re-runs it once the state is known.
-		locked, err := engine.lockBalancesRelaxed(ctx, []string{variantID})
-		if err != nil {
+		// ACTIVE rows disagree. Sell re-reads the balance with its check switched back on
+		// once the state is known, so the check is neither skipped nor duplicated.
+		if _, err := engine.lockBalancesRelaxed(ctx, []string{variantID}); err != nil {
 			return outcome{}, err
 		}
 		// A replayed key or a row that already reached a terminal state is a no-op
@@ -183,10 +183,7 @@ func (s *Service) Confirm(ctx context.Context, key string, input ConfirmRequest)
 		case "EXPIRED":
 			return outcome{reservation: current, expired: true}, nil
 		}
-		if _, err := engine.VerifyHold(ctx, variantID); err != nil {
-			return outcome{}, err
-		}
-		r, err := engine.Sell(ctx, input.ReservationID, locked[variantID])
+		r, err := engine.Sell(ctx, input.ReservationID)
 		if errors.Is(err, ErrExpired) {
 			return outcome{reservation: r, expired: true}, nil
 		}

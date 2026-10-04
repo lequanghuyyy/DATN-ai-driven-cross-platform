@@ -1,0 +1,210 @@
+package orders
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"regexp"
+	"strconv"
+	"time"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/inventory"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/reservations"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/httpjson"
+)
+
+var keyPattern = regexp.MustCompile(`^[A-Za-z0-9._:-]{1,128}$`)
+
+type Commands interface {
+	Create(context.Context, string, CreateRequest) (Order, error)
+	Get(context.Context, string) (Order, error)
+	List(context.Context, ListParams) (OrderList, error)
+	Transition(context.Context, string, string, TransitionRequest) (Order, error)
+}
+
+type Handler struct {
+	Service Commands
+	Timeout time.Duration
+}
+
+func (h Handler) Create(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	fail := func(status int, code, message string) { httpjson.WriteError(w, status, code, message) }
+	keys := r.Header.Values("Idempotency-Key")
+	if len(keys) != 1 || !keyPattern.MatchString(keys[0]) {
+		fail(400, "VALIDATION_ERROR", "Supply one Idempotency-Key of 1-128 letters, digits, dot, dash, colon or underscore")
+		return
+	}
+	var input CreateRequest
+	allowed := map[string]bool{
+		"reference": true, "external_id": true, "channel_code": true,
+		"customer_name": true, "customer_phone": true, "lines": true,
+	}
+	if !httpjson.Object(w, r, &input, allowed, func(status int, code, message string) {
+		httpjson.WriteError(w, status, code, message)
+	}) {
+		return
+	}
+	if h.Service == nil {
+		fail(503, "ORDERS_UNAVAILABLE", "Order writes are not enabled")
+		return
+	}
+	ctx, cancel := h.context(r)
+	defer cancel()
+	order, err := h.Service.Create(ctx, keys[0], input)
+	switch {
+	case errors.Is(err, ErrValidation):
+		fail(400, "VALIDATION_ERROR", "Invalid reference, channel or line list")
+	case errors.Is(err, inventory.ErrInvalidSKU):
+		fail(400, "VALIDATION_ERROR", "Invalid canonical SKU in lines")
+	case errors.Is(err, inventory.ErrNotFound):
+		fail(404, "SKU_NOT_FOUND", "A canonical SKU in this order was not found")
+	case errors.Is(err, reservations.ErrInsufficientStock):
+		fail(409, "INSUFFICIENT_STOCK", "Available stock is insufficient for one or more lines")
+	case errors.Is(err, ErrStateConflict):
+		fail(409, "STATE_CONFLICT", "A line is inactive or has no price")
+	case errors.Is(err, ErrIdempotencyConflict):
+		fail(409, "IDEMPOTENCY_CONFLICT", "This key was used with a different order")
+	case errors.Is(err, reservations.ErrExpired):
+		fail(410, "RESERVATION_EXPIRED", "The hold expired before the order could be sold")
+	case errors.Is(err, inventory.ErrInconsistent):
+		fail(503, "INVENTORY_INCONSISTENT", "Inventory state needs reconciliation")
+	case err != nil:
+		fail(503, "ORDERS_UNAVAILABLE", "Storage unavailable; retry only with the same idempotency key")
+	default:
+		w.WriteHeader(http.StatusCreated)
+		_ = httpjson.Encode(w, order)
+	}
+}
+
+func (h Handler) Read(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	fail := func(status int, code, message string) { httpjson.WriteError(w, status, code, message) }
+	if h.Service == nil {
+		fail(503, "ORDERS_UNAVAILABLE", "Order storage is unavailable")
+		return
+	}
+	ctx, cancel := h.context(r)
+	defer cancel()
+	order, err := h.Service.Get(ctx, chi.URLParam(r, "orderId"))
+	switch {
+	case errors.Is(err, ErrValidation):
+		fail(400, "VALIDATION_ERROR", "Order id must be a UUID")
+	case errors.Is(err, ErrNotFound):
+		fail(404, "ORDER_NOT_FOUND", "Order was not found")
+	case errors.Is(err, inventory.ErrInconsistent):
+		fail(503, "ORDERS_INCONSISTENT", "Order state needs reconciliation")
+	case err != nil:
+		fail(503, "ORDERS_UNAVAILABLE", "Order storage is unavailable")
+	default:
+		_ = httpjson.Encode(w, order)
+	}
+}
+
+func (h Handler) List(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	fail := func(status int, code, message string) { httpjson.WriteError(w, status, code, message) }
+	if h.Service == nil {
+		fail(503, "ORDERS_UNAVAILABLE", "Order storage is unavailable")
+		return
+	}
+	page, err := listParams(r)
+	if err != nil {
+		fail(400, "VALIDATION_ERROR", "Invalid status, channel, limit or cursor")
+		return
+	}
+	ctx, cancel := h.context(r)
+	defer cancel()
+	list, err := h.Service.List(ctx, page)
+	switch {
+	case errors.Is(err, ErrValidation):
+		fail(400, "VALIDATION_ERROR", "Invalid status, channel, limit or cursor")
+	case errors.Is(err, inventory.ErrInconsistent):
+		fail(503, "ORDERS_INCONSISTENT", "Order state needs reconciliation")
+	case err != nil:
+		fail(503, "ORDERS_UNAVAILABLE", "Order storage is unavailable")
+	default:
+		_ = httpjson.Encode(w, list)
+	}
+}
+
+// Update moves an order along its lifecycle.
+//
+// The Idempotency-Key is required, not optional, for the same reason Create requires one: a
+// cancellation puts real stock back on the shelf, and a retried request that applied it
+// twice would invent inventory. It carries the ORDER id in its fingerprint, so the same key
+// cannot be replayed against a different order.
+func (h Handler) Update(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	fail := func(status int, code, message string) { httpjson.WriteError(w, status, code, message) }
+	keys := r.Header.Values("Idempotency-Key")
+	if len(keys) != 1 || !keyPattern.MatchString(keys[0]) {
+		fail(400, "VALIDATION_ERROR", "Supply one Idempotency-Key of 1-128 letters, digits, dot, dash, colon or underscore")
+		return
+	}
+	var input TransitionRequest
+	allowed := map[string]bool{"status": true, "reason": true}
+	if !httpjson.Object(w, r, &input, allowed, func(status int, code, message string) {
+		httpjson.WriteError(w, status, code, message)
+	}) {
+		return
+	}
+	if h.Service == nil {
+		fail(503, "ORDERS_UNAVAILABLE", "Order writes are not enabled")
+		return
+	}
+	ctx, cancel := h.context(r)
+	defer cancel()
+	order, err := h.Service.Transition(ctx, chi.URLParam(r, "orderId"), keys[0], input)
+	switch {
+	case errors.Is(err, ErrValidation):
+		fail(400, "VALIDATION_ERROR", "Order id must be a UUID; status must be one of confirmed, packed, shipped, delivered or cancelled, and cancelling requires a reason")
+	case errors.Is(err, ErrNotFound):
+		fail(404, "ORDER_NOT_FOUND", "Order was not found")
+	case errors.Is(err, ErrStateConflict):
+		fail(409, "STATE_CONFLICT", "This order cannot move to that status from where it is now")
+	case errors.Is(err, ErrIdempotencyConflict):
+		fail(409, "IDEMPOTENCY_CONFLICT", "This key was used with a different order or status")
+	case errors.Is(err, inventory.ErrInconsistent):
+		fail(503, "INVENTORY_INCONSISTENT", "Inventory state needs reconciliation")
+	case err != nil:
+		fail(503, "ORDERS_UNAVAILABLE", "Storage unavailable; retry only with the same idempotency key")
+	default:
+		_ = httpjson.Encode(w, order)
+	}
+}
+
+func (h Handler) context(r *http.Request) (context.Context, func()) {
+	timeout := h.Timeout
+	if timeout <= 0 {
+		timeout = 3 * time.Second
+	}
+	return context.WithTimeout(r.Context(), timeout)
+}
+
+// listParams reads the query string. An unparseable limit is a client error, not a
+// silently-applied default — a caller asking for 1000 rows and receiving 25 would
+// conclude there are only 25 orders.
+func listParams(r *http.Request) (ListParams, error) {
+	query := r.URL.Query()
+	page := ListParams{Status: query.Get("status"), Channel: query.Get("channel"), Cursor: query.Get("cursor")}
+	if raw := query.Get("limit"); raw != "" {
+		limit, err := strconv.Atoi(raw)
+		if err != nil || limit < 1 || limit > 100 {
+			return page, ErrValidation
+		}
+		page.Limit = limit
+	}
+	if page.Status != "" && !orderStatusPattern.MatchString(page.Status) {
+		return page, ErrValidation
+	}
+	if page.Channel != "" && !channelPattern.MatchString(page.Channel) {
+		return page, ErrValidation
+	}
+	return page, nil
+}

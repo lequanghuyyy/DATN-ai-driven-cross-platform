@@ -51,6 +51,18 @@ func (e *TxEngine) lockBalancesRelaxed(ctx context.Context, variantIDs []string)
 	return e.lockBalances(ctx, variantIDs, false)
 }
 
+// LockExpiredBalances locks a set of variants in the canonical ascending order WITHOUT the
+// reserved-versus-ACTIVE-holds check, for a caller that is about to RELEASE holds rather
+// than create them.
+//
+// The sweeper needs this from the opposite direction to Confirm. A batch of due holds is
+// by definition not yet reflected in any ACTIVE total that matches `reserved`, because
+// releasing them is precisely what is about to happen — a strict lock would reject every
+// batch the sweeper exists to release.
+func (e *TxEngine) LockExpiredBalances(ctx context.Context, variantIDs []string) (map[string]inventory.Balance, error) {
+	return e.lockBalances(ctx, variantIDs, false)
+}
+
 func (e *TxEngine) lockBalances(ctx context.Context, variantIDs []string, verifyHold bool) (map[string]inventory.Balance, error) {
 	ids := append([]string(nil), variantIDs...)
 	sort.Strings(ids)
@@ -71,6 +83,17 @@ func (e *TxEngine) lockBalances(ctx context.Context, variantIDs []string, verify
 // VerifyHold runs the reserved-versus-ACTIVE-reservations check that a relaxed lock
 // skipped. Call it once the caller has resolved the reservation state.
 func (e *TxEngine) VerifyHold(ctx context.Context, variantID string) (inventory.Balance, error) {
+	return lockBalance(ctx, e.q, variantID, true)
+}
+
+// balanceForSell returns the balance as of right now.
+//
+// The caller MUST already hold this variant's balance lock, so this is a refresh of a
+// row the transaction owns, not a new acquisition — it cannot create a lock cycle. It
+// has to happen here rather than being passed in: an order holds and then sells inside
+// one transaction, so any snapshot taken before the Hold is stale, and a stale reserved
+// makes a brand-new hold look like it is not covered by anything.
+func (e *TxEngine) balanceForSell(ctx context.Context, variantID string) (inventory.Balance, error) {
 	return lockBalance(ctx, e.q, variantID, true)
 }
 
@@ -119,11 +142,11 @@ func (e *TxEngine) Hold(ctx context.Context, variantID, orderID string, quantity
 
 // Sell converts an ACTIVE hold into a real decrement of on_hand.
 //
-// The caller must already hold the variant's balance lock and must pass the balance
-// returned by that same lock. The deadline is decided by the database clock read AFTER
-// the locks, never by process time. ATS is deliberately not re-checked: this hold
-// already owns its quantity in reserved.
-func (e *TxEngine) Sell(ctx context.Context, reservationID string, b inventory.Balance) (Reservation, error) {
+// The caller must already hold the variant's balance lock; Sell re-reads that row rather
+// than taking it, so the numbers it checks are the ones in effect at this instant. The
+// deadline is decided by the database clock read AFTER the locks, never by process time.
+// ATS is deliberately not re-checked: this hold already owns its quantity in reserved.
+func (e *TxEngine) Sell(ctx context.Context, reservationID string) (Reservation, error) {
 	raw, err := e.q.LockReservation(ctx, reservationID)
 	if err != nil {
 		return Reservation{}, err
@@ -146,6 +169,12 @@ func (e *TxEngine) Sell(ctx context.Context, reservationID string, b inventory.B
 	case "ACTIVE":
 	default:
 		return Reservation{}, ErrStateConflict
+	}
+	// Read the balance only after the state is known, so a terminal row still answers
+	// from its state alone.
+	b, err := e.balanceForSell(ctx, r.VariantID)
+	if err != nil {
+		return Reservation{}, err
 	}
 	if b.Reserved < int64(r.Quantity) || b.OnHand < int64(r.Quantity) {
 		return r, inventory.ErrInconsistent

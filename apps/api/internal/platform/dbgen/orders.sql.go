@@ -13,7 +13,8 @@ import (
 
 const finalizeOrder = `-- name: FinalizeOrder :one
 WITH totals AS (
-    SELECT count(*)::integer AS item_count, COALESCE(sum(line_total_minor), 0)::bigint AS total_minor
+    SELECT COALESCE(sum(quantity), 0)::integer AS item_count,
+           COALESCE(sum(line_total_minor), 0)::bigint AS total_minor
     FROM order_items WHERE order_id = $1::text::uuid
 )
 UPDATE orders o
@@ -44,6 +45,11 @@ type FinalizeOrderRow struct {
 
 // item_count and total_minor come from the items actually written, not from the request.
 // A client-supplied total is never trusted.
+//
+// item_count counts UNITS, not lines: sum(quantity), not count(*). The orders.smoke
+// assertion compares it against the cart the client sent, and a POS screen shows "3 items"
+// for three pairs of shoes however they were split across lines. Two lines for one SKU are
+// merged before they reach here, so the sum can never double-count a single unit.
 func (q *Queries) FinalizeOrder(ctx context.Context, orderID string) (FinalizeOrderRow, error) {
 	row := q.db.QueryRow(ctx, finalizeOrder, orderID)
 	var i FinalizeOrderRow
@@ -121,6 +127,20 @@ func (q *Queries) GetOrder(ctx context.Context, orderID string) (GetOrderRow, er
 		&i.Items,
 	)
 	return i, err
+}
+
+const getOrderStatus = `-- name: GetOrderStatus :one
+SELECT status FROM orders WHERE id = $1::text::uuid
+`
+
+// Just the current status. TransitionOrderStatus re-checks it in its own WHERE clause, so
+// this read is only for building a message the operator can act on; it is never the thing
+// the decision rests on.
+func (q *Queries) GetOrderStatus(ctx context.Context, orderID string) (string, error) {
+	row := q.db.QueryRow(ctx, getOrderStatus, orderID)
+	var status string
+	err := row.Scan(&status)
+	return status, err
 }
 
 const insertOrder = `-- name: InsertOrder :one
@@ -245,6 +265,45 @@ func (q *Queries) InsertOrderItem(ctx context.Context, arg InsertOrderItemParams
 	return i, err
 }
 
+const listOrderItemVariants = `-- name: ListOrderItemVariants :many
+SELECT variant_id::text AS variant_id, sum(quantity)::integer AS quantity
+FROM order_items
+WHERE order_id = $1::text::uuid
+GROUP BY variant_id
+`
+
+type ListOrderItemVariantsRow struct {
+	VariantID string `json:"variant_id"`
+	Quantity  int32  `json:"quantity"`
+}
+
+// Which variants this order touched. Cancel compares this against the rows the stock
+// return actually moved: a cancel that released SOME of an order's variants has silently
+// half-restored it, and half-restored is worse than not restored at all, because the next
+// sale of that SKU double-counts the units.
+//
+// Aggregation keeps this comparable with ReturnCancelledOrderStock, which also returns one
+// row per variant rather than one per item.
+func (q *Queries) ListOrderItemVariants(ctx context.Context, orderID string) ([]ListOrderItemVariantsRow, error) {
+	rows, err := q.db.Query(ctx, listOrderItemVariants, orderID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListOrderItemVariantsRow{}
+	for rows.Next() {
+		var i ListOrderItemVariantsRow
+		if err := rows.Scan(&i.VariantID, &i.Quantity); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listOrders = `-- name: ListOrders :many
 SELECT o.id::text, o.reference, o.external_id, o.channel_code, o.status, o.payment_status,
        o.fulfillment_status, o.customer_name, o.customer_phone, o.currency, o.item_count,
@@ -323,4 +382,153 @@ func (q *Queries) ListOrders(ctx context.Context, arg ListOrdersParams) ([]ListO
 		return nil, err
 	}
 	return items, nil
+}
+
+const returnCancelledOrderStock = `-- name: ReturnCancelledOrderStock :many
+UPDATE inventory_balances b
+SET on_hand = b.on_hand + s.returned, version = b.version + 1,
+    updated_at = clock_timestamp()
+FROM (
+    SELECT variant_id, sum(quantity)::integer AS returned
+    FROM order_items
+    WHERE order_id = $1::text::uuid
+    GROUP BY variant_id
+) s
+WHERE b.variant_id = s.variant_id
+RETURNING b.variant_id::text AS variant_id, b.on_hand, b.reserved, b.safety_buffer, b.version
+`
+
+type ReturnCancelledOrderStockRow struct {
+	VariantID    string `json:"variant_id"`
+	OnHand       int32  `json:"on_hand"`
+	Reserved     int32  `json:"reserved"`
+	SafetyBuffer int32  `json:"safety_buffer"`
+	Version      int64  `json:"version"`
+}
+
+// Gives the units of a cancelled order back to physical stock, per variant.
+//
+// No floor check, unlike AdjustOnHand: the quantity being returned is stock this order
+// already took out of on_hand, so adding it back cannot strand anybody's hold. The
+// safety_buffer column is untouched on purpose — a buffer is a policy setting, not
+// something a cancellation should quietly change.
+//
+// UPDATE rather than INSERT ... ON CONFLICT, because an INSERT would have to invent the
+// other columns. A variant with no balance row is one this order should never have sold
+// from, and an UPSERT would quietly create it — invented stock for a variant nobody ever
+// stocked, which is what TestMissingBalanceIsNotFakeZeroStock exists to forbid. The row it
+// does not move instead surfaces as an inconsistent order in the caller.
+//
+// Aggregate by variant rather than issuing one statement per item: two lines for the same
+// SKU must move the balance once, and a per-item loop would bump `version` twice for a
+// single decision. The sweeper aggregates for the same reason.
+func (q *Queries) ReturnCancelledOrderStock(ctx context.Context, orderID string) ([]ReturnCancelledOrderStockRow, error) {
+	rows, err := q.db.Query(ctx, returnCancelledOrderStock, orderID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ReturnCancelledOrderStockRow{}
+	for rows.Next() {
+		var i ReturnCancelledOrderStockRow
+		if err := rows.Scan(
+			&i.VariantID,
+			&i.OnHand,
+			&i.Reserved,
+			&i.SafetyBuffer,
+			&i.Version,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const transitionOrderStatus = `-- name: TransitionOrderStatus :one
+WITH allowed AS (
+    SELECT $2::text AS from_status, $3::text AS to_status,
+           $4::text AS to_fulfillment
+)
+UPDATE orders o
+SET status = allowed.to_status, fulfillment_status = allowed.to_fulfillment,
+    updated_at = clock_timestamp()
+FROM allowed
+WHERE o.id = $1::text::uuid AND o.status = allowed.from_status
+  AND (allowed.from_status, allowed.to_status) IN (
+        ('placed','confirmed'), ('confirmed','packed'), ('packed','shipped'),
+        ('shipped','delivered'), ('placed','cancelled'), ('confirmed','cancelled'),
+        ('packed','cancelled')
+      )
+RETURNING o.id::text, o.reference, o.external_id, o.channel_code, o.status, o.payment_status,
+    o.fulfillment_status, o.customer_name, o.customer_phone, o.currency, o.item_count,
+    o.total_minor, o.placed_at, o.updated_at
+`
+
+type TransitionOrderStatusParams struct {
+	OrderID       string `json:"order_id"`
+	FromStatus    string `json:"from_status"`
+	ToStatus      string `json:"to_status"`
+	ToFulfillment string `json:"to_fulfillment"`
+}
+
+type TransitionOrderStatusRow struct {
+	OID               string             `json:"o_id"`
+	Reference         string             `json:"reference"`
+	ExternalID        pgtype.Text        `json:"external_id"`
+	ChannelCode       string             `json:"channel_code"`
+	Status            string             `json:"status"`
+	PaymentStatus     string             `json:"payment_status"`
+	FulfillmentStatus string             `json:"fulfillment_status"`
+	CustomerName      pgtype.Text        `json:"customer_name"`
+	CustomerPhone     pgtype.Text        `json:"customer_phone"`
+	Currency          string             `json:"currency"`
+	ItemCount         int32              `json:"item_count"`
+	TotalMinor        int64              `json:"total_minor"`
+	PlacedAt          pgtype.Timestamptz `json:"placed_at"`
+	UpdatedAt         pgtype.Timestamptz `json:"updated_at"`
+}
+
+// The whole transition guard lives in the WHERE clause so the decision and the write are
+// ONE statement. A service that read the row, decided in Go, then wrote would leave a gap
+// where a second caller moves the status in between and the first writer's decision was
+// already stale.
+//
+// The allowed moves are an explicit edge list, not "any status that is not terminal". Both
+// readings would eventually disagree, and the edge list is the one an operator can hold in
+// their head: fulfil in order, or cancel, and only before the goods leave.
+//
+// fulfilment_status moves with status on purpose. It is a second column describing the same
+// physical progress; leaving it at 'pending' on a delivered order would report a shipped
+// parcel as not yet picked. Cancel sets it to 'returned' because the units come back.
+// payment_status is untouched: this API has no payment provider and must not imply it does.
+// updated_at is the transaction clock, never the request's.
+func (q *Queries) TransitionOrderStatus(ctx context.Context, arg TransitionOrderStatusParams) (TransitionOrderStatusRow, error) {
+	row := q.db.QueryRow(ctx, transitionOrderStatus,
+		arg.OrderID,
+		arg.FromStatus,
+		arg.ToStatus,
+		arg.ToFulfillment,
+	)
+	var i TransitionOrderStatusRow
+	err := row.Scan(
+		&i.OID,
+		&i.Reference,
+		&i.ExternalID,
+		&i.ChannelCode,
+		&i.Status,
+		&i.PaymentStatus,
+		&i.FulfillmentStatus,
+		&i.CustomerName,
+		&i.CustomerPhone,
+		&i.Currency,
+		&i.ItemCount,
+		&i.TotalMinor,
+		&i.PlacedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
 }

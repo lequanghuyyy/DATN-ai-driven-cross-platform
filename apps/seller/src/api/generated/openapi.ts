@@ -71,6 +71,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/inventory": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Page through every canonical variant with its balance
+         * @description Keyset pagination on (sku, id). next_cursor is omitted on the last page; a full page always carries one. available_to_sell = on_hand - reserved - safety_buffer, always computed by SQL and never stored. A variant whose balance row is missing is a 503 integrity error rather than a silently dropped row.
+         */
+        get: operations["listInventory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/inventory/{sku}": {
         parameters: {
             query?: never;
@@ -85,6 +105,23 @@ export interface paths {
         get: operations["getInventoryBySKU"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/inventory/adjust": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Signed stock movement, the first write that changes on_hand with no reservation behind it. An ISSUE may never push on_hand below reserved + safety_buffer: that would strand other customers' holds on stock that no longer exists, so it is a clean 409 rather than a database CHECK violation. Same key and same delta replay the stored response without applying twice; a different delta on the same key is 409. A commit failure is ambiguous - retry with the SAME key only. */
+        post: operations["adjustInventory"];
         delete?: never;
         options?: never;
         head?: never;
@@ -176,6 +213,94 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/products": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Page through the product catalogue with summed stock totals
+         * @description Keyset pagination on (name, id). Totals are summed in SQL over the product's whole variant set, not over the variants a page happens to contain. This endpoint is read-only; nothing in it writes.
+         */
+        get: operations["listProducts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/products/{productId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read one product and all of its variants
+         * @description Variant rows carry the snapshot of price and barcode the catalogue holds today. price_minor is nullable: a variant with no price cannot be sold through POST /api/v1/orders, which answers 409 STATE_CONFLICT rather than guessing a price.
+         */
+        get: operations["getProduct"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/orders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Page through orders, newest first
+         * @description Keyset pagination on (placed_at DESC, id DESC). This is a SUMMARY view: it carries no items. Read one order to get its lines. next_cursor is omitted on the last page.
+         */
+        get: operations["listOrders"];
+        put?: never;
+        /**
+         * Hold and sell every line of a cart in one transaction
+         * @description All-or-nothing. One transaction claims the idempotency key, locks every variant balance in a single global order, then holds and sells each line - so on_hand drops exactly once per unit and reserved returns to zero. If any line cannot be filled the whole order, including the lines that had already passed their availability check, rolls back. Repeated SKUs are MERGED into one line before anything is reserved, so two lines cannot each pass the availability check against the same unit. Same key and same cart replay the stored response exactly; a different cart on the same key is 409. A commit failure is ambiguous - retry with the SAME key only.
+         */
+        post: operations["createOrder"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/orders/{orderId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read one order with its lines
+         * @description Served from the stored response body rather than a live join, so re-reading an order cannot reflect a later catalogue edit. Prices on each item are the snapshot taken at sale time.
+         */
+        get: operations["getOrder"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Move an order along its lifecycle, returning a cancellation to stock
+         * @description The lifecycle edge list is enforced by one conditional UPDATE, so a concurrent transition of the same order cannot both succeed: the loser matches no row and gets 409. A cancellation returns every line to on_hand in the SAME transaction, after locking those variant balances in the same global ascending order every other writer uses. Cancelling is refused once an order is shipped or delivered, because the units are then with a courier and crediting them would invent stock nobody can pick - returns are a separate flow this API does not implement. Replaying the same key returns the stored response without restocking a second time; the same key against a different order is 409.
+         */
+        patch: operations["transitionOrder"];
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -193,6 +318,7 @@ export interface components {
             version: string;
             /** @enum {string} */
             stage: "foundation";
+            /** @description Whole-domain readiness. Still false: sync and oversell prevention across channels are not implemented. */
             inventory_ready: boolean;
             marketplace_connected: boolean;
             ai_ready: boolean;
@@ -200,6 +326,12 @@ export interface components {
             inventory_read_available?: boolean;
             /** @description Whether development/test write routes are registered */
             inventory_write_available?: boolean;
+            /** @description Whether the product catalogue routes are registered */
+            catalog_available?: boolean;
+            /** @description Whether the order routes are registered */
+            orders_available?: boolean;
+            /** @description Whether the stock adjustment route is registered */
+            adjustment_available?: boolean;
         };
         Error: {
             error: {
@@ -226,6 +358,182 @@ export interface components {
             available_to_sell: number;
             /** Format: int64 */
             version: number;
+        };
+        InventoryList: {
+            items: {
+                /** Format: uuid */
+                variant_id: string;
+                /** Format: uuid */
+                product_id: string;
+                sku: string;
+                product_name?: string;
+                category?: string;
+                color?: string;
+                size?: string;
+                /**
+                 * Format: int64
+                 * @description Integer minor units. Null means the variant has no price and cannot be sold through POST /api/v1/orders.
+                 */
+                price_minor?: number | null;
+                currency: string;
+                /** Format: int64 */
+                on_hand: number;
+                /** Format: int64 */
+                reserved: number;
+                /** Format: int64 */
+                safety_buffer: number;
+                /** Format: int64 */
+                available_to_sell: number;
+                /** Format: int64 */
+                version: number;
+            }[];
+            /** @description Opaque. Omitted entirely when there is nothing more to walk; never construct one. */
+            next_cursor?: string;
+        };
+        Adjustment: {
+            /** Format: uuid */
+            variant_id: string;
+            sku: string;
+            /** Format: int64 */
+            on_hand: number;
+            /** Format: int64 */
+            reserved: number;
+            /** Format: int64 */
+            safety_buffer: number;
+            /** Format: int64 */
+            available_to_sell: number;
+            /** Format: int64 */
+            version: number;
+        };
+        ProductTotals: {
+            /** Format: int64 */
+            variant_count: number;
+            /** Format: int64 */
+            on_hand: number;
+            /** Format: int64 */
+            reserved: number;
+            /** Format: int64 */
+            safety_buffer: number;
+            /**
+             * Format: int64
+             * @description Summed in SQL over every variant of this product. Never re-derive it from a page of variant rows.
+             */
+            available_to_sell: number;
+        };
+        ProductSummary: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            category: string;
+            brand?: string;
+            description?: string;
+            /** @description Business code only. Never parse attributes out of it; the variant row is the only source of colour and size. */
+            master_sku?: string;
+            currency: string;
+            /** @enum {string} */
+            status: "active" | "draft" | "archived" | "out_of_stock";
+            /** Format: int64 */
+            variant_count: number;
+            /** Format: int64 */
+            on_hand: number;
+            /** Format: int64 */
+            reserved: number;
+            /** Format: int64 */
+            safety_buffer: number;
+            /** Format: int64 */
+            available_to_sell: number;
+        };
+        ProductVariant: {
+            /** Format: uuid */
+            id: string;
+            sku: string;
+            color?: string;
+            color_description?: string;
+            size?: string;
+            /**
+             * Format: int64
+             * @description Integer minor units. Null means this variant cannot be sold; POST /api/v1/orders answers 409 STATE_CONFLICT rather than guessing a price.
+             */
+            price_minor?: number | null;
+            barcode?: string | null;
+            /** @description An inactive variant cannot be reserved, adjusted or ordered. */
+            is_active: boolean;
+            /** Format: int64 */
+            on_hand: number;
+            /** Format: int64 */
+            reserved: number;
+            /** Format: int64 */
+            safety_buffer: number;
+            /** Format: int64 */
+            available_to_sell: number;
+        };
+        ProductDetail: components["schemas"]["ProductSummary"] & {
+            variants: components["schemas"]["ProductVariant"][];
+        };
+        ProductList: {
+            products: components["schemas"]["ProductSummary"][];
+            /** @description Opaque. Omitted entirely when there is nothing more to walk; never construct one. */
+            next_cursor?: string;
+        };
+        OrderItem: {
+            /** Format: uuid */
+            variant_id: string;
+            /**
+             * Format: uuid
+             * @description The hold that moved this stock, and the link from the sale to its audit trail.
+             */
+            reservation_id: string;
+            /** @description Snapshot at sale time. Renaming a SKU later does not rewrite this history. */
+            sku: string;
+            /** @description Snapshot at sale time. */
+            name: string;
+            /** Format: int32 */
+            quantity: number;
+            /**
+             * Format: int64
+             * @description Integer minor units. Snapshot at sale time. Clients must not perform money arithmetic in floating point.
+             */
+            unit_price_minor: number;
+            /**
+             * Format: int64
+             * @description Integer minor units, generated by the database as unit_price_minor * quantity so no writer can make it disagree. Clients must not perform money arithmetic in floating point.
+             */
+            line_total_minor: number;
+        };
+        Order: {
+            /** Format: uuid */
+            id: string;
+            reference: string;
+            external_id?: string | null;
+            channel_code: string;
+            /** @enum {string} */
+            status: "placed" | "confirmed" | "packed" | "shipped" | "delivered" | "cancelled";
+            payment_status: string;
+            fulfillment_status: string;
+            customer_name?: string | null;
+            customer_phone?: string | null;
+            currency: string;
+            /**
+             * Format: int32
+             * @description UNITS, not lines. Three pairs of shoes is 3 whether the cart listed one line of three or three lines of one. Always equal to the sum of item quantities.
+             */
+            item_count: number;
+            /**
+             * Format: int64
+             * @description Integer minor units, always the sum of line_total_minor. Clients must not perform money arithmetic in floating point.
+             */
+            total_minor: number;
+            /** Format: date-time */
+            placed_at: string;
+            /** Format: date-time */
+            updated_at: string;
+            /** @description Present on a create or a single-order read. Omitted from the list, which is a summary view. */
+            items?: components["schemas"]["OrderItem"][];
+        };
+        OrderList: {
+            orders: components["schemas"]["Order"][];
+            /** @description Opaque. Omitted entirely when there is nothing more to walk; never construct one. */
+            next_cursor?: string;
         };
         Reservation: {
             /** Format: uuid */
@@ -415,6 +723,50 @@ export interface operations {
             };
         };
     };
+    listInventory: {
+        parameters: {
+            query?: {
+                limit?: number;
+                /** @description Opaque next_cursor from a previous page. Never construct one. */
+                cursor?: string;
+                /** @description Substring search over SKU and product name, at most 64 characters. */
+                q?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of variants */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InventoryList"];
+                };
+            };
+            /** @description VALIDATION_ERROR */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description INVENTORY_UNAVAILABLE or INVENTORY_INCONSISTENT */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
     getInventoryBySKU: {
         parameters: {
             query?: never;
@@ -456,6 +808,95 @@ export interface operations {
             };
             /** @description INTERNAL_ERROR */
             500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description INVENTORY_UNAVAILABLE or INVENTORY_INCONSISTENT */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    adjustInventory: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    sku: string;
+                    /**
+                     * Format: int32
+                     * @description Signed. Positive is a receipt, negative is an issue. Zero is refused: an adjustment that changes nothing is a mistake, not a no-op, and accepting it would write an audit row that claims stock moved when it did not. Spelled as `enum` rather than `const` because OpenAPI 3.0.3 schemas validate against the JSON Schema draft-04 subset, where `const` does not exist.
+                     */
+                    delta: number;
+                    /** @description Free text for the operator. The audit trail is the inventory_commands row written alongside this request, not this field. */
+                    reason?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Balance after the adjustment, or the same-key replay of the original response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Adjustment"];
+                };
+            };
+            /** @description VALIDATION_ERROR */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description SKU_NOT_FOUND */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description INSUFFICIENT_BUFFER or IDEMPOTENCY_CONFLICT */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description PAYLOAD_TOO_LARGE */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description UNSUPPORTED_MEDIA_TYPE */
+            415: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -614,6 +1055,386 @@ export interface operations {
             413: components["responses"]["TooLarge"];
             415: components["responses"]["MediaType"];
             503: components["responses"]["WriteUnavailable"];
+        };
+    };
+    listProducts: {
+        parameters: {
+            query?: {
+                limit?: number;
+                /** @description Opaque next_cursor from a previous page. Never construct one. */
+                cursor?: string;
+                status?: "active" | "draft" | "archived" | "out_of_stock";
+                /** @description Substring search over name, master SKU and brand, at most 64 characters. */
+                q?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of products */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductList"];
+                };
+            };
+            /** @description VALIDATION_ERROR */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description PRODUCTS_UNAVAILABLE or PRODUCTS_INCONSISTENT */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    getProduct: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                productId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Product detail with variants */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductDetail"];
+                };
+            };
+            /** @description VALIDATION_ERROR */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description PRODUCT_NOT_FOUND */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description PRODUCTS_UNAVAILABLE or PRODUCTS_INCONSISTENT */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    listOrders: {
+        parameters: {
+            query?: {
+                limit?: number;
+                /** @description Opaque next_cursor from a previous page. Never construct one. */
+                cursor?: string;
+                status?: "placed" | "confirmed" | "packed" | "shipped" | "delivered" | "cancelled";
+                channel?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of order summaries */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderList"];
+                };
+            };
+            /** @description VALIDATION_ERROR */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description ORDERS_UNAVAILABLE or ORDERS_INCONSISTENT */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    createOrder: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description Caller-supplied receipt number. Unique across orders; a duplicate is 409 STATE_CONFLICT. */
+                    reference: string;
+                    /** @description The channel's own id, when it has one. */
+                    external_id?: string;
+                    /** @default pos */
+                    channel_code?: string;
+                    customer_name?: string;
+                    customer_phone?: string;
+                    /** @description At most 50 lines: each locked variant row is held until commit, so this bounds the blast radius of one transaction. */
+                    lines: {
+                        sku: string;
+                        quantity: number;
+                    }[];
+                };
+            };
+        };
+        responses: {
+            /** @description Order committed with every line sold */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Order"];
+                };
+            };
+            /** @description VALIDATION_ERROR */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description SKU_NOT_FOUND */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description INSUFFICIENT_STOCK, STATE_CONFLICT or IDEMPOTENCY_CONFLICT */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description RESERVATION_EXPIRED */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description PAYLOAD_TOO_LARGE */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description UNSUPPORTED_MEDIA_TYPE */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description ORDERS_UNAVAILABLE or INVENTORY_INCONSISTENT */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    getOrder: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orderId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Order with items */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Order"];
+                };
+            };
+            /** @description VALIDATION_ERROR */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description ORDER_NOT_FOUND */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description ORDERS_UNAVAILABLE or ORDERS_INCONSISTENT */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    transitionOrder: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                orderId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /**
+                     * @description The status to move to. Order is created at placed, which is not a target. Legal moves: placed to confirmed or cancelled; confirmed to packed or cancelled; packed to shipped or cancelled; shipped to delivered. delivered and cancelled are terminal. Steps cannot be skipped. Anything else is 409 STATE_CONFLICT.
+                     * @enum {string}
+                     */
+                    status: "confirmed" | "packed" | "shipped" | "delivered" | "cancelled";
+                    /** @description Required when status is cancelled, ignored for a fulfilment step. A cancellation is the one transition that puts physical stock back, so it is the one a person has to be able to explain afterwards. It is recorded with the idempotency claim, which is the audit trail. */
+                    reason?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Order with its new status */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Order"];
+                };
+            };
+            /** @description VALIDATION_ERROR */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description ORDER_NOT_FOUND */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description STATE_CONFLICT or IDEMPOTENCY_CONFLICT */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description PAYLOAD_TOO_LARGE */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description UNSUPPORTED_MEDIA_TYPE */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description ORDERS_UNAVAILABLE, ORDERS_INCONSISTENT or INVENTORY_INCONSISTENT */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
         };
     };
 }

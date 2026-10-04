@@ -73,9 +73,22 @@ func TestSeedRerunDoesNotResetStock(t *testing.T) {
 	if err != nil || got.OnHand != 8 || got.Reserved != 2 || got.SafetyBuffer != 1 || got.AvailableToSell != 5 {
 		t.Fatalf("seed reset stock %+v %v", got, err)
 	}
+	// The catalogue is 34 variants wide and grows as the Seller App's fixtures grow, so this
+	// asserts the seed does not duplicate rather than pinning a number that a new fixture SKU
+	// would invalidate.
 	var count int
-	if err := d.Pool.QueryRow(ctx, "SELECT COUNT(*) FROM product_variants").Scan(&count); err != nil || count != 4 {
-		t.Fatalf("count=%d %v", count, err)
+	if err := d.Pool.QueryRow(ctx, `SELECT count(*) FROM product_variants WHERE product_id='10000000-0000-4000-8000-000000000001'`).Scan(&count); err != nil {
+		t.Fatal(err)
+	}
+	if err := seed.Apply(ctx, d.Pool, "test"); err != nil {
+		t.Fatal(err)
+	}
+	var after int
+	if err := d.Pool.QueryRow(ctx, `SELECT count(*) FROM product_variants WHERE product_id='10000000-0000-4000-8000-000000000001'`).Scan(&after); err != nil {
+		t.Fatal(err)
+	}
+	if after != count {
+		t.Fatalf("reseeding changed the catalogue size: %d variants became %d", count, after)
 	}
 	if err := seed.Apply(ctx, d.Pool, "production"); err == nil {
 		t.Fatal("production seed accepted")

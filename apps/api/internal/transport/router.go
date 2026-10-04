@@ -14,6 +14,8 @@ import (
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/health"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/inventory"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/orders"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/products"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/reservations"
 )
 
@@ -37,8 +39,12 @@ func fail(w http.ResponseWriter, r *http.Request, code int, key, message string)
 }
 
 type Dependencies struct {
-	Inventory    inventory.Reader
-	Reservations reservations.Commands
+	Inventory     inventory.Reader
+	InventoryList inventory.Lister
+	Adjust        inventory.Adjuster
+	Reservations  reservations.Commands
+	Products      products.Reader
+	Orders        orders.Commands
 }
 
 func New(h health.Handler, origins []string, logger *slog.Logger, dependencies ...Dependencies) http.Handler {
@@ -53,6 +59,11 @@ func New(h health.Handler, origins []string, logger *slog.Logger, dependencies .
 	if deps.Inventory != nil {
 		r.Get("/api/v1/inventory/{sku}", inventory.Handler{Reader: deps.Inventory, Timeout: h.Timeout}.Read)
 	}
+	// Registered before the {sku} wildcard would ever matter: chi matches static
+	// segments ahead of parameters, but keeping list above read states the intent.
+	if deps.InventoryList != nil {
+		r.Get("/api/v1/inventory", inventory.ListHandler{Lister: deps.InventoryList, Timeout: h.Timeout}.List)
+	}
 	if deps.Reservations != nil {
 		handler := reservations.Handler{Service: deps.Reservations, Timeout: h.Timeout}
 		r.Post("/api/v1/inventory/reserve", handler.Reserve)
@@ -61,10 +72,31 @@ func New(h health.Handler, origins []string, logger *slog.Logger, dependencies .
 		r.Post("/api/v1/inventory/cancel", handler.Cancel)
 		r.Post("/api/v1/inventory/expire", handler.Expire)
 	}
+	if deps.Adjust != nil {
+		r.Post("/api/v1/inventory/adjust", inventory.AdjustHandler{Service: deps.Adjust, Timeout: h.Timeout}.Adjust)
+	}
+	if deps.Products != nil {
+		handler := products.Handler{Reader: deps.Products, Timeout: h.Timeout}
+		r.Get("/api/v1/products", handler.List)
+		r.Get("/api/v1/products/{productId}", handler.Read)
+	}
+	if deps.Orders != nil {
+		handler := orders.Handler{Service: deps.Orders, Timeout: h.Timeout}
+		r.Post("/api/v1/orders", handler.Create)
+		r.Get("/api/v1/orders", handler.List)
+		r.Get("/api/v1/orders/{orderId}", handler.Read)
+		// Registered under the SAME nil gate as Create, and so disabled at
+		// APP_ENV=production for the same reason: cancelling puts stock back on the shelf,
+		// and there is no authentication to say who is allowed to do that.
+		r.Patch("/api/v1/orders/{orderId}", handler.Update)
+	}
 	r.Get("/health/live", h.Live)
 	r.Get("/health/ready", h.Ready)
 	r.Get("/api/v1/system", func(w http.ResponseWriter, r *http.Request) {
-		respond(w, 200, map[string]any{"service": "datt-api", "version": h.Version, "stage": "foundation", "inventory_ready": false, "inventory_read_available": deps.Inventory != nil, "inventory_write_available": deps.Reservations != nil, "marketplace_connected": false, "ai_ready": false})
+		// inventory_ready stays false and stage stays "foundation": sync/oversell are not
+		// implemented, and router_test.go asserts this exact shape. The new flags below
+		// report what is genuinely wired rather than claiming a milestone.
+		respond(w, 200, map[string]any{"service": "datt-api", "version": h.Version, "stage": "foundation", "inventory_ready": false, "inventory_read_available": deps.Inventory != nil, "inventory_write_available": deps.Reservations != nil, "marketplace_connected": false, "ai_ready": false, "catalog_available": deps.Products != nil, "orders_available": deps.Orders != nil, "adjustment_available": deps.Adjust != nil})
 	})
 	r.Get("/api/v1/openapi.json", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
@@ -139,7 +171,11 @@ func cors(origins []string) func(http.Handler) http.Handler {
 					fail(w, r, 403, "ORIGIN_REQUIRED", "Preflight requires an origin")
 					return
 				}
-				w.Header().Set("Access-Control-Allow-Methods", "GET, HEAD, POST, OPTIONS")
+				// PATCH is here for PATCH /api/v1/orders/{orderId}. A browser refuses a
+				// non-simple request whose method is not in this list, so omitting it made the
+				// order-transition route unreachable from the Seller App even though the route
+				// itself worked.
+				w.Header().Set("Access-Control-Allow-Methods", "GET, HEAD, POST, PATCH, OPTIONS")
 				w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Request-ID, Idempotency-Key")
 				w.Header().Set("Access-Control-Max-Age", "600")
 				w.WriteHeader(http.StatusNoContent)

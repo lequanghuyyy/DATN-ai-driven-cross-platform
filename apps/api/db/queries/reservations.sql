@@ -69,3 +69,25 @@ RETURNING to_jsonb(reservations)::jsonb;
 UPDATE reservations SET status = 'EXPIRED', updated_at = sqlc.arg(decided_at)::timestamptz
 WHERE id = sqlc.arg(reservation_id)::text::uuid AND status = 'ACTIVE' AND expires_at <= sqlc.arg(decided_at)::timestamptz
 RETURNING to_jsonb(reservations)::jsonb;
+
+-- The sweeper's work list. It deliberately does NOT use SKIP LOCKED here: the sweeper is
+-- the only automated writer of EXPIRED, so two sweeps running at once must not split the
+-- same batch between them and each release only its own share. Taking the rows in one
+-- statement and relying on the balance lock to serialize the stock movement is what
+-- makes a concurrent sweep idempotent rather than a double release.
+-- name: DueExpiredReservations :many
+SELECT id::text AS reservation_id, variant_id::text AS variant_id, quantity::integer AS quantity
+FROM reservations
+WHERE status = 'ACTIVE' AND expires_at <= clock_timestamp()
+ORDER BY expires_at, id
+LIMIT sqlc.arg(batch_size)::integer;
+
+-- The stock side of an expiry reuses ReleaseExpiredQuantity above rather than repeating
+-- it: a sweeper with its own copy of that UPDATE is a sweeper that can drift from the
+-- lazy-expiry path in TxEngine.Sell, and the two writing the same column is exactly the
+-- kind of duplication this repository already refuses for the sell invariant.
+
+-- name: MarkReservationExpiredBatch :execrows
+UPDATE reservations SET status = 'EXPIRED', updated_at = sqlc.arg(decided_at)::timestamptz
+WHERE id = sqlc.arg(reservation_id)::text::uuid AND status = 'ACTIVE'
+  AND expires_at <= sqlc.arg(decided_at)::timestamptz;

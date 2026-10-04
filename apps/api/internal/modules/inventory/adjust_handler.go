@@ -1,0 +1,108 @@
+package inventory
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"regexp"
+	"strings"
+	"time"
+
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/httpjson"
+)
+
+var keyPattern = regexp.MustCompile(`^[A-Za-z0-9._:-]{1,128}$`)
+
+// maxAbsDelta bounds one adjustment. Large enough for a real stocktake, small enough
+// that a mistyped digit cannot wipe out a variant.
+const maxAbsDelta = 100000
+
+func (r AdjustRequest) normalized() (AdjustRequest, error) {
+	if err := ValidateSKU(r.SKU); err != nil {
+		return r, ErrAdjustValidation
+	}
+	if r.Delta == 0 {
+		// A zero delta is almost always a client that forgot to compute the difference.
+		// Refusing it keeps "no-op" out of the audit trail.
+		return r, ErrAdjustValidation
+	}
+	if r.Delta > maxAbsDelta || r.Delta < -maxAbsDelta {
+		return r, ErrAdjustValidation
+	}
+	r.Reason = text(r.Reason, 200)
+	return r, nil
+}
+
+func text(value string, limit int) string {
+	trimmed := strings.TrimSpace(value)
+	if len(trimmed) > limit {
+		trimmed = strings.TrimSpace(trimmed[:limit])
+	}
+	return trimmed
+}
+
+func fingerprint(value any) (string, error) {
+	encoded, err := json.Marshal(value)
+	if err != nil {
+		return "", err
+	}
+	sum := sha256.Sum256(encoded)
+	return hex.EncodeToString(sum[:]), nil
+}
+
+type Adjuster interface {
+	Adjust(context.Context, string, AdjustRequest) (Adjustment, error)
+}
+
+type AdjustHandler struct {
+	Service Adjuster
+	Timeout time.Duration
+}
+
+func (h AdjustHandler) Adjust(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	fail := func(status int, code, message string) { httpjson.WriteError(w, status, code, message) }
+	keys := r.Header.Values("Idempotency-Key")
+	if len(keys) != 1 || !keyPattern.MatchString(keys[0]) {
+		fail(400, "VALIDATION_ERROR", "Supply one Idempotency-Key of 1-128 letters, digits, dot, dash, colon or underscore")
+		return
+	}
+	var input AdjustRequest
+	allowed := map[string]bool{"sku": true, "delta": true, "reason": true}
+	if !httpjson.Object(w, r, &input, allowed, func(status int, code, message string) {
+		writeError(w, status, code, message)
+	}) {
+		return
+	}
+	if h.Service == nil {
+		fail(503, "INVENTORY_UNAVAILABLE", "Stock adjustments are not enabled")
+		return
+	}
+	timeout := h.Timeout
+	if timeout <= 0 {
+		timeout = 3 * time.Second
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), timeout)
+	defer cancel()
+	adjustment, err := h.Service.Adjust(ctx, keys[0], input)
+	switch {
+	case errors.Is(err, ErrInvalidSKU), errors.Is(err, ErrAdjustValidation):
+		fail(400, "VALIDATION_ERROR", "Invalid SKU or delta; delta must be between -100000 and 100000 and not zero")
+	case errors.Is(err, ErrNotFound):
+		fail(404, "SKU_NOT_FOUND", "Canonical SKU was not found")
+	case errors.Is(err, ErrInsufficientBuffer):
+		fail(409, "INSUFFICIENT_BUFFER", "Adjustment would push stock below reserved plus safety buffer")
+	case errors.Is(err, ErrIdempotencyConflict):
+		fail(409, "IDEMPOTENCY_CONFLICT", "This key was used with a different command")
+	case errors.Is(err, ErrInconsistent):
+		fail(503, "INVENTORY_INCONSISTENT", "Inventory state needs reconciliation")
+	case err != nil:
+		fail(503, "INVENTORY_UNAVAILABLE", "Storage unavailable; retry only with the same idempotency key")
+	default:
+		_ = httpjson.Encode(w, adjustment)
+	}
+}

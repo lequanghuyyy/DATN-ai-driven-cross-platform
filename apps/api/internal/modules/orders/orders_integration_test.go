@@ -1,0 +1,485 @@
+//go:build integration
+
+package orders
+
+import (
+	"context"
+	"errors"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/inventory"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/reservations"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/seed"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/testdb"
+)
+
+// The four demo variants share one product and one price, so a line total is
+// quantity x 990000 minor units. VND has no practical minor unit, so prices are whole
+// dong carried in an integer column.
+const (
+	sku41  = "SHOE-001-BLK-41"
+	sku42  = "SHOE-001-BLK-42"
+	skuW41 = "SHOE-001-WHT-41"
+	skuW42 = "SHOE-001-WHT-42"
+	v41    = "20000000-0000-4000-8000-000000000001"
+	v42    = "20000000-0000-4000-8000-000000000002"
+	vW41   = "20000000-0000-4000-8000-000000000003"
+	vW42   = "20000000-0000-4000-8000-000000000004"
+	unit   = 990000
+)
+
+type balance struct {
+	onHand, reserved, safety, version, ats int64
+}
+
+func fixture(t *testing.T) (*testdb.Database, *Service) {
+	t.Helper()
+	d := testdb.New(t)
+	if err := seed.Apply(context.Background(), d.Pool, "test"); err != nil {
+		t.Fatal(err)
+	}
+	return d, NewService(d.Pool)
+}
+
+func mustExec(t *testing.T, d *testdb.Database, sql string, args ...any) {
+	t.Helper()
+	if _, err := d.Pool.Exec(context.Background(), sql, args...); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func read(t *testing.T, d *testdb.Database, variantID string) balance {
+	t.Helper()
+	var b balance
+	err := d.Pool.QueryRow(context.Background(),
+		`SELECT on_hand::bigint,reserved::bigint,safety_buffer::bigint,version::bigint,
+		        (on_hand::bigint-reserved::bigint-safety_buffer::bigint) FROM inventory_balances WHERE variant_id=$1::uuid`,
+		variantID).Scan(&b.onHand, &b.reserved, &b.safety, &b.version, &b.ats)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
+func assertBalance(t *testing.T, d *testdb.Database, variantID string, want balance) {
+	t.Helper()
+	got := read(t, d, variantID)
+	if got != want {
+		t.Fatalf("variant %s: got %+v want %+v", variantID, got, want)
+	}
+}
+
+// countCommands counts committed inventory_commands rows for one operation.
+func countCommands(t *testing.T, d *testdb.Database, operation string) int {
+	t.Helper()
+	var n int
+	if err := d.Pool.QueryRow(context.Background(),
+		`SELECT count(*) FROM inventory_commands WHERE operation=$1`, operation).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+// cart is defined in model_test.go, which this package shares under the integration
+// build tag.
+
+func TestOrderCreationSellsEveryLineInOneTransaction(t *testing.T) {
+	d, s := fixture(t)
+	order, err := s.Create(context.Background(), "order-two-lines",
+		cart("ORD-001", Line{SKU: sku42, Quantity: 2}, Line{SKU: skuW41, Quantity: 1}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Two numbers that are easy to confuse and are deliberately not equal: the order carries
+	// 2 lines but sold 3 units. item_count counts units, so a POS screen showing "3 items"
+	// for 2+1 pairs is right, and a client that trusted line count would be wrong.
+	if order.ItemCount != 3 || len(order.Items) != 2 {
+		t.Fatalf("expected 3 units across 2 lines, got %+v", order)
+	}
+	if order.TotalMinor != 3*unit {
+		t.Fatalf("total %d, want %d", order.TotalMinor, 3*unit)
+	}
+	// on_hand drops exactly once per unit sold and reserved returns to zero: the hold
+	// was released into the sale inside the same transaction, never left dangling.
+	// version moves twice per line: once when the hold takes reserved, once when the
+	// sale converts it into a decrement of on_hand.
+	assertBalance(t, d, v42, balance{onHand: 8, version: 3, ats: 8})
+	assertBalance(t, d, vW41, balance{onHand: 6, version: 3, ats: 6})
+	var confirmed int
+	if err := d.Pool.QueryRow(context.Background(),
+		`SELECT count(*) FROM reservations WHERE order_id=$1::uuid AND status='CONFIRMED'`, order.ID).Scan(&confirmed); err != nil {
+		t.Fatal(err)
+	}
+	if confirmed != 2 {
+		t.Fatalf("expected 2 confirmed reservations, got %d", confirmed)
+	}
+	// Each line traces back to the reservation that moved the stock. That link is the
+	// whole audit story for a sale.
+	if order.Items[0].ReservationID == "" || order.Items[1].ReservationID == "" {
+		t.Fatal("order item lost its reservation link")
+	}
+	// The stored response must survive a replay byte-for-byte.
+	again, err := s.Create(context.Background(), "order-two-lines",
+		cart("ORD-001", Line{SKU: sku42, Quantity: 2}, Line{SKU: skuW41, Quantity: 1}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again.ID != order.ID {
+		t.Fatalf("replay produced a second order: %s vs %s", again.ID, order.ID)
+	}
+	assertBalance(t, d, v42, balance{onHand: 8, version: 3, ats: 8})
+	if countCommands(t, d, "order") != 1 {
+		t.Fatal("replay stored a second command")
+	}
+}
+
+func TestDuplicateSkuLinesAreMergedRatherThanSoldTwice(t *testing.T) {
+	d, s := fixture(t)
+	order, err := s.Create(context.Background(), "order-dupe",
+		cart("ORD-DUPE", Line{SKU: sku42, Quantity: 1}, Line{SKU: sku42, Quantity: 2}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(order.Items) != 1 || order.Items[0].Quantity != 3 {
+		t.Fatalf("duplicate SKU was not merged: %+v", order.Items)
+	}
+	assertBalance(t, d, v42, balance{onHand: 7, version: 3, ats: 7})
+}
+
+func TestOrderIsAllOrNothingWhenOneLineExceedsAvailable(t *testing.T) {
+	d, s := fixture(t)
+	// Line two asks for more than exists. Line one already passed the check and already
+	// incremented reserved, so only a single transaction can undo it.
+	_, err := s.Create(context.Background(), "order-too-big",
+		cart("ORD-BIG", Line{SKU: sku42, Quantity: 2}, Line{SKU: skuW42, Quantity: 99}))
+	if !errors.Is(err, reservations.ErrInsufficientStock) {
+		t.Fatalf("expected insufficient stock, got %v", err)
+	}
+	assertBalance(t, d, v42, balance{onHand: 10, version: 1, ats: 10})
+	assertBalance(t, d, vW42, balance{onHand: 3, version: 1, ats: 3})
+	var orders, items, holds int
+	if err := d.Pool.QueryRow(context.Background(),
+		`SELECT (SELECT count(*) FROM orders),(SELECT count(*) FROM order_items),(SELECT count(*) FROM reservations)`).Scan(&orders, &items, &holds); err != nil {
+		t.Fatal(err)
+	}
+	if orders != 0 || items != 0 || holds != 0 {
+		t.Fatalf("rollback left %d orders, %d items, %d holds", orders, items, holds)
+	}
+	// The claim rolled back with everything else, so the same key can be retried.
+	if countCommands(t, d, "order") != 0 {
+		t.Fatal("failed order left a committed command claim")
+	}
+}
+
+func TestOrderDeadlineCannotExpireInsideTheCreatingTransaction(t *testing.T) {
+	d, s := fixture(t)
+	// Pin every variant's clock far in the past so an ACTIVE hold is already past its
+	// deadline at insert time. Hold then Sell inside one transaction must still succeed:
+	// the point of inserting the hold AFTER the balance lock is that this cannot happen.
+	mustExec(t, d, `UPDATE products SET created_at=clock_timestamp()-INTERVAL '10 years'`)
+	order, err := s.Create(context.Background(), "order-clock",
+		cart("ORD-CLOCK", Line{SKU: sku42, Quantity: 1}))
+	if err != nil {
+		t.Fatalf("order failed against a skewed clock: %v", err)
+	}
+	if order.ItemCount != 1 {
+		t.Fatalf("expected 1 item, got %+v", order)
+	}
+	var expires int
+	if err := d.Pool.QueryRow(context.Background(),
+		`SELECT count(*) FROM reservations WHERE order_id=$1::uuid AND status='CONFIRMED' AND expires_at > clock_timestamp()`, order.ID).Scan(&expires); err != nil {
+		t.Fatal(err)
+	}
+	if expires != 1 {
+		t.Fatal("the hold did not get a deadline in the future")
+	}
+	assertBalance(t, d, v42, balance{onHand: 9, version: 3, ats: 9})
+}
+
+func TestOrderKeyReuseWithDifferentCartIsAnIdempotencyConflict(t *testing.T) {
+	d, s := fixture(t)
+	if _, err := s.Create(context.Background(), "shared-key", cart("ORD-A", Line{SKU: sku42, Quantity: 1})); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Create(context.Background(), "shared-key", cart("ORD-B", Line{SKU: sku42, Quantity: 1})); !errors.Is(err, ErrIdempotencyConflict) {
+		t.Fatalf("expected idempotency conflict, got %v", err)
+	}
+	if countCommands(t, d, "order") != 1 {
+		t.Fatal("conflicting replay created a second command")
+	}
+}
+
+func TestOrderWithUnknownSKUIsRejectedAndSellsNothing(t *testing.T) {
+	d, s := fixture(t)
+	_, err := s.Create(context.Background(), "order-unknown",
+		cart("ORD-U", Line{SKU: sku42, Quantity: 1}, Line{SKU: "SHOE-999-GRY-99", Quantity: 1}))
+	if !errors.Is(err, inventory.ErrNotFound) {
+		t.Fatalf("expected SKU not found, got %v", err)
+	}
+	assertBalance(t, d, v42, balance{onHand: 10, version: 1, ats: 10})
+}
+
+func TestMixedCurrencyLinesAreRejected(t *testing.T) {
+	d, s := fixture(t)
+	// A second product in a different currency. One order total cannot mix them, so the
+	// cart is refused before a single balance lock is taken.
+	//
+	// The ids sit far above anything the seed mints. A helper that collides with a seeded
+	// primary key aborts with "duplicate key value violates unique constraint" — which names
+	// a constraint, not the SKU that caused it, and reads like a schema bug.
+	mustExec(t, d, `INSERT INTO products (id,name,category,currency) VALUES
+	  ('10000000-0000-4000-8000-000000009009','Imported Bag','ACCESSORIES','USD')`)
+	mustExec(t, d, `INSERT INTO product_variants (id,product_id,sku,color,size,price_minor) VALUES
+	  ('20000000-0000-4000-8000-000000009009','10000000-0000-4000-8000-000000009009','BAG-IMPORT-TAN-01','TAN','01',4500000)`)
+	mustExec(t, d, `INSERT INTO inventory_balances (variant_id,on_hand) VALUES
+	  ('20000000-0000-4000-8000-000000009009',4)`)
+	if _, err := s.Create(context.Background(), "order-mixed",
+		cart("ORD-MIX", Line{SKU: sku42, Quantity: 1}, Line{SKU: "BAG-IMPORT-TAN-01", Quantity: 1})); !errors.Is(err, ErrValidation) {
+		t.Fatalf("expected mixed-currency rejection, got %v", err)
+	}
+	assertBalance(t, d, v42, balance{onHand: 10, version: 1, ats: 10})
+}
+
+// TestSep26ConcurrentOrdersForTheLastUnitProduceExactlyOneWinner is the deadlock test.
+// Two carts request the same two variants in OPPOSITE order, which is exactly the shape
+// that deadlocks a naive implementation. Lock ordering happens in Go, in TxEngine, so
+// one of them must simply wait. The naming puts it in the -run '^TestSep26' family that
+// CI repeats with the race detector.
+func TestSep26ConcurrentOrdersForTheLastUnitProduceExactlyOneWinner(t *testing.T) {
+	d, s := fixture(t)
+	// One unit of stock on each of two variants, so the whole cart is all-or-nothing.
+	//
+	// Scoped to the two variants by id rather than left bare: the seeded catalogue is 34
+	// variants wide, and a bare UPDATE would take every one of them down to a single unit.
+	// The race is unaffected either way, but the test should not be quietly reshaping the
+	// rest of the catalogue to prove it.
+	mustExec(t, d, `UPDATE inventory_balances SET on_hand=1,safety_buffer=0,version=1
+	  WHERE variant_id IN ($1::uuid,$2::uuid)`, v41, v42)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	type result struct {
+		order Order
+		err   error
+	}
+	results := make(chan result, 2)
+	// Both orders list the same two variants, but reversed. The keyset row lock must be
+	// taken in the same global order for both, so neither can hold what the other waits for.
+	carts := []CreateRequest{
+		cart("RACE-A", Line{SKU: sku41, Quantity: 1}, Line{SKU: sku42, Quantity: 1}),
+		cart("RACE-B", Line{SKU: sku42, Quantity: 1}, Line{SKU: sku41, Quantity: 1}),
+	}
+	start := make(chan struct{})
+	var wg sync.WaitGroup
+	for i := range carts {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			<-start
+			order, err := s.Create(ctx, "race-"+string(rune('A'+i)), carts[i])
+			results <- result{order, err}
+		}(i)
+	}
+	close(start)
+	wg.Wait()
+	close(results)
+
+	winners, losers := 0, 0
+	for r := range results {
+		switch {
+		case r.err == nil:
+			winners++
+		case errors.Is(r.err, reservations.ErrInsufficientStock):
+			losers++
+		default:
+			t.Fatalf("unexpected error, likely a deadlock: %v", r.err)
+		}
+	}
+	if winners != 1 || losers != 1 {
+		t.Fatalf("expected exactly one winner, got %d winners and %d losers", winners, losers)
+	}
+	// Both units sold. Each row went from on_hand 1 to 0: one Hold bumped version, the
+	// single winning order's Sell bumped it again. Nothing is left reserved.
+	assertBalance(t, d, v41, balance{version: 3})
+	assertBalance(t, d, v42, balance{version: 3})
+	var committed, reserved int
+	if err := d.Pool.QueryRow(context.Background(),
+		`SELECT (SELECT count(*) FROM orders),(SELECT COALESCE(sum(reserved),0)::int FROM inventory_balances)`).Scan(&committed, &reserved); err != nil {
+		t.Fatal(err)
+	}
+	if committed != 1 {
+		t.Fatalf("expected 1 committed order, got %d", committed)
+	}
+	if reserved != 0 {
+		t.Fatalf("reserved left at %d after the race", reserved)
+	}
+}
+
+func TestGetOrderReturnsStoredItemsAfterLaterSKUChanges(t *testing.T) {
+	d, s := fixture(t)
+	order, err := s.Create(context.Background(), "order-snapshot",
+		cart("ORD-SNAP", Line{SKU: sku42, Quantity: 2}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Renaming the product afterwards must not rewrite the sale history.
+	mustExec(t, d, `UPDATE products SET name='Renamed After The Sale'`)
+	got, err := s.Get(context.Background(), order.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Items) != 1 || got.Items[0].Name == "Renamed After The Sale" {
+		t.Fatalf("order item was rewritten by a later catalogue change: %+v", got.Items)
+	}
+	if got.Items[0].Name != "Running Shoe 001" {
+		t.Fatalf("unexpected snapshot name %q", got.Items[0].Name)
+	}
+	if got.TotalMinor != 2*unit {
+		t.Fatalf("total %d, want %d", got.TotalMinor, 2*unit)
+	}
+}
+
+func TestListOrdersWalksEveryRowWithoutDuplicateOrSkip(t *testing.T) {
+	_, s := fixture(t)
+	const total = 7
+	for i := range total {
+		if _, err := s.Create(context.Background(), "list-"+string(rune('a'+i)),
+			cart("LIST-"+string(rune('A'+i)), Line{SKU: sku42, Quantity: 1})); err != nil {
+			t.Fatal(err)
+		}
+	}
+	seen := map[string]bool{}
+	cursor := ""
+	pages := 0
+	for {
+		list, err := s.List(context.Background(), ListParams{Limit: 2, Cursor: cursor})
+		if err != nil {
+			t.Fatal(err)
+		}
+		pages++
+		if pages > total+2 {
+			t.Fatal("pagination did not terminate")
+		}
+		for _, o := range list.Orders {
+			if seen[o.ID] {
+				t.Fatalf("duplicate order %s across pages", o.ID)
+			}
+			seen[o.ID] = true
+		}
+		if list.NextCursor == "" {
+			break
+		}
+		cursor = list.NextCursor
+	}
+	if len(seen) != total {
+		t.Fatalf("walk saw %d orders, want %d", len(seen), total)
+	}
+	if pages < 4 {
+		t.Fatalf("limit=2 over %d rows produced %d pages; the walk is not paging", total, pages)
+	}
+}
+
+func TestListOrdersRejectsACursorItCannotDecode(t *testing.T) {
+	_, s := fixture(t)
+	// A cursor that fails to decode is a 400, never a silent reset to page one. A reset
+	// would make page 2 look like page 1 and hide rows without any visible error.
+	for _, bad := range []string{"not-base64!!", "  ", "YWJj", "MjAyMDAwMDAw"} {
+		if _, err := s.List(context.Background(), ListParams{Cursor: bad}); err == nil {
+			t.Fatalf("accepted forged cursor %q", bad)
+		}
+	}
+}
+
+func TestListOrdersFiltersByStatusAndChannel(t *testing.T) {
+	_, s := fixture(t)
+	if _, err := s.Create(context.Background(), "filter-1", cart("FILTER-1", Line{SKU: sku42, Quantity: 1})); err != nil {
+		t.Fatal(err)
+	}
+	byStatus, err := s.List(context.Background(), ListParams{Status: "placed"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(byStatus.Orders) != 1 {
+		t.Fatalf("status filter returned %d orders", len(byStatus.Orders))
+	}
+	byChannel, err := s.List(context.Background(), ListParams{Channel: "pos"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(byChannel.Orders) != 1 {
+		t.Fatalf("channel filter returned %d orders", len(byChannel.Orders))
+	}
+	missing, err := s.List(context.Background(), ListParams{Status: "shipped"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(missing.Orders) != 0 {
+		t.Fatalf("status filter leaked %d orders", len(missing.Orders))
+	}
+}
+
+func TestServiceRefusesWorkWhenStorageIsUnavailable(t *testing.T) {
+	// A nil pool must produce a clean typed error, never a panic on a nil dereference.
+	s := NewService(nil)
+	if _, err := s.Create(context.Background(), "k", cart("X", Line{SKU: sku42, Quantity: 1})); !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("expected ErrUnavailable, got %v", err)
+	}
+	if _, err := s.Get(context.Background(), "20000000-0000-4000-8000-000000000002"); !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("expected ErrUnavailable, got %v", err)
+	}
+	if _, err := s.List(context.Background(), ListParams{}); !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("expected ErrUnavailable, got %v", err)
+	}
+}
+
+func TestOrderDoesNotLeaveReservationsStrandedOnRollback(t *testing.T) {
+	d, s := fixture(t)
+	mustExec(t, d, `INSERT INTO orders (id,reference,channel_code,currency) VALUES
+	  ('30000000-0000-4000-8000-000000000001','EXISTING-1','pos','VND')`)
+	// A second order with the same reference violates the unique index. It must fail
+	// before any stock moves, and the pre-existing order must survive untouched.
+	_, err := s.Create(context.Background(), "order-dupe-ref",
+		cart("EXISTING-1", Line{SKU: sku42, Quantity: 1}))
+	var pgerr *pgconn.PgError
+	if !errors.As(err, &pgerr) || pgerr.Code != "23505" {
+		t.Fatalf("expected unique violation, got %v", err)
+	}
+	assertBalance(t, d, v42, balance{onHand: 10, version: 1, ats: 10})
+	var holds int
+	if err := d.Pool.QueryRow(context.Background(), `SELECT count(*) FROM reservations`).Scan(&holds); err != nil {
+		t.Fatal(err)
+	}
+	if holds != 0 {
+		t.Fatalf("%d reservations stranded by a failed order", holds)
+	}
+}
+
+// TestOrdersDoNotBlockEachOtherBeyondTheDocumentedLockWindow opens N concurrent orders
+// against N distinct variants. Nothing should serialize: each transaction touches one
+// balance row, so a correct implementation completes them all in roughly one round trip.
+func TestOrdersDoNotBlockEachOtherBeyondTheDocumentedLockWindow(t *testing.T) {
+	_, s := fixture(t)
+	const workers = 4
+	var wg sync.WaitGroup
+	errs := make(chan error, workers)
+	for i := range workers {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			_, err := s.Create(context.Background(), "parallel-"+string(rune('a'+i)),
+				cart("PAR-"+string(rune('A'+i)), Line{SKU: demoSKUs[i], Quantity: 1}))
+			errs <- err
+		}(i)
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		if err != nil {
+			t.Fatalf("parallel order failed: %v", err)
+		}
+	}
+}
+
+var demoSKUs = [4]string{sku41, sku42, skuW41, skuW42}
