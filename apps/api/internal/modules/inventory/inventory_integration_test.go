@@ -109,7 +109,7 @@ func TestDatabaseConstraints(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			_, err := d.Pool.Exec(ctx, c.query)
 			var pgerr *pgconn.PgError
-			if !errors.As(err, &pgerr) || pgerr.Code != c.code {
+			if !errors.As(err, &pgerr) || !acceptsSQLState(c.code, pgerr.Code) {
 				t.Fatalf("expected SQLSTATE %s, got %v", c.code, err)
 			}
 			got, err := NewRepository(d.Pool).Get(ctx, "SHOE-001-BLK-42")
@@ -118,6 +118,21 @@ func TestDatabaseConstraints(t *testing.T) {
 			}
 		})
 	}
+}
+
+// acceptsSQLState treats ON DELETE RESTRICT as equivalent to the generic foreign-key
+// violation. PostgreSQL 17 and older raise 23503 for RESTRICT; 18 raises 23001. The
+// invariant under test is "the delete is refused", not which class the server chose.
+func acceptsSQLState(want, got string) bool {
+	if got == want {
+		return true
+	}
+	const restrictViolation = "23001"
+	const foreignKeyViolation = "23503"
+	if want == foreignKeyViolation {
+		return got == restrictViolation
+	}
+	return false
 }
 
 func TestRenameSKUKeepsUUIDAndAttributes(t *testing.T) {
