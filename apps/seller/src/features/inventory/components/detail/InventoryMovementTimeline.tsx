@@ -1,17 +1,32 @@
-import { StatusBadge } from '../../../../components/common/StatusBadge';
 import { Button } from '../../../../components/ui/Button';
 import { Card } from '../../../../components/ui/Card';
-import type { InventoryMovement } from '../../inventory-detail.types';
+import { ErrorState, LoadingState } from '../../../../components/common/ScreenState';
+import type { InventoryAdjustmentLedgerEntry } from '../../../../api/inventory';
 
-export function InventoryMovementTimeline({ movements, sku }: { movements: InventoryMovement[]; sku: string }) {
+function formatTimestamp(value: string): string {
+  return new Intl.DateTimeFormat('vi-VN', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Singapore' }).format(new Date(value));
+}
+
+function deltaLabel(delta: number): string {
+  return `${delta > 0 ? '+' : ''}${delta}`;
+}
+
+export interface InventoryMovementTimelineProps {
+  entries: InventoryAdjustmentLedgerEntry[];
+  error: unknown;
+  loading: boolean;
+  onRetry: () => void;
+  sku: string;
+}
+
+export function InventoryMovementTimeline({ entries, error, loading, onRetry, sku }: InventoryMovementTimelineProps) {
   return (
     <Card className="overflow-hidden p-0">
-      <header className="flex flex-col justify-between gap-3 border-b border-outline-variant/50 p-5 sm:flex-row sm:items-center sm:p-6"><div><h2 className="font-display text-xl font-bold text-on-surface">Inventory movement timeline</h2><p className="mt-1 font-body text-body-sm text-graphite">Prototype event history, không phải audit ledger từ backend.</p></div><div className="flex gap-2"><Button variant="secondary" size="sm" disabled title="Chưa có movement filter API">Lọc loại</Button><Button variant="secondary" size="sm" disabled title="Chưa có ledger export API">Xuất ledger</Button></div></header>
-      {movements.length === 0 ? <p className="p-6 font-body text-body-sm text-graphite">SKU này chưa có movement fixture.</p> : <>
-        <div className="hidden overflow-x-auto md:block"><table className="w-full min-w-[760px] border-collapse text-left"><caption className="sr-only">Movement fixture của {sku}</caption><thead><tr className="h-10 bg-surface-container-low font-body text-caption font-semibold uppercase tracking-wider text-graphite"><th className="px-6">Event & reference</th><th className="px-4">Channel / operator</th><th className="px-4 text-right">Delta allocation</th><th className="px-4 text-center">Status</th><th className="px-6 text-right">Timestamp</th></tr></thead><tbody className="divide-y divide-surface-container">{movements.map((movement) => <tr key={movement.id} className="font-body text-body-sm hover:bg-surface-container-low/50"><td className="px-6 py-3"><div className="flex items-start gap-2.5"><span className="grid size-8 shrink-0 place-items-center rounded bg-surface-container-high text-on-surface"><span className="material-symbols-outlined text-base" aria-hidden="true">{movement.icon}</span></span><span><strong className="block text-on-surface">{movement.event}</strong><small className="text-caption text-graphite">{movement.reference}</small></span></div></td><td className="px-4 py-3 text-on-surface">{movement.actor}</td><td className="px-4 py-3 text-right"><strong className="block text-on-surface">{movement.primaryDelta}</strong><small className="text-caption text-graphite">{movement.secondaryDelta}</small></td><td className="px-4 py-3 text-center"><StatusBadge tone={movement.tone}>{movement.status}</StatusBadge></td><td className="whitespace-nowrap px-6 py-3 text-right text-caption text-graphite">{movement.timestamp}</td></tr>)}</tbody></table></div>
-        <div className="grid gap-3 p-4 md:hidden">{movements.map((movement) => <article key={movement.id} className="grid gap-3 rounded-card bg-surface-container-low p-4"><div className="flex items-start justify-between gap-3"><div><strong className="font-body text-body-sm text-on-surface">{movement.event}</strong><p className="mt-0.5 font-body text-caption text-graphite">{movement.reference}</p></div><StatusBadge tone={movement.tone}>{movement.status}</StatusBadge></div><div className="grid grid-cols-2 gap-3 font-body text-caption"><span><span className="block text-graphite">Actor</span><strong className="mt-1 block text-on-surface">{movement.actor}</strong></span><span className="text-right"><span className="block text-graphite">Delta</span><strong className="mt-1 block text-on-surface">{movement.primaryDelta}</strong></span></div><time className="font-body text-caption text-graphite">{movement.timestamp}</time></article>)}</div>
-        <footer className="border-t border-outline-variant/50 bg-surface-container-low/50 px-5 py-4 font-body text-caption text-graphite">Hiển thị {movements.length} prototype mutations cho {sku}. Complete audit API chưa tồn tại.</footer>
-      </>}
+      <header className="flex flex-col justify-between gap-3 border-b border-outline-variant/50 p-5 sm:flex-row sm:items-center sm:p-6"><div><h2 className="font-display text-xl font-bold text-on-surface">Nhật ký thay đổi tồn kho</h2><p className="mt-1 font-body text-body-sm text-graphite">Adjustment history đọc từ backend, newest first.</p></div><Button variant="secondary" size="sm" onClick={onRetry} loading={loading}>Làm mới</Button></header>
+      {loading ? <div className="p-5"><LoadingState label="Đang tải nhật ký từ Go API…" /></div> : null}
+      {!loading && error ? <div className="p-5"><ErrorState error={error} retry={onRetry} /></div> : null}
+      {!loading && !error && entries.length === 0 ? <p className="p-6 font-body text-body-sm text-graphite">SKU này chưa có biến động tồn kho.</p> : null}
+      {!loading && !error && entries.length > 0 ? <><div className="hidden overflow-x-auto md:block"><table className="w-full min-w-[860px] border-collapse text-left"><caption className="sr-only">Nhật ký thay đổi tồn kho của {sku}</caption><thead><tr className="h-10 bg-surface-container-low font-body text-caption font-semibold uppercase tracking-wider text-graphite"><th className="px-6">Thời gian</th><th className="px-4">Loại</th><th className="px-4 text-right">Thay đổi</th><th className="px-4 text-right">Trước → Sau</th><th className="px-4 text-right">ATS sau</th><th className="px-6">Lý do</th></tr></thead><tbody className="divide-y divide-surface-container">{entries.map((entry) => <tr className="font-body text-body-sm hover:bg-surface-container-low/50" key={entry.id}><td className="whitespace-nowrap px-6 py-4 text-caption text-graphite">{formatTimestamp(entry.created_at)}</td><td className="px-4 py-4 font-semibold text-on-surface">{entry.event}</td><td className={`px-4 py-4 text-right font-mono font-bold ${entry.delta < 0 ? 'text-error' : 'text-badge-progress-text'}`}>{deltaLabel(entry.delta)}</td><td className="px-4 py-4 text-right font-mono text-on-surface">{entry.on_hand_before} → {entry.on_hand_after}</td><td className="px-4 py-4 text-right font-mono text-on-surface">{entry.available_to_sell}</td><td className="max-w-xs px-6 py-4 text-on-surface">{entry.reason}</td></tr>)}</tbody></table></div><div className="grid gap-3 p-4 md:hidden">{entries.map((entry) => <article className="grid gap-3 rounded-card bg-surface-container-low p-4" key={entry.id}><div className="flex items-start justify-between gap-3"><div><strong className="font-body text-body-sm text-on-surface">{entry.event}</strong><p className="mt-0.5 font-body text-caption text-graphite">{formatTimestamp(entry.created_at)}</p></div><strong className={`font-mono text-body-sm ${entry.delta < 0 ? 'text-error' : 'text-badge-progress-text'}`}>{deltaLabel(entry.delta)}</strong></div><dl className="grid grid-cols-2 gap-3 font-body text-caption"><div><dt className="text-graphite">On hand</dt><dd className="mt-1 font-mono font-semibold text-on-surface">{entry.on_hand_before} → {entry.on_hand_after}</dd></div><div className="text-right"><dt className="text-graphite">ATS sau</dt><dd className="mt-1 font-mono font-semibold text-on-surface">{entry.available_to_sell}</dd></div></dl><p className="font-body text-body-sm text-on-surface-variant">{entry.reason}</p></article>)}</div><footer className="border-t border-outline-variant/50 bg-surface-container-low/50 px-5 py-4 font-body text-caption text-graphite">Hiển thị {entries.length} adjustment từ server · actor/order reference chưa có trong backend.</footer></> : null}
     </Card>
   );
 }

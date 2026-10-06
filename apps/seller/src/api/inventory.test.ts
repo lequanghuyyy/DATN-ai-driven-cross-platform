@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApiRequestError } from '../core/api-error';
-import { getInventoryBySku } from './inventory';
+import { adjustInventory, getInventoryAdjustmentLedger, getInventoryBySku } from './inventory';
 
 const snapshot = {
   variant_id: '20000000-0000-4000-8000-000000000002',
@@ -41,5 +41,35 @@ describe('inventory OpenAPI client', () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response('upstream failure', { status: 502, headers: { 'Content-Type': 'text/plain' } })));
 
     await expect(getInventoryBySku('SHOE-001-BLK-42')).rejects.toThrow('HTTP 502');
+  });
+
+  it('reads the server-owned adjustment ledger', async () => {
+    const ledger = { items: [{ id: 1, variant_id: snapshot.variant_id, sku: snapshot.sku, event: 'adjustment', delta: 2, on_hand_before: 10, on_hand_after: 12, reserved: 2, safety_buffer: 1, available_to_sell: 9, reason: 'Stocktake', created_at: '2026-10-06T08:00:00Z' }] };
+    const fetchMock = vi.fn<(request: Request, init?: RequestInit) => Promise<Response>>(async () => new Response(JSON.stringify(ledger), { headers: { 'Content-Type': 'application/json' } }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(getInventoryAdjustmentLedger(snapshot.sku)).resolves.toEqual(ledger.items);
+    const request = fetchMock.mock.calls[0]?.[0];
+    expect(request).toBeInstanceOf(Request);
+    if (!request) throw new Error('Expected the ledger request.');
+    expect(request.url).toBe('http://localhost:3000/api/v1/inventory/SHOE-001-BLK-42/ledger?limit=100');
+  });
+
+  it('posts an adjustment with the required idempotency key', async () => {
+    const fetchMock = vi.fn<(request: Request, init?: RequestInit) => Promise<Response>>(async () => new Response(JSON.stringify(snapshot), { headers: { 'Content-Type': 'application/json' } }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(adjustInventory({ sku: snapshot.sku, delta: -2, reason: 'Damaged' }, 'adjust-test-1')).resolves.toEqual(snapshot);
+    const request = fetchMock.mock.calls[0]?.[0];
+    if (!(request instanceof Request)) throw new Error('Expected the adjustment request.');
+    expect(request.method).toBe('POST');
+    expect(request.headers.get('Idempotency-Key')).toBe('adjust-test-1');
+    await expect(request.json()).resolves.toEqual({ sku: snapshot.sku, delta: -2, reason: 'Damaged' });
+  });
+
+  it('preserves a structured forbidden response for permission UI', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ error: { code: 'FORBIDDEN', message: 'No permission', request_id: 'req-forbidden' } }), { status: 403, headers: { 'Content-Type': 'application/json' } })));
+
+    await expect(adjustInventory({ sku: snapshot.sku, delta: 1, reason: 'Stocktake' }, 'adjust-forbidden')).rejects.toMatchObject({ code: 'FORBIDDEN', requestId: 'req-forbidden' } satisfies Partial<ApiRequestError>);
   });
 });

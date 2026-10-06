@@ -8,6 +8,20 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+type InventoryAdjustment struct {
+	ID              int64              `json:"id"`
+	VariantID       pgtype.UUID        `json:"variant_id"`
+	RequestKey      string             `json:"request_key"`
+	Delta           int32              `json:"delta"`
+	OnHandBefore    int64              `json:"on_hand_before"`
+	OnHandAfter     int64              `json:"on_hand_after"`
+	Reserved        int64              `json:"reserved"`
+	SafetyBuffer    int64              `json:"safety_buffer"`
+	AvailableToSell int64              `json:"available_to_sell"`
+	Reason          string             `json:"reason"`
+	CreatedAt       pgtype.Timestamptz `json:"created_at"`
+}
+
 type InventoryBalance struct {
 	VariantID    pgtype.UUID        `json:"variant_id"`
 	OnHand       int64              `json:"on_hand"`

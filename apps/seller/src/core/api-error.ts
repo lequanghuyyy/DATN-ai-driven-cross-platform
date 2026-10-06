@@ -41,6 +41,8 @@ export function presentApiError(error: unknown): ErrorPresentation {
     return { title: 'Không thể tải dữ liệu', detail: 'Không thể kết nối API. Hãy kiểm tra kết nối rồi thử lại.' };
   }
   const presentations: Record<string, Omit<ErrorPresentation, 'requestId'>> = {
+    UNAUTHORIZED: { title: 'Cần đăng nhập', detail: 'Phiên làm việc đã hết hạn hoặc chưa được xác thực.' },
+    FORBIDDEN: { title: 'Không có quyền điều chỉnh tồn kho', detail: 'Tài khoản hiện tại chỉ được xem balance và lịch sử tồn kho.' },
     VALIDATION_ERROR: { title: 'Dữ liệu chưa hợp lệ', detail: 'Kiểm tra lại các trường đã nhập rồi thử lại.' },
     INVALID_SKU: { title: 'SKU chưa hợp lệ', detail: 'Dùng canonical SKU gồm chữ hoa, số, chấm, gạch nối hoặc gạch dưới.' },
     SKU_NOT_FOUND: { title: 'Không tìm thấy SKU', detail: 'SKU không tồn tại. Kiểm tra lại mã rồi thử lại.' },

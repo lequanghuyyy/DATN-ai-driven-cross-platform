@@ -4,6 +4,7 @@ import { ApiRequestError, parseApiError } from '../core/api-error';
 import { pageOf, type Page } from './list';
 
 export type InventorySnapshot = components['schemas']['InventorySnapshot'];
+export type InventoryAdjustmentLedgerEntry = components['schemas']['InventoryAdjustmentLedgerEntry'];
 // The list rows are inlined in the contract rather than named, so the type is derived from
 // the container. Naming it here would be a copy that can drift from the generated spec
 // without anything failing until a row field changed shape at runtime.
@@ -40,6 +41,24 @@ export async function getInventoryBySku(sku: string, signal?: AbortSignal): Prom
 
   if (!data) throw new Error('Phản hồi tồn kho không đúng định dạng.');
   return data;
+}
+
+export async function getInventoryAdjustmentLedger(sku: string, signal?: AbortSignal): Promise<InventoryAdjustmentLedgerEntry[]> {
+  const client = createApiClient();
+  const { data, error, response } = await client.GET('/api/v1/inventory/{sku}/ledger', {
+    params: { path: { sku }, query: { limit: 100 } },
+    signal,
+    cache: 'no-store',
+  });
+
+  if (!response.ok) {
+    if (error && typeof error === 'object') {
+      throw new ApiRequestError(parseApiError(error));
+    }
+    return responseError(response);
+  }
+  if (!data) throw new Error('Phản hồi nhật ký tồn kho không đúng định dạng.');
+  return data.items;
 }
 
 export interface InventoryQuery {

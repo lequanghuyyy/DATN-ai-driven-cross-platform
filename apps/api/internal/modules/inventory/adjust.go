@@ -50,8 +50,9 @@ type Adjustment struct {
 }
 
 type adjustOutcome struct {
-	adjustment Adjustment
-	replay     bool
+	adjustment   Adjustment
+	onHandBefore int64
+	replay       bool
 }
 
 // AdjustService owns the transaction for POST /api/v1/inventory/adjust.
@@ -129,6 +130,19 @@ func (s *AdjustService) Adjust(ctx context.Context, key string, input AdjustRequ
 		if err != nil {
 			return Adjustment{}, err
 		}
+		if _, err := q.InsertInventoryAdjustment(ctx, dbgen.InsertInventoryAdjustmentParams{
+			VariantID:       result.adjustment.VariantID,
+			RequestKey:      key,
+			Delta:           input.Delta,
+			OnHandBefore:    result.onHandBefore,
+			OnHandAfter:     result.adjustment.OnHand,
+			Reserved:        result.adjustment.Reserved,
+			SafetyBuffer:    result.adjustment.SafetyBuffer,
+			AvailableToSell: result.adjustment.AvailableToSell,
+			Reason:          input.Reason,
+		}); err != nil {
+			return Adjustment{}, err
+		}
 		body, err := json.Marshal(result.adjustment)
 		if err != nil {
 			return Adjustment{}, err
@@ -180,5 +194,5 @@ func apply(ctx context.Context, q *dbgen.Queries, input AdjustRequest) (adjustOu
 	return adjustOutcome{adjustment: Adjustment{
 		VariantID: variant.VariantID, SKU: input.SKU, Balance: b,
 		AvailableToSell: ats, Version: int64(row.Version),
-	}}, nil
+	}, onHandBefore: row.OnHand - int64(input.Delta)}, nil
 }

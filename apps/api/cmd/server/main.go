@@ -59,6 +59,7 @@ func run(logger *slog.Logger) error {
 	defer pool.Close()
 	deps := transport.Dependencies{Inventory: inventory.NewRepository(pool)}
 	deps.InventoryList = inventory.NewRepository(pool)
+	deps.InventoryLedger = inventory.NewRepository(pool)
 	deps.Products = products.NewRepository(pool)
 	// Wired OUTSIDE the production gate below, and deliberately so. The reservation audit
 	// surface is a read: it exposes no more than GET /api/v1/inventory already does, and it is

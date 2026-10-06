@@ -56,10 +56,11 @@ func fail(w http.ResponseWriter, r *http.Request, code int, key, message string)
 // stays because the property is worth having a test for regardless — router_wiring_test.go
 // asserts that a supplied module answers and an absent one does not register.
 type Dependencies struct {
-	Inventory     inventory.Reader
-	InventoryList inventory.Lister
-	Adjust        inventory.Adjuster
-	Reservations  reservations.Commands
+	Inventory       inventory.Reader
+	InventoryList   inventory.Lister
+	InventoryLedger inventory.LedgerReader
+	Adjust          inventory.Adjuster
+	Reservations    reservations.Commands
 	// ReservationReads is a SEPARATE field from Reservations on purpose. In a real
 	// deployment the write routes are withheld at APP_ENV=production because nothing
 	// authenticates the caller, and an audit surface that disappeared with them would be
@@ -86,6 +87,9 @@ func New(h health.Handler, origins []string, logger *slog.Logger, dependency *De
 	}
 	if deps.Inventory != nil {
 		r.Get("/api/v1/inventory/{sku}", inventory.Handler{Reader: deps.Inventory, Timeout: h.Timeout}.Read)
+	}
+	if deps.InventoryLedger != nil {
+		r.Get("/api/v1/inventory/{sku}/ledger", inventory.LedgerHandler{Reader: deps.InventoryLedger, Timeout: h.Timeout}.List)
 	}
 	// Registered before the {sku} wildcard would ever matter: chi matches static
 	// segments ahead of parameters, but keeping list above read states the intent.

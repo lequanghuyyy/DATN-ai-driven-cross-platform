@@ -67,6 +67,13 @@ func TestAdjustReceiptRaisesAvailableToSell(t *testing.T) {
 		t.Fatalf("adjustment lost its identity: %+v", got)
 	}
 	assertBalance(t, d, balance{onHand: 15, version: 2, ats: 15})
+	ledger, err := NewRepository(d.Pool).Ledger(context.Background(), sku42, 50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ledger.Items) != 1 || ledger.Items[0].Delta != 5 || ledger.Items[0].OnHandBefore != 10 || ledger.Items[0].OnHandAfter != 15 || ledger.Items[0].Reason != "stocktake" {
+		t.Fatalf("unexpected adjustment ledger: %+v", ledger.Items)
+	}
 }
 
 func TestAdjustReplayWithTheSameKeyDoesNotApplyTwice(t *testing.T) {

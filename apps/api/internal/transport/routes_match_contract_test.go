@@ -236,6 +236,7 @@ func allModules() *Dependencies {
 	return &Dependencies{
 		Inventory:        inventory.NewRepository(nil),
 		InventoryList:    inventory.NewRepository(nil),
+		InventoryLedger:  inventory.NewRepository(nil),
 		Adjust:           inventory.NewAdjustService(nil),
 		Reservations:     reservationService,
 		ReservationReads: reservationService,

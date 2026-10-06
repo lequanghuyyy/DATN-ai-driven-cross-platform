@@ -14,6 +14,8 @@ describe('API error contract', () => {
 
   it.each([
     ['VALIDATION_ERROR', 'Dữ liệu chưa hợp lệ'],
+    ['FORBIDDEN', 'Không có quyền điều chỉnh tồn kho'],
+    ['UNAUTHORIZED', 'Cần đăng nhập'],
     ['SKU_NOT_FOUND', 'Không tìm thấy SKU'],
     ['ORDER_NOT_FOUND', 'Không tìm thấy đơn hàng'],
     ['INSUFFICIENT_STOCK', 'Không đủ tồn kho'],

@@ -225,6 +225,80 @@
         }
       }
     },
+    "/api/v1/inventory/{sku}/ledger": {
+      "get": {
+        "operationId": "listInventoryAdjustmentLedger",
+        "summary": "Read manual inventory adjustments for one SKU",
+        "description": "Adjustment history is written atomically with POST /api/v1/inventory/adjust. Older reservation/order movements are not synthesized into this endpoint until a full movement ledger exists.",
+        "parameters": [
+          {
+            "name": "sku",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Z0-9][A-Z0-9._-]{0,63}$",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "example": "SHOE-001-BLK-42"
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 50
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Adjustment history, newest first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InventoryAdjustmentLedger"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "INVALID_SKU or VALIDATION_ERROR",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "SKU_NOT_FOUND",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "INVENTORY_UNAVAILABLE or INVENTORY_INCONSISTENT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/inventory/adjust": {
       "post": {
         "operationId": "adjustInventory",
@@ -314,6 +388,26 @@
           },
           "409": {
             "description": "INSUFFICIENT_BUFFER or IDEMPOTENCY_CONFLICT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHORIZED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN",
             "content": {
               "application/json": {
                 "schema": {
@@ -1901,6 +1995,95 @@
             "type": "integer",
             "format": "int64",
             "minimum": 1
+          }
+        }
+      },
+      "InventoryAdjustmentLedger": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/InventoryAdjustmentLedgerEntry"
+            }
+          }
+        }
+      },
+      "InventoryAdjustmentLedgerEntry": {
+        "type": "object",
+        "required": [
+          "id",
+          "variant_id",
+          "sku",
+          "event",
+          "delta",
+          "on_hand_before",
+          "on_hand_after",
+          "reserved",
+          "safety_buffer",
+          "available_to_sell",
+          "reason",
+          "created_at"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          },
+          "variant_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sku": {
+            "type": "string"
+          },
+          "event": {
+            "type": "string",
+            "enum": [
+              "adjustment"
+            ]
+          },
+          "delta": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "on_hand_before": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "on_hand_after": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "reserved": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "safety_buffer": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "available_to_sell": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
           }
         }
       },

@@ -111,6 +111,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/inventory/{sku}/ledger": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read manual inventory adjustments for one SKU
+         * @description Adjustment history is written atomically with POST /api/v1/inventory/adjust. Older reservation/order movements are not synthesized into this endpoint until a full movement ledger exists.
+         */
+        get: operations["listInventoryAdjustmentLedger"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/inventory/adjust": {
         parameters: {
             query?: never;
@@ -457,6 +477,33 @@ export interface components {
             available_to_sell: number;
             /** Format: int64 */
             version: number;
+        };
+        InventoryAdjustmentLedger: {
+            items: components["schemas"]["InventoryAdjustmentLedgerEntry"][];
+        };
+        InventoryAdjustmentLedgerEntry: {
+            /** Format: int64 */
+            id: number;
+            /** Format: uuid */
+            variant_id: string;
+            sku: string;
+            /** @enum {string} */
+            event: "adjustment";
+            /** Format: int64 */
+            delta: number;
+            /** Format: int64 */
+            on_hand_before: number;
+            /** Format: int64 */
+            on_hand_after: number;
+            /** Format: int64 */
+            reserved: number;
+            /** Format: int64 */
+            safety_buffer: number;
+            /** Format: int64 */
+            available_to_sell: number;
+            reason: string;
+            /** Format: date-time */
+            created_at: string;
         };
         ProductTotals: {
             /** Format: int64 */
@@ -919,6 +966,58 @@ export interface operations {
             };
         };
     };
+    listInventoryAdjustmentLedger: {
+        parameters: {
+            query?: {
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                /** @example SHOE-001-BLK-42 */
+                sku: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Adjustment history, newest first */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InventoryAdjustmentLedger"];
+                };
+            };
+            /** @description INVALID_SKU or VALIDATION_ERROR */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description SKU_NOT_FOUND */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description INVENTORY_UNAVAILABLE or INVENTORY_INCONSISTENT */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
     adjustInventory: {
         parameters: {
             query?: never;
@@ -954,6 +1053,24 @@ export interface operations {
             };
             /** @description VALIDATION_ERROR */
             400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description UNAUTHORIZED */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description FORBIDDEN */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
