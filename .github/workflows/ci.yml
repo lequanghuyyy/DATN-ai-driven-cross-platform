@@ -119,6 +119,9 @@ jobs:
           docker compose up --build -d --wait --wait-timeout 180
           docker compose run --rm dbtools seed
           docker compose run --rm dbtools seed
+          export SMOKE_AUTH_EMAIL="ci-smoke-admin@example.test"
+          export SMOKE_AUTH_PASSWORD="$(node -e "process.stdout.write(require('node:crypto').randomBytes(24).toString('hex'))")"
+          docker compose run --rm -e AUTH_PASSWORD="$SMOKE_AUTH_PASSWORD" dbtools create-user "$SMOKE_AUTH_EMAIL" ADMIN
           node scripts/smoke-inventory.mjs | tee evidence/inventory-smoke.txt
           SMOKE_BASE_URL=http://127.0.0.1:5173 node scripts/smoke-inventory.mjs | tee evidence/inventory-proxy-smoke.txt
           node scripts/smoke.mjs | tee evidence/compose-smoke.txt
