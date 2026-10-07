@@ -18,6 +18,7 @@ describe('API error contract', () => {
     ['UNAUTHORIZED', 'Cần đăng nhập'],
     ['UNAUTHENTICATED', 'Cần đăng nhập'],
     ['SESSION_EXPIRED', 'Phiên đã hết hạn'],
+    ['AUTH_UNAVAILABLE', 'Dịch vụ xác thực tạm thời không khả dụng'],
     ['CSRF_INVALID', 'Yêu cầu bảo mật bị từ chối'],
     ['SKU_NOT_FOUND', 'Không tìm thấy SKU'],
     ['ORDER_NOT_FOUND', 'Không tìm thấy đơn hàng'],
