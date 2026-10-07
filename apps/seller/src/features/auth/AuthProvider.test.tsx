@@ -24,9 +24,19 @@ import { AuthProvider, useAuth } from './AuthProvider';
 
 const user = { id: '10000000-0000-4000-8000-000000000001', email: 'admin@example.test', role: 'ADMIN' as const };
 
+function apiError(code: string) {
+  return new ApiRequestError({ code, message: 'server message', request_id: 'req-auth' });
+}
+
 function Probe() {
   const auth = useAuth();
-  return <div><span>{auth.status}</span><span>{auth.user?.role}</span><button onClick={() => void auth.login('admin@example.test', 'password')}>login</button><button onClick={() => void auth.logout()}>logout</button></div>;
+  return <div>
+    <span>{auth.status}</span>
+    <span>{auth.user?.role}</span>
+    <button onClick={() => void auth.login('admin@example.test', 'password')}>login</button>
+    <button onClick={() => void auth.logout()}>logout</button>
+    <button onClick={auth.retry}>retry</button>
+  </div>;
 }
 
 afterEach(() => {
@@ -55,8 +65,51 @@ it('keeps protected content loading until the server validates the session', asy
   expect(screen.getByText('ADMIN')).toBeInTheDocument();
 });
 
+it.each([
+  ['AUTH_UNAVAILABLE', apiError('AUTH_UNAVAILABLE')],
+  ['network error', new Error('offline')],
+])('keeps the persisted native token after transient restore failure: %s', async (_name, failure) => {
+  mocks.native.value = true;
+  mocks.loadToken.mockResolvedValue('persisted-native-token');
+  mocks.restoreSession.mockRejectedValue(failure);
+
+  render(<AuthProvider><Probe /></AuthProvider>);
+
+  await waitFor(() => expect(screen.getByText('error')).toBeInTheDocument());
+  expect(mocks.removeToken).not.toHaveBeenCalled();
+});
+
+it.each(['UNAUTHENTICATED', 'SESSION_EXPIRED'])('removes the persisted native token after confirmed invalid credential: %s', async code => {
+  mocks.native.value = true;
+  mocks.loadToken.mockResolvedValue('persisted-native-token');
+  mocks.restoreSession.mockRejectedValue(apiError(code));
+
+  render(<AuthProvider><Probe /></AuthProvider>);
+
+  await waitFor(() => expect(screen.getByText('anonymous')).toBeInTheDocument());
+  expect(mocks.removeToken).toHaveBeenCalledTimes(1);
+});
+
+it('reloads the persisted native token on retry after a transient restore failure', async () => {
+  mocks.native.value = true;
+  mocks.loadToken.mockResolvedValue('persisted-native-token');
+  mocks.restoreSession
+    .mockRejectedValueOnce(apiError('AUTH_UNAVAILABLE'))
+    .mockResolvedValueOnce({ user });
+
+  render(<AuthProvider><Probe /></AuthProvider>);
+  await waitFor(() => expect(screen.getByText('error')).toBeInTheDocument());
+
+  fireEvent.click(screen.getByRole('button', { name: 'retry' }));
+
+  await waitFor(() => expect(screen.getByText('authenticated')).toBeInTheDocument());
+  expect(mocks.loadToken).toHaveBeenCalledTimes(2);
+  expect(mocks.restoreSession).toHaveBeenCalledTimes(2);
+  expect(mocks.removeToken).not.toHaveBeenCalled();
+});
+
 it('supports login and server-revoked logout without persisting a web token', async () => {
-  mocks.restoreSession.mockRejectedValue(new ApiRequestError({ code: 'UNAUTHENTICATED', message: 'required', request_id: 'req' }));
+  mocks.restoreSession.mockRejectedValue(apiError('UNAUTHENTICATED'));
   mocks.login.mockResolvedValue({ user, csrf_token: 'csrf' });
   mocks.revokeSession.mockResolvedValue(undefined);
   render(<AuthProvider><Probe /></AuthProvider>);
@@ -67,4 +120,19 @@ it('supports login and server-revoked logout without persisting a web token', as
   fireEvent.click(screen.getByRole('button', { name: 'logout' }));
   await waitFor(() => expect(screen.getByText('anonymous')).toBeInTheDocument());
   expect(mocks.revokeSession).toHaveBeenCalledTimes(1);
+});
+
+it('does not clear local credentials or create an unhandled rejection when server logout fails', async () => {
+  mocks.native.value = true;
+  mocks.loadToken.mockResolvedValue('persisted-native-token');
+  mocks.restoreSession.mockResolvedValue({ user });
+  mocks.revokeSession.mockRejectedValue(apiError('AUTH_UNAVAILABLE'));
+
+  render(<AuthProvider><Probe /></AuthProvider>);
+  await waitFor(() => expect(screen.getByText('authenticated')).toBeInTheDocument());
+
+  fireEvent.click(screen.getByRole('button', { name: 'logout' }));
+
+  await waitFor(() => expect(screen.getByText('error')).toBeInTheDocument());
+  expect(mocks.removeToken).not.toHaveBeenCalled();
 });
