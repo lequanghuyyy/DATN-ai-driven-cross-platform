@@ -14,6 +14,7 @@ import (
 
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/config"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/health"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/auth"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/inventory"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/orders"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/products"
@@ -61,24 +62,14 @@ func run(logger *slog.Logger) error {
 	deps.InventoryList = inventory.NewRepository(pool)
 	deps.InventoryLedger = inventory.NewRepository(pool)
 	deps.Products = products.NewRepository(pool)
-	// Wired OUTSIDE the production gate below, and deliberately so. The reservation audit
-	// surface is a read: it exposes no more than GET /api/v1/inventory already does, and it is
-	// the only way to answer "which hold is stuck" once the write routes are withheld. Gating
-	// it behind the same check would remove the ledger precisely when an operator most needs
-	// to read it.
-	deps.ReservationReads = reservations.NewService(pool)
-	// Write routes remain development/test-only until authentication is implemented.
-	// Order creation and stock adjustments are wider than a single hold — they move
-	// on_hand with no reservation to trace back to — so they share the same gate.
-	if cfg.Env != "production" {
-		deps.Reservations = reservations.NewService(pool)
-		deps.Adjust = inventory.NewAdjustService(pool)
-		deps.Orders = orders.NewService(pool)
-		// The catalogue lifecycle writer sits in the same gate. It moves no stock, but
-		// archiving a product removes it from LookupReservableVariant and there is no
-		// authentication here to say who may do that.
-		deps.ProductWrites = products.NewService(pool)
-	}
+	reservationService := reservations.NewService(pool)
+	deps.ReservationReads = reservationService
+	deps.Reservations = reservationService
+	deps.Adjust = inventory.NewAdjustService(pool)
+	deps.Orders = orders.NewService(pool)
+	deps.ProductWrites = products.NewService(pool)
+	authService := auth.NewService(pool, cfg.AuthSessionTTL)
+	deps.Auth = authService
 	// Passed as a pointer, deliberately. It makes "no modules at all" a single explicit nil
 	// rather than something a caller has to express by omitting a variadic argument.
 	//
@@ -86,7 +77,7 @@ func run(logger *slog.Logger) error {
 	// wired and has no storage answers 503 with a typed code, which is correct. They came
 	// from a replay-ledger CHECK constraint that a deployed database was narrower than its
 	// migration file promised; see db/migrations/00007.
-	// The sweeper runs in EVERY environment, unlike the write routes above. Releasing an
+	// The sweeper runs in EVERY environment. Releasing an
 	// expired hold is not a privileged mutation: it only restores stock that a hold was
 	// never entitled to keep, and leaving it off in production is exactly how the leak
 	// this fixes would survive into the environment that matters. It needs its own context
@@ -126,8 +117,7 @@ func run(logger *slog.Logger) error {
 	// older than the retention window — and inventory_commands is on the write path of every
 	// mutation in this API. A table that grows without bound eventually stops accepting
 	// writes, which would take the whole API down; that is a worse failure than the disk
-	// pressure it prevents, and it is not something a deployment without auth can afford to
-	// defer. Retention defaults to 30 days, well past any realistic client retry.
+	// pressure it prevents. Retention defaults to 30 days, well past any realistic client retry.
 	pruneDone := make(chan struct{})
 	if cfg.PruneInterval > 0 && cfg.ReplayRetention > 0 {
 		pruner := reservations.NewPruner(pool, cfg.ReplayRetention, cfg.PruneBatch)
@@ -156,7 +146,8 @@ func run(logger *slog.Logger) error {
 		probe.Sweeper = sweepHealth
 		probe.MaxSweepIdle = maxSweepIdle
 	}
-	server := &http.Server{Addr: cfg.HTTPAddr, Handler: transport.New(probe, cfg.AllowedOrigins, logger, &deps), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 15 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 1 << 20}
+	routerConfig := transport.RouterConfig{WebOrigins: cfg.WebOrigins, WebViewOrigins: cfg.WebViewOrigins, SecureCookies: cfg.Env == "production"}
+	server := &http.Server{Addr: cfg.HTTPAddr, Handler: transport.NewWithConfig(probe, routerConfig, logger, &deps), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 15 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 1 << 20}
 	listener, err := net.Listen("tcp", cfg.HTTPAddr)
 	if err != nil {
 		return errors.New("cannot listen: check HTTP_ADDR and port availability")

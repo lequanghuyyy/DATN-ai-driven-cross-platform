@@ -1,9 +1,13 @@
 package transport
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/health"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/auth"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/inventory"
 	"io"
 	"log/slog"
 	"net/http"
@@ -12,6 +16,16 @@ import (
 	"testing"
 	"time"
 )
+
+type secretErrorManager struct{ secret string }
+
+func (secretErrorManager) Login(context.Context, string, string, auth.ClientType) (auth.LoginResult, error) {
+	return auth.LoginResult{}, auth.ErrInvalidCredentials
+}
+func (m secretErrorManager) Authenticate(context.Context, string) (auth.Principal, error) {
+	return auth.Principal{}, errors.New("storage failure involving " + m.secret)
+}
+func (secretErrorManager) Revoke(context.Context, string) error { return nil }
 
 type pingOK struct{}
 
@@ -60,6 +74,12 @@ func TestCORS(t *testing.T) {
 			if tc.code == 200 && w.Header().Get("Access-Control-Allow-Origin") != tc.origin {
 				t.Fatal("missing exact origin")
 			}
+			if tc.origin == "http://localhost:5173" && tc.code == 200 && w.Header().Get("Access-Control-Allow-Credentials") != "true" {
+				t.Fatal("allowed web origin is missing credential support")
+			}
+			if tc.origin == "capacitor://localhost" && w.Header().Get("Access-Control-Allow-Credentials") != "" {
+				t.Fatal("bearer-only WebView origin was granted cookie credentials")
+			}
 		})
 	}
 	r := httptest.NewRequest("OPTIONS", "/health/ready", nil)
@@ -70,6 +90,9 @@ func TestCORS(t *testing.T) {
 	if w.Code != 204 {
 		t.Fatal(w.Code)
 	}
+	if !strings.Contains(w.Header().Get("Access-Control-Allow-Headers"), "X-CSRF-Token") {
+		t.Fatal("CSRF header is missing from preflight")
+	}
 }
 func TestRecoveryDoesNotLeak(t *testing.T) {
 	h := observe(slog.New(slog.NewJSONHandler(io.Discard, nil)))(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { panic("DB_PASSWORD=secret") }))
@@ -77,6 +100,24 @@ func TestRecoveryDoesNotLeak(t *testing.T) {
 	h.ServeHTTP(w, httptest.NewRequest("GET", "/", nil))
 	if w.Code != 500 || strings.Contains(w.Body.String(), "secret") {
 		t.Fatalf("unsafe error: %s", w.Body.String())
+	}
+}
+
+func TestAuthenticationCredentialsNeverReachLogsOrErrors(t *testing.T) {
+	secret := "opaque-session-token-that-must-not-leak"
+	var logs bytes.Buffer
+	router := NewWithConfig(
+		health.Handler{DB: pingOK{}, Timeout: time.Second, Version: "test"},
+		RouterConfig{WebViewOrigins: []string{"capacitor://localhost"}},
+		slog.New(slog.NewJSONHandler(&logs, nil)),
+		&Dependencies{Auth: secretErrorManager{secret: secret}, Inventory: inventory.NewRepository(nil)},
+	)
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/inventory/SHOE-001-BLK-42", nil)
+	req.Header.Set("Authorization", "Bearer "+secret)
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+	if rec.Code != 401 || strings.Contains(rec.Body.String(), secret) || strings.Contains(logs.String(), secret) || strings.Contains(logs.String(), "Authorization") {
+		t.Fatalf("credential leaked: body=%s logs=%s", rec.Body.String(), logs.String())
 	}
 }
 func TestSystemDoesNotClaimUnimplementedFeatures(t *testing.T) {

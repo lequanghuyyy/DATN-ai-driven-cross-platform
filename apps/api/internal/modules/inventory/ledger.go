@@ -19,7 +19,8 @@ const (
 )
 
 // AdjustmentLedgerEntry is the server-owned history of manual stock movements.
-// Actor and order reference are intentionally absent until authentication/order linkage exists.
+// Actor attribution remains absent from the historical adjustment schema; authorization is
+// enforced before this reader or its writer runs.
 type AdjustmentLedgerEntry struct {
 	ID              int64     `json:"id"`
 	VariantID       string    `json:"variant_id"`

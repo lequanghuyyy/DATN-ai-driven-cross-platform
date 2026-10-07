@@ -32,6 +32,14 @@ afterEach(() => {
 });
 
 describe('InventoryDetailPage', () => {
+  it('hides the ADMIN-only adjustment action from STAFF', async () => {
+    mockLoaded();
+    render(<InventoryDetailPage sku="SHOE-001-BLK-42" mode="default" canAdjust={false} />);
+    await waitFor(() => expect(screen.getByText('Go API snapshot · v7')).toBeInTheDocument());
+    expect(screen.queryByRole('button', { name: 'Điều chỉnh tồn' })).toBeNull();
+    expect(adjustInventory).not.toHaveBeenCalled();
+  });
+
   it('renders the backend balance and an empty server ledger', async () => {
     mockLoaded();
     render(<InventoryDetailPage sku="SHOE-001-BLK-42" mode="default" />);
@@ -121,7 +129,7 @@ describe('InventoryDetailPage', () => {
     fireEvent.change(screen.getByLabelText('Số lượng'), { target: { value: '1' } });
     fireEvent.change(screen.getByLabelText('Lý do'), { target: { value: 'Stocktake' } });
     fireEvent.click(screen.getByRole('button', { name: 'Xác nhận điều chỉnh' }));
-    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Không có quyền điều chỉnh tồn kho'));
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Không có quyền thực hiện'));
   });
 
   it('renders API loading and SKU not-found states', async () => {

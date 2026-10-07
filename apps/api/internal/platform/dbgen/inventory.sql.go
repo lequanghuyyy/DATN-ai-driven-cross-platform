@@ -64,28 +64,30 @@ func (q *Queries) GetInventory(ctx context.Context, sku string) (GetInventoryRow
 const insertInventoryAdjustment = `-- name: InsertInventoryAdjustment :one
 INSERT INTO inventory_adjustments(
     variant_id, request_key, delta, on_hand_before, on_hand_after,
-    reserved, safety_buffer, available_to_sell, reason
+    reserved, safety_buffer, available_to_sell, reason, actor_user_id
 )
 VALUES (
     $1::text::uuid, $2::text,
     $3::integer, $4::bigint, $5::bigint,
     $6::bigint, $7::bigint,
-    $8::bigint, $9::text
+    $8::bigint, $9::text,
+    $10::uuid
 )
 RETURNING id, variant_id::text, delta::bigint, on_hand_before, on_hand_after,
           reserved, safety_buffer, available_to_sell, reason, created_at
 `
 
 type InsertInventoryAdjustmentParams struct {
-	VariantID       string `json:"variant_id"`
-	RequestKey      string `json:"request_key"`
-	Delta           int32  `json:"delta"`
-	OnHandBefore    int64  `json:"on_hand_before"`
-	OnHandAfter     int64  `json:"on_hand_after"`
-	Reserved        int64  `json:"reserved"`
-	SafetyBuffer    int64  `json:"safety_buffer"`
-	AvailableToSell int64  `json:"available_to_sell"`
-	Reason          string `json:"reason"`
+	VariantID       string      `json:"variant_id"`
+	RequestKey      string      `json:"request_key"`
+	Delta           int32       `json:"delta"`
+	OnHandBefore    int64       `json:"on_hand_before"`
+	OnHandAfter     int64       `json:"on_hand_after"`
+	Reserved        int64       `json:"reserved"`
+	SafetyBuffer    int64       `json:"safety_buffer"`
+	AvailableToSell int64       `json:"available_to_sell"`
+	Reason          string      `json:"reason"`
+	ActorUserID     pgtype.UUID `json:"actor_user_id"`
 }
 
 type InsertInventoryAdjustmentRow struct {
@@ -112,6 +114,7 @@ func (q *Queries) InsertInventoryAdjustment(ctx context.Context, arg InsertInven
 		arg.SafetyBuffer,
 		arg.AvailableToSell,
 		arg.Reason,
+		arg.ActorUserID,
 	)
 	var i InsertInventoryAdjustmentRow
 	err := row.Scan(

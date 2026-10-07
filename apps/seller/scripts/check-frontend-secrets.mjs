@@ -9,6 +9,7 @@ const files = execFileSync('git', ['ls-files', '--cached', '--others', '--exclud
   .filter(Boolean)
   .filter(file => !file.includes('/node_modules/') && !file.includes('\\node_modules\\') && !file.startsWith('apps/seller/dist/'));
 const forbidden = /\bVITE_[A-Z0-9_]*(?:PASSWORD|SECRET|PRIVATE_KEY|API_KEY|TOKEN)\b|\b(?:VITE_OPENAI|VITE_NIXTLA|VITE_AWS_SECRET|VITE_DATABASE_URL)\b/i;
+const unsafeSessionStorage = /\b(?:localStorage|sessionStorage)\s*\.\s*(?:setItem|getItem)\s*\([^\n)]*(?:auth|bearer|session|token)/i;
 const findings = [];
 
 for (const file of files) {
@@ -16,7 +17,7 @@ for (const file of files) {
   const absolutePath = resolve(root, file);
   if (!existsSync(absolutePath)) continue;
   const content = readFileSync(absolutePath, 'utf8');
-  if (forbidden.test(content)) findings.push(file);
+  if (forbidden.test(content) || (!/\.test\.[cm]?[jt]sx?$/.test(file) && unsafeSessionStorage.test(content))) findings.push(file);
 }
 
 if (findings.length > 0) {

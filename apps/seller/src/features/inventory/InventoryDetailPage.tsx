@@ -17,7 +17,7 @@ import { InventoryVelocityCard } from './components/detail/InventoryVelocityCard
 import { useInventoryDetailSnapshot } from './hooks/useInventoryDetailSnapshot';
 import { useInventoryAdjustmentLedger } from './hooks/useInventoryAdjustmentLedger';
 
-export function InventoryDetailPage({ mode, sku }: { mode: DemoMode; sku: string }) {
+export function InventoryDetailPage({ mode, sku, canAdjust = true }: { mode: DemoMode; sku: string; canAdjust?: boolean }) {
   const loadDetail = useCallback((currentMode: DemoMode) => getInventoryDetailFixture(sku, currentMode), [sku]);
   const { value: detail, error, loading, refresh } = useMockData(loadDetail, mode);
   const live = useInventoryDetailSnapshot(sku);
@@ -60,7 +60,7 @@ export function InventoryDetailPage({ mode, sku }: { mode: DemoMode; sku: string
 
   return (
     <section className="mx-auto flex w-full max-w-[1200px] flex-col gap-6 py-8">
-      <InventoryDetailHeader detail={detail} onAdjust={() => { setAdjustmentError(null); setAdjustmentOpen(true); }} adjustmentDisabled={adjustmentSubmitting || live.state !== 'success'} />
+      <InventoryDetailHeader detail={detail} onAdjust={() => { setAdjustmentError(null); setAdjustmentOpen(true); }} adjustmentDisabled={adjustmentSubmitting || live.state !== 'success'} canAdjust={canAdjust} />
       <MockDataNotice detail="Balance và adjustment ledger bên dưới đến từ Go API. Product metadata, velocity, channel, warehouse và procurement vẫn là fixture vì backend chưa có các endpoint tương ứng." className="mb-0" />
       <InventoryAnchorMetrics stock={stock} source="api" version={live.snapshot.version} apiState={live.state} onRetry={live.refresh} />
       <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-12">
@@ -70,7 +70,7 @@ export function InventoryDetailPage({ mode, sku }: { mode: DemoMode; sku: string
         </div>
         <div className="lg:col-span-4"><InventoryDetailRail detail={detail} /></div>
       </div>
-      <InventoryAdjustmentModal open={adjustmentOpen} sku={sku} submitting={adjustmentSubmitting} error={adjustmentError} onClose={() => setAdjustmentOpen(false)} onSubmit={(value) => void submitAdjustment(value)} />
+      {canAdjust ? <InventoryAdjustmentModal open={adjustmentOpen} sku={sku} submitting={adjustmentSubmitting} error={adjustmentError} onClose={() => setAdjustmentOpen(false)} onSubmit={(value) => void submitAdjustment(value)} /> : null}
     </section>
   );
 }

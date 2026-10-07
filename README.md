@@ -19,6 +19,14 @@ docker compose run --rm dbtools seed
 node scripts/smoke.mjs
 ```
 
+Tạo tài khoản quản trị đầu tiên bằng password đọc từ stdin, không đặt password trong command line hay migration:
+
+```powershell
+$plain = [Net.NetworkCredential]::new('', (Read-Host 'Admin password' -AsSecureString)).Password
+$plain | docker compose run --rm -T dbtools create-user admin@example.test ADMIN
+Remove-Variable plain
+```
+
 Repo đã clone: `git pull --ff-only` trước khi chạy các lệnh còn lại. Script setup sinh mật khẩu ngẫu nhiên trong `.env`, không ghi đè cấu hình cũ. Job Compose `migrate` chạy riêng; thành công rồi API mới khởi động, API không tự sửa schema. Seed gọi chủ động, chạy lặp không đặt lại lượng tồn đã thay đổi.
 
 Web: **http://localhost:5173**. API: **http://localhost:8080**. Dashboard kiểm kết nối thật; các màn Seller skeleton của Huy đang có dữ liệu mẫu được gắn nhãn mock, không coi là đã nối API tồn kho/đơn/sàn/AI. Thử API thật:
@@ -80,9 +88,10 @@ Reserve tăng `reserved`, giữ nguyên `on_hand`; confirm giảm cả hai và t
 | POS bán hàng thật | Có. `POSPage` đọc giá và `available_to_sell` từ `GET /api/v1/inventory`, giới hạn giỏ theo số đó, và gửi `POST /api/v1/orders` với `Idempotency-Key` **sinh từ chính giỏ hàng** — bấm lại sau khi mạng đứt là phát lại đơn cũ, không bán hai lần. Ở chế độ fixture nút xác nhận bị khoá vì không có endpoint để gửi |
 | Đăng ký sandbox | Hồ sơ chuẩn bị; vẫn theo Issue #2, chưa có bằng chứng quyền đã được cấp |
 | Background expiry worker, nhiều SKU, sổ biến động, đơn/POS | Đã có ở các dòng trên |
-| Login/role, marketplace adapter, outbox/SSE/AI | Chưa triển khai |
+| Login/session và ADMIN/STAFF RBAC | Có; opaque server-side session, web HttpOnly cookie + CSRF, native bearer trong Keychain/Keystore |
+| Marketplace adapter, outbox/SSE/AI | Chưa triển khai |
 
-`inventory_ready=false` vẫn đúng: chưa nghiệm thu toàn bộ Core. `inventory_read_available` và `inventory_write_available` chỉ mô tả route được bật. Write routes bị tắt ở APP_ENV=production cho đến khi có auth. Health chỉ kiểm kết nối DB, không chứng minh toàn bộ bất biến hoặc đồng bộ đa kênh.
+`inventory_ready=false` vẫn đúng: chưa nghiệm thu toàn bộ Core. `inventory_read_available` và `inventory_write_available` chỉ mô tả module được wire. Write routes được wire ở mọi môi trường và được bảo vệ bằng authentication, CSRF và RBAC tại server. Health chỉ kiểm kết nối DB, không chứng minh toàn bộ bất biến hoặc đồng bộ đa kênh.
 
 ### Hai nguồn dữ liệu trên cùng một màn hình
 
@@ -129,18 +138,19 @@ khách sau.
 ## API đang có
 
 - `GET /health/live`, `GET /health/ready`.
+- `POST /api/v1/auth/login`, `POST /api/v1/auth/mobile/login`, `GET /api/v1/auth/session`, `POST /api/v1/auth/logout`.
 - `GET /api/v1/system`, `GET /api/v1/openapi.json`.
 - `GET /api/v1/inventory/{sku}`, `GET /api/v1/inventory` (danh sách, keyset theo `(sku, id)`).
-- `POST /api/v1/inventory/reserve`, `sell`, `release`, `cancel`, `expire` (development/test, bắt buộc Idempotency-Key).
-- `POST /api/v1/inventory/adjust` (development/test; phát issue không bao giờ đẩy `on_hand` xuống dưới `reserved + safety_buffer`).
+- `POST /api/v1/inventory/reserve`, `sell`, `release`, `cancel`, `expire` (ADMIN/STAFF, bắt buộc Idempotency-Key).
+- `POST /api/v1/inventory/adjust` (ADMIN; phát issue không bao giờ đẩy `on_hand` xuống dưới `reserved + safety_buffer`).
 - `GET /api/v1/products`, `GET /api/v1/products/{productId}`.
-- `PATCH /api/v1/products/{productId}` (ghi là development/test; đổi `status` và `is_active` trong một câu lệnh, có `Idempotency-Key` và lịch sử `product_status_audit`).
+- `PATCH /api/v1/products/{productId}` (ADMIN; đổi `status` và `is_active` trong một câu lệnh, có `Idempotency-Key` và lịch sử `product_status_audit`).
 - `GET /api/v1/reservations`, `GET /api/v1/reservations/{reservationId}`.
-- `POST /api/v1/orders`, `GET /api/v1/orders`, `GET /api/v1/orders/{orderId}`, `PATCH /api/v1/orders/{orderId}` (ghi là development/test).
+- `POST /api/v1/orders`, `GET /api/v1/orders`, `GET /api/v1/orders/{orderId}`, `PATCH /api/v1/orders/{orderId}` (ADMIN/STAFF).
 
-Hai route đọc sổ giữ chỗ được bật **ngoài** cổng write: ở `APP_ENV=production` mọi write route bị tắt, và một bề mặt audit biến mất đúng lúc nó cần nhất — hàng đang bị giữ, không có gì bán được nó, và cách duy nhất xem hold nào kẹt là `psql`.
+Mọi business route đều yêu cầu session hợp lệ. Server trả 401 khi chưa đăng nhập/hết hạn/revoked, 403 khi role không đủ, và không dựa vào việc React có ẩn nút hay không.
 
-Cùng lý do đó, route đọc catalogue tách khỏi route ghi (`Products` và `ProductWrites` là hai field của `transport.Dependencies`). Ở `APP_ENV=production` người dùng vẫn xem được danh mục mà không sửa được nó, và `/api/v1/system` báo việc đó bằng `catalog_available` / `catalog_write_available`. Route không bật trả **405**, không phải 404: `GET` trên cùng path đã được đăng ký, nên 404 sẽ chẩn đoán sai — nó nói "đường dẫn không tồn tại" thay vì "phương thức này không được phép".
+Route đọc catalogue vẫn tách khỏi writer (`Products` và `ProductWrites`), nhưng runtime wire cả hai ở production. Quyền `ADMIN` trên writer được middleware kiểm tra trước khi handler chạy.
 
 OpenAPI runtime mô tả đúng các route đang phục vụ; `test(api): assert the runtime contract and the router describe the same routes` soát hai chiều giữa router và hợp đồng. `inventory_ready=false` cho tới khi Core được nghiệm thu đầy đủ.
 
@@ -258,6 +268,6 @@ Có E2E_BASE_URL thì Playwright dùng server đó, không mở Vite chồng lê
 
 ## Mobile và an toàn
 
-Capacitor dùng React bundle, không `server.url` dev server. `VITE_API_URL` phải là HTTPS backend thiết bị truy cập được; đổi địa chỉ cần build rồi sync. Native project của Huy được giữ nguyên, không coi có cấu hình là đã test native.
+Capacitor dùng React bundle, không `server.url` dev server. `VITE_API_URL` phải là HTTPS backend thiết bị truy cập được; đổi địa chỉ cần build rồi sync. Session native là opaque bearer lưu bằng Android Keystore/iOS Keychain, không dùng localStorage/Preferences plaintext. Khi restart, app đọc secure storage rồi gọi `GET /auth/session`; token không tự chứng minh user còn active hoặc session chưa revoked.
 
-Các cổng Compose chỉ bind loopback. **Chưa có auth/HTTPS production; không đưa dữ liệu bán hàng thật vào đây.** CORS không phải phân quyền. Không commit `.env`, khóa sàn/model, chứng chỉ ký hoặc dữ liệu cá nhân. CI chỉ đọc, không tự push/merge các tính năng tiếp theo. Không suy khả năng chịu tải hoặc giảm oversell đa kênh từ các test nguyên tử một SKU.
+Các cổng Compose chỉ bind loopback. Production vẫn phải terminate HTTPS và cấu hình `WEB_ORIGINS`/`WEBVIEW_ORIGINS` chính xác; CORS không thay thế authentication. Không commit `.env`, password, session token, khóa sàn/model, chứng chỉ ký hoặc dữ liệu cá nhân. Xem [ADR auth](docs/adr/0002-opaque-sessions-rbac.md).

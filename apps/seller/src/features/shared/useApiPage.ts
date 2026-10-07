@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Page } from '../../api/list';
 import type { DemoMode } from '../../mocks/mock-api';
+import { ApiRequestError } from '../../core/api-error';
 
 export type DataSource = 'api' | 'fixture';
 
@@ -93,6 +94,7 @@ export function useApiPage<TApi, TFixture = TApi>(loader: ApiPageLoader<TApi>, l
       // null, not the previous rows: this is what makes the fixture visible below.
       setRows(null);
       setError(reason);
+      if (reason instanceof ApiRequestError && ['UNAUTHENTICATED', 'SESSION_EXPIRED', 'FORBIDDEN'].includes(reason.code)) return;
       void fixtureRef.current(mode).then((fallback) => {
         if (controller.signal.aborted) return;
         setRows(fallback);

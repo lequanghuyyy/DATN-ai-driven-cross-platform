@@ -1,4 +1,4 @@
-export type RouteName = 'dashboard' | 'products' | 'product-detail' | 'inventory' | 'inventory-detail' | 'orders' | 'order-detail' | 'pos' | 'channels' | 'channel-detail' | 'sync' | 'reports' | 'ai' | 'ai-detail' | 'settings' | 'not-found';
+export type RouteName = 'login' | 'dashboard' | 'products' | 'product-detail' | 'inventory' | 'inventory-detail' | 'orders' | 'order-detail' | 'pos' | 'channels' | 'channel-detail' | 'sync' | 'reports' | 'ai' | 'ai-detail' | 'settings' | 'not-found';
 
 export interface Route {
   name: RouteName;
@@ -9,6 +9,7 @@ export function parseRoute(pathname: string): Route {
   const parts = pathname.split('/').filter(Boolean);
   if (parts.length === 0) return { name: 'dashboard' };
   const [section, id] = parts;
+  if (parts.length === 1 && section === 'login') return { name: 'login' };
   if (parts.length === 1 && section === 'products') return { name: 'products' };
   if (parts.length === 2 && section === 'products' && id) return { name: 'product-detail', id };
   if (parts.length === 1 && section === 'inventory') return { name: 'inventory' };
@@ -28,6 +29,7 @@ export function parseRoute(pathname: string): Route {
 
 export function href(route: Route): string {
   if (route.name === 'dashboard') return '/';
+  if (route.name === 'login') return '/login';
   if (route.name === 'products') return '/products';
   if (route.name === 'product-detail' && route.id) return `/products/${route.id}`;
   if (route.name === 'inventory') return '/inventory';
@@ -47,5 +49,10 @@ export function href(route: Route): string {
 
 export function navigate(to: string): void {
   window.history.pushState({}, '', to);
+  window.dispatchEvent(new PopStateEvent('popstate'));
+}
+
+export function replaceNavigate(to: string): void {
+  window.history.replaceState({}, '', to);
   window.dispatchEvent(new PopStateEvent('popstate'));
 }

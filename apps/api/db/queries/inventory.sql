@@ -22,13 +22,14 @@ WHERE sku = $1;
 -- name: InsertInventoryAdjustment :one
 INSERT INTO inventory_adjustments(
     variant_id, request_key, delta, on_hand_before, on_hand_after,
-    reserved, safety_buffer, available_to_sell, reason
+    reserved, safety_buffer, available_to_sell, reason, actor_user_id
 )
 VALUES (
     sqlc.arg(variant_id)::text::uuid, sqlc.arg(request_key)::text,
     sqlc.arg(delta)::integer, sqlc.arg(on_hand_before)::bigint, sqlc.arg(on_hand_after)::bigint,
     sqlc.arg(reserved)::bigint, sqlc.arg(safety_buffer)::bigint,
-    sqlc.arg(available_to_sell)::bigint, sqlc.arg(reason)::text
+    sqlc.arg(available_to_sell)::bigint, sqlc.arg(reason)::text,
+    sqlc.narg(actor_user_id)::uuid
 )
 RETURNING id, variant_id::text, delta::bigint, on_hand_before, on_hand_after,
           reserved, safety_buffer, available_to_sell, reason, created_at;

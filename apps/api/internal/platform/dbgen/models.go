@@ -8,6 +8,16 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+type AuthSession struct {
+	ID         pgtype.UUID        `json:"id"`
+	UserID     pgtype.UUID        `json:"user_id"`
+	TokenHash  []byte             `json:"token_hash"`
+	ClientType string             `json:"client_type"`
+	CreatedAt  pgtype.Timestamptz `json:"created_at"`
+	ExpiresAt  pgtype.Timestamptz `json:"expires_at"`
+	RevokedAt  pgtype.Timestamptz `json:"revoked_at"`
+}
+
 type InventoryAdjustment struct {
 	ID              int64              `json:"id"`
 	VariantID       pgtype.UUID        `json:"variant_id"`
@@ -20,6 +30,7 @@ type InventoryAdjustment struct {
 	AvailableToSell int64              `json:"available_to_sell"`
 	Reason          string             `json:"reason"`
 	CreatedAt       pgtype.Timestamptz `json:"created_at"`
+	ActorUserID     pgtype.UUID        `json:"actor_user_id"`
 }
 
 type InventoryBalance struct {
@@ -128,4 +139,14 @@ type Reservation struct {
 	ExpiresAt   pgtype.Timestamptz `json:"expires_at"`
 	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
 	ConfirmedAt pgtype.Timestamptz `json:"confirmed_at"`
+}
+
+type User struct {
+	ID           pgtype.UUID        `json:"id"`
+	Email        string             `json:"email"`
+	PasswordHash string             `json:"password_hash"`
+	Role         string             `json:"role"`
+	IsActive     bool               `json:"is_active"`
+	CreatedAt    pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt    pgtype.Timestamptz `json:"updated_at"`
 }

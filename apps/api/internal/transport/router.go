@@ -13,6 +13,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/health"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/auth"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/inventory"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/orders"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/products"
@@ -61,12 +62,8 @@ type Dependencies struct {
 	InventoryLedger inventory.LedgerReader
 	Adjust          inventory.Adjuster
 	Reservations    reservations.Commands
-	// ReservationReads is a SEPARATE field from Reservations on purpose. In a real
-	// deployment the write routes are withheld at APP_ENV=production because nothing
-	// authenticates the caller, and an audit surface that disappeared with them would be
-	// useless exactly when it matters most: the stock is held, nothing can sell it, and the
-	// only way to see which hold is stuck would be psql. Reading the ledger takes nothing
-	// away that the writes did not already require.
+	// ReservationReads remains separate from commands so read and write capabilities can be
+	// wired independently. Authentication and role policy are enforced by route middleware.
 	ReservationReads reservations.Reader
 	Products         products.Reader
 	// ProductWrites is a SEPARATE field for the same reason ReservationReads is: a catalogue
@@ -74,35 +71,65 @@ type Dependencies struct {
 	// one field would make "the shop can look but not restock the shelf" inexpressible.
 	ProductWrites products.Writer
 	Orders        orders.Commands
+	Auth          auth.Manager
 }
 
+type RouterConfig struct {
+	WebOrigins     []string
+	WebViewOrigins []string
+	SecureCookies  bool
+}
+
+// New preserves the compact constructor used by module tests. Runtime startup uses
+// NewWithConfig so browser and WebView origins remain distinct.
 func New(h health.Handler, origins []string, logger *slog.Logger, dependency *Dependencies) http.Handler {
+	var cfg RouterConfig
+	for _, origin := range origins {
+		if origin == "capacitor://localhost" || origin == "https://localhost" {
+			cfg.WebViewOrigins = append(cfg.WebViewOrigins, origin)
+		} else {
+			cfg.WebOrigins = append(cfg.WebOrigins, origin)
+		}
+	}
+	return NewWithConfig(h, cfg, logger, dependency)
+}
+
+func NewWithConfig(h health.Handler, cfg RouterConfig, logger *slog.Logger, dependency *Dependencies) http.Handler {
 	r := chi.NewRouter()
 	r.Use(observe(logger))
-	r.Use(cors(origins))
+	r.Use(cors(cfg.WebOrigins, cfg.WebViewOrigins))
 	r.Use(middleware.StripSlashes)
 	var deps Dependencies
 	if dependency != nil {
 		deps = *dependency
 	}
+	security := auth.HTTPConfig{Manager: deps.Auth, Timeout: h.Timeout, SecureCookie: cfg.SecureCookies, WebOrigins: cfg.WebOrigins, WebviewOrigins: cfg.WebViewOrigins}
+	staffOrAdmin := security.RequireRoles(auth.RoleAdmin, auth.RoleStaff)
+	adminOnly := security.RequireRoles(auth.RoleAdmin)
+	if deps.Auth != nil {
+		r.Post("/api/v1/auth/login", security.WebLogin)
+		r.Post("/api/v1/auth/mobile/login", security.MobileLogin)
+		r.With(security.Authenticate).Get("/api/v1/auth/session", security.Session)
+		r.With(security.Authenticate, security.CSRF).Post("/api/v1/auth/logout", security.Logout)
+	}
 	if deps.Inventory != nil {
-		r.Get("/api/v1/inventory/{sku}", inventory.Handler{Reader: deps.Inventory, Timeout: h.Timeout}.Read)
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/inventory/{sku}", inventory.Handler{Reader: deps.Inventory, Timeout: h.Timeout}.Read)
 	}
 	if deps.InventoryLedger != nil {
-		r.Get("/api/v1/inventory/{sku}/ledger", inventory.LedgerHandler{Reader: deps.InventoryLedger, Timeout: h.Timeout}.List)
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/inventory/{sku}/ledger", inventory.LedgerHandler{Reader: deps.InventoryLedger, Timeout: h.Timeout}.List)
 	}
 	// Registered before the {sku} wildcard would ever matter: chi matches static
 	// segments ahead of parameters, but keeping list above read states the intent.
 	if deps.InventoryList != nil {
-		r.Get("/api/v1/inventory", inventory.ListHandler{Lister: deps.InventoryList, Timeout: h.Timeout}.List)
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/inventory", inventory.ListHandler{Lister: deps.InventoryList, Timeout: h.Timeout}.List)
 	}
 	if deps.Reservations != nil {
 		handler := reservations.Handler{Service: deps.Reservations, Timeout: h.Timeout}
-		r.Post("/api/v1/inventory/reserve", handler.Reserve)
-		r.Post("/api/v1/inventory/sell", handler.Confirm)
-		r.Post("/api/v1/inventory/release", handler.Release)
-		r.Post("/api/v1/inventory/cancel", handler.Cancel)
-		r.Post("/api/v1/inventory/expire", handler.Expire)
+		r.With(security.Authenticate, staffOrAdmin, security.CSRF).Post("/api/v1/inventory/reserve", handler.Reserve)
+		r.With(security.Authenticate, staffOrAdmin, security.CSRF).Post("/api/v1/inventory/sell", handler.Confirm)
+		r.With(security.Authenticate, staffOrAdmin, security.CSRF).Post("/api/v1/inventory/release", handler.Release)
+		r.With(security.Authenticate, staffOrAdmin, security.CSRF).Post("/api/v1/inventory/cancel", handler.Cancel)
+		r.With(security.Authenticate, staffOrAdmin, security.CSRF).Post("/api/v1/inventory/expire", handler.Expire)
 	}
 	// The audit routes live OUTSIDE the write block above, gated only on their own reader.
 	// They sit at /api/v1/reservations rather than /api/v1/inventory/reservations on purpose:
@@ -111,38 +138,28 @@ func New(h health.Handler, origins []string, logger *slog.Logger, dependency *De
 	// routes differ only by a parameter that means a different thing in each.
 	if deps.ReservationReads != nil {
 		reader := reservations.ReadHandler{Reader: deps.ReservationReads, Timeout: h.Timeout}
-		r.Get("/api/v1/reservations", reader.List)
-		r.Get("/api/v1/reservations/{reservationId}", reader.Read)
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/reservations", reader.List)
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/reservations/{reservationId}", reader.Read)
 	}
 	if deps.Adjust != nil {
-		r.Post("/api/v1/inventory/adjust", inventory.AdjustHandler{Service: deps.Adjust, Timeout: h.Timeout}.Adjust)
+		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/inventory/adjust", inventory.AdjustHandler{Service: deps.Adjust, Timeout: h.Timeout}.Adjust)
 	}
 	if deps.Products != nil {
 		handler := products.Handler{
 			Reader: deps.Products, Writer: deps.ProductWrites, Timeout: h.Timeout,
 		}
-		r.Get("/api/v1/products", handler.List)
-		r.Get("/api/v1/products/{productId}", handler.Read)
-		// Registered under its OWN gate, and disabled at APP_ENV=production for the same
-		// reason the other writes are: archiving a product takes it off the shelf, and
-		// nothing here authenticates who is allowed to do that.
-		//
-		// It is the only writer of products.is_active, which LookupReservableVariant
-		// requires alongside v.is_active — so this route is what stops a product reading as
-		// sellable while the catalogue shows it archived.
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/products", handler.List)
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/products/{productId}", handler.Read)
 		if deps.ProductWrites != nil {
-			r.Patch("/api/v1/products/{productId}", handler.Update)
+			r.With(security.Authenticate, adminOnly, security.CSRF).Patch("/api/v1/products/{productId}", handler.Update)
 		}
 	}
 	if deps.Orders != nil {
 		handler := orders.Handler{Service: deps.Orders, Timeout: h.Timeout}
-		r.Post("/api/v1/orders", handler.Create)
-		r.Get("/api/v1/orders", handler.List)
-		r.Get("/api/v1/orders/{orderId}", handler.Read)
-		// Registered under the SAME nil gate as Create, and so disabled at
-		// APP_ENV=production for the same reason: cancelling puts stock back on the shelf,
-		// and there is no authentication to say who is allowed to do that.
-		r.Patch("/api/v1/orders/{orderId}", handler.Update)
+		r.With(security.Authenticate, staffOrAdmin, security.CSRF).Post("/api/v1/orders", handler.Create)
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/orders", handler.List)
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/orders/{orderId}", handler.Read)
+		r.With(security.Authenticate, staffOrAdmin, security.CSRF).Patch("/api/v1/orders/{orderId}", handler.Update)
 	}
 	r.Get("/health/live", h.Live)
 	r.Get("/health/ready", h.Ready)
@@ -150,7 +167,7 @@ func New(h health.Handler, origins []string, logger *slog.Logger, dependency *De
 		// inventory_ready stays false and stage stays "foundation": sync/oversell are not
 		// implemented, and router_test.go asserts this exact shape. The new flags below
 		// report what is genuinely wired rather than claiming a milestone.
-		respond(w, 200, map[string]any{"service": "datt-api", "version": h.Version, "stage": "foundation", "inventory_ready": false, "inventory_read_available": deps.Inventory != nil, "inventory_write_available": deps.Reservations != nil, "reservation_audit_available": deps.ReservationReads != nil, "marketplace_connected": false, "ai_ready": false, "catalog_available": deps.Products != nil, "catalog_write_available": deps.ProductWrites != nil, "orders_available": deps.Orders != nil, "adjustment_available": deps.Adjust != nil})
+		respond(w, 200, map[string]any{"service": "datt-api", "version": h.Version, "stage": "foundation", "inventory_ready": false, "inventory_read_available": deps.Inventory != nil, "inventory_write_available": deps.Reservations != nil, "reservation_audit_available": deps.ReservationReads != nil, "marketplace_connected": false, "ai_ready": false, "catalog_available": deps.Products != nil, "catalog_write_available": deps.ProductWrites != nil, "orders_available": deps.Orders != nil, "adjustment_available": deps.Adjust != nil, "authentication_available": deps.Auth != nil})
 	})
 	r.Get("/api/v1/openapi.json", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
@@ -200,12 +217,18 @@ func observe(logger *slog.Logger) func(http.Handler) http.Handler {
 	}
 }
 
-// Exact origins only. CORS is not authentication; auth/RBAC is a later milestone.
-func cors(origins []string) func(http.Handler) http.Handler {
-	allowed := make(map[string]bool, len(origins))
-	for _, o := range origins {
-		allowed[o] = true
+func originSet(origins []string) map[string]bool {
+	set := make(map[string]bool, len(origins))
+	for _, origin := range origins {
+		set[origin] = true
 	}
+	return set
+}
+
+// Exact origins only. Browser origins may use credentialed cookies; WebView origins use bearer tokens.
+func cors(webOrigins, webViewOrigins []string) func(http.Handler) http.Handler {
+	web := originSet(webOrigins)
+	allowed := originSet(append(append([]string{}, webOrigins...), webViewOrigins...))
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			origin := r.Header.Get("Origin")
@@ -217,6 +240,9 @@ func cors(origins []string) func(http.Handler) http.Handler {
 				}
 				w.Header().Set("Access-Control-Allow-Origin", origin)
 				w.Header().Set("Access-Control-Expose-Headers", "X-Request-ID")
+				if web[origin] {
+					w.Header().Set("Access-Control-Allow-Credentials", "true")
+				}
 			}
 			if r.Method == http.MethodOptions && r.Header.Get("Access-Control-Request-Method") != "" {
 				w.Header().Add("Vary", "Access-Control-Request-Method")
@@ -230,7 +256,7 @@ func cors(origins []string) func(http.Handler) http.Handler {
 				// whose method is not in this list, so omitting it made those routes
 				// unreachable from the Seller App even though the routes themselves worked.
 				w.Header().Set("Access-Control-Allow-Methods", "GET, HEAD, POST, PATCH, OPTIONS")
-				w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Request-ID, Idempotency-Key")
+				w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, X-CSRF-Token, X-Request-ID, Idempotency-Key")
 				w.Header().Set("Access-Control-Max-Age", "600")
 				w.WriteHeader(http.StatusNoContent)
 				return

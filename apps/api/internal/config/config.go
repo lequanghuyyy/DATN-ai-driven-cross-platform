@@ -31,7 +31,9 @@ type Config struct {
 	ReplayRetention time.Duration
 	PruneInterval   time.Duration
 	PruneBatch      int32
-	AllowedOrigins  []string
+	WebOrigins      []string
+	WebViewOrigins  []string
+	AuthSessionTTL  time.Duration
 }
 
 func Load() (Config, error) { return From(os.Getenv) }
@@ -105,6 +107,10 @@ func From(get func(string) string) (Config, error) {
 		return c, fmt.Errorf("PRUNE_BATCH must be 1..10000")
 	}
 	c.PruneBatch = int32(pruneBatch)
+	c.AuthSessionTTL, err = time.ParseDuration(value("AUTH_SESSION_TTL", "24h"))
+	if err != nil || c.AuthSessionTTL < 5*time.Minute || c.AuthSessionTTL > 30*24*time.Hour {
+		return c, fmt.Errorf("AUTH_SESSION_TTL must be between 5m and 720h")
+	}
 	switch c.DBSSLMode {
 	case "disable", "require", "verify-ca", "verify-full":
 	default:
@@ -113,16 +119,51 @@ func From(get func(string) string) (Config, error) {
 	if c.Env == "production" && c.DBSSLMode != "verify-full" {
 		return c, fmt.Errorf("production requires DB_SSLMODE=verify-full")
 	}
-	origins := value("CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173,capacitor://localhost,https://localhost")
-	for _, origin := range strings.Split(origins, ",") {
-		origin = strings.TrimSpace(origin)
-		u, e := url.Parse(origin)
-		if e != nil || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || u.Path != "" || (u.Scheme != "http" && u.Scheme != "https" && u.Scheme != "capacitor") {
-			return c, fmt.Errorf("CORS_ORIGINS must contain exact origins, without wildcard/path/credentials")
+	webDefault := "http://localhost:5173,http://127.0.0.1:5173"
+	webViewDefault := "capacitor://localhost,https://localhost"
+	if c.Env == "production" && (get("WEB_ORIGINS") == "" || get("WEBVIEW_ORIGINS") == "") {
+		return c, fmt.Errorf("production requires explicit WEB_ORIGINS and WEBVIEW_ORIGINS")
+	}
+	c.WebOrigins, err = parseOrigins(value("WEB_ORIGINS", webDefault), func(u *url.URL) bool {
+		if u.Scheme != "http" && u.Scheme != "https" {
+			return false
 		}
-		c.AllowedOrigins = append(c.AllowedOrigins, origin)
+		if c.Env == "production" {
+			host := strings.ToLower(u.Hostname())
+			return u.Scheme == "https" && host != "localhost" && host != "127.0.0.1" && host != "::1"
+		}
+		return true
+	})
+	if err != nil {
+		return c, fmt.Errorf("WEB_ORIGINS must contain exact browser origins; production requires non-local HTTPS")
+	}
+	c.WebViewOrigins, err = parseOrigins(value("WEBVIEW_ORIGINS", webViewDefault), func(u *url.URL) bool {
+		return u.String() == "capacitor://localhost" || u.String() == "https://localhost"
+	})
+	if err != nil {
+		return c, fmt.Errorf("WEBVIEW_ORIGINS may contain only capacitor://localhost or https://localhost")
 	}
 	return c, nil
+}
+
+func parseOrigins(raw string, allowed func(*url.URL) bool) ([]string, error) {
+	if strings.TrimSpace(raw) == "" {
+		return nil, fmt.Errorf("origins are required")
+	}
+	seen := map[string]bool{}
+	var origins []string
+	for _, value := range strings.Split(raw, ",") {
+		origin := strings.TrimSpace(value)
+		u, err := url.Parse(origin)
+		if err != nil || origin == "" || origin == "null" || origin == "*" || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || u.Path != "" || !allowed(u) {
+			return nil, fmt.Errorf("invalid origin")
+		}
+		if !seen[origin] {
+			seen[origin] = true
+			origins = append(origins, origin)
+		}
+	}
+	return origins, nil
 }
 
 // DatabaseURL escapes reserved password characters. Never write this URL to logs.

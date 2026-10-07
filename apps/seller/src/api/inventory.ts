@@ -102,10 +102,7 @@ export interface AdjustInput {
   reason: string;
 }
 
-/**
- * Development-only: the backend does not register this route at APP_ENV=production, so a
- * production build gets a 404 here. It exists so the demo can move stock without SQL.
- */
+/** ADMIN-only. The Go API enforces this permission; hiding the UI is only a convenience. */
 export async function adjustInventory(input: AdjustInput, idempotencyKey: string, signal?: AbortSignal): Promise<components['schemas']['Adjustment']> {
   const client = createApiClient();
   const { data, error, response } = await client.POST('/api/v1/inventory/adjust', {

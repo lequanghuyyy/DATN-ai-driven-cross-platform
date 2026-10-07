@@ -92,7 +92,7 @@ func contractRoutes(t *testing.T) routeSet {
 // comparison to nothing.
 func servedRoutes(t *testing.T) routeSet {
 	t.Helper()
-	mux, ok := routerWith(allModules()).(*chi.Mux)
+	mux, ok := rawRouterWith(allModules()).(*chi.Mux)
 	if !ok {
 		t.Fatal("New did not return a *chi.Mux, so its routes cannot be read for the drift check")
 	}
@@ -243,5 +243,6 @@ func allModules() *Dependencies {
 		Products:         products.NewRepository(nil),
 		ProductWrites:    products.NewService(nil),
 		Orders:           orders.NewService(nil),
+		Auth:             authenticatedTestManager{},
 	}
 }

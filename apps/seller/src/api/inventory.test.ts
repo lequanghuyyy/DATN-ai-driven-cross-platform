@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApiRequestError } from '../core/api-error';
 import { adjustInventory, getInventoryAdjustmentLedger, getInventoryBySku } from './inventory';
+import { clearRuntimeAuth, setRuntimeCSRF } from '../features/auth/auth-runtime';
 
 const snapshot = {
   variant_id: '20000000-0000-4000-8000-000000000002',
@@ -15,7 +16,10 @@ const snapshot = {
   version: 2,
 };
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  clearRuntimeAuth();
+  vi.unstubAllGlobals();
+});
 
 describe('inventory OpenAPI client', () => {
   it('calls the deployed GET endpoint through the Vite proxy and returns the server snapshot', async () => {
@@ -59,11 +63,14 @@ describe('inventory OpenAPI client', () => {
     const fetchMock = vi.fn<(request: Request, init?: RequestInit) => Promise<Response>>(async () => new Response(JSON.stringify(snapshot), { headers: { 'Content-Type': 'application/json' } }));
     vi.stubGlobal('fetch', fetchMock);
 
+    setRuntimeCSRF('runtime-csrf-token');
     await expect(adjustInventory({ sku: snapshot.sku, delta: -2, reason: 'Damaged' }, 'adjust-test-1')).resolves.toEqual(snapshot);
     const request = fetchMock.mock.calls[0]?.[0];
     if (!(request instanceof Request)) throw new Error('Expected the adjustment request.');
     expect(request.method).toBe('POST');
     expect(request.headers.get('Idempotency-Key')).toBe('adjust-test-1');
+    expect(request.headers.get('X-CSRF-Token')).toBe('runtime-csrf-token');
+    expect(request.credentials).toBe('include');
     await expect(request.json()).resolves.toEqual({ sku: snapshot.sku, delta: -2, reason: 'Damaged' });
   });
 

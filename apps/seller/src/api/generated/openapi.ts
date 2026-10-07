@@ -71,6 +71,80 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/auth/login": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create a browser session
+         * @description Sets an HttpOnly SameSite=Lax session cookie. Production cookies are Secure. Keep csrf_token only in runtime memory and send it as X-CSRF-Token on unsafe requests.
+         */
+        post: operations["loginWeb"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/mobile/login": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create a Capacitor bearer session
+         * @description Only exact WEBVIEW_ORIGINS may receive the opaque token for native Keychain/Keystore storage.
+         */
+        post: operations["loginMobile"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/session": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Restore and validate the current session */
+        get: operations["getAuthSession"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/logout": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Revoke the current server-side session */
+        post: operations["logout"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/inventory": {
         parameters: {
             query?: never;
@@ -369,6 +443,32 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        LoginRequest: {
+            /** Format: email */
+            email: string;
+            /** Format: password */
+            password: string;
+        };
+        AuthUser: {
+            /** Format: uuid */
+            id: string;
+            /** Format: email */
+            email: string;
+            /** @enum {string} */
+            role: "ADMIN" | "STAFF";
+        };
+        WebSession: {
+            user: components["schemas"]["AuthUser"];
+            csrf_token?: string;
+            /** Format: date-time */
+            expires_at?: string;
+        };
+        MobileSession: {
+            user: components["schemas"]["AuthUser"];
+            session_token: string;
+            /** Format: date-time */
+            expires_at: string;
+        };
         Health: {
             /** @enum {string} */
             status: "ok" | "ready" | "not_ready";
@@ -393,7 +493,7 @@ export interface components {
             ai_ready: boolean;
             /** @description Endpoint capability only, not full Inventory Core acceptance or database readiness. */
             inventory_read_available?: boolean;
-            /** @description Whether development/test write routes are registered */
+            /** @description Whether inventory command services are registered; caller authorization is enforced separately */
             inventory_write_available?: boolean;
             /** @description Whether the reservation audit read routes are registered. Unlike inventory_write_available this stays true at APP_ENV=production: reading the hold ledger exposes nothing the inventory read route does not, and withholding it would remove the only way to find a stuck hold in the environment where the write routes are already withheld. */
             reservation_audit_available?: boolean;
@@ -696,6 +796,33 @@ export interface components {
         };
     };
     responses: {
+        /** @description UNAUTHENTICATED or SESSION_EXPIRED */
+        Unauthenticated: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Error"];
+            };
+        };
+        /** @description FORBIDDEN, CSRF_INVALID or ORIGIN_NOT_ALLOWED */
+        Forbidden: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Error"];
+            };
+        };
+        /** @description AUTH_UNAVAILABLE */
+        AuthUnavailable: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Error"];
+            };
+        };
         /** @description Committed state or same-action replay; no duplicate stock effect */
         WriteSuccess: {
             headers: {
@@ -769,7 +896,10 @@ export interface components {
             };
         };
     };
-    parameters: never;
+    parameters: {
+        /** @description Required for unsafe cookie-authenticated requests; ignored for native bearer sessions. */
+        CSRFToken: string;
+    };
     requestBodies: never;
     headers: never;
     pathItems: never;
@@ -861,6 +991,110 @@ export interface operations {
                 };
                 content?: never;
             };
+        };
+    };
+    loginWeb: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LoginRequest"];
+            };
+        };
+        responses: {
+            /** @description Authenticated */
+            200: {
+                headers: {
+                    "Set-Cookie"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebSession"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            503: components["responses"]["AuthUnavailable"];
+        };
+    };
+    loginMobile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LoginRequest"];
+            };
+        };
+        responses: {
+            /** @description Authenticated */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MobileSession"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            503: components["responses"]["AuthUnavailable"];
+        };
+    };
+    getAuthSession: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Current user and browser CSRF token when cookie authenticated */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebSession"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+        };
+    };
+    logout: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required for unsafe cookie-authenticated requests; ignored for native bearer sessions. */
+                "X-CSRF-Token"?: components["parameters"]["CSRFToken"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Session revoked */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        logged_out: boolean;
+                    };
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            503: components["responses"]["AuthUnavailable"];
         };
     };
     listInventory: {
@@ -1022,6 +1256,8 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
+                /** @description Required for unsafe cookie-authenticated requests; ignored for native bearer sessions. */
+                "X-CSRF-Token"?: components["parameters"]["CSRFToken"];
                 "Idempotency-Key": string;
             };
             path?: never;
@@ -1129,6 +1365,8 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
+                /** @description Required for unsafe cookie-authenticated requests; ignored for native bearer sessions. */
+                "X-CSRF-Token"?: components["parameters"]["CSRFToken"];
                 "Idempotency-Key": string;
             };
             path?: never;
@@ -1160,6 +1398,8 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
+                /** @description Required for unsafe cookie-authenticated requests; ignored for native bearer sessions. */
+                "X-CSRF-Token"?: components["parameters"]["CSRFToken"];
                 "Idempotency-Key": string;
             };
             path?: never;
@@ -1188,6 +1428,8 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
+                /** @description Required for unsafe cookie-authenticated requests; ignored for native bearer sessions. */
+                "X-CSRF-Token"?: components["parameters"]["CSRFToken"];
                 "Idempotency-Key": string;
             };
             path?: never;
@@ -1216,6 +1458,8 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
+                /** @description Required for unsafe cookie-authenticated requests; ignored for native bearer sessions. */
+                "X-CSRF-Token"?: components["parameters"]["CSRFToken"];
                 "Idempotency-Key": string;
             };
             path?: never;
@@ -1244,6 +1488,8 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
+                /** @description Required for unsafe cookie-authenticated requests; ignored for native bearer sessions. */
+                "X-CSRF-Token"?: components["parameters"]["CSRFToken"];
                 "Idempotency-Key": string;
             };
             path?: never;
@@ -1365,6 +1611,8 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
+                /** @description Required for unsafe cookie-authenticated requests; ignored for native bearer sessions. */
+                "X-CSRF-Token"?: components["parameters"]["CSRFToken"];
                 "Idempotency-Key": string;
             };
             path: {
@@ -1595,6 +1843,8 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
+                /** @description Required for unsafe cookie-authenticated requests; ignored for native bearer sessions. */
+                "X-CSRF-Token"?: components["parameters"]["CSRFToken"];
                 "Idempotency-Key": string;
             };
             path?: never;
@@ -1738,6 +1988,8 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
+                /** @description Required for unsafe cookie-authenticated requests; ignored for native bearer sessions. */
+                "X-CSRF-Token"?: components["parameters"]["CSRFToken"];
                 "Idempotency-Key": string;
             };
             path: {

@@ -42,7 +42,11 @@ export function presentApiError(error: unknown): ErrorPresentation {
   }
   const presentations: Record<string, Omit<ErrorPresentation, 'requestId'>> = {
     UNAUTHORIZED: { title: 'Cần đăng nhập', detail: 'Phiên làm việc đã hết hạn hoặc chưa được xác thực.' },
-    FORBIDDEN: { title: 'Không có quyền điều chỉnh tồn kho', detail: 'Tài khoản hiện tại chỉ được xem balance và lịch sử tồn kho.' },
+    UNAUTHENTICATED: { title: 'Cần đăng nhập', detail: 'Phiên làm việc đã hết hạn hoặc chưa được xác thực.' },
+    SESSION_EXPIRED: { title: 'Phiên đã hết hạn', detail: 'Đăng nhập lại để tiếp tục.' },
+    INVALID_CREDENTIALS: { title: 'Đăng nhập không thành công', detail: 'Thông tin đăng nhập không hợp lệ.' },
+    FORBIDDEN: { title: 'Không có quyền thực hiện', detail: 'Tài khoản hiện tại không có quyền thực hiện thao tác này.' },
+    CSRF_INVALID: { title: 'Yêu cầu bảo mật bị từ chối', detail: 'Phiên bảo vệ biểu mẫu không hợp lệ. Tải lại trang rồi thử lại.' },
     VALIDATION_ERROR: { title: 'Dữ liệu chưa hợp lệ', detail: 'Kiểm tra lại các trường đã nhập rồi thử lại.' },
     INVALID_SKU: { title: 'SKU chưa hợp lệ', detail: 'Dùng canonical SKU gồm chữ hoa, số, chấm, gạch nối hoặc gạch dưới.' },
     SKU_NOT_FOUND: { title: 'Không tìm thấy SKU', detail: 'SKU không tồn tại. Kiểm tra lại mã rồi thử lại.' },

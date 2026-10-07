@@ -3,11 +3,16 @@
   "info": {
     "title": "DATT Seller API - inventory, catalogue, orders and reservation lifecycle",
     "version": "0.5.0",
-    "description": "Development/test API. Inventory read, catalogue listing, orders and single-SKU reserve/confirm/release/cancel/expire are implemented, as is signed stock adjustment and order status transitions. An order holds and sells every line in ONE transaction, so on_hand drops exactly once per unit sold; cancelling one returns its lines in that same transaction. Expiry uses database time after locks, and a background sweeper releases holds whose deadline passed while nobody was looking. Write routes are disabled in production until authentication/RBAC is implemented."
+    "description": "Seller API protected by server-side opaque sessions and ADMIN/STAFF RBAC. Browser clients use an HttpOnly session cookie plus X-CSRF-Token on unsafe requests. Capacitor clients use an opaque bearer session stored by native secure storage."
   },
+  "security": [
+    { "cookieSession": [] },
+    { "bearerSession": [] }
+  ],
   "paths": {
     "/health/live": {
       "get": {
+        "security": [],
         "operationId": "getLiveness",
         "summary": "Process is alive; does not query DB",
         "responses": {
@@ -26,6 +31,7 @@
     },
     "/health/ready": {
       "get": {
+        "security": [],
         "operationId": "getReadiness",
         "summary": "Check PostgreSQL with bounded timeout",
         "responses": {
@@ -54,6 +60,7 @@
     },
     "/api/v1/system": {
       "get": {
+        "security": [],
         "operationId": "getSystem",
         "summary": "Actual implementation stage",
         "responses": {
@@ -72,11 +79,65 @@
     },
     "/api/v1/openapi.json": {
       "get": {
+        "security": [],
         "operationId": "getOpenAPI",
         "responses": {
           "200": {
             "description": "This specification"
           }
+        }
+      }
+    },
+    "/api/v1/auth/login": {
+      "post": {
+        "security": [],
+        "operationId": "loginWeb",
+        "summary": "Create a browser session",
+        "description": "Sets an HttpOnly SameSite=Lax session cookie. Production cookies are Secure. Keep csrf_token only in runtime memory and send it as X-CSRF-Token on unsafe requests.",
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/LoginRequest" } } } },
+        "responses": {
+          "200": { "description": "Authenticated", "headers": { "Set-Cookie": { "schema": { "type": "string" } } }, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/WebSession" } } } },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "503": { "$ref": "#/components/responses/AuthUnavailable" }
+        }
+      }
+    },
+    "/api/v1/auth/mobile/login": {
+      "post": {
+        "security": [],
+        "operationId": "loginMobile",
+        "summary": "Create a Capacitor bearer session",
+        "description": "Only exact WEBVIEW_ORIGINS may receive the opaque token for native Keychain/Keystore storage.",
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/LoginRequest" } } } },
+        "responses": {
+          "200": { "description": "Authenticated", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/MobileSession" } } } },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "503": { "$ref": "#/components/responses/AuthUnavailable" }
+        }
+      }
+    },
+    "/api/v1/auth/session": {
+      "get": {
+        "operationId": "getAuthSession",
+        "summary": "Restore and validate the current session",
+        "responses": {
+          "200": { "description": "Current user and browser CSRF token when cookie authenticated", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/WebSession" } } } },
+          "401": { "$ref": "#/components/responses/Unauthenticated" }
+        }
+      }
+    },
+    "/api/v1/auth/logout": {
+      "post": {
+        "operationId": "logout",
+        "summary": "Revoke the current server-side session",
+        "parameters": [ { "$ref": "#/components/parameters/CSRFToken" } ],
+        "responses": {
+          "200": { "description": "Session revoked", "content": { "application/json": { "schema": { "type": "object", "required": ["logged_out"], "properties": { "logged_out": { "type": "boolean" } } } } } },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "503": { "$ref": "#/components/responses/AuthUnavailable" }
         }
       }
     },
@@ -303,6 +364,7 @@
       "post": {
         "operationId": "adjustInventory",
         "parameters": [
+          { "$ref": "#/components/parameters/CSRFToken" },
           {
             "name": "Idempotency-Key",
             "in": "header",
@@ -447,7 +509,6 @@
             }
           }
         },
-        "x-development-only": true,
         "description": "Signed stock movement, the first write that changes on_hand with no reservation behind it. An ISSUE may never push on_hand below reserved + safety_buffer: that would strand other customers' holds on stock that no longer exists, so it is a clean 409 rather than a database CHECK violation. Same key and same delta replay the stored response without applying twice; a different delta on the same key is 409. A commit failure is ambiguous - retry with the SAME key only."
       }
     },
@@ -455,6 +516,7 @@
       "post": {
         "operationId": "reserveInventory",
         "parameters": [
+          { "$ref": "#/components/parameters/CSRFToken" },
           {
             "name": "Idempotency-Key",
             "in": "header",
@@ -527,7 +589,6 @@
             "$ref": "#/components/responses/WriteUnavailable"
           }
         },
-        "x-development-only": true,
         "description": "Requires an operation-scoped Idempotency-Key. Same key and normalized input replay the original committed response. Different input is 409. No automatic key expiry. order_id is a correlation UUID, not an order created by this API."
       }
     },
@@ -535,6 +596,7 @@
       "post": {
         "operationId": "confirmReservation",
         "parameters": [
+          { "$ref": "#/components/parameters/CSRFToken" },
           {
             "name": "Idempotency-Key",
             "in": "header",
@@ -593,7 +655,6 @@
             "$ref": "#/components/responses/WriteUnavailable"
           }
         },
-        "x-development-only": true,
         "description": "Confirm only ACTIVE before the database deadline. No ATS check for already held quantity. Same or different key on CONFIRMED never decrements again. Lazy expiry commits one release before returning 410. Errors use a fresh request_id."
       }
     },
@@ -601,6 +662,7 @@
       "post": {
         "operationId": "releaseReservation",
         "parameters": [
+          { "$ref": "#/components/parameters/CSRFToken" },
           {
             "name": "Idempotency-Key",
             "in": "header",
@@ -659,7 +721,6 @@
             "$ref": "#/components/responses/WriteUnavailable"
           }
         },
-        "x-development-only": true,
         "description": "Release an ACTIVE hold before its database deadline. Returning the same RELEASED reservation again is a no-op. If the deadline has already passed, expiry wins, stock is released once, and the endpoint returns 410."
       }
     },
@@ -667,6 +728,7 @@
       "post": {
         "operationId": "cancelReservation",
         "parameters": [
+          { "$ref": "#/components/parameters/CSRFToken" },
           {
             "name": "Idempotency-Key",
             "in": "header",
@@ -725,7 +787,6 @@
             "$ref": "#/components/responses/WriteUnavailable"
           }
         },
-        "x-development-only": true,
         "description": "Cancel an ACTIVE hold before its database deadline. Returning the same CANCELLED reservation again is a no-op. If the deadline has already passed, expiry wins, stock is released once, and the endpoint returns 410."
       }
     },
@@ -733,6 +794,7 @@
       "post": {
         "operationId": "expireReservation",
         "parameters": [
+          { "$ref": "#/components/parameters/CSRFToken" },
           {
             "name": "Idempotency-Key",
             "in": "header",
@@ -788,7 +850,6 @@
             "$ref": "#/components/responses/WriteUnavailable"
           }
         },
-        "x-development-only": true,
         "description": "Explicitly expire an ACTIVE hold only when database time is at or after expires_at. Before the deadline this is 409. Repeating EXPIRED is a no-op. This route is the operator-facing trigger; the background sweeper is what normally expires holds, and it runs in every environment including production, so a hold left behind by a crashed till is released without anyone calling this."
       }
     },
@@ -942,6 +1003,7 @@
         "summary": "Move a product along its lifecycle",
         "description": "The only writer of products.status, and — because is_active is derived from status in the same UPDATE — the only writer of products.is_active too. LookupReservableVariant requires v.is_active AND p.is_active, so until this route existed nothing could take a product off the shelf without editing the database by hand, and a hand edit is exactly how the two columns drift apart. A product left archived but still is_active=true reads as sellable at the till while the catalogue shows it gone. The lifecycle edge list is enforced by one conditional UPDATE, so two concurrent transitions cannot both succeed: the loser matches no row and gets 409. Replaying the same key returns the stored response; the same key against a different product or status is 409 IDEMPOTENCY_CONFLICT.",
         "parameters": [
+          { "$ref": "#/components/parameters/CSRFToken" },
           {
             "name": "productId",
             "in": "path",
@@ -1060,8 +1122,7 @@
               }
             }
           }
-        },
-        "x-development-only": true
+        }
       }
     },
     "/api/v1/reservations": {
@@ -1234,6 +1295,7 @@
         "operationId": "createOrder",
         "summary": "Hold and sell every line of a cart in one transaction",
         "parameters": [
+          { "$ref": "#/components/parameters/CSRFToken" },
           {
             "name": "Idempotency-Key",
             "in": "header",
@@ -1383,7 +1445,6 @@
             }
           }
         },
-        "x-development-only": true,
         "description": "All-or-nothing. One transaction claims the idempotency key, locks every variant balance in a single global order, then holds and sells each line - so on_hand drops exactly once per unit and reserved returns to zero. If any line cannot be filled the whole order, including the lines that had already passed their availability check, rolls back. Repeated SKUs are MERGED into one line before anything is reserved, so two lines cannot each pass the availability check against the same unit. Same key and same cart replay the stored response exactly; a different cart on the same key is 409. A commit failure is ambiguous - retry with the SAME key only."
       },
       "get": {
@@ -1535,6 +1596,7 @@
         "operationId": "transitionOrder",
         "summary": "Move an order along its lifecycle, returning a cancellation to stock",
         "parameters": [
+          { "$ref": "#/components/parameters/CSRFToken" },
           {
             "name": "orderId",
             "in": "path",
@@ -1660,13 +1722,74 @@
             }
           }
         },
-        "x-development-only": true,
         "description": "The lifecycle edge list is enforced by one conditional UPDATE, so a concurrent transition of the same order cannot both succeed: the loser matches no row and gets 409. A cancellation returns every line to on_hand in the SAME transaction, after locking those variant balances in the same global ascending order every other writer uses. Cancelling is refused once an order is shipped or delivered, because the units are then with a courier and crediting them would invent stock nobody can pick - returns are a separate flow this API does not implement. Replaying the same key returns the stored response without restocking a second time; the same key against a different order is 409."
       }
     }
   },
   "components": {
+    "securitySchemes": {
+      "cookieSession": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "datt_session",
+        "description": "Opaque HttpOnly browser session. Unsafe requests also require X-CSRF-Token."
+      },
+      "bearerSession": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "opaque",
+        "description": "Opaque Capacitor session loaded from native Keychain/Keystore."
+      }
+    },
+    "parameters": {
+      "CSRFToken": {
+        "name": "X-CSRF-Token",
+        "in": "header",
+        "required": false,
+        "description": "Required for unsafe cookie-authenticated requests; ignored for native bearer sessions.",
+        "schema": { "type": "string", "minLength": 43, "maxLength": 43 }
+      }
+    },
     "schemas": {
+      "LoginRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["email", "password"],
+        "properties": {
+          "email": { "type": "string", "format": "email", "maxLength": 320 },
+          "password": { "type": "string", "format": "password", "maxLength": 1024, "writeOnly": true }
+        }
+      },
+      "AuthUser": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "email", "role"],
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "email": { "type": "string", "format": "email" },
+          "role": { "type": "string", "enum": ["ADMIN", "STAFF"] }
+        }
+      },
+      "WebSession": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["user"],
+        "properties": {
+          "user": { "$ref": "#/components/schemas/AuthUser" },
+          "csrf_token": { "type": "string", "minLength": 43, "maxLength": 43 },
+          "expires_at": { "type": "string", "format": "date-time" }
+        }
+      },
+      "MobileSession": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["user", "session_token", "expires_at"],
+        "properties": {
+          "user": { "$ref": "#/components/schemas/AuthUser" },
+          "session_token": { "type": "string", "minLength": 43, "maxLength": 43 },
+          "expires_at": { "type": "string", "format": "date-time" }
+        }
+      },
       "Health": {
         "type": "object",
         "required": [
@@ -1746,7 +1869,7 @@
           },
           "inventory_write_available": {
             "type": "boolean",
-            "description": "Whether development/test write routes are registered"
+            "description": "Whether inventory command services are registered; caller authorization is enforced separately"
           },
           "reservation_audit_available": {
             "type": "boolean",
@@ -2629,6 +2752,18 @@
       }
     },
     "responses": {
+      "Unauthenticated": {
+        "description": "UNAUTHENTICATED or SESSION_EXPIRED",
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } }
+      },
+      "Forbidden": {
+        "description": "FORBIDDEN, CSRF_INVALID or ORIGIN_NOT_ALLOWED",
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } }
+      },
+      "AuthUnavailable": {
+        "description": "AUTH_UNAVAILABLE",
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } }
+      },
       "WriteSuccess": {
         "description": "Committed state or same-action replay; no duplicate stock effect",
         "content": {

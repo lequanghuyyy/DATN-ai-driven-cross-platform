@@ -16,6 +16,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/health"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/auth"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/inventory"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/reservations"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/seed"
@@ -43,6 +44,16 @@ type httpResult struct {
 	err       error
 }
 
+type raceAuth struct{}
+
+func (raceAuth) Login(context.Context, string, string, auth.ClientType) (auth.LoginResult, error) {
+	return auth.LoginResult{}, auth.ErrInvalidCredentials
+}
+func (raceAuth) Authenticate(context.Context, string) (auth.Principal, error) {
+	return auth.Principal{User: auth.User{ID: orderA, Email: "race@example.test", Role: auth.RoleAdmin}, SessionID: orderB, Client: auth.ClientMobile}, nil
+}
+func (raceAuth) Revoke(context.Context, string) error { return nil }
+
 func newContender(t *testing.T, d *testdb.Database, name string) *contender {
 	t.Helper()
 	cfg, err := pgxpool.ParseConfig(d.URL)
@@ -65,7 +76,7 @@ func newContender(t *testing.T, d *testdb.Database, name string) *contender {
 	handler := transport.New(
 		health.Handler{DB: pool, Timeout: 10 * time.Second, Version: "sep26-test"},
 		[]string{"http://localhost:5173"}, slog.New(slog.NewTextHandler(io.Discard, nil)),
-		&transport.Dependencies{Inventory: inventory.NewRepository(pool), Reservations: reservations.NewService(pool)},
+		&transport.Dependencies{Inventory: inventory.NewRepository(pool), Reservations: reservations.NewService(pool), Auth: raceAuth{}},
 	)
 	c.server = httptest.NewServer(handler)
 	c.server.Client().Timeout = 12 * time.Second
@@ -146,6 +157,7 @@ func post(c *contender, path, key string, body any) httpResult {
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Idempotency-Key", key)
+	req.Header.Set("Authorization", "Bearer integration-test-session")
 	resp, err := c.server.Client().Do(req)
 	if err != nil {
 		return httpResult{err: err}

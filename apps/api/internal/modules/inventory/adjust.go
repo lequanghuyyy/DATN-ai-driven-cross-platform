@@ -7,7 +7,9 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/auth"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/dbgen"
 )
 
@@ -130,6 +132,10 @@ func (s *AdjustService) Adjust(ctx context.Context, key string, input AdjustRequ
 		if err != nil {
 			return Adjustment{}, err
 		}
+		var actorID pgtype.UUID
+		if principal, ok := auth.PrincipalFromContext(ctx); ok {
+			_ = actorID.Scan(principal.ID)
+		}
 		if _, err := q.InsertInventoryAdjustment(ctx, dbgen.InsertInventoryAdjustmentParams{
 			VariantID:       result.adjustment.VariantID,
 			RequestKey:      key,
@@ -140,6 +146,7 @@ func (s *AdjustService) Adjust(ctx context.Context, key string, input AdjustRequ
 			SafetyBuffer:    result.adjustment.SafetyBuffer,
 			AvailableToSell: result.adjustment.AvailableToSell,
 			Reason:          input.Reason,
+			ActorUserID:     actorID,
 		}); err != nil {
 			return Adjustment{}, err
 		}
