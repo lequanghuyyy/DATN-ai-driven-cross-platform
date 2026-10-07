@@ -17,6 +17,10 @@ export interface AuthContextValue {
 
 export const AuthContext = createContext<AuthContextValue | null>(null);
 
+function isCredentialInvalid(error: unknown): boolean {
+  return error instanceof ApiRequestError && ['UNAUTHENTICATED', 'SESSION_EXPIRED'].includes(error.code);
+}
+
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [status, setStatus] = useState<AuthStatus>('loading');
   const [user, setUser] = useState<AuthUser | null>(null);
@@ -52,8 +56,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       } catch (nextError: unknown) {
         if (controller.signal.aborted) return;
         clearRuntimeAuth();
-        if (isNativeSession()) await removeNativeSessionToken();
-        if (nextError instanceof ApiRequestError && ['UNAUTHENTICATED', 'SESSION_EXPIRED'].includes(nextError.code)) {
+        if (isCredentialInvalid(nextError)) {
+          if (isNativeSession()) await removeNativeSessionToken();
+          setUser(null);
           setStatus('anonymous');
         } else {
           setError(nextError);
@@ -79,11 +84,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   const logout = async () => {
-    await revokeSession();
-    await removeNativeSessionToken();
-    clearRuntimeAuth();
-    setUser(null);
-    setStatus('anonymous');
+    setError(null);
+    try {
+      await revokeSession();
+      await removeNativeSessionToken();
+      clearRuntimeAuth();
+      setUser(null);
+      setStatus('anonymous');
+    } catch (nextError: unknown) {
+      setError(nextError);
+      setStatus('error');
+    }
   };
 
   return <AuthContext.Provider value={{ status, user, error, login, logout, retry: () => setAttempt(value => value + 1) }}>{children}</AuthContext.Provider>;
