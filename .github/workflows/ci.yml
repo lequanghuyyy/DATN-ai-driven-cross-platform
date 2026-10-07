@@ -61,6 +61,7 @@ jobs:
         run: |
           set -o pipefail
           cd apps/seller
+          npm ls source-map-js | tee ../../evidence/npm-ls-source-map-js.txt
           npm audit --json > ../../evidence/npm-audit.json || true
           npm audit --audit-level=moderate | tee ../../evidence/npm-audit.txt
       - name: Regenerate SQL queries and reject drift
