@@ -14,8 +14,8 @@ assert.ok(['localhost', '127.0.0.1', '[::1]'].includes(base.hostname), 'Write sm
 const authorization = await smokeBearer(base);
 // Deliberately NOT SHOE-001-BLK-42, which smoke-reservations.mjs has already sold from:
 // a smoke test that quietly depended on leftover demo stock would pass on a drained database
-// and 409 in CI, where the seed runs immediately before it. The seeded 5 units of this SKU
-// are exactly what the loopback and Vite-proxy runs of this script each need.
+// and 409 in CI, where the seed runs immediately before it. One invocation sells 3 of the
+// seeded 5 units, so CI resets demo stock between the loopback and Vite-proxy runs.
 const sku = 'SHOE-001-BLK-41';
 const second = 'SHOE-001-WHT-41';
 // units is the SOLD quantity per SKU, after the repeat line above has been merged into the
