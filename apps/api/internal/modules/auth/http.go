@@ -118,14 +118,22 @@ func (c HTTPConfig) Logout(w http.ResponseWriter, r *http.Request) {
 func (c HTTPConfig) Authenticate(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		raw, expectedClient, ok := credential(r)
-		if !ok || c.Manager == nil {
+		if !ok {
 			httpjson.WriteError(w, 401, "UNAUTHENTICATED", "Authentication is required")
+			return
+		}
+		if c.Manager == nil {
+			httpjson.WriteError(w, 503, "AUTH_UNAVAILABLE", "Authentication is temporarily unavailable")
 			return
 		}
 		ctx, cancel := contextTimeout(r, c.Timeout)
 		defer cancel()
 		principal, err := c.Manager.Authenticate(ctx, raw)
-		if err != nil || principal.Client != expectedClient {
+		if err != nil {
+			if !credentialInvalid(err) {
+				httpjson.WriteError(w, 503, "AUTH_UNAVAILABLE", "Authentication is temporarily unavailable")
+				return
+			}
 			code := "UNAUTHENTICATED"
 			if errors.Is(err, ErrSessionExpired) {
 				code = "SESSION_EXPIRED"
@@ -136,8 +144,22 @@ func (c HTTPConfig) Authenticate(next http.Handler) http.Handler {
 			httpjson.WriteError(w, 401, code, "Authentication is required")
 			return
 		}
+		if principal.Client != expectedClient {
+			if expectedClient == ClientWeb {
+				clearCookie(w, c.SecureCookie)
+			}
+			httpjson.WriteError(w, 401, "UNAUTHENTICATED", "Authentication is required")
+			return
+		}
 		next.ServeHTTP(w, r.WithContext(WithPrincipal(r.Context(), principal)))
 	})
+}
+
+func credentialInvalid(err error) bool {
+	return errors.Is(err, ErrInvalidSession) ||
+		errors.Is(err, ErrSessionExpired) ||
+		errors.Is(err, ErrSessionRevoked) ||
+		errors.Is(err, ErrInactiveUser)
 }
 
 func (c HTTPConfig) RequireRoles(roles ...Role) func(http.Handler) http.Handler {
