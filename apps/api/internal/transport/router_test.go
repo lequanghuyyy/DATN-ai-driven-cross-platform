@@ -116,8 +116,8 @@ func TestAuthenticationCredentialsNeverReachLogsOrErrors(t *testing.T) {
 	req.Header.Set("Authorization", "Bearer "+secret)
 	rec := httptest.NewRecorder()
 	router.ServeHTTP(rec, req)
-	if rec.Code != 401 || strings.Contains(rec.Body.String(), secret) || strings.Contains(logs.String(), secret) || strings.Contains(logs.String(), "Authorization") {
-		t.Fatalf("credential leaked: body=%s logs=%s", rec.Body.String(), logs.String())
+	if rec.Code != http.StatusServiceUnavailable || !strings.Contains(rec.Body.String(), `"code":"AUTH_UNAVAILABLE"`) || strings.Contains(rec.Body.String(), secret) || strings.Contains(logs.String(), secret) || strings.Contains(logs.String(), "Authorization") {
+		t.Fatalf("credential leak/auth outage semantics mismatch: body=%s logs=%s", rec.Body.String(), logs.String())
 	}
 }
 func TestSystemDoesNotClaimUnimplementedFeatures(t *testing.T) {
