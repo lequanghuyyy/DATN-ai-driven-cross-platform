@@ -44,6 +44,7 @@ export function presentApiError(error: unknown): ErrorPresentation {
     UNAUTHORIZED: { title: 'Cần đăng nhập', detail: 'Phiên làm việc đã hết hạn hoặc chưa được xác thực.' },
     UNAUTHENTICATED: { title: 'Cần đăng nhập', detail: 'Phiên làm việc đã hết hạn hoặc chưa được xác thực.' },
     SESSION_EXPIRED: { title: 'Phiên đã hết hạn', detail: 'Đăng nhập lại để tiếp tục.' },
+    AUTH_UNAVAILABLE: { title: 'Dịch vụ xác thực tạm thời không khả dụng', detail: 'Phiên của bạn chưa bị đăng xuất. Hãy kiểm tra kết nối và thử lại.' },
     INVALID_CREDENTIALS: { title: 'Đăng nhập không thành công', detail: 'Thông tin đăng nhập không hợp lệ.' },
     FORBIDDEN: { title: 'Không có quyền thực hiện', detail: 'Tài khoản hiện tại không có quyền thực hiện thao tác này.' },
     CSRF_INVALID: { title: 'Yêu cầu bảo mật bị từ chối', detail: 'Phiên bảo vệ biểu mẫu không hợp lệ. Tải lại trang rồi thử lại.' },
