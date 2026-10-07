@@ -452,6 +452,31 @@ func TestSep26ConcurrentOrdersForTheLastUnitProduceExactlyOneWinner(t *testing.T
 	}
 }
 
+func TestCreateAndGetOrderUseStableCanonicalItemOrder(t *testing.T) {
+	_, s := fixture(t)
+	created, err := s.Create(context.Background(), "order-stable-items",
+		cart("ORD-STABLE", Line{SKU: skuW41, Quantity: 1}, Line{SKU: sku41, Quantity: 2}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(created.Items) != 2 || created.Items[0].SKU != sku41 || created.Items[1].SKU != skuW41 {
+		t.Fatalf("create items are not in canonical SKU order: %+v", created.Items)
+	}
+
+	got, err := s.Get(context.Background(), created.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Items) != 2 || got.Items[0].SKU != sku41 || got.Items[1].SKU != skuW41 {
+		t.Fatalf("read items are not in canonical SKU order: %+v", got.Items)
+	}
+	for i := range created.Items {
+		if created.Items[i] != got.Items[i] {
+			t.Fatalf("item %d changed between create and read: create=%+v read=%+v", i, created.Items[i], got.Items[i])
+		}
+	}
+}
+
 func TestGetOrderReturnsStoredItemsAfterLaterSKUChanges(t *testing.T) {
 	d, s := fixture(t)
 	order, err := s.Create(context.Background(), "order-snapshot",
