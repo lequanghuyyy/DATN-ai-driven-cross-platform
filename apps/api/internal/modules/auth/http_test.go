@@ -65,6 +65,7 @@ func TestAuthenticationAndRolePolicy(t *testing.T) {
 		{name: "invalid", manager: &managerStub{authErr: ErrInvalidSession}, token: true, role: RoleAdmin, want: 401, wantError: "UNAUTHENTICATED"},
 		{name: "expired", manager: &managerStub{authErr: ErrSessionExpired}, token: true, role: RoleAdmin, want: 401, wantError: "SESSION_EXPIRED"},
 		{name: "revoked", manager: &managerStub{authErr: ErrSessionRevoked}, token: true, role: RoleAdmin, want: 401, wantError: "UNAUTHENTICATED"},
+		{name: "inactive", manager: &managerStub{authErr: ErrInactiveUser}, token: true, role: RoleAdmin, want: 401, wantError: "UNAUTHENTICATED"},
 		{name: "staff admin route", manager: &managerStub{principal: staff}, token: true, role: RoleAdmin, want: 403, wantError: "FORBIDDEN"},
 		{name: "admin admin route", manager: &managerStub{principal: admin}, token: true, role: RoleAdmin, want: 204},
 		{name: "staff operational route", manager: &managerStub{principal: staff}, token: true, role: RoleStaff, want: 204},
@@ -191,14 +192,25 @@ func TestPasswordHashUsesArgon2id(t *testing.T) {
 	}
 }
 
-func TestAuthenticationErrorNeverEchoesToken(t *testing.T) {
+func TestAuthenticationStorageFailureIsUnavailableAndKeepsCookie(t *testing.T) {
 	token := strings.Repeat("S", 43)
-	manager := &managerStub{authErr: errors.New("database failure containing " + token)}
+	rawError := "database failure containing " + token
+	manager := &managerStub{authErr: errors.New(rawError)}
 	req := httptest.NewRequest(http.MethodGet, "/", nil)
-	req.Header.Set("Authorization", "Bearer "+token)
+	req.AddCookie(&http.Cookie{Name: CookieName, Value: token})
 	rec := httptest.NewRecorder()
-	HTTPConfig{Manager: manager}.Authenticate(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {})).ServeHTTP(rec, req)
-	if strings.Contains(rec.Body.String(), token) {
-		t.Fatal("session token appeared in error response")
+
+	HTTPConfig{Manager: manager, SecureCookie: true}.Authenticate(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		t.Fatal("handler must not run when authentication storage is unavailable")
+	})).ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusServiceUnavailable || !strings.Contains(rec.Body.String(), `"code":"AUTH_UNAVAILABLE"`) {
+		t.Fatalf("storage failure status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	if rec.Header().Get("Set-Cookie") != "" {
+		t.Fatalf("storage failure cleared browser credential: %s", rec.Header().Get("Set-Cookie"))
+	}
+	if strings.Contains(rec.Body.String(), token) || strings.Contains(rec.Body.String(), rawError) {
+		t.Fatalf("storage failure leaked credential or raw error: %s", rec.Body.String())
 	}
 }
