@@ -83,7 +83,7 @@ SELECT o.id::text, o.reference, o.external_id, o.channel_code, o.status, o.payme
                'variant_id', i.variant_id, 'reservation_id', i.reservation_id, 'sku', i.sku,
                'name', i.name, 'quantity', i.quantity,
                'unit_price_minor', i.unit_price_minor, 'line_total_minor', i.line_total_minor)
-            ORDER BY i.id)
+            ORDER BY i.sku)
             FROM order_items i WHERE i.order_id = o.id), '[]'::jsonb
        ) AS items
 FROM orders o
