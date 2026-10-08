@@ -149,6 +149,9 @@ jobs:
           E2E_BASE_URL=http://127.0.0.1:5173 npm run test:e2e | tee ../../evidence/e2e-tests.txt
       - name: Summarize measured contention evidence
         run: node scripts/summarize-concurrency.mjs
+      - name: Remove ephemeral E2E cookie state
+        if: always()
+        run: rm -f apps/seller/test-results/.auth/e2e-session.json
       - name: Collect logs
         if: always()
         run: |
