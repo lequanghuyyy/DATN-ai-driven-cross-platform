@@ -16,7 +16,7 @@ export function StoreSettingsPanel({ store }: { store: StoreSettingsFixture }) {
   ] as const;
   return (
     <section className="grid gap-5" aria-labelledby="store-panel-title">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between"><div><p className="font-body text-caption font-bold uppercase tracking-[0.14em] text-graphite">Reference manifest / 01</p><h2 className="mt-1 font-display text-2xl font-bold text-on-surface" id="store-panel-title">Store profile</h2></div><span className="w-fit rounded-full bg-secondary-fixed px-3 py-1 font-body text-caption font-bold text-on-surface">READ-ONLY FIXTURE</span></div>
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between"><div><p className="font-body text-caption font-bold uppercase tracking-[0.14em] text-graphite">Reference manifest / 01</p><h2 className="mt-1 font-display text-2xl font-bold text-on-surface" id="store-panel-title">Store profile</h2><p className="mt-0.5 font-body text-body-sm text-graphite">{store.name}</p></div><span className="w-fit rounded-full bg-secondary-fixed px-3 py-1 font-body text-caption font-bold text-on-surface">READ-ONLY FIXTURE</span></div>
       <MockDataNotice className="mb-0" detail="Store identity, routing và fulfillment association chưa có API. Các field được khóa để không tạo cảm giác đã lưu cấu hình." />
       <div className="rounded-card border border-outline-variant/60 bg-pure-white p-5 shadow-card sm:p-7">
         <div className="grid gap-6 md:grid-cols-2">{fields.map((field) => <Input className="cursor-default bg-surface-container-low font-mono text-body-sm" id={field.id} key={field.id} label={field.label} value={field.value} hint={field.hint} readOnly />)}</div>

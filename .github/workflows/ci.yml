@@ -61,6 +61,7 @@ jobs:
         run: |
           set -o pipefail
           cd apps/seller
+          npm ls source-map-js | tee ../../evidence/npm-ls-source-map-js.txt
           npm audit --json > ../../evidence/npm-audit.json || true
           npm audit --audit-level=moderate | tee ../../evidence/npm-audit.txt
       - name: Regenerate SQL queries and reject drift
@@ -118,13 +119,26 @@ jobs:
           docker compose up --build -d --wait --wait-timeout 180
           docker compose run --rm dbtools seed
           docker compose run --rm dbtools seed
+          export SMOKE_AUTH_EMAIL="ci-smoke-admin@example.test"
+          export SMOKE_AUTH_PASSWORD="$(node -e "process.stdout.write(require('node:crypto').randomBytes(24).toString('hex'))")"
+          echo "::add-mask::$SMOKE_AUTH_PASSWORD"
+          docker compose run --rm -e AUTH_PASSWORD="$SMOKE_AUTH_PASSWORD" dbtools create-user "$SMOKE_AUTH_EMAIL" ADMIN
+          # Step-local exports do not survive into the later Playwright job step.
+          # GITHUB_ENV keeps this ephemeral CI credential available there without
+          # printing it in the logs or committing it to the source tree.
+          {
+            printf 'E2E_AUTH_EMAIL=%s\n' "$SMOKE_AUTH_EMAIL"
+            printf 'E2E_AUTH_PASSWORD=%s\n' "$SMOKE_AUTH_PASSWORD"
+          } >> "$GITHUB_ENV"
           node scripts/smoke-inventory.mjs | tee evidence/inventory-smoke.txt
           SMOKE_BASE_URL=http://127.0.0.1:5173 node scripts/smoke-inventory.mjs | tee evidence/inventory-proxy-smoke.txt
           node scripts/smoke.mjs | tee evidence/compose-smoke.txt
           SMOKE_BASE_URL=http://127.0.0.1:5173 node scripts/smoke.mjs | tee evidence/web-proxy-smoke.txt
           ALLOW_INVENTORY_WRITES=1 node scripts/smoke-reservations.mjs | tee evidence/reservations-smoke.txt
           ALLOW_INVENTORY_WRITES=1 SMOKE_BASE_URL=http://127.0.0.1:5173 node scripts/smoke-reservations.mjs | tee evidence/reservations-proxy-smoke.txt
+          docker compose run --rm dbtools reset-demo-stock --confirm-destructive
           ALLOW_INVENTORY_WRITES=1 node scripts/smoke-orders.mjs | tee evidence/orders-smoke.txt
+          docker compose run --rm dbtools reset-demo-stock --confirm-destructive
           ALLOW_INVENTORY_WRITES=1 SMOKE_BASE_URL=http://127.0.0.1:5173 node scripts/smoke-orders.mjs | tee evidence/orders-proxy-smoke.txt
       - name: Test desktop and mobile browser viewport
         shell: bash
@@ -135,6 +149,9 @@ jobs:
           E2E_BASE_URL=http://127.0.0.1:5173 npm run test:e2e | tee ../../evidence/e2e-tests.txt
       - name: Summarize measured contention evidence
         run: node scripts/summarize-concurrency.mjs
+      - name: Remove ephemeral E2E cookie state
+        if: always()
+        run: rm -f apps/seller/.ci/e2e-session.json
       - name: Collect logs
         if: always()
         run: |

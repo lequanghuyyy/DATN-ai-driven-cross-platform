@@ -123,6 +123,7 @@
         "operationId": "getAuthSession",
         "summary": "Restore and validate the current session",
         "responses": {
+          "503": { "$ref": "#/components/responses/AuthUnavailable" },
           "200": { "description": "Current user and browser CSRF token when cookie authenticated", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/WebSession" } } } },
           "401": { "$ref": "#/components/responses/Unauthenticated" }
         }
@@ -180,6 +181,7 @@
           }
         ],
         "responses": {
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
           "200": {
             "description": "One page of variants",
             "content": {
@@ -201,7 +203,7 @@
             }
           },
           "503": {
-            "description": "INVENTORY_UNAVAILABLE or INVENTORY_INCONSISTENT",
+            "description": "AUTH_UNAVAILABLE, INVENTORY_UNAVAILABLE or INVENTORY_INCONSISTENT",
             "content": {
               "application/json": {
                 "schema": {
@@ -233,6 +235,7 @@
           }
         ],
         "responses": {
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
           "200": {
             "description": "Inventory snapshot",
             "content": {
@@ -274,7 +277,7 @@
             }
           },
           "503": {
-            "description": "INVENTORY_UNAVAILABLE or INVENTORY_INCONSISTENT",
+            "description": "AUTH_UNAVAILABLE, INVENTORY_UNAVAILABLE or INVENTORY_INCONSISTENT",
             "content": {
               "application/json": {
                 "schema": {
@@ -317,6 +320,7 @@
           }
         ],
         "responses": {
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
           "200": {
             "description": "Adjustment history, newest first",
             "content": {
@@ -348,7 +352,7 @@
             }
           },
           "503": {
-            "description": "INVENTORY_UNAVAILABLE or INVENTORY_INCONSISTENT",
+            "description": "AUTH_UNAVAILABLE, INVENTORY_UNAVAILABLE or INVENTORY_INCONSISTENT",
             "content": {
               "application/json": {
                 "schema": {
@@ -458,26 +462,8 @@
               }
             }
           },
-          "401": {
-            "description": "UNAUTHORIZED",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "FORBIDDEN",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
           "413": {
             "description": "PAYLOAD_TOO_LARGE",
             "content": {
@@ -499,7 +485,7 @@
             }
           },
           "503": {
-            "description": "INVENTORY_UNAVAILABLE or INVENTORY_INCONSISTENT",
+            "description": "AUTH_UNAVAILABLE, INVENTORY_UNAVAILABLE or INVENTORY_INCONSISTENT",
             "content": {
               "application/json": {
                 "schema": {
@@ -567,6 +553,8 @@
           }
         },
         "responses": {
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
           "200": {
             "$ref": "#/components/responses/WriteSuccess"
           },
@@ -630,6 +618,8 @@
           }
         },
         "responses": {
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
           "200": {
             "$ref": "#/components/responses/WriteSuccess"
           },
@@ -696,6 +686,8 @@
           }
         },
         "responses": {
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
           "200": {
             "$ref": "#/components/responses/WriteSuccess"
           },
@@ -762,6 +754,8 @@
           }
         },
         "responses": {
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
           "200": {
             "$ref": "#/components/responses/WriteSuccess"
           },
@@ -828,6 +822,8 @@
           }
         },
         "responses": {
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
           "200": {
             "$ref": "#/components/responses/WriteSuccess"
           },
@@ -906,6 +902,7 @@
           }
         ],
         "responses": {
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
           "200": {
             "description": "One page of products",
             "content": {
@@ -927,7 +924,7 @@
             }
           },
           "503": {
-            "description": "PRODUCTS_UNAVAILABLE or PRODUCTS_INCONSISTENT",
+            "description": "AUTH_UNAVAILABLE, PRODUCTS_UNAVAILABLE or PRODUCTS_INCONSISTENT",
             "content": {
               "application/json": {
                 "schema": {
@@ -956,6 +953,7 @@
           }
         ],
         "responses": {
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
           "200": {
             "description": "Product detail with variants",
             "content": {
@@ -987,7 +985,7 @@
             }
           },
           "503": {
-            "description": "PRODUCTS_UNAVAILABLE or PRODUCTS_INCONSISTENT",
+            "description": "AUTH_UNAVAILABLE, PRODUCTS_UNAVAILABLE or PRODUCTS_INCONSISTENT",
             "content": {
               "application/json": {
                 "schema": {
@@ -1052,6 +1050,8 @@
           }
         },
         "responses": {
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
           "200": {
             "description": "Product detail with its new status",
             "content": {
@@ -1113,7 +1113,7 @@
             }
           },
           "503": {
-            "description": "PRODUCTS_UNAVAILABLE or PRODUCTS_INCONSISTENT",
+            "description": "AUTH_UNAVAILABLE, PRODUCTS_UNAVAILABLE or PRODUCTS_INCONSISTENT",
             "content": {
               "application/json": {
                 "schema": {
@@ -1196,6 +1196,7 @@
           }
         ],
         "responses": {
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
           "200": {
             "description": "One page of holds",
             "content": {
@@ -1217,7 +1218,7 @@
             }
           },
           "503": {
-            "description": "INVENTORY_UNAVAILABLE or INVENTORY_INCONSISTENT",
+            "description": "AUTH_UNAVAILABLE, INVENTORY_UNAVAILABLE or INVENTORY_INCONSISTENT",
             "content": {
               "application/json": {
                 "schema": {
@@ -1247,6 +1248,7 @@
           }
         ],
         "responses": {
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
           "200": {
             "description": "One hold",
             "content": {
@@ -1278,7 +1280,7 @@
             }
           },
           "503": {
-            "description": "INVENTORY_UNAVAILABLE or INVENTORY_INCONSISTENT",
+            "description": "AUTH_UNAVAILABLE, INVENTORY_UNAVAILABLE or INVENTORY_INCONSISTENT",
             "content": {
               "application/json": {
                 "schema": {
@@ -1374,6 +1376,8 @@
           }
         },
         "responses": {
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
           "201": {
             "description": "Order committed with every line sold",
             "content": {
@@ -1435,7 +1439,7 @@
             }
           },
           "503": {
-            "description": "ORDERS_UNAVAILABLE or INVENTORY_INCONSISTENT",
+            "description": "AUTH_UNAVAILABLE, ORDERS_UNAVAILABLE or INVENTORY_INCONSISTENT",
             "content": {
               "application/json": {
                 "schema": {
@@ -1500,6 +1504,7 @@
           }
         ],
         "responses": {
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
           "200": {
             "description": "One page of order summaries",
             "content": {
@@ -1521,7 +1526,7 @@
             }
           },
           "503": {
-            "description": "ORDERS_UNAVAILABLE or ORDERS_INCONSISTENT",
+            "description": "AUTH_UNAVAILABLE, ORDERS_UNAVAILABLE or ORDERS_INCONSISTENT",
             "content": {
               "application/json": {
                 "schema": {
@@ -1550,6 +1555,7 @@
           }
         ],
         "responses": {
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
           "200": {
             "description": "Order with items",
             "content": {
@@ -1581,7 +1587,7 @@
             }
           },
           "503": {
-            "description": "ORDERS_UNAVAILABLE or ORDERS_INCONSISTENT",
+            "description": "AUTH_UNAVAILABLE, ORDERS_UNAVAILABLE or ORDERS_INCONSISTENT",
             "content": {
               "application/json": {
                 "schema": {
@@ -1651,6 +1657,8 @@
           }
         },
         "responses": {
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
           "200": {
             "description": "Order with its new status",
             "content": {
@@ -1712,7 +1720,7 @@
             }
           },
           "503": {
-            "description": "ORDERS_UNAVAILABLE, ORDERS_INCONSISTENT or INVENTORY_INCONSISTENT",
+            "description": "AUTH_UNAVAILABLE, ORDERS_UNAVAILABLE, ORDERS_INCONSISTENT or INVENTORY_INCONSISTENT",
             "content": {
               "application/json": {
                 "schema": {
@@ -2815,7 +2823,7 @@
         }
       },
       "WriteUnavailable": {
-        "description": "INVENTORY_UNAVAILABLE or INVENTORY_INCONSISTENT",
+        "description": "AUTH_UNAVAILABLE, INVENTORY_UNAVAILABLE or INVENTORY_INCONSISTENT",
         "content": {
           "application/json": {
             "schema": {

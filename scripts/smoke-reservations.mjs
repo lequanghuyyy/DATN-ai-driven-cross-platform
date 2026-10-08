@@ -2,14 +2,16 @@
 // Never resets stock. Use after read-only smoke tests, not on a real shop.
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { smokeBearer } from './smoke-auth.mjs';
 const base = new URL(process.env.SMOKE_BASE_URL || 'http://127.0.0.1:8080');
 assert.equal(process.env.ALLOW_INVENTORY_WRITES, '1', 'Set ALLOW_INVENTORY_WRITES=1 to acknowledge one demo sale');
 assert.ok(['localhost', '127.0.0.1', '[::1]'].includes(base.hostname), 'Write smoke is limited to loopback');
+const authorization = await smokeBearer(base);
 const sku = 'SHOE-001-WHT-42';
 async function call(path, payload, key) {
   const response = await fetch(new URL(path, base), {
     method: payload ? 'POST' : 'GET',
-    headers: payload ? { 'Content-Type': 'application/json', 'Idempotency-Key': key } : { Accept: 'application/json' },
+    headers: payload ? { Authorization: authorization, 'Content-Type': 'application/json', 'Idempotency-Key': key } : { Authorization: authorization, Accept: 'application/json' },
     body: payload ? JSON.stringify(payload) : undefined,
     signal: AbortSignal.timeout(10000),
   });

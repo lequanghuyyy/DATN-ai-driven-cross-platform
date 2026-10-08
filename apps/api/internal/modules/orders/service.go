@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"sort"
 	"strings"
 	"time"
 
@@ -226,6 +227,12 @@ func (s *Service) sell(ctx context.Context, tx pgx.Tx, q *dbgen.Queries, input C
 			LineTotalMinor: item.LineTotalMinor.Int64,
 		})
 	}
+	// The API does not promise request-line order, but create and read must return the same
+	// stable representation. order_items.id is a random UUID, so ordering a later read by id
+	// can randomly reverse two lines. Canonicalize by SKU before persisting the replay body;
+	// GetOrder uses the same ordering.
+	sort.Slice(items, func(i, j int) bool { return items[i].SKU < items[j].SKU })
+
 	// Totals are computed from the items actually written, never from the request.
 	final, err := q.FinalizeOrder(ctx, orderID)
 	if err != nil {

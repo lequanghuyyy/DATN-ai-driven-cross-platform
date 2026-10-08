@@ -868,7 +868,7 @@ export interface components {
                 "application/json": components["schemas"]["Error"];
             };
         };
-        /** @description INVENTORY_UNAVAILABLE or INVENTORY_INCONSISTENT */
+        /** @description AUTH_UNAVAILABLE, INVENTORY_UNAVAILABLE or INVENTORY_INCONSISTENT */
         WriteUnavailable: {
             headers: {
                 [name: string]: unknown;
@@ -1067,6 +1067,7 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthenticated"];
+            503: components["responses"]["AuthUnavailable"];
         };
     };
     logout: {
@@ -1130,7 +1131,8 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description INVENTORY_UNAVAILABLE or INVENTORY_INCONSISTENT */
+            401: components["responses"]["Unauthenticated"];
+            /** @description AUTH_UNAVAILABLE, INVENTORY_UNAVAILABLE or INVENTORY_INCONSISTENT */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -1171,6 +1173,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
+            401: components["responses"]["Unauthenticated"];
             /** @description SKU_NOT_FOUND */
             404: {
                 headers: {
@@ -1189,7 +1192,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description INVENTORY_UNAVAILABLE or INVENTORY_INCONSISTENT */
+            /** @description AUTH_UNAVAILABLE, INVENTORY_UNAVAILABLE or INVENTORY_INCONSISTENT */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -1232,6 +1235,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
+            401: components["responses"]["Unauthenticated"];
             /** @description SKU_NOT_FOUND */
             404: {
                 headers: {
@@ -1241,7 +1245,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description INVENTORY_UNAVAILABLE or INVENTORY_INCONSISTENT */
+            /** @description AUTH_UNAVAILABLE, INVENTORY_UNAVAILABLE or INVENTORY_INCONSISTENT */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -1296,24 +1300,8 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description UNAUTHORIZED */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-            /** @description FORBIDDEN */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
             /** @description SKU_NOT_FOUND */
             404: {
                 headers: {
@@ -1350,7 +1338,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description INVENTORY_UNAVAILABLE or INVENTORY_INCONSISTENT */
+            /** @description AUTH_UNAVAILABLE, INVENTORY_UNAVAILABLE or INVENTORY_INCONSISTENT */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -1387,6 +1375,8 @@ export interface operations {
         responses: {
             200: components["responses"]["WriteSuccess"];
             400: components["responses"]["WriteBadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
             404: components["responses"]["WriteNotFound"];
             409: components["responses"]["WriteConflict"];
             413: components["responses"]["TooLarge"];
@@ -1416,6 +1406,8 @@ export interface operations {
         responses: {
             200: components["responses"]["WriteSuccess"];
             400: components["responses"]["WriteBadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
             404: components["responses"]["WriteNotFound"];
             409: components["responses"]["WriteConflict"];
             410: components["responses"]["WriteExpired"];
@@ -1446,6 +1438,8 @@ export interface operations {
         responses: {
             200: components["responses"]["WriteSuccess"];
             400: components["responses"]["WriteBadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
             404: components["responses"]["WriteNotFound"];
             409: components["responses"]["WriteConflict"];
             410: components["responses"]["WriteExpired"];
@@ -1476,6 +1470,8 @@ export interface operations {
         responses: {
             200: components["responses"]["WriteSuccess"];
             400: components["responses"]["WriteBadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
             404: components["responses"]["WriteNotFound"];
             409: components["responses"]["WriteConflict"];
             410: components["responses"]["WriteExpired"];
@@ -1506,6 +1502,8 @@ export interface operations {
         responses: {
             200: components["responses"]["WriteSuccess"];
             400: components["responses"]["WriteBadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
             404: components["responses"]["WriteNotFound"];
             409: components["responses"]["WriteConflict"];
             413: components["responses"]["TooLarge"];
@@ -1547,7 +1545,8 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description PRODUCTS_UNAVAILABLE or PRODUCTS_INCONSISTENT */
+            401: components["responses"]["Unauthenticated"];
+            /** @description AUTH_UNAVAILABLE, PRODUCTS_UNAVAILABLE or PRODUCTS_INCONSISTENT */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -1587,6 +1586,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
+            401: components["responses"]["Unauthenticated"];
             /** @description PRODUCT_NOT_FOUND */
             404: {
                 headers: {
@@ -1596,7 +1596,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description PRODUCTS_UNAVAILABLE or PRODUCTS_INCONSISTENT */
+            /** @description AUTH_UNAVAILABLE, PRODUCTS_UNAVAILABLE or PRODUCTS_INCONSISTENT */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -1650,6 +1650,8 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
             /** @description PRODUCT_NOT_FOUND */
             404: {
                 headers: {
@@ -1686,7 +1688,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description PRODUCTS_UNAVAILABLE or PRODUCTS_INCONSISTENT */
+            /** @description AUTH_UNAVAILABLE, PRODUCTS_UNAVAILABLE or PRODUCTS_INCONSISTENT */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -1734,7 +1736,8 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description INVENTORY_UNAVAILABLE or INVENTORY_INCONSISTENT */
+            401: components["responses"]["Unauthenticated"];
+            /** @description AUTH_UNAVAILABLE, INVENTORY_UNAVAILABLE or INVENTORY_INCONSISTENT */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -1775,6 +1778,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
+            401: components["responses"]["Unauthenticated"];
             /** @description RESERVATION_NOT_FOUND */
             404: {
                 headers: {
@@ -1784,7 +1788,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description INVENTORY_UNAVAILABLE or INVENTORY_INCONSISTENT */
+            /** @description AUTH_UNAVAILABLE, INVENTORY_UNAVAILABLE or INVENTORY_INCONSISTENT */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -1828,7 +1832,8 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description ORDERS_UNAVAILABLE or ORDERS_INCONSISTENT */
+            401: components["responses"]["Unauthenticated"];
+            /** @description AUTH_UNAVAILABLE, ORDERS_UNAVAILABLE or ORDERS_INCONSISTENT */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -1888,6 +1893,8 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
             /** @description SKU_NOT_FOUND */
             404: {
                 headers: {
@@ -1924,7 +1931,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description ORDERS_UNAVAILABLE or INVENTORY_INCONSISTENT */
+            /** @description AUTH_UNAVAILABLE, ORDERS_UNAVAILABLE or INVENTORY_INCONSISTENT */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -1964,6 +1971,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
+            401: components["responses"]["Unauthenticated"];
             /** @description ORDER_NOT_FOUND */
             404: {
                 headers: {
@@ -1973,7 +1981,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description ORDERS_UNAVAILABLE or ORDERS_INCONSISTENT */
+            /** @description AUTH_UNAVAILABLE, ORDERS_UNAVAILABLE or ORDERS_INCONSISTENT */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -2029,6 +2037,8 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
             /** @description ORDER_NOT_FOUND */
             404: {
                 headers: {
@@ -2065,7 +2075,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description ORDERS_UNAVAILABLE, ORDERS_INCONSISTENT or INVENTORY_INCONSISTENT */
+            /** @description AUTH_UNAVAILABLE, ORDERS_UNAVAILABLE, ORDERS_INCONSISTENT or INVENTORY_INCONSISTENT */
             503: {
                 headers: {
                     [name: string]: unknown;
