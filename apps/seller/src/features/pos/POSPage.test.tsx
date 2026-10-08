@@ -120,14 +120,22 @@ describe('POSPage', () => {
 // Kept separate because the sell path is the part that MUST differ between the two sources. A
 // test that cannot tell them apart cannot catch a till quietly selling from fixture rows.
 describe('POSPage selling through the Go API', () => {
-  it('prices the shelf from price_minor and enables the confirm button', async () => {
+  it('prices the shelf from price_minor and enables checkout only after adding a sellable item', async () => {
     await renderLive();
     const catalog = screen.getByLabelText('Danh mục sản phẩm POS');
     expect(catalog).toHaveTextContent('990.000');
     // The prototype's fixture says 1.850.000 for this SKU. Whichever source won, the price on
     // the shelf is the one the order endpoint will charge.
     expect(catalog).not.toHaveTextContent('1.850.000');
-    expect(screen.getByRole('button', { name: 'Xác nhận bán hàng' })).toBeEnabled();
+
+    // A live catalogue does not make an empty basket a valid order.
+    const confirm = screen.getByRole('button', { name: 'Xác nhận bán hàng' });
+    expect(confirm).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Thêm SHOE-001-BLK-42 vào giỏ' }));
+    expect(screen.getByLabelText('Danh sách sản phẩm trong giỏ')).toHaveTextContent('SHOE-001-BLK-42');
+    expect(confirm).toBeEnabled();
+    // Merely checking button state must not submit a real order.
+    expect(createOrder).not.toHaveBeenCalled();
   });
 
   it('never posts a sale in fixture mode', async () => {
