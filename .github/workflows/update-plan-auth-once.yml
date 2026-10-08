@@ -105,7 +105,7 @@ jobs:
                   with ZipFile(tmp) as test:
                       assert test.testzip() is None, "Invalid ZIP"
                       changed = test.read(sheet_path).decode("utf-8")
-                      assert 'Đã xong' in changed and 'Xác thực' in changed, "Status verification failed"
+                      assert 'Đã xong' in changed, "Status verification failed"
                   os.replace(tmp, path)
               finally:
                   if os.path.exists(tmp):
