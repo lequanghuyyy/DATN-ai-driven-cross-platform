@@ -19,6 +19,7 @@ export default async function setupAuthenticatedBrowser() {
     extraHTTPHeaders: { Origin: new URL(baseURL).origin },
   });
 
+  let csrfToken = '';
   try {
     const response = await context.post('/api/v1/auth/login', {
       data: { email, password },
@@ -26,6 +27,13 @@ export default async function setupAuthenticatedBrowser() {
     if (response.status() !== 200) {
       throw new Error(`E2E web login failed (HTTP ${response.status()}). Check the seeded ADMIN and WEB_ORIGINS.`);
     }
+
+    const session: unknown = await response.json();
+    if (!session || typeof session !== 'object' || !('csrf_token' in session)
+        || typeof session.csrf_token !== 'string' || !session.csrf_token) {
+      throw new Error('E2E web login did not provide a CSRF token.');
+    }
+    csrfToken = session.csrf_token;
 
     const state = await context.storageState();
     if (!state.cookies.some(cookie => cookie.name === 'datt_session' && cookie.httpOnly)) {
@@ -38,9 +46,28 @@ export default async function setupAuthenticatedBrowser() {
     await context.dispose();
   }
 
-  // The GitHub Actions evidence artifact includes test-results. Never archive a
-  // live session cookie, even if its account is a throwaway CI fixture.
+  // Revoke the temporary CI session before artifact upload, and remove the
+  // storageState file even if revocation fails. No tokens enter tracked files.
   return async () => {
-    await rm(authStatePath, { force: true });
+    try {
+      const cleanup = await request.newContext({
+        baseURL,
+        storageState: authStatePath,
+        extraHTTPHeaders: {
+          Origin: new URL(baseURL).origin,
+          'X-CSRF-Token': csrfToken,
+        },
+      });
+      try {
+        const logout = await cleanup.post('/api/v1/auth/logout');
+        if (logout.status() !== 200) console.warn(`E2E cleanup logout returned HTTP ${logout.status()}.`);
+      } finally {
+        await cleanup.dispose();
+      }
+    } catch {
+      console.warn('E2E cleanup could not revoke the temporary session.');
+    } finally {
+      await rm(authStatePath, { force: true });
+    }
   };
 }
