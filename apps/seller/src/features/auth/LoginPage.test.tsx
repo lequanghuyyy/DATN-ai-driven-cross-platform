@@ -25,3 +25,20 @@ it('uses a generic invalid-credentials message without exposing server text', as
   await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Thông tin đăng nhập không hợp lệ'));
   expect(screen.getByRole('alert')).not.toHaveTextContent('email exists');
 });
+
+it('ignores a second form submit while the first login request is pending', async () => {
+  let resolveLogin: (() => void) | undefined;
+  const login = vi.fn().mockImplementation(() => new Promise<void>(resolve => { resolveLogin = resolve; }));
+  const onSuccess = vi.fn();
+  const value: AuthContextValue = { status: 'anonymous', user: null, error: null, login, logout: vi.fn(), retry: vi.fn() };
+  render(<AuthContext.Provider value={value}><LoginPage onSuccess={onSuccess} /></AuthContext.Provider>);
+  fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'admin@example.test' } });
+  fireEvent.change(screen.getByLabelText('Mật khẩu'), { target: { value: 'test-only' } });
+  const form = screen.getByRole('button', { name: 'Đăng nhập' }).closest('form');
+  expect(form).not.toBeNull();
+  fireEvent.submit(form!);
+  fireEvent.submit(form!);
+  expect(login).toHaveBeenCalledTimes(1);
+  resolveLogin?.();
+  await waitFor(() => expect(onSuccess).toHaveBeenCalledTimes(1));
+});
