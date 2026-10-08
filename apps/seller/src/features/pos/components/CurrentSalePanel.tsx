@@ -114,7 +114,7 @@ export function CurrentSalePanel({
 
       <div className="grid gap-2">
         <Button
-          disabled={!canSell}
+          disabled={!canSell || items.length === 0 || submitting}
           loading={submitting}
           loadingLabel="Đang gửi đơn…"
           aria-label="Xác nhận bán hàng"
