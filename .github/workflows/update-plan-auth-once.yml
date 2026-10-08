@@ -1,0 +1,125 @@
+name: One-shot Plan.xlsx auth task status
+on:
+  push:
+    branches:
+      - automation/update-plan-auth-webview-2026-10-08
+    paths:
+      - .github/workflows/update-plan-auth-once.yml
+
+permissions:
+  contents: write
+
+jobs:
+  patch-main-plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout current main and preserve unrelated updates
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: true
+      - name: Patch only the authenticated Web/WebView task row
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          from zipfile import ZipFile
+          from tempfile import NamedTemporaryFile
+          from xml.etree import ElementTree as ET
+          from html import escape
+          import os, posixpath, re, subprocess
+          
+          path = Path("docs/plan/Plan.xlsx")
+          expected = "99b8a5a605c3097016c160882ebd539801502fcd"
+          current = subprocess.check_output(["git", "hash-object", str(path)], text=True).strip()
+          if current != expected:
+              raise SystemExit(f"Plan.xlsx changed since inspection ({current}); refusing to overwrite.")
+          NS = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
+          REL = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+          PKG = "http://schemas.openxmlformats.org/package/2006/relationships"
+          note = ("Hoàng · 08/10/2026\nĐã xong · PR #6 Ready for Review, CI GREEN\n"
+                  "Run #37769439696 · commit 2a48e4d\n"
+                  "https://github.com/lequanghuyyy/DATN-ai-driven-cross-platform/actions/runs/37769439696")
+          
+          with ZipFile(path) as source:
+              sheets = ET.fromstring(source.read("xl/workbook.xml"))
+              sheet = next(s for s in sheets.findall(f".//{{{NS}}}sheet")
+                           if s.get("name") == "LICH_LAM_VIEC")
+              sheet_id = sheet.get(f"{{{REL}}}id")
+              relations = ET.fromstring(source.read("xl/_rels/workbook.xml.rels"))
+              target = next(r.get("Target") for r in relations.findall(f"{{{PKG}}}Relationship")
+                            if r.get("Id") == sheet_id)
+              sheet_path = target.lstrip("/") if target.startswith("/") else posixpath.normpath("xl/" + target)
+              assert sheet_path in source.namelist(), sheet_path
+              shared = []
+              if "xl/sharedStrings.xml" in source.namelist():
+                  strings = ET.fromstring(source.read("xl/sharedStrings.xml"))
+                  shared = ["".join(t.itertext()) for t in strings.findall(f"{{{NS}}}si")]
+              sheet_xml = source.read(sheet_path).decode("utf-8")
+              xml_root = ET.fromstring(sheet_xml)
+              row = next(r for r in xml_root.findall(f".//{{{NS}}}sheetData/{{{NS}}}row")
+                         if r.get("r") == "14")
+              def cell_value(address):
+                  cell = next((c for c in row.findall(f"{{{NS}}}c") if c.get("r") == address), None)
+                  if cell is None:
+                      return ""
+                  if cell.get("t") == "s":
+                      item = cell.find(f"{{{NS}}}v")
+                      return shared[int(item.text)] if item is not None and item.text else ""
+                  return "".join(cell.itertext())
+          
+              assert "Xác thực và phân quyền cho Web/WebView" in cell_value("D14"), "Unexpected task at D14"
+              assert cell_value("E14") in ("Chưa làm", "Đã xong"), "Unexpected existing status"
+              old_note = cell_value("H14")
+              row_match = re.search(r'<row\b(?=[^>]*\br="14")[^>]*>.*?</row>', sheet_xml, re.S)
+              assert row_match is not None, "Cannot locate row 14 XML"
+              raw_row = row_match.group(0)
+          
+              def set_inline(data, address, value):
+                  pattern = rf'<c\b(?=[^>]*\br="{address}")([^>]*?)(?:/\s*>|>(.*?)</c>)'
+                  match = re.search(pattern, data, re.S)
+                  content = f'<is><t>{escape(value)}</t></is>'
+                  if match:
+                      attrs = re.sub(r'\s+t="[^"]*"', '', match.group(1))
+                      replacement = f'<c{attrs} t="inlineStr">{content}</c>'
+                      return data[:match.start()] + replacement + data[match.end():]
+                  replacement = f'<c r="{address}" t="inlineStr">{content}</c>'
+                  after = re.search(r'<c\b(?=[^>]*\br="(?:[I-Z]|[A-Z]{2,})\d+")', data)
+                  return (data[:after.start()] + replacement + data[after.start():]) if after else data.replace("</row>", replacement + "</row>", 1)
+          
+              raw_row = set_inline(raw_row, "E14", "Đã xong")
+              if not old_note:
+                  raw_row = set_inline(raw_row, "H14", note)
+              elif "PR #6" not in old_note:
+                  # Preserve another teammate's existing note instead of overwriting it.
+                  print("H14 already contains another note; preserving it unchanged.")
+              sheet_xml = sheet_xml[:row_match.start()] + raw_row + sheet_xml[row_match.end():]
+              with NamedTemporaryFile(dir=path.parent, suffix=".xlsx", delete=False) as f:
+                  tmp = f.name
+              try:
+                  with ZipFile(tmp, "w") as destination:
+                      for entry in source.infolist():
+                          payload = sheet_xml.encode("utf-8") if entry.filename == sheet_path else source.read(entry.filename)
+                          destination.writestr(entry, payload)
+                  with ZipFile(tmp) as test:
+                      assert test.testzip() is None, "Invalid ZIP"
+                      changed = test.read(sheet_path).decode("utf-8")
+                      assert 'Đã xong' in changed and 'Xác thực' in changed, "Status verification failed"
+                  os.replace(tmp, path)
+              finally:
+                  if os.path.exists(tmp):
+                      os.unlink(tmp)
+          print(f"Updated {path}, {sheet_path}, E14=Đã xong.")
+          
+          PY
+      - name: Commit Plan.xlsx to main
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git diff --name-only)" = "docs/plan/Plan.xlsx"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -- docs/plan/Plan.xlsx
+          git commit -m "docs(plan): mark Web/WebView auth and RBAC task complete"
+          git push origin HEAD:main
