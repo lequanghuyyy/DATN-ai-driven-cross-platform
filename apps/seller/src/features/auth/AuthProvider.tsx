@@ -1,7 +1,7 @@
-import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { ApiRequestError } from '../../core/api-error';
 import { login as loginRequest, restoreSession, revokeSession, type AuthUser } from './auth.api';
-import { clearRuntimeAuth, onUnauthorized, setRuntimeBearer, setRuntimeCSRF } from './auth-runtime';
+import { activateRuntimeAuth, clearRuntimeAuth, onUnauthorized, runtimeAuthGeneration } from './auth-runtime';
 import { isNativeSession, loadNativeSessionToken, removeNativeSessionToken, saveNativeSessionToken } from './native-session-storage';
 
 type AuthStatus = 'loading' | 'authenticated' | 'anonymous' | 'error';
@@ -26,41 +26,54 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [attempt, setAttempt] = useState(0);
+  const statusRef = useRef<AuthStatus>(status);
+  const loginInFlight = useRef<Promise<void> | null>(null);
 
-  useEffect(() => onUnauthorized(() => {
+  useEffect(() => {
+    statusRef.current = status;
+  }, [status]);
+
+  useEffect(() => onUnauthorized((requestGeneration) => {
+    if (requestGeneration !== runtimeAuthGeneration()) return;
     clearRuntimeAuth();
     setUser(null);
     setStatus('anonymous');
-    if (isNativeSession()) void removeNativeSessionToken();
+    if (isNativeSession()) void Promise.resolve(removeNativeSessionToken()).catch(() => undefined);
   }), []);
 
   useEffect(() => {
     const controller = new AbortController();
+    let restoreGeneration = runtimeAuthGeneration();
     void (async () => {
       setStatus('loading');
       setError(null);
       try {
+        let token = '';
         if (isNativeSession()) {
-          const token = await loadNativeSessionToken();
+          token = await loadNativeSessionToken();
           if (!token) {
             setStatus('anonymous');
             return;
           }
-          setRuntimeBearer(token);
+          activateRuntimeAuth({ bearer: token });
+          restoreGeneration = runtimeAuthGeneration();
         }
         const session = await restoreSession();
         if (controller.signal.aborted) return;
-        setRuntimeCSRF('csrf_token' in session ? session.csrf_token ?? '' : '');
+        activateRuntimeAuth({ bearer: isNativeSession() ? token : '', csrf: 'csrf_token' in session ? session.csrf_token ?? '' : '' });
         setUser(session.user);
         setStatus('authenticated');
       } catch (nextError: unknown) {
         if (controller.signal.aborted) return;
-        clearRuntimeAuth();
         if (isCredentialInvalid(nextError)) {
-          if (isNativeSession()) await removeNativeSessionToken();
+          if (restoreGeneration === runtimeAuthGeneration()) {
+            clearRuntimeAuth();
+            if (isNativeSession()) await Promise.resolve(removeNativeSessionToken()).catch(() => undefined);
+          }
           setUser(null);
           setStatus('anonymous');
         } else {
+          if (restoreGeneration === runtimeAuthGeneration()) clearRuntimeAuth();
           setError(nextError);
           setStatus('error');
         }
@@ -70,32 +83,75 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [attempt]);
 
   const login = async (email: string, password: string) => {
-    const session = await loginRequest(email, password);
-    const token = 'session_token' in session ? session.session_token ?? '' : '';
-    if (isNativeSession()) {
-      if (!token) throw new Error('Mobile login did not return a session token.');
-      await saveNativeSessionToken(token);
-      setRuntimeBearer(token);
+    if (loginInFlight.current) return loginInFlight.current;
+    const task = (async () => {
+      const session = await loginRequest(email, password);
+      const token = 'session_token' in session ? session.session_token ?? '' : '';
+      if (isNativeSession()) {
+        if (!token) throw new Error('Mobile login did not return a session token.');
+        activateRuntimeAuth({ bearer: token });
+        try {
+          await saveNativeSessionToken(token);
+        } catch (storageError) {
+          try {
+            await revokeSession();
+          } catch {
+            // The token was never persisted, so a failed compensating revoke cannot re-authenticate this device.
+          }
+          clearRuntimeAuth();
+          throw storageError;
+        }
+      }
+      activateRuntimeAuth({ bearer: isNativeSession() ? token : '', csrf: 'csrf_token' in session ? session.csrf_token ?? '' : '' });
+      setUser(session.user);
+      setError(null);
+      setStatus('authenticated');
+    })();
+    loginInFlight.current = task;
+    try {
+      await task;
+    } finally {
+      if (loginInFlight.current === task) loginInFlight.current = null;
     }
-    setRuntimeCSRF('csrf_token' in session ? session.csrf_token ?? '' : '');
-    setUser(session.user);
-    setError(null);
-    setStatus('authenticated');
   };
 
   const logout = async () => {
     setError(null);
     try {
       await revokeSession();
-      await removeNativeSessionToken();
+      await Promise.resolve(removeNativeSessionToken()).catch(() => undefined);
       clearRuntimeAuth();
       setUser(null);
       setStatus('anonymous');
     } catch (nextError: unknown) {
-      setError(nextError);
-      setStatus('error');
+      if (isCredentialInvalid(nextError)) {
+        clearRuntimeAuth();
+        if (isNativeSession()) await Promise.resolve(removeNativeSessionToken()).catch(() => undefined);
+        setUser(null);
+        setStatus('anonymous');
+      } else {
+        setError(nextError);
+        setStatus('error');
+      }
     }
   };
+
+  useEffect(() => {
+    const revalidate = () => {
+      if (statusRef.current === 'authenticated') setAttempt(value => value + 1);
+    };
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'visible') revalidate();
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    window.addEventListener('focus', revalidate);
+    window.addEventListener('online', revalidate);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      window.removeEventListener('focus', revalidate);
+      window.removeEventListener('online', revalidate);
+    };
+  }, []);
 
   return <AuthContext.Provider value={{ status, user, error, login, logout, retry: () => setAttempt(value => value + 1) }}>{children}</AuthContext.Provider>;
 }

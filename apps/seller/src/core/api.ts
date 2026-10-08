@@ -1,5 +1,6 @@
 import { ApiRequestError, parseApiError } from './api-error';
-import { apiBase } from '../config/env';
+import { apiBase, nativeApiBase } from '../config/env';
+import { isNativeSession } from '../features/auth/native-session-storage';
 
 export { apiBase } from '../config/env';
 
@@ -58,7 +59,8 @@ export function parseSystem(value: unknown): SystemInfo {
 }
 
 async function request(path: string, signal: AbortSignal, acceptUnavailable = false): Promise<unknown> {
-  const response = await fetch(`${apiBase()}${path}`, {
+  const base = isNativeSession() ? nativeApiBase() : apiBase();
+  const response = await fetch(`${base}${path}`, {
     signal, headers: { Accept: 'application/json' }, cache: 'no-store',
   });
   if (!response.headers.get('content-type')?.includes('application/json')) {

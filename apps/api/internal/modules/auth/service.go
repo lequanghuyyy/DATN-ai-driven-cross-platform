@@ -17,6 +17,10 @@ import (
 
 const tokenBytes = 32
 
+// Argon2 uses 64 MiB per invocation. Bound concurrent work so unauthenticated
+// requests cannot exhaust memory before normal request timeouts can help.
+var passwordWork = make(chan struct{}, 4)
+
 type Service struct {
 	pool *pgxpool.Pool
 	ttl  time.Duration
@@ -40,13 +44,19 @@ func (s *Service) Login(ctx context.Context, email, password string, client Clie
 	}
 	row, err := dbgen.New(s.pool).GetUserForLogin(ctx, email)
 	if errors.Is(err, pgx.ErrNoRows) {
-		_ = verifyPassword(dummyPasswordHash, password)
+		if _, err := verifyPasswordBounded(ctx, dummyPasswordHash, password); err != nil {
+			return LoginResult{}, err
+		}
 		return LoginResult{}, ErrInvalidCredentials
 	}
 	if err != nil {
 		return LoginResult{}, err
 	}
-	if !verifyPassword(row.PasswordHash, password) {
+	matches, err := verifyPasswordBounded(ctx, row.PasswordHash, password)
+	if err != nil {
+		return LoginResult{}, err
+	}
+	if !matches {
 		return LoginResult{}, ErrInvalidCredentials
 	}
 	if !row.IsActive {
@@ -81,6 +91,16 @@ func (s *Service) Login(ctx context.Context, email, password string, client Clie
 		CSRFToken:    csrfToken(raw),
 		ExpiresAt:    expires.Format(time.RFC3339),
 	}, nil
+}
+
+func verifyPasswordBounded(ctx context.Context, encoded, password string) (bool, error) {
+	select {
+	case passwordWork <- struct{}{}:
+		defer func() { <-passwordWork }()
+	case <-ctx.Done():
+		return false, ctx.Err()
+	}
+	return verifyPassword(encoded, password), nil
 }
 
 func (s *Service) Authenticate(ctx context.Context, raw string) (Principal, error) {

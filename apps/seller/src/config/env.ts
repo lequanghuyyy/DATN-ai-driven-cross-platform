@@ -8,3 +8,15 @@ export function apiBase(raw: string = import.meta.env.VITE_API_URL ?? ''): strin
   }
   return url.origin;
 }
+
+export function nativeApiBase(raw: string = import.meta.env.VITE_API_URL ?? ''): string {
+  const base = apiBase(raw);
+  if (!base) throw new Error('Ứng dụng di động yêu cầu VITE_API_URL là HTTPS origin của API.');
+
+  const url = new URL(base);
+  const host = url.hostname.toLowerCase();
+  if (url.protocol !== 'https:' || host === 'localhost' || host === '::1' || /^127(?:\.\d{1,3}){3}$/.test(host)) {
+    throw new Error('Ứng dụng di động yêu cầu VITE_API_URL là HTTPS origin không phải loopback.');
+  }
+  return base;
+}

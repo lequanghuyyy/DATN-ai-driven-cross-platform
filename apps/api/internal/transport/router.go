@@ -103,7 +103,7 @@ func NewWithConfig(h health.Handler, cfg RouterConfig, logger *slog.Logger, depe
 	if dependency != nil {
 		deps = *dependency
 	}
-	security := auth.HTTPConfig{Manager: deps.Auth, Timeout: h.Timeout, SecureCookie: cfg.SecureCookies, WebOrigins: cfg.WebOrigins, WebviewOrigins: cfg.WebViewOrigins}
+	security := auth.HTTPConfig{Manager: deps.Auth, Timeout: h.Timeout, SecureCookie: cfg.SecureCookies, WebOrigins: cfg.WebOrigins, WebviewOrigins: cfg.WebViewOrigins, LoginLimiter: auth.NewLoginLimiter(10, time.Minute)}
 	staffOrAdmin := security.RequireRoles(auth.RoleAdmin, auth.RoleStaff)
 	adminOnly := security.RequireRoles(auth.RoleAdmin)
 	if deps.Auth != nil {

@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useRef, useState, type FormEvent } from 'react';
 import { ApiRequestError, presentApiError } from '../../core/api-error';
 import { Button } from '../../components/ui/Button';
 import { Input } from '../../components/ui/Input';
@@ -10,10 +10,12 @@ export function LoginPage({ onSuccess }: { onSuccess: () => void }) {
   const [password, setPassword] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<unknown>(null);
+  const submittingRef = useRef(false);
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    if (!email.trim() || !password) return;
+    if (!email.trim() || !password || submittingRef.current) return;
+    submittingRef.current = true;
     setSubmitting(true);
     setError(null);
     try {
@@ -22,6 +24,7 @@ export function LoginPage({ onSuccess }: { onSuccess: () => void }) {
     } catch (nextError: unknown) {
       setError(nextError);
     } finally {
+      submittingRef.current = false;
       setSubmitting(false);
     }
   };

@@ -18,6 +18,7 @@ type HTTPConfig struct {
 	SecureCookie   bool
 	WebOrigins     []string
 	WebviewOrigins []string
+	LoginLimiter   *LoginLimiter
 }
 
 type loginRequest struct {
@@ -52,6 +53,11 @@ func (c HTTPConfig) login(w http.ResponseWriter, r *http.Request, client ClientT
 	var input loginRequest
 	fail := func(status int, code, message string) { httpjson.WriteError(w, status, code, message) }
 	if !httpjson.Object(w, r, &input, map[string]bool{"email": true, "password": true}, fail) {
+		return
+	}
+	if !c.LoginLimiter.Allow(r.RemoteAddr, input.Email) {
+		w.Header().Set("Retry-After", "60")
+		httpjson.WriteError(w, http.StatusTooManyRequests, "LOGIN_RATE_LIMITED", "Too many login attempts. Try again later.")
 		return
 	}
 	ctx, cancel := contextTimeout(r, c.Timeout)

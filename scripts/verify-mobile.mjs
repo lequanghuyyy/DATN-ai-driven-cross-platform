@@ -10,6 +10,24 @@ const evidenceDir = join(root, 'evidence', 'mobile');
 const packageJson = JSON.parse(readFileSync(join(app, 'package.json'), 'utf8'));
 const capacitorConfig = readFileSync(join(app, 'capacitor.config.ts'), 'utf8');
 const timestamp = new Date().toISOString();
+const requireNativeAPI = process.argv.includes('--require-native-api');
+const requireNativeEvidence = process.argv.includes('--require-native-evidence');
+
+function nativeAPIConfiguration() {
+  const raw = process.env.VITE_API_URL?.trim() ?? '';
+  if (!raw) return { status: 'BLOCKED', reason: 'VITE_API_URL is required for a packaged native build.' };
+  try {
+    const url = new URL(raw);
+    const host = url.hostname.toLowerCase();
+    if (url.protocol !== 'https:' || url.username || url.password || url.pathname !== '/' || url.search || url.hash ||
+        host === 'localhost' || host === '::1' || /^127(?:\.\d{1,3}){3}$/.test(host)) {
+      return { status: 'BLOCKED', reason: 'VITE_API_URL must be an origin-only, non-loopback HTTPS URL.' };
+    }
+    return { status: 'READY', origin: url.origin };
+  } catch {
+    return { status: 'BLOCKED', reason: 'VITE_API_URL is not a valid URL.' };
+  }
+}
 
 mkdirSync(evidenceDir, { recursive: true });
 
@@ -76,6 +94,7 @@ const results = {
   machine: { hostname: hostname(), platform: platform(), release: release(), arch: arch(), os_version: version() },
   toolchain,
   frontend: { status: 'NOT_RUN', checks: configChecks },
+  native_api: nativeAPIConfiguration(),
   android: { status: 'NOT_RUN', project: existsSync(join(app, 'android')), build: null, run: null },
   ios: { status: process.platform === 'darwin' ? 'NOT_RUN' : 'BLOCKED', reason: process.platform === 'darwin' ? null : 'iOS native build requires macOS and Xcode; this machine is not macOS.' },
   browser_viewport: { status: 'NOT_NATIVE_EVIDENCE', note: 'Playwright mobile-web-viewport is browser evidence only; it is not Android or iOS native evidence.' },
@@ -171,4 +190,8 @@ writeLog('android-run-status.txt', [
 writeFileSync(join(evidenceDir, 'mobile-verification.json'), `${JSON.stringify(results, null, 2)}\n`, 'utf8');
 console.log(JSON.stringify(results, null, 2));
 
-if (results.frontend.status === 'FAIL' || results.android.status === 'FAIL') process.exitCode = 1;
+if (results.frontend.status === 'FAIL' || results.android.status === 'FAIL' ||
+    (requireNativeAPI && results.native_api.status !== 'READY') ||
+    (requireNativeEvidence && (results.native_api.status !== 'READY' || results.android.status !== 'PASS' || results.ios.status !== 'PASS'))) {
+  process.exitCode = 1;
+}

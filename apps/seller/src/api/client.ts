@@ -1,10 +1,11 @@
 import createClient from 'openapi-fetch';
 import type { paths } from './generated/openapi';
-import { apiBase } from '../config/env';
+import { apiBase, nativeApiBase } from '../config/env';
 import { isNativeSession } from '../features/auth/native-session-storage';
-import { notifyUnauthorized, runtimeBearer, runtimeCSRF } from '../features/auth/auth-runtime';
+import { notifyUnauthorized, runtimeAuthGeneration, runtimeBearer, runtimeCSRF } from '../features/auth/auth-runtime';
 
 function resolvedBaseUrl(baseUrl: string): string {
+  if (isNativeSession()) return nativeApiBase(baseUrl);
   if (baseUrl) return baseUrl;
   if (typeof window !== 'undefined') return window.location.origin;
   return 'http://vite-proxy.invalid';
@@ -14,6 +15,10 @@ export function createApiClient(baseUrl: string = apiBase()) {
   return createClient<paths>({
     baseUrl: resolvedBaseUrl(baseUrl),
     fetch: async (input) => {
+      // openapi-fetch defers transport work until this callback, so enforce native origin
+      // requirements here as well as while constructing the client.
+      if (isNativeSession()) nativeApiBase(baseUrl);
+      const requestGeneration = runtimeAuthGeneration();
       const original = input instanceof Request ? input : new Request(input);
       const headers = new Headers(original.headers);
       if (isNativeSession()) {
@@ -25,7 +30,7 @@ export function createApiClient(baseUrl: string = apiBase()) {
       }
       const request = new Request(original, { headers, credentials: isNativeSession() ? 'omit' : 'include' });
       const response = await globalThis.fetch(request);
-      if (response.status === 401) notifyUnauthorized();
+      if (response.status === 401) notifyUnauthorized(requestGeneration);
       return response;
     },
     headers: { Accept: 'application/json' },

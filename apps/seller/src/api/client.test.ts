@@ -65,6 +65,15 @@ describe('authenticated API transport', () => {
     expect(request?.headers.get('X-CSRF-Token')).toBeNull();
   });
 
+  it.each(['', 'http://api.example.test', 'https://localhost'])('rejects an unsafe native API base before fetch: %s', async (base) => {
+    native.value = true;
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+
+    expect(() => createApiClient(base)).toThrow();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it('notifies unauthorized handling for 401 but not for 503', async () => {
     const unauthorized = vi.fn();
     const unsubscribe = onUnauthorized(unauthorized);

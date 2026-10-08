@@ -101,9 +101,9 @@ jobs:
           cd apps/seller
           npm run validate:contracts
           npm run api:check
-          npm run check:secrets
           npm test | tee ../../evidence/frontend-tests.txt
           npm run build | tee ../../evidence/frontend-build.txt
+          npm run check:secrets
       - name: Verify Capacitor mobile packaging and native prerequisites
         shell: bash
         run: |
