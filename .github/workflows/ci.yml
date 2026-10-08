@@ -151,7 +151,7 @@ jobs:
         run: node scripts/summarize-concurrency.mjs
       - name: Remove ephemeral E2E cookie state
         if: always()
-        run: rm -f apps/seller/test-results/.auth/e2e-session.json
+        run: rm -f apps/seller/.ci/e2e-session.json
       - name: Collect logs
         if: always()
         run: |
