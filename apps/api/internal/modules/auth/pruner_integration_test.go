@@ -28,7 +28,7 @@ func TestSessionPrunerDeletesRevokedAndExpiredSessions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := database.Pool.Exec(context.Background(), `UPDATE auth_sessions SET expires_at = clock_timestamp() - interval '1 second' WHERE id=$1::uuid`, expired.SessionID); err != nil {
+	if _, err := database.Pool.Exec(context.Background(), `UPDATE auth_sessions SET created_at = clock_timestamp() - interval '2 hours', expires_at = clock_timestamp() - interval '1 hour' WHERE id=$1::uuid`, expired.SessionID); err != nil {
 		t.Fatal(err)
 	}
 

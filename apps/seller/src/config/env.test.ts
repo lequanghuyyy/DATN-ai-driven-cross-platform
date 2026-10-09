@@ -20,7 +20,7 @@ describe('public API environment', () => {
     expect(() => apiBase(value)).toThrow();
   });
 
-  it.each(['', 'http://api.example.test', 'https://localhost', 'https://127.0.0.1'])('rejects an unsafe native API base: %s', (value) => {
+  it.each(['', 'http://api.example.test', 'https://localhost', 'https://localhost.', 'https://127.0.0.1', 'https://[::1]'])('rejects an unsafe native API base: %s', (value) => {
     expect(() => nativeApiBase(value)).toThrow();
   });
 

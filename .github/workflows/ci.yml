@@ -123,12 +123,18 @@ jobs:
           export SMOKE_AUTH_PASSWORD="$(node -e "process.stdout.write(require('node:crypto').randomBytes(24).toString('hex'))")"
           echo "::add-mask::$SMOKE_AUTH_PASSWORD"
           docker compose run --rm -e AUTH_PASSWORD="$SMOKE_AUTH_PASSWORD" dbtools create-user "$SMOKE_AUTH_EMAIL" ADMIN
+          STAFF_AUTH_EMAIL="ci-smoke-staff@example.test"
+          STAFF_AUTH_PASSWORD="$(node -e "process.stdout.write(require('node:crypto').randomBytes(24).toString('hex'))")"
+          echo "::add-mask::$STAFF_AUTH_PASSWORD"
+          docker compose run --rm -e AUTH_PASSWORD="$STAFF_AUTH_PASSWORD" dbtools create-user "$STAFF_AUTH_EMAIL" STAFF
           # Step-local exports do not survive into the later Playwright job step.
           # GITHUB_ENV keeps this ephemeral CI credential available there without
           # printing it in the logs or committing it to the source tree.
           {
             printf 'E2E_AUTH_EMAIL=%s\n' "$SMOKE_AUTH_EMAIL"
             printf 'E2E_AUTH_PASSWORD=%s\n' "$SMOKE_AUTH_PASSWORD"
+            printf 'E2E_STAFF_EMAIL=%s\n' "$STAFF_AUTH_EMAIL"
+            printf 'E2E_STAFF_PASSWORD=%s\n' "$STAFF_AUTH_PASSWORD"
           } >> "$GITHUB_ENV"
           node scripts/smoke-inventory.mjs | tee evidence/inventory-smoke.txt
           SMOKE_BASE_URL=http://127.0.0.1:5173 node scripts/smoke-inventory.mjs | tee evidence/inventory-proxy-smoke.txt

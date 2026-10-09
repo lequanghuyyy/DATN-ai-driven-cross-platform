@@ -237,3 +237,40 @@ func TestAuthenticationStorageFailureIsUnavailableAndKeepsCookie(t *testing.T) {
 		t.Fatalf("storage failure leaked credential or raw error: %s", rec.Body.String())
 	}
 }
+
+func TestNativeWebViewLoginExactOriginsAndBearerOnly(t *testing.T) {
+	manager := &managerStub{}
+	config := HTTPConfig{
+		Manager:        manager,
+		WebOrigins:     []string{"https://seller.example"},
+		WebviewOrigins: []string{"https://localhost", "capacitor://localhost"},
+	}
+	body := `{"email":"admin@example.test","password":"test-only"}`
+	for _, tc := range []struct {
+		origin string
+		status int
+	}{
+		{"https://localhost", http.StatusOK},
+		{"capacitor://localhost", http.StatusOK},
+		{"https://seller.example", http.StatusForbidden},
+		{"https://evil.example", http.StatusForbidden},
+		{"", http.StatusForbidden},
+	} {
+		t.Run(tc.origin, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/mobile/login", strings.NewReader(body))
+			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set("Origin", tc.origin)
+			rec := httptest.NewRecorder()
+			config.MobileLogin(rec, req)
+			if rec.Code != tc.status {
+				t.Fatalf("mobile login origin %q got HTTP %d, want %d", tc.origin, rec.Code, tc.status)
+			}
+			if rec.Header().Get("Set-Cookie") != "" {
+				t.Fatal("mobile login must not issue a browser session cookie")
+			}
+			if tc.status == http.StatusOK && !strings.Contains(rec.Body.String(), "session_token") {
+				t.Fatal("mobile login must issue an opaque bearer session")
+			}
+		})
+	}
+}

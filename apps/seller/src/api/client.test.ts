@@ -65,13 +65,25 @@ describe('authenticated API transport', () => {
     expect(request?.headers.get('X-CSRF-Token')).toBeNull();
   });
 
-  it.each(['', 'http://api.example.test', 'https://localhost'])('rejects an unsafe native API base before fetch: %s', async (base) => {
+  it.each(['', 'http://api.example.test', 'https://localhost', 'https://localhost.', 'https://127.0.0.1:8080', 'https://[::1]', 'capacitor://localhost', 'https://api.example.test/api', 'https://user:password@api.example.test'])('rejects an unsafe native API base before fetch: %s', async (base) => {
     native.value = true;
     const fetchMock = vi.fn();
     vi.stubGlobal('fetch', fetchMock);
 
     expect(() => createApiClient(base)).toThrow();
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('preserves web development requests through the browser origin proxy', async () => {
+    const fetchMock = vi.fn<(request: Request) => Promise<Response>>(async () => new Response(JSON.stringify({ user }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    }));
+    vi.stubGlobal('fetch', fetchMock);
+    await createApiClient('').GET('/api/v1/auth/session');
+    const request = fetchMock.mock.calls[0]?.[0];
+    expect(request?.url).toBe(new URL('/api/v1/auth/session', window.location.origin).toString());
+    expect(request?.credentials).toBe('include');
   });
 
   it('notifies unauthorized handling for 401 but not for 503', async () => {
