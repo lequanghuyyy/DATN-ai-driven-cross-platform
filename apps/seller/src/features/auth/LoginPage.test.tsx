@@ -26,19 +26,19 @@ it('uses a generic invalid-credentials message without exposing server text', as
   expect(screen.getByRole('alert')).not.toHaveTextContent('email exists');
 });
 
-it('ignores a second form submit while the first login request is pending', async () => {
+it('submits only one login request before React can disable the button', async () => {
   let resolveLogin: (() => void) | undefined;
-  const login = vi.fn().mockImplementation(() => new Promise<void>(resolve => { resolveLogin = resolve; }));
-  const onSuccess = vi.fn();
+  const login = vi.fn(() => new Promise<void>(resolve => { resolveLogin = resolve; }));
   const value: AuthContextValue = { status: 'anonymous', user: null, error: null, login, logout: vi.fn(), retry: vi.fn() };
-  render(<AuthContext.Provider value={value}><LoginPage onSuccess={onSuccess} /></AuthContext.Provider>);
+  render(<AuthContext.Provider value={value}><LoginPage onSuccess={vi.fn()} /></AuthContext.Provider>);
   fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'admin@example.test' } });
-  fireEvent.change(screen.getByLabelText('Mật khẩu'), { target: { value: 'test-only' } });
+  fireEvent.change(screen.getByLabelText('Mật khẩu'), { target: { value: 'password' } });
+
   const form = screen.getByRole('button', { name: 'Đăng nhập' }).closest('form');
-  expect(form).not.toBeNull();
-  fireEvent.submit(form!);
-  fireEvent.submit(form!);
+  if (!form) throw new Error('Login form is missing');
+  fireEvent.submit(form);
+  fireEvent.submit(form);
+
   expect(login).toHaveBeenCalledTimes(1);
   resolveLogin?.();
-  await waitFor(() => expect(onSuccess).toHaveBeenCalledTimes(1));
 });

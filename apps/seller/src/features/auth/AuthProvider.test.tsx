@@ -21,6 +21,7 @@ vi.mock('./native-session-storage', () => ({
 }));
 
 import { AuthProvider, useAuth } from './AuthProvider';
+import { clearRuntimeAuth, notifyUnauthorized, runtimeAuthGeneration } from './auth-runtime';
 
 const user = { id: '10000000-0000-4000-8000-000000000001', email: 'admin@example.test', role: 'ADMIN' as const };
 
@@ -42,6 +43,7 @@ function Probe() {
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+  clearRuntimeAuth();
   mocks.native.value = false;
 });
 
@@ -135,4 +137,19 @@ it('does not clear local credentials or create an unhandled rejection when serve
 
   await waitFor(() => expect(screen.getByText('error')).toBeInTheDocument());
   expect(mocks.removeToken).not.toHaveBeenCalled();
+});
+
+it('ignores a delayed 401 from an earlier session generation', async () => {
+  mocks.restoreSession.mockRejectedValue(apiError('UNAUTHENTICATED'));
+  mocks.login.mockResolvedValue({ user, csrf_token: 'csrf' });
+  render(<AuthProvider><Probe /></AuthProvider>);
+  await waitFor(() => expect(screen.getByText('anonymous')).toBeInTheDocument());
+
+  const oldGeneration = runtimeAuthGeneration();
+  fireEvent.click(screen.getByRole('button', { name: 'login' }));
+  await waitFor(() => expect(screen.getByText('authenticated')).toBeInTheDocument());
+  expect(runtimeAuthGeneration()).toBeGreaterThan(oldGeneration);
+
+  notifyUnauthorized(oldGeneration);
+  expect(screen.getByText('authenticated')).toBeInTheDocument();
 });

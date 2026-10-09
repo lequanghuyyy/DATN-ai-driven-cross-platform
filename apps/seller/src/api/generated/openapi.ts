@@ -796,6 +796,26 @@ export interface components {
         };
     };
     responses: {
+        /** @description INVALID_CREDENTIALS */
+        InvalidCredentials: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Error"];
+            };
+        };
+        /** @description LOGIN_RATE_LIMITED */
+        LoginRateLimited: {
+            headers: {
+                /** @description Seconds until another login attempt may be made. */
+                "Retry-After"?: number;
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Error"];
+            };
+        };
         /** @description UNAUTHENTICATED or SESSION_EXPIRED */
         Unauthenticated: {
             headers: {
@@ -1016,8 +1036,9 @@ export interface operations {
                     "application/json": components["schemas"]["WebSession"];
                 };
             };
-            401: components["responses"]["Unauthenticated"];
+            401: components["responses"]["InvalidCredentials"];
             403: components["responses"]["Forbidden"];
+            429: components["responses"]["LoginRateLimited"];
             503: components["responses"]["AuthUnavailable"];
         };
     };
@@ -1043,8 +1064,9 @@ export interface operations {
                     "application/json": components["schemas"]["MobileSession"];
                 };
             };
-            401: components["responses"]["Unauthenticated"];
+            401: components["responses"]["InvalidCredentials"];
             403: components["responses"]["Forbidden"];
+            429: components["responses"]["LoginRateLimited"];
             503: components["responses"]["AuthUnavailable"];
         };
     };

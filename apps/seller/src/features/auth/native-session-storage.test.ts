@@ -14,7 +14,7 @@ vi.mock('@aparajita/capacitor-secure-storage', () => ({
   },
 }));
 
-import { loadNativeSessionToken, saveNativeSessionToken } from './native-session-storage';
+import { loadNativeSessionToken, removeNativeSessionToken, saveNativeSessionToken } from './native-session-storage';
 
 afterEach(() => vi.clearAllMocks());
 
@@ -25,4 +25,31 @@ it('never falls back to localStorage on the web', async () => {
   expect(localSpy).not.toHaveBeenCalled();
   expect(mocks.setItem).not.toHaveBeenCalled();
   localSpy.mockRestore();
+});
+
+it('retries secure-storage configuration after a transient configuration failure', async () => {
+  mocks.isNative.mockReturnValue(true);
+  mocks.setKeyPrefix.mockRejectedValueOnce(new Error('keystore unavailable')).mockResolvedValue(undefined);
+  mocks.setSynchronize.mockResolvedValue(undefined);
+  mocks.setDefaultKeychainAccess.mockResolvedValue(undefined);
+  mocks.getItem.mockResolvedValue('persisted-token');
+
+  await expect(loadNativeSessionToken()).rejects.toThrow('keystore unavailable');
+  await expect(loadNativeSessionToken()).resolves.toBe('persisted-token');
+  expect(mocks.setKeyPrefix).toHaveBeenCalledTimes(2);
+});
+
+it('serializes removal before a later token save', async () => {
+  mocks.isNative.mockReturnValue(true);
+  mocks.setKeyPrefix.mockResolvedValue(undefined);
+  mocks.setSynchronize.mockResolvedValue(undefined);
+  mocks.setDefaultKeychainAccess.mockResolvedValue(undefined);
+  mocks.removeItem.mockResolvedValue(undefined);
+  mocks.setItem.mockResolvedValue(undefined);
+
+  const remove = removeNativeSessionToken();
+  const save = saveNativeSessionToken('new-token');
+  await Promise.all([remove, save]);
+
+  expect(mocks.removeItem).toHaveBeenCalledBefore(mocks.setItem);
 });

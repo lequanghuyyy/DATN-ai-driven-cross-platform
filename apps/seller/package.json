@@ -20,6 +20,7 @@
     "check:secrets": "node ./scripts/check-frontend-secrets.mjs",
     "mobile:sync": "npm run build && cap sync",
     "mobile:verify": "node ../../scripts/verify-mobile.mjs",
+    "mobile:release:verify": "node ../../scripts/verify-mobile.mjs --require-native-api --require-native-evidence",
     "mobile:android:build": "npm run build && cap sync android && cap build android",
     "mobile:android:run": "npm run build && cap sync android && cap run android",
     "android:add": "cap add android",

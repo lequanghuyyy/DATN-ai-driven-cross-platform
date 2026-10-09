@@ -3,6 +3,7 @@ import { KeychainAccess, SecureStorage } from '@aparajita/capacitor-secure-stora
 
 const sessionKey = 'opaque-session';
 let configured: Promise<void> | null = null;
+let transition = Promise.resolve();
 
 export function isNativeSession(): boolean {
   return Capacitor.isNativePlatform();
@@ -10,12 +11,19 @@ export function isNativeSession(): boolean {
 
 async function configure(): Promise<void> {
   if (!isNativeSession()) throw new Error('Native secure storage is unavailable on the web.');
-  configured ??= (async () => {
+  if (configured) return configured;
+  const next = (async () => {
     await SecureStorage.setKeyPrefix('datt-auth_');
     await SecureStorage.setSynchronize(false);
     await SecureStorage.setDefaultKeychainAccess(KeychainAccess.whenUnlockedThisDeviceOnly);
   })();
-  return configured;
+  configured = next;
+  try {
+    await next;
+  } catch (error) {
+    if (configured === next) configured = null;
+    throw error;
+  }
 }
 
 export async function loadNativeSessionToken(): Promise<string> {
@@ -25,12 +33,20 @@ export async function loadNativeSessionToken(): Promise<string> {
 }
 
 export async function saveNativeSessionToken(token: string): Promise<void> {
-  await configure();
-  await SecureStorage.setItem(sessionKey, token);
+  const next = transition.then(async () => {
+    await configure();
+    await SecureStorage.setItem(sessionKey, token);
+  });
+  transition = next.catch(() => undefined);
+  return next;
 }
 
 export async function removeNativeSessionToken(): Promise<void> {
   if (!isNativeSession()) return;
-  await configure();
-  await SecureStorage.removeItem(sessionKey);
+  const next = transition.then(async () => {
+    await configure();
+    await SecureStorage.removeItem(sessionKey);
+  });
+  transition = next.catch(() => undefined);
+  return next;
 }

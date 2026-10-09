@@ -44,6 +44,12 @@ function currentRoute(): Route {
   return parseRoute(window.location.pathname);
 }
 
+function safeNext(): string {
+  const candidate = new URLSearchParams(window.location.search).get('next') ?? '/';
+  const target = new URL(candidate, window.location.origin);
+  return target.origin === window.location.origin && target.pathname !== '/login' ? `${target.pathname}${target.search}${target.hash}` : '/';
+}
+
 function NotFoundPage() {
   return <section className="page"><div className="screen-state"><span className="state-mark">?</span><h1>Không tìm thấy màn hình</h1><p>Đường dẫn này không có trong Seller App skeleton.</p><button className="button-primary" type="button" onClick={() => navigate('/')}>Về Tổng quan</button></div></section>;
 }
@@ -62,16 +68,14 @@ export function App() {
       replaceNavigate(`/login?next=${encodeURIComponent(next)}`);
     }
     if (auth.status === 'authenticated' && route.name === 'login') {
-      const candidate = new URLSearchParams(window.location.search).get('next') ?? '/';
-      replaceNavigate(candidate.startsWith('/') && !candidate.startsWith('//') ? candidate : '/');
+      replaceNavigate(safeNext());
     }
   }, [auth.status, route.name]);
 
   if (auth.status === 'loading') return <main className="grid min-h-dvh place-items-center bg-surface-container-low"><LoadingState label="Đang xác minh phiên đăng nhập…" /></main>;
   if (auth.status === 'error') return <main className="grid min-h-dvh place-items-center bg-surface-container-low px-5"><ErrorState error={auth.error} retry={auth.retry} /></main>;
   if (auth.status === 'anonymous') return <LoginPage onSuccess={() => {
-    const candidate = new URLSearchParams(window.location.search).get('next') ?? '/';
-    replaceNavigate(candidate.startsWith('/') && !candidate.startsWith('//') ? candidate : '/');
+    replaceNavigate(safeNext());
   }} />;
   if (!auth.user || route.name === 'login') return <main className="grid min-h-dvh place-items-center bg-surface-container-low"><LoadingState label="Đang mở workspace…" /></main>;
   const mode = demoMode(window.location.search);

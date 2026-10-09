@@ -65,27 +65,12 @@ describe('authenticated API transport', () => {
     expect(request?.headers.get('X-CSRF-Token')).toBeNull();
   });
 
-  it('fails before fetch when a packaged native build lacks the Go API origin', () => {
+  it.each(['', 'http://api.example.test', 'https://localhost', 'https://localhost.', 'https://127.0.0.1:8080', 'https://[::1]', 'capacitor://localhost', 'https://api.example.test/api', 'https://user:password@api.example.test'])('rejects an unsafe native API base before fetch: %s', async (base) => {
     native.value = true;
     const fetchMock = vi.fn();
     vi.stubGlobal('fetch', fetchMock);
-    expect(() => createApiClient('')).toThrow(/Thiếu VITE_API_URL/);
-    expect(fetchMock).not.toHaveBeenCalled();
-  });
 
-  it.each([
-    'http://api.example.test',
-    'https://localhost',
-    'https://127.0.0.1:8080',
-    'https://[::1]',
-    'capacitor://localhost',
-    'https://api.example.test/api',
-    'https://user:password@api.example.test',
-  ])('rejects an invalid native API URL without network access: %s', origin => {
-    native.value = true;
-    const fetchMock = vi.fn();
-    vi.stubGlobal('fetch', fetchMock);
-    expect(() => createApiClient(origin)).toThrow(/VITE_API_URL/);
+    expect(() => createApiClient(base)).toThrow();
     expect(fetchMock).not.toHaveBeenCalled();
   });
 

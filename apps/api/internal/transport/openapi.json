@@ -97,8 +97,9 @@
         "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/LoginRequest" } } } },
         "responses": {
           "200": { "description": "Authenticated", "headers": { "Set-Cookie": { "schema": { "type": "string" } } }, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/WebSession" } } } },
-          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "401": { "$ref": "#/components/responses/InvalidCredentials" },
           "403": { "$ref": "#/components/responses/Forbidden" },
+          "429": { "$ref": "#/components/responses/LoginRateLimited" },
           "503": { "$ref": "#/components/responses/AuthUnavailable" }
         }
       }
@@ -112,8 +113,9 @@
         "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/LoginRequest" } } } },
         "responses": {
           "200": { "description": "Authenticated", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/MobileSession" } } } },
-          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "401": { "$ref": "#/components/responses/InvalidCredentials" },
           "403": { "$ref": "#/components/responses/Forbidden" },
+          "429": { "$ref": "#/components/responses/LoginRateLimited" },
           "503": { "$ref": "#/components/responses/AuthUnavailable" }
         }
       }
@@ -2760,6 +2762,20 @@
       }
     },
     "responses": {
+      "InvalidCredentials": {
+        "description": "INVALID_CREDENTIALS",
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } }
+      },
+      "LoginRateLimited": {
+        "description": "LOGIN_RATE_LIMITED",
+        "headers": {
+          "Retry-After": {
+            "description": "Seconds until another login attempt may be made.",
+            "schema": { "type": "integer", "minimum": 1 }
+          }
+        },
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } }
+      },
       "Unauthenticated": {
         "description": "UNAUTHENTICATED or SESSION_EXPIRED",
         "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } }

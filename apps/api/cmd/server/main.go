@@ -139,6 +139,29 @@ func run(logger *slog.Logger) error {
 			<-pruneDone
 		}()
 	}
+	// Session hashes are only needed while a session can authenticate. Keeping revoked and
+	// expired rows forever makes every login/relogin a permanent database growth path.
+	authPruneDone := make(chan struct{})
+	if cfg.PruneInterval > 0 {
+		sessionPruner := auth.NewSessionPruner(pool, cfg.PruneBatch)
+		authPruneCtx, cancelAuthPrune := context.WithCancel(context.Background())
+		go func() {
+			defer close(authPruneDone)
+			sessionPruner.Run(authPruneCtx, cfg.PruneInterval, func(deleted int64, err error) {
+				if err != nil {
+					logger.Error("auth session prune failed", "error", err.Error())
+					return
+				}
+				if deleted > 0 {
+					logger.Info("pruned expired or revoked auth sessions", "deleted", deleted)
+				}
+			})
+		}()
+		defer func() {
+			cancelAuthPrune()
+			<-authPruneDone
+		}()
+	}
 	// Only attached when a sweeper is actually configured. Readiness must not claim to know
 	// about a worker this process does not run.
 	probe := health.Handler{DB: pool, Timeout: cfg.DBTimeout, Version: version}

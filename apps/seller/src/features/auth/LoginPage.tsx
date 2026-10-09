@@ -9,13 +9,13 @@ export function LoginPage({ onSuccess }: { onSuccess: () => void }) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [submitting, setSubmitting] = useState(false);
-  const pending = useRef(false);
   const [error, setError] = useState<unknown>(null);
+  const submittingRef = useRef(false);
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    if (pending.current || !email.trim() || !password) return;
-    pending.current = true;
+    if (!email.trim() || !password || submittingRef.current) return;
+    submittingRef.current = true;
     setSubmitting(true);
     setError(null);
     try {
@@ -24,7 +24,7 @@ export function LoginPage({ onSuccess }: { onSuccess: () => void }) {
     } catch (nextError: unknown) {
       setError(nextError);
     } finally {
-      pending.current = false;
+      submittingRef.current = false;
       setSubmitting(false);
     }
   };

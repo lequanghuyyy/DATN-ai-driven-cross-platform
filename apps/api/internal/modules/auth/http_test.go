@@ -154,6 +154,29 @@ func TestLoginOriginsCookieAndGenericFailure(t *testing.T) {
 	}
 }
 
+func TestLoginRateLimitRejectsBeforePasswordVerification(t *testing.T) {
+	config := HTTPConfig{
+		Manager:      &managerStub{},
+		WebOrigins:   []string{"https://seller.example"},
+		LoginLimiter: NewLoginLimiter(1, time.Minute),
+	}
+	request := func() *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", strings.NewReader(`{"email":"admin@example.test","password":"not-a-real-password"}`))
+		req.RemoteAddr = "192.0.2.1:1234"
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Origin", "https://seller.example")
+		rec := httptest.NewRecorder()
+		config.WebLogin(rec, req)
+		return rec
+	}
+	if first := request(); first.Code != http.StatusOK {
+		t.Fatalf("first login status=%d body=%s", first.Code, first.Body.String())
+	}
+	if second := request(); second.Code != http.StatusTooManyRequests || !strings.Contains(second.Body.String(), "LOGIN_RATE_LIMITED") || second.Header().Get("Retry-After") != "60" {
+		t.Fatalf("rate-limited login status=%d retry-after=%q body=%s", second.Code, second.Header().Get("Retry-After"), second.Body.String())
+	}
+}
+
 func TestLogoutRevokesBothSessionKinds(t *testing.T) {
 	for _, client := range []ClientType{ClientWeb, ClientMobile} {
 		t.Run(string(client), func(t *testing.T) {
