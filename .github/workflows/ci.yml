@@ -79,6 +79,7 @@ jobs:
       - name: Validate API contracts
         run: |
           node scripts/verify-contracts.mjs
+          node --test scripts/android-device.test.mjs
           (cd apps/seller && npm run validate:contracts)
       - name: Test Go including PostgreSQL integration
         shell: bash
