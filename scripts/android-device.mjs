@@ -162,6 +162,10 @@ function buildApk() {
   execute(platformIsWindows ? 'npm.cmd' : 'npm', ['run', 'build'], {
     cwd: appDir, title: 'Frontend build', shell: platformIsWindows,
   });
+  console.log('\nChecking the generated bundle for forbidden client secrets...');
+  execute(platformIsWindows ? 'npm.cmd' : 'npm', ['run', 'check:secrets'], {
+    cwd: appDir, title: 'Frontend secret scan', shell: platformIsWindows,
+  });
   console.log('\nSyncing production web assets into the Android native project...');
   execute(platformIsWindows ? 'npm.cmd' : 'npm', ['exec', '--', 'cap', 'sync', 'android'], {
     cwd: appDir, title: 'Capacitor Android sync', shell: platformIsWindows,
