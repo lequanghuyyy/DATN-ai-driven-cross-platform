@@ -26,7 +26,12 @@
     "android:add": "cap add android",
     "ios:add": "cap add ios",
     "android:open": "cap open android",
-    "ios:open": "cap open ios"
+    "ios:open": "cap open ios",
+    "android:device:doctor": "node ../../scripts/android-device.mjs doctor",
+    "android:device:build": "node ../../scripts/android-device.mjs build",
+    "android:device:install": "node ../../scripts/android-device.mjs install",
+    "android:device:test": "node ../../scripts/android-device.mjs test",
+    "android:device:restart": "node ../../scripts/android-device.mjs restart"
   },
   "dependencies": {
     "@aparajita/capacitor-secure-storage": "8.0.1",
