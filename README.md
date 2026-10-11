@@ -266,20 +266,6 @@ Có E2E_BASE_URL thì Playwright dùng server đó, không mở Vite chồng lê
 
 Đường kiểm native và evidence của Huy: `npm run mobile:verify`. Script build frontend vào `dist`, kiểm Capacitor, thử tạo/sync/build Android và ghi `evidence/mobile/`. Thiếu SDK/emulator/device phải ghi BLOCKED; Windows/Linux không có macOS/Xcode để kiểm iOS. Xem [hướng dẫn mobile](docs/mobile/README.md) và [lịch máy iOS](docs/mobile/ios-machine-schedule.md). Exit 0 của script kiểm điều kiện không thay bằng chứng native build/run. Không thay trạng thái công việc mobile của Huy.
 
-### Android bằng Command-line Tools (không cần Android Studio)
-
-Nhóm có thể build debug APK trên máy tính và cài qua USB lên điện thoại thật bằng JDK 21 + Android SDK Command-line Tools + Gradle Wrapper + ADB, không cần mở Android Studio:
-
-~~~powershell
-cd apps/seller
-npm ci
-# Đặt JAVA_HOME, ANDROID_HOME và VITE_API_URL=https://<backend-HTTPS-thật> trước
-npm run android:device:doctor
-npm run android:device:test
-~~~
-
-Xem [hướng dẫn chi tiết build và test Android không dùng Android Studio](docs/mobile/android-command-line.md). Điện thoại phải truy cập được Go API HTTPS từ mạng của nó; Compose mặc định chỉ bind localhost của máy tính.
-
 ## Mobile và an toàn
 
 Capacitor dùng React bundle, không `server.url` dev server. `VITE_API_URL` phải là HTTPS backend thiết bị truy cập được; đổi địa chỉ cần build rồi sync. Session native là opaque bearer lưu bằng Android Keystore/iOS Keychain, không dùng localStorage/Preferences plaintext. Khi restart, app đọc secure storage rồi gọi `GET /auth/session`; token không tự chứng minh user còn active hoặc session chưa revoked.

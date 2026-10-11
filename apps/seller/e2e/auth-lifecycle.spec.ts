@@ -130,12 +130,7 @@ test('ADMIN vs STAFF: UI permissions and direct server-side 403, plus CSRF rejec
 });
 
 test('mobile auth endpoints accept exactly Android/iOS origins, issue bearer not cookie, and revoke', async ({ request }) => {
-  // Dedicated account prevents unrelated web login tests from exhausting the
-  // backend's intentional per-account login rate limit during this HTTP contract test.
-  const email = process.env.E2E_MOBILE_EMAIL;
-  const password = process.env.E2E_MOBILE_PASSWORD;
-  if (!email || !password) throw new Error('E2E_MOBILE_EMAIL and E2E_MOBILE_PASSWORD are required.');
-  const account = { email, password };
+  const account = identity();
   for (const origin of ['https://localhost', 'capacitor://localhost']) {
     const headers = { Origin: origin };
     const result = await request.post('/api/v1/auth/mobile/login', {

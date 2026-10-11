@@ -44,22 +44,7 @@ npm run mobile:verify
 
 Playwright project `mobile-web-viewport` chỉ kiểm giao diện trong Chromium ở kích thước điện thoại. Nó không chứng minh APK Android, iOS Simulator hoặc iPhone đã build/chạy.
 
-## Android không cần Android Studio (SDK Command-line Tools + điện thoại thật)
-
-Xem hướng dẫn [Build APK và chạy trên điện thoại qua USB không cần Android Studio](android-command-line.md).
-
-Lệnh ngắn (sau khi cài JDK 21, SDK API 36, Build Tools, Platform Tools, kết nối ADB và cấu hình HTTPS VITE_API_URL):
-
-~~~powershell
-cd apps/seller
-npm ci
-npm run android:device:doctor
-npm run android:device:test
-~~~
-
-Android Gradle Wrapper đã nằm trong repo, không cần cài Gradle toàn cục hoặc chạy Android Studio. Script này không tự xác nhận login/secure storage PASS; cần thao tác kiểm tra trên điện thoại như checklist trong hướng dẫn.
-
-## Android (Capacitor CLI và kiểm tra legacy)
+## Android
 
 Khi có Android SDK, `adb`, Gradle wrapper và emulator/thiết bị thật:
 

@@ -38,6 +38,14 @@
   --color-traffic-maximize: #28c840;
   --color-traffic-minimize: #febc20;
 
+  --color-octo-dark: #090a0e;
+  --color-octo-surface: #12141a;
+  --color-octo-surface-elevated: #1a1d26;
+  --color-octo-chalk: #f5f2ed;
+  --color-octo-ember: #ee5a29;
+  --color-octo-amber: #f59e0b;
+  --color-octo-amber-deep: #d97706;
+
   --radius-card: 0.75rem;
   --radius-control: 0.5rem;
   --shadow-artifact: 0 0 0 1px rgb(4 23 43 / 5%), 0 20px 25px -5px rgb(0 0 0 / 10%), 0 8px 10px -6px rgb(0 0 0 / 10%);
