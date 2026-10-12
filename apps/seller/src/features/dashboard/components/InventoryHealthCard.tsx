@@ -5,8 +5,8 @@ export function InventoryHealthCard() {
   return (
     <Card className="flex flex-col gap-4 p-5 sm:p-6">
       <div className="flex items-center justify-between gap-3">
-        <h2 className="font-display text-lg font-bold tracking-tight text-on-surface">Sức khỏe tồn kho</h2>
-        <span className="font-body text-caption font-semibold text-badge-progress-text">Ma trận ổn định</span>
+        <h2 className="whitespace-nowrap font-display text-lg font-bold tracking-tight text-on-surface">Sức khỏe tồn kho</h2>
+        <span className="shrink-0 font-body text-caption font-semibold text-badge-progress-text">Ma trận ổn định</span>
       </div>
       <div>
         <div className="flex h-3 w-full overflow-hidden rounded-full bg-surface-container" aria-label="Phân bố sức khỏe 1.842 SKU">

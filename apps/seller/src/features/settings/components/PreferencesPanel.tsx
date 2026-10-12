@@ -14,7 +14,7 @@ export function PreferencesPanel({ density, onDensityChange, onTimeFormatChange,
   const preview = timeFormat === '24-hour' ? '2026-10-03 · 14:42:08' : 'Oct 03, 2026 · 02:42:08 PM';
   return (
     <section className="grid gap-5" aria-labelledby="preferences-panel-title">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between"><div><p className="font-body text-caption font-bold uppercase tracking-[0.14em] text-graphite">Local sandbox / 04</p><h2 className="mt-1 font-display text-2xl font-bold text-on-surface" id="preferences-panel-title">Preference preview</h2></div><span className="w-fit rounded-full bg-badge-neutral-bg px-3 py-1 font-body text-caption font-bold text-badge-neutral-text">SESSION ONLY</span></div>
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between"><div className="min-w-0"><p className="font-body text-caption font-bold uppercase tracking-[0.14em] text-graphite">Local sandbox / 04</p><h2 className="mt-1 whitespace-nowrap font-display text-2xl font-bold text-on-surface" id="preferences-panel-title">Preference preview</h2></div><span className="w-fit shrink-0 rounded-full bg-badge-neutral-bg px-3 py-1 font-body text-caption font-bold text-badge-neutral-text">SESSION ONLY</span></div>
       <MockDataNotice className="mb-0 bg-badge-neutral-bg/60 text-badge-neutral-text" detail="Hai control đầu chỉ thay đổi preview trong tab Settings và reset khi reload. Notification toggles bị khóa vì chưa có persistence hoặc delivery service." />
       <div className="grid gap-5 lg:grid-cols-2">
         <article className="rounded-card border border-outline-variant/60 bg-pure-white p-5 shadow-card sm:p-6">

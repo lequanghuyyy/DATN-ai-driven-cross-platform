@@ -14,11 +14,11 @@ export function AttentionPanel() {
   return (
     <Card className="relative flex flex-col gap-4 overflow-hidden bg-secondary-fixed/55 p-5 shadow-card sm:p-6">
       <div className="flex items-center justify-between gap-3">
-        <div className="flex items-center gap-2">
-          <span className="material-symbols-outlined text-xl text-on-tertiary-container" aria-hidden="true">notifications_active</span>
-          <h2 className="font-display text-lg font-bold tracking-tight text-on-surface">Cần chú ý</h2>
+        <div className="flex min-w-0 items-center gap-2">
+          <span className="material-symbols-outlined shrink-0 text-xl text-on-tertiary-container" aria-hidden="true">notifications_active</span>
+          <h2 className="whitespace-nowrap font-display text-lg font-bold tracking-tight text-on-surface">Cần chú ý</h2>
         </div>
-        <span className="rounded-full bg-on-tertiary-container px-2 py-1 font-body text-[10px] font-bold text-pure-white">2 CẦN XỬ LÝ</span>
+        <span className="shrink-0 rounded-full bg-on-tertiary-container px-2 py-1 font-body text-[10px] font-bold text-pure-white">2 CẦN XỬ LÝ</span>
       </div>
       <p className="font-body text-body-sm text-on-surface-variant">Sai lệch tồn kho và độ trễ kênh cần được kiểm tra.</p>
       <div className="grid gap-3">

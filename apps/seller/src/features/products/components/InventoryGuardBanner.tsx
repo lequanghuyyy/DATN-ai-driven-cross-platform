@@ -7,7 +7,7 @@ export function InventoryGuardBanner() {
       <div className="flex items-start gap-3">
         <span className="material-symbols-outlined mt-0.5 text-2xl text-traffic-maximize" aria-hidden="true">shield_lock</span>
         <div>
-          <h2 className="font-display text-lg font-bold">Bảo vệ tồn kho đa marketplace đang hoạt động</h2>
+          <h2 className="whitespace-nowrap font-display text-lg font-bold">Bảo vệ tồn kho đa marketplace đang hoạt động</h2>
           <p className="mt-1 max-w-3xl font-body text-body-sm leading-5 text-pure-white/70">Khi tồn kho xuống dưới safety buffer, backend sẽ giới hạn phân bổ ra kênh ngoài để giảm nguy cơ bán vượt tồn. React không tự tính hoặc thay đổi quy tắc này.</p>
         </div>
       </div>

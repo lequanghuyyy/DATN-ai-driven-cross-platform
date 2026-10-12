@@ -22,7 +22,7 @@ export interface InventoryMovementTimelineProps {
 export function InventoryMovementTimeline({ entries, error, loading, onRetry, sku }: InventoryMovementTimelineProps) {
   return (
     <Card className="overflow-hidden p-0">
-      <header className="flex flex-col justify-between gap-3 border-b border-outline-variant/50 p-5 sm:flex-row sm:items-center sm:p-6"><div><h2 className="font-display text-xl font-bold text-on-surface">Nhật ký thay đổi tồn kho</h2><p className="mt-1 font-body text-body-sm text-graphite">Adjustment history đọc từ backend, newest first.</p></div><Button variant="secondary" size="sm" onClick={onRetry} loading={loading}>Làm mới</Button></header>
+      <header className="flex flex-col justify-between gap-3 border-b border-outline-variant/50 p-5 sm:flex-row sm:items-center sm:p-6"><div className="min-w-0"><h2 className="whitespace-nowrap font-display text-xl font-bold text-on-surface">Nhật ký thay đổi tồn kho</h2><p className="mt-1 font-body text-body-sm text-graphite">Adjustment history đọc từ backend, newest first.</p></div><Button variant="secondary" size="sm" onClick={onRetry} loading={loading} className="shrink-0">Làm mới</Button></header>
       {loading ? <div className="p-5"><LoadingState label="Đang tải nhật ký từ Go API…" /></div> : null}
       {!loading && error ? <div className="p-5"><ErrorState error={error} retry={onRetry} /></div> : null}
       {!loading && !error && entries.length === 0 ? <p className="p-6 font-body text-body-sm text-graphite">SKU này chưa có biến động tồn kho.</p> : null}

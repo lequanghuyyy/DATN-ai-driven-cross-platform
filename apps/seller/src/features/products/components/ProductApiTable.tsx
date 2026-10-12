@@ -58,12 +58,12 @@ export function ProductApiTable({ rows, totalRows, selectedIds, onToggle, onTogg
   );
 
   const header = (
-    <div><h2 className="font-display text-lg font-bold text-on-surface">Product catalog từ Go API</h2><p className="mt-1 font-body text-caption text-graphite">{rows.length} / {totalRows} sản phẩm · tổng tồn kho cộng bằng SQL trên toàn bộ variant</p></div>
+    <div className="min-w-0"><h2 className="whitespace-nowrap font-display text-lg font-bold text-on-surface">Product catalog từ Go API</h2><p className="mt-1 font-body text-caption text-graphite">{rows.length} / {totalRows} sản phẩm · tổng tồn kho cộng bằng SQL trên toàn bộ variant</p></div>
   );
 
   return (
     <Card className="overflow-hidden p-0">
-      <header className="flex flex-col justify-between gap-3 border-b border-outline-variant/50 px-5 py-4 sm:flex-row sm:items-center">{header}<Button variant="secondary" size="sm" disabled title="Chưa có bulk product API">{selectedIds.size > 0 ? `${selectedIds.size} sản phẩm đã chọn` : 'Chọn sản phẩm để thao tác'}</Button></header>
+      <header className="flex flex-col justify-between gap-3 border-b border-outline-variant/50 px-5 py-4 sm:flex-row sm:items-center">{header}<Button variant="secondary" size="sm" disabled title="Chưa có bulk product API" className="shrink-0">{selectedIds.size > 0 ? `${selectedIds.size} sản phẩm đã chọn` : 'Chọn sản phẩm để thao tác'}</Button></header>
       <div className="hidden w-full overflow-x-auto lg:block">
         <table className="w-full min-w-[1040px] border-collapse text-left">
           <caption className="sr-only">Danh mục sản phẩm đọc từ GET /api/v1/products</caption>

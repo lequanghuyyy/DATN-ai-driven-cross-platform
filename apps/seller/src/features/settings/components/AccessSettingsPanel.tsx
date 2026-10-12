@@ -12,7 +12,7 @@ export function AccessSettingsPanel({ density, members }: { density: SettingsDen
   const padding = density === 'compact' ? 'py-2.5' : 'py-4';
   return (
     <section className="grid gap-5" aria-labelledby="access-panel-title">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between"><div><p className="font-body text-caption font-bold uppercase tracking-[0.14em] text-graphite">Reference manifest / 03</p><h2 className="mt-1 font-display text-2xl font-bold text-on-surface" id="access-panel-title">Access directory</h2></div><Button disabled leadingIcon={<span className="material-symbols-outlined text-lg" aria-hidden="true">person_add</span>}>Invite user</Button></div>
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between"><div className="min-w-0"><p className="font-body text-caption font-bold uppercase tracking-[0.14em] text-graphite">Reference manifest / 03</p><h2 className="mt-1 whitespace-nowrap font-display text-2xl font-bold text-on-surface" id="access-panel-title">Access directory</h2></div><Button disabled leadingIcon={<span className="material-symbols-outlined text-lg" aria-hidden="true">person_add</span>} className="shrink-0">Invite user</Button></div>
       <MockDataNotice className="mb-0" detail="Authentication và RBAC chưa được triển khai. Thành viên, role, status và last session chỉ là fixture; không có current user được xác nhận." />
       <div className="overflow-hidden rounded-card border border-outline-variant/60 bg-pure-white shadow-card">
         <div className="hidden overflow-x-auto md:block">

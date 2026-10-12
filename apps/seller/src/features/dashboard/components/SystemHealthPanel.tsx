@@ -27,10 +27,10 @@ export function SystemHealthPanel({ checked, error, loading, platform, snapshot 
   return (
     <Card className={cn('overflow-hidden p-0', healthy ? 'ring-badge-progress-text/20' : 'ring-black/5')}>
       <div className={cn('flex flex-col gap-4 border-b border-outline-variant/50 px-5 py-4 sm:flex-row sm:items-center sm:justify-between', healthy ? 'bg-badge-progress-bg/45' : 'bg-surface-container-low')} aria-live="polite" aria-busy={loading}>
-        <div className="flex items-start gap-3">
-          <span className={cn('material-symbols-outlined grid size-10 place-items-center rounded-full bg-pure-white text-xl', healthy ? 'text-badge-progress-text' : 'text-graphite')} aria-hidden="true">{healthy ? 'check_circle' : 'sensors'}</span>
-          <div>
-            <h2 className="font-display text-base font-bold text-on-surface">{loading ? 'Đang kiểm tra hệ thống' : healthy ? 'Backend và database đã kết nối' : 'Cần kiểm tra kết nối'}</h2>
+        <div className="flex min-w-0 items-start gap-3">
+          <span className={cn('material-symbols-outlined grid size-10 shrink-0 place-items-center rounded-full bg-pure-white text-xl', healthy ? 'text-badge-progress-text' : 'text-graphite')} aria-hidden="true">{healthy ? 'check_circle' : 'sensors'}</span>
+          <div className="min-w-0">
+            <h2 className="whitespace-nowrap font-display text-base font-bold text-on-surface">{loading ? 'Đang kiểm tra hệ thống' : healthy ? 'Backend và database đã kết nối' : 'Cần kiểm tra kết nối'}</h2>
             <p className="mt-1 max-w-3xl font-body text-caption leading-5 text-on-surface-variant">{error || sweeperWarning(sweeper) || (healthy ? 'Go API trả phản hồi thật và PostgreSQL sẵn sàng nhận kết nối.' : snapshot ? 'API đang chạy, nhưng PostgreSQL chưa sẵn sàng.' : 'Chạy các dịch vụ theo README để bắt đầu.')}</p>
           </div>
         </div>

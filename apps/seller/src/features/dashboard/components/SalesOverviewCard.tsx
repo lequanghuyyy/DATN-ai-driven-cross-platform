@@ -18,11 +18,13 @@ export function SalesOverviewCard() {
   return (
     <Card className="flex flex-col gap-5 p-5 sm:p-6">
       <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
-        <div>
-          <h2 className="font-display text-lg font-bold tracking-tight text-on-surface">Tổng quan bán hàng theo kênh</h2>
+        <div className="min-w-0">
+          <h2 className="whitespace-nowrap font-display text-lg font-bold tracking-tight text-on-surface">Tổng quan bán hàng theo kênh</h2>
           <p className="mt-1 font-body text-body-sm text-graphite">Phân bổ đa kênh theo ngày từ dữ liệu trình diễn.</p>
         </div>
-        <Tabs items={metricTabs} value={metric} onValueChange={setMetric} ariaLabel="Chọn chỉ số biểu đồ" />
+        <div className="shrink-0">
+          <Tabs items={metricTabs} value={metric} onValueChange={setMetric} ariaLabel="Chọn chỉ số biểu đồ" />
+        </div>
       </div>
       <div className="flex flex-wrap gap-x-4 gap-y-2">
         {salesChannels.map((channel) => (

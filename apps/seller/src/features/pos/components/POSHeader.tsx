@@ -13,7 +13,7 @@ export function POSHeader() {
       <div className="flex flex-col gap-4 xl:flex-row xl:items-start xl:justify-between">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
-            <h1 className="font-display text-3xl font-bold tracking-tight text-on-surface sm:text-4xl">Point of Sale</h1>
+            <h1 className="whitespace-nowrap font-display text-3xl font-bold tracking-tight text-on-surface sm:text-4xl">Point of Sale</h1>
             <span className="rounded-full bg-surface-container px-3 py-1 font-body text-caption font-bold text-graphite">Quầy bán hàng #02</span>
             <span className="inline-flex items-center gap-1.5 rounded-full bg-badge-progress-bg px-3 py-1 font-body text-caption font-bold text-badge-progress-text">
               <span className="size-1.5 rounded-full bg-traffic-maximize animate-pulse motion-reduce:animate-none" aria-hidden="true" />

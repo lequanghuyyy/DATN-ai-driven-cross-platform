@@ -8,13 +8,13 @@ export function RecentSyncTable() {
   return (
     <Card className="overflow-hidden p-0">
       <div className="flex flex-col justify-between gap-2 px-5 py-4 sm:flex-row sm:items-center sm:px-6">
-        <div className="flex items-center gap-2.5">
-          <span className="material-symbols-outlined text-xl text-primary" aria-hidden="true">sync_alt</span>
-          <h2 className="font-display text-lg font-bold tracking-tight text-on-surface">Hoạt động đồng bộ gần đây</h2>
+        <div className="flex min-w-0 items-center gap-2.5">
+          <span className="material-symbols-outlined shrink-0 text-xl text-primary" aria-hidden="true">sync_alt</span>
+          <h2 className="whitespace-nowrap font-display text-lg font-bold tracking-tight text-on-surface">Hoạt động đồng bộ gần đây</h2>
         </div>
-        <div className="flex items-center gap-2 font-body text-caption text-graphite">
-          <span className="size-2 rounded-full bg-traffic-maximize motion-safe:animate-pulse" aria-hidden="true" />
-          <span>Buffer latency: 42 ms</span>
+        <div className="flex shrink-0 items-center gap-2 font-body text-caption text-graphite">
+          <span className="size-2 shrink-0 rounded-full bg-traffic-maximize motion-safe:animate-pulse" aria-hidden="true" />
+          <span className="whitespace-nowrap">Buffer latency: 42 ms</span>
         </div>
       </div>
       <div className="w-full overflow-x-auto">

@@ -9,7 +9,7 @@ export function InventoryAllocationBanner() {
   return (
     <section className="overflow-hidden rounded-card bg-carbon text-pure-white shadow-artifact" aria-labelledby="allocation-engine-title">
       <div className="grid gap-6 p-5 sm:p-6 lg:grid-cols-[0.75fr_1.25fr] lg:items-center">
-        <div><span className="font-body text-caption font-semibold uppercase tracking-[0.16em] text-pure-white/55">Source-of-truth contract</span><h2 id="allocation-engine-title" className="mt-2 font-display text-2xl font-bold">Inventory Allocation Engine</h2><p className="mt-3 max-w-lg font-body text-body-sm leading-5 text-pure-white/65">Backend chịu trách nhiệm reservation, safety buffer và available-to-sell. Giao diện không tái tính các đại lượng này.</p></div>
+        <div><span className="font-body text-caption font-semibold uppercase tracking-[0.16em] text-pure-white/55">Source-of-truth contract</span><h2 id="allocation-engine-title" className="mt-2 whitespace-nowrap font-display text-2xl font-bold">Inventory Allocation Engine</h2><p className="mt-3 max-w-lg font-body text-body-sm leading-5 text-pure-white/65">Backend chịu trách nhiệm reservation, safety buffer và available-to-sell. Giao diện không tái tính các đại lượng này.</p></div>
         <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2 sm:grid-cols-[1fr_auto_1fr_auto_1fr_auto_1.2fr]">
           {terms.map((term, index) => (
             <div key={term.label} className="contents">

@@ -42,7 +42,7 @@ export function CurrentSalePanel({
         <div className="flex items-start justify-between gap-3">
           <div>
             <p className="font-body text-caption font-bold uppercase tracking-[0.12em] text-graphite">POS-2026-DRAFT</p>
-            <h2 className="mt-1 font-display text-2xl font-bold text-on-surface">Đơn hàng hiện tại</h2>
+            <h2 className="mt-1 whitespace-nowrap font-display text-2xl font-bold text-on-surface">Đơn hàng hiện tại</h2>
             <p className="mt-1 font-body text-body-sm text-graphite">Walk-in / Khách vãng lai</p>
           </div>
           <span className="rounded-full bg-surface-container-low px-2.5 py-1 font-mono text-caption font-bold text-on-surface">{itemCount} items</span>

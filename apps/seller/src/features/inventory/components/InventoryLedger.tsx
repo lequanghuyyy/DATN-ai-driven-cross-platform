@@ -54,8 +54,8 @@ export function InventoryLedger({ onInspect, onOpenDetail, onToggle, onToggleAll
   return (
     <Card className="overflow-hidden p-0">
       <header className="flex flex-col justify-between gap-3 border-b border-outline-variant/50 px-5 py-4 sm:flex-row sm:items-center">
-        <div><h2 className="font-display text-lg font-bold text-on-surface">Canonical inventory ledger</h2><p className="mt-1 font-body text-caption text-graphite">{isApi ? `${rows.length} / ${totalRows} variant từ Go API` : `${rows.length} / ${totalRows} fixture records · catalog nguồn có 1.842 SKU`}</p></div>
-        <Button variant="secondary" size="sm" disabled title="Chưa có bulk stock adjustment API">{selectedIds.size > 0 ? `${selectedIds.size} SKU đã chọn` : 'Chọn SKU để thao tác'}</Button>
+        <div className="min-w-0"><h2 className="whitespace-nowrap font-display text-lg font-bold text-on-surface">Canonical inventory ledger</h2><p className="mt-1 font-body text-caption text-graphite">{isApi ? `${rows.length} / ${totalRows} variant từ Go API` : `${rows.length} / ${totalRows} fixture records · catalog nguồn có 1.842 SKU`}</p></div>
+        <Button variant="secondary" size="sm" disabled title="Chưa có bulk stock adjustment API" className="shrink-0">{selectedIds.size > 0 ? `${selectedIds.size} SKU đã chọn` : 'Chọn SKU để thao tác'}</Button>
       </header>
       <div className="hidden w-full overflow-x-auto lg:block">
         <table className="w-full min-w-[1180px] border-collapse text-left">
