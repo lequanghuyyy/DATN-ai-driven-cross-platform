@@ -439,6 +439,276 @@ export interface paths {
         patch: operations["transitionOrder"];
         trace?: never;
     };
+    "/api/v1/channels": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Every selling channel of the shop */
+        get: operations["listChannels"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/channels/{channelId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One channel */
+        get: operations["getChannel"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/channels/{channelId}/mappings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The SKU mapping ledger with both sides of every comparison */
+        get: operations["listChannelMappings"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sync-events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The stock-change log, newest first */
+        get: operations["listSyncEvents"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sync-events/{eventId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One recorded stock change */
+        get: operations["getSyncEvent"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sync-jobs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One row per delivery attempt */
+        get: operations["listSyncJobs"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sync/metrics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Counted delivery and measured sync latency */
+        get: operations["getSyncMetrics"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sync/stream": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Server-sent stream of committed stock changes */
+        get: operations["streamSyncEvents"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/channels/simulator/fault": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Ask the channel simulator to fail or refuse on purpose */
+        post: operations["injectChannelFault"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/channels/simulator/report": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** State what a channel claims it holds, to produce drift on demand */
+        post: operations["reportChannelStock"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/reports/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Analytics summary for one period
+         * @description Every figure is an aggregate of rows the core wrote. Units sold excludes cancelled orders because a cancelled order released its holds and moved no goods; gross and net are both returned so the cancellation between them stays visible. sales_by_day contains one bucket per day in the window including days with no sales. Category comes from products.category and no figure in this response is derived from a SKU string.
+         */
+        get: operations["getReportSummary"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/recommendations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Observed demand and, when a provider is configured, a forecast
+         * @description Returns the core's own record of recent demand for every active variant — observed units, on-hand, reserved and safety buffer, all read from stored rows.\n\nForecasts are present only when ready is true, which happens only when a provider is configured and answered. With no provider this returns ready=false, reason='no_ai_provider_configured' and an empty forecasts array: the history is fact, and the prediction is withheld rather than invented.\n\nA provider that was called and failed returns HTTP 502, so a caller cannot mistake an outage for a quiet week.
+         */
+        get: operations["getAiRecommendations"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/products/{productId}/variants/{variantId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Change one variant's own attributes
+         * @description The only writer of a variant's colour, size, SKU and active flag. It does NOT move stock: a catalogue edit that changed on_hand would be a stock change with no outbox event, and the event log would then describe a history that never happened. Stock moves only through the reservation engine or an adjustment, both of which write an event in the same transaction.\n\nRenaming a SKU requires a reason. order_items keeps a snapshot of the SKU taken at sale time, so sales history stays correct after a rename — but a renamed SKU is the field a human reads aloud at the till, so the reason is stored. Deactivating a variant that has been sold is refused with 409: its SKU stays on historical order lines, and hiding it from the catalogue makes 'what did we sell in March' stop matching the catalogue.\n\nA replay of the same key returns the stored response. The same key against different attributes is 409 IDEMPOTENCY_CONFLICT.
+         */
+        patch: operations["updateProductVariant"];
+        trace?: never;
+    };
+    "/api/v1/ai/features": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Which model each AI capability uses, and what else it could use
+         * @description A per-feature model registry, read from the process environment.\n\nA feature appears only when this deployment has a provider slot for it, and a slot exists only when its credentials are configured. With nothing configured every entry carries ready=false, reason='no_ai_provider_configured' and an empty candidates list — the screen shows that state rather than a dropdown of models the backend would never call.\n\ncandidates comes from AI_MODELS_<FEATURE> (comma separated, de-duplicated and sorted); the active model comes from AI_MODEL_<FEATURE>, falling back to AI_MODEL. Credentials are shared by default and may be overridden per feature with AI_BASE_URL_<FEATURE> and AI_API_KEY_<FEATURE>. This route reads configuration only and does not touch the database, so it stays answerable when storage is down.
+         */
+        get: operations["getAiFeatures"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/products/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create or extend catalogue rows from a CSV file
+         * @description The request body IS the file: text/csv with the header master_sku,variant_sku,name,category,brand,color,size,currency. No JSON envelope and no multipart — a catalogue file is something a human exports from a spreadsheet, and every layer between it and the parser is a place for the bytes to change meaning.\n\ndry_run defaults to TRUE and is what a client should send first: it resolves every line against the live catalogue and reports what it would do, writing nothing.\n\nIdentity is resolved per line and separately for product and variant, because one line can create a product, attach a colourway to an existing product, or change nothing. A product whose master SKU is new is created with status='draft', never 'active': an import is bulk data from a spreadsheet a human edited, and a typo on line 400 must not put a sellable product on the shelf nobody reviewed.\n\nAn imported variant gets NO inventory balance, which means it cannot be reserved against. That is the correct state for something nobody has counted; stock arrives through an adjustment, the only path that writes an outbox event.\n\nOne rejected line rejects the WHOLE file and writes nothing (409 IMPORT_REJECTED, naming the line). A catalogue import is a human artefact under review, so a half-applied file is a catalogue nobody can reproduce from the file that produced it.
+         */
+        post: operations["importProducts"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -505,6 +775,24 @@ export interface components {
             orders_available?: boolean;
             /** @description Whether the stock adjustment route is registered */
             adjustment_available?: boolean;
+            /** @description The AI routes are wired. Says nothing about whether a provider is configured; ai_ready is the flag for that. */
+            ai_available?: boolean;
+            /** @description Whether login and session verification are registered. */
+            authentication_available?: boolean;
+            /** @description Whether the reporting summary route is registered. */
+            reports_available?: boolean;
+            /** @description Whether the shop topology and listing-mapping routes are registered. Says nothing about marketplace connectivity. */
+            channels_available?: boolean;
+            /** @description Whether the transactional outbox is wired so stock movements can be published. It is NOT delivery: sync_delivery_available is that. */
+            outbox_available?: boolean;
+            /** @description Whether the reconciliation ledger over sync events is readable. */
+            sync_events_available?: boolean;
+            /** @description Whether a live server-sent event stream is attached. */
+            sync_stream_available?: boolean;
+            /** @description Whether a push adapter would deliver to at least one channel. Stays false while no adapter holds a credential for a real marketplace. */
+            sync_delivery_available?: boolean;
+            /** @description Whether the fault-injection routes are registered. They are attached outside production only. */
+            simulator_available?: boolean;
         };
         Error: {
             error: {
@@ -705,11 +993,20 @@ export interface components {
             id: string;
             reference: string;
             external_id?: string | null;
+            /** @description The key string the write arrived with, recorded verbatim. It is NOT resolved against a channel here: a client that wants a display name must read GET /api/v1/channels, and inventing one from the code would let a POS sale be captioned as a marketplace order. */
             channel_code: string;
             /** @enum {string} */
             status: "placed" | "confirmed" | "packed" | "shipped" | "delivered" | "cancelled";
-            payment_status: string;
-            fulfillment_status: string;
+            /**
+             * @description Mirrors the CHECK on orders.payment_status. This API has no payment provider and never implies it does: a confirmed order stays `pending` here until something outside this system moves it.
+             * @enum {string}
+             */
+            payment_status: "pending" | "paid" | "refunded" | "failed";
+            /**
+             * @description Mirrors the CHECK on orders.fulfillment_status. It moves WITH status: a second column describing the same physical progress, because leaving it 'pending' on a delivered order would report a shipped parcel as not yet picked. A cancellation sets 'returned' because the units come back.
+             * @enum {string}
+             */
+            fulfillment_status: "pending" | "picking" | "shipped" | "delivered" | "returned";
             customer_name?: string | null;
             customer_phone?: string | null;
             currency: string;
@@ -793,6 +1090,481 @@ export interface components {
             reservations: components["schemas"]["ReservationView"][];
             /** @description Opaque. Omitted entirely when the page was not full; never construct one. */
             next_cursor?: string;
+        };
+        /** @description The four canonical stock numbers at one instant, as stored on a sync event. available_to_sell is computed, never stored separately: a snapshot whose arithmetic does not match its own fields is refused by the reader rather than rendered as history. */
+        StockSnapshot: {
+            /** Format: int64 */
+            on_hand: number;
+            /** Format: int64 */
+            reserved: number;
+            /** Format: int64 */
+            safety_buffer: number;
+            /**
+             * Format: int64
+             * @description on_hand - reserved - safety_buffer, computed by the core at the instant the event was written.
+             */
+            available_to_sell: number;
+        };
+        /** @description One selling endpoint of the shop. `type` is what the channel IS and `environment` is what it is CONNECTED TO; they are separate because a simulator standing in for a marketplace is the easiest possible thing to mistake for an integration, and the pair is what makes that impossible to do by accident. */
+        Channel: {
+            /** Format: uuid */
+            id: string;
+            code: string;
+            name: string;
+            /** @enum {string} */
+            type: "pos" | "marketplace" | "website" | "simulator";
+            /**
+             * @description `simulated` means this deployment's own adapter stands in for the channel. No marketplace credential has been granted to this project, so no row reading sandbox or production has ever been written to.
+             * @enum {string}
+             */
+            environment: "sandbox" | "production" | "simulated";
+            /** @enum {string} */
+            status: "connected" | "disconnected" | "syncing" | "error";
+            /** @description Present if and only if status is `error`. A channel that says it failed without saying why is a row an operator cannot act on. */
+            last_error?: string;
+            /** Format: date-time */
+            last_sync?: string;
+            /**
+             * Format: int64
+             * @description Mapped SKUs, counted in SQL so it describes the whole channel rather than the page a client happens to be holding.
+             */
+            mapping_count: number;
+        };
+        ChannelList: {
+            channels: components["schemas"]["Channel"][];
+            /** @description Absent when the page was not full, i.e. there is nothing more to walk. */
+            next_cursor?: string | null;
+        };
+        /** @description One canonical SKU offered on one channel, with all three numbers the reconciliation compares: what the core holds, what we last pushed, and what the channel says it holds. */
+        ChannelMapping: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            channel_id: string;
+            /** Format: uuid */
+            variant_id: string;
+            /** @description The channel's own identifier, read from the stored mapping. Never derived from the canonical SKU at read time: the mapping is a recorded fact. */
+            external_sku: string;
+            external_product_id?: string;
+            external_variant_id?: string;
+            canonical_sku: string;
+            listed: boolean;
+            variant_is_active: boolean;
+            /**
+             * Format: int64
+             * @description The core balance version last successfully pushed. Monotonic: a delivery computed from an overtaken read is refused rather than applied.
+             */
+            pushed_version: number;
+            /** Format: int64 */
+            pushed_on_hand?: number | null;
+            /**
+             * Format: int64
+             * @description What the channel last reported back. Distinct from pushed_on_hand: a channel that has not answered yet and a channel that answered differently are different states, and only the second is drift.
+             */
+            reported_on_hand?: number | null;
+            /**
+             * Format: int64
+             * @description NULL, not zero, when the variant has no balance row. Zero would render exactly like a sold-out variant and the reconciliation would hide the broken row it exists to find.
+             */
+            core_on_hand?: number | null;
+            /** Format: int64 */
+            core_reserved?: number | null;
+            /** Format: int64 */
+            core_safety_buffer?: number | null;
+            /** Format: int64 */
+            core_version?: number | null;
+            /** @description Whether the channel disagrees with the core or with what was pushed to it. Independent of push_state: a listing can be both late and wrong, and the two are fixed by different actions. */
+            drifted: boolean;
+            /**
+             * @description Describes the DELIVERY: never = nothing pushed, unknown = pushed but the channel has not answered, superseded = a newer core change is pending, current = the push landed.
+             * @enum {string}
+             */
+            push_state: "never" | "unknown" | "superseded" | "current";
+        };
+        ChannelMappingList: {
+            mappings: components["schemas"]["ChannelMapping"][];
+            next_cursor?: string | null;
+        };
+        /** @description One recorded stock change. Written in the SAME transaction as the change itself, so a committed sale and its event commit together or neither does. */
+        SyncEvent: {
+            /**
+             * Format: int64
+             * @description Strictly increasing identity. The Sync Center's keyset cursor.
+             */
+            id: number;
+            /** Format: uuid */
+            event_id: string;
+            /** @description Set only for an event that ORIGINATED at a channel. A core-originated change has no channel: the point of the event is that the core moved and channels have not yet been told. */
+            channel_code?: string;
+            /** Format: uuid */
+            variant_id: string;
+            sku: string;
+            /** @enum {string} */
+            operation: "reserved" | "sold" | "released" | "cancelled" | "expired" | "adjusted" | "restored" | "listed" | "delisted";
+            /**
+             * @description Which part of the system moved the stock. `sweeper` covers an expiry nobody asked for, which is the movement a channel most needs to hear about and the one a log written only on human action silently misses.
+             * @enum {string}
+             */
+            source: "pos" | "orders" | "adjust" | "reservation" | "channel" | "sweeper" | "admin";
+            before: components["schemas"]["StockSnapshot"];
+            after: components["schemas"]["StockSnapshot"];
+            /**
+             * Format: int64
+             * @description inventory_balances.version AFTER the change. The version a channel has to end up holding; a delivery carrying an older one is refused.
+             */
+            version: number;
+            /**
+             * Format: uuid
+             * @description The order or reservation behind this change, when one did.
+             */
+            correlation_id?: string;
+            /** Format: date-time */
+            occurred_at: string;
+            /**
+             * @description `failed` is the backoff wait, not the end: it will be retried. `dead` means the attempts are exhausted or a channel refused, and it needs a person.
+             * @enum {string}
+             */
+            state: "pending" | "delivered" | "failed" | "dead";
+            /** Format: int32 */
+            attempts: number;
+            last_error?: string;
+            /** Format: date-time */
+            delivered_at?: string;
+            /** @description Channels that acknowledged this event. An event is ONE core change and the channels it reached is a property of the delivery, so the Sync Center needs both to answer 'did the shop hear about this sale?' */
+            delivered_channels: string[];
+        };
+        SyncEventList: {
+            events: components["schemas"]["SyncEvent"][];
+            next_cursor?: string | null;
+        };
+        SyncJob: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            channel_id: string;
+            channel_code: string;
+            /** Format: uuid */
+            event_id?: string;
+            /** @enum {string} */
+            kind: "push_event" | "full_sync";
+            /** @enum {string} */
+            status: "queued" | "running" | "succeeded" | "failed" | "dead";
+            /** Format: int32 */
+            attempts: number;
+            last_error?: string;
+            /**
+             * Format: int64
+             * @description Measured from the core's commit to this channel's acknowledgement. NULL for an unfinished job: reporting zero would put a real zero into a latency distribution.
+             */
+            latency_ms?: number | null;
+            /** Format: date-time */
+            queued_at: string;
+            /** Format: date-time */
+            started_at?: string;
+            /** Format: date-time */
+            finished_at?: string;
+        };
+        SyncJobList: {
+            jobs: components["schemas"]["SyncJob"][];
+            next_cursor?: string | null;
+        };
+        /** @description Counted in SQL from rows that exist. Nothing here is derived from a counter the process kept in memory, so a restart reports the same numbers as the run before it. */
+        SyncMetrics: {
+            events_by_state: {
+                [key: string]: number;
+            };
+            /**
+             * Format: int64
+             * @description Events that actually reached a channel. Events still queued are EXCLUDED rather than counted as instant, which is the difference between 'sync is fast' and 'nothing has needed syncing yet'.
+             */
+            delivered: number;
+            /** Format: int64 */
+            sync_latency_p50_ms: number;
+            /** Format: int64 */
+            sync_latency_p95_ms: number;
+            /** Format: int64 */
+            sync_latency_max_ms: number;
+            /**
+             * Format: uuid
+             * @description Echoed when the metric was filtered, so one channel's numbers cannot be read as the whole shop's.
+             */
+            channel_id?: string;
+        };
+        /** @description Ask the channel simulator to misbehave on purpose. Exists as a route rather than a test hook because the claim worth testing is about a RUNNING process: that a live deployment retries a live failing channel and dead-letters a live refusal. */
+        ChannelFaultRequest: {
+            /**
+             * @description `transport` fails the call and is worth retrying. `refuse` answers and declines and is NOT retried: retrying a refusal is how a channel problem becomes a rate-limit ban.
+             * @enum {string}
+             */
+            mode?: "transport" | "refuse";
+            /** Format: int32 */
+            fail_next?: number;
+            /** Format: int32 */
+            refuse_next?: number;
+            /** @description What a refusal says, so a Sync Center screenshot shows a real channel message rather than a generic string. */
+            message?: string;
+            /** Format: uuid */
+            channel_id?: string;
+            variant_sku?: string;
+        };
+        /** @description State what a channel claims it holds, independently of what was pushed to it. This is how drift is produced on demand rather than waited for. */
+        ChannelReportRequest: {
+            /** Format: uuid */
+            channel_id: string;
+            variant_sku: string;
+            /** Format: int64 */
+            on_hand: number;
+        };
+        ChannelReportResult: {
+            /** Format: uuid */
+            channel_id: string;
+            /** Format: int64 */
+            on_hand: number;
+        };
+        /** @description Headline figures. gross_minor includes cancelled orders, net_minor does not. */
+        ReportMetrics: {
+            /** Format: int64 */
+            order_count: number;
+            /** Format: int64 */
+            cancelled_orders: number;
+            /** Format: int64 */
+            refunded_orders: number;
+            /** Format: int64 */
+            units_gross: number;
+            /** Format: int64 */
+            units_sold: number;
+            /** Format: int64 */
+            units_cancelled: number;
+            /**
+             * Format: int64
+             * @description Gross merchandise value in the period, as integer minor units of the shop currency.
+             */
+            gross_minor: number;
+            /**
+             * Format: int64
+             * @description Net value after cancellations in the period, as integer minor units of the shop currency.
+             */
+            net_minor: number;
+            currency: string;
+        };
+        ReportDayBucket: {
+            /** Format: date */
+            date: string;
+            /** Format: int64 */
+            order_count: number;
+            /** Format: int64 */
+            units_sold: number;
+            /**
+             * Format: int64
+             * @description Net value for that day, as integer minor units of the shop currency. Every day appears, including days with no orders, so a gap cannot be mistaken for a zero.
+             */
+            net_minor: number;
+        };
+        ReportSkuRow: {
+            sku: string;
+            name: string;
+            /** @description products.category verbatim; never inferred from the SKU. */
+            category: string;
+            /** Format: int64 */
+            order_count: number;
+            /** Format: int64 */
+            units_sold: number;
+            /**
+             * Format: int64
+             * @description Net value attributable to that SKU, as integer minor units of the shop currency.
+             */
+            net_minor: number;
+        };
+        ReportChannelShare: {
+            /** @description Includes 'pos': the till is a channel of sale like any other. */
+            channel_code: string;
+            /** Format: int64 */
+            order_count: number;
+            /** Format: int64 */
+            units_sold: number;
+            /**
+             * Format: int64
+             * @description Net value carried by that channel, as integer minor units of the shop currency.
+             */
+            net_minor: number;
+            /**
+             * Format: int64
+             * @description Percent of the rows returned; sums to 100.
+             */
+            share_pct: number;
+        };
+        ReportInventoryHealth: {
+            /** Format: int64 */
+            variant_count: number;
+            /** Format: int64 */
+            on_hand: number;
+            /** Format: int64 */
+            reserved: number;
+            /** Format: int64 */
+            out_of_stock: number;
+            /** Format: int64 */
+            low_stock: number;
+            /** Format: int64 */
+            with_open_holds: number;
+        };
+        ReportSyncHealth: {
+            /** Format: int64 */
+            event_count: number;
+            /** Format: int64 */
+            delivered: number;
+            /** Format: int64 */
+            pending: number;
+            /** Format: int64 */
+            failed: number;
+            /** Format: int64 */
+            dead: number;
+            /** Format: int64 */
+            dead_before_period: number;
+        };
+        ReportListingDrift: {
+            /** Format: int64 */
+            listing_count: number;
+            /** Format: int64 */
+            drifted: number;
+            /** Format: int64 */
+            awaiting_report: number;
+            /** Format: int64 */
+            unlisted: number;
+            /** Format: int64 */
+            behind_core: number;
+        };
+        ReportSummary: {
+            period: string;
+            /** Format: date-time */
+            from: string;
+            /**
+             * Format: date-time
+             * @description Exclusive.
+             */
+            to: string;
+            /** Format: date-time */
+            generated_at: string;
+            /**
+             * @description Provenance. Always core-database; there is no cached or estimated path.
+             * @enum {string}
+             */
+            source: "core-database";
+            currency: string;
+            metrics: components["schemas"]["ReportMetrics"];
+            /** @description One bucket per day in the window, including days with no sales. */
+            sales_by_day: components["schemas"]["ReportDayBucket"][];
+            top_skus: components["schemas"]["ReportSkuRow"][];
+            channels: components["schemas"]["ReportChannelShare"][];
+            inventory: components["schemas"]["ReportInventoryHealth"];
+            sync: components["schemas"]["ReportSyncHealth"];
+            drift: components["schemas"]["ReportListingDrift"];
+            channel_options: string[];
+            category_options: string[];
+            /**
+             * Format: int64
+             * @description net_minor divided by the non-cancelled orders, in integer minor units of the shop currency. 0 when the period has no non-cancelled order rather than null, so a card can render a number.
+             */
+            average_order_value_minor: number;
+        };
+        /** @description What the core recorded. Stored facts only. */
+        AIObservation: {
+            variant_id: string;
+            sku: string;
+            /** @description products.category verbatim; never inferred from the SKU. */
+            category: string;
+            /** Format: int64 */
+            on_hand: number;
+            /** Format: int64 */
+            reserved: number;
+            /** Format: int64 */
+            safety_buffer: number;
+            /**
+             * Format: int64
+             * @description Units moved in the window, not order lines.
+             */
+            units_sold: number;
+            /** Format: int64 */
+            priced_lines: number;
+        };
+        AIForecast: {
+            /** @description Bound to a variant that can actually be reordered. */
+            variant_id: string;
+            sku: string;
+            horizon_days: number;
+            expected_units: number;
+            lower_units: number;
+            upper_units: number;
+            confidence: number;
+            rationale: string;
+        };
+        AIRecommendation: {
+            horizon_days: number;
+            /** @description How far back observations reach. */
+            window_days: number;
+            /** @description Empty when ready is false. */
+            provider: string;
+            /** @description Empty when ready is false. */
+            model: string;
+            /** @description True only when a provider answered this request. Never true because a fallback ran. */
+            ready: boolean;
+            /**
+             * @description Present only when ready is false.
+             * @enum {string}
+             */
+            reason?: "no_ai_provider_configured";
+            /** Format: date-time */
+            generated_at: string;
+            /** @enum {string} */
+            source: "core-database";
+            category_options: string[];
+            observations: components["schemas"]["AIObservation"][];
+            /** @description Empty whenever ready is false. */
+            forecasts: components["schemas"]["AIForecast"][];
+        };
+        AIFeatureConfig: {
+            /** @enum {string} */
+            key: "demand_forecast" | "replenishment" | "price_review";
+            label: string;
+            /** @description Empty when ready is false. */
+            provider: string;
+            /** @description Empty when ready is false. */
+            model: string;
+            /** @description True only when credentials for this feature are configured. */
+            ready: boolean;
+            /** @enum {string} */
+            reason?: "no_ai_provider_configured";
+            /** @description Models this deployment could call for this feature. Empty rather than guessed. */
+            candidates: string[];
+        };
+        AIFeatureRegistry: {
+            /** @enum {string} */
+            source: "process-environment";
+            features: components["schemas"]["AIFeatureConfig"][];
+        };
+        ProductImportProblem: {
+            /** @description 1-based, counting the header as line 1. */
+            row_number: number;
+            sku?: string;
+            field?: string;
+            /** @description A sentence naming what is wrong and what the value had to be. */
+            message: string;
+        };
+        ProductImportResult: {
+            /**
+             * Format: uuid
+             * @description Quotable by the caller when reporting the failure.
+             */
+            batch_id: string;
+            dry_run: boolean;
+            created: number;
+            /** @description A colourway added to a product that already existed. */
+            attached: number;
+            unchanged: number;
+            rejected: number;
+            /** @description Present on a dry run. On a real import the file is rejected whole instead. */
+            problems: components["schemas"]["ProductImportProblem"][];
+            /** Format: date-time */
+            imported_at: string;
         };
     };
     responses: {
@@ -2098,6 +2870,794 @@ export interface operations {
                 };
             };
             /** @description AUTH_UNAVAILABLE, ORDERS_UNAVAILABLE, ORDERS_INCONSISTENT or INVENTORY_INCONSISTENT */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    listChannels: {
+        parameters: {
+            query?: {
+                /** @description An unparseable limit is a 400, not a silently-applied default: a caller asking for 1000 rows and receiving 25 concludes there are 25. */
+                limit?: number;
+                /** @description Opaque keyset cursor. A cursor this server cannot read is refused with 400 and is NEVER treated as 'start from the beginning': a silently-reset cursor makes page 2 look like page 1 and hides rows with no visible error. */
+                cursor?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Channels */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChannelList"];
+                };
+            };
+            /** @description Invalid limit, cursor, filter or body */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Storage unavailable */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Module unavailable on this deployment */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    getChannel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                channelId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Channel detail */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Channel"];
+                };
+            };
+            /** @description Invalid limit, cursor, filter or body */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Channel was not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Storage unavailable */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Module unavailable on this deployment */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    listChannelMappings: {
+        parameters: {
+            query?: {
+                /** @description An unparseable limit is a 400, not a silently-applied default: a caller asking for 1000 rows and receiving 25 concludes there are 25. */
+                limit?: number;
+                /** @description Opaque keyset cursor. A cursor this server cannot read is refused with 400 and is NEVER treated as 'start from the beginning': a silently-reset cursor makes page 2 look like page 1 and hides rows with no visible error. */
+                cursor?: string;
+            };
+            header?: never;
+            path: {
+                channelId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Channel SKU mappings */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChannelMappingList"];
+                };
+            };
+            /** @description Invalid limit, cursor, filter or body */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Channel was not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Storage unavailable */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Module unavailable on this deployment */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    listSyncEvents: {
+        parameters: {
+            query?: {
+                limit?: number;
+                /** @description Opaque keyset cursor. A cursor this server cannot read is refused with 400 and is NEVER treated as 'start from the beginning': a silently-reset cursor makes page 2 look like page 1 and hides rows with no visible error. */
+                cursor?: string;
+                state?: "pending" | "delivered" | "failed" | "dead";
+                channel_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Sync events */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SyncEventList"];
+                };
+            };
+            /** @description Invalid limit, cursor, filter or body */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Storage unavailable */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Storage unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    getSyncEvent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                eventId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Sync event */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SyncEvent"];
+                };
+            };
+            /** @description Invalid limit, cursor, filter or body */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Sync event was not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Storage unavailable */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description State needs reconciliation */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    listSyncJobs: {
+        parameters: {
+            query?: {
+                limit?: number;
+                /** @description Opaque keyset cursor. A cursor this server cannot read is refused with 400 and is NEVER treated as 'start from the beginning': a silently-reset cursor makes page 2 look like page 1 and hides rows with no visible error. */
+                cursor?: string;
+                channel_id?: string;
+                status?: "queued" | "running" | "succeeded" | "failed" | "dead";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Sync jobs */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SyncJobList"];
+                };
+            };
+            /** @description Invalid limit, cursor, filter or body */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Storage unavailable */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Storage unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    getSyncMetrics: {
+        parameters: {
+            query?: {
+                channel_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Sync metrics */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SyncMetrics"];
+                };
+            };
+            /** @description Invalid limit, cursor, filter or body */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Storage unavailable */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Storage unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    streamSyncEvents: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Event stream */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": string;
+                };
+            };
+            /** @description Storage unavailable */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Module unavailable on this deployment */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    injectChannelFault: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChannelFaultRequest"];
+            };
+        };
+        responses: {
+            /** @description Fault switch state */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChannelFaultRequest"];
+                };
+            };
+            /** @description Invalid limit, cursor, filter or body */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Storage unavailable */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Module unavailable on this deployment */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    reportChannelStock: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChannelReportRequest"];
+            };
+        };
+        responses: {
+            /** @description Recorded report */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChannelReportResult"];
+                };
+            };
+            /** @description Invalid limit, cursor, filter or body */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description That SKU is not listed on that channel */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Storage unavailable */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Module unavailable on this deployment */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    getReportSummary: {
+        parameters: {
+            query?: {
+                /** @description Window ending today, inclusive of today. Half-open [from, to) in UTC. */
+                period?: "7d" | "30d" | "90d";
+                /** @description Exact channel_code to narrow SKU rows and channel shares to. Omit for all. */
+                channel?: string;
+                /** @description Exact products.category to narrow SKU rows and inventory health to. Omit for all. */
+                category?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The summary. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportSummary"];
+                };
+            };
+            /** @description period is not one this API serves. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Report storage is unavailable. No figure is invented. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    getAiRecommendations: {
+        parameters: {
+            query?: {
+                /** @description Exact products.category. Omit for all. Never inferred from a SKU. */
+                category?: string;
+                /** @description Days to forecast. 1-90; outside that is a 400. */
+                horizon_days?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Observed history, plus forecasts when a provider answered. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AIRecommendation"];
+                };
+            };
+            /** @description horizon_days outside 1-90 or not a number. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The provider was reached and failed, or answered unusably. Never a quiet success. */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Forecast storage is unavailable. No figure is invented. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    updateProductVariant: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                productId: string;
+                variantId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    sku?: string;
+                    color?: string;
+                    size?: string;
+                    is_active?: boolean;
+                    /** @description Mandatory when sku changes. Stored on variant_update_audit in the same transaction. */
+                    reason?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The variant as committed. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductVariant"];
+                };
+            };
+            /** @description No attribute supplied, a blank one, a bad shape, or a rename with no reason. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description No such variant. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Variant has sales history and cannot be deactivated; or another variant already uses that SKU or colour/size; or the key was reused with different attributes. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    getAiFeatures: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The registry. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AIFeatureRegistry"];
+                };
+            };
+            /** @description The AI service is not wired at all. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    importProducts: {
+        parameters: {
+            query?: {
+                /** @description True reports what would happen and writes nothing. False commits. */
+                dry_run?: boolean;
+                max_rows?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "text/csv": string;
+            };
+        };
+        responses: {
+            /** @description What was created, attached, left unchanged, and every rejected line. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductImportResult"];
+                };
+            };
+            /** @description The file is not readable as CSV, a column is missing, or a flag is malformed. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description A line was rejected. The whole file was rolled back and nothing was written. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The file is larger than 5 MB. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Product writes are not enabled. */
             503: {
                 headers: {
                     [name: string]: unknown;

@@ -5,7 +5,7 @@ import { SettingsPage } from './SettingsPage';
 const { loadSnapshot } = vi.hoisted(() => ({ loadSnapshot: vi.fn() }));
 vi.mock('../../core/api', () => ({ loadSnapshot }));
 
-const snapshot = {
+const defaultSnapshot = {
   live: { status: 'ok' as const, service: 'datt-api', version: '0.4.0' },
   ready: { status: 'ready' as const, service: 'datt-api', version: '0.4.0', database: 'up' as const },
   system: {
@@ -21,7 +21,7 @@ afterEach(() => {
 });
 
 async function renderSettings(mode: 'default' | 'empty' | 'error' = 'default') {
-  loadSnapshot.mockResolvedValue(snapshot);
+  loadSnapshot.mockResolvedValue(defaultSnapshot);
   render(<SettingsPage mode={mode} />);
   await waitFor(() => expect(screen.queryByText('Đang tải settings fixtures…')).not.toBeInTheDocument(), { timeout: 3000 });
 }
@@ -75,5 +75,41 @@ describe('SettingsPage', () => {
     expect(screen.getByRole('heading', { name: 'Không có settings fixture' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('tab', { name: /System/ }));
     expect(screen.getByRole('heading', { name: 'System information' })).toBeInTheDocument();
+  });
+});
+
+// The provenance card is the only thing that tells a reader which panel is live. Asserted
+// against all three connection states, because a card that always says "Runtime API" is a
+// decoration rather than a status.
+describe('SettingsPage · runtime source is stated, not assumed', () => {
+  it('marks the runtime card as loaded when the snapshot arrived', async () => {
+    loadSnapshot.mockResolvedValue(defaultSnapshot);
+    render(<SettingsPage mode="default" />);
+    await waitFor(() => expect(screen.getByLabelText('Configuration source manifest')).toHaveTextContent('đã kết nối'));
+    expect(screen.getByLabelText('Configuration source manifest')).toHaveTextContent('vừa đọc từ Go API');
+  });
+
+  it('says the runtime is unreachable rather than showing stale evidence', async () => {
+    loadSnapshot.mockRejectedValue(new Error('Không kết nối được API (HTTP 0).'));
+    render(<SettingsPage mode="default" />);
+    await waitFor(() => expect(screen.getByLabelText('Configuration source manifest')).toHaveTextContent('không kết nối'));
+    // "Live" on a screen whose numbers never loaded is the exact failure the manifest exists
+    // to prevent, so the unreachable case must be visible, not merely absent.
+    expect(screen.getByLabelText('Trạng thái dữ liệu của màn Cài đặt')).toHaveTextContent('Dữ liệu mẫu');
+  });
+
+  it('never badges the whole screen as live while merchant config is still fixture', async () => {
+    loadSnapshot.mockResolvedValue(defaultSnapshot);
+    render(<SettingsPage mode="default" />);
+    await waitFor(() => expect(screen.getByLabelText('Trạng thái dữ liệu của màn Cài đặt')).toBeInTheDocument());
+    // `mixed` renders the amber badge on purpose: one green badge over a screen where only
+    // the System tab is real would claim the store and directory panels are live too.
+    const notice = screen.getByLabelText('Trạng thái dữ liệu của màn Cài đặt');
+    expect(notice).toHaveTextContent('Dữ liệu mẫu');
+    expect(notice).toHaveTextContent('vẫn là fixture');
+    // Every landmark on the screen carries a distinct accessible name. Two regions announced
+    // identically leave a screen-reader user unable to tell which panel either describes.
+    const names = screen.getAllByLabelText(/^Trạng thái dữ liệu/).map((node) => node.getAttribute('aria-label'));
+    expect(new Set(names).size).toBe(names.length);
   });
 });

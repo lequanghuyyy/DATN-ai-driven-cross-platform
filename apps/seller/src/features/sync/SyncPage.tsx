@@ -1,11 +1,14 @@
-import { useDeferredValue, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { EmptyState, ErrorState, LoadingState } from '../../components/common/ScreenState';
 import { MockDataNotice } from '../../components/common/MockDataNotice';
 import { Button } from '../../components/ui/Button';
 import { Tabs, type TabItem } from '../../components/ui/Tabs';
+import { getSyncEvent, getSyncMetrics, listSyncEvents, listSyncJobs, openSyncStream, type SyncEvent, type SyncJob, type SyncMetrics } from '../../api/sync';
 import { getSyncFixture, type DemoMode } from '../../mocks/mock-api';
-import { useMockData } from '../shared/useMockData';
+import type { SyncFixture } from './sync.types';
+import { useApiPage } from '../shared/useApiPage';
 import { useSystemSnapshot } from '../shared/useSystemSnapshot';
+import { SyncApiEventLedger, SyncApiJobLedger, SyncApiMetrics } from './components/SyncApiLedger';
 import { SyncEventLedger } from './components/SyncEventLedger';
 import { SyncFiltersPanel } from './components/SyncFiltersPanel';
 import { SyncGuardrail } from './components/SyncGuardrail';
@@ -23,36 +26,198 @@ const sections: readonly TabItem<SyncSection>[] = [
 ];
 
 export function SyncPage({ mode }: { mode: DemoMode }) {
-  const fixtureState = useMockData(getSyncFixture, mode);
   const systemState = useSystemSnapshot();
   const [section, setSection] = useState<SyncSection>('overview');
   const [filters, setFilters] = useState<SyncFilters>(initialSyncFilters);
   const [selected, setSelected] = useState<Set<string>>(() => new Set());
   const [inspectedId, setInspectedId] = useState<string | null>(null);
-  const deferredQuery = useDeferredValue(filters.query);
-  const fixture = fixtureState.value;
-  const filtered = fixture ? filterSyncEvents(fixture.events, { ...filters, query: deferredQuery }, section) : [];
+  const [metrics, setMetrics] = useState<SyncMetrics | null>(null);
+  const [metricsError, setMetricsError] = useState<unknown>(null);
+  const [jobs, setJobs] = useState<SyncJob[]>([]);
+
+  const loadFixture = useMemo(() => getSyncFixture, []);
+  // The fixture loader answers with one SyncFixture object; `useApiPage` is generic over the
+  // RENDERED rows, so it is wrapped in a one-element array. The two sources therefore never
+  // share an array type, which is what stops a fixture event being rendered by the live
+  // ledger and printing a fabricated `before → after`.
+  const page = useApiPage<SyncEvent, SyncFixture>(
+    async (cursor, signal) => {
+      const response = await listSyncEvents({ limit: 50, ...(cursor === null ? {} : { cursor }) }, signal);
+      return { items: response.items, nextCursor: response.nextCursor };
+    },
+    (currentMode) => loadFixture(currentMode).then((fixtureValue) => (fixtureValue ? [fixtureValue] : [])),
+    mode,
+  );
+
+  const isApi = page.source === 'api';
+  const apiEvents = isApi ? (page.rows as SyncEvent[]) : [];
+  const fixtureState = isApi ? undefined : (page.rows[0] as SyncFixture | undefined);
+
+  // Metrics and jobs are read separately from the event page. They are separate endpoints for
+  // a reason: the latency percentile covers EVERY delivered event, not the fifty on screen, and
+  // computing it from the page would report the latency of whatever the reader is looking at.
+  const refreshSidecars = useCallback((signal?: AbortSignal) => {
+    void Promise.all([
+      getSyncMetrics(undefined, signal).then((value) => { setMetrics(value); setMetricsError(null); })
+        .catch((reason: unknown) => { setMetricsError(reason); }),
+      listSyncJobs({ limit: 50 }, signal).then((page2) => setJobs(page2.items))
+        .catch(() => setJobs([])),
+    ]);
+  }, []);
+
+  useEffect(() => {
+    if (!isApi) return;
+    const controller = new AbortController();
+    refreshSidecars(controller.signal);
+    return () => controller.abort();
+  }, [isApi, page.rows, refreshSidecars]);
+
+  // Live updates. The stream is opened only in API mode, and its arrival re-reads the same
+  // rows the screen already shows — the ledger is never patched from a pushed payload,
+  // because a delivery event says "something changed" and not what the row now says.
+  const [liveAt, setLiveAt] = useState<string | null>(null);
+  useEffect(() => {
+    if (!isApi) return;
+    const stream = openSyncStream(() => {
+      setLiveAt(new Date().toISOString());
+      page.refresh();
+      refreshSidecars();
+    });
+    return () => stream.close();
+  }, [isApi, page.refresh, refreshSidecars]);
+
+  // One event, read by id. A 404 is reported as itself rather than swapped for a row from the
+  // list: putting a DIFFERENT event on screen under the id the reader clicked is the failure
+  // this codebase refuses everywhere else, and the audit ledger is where it would do the most
+  // damage.
+  const [inspected, setInspected] = useState<SyncEvent | null>(null);
+  const [inspectError, setInspectError] = useState<string | null>(null);
+  const inspect = useCallback(async (eventId: string) => {
+    setInspectError(null);
+    try {
+      setInspected(await getSyncEvent(eventId));
+    } catch (cause) {
+      setInspected(null);
+      setInspectError(cause instanceof Error ? cause.message : 'Không đọc được sự kiện.');
+    }
+  }, []);
+
+  const fixture = fixtureState;
+  const filteredFixture = fixture ? filterSyncEvents(fixture.events, filters, section) : [];
+  const filteredApi = useMemo(() => {
+    const query = filters.query.trim().toLocaleLowerCase('vi');
+    return apiEvents.filter((event) => {
+      const matchesQuery = !query || [event.sku, event.event_id, event.source, event.operation,
+        ...(event.channel_code ? [event.channel_code] : []), ...event.delivered_channels]
+        .some((value) => value.toLocaleLowerCase('vi').includes(query));
+      // The prototype's section tabs describe fixture categories. Two of them map onto a real
+      // server concept and one does not, and the one that does not is NOT faked: "errors"
+      // means rows in failed or dead, because that is the state the API has, and
+      // "reconciliation" is handled below rather than given a fake predicate.
+      const matchesSection =
+        section === 'overview' || section === 'activity'
+          ? true
+          : section === 'errors'
+            ? event.state === 'failed' || event.state === 'dead'
+            : false;
+      const matchesStatus = filters.status === 'all' || event.state === filters.status;
+      const matchesChannel = filters.channel === 'all' || event.delivered_channels.includes(filters.channel);
+      return matchesQuery && matchesSection && matchesStatus && matchesChannel;
+    });
+  }, [apiEvents, filters, section]);
+
+  // Reconciliation is not derivable from an event row: drift is a property of a CHANNEL
+  // LISTING, and the API exposes it on GET /api/v1/channels/{id}/mappings. Inventing a
+  // predicate over event fields to fill that tab would produce a plausible-looking answer to a
+  // question the event log cannot answer.
+  const reconciliationLivesElsewhere = isApi && section === 'reconciliation';
+  const filtered = reconciliationLivesElsewhere ? [] : (isApi ? filteredApi : filteredFixture);
   const filtersActive = filters.query.trim() !== '' || filters.channel !== 'all' || filters.status !== 'all' || filters.kind !== 'all' || filters.health !== 'all';
   const toggle = (id: string) => setSelected((current) => { const next = new Set(current); if (next.has(id)) next.delete(id); else next.add(id); return next; });
-  const toggleAll = () => setSelected((current) => filtered.length > 0 && filtered.every((event) => current.has(event.id)) ? new Set() : new Set(filtered.map((event) => event.id)));
-  const inspect = (id: string) => setInspectedId((current) => current === id ? null : id);
+  const toggleAll = () => setSelected((current) => {
+    // Selection belongs to the fixture ledger only: the live ledger has no checkbox column,
+    // and adding one to track ids nothing acts on would be a control that does nothing.
+    if (isApi) return current;
+    const rows = filteredFixture;
+    return rows.length > 0 && rows.every((event) => current.has(event.id))
+      ? new Set<string>()
+      : new Set<string>(rows.map((event) => event.id));
+  });
+  const inspectFixtureRow = (id: string) => setInspectedId((current) => current === id ? null : id);
 
   return (
     <section className="mx-auto flex w-full max-w-[1240px] flex-col gap-7 py-8">
-      <SyncHeader snapshot={systemState.snapshot} loading={systemState.loading} error={systemState.error} onRefresh={() => void systemState.refresh()} />
+      <SyncHeader snapshot={systemState.snapshot} loading={systemState.loading} error={systemState.error} onRefresh={() => { void systemState.refresh(); refreshSidecars(); }} />
       <SyncGuardrail snapshot={systemState.snapshot} />
-      <MockDataNotice className="mb-0" detail="Event, node, latency, status, ATS transition và correlation ID bên dưới đều là typed fixture. Không có SSE hoặc command endpoint." />
-      {fixture ? <SyncMetricGrid events={fixture.events} /> : null}
+      <MockDataNotice
+        source={page.source}
+        className="mb-0"
+        detail={isApi
+          ? 'Sự kiện, độ trễ và lịch sử giao đến từ transactional outbox của Go API. Mỗi dòng ghi trong CÙNG transaction với thay đổi tồn.'
+          : 'Event, node, latency, status, ATS transition và correlation ID bên dưới đều là typed fixture. Không có SSE hoặc command endpoint.'}
+      />
+      {isApi
+        ? (metrics ? <SyncApiMetrics metrics={metrics} /> : metricsError ? <ErrorState error={metricsError} retry={() => refreshSidecars()} /> : <LoadingState label="Đang đo độ trễ đồng bộ…" />)
+        : (fixture ? <SyncMetricGrid events={fixture.events} /> : null)}
       <Tabs ariaLabel="Sync Center sections" className="w-fit max-w-full" idPrefix="sync" items={sections} value={section} onValueChange={setSection} />
       <div aria-labelledby={`sync-tab-${section}`} id={`sync-panel-${section}`} role="tabpanel" tabIndex={0} className="grid gap-5">
-        {fixture && section === 'overview' ? <SyncNodeStrip nodes={fixture.nodes} /> : null}
+        {fixture && !isApi && section === 'overview' ? <SyncNodeStrip nodes={fixture.nodes} /> : null}
         <SyncFiltersPanel filters={filters} onChange={setFilters} />
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"><p aria-label="Kết quả sync fixture" className="font-body text-body-sm text-graphite"><strong className="text-on-surface">{filtered.length}</strong> fixture events phù hợp · static snapshot</p><div className="flex flex-wrap gap-2">{filtersActive ? <Button size="sm" variant="ghost" onClick={() => setFilters(initialSyncFilters)}>Reset filters</Button> : null}<Button size="sm" variant="secondary" disabled>Retry selected</Button><Button size="sm" disabled>Force push ATS</Button></div></div>
-        {fixtureState.loading ? <LoadingState label="Đang tải sync event fixtures…" /> : null}
-        {!fixtureState.loading && fixtureState.error ? <ErrorState error={fixtureState.error} retry={fixtureState.refresh} /> : null}
-        {!fixtureState.loading && !fixtureState.error && !fixture ? <EmptyState title="Chưa có sync evidence" detail="Không có event hoặc channel node fixture trong chế độ hiện tại." /> : null}
-        {!fixtureState.loading && !fixtureState.error && fixture && filtered.length === 0 ? <EmptyState title="Không có event phù hợp" detail="Thử đổi section, query hoặc bộ lọc evidence." /> : null}
-        {!fixtureState.loading && !fixtureState.error && filtered.length > 0 ? <SyncEventLedger events={filtered} selected={selected} inspectedId={inspectedId} onToggle={toggle} onToggleAll={toggleAll} onInspect={inspect} /> : null}
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <p aria-label={isApi ? 'Kết quả sync từ API' : 'Kết quả sync fixture'} className="font-body text-body-sm text-graphite">
+            <strong className="text-on-surface">{filtered.length}</strong> {isApi ? 'sự kiện từ API' : 'fixture events'} phù hợp
+            {isApi ? ' · outbox thật' : ' · static snapshot'}
+          </p>
+          <div className="flex flex-wrap gap-2">
+            {filtersActive ? <Button size="sm" variant="ghost" onClick={() => setFilters(initialSyncFilters)}>Reset filters</Button> : null}
+            {/* Both commands are honest absences, not placeholders: nothing in this API accepts
+                a manual retry or a forced push. The dispatcher owns delivery, and offering a
+                button that would 404 is worse than not offering it. */}
+            <Button size="sm" variant="secondary" disabled title="Không có command API: dispatcher tự thử lại theo backoff">Retry selected</Button>
+            <Button size="sm" disabled title="Không có command API: dispatcher tự giao theo SKIP LOCKED + lease">Force push ATS</Button>
+          </div>
+        </div>
+        {page.loading ? <LoadingState label={isApi ? 'Đang tải nhật ký sự kiện từ Go API…' : 'Đang tải sync event fixtures…'} /> : null}
+        {!page.loading && page.fixtureError ? <ErrorState error={page.fixtureError} retry={page.refresh} /> : null}
+        {!page.loading && !page.fixtureError && !isApi && !fixture ? <EmptyState title="Chưa có sync evidence" detail="Không có event hoặc channel node fixture trong chế độ hiện tại." /> : null}
+        {reconciliationLivesElsewhere ? (
+          <EmptyState
+            title="Đối soát nằm ở màn Kênh bán"
+            detail="Lệch là thuộc tính của một LISTING (core, đã gửi, kênh báo), không phải của một sự kiện. Mở Kênh bán để xem sổ đối soát SKU."
+          />
+        ) : null}
+        {!reconciliationLivesElsewhere && !page.loading && !page.fixtureError && filtered.length === 0 ? <EmptyState title="Không có event phù hợp" detail="Thử đổi section, query hoặc bộ lọc evidence." /> : null}
+        {!page.loading && !page.fixtureError && filtered.length > 0 && isApi ? (
+          <div className="grid gap-5">
+            <SyncApiEventLedger
+              events={filteredApi}
+              totalRows={apiEvents.length}
+              hasMore={page.hasMore}
+              loadingMore={page.loadingMore}
+              onLoadMore={page.loadMore}
+              onInspect={(eventId) => void inspect(eventId)}
+            />
+            {inspected ? (
+              <div role="status" className="rounded-card border border-line bg-white p-4 font-body text-body-sm">
+                <strong className="text-on-surface">{inspected.sku}</strong> · {inspected.event_id}
+                <span className="mt-1 block text-caption text-graphite">
+                  ATS {inspected.before.available_to_sell} → {inspected.after.available_to_sell} · phiên bản v{inspected.version}
+                  {inspected.correlation_id ? ` · liên kết ${inspected.correlation_id}` : ''}
+                </span>
+              </div>
+            ) : null}
+            {inspectError ? (
+              <p role="alert" className="rounded-card bg-badge-blocked-bg px-4 py-3 font-body text-body-sm text-badge-blocked-text">{inspectError}</p>
+            ) : null}
+            <SyncApiJobLedger jobs={jobs} />
+            <p className="font-body text-caption text-graphite">
+              {liveAt
+                ? <>Cập nhật trực tiếp lúc {liveAt.slice(11, 19)} qua SSE.</>
+                : 'Đang chờ sự kiện từ luồng SSE của dispatcher.'}
+            </p>
+          </div>
+        ) : null}
+        {!page.loading && !page.fixtureError && filtered.length > 0 && !isApi && fixture ? <SyncEventLedger events={filteredFixture} selected={selected} inspectedId={inspectedId} onToggle={toggle} onToggleAll={toggleAll} onInspect={inspectFixtureRow} /> : null}
       </div>
     </section>
   );

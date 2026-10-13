@@ -1,0 +1,151 @@
+package syncing
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"time"
+
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/httpjson"
+)
+
+// FaultRequest asks the simulator to misbehave on purpose.
+//
+// It exists as an HTTP route rather than as a Go test hook because the claim worth testing is
+// about a RUNNING PROCESS: that a live deployment retries a live failing channel, that a
+// refusal is not retried into a rate-limit ban, and that the operator can see both in the
+// Sync Center. A unit test with an injected deliverer would prove the dispatcher's
+// arithmetic and nothing about the deployment.
+//
+// Mode is required and is one of two values, because "make the channel fail" covers two
+// different things that the retry logic treats in opposite ways: a transport error, which is
+// worth retrying, and an answer that declines, which is not.
+type FaultRequest struct {
+	// Mode is "transport" (the call fails) or "refuse" (the channel answers and says no).
+	Mode string `json:"mode"`
+	// FailNext and RefuseNext are how many upcoming pushes to affect. Both default to zero,
+	// which is a request to stop injecting rather than to do nothing ever.
+	FailNext   int32  `json:"fail_next"`
+	RefuseNext int32  `json:"refuse_next"`
+	Message    string `json:"message"`
+	// ChannelID and VariantSKU let a test scope the fault to one listing. Empty means every
+	// simulated channel, which is the blunt version and the one a screenshot normally wants.
+	ChannelID  string `json:"channel_id"`
+	VariantSKU string `json:"variant_sku"`
+}
+
+// ReportRequest states what a channel claims it holds, independently of what was pushed to
+// it. It is how drift is produced on demand rather than waited for.
+type ReportRequest struct {
+	ChannelID  string `json:"channel_id"`
+	VariantSKU string `json:"variant_sku"`
+	OnHand     int64  `json:"on_hand"`
+}
+
+// FaultController is the simulator's control surface.
+//
+// It is an interface so the router depends on "something that can inject a fault", not on the
+// simulator, and so a deployment with a real adapter can expose a different control (or none)
+// without the transport layer knowing which it has.
+type FaultController interface {
+	Fault(context.Context, FaultRequest) (string, error)
+	Report(context.Context, ReportRequest) error
+}
+
+type FaultHandler struct {
+	Simulator *Simulator
+	Timeout   time.Duration
+}
+
+// Fault turns the simulator's fault switch.
+//
+// 400-class input is rejected here rather than clamped: a request for "-3 faults" or a mode
+// nobody implements is a mistake in a test script, and silently turning it into "no faults"
+// would make the fault test pass without ever injecting anything.
+func (h FaultHandler) Fault(w http.ResponseWriter, r *http.Request) {
+	fail := func(status int, code, message string) { httpjson.WriteError(w, status, code, message) }
+	if h.Simulator == nil {
+		fail(503, "SIMULATOR_UNAVAILABLE", "No simulator is attached to this deployment")
+		return
+	}
+	allowed := map[string]bool{"mode": true, "fail_next": true, "refuse_next": true, "message": true, "channel_id": true, "variant_sku": true}
+	var input FaultRequest
+	if !httpjson.Object(w, r, &input, allowed, func(status int, code, message string) {
+		httpjson.WriteError(w, status, code, message)
+	}) {
+		return
+	}
+	if input.FailNext < 0 || input.RefuseNext < 0 {
+		fail(400, "VALIDATION_ERROR", "fail_next and refuse_next must not be negative")
+		return
+	}
+	if (input.FailNext > 0 || input.RefuseNext > 0 || input.Message != "") && input.Mode != "transport" && input.Mode != "refuse" {
+		fail(400, "VALIDATION_ERROR", "mode must be transport or refuse when a fault is requested")
+		return
+	}
+	if input.Mode != "" && input.Mode != "transport" && input.Mode != "refuse" {
+		fail(400, "VALIDATION_ERROR", "mode must be transport or refuse")
+		return
+	}
+	// The switch is in-memory and takes no lock a context could cancel, so there is nothing
+	// here to pass a context to. It is still a write route and validates exactly like one.
+	switch input.Mode {
+	case "transport":
+		h.Simulator.FailNext(int(input.FailNext))
+	case "refuse":
+		h.Simulator.RefuseNext(int(input.RefuseNext), input.Message)
+	default:
+		h.Simulator.FailNext(int(input.FailNext))
+		h.Simulator.RefuseNext(int(input.RefuseNext), input.Message)
+	}
+	_ = httpjson.Encode(w, map[string]any{
+		"mode":        input.Mode,
+		"fail_next":   input.FailNext,
+		"refuse_next": input.RefuseNext,
+	})
+}
+
+func (h FaultHandler) Report(w http.ResponseWriter, r *http.Request) {
+	fail := func(status int, code, message string) { httpjson.WriteError(w, status, code, message) }
+	if h.Simulator == nil {
+		fail(503, "SIMULATOR_UNAVAILABLE", "No simulator is attached to this deployment")
+		return
+	}
+	allowed := map[string]bool{"channel_id": true, "variant_sku": true, "on_hand": true}
+	var input ReportRequest
+	if !httpjson.Object(w, r, &input, allowed, func(status int, code, message string) {
+		httpjson.WriteError(w, status, code, message)
+	}) {
+		return
+	}
+	if !uuidPattern.MatchString(input.ChannelID) || !skuPattern.MatchString(input.VariantSKU) {
+		fail(400, "VALIDATION_ERROR", "channel_id must be a UUID and variant_sku a canonical SKU")
+		return
+	}
+	// A negative quantity is not "a channel is confused about its stock" — it is a caller that
+	// has misunderstood the field. Reporting it would put a nonsense number into the column
+	// the drift detector reads.
+	if input.OnHand < 0 {
+		fail(400, "VALIDATION_ERROR", "on_hand must not be negative")
+		return
+	}
+	ctx, cancel := h.context(r)
+	defer cancel()
+	if err := h.Simulator.Report(ctx, input.ChannelID, input.VariantSKU, input.OnHand); err != nil {
+		if errors.Is(err, ErrNotFound) {
+			fail(404, "CHANNEL_LISTING_NOT_FOUND", "That SKU is not listed on that channel")
+			return
+		}
+		fail(503, "SIMULATOR_UNAVAILABLE", "Simulator storage is unavailable")
+		return
+	}
+	_ = httpjson.Encode(w, map[string]any{"channel_id": input.ChannelID, "on_hand": input.OnHand})
+}
+
+func (h FaultHandler) context(r *http.Request) (context.Context, func()) {
+	timeout := h.Timeout
+	if timeout <= 0 {
+		timeout = 3 * time.Second
+	}
+	return context.WithTimeout(r.Context(), timeout)
+}

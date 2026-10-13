@@ -3,12 +3,15 @@ package products
 import (
 	"context"
 	"errors"
+	"io"
 	"net/http"
 	"regexp"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/cursor"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/httpjson"
 )
 
@@ -25,6 +28,8 @@ type Reader interface {
 // safety posture is that those are two different deployments.
 type Writer interface {
 	Transition(context.Context, string, string, TransitionProductRequest) (Detail, error)
+	UpdateVariant(context.Context, string, string, UpdateVariantRequest) (Variant, error)
+	Import(context.Context, io.Reader, bool, int) (ImportResult, error)
 }
 
 type Handler struct {
@@ -50,7 +55,11 @@ func (h Handler) List(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	list, err := h.Reader.List(ctx, page)
 	switch {
-	case errors.Is(err, ErrValidation):
+	case errors.Is(err, ErrValidation), errors.Is(err, cursor.ErrInvalid):
+		// cursor.ErrInvalid is a CLIENT error and has been answered as one since the
+		// reservations reader did it. Leaving the other list routes returning 503 made the
+		// same malformed cursor a 400 on one screen and a 503 on another, which reads as an
+		// outage to whatever the client does with 5xx.
 		fail(400, "VALIDATION_ERROR", "Invalid status, limit or cursor")
 	case errors.Is(err, ErrInconsistent):
 		fail(503, "PRODUCTS_INCONSISTENT", "Product state needs reconciliation")
@@ -133,6 +142,118 @@ func (h Handler) Update(w http.ResponseWriter, r *http.Request) {
 		fail(503, "PRODUCTS_UNAVAILABLE", "Storage unavailable; retry only with the same idempotency key")
 	default:
 		_ = httpjson.Encode(w, detail)
+	}
+}
+
+// UpdateVariant is the variant-level write: colour, size, SKU and active flag.
+//
+// It is a separate method rather than an extension of Transition because the two have
+// different failure shapes. A product transition answers "may this product move", which is
+// a state question with a small edge list. A variant edit answers "may these attributes
+// change", which is a constraint question with collisions and a sales-history guard. Sharing
+// one method would force every caller to handle both vocabularies.
+func (h Handler) UpdateVariant(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	fail := func(status int, code, message string) { httpjson.WriteError(w, status, code, message) }
+	keys := r.Header.Values("Idempotency-Key")
+	if len(keys) != 1 || !keyPattern.MatchString(keys[0]) {
+		fail(400, "VALIDATION_ERROR", "Supply one Idempotency-Key of 1-128 letters, digits, dot, dash, colon or underscore")
+		return
+	}
+	var input UpdateVariantRequest
+	allowed := map[string]bool{"sku": true, "color": true, "size": true, "is_active": true, "reason": true}
+	if !httpjson.Object(w, r, &input, allowed, func(status int, code, message string) {
+		httpjson.WriteError(w, status, code, message)
+	}) {
+		return
+	}
+	if h.Writer == nil {
+		fail(503, "PRODUCTS_UNAVAILABLE", "Product writes are not enabled")
+		return
+	}
+	ctx, cancel := h.context(r)
+	defer cancel()
+	variant, err := h.Writer.UpdateVariant(ctx, chi.URLParam(r, "variantId"), keys[0], input)
+	switch {
+	case errors.Is(err, ErrValidation):
+		fail(400, "VALIDATION_ERROR", "Provide at least one of sku, color, size or is_active; sku, color and size must match ^[A-Z0-9][A-Z0-9._-]*$")
+	case errors.Is(err, ErrReasonRequired):
+		fail(400, "REASON_REQUIRED", "Renaming a SKU needs a reason; it is the field a human reads out loud at the till")
+	case errors.Is(err, ErrNotFound):
+		fail(404, "VARIANT_NOT_FOUND", "Variant was not found")
+	case errors.Is(err, ErrVariantSold):
+		fail(409, "VARIANT_HAS_SALES", "This variant has been sold; its SKU stays on past orders, so deactivating it here would make the catalogue disagree with sales history")
+	case errors.Is(err, ErrVariantConflict):
+		fail(409, "VARIANT_CONFLICT", "Another variant already uses that SKU, or that colour and size under this product")
+	case errors.Is(err, ErrIdempotencyConflict):
+		fail(409, "IDEMPOTENCY_CONFLICT", "This key was used with a different variant or different attributes")
+	case errors.Is(err, ErrInconsistent):
+		fail(503, "PRODUCTS_INCONSISTENT", "Variant state needs reconciliation")
+	case err != nil:
+		fail(503, "PRODUCTS_UNAVAILABLE", "Storage unavailable; retry only with the same idempotency key")
+	default:
+		_ = httpjson.Encode(w, variant)
+	}
+}
+
+// Import creates or extends catalogue rows from a CSV file.
+//
+// `dry_run=true` is the default-safe mode and is what the UI should send first: it resolves
+// every line against the live catalogue and reports what it WOULD do, writing nothing. The
+// caller commits only after reading that, which is the only review the format can offer.
+func (h Handler) Import(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	fail := func(status int, code, message string) { httpjson.WriteError(w, status, code, message) }
+	if h.Writer == nil {
+		fail(503, "PRODUCTS_UNAVAILABLE", "Product writes are not enabled")
+		return
+	}
+	// The body is the file itself. No JSON envelope, no upload part, no multipart: a catalogue
+	// file is something a human exports from a spreadsheet and hands over, and every layer
+	// between it and the parser is a place for the bytes to change meaning.
+	if r.ContentLength > 5<<20 {
+		fail(413, "FILE_TOO_LARGE", "The catalogue file is larger than 5 MB")
+		return
+	}
+	dryRun := true
+	if raw := strings.TrimSpace(r.URL.Query().Get("dry_run")); raw != "" {
+		parsed, err := strconv.ParseBool(raw)
+		if err != nil {
+			fail(400, "VALIDATION_ERROR", "dry_run must be true or false")
+			return
+		}
+		dryRun = parsed
+	}
+	maxRows := 1000
+	if raw := strings.TrimSpace(r.URL.Query().Get("max_rows")); raw != "" {
+		parsed, err := strconv.Atoi(raw)
+		if err != nil || parsed <= 0 || parsed > 10000 {
+			fail(400, "VALIDATION_ERROR", "max_rows must be a whole number between 1 and 10000")
+			return
+		}
+		maxRows = parsed
+	}
+	ctx, cancel := h.context(r)
+	defer cancel()
+	result, err := h.Writer.Import(ctx, r.Body, dryRun, maxRows)
+	switch {
+	case errors.Is(err, ErrValidation):
+		fail(400, "VALIDATION_ERROR", err.Error())
+	case errors.Is(err, ErrUnavailable):
+		fail(503, "PRODUCTS_UNAVAILABLE", "Storage unavailable")
+	case err != nil:
+		// A per-line problem is the caller's file, not a server fault: 409 names it without
+		// pretending the request was malformed, and the whole file rolled back.
+		var problem *ImportProblem
+		if errors.As(err, &problem) {
+			fail(409, "IMPORT_REJECTED", problem.Error())
+			return
+		}
+		fail(503, "PRODUCTS_UNAVAILABLE", "Storage unavailable")
+	default:
+		_ = httpjson.Encode(w, result)
 	}
 }
 

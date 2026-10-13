@@ -1,0 +1,326 @@
+package syncing
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"strconv"
+	"sync"
+	"time"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/cursor"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/httpjson"
+)
+
+// Reader is the Sync Center's whole surface: the event log, the job log and the measurement.
+type Reader interface {
+	List(context.Context, ListParams) (EventList, error)
+	Get(context.Context, string) (Event, error)
+	Jobs(context.Context, ListParams) (JobList, error)
+	Metrics(context.Context, string) (Metrics, error)
+}
+
+type Handler struct {
+	Reader  Reader
+	Hub     *Hub
+	Timeout time.Duration
+}
+
+func (h Handler) List(w http.ResponseWriter, r *http.Request) {
+	fail := func(status int, code, message string) { httpjson.WriteError(w, status, code, message) }
+	if h.Reader == nil {
+		fail(503, "SYNC_UNAVAILABLE", "Sync storage is unavailable")
+		return
+	}
+	page, err := listParams(r)
+	if err != nil {
+		fail(400, "VALIDATION_ERROR", "Invalid state, channel, limit or cursor")
+		return
+	}
+	ctx, cancel := h.context(r)
+	defer cancel()
+	list, err := h.Reader.List(ctx, page)
+	switch {
+	case errors.Is(err, ErrValidation), errors.Is(err, ErrInconsistent), errors.Is(err, cursor.ErrInvalid):
+		fail(400, "VALIDATION_ERROR", "Invalid state, channel, limit or cursor")
+	case err != nil:
+		// Never return the DB driver error, SQL, or connection string to the client.
+		fail(503, "SYNC_UNAVAILABLE", "Sync storage is unavailable")
+	default:
+		_ = httpjson.Encode(w, list)
+	}
+}
+
+func (h Handler) Read(w http.ResponseWriter, r *http.Request) {
+	fail := func(status int, code, message string) { httpjson.WriteError(w, status, code, message) }
+	if h.Reader == nil {
+		fail(503, "SYNC_UNAVAILABLE", "Sync storage is unavailable")
+		return
+	}
+	ctx, cancel := h.context(r)
+	defer cancel()
+	event, err := h.Reader.Get(ctx, chi.URLParam(r, "eventId"))
+	switch {
+	case errors.Is(err, ErrValidation):
+		fail(400, "VALIDATION_ERROR", "Event id must be a UUID")
+	case errors.Is(err, ErrNotFound):
+		fail(404, "SYNC_EVENT_NOT_FOUND", "Sync event was not found")
+	case errors.Is(err, ErrInconsistent):
+		fail(503, "SYNC_INCONSISTENT", "Sync history needs reconciliation")
+	case err != nil:
+		fail(503, "SYNC_UNAVAILABLE", "Sync storage is unavailable")
+	default:
+		_ = httpjson.Encode(w, event)
+	}
+}
+
+func (h Handler) Jobs(w http.ResponseWriter, r *http.Request) {
+	fail := func(status int, code, message string) { httpjson.WriteError(w, status, code, message) }
+	if h.Reader == nil {
+		fail(503, "SYNC_UNAVAILABLE", "Sync storage is unavailable")
+		return
+	}
+	page, err := listParams(r)
+	if err != nil {
+		fail(400, "VALIDATION_ERROR", "Invalid status, channel, limit or cursor")
+		return
+	}
+	ctx, cancel := h.context(r)
+	defer cancel()
+	list, err := h.Reader.Jobs(ctx, page)
+	switch {
+	case errors.Is(err, ErrValidation), errors.Is(err, cursor.ErrInvalid):
+		fail(400, "VALIDATION_ERROR", "Invalid status, channel, limit or cursor")
+	case err != nil:
+		fail(503, "SYNC_UNAVAILABLE", "Sync storage is unavailable")
+	default:
+		_ = httpjson.Encode(w, list)
+	}
+}
+
+// Metrics is the number a reconciliation report quotes. It is a separate route rather than a
+// field on the list because a Sync Center that computed latency from the page it happens to
+// be holding would report the latency of whatever it was displaying, not of the system.
+func (h Handler) Metrics(w http.ResponseWriter, r *http.Request) {
+	fail := func(status int, code, message string) { httpjson.WriteError(w, status, code, message) }
+	if h.Reader == nil {
+		fail(503, "SYNC_UNAVAILABLE", "Sync storage is unavailable")
+		return
+	}
+	ctx, cancel := h.context(r)
+	defer cancel()
+	metrics, err := h.Reader.Metrics(ctx, r.URL.Query().Get("channel_id"))
+	switch {
+	case errors.Is(err, ErrValidation):
+		fail(400, "VALIDATION_ERROR", "Channel id must be a UUID")
+	case err != nil:
+		fail(503, "SYNC_UNAVAILABLE", "Sync storage is unavailable")
+	default:
+		_ = httpjson.Encode(w, metrics)
+	}
+}
+
+// Stream is the SSE endpoint. It pushes committed events, which is what makes the Sync Center
+// update without polling.
+//
+// The snapshot-then-stream order is deliberate. A client that connects and receives only new
+// events would miss everything that happened while it was disconnected, and a client that
+// receives only a snapshot would never learn about anything. So the first frame is always the
+// current state and later frames are deltas.
+//
+// Every drop is announced. A client whose buffer overflowed is told it dropped frames rather
+// than being handed a gap it cannot see, because "the Sync Center looks complete" and "the
+// Sync Center is missing three events" are indistinguishable otherwise.
+func (h Handler) Stream(w http.ResponseWriter, r *http.Request) {
+	fail := func(status int, code, message string) { httpjson.WriteError(w, status, code, message) }
+	if h.Hub == nil {
+		fail(503, "SYNC_STREAM_UNAVAILABLE", "Event stream is not enabled")
+		return
+	}
+	flusher, ok := w.(http.Flusher)
+	if !ok {
+		fail(503, "SYNC_STREAM_UNAVAILABLE", "Event stream is not supported by this connection")
+		return
+	}
+	// The server sets a 15s WriteTimeout for every route, which is right for a request that
+	// answers once and wrong for a stream that is supposed to stay open: the write would fail
+	// mid-stream and the client would see a truncated response with no error. Clearing the
+	// deadline for THIS connection is the supported way to say so.
+	controller := http.NewResponseController(w)
+	if err := controller.SetWriteDeadline(time.Time{}); err != nil {
+		fail(503, "SYNC_STREAM_UNAVAILABLE", "This connection cannot hold a stream open")
+		return
+	}
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Connection", "keep-alive")
+	// Proxies that buffer would defeat the point of a stream, and Nginx buffers text/event-stream
+	// by default. The header is the documented way to turn that off.
+	w.Header().Set("X-Accel-Buffering", "no")
+	w.WriteHeader(200)
+	flusher.Flush()
+
+	sub := h.Hub.Subscribe()
+	defer h.Hub.Unsubscribe(sub)
+
+	fmtFrame(w, "ready", map[string]any{"at": time.Now().UTC().Format(time.RFC3339Nano)})
+	flusher.Flush()
+
+	ticker := time.NewTicker(15 * time.Second)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-r.Context().Done():
+			return
+		case <-ticker.C:
+			// A comment frame is the keep-alive. Without it an idle stream is indistinguishable
+			// from a dead one to every proxy and load balancer in between.
+			if _, err := w.Write([]byte(": keep-alive\n\n")); err != nil {
+				return
+			}
+			flusher.Flush()
+		case frame, open := <-sub:
+			if !open {
+				return
+			}
+			if frame.Kind == FrameDropped {
+				fmtFrame(w, "dropped", map[string]any{"count": frame.Count})
+			} else {
+				fmtFrame(w, "event", frame.Event)
+			}
+			flusher.Flush()
+		}
+	}
+}
+
+func fmtFrame(w http.ResponseWriter, name string, payload any) {
+	body, err := json.Marshal(payload)
+	if err != nil {
+		return
+	}
+	_, _ = w.Write([]byte("event: " + name + "\ndata: " + string(body) + "\n\n"))
+}
+
+func (h Handler) context(r *http.Request) (ctx context.Context, cancel func()) {
+	timeout := h.Timeout
+	if timeout <= 0 {
+		timeout = 3 * time.Second
+	}
+	return context.WithTimeout(r.Context(), timeout)
+}
+
+func listParams(r *http.Request) (ListParams, error) {
+	query := r.URL.Query()
+	page := ListParams{
+		Cursor:    query.Get("cursor"),
+		State:     query.Get("state"),
+		ChannelID: query.Get("channel_id"),
+	}
+	if raw := query.Get("limit"); raw != "" {
+		limit, err := strconv.Atoi(raw)
+		if err != nil || limit < 1 || limit > 100 {
+			return page, ErrValidation
+		}
+		page.Limit = limit
+	}
+	return page, nil
+}
+
+// FrameKind distinguishes a delivered event from a notification that frames were lost.
+type FrameKind int
+
+const (
+	FrameEvent FrameKind = iota
+	FrameDropped
+)
+
+type Frame struct {
+	Kind  FrameKind
+	Event Event
+	Count int
+}
+
+// Hub fans committed events out to connected Sync Centers.
+//
+// It is in-memory and deliberately lossy-with-notification rather than durable: the events
+// themselves are durable in sync_events, so the worst a slow client can suffer is that it is
+// told to re-read rather than that it is quietly given a hole. A durable hub would be a second
+// source of truth about what a client has seen, which is exactly the kind of state this
+// project has been careful not to invent.
+type Hub struct {
+	mu      sync.Mutex
+	next    uint64
+	subs    map[uint64]chan Frame
+	dropped map[uint64]int
+	// Buffer is how many frames one slow client may fall behind before it is told to
+	// re-read. Deep enough for a burst of a day's events, shallow enough that the goroutine
+	// feeding it cannot grow without bound.
+	Buffer int
+}
+
+func NewHub() *Hub {
+	return &Hub{subs: map[uint64]chan Frame{}, dropped: map[uint64]int{}, Buffer: 256}
+}
+
+func (h *Hub) Subscribe() <-chan Frame {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.next++
+	id := h.next
+	ch := make(chan Frame, h.Buffer)
+	h.subs[id] = ch
+	return ch
+}
+
+func (h *Hub) Unsubscribe(ch <-chan Frame) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for id, candidate := range h.subs {
+		if (<-chan Frame)(candidate) == ch {
+			delete(h.subs, id)
+			delete(h.dropped, id)
+			close(candidate)
+			return
+		}
+	}
+}
+
+// Publish hands an event to every connected client.
+//
+// A subscriber whose buffer is full is NOT blocked on and then dropped silently: it gets a
+// FrameDropped marker queued the moment there is room, so its next read is a full re-read
+// rather than a plausible-looking gap.
+func (h *Hub) Publish(event Event) {
+	if h == nil {
+		return
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for id, ch := range h.subs {
+		select {
+		case ch <- Frame{Kind: FrameEvent, Event: event}:
+			delete(h.dropped, id)
+		default:
+			h.dropped[id]++
+			missed := h.dropped[id]
+			select {
+			case ch <- Frame{Kind: FrameDropped, Count: missed}:
+				delete(h.dropped, id)
+			default:
+			}
+		}
+	}
+}
+
+// Subscribers is the live connection count, which the system route reports so an operator can
+// tell "no Sync Center is listening" apart from "no events are happening".
+func (h *Hub) Subscribers() int {
+	if h == nil {
+		return 0
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return len(h.subs)
+}

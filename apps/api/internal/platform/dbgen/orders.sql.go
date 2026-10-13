@@ -214,8 +214,10 @@ func (q *Queries) InsertOrder(ctx context.Context, arg InsertOrderParams) (Inser
 }
 
 const insertOrderItem = `-- name: InsertOrderItem :one
+
 INSERT INTO order_items(order_id, variant_id, reservation_id, sku, name, quantity, unit_price_minor)
-VALUES ($1::text::uuid, $2::text::uuid,
+VALUES ($1::text::uuid,
+        $2::text::uuid,
         $3::text::uuid, $4::text, $5::text,
         $6::integer, $7::bigint)
 RETURNING id::text, order_id::text, variant_id::text, reservation_id::text, sku, name,

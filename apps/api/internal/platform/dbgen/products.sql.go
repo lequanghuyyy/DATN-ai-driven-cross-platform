@@ -12,35 +12,59 @@ import (
 )
 
 const adjustOnHand = `-- name: AdjustOnHand :one
-UPDATE inventory_balances
-SET on_hand = on_hand + $1::integer,
-    version = version + 1,
-    updated_at = clock_timestamp()
-WHERE variant_id = $2::text::uuid
-  AND on_hand::bigint + $1::integer >= reserved::bigint + safety_buffer::bigint
-  AND on_hand::bigint + $1::integer >= 0
-RETURNING on_hand, reserved, safety_buffer, version,
-    (on_hand::bigint - reserved::bigint - safety_buffer::bigint)::bigint AS available_to_sell
+WITH previous AS (
+    SELECT on_hand, reserved, safety_buffer, version
+    FROM inventory_balances WHERE variant_id = $1::text::uuid
+),
+updated AS (
+    UPDATE inventory_balances
+    SET on_hand = on_hand + $2::integer,
+        version = version + 1,
+        updated_at = clock_timestamp()
+    WHERE variant_id = $1::text::uuid
+      AND on_hand::bigint + $2::integer >= reserved::bigint + safety_buffer::bigint
+      AND on_hand::bigint + $2::integer >= 0
+    RETURNING on_hand, reserved, safety_buffer, version,
+        (on_hand::bigint - reserved::bigint - safety_buffer::bigint)::bigint AS available_to_sell
+)
+SELECT updated.on_hand, updated.reserved, updated.safety_buffer, updated.version,
+       updated.available_to_sell,
+       previous.on_hand AS previous_on_hand,
+       previous.reserved AS previous_reserved,
+       previous.safety_buffer AS previous_safety_buffer,
+       previous.version AS previous_version
+FROM updated LEFT JOIN previous ON true
 `
 
 type AdjustOnHandParams struct {
-	Delta     int32  `json:"delta"`
 	VariantID string `json:"variant_id"`
+	Delta     int32  `json:"delta"`
 }
 
 type AdjustOnHandRow struct {
-	OnHand          int64 `json:"on_hand"`
-	Reserved        int64 `json:"reserved"`
-	SafetyBuffer    int64 `json:"safety_buffer"`
-	Version         int64 `json:"version"`
-	AvailableToSell int64 `json:"available_to_sell"`
+	OnHand               int64       `json:"on_hand"`
+	Reserved             int64       `json:"reserved"`
+	SafetyBuffer         int64       `json:"safety_buffer"`
+	Version              int64       `json:"version"`
+	AvailableToSell      int64       `json:"available_to_sell"`
+	PreviousOnHand       pgtype.Int8 `json:"previous_on_hand"`
+	PreviousReserved     pgtype.Int8 `json:"previous_reserved"`
+	PreviousSafetyBuffer pgtype.Int8 `json:"previous_safety_buffer"`
+	PreviousVersion      pgtype.Int8 `json:"previous_version"`
 }
 
 // The condition is the whole point: an issue (negative delta) may never push on_hand below
 // reserved + safety_buffer, because that would strand other customers' holds. Failing the
 // WHERE clause surfaces as a clean 409 instead of the DB's 23514 CHECK blowing up.
+//
+// `previous` exists for the outbox, not for the arithmetic. The event written in this
+// transaction has to say what the balance was BEFORE as well as after, and a second SELECT
+// cannot supply that: under READ COMMITTED it reads a different snapshot, so a concurrent
+// adjustment between the two statements would put a number in the audit trail that was never
+// the balance at any instant. Both sides come from ONE statement, so they are the two ends
+// of one real transition.
 func (q *Queries) AdjustOnHand(ctx context.Context, arg AdjustOnHandParams) (AdjustOnHandRow, error) {
-	row := q.db.QueryRow(ctx, adjustOnHand, arg.Delta, arg.VariantID)
+	row := q.db.QueryRow(ctx, adjustOnHand, arg.VariantID, arg.Delta)
 	var i AdjustOnHandRow
 	err := row.Scan(
 		&i.OnHand,
@@ -48,7 +72,124 @@ func (q *Queries) AdjustOnHand(ctx context.Context, arg AdjustOnHandParams) (Adj
 		&i.SafetyBuffer,
 		&i.Version,
 		&i.AvailableToSell,
+		&i.PreviousOnHand,
+		&i.PreviousReserved,
+		&i.PreviousSafetyBuffer,
+		&i.PreviousVersion,
 	)
+	return i, err
+}
+
+const attachImportedVariant = `-- name: AttachImportedVariant :one
+WITH variant AS (
+    INSERT INTO product_variants (product_id, sku, color, size, is_active)
+    VALUES ($1::text::uuid, $2::text, $3::text, $4::text, true)
+    RETURNING id::text AS id, product_id::text AS product_id, sku
+)
+INSERT INTO inventory_balances (variant_id) SELECT id::uuid FROM variant
+RETURNING variant_id::text AS id, (SELECT product_id FROM variant)::text AS product_id, (SELECT sku FROM variant) AS sku
+`
+
+type AttachImportedVariantParams struct {
+	ProductID string `json:"product_id"`
+	SKU       string `json:"sku"`
+	Color     string `json:"color"`
+	Size      string `json:"size"`
+}
+
+type AttachImportedVariantRow struct {
+	ID        string `json:"id"`
+	ProductID string `json:"product_id"`
+	SKU       string `json:"sku"`
+}
+
+// A variant added to a product that already exists.
+//
+// The balance row is created here at zero, for the same reason the demo seed creates balances
+// without stocking anything: every variant has one, and the inventory list refuses to answer
+// while any variant is missing one (a row without a balance is an integrity gap, not zero
+// stock — see TestMissingBalanceIsNotFakeZeroStock). Creating it at zero keeps that invariant
+// true for imported rows.
+//
+// Zero is honest here because it means exactly what it says: nothing has been counted into
+// this SKU yet. Stock still arrives only through an adjustment, which is the only path that
+// writes an outbox event.
+func (q *Queries) AttachImportedVariant(ctx context.Context, arg AttachImportedVariantParams) (AttachImportedVariantRow, error) {
+	row := q.db.QueryRow(ctx, attachImportedVariant,
+		arg.ProductID,
+		arg.SKU,
+		arg.Color,
+		arg.Size,
+	)
+	var i AttachImportedVariantRow
+	err := row.Scan(&i.ID, &i.ProductID, &i.SKU)
+	return i, err
+}
+
+const createImportedProduct = `-- name: CreateImportedProduct :one
+INSERT INTO products (name, category, brand, master_sku, currency, status)
+VALUES ($1::text, $2::text, $3::text,
+        $4::text, $5::text, 'draft')
+RETURNING id::text AS id
+`
+
+type CreateImportedProductParams struct {
+	Name      string `json:"name"`
+	Category  string `json:"category"`
+	Brand     string `json:"brand"`
+	MasterSKU string `json:"master_sku"`
+	Currency  string `json:"currency"`
+}
+
+// A product created by an import starts at 'draft', never 'active'.
+//
+// This is the single most important decision in this file. An import is bulk data from a
+// spreadsheet a human edited; a typo in row 400 must not put a sellable product on the shelf
+// that nobody reviewed. 'draft' also means the lifecycle's only legal next move exists, so the
+// row is not created into a state it cannot leave.
+func (q *Queries) CreateImportedProduct(ctx context.Context, arg CreateImportedProductParams) (string, error) {
+	row := q.db.QueryRow(ctx, createImportedProduct,
+		arg.Name,
+		arg.Category,
+		arg.Brand,
+		arg.MasterSKU,
+		arg.Currency,
+	)
+	var id string
+	err := row.Scan(&id)
+	return id, err
+}
+
+const findProductByMasterSKU = `-- name: FindProductByMasterSKU :one
+SELECT id::text AS id FROM products WHERE master_sku = $1::text
+`
+
+// The import's identity test. master_sku is NOT NULL UNIQUE (migration 00011), so this is an
+// index lookup and the uniqueness is the constraint rather than a convention.
+func (q *Queries) FindProductByMasterSKU(ctx context.Context, masterSku string) (string, error) {
+	row := q.db.QueryRow(ctx, findProductByMasterSKU, masterSku)
+	var id string
+	err := row.Scan(&id)
+	return id, err
+}
+
+const findVariantBySKU = `-- name: FindVariantBySKU :one
+SELECT v.id::text AS id, v.product_id::text AS product_id FROM product_variants v
+WHERE v.sku = $1::text
+`
+
+type FindVariantBySKURow struct {
+	ID        string `json:"id"`
+	ProductID string `json:"product_id"`
+}
+
+// Whether a CSV line's SKU is already a sellable variant. The answer decides between creating a
+// product and attaching a variant to one that exists, and it is a separate lookup from the
+// master SKU on purpose: a file can legitimately add a colourway to an existing product.
+func (q *Queries) FindVariantBySKU(ctx context.Context, sku string) (FindVariantBySKURow, error) {
+	row := q.db.QueryRow(ctx, findVariantBySKU, sku)
+	var i FindVariantBySKURow
+	err := row.Scan(&i.ID, &i.ProductID)
 	return i, err
 }
 
@@ -121,6 +262,36 @@ func (q *Queries) GetProductStatus(ctx context.Context, productID string) (GetPr
 	row := q.db.QueryRow(ctx, getProductStatus, productID)
 	var i GetProductStatusRow
 	err := row.Scan(&i.Status, &i.IsActive)
+	return i, err
+}
+
+const getVariantForUpdate = `-- name: GetVariantForUpdate :one
+SELECT id::text AS id, sku, color, size, is_active FROM product_variants
+WHERE id = $1::text::uuid
+`
+
+type GetVariantForUpdateRow struct {
+	ID       string `json:"id"`
+	SKU      string `json:"sku"`
+	Color    string `json:"color"`
+	Size     string `json:"size"`
+	IsActive bool   `json:"is_active"`
+}
+
+// Read inside the write transaction, immediately before the UPDATE, so the audit row records
+// what the row actually held rather than what the caller believed it held. A client that sent
+// a stale colour would otherwise write an audit line claiming the old colour was something it
+// never was.
+func (q *Queries) GetVariantForUpdate(ctx context.Context, variantID string) (GetVariantForUpdateRow, error) {
+	row := q.db.QueryRow(ctx, getVariantForUpdate, variantID)
+	var i GetVariantForUpdateRow
+	err := row.Scan(
+		&i.ID,
+		&i.SKU,
+		&i.Color,
+		&i.Size,
+		&i.IsActive,
+	)
 	return i, err
 }
 
@@ -364,6 +535,21 @@ func (q *Queries) ListProducts(ctx context.Context, arg ListProductsParams) ([]L
 	return items, nil
 }
 
+const newImportBatchID = `-- name: NewImportBatchID :one
+SELECT gen_random_uuid()::text AS batch_id
+`
+
+// The batch identifier comes from the database rather than from a UUID library in Go.
+// gen_random_uuid() is pgcrypto's, it is the same generator products.id already uses, and it
+// keeps the import path free of a dependency whose only job would be to produce the same 16
+// bytes. Asking the database also means a dry run and a real run mint their id the same way.
+func (q *Queries) NewImportBatchID(ctx context.Context) (string, error) {
+	row := q.db.QueryRow(ctx, newImportBatchID)
+	var batch_id string
+	err := row.Scan(&batch_id)
+	return batch_id, err
+}
+
 const productWithheld = `-- name: ProductWithheld :one
 SELECT EXISTS (
     SELECT 1 FROM product_variants v
@@ -384,6 +570,34 @@ func (q *Queries) ProductWithheld(ctx context.Context, productID string) (bool, 
 	var has_stock bool
 	err := row.Scan(&has_stock)
 	return has_stock, err
+}
+
+const recordImportLine = `-- name: RecordImportLine :one
+INSERT INTO product_import_audit (import_batch_id, row_number, product_id, sku, action)
+VALUES ($1::text::uuid, $2::int, $3::text::uuid,
+        $4::text, $5::text)
+RETURNING id::text AS id
+`
+
+type RecordImportLineParams struct {
+	ImportBatchID string `json:"import_batch_id"`
+	RowNumber     int32  `json:"row_number"`
+	ProductID     string `json:"product_id"`
+	SKU           string `json:"sku"`
+	Action        string `json:"action"`
+}
+
+func (q *Queries) RecordImportLine(ctx context.Context, arg RecordImportLineParams) (string, error) {
+	row := q.db.QueryRow(ctx, recordImportLine,
+		arg.ImportBatchID,
+		arg.RowNumber,
+		arg.ProductID,
+		arg.SKU,
+		arg.Action,
+	)
+	var id string
+	err := row.Scan(&id)
+	return id, err
 }
 
 const recordProductStatusChange = `-- name: RecordProductStatusChange :one
@@ -409,6 +623,49 @@ func (q *Queries) RecordProductStatusChange(ctx context.Context, arg RecordProdu
 	var changed_at pgtype.Timestamptz
 	err := row.Scan(&changed_at)
 	return changed_at, err
+}
+
+const recordVariantUpdate = `-- name: RecordVariantUpdate :one
+INSERT INTO variant_update_audit (variant_id, from_sku, to_sku, from_color, to_color, from_size, to_size, reason)
+VALUES ($1::text::uuid, $2::text, $3::text,
+        $4::text, $5::text, $6::text, $7::text,
+        $8::text)
+RETURNING id::text AS id, changed_at
+`
+
+type RecordVariantUpdateParams struct {
+	VariantID string `json:"variant_id"`
+	FromSKU   string `json:"from_sku"`
+	ToSKU     string `json:"to_sku"`
+	FromColor string `json:"from_color"`
+	ToColor   string `json:"to_color"`
+	FromSize  string `json:"from_size"`
+	ToSize    string `json:"to_size"`
+	Reason    string `json:"reason"`
+}
+
+type RecordVariantUpdateRow struct {
+	ID        string             `json:"id"`
+	ChangedAt pgtype.Timestamptz `json:"changed_at"`
+}
+
+// The audit row, written in the same transaction as the change. The before/after pair is
+// carried in full rather than as a JSON patch, because "who changed this SKU" is answered by
+// reading the two values, not by replaying a diff.
+func (q *Queries) RecordVariantUpdate(ctx context.Context, arg RecordVariantUpdateParams) (RecordVariantUpdateRow, error) {
+	row := q.db.QueryRow(ctx, recordVariantUpdate,
+		arg.VariantID,
+		arg.FromSKU,
+		arg.ToSKU,
+		arg.FromColor,
+		arg.ToColor,
+		arg.FromSize,
+		arg.ToSize,
+		arg.Reason,
+	)
+	var i RecordVariantUpdateRow
+	err := row.Scan(&i.ID, &i.ChangedAt)
+	return i, err
 }
 
 const resolveOrderVariant = `-- name: ResolveOrderVariant :one
@@ -443,6 +700,103 @@ func (q *Queries) ResolveOrderVariant(ctx context.Context, sku string) (ResolveO
 		&i.Currency,
 		&i.IsActive,
 	)
+	return i, err
+}
+
+const updateVariant = `-- name: UpdateVariant :one
+UPDATE product_variants
+SET sku        = COALESCE($1::text, sku),
+    color      = COALESCE($2::text, color),
+    size       = COALESCE($3::text, size),
+    is_active  = COALESCE($4::boolean, is_active),
+    updated_at = clock_timestamp()
+WHERE id = $5::text::uuid
+RETURNING id::text AS id, product_id::text AS product_id, sku, color, size, is_active
+`
+
+type UpdateVariantParams struct {
+	NewSKU      pgtype.Text `json:"new_sku"`
+	NewColor    pgtype.Text `json:"new_color"`
+	NewSize     pgtype.Text `json:"new_size"`
+	NewIsActive pgtype.Bool `json:"new_is_active"`
+	VariantID   string      `json:"variant_id"`
+}
+
+type UpdateVariantRow struct {
+	ID        string `json:"id"`
+	ProductID string `json:"product_id"`
+	SKU       string `json:"sku"`
+	Color     string `json:"color"`
+	Size      string `json:"size"`
+	IsActive  bool   `json:"is_active"`
+}
+
+// The only writer of a variant's own attributes, and the only one that may change its SKU.
+//
+// Renaming a SKU is allowed but NOT silent: order_items keeps a snapshot of the SKU taken at
+// sale time, so sales history stays correct whatever happens here afterwards. What this
+// deliberately does not touch is the balance. Stock moves through the reservation engine or
+// through an adjustment, both of which write an event; a catalogue edit that changed on_hand
+// would be a stock change with no event, and the outbox would then describe a history that
+// never happened.
+//
+// Color and size are unique per product, so a collision returns the constraint's own error
+// rather than being pre-checked: two concurrent renames can both pass a SELECT and only one
+// can win the index.
+func (q *Queries) UpdateVariant(ctx context.Context, arg UpdateVariantParams) (UpdateVariantRow, error) {
+	row := q.db.QueryRow(ctx, updateVariant,
+		arg.NewSKU,
+		arg.NewColor,
+		arg.NewSize,
+		arg.NewIsActive,
+		arg.VariantID,
+	)
+	var i UpdateVariantRow
+	err := row.Scan(
+		&i.ID,
+		&i.ProductID,
+		&i.SKU,
+		&i.Color,
+		&i.Size,
+		&i.IsActive,
+	)
+	return i, err
+}
+
+const variantHasOrderHistory = `-- name: VariantHasOrderHistory :one
+SELECT EXISTS (SELECT 1 FROM order_items WHERE variant_id = $1::text::uuid) AS has_history
+`
+
+// Whether this variant has ever appeared on a line item. A variant that has cannot be made
+// inactive silently: it disappears from the catalogue while its SKUs stay on historical
+// orders, and the report of "what did we sell last March" stops matching the catalogue.
+func (q *Queries) VariantHasOrderHistory(ctx context.Context, variantID string) (bool, error) {
+	row := q.db.QueryRow(ctx, variantHasOrderHistory, variantID)
+	var has_history bool
+	err := row.Scan(&has_history)
+	return has_history, err
+}
+
+const variantIdentity = `-- name: VariantIdentity :one
+SELECT v.sku, v.product_id::text AS product_id
+FROM product_variants v WHERE v.id = $1::text::uuid
+`
+
+type VariantIdentityRow struct {
+	SKU       string `json:"sku"`
+	ProductID string `json:"product_id"`
+}
+
+// The SKU behind a variant id, for the outbox.
+//
+// Resolved lazily and only when a recorder is attached, so the reservation engine's own hot
+// path pays nothing for the event it is not recording. A PK lookup, and the alternative —
+// threading the SKU down from every caller — would change the signatures of the hardest
+// functions in this repository to save one indexed read.
+func (q *Queries) VariantIdentity(ctx context.Context, variantID string) (VariantIdentityRow, error) {
+	row := q.db.QueryRow(ctx, variantIdentity, variantID)
+	var i VariantIdentityRow
+	err := row.Scan(&i.SKU, &i.ProductID)
 	return i, err
 }
 

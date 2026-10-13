@@ -40,7 +40,7 @@ const soldOrder = {
   channel_code: 'pos',
   status: 'confirmed',
   payment_status: 'pending',
-  fulfillment_status: 'unfulfilled',
+  fulfillment_status: 'pending',
   currency: 'VND',
   item_count: 1,
   total_minor: 990000,

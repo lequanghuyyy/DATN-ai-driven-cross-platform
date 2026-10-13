@@ -19,14 +19,6 @@ docker compose run --rm dbtools seed
 node scripts/smoke.mjs
 ```
 
-Tạo tài khoản quản trị đầu tiên bằng password đọc từ stdin, không đặt password trong command line hay migration:
-
-```powershell
-$plain = [Net.NetworkCredential]::new('', (Read-Host 'Admin password' -AsSecureString)).Password
-$plain | docker compose run --rm -T dbtools create-user admin@example.test ADMIN
-Remove-Variable plain
-```
-
 Repo đã clone: `git pull --ff-only` trước khi chạy các lệnh còn lại. Script setup sinh mật khẩu ngẫu nhiên trong `.env`, không ghi đè cấu hình cũ. Job Compose `migrate` chạy riêng; thành công rồi API mới khởi động, API không tự sửa schema. Seed gọi chủ động, chạy lặp không đặt lại lượng tồn đã thay đổi.
 
 Web: **http://localhost:5173**. API: **http://localhost:8080**. Dashboard kiểm kết nối thật; các màn Seller skeleton của Huy đang có dữ liệu mẫu được gắn nhãn mock, không coi là đã nối API tồn kho/đơn/sàn/AI. Thử API thật:
@@ -84,14 +76,26 @@ Reserve tăng `reserved`, giữ nguyên `on_hand`; confirm giảm cả hai và t
 | Tranh chấp cuối tồn | Test hai HTTP server/hai PID PostgreSQL, quan sát khóa thật, buffer và chèn lỗi giữa request cạnh tranh |
 | Replay tối thiểu | Same key/same input trả response gốc; khác input 409; single-shop scope |
 | React/Capacitor | Giữ frontend dùng chung và skeleton của Huy; kiểm native riêng |
+| Sổ giữ chỗ và vòng đời giữ chỗ từ UI | Có. `HoldLedger` đọc `GET /api/v1/reservations` **lọc theo `variant_id`**, tra một lần giữ bằng `GET /api/v1/reservations/{id}`, và gọi `sell`/`release`/`cancel`/`expire`. Nút "Hết hạn ngay" chỉ hiện khi `is_due` đúng — API sẽ từ chối nếu không, và một nút luôn bật luôn lỗi dạy người dùng rằng route hỏng |
+| Sync Center cập nhật trực tiếp | Có. `openSyncStream` mở `GET /api/v1/sync/stream` và **đọc lại** các dòng khi dispatcher phát; bảng không bao giờ được vá từ payload đẩy xuống, vì một sự kiện giao hàng chỉ nói "có gì đó đổi", không nói dòng đó giờ trông ra thế nào |
 | Màn hình đọc tồn kho và catalogue | Có. `InventoryPage` và `ProductsPage` gọi `GET /api/v1/inventory` và `GET /api/v1/products`, lùi về fixture khi API lỗi, và **ghi nguồn dữ liệu lên màn hình** (badge xanh "Dữ liệu thật" / vàng "Dữ liệu mẫu") |
 | POS bán hàng thật | Có. `POSPage` đọc giá và `available_to_sell` từ `GET /api/v1/inventory`, giới hạn giỏ theo số đó, và gửi `POST /api/v1/orders` với `Idempotency-Key` **sinh từ chính giỏ hàng** — bấm lại sau khi mạng đứt là phát lại đơn cũ, không bán hai lần. Ở chế độ fixture nút xác nhận bị khoá vì không có endpoint để gửi |
+| Transactional outbox và luồng sự kiện đồng bộ | Có. `db/migrations/00016_sync_outbox.sql`; mọi stock writer ghi sự kiện **cùng transaction** với thay đổi tồn. Dispatcher dùng `SKIP LOCKED`, lease, backoff và dead-letter. `scripts/smoke-sync.mjs` PASS |
+| Kênh bán và đối soát listing | Có. `db/migrations/00015_channels_and_listings.sql`; `external_sku` **không** suy ra từ SKU nội bộ. Drift là khoảng cách giữa tồn core, tồn đã gửi và tồn kênh báo lại, và chỉ tính khi kênh đã thực sự trả lời |
+| Sync Center đọc dữ liệu runtime | Có. Đọc `/api/v1/sync-events`, `/api/v1/sync-jobs`, `/api/v1/sync/metrics`. Tab Reconciliation **không** bịa dự đoán từ event: lệch là thuộc tính của listing, nên tab này dẫn sang màn Kênh bán |
+| Báo cáo tổng hợp | Có. `GET /api/v1/reports/summary?period=7d\|30d\|90d` — tổng hợp trên `orders`, `order_items`, `inventory_balances`, `sync_events`, `channel_listings`. Chuỗi ngày có **một bucket cho mỗi ngày kể cả ngày không có đơn**; nhóm `products.category` đọc từ cột thật, không phân tích chuỗi SKU |
+| Giao diện chọn mô hình theo tính năng AI | Có, và nó đọc cấu hình thật. `GET /api/v1/ai/features` trả về từng tính năng kèm provider, model đang dùng và danh sách ứng viên **lấy từ biến môi trường**. Tính năng chưa cấu hình không có danh sách để chọn — một dropdown đầy mô hình mà backend sẽ không gọi tới tệ hơn là không có dropdown |
+| Lớp trung gian gọi mô hình AI | Có ở mức adapter. `internal/modules/ai` gọi endpoint tương thích OpenAI, kiểm tra dải dự báo và từ chối phản hồi không dùng được. **Không có provider thì `ready=false` và `forecasts` rỗng** — nhu cầu quan sát vẫn trả về vì đó là dữ liệu đã ghi, còn dự báo thì không được bịa |
 | Đăng ký sandbox | Hồ sơ chuẩn bị; vẫn theo Issue #2, chưa có bằng chứng quyền đã được cấp |
 | Background expiry worker, nhiều SKU, sổ biến động, đơn/POS | Đã có ở các dòng trên |
-| Login/session và ADMIN/STAFF RBAC | Có; opaque server-side session, web HttpOnly cookie + CSRF, native bearer trong Keychain/Keystore |
-| Marketplace adapter, outbox/SSE/AI | Chưa triển khai |
+| Nhập danh mục bằng CSV | Có. `POST /api/v1/products/import` nhận chính tệp CSV làm body. `dry_run` mặc định **true**: kiểm tra toàn bộ dòng trên danh mục thật mà không ghi gì. Một dòng bị từ chối thì **cả tệp không được ghi**. Sản phẩm mới luôn vào `draft`, không bao giờ `active`; biến thể nhập vào không có số tồn nên không thể bán |
+| Cập nhật biến thể | Có. `PATCH /api/v1/products/{productId}/variants/{variantId}` là writer duy nhất của màu, kích cỡ, SKU và cờ active. **Không đổi tồn** — một sửa catalogue mà đổi `on_hand` sẽ là thay đổi tồn không có sự kiện, và nhật ký sẽ mô tả một lịch sử chưa từng xảy ra. Đổi SKU bắt buộc có lý do; hạ biến thể đã bán bị từ chối 409 vì SKU vẫn nằm trên đơn cũ |
+| Điều chỉnh tồn và chuyển trạng thái sản phẩm từ UI | Có. `StockAdjustment` chỉ hiện khi số dư canonical đã tải, bắt buộc có lý do, và dùng `Idempotency-Key` ổn định cho lần thử lặp. `ProductLifecycle` chỉ vẽ cạnh chuyển trạng thái mà API thật sự chấp nhận; `archived` là trạng thái cuối |
+| Login/role/RBAC | **Chưa triển khai.** Các route ghi bị tắt ở `APP_ENV=production` thay vì bằng phân quyền. Không tính là xong |
+| Marketplace adapter thật | **Chưa có.** `marketplace_connected=false`; chỉ có kênh mô phỏng, và adapter từ chối mọi kênh có `environment` khác `simulated` |
+| Mô hình AI tự host | **Chưa có.** Bị chặn bởi điều kiện cấp quyền và hạ tầng suy luận |
 
-`inventory_ready=false` vẫn đúng: chưa nghiệm thu toàn bộ Core. `inventory_read_available` và `inventory_write_available` chỉ mô tả module được wire. Write routes được wire ở mọi môi trường và được bảo vệ bằng authentication, CSRF và RBAC tại server. Health chỉ kiểm kết nối DB, không chứng minh toàn bộ bất biến hoặc đồng bộ đa kênh.
+`inventory_ready=false` vẫn đúng: chưa nghiệm thu toàn bộ Core. `inventory_read_available` và `inventory_write_available` chỉ mô tả route được bật. Write routes bị tắt ở APP_ENV=production cho đến khi có auth. Health chỉ kiểm kết nối DB, không chứng minh toàn bộ bất biến hoặc đồng bộ đa kênh.
 
 ### Hai nguồn dữ liệu trên cùng một màn hình
 
@@ -138,19 +142,26 @@ khách sau.
 ## API đang có
 
 - `GET /health/live`, `GET /health/ready`.
-- `POST /api/v1/auth/login`, `POST /api/v1/auth/mobile/login`, `GET /api/v1/auth/session`, `POST /api/v1/auth/logout`.
 - `GET /api/v1/system`, `GET /api/v1/openapi.json`.
 - `GET /api/v1/inventory/{sku}`, `GET /api/v1/inventory` (danh sách, keyset theo `(sku, id)`).
-- `POST /api/v1/inventory/reserve`, `sell`, `release`, `cancel`, `expire` (ADMIN/STAFF, bắt buộc Idempotency-Key).
-- `POST /api/v1/inventory/adjust` (ADMIN; phát issue không bao giờ đẩy `on_hand` xuống dưới `reserved + safety_buffer`).
+- `POST /api/v1/inventory/reserve`, `sell`, `release`, `cancel`, `expire` (development/test, bắt buộc Idempotency-Key).
+- `POST /api/v1/inventory/adjust` (development/test; phát issue không bao giờ đẩy `on_hand` xuống dưới `reserved + safety_buffer`).
 - `GET /api/v1/products`, `GET /api/v1/products/{productId}`.
-- `PATCH /api/v1/products/{productId}` (ADMIN; đổi `status` và `is_active` trong một câu lệnh, có `Idempotency-Key` và lịch sử `product_status_audit`).
+- `PATCH /api/v1/products/{productId}` (ghi là development/test; đổi `status` và `is_active` trong một câu lệnh, có `Idempotency-Key` và lịch sử `product_status_audit`).
 - `GET /api/v1/reservations`, `GET /api/v1/reservations/{reservationId}`.
-- `POST /api/v1/orders`, `GET /api/v1/orders`, `GET /api/v1/orders/{orderId}`, `PATCH /api/v1/orders/{orderId}` (ADMIN/STAFF).
+- `POST /api/v1/orders`, `GET /api/v1/orders`, `GET /api/v1/orders/{orderId}`, `PATCH /api/v1/orders/{orderId}` (ghi là development/test).
+- `GET /api/v1/channels`, `GET /api/v1/channels/{channelId}`, `GET /api/v1/channels/{channelId}/mappings`.
+- `GET /api/v1/sync-events`, `GET /api/v1/sync-events/{eventId}`, `GET /api/v1/sync-jobs`, `GET /api/v1/sync/metrics`, `GET /api/v1/sync/stream` (SSE).
+- `POST /api/v1/channels/simulator/fault`, `POST /api/v1/channels/simulator/report` (chỉ khi có simulator gắn vào, không bao giờ ở `APP_ENV=production`).
+- `POST /api/v1/products/import` (ghi là development/test; body là chính tệp CSV, `dry_run` mặc định true).
+- `PATCH /api/v1/products/{productId}/variants/{variantId}` (ghi là development/test; đổi màu/kích cỡ/SKU/cờ active, có `Idempotency-Key` và `variant_update_audit`).
+- `GET /api/v1/reports/summary?period=7d|30d|90d&channel=&category=`.
+- `GET /api/v1/ai/recommendations?horizon_days=1..90&category=`.
+- `GET /api/v1/ai/features` (registry mô hình theo tính năng; đọc cấu hình, không cần DB).
 
-Mọi business route đều yêu cầu session hợp lệ. Server trả 401 khi chưa đăng nhập/hết hạn/revoked, 403 khi role không đủ, và không dựa vào việc React có ẩn nút hay không.
+Hai route đọc sổ giữ chỗ được bật **ngoài** cổng write: ở `APP_ENV=production` mọi write route bị tắt, và một bề mặt audit biến mất đúng lúc nó cần nhất — hàng đang bị giữ, không có gì bán được nó, và cách duy nhất xem hold nào kẹt là `psql`.
 
-Route đọc catalogue vẫn tách khỏi writer (`Products` và `ProductWrites`), nhưng runtime wire cả hai ở production. Quyền `ADMIN` trên writer được middleware kiểm tra trước khi handler chạy.
+Cùng lý do đó, route đọc catalogue tách khỏi route ghi (`Products` và `ProductWrites` là hai field của `transport.Dependencies`). Ở `APP_ENV=production` người dùng vẫn xem được danh mục mà không sửa được nó, và `/api/v1/system` báo việc đó bằng `catalog_available` / `catalog_write_available`. Route không bật trả **405**, không phải 404: `GET` trên cùng path đã được đăng ký, nên 404 sẽ chẩn đoán sai — nó nói "đường dẫn không tồn tại" thay vì "phương thức này không được phép".
 
 OpenAPI runtime mô tả đúng các route đang phục vụ; `test(api): assert the runtime contract and the router describe the same routes` soát hai chiều giữa router và hợp đồng. `inventory_ready=false` cho tới khi Core được nghiệm thu đầy đủ.
 
@@ -244,6 +255,11 @@ Race detector cần C toolchain. Lệnh này chạy test trong schema tạm, kh�
 
 Bộ test GET/schema/seed/migration/ATS=0/replay/timeout/expiry của các ngày trước vẫn chạy. Xem Actions của đúng commit, artifact **inventory-concurrency-evidence**, đặc biệt `concurrency-summary.json` và raw logs. Kết quả mới không được suy từ badge của commit cũ.
 
+`smoke-inventory` là script **chỉ đọc** và kiểm `on_hand` bằng đúng số seed, nên nó phải chạy
+**trước** các script ghi — các script đó cố ý tiêu thụ tồn demo. Muốn chạy lại nó sau đó thì
+`go run ./cmd/dbtool reset-demo-stock --confirm-destructive`, lệnh này từ chối chạy ngoài
+dev/test. Chi tiết: [docs/audits/2026-10-13-test-environment.md](docs/audits/2026-10-13-test-environment.md).
+
 Smoke ghi có chủ đích (mỗi lượt tiêu thụ một đơn vị demo WHT-42):
 
 ```powershell
@@ -264,10 +280,76 @@ Remove-Item Env:E2E_BASE_URL
 
 Có E2E_BASE_URL thì Playwright dùng server đó, không mở Vite chồng lên cùng cổng. Không đặt URL thì Playwright quản lý Vite, nhưng các test tích hợp health vẫn cần backend Go/PostgreSQL. Success path không mock health/system. Màn skeleton mẫu vẫn được ghi rõ là mock.
 
+### Môi trường kiểm thử và giới hạn
+
+Docker **không có** trên máy đã đo, nên `docker compose up` không chạy được ở đây. Thay thế là
+PostgreSQL 17.11 native trên `127.0.0.1:5433`, với **cùng cơ chế cách ly** (`internal/testdb`
+tạo schema ngẫu nhiên, không chạm `public`). Số liệu dưới đây đo trên PostgreSQL đó, không phải
+trong container; những gì chỉ CI chứng minh được được liệt kê rõ trong
+[docs/audits/2026-10-13-test-environment.md](docs/audits/2026-10-13-test-environment.md).
+
+Tranh chấp đồng thời có bằng chứng đo, không phải nhãn: `evidence/concurrency-summary.json`
+tổng hợp từ log thô — 50 vòng tranh chấp trong một lần chạy đầy đủ, 250 vòng khi lặp 5 lần, mỗi
+vòng là hai HTTP server với **hai PostgreSQL backend PID khác nhau** và kết quả `200/409`.
+Riêng trường hợp **nhiều kênh tranh cùng tồn khan hiếm** có hai test riêng (`-count=20` đều xanh):
+4 kênh tranh 3 đơn vị và 6 writer tranh 1 đơn vị cuối rồi confirm — `on_hand` về 0, `reserved` về
+0, đúng một hold `CONFIRMED`. Phép đo là đơn vị thực sự rời kệ, đếm từ `reservations WHERE
+status='CONFIRMED'`, không phải từ số dòng lệnh — đếm số dòng lệnh là đếm số lần *thử*.
+
+### Route nào có màn hình gọi tới, và route nào cố ý không có
+
+36 operation trong hợp đồng; **33 có màn hình gọi tới**. Ba route còn lại không có, và đó là
+quyết định chứ không phải thiếu sót:
+
+| Route | Vì sao không có UI |
+|---|---|
+| `GET /api/v1/openapi.json` | Hợp đồng máy đọc. Một màn hình cho nó sẽ là một màn hình không làm gì |
+| `POST /api/v1/channels/simulator/fault` | Công cụ nhà phát triển để làm một kênh hỏng có chủ đích. Route này chỉ được đăng ký khi có simulator gắn vào và **không bao giờ ở `APP_ENV=production`** — đưa nó lên UI nghĩa là trao một công cụ phá hoại cho người dùng cuối |
+| `POST /api/v1/channels/simulator/report` | Như trên: đây là đường để *giả lập* kênh báo lại tồn. Một nút trong UI để báo số tồn không có thật sẽ chỉ là một cách tự thuyết phục mình rằng đối soát đã đúng |
+
+Mọi route khác — kể cả năm lệnh vòng đời giữ chỗ, sổ giữ chỗ, chi tiết sự kiện và luồng SSE —
+đều có màn hình gọi tới và có test.
+
+### Đối chiếu báo cáo 11/10/2026
+
+Báo cáo 11/10 khai bốn hạng mục là "Đã xong" trong khi mã nguồn chưa có dòng code tương ứng.
+Nhóm không sửa lại báo cáo đã theo dõi theo thời gian, mà ghi khoảng cách và trạng thái mới vào
+[docs/audits/2026-10-13-bao-cao-11-10-doi-chieu.md](docs/audits/2026-10-13-bao-cao-11-10-doi-chieu.md).
+Tóm tắt: ba hạng mục (outbox + dispatcher, retry/backoff + Sync Center, lớp trung gian gọi mô hình
+AI) nay **có mã nguồn và bằng chứng chạy thật**; **mô hình AI tự host vẫn chưa có** và vẫn bị chặn.
+
+Bốn lỗi dưới đây chỉ lộ ra khi chạy stack thật, không phải khi đọc code — ghi lại vì "test xanh"
+là loại bằng chứng yếu hơn "chạy được":
+
+1. `ai_ready` trả `true` khi không có provider (con trỏ nil trong interface không nil).
+2. Chuỗi ngày của báo cáo lệch một ngày và mất ngày cuối do `date_trunc` cắt theo timezone session.
+3. `average_order_value_minor` có trong hợp đồng nhưng không có trong JSON trả về.
+4. `check:secrets` không chạy được khi không có `.git`.
+
+### Trạng thái kiểm thử đã đo được (13/10/2026)
+
+| Cổng | Kết quả |
+|---|---|
+| `go vet`, `gofmt -l` | sạch |
+| `go test -race -tags=integration ./...` trên PostgreSQL 17.11 thật | 17/17 package xanh |
+| `npm run typecheck`, `npm test`, `npm run build` | sạch · 301/301 test · build xong |
+| `npm run validate:contracts`, `npm run api:generate`, `npm run check:secrets` | PASS |
+| goose migration lên `00016` | không có sai lệch |
+| `smoke` · `smoke-inventory` · `smoke-reservations` · `smoke-orders` · `smoke-sync` · `smoke-analytics` · `smoke-variants` · `smoke-import` | 8/8 PASS (kể cả qua proxy 5173) |
+| Số test | Go integration 17 package · Vitest 322 · Playwright 34 |
+| sqlc drift | `sqlc generate` không đổi file nào; client OpenAPI regenerate không đổi |
+| Migration | goose lên `00018_product_import`, không sai lệch |
+| Playwright desktop 1440×900 + mobile 390×844 | 34/34 xanh, 2 bỏ qua theo viewport |
+
+Các cổng trên cần PostgreSQL thật và API đang chạy. `smoke-reservations` và `smoke-orders` cố ý
+tiêu thụ một đơn vị demo mỗi lượt và yêu cầu `ALLOW_INVENTORY_WRITES=1`; chúng **không** reset dữ
+liệu để ép xanh. Kết quả đo ở đây được lấy trên PostgreSQL cục bộ 17.11 vì máy này không có
+Docker; CI chạy lại cùng cổng trên Compose.
+
 Đường kiểm native và evidence của Huy: `npm run mobile:verify`. Script build frontend vào `dist`, kiểm Capacitor, thử tạo/sync/build Android và ghi `evidence/mobile/`. Thiếu SDK/emulator/device phải ghi BLOCKED; Windows/Linux không có macOS/Xcode để kiểm iOS. Xem [hướng dẫn mobile](docs/mobile/README.md) và [lịch máy iOS](docs/mobile/ios-machine-schedule.md). Exit 0 của script kiểm điều kiện không thay bằng chứng native build/run. Không thay trạng thái công việc mobile của Huy.
 
 ## Mobile và an toàn
 
-Capacitor dùng React bundle, không `server.url` dev server. `VITE_API_URL` phải là HTTPS backend thiết bị truy cập được; đổi địa chỉ cần build rồi sync. Session native là opaque bearer lưu bằng Android Keystore/iOS Keychain, không dùng localStorage/Preferences plaintext. Khi restart, app đọc secure storage rồi gọi `GET /auth/session`; token không tự chứng minh user còn active hoặc session chưa revoked.
+Capacitor dùng React bundle, không `server.url` dev server. `VITE_API_URL` phải là HTTPS backend thiết bị truy cập được; đổi địa chỉ cần build rồi sync. Native project của Huy được giữ nguyên, không coi có cấu hình là đã test native.
 
-Các cổng Compose chỉ bind loopback. Production vẫn phải terminate HTTPS và cấu hình `WEB_ORIGINS`/`WEBVIEW_ORIGINS` chính xác; CORS không thay thế authentication. Không commit `.env`, password, session token, khóa sàn/model, chứng chỉ ký hoặc dữ liệu cá nhân. Xem [ADR auth](docs/adr/0002-opaque-sessions-rbac.md).
+Các cổng Compose chỉ bind loopback. **Chưa có auth/HTTPS production; không đưa dữ liệu bán hàng thật vào đây.** CORS không phải phân quyền. Không commit `.env`, khóa sàn/model, chứng chỉ ký hoặc dữ liệu cá nhân. CI chỉ đọc, không tự push/merge các tính năng tiếp theo. Không suy khả năng chịu tải hoặc giảm oversell đa kênh từ các test nguyên tử một SKU.

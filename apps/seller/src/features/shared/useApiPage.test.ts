@@ -1,6 +1,7 @@
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Page } from '../../api/list';
+import { ApiRequestError } from '../../core/api-error';
 import { useApiPage, type FixtureLoader } from './useApiPage';
 
 afterEach(cleanup);
@@ -173,6 +174,59 @@ describe('useApiPage', () => {
     const { result } = renderHook(() => useApiPage(loader, async () => rows(7, 'f'), 'default'));
 
     await waitFor(() => expect(result.current.rows).toHaveLength(7));
+    expect(result.current.source).toBe('fixture');
+  });
+});
+
+// A 4xx is an answer, not an outage.
+//
+// These two cases are the reason the hook carries the HTTP status at all. Before it did, a
+// 404 and a dropped connection were the same event to this code, so a detail page answered
+// "this order does not exist" by showing the prototype's row for a DIFFERENT id under the
+// same URL. The page looked fine and was wrong, which is the only failure mode this project's
+// two-source rule exists to prevent.
+describe('useApiPage · client errors', () => {
+  const notFound = () => new ApiRequestError(
+    { code: 'ORDER_NOT_FOUND', message: 'Order was not found', request_id: 'req-1' },
+    404,
+  );
+
+  it('does not fall back to the fixture after a 404', async () => {
+    const loader = vi.fn(async () => { throw notFound(); });
+    const loadFixture = vi.fn<FixtureLoader<string>>(async () => ['fixture-1']);
+    const { result } = renderHook(() => useApiPage(loader, loadFixture, 'default'));
+
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(loadFixture).not.toHaveBeenCalled();
+    expect(result.current.rows).toEqual([]);
+    // Reported as the fixture's own failure, which is the branch a screen renders an error
+    // block from. "There is nothing here" would be a different and wrong claim.
+    expect(result.current.fixtureError).toBeInstanceOf(ApiRequestError);
+  });
+
+  it('still falls back when the server could not answer', async () => {
+    const loader = vi.fn(async () => {
+      throw new ApiRequestError({ code: 'ORDERS_UNAVAILABLE', message: 'unavailable', request_id: 'req-2' }, 503);
+    });
+    const loadFixture = vi.fn<FixtureLoader<string>>(async () => ['fixture-1']);
+    const { result } = renderHook(() => useApiPage(loader, loadFixture, 'default'));
+
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(loadFixture).toHaveBeenCalled();
+    expect(result.current.source).toBe('fixture');
+    expect(result.current.rows).toEqual(['fixture-1']);
+  });
+
+  it('treats an error with no status as unknown and falls back', async () => {
+    // Zero means "constructed without a response", not "succeeded". Defaulting the other way
+    // would leave a screen permanently blank the first time a caller built the error itself.
+    const loader = vi.fn(async () => {
+      throw new ApiRequestError({ code: 'VALIDATION_ERROR', message: 'bad', request_id: 'req-3' });
+    });
+    const loadFixture = vi.fn<FixtureLoader<string>>(async () => ['fixture-1']);
+    const { result } = renderHook(() => useApiPage(loader, loadFixture, 'default'));
+
+    await waitFor(() => expect(result.current.loading).toBe(false));
     expect(result.current.source).toBe('fixture');
   });
 });

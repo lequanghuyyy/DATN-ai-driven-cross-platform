@@ -11,13 +11,44 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/inventory"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/dbgen"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/outbox"
 )
 
 // The service owns the transaction; all queries below use that same transaction.
 // No marketplace, email or AI dependencies are available in this package.
-type Service struct{ pool *pgxpool.Pool }
+type Service struct {
+	pool *pgxpool.Pool
+	// events builds the outbox for a transaction handle. Nil means no outbox, which is what
+	// every caller that only cares about the reservation lifecycle gets.
+	//
+	// It is a factory taking the transaction rather than a Recorder for the reason that
+	// matters most here: a Recorder bound to a pool would write through a DIFFERENT
+	// connection, and could commit an event for a transaction that then rolls back.
+	events func(*dbgen.Queries) outbox.Recorder
+}
 
 func NewService(pool *pgxpool.Pool) *Service { return &Service{pool: pool} }
+
+// WithEvents returns a service that records every stock change it makes.
+//
+// It returns a copy rather than mutating, because a service is shared by every HTTP request
+// and flipping its recorder on at runtime would mean a sale could commit with or without an
+// event depending on which request happened to run first.
+func (s *Service) WithEvents(factory func(*dbgen.Queries) outbox.Recorder) *Service {
+	if s == nil {
+		return nil
+	}
+	copied := *s
+	copied.events = factory
+	return &copied
+}
+
+func (s *Service) engine(q *dbgen.Queries) *TxEngine {
+	if s.events == nil {
+		return NewTxEngine(q)
+	}
+	return NewTxEngineRecording(q, s.events(q))
+}
 
 type outcome struct {
 	reservation Reservation
@@ -124,7 +155,7 @@ func (s *Service) Reserve(ctx context.Context, key string, input ReserveRequest)
 		if !variant.IsActive {
 			return outcome{}, ErrStateConflict
 		}
-		engine := NewTxEngine(q)
+		engine := s.engine(q)
 		r, err := engine.Hold(ctx, variant.VariantID, input.OrderID, input.Quantity,
 			time.Duration(*input.TTLSeconds)*time.Second)
 		if errors.Is(err, ErrExpired) {
@@ -156,7 +187,7 @@ func (s *Service) Confirm(ctx context.Context, key string, input ConfirmRequest)
 		if err != nil {
 			return outcome{}, err
 		}
-		engine := NewTxEngine(q)
+		engine := s.engine(q)
 		// Lock order is NOT negotiable: balance first, then the reservation row.
 		// lockBalance() itself reads reservations while holding the balance lock, so
 		// taking the reservation lock first creates a real cycle — the confirmation
@@ -252,7 +283,7 @@ func (s *Service) transition(ctx context.Context, operation, target, key string,
 		if err != nil {
 			return outcome{}, err
 		}
-		b, err := lockBalance(ctx, q, variantID, true)
+		b, beforeVersion, err := lockBalance(ctx, q, variantID, true)
 		if err != nil {
 			return outcome{}, err
 		}
@@ -327,7 +358,29 @@ func (s *Service) transition(ctx context.Context, operation, target, key string,
 		if err != nil {
 			return outcome{}, err
 		}
-		if _, err := lockBalance(ctx, q, variantID, true); err != nil {
+		after, afterVersion, err := lockBalance(ctx, q, variantID, true)
+		if err != nil {
+			return outcome{}, err
+		}
+		// The event names what actually happened, not what was asked for. A release that
+		// arrived past its deadline performs an expiry, and logging it as a release would
+		// make the Sync Center's history contradict the reservation ledger directly above it.
+		recorded := outbox.OpReleased
+		switch {
+		case finalStatus == "CANCELLED":
+			recorded = outbox.OpCancelled
+		case finalStatus == "EXPIRED":
+			recorded = outbox.OpExpired
+		}
+		// The recorder is built HERE, from the transaction handle, rather than being held on
+		// the service: an event written through a different connection could commit when this
+		// transaction rolls back, which is the one thing the outbox cannot allow.
+		var recorder outbox.Recorder = outbox.NewSQLRecorder(q)
+		if s.events != nil {
+			recorder = s.events(q)
+		}
+		if err := NewTxEngineRecording(q, recorder).record(ctx, variantID, r.ID, recorded,
+			outbox.SourceReservation, b, beforeVersion, after, afterVersion); err != nil {
 			return outcome{}, err
 		}
 		return outcome{reservation: r, expired: reportExpired}, nil

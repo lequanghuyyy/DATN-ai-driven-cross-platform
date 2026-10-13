@@ -1,9 +1,12 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ApiRequestError } from '../../core/api-error';
+import { ChannelDetailPage } from './ChannelDetailPage';
 import { ChannelsPage } from './ChannelsPage';
 
 afterEach(() => {
   cleanup();
+  vi.clearAllMocks();
   window.history.replaceState({}, '', '/channels');
 });
 
@@ -43,5 +46,135 @@ describe('ChannelsPage', () => {
     unmount();
     render(<ChannelsPage mode="error" />);
     await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Không thể kết nối API'));
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Live API mode.
+// ---------------------------------------------------------------------------
+
+const { getChannel, listChannels, listChannelMappings } = vi.hoisted(() => ({
+  getChannel: vi.fn(),
+  listChannels: vi.fn(),
+  listChannelMappings: vi.fn(),
+}));
+// `getChannel` is in the same module and the detail page needs it. Leaving it out of the
+// factory makes it undefined and the failure reads as a rendering bug rather than a missing
+// mock, which is the kind of thing that costs an afternoon.
+vi.mock('../../api/channels', () => ({ getChannel, listChannels, listChannelMappings }));
+
+const liveChannel = (overrides: Record<string, unknown> = {}) => ({
+  id: '30000000-0000-4000-8000-000000000001',
+  code: 'shop-a',
+  name: 'Simulator A',
+  type: 'marketplace',
+  environment: 'simulated',
+  status: 'connected',
+  mapping_count: 2,
+  ...overrides,
+});
+
+const apiPage = (items: unknown[]) => ({ items, nextCursor: null });
+const apiOffline = () => listChannels.mockImplementation(() => Promise.reject(new Error('Không kết nối được API (HTTP 0).')));
+const channelResolves = (overrides: Record<string, unknown> = {}) =>
+  getChannel.mockImplementation(() => Promise.resolve(liveChannel(overrides)));
+
+describe('ChannelsPage · live API', () => {
+  it('renders the pair (type, environment) so a simulator is not read as a marketplace', async () => {
+    listChannels.mockImplementation(() => Promise.resolve(apiPage([
+      liveChannel(),
+      liveChannel({ id: '30000000-0000-4000-8000-000000000003', code: 'web', name: 'Seller Web Storefront', type: 'website', environment: 'sandbox', status: 'disconnected', mapping_count: 0 }),
+    ])));
+    render(<ChannelsPage mode="default" />);
+    await waitFor(() => expect(screen.getByText('Dữ liệu thật')).toBeInTheDocument());
+
+    const table = screen.getByRole('table');
+    // The single field the prototype had cannot say "a marketplace endpoint that is
+    // simulated", which is exactly what a demo produces.
+    expect(table).toHaveTextContent('Mô phỏng');
+    expect(table).toHaveTextContent('Sandbox');
+    expect(table).toHaveTextContent('marketplace');
+    expect(table).toHaveTextContent('website');
+  });
+
+  it('counts its metrics from the rows and says a simulator is not an integration', async () => {
+    listChannels.mockImplementation(() => Promise.resolve(apiPage([
+      liveChannel(),
+      liveChannel({ id: 'x', environment: 'sandbox', mapping_count: 5 }),
+    ])));
+    render(<ChannelsPage mode="default" />);
+    await waitFor(() => expect(screen.getByText('Dữ liệu thật')).toBeInTheDocument());
+
+    const metrics = screen.getByLabelText('Chỉ số kênh bán từ Go API');
+    expect(metrics).toHaveTextContent('7');
+    expect(metrics).toHaveTextContent('Không phải tích hợp marketplace thật');
+    // The prototype's hardcoded parity numbers must be gone.
+    expect(screen.queryByLabelText('Chỉ số kênh mẫu')).toBeNull();
+    expect(screen.queryByText(/384 \/ 386/)).toBeNull();
+  });
+
+  it('shows a channel error together with the reason the server gave', async () => {
+    listChannels.mockImplementation(() => Promise.resolve(apiPage([
+      liveChannel({ status: 'error', last_error: 'token rejected by channel' }),
+    ])));
+    render(<ChannelsPage mode="default" />);
+    await waitFor(() => expect(screen.getByText('Dữ liệu thật')).toBeInTheDocument());
+    expect(screen.getByRole('table')).toHaveTextContent('token rejected by channel');
+  });
+
+  it('falls back to the prototype endpoints when the API is unreachable', async () => {
+    apiOffline();
+    render(<ChannelsPage mode="default" />);
+    await waitFor(() => expect(screen.getByLabelText('Configured channel endpoints')).toBeInTheDocument());
+    expect(screen.getByText('Dữ liệu mẫu')).toBeInTheDocument();
+  });
+});
+
+describe('ChannelDetailPage · live API', () => {
+  it('renders the reconciliation ledger with all three numbers', async () => {
+    channelResolves();
+    listChannelMappings.mockImplementation(() => Promise.resolve(apiPage([
+      {
+        id: 'm-1', channel_id: '30000000-0000-4000-8000-000000000001',
+        variant_id: 'v-1', external_sku: 'SKU-A-001', canonical_sku: 'SHOE-001-BLK-41',
+        listed: true, variant_is_active: true, pushed_version: 7, pushed_on_hand: 12,
+        reported_on_hand: 3, core_on_hand: 12, core_reserved: 0, core_safety_buffer: 0,
+        core_version: 7, drifted: true, push_state: 'current',
+      },
+    ])));
+    render(<ChannelDetailPage id="30000000-0000-4000-8000-000000000001" mode="default" />);
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Sổ đối soát SKU' })).toBeInTheDocument());
+
+    const ledger = screen.getByRole('table');
+    expect(ledger).toHaveTextContent('SKU-A-001');
+    expect(ledger).toHaveTextContent('SHOE-001-BLK-41');
+    // 12 core, 12 pushed, 3 reported — the three numbers a drift decision rests on.
+    // push_state describes the DELIVERY and is 'current' here: the push landed and the
+    // channel is the thing holding a wrong number. Reporting it as 'drifted' would send an
+    // operator to re-push something that was pushed.
+    expect(ledger).toHaveTextContent('Đã đồng bộ');
+    expect(ledger).toHaveTextContent('7 / 7');
+    // The drift count lives in the ledger's header, not in a cell: it is a property of the
+    // page the operator is reading, not of any one row.
+    expect(screen.getByText(/lệch: 1/)).toBeInTheDocument();
+  });
+
+  it('says a channel with no listings is unconfigured, not broken', async () => {
+    channelResolves({ id: '30000000-0000-4000-8000-000000000003', code: 'web', name: 'Seller Web Storefront', environment: 'sandbox', mapping_count: 0 });
+    listChannelMappings.mockImplementation(() => Promise.resolve(apiPage([])));
+    render(<ChannelDetailPage id="30000000-0000-4000-8000-000000000003" mode="default" />);
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Kênh chưa list SKU nào' })).toBeInTheDocument());
+  });
+
+  it('does not fall back to another channel when the id does not exist', async () => {
+    // A 404 is the server answering, so the page must say so rather than reach for the
+    // prototype's channel with a different id.
+    getChannel.mockImplementation(() => Promise.reject(new ApiRequestError(
+      { code: 'CHANNEL_NOT_FOUND', message: 'Channel was not found', request_id: 'req-404' },
+      404,
+    )));
+    render(<ChannelDetailPage id="30000000-0000-4000-8000-0000000000ff" mode="default" />);
+    await waitFor(() => expect(screen.getByRole('alert')).toBeInTheDocument());
+    expect(screen.queryByRole('heading', { name: 'Sổ đối soát SKU' })).toBeNull();
   });
 });

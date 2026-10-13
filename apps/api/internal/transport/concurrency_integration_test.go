@@ -31,6 +31,22 @@ const orderB = "30000000-0000-4000-8000-000000000002"
 
 // Separate HTTP servers and one-connection pools prevent an in-memory mutex or
 // a single pooled connection from accidentally making the test look concurrent.
+// staffTestManager authenticates every caller as a staff member. Concurrency behaviour is
+// what is under test here, so the role check is satisfied rather than exercised.
+type staffTestManager struct{}
+
+func (staffTestManager) Login(context.Context, string, string, auth.ClientType) (auth.LoginResult, error) {
+	return auth.LoginResult{}, auth.ErrInvalidCredentials
+}
+func (staffTestManager) Authenticate(context.Context, string) (auth.Principal, error) {
+	return auth.Principal{
+		User:      auth.User{ID: "10000000-0000-4000-8000-000000000001", Email: "race@example.invalid", Role: auth.RoleStaff},
+		SessionID: "20000000-0000-4000-8000-000000000002",
+		Client:    auth.ClientMobile,
+	}, nil
+}
+func (staffTestManager) Revoke(context.Context, string) error { return nil }
+
 type contender struct {
 	pool   *pgxpool.Pool
 	server *httptest.Server
@@ -43,16 +59,6 @@ type httpResult struct {
 	noStore   bool
 	err       error
 }
-
-type raceAuth struct{}
-
-func (raceAuth) Login(context.Context, string, string, auth.ClientType) (auth.LoginResult, error) {
-	return auth.LoginResult{}, auth.ErrInvalidCredentials
-}
-func (raceAuth) Authenticate(context.Context, string) (auth.Principal, error) {
-	return auth.Principal{User: auth.User{ID: orderA, Email: "race@example.test", Role: auth.RoleAdmin}, SessionID: orderB, Client: auth.ClientMobile}, nil
-}
-func (raceAuth) Revoke(context.Context, string) error { return nil }
 
 func newContender(t *testing.T, d *testdb.Database, name string) *contender {
 	t.Helper()
@@ -73,10 +79,18 @@ func newContender(t *testing.T, d *testdb.Database, name string) *contender {
 	if err := pool.QueryRow(ctx, "SELECT pg_backend_pid()").Scan(&c.pid); err != nil {
 		t.Fatal(err)
 	}
+	// The reservation routes sit behind the same authentication and role guards as in
+	// production, so this harness authenticates too. Without a session every request would
+	// be refused at the door and the lock contention below would never happen, which reads
+	// as a timeout rather than as a missing credential.
 	handler := transport.New(
 		health.Handler{DB: pool, Timeout: 10 * time.Second, Version: "sep26-test"},
 		[]string{"http://localhost:5173"}, slog.New(slog.NewTextHandler(io.Discard, nil)),
-		&transport.Dependencies{Inventory: inventory.NewRepository(pool), Reservations: reservations.NewService(pool), Auth: raceAuth{}},
+		&transport.Dependencies{
+			Inventory:    inventory.NewRepository(pool),
+			Reservations: reservations.NewService(pool),
+			Auth:         staffTestManager{},
+		},
 	)
 	c.server = httptest.NewServer(handler)
 	c.server.Client().Timeout = 12 * time.Second
@@ -157,7 +171,10 @@ func post(c *contender, path, key string, body any) httpResult {
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Idempotency-Key", key)
-	req.Header.Set("Authorization", "Bearer integration-test-session")
+	// The reserve route requires a staff session. This is an external test package, so it
+	// cannot inject a principal the way the in-package tests do and must present the
+	// credential over HTTP like any other client.
+	req.Header.Set("Authorization", "Bearer race-test-session")
 	resp, err := c.server.Client().Do(req)
 	if err != nil {
 		return httpResult{err: err}

@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/inventory"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/dbgen"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/outbox"
 )
 
 // Sweeper releases holds whose deadline passed while nobody was looking.
@@ -26,6 +27,25 @@ import (
 type Sweeper struct {
 	pool      *pgxpool.Pool
 	batchSize int32
+	// events builds the transactional outbox for the sweep's own transaction. Nil means no
+	// outbox.
+	//
+	// The sweeper needs this more than any other writer. It is the one that moves stock
+	// without a customer, an operator or an integration asking it to: a hold simply reached
+	// its deadline. A balance that falls because nobody did anything is exactly the movement
+	// a shop's other channels most need to hear about, and it is the one a Sync Center built
+	// on human-initiated events alone would silently miss.
+	events func(*dbgen.Queries) outbox.Recorder
+}
+
+// WithEvents returns a sweeper that records every expiry it performs.
+func (s *Sweeper) WithEvents(factory func(*dbgen.Queries) outbox.Recorder) *Sweeper {
+	if s == nil {
+		return nil
+	}
+	copied := *s
+	copied.events = factory
+	return &copied
 }
 
 // DefaultSweepBatch bounds one transaction's work. Each distinct variant in the batch
@@ -85,12 +105,25 @@ func (s *Sweeper) Sweep(ctx context.Context) (int, error) {
 		_ = tx.Rollback(cleanup)
 	}()
 	q := dbgen.New(tx)
-	engine := NewTxEngine(q)
+	// The recorder is built from the sweep's transaction handle, for the same reason the
+	// request paths build theirs: an event written through a different connection could
+	// commit for a sweep that then rolled back.
+	var recorder outbox.Recorder = outbox.NewSQLRecorder(q)
+	if s.events != nil {
+		recorder = s.events(q)
+	}
+	engine := NewTxEngineRecording(q, recorder)
+	engine.Source = outbox.SourceSweeper
 
 	// Same lock order as every other writer: balances first, ascending, then reservation
 	// rows. A sweeper that locked reservations first would deadlock against Confirm the
 	// moment a customer's checkout expired mid-purchase.
-	if _, err := engine.LockExpiredBalances(ctx, variantIDs); err != nil {
+	//
+	// The returned balances are kept: they are the "before" side of every expiry event this
+	// batch is about to write, and they were read under the lock rather than reconstructed
+	// afterwards.
+	locked, lockedVersion, err := engine.LockExpiredBalancesWithVersions(ctx, variantIDs)
+	if err != nil {
 		return 0, err
 	}
 
@@ -154,8 +187,19 @@ func (s *Sweeper) Sweep(ctx context.Context) (int, error) {
 			return 0, inventory.ErrInconsistent
 		}
 	}
+	// One event per VARIANT, not per hold. A batch that expires three holds of the same SKU
+	// is one balance movement, and a Sync Center showing three separate stock changes for it
+	// would be describing a transaction that never happened three times over.
 	for _, id := range variantIDs {
-		if _, err := engine.VerifyHold(ctx, id); err != nil {
+		if released[id] == 0 {
+			continue
+		}
+		after, afterVersion, err := lockBalance(ctx, q, id, true)
+		if err != nil {
+			return 0, err
+		}
+		if err := engine.recordSweep(ctx, id, outbox.OpExpired, outbox.SourceSweeper,
+			locked[id], lockedVersion[id], after, afterVersion); err != nil {
 			return 0, err
 		}
 	}

@@ -1,0 +1,147 @@
+// Package outbox is the transactional outbox: the one place a stock change is recorded for
+// the rest of the system to hear about.
+//
+// It lives under platform rather than inside a module for one reason: the reservation engine
+// is the code that moves stock, and the sync module is the code that delivers the news. If the
+// event type belonged to either of them, the other would import it and the two would be one
+// package split in half. Everything here is an interface plus one SQL implementation, so
+// reservations depends on the concept and not on the delivery machinery — which is also what
+// lets a test assert "this sale emitted exactly one event" with no worker running.
+//
+// The rule the whole package exists to enforce: the event is written in the SAME transaction
+// as the change, or not at all. A Recorder that returns an error aborts the caller's
+// transaction, and callers do not swallow it. Emitting after the commit loses the event in
+// the window where the process dies, and that window is exactly the one a sale lands in.
+package outbox
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+
+	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/dbgen"
+)
+
+// ErrInvalidEvent is returned for an event that could not be written and should never have
+// been built. It is deliberately a distinct error: a caller that gets it has a bug in its
+// own event construction, while a caller that gets a storage error should just roll back.
+var ErrInvalidEvent = errors.New("invalid outbox event")
+
+// Operation names. These are the words a Sync Center shows, so they are verbs about the
+// STOCK, not about the code that changed it: an order line that confirms is "sold", the same
+// line arriving from a channel is also "sold", and the reader can tell them apart by source.
+const (
+	OpReserved  = "reserved"
+	OpSold      = "sold"
+	OpReleased  = "released"
+	OpCancelled = "cancelled"
+	OpExpired   = "expired"
+	OpAdjusted  = "adjusted"
+	OpRestored  = "restored"
+	OpListed    = "listed"
+	OpDelisted  = "delisted"
+)
+
+// Source names. "pos" and "orders" are separate because they answer different questions: a
+// POS screen is what the cashier did, "orders" is the same action seen by the sync layer, and
+// conflating them would make the channel-attribution numbers unreadable.
+const (
+	SourcePOS         = "pos"
+	SourceOrders      = "orders"
+	SourceAdjust      = "adjust"
+	SourceReservation = "reservation"
+	SourceChannel     = "channel"
+	SourceSweeper     = "sweeper"
+	SourceAdmin       = "admin"
+)
+
+// Snapshot is the four canonical stock numbers at one instant.
+//
+// The JSON field names are the API's, not Go's, because these bytes are persisted and
+// returned to a client as-is. Renaming them is a breaking change to stored history.
+type Snapshot struct {
+	OnHand          int64 `json:"on_hand"`
+	Reserved        int64 `json:"reserved"`
+	SafetyBuffer    int64 `json:"safety_buffer"`
+	AvailableToSell int64 `json:"available_to_sell"`
+}
+
+// Event is one stock change, addressed to nobody in particular.
+//
+// ChannelID is empty for a change the CORE made. That is not a gap: the whole point of the
+// Sync Center is to show what the core did that a channel has not yet been told, and an event
+// that could only exist once it had a channel would be unable to express exactly that.
+type Event struct {
+	ChannelID     string
+	VariantID     string
+	SKU           string
+	Operation     string
+	Source        string
+	Before        Snapshot
+	After         Snapshot
+	Version       int64
+	CorrelationID string
+}
+
+// Recorder is what the stock movers depend on. It is an interface so the engine does not
+// import the sync module, so a nil recorder is a legitimate "nobody is listening" in tests,
+// and so an implementation can be swapped without touching the callers.
+type Recorder interface {
+	Record(context.Context, Event) error
+}
+
+// SQLRecorder writes to sync_events using the caller's transaction handle.
+type SQLRecorder struct{ q *dbgen.Queries }
+
+// NewSQLRecorder binds the outbox to a caller-owned transaction. The queries handle is the
+// transaction's, so there is no path by which an event can commit separately from the change
+// it describes.
+func NewSQLRecorder(q *dbgen.Queries) *SQLRecorder { return &SQLRecorder{q: q} }
+
+func (r *SQLRecorder) Record(ctx context.Context, e Event) error {
+	if r == nil || r.q == nil || e.VariantID == "" || e.SKU == "" || e.Version < 0 {
+		return ErrInvalidEvent
+	}
+	before, err := json.Marshal(e.Before)
+	if err != nil {
+		return err
+	}
+	after, err := json.Marshal(e.After)
+	if err != nil {
+		return err
+	}
+	_, err = r.q.AppendEvent(ctx, dbgen.AppendEventParams{
+		ChannelID:     text(e.ChannelID),
+		VariantID:     e.VariantID,
+		SKU:           e.SKU,
+		Operation:     e.Operation,
+		Source:        e.Source,
+		Before:        before,
+		After:         after,
+		Version:       e.Version,
+		CorrelationID: text(e.CorrelationID),
+	})
+	return err
+}
+
+func text(v string) pgtype.Text { return pgtype.Text{String: v, Valid: v != ""} }
+
+// DecodeSnapshot reads one side of an event back.
+//
+// It returns an error rather than a zero Snapshot for malformed bytes. A zero snapshot is a
+// plausible-looking "this variant had no stock" and would render in a Sync Center as a real
+// historical fact, which is the one thing an audit surface must never invent.
+func DecodeSnapshot(raw []byte) (Snapshot, error) {
+	var s Snapshot
+	if len(raw) == 0 {
+		return s, ErrInvalidEvent
+	}
+	if err := json.Unmarshal(raw, &s); err != nil {
+		return Snapshot{}, err
+	}
+	if s.OnHand < 0 || s.Reserved < 0 || s.SafetyBuffer < 0 || s.AvailableToSell < 0 {
+		return Snapshot{}, ErrInvalidEvent
+	}
+	return s, nil
+}

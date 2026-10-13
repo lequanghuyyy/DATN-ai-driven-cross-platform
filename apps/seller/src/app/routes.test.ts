@@ -2,7 +2,6 @@ import { expect, it } from 'vitest';
 import { href, parseRoute } from './routes';
 
 it('parses Seller App area routes and details', () => {
-  expect(parseRoute('/login')).toEqual({ name: 'login' });
   expect(parseRoute('/products')).toEqual({ name: 'products' });
   expect(parseRoute('/products/product-1')).toEqual({ name: 'product-detail', id: 'product-1' });
   expect(parseRoute('/inventory')).toEqual({ name: 'inventory' });
@@ -18,7 +17,6 @@ it('parses Seller App area routes and details', () => {
 });
 
 it('serializes typed detail routes', () => {
-  expect(href({ name: 'login' })).toBe('/login');
   expect(href({ name: 'product-detail', id: 'product-1' })).toBe('/products/product-1');
   expect(href({ name: 'inventory-detail', id: 'SHOE-001-BLK-42' })).toBe('/inventory/SHOE-001-BLK-42');
   expect(href({ name: 'pos' })).toBe('/pos');

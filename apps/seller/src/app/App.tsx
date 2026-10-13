@@ -13,12 +13,10 @@ import { ChannelsPage } from '../features/channels/ChannelsPage';
 import { ChannelDetailPage } from '../features/channels/ChannelDetailPage';
 import { AIPage } from '../features/ai/AIPage';
 import { RecommendationDetailPage } from '../features/ai/RecommendationDetailPage';
-import { LoadingState } from '../components/common/ScreenState';
-import { navigate } from './routes';
-import { replaceNavigate } from './routes';
+import { LoadingState, ErrorState } from '../components/common/ScreenState';
+import { navigate, replaceNavigate } from './routes';
 import { useAuth } from '../features/auth/AuthProvider';
 import { LoginPage } from '../features/auth/LoginPage';
-import { ErrorState } from '../components/common/ScreenState';
 
 const SettingsPage = lazy(async () => {
   const module = await import('../features/settings/SettingsPage');

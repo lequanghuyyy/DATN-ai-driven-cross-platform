@@ -12,7 +12,7 @@ for (const line of text.split(/\r?\n/)) {
   if (m) vars[m[1]] = m[2].trim();
 }
 const args = process.argv.slice(2);
-if (!args.length) throw new Error('Usage: node scripts/db.mjs up|status|version|seed|down --confirm-destructive');
+if (!args.length) throw new Error('Usage: node scripts/db.mjs up|status|version|seed|seed-channels|down --confirm-destructive|reset-demo-stock --confirm-destructive');
 const env = { ...process.env, APP_ENV: 'development', DB_HOST: '127.0.0.1', DB_PORT: vars.POSTGRES_PORT || '5432', DB_NAME: vars.POSTGRES_DB || 'datt', DB_USER: vars.POSTGRES_USER || 'datt', DB_PASSWORD: vars.POSTGRES_PASSWORD, DB_SSLMODE: 'disable' };
 const child = spawn('go', ['run', './cmd/dbtool', ...args], { cwd: fileURLToPath(new URL('apps/api/', root)), env, stdio: 'inherit', shell: false });
 child.on('error', () => { console.error('Cannot start Go; install Go and goose or use Compose dbtools.'); process.exit(1); });

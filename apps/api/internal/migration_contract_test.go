@@ -557,7 +557,11 @@ func TestEveryReplayClaimIsAccountedFor(t *testing.T) {
 // parameter. It is pinned by line number rather than by file so that moving the code does
 // not silently turn an excused claim into an unexplained one — the test fails and the reason
 // has to be restated, which is the point.
-const indirectClaimLine = 43
+//
+// Restated when the outbox plumbing moved execute(): the claim is still the same one, still
+// taking `operation` as its parameter, and still the only indirect claim in the tree. What
+// moved is the code above it, which is exactly the case this pin exists to catch.
+const indirectClaimLine = 74
 
 // describe names an expression's kind so the failure above says what to look for rather
 // than just that something is wrong.

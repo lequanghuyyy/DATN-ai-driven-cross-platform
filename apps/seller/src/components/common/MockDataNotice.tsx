@@ -11,6 +11,13 @@ export interface MockDataNoticeProps {
    * the numbers under it came from the Go backend rather than from a checked-in file.
    */
   source?: MockDataSource;
+  /**
+   * Accessible name for the landmark. Two notices on one screen with the same name are a real
+   * accessibility fault — a screen reader announces two identical regions and the reader cannot
+   * tell which panel either is describing — so a screen-level notice may rename itself rather
+   * than compete with the per-panel ones it sits above.
+   */
+  label?: string;
 }
 
 const presentation: Record<MockDataSource, { label: string; className: string }> = {
@@ -23,14 +30,14 @@ const presentation: Record<MockDataSource, { label: string; className: string }>
   mixed: { label: 'Dữ liệu mẫu', className: 'bg-badge-blocked-bg text-badge-blocked-text' },
 };
 
-export function MockDataNotice({ className, detail = 'Chưa kết nối API runtime. Không dùng làm bằng chứng marketplace, AI hoặc nghiệp vụ tồn kho.', source }: MockDataNoticeProps) {
+export function MockDataNotice({ className, detail = 'Chưa kết nối API runtime. Không dùng làm bằng chứng marketplace, AI hoặc nghiệp vụ tồn kho.', label, source }: MockDataNoticeProps) {
   const resolved: MockDataSource = source ?? 'fixture';
   const item = presentation[resolved];
   const detailText = resolved === 'api'
     ? detail ?? 'Các số dưới đây đến từ Go API. Kênh bán, sync state và barcode vẫn là fixture.'
     : detail;
   return (
-    <aside className={cn('mb-5 flex flex-col gap-1 rounded-card px-5 py-4 font-body text-body-sm sm:flex-row sm:items-baseline sm:gap-3', item.className, className)} aria-label="Trạng thái dữ liệu">
+    <aside className={cn('mb-5 flex flex-col gap-1 rounded-card px-5 py-4 font-body text-body-sm sm:flex-row sm:items-baseline sm:gap-3', item.className, className)} aria-label={label ?? 'Trạng thái dữ liệu'}>
       <strong className="shrink-0">{item.label}</strong>
       <span>{detailText}</span>
     </aside>

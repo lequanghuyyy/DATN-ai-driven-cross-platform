@@ -13,6 +13,7 @@ import (
 
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/config"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/auth"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/channels"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/database"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/seed"
 )
@@ -26,11 +27,11 @@ func main() {
 
 func run(args []string) error {
 	if len(args) < 1 {
-		return errors.New("usage: dbtool up|status|version|seed|create-user EMAIL ADMIN|STAFF|reset-demo-stock --confirm-destructive|down --confirm-destructive")
+		return errors.New("usage: dbtool up|status|version|seed|seed-channels|reset-demo-stock --confirm-destructive|down --confirm-destructive")
 	}
 	action := args[0]
 	switch action {
-	case "up", "status", "version", "seed", "create-user", "reset-demo-stock", "down":
+	case "up", "status", "version", "seed", "seed-channels", "create-user", "reset-demo-stock", "down":
 	default:
 		return errors.New("unsupported database action")
 	}
@@ -53,7 +54,7 @@ func run(args []string) error {
 	// The production refusals are checked before anything connects. Opening a pool first
 	// turns "this is disabled here" into "the database was unreachable", which reports a
 	// connection problem where the real answer is a policy one.
-	if cfg.Env == "production" && (action == "seed" || action == "reset-demo-stock") {
+	if cfg.Env == "production" && (action == "seed" || action == "seed-channels" || action == "reset-demo-stock") {
 		return errors.New("demo " + action + " is disabled in production")
 	}
 	if action == "up" || action == "status" || action == "version" {
@@ -103,10 +104,44 @@ func run(args []string) error {
 		fmt.Println("  - sell to a test database, which is what the write smoke scripts do.")
 		return nil
 	}
+	if action == "seed-channels" {
+		report, err := channels.SeedDemo(ctx, pool, cfg.Env)
+		if err != nil {
+			return errors.New("demo channels failed; nothing was reset: " + err.Error())
+		}
+		fmt.Println(report)
+		fmt.Println("  shop-a and shop-b are environment=simulated and will receive pushes.")
+		fmt.Println("  web is environment=sandbox: no adapter holds a credential for it, so the")
+		fmt.Println("  dispatcher refuses the push rather than claiming a delivery it did not make.")
+		return nil
+	}
 	if err = seed.ResetDemoStock(ctx, pool, cfg.Env); err != nil {
 		return err
 	}
 	fmt.Println("Demo stock restored to the seed quantities (dev/test only; real sales are not touched)")
+	return nil
+}
+
+// runGoose shells out to the migration tool. It needs no pool of its own, so it is kept out
+// of the path that opens one.
+func runGoose(ctx context.Context, cfg config.Config, action string) error {
+	bin := os.Getenv("GOOSE_BIN")
+	if bin == "" {
+		bin = "goose"
+	}
+	dir := os.Getenv("MIGRATIONS_DIR")
+	if dir == "" {
+		dir = "db/migrations"
+	}
+	cmd := exec.CommandContext(ctx, bin, "-dir", dir, action)
+	// Password stays out of process arguments and command output.
+
+	cmd.Env = append(os.Environ(), "GOOSE_DRIVER=postgres", "GOOSE_DBSTRING="+cfg.DatabaseURL())
+	output, err := cmd.CombinedOutput()
+	if err != nil {
+		return errors.New("migration command failed; verify goose, database and migration files (credentials suppressed)")
+	}
+	_, _ = os.Stdout.Write(output)
 	return nil
 }
 
@@ -123,26 +158,4 @@ func readPassword(stdin io.Reader, getenv func(string) string) (string, error) {
 		return "", errors.New("password must be 12..1024 characters and supplied via AUTH_PASSWORD or stdin")
 	}
 	return password, nil
-}
-
-// runGoose shells out to the migration tool. It needs no pool of its own, so it is kept out
-// of the path that opens one.
-func runGoose(ctx context.Context, cfg config.Config, action string) error {
-	bin := os.Getenv("GOOSE_BIN")
-	if bin == "" {
-		bin = "goose"
-	}
-	dir := os.Getenv("MIGRATIONS_DIR")
-	if dir == "" {
-		dir = "db/migrations"
-	}
-	cmd := exec.CommandContext(ctx, bin, "-dir", dir, action)
-	// Password stays out of process arguments and command output.
-	cmd.Env = append(os.Environ(), "GOOSE_DRIVER=postgres", "GOOSE_DBSTRING="+cfg.DatabaseURL())
-	output, err := cmd.CombinedOutput()
-	if err != nil {
-		return errors.New("migration command failed; verify goose, database and migration files (credentials suppressed)")
-	}
-	_, _ = os.Stdout.Write(output)
-	return nil
 }

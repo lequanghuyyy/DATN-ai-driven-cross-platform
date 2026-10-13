@@ -14,16 +14,22 @@ import (
 
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/config"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/health"
+	aimod "github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/ai"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/auth"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/channels"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/inventory"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/orders"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/products"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/reports"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/reservations"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/syncing"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/database"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/dbgen"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/outbox"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/transport"
 )
 
-var version = "0.4.0-lifecycle"
+var version = "0.11.0-import"
 
 func main() {
 	probe := flag.Bool("healthcheck", false, "Probe local readiness and exit (for Docker)")
@@ -60,16 +66,80 @@ func run(logger *slog.Logger) error {
 	defer pool.Close()
 	deps := transport.Dependencies{Inventory: inventory.NewRepository(pool)}
 	deps.InventoryList = inventory.NewRepository(pool)
+	// The adjustment ledger reads the same rows as the inventory reader, so it shares that
+	// repository rather than opening a second pool for them.
 	deps.InventoryLedger = inventory.NewRepository(pool)
 	deps.Products = products.NewRepository(pool)
-	reservationService := reservations.NewService(pool)
-	deps.ReservationReads = reservationService
-	deps.Reservations = reservationService
-	deps.Adjust = inventory.NewAdjustService(pool)
-	deps.Orders = orders.NewService(pool)
-	deps.ProductWrites = products.NewService(pool)
+	// Wired OUTSIDE the production gate below, and deliberately so. The reservation audit
+	// surface is a read: it exposes no more than GET /api/v1/inventory already does, and it is
+	// the only way to answer "which hold is stuck" once the write routes are withheld. Gating
+	// it behind the same check would remove the ledger precisely when an operator most needs
+	// to read it.
+	deps.ReservationReads = reservations.NewService(pool)
+	// Channels and the event log are READ surfaces over rows other modules write, so they are
+	// wired outside the production gate. The Sync Center is most useful precisely in a
+	// deployment that cannot write to a marketplace yet: "the core moved and nobody was told"
+	// is the fact that has to be visible, and it is visible without a single outbound call.
 	authService := auth.NewService(pool, cfg.AuthSessionTTL)
 	deps.Auth = authService
+	deps.Channels = channels.NewRepository(pool)
+	deps.Sync = syncing.NewRepository(pool)
+	deps.Reports = reports.NewService(pool)
+	// NewHTTPProviderFromEnv returns nil unless AI_BASE_URL and AI_API_KEY are both set. In
+	// this deployment neither is, so deps.AI is wired with no provider and reports
+	// observed history with ready=false rather than inventing a forecast.
+	deps.AI = aimod.NewService(pool, aimod.NewHTTPProviderFromEnv(""), 30*time.Second)
+	syncHub := syncing.NewHub()
+	deps.SyncHub = syncHub
+	// Write routes remain development/test-only until authentication is implemented.
+	// Order creation and stock adjustments are wider than a single hold — they move
+	// on_hand with no reservation to trace back to — so they share the same gate.
+	if cfg.Env != "production" {
+		// The outbox recorder is installed on every stock writer, not on some of them. A
+		// partial install is worse than none: the Sync Center would show a partial history
+		// with nothing marking which operations were left out, and a reconciliation built on
+		// it would find no drift where there is exactly the drift it was looking for.
+		//
+		// The factory takes the transaction handle rather than being a Recorder value, so the
+		// event is written through the SAME connection as the change. A recorder bound to the
+		// pool could commit an event for a transaction that then rolled back, which is the one
+		// failure a transactional outbox exists to make impossible.
+		recorder := func(q *dbgen.Queries) outbox.Recorder { return outbox.NewSQLRecorder(q) }
+		deps.Reservations = reservations.NewService(pool).WithEvents(recorder)
+		deps.Adjust = inventory.NewAdjustService(pool).WithEvents(recorder)
+		deps.Orders = orders.NewService(pool).WithEvents(recorder)
+		// The catalogue lifecycle writer sits in the same gate. It moves no stock, but
+		// archiving a product removes it from LookupReservableVariant and there is no
+		// authentication here to say who may do that.
+		deps.ProductWrites = products.NewService(pool)
+	}
+	// The sync dispatcher is NOT behind the APP_ENV gate either. It only talks to adapters
+	// inside this database, so it cannot reach a platform this deployment has no credential
+	// for — and a queue that quietly stops running in production is how an integration
+	// silently rots. What it does to a real channel is decided by the adapter, which refuses
+	// anything whose environment is not 'simulated'.
+	dispatchDone := make(chan struct{})
+	if cfg.SyncInterval > 0 {
+		simulator := syncing.NewSimulator(pool)
+		if cfg.Env != "production" {
+			deps.Simulator = simulator
+		}
+		dispatcher := syncing.NewDispatcher(pool, simulator, logger).WithHub(syncHub)
+		dispatcher.Batch = cfg.SyncBatch
+		dispatcher.Interval = cfg.SyncInterval
+		syncCtx, cancelSync := context.WithCancel(context.Background())
+		go func() {
+			defer close(dispatchDone)
+			if err := dispatcher.Run(syncCtx); err != nil && !errors.Is(err, context.Canceled) {
+				logger.Error("sync dispatcher stopped", "error", err.Error())
+			}
+		}()
+		defer func() {
+			cancelSync()
+			<-dispatchDone
+		}()
+	}
+
 	// Passed as a pointer, deliberately. It makes "no modules at all" a single explicit nil
 	// rather than something a caller has to express by omitting a variadic argument.
 	//
@@ -77,7 +147,7 @@ func run(logger *slog.Logger) error {
 	// wired and has no storage answers 503 with a typed code, which is correct. They came
 	// from a replay-ledger CHECK constraint that a deployed database was narrower than its
 	// migration file promised; see db/migrations/00007.
-	// The sweeper runs in EVERY environment. Releasing an
+	// The sweeper runs in EVERY environment, unlike the write routes above. Releasing an
 	// expired hold is not a privileged mutation: it only restores stock that a hold was
 	// never entitled to keep, and leaving it off in production is exactly how the leak
 	// this fixes would survive into the environment that matters. It needs its own context
@@ -117,7 +187,8 @@ func run(logger *slog.Logger) error {
 	// older than the retention window — and inventory_commands is on the write path of every
 	// mutation in this API. A table that grows without bound eventually stops accepting
 	// writes, which would take the whole API down; that is a worse failure than the disk
-	// pressure it prevents. Retention defaults to 30 days, well past any realistic client retry.
+	// pressure it prevents, and it is not something a deployment without auth can afford to
+	// defer. Retention defaults to 30 days, well past any realistic client retry.
 	pruneDone := make(chan struct{})
 	if cfg.PruneInterval > 0 && cfg.ReplayRetention > 0 {
 		pruner := reservations.NewPruner(pool, cfg.ReplayRetention, cfg.PruneBatch)

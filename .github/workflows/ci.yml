@@ -1,15 +1,20 @@
-name: Inventory Concurrency CI
+name: DATT verify CI
 
 on:
   push:
-    branches: [main, work/hoang-2026-09-22-24, work/hoang-2026-09-25, work/hoang-2026-09-26]
+    # Every branch, not a hand-maintained list. The previous list named three branches from
+    # 22-26/09, so a branch created afterwards ran NO CI on push at all: a push looked exactly
+    # like a green one unless someone opened a PR, and this project's own rule is that
+    # nothing may be marked done without a green run on main. A stale allowlist is a silent
+    # way to break that rule.
+    branches: ['**']
   pull_request:
   workflow_dispatch:
 
 permissions:
   contents: read
 concurrency:
-  group: foundation-${{ github.ref }}
+  group: verify-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   verify:
@@ -94,6 +99,23 @@ jobs:
           set -euo pipefail
           cd apps/api
           go test -mod=readonly -race -tags=integration -run '^TestSep26' -count=5 -timeout=3m -v ./internal/transport | tee ../../evidence/concurrency-repeat.txt
+      - name: Drain the outbox and reconcile every channel
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd apps/api
+          go test -mod=readonly -race -tags=integration -count=1 -timeout=5m -v ./internal/modules/channels ./internal/modules/syncing | tee ../../evidence/sync-tests.txt
+      - name: Race several channels for the same scarce stock
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd apps/api
+          # Twenty repeats, because a lock-contention test that passes once proves very little.
+          # The assertion is on the balance read back from the database after every writer has
+          # finished: sold + held must equal what actually left the shelf, and on_hand must
+          # never have gone below zero on the way.
+          go test -mod=readonly -race -tags=integration -count=20 -timeout=15m -v \
+            -run 'Contention|Scarce' ./internal/modules/syncing | tee ../../evidence/oversell-race.txt
       - name: Test and build shared frontend
         shell: bash
         run: |
@@ -136,6 +158,7 @@ jobs:
             printf 'E2E_STAFF_EMAIL=%s\n' "$STAFF_AUTH_EMAIL"
             printf 'E2E_STAFF_PASSWORD=%s\n' "$STAFF_AUTH_PASSWORD"
           } >> "$GITHUB_ENV"
+          docker compose run --rm dbtools seed-channels
           node scripts/smoke-inventory.mjs | tee evidence/inventory-smoke.txt
           SMOKE_BASE_URL=http://127.0.0.1:5173 node scripts/smoke-inventory.mjs | tee evidence/inventory-proxy-smoke.txt
           node scripts/smoke.mjs | tee evidence/compose-smoke.txt
@@ -146,6 +169,14 @@ jobs:
           ALLOW_INVENTORY_WRITES=1 node scripts/smoke-orders.mjs | tee evidence/orders-smoke.txt
           docker compose run --rm dbtools reset-demo-stock --confirm-destructive
           ALLOW_INVENTORY_WRITES=1 SMOKE_BASE_URL=http://127.0.0.1:5173 node scripts/smoke-orders.mjs | tee evidence/orders-proxy-smoke.txt
+          node scripts/smoke-sync.mjs | tee evidence/sync-smoke.txt
+          SMOKE_BASE_URL=http://127.0.0.1:5173 node scripts/smoke-sync.mjs | tee evidence/sync-proxy-smoke.txt
+          node scripts/smoke-analytics.mjs | tee evidence/analytics-smoke.txt
+          SMOKE_BASE_URL=http://127.0.0.1:5173 node scripts/smoke-analytics.mjs | tee evidence/analytics-proxy-smoke.txt
+          node scripts/smoke-variants.mjs | tee evidence/variants-smoke.txt
+          SMOKE_BASE_URL=http://127.0.0.1:5173 node scripts/smoke-variants.mjs | tee evidence/variants-proxy-smoke.txt
+          node scripts/smoke-import.mjs | tee evidence/import-smoke.txt
+          SMOKE_BASE_URL=http://127.0.0.1:5173 node scripts/smoke-import.mjs | tee evidence/import-proxy-smoke.txt
       - name: Test desktop and mobile browser viewport
         shell: bash
         run: |

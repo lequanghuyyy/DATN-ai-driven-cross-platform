@@ -80,7 +80,7 @@ describe('createOrder', () => {
     channel_code: 'pos',
     status: 'placed',
     payment_status: 'unpaid',
-    fulfillment_status: 'unfulfilled',
+    fulfillment_status: 'pending',
     currency: 'VND',
     item_count: 2,
     total_minor: 1980000,

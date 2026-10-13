@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { EmptyState, ErrorState, LoadingState } from '../../components/common/ScreenState';
+import { MockDataNotice } from '../../components/common/MockDataNotice';
 import { getSettingsFixture, type DemoMode } from '../../mocks/mock-api';
 import { useMockData } from '../shared/useMockData';
 import { useSystemSnapshot } from '../shared/useSystemSnapshot';
@@ -20,6 +21,11 @@ export function SettingsPage({ mode }: { mode: DemoMode }) {
   const [density, setDensity] = useState<SettingsDensity>('comfortable');
   const [timeFormat, setTimeFormat] = useState<SettingsTimeFormat>('24-hour');
   const fixture = fixtureState.value;
+  // The System tab is the only panel on this screen backed by the Go API. `mixed` rather
+  // than `api`: the store, warehouse and directory panels are still fixtures, and a green
+  // badge over a screen of sample merchant data would be the one thing a reader could not
+  // fail to misread.
+  const runtime = systemState.snapshot ? 'live' : systemState.loading ? 'loading' : 'unreachable';
 
   let panel;
   if (section === 'system') panel = <SystemInformationPanel {...systemState} onRefresh={() => void systemState.refresh()} />;
@@ -34,7 +40,15 @@ export function SettingsPage({ mode }: { mode: DemoMode }) {
   return (
     <section className="mx-auto flex w-full max-w-[1240px] flex-col gap-7 py-8">
       <SettingsHeader loading={systemState.loading} onRefresh={() => void systemState.refresh()} />
-      <SettingsSourceManifest />
+      <MockDataNotice
+        label="Trạng thái dữ liệu của màn Cài đặt"
+        source={systemState.snapshot ? 'mixed' : 'fixture'}
+        className="mb-0"
+        detail={systemState.snapshot
+          ? 'Tab System đọc từ Go API. Store, warehouse và danh bạ thành viên vẫn là fixture vì API chưa phục vụ cấu hình này.'
+          : 'Go API không trả lời, nên tab System đang trống. Các bảng còn lại là fixture.'}
+      />
+      <SettingsSourceManifest runtime={runtime} />
       <SettingsNavigation value={section} onChange={setSection} />
       <div id={`settings-panel-${section}`} aria-labelledby={`settings-tab-${section}`} role="tabpanel" tabIndex={0}>{panel}</div>
     </section>

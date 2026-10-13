@@ -30,8 +30,10 @@ RETURNING o.id::text, o.reference, o.external_id, o.channel_code, o.status, o.pa
     o.total_minor, o.placed_at, o.updated_at, o.cancelled_reason;
 
 -- name: InsertOrderItem :one
+
 INSERT INTO order_items(order_id, variant_id, reservation_id, sku, name, quantity, unit_price_minor)
-VALUES (sqlc.arg(order_id)::text::uuid, sqlc.arg(variant_id)::text::uuid,
+VALUES (sqlc.arg(order_id)::text::uuid,
+        sqlc.arg(variant_id)::text::uuid,
         sqlc.arg(reservation_id)::text::uuid, sqlc.arg(sku)::text, sqlc.arg(name)::text,
         sqlc.arg(quantity)::integer, sqlc.arg(unit_price_minor)::bigint)
 RETURNING id::text, order_id::text, variant_id::text, reservation_id::text, sku, name,

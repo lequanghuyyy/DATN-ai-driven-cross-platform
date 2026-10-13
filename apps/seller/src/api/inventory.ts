@@ -4,11 +4,13 @@ import { ApiRequestError, parseApiError } from '../core/api-error';
 import { pageOf, type Page } from './list';
 
 export type InventorySnapshot = components['schemas']['InventorySnapshot'];
-export type InventoryAdjustmentLedgerEntry = components['schemas']['InventoryAdjustmentLedgerEntry'];
 // The list rows are inlined in the contract rather than named, so the type is derived from
 // the container. Naming it here would be a copy that can drift from the generated spec
 // without anything failing until a row field changed shape at runtime.
 export type InventoryRow = components['schemas']['InventoryList']['items'][number];
+// Derived from the generated contract rather than hand-written, so a change to a ledger
+// row's shape in openapi.json fails typecheck here instead of at runtime.
+export type InventoryAdjustmentLedgerEntry = components['schemas']['InventoryAdjustmentLedgerEntry'];
 
 async function responseError(response: Response): Promise<never> {
   if (!response.headers.get('content-type')?.includes('application/json')) {
@@ -17,7 +19,7 @@ async function responseError(response: Response): Promise<never> {
 
   const body: unknown = await response.json();
   try {
-    throw new ApiRequestError(parseApiError(body));
+    throw new ApiRequestError(parseApiError(body), response.status);
   } catch (error) {
     if (error instanceof ApiRequestError) throw error;
     throw new Error(`Không kết nối được API (HTTP ${response.status}).`);
@@ -34,31 +36,13 @@ export async function getInventoryBySku(sku: string, signal?: AbortSignal): Prom
 
   if (!response.ok) {
     if (error && typeof error === 'object') {
-      throw new ApiRequestError(parseApiError(error));
+      throw new ApiRequestError(parseApiError(error), response.status);
     }
     return responseError(response);
   }
 
   if (!data) throw new Error('Phản hồi tồn kho không đúng định dạng.');
   return data;
-}
-
-export async function getInventoryAdjustmentLedger(sku: string, signal?: AbortSignal): Promise<InventoryAdjustmentLedgerEntry[]> {
-  const client = createApiClient();
-  const { data, error, response } = await client.GET('/api/v1/inventory/{sku}/ledger', {
-    params: { path: { sku }, query: { limit: 100 } },
-    signal,
-    cache: 'no-store',
-  });
-
-  if (!response.ok) {
-    if (error && typeof error === 'object') {
-      throw new ApiRequestError(parseApiError(error));
-    }
-    return responseError(response);
-  }
-  if (!data) throw new Error('Phản hồi nhật ký tồn kho không đúng định dạng.');
-  return data.items;
 }
 
 export interface InventoryQuery {
@@ -82,7 +66,7 @@ export async function listInventory(query: InventoryQuery = {}, signal?: AbortSi
 
   if (!response.ok) {
     if (error && typeof error === 'object') {
-      throw new ApiRequestError(parseApiError(error));
+      throw new ApiRequestError(parseApiError(error), response.status);
     }
     throw new Error(`Không kết nối được API (HTTP ${response.status}).`);
   }
@@ -102,7 +86,10 @@ export interface AdjustInput {
   reason: string;
 }
 
-/** ADMIN-only. The Go API enforces this permission; hiding the UI is only a convenience. */
+/**
+ * Development-only: the backend does not register this route at APP_ENV=production, so a
+ * production build gets a 404 here. It exists so the demo can move stock without SQL.
+ */
 export async function adjustInventory(input: AdjustInput, idempotencyKey: string, signal?: AbortSignal): Promise<components['schemas']['Adjustment']> {
   const client = createApiClient();
   const { data, error, response } = await client.POST('/api/v1/inventory/adjust', {
@@ -113,10 +100,28 @@ export async function adjustInventory(input: AdjustInput, idempotencyKey: string
 
   if (!response.ok) {
     if (error && typeof error === 'object') {
-      throw new ApiRequestError(parseApiError(error));
+      throw new ApiRequestError(parseApiError(error), response.status);
     }
     throw new Error(`Không kết nối được API (HTTP ${response.status}).`);
   }
   if (!data) throw new Error('Phản hồi điều chỉnh tồn kho không đúng định dạng.');
   return data;
+}
+
+export async function getInventoryAdjustmentLedger(sku: string, signal?: AbortSignal): Promise<InventoryAdjustmentLedgerEntry[]> {
+  const client = createApiClient();
+  const { data, error, response } = await client.GET('/api/v1/inventory/{sku}/ledger', {
+    params: { path: { sku }, query: { limit: 100 } },
+    signal,
+    cache: 'no-store',
+  });
+
+  if (!response.ok) {
+    if (error && typeof error === 'object') {
+      throw new ApiRequestError(parseApiError(error));
+    }
+    return responseError(response);
+  }
+  if (!data) throw new Error('Phản hồi nhật ký tồn kho không đúng định dạng.');
+  return data.items;
 }

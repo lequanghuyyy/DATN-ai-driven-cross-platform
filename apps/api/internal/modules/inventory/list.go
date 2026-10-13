@@ -150,7 +150,11 @@ func (h ListHandler) List(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	list, err := h.Lister.List(ctx, page)
 	switch {
-	case errors.Is(err, ErrAdjustValidation):
+	case errors.Is(err, ErrAdjustValidation), errors.Is(err, cursor.ErrInvalid):
+		// cursor.ErrInvalid is a client error, and is answered as one everywhere a list route
+		// exists. An unreadable cursor used to fall through to the 503 arm here, so the same
+		// bad cursor was a 400 on the reservations list and a 503 on this one — and a 5xx is
+		// what a client retries, so a permanently malformed cursor became a retry loop.
 		fail(400, "VALIDATION_ERROR", "Invalid limit, cursor or query")
 	case errors.Is(err, ErrInconsistent):
 		fail(503, "INVENTORY_INCONSISTENT", "Inventory state needs reconciliation")

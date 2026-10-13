@@ -24,6 +24,16 @@ type Config struct {
 	DBTimeout     time.Duration
 	SweepInterval time.Duration
 	SweepBatch    int32
+	// SyncInterval is how often the outbox dispatcher looks for work, and SyncBatch bounds
+	// one pass. A zero interval disables the dispatcher, which is a one-shot tool's setting
+	// rather than a server's.
+	//
+	// Like the sweeper, the dispatcher is NOT gated on APP_ENV. It only talks to adapters,
+	// and an adapter refuses any channel whose environment is not one it has been built
+	// for — so running it everywhere cannot make this deployment write to a marketplace it
+	// has no credential for.
+	SyncInterval time.Duration
+	SyncBatch    int32
 	// ReplayRetention and PruneInterval control the replay ledger's retention. They default to
 	// ON, unlike every write route: pruning completed idempotency rows deletes no sales
 	// history and no live state, and a table that grows without bound eventually stops taking
@@ -31,9 +41,13 @@ type Config struct {
 	ReplayRetention time.Duration
 	PruneInterval   time.Duration
 	PruneBatch      int32
-	WebOrigins      []string
-	WebViewOrigins  []string
-	AuthSessionTTL  time.Duration
+	// WebOrigins and WebViewOrigins are separate because a WebView origin cannot be trusted
+	// the way a browser origin can: capacitor://localhost and https://localhost are sent by
+	// the native shell, so a cookie scoped to them is a much weaker statement than one scoped
+	// to the browser's origin.
+	WebOrigins     []string
+	WebViewOrigins []string
+	AuthSessionTTL time.Duration
 }
 
 func Load() (Config, error) { return From(os.Getenv) }
@@ -85,6 +99,16 @@ func From(get func(string) string) (Config, error) {
 	}
 	c.SweepBatch = int32(batch)
 
+	c.SyncInterval, err = time.ParseDuration(value("SYNC_INTERVAL", "1s"))
+	if err != nil || c.SyncInterval < 0 || c.SyncInterval > 10*time.Minute {
+		return c, fmt.Errorf("SYNC_INTERVAL must be >=0 and <=10m")
+	}
+	syncBatch, err := strconv.ParseInt(value("SYNC_BATCH", "100"), 10, 32)
+	if err != nil || syncBatch < 1 || syncBatch > 10000 {
+		return c, fmt.Errorf("SYNC_BATCH must be 1..10000")
+	}
+	c.SyncBatch = int32(syncBatch)
+
 	// Retention for the replay ledger, on for the same reason the sweeper is. The floor is
 	// the important number here: a REPLAY_RETENTION of a few hours is a configuration that
 	// looks reasonable and produces silent double-sells for any client whose network is bad
@@ -107,10 +131,6 @@ func From(get func(string) string) (Config, error) {
 		return c, fmt.Errorf("PRUNE_BATCH must be 1..10000")
 	}
 	c.PruneBatch = int32(pruneBatch)
-	c.AuthSessionTTL, err = time.ParseDuration(value("AUTH_SESSION_TTL", "24h"))
-	if err != nil || c.AuthSessionTTL < 5*time.Minute || c.AuthSessionTTL > 30*24*time.Hour {
-		return c, fmt.Errorf("AUTH_SESSION_TTL must be between 5m and 720h")
-	}
 	switch c.DBSSLMode {
 	case "disable", "require", "verify-ca", "verify-full":
 	default:
@@ -121,9 +141,12 @@ func From(get func(string) string) (Config, error) {
 	}
 	webDefault := "http://localhost:5173,http://127.0.0.1:5173"
 	webViewDefault := "capacitor://localhost,https://localhost"
-	if c.Env == "production" && (get("WEB_ORIGINS") == "" || get("WEBVIEW_ORIGINS") == "") {
+	if c.Env == "production" && (value("WEB_ORIGINS", "") == "" || value("WEBVIEW_ORIGINS", "") == "") {
 		return c, fmt.Errorf("production requires explicit WEB_ORIGINS and WEBVIEW_ORIGINS")
 	}
+	// WebView origins are split out rather than merged into the browser list because the
+	// session cookie is scoped differently for each: a capacitor:// origin is the native
+	// shell and gets a bearer token instead.
 	c.WebOrigins, err = parseOrigins(value("WEB_ORIGINS", webDefault), func(u *url.URL) bool {
 		if u.Scheme != "http" && u.Scheme != "https" {
 			return false
@@ -137,33 +160,40 @@ func From(get func(string) string) (Config, error) {
 	if err != nil {
 		return c, fmt.Errorf("WEB_ORIGINS must contain exact browser origins; production requires non-local HTTPS")
 	}
+	// The WebView list is an allowlist of two literal origins, not "any https origin". A
+	// native WebView can be pointed at an attacker page that merely claims to be a web
+	// origin, so anything beyond the shell's own origins is refused here rather than
+	// filtered later in a middleware.
 	c.WebViewOrigins, err = parseOrigins(value("WEBVIEW_ORIGINS", webViewDefault), func(u *url.URL) bool {
 		return u.String() == "capacitor://localhost" || u.String() == "https://localhost"
 	})
 	if err != nil {
 		return c, fmt.Errorf("WEBVIEW_ORIGINS may contain only capacitor://localhost or https://localhost")
 	}
+	c.AuthSessionTTL, err = time.ParseDuration(value("AUTH_SESSION_TTL", "24h"))
+	if err != nil || c.AuthSessionTTL < 5*time.Minute || c.AuthSessionTTL > 30*24*time.Hour {
+		return c, fmt.Errorf("AUTH_SESSION_TTL must be between 5m and 720h")
+	}
 	return c, nil
 }
 
-func parseOrigins(raw string, allowed func(*url.URL) bool) ([]string, error) {
-	if strings.TrimSpace(raw) == "" {
-		return nil, fmt.Errorf("origins are required")
-	}
-	seen := map[string]bool{}
-	var origins []string
-	for _, value := range strings.Split(raw, ",") {
-		origin := strings.TrimSpace(value)
+// parseOrigins accepts exact origins only. A wildcard, a path or a credential in an origin
+// silently widens who may hold a session cookie, so each is a parse error rather than a value
+// the caller is trusted to notice later.
+func parseOrigins(raw string, ok func(*url.URL) bool) ([]string, error) {
+	out := make([]string, 0)
+	for _, origin := range strings.Split(raw, ",") {
+		origin = strings.TrimSpace(origin)
+		if origin == "" {
+			continue
+		}
 		u, err := url.Parse(origin)
-		if err != nil || origin == "" || origin == "null" || origin == "*" || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || u.Path != "" || !allowed(u) {
-			return nil, fmt.Errorf("invalid origin")
+		if err != nil || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || u.Path != "" || !ok(u) {
+			return nil, fmt.Errorf("origins must be exact (no wildcard, path, credentials or query): %q", origin)
 		}
-		if !seen[origin] {
-			seen[origin] = true
-			origins = append(origins, origin)
-		}
+		out = append(out, origin)
 	}
-	return origins, nil
+	return out, nil
 }
 
 // DatabaseURL escapes reserved password characters. Never write this URL to logs.

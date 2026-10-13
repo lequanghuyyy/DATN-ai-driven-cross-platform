@@ -15,7 +15,7 @@ async function signIn(page: Page, role: 'ADMIN' | 'STAFF' = 'ADMIN', path = '/in
   await page.goto(path);
   await expect(page.getByRole('heading', { name: 'Đăng nhập workspace' })).toBeVisible();
   await page.getByLabel('Email').fill(account.email);
-  await page.getByLabel('Mật khẩu').fill(account.password);
+  await page.getByLabel('Mật khẩu', { exact: true }).fill(account.password);
   await page.getByRole('button', { name: 'Đăng nhập' }).click();
   await expect(page.getByRole('button', { name: 'Đăng xuất' })).toBeVisible();
   await expect(page).toHaveURL(new RegExp(path.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '$'));
@@ -34,13 +34,13 @@ test('web login UI: anonymous guard, generic failure, deep link, refresh, new ta
   await expect(page).toHaveURL(/\/login\?next=%2Forders$/);
   await expect(page.getByRole('heading', { name: 'Đăng nhập workspace' })).toBeVisible();
   await page.getByLabel('Email').fill(account.email);
-  await page.getByLabel('Mật khẩu').fill('wrong-password');
+  await page.getByLabel('Mật khẩu', { exact: true }).fill('wrong-password');
   await page.getByRole('button', { name: 'Đăng nhập' }).click();
   await expect(page.getByRole('alert')).toContainText('Thông tin đăng nhập không hợp lệ');
   await expect(page.getByRole('alert')).not.toContainText(account.email);
   await expect(page.getByRole('heading', { name: 'Đăng nhập workspace' })).toBeVisible();
 
-  await page.getByLabel('Mật khẩu').fill(account.password);
+  await page.getByLabel('Mật khẩu', { exact: true }).fill(account.password);
   await page.getByRole('button', { name: 'Đăng nhập' }).click();
   await expect(page).toHaveURL(/\/orders$/);
   await expect(page.getByRole('button', { name: 'Đăng xuất' })).toBeVisible();
@@ -75,7 +75,7 @@ test('web login UI: anonymous guard, generic failure, deep link, refresh, new ta
   expect(reused.status()).toBe(401);
 
   await page.getByLabel('Email').fill(account.email);
-  await page.getByLabel('Mật khẩu').fill(account.password);
+  await page.getByLabel('Mật khẩu', { exact: true }).fill(account.password);
   await page.getByRole('button', { name: 'Đăng nhập' }).click();
   await expect(page.getByRole('button', { name: 'Đăng xuất' })).toBeVisible();
   await expect(page).toHaveURL(/\/inventory$/);
@@ -112,7 +112,7 @@ test('ADMIN vs STAFF: UI permissions and direct server-side 403, plus CSRF rejec
   await expect(page.getByRole('heading', { name: 'Đăng nhập workspace' })).toBeVisible();
   const admin = identity();
   await page.getByLabel('Email').fill(admin.email);
-  await page.getByLabel('Mật khẩu').fill(admin.password);
+  await page.getByLabel('Mật khẩu', { exact: true }).fill(admin.password);
   await page.getByRole('button', { name: 'Đăng nhập' }).click();
   await expect(page.getByRole('button', { name: 'Điều chỉnh tồn' })).toBeVisible();
 

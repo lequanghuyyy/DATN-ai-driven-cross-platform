@@ -13,11 +13,15 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/health"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/ai"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/auth"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/channels"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/inventory"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/orders"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/products"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/reports"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/reservations"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/syncing"
 )
 
 //go:embed openapi.json
@@ -72,6 +76,15 @@ type Dependencies struct {
 	ProductWrites products.Writer
 	Orders        orders.Commands
 	Auth          auth.Manager
+	// Channels, Sync, AI and Reports are the analytics side of the shop. Each keeps the same
+	// separation the core uses: a read dependency that is always wired, and write-shaped
+	// surfaces (the simulator's fault switch) behind their own optional field.
+	Channels  channels.Reader
+	Sync      syncing.Reader
+	SyncHub   *syncing.Hub
+	Simulator *syncing.Simulator
+	AI        *ai.Service
+	Reports   *reports.Service
 }
 
 type RouterConfig struct {
@@ -152,7 +165,51 @@ func NewWithConfig(h health.Handler, cfg RouterConfig, logger *slog.Logger, depe
 		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/products/{productId}", handler.Read)
 		if deps.ProductWrites != nil {
 			r.With(security.Authenticate, adminOnly, security.CSRF).Patch("/api/v1/products/{productId}", handler.Update)
+			// Renaming a SKU is the field a human reads aloud at the till, so it sits under the
+			// admin guard with the same CSRF requirement as the status change.
+			r.With(security.Authenticate, adminOnly, security.CSRF).Patch("/api/v1/products/{productId}/variants/{variantId}", handler.UpdateVariant)
+			// The body IS the CSV file. Import creates catalogue rows, so it is admin-only for
+			// the same reason every other catalogue write is.
+			r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/products/import", handler.Import)
 		}
+	}
+	if deps.Channels != nil {
+		handler := channels.Handler{Reader: deps.Channels, Timeout: h.Timeout}
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/channels", handler.List)
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/channels/{channelId}", handler.Read)
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/channels/{channelId}/mappings", handler.Mappings)
+	}
+	if deps.Sync != nil {
+		handler := syncing.Handler{Reader: deps.Sync, Hub: deps.SyncHub, Timeout: h.Timeout}
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/sync-events", handler.List)
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/sync-events/{eventId}", handler.Read)
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/sync-jobs", handler.Jobs)
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/sync/metrics", handler.Metrics)
+		// A stream is a long-lived connection, so it carries the same role check the one-shot
+		// reads do. Registered only when a hub is attached: a stream with nothing to publish to
+		// stays silent forever, which looks identical to a broken one.
+		if deps.SyncHub != nil {
+			r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/sync/stream", handler.Stream)
+		}
+		// Under its OWN gate, and the caller sets it only outside production. A fault-injection
+		// route reachable from a real deployment could be used to make every channel look
+		// broken, which is a denial of service dressed as a testing convenience.
+		if deps.Simulator != nil {
+			fault := syncing.FaultHandler{Simulator: deps.Simulator, Timeout: h.Timeout}
+			r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/channels/simulator/fault", fault.Fault)
+			r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/channels/simulator/report", fault.Report)
+		}
+	}
+	if deps.Reports != nil {
+		handler := reports.Handler{Service: deps.Reports, Timeout: h.Timeout}
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/reports/summary", handler.Summary)
+	}
+	if deps.AI != nil {
+		handler := ai.Handler{Service: deps.AI, Timeout: h.Timeout}
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/ai/recommendations", handler.Recommend)
+		// Readable separately because it has to answer when the forecast cannot: the screen
+		// needs the "no provider configured" state precisely in the case with no forecast.
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/ai/features", handler.Features)
 	}
 	if deps.Orders != nil {
 		handler := orders.Handler{Service: deps.Orders, Timeout: h.Timeout}
@@ -167,7 +224,31 @@ func NewWithConfig(h health.Handler, cfg RouterConfig, logger *slog.Logger, depe
 		// inventory_ready stays false and stage stays "foundation": sync/oversell are not
 		// implemented, and router_test.go asserts this exact shape. The new flags below
 		// report what is genuinely wired rather than claiming a milestone.
-		respond(w, 200, map[string]any{"service": "datt-api", "version": h.Version, "stage": "foundation", "inventory_ready": false, "inventory_read_available": deps.Inventory != nil, "inventory_write_available": deps.Reservations != nil, "reservation_audit_available": deps.ReservationReads != nil, "marketplace_connected": false, "ai_ready": false, "catalog_available": deps.Products != nil, "catalog_write_available": deps.ProductWrites != nil, "orders_available": deps.Orders != nil, "adjustment_available": deps.Adjust != nil, "authentication_available": deps.Auth != nil})
+		respond(w, 200, map[string]any{
+			"service": "datt-api", "version": h.Version, "stage": "foundation",
+			"inventory_ready": false, "inventory_read_available": deps.Inventory != nil,
+			"inventory_write_available":   deps.Reservations != nil,
+			"reservation_audit_available": deps.ReservationReads != nil,
+			"marketplace_connected":       false,
+			// ai_ready is the one flag that must never be true just because a route exists: it
+			// means a provider answered and a forecast exists. ai_available only says the
+			// endpoint is wired, so the UI can show "no provider configured" instead of a
+			// screen that failed to load.
+			"ai_ready": deps.AI != nil && deps.AI.Ready(), "ai_available": deps.AI != nil,
+			"catalog_available": deps.Products != nil, "catalog_write_available": deps.ProductWrites != nil,
+			"orders_available": deps.Orders != nil, "adjustment_available": deps.Adjust != nil,
+			"authentication_available": deps.Auth != nil,
+			"reports_available":        deps.Reports != nil,
+			"channels_available":       deps.Channels != nil,
+			// outbox_available means the transactional outbox is wired, NOT that anything was
+			// delivered. Delivery is sync_delivery_available, and it stays false while no
+			// adapter holds a credential for a real marketplace.
+			"outbox_available":        deps.Reservations != nil || deps.Orders != nil || deps.Adjust != nil,
+			"sync_events_available":   deps.Sync != nil,
+			"sync_stream_available":   deps.SyncHub != nil,
+			"sync_delivery_available": deps.SyncHub != nil,
+			"simulator_available":     deps.Simulator != nil,
+		})
 	})
 	r.Get("/api/v1/openapi.json", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")

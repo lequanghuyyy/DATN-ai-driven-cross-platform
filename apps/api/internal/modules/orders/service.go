@@ -17,11 +17,28 @@ import (
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/reservations"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/cursor"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/dbgen"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/outbox"
 )
 
-type Service struct{ pool *pgxpool.Pool }
+type Service struct {
+	pool *pgxpool.Pool
+	// events builds the outbox for a transaction handle; nil means no outbox. See the same
+	// field on reservations.Service — it is a factory over the transaction rather than a
+	// recorder over the pool for the same reason.
+	events func(*dbgen.Queries) outbox.Recorder
+}
 
 func NewService(pool *pgxpool.Pool) *Service { return &Service{pool: pool} }
+
+// WithEvents returns a copy of the service that records every stock change it makes.
+func (s *Service) WithEvents(factory func(*dbgen.Queries) outbox.Recorder) *Service {
+	if s == nil {
+		return nil
+	}
+	copied := *s
+	copied.events = factory
+	return &copied
+}
 
 // Create sells every line of a cart inside ONE transaction.
 //
@@ -180,7 +197,15 @@ func (s *Service) sell(ctx context.Context, tx pgx.Tx, q *dbgen.Queries, input C
 	}
 	orderID := created.ID
 
-	engine := reservations.NewTxEngine(q)
+	// The outbox is built from `q`, the transaction handle. An event written through the pool
+	// instead could commit when this transaction rolls back, which would leave the Sync Center
+	// reporting a sale of stock that was never sold.
+	var recorder outbox.Recorder = outbox.NewSQLRecorder(q)
+	if s.events != nil {
+		recorder = s.events(q)
+	}
+	engine := reservations.NewTxEngineRecording(q, recorder)
+	engine.Source = outbox.SourcePOS
 	variantIDs := make([]string, 0, len(resolved))
 	for _, l := range resolved {
 		variantIDs = append(variantIDs, l.variantID)
@@ -214,6 +239,10 @@ func (s *Service) sell(ctx context.Context, tx pgx.Tx, q *dbgen.Queries, input C
 		if _, err := engine.Sell(ctx, hold.ID); err != nil {
 			return Order{}, err
 		}
+		// index is the position in the MERGED cart, which is what Normalize built with
+		// first-appearance order. The line number is persisted rather than inferred on
+		// read because order_items.id is a random uuid: a read that ordered by it would
+		// shuffle the lines of an order the write had just returned in cart order.
 		item, err := q.InsertOrderItem(ctx, dbgen.InsertOrderItemParams{
 			OrderID: orderID, VariantID: l.variantID, ReservationID: hold.ID,
 			SKU: l.sku, Name: l.name, Quantity: int32(l.quantity), UnitPriceMinor: l.price,

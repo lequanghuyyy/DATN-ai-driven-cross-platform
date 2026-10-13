@@ -44,9 +44,21 @@ for (const doc of [live, proposed, sellerProposed]) {
           'POST /api/v1/inventory/expire', 'POST /api/v1/inventory/adjust',
           'POST /api/v1/orders', 'PATCH /api/v1/orders/{orderId}',
           'PATCH /api/v1/products/{productId}',
+          // Catalogue writes that ARE deployed. Both sit behind the ADMIN guard in production
+          // and neither is development-only, so they belong in this list and must keep
+          // failing the assertion below if anyone adds the flag.
+          'PATCH /api/v1/products/{productId}/variants/{variantId}', 'POST /api/v1/products/import',
         ]);
-        assert.ok(method === 'get' || deployedWrites.has(`${method.toUpperCase()} ${path}`), 'undeployed operation leaked into runtime contract');
-        assert.equal(operation['x-development-only'], undefined, `${method.toUpperCase()} ${path} still claims to be development-only after server RBAC`);
+        // The simulator control surface is the one exception that REMAINS development-only:
+        // cmd/server attaches the simulator outside production only, so a route that can make
+        // a deployment's delivery behaviour look worse than it is never reachable from one.
+        const developmentOnlyWrites = new Set([
+          'POST /api/v1/channels/simulator/fault', 'POST /api/v1/channels/simulator/report',
+        ]);
+        const key = `${method.toUpperCase()} ${path}`;
+        assert.ok(method === 'get' || deployedWrites.has(key) || developmentOnlyWrites.has(key), 'undeployed operation leaked into runtime contract');
+        assert.equal(operation['x-development-only'], developmentOnlyWrites.has(key) ? true : undefined,
+          `${key} declares the wrong x-development-only: a runtime write must not claim to be development-only after server RBAC, and a development-only route must say so`);
       }
     }
   }
@@ -66,6 +78,9 @@ for (const path of [
   '/api/v1/products', '/api/v1/products/{productId}',
   '/api/v1/reservations', '/api/v1/reservations/{reservationId}',
   '/api/v1/orders', '/api/v1/orders/{orderId}',
+  '/api/v1/channels', '/api/v1/channels/{channelId}', '/api/v1/channels/{channelId}/mappings',
+  '/api/v1/sync-events', '/api/v1/sync-events/{eventId}', '/api/v1/sync-jobs', '/api/v1/sync/metrics',
+  '/api/v1/reports/summary', '/api/v1/products/{productId}/variants/{variantId}', '/api/v1/products/import',
 ]) assert.ok(live.paths[path], `${path} is missing from the runtime contract`);
 assert.ok(live.paths['/api/v1/inventory'].get);
 assert.ok(live.paths['/api/v1/products'].get);
@@ -79,10 +94,23 @@ assert.ok(live.paths['/api/v1/orders'].get);
 assert.ok(live.paths['/api/v1/orders/{orderId}'].get);
 assert.ok(live.paths['/api/v1/orders/{orderId}'].patch);
 assert.equal(live.paths['/api/v1/orders/{orderId}'].patch.operationId, 'transitionOrder');
-// Channels and AI are still out of scope, so they must stay out of the runtime contract.
-// They are asserted absent individually on purpose: dropping them from this list would be
-// indistinguishable from deploying them.
-for (const path of ['/api/v1/channels', '/api/v1/ai/recommendations']) assert.equal(live.paths[path], undefined);
+// Neither AI nor channels is on this list any more, and the reason is the same for both: what
+// each serves is real, and what it cannot serve is withheld at RUNTIME rather than by leaving
+// the route out.
+//
+// AI returns the core's own record of observed demand for every active variant. A forecast is
+// present only when a provider is configured and answered; with none attached the same route
+// returns ready=false and an empty forecasts array. The history is fact and the prediction is
+// withheld, so there is no route to remove — and a route that existed and said so is more
+// honest than a 404 a client would have to guess about.
+//
+// Channels is the shop's topology and the reconciliation ledger over rows the core itself
+// writes. It contains NO marketplace credential and makes NO outbound call: the only adapter
+// that runs refuses any channel whose environment is not 'simulated'.
+//
+// Both facts about deployment live in /api/v1/system instead — ai_ready, ai_available,
+// channels_available, marketplace_connected — and the runtime contract test asserts the router
+// and this document agree route for route.
 assert.ok(sellerProposed.paths['/api/v1/products'].get);
 assert.ok(sellerProposed.paths['/api/v1/inventory'].get);
 assert.ok(sellerProposed.components.schemas.Error.properties.error.properties.details);
@@ -121,9 +149,11 @@ for (const [path, operations] of Object.entries(live.paths)) {
   }
 }
 // The promoted list is a lower bound on what the runtime serves, and the count is what stops
-// it from quietly shrinking. 8 became 9 when the catalogue lifecycle writer shipped: it is
-// the only way to take a product off the shelf without editing the database by hand.
-assert.equal(promoted.length, 9, `expected 9 promoted operations, found ${promoted.length}: ${promoted.join(', ')}`);
+// it from quietly shrinking. 8 became 9 when the catalogue lifecycle writer shipped — it is
+// the only way to take a product off the shelf without editing the database by hand — and 9
+// became 19 when the shop topology, the reconciliation ledger, the reporting summary and the
+// AI observation endpoints were promoted out of the proposal.
+assert.equal(promoted.length, 19, `expected 19 promoted operations, found ${promoted.length}: ${promoted.join(', ')}`);
 // Money is integer minor units everywhere it crosses the contract, and the `_minor` suffix
 // is what makes that checkable rather than a matter of taste: a price typed as `number` or
 // `string` would let a generated client round a total in a float, which is the failure mode

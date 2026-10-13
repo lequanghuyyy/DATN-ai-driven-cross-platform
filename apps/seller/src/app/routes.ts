@@ -52,6 +52,9 @@ export function navigate(to: string): void {
   window.dispatchEvent(new PopStateEvent('popstate'));
 }
 
+// replaceNavigate exists for the login hand-off specifically: sending someone to /login by
+// push would leave the page they were on in the back stack, and the browser Back button
+// would then bounce them straight back to a screen they have no session for.
 export function replaceNavigate(to: string): void {
   window.history.replaceState({}, '', to);
   window.dispatchEvent(new PopStateEvent('popstate'));

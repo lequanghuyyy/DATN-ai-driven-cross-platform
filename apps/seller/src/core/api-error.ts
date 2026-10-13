@@ -19,13 +19,31 @@ export class ApiRequestError extends Error {
   readonly code: string;
   readonly details?: Record<string, unknown>;
   readonly requestId: string;
+  /**
+   * The HTTP status the server answered with.
+   *
+   * It is the difference between "the server is down" and "the server answered, and the
+   * answer is that this record does not exist". A screen that falls back to prototype data
+   * must treat those two differently: a fallback after a 404 would put a DIFFERENT order on
+   * screen under the id that was asked for, and nothing on that screen would say so.
+   *
+   * Zero when the error was constructed without a response — a hand-built one in a test, for
+   * instance — and callers must treat zero as "unknown", never as success.
+   */
+  readonly status: number;
 
-  constructor(error: ApiError) {
+  constructor(error: ApiError, status = 0) {
     super(error.message);
     this.name = 'ApiRequestError';
     this.code = error.code;
     this.details = error.details;
     this.requestId = error.request_id;
+    this.status = status;
+  }
+
+  /** True when the server answered and the answer was that the request cannot be served as asked. */
+  get isClientError(): boolean {
+    return this.status >= 400 && this.status < 500;
   }
 }
 
