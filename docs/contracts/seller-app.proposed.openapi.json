@@ -1,32 +1,2733 @@
 {
   "openapi": "3.0.3",
-  "info": {"title": "PROPOSED Seller App read contract - PARTIALLY DEPLOYED", "version": "0.2.0-draft", "description": "Contract for the Seller App skeleton. The eight catalogue, inventory, reservation and order operations marked deployed-by-runtime ARE in the runtime spec at apps/api/internal/transport/openapi.json; that spec is authoritative for shape. Every operation still marked proposed-not-deployed has no handler - do not build a client call for it. Channels, Sync Center and AI remain proposals."},
+  "info": {
+    "title": "PROPOSED Seller App read contract - PARTIALLY DEPLOYED",
+    "version": "0.2.0-draft",
+    "description": "Contract for the Seller App skeleton. The eight catalogue, inventory, reservation and order operations marked deployed-by-runtime ARE in the runtime spec at apps/api/internal/transport/openapi.json; that spec is authoritative for shape. Every operation still marked proposed-not-deployed has no handler - do not build a client call for it. Channels, Sync Center and AI remain proposals."
+  },
   "x-status": "proposed-partially-deployed",
   "paths": {
-    "/api/v1/products": {"get": {"operationId": "listProducts", "x-status": "deployed-by-runtime", "parameters": [{"$ref": "#/components/parameters/Query"}, {"$ref": "#/components/parameters/Cursor"}, {"$ref": "#/components/parameters/Limit"}], "responses": {"200": {"description": "Product page", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ProductList"}, "example": {"products": [{"id": "10000000-0000-4000-8000-000000000001", "name": "Running Shoe 001", "status": "active", "category": "FOOTWEAR", "currency": "VND", "variant_count": 4, "on_hand": 25, "reserved": 0, "safety_buffer": 0, "available_to_sell": 25}], "next_cursor": null}}}}, "400": {"$ref": "#/components/responses/ValidationError"}, "503": {"$ref": "#/components/responses/ProductsUnavailable"}}}},
-    "/api/v1/products/{productId}": {"get": {"operationId": "getProduct", "x-status": "deployed-by-runtime", "parameters": [{"$ref": "#/components/parameters/ProductId"}], "responses": {"200": {"description": "Product detail", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ProductDetail"}}}}, "404": {"$ref": "#/components/responses/ProductNotFound"}, "503": {"$ref": "#/components/responses/ProductsUnavailable"}}},
-      "patch": {"operationId": "transitionProduct", "x-status": "deployed-by-runtime", "x-development-only": true,
-"summary": "Move a product along its lifecycle",
-"description": "The only writer of products.status, and of products.is_active with it: is_active is derived from status in the SAME UPDATE, because two columns that must agree and are written by two writers agree only until someone forgets. LookupReservableVariant requires v.is_active AND p.is_active, so drift there is a product the till will sell while the catalogue shows it gone. Until this route existed, nothing could take a product off the shelf without editing the database by hand. Legal moves: draft to active; active to archived or out_of_stock; out_of_stock back to active. archived is terminal and nothing moves back into draft. Marking a product out_of_stock is refused while any variant still has sellable stock, which is a 409 STOCK_STILL_SELLABLE rather than a lifecycle conflict.",
-"parameters": [{"$ref": "#/components/parameters/ProductId"}, {"name": "Idempotency-Key", "in": "header", "required": true, "schema": {"type": "string", "maxLength": 128, "pattern": "^[A-Za-z0-9._:-]{1,128}$"}, "description": "Client-chosen key. The same key with the same body replays the first answer; the same key against a different product or status is a 409 IDEMPOTENCY_CONFLICT. Required even though a status change moves no stock, because a retry after a lost acknowledgement would otherwise be told its archive failed about a product that is already archived."}],
-"requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["status"], "properties": {"status": {"type": "string", "enum": ["active", "draft", "archived", "out_of_stock"], "description": "The status to move to. draft is where a product starts, not a state it can move to. Anything the lifecycle does not draw is a 409 STATE_CONFLICT."}}}}}},
-"responses": {"200": {"description": "Product after the transition", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ProductDetail"}}}}, "400": {"$ref": "#/components/responses/ValidationError"}, "404": {"$ref": "#/components/responses/ProductNotFound"}, "409": {"description": "STATE_CONFLICT, STOCK_STILL_SELLABLE or IDEMPOTENCY_CONFLICT", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}, "example": {"error": {"code": "STOCK_STILL_SELLABLE", "message": "This product still has sellable stock; sell it down before marking it out of stock", "details": {}, "request_id": "req-example-007"}}}}}, "413": {"description": "PAYLOAD_TOO_LARGE", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}, "415": {"description": "UNSUPPORTED_MEDIA_TYPE", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}, "503": {"$ref": "#/components/responses/ProductsUnavailable"}}}},
-    "/api/v1/inventory": {"get": {"operationId": "listInventory", "x-status": "deployed-by-runtime", "parameters": [{"$ref": "#/components/parameters/Query"}, {"$ref": "#/components/parameters/Cursor"}, {"$ref": "#/components/parameters/Limit"}], "responses": {"200": {"description": "Inventory snapshots", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/InventoryList"}}}}, "400": {"$ref": "#/components/responses/ValidationError"}, "503": {"$ref": "#/components/responses/InventoryUnavailable"}}}},
-    "/api/v1/reservations": {"get": {"operationId": "listReservations", "x-status": "deployed-by-runtime", "summary": "Page through the hold ledger, newest first", "description": "The audit surface for reservations. Without it the only evidence a hold exists is the aggregate `reserved` figure on /api/v1/inventory, so a sweeper that stopped releasing holds is indistinguishable from a shop with no abandoned baskets.", "parameters": [{"$ref": "#/components/parameters/Limit"}, {"$ref": "#/components/parameters/Cursor"}, {"name": "status", "in": "query", "description": "Repeatable AND comma-separated. An unknown value is a 400 rather than a filter that silently matches nothing: a typo'd status returning an empty page reads as 'no holds are stuck', which is the opposite of the truth.", "style": "form", "explode": true, "schema": {"type": "array", "maxItems": 5, "items": {"type": "string", "enum": ["ACTIVE", "CONFIRMED", "RELEASED", "EXPIRED", "CANCELLED"]}}}, {"name": "variant_id", "in": "query", "schema": {"type": "string", "format": "uuid"}}, {"name": "order_id", "in": "query", "schema": {"type": "string", "format": "uuid"}}], "responses": {"200": {"description": "One page of holds", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ReservationList"}}}}, "400": {"$ref": "#/components/responses/ValidationError"}, "503": {"$ref": "#/components/responses/InventoryUnavailable"}}}},
-    "/api/v1/reservations/{reservationId}": {"get": {"operationId": "getReservation", "x-status": "deployed-by-runtime", "summary": "Read one hold", "description": "Outside the idempotency machinery the write routes use: there is no retry hazard in reading a row, and a claim row per audit read would grow the replay ledger without bound.", "parameters": [{"$ref": "#/components/parameters/ReservationId"}], "responses": {"200": {"description": "One hold", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ReservationView"}}}}, "400": {"$ref": "#/components/responses/ValidationError"}, "404": {"$ref": "#/components/responses/ReservationNotFound"}, "503": {"$ref": "#/components/responses/InventoryUnavailable"}}}},
-    "/api/v1/orders": {"get": {"operationId": "listOrders", "x-status": "deployed-by-runtime", "parameters": [{"name": "status", "in": "query", "schema": {"type": "string", "enum": ["placed", "confirmed", "packed", "shipped", "delivered", "cancelled"]}}, {"name": "channel", "in": "query", "schema": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,31}$"}, "description": "Named `channel`, not `channel_id`: it is a code such as `pos`, not a UUID."}, {"$ref": "#/components/parameters/Cursor"}, {"$ref": "#/components/parameters/Limit"}], "responses": {"200": {"description": "Order page", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/OrderList"}}}}, "400": {"$ref": "#/components/responses/ValidationError"}, "503": {"$ref": "#/components/responses/OrdersUnavailable"}}}},
-    "/api/v1/orders/{orderId}": {"get": {"operationId": "getOrder", "x-status": "deployed-by-runtime", "parameters": [{"$ref": "#/components/parameters/OrderId"}], "responses": {"200": {"description": "Order detail", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Order"}}}}, "404": {"$ref": "#/components/responses/OrderNotFound"}, "503": {"$ref": "#/components/responses/OrdersUnavailable"}}},
-      "patch": {"operationId": "transitionOrder", "x-status": "deployed-by-runtime", "x-development-only": true, "parameters": [{"$ref": "#/components/parameters/OrderId"}, {"name": "Idempotency-Key", "in": "header", "required": true, "schema": {"type": "string", "maxLength": 128, "pattern": "^[A-Za-z0-9._:-]{1,128}$"}, "description": "Client-chosen key. The same key with the same body replays the first answer WITHOUT restocking a second time; the same key with a different body is a 409 IDEMPOTENCY_CONFLICT. Required because cancelling puts physical stock back on the shelf."}], "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["status"], "properties": {"status": {"type": "string", "enum": ["confirmed", "packed", "shipped", "delivered", "cancelled"], "description": "The status to move to. An order is created at `placed`, which is not a target. Legal moves: placed to confirmed or cancelled; confirmed to packed or cancelled; packed to shipped or cancelled; shipped to delivered. delivered and cancelled are terminal. Steps cannot be skipped."}, "reason": {"type": "string", "maxLength": 500, "description": "Required when status is cancelled, ignored for a fulfilment step. A cancellation is the one transition that returns physical stock, so it is the one a person has to be able to explain afterwards."}}}}}}, "responses": {"200": {"description": "Order after the transition", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Order"}}}}, "400": {"$ref": "#/components/responses/ValidationError"}, "404": {"$ref": "#/components/responses/OrderNotFound"}, "409": {"description": "STATE_CONFLICT or IDEMPOTENCY_CONFLICT", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}, "example": {"error": {"code": "STATE_CONFLICT", "message": "Order cannot move from shipped to cancelled", "details": {}, "request_id": "req-example-002"}}}}}, "503": {"$ref": "#/components/responses/OrdersUnavailable"}}}},
-    "/api/v1/channels": {"get": {"operationId": "listChannels", "x-status": "proposed-not-deployed", "responses": {"200": {"description": "Channels", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ChannelList"}}}}, "500": {"$ref": "#/components/responses/InternalError"}}}},
-    "/api/v1/channels/{channelId}": {"get": {"operationId": "getChannel", "x-status": "proposed-not-deployed", "parameters": [{"$ref": "#/components/parameters/ChannelId"}], "responses": {"200": {"description": "Channel detail", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Channel"}}}}, "404": {"$ref": "#/components/responses/ChannelNotFound"}, "500": {"$ref": "#/components/responses/InternalError"}}}},
-    "/api/v1/channels/{channelId}/mappings": {"get": {"operationId": "listChannelMappings", "x-status": "proposed-not-deployed", "parameters": [{"$ref": "#/components/parameters/ChannelId"}, {"$ref": "#/components/parameters/Cursor"}], "responses": {"200": {"description": "Channel SKU mappings", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ChannelMappingList"}}}}, "500": {"$ref": "#/components/responses/InternalError"}}}},
-    "/api/v1/sync-jobs": {"get": {"operationId": "listSyncJobs", "x-status": "proposed-not-deployed", "parameters": [{"name": "channel_id", "in": "query", "schema": {"type": "string"}}, {"$ref": "#/components/parameters/Cursor"}], "responses": {"200": {"description": "Sync job summaries", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/SyncJobList"}}}}, "500": {"$ref": "#/components/responses/InternalError"}}}},
-    "/api/v1/ai/recommendations": {"get": {"operationId": "listRecommendations", "x-status": "proposed-not-deployed", "parameters": [{"name": "status", "in": "query", "schema": {"type": "string"}}, {"$ref": "#/components/parameters/Cursor"}], "responses": {"200": {"description": "AI recommendation page", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/RecommendationList"}}}}, "500": {"$ref": "#/components/responses/InternalError"}}}},
-    "/api/v1/ai/recommendations/{recommendationId}": {"get": {"operationId": "getRecommendation", "x-status": "proposed-not-deployed", "parameters": [{"$ref": "#/components/parameters/RecommendationId"}], "responses": {"200": {"description": "Recommendation detail", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Recommendation"}}}}, "404": {"$ref": "#/components/responses/RecommendationNotFound"}, "500": {"$ref": "#/components/responses/InternalError"}}}}
+    "/api/v1/products": {
+      "get": {
+        "operationId": "listProducts",
+        "x-status": "deployed-by-runtime",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Query"
+          },
+          {
+            "$ref": "#/components/parameters/Cursor"
+          },
+          {
+            "$ref": "#/components/parameters/Limit"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Product page",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductList"
+                },
+                "example": {
+                  "products": [
+                    {
+                      "id": "10000000-0000-4000-8000-000000000001",
+                      "name": "Running Shoe 001",
+                      "status": "active",
+                      "category": "FOOTWEAR",
+                      "currency": "VND",
+                      "variant_count": 4,
+                      "on_hand": 25,
+                      "reserved": 0,
+                      "safety_buffer": 0,
+                      "available_to_sell": 25
+                    }
+                  ],
+                  "next_cursor": null
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ProductsUnavailable"
+          }
+        }
+      }
+    },
+    "/api/v1/products/{productId}": {
+      "get": {
+        "operationId": "getProduct",
+        "x-status": "deployed-by-runtime",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ProductId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Product detail",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductDetail"
+                }
+              }
+            }
+          },
+          "404": {
+            "$ref": "#/components/responses/ProductNotFound"
+          },
+          "503": {
+            "$ref": "#/components/responses/ProductsUnavailable"
+          }
+        }
+      },
+      "patch": {
+        "operationId": "transitionProduct",
+        "x-status": "deployed-by-runtime",
+        "x-development-only": true,
+        "summary": "Move a product along its lifecycle",
+        "description": "The only writer of products.status, and of products.is_active with it: is_active is derived from status in the SAME UPDATE, because two columns that must agree and are written by two writers agree only until someone forgets. LookupReservableVariant requires v.is_active AND p.is_active, so drift there is a product the till will sell while the catalogue shows it gone. Until this route existed, nothing could take a product off the shelf without editing the database by hand. Legal moves: draft to active; active to archived or out_of_stock; out_of_stock back to active. archived is terminal and nothing moves back into draft. Marking a product out_of_stock is refused while any variant still has sellable stock, which is a 409 STOCK_STILL_SELLABLE rather than a lifecycle conflict.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ProductId"
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9._:-]{1,128}$"
+            },
+            "description": "Client-chosen key. The same key with the same body replays the first answer; the same key against a different product or status is a 409 IDEMPOTENCY_CONFLICT. Required even though a status change moves no stock, because a retry after a lost acknowledgement would otherwise be told its archive failed about a product that is already archived."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "status"
+                ],
+                "properties": {
+                  "status": {
+                    "type": "string",
+                    "enum": [
+                      "active",
+                      "draft",
+                      "archived",
+                      "out_of_stock"
+                    ],
+                    "description": "The status to move to. draft is where a product starts, not a state it can move to. Anything the lifecycle does not draw is a 409 STATE_CONFLICT."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Product after the transition",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductDetail"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ProductNotFound"
+          },
+          "409": {
+            "description": "STATE_CONFLICT, STOCK_STILL_SELLABLE or IDEMPOTENCY_CONFLICT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "code": "STOCK_STILL_SELLABLE",
+                    "message": "This product still has sellable stock; sell it down before marking it out of stock",
+                    "details": {},
+                    "request_id": "req-example-007"
+                  }
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "PAYLOAD_TOO_LARGE",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "UNSUPPORTED_MEDIA_TYPE",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/ProductsUnavailable"
+          }
+        }
+      }
+    },
+    "/api/v1/inventory": {
+      "get": {
+        "operationId": "listInventory",
+        "x-status": "deployed-by-runtime",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Query"
+          },
+          {
+            "$ref": "#/components/parameters/Cursor"
+          },
+          {
+            "$ref": "#/components/parameters/Limit"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Inventory snapshots",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InventoryList"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "503": {
+            "$ref": "#/components/responses/InventoryUnavailable"
+          }
+        }
+      }
+    },
+    "/api/v1/reservations": {
+      "get": {
+        "operationId": "listReservations",
+        "x-status": "deployed-by-runtime",
+        "summary": "Page through the hold ledger, newest first",
+        "description": "The audit surface for reservations. Without it the only evidence a hold exists is the aggregate `reserved` figure on /api/v1/inventory, so a sweeper that stopped releasing holds is indistinguishable from a shop with no abandoned baskets.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Limit"
+          },
+          {
+            "$ref": "#/components/parameters/Cursor"
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "description": "Repeatable AND comma-separated. An unknown value is a 400 rather than a filter that silently matches nothing: a typo'd status returning an empty page reads as 'no holds are stuck', which is the opposite of the truth.",
+            "style": "form",
+            "explode": true,
+            "schema": {
+              "type": "array",
+              "maxItems": 5,
+              "items": {
+                "type": "string",
+                "enum": [
+                  "ACTIVE",
+                  "CONFIRMED",
+                  "RELEASED",
+                  "EXPIRED",
+                  "CANCELLED"
+                ]
+              }
+            }
+          },
+          {
+            "name": "variant_id",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "order_id",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One page of holds",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReservationList"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "503": {
+            "$ref": "#/components/responses/InventoryUnavailable"
+          }
+        }
+      }
+    },
+    "/api/v1/reservations/{reservationId}": {
+      "get": {
+        "operationId": "getReservation",
+        "x-status": "deployed-by-runtime",
+        "summary": "Read one hold",
+        "description": "Outside the idempotency machinery the write routes use: there is no retry hazard in reading a row, and a claim row per audit read would grow the replay ledger without bound.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ReservationId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One hold",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReservationView"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ReservationNotFound"
+          },
+          "503": {
+            "$ref": "#/components/responses/InventoryUnavailable"
+          }
+        }
+      }
+    },
+    "/api/v1/orders": {
+      "get": {
+        "operationId": "listOrders",
+        "x-status": "deployed-by-runtime",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "placed",
+                "confirmed",
+                "packed",
+                "shipped",
+                "delivered",
+                "cancelled"
+              ]
+            }
+          },
+          {
+            "name": "channel",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9_-]{0,31}$"
+            },
+            "description": "Named `channel`, not `channel_id`: it is a code such as `pos`, not a UUID."
+          },
+          {
+            "$ref": "#/components/parameters/Cursor"
+          },
+          {
+            "$ref": "#/components/parameters/Limit"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Order page",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderList"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "503": {
+            "$ref": "#/components/responses/OrdersUnavailable"
+          }
+        }
+      }
+    },
+    "/api/v1/orders/{orderId}": {
+      "get": {
+        "operationId": "getOrder",
+        "x-status": "deployed-by-runtime",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OrderId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Order detail",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Order"
+                }
+              }
+            }
+          },
+          "404": {
+            "$ref": "#/components/responses/OrderNotFound"
+          },
+          "503": {
+            "$ref": "#/components/responses/OrdersUnavailable"
+          }
+        }
+      },
+      "patch": {
+        "operationId": "transitionOrder",
+        "x-status": "deployed-by-runtime",
+        "x-development-only": true,
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OrderId"
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9._:-]{1,128}$"
+            },
+            "description": "Client-chosen key. The same key with the same body replays the first answer WITHOUT restocking a second time; the same key with a different body is a 409 IDEMPOTENCY_CONFLICT. Required because cancelling puts physical stock back on the shelf."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "status"
+                ],
+                "properties": {
+                  "status": {
+                    "type": "string",
+                    "enum": [
+                      "confirmed",
+                      "packed",
+                      "shipped",
+                      "delivered",
+                      "cancelled"
+                    ],
+                    "description": "The status to move to. An order is created at `placed`, which is not a target. Legal moves: placed to confirmed or cancelled; confirmed to packed or cancelled; packed to shipped or cancelled; shipped to delivered. delivered and cancelled are terminal. Steps cannot be skipped."
+                  },
+                  "reason": {
+                    "type": "string",
+                    "maxLength": 500,
+                    "description": "Required when status is cancelled, ignored for a fulfilment step. A cancellation is the one transition that returns physical stock, so it is the one a person has to be able to explain afterwards."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Order after the transition",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Order"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "404": {
+            "$ref": "#/components/responses/OrderNotFound"
+          },
+          "409": {
+            "description": "STATE_CONFLICT or IDEMPOTENCY_CONFLICT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "code": "STATE_CONFLICT",
+                    "message": "Order cannot move from shipped to cancelled",
+                    "details": {},
+                    "request_id": "req-example-002"
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/OrdersUnavailable"
+          }
+        }
+      }
+    },
+    "/api/v1/channels": {
+      "get": {
+        "operationId": "listChannels",
+        "summary": "Every selling channel of the shop",
+        "x-status": "deployed-by-runtime",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 25
+            },
+            "description": "An unparseable limit is a 400, not a silently-applied default: a caller asking for 1000 rows and receiving 25 concludes there are 25."
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Opaque keyset cursor. A cursor this server cannot read is refused with 400 and is NEVER treated as 'start from the beginning': a silently-reset cursor makes page 2 look like page 1 and hides rows with no visible error."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Channels",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChannelList"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid limit, cursor, filter or body",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Module unavailable on this deployment",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Storage unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/channels/{channelId}": {
+      "get": {
+        "operationId": "getChannel",
+        "summary": "One channel",
+        "x-status": "deployed-by-runtime",
+        "parameters": [
+          {
+            "name": "channelId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Channel detail",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Channel"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid limit, cursor, filter or body",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Channel was not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Module unavailable on this deployment",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Storage unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/channels/{channelId}/mappings": {
+      "get": {
+        "operationId": "listChannelMappings",
+        "summary": "The SKU mapping ledger with both sides of every comparison",
+        "x-status": "deployed-by-runtime",
+        "parameters": [
+          {
+            "name": "channelId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 25
+            },
+            "description": "An unparseable limit is a 400, not a silently-applied default: a caller asking for 1000 rows and receiving 25 concludes there are 25."
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Opaque keyset cursor. A cursor this server cannot read is refused with 400 and is NEVER treated as 'start from the beginning': a silently-reset cursor makes page 2 look like page 1 and hides rows with no visible error."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Channel SKU mappings",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChannelMappingList"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid limit, cursor, filter or body",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Channel was not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Module unavailable on this deployment",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Storage unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/sync-jobs": {
+      "get": {
+        "operationId": "listSyncJobs",
+        "summary": "One row per delivery attempt",
+        "x-status": "deployed-by-runtime",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 25
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Opaque keyset cursor. A cursor this server cannot read is refused with 400 and is NEVER treated as 'start from the beginning': a silently-reset cursor makes page 2 look like page 1 and hides rows with no visible error."
+          },
+          {
+            "name": "channel_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "queued",
+                "running",
+                "succeeded",
+                "failed",
+                "dead"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Sync jobs",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SyncJobList"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid limit, cursor, filter or body",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Storage unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Storage unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/ai/recommendations": {
+      "get": {
+        "operationId": "listRecommendations",
+        "x-status": "proposed-not-deployed",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/Cursor"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "AI recommendation page",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecommendationList"
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
+    },
+    "/api/v1/ai/recommendations/{recommendationId}": {
+      "get": {
+        "operationId": "getRecommendation",
+        "x-status": "proposed-not-deployed",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/RecommendationId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Recommendation detail",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Recommendation"
+                }
+              }
+            }
+          },
+          "404": {
+            "$ref": "#/components/responses/RecommendationNotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
+    },
+    "/api/v1/sync-events": {
+      "get": {
+        "operationId": "listSyncEvents",
+        "summary": "The stock-change log, newest first",
+        "x-status": "deployed-by-runtime",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 25
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Opaque keyset cursor. A cursor this server cannot read is refused with 400 and is NEVER treated as 'start from the beginning': a silently-reset cursor makes page 2 look like page 1 and hides rows with no visible error."
+          },
+          {
+            "name": "state",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "pending",
+                "delivered",
+                "failed",
+                "dead"
+              ]
+            }
+          },
+          {
+            "name": "channel_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Sync events",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SyncEventList"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid limit, cursor, filter or body",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Storage unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Storage unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/sync-events/{eventId}": {
+      "get": {
+        "operationId": "getSyncEvent",
+        "summary": "One recorded stock change",
+        "x-status": "deployed-by-runtime",
+        "parameters": [
+          {
+            "name": "eventId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Sync event",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SyncEvent"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid limit, cursor, filter or body",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Sync event was not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "State needs reconciliation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Storage unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/sync/metrics": {
+      "get": {
+        "operationId": "getSyncMetrics",
+        "summary": "Counted delivery and measured sync latency",
+        "x-status": "deployed-by-runtime",
+        "parameters": [
+          {
+            "name": "channel_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Sync metrics",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SyncMetrics"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid limit, cursor, filter or body",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Storage unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Storage unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/sync/stream": {
+      "get": {
+        "operationId": "streamSyncEvents",
+        "summary": "Server-sent stream of committed stock changes",
+        "x-status": "deployed-by-runtime",
+        "responses": {
+          "200": {
+            "description": "Event stream",
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string",
+                  "description": "Server-sent events: a `ready` frame, then `event` frames carrying a committed stock change and `dropped` frames telling the client to re-read. A client quietly missing events is worse than one told to refresh."
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Module unavailable on this deployment",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Storage unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
   },
   "components": {
-    "parameters": {"Query": {"name": "query", "in": "query", "schema": {"type": "string", "maxLength": 100}}, "Cursor": {"name": "cursor", "in": "query", "schema": {"type": "string", "maxLength": 512}}, "Limit": {"name": "limit", "in": "query", "schema": {"type": "integer", "minimum": 1, "maximum": 100, "default": 25}}, "ProductId": {"name": "productId", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}, "ReservationId": {"name": "reservationId", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}, "OrderId": {"name": "orderId", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}, "ChannelId": {"name": "channelId", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}, "RecommendationId": {"name": "recommendationId", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}},
-    "responses": {"ValidationError": {"description": "VALIDATION_ERROR", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}, "example": {"error": {"code": "VALIDATION_ERROR", "message": "Invalid query", "details": {"field": "limit"}, "request_id": "req-example-001"}}}}}, "ProductNotFound": {"description": "PRODUCT_NOT_FOUND", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}, "OrderNotFound": {"description": "ORDER_NOT_FOUND", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}, "example": {"error": {"code": "ORDER_NOT_FOUND", "message": "Order not found", "details": {}, "request_id": "req-example-002"}}}}}, "ReservationNotFound": {"description": "RESERVATION_NOT_FOUND", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}, "example": {"error": {"code": "RESERVATION_NOT_FOUND", "message": "Reservation was not found", "details": {}, "request_id": "req-example-006"}}}}}, "ChannelNotFound": {"description": "CHANNEL_NOT_FOUND", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}, "RecommendationNotFound": {"description": "RECOMMENDATION_NOT_FOUND", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}, "InventoryUnavailable": {"description": "INVENTORY_UNAVAILABLE or INVENTORY_INCONSISTENT", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}, "examples": {"skuNotFound": {"value": {"error": {"code": "SKU_NOT_FOUND", "message": "SKU not found", "details": {}, "request_id": "req-example-003"}}}, "insufficientStock": {"value": {"error": {"code": "INSUFFICIENT_STOCK", "message": "Insufficient stock", "details": {"sku": "SKU-001", "requested_quantity": 3}, "request_id": "req-example-004"}}}}}}}, "ProductsUnavailable": {"description": "PRODUCTS_UNAVAILABLE or PRODUCTS_INCONSISTENT. The runtime contract declares no 500 for catalogue reads: a database fault is reported as 503 so a client retries rather than treating a transient error as permanent.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}, "OrdersUnavailable": {"description": "ORDERS_UNAVAILABLE or ORDERS_INCONSISTENT", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}, "InternalError": {"description": "INTERNAL_ERROR", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}, "example": {"error": {"code": "INTERNAL_ERROR", "message": "Unexpected server error", "details": {}, "request_id": "req-example-005"}}}}}},
-    "schemas": {"Error": {"type": "object", "required": ["error"], "properties": {"error": {"type": "object", "required": ["code", "message", "request_id"], "properties": {"code": {"type": "string", "pattern": "^[A-Z0-9_]+$"}, "message": {"type": "string"}, "details": {"type": "object", "additionalProperties": true}, "request_id": {"type": "string"}}}}}, "Variant": {"type": "object", "required": ["id", "sku", "color", "size"], "properties": {"id": {"type": "string", "format": "uuid"}, "sku": {"type": "string"}, "color": {"type": "string"}, "size": {"type": "string"}}}, "Product": {"type": "object", "required": ["id", "name", "status", "variants"], "properties": {"id": {"type": "string", "format": "uuid"}, "name": {"type": "string"}, "status": {"type": "string", "enum": ["active", "draft"]}, "category": {"type": "string"}, "variants": {"type": "array", "items": {"$ref": "#/components/schemas/Variant"}}}}, "ProductDetail": {"allOf": [{"$ref": "#/components/schemas/ProductSummary"}, {"type": "object", "required": ["variants"], "properties": {"variants": {"type": "array", "items": {"$ref": "#/components/schemas/ProductVariant"}}}}]}, "ProductVariant": {"type": "object", "required": ["id", "sku", "is_active", "on_hand", "reserved", "safety_buffer", "available_to_sell"], "properties": {"id": {"type": "string", "format": "uuid"}, "sku": {"type": "string"}, "color": {"type": "string"}, "color_description": {"type": "string"}, "size": {"type": "string"}, "price_minor": {"type": "integer", "format": "int64", "nullable": true, "description": "Integer minor units; null means the variant cannot be sold."}, "barcode": {"type": "string", "nullable": true}, "is_active": {"type": "boolean"}, "on_hand": {"type": "integer", "format": "int64", "minimum": 0}, "reserved": {"type": "integer", "format": "int64", "minimum": 0}, "safety_buffer": {"type": "integer", "format": "int64", "minimum": 0}, "available_to_sell": {"type": "integer", "format": "int64", "minimum": 0}}}, "ProductSummary": {"type": "object", "required": ["id", "name", "category", "currency", "status", "variant_count", "on_hand", "reserved", "safety_buffer", "available_to_sell"], "properties": {"id": {"type": "string", "format": "uuid"}, "name": {"type": "string"}, "brand": {"type": "string"}, "description": {"type": "string"}, "master_sku": {"type": "string"}, "currency": {"type": "string"}, "status": {"type": "string", "enum": ["active", "draft", "archived", "out_of_stock"], "description": "Four values, not the two the first draft listed: the seller app's ProductStatus type has four, and a narrower enum would not type-check."}, "category": {"type": "string"}, "variant_count": {"type": "integer", "format": "int64", "minimum": 0}, "on_hand": {"type": "integer", "format": "int64", "minimum": 0}, "reserved": {"type": "integer", "format": "int64", "minimum": 0}, "safety_buffer": {"type": "integer", "format": "int64", "minimum": 0}, "available_to_sell": {"type": "integer", "format": "int64", "minimum": 0, "description": "Summed in SQL; never re-derived from the rows a page happens to contain."}}}, "InventorySnapshot": {"type": "object", "required": ["variant_id", "product_id", "sku", "on_hand", "reserved", "safety_buffer", "available_to_sell", "version"], "properties": {"variant_id": {"type": "string", "format": "uuid"}, "product_id": {"type": "string", "format": "uuid"}, "sku": {"type": "string"}, "color": {"type": "string"}, "size": {"type": "string"}, "on_hand": {"type": "integer", "minimum": 0}, "reserved": {"type": "integer", "minimum": 0}, "safety_buffer": {"type": "integer", "minimum": 0}, "available_to_sell": {"type": "integer", "minimum": 0, "description": "Returned by backend; clients must not calculate it."}, "version": {"type": "integer", "minimum": 1}}}, "Order": {"type": "object", "required": ["id", "reference", "channel_code", "status", "payment_status", "fulfillment_status", "currency", "item_count", "total_minor", "placed_at", "updated_at"], "properties": {"id": {"type": "string", "format": "uuid"}, "reference": {"type": "string"}, "external_id": {"type": "string", "nullable": true}, "channel_code": {"type": "string", "description": "A code such as `pos`, NOT the object the first draft of this file proposed."}, "status": {"type": "string", "enum": ["placed", "confirmed", "packed", "shipped", "delivered", "cancelled"]}, "payment_status": {"type": "string"}, "fulfillment_status": {"type": "string"}, "customer_name": {"type": "string", "nullable": true}, "customer_phone": {"type": "string", "nullable": true}, "currency": {"type": "string"}, "item_count": {"type": "integer", "minimum": 0, "description": "UNITS, not lines."}, "total_minor": {"type": "integer", "format": "int64", "minimum": 0, "description": "Integer minor units. This replaces the `total_value: string` of the first draft: money never crosses this contract as a decimal string or a float."}, "placed_at": {"type": "string", "format": "date-time"}, "updated_at": {"type": "string", "format": "date-time"}, "items": {"type": "array", "items": {"$ref": "#/components/schemas/OrderItem"}}}}, "OrderItem": {"type": "object", "required": ["variant_id", "reservation_id", "sku", "name", "quantity", "unit_price_minor", "line_total_minor"], "properties": {"variant_id": {"type": "string", "format": "uuid"}, "reservation_id": {"type": "string", "format": "uuid"}, "sku": {"type": "string"}, "name": {"type": "string"}, "quantity": {"type": "integer", "minimum": 1}, "unit_price_minor": {"type": "integer", "format": "int64", "minimum": 0, "description": "Integer minor units."}, "line_total_minor": {"type": "integer", "format": "int64", "minimum": 0, "description": "Integer minor units."}}}, "ReservationView": {"type": "object", "required": ["id", "variant_id", "order_id", "quantity", "status", "created_at", "expires_at", "updated_at", "confirmed_at", "sku", "is_due", "is_held", "has_order"], "description": "A hold plus what an auditor cannot derive from the row alone. Deliberately NOT the same shape as the write routes' Reservation response: those hand back the exact bytes of a replayed claim, and an is_due read at replay time would be a fresh answer to a question the stored response was not the answer to. is_due and is_held describe the clock as of THIS response, not what the sweeper has done; both go stale.", "properties": {"id": {"type": "string", "format": "uuid"}, "variant_id": {"type": "string", "format": "uuid"}, "order_id": {"type": "string", "format": "uuid", "description": "A correlation UUID with no referential guarantee - a standalone reserve names an order this API never created and need not have an orders row."}, "quantity": {"type": "integer", "minimum": 1}, "status": {"type": "string", "enum": ["ACTIVE", "CONFIRMED", "RELEASED", "EXPIRED", "CANCELLED"]}, "created_at": {"type": "string", "format": "date-time"}, "expires_at": {"type": "string", "format": "date-time"}, "updated_at": {"type": "string", "format": "date-time"}, "confirmed_at": {"type": "string", "format": "date-time", "nullable": true}, "sku": {"type": "string"}, "is_due": {"type": "boolean", "description": "ACTIVE and past its deadline. Says the deadline passed; does NOT say the sweeper has released it."}, "is_held": {"type": "boolean", "description": "ACTIVE and still within its deadline."}, "has_order": {"type": "boolean", "description": "False for a standalone reserve. Absent is the normal case, not a defect."}, "order_reference": {"type": "string", "nullable": true, "description": "Only for an order this API created. Omitted entirely otherwise."}}}, "ReservationList": {"type": "object", "required": ["reservations"], "properties": {"reservations": {"type": "array", "items": {"$ref": "#/components/schemas/ReservationView"}}, "next_cursor": {"type": "string", "description": "Omitted entirely on the last page."}}}, "Channel": {"type": "object", "required": ["id", "name", "status"], "properties": {"id": {"type": "string", "format": "uuid"}, "name": {"type": "string"}, "type": {"type": "string"}, "status": {"type": "string", "enum": ["connected", "disconnected", "syncing", "error"]}, "last_sync": {"type": "string", "format": "date-time"}, "mapping_count": {"type": "integer", "minimum": 0}}}, "ChannelMapping": {"type": "object", "required": ["external_sku", "canonical_sku"], "properties": {"external_sku": {"type": "string"}, "canonical_sku": {"type": "string"}}}, "SyncJob": {"type": "object", "required": ["id", "channel_id", "status"], "properties": {"id": {"type": "string", "format": "uuid"}, "channel_id": {"type": "string", "format": "uuid"}, "status": {"type": "string"}}}, "Recommendation": {"type": "object", "required": ["id", "title", "status", "model_version"], "properties": {"id": {"type": "string", "format": "uuid"}, "title": {"type": "string"}, "status": {"type": "string", "enum": ["review_required", "ready", "unavailable"]}, "model_version": {"type": "string"}, "summary": {"type": "string"}}}, "ProductList": {"type": "object", "required": ["products"], "properties": {"products": {"type": "array", "items": {"$ref": "#/components/schemas/ProductSummary"}}, "next_cursor": {"type": "string", "description": "Omitted entirely on the last page - it is not an empty string and not null. This is the deployed key; the `items` of the first draft is a contract regression."}}}, "InventoryList": {"type": "object", "required": ["items"], "properties": {"items": {"type": "array", "items": {"$ref": "#/components/schemas/InventoryListRow"}}, "next_cursor": {"type": "string", "description": "Omitted entirely on the last page."}}}, "InventoryListRow": {"type": "object", "required": ["variant_id", "product_id", "sku", "currency", "on_hand", "reserved", "safety_buffer", "available_to_sell", "version"], "properties": {"variant_id": {"type": "string", "format": "uuid"}, "product_id": {"type": "string", "format": "uuid"}, "sku": {"type": "string"}, "product_name": {"type": "string"}, "category": {"type": "string"}, "color": {"type": "string"}, "size": {"type": "string"}, "price_minor": {"type": "integer", "format": "int64", "nullable": true, "description": "Integer minor units; null means the variant cannot be sold."}, "currency": {"type": "string"}, "on_hand": {"type": "integer", "format": "int64", "minimum": 0}, "reserved": {"type": "integer", "format": "int64", "minimum": 0}, "safety_buffer": {"type": "integer", "format": "int64", "minimum": 0}, "available_to_sell": {"type": "integer", "format": "int64", "minimum": 0}, "version": {"type": "integer", "format": "int64", "minimum": 1}}}, "OrderList": {"type": "object", "required": ["orders"], "properties": {"orders": {"type": "array", "items": {"$ref": "#/components/schemas/Order"}}, "next_cursor": {"type": "string", "description": "Omitted entirely on the last page. The list is a summary view and its rows carry no items."}}}, "ChannelList": {"type": "object", "required": ["items", "next_cursor"], "properties": {"items": {"type": "array", "items": {"$ref": "#/components/schemas/Channel"}}, "next_cursor": {"type": "string", "nullable": true}}}, "ChannelMappingList": {"type": "object", "required": ["items", "next_cursor"], "properties": {"items": {"type": "array", "items": {"$ref": "#/components/schemas/ChannelMapping"}}, "next_cursor": {"type": "string", "nullable": true}}}, "SyncJobList": {"type": "object", "required": ["items", "next_cursor"], "properties": {"items": {"type": "array", "items": {"$ref": "#/components/schemas/SyncJob"}}, "next_cursor": {"type": "string", "nullable": true}}}, "RecommendationList": {"type": "object", "required": ["items", "next_cursor"], "properties": {"items": {"type": "array", "items": {"$ref": "#/components/schemas/Recommendation"}}, "next_cursor": {"type": "string", "nullable": true}}}}
+    "parameters": {
+      "Query": {
+        "name": "query",
+        "in": "query",
+        "schema": {
+          "type": "string",
+          "maxLength": 100
+        }
+      },
+      "Cursor": {
+        "name": "cursor",
+        "in": "query",
+        "schema": {
+          "type": "string",
+          "maxLength": 512
+        }
+      },
+      "Limit": {
+        "name": "limit",
+        "in": "query",
+        "schema": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100,
+          "default": 25
+        }
+      },
+      "ProductId": {
+        "name": "productId",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "format": "uuid"
+        }
+      },
+      "ReservationId": {
+        "name": "reservationId",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "format": "uuid"
+        }
+      },
+      "OrderId": {
+        "name": "orderId",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "format": "uuid"
+        }
+      },
+      "ChannelId": {
+        "name": "channelId",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "format": "uuid"
+        }
+      },
+      "RecommendationId": {
+        "name": "recommendationId",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "format": "uuid"
+        }
+      }
+    },
+    "responses": {
+      "ValidationError": {
+        "description": "VALIDATION_ERROR",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            },
+            "example": {
+              "error": {
+                "code": "VALIDATION_ERROR",
+                "message": "Invalid query",
+                "details": {
+                  "field": "limit"
+                },
+                "request_id": "req-example-001"
+              }
+            }
+          }
+        }
+      },
+      "ProductNotFound": {
+        "description": "PRODUCT_NOT_FOUND",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "OrderNotFound": {
+        "description": "ORDER_NOT_FOUND",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            },
+            "example": {
+              "error": {
+                "code": "ORDER_NOT_FOUND",
+                "message": "Order not found",
+                "details": {},
+                "request_id": "req-example-002"
+              }
+            }
+          }
+        }
+      },
+      "ReservationNotFound": {
+        "description": "RESERVATION_NOT_FOUND",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            },
+            "example": {
+              "error": {
+                "code": "RESERVATION_NOT_FOUND",
+                "message": "Reservation was not found",
+                "details": {},
+                "request_id": "req-example-006"
+              }
+            }
+          }
+        }
+      },
+      "ChannelNotFound": {
+        "description": "CHANNEL_NOT_FOUND",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "RecommendationNotFound": {
+        "description": "RECOMMENDATION_NOT_FOUND",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "InventoryUnavailable": {
+        "description": "INVENTORY_UNAVAILABLE or INVENTORY_INCONSISTENT",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            },
+            "examples": {
+              "skuNotFound": {
+                "value": {
+                  "error": {
+                    "code": "SKU_NOT_FOUND",
+                    "message": "SKU not found",
+                    "details": {},
+                    "request_id": "req-example-003"
+                  }
+                }
+              },
+              "insufficientStock": {
+                "value": {
+                  "error": {
+                    "code": "INSUFFICIENT_STOCK",
+                    "message": "Insufficient stock",
+                    "details": {
+                      "sku": "SKU-001",
+                      "requested_quantity": 3
+                    },
+                    "request_id": "req-example-004"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "ProductsUnavailable": {
+        "description": "PRODUCTS_UNAVAILABLE or PRODUCTS_INCONSISTENT. The runtime contract declares no 500 for catalogue reads: a database fault is reported as 503 so a client retries rather than treating a transient error as permanent.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "OrdersUnavailable": {
+        "description": "ORDERS_UNAVAILABLE or ORDERS_INCONSISTENT",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "InternalError": {
+        "description": "INTERNAL_ERROR",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            },
+            "example": {
+              "error": {
+                "code": "INTERNAL_ERROR",
+                "message": "Unexpected server error",
+                "details": {},
+                "request_id": "req-example-005"
+              }
+            }
+          }
+        }
+      }
+    },
+    "schemas": {
+      "Error": {
+        "type": "object",
+        "required": [
+          "error"
+        ],
+        "properties": {
+          "error": {
+            "type": "object",
+            "required": [
+              "code",
+              "message",
+              "request_id"
+            ],
+            "properties": {
+              "code": {
+                "type": "string",
+                "description": "Stable machine-readable uppercase snake case. The UI maps this to behaviour and never parses `message`."
+              },
+              "message": {
+                "type": "string",
+                "description": "Safe, user-facing fallback text. Never SQL, a stack trace, a token or a credential."
+              },
+              "details": {
+                "type": "object",
+                "additionalProperties": true,
+                "description": "PROPOSED and optional: a schema-per-code object carrying only fields that are safe for the UI to act on. The runtime does not emit it yet; when Go starts returning it, the runtime spec, the client parser and the tests move in the same change."
+              },
+              "request_id": {
+                "type": "string",
+                "description": "Correlation id the caller can copy into a support request."
+              }
+            }
+          }
+        }
+      },
+      "Variant": {
+        "type": "object",
+        "required": [
+          "id",
+          "sku",
+          "color",
+          "size"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sku": {
+            "type": "string"
+          },
+          "color": {
+            "type": "string"
+          },
+          "size": {
+            "type": "string"
+          }
+        }
+      },
+      "Product": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "status",
+          "variants"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "active",
+              "draft"
+            ]
+          },
+          "category": {
+            "type": "string"
+          },
+          "variants": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Variant"
+            }
+          }
+        }
+      },
+      "ProductDetail": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ProductSummary"
+          },
+          {
+            "type": "object",
+            "required": [
+              "variants"
+            ],
+            "properties": {
+              "variants": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/ProductVariant"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "ProductVariant": {
+        "type": "object",
+        "required": [
+          "id",
+          "sku",
+          "is_active",
+          "on_hand",
+          "reserved",
+          "safety_buffer",
+          "available_to_sell"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sku": {
+            "type": "string",
+            "pattern": "^[A-Z0-9][A-Z0-9._-]{0,63}$",
+            "maxLength": 64
+          },
+          "color": {
+            "type": "string"
+          },
+          "color_description": {
+            "type": "string"
+          },
+          "size": {
+            "type": "string"
+          },
+          "price_minor": {
+            "type": "integer",
+            "format": "int64",
+            "nullable": true,
+            "description": "Integer minor units. Null means this variant cannot be sold; POST /api/v1/orders answers 409 STATE_CONFLICT rather than guessing a price."
+          },
+          "barcode": {
+            "type": "string",
+            "nullable": true
+          },
+          "is_active": {
+            "type": "boolean",
+            "description": "An inactive variant cannot be reserved, adjusted or ordered."
+          },
+          "on_hand": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "reserved": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "safety_buffer": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "available_to_sell": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
+        }
+      },
+      "ProductSummary": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "category",
+          "currency",
+          "status",
+          "variant_count",
+          "on_hand",
+          "reserved",
+          "safety_buffer",
+          "available_to_sell"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "category": {
+            "type": "string"
+          },
+          "brand": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "master_sku": {
+            "type": "string",
+            "description": "Business code only. Never parse attributes out of it; the variant row is the only source of colour and size."
+          },
+          "currency": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "active",
+              "draft",
+              "archived",
+              "out_of_stock"
+            ]
+          },
+          "variant_count": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "on_hand": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "reserved": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "safety_buffer": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "available_to_sell": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
+        }
+      },
+      "InventorySnapshot": {
+        "type": "object",
+        "required": [
+          "variant_id",
+          "product_id",
+          "sku",
+          "color",
+          "size",
+          "on_hand",
+          "reserved",
+          "safety_buffer",
+          "available_to_sell",
+          "version"
+        ],
+        "properties": {
+          "variant_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "product_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sku": {
+            "type": "string",
+            "pattern": "^[A-Z0-9][A-Z0-9._-]{0,63}$",
+            "maxLength": 64
+          },
+          "color": {
+            "type": "string"
+          },
+          "size": {
+            "type": "string"
+          },
+          "on_hand": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "maximum": 2147483647
+          },
+          "reserved": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "maximum": 2147483647
+          },
+          "safety_buffer": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "maximum": 2147483647
+          },
+          "available_to_sell": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "maximum": 2147483647
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          }
+        }
+      },
+      "Order": {
+        "type": "object",
+        "required": [
+          "id",
+          "reference",
+          "channel_code",
+          "status",
+          "payment_status",
+          "fulfillment_status",
+          "currency",
+          "item_count",
+          "total_minor",
+          "placed_at",
+          "updated_at"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "reference": {
+            "type": "string"
+          },
+          "external_id": {
+            "type": "string",
+            "nullable": true
+          },
+          "channel_code": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "placed",
+              "confirmed",
+              "packed",
+              "shipped",
+              "delivered",
+              "cancelled"
+            ]
+          },
+          "payment_status": {
+            "type": "string"
+          },
+          "fulfillment_status": {
+            "type": "string"
+          },
+          "customer_name": {
+            "type": "string",
+            "nullable": true
+          },
+          "customer_phone": {
+            "type": "string",
+            "nullable": true
+          },
+          "currency": {
+            "type": "string"
+          },
+          "item_count": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0,
+            "description": "UNITS, not lines. Three pairs of shoes is 3 whether the cart listed one line of three or three lines of one. Always equal to the sum of item quantities."
+          },
+          "total_minor": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "description": "Integer minor units, always the sum of line_total_minor. Clients must not perform money arithmetic in floating point."
+          },
+          "placed_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "cancelled_reason": {
+            "type": "string",
+            "nullable": true,
+            "description": "Why this order was cancelled. Present if and only if status is 'cancelled' — the database enforces both directions of that, so a client never has to infer a missing reason. A cancellation puts units back on the shelf, which is why it is the one transition a person has to be able to explain afterwards. Note that the text lives in the idempotency ledger only as a SHA-256 digest, so this is the first time it can be read back; order_status_history keeps it after the order has moved on."
+          },
+          "items": {
+            "type": "array",
+            "description": "Present on a create or a single-order read. Omitted from the list, which is a summary view.",
+            "items": {
+              "$ref": "#/components/schemas/OrderItem"
+            }
+          }
+        }
+      },
+      "OrderItem": {
+        "type": "object",
+        "required": [
+          "variant_id",
+          "reservation_id",
+          "sku",
+          "name",
+          "quantity",
+          "unit_price_minor",
+          "line_total_minor"
+        ],
+        "properties": {
+          "variant_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "reservation_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The hold that moved this stock, and the link from the sale to its audit trail."
+          },
+          "sku": {
+            "type": "string",
+            "description": "Snapshot at sale time. Renaming a SKU later does not rewrite this history."
+          },
+          "name": {
+            "type": "string",
+            "description": "Snapshot at sale time."
+          },
+          "quantity": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 1
+          },
+          "unit_price_minor": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "description": "Integer minor units. Snapshot at sale time. Clients must not perform money arithmetic in floating point."
+          },
+          "line_total_minor": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "description": "Integer minor units, generated by the database as unit_price_minor * quantity so no writer can make it disagree. Clients must not perform money arithmetic in floating point."
+          }
+        }
+      },
+      "ReservationView": {
+        "type": "object",
+        "description": "A Reservation plus the facts an auditor cannot derive from it without a second query. The audit routes return this shape; the write routes return a plain Reservation, because a replay must reproduce the original bytes exactly and is_due/is_held are only true at the instant the row was read.",
+        "required": [
+          "id",
+          "variant_id",
+          "order_id",
+          "quantity",
+          "status",
+          "created_at",
+          "expires_at",
+          "updated_at",
+          "confirmed_at",
+          "sku",
+          "is_due",
+          "is_held",
+          "has_order"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "variant_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "order_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "A correlation UUID. For holds created by POST /api/v1/orders it is that order's id; for holds created by POST /api/v1/inventory/reserve it identifies nothing and has no row behind it. has_order is the honest answer to which."
+          },
+          "quantity": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "ACTIVE",
+              "CONFIRMED",
+              "RELEASED",
+              "EXPIRED",
+              "CANCELLED"
+            ]
+          },
+          "sku": {
+            "type": "string",
+            "description": "So the ledger can be read without a lookup per row."
+          },
+          "is_due": {
+            "type": "boolean",
+            "description": "True for an ACTIVE hold whose deadline has passed. This is a statement about the clock, NOT about the sweeper having run: the row stays ACTIVE until the sweeper or a lazy expiry writes it. These flags are true only as of the response and go stale — a client that treats is_due as 'already released' will double-sell the units."
+          },
+          "is_held": {
+            "type": "boolean",
+            "description": "True only while an ACTIVE hold is still within its deadline. Exactly one of is_due/is_held is true while a hold is ACTIVE; both are false for every other status."
+          },
+          "has_order": {
+            "type": "boolean",
+            "description": "True if an orders row with this id existed when the response was built. False for a hold made through the standalone reserve route. Not a referential guarantee in either direction."
+          },
+          "order_reference": {
+            "type": "string",
+            "nullable": true,
+            "description": "Present only when has_order is true."
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "confirmed_at": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          }
+        }
+      },
+      "ReservationList": {
+        "type": "object",
+        "required": [
+          "reservations"
+        ],
+        "properties": {
+          "reservations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReservationView"
+            }
+          },
+          "next_cursor": {
+            "type": "string",
+            "description": "Opaque. Omitted entirely when the page was not full; never construct one."
+          }
+        }
+      },
+      "Channel": {
+        "type": "object",
+        "description": "One selling endpoint of the shop. `type` is what the channel IS and `environment` is what it is CONNECTED TO; they are separate because a simulator standing in for a marketplace is the easiest possible thing to mistake for an integration, and the pair is what makes that impossible to do by accident.",
+        "required": [
+          "id",
+          "code",
+          "name",
+          "type",
+          "environment",
+          "status",
+          "mapping_count"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "code": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,31}$"
+          },
+          "name": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "pos",
+              "marketplace",
+              "website",
+              "simulator"
+            ]
+          },
+          "environment": {
+            "type": "string",
+            "enum": [
+              "sandbox",
+              "production",
+              "simulated"
+            ],
+            "description": "`simulated` means this deployment's own adapter stands in for the channel. No marketplace credential has been granted to this project, so no row reading sandbox or production has ever been written to."
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "connected",
+              "disconnected",
+              "syncing",
+              "error"
+            ]
+          },
+          "last_error": {
+            "type": "string",
+            "description": "Present if and only if status is `error`. A channel that says it failed without saying why is a row an operator cannot act on."
+          },
+          "last_sync": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "mapping_count": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "description": "Mapped SKUs, counted in SQL so it describes the whole channel rather than the page a client happens to be holding."
+          }
+        }
+      },
+      "ChannelMapping": {
+        "type": "object",
+        "description": "One canonical SKU offered on one channel, with all three numbers the reconciliation compares: what the core holds, what we last pushed, and what the channel says it holds.",
+        "required": [
+          "id",
+          "channel_id",
+          "variant_id",
+          "external_sku",
+          "canonical_sku",
+          "listed",
+          "variant_is_active",
+          "pushed_version",
+          "drifted",
+          "push_state"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "channel_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "variant_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "external_sku": {
+            "type": "string",
+            "description": "The channel's own identifier, read from the stored mapping. Never derived from the canonical SKU at read time: the mapping is a recorded fact."
+          },
+          "external_product_id": {
+            "type": "string"
+          },
+          "external_variant_id": {
+            "type": "string"
+          },
+          "canonical_sku": {
+            "type": "string"
+          },
+          "listed": {
+            "type": "boolean"
+          },
+          "variant_is_active": {
+            "type": "boolean"
+          },
+          "pushed_version": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "description": "The core balance version last successfully pushed. Monotonic: a delivery computed from an overtaken read is refused rather than applied."
+          },
+          "pushed_on_hand": {
+            "type": "integer",
+            "format": "int64",
+            "nullable": true
+          },
+          "reported_on_hand": {
+            "type": "integer",
+            "format": "int64",
+            "nullable": true,
+            "description": "What the channel last reported back. Distinct from pushed_on_hand: a channel that has not answered yet and a channel that answered differently are different states, and only the second is drift."
+          },
+          "core_on_hand": {
+            "type": "integer",
+            "format": "int64",
+            "nullable": true,
+            "description": "NULL, not zero, when the variant has no balance row. Zero would render exactly like a sold-out variant and the reconciliation would hide the broken row it exists to find."
+          },
+          "core_reserved": {
+            "type": "integer",
+            "format": "int64",
+            "nullable": true
+          },
+          "core_safety_buffer": {
+            "type": "integer",
+            "format": "int64",
+            "nullable": true
+          },
+          "core_version": {
+            "type": "integer",
+            "format": "int64",
+            "nullable": true
+          },
+          "drifted": {
+            "type": "boolean",
+            "description": "Whether the channel disagrees with the core or with what was pushed to it. Independent of push_state: a listing can be both late and wrong, and the two are fixed by different actions."
+          },
+          "push_state": {
+            "type": "string",
+            "enum": [
+              "never",
+              "unknown",
+              "superseded",
+              "current"
+            ],
+            "description": "Describes the DELIVERY: never = nothing pushed, unknown = pushed but the channel has not answered, superseded = a newer core change is pending, current = the push landed."
+          }
+        }
+      },
+      "SyncJob": {
+        "type": "object",
+        "required": [
+          "id",
+          "channel_id",
+          "channel_code",
+          "kind",
+          "status",
+          "attempts",
+          "queued_at"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "channel_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "channel_code": {
+            "type": "string"
+          },
+          "event_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "push_event",
+              "full_sync"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "queued",
+              "running",
+              "succeeded",
+              "failed",
+              "dead"
+            ]
+          },
+          "attempts": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "last_error": {
+            "type": "string"
+          },
+          "latency_ms": {
+            "type": "integer",
+            "format": "int64",
+            "nullable": true,
+            "description": "Measured from the core's commit to this channel's acknowledgement. NULL for an unfinished job: reporting zero would put a real zero into a latency distribution."
+          },
+          "queued_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "started_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "finished_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "Recommendation": {
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "status",
+          "model_version"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "title": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "review_required",
+              "ready",
+              "unavailable"
+            ]
+          },
+          "model_version": {
+            "type": "string"
+          },
+          "summary": {
+            "type": "string"
+          }
+        }
+      },
+      "ProductList": {
+        "type": "object",
+        "required": [
+          "products"
+        ],
+        "properties": {
+          "products": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProductSummary"
+            }
+          },
+          "next_cursor": {
+            "type": "string",
+            "description": "Opaque. Omitted entirely when there is nothing more to walk; never construct one."
+          }
+        }
+      },
+      "InventoryList": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "variant_id",
+                "product_id",
+                "sku",
+                "currency",
+                "on_hand",
+                "reserved",
+                "safety_buffer",
+                "available_to_sell",
+                "version"
+              ],
+              "properties": {
+                "variant_id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "product_id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "sku": {
+                  "type": "string",
+                  "pattern": "^[A-Z0-9][A-Z0-9._-]{0,63}$",
+                  "maxLength": 64
+                },
+                "product_name": {
+                  "type": "string"
+                },
+                "category": {
+                  "type": "string"
+                },
+                "color": {
+                  "type": "string"
+                },
+                "size": {
+                  "type": "string"
+                },
+                "price_minor": {
+                  "type": "integer",
+                  "format": "int64",
+                  "nullable": true,
+                  "description": "Integer minor units. Null means the variant has no price and cannot be sold through POST /api/v1/orders."
+                },
+                "currency": {
+                  "type": "string"
+                },
+                "on_hand": {
+                  "type": "integer",
+                  "format": "int64",
+                  "minimum": 0
+                },
+                "reserved": {
+                  "type": "integer",
+                  "format": "int64",
+                  "minimum": 0
+                },
+                "safety_buffer": {
+                  "type": "integer",
+                  "format": "int64",
+                  "minimum": 0
+                },
+                "available_to_sell": {
+                  "type": "integer",
+                  "format": "int64",
+                  "minimum": 0
+                },
+                "version": {
+                  "type": "integer",
+                  "format": "int64",
+                  "minimum": 1
+                }
+              }
+            }
+          },
+          "next_cursor": {
+            "type": "string",
+            "description": "Opaque. Omitted entirely when there is nothing more to walk; never construct one."
+          }
+        }
+      },
+      "InventoryListRow": {
+        "type": "object",
+        "required": [
+          "variant_id",
+          "product_id",
+          "sku",
+          "currency",
+          "on_hand",
+          "reserved",
+          "safety_buffer",
+          "available_to_sell",
+          "version"
+        ],
+        "properties": {
+          "variant_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "product_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sku": {
+            "type": "string"
+          },
+          "product_name": {
+            "type": "string"
+          },
+          "category": {
+            "type": "string"
+          },
+          "color": {
+            "type": "string"
+          },
+          "size": {
+            "type": "string"
+          },
+          "price_minor": {
+            "type": "integer",
+            "format": "int64",
+            "nullable": true,
+            "description": "Integer minor units; null means the variant cannot be sold."
+          },
+          "currency": {
+            "type": "string"
+          },
+          "on_hand": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "reserved": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "safety_buffer": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "available_to_sell": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          }
+        }
+      },
+      "OrderList": {
+        "type": "object",
+        "required": [
+          "orders"
+        ],
+        "properties": {
+          "orders": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Order"
+            }
+          },
+          "next_cursor": {
+            "type": "string",
+            "description": "Opaque. Omitted entirely when there is nothing more to walk; never construct one."
+          }
+        }
+      },
+      "ChannelList": {
+        "type": "object",
+        "required": [
+          "channels"
+        ],
+        "properties": {
+          "channels": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Channel"
+            }
+          },
+          "next_cursor": {
+            "type": "string",
+            "nullable": true,
+            "description": "Absent when the page was not full, i.e. there is nothing more to walk."
+          }
+        }
+      },
+      "ChannelMappingList": {
+        "type": "object",
+        "required": [
+          "mappings"
+        ],
+        "properties": {
+          "mappings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ChannelMapping"
+            }
+          },
+          "next_cursor": {
+            "type": "string",
+            "nullable": true
+          }
+        }
+      },
+      "SyncJobList": {
+        "type": "object",
+        "required": [
+          "jobs"
+        ],
+        "properties": {
+          "jobs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SyncJob"
+            }
+          },
+          "next_cursor": {
+            "type": "string",
+            "nullable": true
+          }
+        }
+      },
+      "RecommendationList": {
+        "type": "object",
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Recommendation"
+            }
+          },
+          "next_cursor": {
+            "type": "string",
+            "nullable": true
+          }
+        }
+      },
+      "SyncEventList": {
+        "type": "object",
+        "required": [
+          "events"
+        ],
+        "properties": {
+          "events": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SyncEvent"
+            }
+          },
+          "next_cursor": {
+            "type": "string",
+            "nullable": true
+          }
+        }
+      },
+      "SyncEvent": {
+        "type": "object",
+        "description": "One recorded stock change. Written in the SAME transaction as the change itself, so a committed sale and its event commit together or neither does.",
+        "required": [
+          "id",
+          "event_id",
+          "variant_id",
+          "sku",
+          "operation",
+          "source",
+          "before",
+          "after",
+          "version",
+          "occurred_at",
+          "state",
+          "attempts",
+          "delivered_channels"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Strictly increasing identity. The Sync Center's keyset cursor."
+          },
+          "event_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "channel_code": {
+            "type": "string",
+            "description": "Set only for an event that ORIGINATED at a channel. A core-originated change has no channel: the point of the event is that the core moved and channels have not yet been told."
+          },
+          "variant_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sku": {
+            "type": "string"
+          },
+          "operation": {
+            "type": "string",
+            "enum": [
+              "reserved",
+              "sold",
+              "released",
+              "cancelled",
+              "expired",
+              "adjusted",
+              "restored",
+              "listed",
+              "delisted"
+            ]
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "pos",
+              "orders",
+              "adjust",
+              "reservation",
+              "channel",
+              "sweeper",
+              "admin"
+            ],
+            "description": "Which part of the system moved the stock. `sweeper` covers an expiry nobody asked for, which is the movement a channel most needs to hear about and the one a log written only on human action silently misses."
+          },
+          "before": {
+            "$ref": "#/components/schemas/StockSnapshot"
+          },
+          "after": {
+            "$ref": "#/components/schemas/StockSnapshot"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "description": "inventory_balances.version AFTER the change. The version a channel has to end up holding; a delivery carrying an older one is refused."
+          },
+          "correlation_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The order or reservation behind this change, when one did."
+          },
+          "occurred_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "delivered",
+              "failed",
+              "dead"
+            ],
+            "description": "`failed` is the backoff wait, not the end: it will be retried. `dead` means the attempts are exhausted or a channel refused, and it needs a person."
+          },
+          "attempts": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "last_error": {
+            "type": "string"
+          },
+          "delivered_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "delivered_channels": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Channels that acknowledged this event. An event is ONE core change and the channels it reached is a property of the delivery, so the Sync Center needs both to answer 'did the shop hear about this sale?'"
+          }
+        }
+      },
+      "SyncMetrics": {
+        "type": "object",
+        "description": "Counted in SQL from rows that exist. Nothing here is derived from a counter the process kept in memory, so a restart reports the same numbers as the run before it.",
+        "required": [
+          "events_by_state",
+          "delivered",
+          "sync_latency_p50_ms",
+          "sync_latency_p95_ms",
+          "sync_latency_max_ms"
+        ],
+        "properties": {
+          "events_by_state": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          "delivered": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "description": "Events that actually reached a channel. Events still queued are EXCLUDED rather than counted as instant, which is the difference between 'sync is fast' and 'nothing has needed syncing yet'."
+          },
+          "sync_latency_p50_ms": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "sync_latency_p95_ms": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "sync_latency_max_ms": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "channel_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Echoed when the metric was filtered, so one channel's numbers cannot be read as the whole shop's."
+          }
+        }
+      },
+      "StockSnapshot": {
+        "type": "object",
+        "description": "The four canonical stock numbers at one instant, as stored on a sync event. available_to_sell is computed, never stored separately: a snapshot whose arithmetic does not match its own fields is refused by the reader rather than rendered as history.",
+        "required": [
+          "on_hand",
+          "reserved",
+          "safety_buffer",
+          "available_to_sell"
+        ],
+        "properties": {
+          "on_hand": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "reserved": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "safety_buffer": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "available_to_sell": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "description": "on_hand - reserved - safety_buffer, computed by the core at the instant the event was written."
+          }
+        }
+      }
+    }
   }
 }

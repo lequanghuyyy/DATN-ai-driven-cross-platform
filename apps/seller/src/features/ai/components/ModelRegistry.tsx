@@ -1,11 +1,98 @@
+import { useState } from 'react';
+import type { AiFeatureRegistry } from '../../../api/ai';
+import { ErrorState, LoadingState } from '../../../components/common/ScreenState';
 import { StatusBadge } from '../../../components/common/StatusBadge';
-import { Button } from '../../../components/ui/Button';
 import { Card } from '../../../components/ui/Card';
-import { aiModels } from '../../../mocks/ai';
-import { formatAIEventTime } from '../ai.utils';
 
-const stateLabel = { healthy_fixture: 'Healthy fixture', fallback_fixture: 'Fallback fixture', calibrated_fixture: 'Calibrated fixture' } as const;
+export interface ModelRegistryProps {
+  registry: AiFeatureRegistry | null;
+  loading: boolean;
+  error: unknown;
+  retry: () => void;
+}
 
-export function ModelRegistry() {
-  return <Card className="overflow-hidden p-0"><header className="flex flex-col justify-between gap-3 border-b border-outline-variant/50 p-5 sm:flex-row sm:items-center sm:p-6"><div><span className="font-body text-caption font-semibold uppercase tracking-wider text-graphite">Read-only registry</span><h2 className="mt-1 font-display text-xl font-bold text-on-surface">Model configuration fixtures</h2><p className="mt-1 font-body text-body-sm text-graphite">Tên model và health state không phải runtime telemetry.</p></div><Button disabled title="Chưa có model configuration API">Configure model</Button></header><div className="hidden overflow-x-auto md:block"><table className="w-full min-w-[760px] border-collapse text-left"><caption className="sr-only">AI model registry fixtures</caption><thead><tr className="h-11 bg-surface-container-low font-body text-caption font-semibold uppercase tracking-wider text-graphite"><th className="px-5">Feature</th><th className="px-3">Selected model</th><th className="px-3">Execution</th><th className="px-3">State</th><th className="px-3">Fallback</th><th className="px-5">Updated</th></tr></thead><tbody className="divide-y divide-surface-container">{aiModels.map((model) => <tr key={model.id} className="font-body text-body-sm"><td className="px-5 py-4 font-semibold text-on-surface">{model.feature}</td><td className="px-3 py-4"><strong className="block text-on-surface">{model.model}</strong><span className="text-caption text-graphite">{model.version}</span></td><td className="px-3 py-4 capitalize text-on-surface">{model.type}</td><td className="px-3 py-4"><StatusBadge tone="neutral">{stateLabel[model.state]}</StatusBadge></td><td className="px-3 py-4 text-graphite">{model.fallback}</td><td className="px-5 py-4 text-caption text-graphite">{formatAIEventTime(model.updatedAt)}</td></tr>)}</tbody></table></div><div className="grid gap-3 p-4 md:hidden">{aiModels.map((model) => <article key={model.id} className="grid gap-3 rounded-card bg-surface-container-low p-4"><div className="flex items-start justify-between gap-3"><div><strong className="font-body text-body-sm text-on-surface">{model.feature}</strong><p className="mt-1 font-body text-caption text-graphite">{model.model} · {model.version}</p></div><StatusBadge tone="neutral">{stateLabel[model.state]}</StatusBadge></div><div className="border-t border-outline-variant/50 pt-3 font-body text-caption text-graphite">Fallback: <strong className="text-on-surface">{model.fallback}</strong></div></article>)}</div></Card>;
+/**
+ * The per-feature model registry, read from `GET /api/v1/ai/features`.
+ *
+ * The important property is the empty state. When a feature has no configured credentials the
+ * row says so and offers NO dropdown, because a selector full of models the backend would never
+ * call is worse than no selector: it looks configured, and a reader who picks one has learned
+ * nothing about whether that model will answer.
+ *
+ * The control is also read-only here, and says why. Choosing a model is a server-side
+ * configuration change (`AI_MODEL_<FEATURE>`), not a per-session preference — a selection the
+ * browser dropped on reload would look like a setting and be nothing of the kind.
+ */
+export function ModelRegistry({ registry, loading, error, retry }: ModelRegistryProps) {
+  const [expanded, setExpanded] = useState<string | null>(null);
+
+  if (loading) return <LoadingState label="Đang đọc registry mô hình từ Go API…" />;
+  if (error) return <ErrorState error={error} retry={retry} />;
+  if (!registry) return null;
+
+  const ready = registry.features.filter((feature) => feature.ready).length;
+
+  return (
+    <Card className="overflow-hidden p-0">
+      <header className="flex flex-col justify-between gap-3 border-b border-outline-variant/50 p-5 sm:flex-row sm:items-center sm:p-6">
+        <div>
+          <span className="font-body text-caption font-semibold uppercase tracking-wider text-graphite">Registry từ {registry.source}</span>
+          <h2 className="mt-1 font-display text-xl font-bold text-on-surface">Mô hình theo từng tính năng</h2>
+          <p className="mt-1 font-body text-body-sm text-graphite">
+            {ready} trên {registry.features.length} tính năng có nhà cung cấp. Tính năng chưa cấu hình không có danh sách mô hình để chọn.
+          </p>
+        </div>
+      </header>
+      <div className="grid gap-3 p-4">
+        {registry.features.map((feature) => (
+          <article key={feature.key} className="grid gap-3 rounded-card bg-surface-container-low p-4">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <strong className="font-body text-body-sm text-on-surface">{feature.label}</strong>
+                <p className="mt-1 font-body text-caption text-graphite">
+                  <span className="font-mono">{feature.key}</span>
+                  {feature.ready ? (
+                    <> · {feature.provider} · <span className="font-mono text-on-surface">{feature.model}</span></>
+                  ) : ' · chưa có nhà cung cấp'}
+                </p>
+              </div>
+              <StatusBadge tone={feature.ready ? 'success' : 'danger'}>{feature.ready ? 'Sẵn sàng' : 'Chưa cấu hình'}</StatusBadge>
+            </div>
+            {!feature.ready ? (
+              <p className="border-t border-outline-variant/50 pt-3 font-body text-caption text-graphite">
+                Lý do: <span className="font-mono">{feature.reason ?? 'no_ai_provider_configured'}</span>. Màn hình này không tự sinh danh sách mô hình thay cho cấu hình thật.
+              </p>
+            ) : feature.candidates.length === 0 ? (
+              <p className="border-t border-outline-variant/50 pt-3 font-body text-caption text-graphite">
+                Không có mô hình thay thế nào được khai báo (<span className="font-mono">AI_MODELS_{feature.key.toUpperCase()}</span>).
+              </p>
+            ) : (
+              <>
+                <div className="border-t border-outline-variant/50 pt-3">
+                  <button
+                    type="button"
+                    className="font-body text-caption font-semibold text-on-surface"
+                    aria-expanded={expanded === feature.key}
+                    onClick={() => setExpanded((current) => (current === feature.key ? null : feature.key))}
+                  >
+                    {expanded === feature.key ? 'Ẩn' : `Xem ${feature.candidates.length} mô hình có thể dùng`}
+                  </button>
+                  {expanded === feature.key ? (
+                    <ul className="mt-2 grid gap-1 font-mono text-caption text-graphite">
+                      {feature.candidates.map((candidate) => (
+                        <li key={candidate}>{candidate}</li>
+                      ))}
+                    </ul>
+                  ) : null}
+                </div>
+                <p className="font-body text-caption text-graphite">
+                  Đổi mô hình là thay đổi cấu hình máy chủ (<span className="font-mono">AI_MODEL_{feature.key.toUpperCase()}</span>), không phải tuỳ chọn trong phiên.
+                </p>
+              </>
+            )}
+          </article>
+        ))}
+      </div>
+    </Card>
+  );
 }

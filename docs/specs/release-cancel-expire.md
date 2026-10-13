@@ -8,7 +8,7 @@ Mốc này hoàn thiện vòng đời **reservation một SKU** sau reserve/conf
 - `POST /api/v1/inventory/cancel`
 - `POST /api/v1/inventory/expire`
 
-Cả ba được wire ở mọi môi trường và yêu cầu session ADMIN hoặc STAFF; production dựa vào auth/RBAC thay vì ẩn write route.
+Cả ba là development/test write routes giống reserve/sell; production vẫn tắt write route cho tới mốc auth/RBAC.
 
 ## Quy tắc transaction
 

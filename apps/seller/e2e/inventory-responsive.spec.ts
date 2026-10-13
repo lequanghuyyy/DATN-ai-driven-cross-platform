@@ -9,9 +9,10 @@ test('inventory management keeps its ledger usable across viewports', async ({ p
   await expect(page.getByRole('heading', { name: 'Canonical SKU snapshot inspector' })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 
-  await page.getByLabel('Tìm kiếm ledger').fill('WLT-ZIP-TAN-01');
-  await expect(page.getByText('1 fixture records phù hợp')).toBeVisible();
-  await expect(page.locator('code:visible', { hasText: 'WLT-ZIP-TAN-01' }).first()).toBeVisible();
+  // Searching for a SKU that is genuinely in this database. The prototype's own SKU is not,
+  // so the old assertion could only ever have been passing against the fixture.
+  await page.getByLabel('Tìm kiếm ledger').fill('SHOE-001-BLK-42');
+  await expect(page.locator('code:visible', { hasText: 'SHOE-001-BLK-42' }).first()).toBeVisible();
 
   if (testInfo.project.name === 'mobile-390x844') {
     await expect(page.getByRole('table')).toBeHidden();

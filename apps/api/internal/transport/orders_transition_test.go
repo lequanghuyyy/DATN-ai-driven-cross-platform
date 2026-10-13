@@ -49,12 +49,12 @@ func (s *transitionStub) Transition(_ context.Context, id, key string, input ord
 }
 
 func orderRouter(service orders.Commands) http.Handler {
-	return withAuthenticatedTestCaller(New(
+	return New(
 		health.Handler{DB: pingOK{}, Timeout: time.Second, Version: "test"},
 		[]string{"capacitor://localhost"},
 		slog.New(slog.NewJSONHandler(io.Discard, nil)),
-		&Dependencies{Orders: service, Auth: authenticatedTestManager{}},
-	))
+		&Dependencies{Orders: service},
+	)
 }
 
 // errorCode pulls the machine-readable code out of an error body. The HTTP status alone
@@ -247,8 +247,9 @@ func TestStatusRulesAreTheServicesToEnforce(t *testing.T) {
 	}
 }
 
-// The route lives under the same nil gate as the other order operations. Production wires
-// the service and relies on authentication/RBAC rather than hiding the route.
+// The route lives under the same nil gate as the other order writes, so an API built
+// without orders has no transition route at all. cmd/server relies on that to keep every
+// order write off in production until authentication exists.
 func TestNoOrderTransitionRouteWithoutOrders(t *testing.T) {
 	for _, deps := range []*Dependencies{{}, {Orders: nil}} {
 		w := patchOrder(t, orderRouterWith(deps), `{"status":"cancelled","reason":"x"}`, "k")
@@ -259,12 +260,10 @@ func TestNoOrderTransitionRouteWithoutOrders(t *testing.T) {
 }
 
 func orderRouterWith(deps *Dependencies) http.Handler {
-	copy := *deps
-	copy.Auth = authenticatedTestManager{}
-	return withAuthenticatedTestCaller(New(
+	return New(
 		health.Handler{DB: pingOK{}, Timeout: time.Second, Version: "test"},
 		[]string{"capacitor://localhost"},
 		slog.New(slog.NewJSONHandler(io.Discard, nil)),
-		&copy,
-	))
+		deps,
+	)
 }

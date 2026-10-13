@@ -19,6 +19,9 @@ var (
 	ErrStateConflict       = errors.New("product state conflict")
 	ErrWithheld            = errors.New("product still has sellable stock")
 	ErrIdempotencyConflict = errors.New("idempotency key reused with different input")
+	ErrVariantSold         = errors.New("variant has sales history and cannot be deactivated")
+	ErrVariantConflict     = errors.New("variant attributes collide with an existing variant")
+	ErrReasonRequired      = errors.New("a reason is required for this change")
 )
 
 // Service owns the only writer of products.status and products.is_active.

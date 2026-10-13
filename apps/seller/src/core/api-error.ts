@@ -19,13 +19,31 @@ export class ApiRequestError extends Error {
   readonly code: string;
   readonly details?: Record<string, unknown>;
   readonly requestId: string;
+  /**
+   * The HTTP status the server answered with.
+   *
+   * It is the difference between "the server is down" and "the server answered, and the
+   * answer is that this record does not exist". A screen that falls back to prototype data
+   * must treat those two differently: a fallback after a 404 would put a DIFFERENT order on
+   * screen under the id that was asked for, and nothing on that screen would say so.
+   *
+   * Zero when the error was constructed without a response — a hand-built one in a test, for
+   * instance — and callers must treat zero as "unknown", never as success.
+   */
+  readonly status: number;
 
-  constructor(error: ApiError) {
+  constructor(error: ApiError, status = 0) {
     super(error.message);
     this.name = 'ApiRequestError';
     this.code = error.code;
     this.details = error.details;
     this.requestId = error.request_id;
+    this.status = status;
+  }
+
+  /** True when the server answered and the answer was that the request cannot be served as asked. */
+  get isClientError(): boolean {
+    return this.status >= 400 && this.status < 500;
   }
 }
 
@@ -41,12 +59,6 @@ export function presentApiError(error: unknown): ErrorPresentation {
     return { title: 'Không thể tải dữ liệu', detail: 'Không thể kết nối API. Hãy kiểm tra kết nối rồi thử lại.' };
   }
   const presentations: Record<string, Omit<ErrorPresentation, 'requestId'>> = {
-    UNAUTHORIZED: { title: 'Cần đăng nhập', detail: 'Phiên làm việc đã hết hạn hoặc chưa được xác thực.' },
-    UNAUTHENTICATED: { title: 'Cần đăng nhập', detail: 'Phiên làm việc đã hết hạn hoặc chưa được xác thực.' },
-    SESSION_EXPIRED: { title: 'Phiên đã hết hạn', detail: 'Đăng nhập lại để tiếp tục.' },
-    INVALID_CREDENTIALS: { title: 'Đăng nhập không thành công', detail: 'Thông tin đăng nhập không hợp lệ.' },
-    FORBIDDEN: { title: 'Không có quyền thực hiện', detail: 'Tài khoản hiện tại không có quyền thực hiện thao tác này.' },
-    CSRF_INVALID: { title: 'Yêu cầu bảo mật bị từ chối', detail: 'Phiên bảo vệ biểu mẫu không hợp lệ. Tải lại trang rồi thử lại.' },
     VALIDATION_ERROR: { title: 'Dữ liệu chưa hợp lệ', detail: 'Kiểm tra lại các trường đã nhập rồi thử lại.' },
     INVALID_SKU: { title: 'SKU chưa hợp lệ', detail: 'Dùng canonical SKU gồm chữ hoa, số, chấm, gạch nối hoặc gạch dưới.' },
     SKU_NOT_FOUND: { title: 'Không tìm thấy SKU', detail: 'SKU không tồn tại. Kiểm tra lại mã rồi thử lại.' },

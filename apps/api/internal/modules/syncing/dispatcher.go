@@ -1,0 +1,435 @@
+package syncing
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/dbgen"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/outbox"
+)
+
+// PushRequest is one delivery: "this channel should show this many units of this SKU".
+//
+// The version travels with it on purpose. A push computed from a read that a later sale has
+// since overtaken must be refused by the channel, and the channel can only know if it is told
+// which version the number came from.
+type PushRequest struct {
+	ChannelID string
+	ListingID string
+	VariantID string
+	SKU       string
+	// ExternalSKU is the channel's own identifier, read from the stored mapping. It is never
+	// derived from the canonical SKU at send time: the mapping is a recorded fact, and
+	// re-deriving it here would make a renamed SKU look like a brand-new listing.
+	ExternalSKU string
+	OnHand      int64
+	Version     int64
+	EventID     string
+}
+
+// PushResult is what the channel said.
+//
+// Accepted and Reported are separate on purpose. A channel can accept a write and still hold
+// a different number than it acknowledged, and recording the acknowledgement as the truth
+// would make the drift detector mark its own homework.
+type PushResult struct {
+	Accepted bool
+	// Reported is what the channel says it holds after the write. It is the third number in
+	// the reconciliation and the only one the core does not control.
+	Reported int64
+	Message  string
+}
+
+// Deliverer is one channel adapter.
+//
+// It is an interface because the marketplace sandbox credentials this project is waiting on
+// have not arrived. Everything around the network call — the queue, the claim, the retry
+// schedule, the drift scan, the latency measurement — is real and testable now, and adding
+// the adapter later is a new type rather than a rewrite of the machinery.
+type Deliverer interface {
+	// Channel reports which channel this adapter serves, so a refusal can name the channel
+	// that refused without a registry lookup that might return the wrong one.
+	Channel(ctx context.Context, id string) (string, error)
+	Push(ctx context.Context, req PushRequest) (PushResult, error)
+}
+
+// RefusedError is a channel that answered and said no.
+//
+// It is a distinct type because the two failure kinds need opposite handling. A refusal is a
+// decision — "this listing is archived", "this SKU is not permitted on this marketplace" — and
+// retrying it only produces rate-limit bans. A transport error says nothing about whether the
+// write would be accepted next time.
+type RefusedError struct {
+	Channel string
+	Reason  string
+}
+
+// Error names the channel and repeats the channel's own words. It deliberately does not say
+// "refused": this type also carries transport failures, and an operator reading "shop-a
+// refused" on a timeout would look for a permission problem that is not there.
+func (e *RefusedError) Error() string {
+	if e.Channel == "" {
+		return e.Reason
+	}
+	return e.Channel + ": " + e.Reason
+}
+
+// Dispatcher drains the outbox.
+//
+// The two properties that make it safe are both in SQL rather than here: ClaimSyncEvents uses
+// FOR UPDATE SKIP LOCKED so concurrent dispatchers never block on each other, and
+// LeaseSyncEvents writes a deadline so a dispatcher killed mid-push loses its claim on expiry
+// instead of holding it forever.
+type Dispatcher struct {
+	pool      *pgxpool.Pool
+	queries   *dbgen.Queries
+	deliverer Deliverer
+	logger    *slog.Logger
+	// hub, when set, is told about every event whose delivery finished. It is fed from HERE
+	// rather than from the writer of the event, because a Sync Center showing "delivered"
+	// for a push that never happened is worse than one that shows nothing.
+	hub *Hub
+
+	// Batch bounds one pass: large enough that a busy shop is not one query per event, small
+	// enough that the lease on a batch cannot outlive the process by much.
+	Batch int32
+	// Lease is how long one batch's claims are held. It must exceed the slowest push, or two
+	// dispatchers will deliver the same event twice.
+	Lease time.Duration
+	// MaxAttempts is where an event stops being retried and becomes dead. Past that point the
+	// failure is not transient, and hammering a platform that has already said no is how a
+	// credential problem becomes a rate-limit ban.
+	MaxAttempts int32
+	// BaseBackoff is the first retry delay. Each attempt doubles it, with jitter.
+	BaseBackoff time.Duration
+	// Interval is how often a running dispatcher looks for work.
+	Interval time.Duration
+}
+
+// NewDispatcher returns a dispatcher with the defaults this API's traffic implies.
+func NewDispatcher(pool *pgxpool.Pool, deliverer Deliverer, logger *slog.Logger) *Dispatcher {
+	if logger == nil {
+		logger = slog.Default()
+	}
+	return &Dispatcher{
+		pool: pool, queries: dbgen.New(pool), deliverer: deliverer, logger: logger,
+		Batch: 100, Lease: 30 * time.Second, MaxAttempts: 8,
+		BaseBackoff: 2 * time.Second, Interval: time.Second,
+	}
+}
+
+// Run drains until the context is cancelled. It owns no state: everything needed to resume
+// after a restart is in the queue.
+func (d *Dispatcher) Run(ctx context.Context) error {
+	if d == nil || d.pool == nil || d.deliverer == nil {
+		return ErrUnavailable
+	}
+	// Abandoned leases are returned first so a restart makes progress immediately instead of
+	// waiting out the dead process's deadline.
+	if _, err := d.pool.Exec(ctx, `UPDATE sync_events
+		SET lease_until = NULL, next_attempt_at = clock_timestamp()
+		WHERE state IN ('pending','failed') AND lease_until IS NOT NULL AND lease_until < clock_timestamp()`); err != nil {
+		return err
+	}
+	ticker := time.NewTicker(d.Interval)
+	defer ticker.Stop()
+	for {
+		// A failed pass is logged, not fatal. Returning here would stop all delivery because
+		// one batch hit one bad row.
+		if _, err := d.Step(ctx); err != nil && !errors.Is(err, context.Canceled) {
+			d.logger.Error("sync dispatch step failed", "error", err)
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-ticker.C:
+		}
+	}
+}
+
+// Step claims one batch and delivers it.
+//
+// It is exported so a test can drive the queue deterministically instead of sleeping on a
+// timer, which is the difference between a test that proves the retry schedule and one that
+// merely waits long enough to hope it passed.
+func (d *Dispatcher) Step(ctx context.Context) (int, error) {
+	if d == nil || d.pool == nil || d.deliverer == nil {
+		return 0, ErrUnavailable
+	}
+	events, err := d.claim(ctx)
+	if err != nil {
+		return 0, err
+	}
+	for _, event := range events {
+		if err := d.deliver(ctx, event); err != nil {
+			// The event has already been recorded as failed or dead inside deliver, so the
+			// error is for the log, not for the queue.
+			d.logger.Warn("sync delivery did not complete",
+				"event_id", uuidText(event.EventID.Bytes[:]), "error", err)
+		}
+	}
+	return len(events), nil
+}
+
+// claim takes a batch and writes the lease, committing BOTH before any channel is contacted.
+//
+// Holding a transaction across a network call to a marketplace is how a worker pool becomes a
+// pool of idle database connections — and, worse, a dispatcher killed mid-call would roll the
+// claim back and let a second dispatcher deliver the same event at the same time.
+func (d *Dispatcher) claim(ctx context.Context) ([]dbgen.ClaimSyncEventsRow, error) {
+	tx, err := d.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
+	if err != nil {
+		return nil, err
+	}
+	defer func() {
+		cleanup, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		_ = tx.Rollback(cleanup)
+	}()
+	q := dbgen.New(tx)
+	events, err := q.ClaimSyncEvents(ctx, d.Batch)
+	if err != nil || len(events) == 0 {
+		if err == nil {
+			err = tx.Commit(ctx)
+		}
+		return events, err
+	}
+	ids := make([]int64, 0, len(events))
+	for _, event := range events {
+		ids = append(ids, event.ID)
+	}
+	if err := q.LeaseSyncEvents(ctx, dbgen.LeaseSyncEventsParams{
+		Lease: pgtype.Interval{Microseconds: d.Lease.Microseconds(), Valid: true},
+		Ids:   ids,
+	}); err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return nil, err
+	}
+	return events, nil
+}
+
+func (d *Dispatcher) deliver(ctx context.Context, event dbgen.ClaimSyncEventsRow) error {
+	after, err := outbox.DecodeSnapshot(event.After)
+	if err != nil {
+		return d.dead(ctx, event, "", "event snapshot is unreadable")
+	}
+	listings, err := d.queries.ListListingsForVariant(ctx, event.VariantID)
+	if err != nil {
+		return err
+	}
+	// A variant no channel lists is not a failure. The event exists so that "the core moved
+	// and nothing is listening" is visible, not so that something has to happen.
+	if len(listings) == 0 {
+		return d.delivered(ctx, event)
+	}
+	eventID := uuidText(event.EventID.Bytes[:])
+	for _, listing := range listings {
+		job, err := d.startJob(ctx, listing.ChannelID, eventID)
+		if err != nil {
+			return err
+		}
+		code, err := d.deliverer.Channel(ctx, listing.ChannelID)
+		if err != nil {
+			return d.retry(ctx, event, job.ID, fmt.Errorf("cannot identify channel: %w", err))
+		}
+		result, err := d.deliverer.Push(ctx, PushRequest{
+			ChannelID: listing.ChannelID, ListingID: listing.ID, VariantID: event.VariantID,
+			SKU: event.SKU, ExternalSKU: listing.ExternalSKU, OnHand: after.OnHand,
+			Version: event.Version, EventID: eventID,
+		})
+		if err != nil {
+			// The channel code is prefixed so the operator reading a Sync Center row knows
+			// WHICH channel refused without cross-referencing the event.
+			return d.retry(ctx, event, job.ID, &RefusedError{Channel: code, Reason: err.Error()})
+		}
+		if !result.Accepted {
+			return d.dead(ctx, event, job.ID, result.Message)
+		}
+		if err := d.recordPush(ctx, listing.ID, event, result); err != nil {
+			return err
+		}
+		if err := d.finishJob(ctx, job.ID, "succeeded", result.Message, event); err != nil {
+			return err
+		}
+	}
+	// Re-delivering after a partial failure is safe: RecordListingPush refuses to move
+	// pushed_version backwards, so a listing that already took this event ignores the retry.
+	return d.delivered(ctx, event)
+}
+
+func (d *Dispatcher) startJob(ctx context.Context, channelID, eventID string) (dbgen.StartSyncJobRow, error) {
+	return d.queries.StartSyncJob(ctx, dbgen.StartSyncJobParams{
+		ChannelID: channelID,
+		EventID:   pgtype.Text{String: eventID, Valid: eventID != ""},
+		Kind:      "push_event",
+	})
+}
+
+func (d *Dispatcher) finishJob(ctx context.Context, jobID, status, note string, event dbgen.ClaimSyncEventsRow) error {
+	var latency pgtype.Int8
+	if status == "succeeded" {
+		latency = pgtype.Int8{Int64: sinceMS(event.OccurredAt), Valid: true}
+	}
+	_, err := d.queries.FinishSyncJob(ctx, dbgen.FinishSyncJobParams{
+		ID: jobID, Status: status,
+		LastError: pgtype.Text{String: truncate(note, 500), Valid: note != ""}, LatencyMs: latency,
+	})
+	return err
+}
+
+// retry records a transport failure and schedules the next attempt. The backoff and the
+// give-up decision both live in the FailSyncEvent statement, so a restart resumes the same
+// schedule instead of resetting every failing event to "now".
+func (d *Dispatcher) retry(ctx context.Context, event dbgen.ClaimSyncEventsRow, jobID string, cause error) error {
+	row, err := d.failEvent(ctx, event, cause)
+	if err != nil {
+		return err
+	}
+	if err := d.finishJob(ctx, jobID, jobStateOf(row.State), cause.Error(), event); err != nil {
+		return err
+	}
+	return cause
+}
+
+// dead is for a failure that retrying cannot fix: an unreadable snapshot, or a channel that
+// answered and declined.
+func (d *Dispatcher) dead(ctx context.Context, event dbgen.ClaimSyncEventsRow, jobID, reason string) error {
+	if _, err := d.pool.Exec(ctx, `UPDATE sync_events
+		SET state = 'dead', last_error = $2, lease_until = NULL
+		WHERE id = $1::bigint AND state <> 'delivered'`,
+		event.ID, truncate(reason, 500)); err != nil {
+		return err
+	}
+	if jobID == "" {
+		return nil
+	}
+	return d.finishJob(ctx, jobID, "dead", reason, event)
+}
+
+func (d *Dispatcher) failEvent(ctx context.Context, event dbgen.ClaimSyncEventsRow, cause error) (dbgen.FailSyncEventRow, error) {
+	message := "delivery failed"
+	if cause != nil {
+		message = cause.Error()
+	}
+	return d.queries.FailSyncEvent(ctx, dbgen.FailSyncEventParams{
+		ID: event.ID, MaxAttempts: d.MaxAttempts,
+		BackoffSeconds: d.BaseBackoff.Seconds(), LastError: truncate(message, 500),
+	})
+}
+
+func (d *Dispatcher) delivered(ctx context.Context, event dbgen.ClaimSyncEventsRow) error {
+	tag, err := d.pool.Exec(ctx,
+		`UPDATE sync_events
+		 SET state = 'delivered', delivered_at = clock_timestamp(), lease_until = NULL, last_error = NULL
+		 WHERE id = $1::bigint AND state <> 'delivered'`, event.ID)
+	if err != nil {
+		return err
+	}
+	// Only the transition that actually moved the row is announced. A second pass over an
+	// already-delivered event must not re-broadcast it, or a Sync Center would replay a sale
+	// the operator had already seen.
+	if tag.RowsAffected() == 1 && d.hub != nil {
+		d.publish(ctx, event)
+	}
+	return nil
+}
+
+// publish re-reads the stored row and hands it to the hub.
+//
+// It re-reads rather than assembling the frame from what this code happens to have: the event
+// as stored is the event as every other reader will see it, and a hand-built frame is one more
+// place for the Sync Center and the database to disagree.
+func (d *Dispatcher) publish(ctx context.Context, event dbgen.ClaimSyncEventsRow) {
+	row, err := d.queries.GetSyncEvent(ctx, uuidText(event.EventID.Bytes[:]))
+	if err != nil {
+		d.logger.Warn("could not publish sync event to the stream", "error", err)
+		return
+	}
+	published, err := toEvent(dbgen.ListSyncEventsRow{
+		ID: row.ID, EventID: row.EventID, ChannelID: row.ChannelID, VariantID: row.VariantID,
+		SKU: row.SKU, Operation: row.Operation, Source: row.Source, Before: row.Before,
+		After: row.After, Version: row.Version, CorrelationID: row.CorrelationID,
+		OccurredAt: row.OccurredAt, State: row.State, Attempts: row.Attempts,
+		LastError: row.LastError, DeliveredAt: row.DeliveredAt, ChannelCode: row.ChannelCode,
+		DeliveredChannels: row.DeliveredChannels,
+	})
+	if err != nil {
+		d.logger.Warn("could not publish sync event to the stream", "error", err)
+		return
+	}
+	d.hub.Publish(published)
+}
+
+// WithHub returns a dispatcher that also announces finished deliveries to the stream.
+func (d *Dispatcher) WithHub(hub *Hub) *Dispatcher {
+	if d == nil {
+		return nil
+	}
+	copied := *d
+	copied.hub = hub
+	return &copied
+}
+
+// recordPush advances pushed_version and stores what the channel reported.
+//
+// The version guard is in SQL, and its refusal is a success here. A delivery that was queued
+// before a newer one and landed after it must not move the channel backwards, and "this push
+// was already superseded" is the correct outcome rather than a failure to retry.
+func (d *Dispatcher) recordPush(ctx context.Context, listingID string, event dbgen.ClaimSyncEventsRow, result PushResult) error {
+	tag, err := d.pool.Exec(ctx, `UPDATE channel_listings
+		SET pushed_version = $2::bigint, pushed_on_hand = $3::bigint, pushed_at = clock_timestamp(),
+		    updated_at = clock_timestamp()
+		WHERE id = $1::uuid AND pushed_version < $2::bigint`, listingID, event.Version, result.Reported)
+	if err != nil || tag.RowsAffected() == 0 {
+		return err
+	}
+	_, err = d.pool.Exec(ctx, `UPDATE channel_listings
+		SET reported_on_hand = $2::bigint, reported_at = clock_timestamp(), updated_at = clock_timestamp()
+		WHERE id = $1::uuid`, listingID, result.Reported)
+	return err
+}
+
+func jobStateOf(state string) string {
+	if state == StateDead {
+		return "dead"
+	}
+	return "failed"
+}
+
+func sinceMS(from pgtype.Timestamptz) int64 {
+	if !from.Valid {
+		return 0
+	}
+	ms := time.Since(from.Time).Milliseconds()
+	if ms < 0 {
+		return 0
+	}
+	return ms
+}
+
+func mustUUID(v string) [16]byte {
+	var out [16]byte
+	parsed, ok := parseUUID(v)
+	if !ok {
+		return out
+	}
+	return parsed
+}
+
+// truncate bounds a stored error to the column width, counted in RUNES: the operator reading
+// this row writes Vietnamese, and a cut mid-character is rejected by the database.
+func truncate(s string, max int) string {
+	runes := []rune(s)
+	if len(runes) <= max {
+		return s
+	}
+	return string(runes[:max])
+}

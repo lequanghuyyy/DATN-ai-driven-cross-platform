@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { ApiRequestError } from '../../core/api-error';
 import type { Page } from '../../api/list';
 import type { DemoMode } from '../../mocks/mock-api';
-import { ApiRequestError } from '../../core/api-error';
 
 export type DataSource = 'api' | 'fixture';
 
@@ -83,7 +83,13 @@ export function useApiPage<TApi, TFixture = TApi>(loader: ApiPageLoader<TApi>, l
     setFixtureError(null);
     cursorRef.current = null;
 
-    void loaderRef.current(null, controller.signal).then((result) => {
+    // Wrapped so a loader that throws SYNCHRONOUSLY is handled the same as one that returns
+    // a rejected promise. `loader(...).then(...)` only catches the latter: a synchronous throw
+    // escapes before `.then` exists, skips every handler below, and leaves `loading` true for
+    // ever — a screen that shows its spinner until the tab is closed, with no error anywhere.
+    // `Promise.resolve().then(...)` turns the call into a rejection the chain already knows
+    // how to route to the fixture fallback.
+    void Promise.resolve().then(() => loaderRef.current(null, controller.signal)).then((result) => {
       if (controller.signal.aborted) return;
       cursorRef.current = result.nextCursor;
       setCursor(result.nextCursor);
@@ -94,8 +100,17 @@ export function useApiPage<TApi, TFixture = TApi>(loader: ApiPageLoader<TApi>, l
       // null, not the previous rows: this is what makes the fixture visible below.
       setRows(null);
       setError(reason);
-      if (reason instanceof ApiRequestError && ['UNAUTHENTICATED', 'SESSION_EXPIRED', 'FORBIDDEN'].includes(reason.code)) return;
-      void fixtureRef.current(mode).then((fallback) => {
+      // A 4xx is an ANSWER, not an outage. Falling back to the prototype baseline after a 404
+      // would put a different record on screen under the id the caller asked for, with nothing
+      // on the page saying so — and on a detail screen that is the worst possible outcome,
+      // because the URL and the contents disagree. 5xx and transport failures still fall back:
+      // there the server could not answer, and the fixture is strictly better than a blank
+      // screen.
+      if (reason instanceof ApiRequestError && reason.isClientError) {
+        setFixtureError(reason);
+        return;
+      }
+      void Promise.resolve().then(() => fixtureRef.current(mode)).then((fallback) => {
         if (controller.signal.aborted) return;
         setRows(fallback);
         setSource('fixture');
@@ -126,7 +141,9 @@ export function useApiPage<TApi, TFixture = TApi>(loader: ApiPageLoader<TApi>, l
     inFlight.current?.abort();
     inFlight.current = controller;
     setLoadingMore(true);
-    void loaderRef.current(next, controller.signal).then((result) => {
+    // Same reason as the initial load above: a synchronous throw here would strand
+    // `loadingMore` on and never surface the error.
+    void Promise.resolve().then(() => loaderRef.current(next, controller.signal)).then((result) => {
       if (controller.signal.aborted) return;
       cursorRef.current = result.nextCursor;
       setCursor(result.nextCursor);

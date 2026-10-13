@@ -2,17 +2,12 @@
   "openapi": "3.0.3",
   "info": {
     "title": "DATT Seller API - inventory, catalogue, orders and reservation lifecycle",
-    "version": "0.5.0",
-    "description": "Seller API protected by server-side opaque sessions and ADMIN/STAFF RBAC. Browser clients use an HttpOnly session cookie plus X-CSRF-Token on unsafe requests. Capacitor clients use an opaque bearer session stored by native secure storage."
+    "version": "0.11.0-import",
+    "description": "Development/test API. Inventory read, catalogue listing, orders and single-SKU reserve/confirm/release/cancel/expire are implemented, as is signed stock adjustment and order status transitions. An order holds and sells every line in ONE transaction, so on_hand drops exactly once per unit sold; cancelling one returns its lines in that same transaction. Expiry uses database time after locks, and a background sweeper releases holds whose deadline passed while nobody was looking. Every stock change also writes a TRANSACTIONAL OUTBOX row in that same transaction, and a dispatcher claims those rows with SKIP LOCKED and a lease, fans each one out to every channel that lists the SKU, retries a transport failure with exponential backoff, and dead-letters a channel that refuses. NO MARKETPLACE HAS EVER BEEN WRITTEN TO: no sandbox credential has been granted to this project, so the only adapter that runs refuses any channel whose environment is not 'simulated'. Write routes are disabled in production until authentication/RBAC is implemented."
   },
-  "security": [
-    { "cookieSession": [] },
-    { "bearerSession": [] }
-  ],
   "paths": {
     "/health/live": {
       "get": {
-        "security": [],
         "operationId": "getLiveness",
         "summary": "Process is alive; does not query DB",
         "responses": {
@@ -31,7 +26,6 @@
     },
     "/health/ready": {
       "get": {
-        "security": [],
         "operationId": "getReadiness",
         "summary": "Check PostgreSQL with bounded timeout",
         "responses": {
@@ -60,7 +54,6 @@
     },
     "/api/v1/system": {
       "get": {
-        "security": [],
         "operationId": "getSystem",
         "summary": "Actual implementation stage",
         "responses": {
@@ -79,65 +72,11 @@
     },
     "/api/v1/openapi.json": {
       "get": {
-        "security": [],
         "operationId": "getOpenAPI",
         "responses": {
           "200": {
             "description": "This specification"
           }
-        }
-      }
-    },
-    "/api/v1/auth/login": {
-      "post": {
-        "security": [],
-        "operationId": "loginWeb",
-        "summary": "Create a browser session",
-        "description": "Sets an HttpOnly SameSite=Lax session cookie. Production cookies are Secure. Keep csrf_token only in runtime memory and send it as X-CSRF-Token on unsafe requests.",
-        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/LoginRequest" } } } },
-        "responses": {
-          "200": { "description": "Authenticated", "headers": { "Set-Cookie": { "schema": { "type": "string" } } }, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/WebSession" } } } },
-          "401": { "$ref": "#/components/responses/Unauthenticated" },
-          "403": { "$ref": "#/components/responses/Forbidden" },
-          "503": { "$ref": "#/components/responses/AuthUnavailable" }
-        }
-      }
-    },
-    "/api/v1/auth/mobile/login": {
-      "post": {
-        "security": [],
-        "operationId": "loginMobile",
-        "summary": "Create a Capacitor bearer session",
-        "description": "Only exact WEBVIEW_ORIGINS may receive the opaque token for native Keychain/Keystore storage.",
-        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/LoginRequest" } } } },
-        "responses": {
-          "200": { "description": "Authenticated", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/MobileSession" } } } },
-          "401": { "$ref": "#/components/responses/Unauthenticated" },
-          "403": { "$ref": "#/components/responses/Forbidden" },
-          "503": { "$ref": "#/components/responses/AuthUnavailable" }
-        }
-      }
-    },
-    "/api/v1/auth/session": {
-      "get": {
-        "operationId": "getAuthSession",
-        "summary": "Restore and validate the current session",
-        "responses": {
-          "200": { "description": "Current user and browser CSRF token when cookie authenticated", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/WebSession" } } } },
-          "401": { "$ref": "#/components/responses/Unauthenticated" }
-        }
-      }
-    },
-    "/api/v1/auth/logout": {
-      "post": {
-        "operationId": "logout",
-        "summary": "Revoke the current server-side session",
-        "parameters": [ { "$ref": "#/components/parameters/CSRFToken" } ],
-        "responses": {
-          "200": { "description": "Session revoked", "content": { "application/json": { "schema": { "type": "object", "required": ["logged_out"], "properties": { "logged_out": { "type": "boolean" } } } } } },
-          "401": { "$ref": "#/components/responses/Unauthenticated" },
-          "403": { "$ref": "#/components/responses/Forbidden" },
-          "503": { "$ref": "#/components/responses/AuthUnavailable" }
         }
       }
     },
@@ -286,85 +225,10 @@
         }
       }
     },
-    "/api/v1/inventory/{sku}/ledger": {
-      "get": {
-        "operationId": "listInventoryAdjustmentLedger",
-        "summary": "Read manual inventory adjustments for one SKU",
-        "description": "Adjustment history is written atomically with POST /api/v1/inventory/adjust. Older reservation/order movements are not synthesized into this endpoint until a full movement ledger exists.",
-        "parameters": [
-          {
-            "name": "sku",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "pattern": "^[A-Z0-9][A-Z0-9._-]{0,63}$",
-              "minLength": 1,
-              "maxLength": 64
-            },
-            "example": "SHOE-001-BLK-42"
-          },
-          {
-            "name": "limit",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 100,
-              "default": 50
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Adjustment history, newest first",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/InventoryAdjustmentLedger"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "INVALID_SKU or VALIDATION_ERROR",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "SKU_NOT_FOUND",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "INVENTORY_UNAVAILABLE or INVENTORY_INCONSISTENT",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/api/v1/inventory/adjust": {
       "post": {
         "operationId": "adjustInventory",
         "parameters": [
-          { "$ref": "#/components/parameters/CSRFToken" },
           {
             "name": "Idempotency-Key",
             "in": "header",
@@ -410,7 +274,7 @@
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 500,
-                    "description": "Required. The operator's justification, stored on the inventory_commands row written alongside this request. It is required rather than optional because this is one of only two routes in the API that write on_hand with no reservation behind it: an unexplained 40-unit drop is indistinguishable from a bug until you have the sentence that came with it. Whitespace alone is refused, and the text is truncated at 500 rather than rejected, so a client that sends more still gets its movement recorded. This field used to be accepted and then silently dropped — the row held only a SHA-256 fingerprint, which proves a replay carried the same reason and says nothing about what it said."
+                    "description": "Required. The operator's justification, stored on the inventory_commands row written alongside this request. It is required rather than optional because this is one of only two routes in the API that write on_hand with no reservation behind it: an unexplained 40-unit drop is indistinguishable from a bug until you have the sentence that came with it. Whitespace alone is refused, and the text is truncated at 500 rather than rejected, so a client that sends more still gets its movement recorded. This field used to be accepted and then silently dropped \u2014 the row held only a SHA-256 fingerprint, which proves a replay carried the same reason and says nothing about what it said."
                   }
                 }
               }
@@ -458,26 +322,6 @@
               }
             }
           },
-          "401": {
-            "description": "UNAUTHORIZED",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "FORBIDDEN",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
           "413": {
             "description": "PAYLOAD_TOO_LARGE",
             "content": {
@@ -509,6 +353,7 @@
             }
           }
         },
+        "x-development-only": true,
         "description": "Signed stock movement, the first write that changes on_hand with no reservation behind it. An ISSUE may never push on_hand below reserved + safety_buffer: that would strand other customers' holds on stock that no longer exists, so it is a clean 409 rather than a database CHECK violation. Same key and same delta replay the stored response without applying twice; a different delta on the same key is 409. A commit failure is ambiguous - retry with the SAME key only."
       }
     },
@@ -516,7 +361,6 @@
       "post": {
         "operationId": "reserveInventory",
         "parameters": [
-          { "$ref": "#/components/parameters/CSRFToken" },
           {
             "name": "Idempotency-Key",
             "in": "header",
@@ -589,6 +433,7 @@
             "$ref": "#/components/responses/WriteUnavailable"
           }
         },
+        "x-development-only": true,
         "description": "Requires an operation-scoped Idempotency-Key. Same key and normalized input replay the original committed response. Different input is 409. No automatic key expiry. order_id is a correlation UUID, not an order created by this API."
       }
     },
@@ -596,7 +441,6 @@
       "post": {
         "operationId": "confirmReservation",
         "parameters": [
-          { "$ref": "#/components/parameters/CSRFToken" },
           {
             "name": "Idempotency-Key",
             "in": "header",
@@ -655,6 +499,7 @@
             "$ref": "#/components/responses/WriteUnavailable"
           }
         },
+        "x-development-only": true,
         "description": "Confirm only ACTIVE before the database deadline. No ATS check for already held quantity. Same or different key on CONFIRMED never decrements again. Lazy expiry commits one release before returning 410. Errors use a fresh request_id."
       }
     },
@@ -662,7 +507,6 @@
       "post": {
         "operationId": "releaseReservation",
         "parameters": [
-          { "$ref": "#/components/parameters/CSRFToken" },
           {
             "name": "Idempotency-Key",
             "in": "header",
@@ -721,6 +565,7 @@
             "$ref": "#/components/responses/WriteUnavailable"
           }
         },
+        "x-development-only": true,
         "description": "Release an ACTIVE hold before its database deadline. Returning the same RELEASED reservation again is a no-op. If the deadline has already passed, expiry wins, stock is released once, and the endpoint returns 410."
       }
     },
@@ -728,7 +573,6 @@
       "post": {
         "operationId": "cancelReservation",
         "parameters": [
-          { "$ref": "#/components/parameters/CSRFToken" },
           {
             "name": "Idempotency-Key",
             "in": "header",
@@ -787,6 +631,7 @@
             "$ref": "#/components/responses/WriteUnavailable"
           }
         },
+        "x-development-only": true,
         "description": "Cancel an ACTIVE hold before its database deadline. Returning the same CANCELLED reservation again is a no-op. If the deadline has already passed, expiry wins, stock is released once, and the endpoint returns 410."
       }
     },
@@ -794,7 +639,6 @@
       "post": {
         "operationId": "expireReservation",
         "parameters": [
-          { "$ref": "#/components/parameters/CSRFToken" },
           {
             "name": "Idempotency-Key",
             "in": "header",
@@ -850,6 +694,7 @@
             "$ref": "#/components/responses/WriteUnavailable"
           }
         },
+        "x-development-only": true,
         "description": "Explicitly expire an ACTIVE hold only when database time is at or after expires_at. Before the deadline this is 409. Repeating EXPIRED is a no-op. This route is the operator-facing trigger; the background sweeper is what normally expires holds, and it runs in every environment including production, so a hold left behind by a crashed till is released without anyone calling this."
       }
     },
@@ -1001,9 +846,8 @@
       "patch": {
         "operationId": "transitionProduct",
         "summary": "Move a product along its lifecycle",
-        "description": "The only writer of products.status, and — because is_active is derived from status in the same UPDATE — the only writer of products.is_active too. LookupReservableVariant requires v.is_active AND p.is_active, so until this route existed nothing could take a product off the shelf without editing the database by hand, and a hand edit is exactly how the two columns drift apart. A product left archived but still is_active=true reads as sellable at the till while the catalogue shows it gone. The lifecycle edge list is enforced by one conditional UPDATE, so two concurrent transitions cannot both succeed: the loser matches no row and gets 409. Replaying the same key returns the stored response; the same key against a different product or status is 409 IDEMPOTENCY_CONFLICT.",
+        "description": "The only writer of products.status, and \u2014 because is_active is derived from status in the same UPDATE \u2014 the only writer of products.is_active too. LookupReservableVariant requires v.is_active AND p.is_active, so until this route existed nothing could take a product off the shelf without editing the database by hand, and a hand edit is exactly how the two columns drift apart. A product left archived but still is_active=true reads as sellable at the till while the catalogue shows it gone. The lifecycle edge list is enforced by one conditional UPDATE, so two concurrent transitions cannot both succeed: the loser matches no row and gets 409. Replaying the same key returns the stored response; the same key against a different product or status is 409 IDEMPOTENCY_CONFLICT.",
         "parameters": [
-          { "$ref": "#/components/parameters/CSRFToken" },
           {
             "name": "productId",
             "in": "path",
@@ -1044,7 +888,7 @@
                       "archived",
                       "out_of_stock"
                     ],
-                    "description": "The status to move to. draft is where a product starts, not a state it can move to. Legal moves: draft to active; active to archived or out_of_stock; out_of_stock back to active. archived is terminal — un-archiving is a separate deliberate operation, not a transition offered because the edge list happened to be symmetric. Anything else is 409 STATE_CONFLICT."
+                    "description": "The status to move to. draft is where a product starts, not a state it can move to. Legal moves: draft to active; active to archived or out_of_stock; out_of_stock back to active. archived is terminal \u2014 un-archiving is a separate deliberate operation, not a transition offered because the edge list happened to be symmetric. Anything else is 409 STATE_CONFLICT."
                   }
                 }
               }
@@ -1122,14 +966,15 @@
               }
             }
           }
-        }
+        },
+        "x-development-only": true
       }
     },
     "/api/v1/reservations": {
       "get": {
         "operationId": "listReservations",
         "summary": "Page through the hold ledger, newest first",
-        "description": "The audit surface for reservations, which is otherwise unobservable: the only other evidence a hold existed is the aggregate `reserved` figure on /api/v1/inventory. Together with /health/ready this makes a sweeper auditable — readiness says whether the worker is alive, and this says what it actually released. Keyset pagination on (created_at DESC, id DESC); next_cursor is omitted on the last page. An unknown status is a 400 rather than a filter that silently matches nothing, because a typo'd status returning an empty page reads as 'no holds are stuck'.",
+        "description": "The audit surface for reservations, which is otherwise unobservable: the only other evidence a hold existed is the aggregate `reserved` figure on /api/v1/inventory. Together with /health/ready this makes a sweeper auditable \u2014 readiness says whether the worker is alive, and this says what it actually released. Keyset pagination on (created_at DESC, id DESC); next_cursor is omitted on the last page. An unknown status is a 400 rather than a filter that silently matches nothing, because a typo'd status returning an empty page reads as 'no holds are stuck'.",
         "parameters": [
           {
             "name": "limit",
@@ -1233,7 +1078,7 @@
       "get": {
         "operationId": "getReservation",
         "summary": "Read one hold",
-        "description": "The single-hold audit read. Deliberately outside the idempotency machinery: that machinery exists so a retried WRITE cannot apply twice, and there is no such hazard in reading a row. is_due describes the clock, not the sweeper — a row stays ACTIVE until the sweeper or a lazy expiry writes it.",
+        "description": "The single-hold audit read. Deliberately outside the idempotency machinery: that machinery exists so a retried WRITE cannot apply twice, and there is no such hazard in reading a row. is_due describes the clock, not the sweeper \u2014 a row stays ACTIVE until the sweeper or a lazy expiry writes it.",
         "parameters": [
           {
             "name": "reservationId",
@@ -1295,7 +1140,6 @@
         "operationId": "createOrder",
         "summary": "Hold and sell every line of a cart in one transaction",
         "parameters": [
-          { "$ref": "#/components/parameters/CSRFToken" },
           {
             "name": "Idempotency-Key",
             "in": "header",
@@ -1323,7 +1167,7 @@
                   "reference": {
                     "type": "string",
                     "pattern": "^[A-Za-z0-9._:-]{1,64}$",
-                    "description": "Caller-supplied receipt number. Unique across orders; a duplicate is 409 DUPLICATE_REFERENCE — distinct from IDEMPOTENCY_CONFLICT, which means the KEY was reused. Minting a different reference succeeds."
+                    "description": "Caller-supplied receipt number. Unique across orders; a duplicate is 409 DUPLICATE_REFERENCE \u2014 distinct from IDEMPOTENCY_CONFLICT, which means the KEY was reused. Minting a different reference succeeds."
                   },
                   "external_id": {
                     "type": "string",
@@ -1445,6 +1289,7 @@
             }
           }
         },
+        "x-development-only": true,
         "description": "All-or-nothing. One transaction claims the idempotency key, locks every variant balance in a single global order, then holds and sells each line - so on_hand drops exactly once per unit and reserved returns to zero. If any line cannot be filled the whole order, including the lines that had already passed their availability check, rolls back. Repeated SKUs are MERGED into one line before anything is reserved, so two lines cannot each pass the availability check against the same unit. Same key and same cart replay the stored response exactly; a different cart on the same key is 409. A commit failure is ambiguous - retry with the SAME key only."
       },
       "get": {
@@ -1596,7 +1441,6 @@
         "operationId": "transitionOrder",
         "summary": "Move an order along its lifecycle, returning a cancellation to stock",
         "parameters": [
-          { "$ref": "#/components/parameters/CSRFToken" },
           {
             "name": "orderId",
             "in": "path",
@@ -1643,7 +1487,7 @@
                   "reason": {
                     "type": "string",
                     "maxLength": 500,
-                    "description": "Required when status is cancelled, ignored for a fulfilment step. A cancellation is the one transition that puts physical stock back, so it is the one a person has to be able to explain afterwards. Stored, not merely fingerprinted: it lands in orders.cancelled_reason (the current reason on the order) and in the append-only order_status_history, either of which alone would be incomplete. The idempotency claim carries only a SHA-256 digest of it — that proves a replay repeated the same request, and says nothing about what the reason said. See migration 00008."
+                    "description": "Required when status is cancelled, ignored for a fulfilment step. A cancellation is the one transition that puts physical stock back, so it is the one a person has to be able to explain afterwards. Stored, not merely fingerprinted: it lands in orders.cancelled_reason (the current reason on the order) and in the append-only order_status_history, either of which alone would be incomplete. The idempotency claim carries only a SHA-256 digest of it \u2014 that proves a replay repeated the same request, and says nothing about what the reason said. See migration 00008."
                   }
                 }
               }
@@ -1722,74 +1566,1122 @@
             }
           }
         },
+        "x-development-only": true,
         "description": "The lifecycle edge list is enforced by one conditional UPDATE, so a concurrent transition of the same order cannot both succeed: the loser matches no row and gets 409. A cancellation returns every line to on_hand in the SAME transaction, after locking those variant balances in the same global ascending order every other writer uses. Cancelling is refused once an order is shipped or delivered, because the units are then with a courier and crediting them would invent stock nobody can pick - returns are a separate flow this API does not implement. Replaying the same key returns the stored response without restocking a second time; the same key against a different order is 409."
+      }
+    },
+    "/api/v1/channels": {
+      "get": {
+        "operationId": "listChannels",
+        "summary": "Every selling channel of the shop",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 25
+            },
+            "description": "An unparseable limit is a 400, not a silently-applied default: a caller asking for 1000 rows and receiving 25 concludes there are 25."
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Opaque keyset cursor. A cursor this server cannot read is refused with 400 and is NEVER treated as 'start from the beginning': a silently-reset cursor makes page 2 look like page 1 and hides rows with no visible error."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Channels",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChannelList"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid limit, cursor, filter or body",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Module unavailable on this deployment",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Storage unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/channels/{channelId}": {
+      "get": {
+        "operationId": "getChannel",
+        "summary": "One channel",
+        "parameters": [
+          {
+            "name": "channelId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Channel detail",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Channel"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid limit, cursor, filter or body",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Channel was not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Module unavailable on this deployment",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Storage unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/channels/{channelId}/mappings": {
+      "get": {
+        "operationId": "listChannelMappings",
+        "summary": "The SKU mapping ledger with both sides of every comparison",
+        "parameters": [
+          {
+            "name": "channelId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 25
+            },
+            "description": "An unparseable limit is a 400, not a silently-applied default: a caller asking for 1000 rows and receiving 25 concludes there are 25."
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Opaque keyset cursor. A cursor this server cannot read is refused with 400 and is NEVER treated as 'start from the beginning': a silently-reset cursor makes page 2 look like page 1 and hides rows with no visible error."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Channel SKU mappings",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChannelMappingList"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid limit, cursor, filter or body",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Channel was not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Module unavailable on this deployment",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Storage unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/sync-events": {
+      "get": {
+        "operationId": "listSyncEvents",
+        "summary": "The stock-change log, newest first",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 25
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Opaque keyset cursor. A cursor this server cannot read is refused with 400 and is NEVER treated as 'start from the beginning': a silently-reset cursor makes page 2 look like page 1 and hides rows with no visible error."
+          },
+          {
+            "name": "state",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "pending",
+                "delivered",
+                "failed",
+                "dead"
+              ]
+            }
+          },
+          {
+            "name": "channel_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Sync events",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SyncEventList"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid limit, cursor, filter or body",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Storage unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Storage unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/sync-events/{eventId}": {
+      "get": {
+        "operationId": "getSyncEvent",
+        "summary": "One recorded stock change",
+        "parameters": [
+          {
+            "name": "eventId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Sync event",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SyncEvent"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid limit, cursor, filter or body",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Sync event was not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "State needs reconciliation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Storage unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/sync-jobs": {
+      "get": {
+        "operationId": "listSyncJobs",
+        "summary": "One row per delivery attempt",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 25
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Opaque keyset cursor. A cursor this server cannot read is refused with 400 and is NEVER treated as 'start from the beginning': a silently-reset cursor makes page 2 look like page 1 and hides rows with no visible error."
+          },
+          {
+            "name": "channel_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "queued",
+                "running",
+                "succeeded",
+                "failed",
+                "dead"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Sync jobs",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SyncJobList"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid limit, cursor, filter or body",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Storage unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Storage unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/sync/metrics": {
+      "get": {
+        "operationId": "getSyncMetrics",
+        "summary": "Counted delivery and measured sync latency",
+        "parameters": [
+          {
+            "name": "channel_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Sync metrics",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SyncMetrics"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid limit, cursor, filter or body",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Storage unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Storage unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/sync/stream": {
+      "get": {
+        "operationId": "streamSyncEvents",
+        "summary": "Server-sent stream of committed stock changes",
+        "responses": {
+          "200": {
+            "description": "Event stream",
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string",
+                  "description": "Server-sent events. The first frame is always `ready`; then `event` frames carry a committed sync event and `dropped` frames announce that frames were lost so the client re-reads. A client quietly missing events is worse than one told to refresh."
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Module unavailable on this deployment",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Storage unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/channels/simulator/fault": {
+      "post": {
+        "operationId": "injectChannelFault",
+        "summary": "Ask the channel simulator to fail or refuse on purpose",
+        "x-development-only": true,
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChannelFaultRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Fault switch state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChannelFaultRequest"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid limit, cursor, filter or body",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Module unavailable on this deployment",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Storage unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/channels/simulator/report": {
+      "post": {
+        "operationId": "reportChannelStock",
+        "summary": "State what a channel claims it holds, to produce drift on demand",
+        "x-development-only": true,
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChannelReportRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Recorded report",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChannelReportResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid limit, cursor, filter or body",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "That SKU is not listed on that channel",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Module unavailable on this deployment",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Storage unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/reports/summary": {
+      "get": {
+        "summary": "Analytics summary for one period",
+        "description": "Every figure is an aggregate of rows the core wrote. Units sold excludes cancelled orders because a cancelled order released its holds and moved no goods; gross and net are both returned so the cancellation between them stays visible. sales_by_day contains one bucket per day in the window including days with no sales. Category comes from products.category and no figure in this response is derived from a SKU string.",
+        "operationId": "getReportSummary",
+        "tags": [
+          "reports"
+        ],
+        "parameters": [
+          {
+            "name": "period",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "7d",
+                "30d",
+                "90d"
+              ],
+              "default": "7d"
+            },
+            "description": "Window ending today, inclusive of today. Half-open [from, to) in UTC."
+          },
+          {
+            "name": "channel",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Exact channel_code to narrow SKU rows and channel shares to. Omit for all."
+          },
+          {
+            "name": "category",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Exact products.category to narrow SKU rows and inventory health to. Omit for all."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The summary.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportSummary"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "period is not one this API serves.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Report storage is unavailable. No figure is invented.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/ai/recommendations": {
+      "get": {
+        "summary": "Observed demand and, when a provider is configured, a forecast",
+        "description": "Returns the core's own record of recent demand for every active variant \u2014 observed units, on-hand, reserved and safety buffer, all read from stored rows.\\n\\nForecasts are present only when ready is true, which happens only when a provider is configured and answered. With no provider this returns ready=false, reason='no_ai_provider_configured' and an empty forecasts array: the history is fact, and the prediction is withheld rather than invented.\\n\\nA provider that was called and failed returns HTTP 502, so a caller cannot mistake an outage for a quiet week.",
+        "operationId": "getAiRecommendations",
+        "tags": [
+          "ai"
+        ],
+        "parameters": [
+          {
+            "name": "category",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Exact products.category. Omit for all. Never inferred from a SKU."
+          },
+          {
+            "name": "horizon_days",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 90,
+              "default": 7
+            },
+            "description": "Days to forecast. 1-90; outside that is a 400."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Observed history, plus forecasts when a provider answered.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AIRecommendation"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "horizon_days outside 1-90 or not a number.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "The provider was reached and failed, or answered unusably. Never a quiet success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Forecast storage is unavailable. No figure is invented.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/products/{productId}/variants/{variantId}": {
+      "patch": {
+        "summary": "Change one variant's own attributes",
+        "description": "The only writer of a variant's colour, size, SKU and active flag. It does NOT move stock: a catalogue edit that changed on_hand would be a stock change with no outbox event, and the event log would then describe a history that never happened. Stock moves only through the reservation engine or an adjustment, both of which write an event in the same transaction.\\n\\nRenaming a SKU requires a reason. order_items keeps a snapshot of the SKU taken at sale time, so sales history stays correct after a rename \u2014 but a renamed SKU is the field a human reads aloud at the till, so the reason is stored. Deactivating a variant that has been sold is refused with 409: its SKU stays on historical order lines, and hiding it from the catalogue makes 'what did we sell in March' stop matching the catalogue.\\n\\nA replay of the same key returns the stored response. The same key against different attributes is 409 IDEMPOTENCY_CONFLICT.",
+        "operationId": "updateProductVariant",
+        "tags": [
+          "products"
+        ],
+        "parameters": [
+          {
+            "name": "productId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "variantId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9._:-]{1,128}$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "description": "At least one of sku, color, size or is_active must be present. Omitted fields are left alone; a field sent as blank is rejected rather than erasing it.",
+                "properties": {
+                  "sku": {
+                    "type": "string",
+                    "pattern": "^[A-Z0-9][A-Z0-9._-]{0,63}$"
+                  },
+                  "color": {
+                    "type": "string",
+                    "pattern": "^[A-Z0-9][A-Z0-9._-]{0,63}$"
+                  },
+                  "size": {
+                    "type": "string",
+                    "pattern": "^[A-Z0-9][A-Z0-9._-]{0,31}$"
+                  },
+                  "is_active": {
+                    "type": "boolean"
+                  },
+                  "reason": {
+                    "type": "string",
+                    "maxLength": 500,
+                    "description": "Mandatory when sku changes. Stored on variant_update_audit in the same transaction."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The variant as committed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductVariant"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "No attribute supplied, a blank one, a bad shape, or a rename with no reason.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such variant.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Variant has sales history and cannot be deactivated; or another variant already uses that SKU or colour/size; or the key was reused with different attributes.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/ai/features": {
+      "get": {
+        "summary": "Which model each AI capability uses, and what else it could use",
+        "description": "A per-feature model registry, read from the process environment.\\n\\nA feature appears only when this deployment has a provider slot for it, and a slot exists only when its credentials are configured. With nothing configured every entry carries ready=false, reason='no_ai_provider_configured' and an empty candidates list \u2014 the screen shows that state rather than a dropdown of models the backend would never call.\\n\\ncandidates comes from AI_MODELS_<FEATURE> (comma separated, de-duplicated and sorted); the active model comes from AI_MODEL_<FEATURE>, falling back to AI_MODEL. Credentials are shared by default and may be overridden per feature with AI_BASE_URL_<FEATURE> and AI_API_KEY_<FEATURE>. This route reads configuration only and does not touch the database, so it stays answerable when storage is down.",
+        "operationId": "getAiFeatures",
+        "tags": [
+          "ai"
+        ],
+        "responses": {
+          "200": {
+            "description": "The registry.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AIFeatureRegistry"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The AI service is not wired at all.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/products/import": {
+      "post": {
+        "summary": "Create or extend catalogue rows from a CSV file",
+        "description": "The request body IS the file: text/csv with the header master_sku,variant_sku,name,category,brand,color,size,currency. No JSON envelope and no multipart \u2014 a catalogue file is something a human exports from a spreadsheet, and every layer between it and the parser is a place for the bytes to change meaning.\\n\\ndry_run defaults to TRUE and is what a client should send first: it resolves every line against the live catalogue and reports what it would do, writing nothing.\\n\\nIdentity is resolved per line and separately for product and variant, because one line can create a product, attach a colourway to an existing product, or change nothing. A product whose master SKU is new is created with status='draft', never 'active': an import is bulk data from a spreadsheet a human edited, and a typo on line 400 must not put a sellable product on the shelf nobody reviewed.\\n\\nAn imported variant gets NO inventory balance, which means it cannot be reserved against. That is the correct state for something nobody has counted; stock arrives through an adjustment, the only path that writes an outbox event.\\n\\nOne rejected line rejects the WHOLE file and writes nothing (409 IMPORT_REJECTED, naming the line). A catalogue import is a human artefact under review, so a half-applied file is a catalogue nobody can reproduce from the file that produced it.",
+        "operationId": "importProducts",
+        "tags": [
+          "products"
+        ],
+        "parameters": [
+          {
+            "name": "dry_run",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": true
+            },
+            "description": "True reports what would happen and writes nothing. False commits."
+          },
+          {
+            "name": "max_rows",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 10000,
+              "default": 1000
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "text/csv": {
+              "schema": {
+                "type": "string",
+                "description": "UTF-8 CSV. master_sku, variant_sku and name are required columns."
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "What was created, attached, left unchanged, and every rejected line.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductImportResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The file is not readable as CSV, a column is missing, or a flag is malformed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A line was rejected. The whole file was rolled back and nothing was written.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The file is larger than 5 MB.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Product writes are not enabled.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
       }
     }
   },
   "components": {
-    "securitySchemes": {
-      "cookieSession": {
-        "type": "apiKey",
-        "in": "cookie",
-        "name": "datt_session",
-        "description": "Opaque HttpOnly browser session. Unsafe requests also require X-CSRF-Token."
-      },
-      "bearerSession": {
-        "type": "http",
-        "scheme": "bearer",
-        "bearerFormat": "opaque",
-        "description": "Opaque Capacitor session loaded from native Keychain/Keystore."
-      }
-    },
-    "parameters": {
-      "CSRFToken": {
-        "name": "X-CSRF-Token",
-        "in": "header",
-        "required": false,
-        "description": "Required for unsafe cookie-authenticated requests; ignored for native bearer sessions.",
-        "schema": { "type": "string", "minLength": 43, "maxLength": 43 }
-      }
-    },
     "schemas": {
-      "LoginRequest": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": ["email", "password"],
-        "properties": {
-          "email": { "type": "string", "format": "email", "maxLength": 320 },
-          "password": { "type": "string", "format": "password", "maxLength": 1024, "writeOnly": true }
-        }
-      },
-      "AuthUser": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": ["id", "email", "role"],
-        "properties": {
-          "id": { "type": "string", "format": "uuid" },
-          "email": { "type": "string", "format": "email" },
-          "role": { "type": "string", "enum": ["ADMIN", "STAFF"] }
-        }
-      },
-      "WebSession": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": ["user"],
-        "properties": {
-          "user": { "$ref": "#/components/schemas/AuthUser" },
-          "csrf_token": { "type": "string", "minLength": 43, "maxLength": 43 },
-          "expires_at": { "type": "string", "format": "date-time" }
-        }
-      },
-      "MobileSession": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": ["user", "session_token", "expires_at"],
-        "properties": {
-          "user": { "$ref": "#/components/schemas/AuthUser" },
-          "session_token": { "type": "string", "minLength": 43, "maxLength": 43 },
-          "expires_at": { "type": "string", "format": "date-time" }
-        }
-      },
       "Health": {
         "type": "object",
         "required": [
@@ -1869,7 +2761,7 @@
           },
           "inventory_write_available": {
             "type": "boolean",
-            "description": "Whether inventory command services are registered; caller authorization is enforced separately"
+            "description": "Whether development/test write routes are registered"
           },
           "reservation_audit_available": {
             "type": "boolean",
@@ -2118,95 +3010,6 @@
             "type": "integer",
             "format": "int64",
             "minimum": 1
-          }
-        }
-      },
-      "InventoryAdjustmentLedger": {
-        "type": "object",
-        "required": [
-          "items"
-        ],
-        "properties": {
-          "items": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/InventoryAdjustmentLedgerEntry"
-            }
-          }
-        }
-      },
-      "InventoryAdjustmentLedgerEntry": {
-        "type": "object",
-        "required": [
-          "id",
-          "variant_id",
-          "sku",
-          "event",
-          "delta",
-          "on_hand_before",
-          "on_hand_after",
-          "reserved",
-          "safety_buffer",
-          "available_to_sell",
-          "reason",
-          "created_at"
-        ],
-        "properties": {
-          "id": {
-            "type": "integer",
-            "format": "int64",
-            "minimum": 1
-          },
-          "variant_id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "sku": {
-            "type": "string"
-          },
-          "event": {
-            "type": "string",
-            "enum": [
-              "adjustment"
-            ]
-          },
-          "delta": {
-            "type": "integer",
-            "format": "int64"
-          },
-          "on_hand_before": {
-            "type": "integer",
-            "format": "int64",
-            "minimum": 0
-          },
-          "on_hand_after": {
-            "type": "integer",
-            "format": "int64",
-            "minimum": 0
-          },
-          "reserved": {
-            "type": "integer",
-            "format": "int64",
-            "minimum": 0
-          },
-          "safety_buffer": {
-            "type": "integer",
-            "format": "int64",
-            "minimum": 0
-          },
-          "available_to_sell": {
-            "type": "integer",
-            "format": "int64",
-            "minimum": 0
-          },
-          "reason": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 500
-          },
-          "created_at": {
-            "type": "string",
-            "format": "date-time"
           }
         }
       },
@@ -2503,7 +3306,8 @@
             "nullable": true
           },
           "channel_code": {
-            "type": "string"
+            "type": "string",
+            "description": "The key string the write arrived with, recorded verbatim. It is NOT resolved against a channel here: a client that wants a display name must read GET /api/v1/channels, and inventing one from the code would let a POS sale be captioned as a marketplace order."
           },
           "status": {
             "type": "string",
@@ -2517,10 +3321,25 @@
             ]
           },
           "payment_status": {
-            "type": "string"
+            "type": "string",
+            "enum": [
+              "pending",
+              "paid",
+              "refunded",
+              "failed"
+            ],
+            "description": "Mirrors the CHECK on orders.payment_status. This API has no payment provider and never implies it does: a confirmed order stays `pending` here until something outside this system moves it."
           },
           "fulfillment_status": {
-            "type": "string"
+            "type": "string",
+            "enum": [
+              "pending",
+              "picking",
+              "shipped",
+              "delivered",
+              "returned"
+            ],
+            "description": "Mirrors the CHECK on orders.fulfillment_status. It moves WITH status: a second column describing the same physical progress, because leaving it 'pending' on a delivered order would report a shipped parcel as not yet picked. A cancellation sets 'returned' because the units come back."
           },
           "customer_name": {
             "type": "string",
@@ -2556,7 +3375,7 @@
           "cancelled_reason": {
             "type": "string",
             "nullable": true,
-            "description": "Why this order was cancelled. Present if and only if status is 'cancelled' — the database enforces both directions of that, so a client never has to infer a missing reason. A cancellation puts units back on the shelf, which is why it is the one transition a person has to be able to explain afterwards. Note that the text lives in the idempotency ledger only as a SHA-256 digest, so this is the first time it can be read back; order_status_history keeps it after the order has moved on."
+            "description": "Why this order was cancelled. Present if and only if status is 'cancelled' \u2014 the database enforces both directions of that, so a client never has to infer a missing reason. A cancellation puts units back on the shelf, which is why it is the one transition a person has to be able to explain afterwards. Note that the text lives in the idempotency ledger only as a SHA-256 digest, so this is the first time it can be read back; order_status_history keeps it after the order has moved on."
           },
           "items": {
             "type": "array",
@@ -2698,7 +3517,7 @@
           },
           "is_due": {
             "type": "boolean",
-            "description": "True for an ACTIVE hold whose deadline has passed. This is a statement about the clock, NOT about the sweeper having run: the row stays ACTIVE until the sweeper or a lazy expiry writes it. These flags are true only as of the response and go stale — a client that treats is_due as 'already released' will double-sell the units."
+            "description": "True for an ACTIVE hold whose deadline has passed. This is a statement about the clock, NOT about the sweeper having run: the row stays ACTIVE until the sweeper or a lazy expiry writes it. These flags are true only as of the response and go stale \u2014 a client that treats is_due as 'already released' will double-sell the units."
           },
           "is_held": {
             "type": "boolean",
@@ -2749,21 +3568,1249 @@
             "description": "Opaque. Omitted entirely when the page was not full; never construct one."
           }
         }
+      },
+      "StockSnapshot": {
+        "type": "object",
+        "description": "The four canonical stock numbers at one instant, as stored on a sync event. available_to_sell is computed, never stored separately: a snapshot whose arithmetic does not match its own fields is refused by the reader rather than rendered as history.",
+        "required": [
+          "on_hand",
+          "reserved",
+          "safety_buffer",
+          "available_to_sell"
+        ],
+        "properties": {
+          "on_hand": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "reserved": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "safety_buffer": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "available_to_sell": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "description": "on_hand - reserved - safety_buffer, computed by the core at the instant the event was written."
+          }
+        }
+      },
+      "Channel": {
+        "type": "object",
+        "description": "One selling endpoint of the shop. `type` is what the channel IS and `environment` is what it is CONNECTED TO; they are separate because a simulator standing in for a marketplace is the easiest possible thing to mistake for an integration, and the pair is what makes that impossible to do by accident.",
+        "required": [
+          "id",
+          "code",
+          "name",
+          "type",
+          "environment",
+          "status",
+          "mapping_count"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "code": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,31}$"
+          },
+          "name": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "pos",
+              "marketplace",
+              "website",
+              "simulator"
+            ]
+          },
+          "environment": {
+            "type": "string",
+            "enum": [
+              "sandbox",
+              "production",
+              "simulated"
+            ],
+            "description": "`simulated` means this deployment's own adapter stands in for the channel. No marketplace credential has been granted to this project, so no row reading sandbox or production has ever been written to."
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "connected",
+              "disconnected",
+              "syncing",
+              "error"
+            ]
+          },
+          "last_error": {
+            "type": "string",
+            "description": "Present if and only if status is `error`. A channel that says it failed without saying why is a row an operator cannot act on."
+          },
+          "last_sync": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "mapping_count": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "description": "Mapped SKUs, counted in SQL so it describes the whole channel rather than the page a client happens to be holding."
+          }
+        }
+      },
+      "ChannelList": {
+        "type": "object",
+        "required": [
+          "channels"
+        ],
+        "properties": {
+          "channels": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Channel"
+            }
+          },
+          "next_cursor": {
+            "type": "string",
+            "nullable": true,
+            "description": "Absent when the page was not full, i.e. there is nothing more to walk."
+          }
+        }
+      },
+      "ChannelMapping": {
+        "type": "object",
+        "description": "One canonical SKU offered on one channel, with all three numbers the reconciliation compares: what the core holds, what we last pushed, and what the channel says it holds.",
+        "required": [
+          "id",
+          "channel_id",
+          "variant_id",
+          "external_sku",
+          "canonical_sku",
+          "listed",
+          "variant_is_active",
+          "pushed_version",
+          "drifted",
+          "push_state"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "channel_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "variant_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "external_sku": {
+            "type": "string",
+            "description": "The channel's own identifier, read from the stored mapping. Never derived from the canonical SKU at read time: the mapping is a recorded fact."
+          },
+          "external_product_id": {
+            "type": "string"
+          },
+          "external_variant_id": {
+            "type": "string"
+          },
+          "canonical_sku": {
+            "type": "string"
+          },
+          "listed": {
+            "type": "boolean"
+          },
+          "variant_is_active": {
+            "type": "boolean"
+          },
+          "pushed_version": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "description": "The core balance version last successfully pushed. Monotonic: a delivery computed from an overtaken read is refused rather than applied."
+          },
+          "pushed_on_hand": {
+            "type": "integer",
+            "format": "int64",
+            "nullable": true
+          },
+          "reported_on_hand": {
+            "type": "integer",
+            "format": "int64",
+            "nullable": true,
+            "description": "What the channel last reported back. Distinct from pushed_on_hand: a channel that has not answered yet and a channel that answered differently are different states, and only the second is drift."
+          },
+          "core_on_hand": {
+            "type": "integer",
+            "format": "int64",
+            "nullable": true,
+            "description": "NULL, not zero, when the variant has no balance row. Zero would render exactly like a sold-out variant and the reconciliation would hide the broken row it exists to find."
+          },
+          "core_reserved": {
+            "type": "integer",
+            "format": "int64",
+            "nullable": true
+          },
+          "core_safety_buffer": {
+            "type": "integer",
+            "format": "int64",
+            "nullable": true
+          },
+          "core_version": {
+            "type": "integer",
+            "format": "int64",
+            "nullable": true
+          },
+          "drifted": {
+            "type": "boolean",
+            "description": "Whether the channel disagrees with the core or with what was pushed to it. Independent of push_state: a listing can be both late and wrong, and the two are fixed by different actions."
+          },
+          "push_state": {
+            "type": "string",
+            "enum": [
+              "never",
+              "unknown",
+              "superseded",
+              "current"
+            ],
+            "description": "Describes the DELIVERY: never = nothing pushed, unknown = pushed but the channel has not answered, superseded = a newer core change is pending, current = the push landed."
+          }
+        }
+      },
+      "ChannelMappingList": {
+        "type": "object",
+        "required": [
+          "mappings"
+        ],
+        "properties": {
+          "mappings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ChannelMapping"
+            }
+          },
+          "next_cursor": {
+            "type": "string",
+            "nullable": true
+          }
+        }
+      },
+      "SyncEvent": {
+        "type": "object",
+        "description": "One recorded stock change. Written in the SAME transaction as the change itself, so a committed sale and its event commit together or neither does.",
+        "required": [
+          "id",
+          "event_id",
+          "variant_id",
+          "sku",
+          "operation",
+          "source",
+          "before",
+          "after",
+          "version",
+          "occurred_at",
+          "state",
+          "attempts",
+          "delivered_channels"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Strictly increasing identity. The Sync Center's keyset cursor."
+          },
+          "event_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "channel_code": {
+            "type": "string",
+            "description": "Set only for an event that ORIGINATED at a channel. A core-originated change has no channel: the point of the event is that the core moved and channels have not yet been told."
+          },
+          "variant_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sku": {
+            "type": "string"
+          },
+          "operation": {
+            "type": "string",
+            "enum": [
+              "reserved",
+              "sold",
+              "released",
+              "cancelled",
+              "expired",
+              "adjusted",
+              "restored",
+              "listed",
+              "delisted"
+            ]
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "pos",
+              "orders",
+              "adjust",
+              "reservation",
+              "channel",
+              "sweeper",
+              "admin"
+            ],
+            "description": "Which part of the system moved the stock. `sweeper` covers an expiry nobody asked for, which is the movement a channel most needs to hear about and the one a log written only on human action silently misses."
+          },
+          "before": {
+            "$ref": "#/components/schemas/StockSnapshot"
+          },
+          "after": {
+            "$ref": "#/components/schemas/StockSnapshot"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "description": "inventory_balances.version AFTER the change. The version a channel has to end up holding; a delivery carrying an older one is refused."
+          },
+          "correlation_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The order or reservation behind this change, when one did."
+          },
+          "occurred_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "delivered",
+              "failed",
+              "dead"
+            ],
+            "description": "`failed` is the backoff wait, not the end: it will be retried. `dead` means the attempts are exhausted or a channel refused, and it needs a person."
+          },
+          "attempts": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "last_error": {
+            "type": "string"
+          },
+          "delivered_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "delivered_channels": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Channels that acknowledged this event. An event is ONE core change and the channels it reached is a property of the delivery, so the Sync Center needs both to answer 'did the shop hear about this sale?'"
+          }
+        }
+      },
+      "SyncEventList": {
+        "type": "object",
+        "required": [
+          "events"
+        ],
+        "properties": {
+          "events": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SyncEvent"
+            }
+          },
+          "next_cursor": {
+            "type": "string",
+            "nullable": true
+          }
+        }
+      },
+      "SyncJob": {
+        "type": "object",
+        "required": [
+          "id",
+          "channel_id",
+          "channel_code",
+          "kind",
+          "status",
+          "attempts",
+          "queued_at"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "channel_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "channel_code": {
+            "type": "string"
+          },
+          "event_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "push_event",
+              "full_sync"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "queued",
+              "running",
+              "succeeded",
+              "failed",
+              "dead"
+            ]
+          },
+          "attempts": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "last_error": {
+            "type": "string"
+          },
+          "latency_ms": {
+            "type": "integer",
+            "format": "int64",
+            "nullable": true,
+            "description": "Measured from the core's commit to this channel's acknowledgement. NULL for an unfinished job: reporting zero would put a real zero into a latency distribution."
+          },
+          "queued_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "started_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "finished_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "SyncJobList": {
+        "type": "object",
+        "required": [
+          "jobs"
+        ],
+        "properties": {
+          "jobs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SyncJob"
+            }
+          },
+          "next_cursor": {
+            "type": "string",
+            "nullable": true
+          }
+        }
+      },
+      "SyncMetrics": {
+        "type": "object",
+        "description": "Counted in SQL from rows that exist. Nothing here is derived from a counter the process kept in memory, so a restart reports the same numbers as the run before it.",
+        "required": [
+          "events_by_state",
+          "delivered",
+          "sync_latency_p50_ms",
+          "sync_latency_p95_ms",
+          "sync_latency_max_ms"
+        ],
+        "properties": {
+          "events_by_state": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          "delivered": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "description": "Events that actually reached a channel. Events still queued are EXCLUDED rather than counted as instant, which is the difference between 'sync is fast' and 'nothing has needed syncing yet'."
+          },
+          "sync_latency_p50_ms": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "sync_latency_p95_ms": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "sync_latency_max_ms": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "channel_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Echoed when the metric was filtered, so one channel's numbers cannot be read as the whole shop's."
+          }
+        }
+      },
+      "ChannelFaultRequest": {
+        "type": "object",
+        "description": "Ask the channel simulator to misbehave on purpose. Exists as a route rather than a test hook because the claim worth testing is about a RUNNING process: that a live deployment retries a live failing channel and dead-letters a live refusal.",
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": [
+              "transport",
+              "refuse"
+            ],
+            "description": "`transport` fails the call and is worth retrying. `refuse` answers and declines and is NOT retried: retrying a refusal is how a channel problem becomes a rate-limit ban."
+          },
+          "fail_next": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "refuse_next": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "message": {
+            "type": "string",
+            "maxLength": 500,
+            "description": "What a refusal says, so a Sync Center screenshot shows a real channel message rather than a generic string."
+          },
+          "channel_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "variant_sku": {
+            "type": "string"
+          }
+        }
+      },
+      "ChannelReportRequest": {
+        "type": "object",
+        "description": "State what a channel claims it holds, independently of what was pushed to it. This is how drift is produced on demand rather than waited for.",
+        "required": [
+          "channel_id",
+          "variant_sku",
+          "on_hand"
+        ],
+        "properties": {
+          "channel_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "variant_sku": {
+            "type": "string"
+          },
+          "on_hand": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
+        }
+      },
+      "ChannelReportResult": {
+        "type": "object",
+        "required": [
+          "channel_id",
+          "on_hand"
+        ],
+        "properties": {
+          "channel_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "on_hand": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
+        }
+      },
+      "ReportMetrics": {
+        "type": "object",
+        "description": "Headline figures. gross_minor includes cancelled orders, net_minor does not.",
+        "required": [
+          "order_count",
+          "cancelled_orders",
+          "refunded_orders",
+          "units_gross",
+          "units_sold",
+          "units_cancelled",
+          "gross_minor",
+          "net_minor",
+          "currency"
+        ],
+        "properties": {
+          "order_count": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "cancelled_orders": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "refunded_orders": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "units_gross": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "units_sold": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "units_cancelled": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "gross_minor": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "net_minor": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "currency": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 3
+          }
+        }
+      },
+      "ReportDayBucket": {
+        "type": "object",
+        "required": [
+          "date",
+          "order_count",
+          "units_sold",
+          "net_minor"
+        ],
+        "properties": {
+          "date": {
+            "type": "string",
+            "format": "date"
+          },
+          "order_count": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "units_sold": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "net_minor": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "ReportSkuRow": {
+        "type": "object",
+        "required": [
+          "sku",
+          "name",
+          "category",
+          "order_count",
+          "units_sold",
+          "net_minor"
+        ],
+        "properties": {
+          "sku": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "category": {
+            "type": "string",
+            "description": "products.category verbatim; never inferred from the SKU."
+          },
+          "order_count": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "units_sold": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "net_minor": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "ReportChannelShare": {
+        "type": "object",
+        "required": [
+          "channel_code",
+          "order_count",
+          "units_sold",
+          "net_minor",
+          "share_pct"
+        ],
+        "properties": {
+          "channel_code": {
+            "type": "string",
+            "description": "Includes 'pos': the till is a channel of sale like any other."
+          },
+          "order_count": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "units_sold": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "net_minor": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "share_pct": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Percent of the rows returned; sums to 100."
+          }
+        }
+      },
+      "ReportInventoryHealth": {
+        "type": "object",
+        "required": [
+          "variant_count",
+          "on_hand",
+          "reserved",
+          "out_of_stock",
+          "low_stock",
+          "with_open_holds"
+        ],
+        "properties": {
+          "variant_count": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "on_hand": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "reserved": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "out_of_stock": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "low_stock": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "with_open_holds": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "ReportSyncHealth": {
+        "type": "object",
+        "required": [
+          "event_count",
+          "delivered",
+          "pending",
+          "failed",
+          "dead",
+          "dead_before_period"
+        ],
+        "properties": {
+          "event_count": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "delivered": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "pending": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "failed": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "dead": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "dead_before_period": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "ReportListingDrift": {
+        "type": "object",
+        "required": [
+          "listing_count",
+          "drifted",
+          "awaiting_report",
+          "unlisted",
+          "behind_core"
+        ],
+        "properties": {
+          "listing_count": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "drifted": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "awaiting_report": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "unlisted": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "behind_core": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "ReportSummary": {
+        "type": "object",
+        "required": [
+          "period",
+          "from",
+          "to",
+          "generated_at",
+          "source",
+          "currency",
+          "metrics",
+          "sales_by_day",
+          "top_skus",
+          "channels",
+          "inventory",
+          "average_order_value_minor",
+          "sync",
+          "drift",
+          "channel_options",
+          "category_options"
+        ],
+        "properties": {
+          "period": {
+            "type": "string"
+          },
+          "from": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "to": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Exclusive."
+          },
+          "generated_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "core-database"
+            ],
+            "description": "Provenance. Always core-database; there is no cached or estimated path."
+          },
+          "currency": {
+            "type": "string"
+          },
+          "metrics": {
+            "$ref": "#/components/schemas/ReportMetrics"
+          },
+          "sales_by_day": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReportDayBucket"
+            },
+            "description": "One bucket per day in the window, including days with no sales."
+          },
+          "top_skus": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReportSkuRow"
+            }
+          },
+          "channels": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReportChannelShare"
+            }
+          },
+          "inventory": {
+            "$ref": "#/components/schemas/ReportInventoryHealth"
+          },
+          "sync": {
+            "$ref": "#/components/schemas/ReportSyncHealth"
+          },
+          "drift": {
+            "$ref": "#/components/schemas/ReportListingDrift"
+          },
+          "channel_options": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "category_options": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "average_order_value_minor": {
+            "type": "integer",
+            "format": "int64",
+            "description": "net_minor divided by the non-cancelled orders. 0 when the period has none; never a guarded value that looks like a real sale."
+          }
+        }
+      },
+      "AIObservation": {
+        "type": "object",
+        "description": "What the core recorded. Stored facts only.",
+        "required": [
+          "variant_id",
+          "sku",
+          "category",
+          "on_hand",
+          "reserved",
+          "safety_buffer",
+          "units_sold",
+          "priced_lines"
+        ],
+        "properties": {
+          "variant_id": {
+            "type": "string"
+          },
+          "sku": {
+            "type": "string"
+          },
+          "category": {
+            "type": "string",
+            "description": "products.category verbatim; never inferred from the SKU."
+          },
+          "on_hand": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "reserved": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "safety_buffer": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "units_sold": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Units moved in the window, not order lines."
+          },
+          "priced_lines": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "AIForecast": {
+        "type": "object",
+        "required": [
+          "variant_id",
+          "sku",
+          "horizon_days",
+          "expected_units",
+          "lower_units",
+          "upper_units",
+          "confidence",
+          "rationale"
+        ],
+        "properties": {
+          "variant_id": {
+            "type": "string",
+            "description": "Bound to a variant that can actually be reordered."
+          },
+          "sku": {
+            "type": "string"
+          },
+          "horizon_days": {
+            "type": "integer"
+          },
+          "expected_units": {
+            "type": "number"
+          },
+          "lower_units": {
+            "type": "number"
+          },
+          "upper_units": {
+            "type": "number"
+          },
+          "confidence": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "rationale": {
+            "type": "string"
+          }
+        }
+      },
+      "AIRecommendation": {
+        "type": "object",
+        "required": [
+          "horizon_days",
+          "window_days",
+          "provider",
+          "model",
+          "ready",
+          "generated_at",
+          "source",
+          "category_options",
+          "observations",
+          "forecasts"
+        ],
+        "properties": {
+          "horizon_days": {
+            "type": "integer"
+          },
+          "window_days": {
+            "type": "integer",
+            "description": "How far back observations reach."
+          },
+          "provider": {
+            "type": "string",
+            "description": "Empty when ready is false."
+          },
+          "model": {
+            "type": "string",
+            "description": "Empty when ready is false."
+          },
+          "ready": {
+            "type": "boolean",
+            "description": "True only when a provider answered this request. Never true because a fallback ran."
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "no_ai_provider_configured"
+            ],
+            "description": "Present only when ready is false."
+          },
+          "generated_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "core-database"
+            ]
+          },
+          "category_options": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "observations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AIObservation"
+            }
+          },
+          "forecasts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AIForecast"
+            },
+            "description": "Empty whenever ready is false."
+          }
+        }
+      },
+      "AIFeatureConfig": {
+        "type": "object",
+        "required": [
+          "key",
+          "label",
+          "provider",
+          "model",
+          "ready",
+          "candidates"
+        ],
+        "properties": {
+          "key": {
+            "type": "string",
+            "enum": [
+              "demand_forecast",
+              "replenishment",
+              "price_review"
+            ]
+          },
+          "label": {
+            "type": "string"
+          },
+          "provider": {
+            "type": "string",
+            "description": "Empty when ready is false."
+          },
+          "model": {
+            "type": "string",
+            "description": "Empty when ready is false."
+          },
+          "ready": {
+            "type": "boolean",
+            "description": "True only when credentials for this feature are configured."
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "no_ai_provider_configured"
+            ]
+          },
+          "candidates": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Models this deployment could call for this feature. Empty rather than guessed."
+          }
+        }
+      },
+      "AIFeatureRegistry": {
+        "type": "object",
+        "required": [
+          "source",
+          "features"
+        ],
+        "properties": {
+          "source": {
+            "type": "string",
+            "enum": [
+              "process-environment"
+            ]
+          },
+          "features": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AIFeatureConfig"
+            }
+          }
+        }
+      },
+      "ProductImportProblem": {
+        "type": "object",
+        "required": [
+          "row_number",
+          "message"
+        ],
+        "properties": {
+          "row_number": {
+            "type": "integer",
+            "description": "1-based, counting the header as line 1."
+          },
+          "sku": {
+            "type": "string"
+          },
+          "field": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string",
+            "description": "A sentence naming what is wrong and what the value had to be."
+          }
+        }
+      },
+      "ProductImportResult": {
+        "type": "object",
+        "required": [
+          "batch_id",
+          "dry_run",
+          "created",
+          "attached",
+          "unchanged",
+          "rejected",
+          "problems",
+          "imported_at"
+        ],
+        "properties": {
+          "batch_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Quotable by the caller when reporting the failure."
+          },
+          "dry_run": {
+            "type": "boolean"
+          },
+          "created": {
+            "type": "integer"
+          },
+          "attached": {
+            "type": "integer",
+            "description": "A colourway added to a product that already existed."
+          },
+          "unchanged": {
+            "type": "integer"
+          },
+          "rejected": {
+            "type": "integer"
+          },
+          "problems": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProductImportProblem"
+            },
+            "description": "Present on a dry run. On a real import the file is rejected whole instead."
+          },
+          "imported_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
       }
     },
     "responses": {
-      "Unauthenticated": {
-        "description": "UNAUTHENTICATED or SESSION_EXPIRED",
-        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } }
-      },
-      "Forbidden": {
-        "description": "FORBIDDEN, CSRF_INVALID or ORIGIN_NOT_ALLOWED",
-        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } }
-      },
-      "AuthUnavailable": {
-        "description": "AUTH_UNAVAILABLE",
-        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } }
-      },
       "WriteSuccess": {
         "description": "Committed state or same-action replay; no duplicate stock effect",
         "content": {
@@ -2842,6 +4889,126 @@
               "$ref": "#/components/schemas/Error"
             }
           }
+        }
+      },
+      "ChannelNotFound": {
+        "description": "Channel was not found",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "SyncEventNotFound": {
+        "description": "Sync event was not found",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "ChannelListingNotFound": {
+        "description": "That SKU is not listed on that channel",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      }
+    },
+    "parameters": {
+      "ChannelId": {
+        "name": "channelId",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "format": "uuid"
+        }
+      },
+      "EventId": {
+        "name": "eventId",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "format": "uuid"
+        }
+      },
+      "ChannelCursor": {
+        "name": "cursor",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "type": "string"
+        },
+        "description": "Opaque keyset cursor. A cursor this server cannot read is refused with 400 and is NEVER treated as 'start from the beginning': a silently-reset cursor makes page 2 look like page 1 and hides rows with no visible error."
+      },
+      "ChannelLimit": {
+        "name": "limit",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100,
+          "default": 25
+        },
+        "description": "An unparseable limit is a 400, not a silently-applied default: a caller asking for 1000 rows and receiving 25 concludes there are 25."
+      },
+      "EventLimit": {
+        "name": "limit",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100,
+          "default": 25
+        }
+      },
+      "SyncStateFilter": {
+        "name": "state",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "type": "string",
+          "enum": [
+            "pending",
+            "delivered",
+            "failed",
+            "dead"
+          ]
+        }
+      },
+      "SyncChannelFilter": {
+        "name": "channel_id",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "type": "string",
+          "format": "uuid"
+        }
+      },
+      "SyncJobStatus": {
+        "name": "status",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "type": "string",
+          "enum": [
+            "queued",
+            "running",
+            "succeeded",
+            "failed",
+            "dead"
+          ]
         }
       }
     }

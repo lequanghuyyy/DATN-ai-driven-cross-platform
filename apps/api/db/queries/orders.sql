@@ -30,8 +30,13 @@ RETURNING o.id::text, o.reference, o.external_id, o.channel_code, o.status, o.pa
     o.total_minor, o.placed_at, o.updated_at, o.cancelled_reason;
 
 -- name: InsertOrderItem :one
-INSERT INTO order_items(order_id, variant_id, reservation_id, sku, name, quantity, unit_price_minor)
-VALUES (sqlc.arg(order_id)::text::uuid, sqlc.arg(variant_id)::text::uuid,
+-- line_no is the caller's merged-cart position, not a value the database derives: id is a
+-- random uuid, so nothing in the row order reproduces the order the cashier entered the lines
+-- in. Writes and reads must agree on it or the same order is returned in two different
+-- orders.
+INSERT INTO order_items(order_id, line_no, variant_id, reservation_id, sku, name, quantity, unit_price_minor)
+VALUES (sqlc.arg(order_id)::text::uuid, sqlc.arg(line_no)::smallint,
+        sqlc.arg(variant_id)::text::uuid,
         sqlc.arg(reservation_id)::text::uuid, sqlc.arg(sku)::text, sqlc.arg(name)::text,
         sqlc.arg(quantity)::integer, sqlc.arg(unit_price_minor)::bigint)
 RETURNING id::text, order_id::text, variant_id::text, reservation_id::text, sku, name,
@@ -46,7 +51,7 @@ SELECT o.id::text, o.reference, o.external_id, o.channel_code, o.status, o.payme
                'variant_id', i.variant_id, 'reservation_id', i.reservation_id, 'sku', i.sku,
                'name', i.name, 'quantity', i.quantity,
                'unit_price_minor', i.unit_price_minor, 'line_total_minor', i.line_total_minor)
-            ORDER BY i.id)
+            ORDER BY i.line_no)
             FROM order_items i WHERE i.order_id = o.id), '[]'::jsonb
        ) AS items
 FROM orders o

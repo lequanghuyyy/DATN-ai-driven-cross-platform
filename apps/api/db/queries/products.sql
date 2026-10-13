@@ -83,15 +83,35 @@ LIMIT sqlc.arg(page_limit)::integer;
 -- The condition is the whole point: an issue (negative delta) may never push on_hand below
 -- reserved + safety_buffer, because that would strand other customers' holds. Failing the
 -- WHERE clause surfaces as a clean 409 instead of the DB's 23514 CHECK blowing up.
-UPDATE inventory_balances
-SET on_hand = on_hand + sqlc.arg(delta)::integer,
-    version = version + 1,
-    updated_at = clock_timestamp()
-WHERE variant_id = sqlc.arg(variant_id)::text::uuid
-  AND on_hand::bigint + sqlc.arg(delta)::integer >= reserved::bigint + safety_buffer::bigint
-  AND on_hand::bigint + sqlc.arg(delta)::integer >= 0
-RETURNING on_hand, reserved, safety_buffer, version,
-    (on_hand::bigint - reserved::bigint - safety_buffer::bigint)::bigint AS available_to_sell;
+--
+-- `previous` exists for the outbox, not for the arithmetic. The event written in this
+-- transaction has to say what the balance was BEFORE as well as after, and a second SELECT
+-- cannot supply that: under READ COMMITTED it reads a different snapshot, so a concurrent
+-- adjustment between the two statements would put a number in the audit trail that was never
+-- the balance at any instant. Both sides come from ONE statement, so they are the two ends
+-- of one real transition.
+WITH previous AS (
+    SELECT on_hand, reserved, safety_buffer, version
+    FROM inventory_balances WHERE variant_id = sqlc.arg(variant_id)::text::uuid
+),
+updated AS (
+    UPDATE inventory_balances
+    SET on_hand = on_hand + sqlc.arg(delta)::integer,
+        version = version + 1,
+        updated_at = clock_timestamp()
+    WHERE variant_id = sqlc.arg(variant_id)::text::uuid
+      AND on_hand::bigint + sqlc.arg(delta)::integer >= reserved::bigint + safety_buffer::bigint
+      AND on_hand::bigint + sqlc.arg(delta)::integer >= 0
+    RETURNING on_hand, reserved, safety_buffer, version,
+        (on_hand::bigint - reserved::bigint - safety_buffer::bigint)::bigint AS available_to_sell
+)
+SELECT updated.on_hand, updated.reserved, updated.safety_buffer, updated.version,
+       updated.available_to_sell,
+       previous.on_hand AS previous_on_hand,
+       previous.reserved AS previous_reserved,
+       previous.safety_buffer AS previous_safety_buffer,
+       previous.version AS previous_version
+FROM updated LEFT JOIN previous ON true;
 -- name: WriteProductStatus :one
 -- The lifecycle move. The whole guard lives in the WHERE clause so the decision and the
 -- write are ONE statement. A service that read the product, decided in Go, then wrote would
@@ -169,3 +189,105 @@ WHERE id = sqlc.arg(product_id)::text::uuid;
 INSERT INTO product_status_audit(product_id, from_status, to_status)
 VALUES(sqlc.arg(product_id)::text::uuid, sqlc.arg(from_status)::text, sqlc.arg(to_status)::text)
 RETURNING changed_at;
+
+-- name: VariantIdentity :one
+-- The SKU behind a variant id, for the outbox.
+--
+-- Resolved lazily and only when a recorder is attached, so the reservation engine's own hot
+-- path pays nothing for the event it is not recording. A PK lookup, and the alternative —
+-- threading the SKU down from every caller — would change the signatures of the hardest
+-- functions in this repository to save one indexed read.
+SELECT v.sku, v.product_id::text AS product_id
+FROM product_variants v WHERE v.id = sqlc.arg(variant_id)::text::uuid;
+
+-- name: UpdateVariant :one
+-- The only writer of a variant's own attributes, and the only one that may change its SKU.
+--
+-- Renaming a SKU is allowed but NOT silent: order_items keeps a snapshot of the SKU taken at
+-- sale time, so sales history stays correct whatever happens here afterwards. What this
+-- deliberately does not touch is the balance. Stock moves through the reservation engine or
+-- through an adjustment, both of which write an event; a catalogue edit that changed on_hand
+-- would be a stock change with no event, and the outbox would then describe a history that
+-- never happened.
+--
+-- Color and size are unique per product, so a collision returns the constraint's own error
+-- rather than being pre-checked: two concurrent renames can both pass a SELECT and only one
+-- can win the index.
+UPDATE product_variants
+SET sku        = COALESCE(sqlc.narg(new_sku)::text, sku),
+    color      = COALESCE(sqlc.narg(new_color)::text, color),
+    size       = COALESCE(sqlc.narg(new_size)::text, size),
+    is_active  = COALESCE(sqlc.narg(new_is_active)::boolean, is_active),
+    updated_at = clock_timestamp()
+WHERE id = sqlc.arg(variant_id)::text::uuid
+RETURNING id::text AS id, product_id::text AS product_id, sku, color, size, is_active;
+
+-- name: VariantHasOrderHistory :one
+-- Whether this variant has ever appeared on a line item. A variant that has cannot be made
+-- inactive silently: it disappears from the catalogue while its SKUs stay on historical
+-- orders, and the report of "what did we sell last March" stops matching the catalogue.
+SELECT EXISTS (SELECT 1 FROM order_items WHERE variant_id = sqlc.arg(variant_id)::text::uuid) AS has_history;
+
+-- name: RecordVariantUpdate :one
+-- The audit row, written in the same transaction as the change. The before/after pair is
+-- carried in full rather than as a JSON patch, because "who changed this SKU" is answered by
+-- reading the two values, not by replaying a diff.
+INSERT INTO variant_update_audit (variant_id, from_sku, to_sku, from_color, to_color, from_size, to_size, reason)
+VALUES (sqlc.arg(variant_id)::text::uuid, sqlc.arg(from_sku)::text, sqlc.arg(to_sku)::text,
+        sqlc.arg(from_color)::text, sqlc.arg(to_color)::text, sqlc.arg(from_size)::text, sqlc.arg(to_size)::text,
+        sqlc.arg(reason)::text)
+RETURNING id::text AS id, changed_at;
+
+-- name: GetVariantForUpdate :one
+-- Read inside the write transaction, immediately before the UPDATE, so the audit row records
+-- what the row actually held rather than what the caller believed it held. A client that sent
+-- a stale colour would otherwise write an audit line claiming the old colour was something it
+-- never was.
+SELECT id::text AS id, sku, color, size, is_active FROM product_variants
+WHERE id = sqlc.arg(variant_id)::text::uuid;
+
+-- name: FindProductByMasterSKU :one
+-- The import's identity test. master_sku is NOT NULL UNIQUE (migration 00011), so this is an
+-- index lookup and the uniqueness is the constraint rather than a convention.
+SELECT id::text AS id FROM products WHERE master_sku = sqlc.arg(master_sku)::text;
+
+-- name: FindVariantBySKU :one
+-- Whether a CSV line's SKU is already a sellable variant. The answer decides between creating a
+-- product and attaching a variant to one that exists, and it is a separate lookup from the
+-- master SKU on purpose: a file can legitimately add a colourway to an existing product.
+SELECT v.id::text AS id, v.product_id::text AS product_id FROM product_variants v
+WHERE v.sku = sqlc.arg(sku)::text;
+
+-- name: CreateImportedProduct :one
+-- A product created by an import starts at 'draft', never 'active'.
+--
+-- This is the single most important decision in this file. An import is bulk data from a
+-- spreadsheet a human edited; a typo in row 400 must not put a sellable product on the shelf
+-- that nobody reviewed. 'draft' also means the lifecycle's only legal next move exists, so the
+-- row is not created into a state it cannot leave.
+INSERT INTO products (name, category, brand, master_sku, currency, status)
+VALUES (sqlc.arg(name)::text, sqlc.arg(category)::text, sqlc.arg(brand)::text,
+        sqlc.arg(master_sku)::text, sqlc.arg(currency)::text, 'draft')
+RETURNING id::text AS id;
+
+-- name: AttachImportedVariant :one
+-- A variant added to a product that already exists. The balance row is deliberately NOT
+-- created here: a variant with no balance cannot be reserved against, which is the correct
+-- state for something nobody has counted yet. Stock arrives through an adjustment, which is
+-- the only path that writes an outbox event.
+INSERT INTO product_variants (product_id, sku, color, size, is_active)
+VALUES (sqlc.arg(product_id)::text::uuid, sqlc.arg(sku)::text, sqlc.arg(color)::text, sqlc.arg(size)::text, true)
+RETURNING id::text AS id, product_id::text AS product_id, sku;
+
+-- name: RecordImportLine :one
+INSERT INTO product_import_audit (import_batch_id, row_number, product_id, sku, action)
+VALUES (sqlc.arg(import_batch_id)::text::uuid, sqlc.arg(row_number)::int, sqlc.arg(product_id)::text::uuid,
+        sqlc.arg(sku)::text, sqlc.arg(action)::text)
+RETURNING id::text AS id;
+
+-- name: NewImportBatchID :one
+-- The batch identifier comes from the database rather than from a UUID library in Go.
+-- gen_random_uuid() is pgcrypto's, it is the same generator products.id already uses, and it
+-- keeps the import path free of a dependency whose only job would be to produce the same 16
+-- bytes. Asking the database also means a dry run and a real run mint their id the same way.
+SELECT gen_random_uuid()::text AS batch_id;

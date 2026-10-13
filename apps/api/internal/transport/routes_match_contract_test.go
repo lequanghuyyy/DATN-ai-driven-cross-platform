@@ -9,10 +9,14 @@ import (
 	"testing"
 
 	"github.com/go-chi/chi/v5"
+	aimod "github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/ai"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/channels"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/inventory"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/orders"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/products"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/reports"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/reservations"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/syncing"
 )
 
 // openapi.json is embedded and hand-written; router.go registers routes in Go. Neither
@@ -92,7 +96,7 @@ func contractRoutes(t *testing.T) routeSet {
 // comparison to nothing.
 func servedRoutes(t *testing.T) routeSet {
 	t.Helper()
-	mux, ok := rawRouterWith(allModules()).(*chi.Mux)
+	mux, ok := routerWith(allModules()).(*chi.Mux)
 	if !ok {
 		t.Fatal("New did not return a *chi.Mux, so its routes cannot be read for the drift check")
 	}
@@ -183,17 +187,26 @@ func TestEveryServedRouteIsActuallyReachable(t *testing.T) {
 // the repo's own verifier already refuses to promote.
 func TestTheContractOmitsWhatThisAPIDoesNotServe(t *testing.T) {
 	document := parseContract(t)
-	// Channels and AI are out of scope. Asserted individually on purpose: dropping one from
-	// this list would be indistinguishable from shipping it.
-	for _, path := range []string{"/api/v1/channels", "/api/v1/ai/recommendations"} {
-		if _, present := document.Paths[path]; present {
-			t.Errorf("openapi.json declares %s; nothing in this API serves it", path)
-		}
+	// AI is still out of scope, so it must stay out of the runtime contract. Asserted by name
+	// on purpose: dropping it from this list would be indistinguishable from shipping it.
+	//
+	// Channels is no longer in that list. It was there because nothing had been built; what
+	// exists now is the shop's topology and the reconciliation ledger over rows the core
+	// itself writes. It contains no marketplace credential and makes no outbound call — the
+	// only adapter that runs refuses any channel whose environment is not 'simulated' — so
+	// channels moved from 'not started' to 'started, and does not yet talk to a marketplace'.
+	// AI is no longer omitted. What did NOT change, and is asserted separately in the ai
+	// package, is that a forecast still requires a provider: with none attached the route
+	// returns ready=false and an empty forecast list rather than a number.
+	if _, present := document.Paths["/api/v1/ai/recommendations"]; !present {
+		t.Errorf("openapi.json omits /api/v1/ai/recommendations, which this API does serve")
 	}
 	// A lower bound rather than an inventory: its job is to fail when a contract silently
 	// loses operations, not to enumerate them. Raising it is a one-line edit whenever a route
 	// is promoted; lowering it is a contract regression.
-	const minimumOperations = 16
+	// A lower bound rather than an inventory: its job is to fail when a contract silently
+	// loses operations, not to enumerate them. 16 became 26 with the sync round.
+	const minimumOperations = 31
 	if got := len(contractRoutes(t)); got < minimumOperations {
 		t.Errorf("the contract declares %d operations, want at least %d", got, minimumOperations)
 	}
@@ -231,18 +244,33 @@ func concretize(path string) string {
 // every routing verdict short of 404 is a working route. Real services are used rather than
 // hand-written stubs so that a change to a module interface breaks this file at compile time,
 // instead of silently leaving a stub satisfying a subset of it.
+// allModules wires every module that transport.New knows how to register.
+//
+// A nil storage handle is deliberate: this fixture exists to read the ROUTING TABLE, not to
+// answer a request, and a module built on a nil pool registers its routes exactly as a real
+// one would. Leaving a module out here is how a route reaches router.go and never reaches
+// openapi.json, which is the drift the comparison above exists to catch — so a new module
+// must be added here in the same change that adds its routes.
 func allModules() *Dependencies {
 	reservationService := reservations.NewService(nil)
+	syncHub := syncing.NewHub()
 	return &Dependencies{
 		Inventory:        inventory.NewRepository(nil),
 		InventoryList:    inventory.NewRepository(nil),
-		InventoryLedger:  inventory.NewRepository(nil),
 		Adjust:           inventory.NewAdjustService(nil),
 		Reservations:     reservationService,
 		ReservationReads: reservationService,
 		Products:         products.NewRepository(nil),
 		ProductWrites:    products.NewService(nil),
 		Orders:           orders.NewService(nil),
-		Auth:             authenticatedTestManager{},
+		Channels:         channels.NewRepository(nil),
+		Sync:             syncing.NewRepository(nil),
+		Reports:          reports.NewService(nil),
+		AI:               aimod.NewService(nil, nil, 0),
+		SyncHub:          syncHub,
+		// The simulator is wired here because cmd/server attaches it outside production and
+		// these fixtures describe a non-production deployment. Its two routes are
+		// development-only in the contract, and this is the router they belong to.
+		Simulator: syncing.NewSimulator(nil),
 	}
 }

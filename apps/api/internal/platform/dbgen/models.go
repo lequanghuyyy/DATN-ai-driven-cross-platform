@@ -8,29 +8,34 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-type AuthSession struct {
-	ID         pgtype.UUID        `json:"id"`
-	UserID     pgtype.UUID        `json:"user_id"`
-	TokenHash  []byte             `json:"token_hash"`
-	ClientType string             `json:"client_type"`
-	CreatedAt  pgtype.Timestamptz `json:"created_at"`
-	ExpiresAt  pgtype.Timestamptz `json:"expires_at"`
-	RevokedAt  pgtype.Timestamptz `json:"revoked_at"`
+type Channel struct {
+	ID          pgtype.UUID        `json:"id"`
+	ShopID      pgtype.UUID        `json:"shop_id"`
+	Code        string             `json:"code"`
+	Name        string             `json:"name"`
+	Type        string             `json:"type"`
+	Environment string             `json:"environment"`
+	Status      string             `json:"status"`
+	LastSyncAt  pgtype.Timestamptz `json:"last_sync_at"`
+	LastError   pgtype.Text        `json:"last_error"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
 }
 
-type InventoryAdjustment struct {
-	ID              int64              `json:"id"`
-	VariantID       pgtype.UUID        `json:"variant_id"`
-	RequestKey      string             `json:"request_key"`
-	Delta           int32              `json:"delta"`
-	OnHandBefore    int64              `json:"on_hand_before"`
-	OnHandAfter     int64              `json:"on_hand_after"`
-	Reserved        int64              `json:"reserved"`
-	SafetyBuffer    int64              `json:"safety_buffer"`
-	AvailableToSell int64              `json:"available_to_sell"`
-	Reason          string             `json:"reason"`
-	CreatedAt       pgtype.Timestamptz `json:"created_at"`
-	ActorUserID     pgtype.UUID        `json:"actor_user_id"`
+type ChannelListing struct {
+	ID                pgtype.UUID        `json:"id"`
+	ChannelID         pgtype.UUID        `json:"channel_id"`
+	VariantID         pgtype.UUID        `json:"variant_id"`
+	ExternalSKU       string             `json:"external_sku"`
+	ExternalProductID pgtype.Text        `json:"external_product_id"`
+	ExternalVariantID pgtype.Text        `json:"external_variant_id"`
+	Listed            bool               `json:"listed"`
+	PushedVersion     int64              `json:"pushed_version"`
+	PushedOnHand      pgtype.Int8        `json:"pushed_on_hand"`
+	PushedAt          pgtype.Timestamptz `json:"pushed_at"`
+	ReportedOnHand    pgtype.Int8        `json:"reported_on_hand"`
+	ReportedAt        pgtype.Timestamptz `json:"reported_at"`
+	UpdatedAt         pgtype.Timestamptz `json:"updated_at"`
 }
 
 type InventoryBalance struct {
@@ -81,6 +86,7 @@ type OrderItem struct {
 	UnitPriceMinor int64              `json:"unit_price_minor"`
 	LineTotalMinor pgtype.Int8        `json:"line_total_minor"`
 	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+	LineNo         int16              `json:"line_no"`
 }
 
 type OrderStatusHistory struct {
@@ -104,6 +110,17 @@ type Product struct {
 	MasterSKU   pgtype.Text        `json:"master_sku"`
 	Currency    string             `json:"currency"`
 	Status      string             `json:"status"`
+}
+
+// Per-line record of a CSV product import. Written in the same transaction as the row it created or attached.
+type ProductImportAudit struct {
+	ID            pgtype.UUID        `json:"id"`
+	ImportBatchID pgtype.UUID        `json:"import_batch_id"`
+	RowNumber     int32              `json:"row_number"`
+	ProductID     pgtype.UUID        `json:"product_id"`
+	SKU           string             `json:"sku"`
+	Action        string             `json:"action"`
+	ImportedAt    pgtype.Timestamptz `json:"imported_at"`
 }
 
 // Append-only history of products.status changes. Written in the same transaction as the change itself.
@@ -141,12 +158,60 @@ type Reservation struct {
 	ConfirmedAt pgtype.Timestamptz `json:"confirmed_at"`
 }
 
-type User struct {
-	ID           pgtype.UUID        `json:"id"`
-	Email        string             `json:"email"`
-	PasswordHash string             `json:"password_hash"`
-	Role         string             `json:"role"`
-	IsActive     bool               `json:"is_active"`
-	CreatedAt    pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt    pgtype.Timestamptz `json:"updated_at"`
+type Shop struct {
+	ID        pgtype.UUID        `json:"id"`
+	Name      string             `json:"name"`
+	Currency  string             `json:"currency"`
+	CreatedAt pgtype.Timestamptz `json:"created_at"`
+}
+
+type SyncEvent struct {
+	ID            int64              `json:"id"`
+	EventID       pgtype.UUID        `json:"event_id"`
+	ChannelID     pgtype.UUID        `json:"channel_id"`
+	VariantID     pgtype.UUID        `json:"variant_id"`
+	SKU           string             `json:"sku"`
+	Operation     string             `json:"operation"`
+	Source        string             `json:"source"`
+	Before        []byte             `json:"before"`
+	After         []byte             `json:"after"`
+	Version       int64              `json:"version"`
+	CorrelationID pgtype.UUID        `json:"correlation_id"`
+	OccurredAt    pgtype.Timestamptz `json:"occurred_at"`
+	State         string             `json:"state"`
+	Attempts      int32              `json:"attempts"`
+	NextAttemptAt pgtype.Timestamptz `json:"next_attempt_at"`
+	LeaseUntil    pgtype.Timestamptz `json:"lease_until"`
+	LastError     pgtype.Text        `json:"last_error"`
+	DeliveredAt   pgtype.Timestamptz `json:"delivered_at"`
+}
+
+type SyncJob struct {
+	ID            pgtype.UUID        `json:"id"`
+	ChannelID     pgtype.UUID        `json:"channel_id"`
+	EventID       pgtype.UUID        `json:"event_id"`
+	Kind          string             `json:"kind"`
+	Status        string             `json:"status"`
+	Attempts      int32              `json:"attempts"`
+	NextAttemptAt pgtype.Timestamptz `json:"next_attempt_at"`
+	LeaseUntil    pgtype.Timestamptz `json:"lease_until"`
+	LastError     pgtype.Text        `json:"last_error"`
+	LatencyMs     pgtype.Int8        `json:"latency_ms"`
+	QueuedAt      pgtype.Timestamptz `json:"queued_at"`
+	StartedAt     pgtype.Timestamptz `json:"started_at"`
+	FinishedAt    pgtype.Timestamptz `json:"finished_at"`
+}
+
+// Append-only history of product_variants attribute changes. Written in the same transaction as the change itself.
+type VariantUpdateAudit struct {
+	ID        pgtype.UUID        `json:"id"`
+	VariantID pgtype.UUID        `json:"variant_id"`
+	FromSKU   string             `json:"from_sku"`
+	ToSKU     string             `json:"to_sku"`
+	FromColor string             `json:"from_color"`
+	ToColor   string             `json:"to_color"`
+	FromSize  string             `json:"from_size"`
+	ToSize    string             `json:"to_size"`
+	Reason    string             `json:"reason"`
+	ChangedAt pgtype.Timestamptz `json:"changed_at"`
 }

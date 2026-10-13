@@ -192,20 +192,19 @@ for (const [value, why, expected] of refused) {
       `the walk from a ${why} returned ${response.body.orders.length} orders; the cursor was ignored`);
     continue;
   }
-  // 400 is what a malformed query is. The runtime currently answers 503 for a cursor it
-  // cannot decode, which is defensible (the cursor is opaque, so an unreadable one is
-  // indistinguishable from a corrupt one) but is not the same contract. Assert the
-  // behaviour rather than the intent, so tightening it later shows up as a passing change.
-  assert.ok(response.status === expected || response.status === 503,
+  // 400, and only 400. This used to accept 503 as well, on the reasoning that an opaque
+  // cursor that cannot be decoded might be a corrupt one rather than a client's mistake.
+  // That reasoning describes an internal state; what the caller did is still a bad request.
+  // And a 5xx is what clients retry, so the permissive assertion was protecting a cursor
+  // that can never become valid into becoming a retry loop. Every list route in this API
+  // answers an unreadable cursor with 400 now.
+  assert.equal(response.status, expected,
     `cursor "${why}" got status ${response.status}`);
   // Whatever the refusal says, the one thing it may not do is hand back a page of orders.
   // The envelope has no `orders` key at all in that case — `undefined`, not an empty array,
   // because "I could not answer this" and "there is nothing" are different facts.
   assert.ok(!('orders' in response.body),
     `a refused cursor ("${why}") still returned a page of orders: ${JSON.stringify(response.body)}`);
-  if (response.status === 503) {
-    console.warn(`note: cursor "${why}" is refused as a 503 rather than a 400 (error ${response.body.error?.code})`);
-  }
 }
 
 // A cart that asks for more than exists is refused whole, and refusing it must leave the

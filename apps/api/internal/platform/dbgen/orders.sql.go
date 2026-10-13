@@ -83,7 +83,7 @@ SELECT o.id::text, o.reference, o.external_id, o.channel_code, o.status, o.payme
                'variant_id', i.variant_id, 'reservation_id', i.reservation_id, 'sku', i.sku,
                'name', i.name, 'quantity', i.quantity,
                'unit_price_minor', i.unit_price_minor, 'line_total_minor', i.line_total_minor)
-            ORDER BY i.id)
+            ORDER BY i.line_no)
             FROM order_items i WHERE i.order_id = o.id), '[]'::jsonb
        ) AS items
 FROM orders o
@@ -214,16 +214,18 @@ func (q *Queries) InsertOrder(ctx context.Context, arg InsertOrderParams) (Inser
 }
 
 const insertOrderItem = `-- name: InsertOrderItem :one
-INSERT INTO order_items(order_id, variant_id, reservation_id, sku, name, quantity, unit_price_minor)
-VALUES ($1::text::uuid, $2::text::uuid,
-        $3::text::uuid, $4::text, $5::text,
-        $6::integer, $7::bigint)
+INSERT INTO order_items(order_id, line_no, variant_id, reservation_id, sku, name, quantity, unit_price_minor)
+VALUES ($1::text::uuid, $2::smallint,
+        $3::text::uuid,
+        $4::text::uuid, $5::text, $6::text,
+        $7::integer, $8::bigint)
 RETURNING id::text, order_id::text, variant_id::text, reservation_id::text, sku, name,
     quantity, unit_price_minor, line_total_minor
 `
 
 type InsertOrderItemParams struct {
 	OrderID        string `json:"order_id"`
+	LineNo         int16  `json:"line_no"`
 	VariantID      string `json:"variant_id"`
 	ReservationID  string `json:"reservation_id"`
 	SKU            string `json:"sku"`
@@ -244,9 +246,14 @@ type InsertOrderItemRow struct {
 	LineTotalMinor pgtype.Int8 `json:"line_total_minor"`
 }
 
+// line_no is the caller's merged-cart position, not a value the database derives: id is a
+// random uuid, so nothing in the row order reproduces the order the cashier entered the lines
+// in. Writes and reads must agree on it or the same order is returned in two different
+// orders.
 func (q *Queries) InsertOrderItem(ctx context.Context, arg InsertOrderItemParams) (InsertOrderItemRow, error) {
 	row := q.db.QueryRow(ctx, insertOrderItem,
 		arg.OrderID,
+		arg.LineNo,
 		arg.VariantID,
 		arg.ReservationID,
 		arg.SKU,

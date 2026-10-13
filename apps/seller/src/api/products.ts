@@ -5,6 +5,8 @@ import { pageOf, type Page } from './list';
 
 export type ProductSummary = components['schemas']['ProductSummary'];
 export type ProductDetail = components['schemas']['ProductDetail'];
+export type ProductStatus = NonNullable<ProductSummary['status']>;
+export type ProductVariant = NonNullable<ProductDetail['variants']>[number];
 
 export interface ProductQuery {
   limit?: number;
@@ -23,7 +25,7 @@ export async function listProducts(query: ProductQuery = {}, signal?: AbortSigna
 
   if (!response.ok) {
     if (error && typeof error === 'object') {
-      throw new ApiRequestError(parseApiError(error));
+      throw new ApiRequestError(parseApiError(error), response.status);
     }
     throw new Error(`Không kết nối được API (HTTP ${response.status}).`);
   }
@@ -43,10 +45,127 @@ export async function getProduct(productId: string, signal?: AbortSignal): Promi
 
   if (!response.ok) {
     if (error && typeof error === 'object') {
-      throw new ApiRequestError(parseApiError(error));
+      throw new ApiRequestError(parseApiError(error), response.status);
     }
     throw new Error(`Không kết nối được API (HTTP ${response.status}).`);
   }
   if (!data) throw new Error('Phản hồi chi tiết sản phẩm không đúng định dạng.');
   return data;
+}
+/**
+ * The lifecycle edge list, mirrored from the API's own description.
+ *
+ * It is duplicated rather than imported from the generated schema because the server enforces
+ * the edges with one conditional UPDATE and answers 409 on an illegal move. Mirroring it lets
+ * the control refuse before the request instead of rendering an error after it — and the test
+ * that keeps the two in step is the contract test in the API, not this comment.
+ */
+export const PRODUCT_TRANSITIONS: Readonly<Record<ProductStatus, readonly ProductStatus[]>> = {
+  draft: ['active'],
+  active: ['archived', 'out_of_stock'],
+  out_of_stock: ['active'],
+  archived: [],
+};
+
+/**
+ * Moves a product along its lifecycle. The only writer of products.is_active, which is what
+ * makes a product unreservable — so this is the route that takes stock off the shelf.
+ *
+ * Disabled at APP_ENV=production on the server, and the caller is expected to surface that
+ * rather than let the button fail on every press.
+ */
+export async function transitionProduct(productId: string, status: ProductStatus, idempotencyKey: string, signal?: AbortSignal): Promise<ProductSummary> {
+  const client = createApiClient();
+  const { data, error, response } = await client.PATCH('/api/v1/products/{productId}', {
+    params: { path: { productId }, header: { 'Idempotency-Key': idempotencyKey } },
+    body: { status },
+    signal,
+  });
+  if (!response.ok) {
+    if (error && typeof error === 'object') throw new ApiRequestError(parseApiError(error), response.status);
+    throw new Error(`Không kết nối được API (HTTP ${response.status}).`);
+  }
+  if (!data) throw new Error('Phản hồi cập nhật sản phẩm không đúng định dạng.');
+  return data;
+}
+
+export type UpdateVariantInput = {
+  /** At least one field must be present. Omitted fields are left alone. */
+  sku?: string;
+  color?: string;
+  size?: string;
+  is_active?: boolean;
+  /** Mandatory when `sku` changes — it is the field a human reads aloud at the till. */
+  reason?: string;
+};
+
+/**
+ * The only writer of a variant's own attributes.
+ *
+ * It does not move stock, and the UI that calls it must not pretend otherwise: stock changes
+ * only through the reservation engine or an adjustment, both of which write an outbox event in
+ * the same transaction. A catalogue edit that changed on_hand would be a stock change with no
+ * event, and the Sync Center would then describe a history that never happened.
+ *
+ * Deactivating a variant that has already been sold is refused with 409 by the API, because its
+ * SKU stays on historical order lines. The caller surfaces that rather than retrying.
+ */
+export async function updateVariant(productId: string, variantId: string, input: UpdateVariantInput, idempotencyKey: string, signal?: AbortSignal): Promise<ProductVariant> {
+  const client = createApiClient();
+  const { data, error, response } = await client.PATCH('/api/v1/products/{productId}/variants/{variantId}', {
+    params: { path: { productId, variantId }, header: { 'Idempotency-Key': idempotencyKey } },
+    body: input,
+    signal,
+  });
+  if (!response.ok) {
+    if (error && typeof error === 'object') throw new ApiRequestError(parseApiError(error), response.status);
+    throw new Error(`Không kết nối được API (HTTP ${response.status}).`);
+  }
+  if (!data) throw new Error('Phản hồi cập nhật biến thể không đúng định dạng.');
+  return data;
+}
+
+export type ProductImportProblem = {
+  /** 1-based, counting the header as line 1. */
+  row_number: number;
+  sku?: string;
+  field?: string;
+  message: string;
+};
+
+export type ProductImportResult = {
+  batch_id: string;
+  dry_run: boolean;
+  created: number;
+  /** A colourway added to a product that already existed. */
+  attached: number;
+  unchanged: number;
+  rejected: number;
+  /** Present on a dry run. A real import rejects the whole file instead. */
+  problems: ProductImportProblem[];
+  imported_at: string;
+};
+
+/**
+ * Imports catalogue rows from a CSV file. The body IS the file.
+ *
+ * `dryRun` defaults to TRUE and should be sent first: it resolves every line against the live
+ * catalogue and reports what it would do, writing nothing. Committing first and inspecting
+ * afterwards would leave the reviewer looking at a catalogue that already changed.
+ */
+export async function importProducts(file: string, dryRun: boolean, signal?: AbortSignal): Promise<ProductImportResult> {
+  const client = createApiClient();
+  const { data, error, response } = await client.POST('/api/v1/products/import', {
+    params: { query: { dry_run: dryRun } },
+    body: file,
+    bodySerializer: () => file,
+    headers: { 'Content-Type': 'text/csv' },
+    signal,
+  });
+  if (!response.ok) {
+    if (error && typeof error === 'object') throw new ApiRequestError(parseApiError(error), response.status);
+    throw new Error(`Không kết nối được API (HTTP ${response.status}).`);
+  }
+  if (!data) throw new Error('Phản hồi nhập danh mục không đúng định dạng.');
+  return data as unknown as ProductImportResult;
 }

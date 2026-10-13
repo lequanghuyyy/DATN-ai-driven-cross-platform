@@ -7,10 +7,9 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/auth"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/dbgen"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/outbox"
 )
 
 var (
@@ -52,15 +51,42 @@ type Adjustment struct {
 }
 
 type adjustOutcome struct {
-	adjustment   Adjustment
-	onHandBefore int64
-	replay       bool
+	adjustment Adjustment
+	replay     bool
+	// before is the balance as it stood immediately BEFORE this adjustment. AdjustOnHand
+	// returns both ends of the transition from one statement; keeping the before half here
+	// is the only way the outbox can report a real transition. Reading it again afterwards
+	// would return the AFTER state and write a number into the audit trail that the balance
+	// never held.
+	before Balance
+	// beforeATS is carried beside it rather than recomputed at the call site, because the
+	// call site has no way to tell a real zero from an unchecked one.
+	beforeATS int64
 }
 
 // AdjustService owns the transaction for POST /api/v1/inventory/adjust.
-type AdjustService struct{ pool *pgxpool.Pool }
+type AdjustService struct {
+	pool *pgxpool.Pool
+	// events builds the transactional outbox for this call's transaction handle. Nil means
+	// no outbox, which is what every caller that only wants the balance gets.
+	//
+	// An adjustment is the one route that moves on_hand with no reservation behind it, which
+	// makes it the one most worth telling the channels about: a goods receipt that nobody
+	// pushes to a storefront leaves the shop selling stock it has already sold.
+	events func(*dbgen.Queries) outbox.Recorder
+}
 
 func NewAdjustService(pool *pgxpool.Pool) *AdjustService { return &AdjustService{pool: pool} }
+
+// WithEvents returns a copy of the service that records every adjustment it makes.
+func (s *AdjustService) WithEvents(factory func(*dbgen.Queries) outbox.Recorder) *AdjustService {
+	if s == nil {
+		return nil
+	}
+	copied := *s
+	copied.events = factory
+	return &copied
+}
 
 // Adjust applies a signed delta to on_hand.
 //
@@ -132,22 +158,9 @@ func (s *AdjustService) Adjust(ctx context.Context, key string, input AdjustRequ
 		if err != nil {
 			return Adjustment{}, err
 		}
-		var actorID pgtype.UUID
-		if principal, ok := auth.PrincipalFromContext(ctx); ok {
-			_ = actorID.Scan(principal.ID)
-		}
-		if _, err := q.InsertInventoryAdjustment(ctx, dbgen.InsertInventoryAdjustmentParams{
-			VariantID:       result.adjustment.VariantID,
-			RequestKey:      key,
-			Delta:           input.Delta,
-			OnHandBefore:    result.onHandBefore,
-			OnHandAfter:     result.adjustment.OnHand,
-			Reserved:        result.adjustment.Reserved,
-			SafetyBuffer:    result.adjustment.SafetyBuffer,
-			AvailableToSell: result.adjustment.AvailableToSell,
-			Reason:          input.Reason,
-			ActorUserID:     actorID,
-		}); err != nil {
+		// Recorded inside this transaction, never after the commit: an event written once the
+		// transaction is closed describes a change that may never have happened.
+		if err := s.record(ctx, q, input, result); err != nil {
 			return Adjustment{}, err
 		}
 		body, err := json.Marshal(result.adjustment)
@@ -169,6 +182,28 @@ func (s *AdjustService) Adjust(ctx context.Context, key string, input AdjustRequ
 		return Adjustment{}, err
 	}
 	return result.adjustment, nil
+}
+
+// record writes the outbox event for one adjustment, from the before/after pair
+// AdjustOnHand returned from a single statement.
+func (s *AdjustService) record(ctx context.Context, q *dbgen.Queries, input AdjustRequest, result adjustOutcome) error {
+	if s.events == nil {
+		return nil
+	}
+	before, beforeATS, after := result.before, result.beforeATS, result.adjustment
+	return s.events(q).Record(ctx, outbox.Event{
+		VariantID: after.VariantID, SKU: input.SKU,
+		Operation: outbox.OpAdjusted, Source: outbox.SourceAdjust,
+		Before: outbox.Snapshot{
+			OnHand: before.OnHand, Reserved: before.Reserved,
+			SafetyBuffer: before.SafetyBuffer, AvailableToSell: beforeATS,
+		},
+		After: outbox.Snapshot{
+			OnHand: after.OnHand, Reserved: after.Reserved,
+			SafetyBuffer: after.SafetyBuffer, AvailableToSell: after.AvailableToSell,
+		},
+		Version: after.Version,
+	})
 }
 
 func apply(ctx context.Context, q *dbgen.Queries, input AdjustRequest) (adjustOutcome, error) {
@@ -198,8 +233,23 @@ func apply(ctx context.Context, q *dbgen.Queries, input AdjustRequest) (adjustOu
 	if err != nil || row.Version < 1 || ats != int64(row.AvailableToSell) {
 		return adjustOutcome{}, ErrInconsistent
 	}
+	// The previous side of the same statement. Its NULLs are checked rather than read as
+	// zeros: the CTE saw the row a moment ago, so a NULL means the row vanished between the
+	// two halves of one statement, which the row lock makes impossible — and if it somehow
+	// did, "previous stock was zero" would be a worse answer than refusing.
+	if !row.PreviousOnHand.Valid || !row.PreviousReserved.Valid || !row.PreviousSafetyBuffer.Valid {
+		return adjustOutcome{}, ErrInconsistent
+	}
+	previous := Balance{
+		OnHand: row.PreviousOnHand.Int64, Reserved: row.PreviousReserved.Int64,
+		SafetyBuffer: row.PreviousSafetyBuffer.Int64,
+	}
+	previousATS, err := previous.AvailableToSell()
+	if err != nil {
+		return adjustOutcome{}, ErrInconsistent
+	}
 	return adjustOutcome{adjustment: Adjustment{
 		VariantID: variant.VariantID, SKU: input.SKU, Balance: b,
 		AvailableToSell: ats, Version: int64(row.Version),
-	}, onHandBefore: row.OnHand - int64(input.Delta)}, nil
+	}, before: previous, beforeATS: previousATS}, nil
 }

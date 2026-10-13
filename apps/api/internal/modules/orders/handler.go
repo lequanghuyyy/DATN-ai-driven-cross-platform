@@ -11,6 +11,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/inventory"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/reservations"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/cursor"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/httpjson"
 )
 
@@ -121,7 +122,7 @@ func (h Handler) List(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	list, err := h.Service.List(ctx, page)
 	switch {
-	case errors.Is(err, ErrValidation):
+	case errors.Is(err, ErrValidation), errors.Is(err, cursor.ErrInvalid):
 		fail(400, "VALIDATION_ERROR", "Invalid status, channel, limit or cursor")
 	case errors.Is(err, inventory.ErrInconsistent):
 		fail(503, "ORDERS_INCONSISTENT", "Order state needs reconciliation")

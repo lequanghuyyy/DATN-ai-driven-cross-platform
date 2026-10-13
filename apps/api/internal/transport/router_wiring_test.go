@@ -231,16 +231,10 @@ const validOrderUUID = "20000000-0000-4000-8000-000000000002"
 // routerWith builds a server wired to exactly the given modules. Unlike router_test.go's
 // testRouter, which deliberately wires none, this one is about which modules ARE present.
 func routerWith(deps *Dependencies) http.Handler {
-	return withAuthenticatedTestCaller(rawRouterWith(deps))
-}
-
-func rawRouterWith(deps *Dependencies) http.Handler {
-	copy := *deps
-	copy.Auth = authenticatedTestManager{}
 	return New(
 		health.Handler{DB: pingOK{}, Timeout: time.Second, Version: "wiring-test"},
 		[]string{"capacitor://localhost"},
 		slog.New(slog.NewJSONHandler(io.Discard, nil)),
-		&copy,
+		deps,
 	)
 }

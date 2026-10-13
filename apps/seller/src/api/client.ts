@@ -1,8 +1,6 @@
 import createClient from 'openapi-fetch';
 import type { paths } from './generated/openapi';
 import { apiBase } from '../config/env';
-import { isNativeSession } from '../features/auth/native-session-storage';
-import { notifyUnauthorized, runtimeBearer, runtimeCSRF } from '../features/auth/auth-runtime';
 
 function resolvedBaseUrl(baseUrl: string): string {
   if (baseUrl) return baseUrl;
@@ -13,21 +11,7 @@ function resolvedBaseUrl(baseUrl: string): string {
 export function createApiClient(baseUrl: string = apiBase()) {
   return createClient<paths>({
     baseUrl: resolvedBaseUrl(baseUrl),
-    fetch: async (input) => {
-      const original = input instanceof Request ? input : new Request(input);
-      const headers = new Headers(original.headers);
-      if (isNativeSession()) {
-        const token = runtimeBearer();
-        if (token) headers.set('Authorization', `Bearer ${token}`);
-      } else {
-        const csrf = runtimeCSRF();
-        if (csrf && !['GET', 'HEAD', 'OPTIONS'].includes(original.method.toUpperCase())) headers.set('X-CSRF-Token', csrf);
-      }
-      const request = new Request(original, { headers, credentials: isNativeSession() ? 'omit' : 'include' });
-      const response = await globalThis.fetch(request);
-      if (response.status === 401) notifyUnauthorized();
-      return response;
-    },
+    fetch: globalThis.fetch,
     headers: { Accept: 'application/json' },
   });
 }

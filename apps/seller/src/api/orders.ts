@@ -23,7 +23,7 @@ export async function listOrders(query: OrderQuery = {}, signal?: AbortSignal): 
 
   if (!response.ok) {
     if (error && typeof error === 'object') {
-      throw new ApiRequestError(parseApiError(error));
+      throw new ApiRequestError(parseApiError(error), response.status);
     }
     throw new Error(`Không kết nối được API (HTTP ${response.status}).`);
   }
@@ -41,7 +41,7 @@ export async function getOrder(orderId: string, signal?: AbortSignal): Promise<O
 
   if (!response.ok) {
     if (error && typeof error === 'object') {
-      throw new ApiRequestError(parseApiError(error));
+      throw new ApiRequestError(parseApiError(error), response.status);
     }
     throw new Error(`Không kết nối được API (HTTP ${response.status}).`);
   }
@@ -81,7 +81,7 @@ export async function transitionOrder(
 
   if (!response.ok) {
     if (error && typeof error === 'object') {
-      throw new ApiRequestError(parseApiError(error));
+      throw new ApiRequestError(parseApiError(error), response.status);
     }
     throw new Error(`Không kết nối được API (HTTP ${response.status}).`);
   }
@@ -115,7 +115,7 @@ export async function createOrder(input: CreateOrderInput, idempotencyKey: strin
 
   if (!response.ok) {
     if (error && typeof error === 'object') {
-      throw new ApiRequestError(parseApiError(error));
+      throw new ApiRequestError(parseApiError(error), response.status);
     }
     throw new Error(`Không kết nối được API (HTTP ${response.status}).`);
   }

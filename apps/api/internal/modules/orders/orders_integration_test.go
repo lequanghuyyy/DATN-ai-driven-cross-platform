@@ -476,6 +476,63 @@ func TestGetOrderReturnsStoredItemsAfterLaterSKUChanges(t *testing.T) {
 	}
 }
 
+func TestGetOrderReturnsLinesInTheOrderTheCartWasWrittenIn(t *testing.T) {
+	d, s := fixture(t)
+	// Every seeded variant, ordered so that the sorted order and the cart order differ on
+	// the FIRST pair of lines. A two-line cart is a coin flip against a random line order,
+	// which is how the ordering bug this pins survived: the smoke test's own two-line
+	// order read back correctly often enough to pass. Thirty-four lines sorted at random
+	// land in cart order with probability 1/34!, so this is a test that cannot pass by
+	// luck and cannot flake into failing later.
+	rows, err := d.Pool.Query(context.Background(),
+		`SELECT v.sku FROM product_variants v
+		 JOIN inventory_balances b ON b.variant_id = v.id
+		 WHERE v.is_active ORDER BY v.sku`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var lines []Line
+	for rows.Next() {
+		var sku string
+		if err := rows.Scan(&sku); err != nil {
+			t.Fatal(err)
+		}
+		lines = append(lines, Line{SKU: sku, Quantity: 1})
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	// The seed stocks four demo SKUs; line order is what this test pins, so the rest are
+	// given stock rather than the cart being narrowed to four lines that a random order
+	// would survive half the time.
+	mustExec(t, d, `UPDATE inventory_balances SET on_hand=10, reserved=0, safety_buffer=0`)
+	// Reverse the catalog order: an insertion-ordered read must hand it straight back,
+	// and a sorted or random one cannot.
+	for i, j := 0, len(lines)-1; i < j; i, j = i+1, j-1 {
+		lines[i], lines[j] = lines[j], lines[i]
+	}
+	if len(lines) < 10 {
+		t.Fatalf("need a wide catalogue to pin line order, seed gave %d lines", len(lines))
+	}
+	order, err := s.Create(context.Background(), "order-line-order", cart("ORD-LINEORDER", lines...))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.Get(context.Background(), order.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Items) != len(lines) {
+		t.Fatalf("read back %d items, wrote %d", len(got.Items), len(lines))
+	}
+	for i, item := range got.Items {
+		if item.SKU != order.Items[i].SKU {
+			t.Fatalf("line %d read back as %q but was written as %q; the read is not in cart order", i, item.SKU, order.Items[i].SKU)
+		}
+	}
+}
+
 func TestListOrdersWalksEveryRowWithoutDuplicateOrSkip(t *testing.T) {
 	_, s := fixture(t)
 	const total = 7

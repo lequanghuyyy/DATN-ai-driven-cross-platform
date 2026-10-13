@@ -15,10 +15,6 @@ import { AIPage } from '../features/ai/AIPage';
 import { RecommendationDetailPage } from '../features/ai/RecommendationDetailPage';
 import { LoadingState } from '../components/common/ScreenState';
 import { navigate } from './routes';
-import { replaceNavigate } from './routes';
-import { useAuth } from '../features/auth/AuthProvider';
-import { LoginPage } from '../features/auth/LoginPage';
-import { ErrorState } from '../components/common/ScreenState';
 
 const SettingsPage = lazy(async () => {
   const module = await import('../features/settings/SettingsPage');
@@ -49,38 +45,19 @@ function NotFoundPage() {
 }
 
 export function App() {
-  const auth = useAuth();
   const [route, setRoute] = useState(currentRoute);
   useEffect(() => {
     const update = () => setRoute(currentRoute());
     window.addEventListener('popstate', update);
     return () => window.removeEventListener('popstate', update);
   }, []);
-  useEffect(() => {
-    if (auth.status === 'anonymous' && route.name !== 'login') {
-      const next = `${window.location.pathname}${window.location.search}${window.location.hash}`;
-      replaceNavigate(`/login?next=${encodeURIComponent(next)}`);
-    }
-    if (auth.status === 'authenticated' && route.name === 'login') {
-      const candidate = new URLSearchParams(window.location.search).get('next') ?? '/';
-      replaceNavigate(candidate.startsWith('/') && !candidate.startsWith('//') ? candidate : '/');
-    }
-  }, [auth.status, route.name]);
-
-  if (auth.status === 'loading') return <main className="grid min-h-dvh place-items-center bg-surface-container-low"><LoadingState label="Đang xác minh phiên đăng nhập…" /></main>;
-  if (auth.status === 'error') return <main className="grid min-h-dvh place-items-center bg-surface-container-low px-5"><ErrorState error={auth.error} retry={auth.retry} /></main>;
-  if (auth.status === 'anonymous') return <LoginPage onSuccess={() => {
-    const candidate = new URLSearchParams(window.location.search).get('next') ?? '/';
-    replaceNavigate(candidate.startsWith('/') && !candidate.startsWith('//') ? candidate : '/');
-  }} />;
-  if (!auth.user || route.name === 'login') return <main className="grid min-h-dvh place-items-center bg-surface-container-low"><LoadingState label="Đang mở workspace…" /></main>;
   const mode = demoMode(window.location.search);
   let page: ReactNode;
   if (route.name === 'dashboard') page = <DashboardPage />;
   else if (route.name === 'products') page = <ProductsPage mode={mode} />;
   else if (route.name === 'product-detail' && route.id) page = <ProductDetailPage id={route.id} mode={mode} />;
   else if (route.name === 'inventory') page = <InventoryPage mode={mode} />;
-  else if (route.name === 'inventory-detail' && route.id) page = <InventoryDetailPage sku={route.id} mode={mode} canAdjust={auth.user.role === 'ADMIN'} />;
+  else if (route.name === 'inventory-detail' && route.id) page = <InventoryDetailPage sku={route.id} mode={mode} />;
   else if (route.name === 'orders') page = <OrdersPage mode={mode} />;
   else if (route.name === 'order-detail' && route.id) page = <OrderDetailPage id={route.id} mode={mode} />;
   else if (route.name === 'pos') page = <POSPage mode={mode} />;
@@ -92,5 +69,5 @@ export function App() {
   else if (route.name === 'ai-detail' && route.id) page = <RecommendationDetailPage id={route.id} mode={mode} />;
   else if (route.name === 'settings') page = <SettingsPage mode={mode} />;
   else page = <NotFoundPage />;
-  return <RootLayout route={route} user={auth.user} onLogout={() => void auth.logout()}><Suspense fallback={<section className="mx-auto w-full max-w-[1240px] py-8"><LoadingState label="Đang mở configuration ledger…" /></section>}>{page}</Suspense></RootLayout>;
+  return <RootLayout route={route}><Suspense fallback={<section className="mx-auto w-full max-w-[1240px] py-8"><LoadingState label="Đang mở configuration ledger…" /></section>}>{page}</Suspense></RootLayout>;
 }

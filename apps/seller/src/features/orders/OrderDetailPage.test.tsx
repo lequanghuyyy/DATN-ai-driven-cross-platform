@@ -1,22 +1,140 @@
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ApiRequestError } from '../../core/api-error';
 import { OrderDetailPage } from './OrderDetailPage';
 
-afterEach(() => cleanup());
+const { getOrder, transitionOrder } = vi.hoisted(() => ({ getOrder: vi.fn(), transitionOrder: vi.fn() }));
+vi.mock('../../api/orders', () => ({ getOrder, transitionOrder }));
 
-describe('OrderDetailPage', () => {
-  it('reuses the order dossier and keeps all unsupported actions disabled', async () => {
-    render(<OrderDetailPage id="20000000-0000-4000-8000-000000000001" mode="default" />);
-    await waitFor(() => expect(screen.getByLabelText('Chi tiết ORD-DEMO-001')).toBeInTheDocument());
+afterEach(() => {
+  cleanup();
+  vi.clearAllMocks();
+  window.history.replaceState({}, '', '/orders');
+});
+
+function apiOrder(overrides: Record<string, unknown> = {}) {
+  return {
+    id: '00000000-0000-4000-8000-00000000000a',
+    reference: 'ORD-LIVE-001',
+    channel_code: 'pos',
+    status: 'placed',
+    payment_status: 'pending',
+    fulfillment_status: 'pending',
+    currency: 'VND',
+    item_count: 2,
+    total_minor: 1980000,
+    placed_at: '2026-10-13T02:00:00Z',
+    updated_at: '2026-10-13T02:05:00Z',
+    items: [
+      { variant_id: 'v-1', reservation_id: 'r-1', sku: 'SHOE-001-BLK-42', name: 'Running Shoe 001', quantity: 2, unit_price_minor: 990000, line_total_minor: 1980000 },
+    ],
+    ...overrides,
+  };
+}
+
+const live = (order: unknown) => getOrder.mockImplementation(() => Promise.resolve(order));
+const offline = () => getOrder.mockImplementation(() => Promise.reject(new Error('Không kết nối được API (HTTP 0).')));
+
+describe('OrderDetailPage · live API', () => {
+  it('renders the live order with its lines and total', async () => {
+    live(apiOrder());
+    render(<OrderDetailPage id="00000000-0000-4000-8000-00000000000a" mode="default" />);
+
+    await waitFor(() => expect(screen.getByText('Dữ liệu thật')).toBeInTheDocument());
+    // The reference is both the page heading and the panel heading; assert on the level-1 one
+    // so the test says which element it means.
+    expect(screen.getByRole('heading', { level: 1, name: 'ORD-LIVE-001' })).toBeInTheDocument();
     expect(screen.getByText('SHOE-001-BLK-42')).toBeInTheDocument();
-    expect(screen.getByText('Not backend evidence')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Pick slip' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Return' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
+    // Twice on purpose: the order total and the single line total are the same number here
+    // (2 x 990000), and asserting both is what proves neither was recomputed in the browser.
+    expect(screen.getAllByText('1.980.000 ₫')).toHaveLength(2);
+    expect(screen.getByLabelText('Chi tiết ORD-LIVE-001')).toHaveTextContent('API chưa trả lịch sử trạng thái');
   });
 
-  it('renders a missing order state', async () => {
-    render(<OrderDetailPage id="missing" mode="default" />);
-    await waitFor(() => expect(screen.getByRole('heading', { name: 'Không tìm thấy đơn' })).toBeInTheDocument());
+  it('offers only the moves the API allows and hides cancel once the goods have left', async () => {
+    live(apiOrder({ status: 'delivered', fulfillment_status: 'delivered' }));
+    render(<OrderDetailPage id="00000000-0000-4000-8000-00000000000a" mode="default" />);
+    await waitFor(() => expect(screen.getByText('Dữ liệu thật')).toBeInTheDocument());
+
+    // Delivered is terminal: the edge list has no exit, so neither button is offered.
+    expect(screen.queryByRole('button', { name: /Xác nhận đơn/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Hủy đơn/ })).toBeNull();
+    expect(screen.getByText(/Đơn đã giao/)).toBeInTheDocument();
+  });
+
+  it('refuses to cancel without a reason, because the reason is the only record left', async () => {
+    live(apiOrder());
+    render(<OrderDetailPage id="00000000-0000-4000-8000-00000000000a" mode="default" />);
+    await waitFor(() => expect(screen.getByText('Dữ liệu thật')).toBeInTheDocument());
+
+    const cancel = screen.getByRole('button', { name: /Hủy đơn/ });
+    expect(cancel).toBeDisabled();
+    fireEvent.change(screen.getByLabelText(/Lý do hủy/), { target: { value: 'Khách đổi ý' } });
+    await waitFor(() => expect(screen.getByRole('button', { name: /Hủy đơn/ })).toBeEnabled());
+    expect(transitionOrder).not.toHaveBeenCalled();
+  });
+
+  it('sends a key derived from the order and target, not from the click', async () => {
+    live(apiOrder());
+    transitionOrder.mockImplementation(() => Promise.resolve(apiOrder({ status: 'cancelled', cancelled_reason: 'Khách đổi ý' })));
+    render(<OrderDetailPage id="00000000-0000-4000-8000-00000000000a" mode="default" />);
+    await waitFor(() => expect(screen.getByText('Dữ liệu thật')).toBeInTheDocument());
+
+    fireEvent.change(screen.getByLabelText(/Lý do hủy/), { target: { value: 'Khách đổi ý' } });
+    fireEvent.click(screen.getByRole('button', { name: /Hủy đơn/ }));
+
+    await waitFor(() => expect(transitionOrder).toHaveBeenCalled());
+    const [orderId, body, key] = transitionOrder.mock.calls[0] as [string, { status: string; reason?: string }, string];
+    expect(orderId).toBe('00000000-0000-4000-8000-00000000000a');
+    expect(body).toEqual({ status: 'cancelled', reason: 'Khách đổi ý' });
+    // The whole point: cancelling restocks, so the key must be stable per (order, target) or a
+    // retry after a lost acknowledgement would put the units back on the shelf twice.
+    expect(key).toContain('00000000-0000-4000-8000-00000000000a');
+    expect(key).toContain('cancelled');
+  });
+
+  it('keeps the server message when a move is refused', async () => {
+    live(apiOrder({ status: 'confirmed' }));
+    // The constructor takes the wire field name, `request_id`, not the class's own
+    // `requestId`. Passing the camelCase one silently yields an undefined request id and a
+    // support panel with nothing to quote.
+    transitionOrder.mockImplementation(() => Promise.reject(new ApiRequestError({
+      code: 'STATE_CONFLICT',
+      message: 'This order cannot move to that status from where it is now',
+      request_id: 'req-9',
+    })));
+    render(<OrderDetailPage id="00000000-0000-4000-8000-00000000000a" mode="default" />);
+    await waitFor(() => expect(screen.getByText('Dữ liệu thật')).toBeInTheDocument());
+
+    fireEvent.click(screen.getByRole('button', { name: /Đóng gói/ }));
+    // The alert presents the code's operator sentence rather than the raw message, and it
+    // says the right thing to do: reload, then try again. Both are asserted because a
+    // generic "something went wrong" would satisfy neither.
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Dữ liệu đã thay đổi'));
+    expect(screen.getByRole('alert')).toHaveTextContent('Hãy tải lại rồi thử lại');
+    expect(screen.getByRole('alert')).toHaveTextContent('req-9');
+  });
+
+  it('falls back to the prototype dossier when the API is unreachable', async () => {
+    offline();
+    render(<OrderDetailPage id="20000000-0000-4000-8000-000000000001" mode="default" />);
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Lifecycle fixture' })).toBeInTheDocument());
+    expect(screen.getByText('Dữ liệu mẫu')).toBeInTheDocument();
+    // The lifecycle buttons belong to the live order alone. Offering them over a fixture row
+    // would send a PATCH for an order the API has never heard of.
+    expect(screen.queryByRole('button', { name: /Hủy đơn/ })).toBeNull();
+  });
+
+  it('says an unknown id is missing rather than unreachable', async () => {
+    getOrder.mockImplementation(() => Promise.reject(new ApiRequestError({
+      code: 'ORDER_NOT_FOUND',
+      message: 'Order was not found',
+      request_id: 'req-404',
+    }, 404)));
+    render(<OrderDetailPage id="30000000-0000-4000-8000-0000000000ff" mode="default" />);
+    // A 404 is not a broken connection and not an empty list. Rendering it as "cannot
+    // connect" would send an operator to check a network that is working fine — and falling
+    // back to the prototype baseline would put a DIFFERENT order on screen under this URL.
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Không tìm thấy đơn hàng'));
   });
 });

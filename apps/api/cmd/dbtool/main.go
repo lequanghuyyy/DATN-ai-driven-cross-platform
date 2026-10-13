@@ -5,14 +5,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"os/exec"
-	"strings"
 	"time"
 
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/config"
-	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/auth"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/channels"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/database"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/seed"
 )
@@ -26,11 +24,11 @@ func main() {
 
 func run(args []string) error {
 	if len(args) < 1 {
-		return errors.New("usage: dbtool up|status|version|seed|create-user EMAIL ADMIN|STAFF|reset-demo-stock --confirm-destructive|down --confirm-destructive")
+		return errors.New("usage: dbtool up|status|version|seed|seed-channels|reset-demo-stock --confirm-destructive|down --confirm-destructive")
 	}
 	action := args[0]
 	switch action {
-	case "up", "status", "version", "seed", "create-user", "reset-demo-stock", "down":
+	case "up", "status", "version", "seed", "seed-channels", "reset-demo-stock", "down":
 	default:
 		return errors.New("unsupported database action")
 	}
@@ -44,16 +42,13 @@ func run(args []string) error {
 	if destructive && (cfg.Env == "production" || len(args) != 2 || args[1] != "--confirm-destructive") {
 		return errors.New(action + " destroys data; allowed only in dev/test with --confirm-destructive")
 	}
-	if action == "create-user" && len(args) != 3 {
-		return errors.New("usage: dbtool create-user EMAIL ADMIN|STAFF (password from AUTH_PASSWORD or stdin)")
-	}
-	if !destructive && action != "create-user" && len(args) != 1 {
+	if !destructive && len(args) != 1 {
 		return errors.New("unexpected database command argument")
 	}
 	// The production refusals are checked before anything connects. Opening a pool first
 	// turns "this is disabled here" into "the database was unreachable", which reports a
 	// connection problem where the real answer is a policy one.
-	if cfg.Env == "production" && (action == "seed" || action == "reset-demo-stock") {
+	if cfg.Env == "production" && (action == "seed" || action == "seed-channels" || action == "reset-demo-stock") {
 		return errors.New("demo " + action + " is disabled in production")
 	}
 	if action == "up" || action == "status" || action == "version" {
@@ -68,24 +63,6 @@ func run(args []string) error {
 		return err
 	}
 	defer pool.Close()
-	if action == "create-user" {
-		password, err := readPassword(os.Stdin, os.Getenv)
-		if err != nil {
-			return err
-		}
-		service := auth.NewService(pool, cfg.AuthSessionTTL)
-		user, err := service.CreateUser(ctx, args[1], password, auth.Role(strings.ToUpper(args[2])))
-		if err != nil {
-			switch {
-			case errors.Is(err, auth.ErrInvalidInput):
-				return errors.New("invalid email, role, or password (password must be 12..1024 characters)")
-			default:
-				return errors.New("user provisioning failed; verify database schema and connectivity")
-			}
-		}
-		fmt.Printf("Created active %s user %s\n", user.Role, user.Email)
-		return nil
-	}
 	if action == "seed" {
 		if err = seed.Apply(ctx, pool, cfg.Env); err != nil {
 			return errors.New("demo seed failed; check schema or conflicting demo identities; nothing was reset")
@@ -103,26 +80,22 @@ func run(args []string) error {
 		fmt.Println("  - sell to a test database, which is what the write smoke scripts do.")
 		return nil
 	}
+	if action == "seed-channels" {
+		report, err := channels.SeedDemo(ctx, pool, cfg.Env)
+		if err != nil {
+			return errors.New("demo channels failed; nothing was reset: " + err.Error())
+		}
+		fmt.Println(report)
+		fmt.Println("  shop-a and shop-b are environment=simulated and will receive pushes.")
+		fmt.Println("  web is environment=sandbox: no adapter holds a credential for it, so the")
+		fmt.Println("  dispatcher refuses the push rather than claiming a delivery it did not make.")
+		return nil
+	}
 	if err = seed.ResetDemoStock(ctx, pool, cfg.Env); err != nil {
 		return err
 	}
 	fmt.Println("Demo stock restored to the seed quantities (dev/test only; real sales are not touched)")
 	return nil
-}
-
-func readPassword(stdin io.Reader, getenv func(string) string) (string, error) {
-	password := getenv("AUTH_PASSWORD")
-	if password == "" {
-		raw, err := io.ReadAll(io.LimitReader(stdin, 1026))
-		if err != nil {
-			return "", errors.New("cannot read password from stdin")
-		}
-		password = strings.TrimSuffix(strings.TrimSuffix(string(raw), "\n"), "\r")
-	}
-	if len(password) < 12 || len(password) > 1024 {
-		return "", errors.New("password must be 12..1024 characters and supplied via AUTH_PASSWORD or stdin")
-	}
-	return password, nil
 }
 
 // runGoose shells out to the migration tool. It needs no pool of its own, so it is kept out

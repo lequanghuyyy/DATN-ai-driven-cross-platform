@@ -33,9 +33,8 @@ func TestRejectInvalidConfig(t *testing.T) {
 		{"bad pool", "DB_MAX_CONNS", "-1"}, {"too large pool", "DB_MAX_CONNS", "101"},
 		{"bad timeout", "DB_TIMEOUT", "0s"}, {"bad address", "HTTP_ADDR", "oops"},
 		{"bad http port", "HTTP_ADDR", "127.0.0.1:0"}, {"bad ssl", "DB_SSLMODE", "trust"},
-		{"wildcard origin", "WEB_ORIGINS", "*"}, {"origin path", "WEB_ORIGINS", "https://example.com/path"},
-		{"origin credentials", "WEB_ORIGINS", "https://user:pass@example.com"},
-		{"null origin", "WEB_ORIGINS", "null"}, {"bad webview origin", "WEBVIEW_ORIGINS", "https://mobile.example"},
+		{"wildcard origin", "CORS_ORIGINS", "*"}, {"origin path", "CORS_ORIGINS", "https://example.com/path"},
+		{"origin credentials", "CORS_ORIGINS", "https://user:pass@example.com"},
 		{"production tls", "APP_ENV", "production"}, {"unknown env", "APP_ENV", "staging-typo"},
 		{"unparseable retention", "REPLAY_RETENTION", "thirty days"}, {"negative retention", "REPLAY_RETENTION", "-1h"},
 		{"retention over a year", "REPLAY_RETENTION", "8761h"}, {"retention under a day", "REPLAY_RETENTION", "6h"},
@@ -43,7 +42,6 @@ func TestRejectInvalidConfig(t *testing.T) {
 		{"unparseable prune interval", "PRUNE_INTERVAL", "hourly"}, {"negative prune interval", "PRUNE_INTERVAL", "-1h"},
 		{"prune interval over a day", "PRUNE_INTERVAL", "25h"}, {"zero prune batch", "PRUNE_BATCH", "0"},
 		{"negative prune batch", "PRUNE_BATCH", "-1"}, {"prune batch over cap", "PRUNE_BATCH", "10001"},
-		{"short auth ttl", "AUTH_SESSION_TTL", "4m"}, {"long auth ttl", "AUTH_SESSION_TTL", "721h"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

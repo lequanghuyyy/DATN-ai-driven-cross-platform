@@ -68,7 +68,7 @@ async function request(path: string, signal: AbortSignal, acceptUnavailable = fa
   if (!response.ok && !(acceptUnavailable && response.status === 503)) {
     try {
       const error = parseApiError(body);
-      throw new ApiRequestError(error);
+      throw new ApiRequestError(error, response.status);
     } catch (error) {
       if (error instanceof Error && error.message !== 'Phản hồi lỗi API không đúng định dạng.') throw error;
       throw new Error(`Không kết nối được API (HTTP ${response.status}).`);
