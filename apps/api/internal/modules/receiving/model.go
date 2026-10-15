@@ -1,0 +1,295 @@
+package receiving
+
+import (
+	"errors"
+	"fmt"
+	"regexp"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/inventory"
+)
+
+const (
+	StatusDraft             = "DRAFT"
+	StatusPartiallyReceived = "PARTIALLY_RECEIVED"
+	StatusReceived          = "RECEIVED"
+	StatusCancelled         = "CANCELLED"
+)
+
+var (
+	ErrNotFound            = errors.New("receipt not found")
+	ErrValidation          = errors.New("invalid receipt input")
+	ErrInvalidStatus       = errors.New("invalid receipt status for operation")
+	ErrExcessQuantity      = errors.New("received quantity exceeds expected quantity")
+	ErrDuplicateNumber     = errors.New("receipt number already used")
+	ErrIdempotencyConflict = errors.New("idempotency key reused with different input")
+	ErrUnavailable         = errors.New("receipt storage unavailable")
+	ErrInconsistent        = errors.New("inventory or receipt state inconsistent")
+)
+
+var (
+	receiptNumberPattern = regexp.MustCompile(`^[A-Za-z0-9._:-]{1,64}$`)
+	uuidPattern          = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
+)
+
+const (
+	maxSupplierLength  = 200
+	maxReferenceLength = 100
+	maxNoteLength      = 500
+	maxReasonLength    = 500
+	maxItemsPerReceipt = 100
+	maxItemQuantity    = 1000000
+)
+
+type ReceiptItem struct {
+	ID                string    `json:"id"`
+	ReceiptID         string    `json:"receipt_id"`
+	VariantID         string    `json:"variant_id"`
+	SKU               string    `json:"sku"`
+	ProductName       string    `json:"product_name"`
+	ExpectedQuantity  int32     `json:"expected_quantity"`
+	ReceivedQuantity  int32     `json:"received_quantity"`
+	AcceptedQuantity  int32     `json:"accepted_quantity"`
+	RejectedQuantity  int32     `json:"rejected_quantity"`
+	RemainingQuantity int32     `json:"remaining_quantity"`
+	CreatedAt         time.Time `json:"created_at"`
+}
+
+type ReceiptEventItem struct {
+	ID               string `json:"id"`
+	ReceiptItemID    string `json:"receipt_item_id"`
+	VariantID        string `json:"variant_id"`
+	SKU              string `json:"sku"`
+	AcceptedQuantity int32  `json:"accepted_quantity"`
+	RejectedQuantity int32  `json:"rejected_quantity"`
+	RejectionReason  string `json:"rejection_reason"`
+	OnHandBefore     int64  `json:"on_hand_before"`
+	OnHandAfter      int64  `json:"on_hand_after"`
+}
+
+type ReceiptEvent struct {
+	ID          string             `json:"id"`
+	ReceiptID   string             `json:"receipt_id"`
+	BatchNumber int32              `json:"batch_number"`
+	ActorUserID string             `json:"actor_user_id,omitempty"`
+	ActorEmail  string             `json:"actor_email"`
+	Note        string             `json:"note"`
+	CreatedAt   time.Time          `json:"created_at"`
+	Items       []ReceiptEventItem `json:"items"`
+}
+
+type ReceiptSummary struct {
+	ID              string     `json:"id"`
+	ReceiptNumber   string     `json:"receipt_number"`
+	SupplierName    string     `json:"supplier_name"`
+	ReferenceNumber string     `json:"reference_number"`
+	Status          string     `json:"status"`
+	Note            string     `json:"note"`
+	CreatedByUserID string     `json:"created_by_user_id,omitempty"`
+	CreatedByEmail  string     `json:"created_by_email"`
+	CancelledReason string     `json:"cancelled_reason,omitempty"`
+	CreatedAt       time.Time  `json:"created_at"`
+	UpdatedAt       time.Time  `json:"updated_at"`
+	ReceivedAt      *time.Time `json:"received_at,omitempty"`
+	ItemCount       int32      `json:"item_count"`
+	TotalExpected   int32      `json:"total_expected"`
+	TotalReceived   int32      `json:"total_received"`
+}
+
+type Receipt struct {
+	ID              string         `json:"id"`
+	ReceiptNumber   string         `json:"receipt_number"`
+	SupplierName    string         `json:"supplier_name"`
+	ReferenceNumber string         `json:"reference_number"`
+	Status          string         `json:"status"`
+	Note            string         `json:"note"`
+	CreatedByUserID string         `json:"created_by_user_id,omitempty"`
+	CreatedByEmail  string         `json:"created_by_email"`
+	CancelledReason string         `json:"cancelled_reason,omitempty"`
+	CreatedAt       time.Time      `json:"created_at"`
+	UpdatedAt       time.Time      `json:"updated_at"`
+	ReceivedAt      *time.Time     `json:"received_at,omitempty"`
+	ItemCount       int32          `json:"item_count"`
+	TotalExpected   int32          `json:"total_expected"`
+	TotalReceived   int32          `json:"total_received"`
+	Items           []ReceiptItem  `json:"items"`
+	Events          []ReceiptEvent `json:"events"`
+}
+
+type ReceiptsPage struct {
+	Items      []ReceiptSummary `json:"items"`
+	NextCursor string           `json:"next_cursor,omitempty"`
+}
+
+type CreateItemInput struct {
+	SKU              string `json:"sku"`
+	ExpectedQuantity int32  `json:"expected_quantity"`
+}
+
+type CreateReceiptRequest struct {
+	ReceiptNumber   string            `json:"receipt_number,omitempty"`
+	SupplierName    string            `json:"supplier_name"`
+	ReferenceNumber string            `json:"reference_number,omitempty"`
+	Note            string            `json:"note,omitempty"`
+	Items           []CreateItemInput `json:"items"`
+}
+
+type ReceiveItemInput struct {
+	SKU              string `json:"sku"`
+	AcceptedQuantity int32  `json:"accepted_quantity"`
+	RejectedQuantity int32  `json:"rejected_quantity"`
+	RejectionReason  string `json:"rejection_reason,omitempty"`
+}
+
+type ReceiveRequest struct {
+	Note  string             `json:"note,omitempty"`
+	Items []ReceiveItemInput `json:"items"`
+}
+
+type CancelReceiptRequest struct {
+	Reason string `json:"reason"`
+}
+
+type ListReceiptsQuery struct {
+	Limit  int
+	Cursor string
+	Status string
+	Query  string
+}
+
+func text(value string, limit int) string {
+	trimmed := strings.TrimSpace(value)
+	if utf8.RuneCountInString(trimmed) > limit {
+		trimmed = strings.TrimSpace(string([]rune(trimmed)[:limit]))
+	}
+	return trimmed
+}
+
+func (r CreateReceiptRequest) normalized() (CreateReceiptRequest, error) {
+	r.SupplierName = text(r.SupplierName, maxSupplierLength)
+	if r.SupplierName == "" {
+		return r, fmt.Errorf("%w: supplier_name is required", ErrValidation)
+	}
+	r.ReferenceNumber = text(r.ReferenceNumber, maxReferenceLength)
+	r.Note = text(r.Note, maxNoteLength)
+
+	r.ReceiptNumber = strings.TrimSpace(r.ReceiptNumber)
+	if r.ReceiptNumber != "" && !receiptNumberPattern.MatchString(r.ReceiptNumber) {
+		return r, fmt.Errorf("%w: receipt_number format is invalid", ErrValidation)
+	}
+
+	if len(r.Items) == 0 {
+		return r, fmt.Errorf("%w: at least one item is required", ErrValidation)
+	}
+	if len(r.Items) > maxItemsPerReceipt {
+		return r, fmt.Errorf("%w: cannot exceed %d items per receipt", ErrValidation, maxItemsPerReceipt)
+	}
+
+	// Consolidate duplicate SKUs by summing expected quantities
+	merged := make(map[string]int32)
+	order := make([]string, 0, len(r.Items))
+	for _, item := range r.Items {
+		sku := strings.TrimSpace(item.SKU)
+		if err := inventory.ValidateSKU(sku); err != nil {
+			return r, fmt.Errorf("%w: invalid SKU %q", ErrValidation, sku)
+		}
+		if item.ExpectedQuantity <= 0 || item.ExpectedQuantity > maxItemQuantity {
+			return r, fmt.Errorf("%w: expected_quantity must be between 1 and %d", ErrValidation, maxItemQuantity)
+		}
+		if _, exists := merged[sku]; !exists {
+			order = append(order, sku)
+		}
+		newTotal := merged[sku] + item.ExpectedQuantity
+		if newTotal > maxItemQuantity {
+			return r, fmt.Errorf("%w: consolidated quantity for %q exceeds %d", ErrValidation, sku, maxItemQuantity)
+		}
+		merged[sku] = newTotal
+	}
+
+	normalizedItems := make([]CreateItemInput, len(order))
+	for i, sku := range order {
+		normalizedItems[i] = CreateItemInput{
+			SKU:              sku,
+			ExpectedQuantity: merged[sku],
+		}
+	}
+	r.Items = normalizedItems
+	return r, nil
+}
+
+func (r ReceiveRequest) normalized() (ReceiveRequest, error) {
+	r.Note = text(r.Note, maxNoteLength)
+	if len(r.Items) == 0 {
+		return r, fmt.Errorf("%w: at least one receive item is required", ErrValidation)
+	}
+
+	// Consolidate duplicate SKUs in receive input
+	type mergedReceive struct {
+		accepted int32
+		rejected int32
+		reasons  []string
+	}
+	merged := make(map[string]*mergedReceive)
+	order := make([]string, 0, len(r.Items))
+	totalDelta := 0
+
+	for _, item := range r.Items {
+		sku := strings.TrimSpace(item.SKU)
+		if err := inventory.ValidateSKU(sku); err != nil {
+			return r, fmt.Errorf("%w: invalid SKU %q", ErrValidation, sku)
+		}
+		if item.AcceptedQuantity < 0 || item.AcceptedQuantity > maxItemQuantity {
+			return r, fmt.Errorf("%w: accepted_quantity must be between 0 and %d", ErrValidation, maxItemQuantity)
+		}
+		if item.RejectedQuantity < 0 || item.RejectedQuantity > maxItemQuantity {
+			return r, fmt.Errorf("%w: rejected_quantity must be between 0 and %d", ErrValidation, maxItemQuantity)
+		}
+		if item.AcceptedQuantity+item.RejectedQuantity == 0 {
+			continue // skip empty lines
+		}
+		totalDelta += int(item.AcceptedQuantity + item.RejectedQuantity)
+
+		reason := text(item.RejectionReason, maxReasonLength)
+		if _, exists := merged[sku]; !exists {
+			order = append(order, sku)
+			merged[sku] = &mergedReceive{}
+		}
+		m := merged[sku]
+		m.accepted += item.AcceptedQuantity
+		m.rejected += item.RejectedQuantity
+		if reason != "" {
+			m.reasons = append(m.reasons, reason)
+		}
+	}
+
+	if totalDelta == 0 {
+		return r, fmt.Errorf("%w: total received quantity across all lines must be greater than zero", ErrValidation)
+	}
+
+	normalizedItems := make([]ReceiveItemInput, len(order))
+	for i, sku := range order {
+		m := merged[sku]
+		combinedReason := strings.Join(m.reasons, "; ")
+		if utf8.RuneCountInString(combinedReason) > maxReasonLength {
+			combinedReason = text(combinedReason, maxReasonLength)
+		}
+		normalizedItems[i] = ReceiveItemInput{
+			SKU:              sku,
+			AcceptedQuantity: m.accepted,
+			RejectedQuantity: m.rejected,
+			RejectionReason:  combinedReason,
+		}
+	}
+	r.Items = normalizedItems
+	return r, nil
+}
+
+func (r CancelReceiptRequest) normalized() (CancelReceiptRequest, error) {
+	r.Reason = text(r.Reason, maxReasonLength)
+	if r.Reason == "" {
+		return r, fmt.Errorf("%w: reason is required for cancellation", ErrValidation)
+	}
+	return r, nil
+}

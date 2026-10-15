@@ -1,4 +1,4 @@
-export type RouteName = 'login' | 'dashboard' | 'products' | 'product-detail' | 'inventory' | 'inventory-detail' | 'orders' | 'order-detail' | 'pos' | 'channels' | 'channel-detail' | 'sync' | 'reports' | 'ai' | 'ai-detail' | 'settings' | 'not-found';
+export type RouteName = 'login' | 'dashboard' | 'products' | 'product-detail' | 'inventory' | 'inventory-detail' | 'receipts' | 'receipt-create' | 'receipt-detail' | 'orders' | 'order-detail' | 'pos' | 'channels' | 'channel-detail' | 'sync' | 'reports' | 'ai' | 'ai-detail' | 'settings' | 'not-found';
 
 export interface Route {
   name: RouteName;
@@ -14,6 +14,9 @@ export function parseRoute(pathname: string): Route {
   if (parts.length === 2 && section === 'products' && id) return { name: 'product-detail', id };
   if (parts.length === 1 && section === 'inventory') return { name: 'inventory' };
   if (parts.length === 2 && section === 'inventory' && id) return { name: 'inventory-detail', id };
+  if (parts.length === 1 && section === 'receipts') return { name: 'receipts' };
+  if (parts.length === 2 && section === 'receipts' && id === 'new') return { name: 'receipt-create' };
+  if (parts.length === 2 && section === 'receipts' && id) return { name: 'receipt-detail', id };
   if (parts.length === 1 && section === 'orders') return { name: 'orders' };
   if (parts.length === 2 && section === 'orders' && id) return { name: 'order-detail', id };
   if (parts.length === 1 && section === 'pos') return { name: 'pos' };
@@ -34,6 +37,9 @@ export function href(route: Route): string {
   if (route.name === 'product-detail' && route.id) return `/products/${route.id}`;
   if (route.name === 'inventory') return '/inventory';
   if (route.name === 'inventory-detail' && route.id) return `/inventory/${encodeURIComponent(route.id)}`;
+  if (route.name === 'receipts') return '/receipts';
+  if (route.name === 'receipt-create') return '/receipts/new';
+  if (route.name === 'receipt-detail' && route.id) return `/receipts/${encodeURIComponent(route.id)}`;
   if (route.name === 'orders') return '/orders';
   if (route.name === 'order-detail' && route.id) return `/orders/${route.id}`;
   if (route.name === 'pos') return '/pos';

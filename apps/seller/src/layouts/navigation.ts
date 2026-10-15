@@ -1,6 +1,6 @@
 import type { Route } from '../app/routes';
 
-export type NavigationRouteName = 'dashboard' | 'products' | 'inventory' | 'orders' | 'pos' | 'channels' | 'sync' | 'reports' | 'ai' | 'settings';
+export type NavigationRouteName = 'dashboard' | 'products' | 'inventory' | 'receipts' | 'orders' | 'pos' | 'channels' | 'sync' | 'reports' | 'ai' | 'settings';
 
 export interface NavigationItem {
   name: NavigationRouteName;
@@ -12,6 +12,7 @@ export const navigationItems: readonly NavigationItem[] = [
   { name: 'dashboard', label: 'Tổng quan', icon: 'space_dashboard' },
   { name: 'products', label: 'Sản phẩm', icon: 'inventory_2' },
   { name: 'inventory', label: 'Kho', icon: 'warehouse' },
+  { name: 'receipts', label: 'Nhập hàng', icon: 'local_shipping' },
   { name: 'orders', label: 'Đơn hàng', icon: 'receipt_long' },
   { name: 'pos', label: 'POS', icon: 'point_of_sale' },
   { name: 'channels', label: 'Kênh bán', icon: 'hub' },
@@ -24,6 +25,8 @@ export const navigationItems: readonly NavigationItem[] = [
 const parentRoutes: Partial<Record<Route['name'], NavigationRouteName>> = {
   'product-detail': 'products',
   'inventory-detail': 'inventory',
+  'receipt-create': 'receipts',
+  'receipt-detail': 'receipts',
   'order-detail': 'orders',
   'channel-detail': 'channels',
   'ai-detail': 'ai',

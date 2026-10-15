@@ -1,3 +1,4 @@
+import { navigate } from '../../../app/routes';
 import { StatusBadge } from '../../../components/common/StatusBadge';
 import { Button } from '../../../components/ui/Button';
 
@@ -12,7 +13,7 @@ export function InventoryHeader() {
       <div className="flex shrink-0 flex-wrap gap-2">
         <Button variant="secondary" disabled title="Chưa có inventory export API" leadingIcon={<span className="material-symbols-outlined text-lg" aria-hidden="true">download</span>}>Xuất tồn kho</Button>
         <Button variant="secondary" disabled title="Chưa có stock adjustment API" leadingIcon={<span className="material-symbols-outlined text-lg" aria-hidden="true">tune</span>}>Điều chỉnh hàng loạt</Button>
-        <Button disabled title="Chưa có receiving hoặc purchase-order API" leadingIcon={<span className="material-symbols-outlined text-lg" aria-hidden="true">add</span>}>Nhận hàng / PO</Button>
+        <Button onClick={() => navigate('/receipts')} leadingIcon={<span className="material-symbols-outlined text-lg" aria-hidden="true">local_shipping</span>}>Nhập hàng</Button>
       </div>
     </header>
   );

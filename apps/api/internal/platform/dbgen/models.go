@@ -170,6 +170,57 @@ type ProductVariant struct {
 	ColorDescription string             `json:"color_description"`
 }
 
+type Receipt struct {
+	ID              pgtype.UUID        `json:"id"`
+	ReceiptNumber   string             `json:"receipt_number"`
+	SupplierName    string             `json:"supplier_name"`
+	ReferenceNumber string             `json:"reference_number"`
+	Status          string             `json:"status"`
+	Note            string             `json:"note"`
+	CreatedByUserID pgtype.UUID        `json:"created_by_user_id"`
+	CreatedByEmail  string             `json:"created_by_email"`
+	CancelledReason string             `json:"cancelled_reason"`
+	CreatedAt       pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt       pgtype.Timestamptz `json:"updated_at"`
+	ReceivedAt      pgtype.Timestamptz `json:"received_at"`
+}
+
+type ReceiptEvent struct {
+	ID          pgtype.UUID        `json:"id"`
+	ReceiptID   pgtype.UUID        `json:"receipt_id"`
+	BatchNumber int32              `json:"batch_number"`
+	ActorUserID pgtype.UUID        `json:"actor_user_id"`
+	ActorEmail  string             `json:"actor_email"`
+	Note        string             `json:"note"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+}
+
+type ReceiptEventItem struct {
+	ID               pgtype.UUID `json:"id"`
+	EventID          pgtype.UUID `json:"event_id"`
+	ReceiptItemID    pgtype.UUID `json:"receipt_item_id"`
+	VariantID        pgtype.UUID `json:"variant_id"`
+	SKU              string      `json:"sku"`
+	AcceptedQuantity int32       `json:"accepted_quantity"`
+	RejectedQuantity int32       `json:"rejected_quantity"`
+	RejectionReason  string      `json:"rejection_reason"`
+	OnHandBefore     int64       `json:"on_hand_before"`
+	OnHandAfter      int64       `json:"on_hand_after"`
+}
+
+type ReceiptItem struct {
+	ID               pgtype.UUID        `json:"id"`
+	ReceiptID        pgtype.UUID        `json:"receipt_id"`
+	VariantID        pgtype.UUID        `json:"variant_id"`
+	SKU              string             `json:"sku"`
+	ProductName      string             `json:"product_name"`
+	ExpectedQuantity int32              `json:"expected_quantity"`
+	ReceivedQuantity int32              `json:"received_quantity"`
+	AcceptedQuantity int32              `json:"accepted_quantity"`
+	RejectedQuantity int32              `json:"rejected_quantity"`
+	CreatedAt        pgtype.Timestamptz `json:"created_at"`
+}
+
 type Reservation struct {
 	ID          pgtype.UUID        `json:"id"`
 	VariantID   pgtype.UUID        `json:"variant_id"`

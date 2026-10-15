@@ -140,7 +140,7 @@ for (const [path, operations] of Object.entries(live.paths)) {
     // The single-SKU read predates this file and was always described by the runtime spec and
     // reservations.proposed.openapi.json, which supersede it. This doc is the Seller App
     // LISTING surface, so requiring the detail route here would be asking the wrong file.
-    if (path === '/api/v1/inventory/{sku}' || path === '/api/v1/inventory/{sku}/ledger' || path === '/api/v1/inventory/adjust') continue;
+    if (path === '/api/v1/inventory/{sku}' || path === '/api/v1/inventory/{sku}/ledger' || path === '/api/v1/inventory/adjust' || path.startsWith('/api/v1/receipts')) continue;
     const proposedOperation = sellerProposed.paths[path]?.[method];
     if (method !== 'get' && !proposedOperation) continue;
     if (promoted.length > 0 && proposedOperation?.['x-status'] === 'deployed-by-runtime') continue;

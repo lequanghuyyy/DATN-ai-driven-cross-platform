@@ -75,6 +75,7 @@ type Dependencies struct {
 	// one field would make "the shop can look but not restock the shelf" inexpressible.
 	ProductWrites products.Writer
 	Orders        orders.Commands
+	Receiving     receiving.Commands
 	Auth          auth.Manager
 	// Channels, Sync, AI and Reports are the analytics side of the shop. Each keeps the same
 	// separation the core uses: a read dependency that is always wired, and write-shaped
@@ -217,6 +218,14 @@ func NewWithConfig(h health.Handler, cfg RouterConfig, logger *slog.Logger, depe
 		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/orders", handler.List)
 		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/orders/{orderId}", handler.Read)
 		r.With(security.Authenticate, staffOrAdmin, security.CSRF).Patch("/api/v1/orders/{orderId}", handler.Update)
+	}
+	if deps.Receiving != nil {
+		handler := receiving.Handler{Service: deps.Receiving, Timeout: h.Timeout}
+		r.With(security.Authenticate, staffOrAdmin, security.CSRF).Post("/api/v1/receipts", handler.Create)
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/receipts", handler.List)
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/receipts/{receiptId}", handler.Get)
+		r.With(security.Authenticate, staffOrAdmin, security.CSRF).Post("/api/v1/receipts/{receiptId}/receive", handler.Receive)
+		r.With(security.Authenticate, staffOrAdmin, security.CSRF).Post("/api/v1/receipts/{receiptId}/cancel", handler.Cancel)
 	}
 	r.Get("/health/live", h.Live)
 	r.Get("/health/ready", h.Ready)
