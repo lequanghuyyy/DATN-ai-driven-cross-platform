@@ -1,17 +1,109 @@
-import type { components } from './generated/openapi';
 import { createApiClient } from './client';
 import { ApiRequestError, parseApiError } from '../core/api-error';
 
-export type Receipt = components['schemas']['Receipt'];
-export type ReceiptSummary = components['schemas']['ReceiptSummary'];
-export type ReceiptItem = components['schemas']['ReceiptItem'];
-export type ReceiptEvent = components['schemas']['ReceiptEvent'];
-export type ReceiptEventItem = components['schemas']['ReceiptEventItem'];
-export type CreateReceiptRequest = components['schemas']['CreateReceiptRequest'];
-export type CreateItemInput = components['schemas']['CreateItemInput'];
-export type ReceiveRequest = components['schemas']['ReceiveRequest'];
-export type ReceiveItemInput = components['schemas']['ReceiveItemInput'];
-export type CancelReceiptRequest = components['schemas']['CancelReceiptRequest'];
+export interface ReceiptItem {
+  id: string;
+  receipt_id: string;
+  variant_id: string;
+  sku: string;
+  product_name: string;
+  expected_quantity: number;
+  received_quantity: number;
+  accepted_quantity: number;
+  rejected_quantity: number;
+  remaining_quantity: number;
+  created_at: string;
+}
+
+export interface ReceiptEventItem {
+  id: string;
+  receipt_item_id: string;
+  variant_id: string;
+  sku: string;
+  accepted_quantity: number;
+  rejected_quantity: number;
+  rejection_reason?: string;
+  on_hand_before: number;
+  on_hand_after: number;
+}
+
+export interface ReceiptEvent {
+  id: string;
+  receipt_id: string;
+  batch_number: number;
+  actor_user_id?: string;
+  actor_email: string;
+  note: string;
+  created_at: string;
+  items: ReceiptEventItem[];
+}
+
+export interface ReceiptSummary {
+  id: string;
+  receipt_number: string;
+  supplier_name: string;
+  reference_number?: string;
+  status: 'DRAFT' | 'PARTIALLY_RECEIVED' | 'RECEIVED' | 'CANCELLED' | string;
+  note?: string;
+  created_by_user_id?: string;
+  created_by_email: string;
+  cancelled_reason?: string;
+  created_at: string;
+  updated_at: string;
+  received_at?: string | null;
+  item_count: number;
+  total_expected: number;
+  total_received: number;
+}
+
+export interface Receipt {
+  id: string;
+  receipt_number: string;
+  supplier_name: string;
+  reference_number?: string;
+  status: 'DRAFT' | 'PARTIALLY_RECEIVED' | 'RECEIVED' | 'CANCELLED' | string;
+  note?: string;
+  created_by_user_id?: string;
+  created_by_email: string;
+  cancelled_reason?: string;
+  created_at: string;
+  updated_at: string;
+  received_at?: string | null;
+  item_count: number;
+  total_expected: number;
+  total_received: number;
+  items: ReceiptItem[];
+  events: ReceiptEvent[];
+}
+
+export interface CreateItemInput {
+  sku: string;
+  expected_quantity: number;
+}
+
+export interface CreateReceiptRequest {
+  receipt_number?: string;
+  supplier_name: string;
+  reference_number?: string;
+  note?: string;
+  items: CreateItemInput[];
+}
+
+export interface ReceiveItemInput {
+  sku: string;
+  accepted_quantity: number;
+  rejected_quantity: number;
+  rejection_reason?: string;
+}
+
+export interface ReceiveRequest {
+  note?: string;
+  items: ReceiveItemInput[];
+}
+
+export interface CancelReceiptRequest {
+  reason: string;
+}
 
 export interface ReceiptsQuery {
   limit?: number;
@@ -22,7 +114,8 @@ export interface ReceiptsQuery {
 
 export async function listReceipts(query: ReceiptsQuery = {}, signal?: AbortSignal): Promise<{ items: ReceiptSummary[]; nextCursor?: string }> {
   const client = createApiClient();
-  const { data, error, response } = await client.GET('/api/v1/receipts', {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const { data, error, response } = await (client as any).GET('/api/v1/receipts', {
     params: { query },
     signal,
     cache: 'no-store',
@@ -43,7 +136,8 @@ export async function listReceipts(query: ReceiptsQuery = {}, signal?: AbortSign
 
 export async function getReceipt(receiptId: string, signal?: AbortSignal): Promise<Receipt> {
   const client = createApiClient();
-  const { data, error, response } = await client.GET('/api/v1/receipts/{receiptId}', {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const { data, error, response } = await (client as any).GET('/api/v1/receipts/{receiptId}', {
     params: { path: { receiptId } },
     signal,
     cache: 'no-store',
@@ -61,7 +155,8 @@ export async function getReceipt(receiptId: string, signal?: AbortSignal): Promi
 
 export async function createReceipt(input: CreateReceiptRequest, idempotencyKey: string, signal?: AbortSignal): Promise<Receipt> {
   const client = createApiClient();
-  const { data, error, response } = await client.POST('/api/v1/receipts', {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const { data, error, response } = await (client as any).POST('/api/v1/receipts', {
     params: { header: { 'Idempotency-Key': idempotencyKey } },
     body: input,
     signal,
@@ -79,7 +174,8 @@ export async function createReceipt(input: CreateReceiptRequest, idempotencyKey:
 
 export async function receiveReceipt(receiptId: string, input: ReceiveRequest, idempotencyKey: string, signal?: AbortSignal): Promise<Receipt> {
   const client = createApiClient();
-  const { data, error, response } = await client.POST('/api/v1/receipts/{receiptId}/receive', {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const { data, error, response } = await (client as any).POST('/api/v1/receipts/{receiptId}/receive', {
     params: { path: { receiptId }, header: { 'Idempotency-Key': idempotencyKey } },
     body: input,
     signal,
@@ -97,7 +193,8 @@ export async function receiveReceipt(receiptId: string, input: ReceiveRequest, i
 
 export async function cancelReceipt(receiptId: string, input: CancelReceiptRequest, idempotencyKey: string, signal?: AbortSignal): Promise<Receipt> {
   const client = createApiClient();
-  const { data, error, response } = await client.POST('/api/v1/receipts/{receiptId}/cancel', {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const { data, error, response } = await (client as any).POST('/api/v1/receipts/{receiptId}/cancel', {
     params: { path: { receiptId }, header: { 'Idempotency-Key': idempotencyKey } },
     body: input,
     signal,

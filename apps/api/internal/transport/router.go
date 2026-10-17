@@ -19,6 +19,7 @@ import (
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/inventory"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/orders"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/products"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/receiving"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/reports"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/reservations"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/syncing"
@@ -246,6 +247,7 @@ func NewWithConfig(h health.Handler, cfg RouterConfig, logger *slog.Logger, depe
 			"ai_ready": deps.AI != nil && deps.AI.Ready(), "ai_available": deps.AI != nil,
 			"catalog_available": deps.Products != nil, "catalog_write_available": deps.ProductWrites != nil,
 			"orders_available": deps.Orders != nil, "adjustment_available": deps.Adjust != nil,
+			"receiving_available": deps.Receiving != nil,
 			"authentication_available": deps.Auth != nil,
 			"reports_available":        deps.Reports != nil,
 			"channels_available":       deps.Channels != nil,

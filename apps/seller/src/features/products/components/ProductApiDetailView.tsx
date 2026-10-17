@@ -2,6 +2,7 @@ import { Card } from '../../../components/ui/Card';
 import { StatusBadge } from '../../../components/common/StatusBadge';
 import { MetricCard } from '../../../components/common/MetricCard';
 import { href, navigate } from '../../../app/routes';
+import { useState } from 'react';
 import type { Metric } from '../../../types/metric';
 import { priceLabel, type ProductApiDetail, type ProductApiVariant, variantLabel } from '../product.detail.api';
 
@@ -93,10 +94,33 @@ export function ProductApiDetailView({ product }: { product: ProductApiDetail })
 }
 
 function VariantRow({ variant, currency }: { variant: ProductApiVariant; currency: string }) {
+  const [copyMessage, setCopyMessage] = useState('');
+
+  const copySku = async () => {
+    try {
+      if (!navigator.clipboard) throw new Error('Clipboard unavailable');
+      await navigator.clipboard.writeText(variant.sku);
+      setCopyMessage(`Đã sao chép ${variant.sku}`);
+    } catch {
+      setCopyMessage(`Không thể sao chép ${variant.sku}`);
+    }
+  };
+
   return (
     <tr className="font-body text-body-sm">
       <td className="px-5 py-3">
-        <code className="font-mono text-on-surface">{variant.sku}</code>
+        <div className="flex items-center gap-1">
+          <code className="font-mono text-on-surface">{variant.sku}</code>
+          <button
+            type="button"
+            aria-label={`Sao chép ${variant.sku}`}
+            onClick={() => void copySku()}
+            className="grid size-8 place-items-center rounded-control text-graphite hover:bg-surface-container hover:text-on-surface"
+          >
+            <span className="material-symbols-outlined text-base" aria-hidden="true">content_copy</span>
+          </button>
+        </div>
+        <span className="sr-only" aria-live="polite">{copyMessage}</span>
         {!variant.isActive ? <span className="ml-2 font-body text-[10px] uppercase text-graphite">inactive</span> : null}
         {variant.barcode ? <span className="mt-1 block font-mono text-[10px] text-graphite">{variant.barcode}</span> : null}
       </td>

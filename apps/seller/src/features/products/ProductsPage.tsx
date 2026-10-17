@@ -111,6 +111,7 @@ export function ProductsPage({ mode }: { mode: DemoMode }) {
         filtersActive={filtersActive}
         viewMode={viewMode}
         fixtureOnly={source === 'fixture'}
+        hideViewToggle={isApi}
         onReset={resetFilters}
         onViewModeChange={setViewMode}
       />

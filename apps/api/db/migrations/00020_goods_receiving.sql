@@ -81,13 +81,20 @@ CREATE TABLE receipt_event_items (
 CREATE INDEX receipt_event_items_event ON receipt_event_items(event_id);
 CREATE INDEX receipt_event_items_variant ON receipt_event_items(variant_id);
 
--- Widen inventory_commands for receiving operations
+-- Widen inventory_commands for receiving operations.
+--
+-- The list is a UNION, not a replacement. 00018 rewrites this same constraint to admit
+-- 'variant_update'; a receiving file that re-added only its own values would silently delete
+-- that one on a database migrated in file order, and the reverse already happened once when
+-- this file was numbered 00016 and ran before 00018. Every later rewriter of this constraint
+-- must carry the union forward.
 ALTER TABLE inventory_commands
     DROP CONSTRAINT inventory_commands_operation_check;
 ALTER TABLE inventory_commands
     ADD CONSTRAINT inventory_commands_operation_check
     CHECK (operation IN (
         'reserve','sell','release','cancel','expire','adjust','order','order_cancel','product_status',
+        'variant_update',
         'receipt_create','receipt_receive','receipt_cancel'
     ));
 
@@ -113,7 +120,8 @@ ALTER TABLE inventory_commands
 ALTER TABLE inventory_commands
     ADD CONSTRAINT inventory_commands_operation_check
     CHECK (operation IN (
-        'reserve','sell','release','cancel','expire','adjust','order','order_cancel','product_status'
+        'reserve','sell','release','cancel','expire','adjust','order','order_cancel','product_status',
+        'variant_update'
     ));
 
 DROP TABLE receipt_event_items;

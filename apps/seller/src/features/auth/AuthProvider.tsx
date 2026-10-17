@@ -45,7 +45,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const controller = new AbortController();
     let restoreGeneration = runtimeAuthGeneration();
     void (async () => {
-      setStatus('loading');
+      // Only show the full-screen loading state on the INITIAL mount or an explicit retry().
+      // Background revalidation (focus/visibilitychange/online) must be silent: setting
+      // 'loading' here would unmount the entire app tree and destroy local state (filters,
+      // scroll position, form input, POS cart) every time the user Alt+Tabs back.
+      if (statusRef.current !== 'authenticated') setStatus('loading');
       setError(null);
       try {
         let token = '';

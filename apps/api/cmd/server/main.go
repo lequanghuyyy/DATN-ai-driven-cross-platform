@@ -20,6 +20,7 @@ import (
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/inventory"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/orders"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/products"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/receiving"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/reports"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/reservations"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/syncing"
@@ -108,6 +109,7 @@ func run(logger *slog.Logger) error {
 		deps.Reservations = reservations.NewService(pool).WithEvents(recorder)
 		deps.Adjust = inventory.NewAdjustService(pool).WithEvents(recorder)
 		deps.Orders = orders.NewService(pool).WithEvents(recorder)
+		deps.Receiving = receiving.NewService(pool)
 		// The catalogue lifecycle writer sits in the same gate. It moves no stock, but
 		// archiving a product removes it from LookupReservableVariant and there is no
 		// authentication here to say who may do that.

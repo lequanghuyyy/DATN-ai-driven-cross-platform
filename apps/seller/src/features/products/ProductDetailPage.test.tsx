@@ -224,7 +224,7 @@ describe('ProductDetailPage · lifecycle', () => {
     await waitFor(() => expect(screen.getByLabelText('Vòng đời sản phẩm')).toBeInTheDocument());
 
     fireEvent.click(screen.getByRole('button', { name: 'Chuyển sang Hết hàng' }));
-    await waitFor(() => expect(transitionProductMock).toHaveBeenCalledWith(pid, 'out_of_stock', `${pid}:active->out_of_stock`));
+    await waitFor(() => expect(transitionProductMock).toHaveBeenCalledWith(pid, 'out_of_stock', `product-ui-${pid}-active-to-out_of_stock`));
     // The card must re-read rather than optimistically flip: a local patch would show a state
     // the core has not confirmed, which is the one thing this screen cannot do.
     await waitFor(() => expect(getProductFromApi).toHaveBeenCalledTimes(2));

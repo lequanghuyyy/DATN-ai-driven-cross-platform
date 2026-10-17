@@ -43,7 +43,10 @@ export function VariantEditor({ productId, variant, onUpdated }: VariantEditorPr
     setBusy(true);
     setError(null);
     try {
-      await updateVariant(productId, variant.id, next, `${variant.id}:${JSON.stringify(next)}`);
+      const payload = JSON.stringify(next);
+      const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(payload));
+      const hex = Array.from(new Uint8Array(digest)).map(b => b.toString(16).padStart(2, '0')).join('');
+      await updateVariant(productId, variant.id, next, `variant-ui-${variant.id}-${hex}`);
       setSaved(variant.sku);
       setReason('');
       onUpdated();

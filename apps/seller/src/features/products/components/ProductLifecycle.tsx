@@ -37,7 +37,7 @@ export function ProductLifecycle({ productId, status, onTransitioned }: ProductL
     setBusy(next);
     setError(null);
     try {
-      await transitionProduct(productId, next, `${productId}:${status}->${next}`);
+      await transitionProduct(productId, next, `product-ui-${productId}-${status}-to-${next}`);
       onTransitioned();
     } catch (cause) {
       const message = cause instanceof Error ? cause.message : 'Không chuyển được trạng thái.';

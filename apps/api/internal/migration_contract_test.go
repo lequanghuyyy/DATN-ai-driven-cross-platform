@@ -68,6 +68,9 @@ var operationsTheCodeWrites = []string{
 	"reserve", "sell", "release", "cancel", "expire", // reservations
 	"adjust",                // inventory/adjust.go
 	"order", "order_cancel", // orders/service.go
+	"product_status",        // products/service.go
+	"variant_update",        // products/variant.go
+	"receipt_create", "receipt_receive", "receipt_cancel", // receiving/service.go
 }
 
 // TestEveryOperationTheCodeWritesSurvivesAnIncrementalUpgrade builds a schema the way a
