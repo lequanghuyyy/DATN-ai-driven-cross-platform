@@ -100,6 +100,11 @@ describe('ReceiptDetailPage', () => {
     // Check receive section is displayed
     expect(screen.getByText('Ghi nhận đợt nhận hàng thực tế')).toBeInTheDocument();
 
+    const numberInputs = screen.getAllByRole('spinbutton');
+    expect(numberInputs[0]).toBeDefined();
+    // First number input is acceptedQty, second is rejectedQty
+    fireEvent.change(numberInputs[0]!, { target: { value: '5' } });
+
     const confirmBtn = screen.getByRole('button', { name: /Xác nhận nhận hàng và cập nhật tồn kho/i });
     fireEvent.click(confirmBtn);
 
@@ -158,5 +163,61 @@ describe('ReceiptDetailPage', () => {
     await waitFor(() => {
       expect(screen.getByText(/Phiếu đã bị hủy/i)).toBeInTheDocument();
     });
+  });
+
+  it('keeps the same idempotency key on network retry until form inputs change', async () => {
+    getReceiptMock.mockResolvedValueOnce(mockReceiptDetail);
+    receiveReceiptMock
+      .mockRejectedValueOnce(new Error('Network connection dropped'))
+      .mockResolvedValueOnce({
+        ...mockReceiptDetail,
+        status: 'RECEIVED',
+        total_received: 5,
+        items: [
+          {
+            ...mockReceiptDetail.items[0],
+            received_quantity: 5,
+            accepted_quantity: 5,
+            remaining_quantity: 0,
+          },
+        ],
+        events: [],
+      });
+
+    render(<ReceiptDetailPage id={mockReceiptDetail.id} />);
+
+    await waitFor(() => {
+      expect(screen.getByText('REC-20261012-001')).toBeInTheDocument();
+    });
+
+    const numberInputs = screen.getAllByRole('spinbutton');
+    expect(numberInputs[0]).toBeDefined();
+    fireEvent.change(numberInputs[0]!, { target: { value: '5' } });
+
+    const confirmBtn = screen.getByRole('button', { name: /Xác nhận nhận hàng và cập nhật tồn kho/i });
+    
+    // First attempt: network error
+    fireEvent.click(confirmBtn);
+
+    await waitFor(() => {
+      expect(screen.getByRole('alert')).toHaveTextContent(/Network connection dropped/i);
+    });
+
+    const firstCall = receiveReceiptMock.mock.calls[0];
+    expect(firstCall).toBeDefined();
+    const firstKey = firstCall?.[2] as string;
+    expect(firstKey).toBeTruthy();
+
+    // Second attempt: retry without changing inputs
+    fireEvent.click(confirmBtn);
+
+    await waitFor(() => {
+      expect(receiveReceiptMock).toHaveBeenCalledTimes(2);
+    });
+
+    const secondCall = receiveReceiptMock.mock.calls[1];
+    expect(secondCall).toBeDefined();
+    const secondKey = secondCall?.[2] as string;
+    expect(secondKey).toBe(firstKey); // MUST be identical key to avoid double-increment
   });
 });

@@ -150,6 +150,18 @@ func TestReceiveRequestNormalization(t *testing.T) {
 			t.Fatalf("expected ErrValidation, got %v", err)
 		}
 	})
+
+	t.Run("rejected quantity without reason refused", func(t *testing.T) {
+		req := ReceiveRequest{
+			Items: []ReceiveItemInput{
+				{SKU: "SHOE-001-BLK-42", AcceptedQuantity: 2, RejectedQuantity: 1, RejectionReason: "   "},
+			},
+		}
+		_, err := req.normalized()
+		if !errors.Is(err, ErrValidation) {
+			t.Fatalf("expected ErrValidation when rejection_reason is empty, got %v", err)
+		}
+	})
 }
 
 func TestCancelReceiptRequestNormalization(t *testing.T) {

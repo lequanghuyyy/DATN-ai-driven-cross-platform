@@ -254,7 +254,7 @@ func NewWithConfig(h health.Handler, cfg RouterConfig, logger *slog.Logger, depe
 			// outbox_available means the transactional outbox is wired, NOT that anything was
 			// delivered. Delivery is sync_delivery_available, and it stays false while no
 			// adapter holds a credential for a real marketplace.
-			"outbox_available":        deps.Reservations != nil || deps.Orders != nil || deps.Adjust != nil,
+			"outbox_available":        deps.Reservations != nil || deps.Orders != nil || deps.Adjust != nil || deps.Receiving != nil,
 			"sync_events_available":   deps.Sync != nil,
 			"sync_stream_available":   deps.SyncHub != nil,
 			"sync_delivery_available": deps.SyncHub != nil,
