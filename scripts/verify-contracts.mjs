@@ -48,6 +48,7 @@ for (const doc of [live, proposed, sellerProposed]) {
           // and neither is development-only, so they belong in this list and must keep
           // failing the assertion below if anyone adds the flag.
           'PATCH /api/v1/products/{productId}/variants/{variantId}', 'POST /api/v1/products/import',
+          'POST /api/v1/receipts', 'POST /api/v1/receipts/{receiptId}/receive', 'POST /api/v1/receipts/{receiptId}/cancel',
         ]);
         // The simulator control surface is the one exception that REMAINS development-only:
         // cmd/server attaches the simulator outside production only, so a route that can make
@@ -81,6 +82,7 @@ for (const path of [
   '/api/v1/channels', '/api/v1/channels/{channelId}', '/api/v1/channels/{channelId}/mappings',
   '/api/v1/sync-events', '/api/v1/sync-events/{eventId}', '/api/v1/sync-jobs', '/api/v1/sync/metrics',
   '/api/v1/reports/summary', '/api/v1/products/{productId}/variants/{variantId}', '/api/v1/products/import',
+  '/api/v1/receipts', '/api/v1/receipts/{receiptId}', '/api/v1/receipts/{receiptId}/receive', '/api/v1/receipts/{receiptId}/cancel',
 ]) assert.ok(live.paths[path], `${path} is missing from the runtime contract`);
 assert.ok(live.paths['/api/v1/inventory'].get);
 assert.ok(live.paths['/api/v1/products'].get);

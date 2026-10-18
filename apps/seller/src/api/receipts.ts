@@ -114,9 +114,15 @@ export interface ReceiptsQuery {
 
 export async function listReceipts(query: ReceiptsQuery = {}, signal?: AbortSignal): Promise<{ items: ReceiptSummary[]; nextCursor?: string }> {
   const client = createApiClient();
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const { data, error, response } = await (client as any).GET('/api/v1/receipts', {
-    params: { query },
+  const { data, error, response } = await client.GET('/api/v1/receipts', {
+    params: {
+      query: {
+        limit: query.limit,
+        cursor: query.cursor,
+        status: query.status === 'all' ? undefined : (query.status as 'DRAFT' | 'PARTIALLY_RECEIVED' | 'RECEIVED' | 'CANCELLED' | undefined),
+        query: query.query,
+      },
+    },
     signal,
     cache: 'no-store',
   });
@@ -136,8 +142,7 @@ export async function listReceipts(query: ReceiptsQuery = {}, signal?: AbortSign
 
 export async function getReceipt(receiptId: string, signal?: AbortSignal): Promise<Receipt> {
   const client = createApiClient();
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const { data, error, response } = await (client as any).GET('/api/v1/receipts/{receiptId}', {
+  const { data, error, response } = await client.GET('/api/v1/receipts/{receiptId}', {
     params: { path: { receiptId } },
     signal,
     cache: 'no-store',
@@ -155,8 +160,7 @@ export async function getReceipt(receiptId: string, signal?: AbortSignal): Promi
 
 export async function createReceipt(input: CreateReceiptRequest, idempotencyKey: string, signal?: AbortSignal): Promise<Receipt> {
   const client = createApiClient();
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const { data, error, response } = await (client as any).POST('/api/v1/receipts', {
+  const { data, error, response } = await client.POST('/api/v1/receipts', {
     params: { header: { 'Idempotency-Key': idempotencyKey } },
     body: input,
     signal,
@@ -174,9 +178,11 @@ export async function createReceipt(input: CreateReceiptRequest, idempotencyKey:
 
 export async function receiveReceipt(receiptId: string, input: ReceiveRequest, idempotencyKey: string, signal?: AbortSignal): Promise<Receipt> {
   const client = createApiClient();
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const { data, error, response } = await (client as any).POST('/api/v1/receipts/{receiptId}/receive', {
-    params: { path: { receiptId }, header: { 'Idempotency-Key': idempotencyKey } },
+  const { data, error, response } = await client.POST('/api/v1/receipts/{receiptId}/receive', {
+    params: {
+      path: { receiptId },
+      header: { 'Idempotency-Key': idempotencyKey },
+    },
     body: input,
     signal,
   });
@@ -193,9 +199,11 @@ export async function receiveReceipt(receiptId: string, input: ReceiveRequest, i
 
 export async function cancelReceipt(receiptId: string, input: CancelReceiptRequest, idempotencyKey: string, signal?: AbortSignal): Promise<Receipt> {
   const client = createApiClient();
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const { data, error, response } = await (client as any).POST('/api/v1/receipts/{receiptId}/cancel', {
-    params: { path: { receiptId }, header: { 'Idempotency-Key': idempotencyKey } },
+  const { data, error, response } = await client.POST('/api/v1/receipts/{receiptId}/cancel', {
+    params: {
+      path: { receiptId },
+      header: { 'Idempotency-Key': idempotencyKey },
+    },
     body: input,
     signal,
   });

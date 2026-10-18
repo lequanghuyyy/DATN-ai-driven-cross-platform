@@ -37,11 +37,11 @@ func (h Handler) Create(w http.ResponseWriter, r *http.Request) {
 
 	var input CreateReceiptRequest
 	allowed := map[string]bool{
-		"receipt_number": true,
-		"supplier_name":  true,
+		"receipt_number":   true,
+		"supplier_name":    true,
 		"reference_number": true,
-		"note":           true,
-		"items":          true,
+		"note":             true,
+		"items":            true,
 	}
 	if !httpjson.Object(w, r, &input, allowed, func(status int, code, message string) {
 		httpjson.WriteError(w, status, code, message)

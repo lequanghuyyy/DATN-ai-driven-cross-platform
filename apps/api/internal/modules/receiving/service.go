@@ -79,10 +79,10 @@ func (s *Service) Create(ctx context.Context, key string, input CreateReceiptReq
 
 	q := dbgen.New(tx)
 	claimed, err := q.ClaimInventoryCommand(ctx, dbgen.ClaimInventoryCommandParams{
-		Operation:  "receipt_create",
-		RequestKey: key,
+		Operation:   "receipt_create",
+		RequestKey:  key,
 		Fingerprint: hash,
-		Reason:     "",
+		Reason:      "",
 	})
 	if err != nil {
 		return Receipt{}, err
@@ -317,10 +317,10 @@ func (s *Service) Receive(ctx context.Context, id string, key string, input Rece
 
 	q := dbgen.New(tx)
 	claimed, err := q.ClaimInventoryCommand(ctx, dbgen.ClaimInventoryCommandParams{
-		Operation:  "receipt_receive",
-		RequestKey: key,
+		Operation:   "receipt_receive",
+		RequestKey:  key,
 		Fingerprint: hash,
-		Reason:     input.Note,
+		Reason:      input.Note,
 	})
 	if err != nil {
 		return Receipt{}, err
@@ -582,10 +582,10 @@ func (s *Service) Cancel(ctx context.Context, id string, key string, input Cance
 
 	q := dbgen.New(tx)
 	claimed, err := q.ClaimInventoryCommand(ctx, dbgen.ClaimInventoryCommandParams{
-		Operation:  "receipt_cancel",
-		RequestKey: key,
+		Operation:   "receipt_cancel",
+		RequestKey:  key,
 		Fingerprint: hash,
-		Reason:     input.Reason,
+		Reason:      input.Reason,
 	})
 	if err != nil {
 		return Receipt{}, err

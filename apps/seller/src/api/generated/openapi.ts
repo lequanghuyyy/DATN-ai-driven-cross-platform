@@ -709,6 +709,81 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/receipts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Page through goods receipts, newest first
+         * @description Summary list of supplier receipts. next_cursor is omitted on the last page.
+         */
+        get: operations["listReceipts"];
+        put?: never;
+        /**
+         * Create a draft goods receipt
+         * @description Initializes a supplier receipt at DRAFT status with expected quantities. Stock on hand is not affected until goods are actually received.
+         */
+        post: operations["createReceipt"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/receipts/{receiptId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read one goods receipt with its items and event batches */
+        get: operations["getReceipt"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/receipts/{receiptId}/receive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Receive items against a goods receipt and increment physical stock on hand */
+        post: operations["receiveReceipt"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/receipts/{receiptId}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Cancel a draft goods receipt */
+        post: operations["cancelReceipt"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1565,6 +1640,127 @@ export interface components {
             problems: components["schemas"]["ProductImportProblem"][];
             /** Format: date-time */
             imported_at: string;
+        };
+        /** @enum {string} */
+        ReceiptStatus: "DRAFT" | "PARTIALLY_RECEIVED" | "RECEIVED" | "CANCELLED";
+        ReceiptItem: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            receipt_id: string;
+            /** Format: uuid */
+            variant_id: string;
+            sku: string;
+            product_name: string;
+            expected_quantity: number;
+            received_quantity: number;
+            accepted_quantity: number;
+            rejected_quantity: number;
+            remaining_quantity: number;
+            /** Format: date-time */
+            created_at: string;
+        };
+        ReceiptEventItem: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            receipt_item_id: string;
+            /** Format: uuid */
+            variant_id: string;
+            sku: string;
+            accepted_quantity: number;
+            rejected_quantity: number;
+            rejection_reason: string;
+            on_hand_before: number;
+            on_hand_after: number;
+        };
+        ReceiptEvent: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            receipt_id: string;
+            batch_number: number;
+            /** Format: uuid */
+            actor_user_id?: string;
+            actor_email: string;
+            note: string;
+            /** Format: date-time */
+            created_at: string;
+            items: components["schemas"]["ReceiptEventItem"][];
+        };
+        ReceiptSummary: {
+            /** Format: uuid */
+            id: string;
+            receipt_number: string;
+            supplier_name: string;
+            reference_number: string;
+            status: components["schemas"]["ReceiptStatus"];
+            note: string;
+            /** Format: uuid */
+            created_by_user_id?: string;
+            created_by_email: string;
+            cancelled_reason?: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+            /** Format: date-time */
+            received_at?: string | null;
+            item_count: number;
+            total_expected: number;
+            total_received: number;
+        };
+        Receipt: {
+            /** Format: uuid */
+            id: string;
+            receipt_number: string;
+            supplier_name: string;
+            reference_number: string;
+            status: components["schemas"]["ReceiptStatus"];
+            note: string;
+            /** Format: uuid */
+            created_by_user_id?: string;
+            created_by_email: string;
+            cancelled_reason?: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+            /** Format: date-time */
+            received_at?: string | null;
+            item_count: number;
+            total_expected: number;
+            total_received: number;
+            items: components["schemas"]["ReceiptItem"][];
+            events: components["schemas"]["ReceiptEvent"][];
+        };
+        ReceiptsPage: {
+            items: components["schemas"]["ReceiptSummary"][];
+            next_cursor?: string;
+        };
+        CreateItemInput: {
+            sku: string;
+            expected_quantity: number;
+        };
+        CreateReceiptRequest: {
+            receipt_number?: string;
+            supplier_name: string;
+            reference_number?: string;
+            note?: string;
+            items: components["schemas"]["CreateItemInput"][];
+        };
+        ReceiveItemInput: {
+            sku: string;
+            accepted_quantity: number;
+            rejected_quantity: number;
+            rejection_reason?: string;
+        };
+        ReceiveRequest: {
+            note?: string;
+            items: components["schemas"]["ReceiveItemInput"][];
+        };
+        CancelReceiptRequest: {
+            reason: string;
         };
     };
     responses: {
@@ -3658,6 +3854,297 @@ export interface operations {
                 };
             };
             /** @description Product writes are not enabled. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    listReceipts: {
+        parameters: {
+            query?: {
+                limit?: number;
+                /** @description Opaque next_cursor from a previous page. Never construct one. */
+                cursor?: string;
+                status?: components["schemas"]["ReceiptStatus"];
+                /** @description Filter by supplier, reference or receipt number */
+                query?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of receipt summaries */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReceiptsPage"];
+                };
+            };
+            /** @description VALIDATION_ERROR */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description RECEIVING_UNAVAILABLE */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    createReceipt: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Required for unsafe cookie-authenticated requests; ignored for native bearer sessions. */
+                "X-CSRF-Token"?: components["parameters"]["CSRFToken"];
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateReceiptRequest"];
+            };
+        };
+        responses: {
+            /** @description Draft receipt created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Receipt"];
+                };
+            };
+            /** @description VALIDATION_ERROR */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description NOT_FOUND */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description DUPLICATE_NUMBER or IDEMPOTENCY_CONFLICT */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description RECEIVING_UNAVAILABLE or INCONSISTENT_STATE */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    getReceipt: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                receiptId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Full receipt with items and event history */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Receipt"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description NOT_FOUND */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description RECEIVING_UNAVAILABLE or INCONSISTENT_STATE */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    receiveReceipt: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Required for unsafe cookie-authenticated requests; ignored for native bearer sessions. */
+                "X-CSRF-Token"?: components["parameters"]["CSRFToken"];
+                "Idempotency-Key": string;
+            };
+            path: {
+                receiptId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReceiveRequest"];
+            };
+        };
+        responses: {
+            /** @description Batch received; on_hand updated for accepted quantities */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Receipt"];
+                };
+            };
+            /** @description VALIDATION_ERROR */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description NOT_FOUND */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description STATE_CONFLICT, EXCESS_QUANTITY or IDEMPOTENCY_CONFLICT */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description RECEIVING_UNAVAILABLE or INCONSISTENT_STATE */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    cancelReceipt: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Required for unsafe cookie-authenticated requests; ignored for native bearer sessions. */
+                "X-CSRF-Token"?: components["parameters"]["CSRFToken"];
+                "Idempotency-Key": string;
+            };
+            path: {
+                receiptId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CancelReceiptRequest"];
+            };
+        };
+        responses: {
+            /** @description Receipt cancelled */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Receipt"];
+                };
+            };
+            /** @description VALIDATION_ERROR */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description NOT_FOUND */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description STATE_CONFLICT or IDEMPOTENCY_CONFLICT */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description RECEIVING_UNAVAILABLE or INCONSISTENT_STATE */
             503: {
                 headers: {
                     [name: string]: unknown;
