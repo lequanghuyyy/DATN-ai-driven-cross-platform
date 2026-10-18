@@ -356,14 +356,14 @@ func TestCancelPartiallyReceivedRefused(t *testing.T) {
 }
 
 type syncEventRow struct {
-	id            int64
-	eventID       string
-	operation     string
-	source        string
-	before        outbox.Snapshot
-	after         outbox.Snapshot
-	version       int64
-	correlationID string
+	ID            int64
+	EventID       string
+	Operation     string
+	Source        string
+	Before        outbox.Snapshot
+	After         outbox.Snapshot
+	Version       int64
+	CorrelationID string
 }
 
 func readSyncEvents(t *testing.T, d *testdb.Database, sku string) []syncEventRow {
@@ -380,15 +380,15 @@ func readSyncEvents(t *testing.T, d *testdb.Database, sku string) []syncEventRow
 	for rows.Next() {
 		var e syncEventRow
 		var beforeBytes, afterBytes []byte
-		if err := rows.Scan(&e.id, &e.eventID, &e.operation, &e.source, &beforeBytes, &afterBytes, &e.version, &e.correlationID); err != nil {
+		if err := rows.Scan(&e.ID, &e.EventID, &e.Operation, &e.Source, &beforeBytes, &afterBytes, &e.Version, &e.CorrelationID); err != nil {
 			t.Fatal(err)
 		}
 		var err error
-		e.before, err = outbox.DecodeSnapshot(beforeBytes)
+		e.Before, err = outbox.DecodeSnapshot(beforeBytes)
 		if err != nil {
 			t.Fatal(err)
 		}
-		e.after, err = outbox.DecodeSnapshot(afterBytes)
+		e.After, err = outbox.DecodeSnapshot(afterBytes)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -571,7 +571,7 @@ func TestReceiveRollbackOnOutboxFailure(t *testing.T) {
 }
 
 func TestReceiveKeyReuseAcrossReceiptsIsAConflict(t *testing.T) {
-	d, s, u := testFixture(t)
+	_, s, u := testFixture(t)
 	ctx := authedContext(u)
 
 	r1, err := s.Create(ctx, "rec-r1-key", CreateReceiptRequest{
