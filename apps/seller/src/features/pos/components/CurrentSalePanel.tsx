@@ -1,4 +1,3 @@
-import { useState } from 'react';
 import { Button } from '../../../components/ui/Button';
 import type { CartItem, PosSale } from '../pos.types';
 import { CartItemRow } from './CartItemRow';
@@ -11,10 +10,12 @@ export function CurrentSalePanel({
   onClear,
   onConfirm,
   submitting,
-  /** False in fixture mode, where there is no endpoint to post the basket to. */
+  /** False in fixture mode or while the device is offline, where no order may be posted. */
   canSell,
   sale,
   saleError,
+  /** True when the server may have committed the sale but the till cannot tell. */
+  saleIndeterminate,
   currency,
 }: {
   items: CartItem[];
@@ -26,15 +27,15 @@ export function CurrentSalePanel({
   canSell: boolean;
   sale: PosSale | null;
   saleError: unknown;
+  saleIndeterminate: boolean;
   currency: string;
 }) {
-  const [voucherCode, setVoucherCode] = useState('');
-  const [voucherApplied, setVoucherApplied] = useState(false);
   const itemCount = items.reduce((total, item) => total + item.qty, 0);
+  // The payable total is exactly the server's own arithmetic: the sum of the unit prices the
+  // inventory read carried. No voucher, VAT or other invented line is subtracted here, because
+  // the backend charges none of them — a payable total that differed from `total_minor` would
+  // be a till taking money the server never authorised.
   const subtotal = items.reduce((total, item) => total + item.unitPrice * item.qty, 0);
-  const discount = voucherApplied && itemCount > 0 ? 150000 : 0;
-
-  const applyVoucher = () => setVoucherApplied(voucherCode.trim().toUpperCase() === 'WELCOME-INSTORE');
 
   return (
     <aside className="grid gap-5 rounded-card border border-outline-variant/60 bg-pure-white p-5 shadow-card lg:sticky lg:top-6" aria-label="Đơn hàng POS hiện tại">
@@ -59,25 +60,7 @@ export function CurrentSalePanel({
         )}
       </ul>
 
-      <div className="grid gap-2">
-        <label className="font-body text-body-sm font-semibold text-on-surface" htmlFor="pos-voucher">Voucher</label>
-        <div className="grid gap-2 sm:grid-cols-[1fr_auto]">
-          <input
-            id="pos-voucher"
-            className="min-h-11 rounded-control border border-outline-variant bg-pure-white px-3 font-body text-body-sm text-on-surface outline-none focus:border-carbon focus:ring-2 focus:ring-carbon/20"
-            placeholder="WELCOME-INSTORE"
-            value={voucherCode}
-            onChange={(event) => {
-              setVoucherCode(event.target.value);
-              setVoucherApplied(false);
-            }}
-          />
-          <Button variant="secondary" onClick={applyVoucher}>APPLY</Button>
-        </div>
-        {voucherApplied ? <span className="w-fit rounded-full bg-badge-progress-bg px-3 py-1 font-body text-caption font-bold text-badge-progress-text">−150.000₫ · VIP Welcome In-Store</span> : null}
-      </div>
-
-      <PaymentSummary itemCount={itemCount} subtotal={subtotal} discount={discount} currency={currency} />
+      <PaymentSummary itemCount={itemCount} subtotal={subtotal} currency={currency} />
 
       {/*
         The wording changed with the wiring. It used to say the mutex was "active" while the
@@ -88,7 +71,7 @@ export function CurrentSalePanel({
         {canSell ? (
           <><strong className="text-on-surface">Backend transaction active.</strong> Tồn kho chỉ bị trừ sau khi Go API xác nhận cả giỏ trong một transaction; giỏ này chưa động vào kho cho đến lúc đó.</>
         ) : (
-          <><strong className="text-on-surface">Central Mutex Lock Active.</strong> Tồn kho chỉ được trừ sau khi Backend Server xác nhận giao dịch; trạng thái này hiện chỉ là fixture trình bày.</>
+          <><strong className="text-on-surface">Chưa nối được tới server.</strong> Không có đơn nào được tạo cho tới khi POS kết nối được tới Go API và server xác nhận giao dịch.</>
         )}
       </div>
 
@@ -107,8 +90,17 @@ export function CurrentSalePanel({
       */}
       {saleError ? (
         <div className="rounded-control bg-error-container p-4 font-body text-caption text-on-error-container" role="alert">
-          <strong className="block font-display text-base">Chưa bán được.</strong>
-          Giỏ vẫn giữ nguyên và giá trùng <code className="font-mono font-bold">Idempotency-Key</code> đã lưu, nên bấm lại là **phát lại** đơn cũ chứ không bán thêm lần nữa. Nếu nguyên nhân là mạng, hãy bấm lại sau khi kết nối trở lại.
+          {saleIndeterminate ? (
+            <>
+              <strong className="block font-display text-base">Chưa xác định được kết quả giao dịch.</strong>
+              Server có thể đã ghi đơn nhưng phản hồi không về kịp. Giỏ vẫn giữ nguyên và <code className="font-mono font-bold">Idempotency-Key</code> đã lưu, nên bấm lại khi có mạng là <strong>phát lại</strong> đúng giao dịch đó — không bán thêm lần nữa. Không xóa giỏ trước khi đối chiếu.
+            </>
+          ) : (
+            <>
+              <strong className="block font-display text-base">Chưa bán được.</strong>
+              Server đã từ chối giao dịch này, nên chưa có đơn nào được tạo. Giỏ vẫn giữ nguyên; kiểm tra lại rồi bấm xác nhận để bán.
+            </>
+          )}
         </div>
       ) : null}
 

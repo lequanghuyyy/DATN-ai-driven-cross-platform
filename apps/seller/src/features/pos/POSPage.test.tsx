@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { POSPage } from './POSPage';
 
@@ -53,6 +53,8 @@ const apiError = (code: string) => new Error(code);
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+  window.localStorage.clear();
+  window.sessionStorage.clear();
   window.history.replaceState({}, '', '/pos');
 });
 
@@ -154,8 +156,9 @@ describe('POSPage selling through the Go API', () => {
     await waitFor(() => expect(createOrder).toHaveBeenCalledTimes(1));
     const [input, key] = createOrder.mock.calls[0] as [{ lines: { sku: string; quantity: number }[] }, string];
     expect(input.lines).toEqual([{ sku: 'SHOE-001-BLK-42', quantity: 1 }]);
-    // The key must be a real header value, not empty — an absent one buys nothing.
-    expect(key).toContain('SHOE-001-BLK-42x1');
+    // The key must be a real header value the backend accepts, not empty and not carrying a
+    // character the Idempotency-Key pattern rejects.
+    expect(key).toMatch(/^[A-Za-z0-9._:-]{1,128}$/);
 
     const receipt = await screen.findByRole('status');
     expect(receipt).toHaveTextContent('POS-20261004-0001');
@@ -229,5 +232,63 @@ describe('POSPage selling through the Go API', () => {
   it('names the API as the source on the data notice', async () => {
     await renderLive();
     expect(screen.getByLabelText('Trạng thái dữ liệu')).toHaveTextContent('Dữ liệu thật');
+  });
+
+  it('sells two identical baskets as two distinct orders', async () => {
+    // The same shoes, twice, in one shift. The first sale is confirmed, so its key is spent:
+    // the second must be a new key, or the backend replays the first order to the wrong customer.
+    createOrder.mockResolvedValue(soldOrder);
+    await renderLive();
+    const add = () => fireEvent.click(screen.getByRole('button', { name: 'Thêm SHOE-001-BLK-42 vào giỏ' }));
+    const confirm = () => fireEvent.click(screen.getByRole('button', { name: 'Xác nhận bán hàng' }));
+
+    add();
+    confirm();
+    await waitFor(() => expect(createOrder).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(screen.getByLabelText('Danh sách sản phẩm trong giỏ')).toHaveTextContent('Giỏ hàng đang trống'));
+
+    add();
+    confirm();
+    await waitFor(() => expect(createOrder).toHaveBeenCalledTimes(2));
+
+    const keys = createOrder.mock.calls.map((call) => call[1] as string);
+    expect(keys[1]).not.toBe(keys[0]);
+  });
+
+  it('blocks a new sale while the device is offline', async () => {
+    await renderLive();
+    fireEvent.click(screen.getByRole('button', { name: 'Thêm SHOE-001-BLK-42 vào giỏ' }));
+    expect(screen.getByRole('button', { name: 'Xác nhận bán hàng' })).toBeEnabled();
+
+    act(() => { window.dispatchEvent(new Event('offline')); });
+
+    expect(screen.getByText('Mất kết nối mạng.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Xác nhận bán hàng' })).toBeDisabled();
+  });
+
+  it('says the outcome is unknown when the response is lost, and replays the same key', async () => {
+    // A dropped socket may have committed the order. The till must NOT claim it sold, must NOT
+    // claim it did not, and must replay the SAME key on the next press.
+    createOrder.mockRejectedValue(new Error('Không kết nối được API (HTTP 0).'));
+    await renderLive();
+    fireEvent.click(screen.getByRole('button', { name: 'Thêm SHOE-001-BLK-42 vào giỏ' }));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Xác nhận bán hàng' }));
+    await waitFor(() => expect(createOrder).toHaveBeenCalledTimes(1));
+    expect(await screen.findByText('Chưa xác định được kết quả giao dịch.')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Xác nhận bán hàng' }));
+    await waitFor(() => expect(createOrder).toHaveBeenCalledTimes(2));
+    const keys = createOrder.mock.calls.map((call) => call[1] as string);
+    expect(keys[1]).toBe(keys[0]);
+  });
+
+  it('shows a payable total that matches the product price, with no invented discount', async () => {
+    // No voucher is applied by the backend, so none may be shown on the till's total.
+    await renderLive();
+    fireEvent.click(screen.getByRole('button', { name: 'Thêm SHOE-001-BLK-42 vào giỏ' }));
+    expect(screen.queryByText('Giảm giá voucher')).toBeNull();
+    expect(screen.queryByPlaceholderText('WELCOME-INSTORE')).toBeNull();
+    expect(screen.getByLabelText('Tổng thanh toán')).toHaveTextContent('990.000');
   });
 });
