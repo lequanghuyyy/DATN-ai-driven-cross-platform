@@ -252,6 +252,12 @@ func (r ReceiveRequest) normalized() (ReceiveRequest, error) {
 		totalDelta += int(item.AcceptedQuantity + item.RejectedQuantity)
 
 		reason := text(item.RejectionReason, maxReasonLength)
+		if item.RejectedQuantity > 0 && reason == "" {
+			return r, fmt.Errorf("%w: rejection_reason is required when rejected_quantity > 0 for SKU %q", ErrValidation, sku)
+		}
+		if item.RejectedQuantity == 0 {
+			reason = ""
+		}
 		if _, exists := merged[sku]; !exists {
 			order = append(order, sku)
 			merged[sku] = &mergedReceive{}

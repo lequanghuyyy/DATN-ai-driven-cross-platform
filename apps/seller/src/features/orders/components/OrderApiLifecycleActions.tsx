@@ -155,6 +155,11 @@ export function OrderApiLifecycleActions({
             Hủy trả đúng số lượng của từng dòng về on_hand TRONG CÙNG transaction. Nút bị khoá cho tới khi có lý do,
             vì lý do là thứ duy nhất còn lại để giải thích khoảng tồn đó sau này.
           </p>
+          {order.status === 'packed' ? (
+            <p className="rounded-control bg-badge-blocked-bg/40 px-3 py-2 font-body text-[11px] text-badge-blocked-text">
+              Lưu ý nghiệp vụ: Đơn đã đóng gói. Hãy đảm bảo bóc kiện và hoàn trả hàng vật lý lên kệ kho.
+            </p>
+          ) : null}
         </div>
       ) : null}
     </Card>

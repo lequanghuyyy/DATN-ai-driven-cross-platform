@@ -618,7 +618,7 @@ export interface paths {
         };
         /**
          * Analytics summary for one period
-         * @description Every figure is an aggregate of rows the core wrote. Units sold excludes cancelled orders because a cancelled order released its holds and moved no goods; gross and net are both returned so the cancellation between them stays visible. sales_by_day contains one bucket per day in the window including days with no sales. Category comes from products.category and no figure in this response is derived from a SKU string.
+         * @description Every figure is an aggregate of rows the core wrote. Units sold excludes cancelled orders because a cancelled order released its holds and moved no goods; gross_order_value and non_cancelled_order_value are both returned so the cancellation between them stays visible. Neither money figure is cash received — there is no payment ledger — so the fields say order value, not revenue. sales_by_day contains one bucket per day in the window including days with no sales. The channel and category filters narrow the headline metrics, sales_by_day, top_skus and channel shares alike (category also narrows inventory); sync and drift are global and ignore both, and the screen labels them as unfiltered. Category comes from products.category and no figure in this response is derived from a SKU string.
          */
         get: operations["getReportSummary"];
         put?: never;
@@ -709,6 +709,81 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/receipts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Page through goods receipts, newest first
+         * @description Summary list of supplier receipts. next_cursor is omitted on the last page.
+         */
+        get: operations["listReceipts"];
+        put?: never;
+        /**
+         * Create a draft goods receipt
+         * @description Initializes a supplier receipt at DRAFT status with expected quantities. Stock on hand is not affected until goods are actually received.
+         */
+        post: operations["createReceipt"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/receipts/{receiptId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read one goods receipt with its items and event batches */
+        get: operations["getReceipt"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/receipts/{receiptId}/receive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Receive items against a goods receipt and increment physical stock on hand */
+        post: operations["receiveReceipt"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/receipts/{receiptId}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Cancel a draft goods receipt */
+        post: operations["cancelReceipt"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -789,8 +864,10 @@ export interface components {
             sync_events_available?: boolean;
             /** @description Whether a live server-sent event stream is attached. */
             sync_stream_available?: boolean;
-            /** @description Whether a push adapter would deliver to at least one channel. Stays false while no adapter holds a credential for a real marketplace. */
+            /** @description Whether a push adapter would deliver to a real selling channel. Stays false while no adapter holds a credential for a real marketplace: wiring the stream is not delivery, and the simulator below is not a marketplace. */
             sync_delivery_available?: boolean;
+            /** @description Whether the simulated channel adapter is attached, so events are delivered into this deployment's own database rather than to any marketplace. Kept separate from sync_delivery_available so a simulation is never reported as an integration. */
+            simulator_delivery_available?: boolean;
             /** @description Whether the fault-injection routes are registered. They are attached outside production only. */
             simulator_available?: boolean;
         };
@@ -1164,6 +1241,26 @@ export interface components {
             reported_on_hand?: number | null;
             /**
              * Format: int64
+             * @description The available-to-sell figure last pushed to the channel (on_hand - reserved - safety_buffer). This is the number a channel should hold, and the value the comparison uses when quantity_basis is 'ats'. Null on a row that was never pushed on the ATS basis.
+             */
+            pushed_quantity?: number | null;
+            /**
+             * Format: int64
+             * @description The available-to-sell figure the channel last reported. Distinct from pushed_quantity on purpose: a channel can acknowledge a write and still hold a different sellable number, and that gap is the drift this surface exists to show.
+             */
+            reported_quantity?: number | null;
+            /**
+             * @description Which pair the comparison reads. 'ats' compares available-to-sell; 'legacy' marks a pre-migration row whose quantities are gross on_hand and must be compared as such — otherwise every historical row would read as drift the moment this shipped.
+             * @enum {string}
+             */
+            quantity_basis?: "legacy" | "ats";
+            /**
+             * Format: int64
+             * @description Frozen pre-migration gross push, kept so a legacy row's basis stays explainable after pushed_on_hand begins moving under the dual write. A copy, never read as the current value.
+             */
+            legacy_on_hand?: number | null;
+            /**
+             * Format: int64
              * @description NULL, not zero, when the variant has no balance row. Zero would render exactly like a sold-out variant and the reconciliation would hide the broken row it exists to find.
              */
             core_on_hand?: number | null;
@@ -1321,7 +1418,7 @@ export interface components {
             /** Format: int64 */
             on_hand: number;
         };
-        /** @description Headline figures. gross_minor includes cancelled orders, net_minor does not. */
+        /** @description Headline figures. gross_order_value_minor includes cancelled orders, non_cancelled_order_value_minor does not. Neither is cash received: this system has no payment ledger, so the fields say order value, not revenue. */
         ReportMetrics: {
             /** Format: int64 */
             order_count: number;
@@ -1337,14 +1434,14 @@ export interface components {
             units_cancelled: number;
             /**
              * Format: int64
-             * @description Gross merchandise value in the period, as integer minor units of the shop currency.
+             * @description Total order value written in the period, cancelled orders included, as integer minor units of the shop currency.
              */
-            gross_minor: number;
+            gross_order_value_minor: number;
             /**
              * Format: int64
-             * @description Net value after cancellations in the period, as integer minor units of the shop currency.
+             * @description Order value excluding cancelled orders, as integer minor units of the shop currency. This is order value, not money received: a 'pending' payment is still counted.
              */
-            net_minor: number;
+            non_cancelled_order_value_minor: number;
             currency: string;
         };
         ReportDayBucket: {
@@ -1356,9 +1453,9 @@ export interface components {
             units_sold: number;
             /**
              * Format: int64
-             * @description Net value for that day, as integer minor units of the shop currency. Every day appears, including days with no orders, so a gap cannot be mistaken for a zero.
+             * @description Non-cancelled order value for that day, as integer minor units of the shop currency. Every day appears, including days with no orders, so a gap cannot be mistaken for a zero.
              */
-            net_minor: number;
+            non_cancelled_order_value_minor: number;
         };
         ReportSkuRow: {
             sku: string;
@@ -1371,9 +1468,9 @@ export interface components {
             units_sold: number;
             /**
              * Format: int64
-             * @description Net value attributable to that SKU, as integer minor units of the shop currency.
+             * @description Non-cancelled order value attributable to that SKU, as integer minor units of the shop currency. Zero when the SKU's only orders were cancelled, never null.
              */
-            net_minor: number;
+            non_cancelled_order_value_minor: number;
         };
         ReportChannelShare: {
             /** @description Includes 'pos': the till is a channel of sale like any other. */
@@ -1384,12 +1481,12 @@ export interface components {
             units_sold: number;
             /**
              * Format: int64
-             * @description Net value carried by that channel, as integer minor units of the shop currency.
+             * @description Non-cancelled order value carried by that channel, as integer minor units of the shop currency.
              */
-            net_minor: number;
+            non_cancelled_order_value_minor: number;
             /**
              * Format: int64
-             * @description Percent of the rows returned; sums to 100.
+             * @description Percent of the rows returned, allocated by largest remainder so the returned set sums to exactly 100.
              */
             share_pct: number;
         };
@@ -1432,6 +1529,16 @@ export interface components {
             unlisted: number;
             /** Format: int64 */
             behind_core: number;
+            /**
+             * Format: int64
+             * @description Listed mappings compared on the available-to-sell basis. This is the count that should grow as listings are re-pushed.
+             */
+            ats_basis: number;
+            /**
+             * Format: int64
+             * @description Listed mappings still compared on the gross on_hand basis. Visible rather than merged so the migration's progress is measurable, and so a reader knows how much of the reconciliation is still on the old meaning.
+             */
+            legacy_basis: number;
         };
         ReportSummary: {
             period: string;
@@ -1462,7 +1569,7 @@ export interface components {
             category_options: string[];
             /**
              * Format: int64
-             * @description net_minor divided by the non-cancelled orders, in integer minor units of the shop currency. 0 when the period has no non-cancelled order rather than null, so a card can render a number.
+             * @description non_cancelled_order_value_minor divided by the non-cancelled orders, in integer minor units of the shop currency. 0 when the period has no non-cancelled order rather than null, so a card can render a number.
              */
             average_order_value_minor: number;
         };
@@ -1565,6 +1672,127 @@ export interface components {
             problems: components["schemas"]["ProductImportProblem"][];
             /** Format: date-time */
             imported_at: string;
+        };
+        /** @enum {string} */
+        ReceiptStatus: "DRAFT" | "PARTIALLY_RECEIVED" | "RECEIVED" | "CANCELLED";
+        ReceiptItem: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            receipt_id: string;
+            /** Format: uuid */
+            variant_id: string;
+            sku: string;
+            product_name: string;
+            expected_quantity: number;
+            received_quantity: number;
+            accepted_quantity: number;
+            rejected_quantity: number;
+            remaining_quantity: number;
+            /** Format: date-time */
+            created_at: string;
+        };
+        ReceiptEventItem: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            receipt_item_id: string;
+            /** Format: uuid */
+            variant_id: string;
+            sku: string;
+            accepted_quantity: number;
+            rejected_quantity: number;
+            rejection_reason: string;
+            on_hand_before: number;
+            on_hand_after: number;
+        };
+        ReceiptEvent: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            receipt_id: string;
+            batch_number: number;
+            /** Format: uuid */
+            actor_user_id?: string;
+            actor_email: string;
+            note: string;
+            /** Format: date-time */
+            created_at: string;
+            items: components["schemas"]["ReceiptEventItem"][];
+        };
+        ReceiptSummary: {
+            /** Format: uuid */
+            id: string;
+            receipt_number: string;
+            supplier_name: string;
+            reference_number: string;
+            status: components["schemas"]["ReceiptStatus"];
+            note: string;
+            /** Format: uuid */
+            created_by_user_id?: string;
+            created_by_email: string;
+            cancelled_reason?: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+            /** Format: date-time */
+            received_at?: string | null;
+            item_count: number;
+            total_expected: number;
+            total_received: number;
+        };
+        Receipt: {
+            /** Format: uuid */
+            id: string;
+            receipt_number: string;
+            supplier_name: string;
+            reference_number: string;
+            status: components["schemas"]["ReceiptStatus"];
+            note: string;
+            /** Format: uuid */
+            created_by_user_id?: string;
+            created_by_email: string;
+            cancelled_reason?: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+            /** Format: date-time */
+            received_at?: string | null;
+            item_count: number;
+            total_expected: number;
+            total_received: number;
+            items: components["schemas"]["ReceiptItem"][];
+            events: components["schemas"]["ReceiptEvent"][];
+        };
+        ReceiptsPage: {
+            items: components["schemas"]["ReceiptSummary"][];
+            next_cursor?: string;
+        };
+        CreateItemInput: {
+            sku: string;
+            expected_quantity: number;
+        };
+        CreateReceiptRequest: {
+            receipt_number?: string;
+            supplier_name: string;
+            reference_number?: string;
+            note?: string;
+            items: components["schemas"]["CreateItemInput"][];
+        };
+        ReceiveItemInput: {
+            sku: string;
+            accepted_quantity: number;
+            rejected_quantity: number;
+            rejection_reason?: string;
+        };
+        ReceiveRequest: {
+            note?: string;
+            items: components["schemas"]["ReceiveItemInput"][];
+        };
+        CancelReceiptRequest: {
+            reason: string;
         };
     };
     responses: {
@@ -3420,9 +3648,9 @@ export interface operations {
             query?: {
                 /** @description Window ending today, inclusive of today. Half-open [from, to) in UTC. */
                 period?: "7d" | "30d" | "90d";
-                /** @description Exact channel_code to narrow SKU rows and channel shares to. Omit for all. */
+                /** @description Exact channel_code to narrow the headline metrics, sales_by_day, top_skus and channel shares to. Omit for all. Sync and drift are global and unaffected. */
                 channel?: string;
-                /** @description Exact products.category to narrow SKU rows and inventory health to. Omit for all. */
+                /** @description Exact products.category to narrow the headline metrics, sales_by_day, top_skus, channel shares and inventory health to. An order matches when any of its lines is in the category; it is still counted once. Omit for all. Sync and drift are global and unaffected. */
                 category?: string;
             };
             header?: never;
@@ -3658,6 +3886,297 @@ export interface operations {
                 };
             };
             /** @description Product writes are not enabled. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    listReceipts: {
+        parameters: {
+            query?: {
+                limit?: number;
+                /** @description Opaque next_cursor from a previous page. Never construct one. */
+                cursor?: string;
+                status?: components["schemas"]["ReceiptStatus"];
+                /** @description Filter by supplier, reference or receipt number */
+                query?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of receipt summaries */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReceiptsPage"];
+                };
+            };
+            /** @description VALIDATION_ERROR */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description RECEIVING_UNAVAILABLE */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    createReceipt: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Required for unsafe cookie-authenticated requests; ignored for native bearer sessions. */
+                "X-CSRF-Token"?: components["parameters"]["CSRFToken"];
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateReceiptRequest"];
+            };
+        };
+        responses: {
+            /** @description Draft receipt created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Receipt"];
+                };
+            };
+            /** @description VALIDATION_ERROR */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description NOT_FOUND */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description DUPLICATE_NUMBER or IDEMPOTENCY_CONFLICT */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description RECEIVING_UNAVAILABLE or INCONSISTENT_STATE */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    getReceipt: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                receiptId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Full receipt with items and event history */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Receipt"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description NOT_FOUND */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description RECEIVING_UNAVAILABLE or INCONSISTENT_STATE */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    receiveReceipt: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Required for unsafe cookie-authenticated requests; ignored for native bearer sessions. */
+                "X-CSRF-Token"?: components["parameters"]["CSRFToken"];
+                "Idempotency-Key": string;
+            };
+            path: {
+                receiptId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReceiveRequest"];
+            };
+        };
+        responses: {
+            /** @description Batch received; on_hand updated for accepted quantities */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Receipt"];
+                };
+            };
+            /** @description VALIDATION_ERROR */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description NOT_FOUND */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description STATE_CONFLICT, EXCESS_QUANTITY or IDEMPOTENCY_CONFLICT */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description RECEIVING_UNAVAILABLE or INCONSISTENT_STATE */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    cancelReceipt: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Required for unsafe cookie-authenticated requests; ignored for native bearer sessions. */
+                "X-CSRF-Token"?: components["parameters"]["CSRFToken"];
+                "Idempotency-Key": string;
+            };
+            path: {
+                receiptId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CancelReceiptRequest"];
+            };
+        };
+        responses: {
+            /** @description Receipt cancelled */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Receipt"];
+                };
+            };
+            /** @description VALIDATION_ERROR */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description NOT_FOUND */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description STATE_CONFLICT or IDEMPOTENCY_CONFLICT */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description RECEIVING_UNAVAILABLE or INCONSISTENT_STATE */
             503: {
                 headers: {
                     [name: string]: unknown;

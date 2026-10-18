@@ -62,6 +62,17 @@ describe('OrderDetailPage · live API', () => {
     expect(screen.getByText(/Đơn đã giao/)).toBeInTheDocument();
   });
 
+  it('warns that a packed order must be physically unpacked before cancelling', async () => {
+    live(apiOrder({ status: 'packed', fulfillment_status: 'awaiting_dispatch' }));
+    render(<OrderDetailPage id="00000000-0000-4000-8000-00000000000a" mode="default" />);
+    await waitFor(() => expect(screen.getByText('Dữ liệu thật')).toBeInTheDocument());
+
+    // The stock is restored by the API, but the parcel on the bench is not: the seller needs
+    // to be told the units are only back on the shelf once someone unpacks them.
+    expect(screen.getByText(/Đơn đã đóng gói/)).toBeInTheDocument();
+    expect(screen.getByText(/bóc kiện và hoàn trả hàng vật lý/)).toBeInTheDocument();
+  });
+
   it('refuses to cancel without a reason, because the reason is the only record left', async () => {
     live(apiOrder());
     render(<OrderDetailPage id="00000000-0000-4000-8000-00000000000a" mode="default" />);

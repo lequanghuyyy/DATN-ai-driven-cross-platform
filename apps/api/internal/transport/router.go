@@ -247,18 +247,24 @@ func NewWithConfig(h health.Handler, cfg RouterConfig, logger *slog.Logger, depe
 			"ai_ready": deps.AI != nil && deps.AI.Ready(), "ai_available": deps.AI != nil,
 			"catalog_available": deps.Products != nil, "catalog_write_available": deps.ProductWrites != nil,
 			"orders_available": deps.Orders != nil, "adjustment_available": deps.Adjust != nil,
-			"receiving_available": deps.Receiving != nil,
+			"receiving_available":      deps.Receiving != nil,
 			"authentication_available": deps.Auth != nil,
 			"reports_available":        deps.Reports != nil,
 			"channels_available":       deps.Channels != nil,
 			// outbox_available means the transactional outbox is wired, NOT that anything was
 			// delivered. Delivery is sync_delivery_available, and it stays false while no
 			// adapter holds a credential for a real marketplace.
-			"outbox_available":        deps.Reservations != nil || deps.Orders != nil || deps.Adjust != nil,
-			"sync_events_available":   deps.Sync != nil,
-			"sync_stream_available":   deps.SyncHub != nil,
-			"sync_delivery_available": deps.SyncHub != nil,
-			"simulator_available":     deps.Simulator != nil,
+			"outbox_available":      deps.Reservations != nil || deps.Orders != nil || deps.Adjust != nil || deps.Receiving != nil,
+			"sync_events_available": deps.Sync != nil,
+			"sync_stream_available": deps.SyncHub != nil,
+			// sync_delivery_available means a channel was actually told, by an adapter that
+			// can reach it. It stays false because no adapter here holds a real marketplace
+			// credential. Wiring the stream (sync_stream_available) is NOT delivery, and
+			// reporting one as the other is how a simulation gets screenshotted as an
+			// integration. The simulator is a separate flag, named so it cannot be mistaken.
+			"sync_delivery_available":      false,
+			"simulator_delivery_available": deps.Simulator != nil,
+			"simulator_available":          deps.Simulator != nil,
 		})
 	})
 	r.Get("/api/v1/openapi.json", func(w http.ResponseWriter, r *http.Request) {

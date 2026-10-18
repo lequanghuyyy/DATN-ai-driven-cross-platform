@@ -93,7 +93,7 @@ func (r *Repository) Mappings(ctx context.Context, channelID string, page ListPa
 	if limit <= 0 || limit > 100 {
 		limit = 25
 	}
-	args := dbgen.ListChannelMappingsParams{PageLimit: int32(limit)}
+	args := dbgen.ListChannelMappingsParams{ChannelID: strings.ToLower(channelID), PageLimit: int32(limit)}
 	if page.Cursor == "" {
 		args.CursorID = pgxText("")
 		args.CursorExternalSKU = pgxText("")
@@ -111,14 +111,11 @@ func (r *Repository) Mappings(ctx context.Context, channelID string, page ListPa
 	}
 	list := MappingList{Mappings: make([]Mapping, 0, len(rows))}
 	for _, row := range rows {
-		m := toMapping(row)
-		// The cursor walk is scoped to one channel, but the query is not: without this the
-		// second page of channel A could resume inside channel B, whose external SKUs sort
-		// nearby, and hand back rows for a channel nobody asked about.
-		if m.ChannelID != strings.ToLower(channelID) {
-			break
-		}
-		list.Mappings = append(list.Mappings, m)
+		// The query filters by channel_id in SQL, before LIMIT. It used to be filtered here,
+		// after the page came back, with a `break` on the first foreign row — which is not a
+		// filter but a truncation: channel #2's page could be filled with channel #1's rows
+		// and the walk would stop before reaching a mapping channel #2 actually had.
+		list.Mappings = append(list.Mappings, toMapping(row))
 	}
 	if len(rows) == limit {
 		last := rows[len(rows)-1]
@@ -155,12 +152,37 @@ func toMapping(row dbgen.ListChannelMappingsRow) Mapping {
 	}
 	m.PushedOnHand = int8Ptr(row.PushedOnHand)
 	m.ReportedOnHand = int8Ptr(row.ReportedOnHand)
+	m.PushedQuantity = int8Ptr(row.PushedQuantity)
+	m.ReportedQuantity = int8Ptr(row.ReportedQuantity)
+	m.LegacyOnHand = int8Ptr(row.LegacyOnHand)
+	// A row whose basis the database cannot have written is treated as legacy rather than
+	// trusted into the ATS branch: the safe reading of an unknown is the one that cannot
+	// present a gross number as a sellable one.
+	m.QuantityBasis = row.QuantityBasis
+	if m.QuantityBasis != BasisATS {
+		m.QuantityBasis = BasisLegacy
+	}
 	m.CoreOnHand = int8Ptr(row.CoreOnHand)
 	m.CoreReserved = int8Ptr(row.CoreReserved)
 	m.CoreSafetyBuffer = int8Ptr(row.CoreSafetyBuffer)
 	m.CoreVersion = int8Ptr(row.CoreVersion)
 	m.Drifted, m.PushState = classify(m)
 	return m
+}
+
+// coreAvailableToSell is the core's own answer on the ATS basis: on_hand minus holds minus
+// buffer, floored at zero exactly as the balance constraint floors it. It returns nil when any
+// of the three is missing, because a listing whose variant has no balance row is a broken row
+// and reporting it as zero would render it as a sold-out one.
+func coreAvailableToSell(m Mapping) *int64 {
+	if m.CoreOnHand == nil || m.CoreReserved == nil || m.CoreSafetyBuffer == nil {
+		return nil
+	}
+	v := *m.CoreOnHand - *m.CoreReserved - *m.CoreSafetyBuffer
+	if v < 0 {
+		v = 0
+	}
+	return &v
 }
 
 func int8Ptr(v pgtype.Int8) *int64 {
@@ -182,6 +204,12 @@ func int8Ptr(v pgtype.Int8) *int64 {
 //     wrong; a listing that is wrong may or may not also be late, and an operator fixes the
 //     two with different actions.
 //
+// The comparison runs on the row's OWN BASIS, which is the point of quantity_basis existing.
+// An ATS row is judged on available-to-sell: pushed_quantity against reported_quantity against
+// the core's ATS. A legacy row is judged on gross on_hand: pushed_on_hand against
+// reported_on_hand against the core's on_hand — exactly as before this change, so every
+// pre-migration row keeps the verdict it always had instead of turning into drift overnight.
+//
 // The order below is the one thing that must not change: an unlisted or never-pushed listing
 // is reported as such before anything is compared, because "nothing has been sent yet" is
 // not disagreement and filing it as drift would bury the listing that really disagrees.
@@ -189,8 +217,14 @@ func classify(m Mapping) (bool, string) {
 	if !m.Listed {
 		return false, PushNever
 	}
-	if m.ReportedOnHand == nil {
-		if m.PushedOnHand == nil {
+	var sent, reported, core *int64
+	if m.QuantityBasis == BasisATS {
+		sent, reported, core = m.PushedQuantity, m.ReportedQuantity, coreAvailableToSell(m)
+	} else {
+		sent, reported, core = m.PushedOnHand, m.ReportedOnHand, m.CoreOnHand
+	}
+	if reported == nil {
+		if sent == nil {
 			return false, PushNever
 		}
 		// Pushed, but the channel has not said what it holds. Unknown is not drift: there is
@@ -198,10 +232,10 @@ func classify(m Mapping) (bool, string) {
 		return false, PushUnknown
 	}
 	drifted := false
-	if m.CoreOnHand != nil && *m.ReportedOnHand != *m.CoreOnHand {
+	if core != nil && *reported != *core {
 		drifted = true
 	}
-	if m.PushedOnHand != nil && *m.ReportedOnHand != *m.PushedOnHand {
+	if sent != nil && *reported != *sent {
 		drifted = true
 	}
 	// Late is judged on VERSION, not on timestamps: two pushes can leave the database in

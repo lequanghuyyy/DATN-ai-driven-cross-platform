@@ -256,6 +256,89 @@ func TestTheMappingWalkStaysInsideOneChannel(t *testing.T) {
 	}
 }
 
+// The channel filter is a SQL predicate, not a Go-side break, and this is the shape that tells
+// the two apart. Channel B's only SKU sorts BEFORE channel A's, so a query that ordered all
+// channels together and stopped at the first foreign row would fill channel A's whole page
+// with channel B's row and return nothing — every mapping channel A actually has, silently
+// lost. The old page-1 limit-1 walk could not see this because its foreign row sorted last.
+func TestTheMappingFilterDoesNotLetAnotherChannelEmptyThePage(t *testing.T) {
+	d, repo := fixture(t)
+	mapSKU(t, d, channelB, v41, "AAA-other", true)
+	mapSKU(t, d, channelA, v41, "ZZZ-41", true)
+	mapSKU(t, d, channelA, v42, "ZZZ-42", true)
+
+	list, err := repo.Mappings(context.Background(), channelA, ListParams{Limit: 50})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list.Mappings) != 2 {
+		t.Fatalf("channel A returned %d mappings, want 2 — a row from channel B sorted first and truncated the page", len(list.Mappings))
+	}
+	for _, mapping := range list.Mappings {
+		if mapping.ChannelID != channelA {
+			t.Fatalf("channel A's page contains channel %s", mapping.ChannelID)
+		}
+	}
+}
+
+// The whole point of quantity_basis. A listing told its available-to-sell (7) agrees with a
+// core holding 12 on_hand, 5 reserved; the SAME core judged on gross on_hand would call that
+// listing drifted, and a listing told the gross 12 would be called in agreement by a check
+// that compared on_hand. The old code pushed on_hand and compared on_hand, so this case could
+// not exist and a shop with any hold would oversell.
+func TestAnATSListingIsComparedOnAvailableToSellNotOnHand(t *testing.T) {
+	d, repo := fixture(t)
+	// 12 on hand, 5 reserved leaves 7 sellable. The buffer is zero, so ATS = 7 exactly.
+	mustExec(t, d, `UPDATE inventory_balances SET on_hand = 12, reserved = 5, safety_buffer = 0, version = 2
+		WHERE variant_id = $1::uuid`, v41)
+	mapSKU(t, d, channelA, v41, "EXT-ATS", true)
+	mustExec(t, d, `UPDATE channel_listings SET quantity_basis = 'ats', pushed_version = 2,
+		pushed_quantity = 7, pushed_on_hand = 12, reported_quantity = 7, reported_on_hand = 12,
+		pushed_at = clock_timestamp(), reported_at = clock_timestamp()
+		WHERE variant_id = $1::uuid AND channel_id = $2::uuid`, v41, channelA)
+
+	row := findMapping(t, repo, channelA, sku41)
+	if row.QuantityBasis != BasisATS {
+		t.Fatalf("basis = %q, want ats", row.QuantityBasis)
+	}
+	if row.Drifted || row.PushState != PushCurrent {
+		t.Fatalf("a channel told 7 sellable and holding 7 is %q (drifted=%v)", row.PushState, row.Drifted)
+	}
+
+	// Now the channel claims the GROSS 12, which the old code would have called agreement.
+	mustExec(t, d, `UPDATE channel_listings SET reported_quantity = 12
+		WHERE variant_id = $1::uuid AND channel_id = $2::uuid`, v41, channelA)
+	row = findMapping(t, repo, channelA, sku41)
+	if !row.Drifted {
+		t.Fatal("a channel holding 12 sellable when the core can sell 7 is not reported as drift")
+	}
+
+	// The identical numbers on a LEGACY row are not drift: a pre-migration row was pushed and
+	// compared on gross on_hand, and it must keep the verdict it always had.
+	mustExec(t, d, `UPDATE channel_listings SET quantity_basis = 'legacy', reported_quantity = NULL,
+		pushed_quantity = NULL, reported_on_hand = 12
+		WHERE variant_id = $1::uuid AND channel_id = $2::uuid`, v41, channelA)
+	row = findMapping(t, repo, channelA, sku41)
+	if row.Drifted {
+		t.Fatal("a legacy row holding the gross on_hand it was pushed is reported as drift")
+	}
+}
+
+func findMapping(t *testing.T, repo *Repository, channelID, canonicalSKU string) Mapping {
+	t.Helper()
+	list, err := repo.Mappings(context.Background(), channelID, ListParams{Limit: 50})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, mapping := range list.Mappings {
+		if mapping.CanonicalSKU == canonicalSKU {
+			return mapping
+		}
+	}
+	t.Fatalf("mapping for %s not found on %s", canonicalSKU, channelID)
+	return Mapping{}
+}
+
 func TestAChannelThatListsNothingIsAnEmptyPageNotAnError(t *testing.T) {
 	_, repo := fixture(t)
 	list, err := repo.Mappings(context.Background(), channelReal, ListParams{Limit: 50})

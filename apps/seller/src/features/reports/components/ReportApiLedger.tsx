@@ -1,12 +1,15 @@
 import type { ReportChannelShare, ReportDayBucket, ReportInventoryHealth, ReportListingDrift, ReportSkuRow, ReportSummary, ReportSyncHealth } from '../../../api/reports';
 import { cn } from '../../../lib/cn';
+import { formatMinor } from '../../../lib/money';
 
 // Every figure below is read off the rows the API returned. Nothing here is a constant, and
 // nothing is derived from a SKU string: `category` arrives from products.category because the
 // core is the only thing that knows what a SKU is.
-
-const money = (minor: number, currency: string): string =>
-  `${new Intl.NumberFormat('vi-VN').format(minor / 100)} ${currency}`;
+//
+// Money goes through formatMinor, which lets Intl decide the fraction digits. VND has none, so
+// a `/100` here would have shown every đồng amount a hundred times too small — the money bug
+// this screen used to carry.
+const money = (minor: number, currency: string): string => formatMinor(minor, currency);
 
 const count = (value: number): string => new Intl.NumberFormat('vi-VN').format(value);
 
@@ -27,7 +30,7 @@ export function ReportApiKpis({ summary }: { summary: ReportSummary }) {
     <section aria-label="Chỉ số báo cáo đọc từ Go API" className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
       <Tile label="Đơn hàng" value={count(metrics.order_count)} detail={`${count(metrics.cancelled_orders)} đã hủy trong kỳ`} />
       <Tile label="Sản phẩm bán ra" value={count(metrics.units_sold)} detail={`${count(metrics.units_gross)} trước khi trừ đơn hủy`} />
-      <Tile label="Doanh thu thuần" value={money(metrics.net_minor, currency)} detail={`Tổng ${money(metrics.gross_minor, currency)} trước hủy`} />
+      <Tile label="Giá trị đơn chưa hủy" value={money(metrics.non_cancelled_order_value_minor, currency)} detail={`Tổng ${money(metrics.gross_order_value_minor, currency)} gồm cả đơn hủy`} />
       <Tile label="Giá trị đơn TB" value={money(summary.average_order_value_minor, currency)} detail="Chia cho số đơn không hủy" />
       <Tile label="Hết tồn" value={count(inventory.out_of_stock)} detail={`Trong ${count(inventory.variant_count)} biến thể đang bán`} tone={inventory.out_of_stock > 0 ? 'warning' : 'neutral'} />
       <Tile label="Sắp hết" value={count(inventory.low_stock)} detail="Tồn bán được nằm trong đệm an toàn" tone={inventory.low_stock > 0 ? 'warning' : 'neutral'} />
@@ -47,7 +50,7 @@ export function ReportApiVelocity({ buckets, currency }: { buckets: ReportDayBuc
       </p>
       <table className="mt-4 w-full text-left font-body text-body-sm">
         <caption className="sr-only">Tốc độ bán theo ngày đọc từ Go API</caption>
-        <thead><tr className="text-caption uppercase tracking-[0.1em] text-graphite"><th className="py-2">Ngày</th><th className="py-2">Đơn</th><th className="py-2">Sản phẩm</th><th className="py-2">Doanh thu</th></tr></thead>
+        <thead><tr className="text-caption uppercase tracking-[0.1em] text-graphite"><th className="py-2">Ngày</th><th className="py-2">Đơn</th><th className="py-2">Sản phẩm</th><th className="py-2">Giá trị đơn</th></tr></thead>
         <tbody>
           {buckets.map((bucket) => (
             <tr key={bucket.date} className="border-t border-line">
@@ -61,7 +64,7 @@ export function ReportApiVelocity({ buckets, currency }: { buckets: ReportDayBuc
               </td>
               <td className="py-2 tabular-nums">{count(bucket.order_count)}</td>
               <td className="py-2 tabular-nums">{count(bucket.units_sold)}</td>
-              <td className="py-2 tabular-nums">{money(bucket.net_minor, currency)}</td>
+              <td className="py-2 tabular-nums">{money(bucket.non_cancelled_order_value_minor, currency)}</td>
             </tr>
           ))}
         </tbody>
@@ -77,7 +80,7 @@ export function ReportApiSkuLedger({ skus, currency }: { skus: ReportSkuRow[]; c
   return (
     <table aria-label="Bảng SKU bán chạy đọc từ Go API" className="w-full text-left font-body text-body-sm">
       <caption className="sr-only">Bảng SKU bán chạy đọc từ Go API</caption>
-      <thead><tr className="text-caption uppercase tracking-[0.1em] text-graphite"><th className="py-2">SKU</th><th className="py-2">Tên</th><th className="py-2">Nhóm</th><th className="py-2">Đơn</th><th className="py-2">Bán ra</th><th className="py-2">Doanh thu</th></tr></thead>
+      <thead><tr className="text-caption uppercase tracking-[0.1em] text-graphite"><th className="py-2">SKU</th><th className="py-2">Tên</th><th className="py-2">Nhóm</th><th className="py-2">Đơn</th><th className="py-2">Bán ra</th><th className="py-2">Giá trị đơn</th></tr></thead>
       <tbody>
         {skus.map((row) => (
           <tr key={row.sku} className="border-t border-line">
@@ -88,7 +91,7 @@ export function ReportApiSkuLedger({ skus, currency }: { skus: ReportSkuRow[]; c
             <td className="py-2">{row.category === '' ? '—' : row.category}</td>
             <td className="py-2 tabular-nums">{count(row.order_count)}</td>
             <td className="py-2 tabular-nums">{count(row.units_sold)}</td>
-            <td className="py-2 tabular-nums">{money(row.net_minor, currency)}</td>
+            <td className="py-2 tabular-nums">{money(row.non_cancelled_order_value_minor, currency)}</td>
           </tr>
         ))}
       </tbody>
@@ -98,16 +101,16 @@ export function ReportApiSkuLedger({ skus, currency }: { skus: ReportSkuRow[]; c
 
 export function ReportApiChannels({ channels, currency }: { channels: ReportChannelShare[]; currency: string }) {
   return (
-    <table aria-label="Doanh thu theo kênh đọc từ Go API" className="w-full text-left font-body text-body-sm">
-      <caption className="sr-only">Doanh thu theo kênh đọc từ Go API</caption>
-      <thead><tr className="text-caption uppercase tracking-[0.1em] text-graphite"><th className="py-2">Kênh</th><th className="py-2">Đơn</th><th className="py-2">Bán ra</th><th className="py-2">Doanh thu</th><th className="py-2">Tỷ trọng</th></tr></thead>
+    <table aria-label="Giá trị đơn theo kênh đọc từ Go API" className="w-full text-left font-body text-body-sm">
+      <caption className="sr-only">Giá trị đơn theo kênh đọc từ Go API</caption>
+      <thead><tr className="text-caption uppercase tracking-[0.1em] text-graphite"><th className="py-2">Kênh</th><th className="py-2">Đơn</th><th className="py-2">Bán ra</th><th className="py-2">Giá trị đơn</th><th className="py-2">Tỷ trọng</th></tr></thead>
       <tbody>
         {channels.map((row) => (
           <tr key={row.channel_code} className="border-t border-line">
             <td className="py-2 font-mono text-caption">{row.channel_code}</td>
             <td className="py-2 tabular-nums">{count(row.order_count)}</td>
             <td className="py-2 tabular-nums">{count(row.units_sold)}</td>
-            <td className="py-2 tabular-nums">{money(row.net_minor, currency)}</td>
+            <td className="py-2 tabular-nums">{money(row.non_cancelled_order_value_minor, currency)}</td>
             <td className="py-2 tabular-nums">{count(row.share_pct)}%</td>
           </tr>
         ))}
@@ -127,6 +130,8 @@ export function ReportApiLedger({ inventory, sync, drift }: { inventory: ReportI
     ['Sự kiện chết', sync.dead, 'Đã hết số lần thử, cần người xử lý'],
     ['Chết trước kỳ này', sync.dead_before_period, 'Vẫn chưa được xử lý từ trước'],
     ['Listing đang bán', drift.listing_count, 'Tổng mapping trên kênh hoạt động'],
+    ['Listing cơ sở ATS', drift.ats_basis, 'Đối chiếu theo available-to-sell — số kênh được thông báo'],
+    ['Listing cơ sở legacy', drift.legacy_basis, 'Dòng cũ đối chiếu theo on_hand gộp, giữ nguyên nghĩa cũ'],
     ['Chưa có listing', drift.unlisted, 'Kênh chưa list biến thể này'],
     ['Kênh chưa báo lại', drift.awaiting_report, 'Đẩy đi nhưng chưa có câu trả lời'],
     ['Sau core', drift.behind_core, 'Listing còn version cũ hơn core'],

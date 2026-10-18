@@ -23,6 +23,10 @@ const mapping = {
   pushed_version: 7,
   pushed_on_hand: 12,
   reported_on_hand: 12,
+  pushed_quantity: 11,
+  reported_quantity: 11,
+  quantity_basis: 'ats',
+  legacy_on_hand: null,
   core_on_hand: 12,
   core_reserved: 1,
   core_safety_buffer: 0,
@@ -72,6 +76,16 @@ describe('api/channels', () => {
     expect(row?.pushed_on_hand).toBe(12);
     expect(row?.reported_on_hand).toBe(12);
     expect(row?.push_state).toBe('current');
+  });
+
+  it('carries the ATS quantity pair and the basis telling which pair to read', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => json({ mappings: [mapping], next_cursor: null })));
+    const row = (await listChannelMappings(channel.id)).items[0];
+    // 12 on_hand less 1 held is 11 sellable: pushed/reported on the ATS basis, not the gross
+    // on_hand. The two pairs coexist and quantity_basis is what decides which one is compared.
+    expect(row?.pushed_quantity).toBe(11);
+    expect(row?.reported_quantity).toBe(11);
+    expect(row?.quantity_basis).toBe('ats');
   });
 
   it('keeps a nullable core quantity as null rather than zero', async () => {

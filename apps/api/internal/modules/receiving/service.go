@@ -18,6 +18,7 @@ import (
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/auth"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/cursor"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/dbgen"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/outbox"
 )
 
 type Commands interface {
@@ -29,11 +30,21 @@ type Commands interface {
 }
 
 type Service struct {
-	pool *pgxpool.Pool
+	pool   *pgxpool.Pool
+	events func(*dbgen.Queries) outbox.Recorder
 }
 
 func NewService(pool *pgxpool.Pool) *Service {
 	return &Service{pool: pool}
+}
+
+func (s *Service) WithEvents(factory func(*dbgen.Queries) outbox.Recorder) *Service {
+	if s == nil {
+		return nil
+	}
+	copied := *s
+	copied.events = factory
+	return &copied
 }
 
 func fingerprint(value any) (string, error) {
@@ -79,10 +90,10 @@ func (s *Service) Create(ctx context.Context, key string, input CreateReceiptReq
 
 	q := dbgen.New(tx)
 	claimed, err := q.ClaimInventoryCommand(ctx, dbgen.ClaimInventoryCommandParams{
-		Operation:  "receipt_create",
-		RequestKey: key,
+		Operation:   "receipt_create",
+		RequestKey:  key,
 		Fingerprint: hash,
-		Reason:     "",
+		Reason:      "",
 	})
 	if err != nil {
 		return Receipt{}, err
@@ -300,7 +311,13 @@ func (s *Service) Receive(ctx context.Context, id string, key string, input Rece
 	if err != nil {
 		return Receipt{}, err
 	}
-	hash, err := fingerprint(input)
+	hash, err := fingerprint(struct {
+		ReceiptID string         `json:"receipt_id"`
+		Input     ReceiveRequest `json:"input"`
+	}{
+		ReceiptID: strings.ToLower(id),
+		Input:     input,
+	})
 	if err != nil {
 		return Receipt{}, err
 	}
@@ -317,10 +334,10 @@ func (s *Service) Receive(ctx context.Context, id string, key string, input Rece
 
 	q := dbgen.New(tx)
 	claimed, err := q.ClaimInventoryCommand(ctx, dbgen.ClaimInventoryCommandParams{
-		Operation:  "receipt_receive",
-		RequestKey: key,
+		Operation:   "receipt_receive",
+		RequestKey:  key,
 		Fingerprint: hash,
-		Reason:     input.Note,
+		Reason:      input.Note,
 	})
 	if err != nil {
 		return Receipt{}, err
@@ -399,22 +416,27 @@ func (s *Service) Receive(ctx context.Context, id string, key string, input Rece
 		})
 	}
 
-	// 3. DEADLOCK PREVENTION: Lock balances in ascending variant_id order
+	// 3. DEADLOCK PREVENTION: Lock balances in ascending variant_id order for all involved variants
 	variantAccepted := make(map[string]int32)
+	variantSKUs := make(map[string]string)
+	allVariantIDsMap := make(map[string]bool)
 	for _, p := range toProcess {
+		allVariantIDsMap[p.existing.VariantID] = true
+		variantSKUs[p.existing.VariantID] = p.existing.SKU
 		if p.acceptedQuantity > 0 {
 			variantAccepted[p.existing.VariantID] += p.acceptedQuantity
 		}
 	}
 
-	sortedVariantIDs := make([]string, 0, len(variantAccepted))
-	for vID := range variantAccepted {
+	sortedVariantIDs := make([]string, 0, len(allVariantIDsMap))
+	for vID := range allVariantIDsMap {
 		sortedVariantIDs = append(sortedVariantIDs, vID)
 	}
 	sort.Strings(sortedVariantIDs)
 
-	variantBalancesBefore := make(map[string]int64)
-	variantBalancesAfter := make(map[string]int64)
+	variantBalancesBefore := make(map[string]outbox.Snapshot)
+	variantBalancesAfter := make(map[string]outbox.Snapshot)
+	variantVersions := make(map[string]int64)
 
 	for _, vID := range sortedVariantIDs {
 		bal, err := q.LockReservationBalance(ctx, vID)
@@ -424,20 +446,65 @@ func (s *Service) Receive(ctx context.Context, id string, key string, input Rece
 		if err != nil {
 			return Receipt{}, err
 		}
-		variantBalancesBefore[vID] = bal.OnHand
+		beforeSnap := outbox.Snapshot{
+			OnHand:          bal.OnHand,
+			Reserved:        bal.Reserved,
+			SafetyBuffer:    bal.SafetyBuffer,
+			AvailableToSell: bal.OnHand - bal.Reserved - bal.SafetyBuffer,
+		}
+		variantBalancesBefore[vID] = beforeSnap
+		variantVersions[vID] = bal.Version
 
 		accepted := variantAccepted[vID]
-		newBal, err := q.IncreaseOnHand(ctx, dbgen.IncreaseOnHandParams{
-			VariantID:        vID,
-			AcceptedQuantity: int64(accepted),
-		})
-		if err != nil {
-			return Receipt{}, err
+		if accepted > 0 {
+			newBal, err := q.IncreaseOnHand(ctx, dbgen.IncreaseOnHandParams{
+				VariantID:        vID,
+				AcceptedQuantity: int64(accepted),
+			})
+			if err != nil {
+				return Receipt{}, err
+			}
+			afterSnap := outbox.Snapshot{
+				OnHand:          newBal.OnHand,
+				Reserved:        newBal.Reserved,
+				SafetyBuffer:    newBal.SafetyBuffer,
+				AvailableToSell: newBal.AvailableToSell,
+			}
+			variantBalancesAfter[vID] = afterSnap
+			variantVersions[vID] = newBal.Version
+		} else {
+			variantBalancesAfter[vID] = beforeSnap
 		}
-		variantBalancesAfter[vID] = newBal.OnHand
 	}
 
-	// 4. Create Receipt Event
+	// 4. Record transactional outbox events for accepted stock changes
+	var recorder outbox.Recorder = outbox.NewSQLRecorder(q)
+	if s.events != nil {
+		recorder = s.events(q)
+	}
+
+	for _, vID := range sortedVariantIDs {
+		accepted := variantAccepted[vID]
+		if accepted <= 0 {
+			continue // rejected-only: no physical stock change, no outbox event
+		}
+		sku := variantSKUs[vID]
+		event := outbox.Event{
+			VariantID:     vID,
+			SKU:           sku,
+			Operation:     outbox.OpReceived,
+			Source:        outbox.SourceReceiving,
+			Before:        variantBalancesBefore[vID],
+			After:         variantBalancesAfter[vID],
+			Version:       variantVersions[vID],
+			CorrelationID: strings.ToLower(id),
+		}
+		if err := recorder.Record(ctx, event); err != nil {
+			return Receipt{}, err
+		}
+	}
+
+	// 5. Create Receipt Event
 	nextBatch, err := q.GetNextReceiptBatchNumber(ctx, id)
 	if err != nil {
 		return Receipt{}, err
@@ -461,11 +528,11 @@ func (s *Service) Receive(ctx context.Context, id string, key string, input Rece
 		return Receipt{}, err
 	}
 
-	// 5. Update items and record event items
+	// 6. Update items and record event items
 	for _, p := range toProcess {
 		vID := p.existing.VariantID
-		onHandBefore := variantBalancesBefore[vID]
-		onHandAfter := onHandBefore + int64(p.acceptedQuantity)
+		onHandBefore := variantBalancesBefore[vID].OnHand
+		onHandAfter := variantBalancesAfter[vID].OnHand
 
 		if _, err := q.InsertReceiptEventItem(ctx, dbgen.InsertReceiptEventItemParams{
 			EventID:          eventRow.ID,
@@ -565,7 +632,13 @@ func (s *Service) Cancel(ctx context.Context, id string, key string, input Cance
 	if err != nil {
 		return Receipt{}, err
 	}
-	hash, err := fingerprint(input)
+	hash, err := fingerprint(struct {
+		ReceiptID string               `json:"receipt_id"`
+		Input     CancelReceiptRequest `json:"input"`
+	}{
+		ReceiptID: strings.ToLower(id),
+		Input:     input,
+	})
 	if err != nil {
 		return Receipt{}, err
 	}
@@ -582,10 +655,10 @@ func (s *Service) Cancel(ctx context.Context, id string, key string, input Cance
 
 	q := dbgen.New(tx)
 	claimed, err := q.ClaimInventoryCommand(ctx, dbgen.ClaimInventoryCommandParams{
-		Operation:  "receipt_cancel",
-		RequestKey: key,
+		Operation:   "receipt_cancel",
+		RequestKey:  key,
 		Fingerprint: hash,
-		Reason:     input.Reason,
+		Reason:      input.Reason,
 	})
 	if err != nil {
 		return Receipt{}, err

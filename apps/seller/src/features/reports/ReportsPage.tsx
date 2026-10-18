@@ -153,6 +153,9 @@ export function ReportsPage({ mode }: { mode: DemoMode }) {
           <p className="font-body text-body-sm text-graphite">
             Nguồn: <strong className="text-on-surface">{summary.source}</strong> · cửa sổ {summary.from.slice(0, 10)} → {summary.to.slice(0, 10)} (không bao gồm mốc cuối) · đọc lúc {summary.generated_at.slice(0, 16).replace('T', ' ')}
           </p>
+          <p className="font-body text-body-sm text-graphite">
+            Bộ lọc kênh/nhóm áp dụng cho chỉ số, biểu đồ theo ngày, bảng SKU và tỷ trọng kênh. Sự kiện đồng bộ và độ lệch listing là toàn cục nên không bị lọc. Các con số tiền là <strong className="text-on-surface">giá trị đơn</strong> tổng hợp từ đơn hàng, không phải tiền đã thu — chưa có sổ thanh toán, nên đơn <em>pending</em> vẫn được tính.
+          </p>
           <Tabs ariaLabel="Report views" className="w-fit max-w-full" idPrefix="reports" items={sections} value={section} onValueChange={setSection} />
           <div aria-labelledby={`reports-tab-${section}`} id={`reports-panel-${section}`} role="tabpanel" tabIndex={0} className="grid gap-6">{content}</div>
         </div>

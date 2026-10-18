@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/auth"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/dbgen"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/outbox"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/seed"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/testdb"
 )
@@ -34,7 +36,8 @@ func testFixture(t *testing.T) (*testdb.Database, *Service, auth.User) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return d, NewService(d.Pool), u
+	recorder := func(q *dbgen.Queries) outbox.Recorder { return outbox.NewSQLRecorder(q) }
+	return d, NewService(d.Pool).WithEvents(recorder), u
 }
 
 func readBalance(t *testing.T, d *testdb.Database, variantID string) stockBalance {
@@ -349,5 +352,288 @@ func TestCancelPartiallyReceivedRefused(t *testing.T) {
 	})
 	if !errors.Is(err, ErrInvalidStatus) {
 		t.Fatalf("expected ErrInvalidStatus when cancelling partially received receipt, got %v", err)
+	}
+}
+
+type syncEventRow struct {
+	ID            int64
+	EventID       string
+	Operation     string
+	Source        string
+	Before        outbox.Snapshot
+	After         outbox.Snapshot
+	Version       int64
+	CorrelationID string
+}
+
+func readSyncEvents(t *testing.T, d *testdb.Database, sku string) []syncEventRow {
+	t.Helper()
+	rows, err := d.Pool.Query(context.Background(),
+		`SELECT id, event_id::text, operation, source, before, after, version, COALESCE(correlation_id::text, '')
+		 FROM sync_events WHERE sku = $1 ORDER BY id ASC`, sku)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+
+	var events []syncEventRow
+	for rows.Next() {
+		var e syncEventRow
+		var beforeBytes, afterBytes []byte
+		if err := rows.Scan(&e.ID, &e.EventID, &e.Operation, &e.Source, &beforeBytes, &afterBytes, &e.Version, &e.CorrelationID); err != nil {
+			t.Fatal(err)
+		}
+		var err error
+		e.Before, err = outbox.DecodeSnapshot(beforeBytes)
+		if err != nil {
+			t.Fatal(err)
+		}
+		e.After, err = outbox.DecodeSnapshot(afterBytes)
+		if err != nil {
+			t.Fatal(err)
+		}
+		events = append(events, e)
+	}
+	return events
+}
+
+func TestReceiveGoodsEmitsSyncEventAtomically(t *testing.T) {
+	d, s, u := testFixture(t)
+	ctx := authedContext(u)
+
+	initBal := readBalance(t, d, varID1)
+
+	receipt, err := s.Create(ctx, "rec-emit-event-key", CreateReceiptRequest{
+		SupplierName: "Outbox Vendor",
+		Items: []CreateItemInput{
+			{SKU: testSKU1, ExpectedQuantity: 10},
+		},
+	})
+	if err != nil {
+		t.Fatalf("create receipt failed: %v", err)
+	}
+
+	// Receive 4 accepted, 1 rejected
+	received, err := s.Receive(ctx, receipt.ID, "receive-emit-event-key", ReceiveRequest{
+		Note: "Inbound with outbox verification",
+		Items: []ReceiveItemInput{
+			{SKU: testSKU1, AcceptedQuantity: 4, RejectedQuantity: 1, RejectionReason: "Package torn"},
+		},
+	})
+	if err != nil {
+		t.Fatalf("receive failed: %v", err)
+	}
+	if received.Status != StatusPartiallyReceived {
+		t.Fatalf("got status %s, want PARTIALLY_RECEIVED", received.Status)
+	}
+
+	events := readSyncEvents(t, d, testSKU1)
+	if len(events) != 1 {
+		t.Fatalf("expected exactly 1 sync event, got %d", len(events))
+	}
+	e := events[0]
+	if e.Operation != outbox.OpReceived || e.Source != outbox.SourceReceiving {
+		t.Errorf("expected operation %s and source %s, got %s / %s", outbox.OpReceived, outbox.SourceReceiving, e.Operation, e.Source)
+	}
+	if e.CorrelationID != receipt.ID {
+		t.Errorf("correlation_id = %s, want %s", e.CorrelationID, receipt.ID)
+	}
+	if e.Before.OnHand != initBal.onHand || e.After.OnHand != initBal.onHand+4 {
+		t.Errorf("on_hand before/after mismatch: %d -> %d, want %d -> %d", e.Before.OnHand, e.After.OnHand, initBal.onHand, initBal.onHand+4)
+	}
+	if e.Version != initBal.version+1 {
+		t.Errorf("version = %d, want %d", e.Version, initBal.version+1)
+	}
+	if e.After.AvailableToSell != initBal.ats+4 {
+		t.Errorf("ATS after = %d, want %d", e.After.AvailableToSell, initBal.ats+4)
+	}
+
+	// Replay must NOT emit a second event
+	_, err = s.Receive(ctx, receipt.ID, "receive-emit-event-key", ReceiveRequest{
+		Note: "Inbound with outbox verification",
+		Items: []ReceiveItemInput{
+			{SKU: testSKU1, AcceptedQuantity: 4, RejectedQuantity: 1, RejectionReason: "Package torn"},
+		},
+	})
+	if err != nil {
+		t.Fatalf("replay failed: %v", err)
+	}
+	eventsAfterReplay := readSyncEvents(t, d, testSKU1)
+	if len(eventsAfterReplay) != 1 {
+		t.Fatalf("replay emitted duplicate sync event: count = %d", len(eventsAfterReplay))
+	}
+}
+
+func TestReceiveRejectedOnlyDoesNotEmitOutboxEvent(t *testing.T) {
+	d, s, u := testFixture(t)
+	ctx := authedContext(u)
+
+	initBal := readBalance(t, d, varID1)
+
+	receipt, err := s.Create(ctx, "rec-rej-only-key", CreateReceiptRequest{
+		SupplierName: "Defective Goods Vendor",
+		Items: []CreateItemInput{
+			{SKU: testSKU1, ExpectedQuantity: 5},
+		},
+	})
+	if err != nil {
+		t.Fatalf("create receipt failed: %v", err)
+	}
+
+	// Receive 0 accepted, 3 rejected with explicit reason
+	received, err := s.Receive(ctx, receipt.ID, "receive-rej-only-key", ReceiveRequest{
+		Note: "All units water damaged",
+		Items: []ReceiveItemInput{
+			{SKU: testSKU1, AcceptedQuantity: 0, RejectedQuantity: 3, RejectionReason: "Water damaged"},
+		},
+	})
+	if err != nil {
+		t.Fatalf("receive rejected-only failed: %v", err)
+	}
+	if received.Status != StatusPartiallyReceived {
+		t.Fatalf("got status %s, want PARTIALLY_RECEIVED", received.Status)
+	}
+
+	// Stock balance MUST be unchanged
+	balAfter := readBalance(t, d, varID1)
+	if balAfter != initBal {
+		t.Fatalf("stock was mutated during rejected-only receive: before %+v, after %+v", initBal, balAfter)
+	}
+
+	// Sync events must be 0 for this SKU
+	events := readSyncEvents(t, d, testSKU1)
+	if len(events) != 0 {
+		t.Fatalf("rejected-only receive emitted sync events: count = %d", len(events))
+	}
+
+	// Receipt audit MUST record actual on_hand_before and on_hand_after, NOT 0 -> 0
+	if len(received.Events) != 1 || len(received.Events[0].Items) != 1 {
+		t.Fatalf("expected 1 receipt event item, got %+v", received.Events)
+	}
+	evItem := received.Events[0].Items[0]
+	if evItem.OnHandBefore != initBal.onHand || evItem.OnHandAfter != initBal.onHand {
+		t.Errorf("rejected-only audit fake zero stock: got %d -> %d, want actual %d -> %d",
+			evItem.OnHandBefore, evItem.OnHandAfter, initBal.onHand, initBal.onHand)
+	}
+}
+
+type failingRecorder struct{}
+
+func (f *failingRecorder) Record(ctx context.Context, e outbox.Event) error {
+	return errors.New("simulated outbox storage failure")
+}
+
+func TestReceiveRollbackOnOutboxFailure(t *testing.T) {
+	d, _, u := testFixture(t)
+	ctx := authedContext(u)
+
+	// Service with failing recorder
+	failSvc := NewService(d.Pool).WithEvents(func(q *dbgen.Queries) outbox.Recorder {
+		return &failingRecorder{}
+	})
+
+	initBal := readBalance(t, d, varID1)
+
+	receipt, err := failSvc.Create(ctx, "rec-fail-key", CreateReceiptRequest{
+		SupplierName: "Vendor Rollback",
+		Items: []CreateItemInput{
+			{SKU: testSKU1, ExpectedQuantity: 10},
+		},
+	})
+	if err != nil {
+		t.Fatalf("create failed: %v", err)
+	}
+
+	_, err = failSvc.Receive(ctx, receipt.ID, "receive-fail-key", ReceiveRequest{
+		Items: []ReceiveItemInput{
+			{SKU: testSKU1, AcceptedQuantity: 5, RejectedQuantity: 0},
+		},
+	})
+	if err == nil {
+		t.Fatal("expected receive to fail on outbox recorder error, but got nil")
+	}
+
+	// Verify rollback: on_hand MUST be unchanged
+	balAfter := readBalance(t, d, varID1)
+	if balAfter != initBal {
+		t.Fatalf("balance was not rolled back: before %+v, after %+v", initBal, balAfter)
+	}
+
+	// Receipt status must still be DRAFT
+	recFresh, err := failSvc.Get(ctx, receipt.ID)
+	if err != nil {
+		t.Fatalf("get receipt failed: %v", err)
+	}
+	if recFresh.Status != StatusDraft || recFresh.TotalReceived != 0 {
+		t.Fatalf("receipt state was not rolled back: status = %s, total_received = %d",
+			recFresh.Status, recFresh.TotalReceived)
+	}
+}
+
+func TestReceiveKeyReuseAcrossReceiptsIsAConflict(t *testing.T) {
+	_, s, u := testFixture(t)
+	ctx := authedContext(u)
+
+	r1, err := s.Create(ctx, "rec-r1-key", CreateReceiptRequest{
+		SupplierName: "Vendor 1",
+		Items: []CreateItemInput{
+			{SKU: testSKU1, ExpectedQuantity: 5},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	r2, err := s.Create(ctx, "rec-r2-key", CreateReceiptRequest{
+		SupplierName: "Vendor 2",
+		Items: []CreateItemInput{
+			{SKU: testSKU1, ExpectedQuantity: 5},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	input := ReceiveRequest{
+		Items: []ReceiveItemInput{
+			{SKU: testSKU1, AcceptedQuantity: 2, RejectedQuantity: 0},
+		},
+	}
+
+	// First receive on r1 with shared key succeeds
+	_, err = s.Receive(ctx, r1.ID, "shared-recv-key", input)
+	if err != nil {
+		t.Fatalf("receive on r1 failed: %v", err)
+	}
+
+	// Second receive on r2 with same key and same payload MUST return conflict because receipt_id differs
+	_, err = s.Receive(ctx, r2.ID, "shared-recv-key", input)
+	if !errors.Is(err, ErrIdempotencyConflict) {
+		t.Fatalf("expected ErrIdempotencyConflict when reusing key across receipts, got %v", err)
+	}
+}
+
+func TestReceiveRejectionReasonRequiredBackend(t *testing.T) {
+	_, s, u := testFixture(t)
+	ctx := authedContext(u)
+
+	receipt, err := s.Create(ctx, "rec-reason-req-key", CreateReceiptRequest{
+		SupplierName: "Vendor X",
+		Items: []CreateItemInput{
+			{SKU: testSKU1, ExpectedQuantity: 5},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Direct call without rejection_reason when rejected_quantity > 0
+	_, err = s.Receive(ctx, receipt.ID, "recv-no-reason-key", ReceiveRequest{
+		Items: []ReceiveItemInput{
+			{SKU: testSKU1, AcceptedQuantity: 2, RejectedQuantity: 1, RejectionReason: "   "},
+		},
+	})
+	if !errors.Is(err, ErrValidation) {
+		t.Fatalf("expected ErrValidation when rejection_reason is empty, got %v", err)
 	}
 }

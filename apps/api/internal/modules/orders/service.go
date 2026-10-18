@@ -349,6 +349,7 @@ func (s *Service) Transition(ctx context.Context, orderID, key string, input Tra
 	// fulfilment step moves no stock, so it skips this entirely and never takes a balance
 	// lock it does not need.
 	stock := map[string]int64{}
+	var lockedBalances map[string]inventory.Balance
 	if input.Status == "cancelled" {
 		items, err := q.ListOrderItemVariants(ctx, strings.ToLower(orderID))
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -363,7 +364,8 @@ func (s *Service) Transition(ctx context.Context, orderID, key string, input Tra
 			stock[item.VariantID] = int64(item.Quantity)
 			variantIDs = append(variantIDs, item.VariantID)
 		}
-		if _, err := engine.LockBalances(ctx, variantIDs); err != nil {
+		lockedBalances, err = engine.LockBalances(ctx, variantIDs)
+		if err != nil {
 			return Order{}, err
 		}
 	}
@@ -411,8 +413,10 @@ func (s *Service) Transition(ctx context.Context, orderID, key string, input Tra
 		return Order{}, err
 	}
 
+	var returned []dbgen.ReturnCancelledOrderStockRow
 	if input.Status == "cancelled" {
-		returned, err := q.ReturnCancelledOrderStock(ctx, strings.ToLower(orderID))
+		var err error
+		returned, err = q.ReturnCancelledOrderStock(ctx, strings.ToLower(orderID))
 		if err != nil {
 			return Order{}, err
 		}
@@ -440,6 +444,53 @@ func (s *Service) Transition(ctx context.Context, orderID, key string, input Tra
 	order, err := s.hydrate(ctx, q, moved)
 	if err != nil {
 		return Order{}, err
+	}
+
+	if input.Status == "cancelled" {
+		var recorder outbox.Recorder = outbox.NewSQLRecorder(q)
+		if s.events != nil {
+			recorder = s.events(q)
+		}
+		skuMap := make(map[string]string, len(order.Items))
+		for _, item := range order.Items {
+			skuMap[item.VariantID] = item.SKU
+		}
+		for _, row := range returned {
+			vID := row.VariantID
+			beforeBal, ok := lockedBalances[vID]
+			if !ok {
+				return Order{}, inventory.ErrInconsistent
+			}
+			beforeATS, err := beforeBal.AvailableToSell()
+			if err != nil {
+				return Order{}, err
+			}
+			beforeSnap := outbox.Snapshot{
+				OnHand:          beforeBal.OnHand,
+				Reserved:        beforeBal.Reserved,
+				SafetyBuffer:    beforeBal.SafetyBuffer,
+				AvailableToSell: beforeATS,
+			}
+			afterSnap := outbox.Snapshot{
+				OnHand:          row.OnHand,
+				Reserved:        row.Reserved,
+				SafetyBuffer:    row.SafetyBuffer,
+				AvailableToSell: row.OnHand - row.Reserved - row.SafetyBuffer,
+			}
+			event := outbox.Event{
+				VariantID:     vID,
+				SKU:           skuMap[vID],
+				Operation:     outbox.OpRestored,
+				Source:        outbox.SourceOrders,
+				Before:        beforeSnap,
+				After:         afterSnap,
+				Version:       row.Version,
+				CorrelationID: strings.ToLower(orderID),
+			}
+			if err := recorder.Record(ctx, event); err != nil {
+				return Order{}, err
+			}
+		}
 	}
 	body, err := json.Marshal(order)
 	if err != nil {

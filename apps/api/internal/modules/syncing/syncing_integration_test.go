@@ -363,6 +363,81 @@ func TestAStalePushNeverMovesAListingBackwards(t *testing.T) {
 	}
 }
 
+// The bug this whole change exists to fix. The channel is told what a buyer can actually buy
+// (on_hand minus holds minus buffer), not the gross on_hand. With 10 of 61 units held, the
+// sellable number is 51; the old code pushed 61, and any shop holding stock would have told
+// every channel it had more to sell than it did.
+func TestThePushTellsTheChannelAvailableToSellNotGrossOnHand(t *testing.T) {
+	h := newHarness(t)
+	// A hold sitting on the balance before the movement. The adjustment then raises on_hand to
+	// 61 with the 10 still held, so available-to-sell is 51.
+	mustExec(t, h.db, `UPDATE inventory_balances SET on_hand = 60, reserved = 10, safety_buffer = 0 WHERE variant_id = $1::uuid`, v41)
+	if _, err := h.adjust.Adjust(context.Background(), "sync-ats",
+		inventory.AdjustRequest{SKU: sku41, Delta: 1, Reason: "receive while held"}); err != nil {
+		t.Fatal(err)
+	}
+	h.drain(t, 10)
+
+	var pushedQuantity, pushedOnHand, reportedQuantity int64
+	var basis string
+	if err := h.pool.QueryRow(context.Background(),
+		`SELECT pushed_quantity, pushed_on_hand, reported_quantity, quantity_basis
+		 FROM channel_listings WHERE channel_id = $1::uuid AND variant_id = $2::uuid`,
+		channelA, v41).Scan(&pushedQuantity, &pushedOnHand, &reportedQuantity, &basis); err != nil {
+		t.Fatal(err)
+	}
+	if pushedQuantity != 51 {
+		t.Fatalf("pushed_quantity = %d, want 51 (61 on_hand less 10 held)", pushedQuantity)
+	}
+	if pushedOnHand != 61 {
+		t.Fatalf("pushed_on_hand = %d, want the gross 61 dual-written", pushedOnHand)
+	}
+	if pushedQuantity == pushedOnHand {
+		t.Fatal("the sellable number equals the gross number; a hold is not being subtracted")
+	}
+	if reportedQuantity != 51 {
+		t.Fatalf("reported_quantity = %d, want what the channel echoed: 51", reportedQuantity)
+	}
+	if basis != "ats" {
+		t.Fatalf("quantity_basis = %q, want ats", basis)
+	}
+
+	// The pushed pair is the core's own arithmetic, not a second opinion about it.
+	event := h.latest(t, sku41)
+	if event.After.AvailableToSell != pushedQuantity {
+		t.Fatalf("the event says %d sellable but the channel was told %d", event.After.AvailableToSell, pushedQuantity)
+	}
+}
+
+// A superseded push echoes the quantity the channel already holds, never the balance version.
+// The two are both integers, so returning the version as a quantity typechecked and only a
+// test that reads the reported number can catch it.
+func TestASupersededPushEchoesTheHeldQuantityNotTheVersion(t *testing.T) {
+	h := newHarness(t)
+	var listingID string
+	if err := h.pool.QueryRow(context.Background(),
+		`SELECT id::text FROM channel_listings WHERE channel_id = $1::uuid AND variant_id = $2::uuid`,
+		channelA, v41).Scan(&listingID); err != nil {
+		t.Fatal(err)
+	}
+	mustExec(t, h.db, `UPDATE channel_listings SET quantity_basis = 'ats', pushed_version = 7,
+		pushed_quantity = 3, reported_quantity = 3 WHERE id = $1::uuid`, listingID)
+
+	result, err := h.simulator.Push(context.Background(), PushRequest{
+		ChannelID: channelA, ListingID: listingID, VariantID: v41, SKU: sku41,
+		Quantity: 5, OnHand: 8, Version: 1,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !result.Accepted {
+		t.Fatal("a superseded push was not accepted; it is a no-op, not a failure")
+	}
+	if result.Reported != 3 {
+		t.Fatalf("superseded push reported %d, want the held quantity 3 — reporting the version 7 would make drift compare a version against a quantity", result.Reported)
+	}
+}
+
 func TestLatencyCoversOnlyEventsThatActuallyReachedAChannel(t *testing.T) {
 	h := newHarness(t)
 	if _, err := h.adjust.Adjust(context.Background(), "sync-latency",

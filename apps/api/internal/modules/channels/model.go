@@ -92,18 +92,30 @@ type ChannelList struct {
 // a variant the shop has genuinely sold out of, and the reconciliation that exists to catch
 // exactly that would be the thing that hid it.
 type Mapping struct {
-	ID               string `json:"id"`
-	ChannelID        string `json:"channel_id"`
-	VariantID        string `json:"variant_id"`
-	ExternalSKU      string `json:"external_sku"`
-	ExternalProduct  string `json:"external_product_id,omitempty"`
-	ExternalVariant  string `json:"external_variant_id,omitempty"`
-	CanonicalSKU     string `json:"canonical_sku"`
-	Listed           bool   `json:"listed"`
-	VariantIsActive  bool   `json:"variant_is_active"`
-	PushedVersion    int64  `json:"pushed_version"`
-	PushedOnHand     *int64 `json:"pushed_on_hand"`
-	ReportedOnHand   *int64 `json:"reported_on_hand"`
+	ID              string `json:"id"`
+	ChannelID       string `json:"channel_id"`
+	VariantID       string `json:"variant_id"`
+	ExternalSKU     string `json:"external_sku"`
+	ExternalProduct string `json:"external_product_id,omitempty"`
+	ExternalVariant string `json:"external_variant_id,omitempty"`
+	CanonicalSKU    string `json:"canonical_sku"`
+	Listed          bool   `json:"listed"`
+	VariantIsActive bool   `json:"variant_is_active"`
+	PushedVersion   int64  `json:"pushed_version"`
+	PushedOnHand    *int64 `json:"pushed_on_hand"`
+	ReportedOnHand  *int64 `json:"reported_on_hand"`
+	// PushedQuantity and ReportedQuantity are the SAME reconciliation, measured on the
+	// available-to-sell basis the channel was actually told to hold. They exist alongside the
+	// on_hand pair rather than replacing it: an old row is compared on on_hand and a new one on
+	// ATS, and which pair to read is decided by QuantityBasis, not guessed from the values.
+	PushedQuantity   *int64 `json:"pushed_quantity"`
+	ReportedQuantity *int64 `json:"reported_quantity"`
+	// QuantityBasis is "ats" or "legacy". A legacy row's quantities are gross on_hand numbers
+	// from before this change and must be read as such.
+	QuantityBasis string `json:"quantity_basis"`
+	// LegacyOnHand is the frozen pre-migration gross push, kept so a legacy row's basis stays
+	// explainable after pushed_on_hand starts moving under the dual write.
+	LegacyOnHand     *int64 `json:"legacy_on_hand"`
 	CoreOnHand       *int64 `json:"core_on_hand"`
 	CoreReserved     *int64 `json:"core_reserved"`
 	CoreSafetyBuffer *int64 `json:"core_safety_buffer"`
@@ -139,6 +151,15 @@ const (
 	PushSuperseded = "superseded" // the core has moved since the last successful push
 	PushDrifted    = "drifted"    // the channel says something the core does not
 	PushUnknown    = "unknown"    // the channel has not answered yet
+)
+
+// quantity_basis values, mirroring the CHECK on channel_listings.quantity_basis.
+//
+//	legacy  the quantities on this row are gross on_hand numbers from before the ATS change
+//	ats     the quantities are available-to-sell, the number a channel should actually hold
+const (
+	BasisLegacy = "legacy"
+	BasisATS    = "ats"
 )
 
 type ListParams struct {

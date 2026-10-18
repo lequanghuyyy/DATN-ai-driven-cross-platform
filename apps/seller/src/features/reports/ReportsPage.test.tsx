@@ -91,24 +91,24 @@ const liveSummary = (overrides: Record<string, unknown> = {}) => ({
   metrics: {
     order_count: 12, cancelled_orders: 2, refunded_orders: 1,
     units_gross: 20, units_sold: 16, units_cancelled: 4,
-    gross_minor: 9000000, net_minor: 7200000, currency: 'VND',
+    gross_order_value_minor: 9000000, non_cancelled_order_value_minor: 7200000, currency: 'VND',
   },
   sales_by_day: [
-    { date: '2026-10-04', order_count: 0, units_sold: 0, net_minor: 0 },
-    { date: '2026-10-05', order_count: 0, units_sold: 0, net_minor: 0 },
-    { date: '2026-10-06', order_count: 3, units_sold: 4, net_minor: 1800000 },
-    { date: '2026-10-07', order_count: 0, units_sold: 0, net_minor: 0 },
-    { date: '2026-10-08', order_count: 4, units_sold: 6, net_minor: 2700000 },
-    { date: '2026-10-09', order_count: 2, units_sold: 3, net_minor: 1350000 },
-    { date: '2026-10-10', order_count: 3, units_sold: 3, net_minor: 1350000 },
+    { date: '2026-10-04', order_count: 0, units_sold: 0, non_cancelled_order_value_minor: 0 },
+    { date: '2026-10-05', order_count: 0, units_sold: 0, non_cancelled_order_value_minor: 0 },
+    { date: '2026-10-06', order_count: 3, units_sold: 4, non_cancelled_order_value_minor: 1800000 },
+    { date: '2026-10-07', order_count: 0, units_sold: 0, non_cancelled_order_value_minor: 0 },
+    { date: '2026-10-08', order_count: 4, units_sold: 6, non_cancelled_order_value_minor: 2700000 },
+    { date: '2026-10-09', order_count: 2, units_sold: 3, non_cancelled_order_value_minor: 1350000 },
+    { date: '2026-10-10', order_count: 3, units_sold: 3, non_cancelled_order_value_minor: 1350000 },
   ],
   top_skus: [
-    { sku: 'SHOE-001-BLK-41', name: 'Giày da nam', category: 'footwear', order_count: 8, units_sold: 10, net_minor: 4500000 },
-    { sku: 'SHOE-002-BLK-42', name: 'Giày thể thao', category: 'footwear', order_count: 4, units_sold: 6, net_minor: 2700000 },
+    { sku: 'SHOE-001-BLK-41', name: 'Giày da nam', category: 'footwear', order_count: 8, units_sold: 10, non_cancelled_order_value_minor: 4500000 },
+    { sku: 'SHOE-002-BLK-42', name: 'Giày thể thao', category: 'footwear', order_count: 4, units_sold: 6, non_cancelled_order_value_minor: 2700000 },
   ],
   channels: [
-    { channel_code: 'shop-a', order_count: 6, units_sold: 8, net_minor: 3600000, share_pct: 50 },
-    { channel_code: 'pos', order_count: 6, units_sold: 8, net_minor: 3600000, share_pct: 50 },
+    { channel_code: 'shop-a', order_count: 6, units_sold: 8, non_cancelled_order_value_minor: 3600000, share_pct: 50 },
+    { channel_code: 'pos', order_count: 6, units_sold: 8, non_cancelled_order_value_minor: 3600000, share_pct: 50 },
   ],
   inventory: { variant_count: 30, on_hand: 412, reserved: 18, out_of_stock: 3, low_stock: 2, with_open_holds: 5 },
   sync: { event_count: 48, delivered: 44, pending: 1, failed: 2, dead: 1, dead_before_period: 1 },
@@ -128,10 +128,10 @@ describe('ReportsPage · live API', () => {
     await waitFor(() => expect(screen.getByText('Dữ liệu thật')).toBeInTheDocument());
 
     const kpis = screen.getByLabelText('Chỉ số báo cáo đọc từ Go API');
-    expect(kpis).toHaveTextContent('12');       // orders
-    expect(kpis).toHaveTextContent('16');       // units sold, cancellations already removed
-    expect(kpis).toHaveTextContent('72.000');   // net
-    expect(kpis).toHaveTextContent('90.000');   // gross before cancellation
+    expect(kpis).toHaveTextContent('12');        // orders
+    expect(kpis).toHaveTextContent('16');        // units sold, cancellations already removed
+    expect(kpis).toHaveTextContent('7.200.000'); // non-cancelled order value, in whole đồng
+    expect(kpis).toHaveTextContent('9.000.000'); // gross order value before cancellation
     // Provenance. A number with no stated window is not evidence of anything.
     expect(screen.getByText(/core-database/)).toBeInTheDocument();
     expect(screen.getByText(/2026-10-04 → 2026-10-11/)).toBeInTheDocument();
@@ -155,7 +155,7 @@ describe('ReportsPage · live API', () => {
     await waitFor(() => expect(screen.getByText('Dữ liệu thật')).toBeInTheDocument());
 
     fireEvent.click(screen.getByRole('tab', { name: 'Channels' }));
-    const table = screen.getByLabelText('Doanh thu theo kênh đọc từ Go API');
+    const table = screen.getByLabelText('Giá trị đơn theo kênh đọc từ Go API');
     // The till is listed beside the marketplace rather than folded into it.
     expect(table).toHaveTextContent('pos');
     // Summed from the rendered cells rather than asserted as a literal: the property that

@@ -41,6 +41,7 @@ const (
 	OpRestored  = "restored"
 	OpListed    = "listed"
 	OpDelisted  = "delisted"
+	OpReceived  = "received"
 )
 
 // Source names. "pos" and "orders" are separate because they answer different questions: a
@@ -54,6 +55,7 @@ const (
 	SourceChannel     = "channel"
 	SourceSweeper     = "sweeper"
 	SourceAdmin       = "admin"
+	SourceReceiving   = "receiving"
 )
 
 // Snapshot is the four canonical stock numbers at one instant.

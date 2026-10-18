@@ -27,6 +27,10 @@ export type ChannelMapping = {
   pushed_version: number;
   pushed_on_hand?: number | null;
   reported_on_hand?: number | null;
+  pushed_quantity?: number | null;
+  reported_quantity?: number | null;
+  quantity_basis: 'legacy' | 'ats';
+  legacy_on_hand?: number | null;
   core_on_hand?: number | null;
   core_reserved?: number | null;
   core_safety_buffer?: number | null;

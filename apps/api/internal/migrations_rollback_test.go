@@ -509,3 +509,48 @@ func TestAdjustmentRoutesKeepWorkingAfterEveryMigrationUpgrade(t *testing.T) {
 		t.Fatal("the seeded SKU is missing")
 	}
 }
+
+// The VND guard is a schema fact, not a convention the order service happens to follow. It is
+// added to orders and shops — the tables whose currency can reach a report SUM — so a foreign
+// row cannot get into an aggregate even through a code path that skipped the service check.
+func TestVndCurrencyConstraintRefusesForeignOrdersAndShops(t *testing.T) {
+	d := testdb.New(t)
+	if err := seed.Apply(context.Background(), d.Pool, "test"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.Pool.Exec(context.Background(),
+		`INSERT INTO orders (reference,channel_code,currency) VALUES ('CUR-USD','pos','USD')`); err == nil {
+		t.Fatal("the schema accepted a USD order; the report could then add two currencies into one figure")
+	}
+	if _, err := d.Pool.Exec(context.Background(),
+		`INSERT INTO shops (name,currency) VALUES ('Foreign Shop','USD')`); err == nil {
+		t.Fatal("the schema accepted a USD shop")
+	}
+	// A VND row is still accepted, so the guard refuses the wrong thing rather than the table.
+	mustExec(t, d, `INSERT INTO orders (reference,channel_code,currency) VALUES ('CUR-VND','pos','VND')`)
+
+	// products is deliberately NOT constrained: a foreign-currency product is a modelled state
+	// the cart refuses to mix, and pinning products to VND would delete that rule by making it
+	// unreachable rather than keeping it enforced.
+	if _, err := d.Pool.Exec(context.Background(),
+		`INSERT INTO products (id,name,category,currency) VALUES
+		 ('10000000-0000-4000-8000-00000000abcd','Imported Bag','ACCESSORIES','USD')`); err != nil {
+		t.Fatalf("the schema refused a USD product: %v — products must stay open so the mixed-cart rule remains testable", err)
+	}
+}
+
+// The guard must come off cleanly on a rollback: Down drops the constraints and converts no
+// row, so a database rolled back to 00022 can hold any ISO code again.
+func TestVndCurrencyConstraintIsDroppedOnDowngrade(t *testing.T) {
+	d := testdb.New(t)
+	if err := seed.Apply(context.Background(), d.Pool, "test"); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.MigrateTo(d.MigrationDir, 22); err != nil {
+		t.Fatalf("downgrade to 00022 failed: %v", err)
+	}
+	if _, err := d.Pool.Exec(context.Background(),
+		`INSERT INTO orders (reference,channel_code,currency) VALUES ('CUR-USD','pos','USD')`); err != nil {
+		t.Fatalf("after the downgrade a USD order is still refused: the Down did not drop the check: %v", err)
+	}
+}

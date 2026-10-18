@@ -28,9 +28,18 @@ type PushRequest struct {
 	// derived from the canonical SKU at send time: the mapping is a recorded fact, and
 	// re-deriving it here would make a renamed SKU look like a brand-new listing.
 	ExternalSKU string
-	OnHand      int64
-	Version     int64
-	EventID     string
+	// Quantity is the AVAILABLE-TO-SELL figure the channel is being told to hold: on_hand
+	// minus holds minus safety buffer. It is the number a buyer can actually buy, and it is
+	// the one a channel needs. Pushing on_hand instead told every channel the shop had more
+	// sellable stock than it did whenever a hold or a buffer existed — a number that is only
+	// correct while both are zero, which is why it survived a demo and would oversell a shop.
+	Quantity int64
+	// OnHand is the same push's gross on_hand, carried only so channel_listings can be
+	// dual-written with the number its legacy column always held. Nothing derives Quantity
+	// from it, and nothing compares the channel's answer against it.
+	OnHand  int64
+	Version int64
+	EventID string
 }
 
 // PushResult is what the channel said.
@@ -240,11 +249,13 @@ func (d *Dispatcher) deliver(ctx context.Context, event dbgen.ClaimSyncEventsRow
 		if err != nil {
 			return d.retry(ctx, event, job.ID, fmt.Errorf("cannot identify channel: %w", err))
 		}
-		result, err := d.deliverer.Push(ctx, PushRequest{
+		req := PushRequest{
 			ChannelID: listing.ChannelID, ListingID: listing.ID, VariantID: event.VariantID,
-			SKU: event.SKU, ExternalSKU: listing.ExternalSKU, OnHand: after.OnHand,
+			SKU: event.SKU, ExternalSKU: listing.ExternalSKU,
+			Quantity: after.AvailableToSell, OnHand: after.OnHand,
 			Version: event.Version, EventID: eventID,
-		})
+		}
+		result, err := d.deliverer.Push(ctx, req)
 		if err != nil {
 			// The channel code is prefixed so the operator reading a Sync Center row knows
 			// WHICH channel refused without cross-referencing the event.
@@ -253,7 +264,7 @@ func (d *Dispatcher) deliver(ctx context.Context, event dbgen.ClaimSyncEventsRow
 		if !result.Accepted {
 			return d.dead(ctx, event, job.ID, result.Message)
 		}
-		if err := d.recordPush(ctx, listing.ID, event, result); err != nil {
+		if err := d.recordPush(ctx, listing.ID, event, req, result); err != nil {
 			return err
 		}
 		if err := d.finishJob(ctx, job.ID, "succeeded", result.Message, event); err != nil {
@@ -380,20 +391,44 @@ func (d *Dispatcher) WithHub(hub *Hub) *Dispatcher {
 
 // recordPush advances pushed_version and stores what the channel reported.
 //
+// Three numbers, three sources, three columns, and they must not be collapsed:
+//
+//   - pushed_quantity is the AVAILABLE-TO-SELL figure THIS code sent (req.Quantity). It is
+//     the core's own value.
+//   - pushed_on_hand is the same push's gross on_hand, dual-written so a reader that only
+//     knows the old column still sees the number it always did.
+//   - reported_quantity is the channel's own answer (result.Reported), recorded on the channel
+//     answered in.
+//
+// The bug this replaces wrote result.Reported into BOTH pushed_on_hand and reported_on_hand, so
+// the "what we sent" and "what it holds" columns could never disagree and the drift detector
+// was comparing a number against itself.
+//
 // The version guard is in SQL, and its refusal is a success here. A delivery that was queued
 // before a newer one and landed after it must not move the channel backwards, and "this push
-// was already superseded" is the correct outcome rather than a failure to retry.
-func (d *Dispatcher) recordPush(ctx context.Context, listingID string, event dbgen.ClaimSyncEventsRow, result PushResult) error {
-	tag, err := d.pool.Exec(ctx, `UPDATE channel_listings
-		SET pushed_version = $2::bigint, pushed_on_hand = $3::bigint, pushed_at = clock_timestamp(),
-		    updated_at = clock_timestamp()
-		WHERE id = $1::uuid AND pushed_version < $2::bigint`, listingID, event.Version, result.Reported)
-	if err != nil || tag.RowsAffected() == 0 {
+// was already superseded" is the correct outcome rather than a failure to retry. The report is
+// skipped with it: the channel's answer is about the older version, and writing it would
+// clobber the newer answer that is already stored.
+func (d *Dispatcher) recordPush(ctx context.Context, listingID string, event dbgen.ClaimSyncEventsRow, req PushRequest, result PushResult) error {
+	_, err := d.queries.RecordListingPush(ctx, dbgen.RecordListingPushParams{
+		ListingID:      listingID,
+		PushedVersion:  event.Version,
+		PushedQuantity: req.Quantity,
+		PushedOnHand:   req.OnHand,
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
 		return err
 	}
-	_, err = d.pool.Exec(ctx, `UPDATE channel_listings
-		SET reported_on_hand = $2::bigint, reported_at = clock_timestamp(), updated_at = clock_timestamp()
-		WHERE id = $1::uuid`, listingID, result.Reported)
+	_, err = d.queries.RecordListingReport(ctx, dbgen.RecordListingReportParams{
+		ListingID:        listingID,
+		ReportedQuantity: result.Reported,
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
 	return err
 }
 

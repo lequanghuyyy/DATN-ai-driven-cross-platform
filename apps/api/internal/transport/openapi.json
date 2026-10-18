@@ -2625,7 +2625,7 @@
     "/api/v1/reports/summary": {
       "get": {
         "summary": "Analytics summary for one period",
-        "description": "Every figure is an aggregate of rows the core wrote. Units sold excludes cancelled orders because a cancelled order released its holds and moved no goods; gross and net are both returned so the cancellation between them stays visible. sales_by_day contains one bucket per day in the window including days with no sales. Category comes from products.category and no figure in this response is derived from a SKU string.",
+        "description": "Every figure is an aggregate of rows the core wrote. Units sold excludes cancelled orders because a cancelled order released its holds and moved no goods; gross_order_value and non_cancelled_order_value are both returned so the cancellation between them stays visible. Neither money figure is cash received — there is no payment ledger — so the fields say order value, not revenue. sales_by_day contains one bucket per day in the window including days with no sales. The channel and category filters narrow the headline metrics, sales_by_day, top_skus and channel shares alike (category also narrows inventory); sync and drift are global and ignore both, and the screen labels them as unfiltered. Category comes from products.category and no figure in this response is derived from a SKU string.",
         "operationId": "getReportSummary",
         "tags": [
           "reports"
@@ -2653,7 +2653,7 @@
             "schema": {
               "type": "string"
             },
-            "description": "Exact channel_code to narrow SKU rows and channel shares to. Omit for all."
+            "description": "Exact channel_code to narrow the headline metrics, sales_by_day, top_skus and channel shares to. Omit for all. Sync and drift are global and unaffected."
           },
           {
             "name": "category",
@@ -2662,7 +2662,7 @@
             "schema": {
               "type": "string"
             },
-            "description": "Exact products.category to narrow SKU rows and inventory health to. Omit for all."
+            "description": "Exact products.category to narrow the headline metrics, sales_by_day, top_skus, channel shares and inventory health to. An order matches when any of its lines is in the category; it is still counted once. Omit for all. Sync and drift are global and unaffected."
           }
         ],
         "responses": {
@@ -3018,6 +3018,432 @@
           }
         }
       }
+    },
+    "/api/v1/receipts": {
+      "post": {
+        "operationId": "createReceipt",
+        "summary": "Create a draft goods receipt",
+        "description": "Initializes a supplier receipt at DRAFT status with expected quantities. Stock on hand is not affected until goods are actually received.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/CSRFToken"
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9._:-]{1,128}$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateReceiptRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Draft receipt created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Receipt"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "VALIDATION_ERROR",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "NOT_FOUND",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "DUPLICATE_NUMBER or IDEMPOTENCY_CONFLICT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "RECEIVING_UNAVAILABLE or INCONSISTENT_STATE",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "operationId": "listReceipts",
+        "summary": "Page through goods receipts, newest first",
+        "description": "Summary list of supplier receipts. next_cursor is omitted on the last page.",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "description": "Opaque next_cursor from a previous page. Never construct one.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ReceiptStatus"
+            }
+          },
+          {
+            "name": "query",
+            "in": "query",
+            "required": false,
+            "description": "Filter by supplier, reference or receipt number",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One page of receipt summaries",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReceiptsPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "VALIDATION_ERROR",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "503": {
+            "description": "RECEIVING_UNAVAILABLE",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/receipts/{receiptId}": {
+      "get": {
+        "operationId": "getReceipt",
+        "summary": "Read one goods receipt with its items and event batches",
+        "parameters": [
+          {
+            "name": "receiptId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Full receipt with items and event history",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Receipt"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "NOT_FOUND",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "RECEIVING_UNAVAILABLE or INCONSISTENT_STATE",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/receipts/{receiptId}/receive": {
+      "post": {
+        "operationId": "receiveReceipt",
+        "summary": "Receive items against a goods receipt and increment physical stock on hand",
+        "parameters": [
+          {
+            "name": "receiptId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/CSRFToken"
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9._:-]{1,128}$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReceiveRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Batch received; on_hand updated for accepted quantities",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Receipt"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "VALIDATION_ERROR",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "NOT_FOUND",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "STATE_CONFLICT, EXCESS_QUANTITY or IDEMPOTENCY_CONFLICT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "RECEIVING_UNAVAILABLE or INCONSISTENT_STATE",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/receipts/{receiptId}/cancel": {
+      "post": {
+        "operationId": "cancelReceipt",
+        "summary": "Cancel a draft goods receipt",
+        "parameters": [
+          {
+            "name": "receiptId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/CSRFToken"
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9._:-]{1,128}$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CancelReceiptRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Receipt cancelled",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Receipt"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "VALIDATION_ERROR",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "NOT_FOUND",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "STATE_CONFLICT or IDEMPOTENCY_CONFLICT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "RECEIVING_UNAVAILABLE or INCONSISTENT_STATE",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -3271,7 +3697,11 @@
           },
           "sync_delivery_available": {
             "type": "boolean",
-            "description": "Whether a push adapter would deliver to at least one channel. Stays false while no adapter holds a credential for a real marketplace."
+            "description": "Whether a push adapter would deliver to a real selling channel. Stays false while no adapter holds a credential for a real marketplace: wiring the stream is not delivery, and the simulator below is not a marketplace."
+          },
+          "simulator_delivery_available": {
+            "type": "boolean",
+            "description": "Whether the simulated channel adapter is attached, so events are delivered into this deployment's own database rather than to any marketplace. Kept separate from sync_delivery_available so a simulation is never reported as an integration."
           },
           "simulator_available": {
             "type": "boolean",
@@ -4335,6 +4765,32 @@
             "nullable": true,
             "description": "What the channel last reported back. Distinct from pushed_on_hand: a channel that has not answered yet and a channel that answered differently are different states, and only the second is drift."
           },
+          "pushed_quantity": {
+            "type": "integer",
+            "format": "int64",
+            "nullable": true,
+            "description": "The available-to-sell figure last pushed to the channel (on_hand - reserved - safety_buffer). This is the number a channel should hold, and the value the comparison uses when quantity_basis is 'ats'. Null on a row that was never pushed on the ATS basis."
+          },
+          "reported_quantity": {
+            "type": "integer",
+            "format": "int64",
+            "nullable": true,
+            "description": "The available-to-sell figure the channel last reported. Distinct from pushed_quantity on purpose: a channel can acknowledge a write and still hold a different sellable number, and that gap is the drift this surface exists to show."
+          },
+          "quantity_basis": {
+            "type": "string",
+            "enum": [
+              "legacy",
+              "ats"
+            ],
+            "description": "Which pair the comparison reads. 'ats' compares available-to-sell; 'legacy' marks a pre-migration row whose quantities are gross on_hand and must be compared as such — otherwise every historical row would read as drift the moment this shipped."
+          },
+          "legacy_on_hand": {
+            "type": "integer",
+            "format": "int64",
+            "nullable": true,
+            "description": "Frozen pre-migration gross push, kept so a legacy row's basis stays explainable after pushed_on_hand begins moving under the dual write. A copy, never read as the current value."
+          },
           "core_on_hand": {
             "type": "integer",
             "format": "int64",
@@ -4741,7 +5197,7 @@
       },
       "ReportMetrics": {
         "type": "object",
-        "description": "Headline figures. gross_minor includes cancelled orders, net_minor does not.",
+        "description": "Headline figures. gross_order_value_minor includes cancelled orders, non_cancelled_order_value_minor does not. Neither is cash received: this system has no payment ledger, so the fields say order value, not revenue.",
         "required": [
           "order_count",
           "cancelled_orders",
@@ -4749,8 +5205,8 @@
           "units_gross",
           "units_sold",
           "units_cancelled",
-          "gross_minor",
-          "net_minor",
+          "gross_order_value_minor",
+          "non_cancelled_order_value_minor",
           "currency"
         ],
         "properties": {
@@ -4778,15 +5234,15 @@
             "type": "integer",
             "format": "int64"
           },
-          "gross_minor": {
+          "gross_order_value_minor": {
             "type": "integer",
             "format": "int64",
-            "description": "Gross merchandise value in the period, as integer minor units of the shop currency."
+            "description": "Total order value written in the period, cancelled orders included, as integer minor units of the shop currency."
           },
-          "net_minor": {
+          "non_cancelled_order_value_minor": {
             "type": "integer",
             "format": "int64",
-            "description": "Net value after cancellations in the period, as integer minor units of the shop currency."
+            "description": "Order value excluding cancelled orders, as integer minor units of the shop currency. This is order value, not money received: a 'pending' payment is still counted."
           },
           "currency": {
             "type": "string",
@@ -4801,7 +5257,7 @@
           "date",
           "order_count",
           "units_sold",
-          "net_minor"
+          "non_cancelled_order_value_minor"
         ],
         "properties": {
           "date": {
@@ -4816,10 +5272,10 @@
             "type": "integer",
             "format": "int64"
           },
-          "net_minor": {
+          "non_cancelled_order_value_minor": {
             "type": "integer",
             "format": "int64",
-            "description": "Net value for that day, as integer minor units of the shop currency. Every day appears, including days with no orders, so a gap cannot be mistaken for a zero."
+            "description": "Non-cancelled order value for that day, as integer minor units of the shop currency. Every day appears, including days with no orders, so a gap cannot be mistaken for a zero."
           }
         }
       },
@@ -4831,7 +5287,7 @@
           "category",
           "order_count",
           "units_sold",
-          "net_minor"
+          "non_cancelled_order_value_minor"
         ],
         "properties": {
           "sku": {
@@ -4852,10 +5308,10 @@
             "type": "integer",
             "format": "int64"
           },
-          "net_minor": {
+          "non_cancelled_order_value_minor": {
             "type": "integer",
             "format": "int64",
-            "description": "Net value attributable to that SKU, as integer minor units of the shop currency."
+            "description": "Non-cancelled order value attributable to that SKU, as integer minor units of the shop currency. Zero when the SKU's only orders were cancelled, never null."
           }
         }
       },
@@ -4865,7 +5321,7 @@
           "channel_code",
           "order_count",
           "units_sold",
-          "net_minor",
+          "non_cancelled_order_value_minor",
           "share_pct"
         ],
         "properties": {
@@ -4881,15 +5337,15 @@
             "type": "integer",
             "format": "int64"
           },
-          "net_minor": {
+          "non_cancelled_order_value_minor": {
             "type": "integer",
             "format": "int64",
-            "description": "Net value carried by that channel, as integer minor units of the shop currency."
+            "description": "Non-cancelled order value carried by that channel, as integer minor units of the shop currency."
           },
           "share_pct": {
             "type": "integer",
             "format": "int64",
-            "description": "Percent of the rows returned; sums to 100."
+            "description": "Percent of the rows returned, allocated by largest remainder so the returned set sums to exactly 100."
           }
         }
       },
@@ -4974,7 +5430,9 @@
           "drifted",
           "awaiting_report",
           "unlisted",
-          "behind_core"
+          "behind_core",
+          "ats_basis",
+          "legacy_basis"
         ],
         "properties": {
           "listing_count": {
@@ -4996,6 +5454,16 @@
           "behind_core": {
             "type": "integer",
             "format": "int64"
+          },
+          "ats_basis": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Listed mappings compared on the available-to-sell basis. This is the count that should grow as listings are re-pushed."
+          },
+          "legacy_basis": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Listed mappings still compared on the gross on_hand basis. Visible rather than merged so the migration's progress is measurable, and so a reader knows how much of the reconciliation is still on the old meaning."
           }
         }
       },
@@ -5092,7 +5560,7 @@
           "average_order_value_minor": {
             "type": "integer",
             "format": "int64",
-            "description": "net_minor divided by the non-cancelled orders, in integer minor units of the shop currency. 0 when the period has no non-cancelled order rather than null, so a card can render a number."
+            "description": "non_cancelled_order_value_minor divided by the non-cancelled orders, in integer minor units of the shop currency. 0 when the period has no non-cancelled order rather than null, so a card can render a number."
           }
         }
       },
@@ -5394,6 +5862,482 @@
           "imported_at": {
             "type": "string",
             "format": "date-time"
+          }
+        }
+      },
+      "ReceiptStatus": {
+        "type": "string",
+        "enum": [
+          "DRAFT",
+          "PARTIALLY_RECEIVED",
+          "RECEIVED",
+          "CANCELLED"
+        ]
+      },
+      "ReceiptItem": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "receipt_id",
+          "variant_id",
+          "sku",
+          "product_name",
+          "expected_quantity",
+          "received_quantity",
+          "accepted_quantity",
+          "rejected_quantity",
+          "remaining_quantity",
+          "created_at"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "receipt_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "variant_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sku": {
+            "type": "string",
+            "pattern": "^[A-Z0-9][A-Z0-9._-]{0,63}$"
+          },
+          "product_name": {
+            "type": "string"
+          },
+          "expected_quantity": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "received_quantity": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "accepted_quantity": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "rejected_quantity": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "remaining_quantity": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "ReceiptEventItem": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "receipt_item_id",
+          "variant_id",
+          "sku",
+          "accepted_quantity",
+          "rejected_quantity",
+          "rejection_reason",
+          "on_hand_before",
+          "on_hand_after"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "receipt_item_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "variant_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sku": {
+            "type": "string",
+            "pattern": "^[A-Z0-9][A-Z0-9._-]{0,63}$"
+          },
+          "accepted_quantity": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "rejected_quantity": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "rejection_reason": {
+            "type": "string"
+          },
+          "on_hand_before": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "on_hand_after": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "ReceiptEvent": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "receipt_id",
+          "batch_number",
+          "actor_email",
+          "note",
+          "created_at",
+          "items"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "receipt_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "batch_number": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "actor_user_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "actor_email": {
+            "type": "string"
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReceiptEventItem"
+            }
+          }
+        }
+      },
+      "ReceiptSummary": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "receipt_number",
+          "supplier_name",
+          "reference_number",
+          "status",
+          "note",
+          "created_by_email",
+          "created_at",
+          "updated_at",
+          "item_count",
+          "total_expected",
+          "total_received"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "receipt_number": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9._:-]{1,64}$"
+          },
+          "supplier_name": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "reference_number": {
+            "type": "string",
+            "maxLength": 100
+          },
+          "status": {
+            "$ref": "#/components/schemas/ReceiptStatus"
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "created_by_user_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "created_by_email": {
+            "type": "string"
+          },
+          "cancelled_reason": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "received_at": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "item_count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "total_expected": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "total_received": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "Receipt": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "receipt_number",
+          "supplier_name",
+          "reference_number",
+          "status",
+          "note",
+          "created_by_email",
+          "created_at",
+          "updated_at",
+          "item_count",
+          "total_expected",
+          "total_received",
+          "items",
+          "events"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "receipt_number": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9._:-]{1,64}$"
+          },
+          "supplier_name": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "reference_number": {
+            "type": "string",
+            "maxLength": 100
+          },
+          "status": {
+            "$ref": "#/components/schemas/ReceiptStatus"
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "created_by_user_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "created_by_email": {
+            "type": "string"
+          },
+          "cancelled_reason": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "received_at": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "item_count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "total_expected": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "total_received": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReceiptItem"
+            }
+          },
+          "events": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReceiptEvent"
+            }
+          }
+        }
+      },
+      "ReceiptsPage": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReceiptSummary"
+            }
+          },
+          "next_cursor": {
+            "type": "string"
+          }
+        }
+      },
+      "CreateItemInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "sku",
+          "expected_quantity"
+        ],
+        "properties": {
+          "sku": {
+            "type": "string",
+            "pattern": "^[A-Z0-9][A-Z0-9._-]{0,63}$"
+          },
+          "expected_quantity": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000000
+          }
+        }
+      },
+      "CreateReceiptRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "supplier_name",
+          "items"
+        ],
+        "properties": {
+          "receipt_number": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9._:-]{1,64}$"
+          },
+          "supplier_name": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "reference_number": {
+            "type": "string",
+            "maxLength": 100
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "items": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 100,
+            "items": {
+              "$ref": "#/components/schemas/CreateItemInput"
+            }
+          }
+        }
+      },
+      "ReceiveItemInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "sku",
+          "accepted_quantity",
+          "rejected_quantity"
+        ],
+        "properties": {
+          "sku": {
+            "type": "string",
+            "pattern": "^[A-Z0-9][A-Z0-9._-]{0,63}$"
+          },
+          "accepted_quantity": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000
+          },
+          "rejected_quantity": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000
+          },
+          "rejection_reason": {
+            "type": "string",
+            "maxLength": 500
+          }
+        }
+      },
+      "ReceiveRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "note": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "items": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "$ref": "#/components/schemas/ReceiveItemInput"
+            }
+          }
+        }
+      },
+      "CancelReceiptRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "reason"
+        ],
+        "properties": {
+          "reason": {
+            "type": "string",
+            "maxLength": 500
           }
         }
       }

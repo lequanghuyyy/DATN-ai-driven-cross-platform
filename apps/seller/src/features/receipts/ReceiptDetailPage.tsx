@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { href, navigate } from '../../app/routes';
 import { StatusBadge } from '../../components/common/StatusBadge';
 import { ErrorState, LoadingState } from '../../components/common/ScreenState';
@@ -53,6 +53,17 @@ export function ReceiptDetailPage({ id }: { id: string }) {
   const [submittingCancel, setSubmittingCancel] = useState(false);
   const [cancelError, setCancelError] = useState<string | null>(null);
 
+  // Stable idempotency keys per intent: retry sends the same key; modifying form resets key.
+  const receiveKeyRef = useRef<string>(crypto.randomUUID());
+  const resetReceiveKey = () => {
+    receiveKeyRef.current = crypto.randomUUID();
+  };
+
+  const cancelKeyRef = useRef<string>(crypto.randomUUID());
+  const resetCancelKey = () => {
+    cancelKeyRef.current = crypto.randomUUID();
+  };
+
   const loadData = async () => {
     try {
       setLoading(true);
@@ -60,19 +71,20 @@ export function ReceiptDetailPage({ id }: { id: string }) {
       const res = await getReceipt(id);
       setReceipt(res);
 
-      // Initialize receive inputs for remaining items
+      // Initialize receive inputs for remaining items with 0 as default (do not auto-accept all)
       const initial: Record<string, ReceiveFormLine> = {};
       for (const item of res.items) {
         if (item.remaining_quantity > 0) {
           initial[item.sku] = {
             sku: item.sku,
-            acceptedQty: item.remaining_quantity,
+            acceptedQty: 0,
             rejectedQty: 0,
             rejectionReason: '',
           };
         }
       }
       setReceiveLines(initial);
+      resetReceiveKey();
     } catch (err) {
       setError(err);
     } finally {
@@ -85,6 +97,7 @@ export function ReceiptDetailPage({ id }: { id: string }) {
   }, [id]);
 
   const handleReceiveLineChange = (sku: string, field: keyof ReceiveFormLine, value: unknown) => {
+    resetReceiveKey();
     setReceiveLines((prev) => {
       const current = prev[sku] ?? { sku, acceptedQty: 0, rejectedQty: 0, rejectionReason: '' };
       return {
@@ -129,7 +142,8 @@ export function ReceiptDetailPage({ id }: { id: string }) {
     }
 
     setSubmittingReceive(true);
-    const key = crypto.randomUUID();
+    // Reuse stable key for this intent so a network retry replays safely without double-increment
+    const key = receiveKeyRef.current;
 
     try {
       const updated = await receiveReceipt(
@@ -154,7 +168,7 @@ export function ReceiptDetailPage({ id }: { id: string }) {
         if (item.remaining_quantity > 0) {
           refreshed[item.sku] = {
             sku: item.sku,
-            acceptedQty: item.remaining_quantity,
+            acceptedQty: 0,
             rejectedQty: 0,
             rejectionReason: '',
           };
@@ -162,6 +176,7 @@ export function ReceiptDetailPage({ id }: { id: string }) {
       }
       setReceiveLines(refreshed);
       setBatchNote('');
+      resetReceiveKey();
     } catch (err) {
       setReceiveError(err instanceof Error ? err.message : 'Lỗi khi nhận hàng.');
     } finally {
@@ -177,12 +192,13 @@ export function ReceiptDetailPage({ id }: { id: string }) {
 
     setSubmittingCancel(true);
     setCancelError(null);
-    const key = crypto.randomUUID();
+    const key = cancelKeyRef.current;
 
     try {
       const updated = await cancelReceipt(id, { reason: cancelReason.trim() }, key);
       setReceipt(updated);
       setCancelModalOpen(false);
+      resetCancelKey();
     } catch (err) {
       setCancelError(err instanceof Error ? err.message : 'Lỗi khi hủy phiếu.');
     } finally {
@@ -427,7 +443,10 @@ export function ReceiptDetailPage({ id }: { id: string }) {
                 label="Ghi chú đợt nhận này (Tùy chọn)"
                 placeholder="VD: Đợt giao buổi sáng, biển số xe 29A-12345…"
                 value={batchNote}
-                onChange={(e) => setBatchNote(e.target.value)}
+                onChange={(e) => {
+                  resetReceiveKey();
+                  setBatchNote(e.target.value);
+                }}
               />
               <div className="rounded-control bg-surface-container-low p-3.5 font-body text-body-sm flex flex-col justify-center">
                 <span className="font-semibold text-on-surface">Tóm tắt xác nhận đợt này:</span>
@@ -542,7 +561,10 @@ export function ReceiptDetailPage({ id }: { id: string }) {
             required
             placeholder="VD: Nhà cung cấp báo hết hàng hoặc giao sai ngày…"
             value={cancelReason}
-            onChange={(e) => setCancelReason(e.target.value)}
+            onChange={(e) => {
+              resetCancelKey();
+              setCancelReason(e.target.value);
+            }}
           />
           {cancelError ? <p className="font-body text-caption text-error">{cancelError}</p> : null}
         </div>

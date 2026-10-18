@@ -56,60 +56,68 @@ func (p Period) Days() int {
 	return int(p.To.Sub(p.From).Hours() / 24)
 }
 
-// Filter narrows the SKU and channel rows. Both are optional; an empty string means "no
-// filter", which is distinct from a filter that matches nothing.
+// Filter narrows every figure that has that dimension. Channel applies to the headline, the
+// daily series, the SKU rows and the channel shares; category applies to those plus inventory.
+// Both are optional; an empty string means "no filter", which is distinct from a filter that
+// matches nothing. Sync and drift are global and deliberately ignore both — the screen labels
+// them as unfiltered rather than letting a filtered KPI appear to disagree with them.
 type Filter struct {
 	Channel  string
 	Category string
 }
 
-// Metrics are the headline figures. Gross and net are both published rather than only the net:
-// a reader comparing this to a bank statement needs to see the cancellation that stands
-// between them, or the difference becomes an unexplained variance.
+// Metrics are the headline figures. Gross and non-cancelled order value are both published
+// rather than only the second: a reader comparing this to a bank statement needs to see the
+// cancellation that stands between them, or the difference becomes an unexplained variance.
+//
+// The names say ORDER VALUE, not revenue. There is no payment ledger behind this API, so a
+// field called "revenue" would be a claim the data cannot support — and `non_cancelled` is
+// exactly the predicate applied, so the label can be checked against the query.
 type Metrics struct {
-	OrderCount      int64  `json:"order_count"`
-	CancelledOrders int64  `json:"cancelled_orders"`
-	RefundedOrders  int64  `json:"refunded_orders"`
-	UnitsGross      int64  `json:"units_gross"`
-	UnitsSold       int64  `json:"units_sold"`
-	UnitsCancelled  int64  `json:"units_cancelled"`
-	GrossMinor      int64  `json:"gross_minor"`
-	NetMinor        int64  `json:"net_minor"`
-	Currency        string `json:"currency"`
+	OrderCount                  int64  `json:"order_count"`
+	CancelledOrders             int64  `json:"cancelled_orders"`
+	RefundedOrders              int64  `json:"refunded_orders"`
+	UnitsGross                  int64  `json:"units_gross"`
+	UnitsSold                   int64  `json:"units_sold"`
+	UnitsCancelled              int64  `json:"units_cancelled"`
+	GrossOrderValueMinor        int64  `json:"gross_order_value_minor"`
+	NonCancelledOrderValueMinor int64  `json:"non_cancelled_order_value_minor"`
+	Currency                    string `json:"currency"`
 }
 
-// AverageOrderValue is net over non-cancelled orders, in minor units, rounded down. It is
-// derived on read rather than stored so it cannot drift from the totals beside it. Zero orders
-// means zero, never a division guarded into a number that looks like a real sale.
+// AverageOrderValue is non-cancelled order value over non-cancelled orders, in minor units,
+// rounded down. It is derived on read rather than stored so it cannot drift from the totals
+// beside it. Zero orders means zero, never a division guarded into a number that looks like a
+// real sale.
 func (m Metrics) AverageOrderValue() int64 {
 	if m.OrderCount-m.CancelledOrders <= 0 {
 		return 0
 	}
-	return m.NetMinor / (m.OrderCount - m.CancelledOrders)
+	return m.NonCancelledOrderValueMinor / (m.OrderCount - m.CancelledOrders)
 }
 
 type DayBucket struct {
-	Date       string `json:"date"`
-	OrderCount int64  `json:"order_count"`
-	UnitsSold  int64  `json:"units_sold"`
-	NetMinor   int64  `json:"net_minor"`
+	Date                        string `json:"date"`
+	OrderCount                  int64  `json:"order_count"`
+	UnitsSold                   int64  `json:"units_sold"`
+	NonCancelledOrderValueMinor int64  `json:"non_cancelled_order_value_minor"`
 }
 
 type SkuRow struct {
-	SKU        string `json:"sku"`
-	Name       string `json:"name"`
-	Category   string `json:"category"`
-	OrderCount int64  `json:"order_count"`
-	UnitsSold  int64  `json:"units_sold"`
-	NetMinor   int64  `json:"net_minor"`
+	SKU                         string `json:"sku"`
+	Name                        string `json:"name"`
+	Category                    string `json:"category"`
+	OrderCount                  int64  `json:"order_count"`
+	UnitsSold                   int64  `json:"units_sold"`
+	NonCancelledOrderValueMinor int64  `json:"non_cancelled_order_value_minor"`
 }
 
 type ChannelShare struct {
-	ChannelCode string `json:"channel_code"`
-	OrderCount  int64  `json:"order_count"`
-	UnitsSold   int64  `json:"units_sold"`
-	NetMinor    int64  `json:"net_minor"`
-	SharePct    int64  `json:"share_pct"`
+	ChannelCode                 string `json:"channel_code"`
+	OrderCount                  int64  `json:"order_count"`
+	UnitsSold                   int64  `json:"units_sold"`
+	NonCancelledOrderValueMinor int64  `json:"non_cancelled_order_value_minor"`
+	SharePct                    int64  `json:"share_pct"`
 }
 
 type InventoryHealth struct {
@@ -136,6 +144,12 @@ type ListingDrift struct {
 	AwaitingReport int64 `json:"awaiting_report"`
 	Unlisted       int64 `json:"unlisted"`
 	BehindCore     int64 `json:"behind_core"`
+	// ATSBasis and LegacyBasis count the listed mappings on each basis. They are reported
+	// rather than hidden so a reader can see how much of the reconciliation is still being
+	// judged on the old gross on_hand basis — a number that should fall to zero as listings
+	// are re-pushed, and that would be invisible if the two bases were merged.
+	ATSBasis    int64 `json:"ats_basis"`
+	LegacyBasis int64 `json:"legacy_basis"`
 }
 
 type Summary struct {
@@ -150,9 +164,10 @@ type Summary struct {
 	TopSkus     []SkuRow        `json:"top_skus"`
 	Channels    []ChannelShare  `json:"channels"`
 	Inventory   InventoryHealth `json:"inventory"`
-	// AverageOrderValue is net over the non-cancelled orders, computed by the service and
-	// published rather than left for each client to divide. Two clients dividing the same two
-	// fields can round differently and then disagree about the same period.
+	// AverageOrderValue is non-cancelled order value over the non-cancelled orders, computed
+	// by the service and published rather than left for each client to divide. Two clients
+	// dividing the same two fields can round differently and then disagree about the same
+	// period.
 	AverageOrderValue int64        `json:"average_order_value_minor"`
 	Sync              SyncHealth   `json:"sync"`
 	Drift             ListingDrift `json:"drift"`

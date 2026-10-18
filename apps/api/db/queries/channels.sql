@@ -28,18 +28,27 @@ WHERE c.shop_id = sqlc.arg(shop_id)::text::uuid AND c.code = sqlc.arg(channel_co
 -- come from a LEFT JOIN on the balance and are reported as they are; a listing whose variant
 -- has no balance row reports NULL core stock rather than zero, because zero would read as
 -- "sold out" and the truth is "this row is broken".
+--
+-- channel_id is a FILTER in SQL, before LIMIT. It used to be a Go-side break after the page
+-- came back, which was wrong in a way that only showed with two channels: the query ordered
+-- every channel's rows together by external_sku, so the page for channel #2 could be filled
+-- with channel #1's rows and the walk would stop before it ever reached a mapping channel #2
+-- actually had. Filtering in SQL makes the keyset walk total within one channel, which is the
+-- only scope its (external_sku, id) cursor was ever valid in.
 SELECT l.id::text AS id, l.channel_id::text AS channel_id,
        l.variant_id::text AS variant_id,
        l.external_sku, l.external_product_id,
        l.external_variant_id, l.listed, l.pushed_version, l.pushed_on_hand, l.pushed_at,
        l.reported_on_hand, l.reported_at,
+       l.pushed_quantity, l.reported_quantity, l.quantity_basis, l.legacy_on_hand,
        b.on_hand AS core_on_hand, b.reserved AS core_reserved,
        b.safety_buffer AS core_safety_buffer, b.version AS core_version,
        v.sku AS canonical_sku, v.is_active
 FROM channel_listings l
 JOIN product_variants v ON v.id = l.variant_id
 LEFT JOIN inventory_balances b ON b.variant_id = l.variant_id
-WHERE (sqlc.narg(cursor_id)::text::uuid IS NULL OR (l.external_sku, l.id) > (sqlc.narg(cursor_external_sku)::text, sqlc.narg(cursor_id)::text::uuid))
+WHERE l.channel_id = sqlc.arg(channel_id)::text::uuid
+  AND (sqlc.narg(cursor_id)::text::uuid IS NULL OR (l.external_sku, l.id) > (sqlc.narg(cursor_external_sku)::text, sqlc.narg(cursor_id)::text::uuid))
 ORDER BY l.external_sku, l.id
 LIMIT sqlc.arg(page_limit)::integer;
 
@@ -67,42 +76,64 @@ RETURNING id::text AS id, channel_id::text AS channel_id, variant_id::text AS va
 -- read that has since been overtaken updates nothing and returns no rows, and the worker
 -- treats that as "already superseded" rather than as a failure. Timestamps cannot decide this
 -- — two pushes can leave the database in either order.
+--
+-- pushed_quantity is the AVAILABLE-TO-SELL figure that was actually sent. pushed_on_hand is
+-- dual-written with the same push's gross on_hand so a reader that only knows the old column
+-- still sees the number it always did; quantity_basis='ats' marks which of the two the
+-- comparison must use. Neither is the channel's answer — that is RecordListingReport.
 UPDATE channel_listings
 SET pushed_version = sqlc.arg(pushed_version)::bigint,
+    pushed_quantity = sqlc.arg(pushed_quantity)::bigint,
     pushed_on_hand = sqlc.arg(pushed_on_hand)::bigint,
+    quantity_basis = 'ats',
     pushed_at = clock_timestamp(),
     updated_at = clock_timestamp()
 WHERE id = sqlc.arg(listing_id)::text::uuid
   AND pushed_version < sqlc.arg(pushed_version)::bigint
 RETURNING id::text AS id, channel_id::text AS channel_id, variant_id::text AS variant_id,
-    pushed_version, pushed_on_hand;
+    pushed_version, pushed_quantity, pushed_on_hand;
 
 -- name: RecordListingReport :one
--- What the channel says it has. Distinct from RecordListingPush on purpose: a channel that
--- has not answered yet and a channel that answered with a different number are different
--- states, and only the second one is drift.
+-- What the channel says it has, on the basis it was told to hold: reported_quantity is the
+-- channel's own answer and is deliberately NOT written into pushed_quantity. A channel can
+-- accept a write and still hold a different number, and copying the acknowledgement over the
+-- pushed figure would make the drift detector mark its own homework.
 UPDATE channel_listings
-SET reported_on_hand = sqlc.arg(reported_on_hand)::bigint,
+SET reported_quantity = sqlc.arg(reported_quantity)::bigint,
     reported_at = clock_timestamp(),
     updated_at = clock_timestamp()
 WHERE id = sqlc.arg(listing_id)::text::uuid
+  AND quantity_basis = 'ats'
 RETURNING id::text AS id, channel_id::text AS channel_id, variant_id::text AS variant_id,
-    reported_on_hand, reported_at;
+    reported_quantity, reported_at;
 
 -- name: ListDriftedListings :many
 -- The reconciliation scan: every listed mapping where the channel's last answer, what we last
--- sent it, and what the core holds now are not all the same number.
+-- sent it, and what the core holds now are not all the same number — compared on the basis the
+-- row was written with. An ATS row is compared against the core's available-to-sell; a legacy
+-- row is compared against the core's gross on_hand, exactly as it always was. Mixing the two
+-- would report every pre-migration row as drift the moment this shipped.
 SELECT l.id::text AS id, l.channel_id::text AS channel_id, l.variant_id::text AS variant_id,
        l.external_sku, v.sku AS canonical_sku,
-       l.pushed_on_hand, l.reported_on_hand, b.on_hand AS core_on_hand, l.pushed_version,
-       b.version AS core_version
+       l.pushed_on_hand, l.reported_on_hand, l.pushed_quantity, l.reported_quantity,
+       l.quantity_basis, b.on_hand AS core_on_hand,
+       (b.on_hand - b.reserved - b.safety_buffer)::bigint AS core_available_to_sell,
+       l.pushed_version, b.version AS core_version
 FROM channel_listings l
 JOIN product_variants v ON v.id = l.variant_id
 JOIN inventory_balances b ON b.variant_id = l.variant_id
 WHERE l.listed
-  AND (l.reported_on_hand IS NULL
-       OR l.reported_on_hand IS DISTINCT FROM l.pushed_on_hand
-       OR l.reported_on_hand IS DISTINCT FROM b.on_hand)
+  AND (
+    (l.quantity_basis = 'ats' AND (
+         l.reported_quantity IS NULL
+         OR l.reported_quantity IS DISTINCT FROM l.pushed_quantity
+         OR l.reported_quantity IS DISTINCT FROM (b.on_hand - b.reserved - b.safety_buffer)))
+    OR
+    (l.quantity_basis = 'legacy' AND (
+         l.reported_on_hand IS NULL
+         OR l.reported_on_hand IS DISTINCT FROM l.pushed_on_hand
+         OR l.reported_on_hand IS DISTINCT FROM b.on_hand))
+  )
 ORDER BY v.sku, l.id;
 
 -- name: TouchChannelSync :one
