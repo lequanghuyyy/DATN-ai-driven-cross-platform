@@ -122,25 +122,27 @@ func deref(p *string) string {
 // stays on historical order lines whatever happens here, so silently hiding it from the
 // catalogue makes "what did we sell in March" stop matching the catalogue. Renaming stays
 // allowed, because the order line keeps its own snapshot.
-func (w *Service) UpdateVariant(ctx context.Context, variantID, key string, input UpdateVariantRequest) (Variant, error) {
+func (w *Service) UpdateVariant(ctx context.Context, productID, variantID, key string, input UpdateVariantRequest) (Variant, error) {
 	if w == nil || w.pool == nil {
 		return Variant{}, ErrUnavailable
 	}
-	if !validUUID(variantID) || !keyPattern.MatchString(key) {
+	if !validUUID(productID) || !validUUID(variantID) || !keyPattern.MatchString(key) {
 		return Variant{}, ErrValidation
 	}
 	input, err := input.normalized()
 	if err != nil {
 		return Variant{}, err
 	}
+	productID = strings.ToLower(productID)
 	id := strings.ToLower(variantID)
 	hash, err := fingerprint(struct {
+		ProductID string
 		VariantID string
 		SKU       string
 		Color     string
 		Size      string
 		IsActive  bool
-	}{VariantID: id, SKU: deref(input.SKU), Color: deref(input.Color), Size: deref(input.Size), IsActive: input.IsActive != nil && *input.IsActive})
+	}{ProductID: productID, VariantID: id, SKU: deref(input.SKU), Color: deref(input.Color), Size: deref(input.Size), IsActive: input.IsActive != nil && *input.IsActive})
 	if err != nil {
 		return Variant{}, err
 	}
@@ -154,6 +156,13 @@ func (w *Service) UpdateVariant(ctx context.Context, variantID, key string, inpu
 		_ = tx.Rollback(cleanup)
 	}()
 	q := dbgen.New(tx)
+	identity, err := q.VariantIdentity(ctx, id)
+	if errors.Is(err, pgx.ErrNoRows) || (err == nil && identity.ProductID != productID) {
+		return Variant{}, ErrNotFound
+	}
+	if err != nil {
+		return Variant{}, err
+	}
 	claimed, err := q.ClaimInventoryCommand(ctx, dbgen.ClaimInventoryCommandParams{
 		Operation: "variant_update", RequestKey: key, Fingerprint: hash, Reason: input.Reason,
 	})
