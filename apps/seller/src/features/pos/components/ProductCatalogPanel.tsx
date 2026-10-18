@@ -23,11 +23,13 @@ const categoryLabels: ReadonlyArray<{ value: 'all' | PosCategory; label: string 
 export function ProductCatalogPanel({
   products,
   onAdd,
+  interactionDisabled = false,
   /** Null in API mode, where the shift totals would have to come from a read endpoint. */
   metrics,
 }: {
   products: PosProductFixture[];
   onAdd: (product: PosProductFixture) => void;
+  interactionDisabled?: boolean;
   metrics: { totalSalesDisplay: string; unitsMoved: string; inventoryHealth: string } | null;
 }) {
   const [search, setSearch] = useState('');
@@ -99,7 +101,7 @@ export function ProductCatalogPanel({
 
       {filtered.length > 0 ? (
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          {filtered.map((product) => <ProductCard key={product.id} product={product} onAdd={onAdd} />)}
+          {filtered.map((product) => <ProductCard key={product.id} product={product} onAdd={onAdd} interactionDisabled={interactionDisabled} />)}
         </div>
       ) : (
         <div className="rounded-card bg-surface-container-low p-6 font-body text-body-sm text-graphite">Không có sản phẩm phù hợp với bộ lọc hiện tại.</div>

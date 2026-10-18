@@ -17,11 +17,14 @@ const statusLabels = {
 export function ProductCard({
   product,
   onAdd,
+  interactionDisabled = false,
 }: {
   product: PosProductFixture;
   onAdd: (product: PosProductFixture) => void;
+  interactionDisabled?: boolean;
 }) {
-  const disabled = product.ats <= 0;
+  const outOfStock = product.ats <= 0;
+  const disabled = outOfStock || interactionDisabled;
   return (
     <article className={cn('overflow-hidden rounded-card border border-outline-variant/60 bg-pure-white shadow-card', disabled ? 'opacity-70' : null)}>
       <div className={cn('grid h-32 place-items-center bg-surface-container', disabled ? 'grayscale' : null)} role="img" aria-label={product.imageAlt}>
@@ -54,10 +57,10 @@ export function ProductCard({
         </dl>
         <Button
           disabled={disabled}
-          aria-label={disabled ? `Hết hàng ${product.sku}` : `Thêm ${product.sku} vào giỏ`}
+          aria-label={outOfStock ? `Hết hàng ${product.sku}` : `Thêm ${product.sku} vào giỏ`}
           onClick={() => onAdd(product)}
         >
-          {disabled ? 'Hết hàng (Central Pool = 0)' : 'Thêm vào giỏ'}
+          {outOfStock ? 'Hết hàng (Central Pool = 0)' : 'Thêm vào giỏ'}
         </Button>
       </div>
     </article>

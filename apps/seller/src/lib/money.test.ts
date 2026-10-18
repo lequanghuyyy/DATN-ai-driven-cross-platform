@@ -27,9 +27,11 @@ describe('formatMinor', () => {
 
   it('scales currencies that do have a minor unit', () => {
     // USD 129.00 in minor units is 12900. This is the only place scaling belongs.
-    expect(formatMinor(12900, 'USD')).toContain('12.900');
-    expect(formatMinor(12900, 'USD')).toContain('US$');
-    expect(formatMinor(12900, 'USD')).toContain('2'); // two fraction digits
+    const rendered = formatMinor(12900, 'USD');
+    expect(rendered).toContain('129');
+    expect(rendered).not.toContain('12.900');
+    expect(rendered).toContain('US$');
+    expect(digits(rendered)).toBe('12900');
   });
 
   it('does not scale zero-decimal currencies outside VND', () => {

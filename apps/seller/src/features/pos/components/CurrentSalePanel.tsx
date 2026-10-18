@@ -1,5 +1,7 @@
 import { Button } from '../../../components/ui/Button';
+import { formatMinor } from '../../../lib/money';
 import type { CartItem, PosSale } from '../pos.types';
+import type { SaleAttemptStatus } from '../useSaleAttempt';
 import { CartItemRow } from './CartItemRow';
 import { PaymentSummary } from './PaymentSummary';
 
@@ -14,8 +16,11 @@ export function CurrentSalePanel({
   canSell,
   sale,
   saleError,
-  /** True when the server may have committed the sale but the till cannot tell. */
-  saleIndeterminate,
+  attemptStatus,
+  pendingReference,
+  blockedReason,
+  cartLocked,
+  cartError,
   currency,
 }: {
   items: CartItem[];
@@ -27,7 +32,11 @@ export function CurrentSalePanel({
   canSell: boolean;
   sale: PosSale | null;
   saleError: unknown;
-  saleIndeterminate: boolean;
+  attemptStatus: SaleAttemptStatus;
+  pendingReference: string | null;
+  blockedReason: string | null;
+  cartLocked: boolean;
+  cartError: string | null;
   currency: string;
 }) {
   const itemCount = items.reduce((total, item) => total + item.qty, 0);
@@ -50,12 +59,12 @@ export function CurrentSalePanel({
         </div>
         <div className="flex flex-wrap gap-2">
           <Button disabled size="sm" variant="secondary">Giữ đơn</Button>
-          <Button disabled={items.length === 0} size="sm" variant="ghost" onClick={onClear}>Xóa giỏ</Button>
+          <Button disabled={items.length === 0 || cartLocked} size="sm" variant="ghost" onClick={onClear}>Xóa giỏ</Button>
         </div>
       </div>
 
       <ul className="max-h-96 overflow-y-auto pr-1" aria-label="Danh sách sản phẩm trong giỏ">
-        {items.length > 0 ? items.map((item) => <CartItemRow item={item} key={item.sku} onQtyChange={onQtyChange} onRemove={onRemove} />) : (
+        {items.length > 0 ? items.map((item) => <CartItemRow disabled={cartLocked} item={item} key={item.sku} onQtyChange={onQtyChange} onRemove={onRemove} />) : (
           <li className="rounded-control bg-surface-container-low p-5 text-center font-body text-body-sm text-graphite">Giỏ hàng đang trống. Chọn sản phẩm ở danh mục để bắt đầu.</li>
         )}
       </ul>
@@ -77,8 +86,19 @@ export function CurrentSalePanel({
 
       {sale ? (
         <div className="rounded-control bg-badge-progress-bg p-4 font-body text-caption text-badge-progress-text" role="status">
-          <strong className="block font-display text-base">Đã bán · {sale.reference}</strong>
-          {sale.itemCount} sản phẩm · trạng thái <code className="font-mono font-bold">{sale.status}</code> · tổng <span className="font-mono font-bold">{sale.totalMinor.toLocaleString('vi-VN')}</span> minor units
+          <strong className="block font-display text-base">Đơn đã được server xác nhận · {sale.reference}</strong>
+          {sale.itemCount} sản phẩm · trạng thái <code className="font-mono font-bold">{sale.status}</code> · tổng <span className="font-mono font-bold">{formatMinor(sale.totalMinor, sale.currency)}</span>
+          <span className="mt-1 block">Thanh toán: <strong>{sale.paymentStatus === 'pending' ? 'chưa được xác nhận' : sale.paymentStatus}</strong>. POS không tự tuyên bố đã thu tiền.</span>
+        </div>
+      ) : null}
+
+      {cartError ? <div role="alert" className="rounded-control bg-error-container p-4 font-body text-caption text-on-error-container">{cartError}</div> : null}
+
+      {attemptStatus === 'blocked' ? (
+        <div className="rounded-control bg-error-container p-4 font-body text-caption text-on-error-container" role="alert">
+          <strong className="block font-display text-base">POS đang khóa giao dịch mới.</strong>
+          {blockedReason ?? 'Cần đối chiếu giao dịch đang chờ trước khi tiếp tục.'}
+          {pendingReference ? <span className="mt-1 block">Reference cần đối chiếu: <code className="font-mono font-bold">{pendingReference}</code>.</span> : null}
         </div>
       ) : null}
 
@@ -88,25 +108,24 @@ export function CurrentSalePanel({
         tell the cashier to start over rather than press F9 again — which is exactly the
         action that must NOT be a fresh key.
       */}
-      {saleError ? (
+      {attemptStatus === 'indeterminate' ? (
         <div className="rounded-control bg-error-container p-4 font-body text-caption text-on-error-container" role="alert">
-          {saleIndeterminate ? (
-            <>
-              <strong className="block font-display text-base">Chưa xác định được kết quả giao dịch.</strong>
-              Server có thể đã ghi đơn nhưng phản hồi không về kịp. Giỏ vẫn giữ nguyên và <code className="font-mono font-bold">Idempotency-Key</code> đã lưu, nên bấm lại khi có mạng là <strong>phát lại</strong> đúng giao dịch đó — không bán thêm lần nữa. Không xóa giỏ trước khi đối chiếu.
-            </>
-          ) : (
-            <>
-              <strong className="block font-display text-base">Chưa bán được.</strong>
-              Server đã từ chối giao dịch này, nên chưa có đơn nào được tạo. Giỏ vẫn giữ nguyên; kiểm tra lại rồi bấm xác nhận để bán.
-            </>
-          )}
+          <strong className="block font-display text-base">Chưa xác định được kết quả giao dịch.</strong>
+          Server có thể đã ghi đơn nhưng phản hồi không về kịp. POS đã khóa nội dung giỏ và lưu nguyên payload cùng <code className="font-mono font-bold">Idempotency-Key</code>. Khi online, bấm đối soát/gửi lại để phát lại đúng giao dịch; không thể xóa hoặc thay thế giao dịch này.
+          {pendingReference ? <span className="mt-1 block">Reference: <code className="font-mono font-bold">{pendingReference}</code>.</span> : null}
+        </div>
+      ) : null}
+
+      {attemptStatus === 'rejected' && saleError ? (
+        <div className="rounded-control bg-error-container p-4 font-body text-caption text-on-error-container" role="alert">
+          <strong className="block font-display text-base">Server đã từ chối giao dịch.</strong>
+          Không có đơn nào được tạo bởi lần gửi này. Giỏ được giữ lại để kiểm tra và thử bằng một sale attempt mới.
         </div>
       ) : null}
 
       <div className="grid gap-2">
         <Button
-          disabled={!canSell || items.length === 0 || submitting}
+          disabled={!canSell || items.length === 0 || submitting || attemptStatus === 'blocked'}
           loading={submitting}
           loadingLabel="Đang gửi đơn…"
           aria-label="Xác nhận bán hàng"
@@ -114,9 +133,9 @@ export function CurrentSalePanel({
           leadingIcon={<span className="material-symbols-outlined text-lg" aria-hidden="true">point_of_sale</span>}
           onClick={onConfirm}
         >
-          {canSell ? 'Xác nhận bán (F9)' : 'Xác nhận bán (F9) — cần Go API'}
+          {attemptStatus === 'indeterminate' ? 'Đối soát / gửi lại (F9)' : canSell ? 'Xác nhận bán (F9)' : 'Xác nhận bán (F9) — cần Go API'}
         </Button>
-        <Button disabled={items.length === 0} variant="secondary" onClick={onClear}>Hủy đơn</Button>
+        <Button disabled={items.length === 0 || cartLocked} variant="secondary" onClick={onClear}>Hủy đơn</Button>
       </div>
     </aside>
   );

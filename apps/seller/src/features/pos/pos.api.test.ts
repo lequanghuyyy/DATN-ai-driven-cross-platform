@@ -29,6 +29,7 @@ const item = (overrides: Partial<CartItem> = {}): CartItem => ({
   name: 'Running Shoe 001',
   variant: 'BLACK / Size 42',
   unitPrice: 990000,
+  currency: 'VND',
   qty: 1,
   maxQty: 7,
   ...overrides,

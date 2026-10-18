@@ -13,7 +13,7 @@ import { POSHeader } from './components/POSHeader';
 import { ProductCatalogPanel } from './components/ProductCatalogPanel';
 import { SimulatorSwitcher } from './components/SimulatorSwitcher';
 
-export function POSPage({ mode }: { mode: DemoMode }) {
+export function POSPage({ mode, userId }: { mode: DemoMode; userId: string }) {
   // The till reads the variant list rather than the catalogue: one request returns the
   // canonical SKU the order endpoint takes, the price, the currency and all four stock
   // numbers. GET /api/v1/products would cost one request per product and still have no
@@ -32,11 +32,11 @@ export function POSPage({ mode }: { mode: DemoMode }) {
   );
 
   const [simMode, setSimMode] = useState<PosSimMode>('normal');
-  const [cart, setCart] = useState<CartItem[]>([]);
+  const attempt = useSaleAttempt(userId);
+  const [cart, setCart] = useState<CartItem[]>(() => attempt.pendingCart ?? []);
   const [sale, setSale] = useState<PosSale | null>(null);
   const [saleError, setSaleError] = useState<unknown>(null);
-  const [saleIndeterminate, setSaleIndeterminate] = useState(false);
-  const { submit, submitting, reset } = useSaleAttempt();
+  const [cartError, setCartError] = useState<string | null>(null);
 
   // `navigator.onLine` is not proof the API is reachable — it only knows whether the device
   // thinks it has a link. It is used SOLELY to BLOCK: when it says offline the till refuses a
@@ -68,10 +68,24 @@ export function POSPage({ mode }: { mode: DemoMode }) {
   // The cap comes from the live row, not from the cart entry: between building the cart and
   // pressing F9 another till can sell the same units, and a quantity the backend is about to
   // reject with 409 should never be offered in the first place.
-  const cappedCart = useMemo(() => (canSell ? capCartToStock(cart, products) : cart), [canSell, cart, products]);
+  const cartLocked = ['submitting', 'indeterminate', 'blocked'].includes(attempt.status);
+  const cappedCart = useMemo(
+    () => (canSell && !cartLocked ? capCartToStock(cart, products) : cart),
+    [canSell, cart, cartLocked, products],
+  );
+  const cartCurrencies = new Set(cappedCart.map((item) => item.currency));
+  const mixedCurrency = cartCurrencies.size > 1;
+  const cartCurrency = cartCurrencies.size === 1 ? [...cartCurrencies][0]! : '';
 
   const addProduct = (product: PosProductFixture) => {
-    if (product.ats <= 0) return;
+    if (cartLocked || product.ats <= 0) return;
+    const currency = product.currency ?? 'VND';
+    const currentCurrency = cart[0]?.currency;
+    if (currentCurrency && currentCurrency !== currency) {
+      setCartError(`Không thể thêm ${product.sku}: giỏ đang dùng ${currentCurrency}, sản phẩm này dùng ${currency}. POS không bán một giỏ nhiều loại tiền.`);
+      return;
+    }
+    setCartError(null);
     setCart((current) => {
       const existing = current.find((item) => item.sku === product.sku);
       if (existing) {
@@ -82,6 +96,7 @@ export function POSPage({ mode }: { mode: DemoMode }) {
         name: product.name,
         variant: product.variant,
         unitPrice: product.priceValue,
+        currency,
         qty: 1,
         maxQty: product.ats,
       }];
@@ -89,26 +104,30 @@ export function POSPage({ mode }: { mode: DemoMode }) {
   };
 
   const changeQty = (sku: string, qty: number) => {
+    if (cartLocked) return;
+    setCartError(null);
     setCart((current) => current.map((item) => item.sku === sku ? { ...item, qty: Math.max(1, Math.min(qty, item.maxQty)) } : item));
   };
 
   const clearCart = () => {
+    if (cartLocked || !attempt.reset()) return;
     setCart([]);
     setSale(null);
     setSaleError(null);
-    setSaleIndeterminate(false);
-    // A new basket is a new sale: the old key must not survive into it, or the first F9 of
-    // the next customer would replay the previous customer's order.
-    reset();
+    setCartError(null);
   };
 
   const confirmSale = async () => {
-    if (!canSell || cappedCart.length === 0 || submitting) return;
-    const outcome = await submit(cappedCart);
+    if (!canSell || cappedCart.length === 0 || attempt.submitting || attempt.status === 'blocked') return;
+    if (mixedCurrency) {
+      setCartError('Giỏ hàng có nhiều loại tiền. Hãy tách thành các giao dịch riêng trước khi xác nhận.');
+      return;
+    }
+    setCartError(null);
+    const outcome = await attempt.submit(cappedCart);
     if (outcome.kind === 'sold' && outcome.sale) {
       setSale(outcome.sale);
       setSaleError(null);
-      setSaleIndeterminate(false);
       setCart([]);
       // The stock the buyer just took is gone. Re-reading is what stops the next customer
       // from being offered units that are already sold.
@@ -116,11 +135,11 @@ export function POSPage({ mode }: { mode: DemoMode }) {
       return;
     }
     setSale(null);
-    setSaleIndeterminate(outcome.indeterminate);
     setSaleError(outcome.error ?? new Error('Không xác định được kết quả giao dịch.'));
   };
 
   const resolveConflict = () => {
+    if (cartLocked) return;
     setCart((current) => current.map((item) => item.sku === 'SHOE-001-BLK-42' ? { ...item, qty: Math.min(item.qty, 1), maxQty: 1 } : item));
     setSimMode('normal');
   };
@@ -148,19 +167,27 @@ export function POSPage({ mode }: { mode: DemoMode }) {
         <>
           <SimulatorSwitcher mode={simMode} onModeChange={setSimMode} onResolveConflict={resolveConflict} canSell={canSell} />
           <div className="grid gap-6 lg:grid-cols-12">
-            <div className="lg:col-span-7"><ProductCatalogPanel products={products} metrics={metrics} onAdd={addProduct} /></div>
+            <div className="lg:col-span-7"><ProductCatalogPanel products={products} metrics={metrics} onAdd={addProduct} interactionDisabled={cartLocked} /></div>
             <div className="lg:col-span-5">
               <CurrentSalePanel
                 items={cappedCart}
-                currency={products[0]?.currency ?? 'VND'}
+                currency={cartCurrency}
                 canSell={canSell}
-                submitting={submitting}
+                submitting={attempt.submitting}
                 sale={sale}
                 saleError={saleError}
-                saleIndeterminate={saleIndeterminate}
+                attemptStatus={attempt.status}
+                pendingReference={attempt.reference}
+                blockedReason={attempt.blockedReason}
+                cartLocked={cartLocked}
+                cartError={cartError}
                 onQtyChange={changeQty}
                 onConfirm={() => void confirmSale()}
-                onRemove={(sku) => setCart((current) => current.filter((item) => item.sku !== sku))}
+                onRemove={(sku) => {
+                  if (cartLocked) return;
+                  setCartError(null);
+                  setCart((current) => current.filter((item) => item.sku !== sku));
+                }}
                 onClear={clearCart}
               />
             </div>

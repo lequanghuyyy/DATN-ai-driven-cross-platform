@@ -1,270 +1,368 @@
 import { useCallback, useRef, useState } from 'react';
 import { ApiRequestError } from '../../core/api-error';
-import { createOrder, type Order } from '../../api/orders';
+import { createOrder, type CreateOrderInput, type Order } from '../../api/orders';
 import type { CartItem, PosSale } from './pos.types';
 
-/**
- * One attempt at selling one basket.
- *
- * The key is derived FROM THE CART, not from the click, the clock or the render. That is the
- * whole point: `POST /api/v1/orders` sells stock on the server, so a second request with the
- * same basket is a second sale unless the backend recognises the key and replays the first
- * answer instead. A key minted per click defeats that guarantee completely — the retry after
- * a dropped connection would look like a new basket and sell the same shoes twice.
- *
- * The key is frozen for the life of an attempt and survives a FAILED one whose outcome is
- * unknown (a 503, a socket drop), because those may well have committed the order before the
- * response was lost. Pressing F9 again after a timeout must replay, not re-sell. It is
- * released when the sale is CONFIRMED, when the server definitively REFUSED it, and when the
- * cart itself changes into a genuinely different basket.
- */
 export interface SaleAttempt {
-  /** Stable for one basket. Send it on every retry; never regenerate it per click. */
   key: string;
   reference: string;
 }
+
+export type SaleAttemptStatus = 'new' | 'submitting' | 'indeterminate' | 'confirmed' | 'rejected' | 'blocked';
 
 export interface SaleOutcome {
   kind: 'sold' | 'failed';
   sale?: PosSale;
   error?: unknown;
-  /** 409 INSUFFICIENT_STOCK — another till took the units first. */
   stockConflict?: boolean;
-  /**
-   * True when the server may have committed this sale but the till cannot know: a dropped
-   * socket, a timeout, or a 5xx. The key MUST survive so the next press replays instead of
-   * selling a second time. False for a 4xx, which is a definitive refusal.
-   */
   indeterminate: boolean;
+  blocked?: boolean;
 }
 
-/** Sorted so the same basket in a different click order fingerprints identically. */
-const cartFingerprint = (items: readonly CartItem[]): string =>
-  [...items]
-    .map((item) => `${item.sku}x${item.qty}`)
-    .sort()
-    .join('_');
+interface PendingSaleV2 {
+  version: 2;
+  ownerUserId: string;
+  createdAt: number;
+  updatedAt: number;
+  phase: 'submitting' | 'indeterminate';
+  attempt: SaleAttempt;
+  request: CreateOrderInput;
+  cart: CartItem[];
+}
 
-/**
- * The backend accepts `^[A-Za-z0-9._:-]{1,128}$` for an Idempotency-Key, so the raw basket
- * fingerprint cannot be embedded: it joins SKUs with a separator of our choosing and a
- * many-SKU cart would blow past 128 characters. Hashing the fingerprint keeps the property
- * that actually matters — a different basket hashes differently — while bounding the length
- * and the alphabet. FNV-1a is not a security primitive and does not need to be: a collision
- * merely makes two baskets share a key, which the server's own fingerprint check then turns
- * into a 409 rather than a silent second sale.
- */
-function fingerprintDigest(fingerprint: string): string {
+interface SaleAttemptView {
+  status: SaleAttemptStatus;
+  pendingCart: CartItem[] | null;
+  reference: string | null;
+  blockedReason: string | null;
+}
+
+interface InitialState {
+  storageKey: string | null;
+  record: PendingSaleV2 | null;
+  view: SaleAttemptView;
+}
+
+const keyPattern = /^[A-Za-z0-9._:-]{1,128}$/;
+const referencePattern = /^[A-Za-z0-9._:-]{1,64}$/;
+const tillStorageKey = 'datt.pos.till.v1';
+const pendingStoragePrefix = 'datt.pos.pending-sale.v2';
+const legacyPendingStoragePrefix = 'datt.pos.pending-sale.v1';
+// The server keeps replay rows for 30 days. Stop automatic retries before that boundary so a
+// local record can never outlive the server record that makes replay safe.
+const maxPendingAgeMs = 28 * 24 * 60 * 60 * 1000;
+
+function fingerprintDigest(value: string): string {
   let hash = 0x811c9dc5;
-  for (let index = 0; index < fingerprint.length; index += 1) {
-    hash ^= fingerprint.charCodeAt(index);
+  for (let index = 0; index < value.length; index += 1) {
+    hash ^= value.charCodeAt(index);
     hash = Math.imul(hash, 0x01000193);
   }
   return (hash >>> 0).toString(36);
 }
 
-const keyPattern = /^[A-Za-z0-9._:-]{1,128}$/;
-const maxKeyLength = 128;
-
-/**
- * Short, readable, and unique across every till that shares this database.
- *
- * `crypto.randomUUID` is not used: it is unavailable on insecure origins in some browsers,
- * and a till that cannot print a receipt reference cannot sell. The clock plus a per-attempt
- * counter plus a random suffix is the entropy source, which is honest — this is a receipt
- * number, not a security token. Two devices minting in the same millisecond still differ by
- * the random suffix, and `orders_reference_unique` is global, so the suffix is what keeps two
- * shops' receipts from colliding.
- */
 function mintReference(now: number, nonce: number, entropy: string): string {
   const date = new Date(now).toISOString().slice(0, 10).replace(/-/g, '');
-  const stamp = now.toString(36).toUpperCase();
-  const counter = nonce.toString(36).toUpperCase();
-  const suffix = entropy.slice(0, 6).toUpperCase();
-  return `POS-${date}-${stamp}${counter}${suffix}`.slice(0, 64);
+  return `POS-${date}-${now.toString(36).toUpperCase()}${nonce.toString(36).toUpperCase()}${entropy.slice(0, 6).toUpperCase()}`.slice(0, 64);
 }
 
-function mintAttempt(fingerprint: string, now: number, nonce: number): SaleAttempt {
+function mintAttempt(request: Omit<CreateOrderInput, 'reference'>, now: number, nonce: number): SaleAttempt {
   const entropy = Math.floor(Math.random() * 0x1_0000_0000).toString(36);
-  const key = `pos-${fingerprintDigest(fingerprint)}-${now.toString(36)}-${nonce.toString(36)}-${entropy}`;
-  // The arithmetic above already fits well inside 128, but a till must never send a key the
-  // backend will reject as malformed, so the bound is enforced rather than assumed.
-  return { key: key.slice(0, maxKeyLength), reference: mintReference(now, nonce, entropy) };
+  const identity = JSON.stringify(request.lines);
+  const key = `pos-${fingerprintDigest(identity)}-${now.toString(36)}-${nonce.toString(36)}-${entropy}`;
+  return { key: key.slice(0, 128), reference: mintReference(now, nonce, entropy) };
 }
 
-interface PendingSale {
-  fingerprint: string;
-  attempt: SaleAttempt;
+function cloneCart(items: readonly CartItem[]): CartItem[] {
+  return items.map((item) => ({ ...item }));
 }
 
-/**
- * A pending attempt is written through web storage so an unresolved sale survives a page
- * reload, a WebView resume or a reconnect. On the next load the till finds the fingerprint
- * again and replays its key instead of minting a fresh one, which is the difference between a
- * retry and a second sale.
- *
- * The store is scoped to a per-TAB till id kept in `sessionStorage`. `sessionStorage` survives
- * a reload (so the pending sale is recovered) but is not shared between tabs, so two cashiers
- * in two tabs of the same origin cannot replay each other's key — that is the same failure as
- * two devices replaying each other, one level down. Both stores can be unavailable (private
- * mode, a locked WebView); the till must still sell, so every access is best-effort.
- */
-const tillStorageKey = 'datt.pos.till.v1';
+function sameCart(left: readonly CartItem[], right: readonly CartItem[]): boolean {
+  return JSON.stringify(left) === JSON.stringify(right);
+}
 
-function tillId(): string {
-  try {
-    const existing = globalThis.sessionStorage?.getItem(tillStorageKey);
-    if (existing) return existing;
-    const id = `${Math.floor(Math.random() * 0x1_0000_0000).toString(36)}${Math.floor(Math.random() * 0x1_0000_0000).toString(36)}`;
-    globalThis.sessionStorage?.setItem(tillStorageKey, id);
-    return id;
-  } catch {
-    return 'single';
+function hasOneCurrency(items: readonly CartItem[]): boolean {
+  return items.length > 0 && new Set(items.map((item) => item.currency)).size === 1;
+}
+
+function validCartItem(value: unknown): value is CartItem {
+  if (typeof value !== 'object' || value === null) return false;
+  const item = value as CartItem;
+  return typeof item.sku === 'string' && item.sku.length > 0
+    && typeof item.name === 'string'
+    && typeof item.variant === 'string'
+    && typeof item.currency === 'string' && item.currency.length > 0
+    && Number.isSafeInteger(item.unitPrice) && item.unitPrice >= 0
+    && Number.isSafeInteger(item.qty) && item.qty > 0
+    && Number.isSafeInteger(item.maxQty) && item.maxQty > 0;
+}
+
+function validPending(value: unknown): value is PendingSaleV2 {
+  if (typeof value !== 'object' || value === null) return false;
+  const pending = value as PendingSaleV2;
+  if (pending.version !== 2 || typeof pending.ownerUserId !== 'string' || pending.ownerUserId === '') return false;
+  if (!Number.isFinite(pending.createdAt) || !Number.isFinite(pending.updatedAt)) return false;
+  if (pending.phase !== 'submitting' && pending.phase !== 'indeterminate') return false;
+  if (!pending.attempt || !keyPattern.test(pending.attempt.key) || !referencePattern.test(pending.attempt.reference)) return false;
+  if (!pending.request || pending.request.reference !== pending.attempt.reference || pending.request.channel_code !== 'pos') return false;
+  if (!Array.isArray(pending.request.lines) || !Array.isArray(pending.cart) || pending.request.lines.length !== pending.cart.length) return false;
+  if (!pending.cart.every(validCartItem) || !hasOneCurrency(pending.cart)) return false;
+  return pending.request.lines.every((line, index) => (
+    typeof line?.sku === 'string'
+    && Number.isSafeInteger(line.quantity) && line.quantity > 0
+    && line.sku === pending.cart[index]?.sku
+    && line.quantity === pending.cart[index]?.qty
+  ));
+}
+
+function loadTillId(): string {
+  const storage = globalThis.sessionStorage;
+  if (!storage) throw new Error('Thiết bị không cung cấp sessionStorage cho POS.');
+  const existing = storage.getItem(tillStorageKey);
+  if (existing) return existing;
+  const id = `${Date.now().toString(36)}-${Math.floor(Math.random() * 0x1_0000_0000).toString(36)}`;
+  storage.setItem(tillStorageKey, id);
+  if (storage.getItem(tillStorageKey) !== id) throw new Error('Không thể lưu định danh phiên POS.');
+  return id;
+}
+
+function writePending(storageKey: string, pending: PendingSaleV2): void {
+  const storage = globalThis.localStorage;
+  if (!storage) throw new Error('Thiết bị không cung cấp localStorage cho POS.');
+  const encoded = JSON.stringify(pending);
+  storage.setItem(storageKey, encoded);
+  if (storage.getItem(storageKey) !== encoded) throw new Error('Không thể xác minh giao dịch chờ trong bộ nhớ thiết bị.');
+}
+
+function verifyPending(storageKey: string, pending: PendingSaleV2): void {
+  const storage = globalThis.localStorage;
+  if (!storage || storage.getItem(storageKey) !== JSON.stringify(pending)) {
+    throw new Error('Giao dịch chờ không còn được lưu nguyên vẹn trên thiết bị.');
   }
 }
 
-function pendingStorageKey(): string {
-  return `datt.pos.pending-sale.v1:${tillId()}`;
+function removePending(storageKey: string): void {
+  const storage = globalThis.localStorage;
+  if (!storage) throw new Error('Thiết bị không cung cấp localStorage cho POS.');
+  storage.removeItem(storageKey);
+  if (storage.getItem(storageKey) !== null) throw new Error('Không thể giải phóng giao dịch đã kết thúc khỏi bộ nhớ thiết bị.');
 }
 
-function readPending(): PendingSale | null {
+function blocked(reason: string, record: PendingSaleV2 | null = null, storageKey: string | null = null): InitialState {
+  return {
+    storageKey,
+    record,
+    view: { status: 'blocked', pendingCart: null, reference: record?.attempt.reference ?? null, blockedReason: reason },
+  };
+}
+
+function initialize(ownerUserId: string): InitialState {
+  if (!ownerUserId) return blocked('Không xác định được tài khoản đang vận hành POS.');
+  let tillId: string;
   try {
-    const raw = globalThis.localStorage?.getItem(pendingStorageKey());
-    if (!raw) return null;
-    const parsed: unknown = JSON.parse(raw);
-    if (
-      typeof parsed === 'object' && parsed !== null &&
-      typeof (parsed as PendingSale).fingerprint === 'string' &&
-      typeof (parsed as PendingSale).attempt?.key === 'string' &&
-      typeof (parsed as PendingSale).attempt?.reference === 'string' &&
-      keyPattern.test((parsed as PendingSale).attempt.key)
-    ) {
-      return { fingerprint: (parsed as PendingSale).fingerprint, attempt: (parsed as PendingSale).attempt };
+    tillId = loadTillId();
+  } catch (error) {
+    return blocked(error instanceof Error ? error.message : 'Không thể khởi tạo bộ nhớ giao dịch POS.');
+  }
+  const storageKey = `${pendingStoragePrefix}:${tillId}`;
+  try {
+    const storage = globalThis.localStorage;
+    if (!storage) return blocked('Thiết bị không cung cấp localStorage cho POS.', null, storageKey);
+    if (storage.getItem(`${legacyPendingStoragePrefix}:${tillId}`) !== null) {
+      return blocked('Có giao dịch chờ từ phiên bản POS cũ nhưng thiếu payload để phát lại an toàn. Hãy đối chiếu đơn theo reference trước khi tiếp tục.', null, storageKey);
     }
-  } catch {
-    // Corrupt or unavailable storage is not a reason to refuse a sale.
+    const raw = storage.getItem(storageKey);
+    if (raw === null) {
+      return { storageKey, record: null, view: { status: 'new', pendingCart: null, reference: null, blockedReason: null } };
+    }
+    const parsed: unknown = JSON.parse(raw);
+    if (!validPending(parsed)) return blocked('Dữ liệu giao dịch chờ bị hỏng; POS đã khóa để tránh bán trùng.', null, storageKey);
+    if (parsed.ownerUserId !== ownerUserId) {
+      return blocked('POS còn giao dịch chưa đối soát của tài khoản khác. Tài khoản đó phải xử lý giao dịch trước khi bán tiếp.', parsed, storageKey);
+    }
+    if (Date.now() - parsed.createdAt > maxPendingAgeMs) {
+      return blocked('Giao dịch chờ đã vượt thời hạn replay an toàn của server. Cần đối chiếu đơn thủ công trước khi tiếp tục.', parsed, storageKey);
+    }
+    return {
+      storageKey,
+      record: parsed,
+      view: { status: 'indeterminate', pendingCart: cloneCart(parsed.cart), reference: parsed.attempt.reference, blockedReason: null },
+    };
+  } catch (error) {
+    return blocked(error instanceof Error ? error.message : 'Không đọc được bộ nhớ giao dịch POS.', null, storageKey);
   }
-  return null;
 }
 
-function writePending(pending: PendingSale | null): void {
-  try {
-    const key = pendingStorageKey();
-    if (pending === null) globalThis.localStorage?.removeItem(key);
-    else globalThis.localStorage?.setItem(key, JSON.stringify(pending));
-  } catch {
-    // Best-effort only.
-  }
-}
-
-/**
- * Whether a failure leaves the transaction's result unknown.
- *
- * A 4xx is the server answering: it read the request and refused it, so nothing was sold. A
- * network failure (no response at all), a synthetic status 0, or a 5xx is not an answer; the
- * order may have committed before the reply was lost. The two need opposite reflexes — keep
- * the key and replay versus clear the basket — so they are classified here rather than at
- * every call site.
- */
 function isIndeterminate(error: unknown): boolean {
   if (error instanceof ApiRequestError) return error.status === 0 || error.status >= 500;
   return true;
 }
 
-/**
- * Whether a definitive refusal should release the key rather than keep it for a replay.
- *
- * A 4xx means the transaction did NOT commit (the request was rejected before the sell, or
- * the transaction rolled back), so the next press is a fresh sale and needs a fresh key. The
- * one exception is IDEMPOTENCY_CONFLICT: it means an earlier order already exists under this
- * key, so minting a new one could sell a second time. That is kept.
- */
-function releasesAttempt(error: unknown): boolean {
-  if (!(error instanceof ApiRequestError)) return false;
-  if (error.status < 400 || error.status >= 500) return false;
-  return error.code !== 'IDEMPOTENCY_CONFLICT';
+function isIdempotencyConflict(error: unknown): boolean {
+  return error instanceof ApiRequestError && error.code === 'IDEMPOTENCY_CONFLICT';
 }
 
-export function useSaleAttempt() {
-  const [submitting, setSubmitting] = useState(false);
-  const attemptRef = useRef<PendingSale | null>(readPending());
-  // A counter alongside the clock, because `Date.now()` only has millisecond resolution.
-  // Without it, clearing the till and rebuilding the same basket inside one millisecond mints
-  // the previous customer's key — and the backend, correctly, REPLAYS their order to the new
-  // one. A unique-per-attempt key is the property; the clock alone does not provide it.
+export function useSaleAttempt(ownerUserId: string) {
+  const initialRef = useRef<InitialState | null>(null);
+  if (initialRef.current === null) initialRef.current = initialize(ownerUserId);
+  const initial = initialRef.current;
+  const [view, setView] = useState<SaleAttemptView>(initial.view);
+  const viewRef = useRef(view);
+  const ownerRef = useRef(ownerUserId);
+  const recordRef = useRef<PendingSaleV2 | null>(initial.record);
+  const storageKeyRef = useRef<string | null>(initial.storageKey);
+  const inFlightRef = useRef<Promise<SaleOutcome> | null>(null);
   const minted = useRef(0);
 
-  const attemptFor = useCallback((items: readonly CartItem[]): SaleAttempt => {
-    const fingerprint = cartFingerprint(items);
-    const held = attemptRef.current;
-    if (held && held.fingerprint === fingerprint) return held.attempt;
-
-    const now = Date.now();
-    const attempt = mintAttempt(fingerprint, now, minted.current++);
-    attemptRef.current = { fingerprint, attempt };
-    writePending(attemptRef.current);
-    return attempt;
+  const updateView = useCallback((next: SaleAttemptView) => {
+    viewRef.current = next;
+    setView(next);
   }, []);
 
-  /**
-   * No currency argument, deliberately. `CreateOrderInput` has no such field because the
-   * backend does not accept one: it resolves each SKU to its variant and reads the currency
-   * off `product_variants`, rejecting a basket that mixes currencies with a 400. A till
-   * passing its own guess would either be ignored or, worse, mask a genuinely mixed basket.
-   */
-  const submit = useCallback(async (items: readonly CartItem[]): Promise<SaleOutcome> => {
-    const attempt = attemptFor(items);
-    setSubmitting(true);
+  const failBlocked = useCallback((reason: string, error: unknown = new Error(reason)): SaleOutcome => {
+    updateView({
+      status: 'blocked',
+      pendingCart: recordRef.current ? cloneCart(recordRef.current.cart) : null,
+      reference: recordRef.current?.attempt.reference ?? null,
+      blockedReason: reason,
+    });
+    return { kind: 'failed', error, indeterminate: true, blocked: true };
+  }, [updateView]);
+
+  const runSubmit = useCallback(async (items: readonly CartItem[]): Promise<SaleOutcome> => {
+    if (ownerUserId !== ownerRef.current) return failBlocked('Tài khoản POS đã thay đổi trong khi giao dịch đang mở.');
+    if (viewRef.current.status === 'blocked') {
+      return { kind: 'failed', error: new Error(viewRef.current.blockedReason ?? 'POS đang bị khóa.'), indeterminate: true, blocked: true };
+    }
+
+    const storageKey = storageKeyRef.current;
+    if (!storageKey) return failBlocked('POS không có bộ nhớ bền vững để bảo vệ giao dịch này.');
+
+    let pending = recordRef.current;
+    if (pending) {
+      if (!sameCart(items, pending.cart)) {
+        return { kind: 'failed', error: new Error('Phải đối soát giao dịch đang chờ bằng đúng giỏ đã gửi.'), indeterminate: true, blocked: true };
+      }
+      pending = { ...pending, phase: 'submitting', updatedAt: Date.now() };
+    } else {
+      if (items.length === 0) return { kind: 'failed', error: new Error('Giỏ hàng đang trống.'), indeterminate: false };
+      if (!hasOneCurrency(items)) return { kind: 'failed', error: new Error('Giỏ hàng có nhiều loại tiền và không thể xác nhận.'), indeterminate: false };
+      const cart = cloneCart(items);
+      const baseRequest = { channel_code: 'pos', lines: cart.map((item) => ({ sku: item.sku, quantity: item.qty })) } satisfies Omit<CreateOrderInput, 'reference'>;
+      const attempt = mintAttempt(baseRequest, Date.now(), minted.current++);
+      pending = {
+        version: 2,
+        ownerUserId,
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+        phase: 'submitting',
+        attempt,
+        request: { ...baseRequest, reference: attempt.reference },
+        cart,
+      };
+    }
+
     try {
-      const order = await createOrder(
-        {
-          reference: attempt.reference,
-          channel_code: 'pos',
-          lines: items.map((item) => ({ sku: item.sku, quantity: item.qty })),
-        },
-        attempt.key,
-      );
-      // A confirmed sale completes the attempt. The next customer, even with an identical
-      // basket, must mint a fresh key so the backend creates a NEW order instead of replaying
-      // this one — reusing the key here is exactly the double-customer bug the backend cannot
-      // detect on its own.
-      attemptRef.current = null;
-      writePending(null);
-      return { kind: 'sold', sale: toSale(order, attempt.reference), indeterminate: false };
+      writePending(storageKey, pending);
     } catch (error) {
-      // An unknown outcome KEEPS the key; a definitive refusal releases it. See the notes on
-      // `isIndeterminate` and `releasesAttempt` above.
-      if (releasesAttempt(error)) {
-        attemptRef.current = null;
-        writePending(null);
+      return failBlocked(error instanceof Error ? error.message : 'Không lưu được giao dịch chờ.', error);
+    }
+    recordRef.current = pending;
+    updateView({ status: 'submitting', pendingCart: cloneCart(pending.cart), reference: pending.attempt.reference, blockedReason: null });
+
+    // Retries use the stored request byte-for-byte rather than rebuilding it from mutable UI
+    // state. Refuse the POST if durable storage no longer contains that exact operation.
+    try {
+      verifyPending(storageKey, pending);
+    } catch (error) {
+      return failBlocked(error instanceof Error ? error.message : 'Không xác minh được giao dịch chờ.', error);
+    }
+
+    try {
+      const order = await createOrder(pending.request, pending.attempt.key);
+      try {
+        removePending(storageKey);
+        recordRef.current = null;
+        updateView({ status: 'confirmed', pendingCart: null, reference: order.reference ?? pending.attempt.reference, blockedReason: null });
+      } catch (storageError) {
+        updateView({
+          status: 'blocked',
+          pendingCart: cloneCart(pending.cart),
+          reference: pending.attempt.reference,
+          blockedReason: storageError instanceof Error ? storageError.message : 'Không giải phóng được giao dịch đã xác nhận.',
+        });
+        return {
+          kind: 'sold',
+          sale: toSale(order, pending.attempt.reference),
+          error: storageError,
+          indeterminate: false,
+          blocked: true,
+        };
+      }
+      return { kind: 'sold', sale: toSale(order, pending.attempt.reference), indeterminate: false };
+    } catch (error) {
+      if (isIdempotencyConflict(error)) {
+        return failBlocked('Server báo Idempotency-Key đã gắn với payload khác. Không được tạo key mới trước khi đối chiếu đơn.', error);
+      }
+      if (isIndeterminate(error)) {
+        const indeterminate = { ...pending, phase: 'indeterminate' as const, updatedAt: Date.now() };
+        recordRef.current = indeterminate;
+        try {
+          writePending(storageKey, indeterminate);
+        } catch {
+          // The verified "submitting" record remains sufficient for a safe replay after reload.
+        }
+        updateView({ status: 'indeterminate', pendingCart: cloneCart(indeterminate.cart), reference: indeterminate.attempt.reference, blockedReason: null });
+        return { kind: 'failed', error, indeterminate: true };
+      }
+
+      try {
+        removePending(storageKey);
+        recordRef.current = null;
+        updateView({ status: 'rejected', pendingCart: null, reference: pending.attempt.reference, blockedReason: null });
+      } catch (storageError) {
+        return failBlocked(storageError instanceof Error ? storageError.message : 'Không giải phóng được giao dịch bị từ chối.', storageError);
       }
       const stockConflict = error instanceof ApiRequestError && error.code === 'INSUFFICIENT_STOCK';
-      return { kind: 'failed', error, stockConflict, indeterminate: isIndeterminate(error) };
-    } finally {
-      setSubmitting(false);
+      return { kind: 'failed', error, stockConflict, indeterminate: false };
     }
-  }, [attemptFor]);
+  }, [failBlocked, ownerUserId, updateView]);
 
-  /** Release the held key: a new basket, or the cashier abandoning the sale. */
-  const reset = useCallback(() => {
-    attemptRef.current = null;
-    writePending(null);
-  }, []);
+  const submit = useCallback((items: readonly CartItem[]): Promise<SaleOutcome> => {
+    if (inFlightRef.current) return inFlightRef.current;
+    const task = runSubmit(items);
+    inFlightRef.current = task;
+    void task.then(
+      () => { if (inFlightRef.current === task) inFlightRef.current = null; },
+      () => { if (inFlightRef.current === task) inFlightRef.current = null; },
+    );
+    return task;
+  }, [runSubmit]);
 
-  return { submit, submitting, reset };
+  const reset = useCallback((): boolean => {
+    if (recordRef.current || ['submitting', 'indeterminate', 'blocked'].includes(viewRef.current.status)) return false;
+    updateView({ status: 'new', pendingCart: null, reference: null, blockedReason: null });
+    return true;
+  }, [updateView]);
+
+  return {
+    submit,
+    reset,
+    submitting: view.status === 'submitting',
+    status: view.status,
+    pendingCart: view.pendingCart,
+    reference: view.reference,
+    blockedReason: view.blockedReason,
+  };
 }
 
 function toSale(order: Order, reference: string): PosSale {
   return {
     orderId: order.id,
-    // The server echoes the stored reference; falling back to the one we sent keeps the
-    // receipt readable if a future version ever omits it.
     reference: order.reference ?? reference,
     status: order.status,
+    paymentStatus: order.payment_status,
     currency: order.currency,
-    // Read, not recomputed: `total_minor` is the sum of the generated `line_total_minor`
-    // columns, and a client-side total that disagreed with the committed one would be a
-    // till that takes the wrong money.
     totalMinor: order.total_minor,
     itemCount: order.item_count,
     replayed: false,
