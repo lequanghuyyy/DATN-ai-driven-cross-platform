@@ -8,6 +8,7 @@
 //
 //   - the daily series has one bucket per day in the window, including empty ones;
 //   - the buckets sum to the headline order count, so the chart and the KPI cannot disagree;
+//   - under a channel filter the headline, the daily series and the channel split still agree;
 //   - the category column comes from products.category, so a category filter that matches
 //     nothing returns nothing rather than everything;
 //   - a period this API does not serve is a 400, not a silent default;
@@ -65,7 +66,8 @@ assert.ok(summary.metrics.units_sold <= summary.metrics.units_gross,
   'units sold exceeds units gross, which is only possible if a cancellation was counted as a sale');
 assert.equal(summary.metrics.units_sold + summary.metrics.units_cancelled, summary.metrics.units_gross,
   'sold plus cancelled units must account for every unit gross');
-assert.ok(summary.metrics.net_minor <= summary.metrics.gross_minor, 'net revenue exceeds gross revenue');
+assert.ok(summary.metrics.non_cancelled_order_value_minor <= summary.metrics.gross_order_value_minor,
+  'non-cancelled order value exceeds gross order value');
 
 const shareSum = summary.channels.reduce((total, row) => total + row.share_pct, 0);
 if (summary.channels.length > 0) {
@@ -90,6 +92,18 @@ const channelFiltered = await get(`/api/v1/reports/summary?period=7d&channel=${e
 assert.equal(channelFiltered.status, 200, 'filtering by an existing channel failed');
 assert.ok(channelFiltered.body.channels.every((row) => row.channel_code === channelOptions[0]),
   'the channel filter left rows from other channels in the result');
+
+// The headline, the daily series and the channel split are three views of one window. Under a
+// filter they must agree; a headline that keeps the unfiltered window while the table narrows
+// shows the shop a total that is not its own.
+const filtered = channelFiltered.body;
+assert.equal(filtered.sales_by_day.reduce((t, b) => t + b.order_count, 0), filtered.metrics.order_count,
+  'filtered: the daily buckets do not sum to the headline order count');
+assert.equal(filtered.channels.reduce((t, c) => t + c.order_count, 0), filtered.metrics.order_count,
+  'filtered: the channel rows do not sum to the headline order count');
+assert.equal(filtered.sales_by_day.reduce((t, b) => t + b.non_cancelled_order_value_minor, 0),
+  filtered.metrics.non_cancelled_order_value_minor,
+  'filtered: the daily series does not sum to the headline order value');
 
 const badPeriod = await get('/api/v1/reports/summary?period=99d');
 assert.equal(badPeriod.status, 400,

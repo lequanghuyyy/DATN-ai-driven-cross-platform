@@ -18,6 +18,11 @@ const (
 	sku41 = "SHOE-001-BLK-41"
 	v41   = "20000000-0000-4000-8000-000000000001"
 	v42   = "20000000-0000-4000-8000-000000000002"
+	// BTL-750-BLK belongs to an ACCESSORIES product, so a single order can carry a FOOTWEAR
+	// line and an ACCESSORIES line — the shape that proves the category filter does not fan an
+	// order out into one row per matching line.
+	sku05 = "BTL-750-BLK"
+	v05   = "20000000-0000-4000-8000-000000000005"
 )
 
 var (
@@ -50,6 +55,14 @@ func fixture(t *testing.T) (*testdb.Database, *Service) {
 // 2026-10-10.
 func writeOrder(t *testing.T, d *testdb.Database, reference, channel string, at time.Time, status string, quantity int, price int64) {
 	t.Helper()
+	orderID := writeOrderRow(t, d, reference, channel, status, "paid", at, quantity, int64(quantity)*price)
+	addLine(t, d, orderID, v41, sku41, quantity, price)
+}
+
+// writeOrderRow writes the orders row alone and returns its id, so a test can attach several
+// lines to one order or set a payment_status other than 'paid'.
+func writeOrderRow(t *testing.T, d *testdb.Database, reference, channel, status, payment string, at time.Time, itemCount int, total int64) string {
+	t.Helper()
 	var orderID string
 	reason := any(nil)
 	if status == "cancelled" {
@@ -57,12 +70,29 @@ func writeOrder(t *testing.T, d *testdb.Database, reference, channel string, at 
 	}
 	if err := d.Pool.QueryRow(context.Background(),
 		`INSERT INTO orders (reference,channel_code,status,payment_status,cancelled_reason,item_count,total_minor,placed_at)
-		 VALUES ($1,$2,$3,'paid',$4,$5,$6,$7) RETURNING id`,
-		reference, channel, status, reason, quantity, int64(quantity)*price, at).Scan(&orderID); err != nil {
+		 VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`,
+		reference, channel, status, payment, reason, itemCount, total, at).Scan(&orderID); err != nil {
 		t.Fatal(err)
 	}
+	return orderID
+}
+
+func addLine(t *testing.T, d *testdb.Database, orderID, variantID, sku string, quantity int, price int64) {
+	t.Helper()
 	mustExec(t, d, `INSERT INTO order_items (order_id,variant_id,reservation_id,sku,name,quantity,unit_price_minor)
-		VALUES ($1::uuid,$2::uuid,gen_random_uuid(),$3,'Test Shoe',$4,$5)`, orderID, v41, sku41, quantity, price)
+		VALUES ($1::uuid,$2::uuid,gen_random_uuid(),$3,'Test Item',$4,$5)`, orderID, variantID, sku, quantity, price)
+}
+
+func writeSyncEvent(t *testing.T, d *testdb.Database, variantID, sku, state string, at time.Time) {
+	t.Helper()
+	deliveredAt := any(nil)
+	if state == "delivered" {
+		deliveredAt = at
+	}
+	mustExec(t, d, `INSERT INTO sync_events
+		(variant_id,sku,operation,source,before,after,version,occurred_at,state,delivered_at)
+		VALUES ($1::uuid,$2,'adjusted','admin','{}'::jsonb,'{}'::jsonb,1,$3::timestamptz,$4,$5)`,
+		variantID, sku, at, state, deliveredAt)
 }
 
 func mustExec(t *testing.T, d *testdb.Database, sql string, args ...any) {
@@ -118,11 +148,11 @@ func TestSummaryCountsOrdersAndSeparatesCancellations(t *testing.T) {
 	if summary.Metrics.UnitsGross != 6 {
 		t.Errorf("UnitsGross = %d, want 6", summary.Metrics.UnitsGross)
 	}
-	if summary.Metrics.NetMinor != 1350000 {
-		t.Errorf("NetMinor = %d, want 1350000", summary.Metrics.NetMinor)
+	if summary.Metrics.NonCancelledOrderValueMinor != 1350000 {
+		t.Errorf("NonCancelledOrderValueMinor = %d, want 1350000", summary.Metrics.NonCancelledOrderValueMinor)
 	}
-	if summary.Metrics.GrossMinor != 2700000 {
-		t.Errorf("GrossMinor = %d, want 2700000", summary.Metrics.GrossMinor)
+	if summary.Metrics.GrossOrderValueMinor != 2700000 {
+		t.Errorf("GrossOrderValueMinor = %d, want 2700000", summary.Metrics.GrossOrderValueMinor)
 	}
 	if got := summary.Metrics.AverageOrderValue(); got != 675000 {
 		t.Errorf("AverageOrderValue = %d, want 675000", got)
@@ -363,6 +393,180 @@ func TestDriftJudgesEachListingOnItsOwnQuantityBasis(t *testing.T) {
 	// The legacy row is untouched by that change, which is what "judged on its own basis" means.
 	if summary.Drift.LegacyBasis != 1 {
 		t.Fatalf("LegacyBasis = %d, want 1", summary.Drift.LegacyBasis)
+	}
+}
+
+// A SKU whose only orders in range were cancelled must report zero, not null. Before the
+// COALESCE, SUM over an empty FILTER returned NULL, which pgx refuses to scan into an int64 —
+// so one cancelled-and-nothing-else SKU took the entire report down with it.
+func TestSummaryReportsCancelledOnlySkuAsZeroNotNull(t *testing.T) {
+	d, service := fixture(t)
+	writeOrder(t, d, "R-CANCELLED", "pos", anchor.AddDate(0, 0, -1), "cancelled", 2, 450000)
+
+	period, _ := Periods("7d", anchor)
+	summary, err := service.Summary(context.Background(), period, Filter{})
+	if err != nil {
+		t.Fatalf("a SKU with only cancelled orders made the whole report fail: %v", err)
+	}
+	if len(summary.TopSkus) != 1 {
+		t.Fatalf("TopSkus has %d rows, want the cancelled SKU still listed", len(summary.TopSkus))
+	}
+	row := summary.TopSkus[0]
+	if row.SKU != sku41 {
+		t.Fatalf("row SKU = %q, want %q", row.SKU, sku41)
+	}
+	if row.UnitsSold != 0 || row.NonCancelledOrderValueMinor != 0 {
+		t.Errorf("cancelled-only SKU shows %d units / %d value, want 0 and 0 (none sold, not unknown)",
+			row.UnitsSold, row.NonCancelledOrderValueMinor)
+	}
+}
+
+// A pending payment is a placed order, not an unpaid one. The report counts its value and
+// never quietly reclassifies it out of the totals the way a "revenue" figure would.
+func TestSummaryCountsPendingPaymentAsOrderValue(t *testing.T) {
+	d, service := fixture(t)
+	id := writeOrderRow(t, d, "R-PENDING", "pos", "placed", "pending", anchor.AddDate(0, 0, -1), 1, 500000)
+	addLine(t, d, id, v41, sku41, 1, 500000)
+
+	period, _ := Periods("7d", anchor)
+	summary, err := service.Summary(context.Background(), period, Filter{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if summary.Metrics.OrderCount != 1 {
+		t.Errorf("OrderCount = %d, want 1: a pending payment is still an order", summary.Metrics.OrderCount)
+	}
+	if summary.Metrics.NonCancelledOrderValueMinor != 500000 {
+		t.Errorf("NonCancelledOrderValueMinor = %d, want 500000: payment_status must not drop a placed order",
+			summary.Metrics.NonCancelledOrderValueMinor)
+	}
+	if summary.Metrics.RefundedOrders != 0 {
+		t.Errorf("RefundedOrders = %d, want 0", summary.Metrics.RefundedOrders)
+	}
+}
+
+// The headline KPI, the daily series and the channel split are three views of one window. Under
+// a filter they must still agree, or the screen shows a shop a total that is not its own — the
+// exact drift the filter is meant to remove.
+func TestSummaryHeadlineAgreesWithDaysAndChannelsUnderFilter(t *testing.T) {
+	d, service := fixture(t)
+	writeOrder(t, d, "R-1", "pos", anchor.AddDate(0, 0, -2), "confirmed", 2, 450000)
+	writeOrder(t, d, "R-2", "shop-a", anchor.AddDate(0, 0, -1), "confirmed", 5, 450000)
+	writeOrder(t, d, "R-3", "shop-b", anchor.AddDate(0, 0, -1), "cancelled", 3, 450000)
+
+	period, _ := Periods("7d", anchor)
+	for _, filter := range []Filter{{Channel: "shop-a"}, {Category: "FOOTWEAR"}} {
+		summary, err := service.Summary(context.Background(), period, filter)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var dayOrders, dayValue int64
+		for _, b := range summary.SalesByDay {
+			dayOrders += b.OrderCount
+			dayValue += b.NonCancelledOrderValueMinor
+		}
+		var chanOrders, chanValue int64
+		for _, c := range summary.Channels {
+			chanOrders += c.OrderCount
+			chanValue += c.NonCancelledOrderValueMinor
+		}
+		if dayOrders != summary.Metrics.OrderCount || chanOrders != summary.Metrics.OrderCount {
+			t.Errorf("filter %+v: headline %d orders vs days %d vs channels %d",
+				filter, summary.Metrics.OrderCount, dayOrders, chanOrders)
+		}
+		if dayValue != summary.Metrics.NonCancelledOrderValueMinor || chanValue != summary.Metrics.NonCancelledOrderValueMinor {
+			t.Errorf("filter %+v: headline value %d vs days %d vs channels %d",
+				filter, summary.Metrics.NonCancelledOrderValueMinor, dayValue, chanValue)
+		}
+	}
+	// The filter has to actually narrow, or the equality above is trivially true.
+	narrowed, err := service.Summary(context.Background(), period, Filter{Channel: "shop-a"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if narrowed.Metrics.OrderCount != 1 {
+		t.Errorf("shop-a headline = %d orders, want 1", narrowed.Metrics.OrderCount)
+	}
+}
+
+// A single order carrying lines from two categories belongs to both. Filtering on one must not
+// duplicate the order: an INNER JOIN fan-out would count it twice and double its value, which is
+// exactly why the query uses EXISTS instead.
+func TestSummaryCountsMultiCategoryOrderOnce(t *testing.T) {
+	d, service := fixture(t)
+	id := writeOrderRow(t, d, "R-MULTI", "pos", "confirmed", "paid", anchor.AddDate(0, 0, -1), 2, 900000)
+	addLine(t, d, id, v41, sku41, 1, 450000) // FOOTWEAR
+	addLine(t, d, id, v05, sku05, 1, 450000) // ACCESSORIES
+
+	period, _ := Periods("7d", anchor)
+	for _, category := range []string{"FOOTWEAR", "ACCESSORIES"} {
+		summary, err := service.Summary(context.Background(), period, Filter{Category: category})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if summary.Metrics.OrderCount != 1 {
+			t.Errorf("category %s: OrderCount = %d, want 1 (counted once, not once per line)",
+				category, summary.Metrics.OrderCount)
+		}
+		if summary.Metrics.NonCancelledOrderValueMinor != 900000 {
+			t.Errorf("category %s: value = %d, want the order's full 900000, not doubled",
+				category, summary.Metrics.NonCancelledOrderValueMinor)
+		}
+		if len(summary.TopSkus) != 1 {
+			t.Errorf("category %s: TopSkus has %d rows, want only the line in that category",
+				category, len(summary.TopSkus))
+		}
+	}
+}
+
+// The channel split must sum to exactly 100. Equal thirds under floor rounding give 33+33+33=99,
+// leaving a bar chart short of its axis; largest-remainder allocation hands one row the extra
+// point.
+func TestSummaryChannelSharesSumTo100WhenRoundingWouldUndershoot(t *testing.T) {
+	d, service := fixture(t)
+	writeOrder(t, d, "R-1", "pos", anchor.AddDate(0, 0, -1), "confirmed", 1, 1)
+	writeOrder(t, d, "R-2", "shop-a", anchor.AddDate(0, 0, -1), "confirmed", 1, 1)
+	writeOrder(t, d, "R-3", "shop-b", anchor.AddDate(0, 0, -1), "confirmed", 1, 1)
+
+	period, _ := Periods("7d", anchor)
+	summary, err := service.Summary(context.Background(), period, Filter{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(summary.Channels) != 3 {
+		t.Fatalf("Channels has %d rows, want 3", len(summary.Channels))
+	}
+	var share int64
+	for _, row := range summary.Channels {
+		share += row.SharePct
+	}
+	if share != 100 {
+		t.Errorf("channel shares sum to %d%%, want exactly 100", share)
+	}
+}
+
+// dead_before_period is meant to count dead events that predate the window. Filtering the same
+// rows the window already restricted made it structurally zero; the scan now runs up to `to_at`
+// and every in-window figure narrows itself.
+func TestSummaryCountsDeadEventsFromBeforeThePeriod(t *testing.T) {
+	d, service := fixture(t)
+	writeSyncEvent(t, d, v41, sku41, "dead", anchor.AddDate(0, 0, -30))
+	writeSyncEvent(t, d, v42, "SHOE-001-BLK-42", "dead", anchor.AddDate(0, 0, -1))
+	writeSyncEvent(t, d, v41, sku41, "delivered", anchor.AddDate(0, 0, -1))
+
+	period, _ := Periods("7d", anchor)
+	summary, err := service.Summary(context.Background(), period, Filter{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if summary.Sync.Dead != 1 {
+		t.Errorf("Dead = %d, want 1 (the dead event inside the window)", summary.Sync.Dead)
+	}
+	if summary.Sync.DeadBeforePeriod != 1 {
+		t.Errorf("DeadBeforePeriod = %d, want 1 (a dead event older than the window)", summary.Sync.DeadBeforePeriod)
+	}
+	if summary.Sync.EventCount != 2 {
+		t.Errorf("EventCount = %d, want 2 in-window events; the pre-window event must not inflate it", summary.Sync.EventCount)
 	}
 }
 

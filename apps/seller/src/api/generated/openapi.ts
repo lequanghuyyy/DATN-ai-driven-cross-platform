@@ -618,7 +618,7 @@ export interface paths {
         };
         /**
          * Analytics summary for one period
-         * @description Every figure is an aggregate of rows the core wrote. Units sold excludes cancelled orders because a cancelled order released its holds and moved no goods; gross and net are both returned so the cancellation between them stays visible. sales_by_day contains one bucket per day in the window including days with no sales. Category comes from products.category and no figure in this response is derived from a SKU string.
+         * @description Every figure is an aggregate of rows the core wrote. Units sold excludes cancelled orders because a cancelled order released its holds and moved no goods; gross_order_value and non_cancelled_order_value are both returned so the cancellation between them stays visible. Neither money figure is cash received — there is no payment ledger — so the fields say order value, not revenue. sales_by_day contains one bucket per day in the window including days with no sales. The channel and category filters narrow the headline metrics, sales_by_day, top_skus and channel shares alike (category also narrows inventory); sync and drift are global and ignore both, and the screen labels them as unfiltered. Category comes from products.category and no figure in this response is derived from a SKU string.
          */
         get: operations["getReportSummary"];
         put?: never;
@@ -1418,7 +1418,7 @@ export interface components {
             /** Format: int64 */
             on_hand: number;
         };
-        /** @description Headline figures. gross_minor includes cancelled orders, net_minor does not. */
+        /** @description Headline figures. gross_order_value_minor includes cancelled orders, non_cancelled_order_value_minor does not. Neither is cash received: this system has no payment ledger, so the fields say order value, not revenue. */
         ReportMetrics: {
             /** Format: int64 */
             order_count: number;
@@ -1434,14 +1434,14 @@ export interface components {
             units_cancelled: number;
             /**
              * Format: int64
-             * @description Gross merchandise value in the period, as integer minor units of the shop currency.
+             * @description Total order value written in the period, cancelled orders included, as integer minor units of the shop currency.
              */
-            gross_minor: number;
+            gross_order_value_minor: number;
             /**
              * Format: int64
-             * @description Net value after cancellations in the period, as integer minor units of the shop currency.
+             * @description Order value excluding cancelled orders, as integer minor units of the shop currency. This is order value, not money received: a 'pending' payment is still counted.
              */
-            net_minor: number;
+            non_cancelled_order_value_minor: number;
             currency: string;
         };
         ReportDayBucket: {
@@ -1453,9 +1453,9 @@ export interface components {
             units_sold: number;
             /**
              * Format: int64
-             * @description Net value for that day, as integer minor units of the shop currency. Every day appears, including days with no orders, so a gap cannot be mistaken for a zero.
+             * @description Non-cancelled order value for that day, as integer minor units of the shop currency. Every day appears, including days with no orders, so a gap cannot be mistaken for a zero.
              */
-            net_minor: number;
+            non_cancelled_order_value_minor: number;
         };
         ReportSkuRow: {
             sku: string;
@@ -1468,9 +1468,9 @@ export interface components {
             units_sold: number;
             /**
              * Format: int64
-             * @description Net value attributable to that SKU, as integer minor units of the shop currency.
+             * @description Non-cancelled order value attributable to that SKU, as integer minor units of the shop currency. Zero when the SKU's only orders were cancelled, never null.
              */
-            net_minor: number;
+            non_cancelled_order_value_minor: number;
         };
         ReportChannelShare: {
             /** @description Includes 'pos': the till is a channel of sale like any other. */
@@ -1481,12 +1481,12 @@ export interface components {
             units_sold: number;
             /**
              * Format: int64
-             * @description Net value carried by that channel, as integer minor units of the shop currency.
+             * @description Non-cancelled order value carried by that channel, as integer minor units of the shop currency.
              */
-            net_minor: number;
+            non_cancelled_order_value_minor: number;
             /**
              * Format: int64
-             * @description Percent of the rows returned; sums to 100.
+             * @description Percent of the rows returned, allocated by largest remainder so the returned set sums to exactly 100.
              */
             share_pct: number;
         };
@@ -1569,7 +1569,7 @@ export interface components {
             category_options: string[];
             /**
              * Format: int64
-             * @description net_minor divided by the non-cancelled orders, in integer minor units of the shop currency. 0 when the period has no non-cancelled order rather than null, so a card can render a number.
+             * @description non_cancelled_order_value_minor divided by the non-cancelled orders, in integer minor units of the shop currency. 0 when the period has no non-cancelled order rather than null, so a card can render a number.
              */
             average_order_value_minor: number;
         };
@@ -3648,9 +3648,9 @@ export interface operations {
             query?: {
                 /** @description Window ending today, inclusive of today. Half-open [from, to) in UTC. */
                 period?: "7d" | "30d" | "90d";
-                /** @description Exact channel_code to narrow SKU rows and channel shares to. Omit for all. */
+                /** @description Exact channel_code to narrow the headline metrics, sales_by_day, top_skus and channel shares to. Omit for all. Sync and drift are global and unaffected. */
                 channel?: string;
-                /** @description Exact products.category to narrow SKU rows and inventory health to. Omit for all. */
+                /** @description Exact products.category to narrow the headline metrics, sales_by_day, top_skus, channel shares and inventory health to. An order matches when any of its lines is in the category; it is still counted once. Omit for all. Sync and drift are global and unaffected. */
                 category?: string;
             };
             header?: never;

@@ -2625,7 +2625,7 @@
     "/api/v1/reports/summary": {
       "get": {
         "summary": "Analytics summary for one period",
-        "description": "Every figure is an aggregate of rows the core wrote. Units sold excludes cancelled orders because a cancelled order released its holds and moved no goods; gross and net are both returned so the cancellation between them stays visible. sales_by_day contains one bucket per day in the window including days with no sales. Category comes from products.category and no figure in this response is derived from a SKU string.",
+        "description": "Every figure is an aggregate of rows the core wrote. Units sold excludes cancelled orders because a cancelled order released its holds and moved no goods; gross_order_value and non_cancelled_order_value are both returned so the cancellation between them stays visible. Neither money figure is cash received — there is no payment ledger — so the fields say order value, not revenue. sales_by_day contains one bucket per day in the window including days with no sales. The channel and category filters narrow the headline metrics, sales_by_day, top_skus and channel shares alike (category also narrows inventory); sync and drift are global and ignore both, and the screen labels them as unfiltered. Category comes from products.category and no figure in this response is derived from a SKU string.",
         "operationId": "getReportSummary",
         "tags": [
           "reports"
@@ -2653,7 +2653,7 @@
             "schema": {
               "type": "string"
             },
-            "description": "Exact channel_code to narrow SKU rows and channel shares to. Omit for all."
+            "description": "Exact channel_code to narrow the headline metrics, sales_by_day, top_skus and channel shares to. Omit for all. Sync and drift are global and unaffected."
           },
           {
             "name": "category",
@@ -2662,7 +2662,7 @@
             "schema": {
               "type": "string"
             },
-            "description": "Exact products.category to narrow SKU rows and inventory health to. Omit for all."
+            "description": "Exact products.category to narrow the headline metrics, sales_by_day, top_skus, channel shares and inventory health to. An order matches when any of its lines is in the category; it is still counted once. Omit for all. Sync and drift are global and unaffected."
           }
         ],
         "responses": {
@@ -5197,7 +5197,7 @@
       },
       "ReportMetrics": {
         "type": "object",
-        "description": "Headline figures. gross_minor includes cancelled orders, net_minor does not.",
+        "description": "Headline figures. gross_order_value_minor includes cancelled orders, non_cancelled_order_value_minor does not. Neither is cash received: this system has no payment ledger, so the fields say order value, not revenue.",
         "required": [
           "order_count",
           "cancelled_orders",
@@ -5205,8 +5205,8 @@
           "units_gross",
           "units_sold",
           "units_cancelled",
-          "gross_minor",
-          "net_minor",
+          "gross_order_value_minor",
+          "non_cancelled_order_value_minor",
           "currency"
         ],
         "properties": {
@@ -5234,15 +5234,15 @@
             "type": "integer",
             "format": "int64"
           },
-          "gross_minor": {
+          "gross_order_value_minor": {
             "type": "integer",
             "format": "int64",
-            "description": "Gross merchandise value in the period, as integer minor units of the shop currency."
+            "description": "Total order value written in the period, cancelled orders included, as integer minor units of the shop currency."
           },
-          "net_minor": {
+          "non_cancelled_order_value_minor": {
             "type": "integer",
             "format": "int64",
-            "description": "Net value after cancellations in the period, as integer minor units of the shop currency."
+            "description": "Order value excluding cancelled orders, as integer minor units of the shop currency. This is order value, not money received: a 'pending' payment is still counted."
           },
           "currency": {
             "type": "string",
@@ -5257,7 +5257,7 @@
           "date",
           "order_count",
           "units_sold",
-          "net_minor"
+          "non_cancelled_order_value_minor"
         ],
         "properties": {
           "date": {
@@ -5272,10 +5272,10 @@
             "type": "integer",
             "format": "int64"
           },
-          "net_minor": {
+          "non_cancelled_order_value_minor": {
             "type": "integer",
             "format": "int64",
-            "description": "Net value for that day, as integer minor units of the shop currency. Every day appears, including days with no orders, so a gap cannot be mistaken for a zero."
+            "description": "Non-cancelled order value for that day, as integer minor units of the shop currency. Every day appears, including days with no orders, so a gap cannot be mistaken for a zero."
           }
         }
       },
@@ -5287,7 +5287,7 @@
           "category",
           "order_count",
           "units_sold",
-          "net_minor"
+          "non_cancelled_order_value_minor"
         ],
         "properties": {
           "sku": {
@@ -5308,10 +5308,10 @@
             "type": "integer",
             "format": "int64"
           },
-          "net_minor": {
+          "non_cancelled_order_value_minor": {
             "type": "integer",
             "format": "int64",
-            "description": "Net value attributable to that SKU, as integer minor units of the shop currency."
+            "description": "Non-cancelled order value attributable to that SKU, as integer minor units of the shop currency. Zero when the SKU's only orders were cancelled, never null."
           }
         }
       },
@@ -5321,7 +5321,7 @@
           "channel_code",
           "order_count",
           "units_sold",
-          "net_minor",
+          "non_cancelled_order_value_minor",
           "share_pct"
         ],
         "properties": {
@@ -5337,15 +5337,15 @@
             "type": "integer",
             "format": "int64"
           },
-          "net_minor": {
+          "non_cancelled_order_value_minor": {
             "type": "integer",
             "format": "int64",
-            "description": "Net value carried by that channel, as integer minor units of the shop currency."
+            "description": "Non-cancelled order value carried by that channel, as integer minor units of the shop currency."
           },
           "share_pct": {
             "type": "integer",
             "format": "int64",
-            "description": "Percent of the rows returned; sums to 100."
+            "description": "Percent of the rows returned, allocated by largest remainder so the returned set sums to exactly 100."
           }
         }
       },
@@ -5560,7 +5560,7 @@
           "average_order_value_minor": {
             "type": "integer",
             "format": "int64",
-            "description": "net_minor divided by the non-cancelled orders, in integer minor units of the shop currency. 0 when the period has no non-cancelled order rather than null, so a card can render a number."
+            "description": "non_cancelled_order_value_minor divided by the non-cancelled orders, in integer minor units of the shop currency. 0 when the period has no non-cancelled order rather than null, so a card can render a number."
           }
         }
       },

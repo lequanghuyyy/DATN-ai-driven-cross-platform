@@ -10,8 +10,8 @@ export type ReportMetrics = {
   units_gross: number;
   units_sold: number;
   units_cancelled: number;
-  gross_minor: number;
-  net_minor: number;
+  gross_order_value_minor: number;
+  non_cancelled_order_value_minor: number;
   currency: string;
 };
 
@@ -19,7 +19,7 @@ export type ReportDayBucket = {
   date: string;
   order_count: number;
   units_sold: number;
-  net_minor: number;
+  non_cancelled_order_value_minor: number;
 };
 
 export type ReportSkuRow = {
@@ -28,14 +28,14 @@ export type ReportSkuRow = {
   category: string;
   order_count: number;
   units_sold: number;
-  net_minor: number;
+  non_cancelled_order_value_minor: number;
 };
 
 export type ReportChannelShare = {
   channel_code: string;
   order_count: number;
   units_sold: number;
-  net_minor: number;
+  non_cancelled_order_value_minor: number;
   share_pct: number;
 };
 
@@ -81,7 +81,7 @@ export type ReportSummary = {
   top_skus: ReportSkuRow[];
   channels: ReportChannelShare[];
   inventory: ReportInventoryHealth;
-  /** net_minor over the non-cancelled orders, computed server-side so two clients cannot round it differently. */
+  /** Non-cancelled order value over the non-cancelled orders, computed server-side so two clients cannot round it differently. */
   average_order_value_minor: number;
   sync: ReportSyncHealth;
   drift: ReportListingDrift;
