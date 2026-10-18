@@ -38,7 +38,7 @@ test('report aggregates render from the core database and stay responsive', asyn
   await expect(page.getByLabel('Sức khoẻ tồn kho và đồng bộ đọc từ Go API')).toBeVisible();
 
   await page.getByRole('tab', { name: 'Channels' }).click({ force: true });
-  const channels = page.getByLabel('Doanh thu theo kênh đọc từ Go API');
+  const channels = page.getByLabel('Giá trị đơn theo kênh đọc từ Go API');
   await expect(channels).toBeVisible();
   // The till is a channel of sale like any other, and the filter offers what the rows hold.
   // Scoped to the filter control: 'Kênh' also names a sidebar button.
