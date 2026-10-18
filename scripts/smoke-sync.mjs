@@ -87,13 +87,24 @@ assert.ok(event.delivered_channels.length >= 2,
   `expected both simulator channels to receive it, got ${JSON.stringify(event.delivered_channels)}`);
 
 // The reconciliation now agrees: core, what we pushed, and what the channel says it holds.
+//
+// The row is read on its OWN basis. A push on the ATS basis records what we sent in
+// pushed_quantity and leaves reported_on_hand NULL; a pre-migration row is still compared on the
+// gross on_hand pair. Reading the wrong pair — or the wrong column for the basis — is what made
+// this smoke fail: it compared a NULL reported_on_hand against the core.
+const reconciliation = (mapping) => mapping.quantity_basis === 'ats'
+  ? { sent: mapping.pushed_quantity, held: mapping.reported_quantity, expected: event.after.available_to_sell }
+  : { sent: mapping.pushed_on_hand, held: mapping.reported_on_hand, expected: event.after.on_hand };
 const mappings = await call(`/api/v1/channels/${CHANNEL_A}/mappings`);
 assert.equal(mappings.status, 200);
 const mapped = mappings.body.mappings.find((m) => m.canonical_sku === MAPPED_SKU);
 assert.ok(mapped, `${MAPPED_SKU} is not mapped on shop-a`);
 assert.equal(mapped.core_on_hand, event.after.on_hand);
-assert.equal(mapped.pushed_on_hand, event.after.on_hand);
-assert.equal(mapped.reported_on_hand, event.after.on_hand);
+const first = reconciliation(mapped);
+assert.equal(first.sent, first.expected,
+  `the ${mapped.quantity_basis}-basis push is not the number the core holds`);
+assert.equal(first.held, first.expected,
+  `the ${mapped.quantity_basis}-basis channel report is not the number the core holds`);
 assert.equal(mapped.drifted, false, `a channel that agrees is reported as drifted: ${mapped.push_state}`);
 
 // 4. Drift is DETECTED, not assumed away. The channel is made to report a different number
@@ -107,7 +118,7 @@ for (let attempt = 0; attempt < 20 && drifted === null; attempt++) {
   const after = await call(`/api/v1/channels/${CHANNEL_A}/mappings`);
   drifted = after.body.mappings.find((m) => m.canonical_sku === MAPPED_SKU);
 }
-assert.equal(drifted.reported_on_hand, 999);
+assert.equal(drifted.quantity_basis === 'ats' ? drifted.reported_quantity : drifted.reported_on_hand, 999);
 assert.equal(drifted.drifted, true,
   'a channel reporting stock the core does not hold is not classified as drift');
 // push_state describes the DELIVERY, not the agreement. A listing can be late AND wrong at
