@@ -332,6 +332,26 @@ describe('ProductDetailPage · CSV import', () => {
     await waitFor(() => expect(commit).toBeEnabled());
   });
 
+  it('invalidates the dry run when the CSV is edited, forcing a re-check', async () => {
+    importProductsMock.mockResolvedValue({ batch_id: 'b-3', dry_run: true, created: 1, attached: 0, unchanged: 0, rejected: 0, problems: [], imported_at: '2026-10-13T00:00:00Z' });
+    render(<ProductDetailPage id={pid} mode="default" />);
+    await waitFor(() => expect(screen.getByLabelText('Nhập danh mục bằng CSV')).toBeInTheDocument());
+
+    const panel = within(screen.getByLabelText('Nhập danh mục bằng CSV'));
+    const commit = panel.getByRole('button', { name: 'Ghi vào danh mục' });
+    fireEvent.change(panel.getByLabelText('Nội dung CSV'), { target: { value: file } });
+    fireEvent.click(panel.getByRole('button', { name: 'Kiểm tra (không ghi)' }));
+    await waitFor(() => expect(commit).toBeEnabled());
+
+    // Editing the text makes the preview describe a file that no longer exists in the box. The
+    // commit must go back to disabled until the NEW text has been checked.
+    fireEvent.change(panel.getByLabelText('Nội dung CSV'), { target: { value: `${file}IMP-D,IMP-D-42,Two,FOOTWEAR,N,BLACK,42,VND\n` } });
+    await expect(commit).toBeDisabled();
+    await expect(panel.queryByText(/Kiểm tra xong/)).toBeNull();
+    // Committing now would send text nobody dry-ran, so the API mock must not have been asked.
+    expect(importProductsMock).toHaveBeenCalledTimes(1);
+  });
+
   it('names the offending line and keeps the commit disabled', async () => {
     importProductsMock.mockResolvedValue({
       batch_id: 'b-2', dry_run: true, created: 0, attached: 0, unchanged: 1, rejected: 1,

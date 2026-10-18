@@ -71,7 +71,15 @@ export function ProductImportPanel() {
         className="min-h-40 w-full rounded-control border border-line p-3 font-mono text-caption"
         value={text}
         placeholder={template}
-        onChange={(event) => setText(event.target.value)}
+        onChange={(event) => {
+          setText(event.target.value);
+          // A dry run describes the file that was checked, not the file now in the box. Editing
+          // the text invalidates the preview so the commit button cannot write content nobody
+          // has run through the checker; the operator must re-check before committing.
+          setPreview(null);
+          setCommitted(null);
+          setError(null);
+        }}
       />
       <div className="flex flex-wrap gap-2">
         <Button size="sm" disabled={busy !== null} onClick={() => void run(true)}>
