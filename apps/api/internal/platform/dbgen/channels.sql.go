@@ -96,18 +96,21 @@ SELECT l.id::text AS id, l.channel_id::text AS channel_id,
        l.external_sku, l.external_product_id,
        l.external_variant_id, l.listed, l.pushed_version, l.pushed_on_hand, l.pushed_at,
        l.reported_on_hand, l.reported_at,
+       l.pushed_quantity, l.reported_quantity, l.quantity_basis, l.legacy_on_hand,
        b.on_hand AS core_on_hand, b.reserved AS core_reserved,
        b.safety_buffer AS core_safety_buffer, b.version AS core_version,
        v.sku AS canonical_sku, v.is_active
 FROM channel_listings l
 JOIN product_variants v ON v.id = l.variant_id
 LEFT JOIN inventory_balances b ON b.variant_id = l.variant_id
-WHERE ($1::text::uuid IS NULL OR (l.external_sku, l.id) > ($2::text, $1::text::uuid))
+WHERE l.channel_id = $1::text::uuid
+  AND ($2::text::uuid IS NULL OR (l.external_sku, l.id) > ($3::text, $2::text::uuid))
 ORDER BY l.external_sku, l.id
-LIMIT $3::integer
+LIMIT $4::integer
 `
 
 type ListChannelMappingsParams struct {
+	ChannelID         string      `json:"channel_id"`
 	CursorID          pgtype.Text `json:"cursor_id"`
 	CursorExternalSKU pgtype.Text `json:"cursor_external_sku"`
 	PageLimit         int32       `json:"page_limit"`
@@ -126,6 +129,10 @@ type ListChannelMappingsRow struct {
 	PushedAt          pgtype.Timestamptz `json:"pushed_at"`
 	ReportedOnHand    pgtype.Int8        `json:"reported_on_hand"`
 	ReportedAt        pgtype.Timestamptz `json:"reported_at"`
+	PushedQuantity    pgtype.Int8        `json:"pushed_quantity"`
+	ReportedQuantity  pgtype.Int8        `json:"reported_quantity"`
+	QuantityBasis     string             `json:"quantity_basis"`
+	LegacyOnHand      pgtype.Int8        `json:"legacy_on_hand"`
 	CoreOnHand        pgtype.Int8        `json:"core_on_hand"`
 	CoreReserved      pgtype.Int8        `json:"core_reserved"`
 	CoreSafetyBuffer  pgtype.Int8        `json:"core_safety_buffer"`
@@ -138,8 +145,20 @@ type ListChannelMappingsRow struct {
 // come from a LEFT JOIN on the balance and are reported as they are; a listing whose variant
 // has no balance row reports NULL core stock rather than zero, because zero would read as
 // "sold out" and the truth is "this row is broken".
+//
+// channel_id is a FILTER in SQL, before LIMIT. It used to be a Go-side break after the page
+// came back, which was wrong in a way that only showed with two channels: the query ordered
+// every channel's rows together by external_sku, so the page for channel #2 could be filled
+// with channel #1's rows and the walk would stop before it ever reached a mapping channel #2
+// actually had. Filtering in SQL makes the keyset walk total within one channel, which is the
+// only scope its (external_sku, id) cursor was ever valid in.
 func (q *Queries) ListChannelMappings(ctx context.Context, arg ListChannelMappingsParams) ([]ListChannelMappingsRow, error) {
-	rows, err := q.db.Query(ctx, listChannelMappings, arg.CursorID, arg.CursorExternalSKU, arg.PageLimit)
+	rows, err := q.db.Query(ctx, listChannelMappings,
+		arg.ChannelID,
+		arg.CursorID,
+		arg.CursorExternalSKU,
+		arg.PageLimit,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -160,6 +179,10 @@ func (q *Queries) ListChannelMappings(ctx context.Context, arg ListChannelMappin
 			&i.PushedAt,
 			&i.ReportedOnHand,
 			&i.ReportedAt,
+			&i.PushedQuantity,
+			&i.ReportedQuantity,
+			&i.QuantityBasis,
+			&i.LegacyOnHand,
 			&i.CoreOnHand,
 			&i.CoreReserved,
 			&i.CoreSafetyBuffer,
@@ -240,33 +263,50 @@ func (q *Queries) ListChannels(ctx context.Context, arg ListChannelsParams) ([]L
 const listDriftedListings = `-- name: ListDriftedListings :many
 SELECT l.id::text AS id, l.channel_id::text AS channel_id, l.variant_id::text AS variant_id,
        l.external_sku, v.sku AS canonical_sku,
-       l.pushed_on_hand, l.reported_on_hand, b.on_hand AS core_on_hand, l.pushed_version,
-       b.version AS core_version
+       l.pushed_on_hand, l.reported_on_hand, l.pushed_quantity, l.reported_quantity,
+       l.quantity_basis, b.on_hand AS core_on_hand,
+       (b.on_hand - b.reserved - b.safety_buffer)::bigint AS core_available_to_sell,
+       l.pushed_version, b.version AS core_version
 FROM channel_listings l
 JOIN product_variants v ON v.id = l.variant_id
 JOIN inventory_balances b ON b.variant_id = l.variant_id
 WHERE l.listed
-  AND (l.reported_on_hand IS NULL
-       OR l.reported_on_hand IS DISTINCT FROM l.pushed_on_hand
-       OR l.reported_on_hand IS DISTINCT FROM b.on_hand)
+  AND (
+    (l.quantity_basis = 'ats' AND (
+         l.reported_quantity IS NULL
+         OR l.reported_quantity IS DISTINCT FROM l.pushed_quantity
+         OR l.reported_quantity IS DISTINCT FROM (b.on_hand - b.reserved - b.safety_buffer)))
+    OR
+    (l.quantity_basis = 'legacy' AND (
+         l.reported_on_hand IS NULL
+         OR l.reported_on_hand IS DISTINCT FROM l.pushed_on_hand
+         OR l.reported_on_hand IS DISTINCT FROM b.on_hand))
+  )
 ORDER BY v.sku, l.id
 `
 
 type ListDriftedListingsRow struct {
-	ID             string      `json:"id"`
-	ChannelID      string      `json:"channel_id"`
-	VariantID      string      `json:"variant_id"`
-	ExternalSKU    string      `json:"external_sku"`
-	CanonicalSKU   string      `json:"canonical_sku"`
-	PushedOnHand   pgtype.Int8 `json:"pushed_on_hand"`
-	ReportedOnHand pgtype.Int8 `json:"reported_on_hand"`
-	CoreOnHand     int64       `json:"core_on_hand"`
-	PushedVersion  int64       `json:"pushed_version"`
-	CoreVersion    int64       `json:"core_version"`
+	ID                  string      `json:"id"`
+	ChannelID           string      `json:"channel_id"`
+	VariantID           string      `json:"variant_id"`
+	ExternalSKU         string      `json:"external_sku"`
+	CanonicalSKU        string      `json:"canonical_sku"`
+	PushedOnHand        pgtype.Int8 `json:"pushed_on_hand"`
+	ReportedOnHand      pgtype.Int8 `json:"reported_on_hand"`
+	PushedQuantity      pgtype.Int8 `json:"pushed_quantity"`
+	ReportedQuantity    pgtype.Int8 `json:"reported_quantity"`
+	QuantityBasis       string      `json:"quantity_basis"`
+	CoreOnHand          int64       `json:"core_on_hand"`
+	CoreAvailableToSell int64       `json:"core_available_to_sell"`
+	PushedVersion       int64       `json:"pushed_version"`
+	CoreVersion         int64       `json:"core_version"`
 }
 
 // The reconciliation scan: every listed mapping where the channel's last answer, what we last
-// sent it, and what the core holds now are not all the same number.
+// sent it, and what the core holds now are not all the same number — compared on the basis the
+// row was written with. An ATS row is compared against the core's available-to-sell; a legacy
+// row is compared against the core's gross on_hand, exactly as it always was. Mixing the two
+// would report every pre-migration row as drift the moment this shipped.
 func (q *Queries) ListDriftedListings(ctx context.Context) ([]ListDriftedListingsRow, error) {
 	rows, err := q.db.Query(ctx, listDriftedListings)
 	if err != nil {
@@ -284,7 +324,11 @@ func (q *Queries) ListDriftedListings(ctx context.Context) ([]ListDriftedListing
 			&i.CanonicalSKU,
 			&i.PushedOnHand,
 			&i.ReportedOnHand,
+			&i.PushedQuantity,
+			&i.ReportedQuantity,
+			&i.QuantityBasis,
 			&i.CoreOnHand,
+			&i.CoreAvailableToSell,
 			&i.PushedVersion,
 			&i.CoreVersion,
 		); err != nil {
@@ -301,41 +345,56 @@ func (q *Queries) ListDriftedListings(ctx context.Context) ([]ListDriftedListing
 const recordListingPush = `-- name: RecordListingPush :one
 UPDATE channel_listings
 SET pushed_version = $1::bigint,
-    pushed_on_hand = $2::bigint,
+    pushed_quantity = $2::bigint,
+    pushed_on_hand = $3::bigint,
+    quantity_basis = 'ats',
     pushed_at = clock_timestamp(),
     updated_at = clock_timestamp()
-WHERE id = $3::text::uuid
+WHERE id = $4::text::uuid
   AND pushed_version < $1::bigint
 RETURNING id::text AS id, channel_id::text AS channel_id, variant_id::text AS variant_id,
-    pushed_version, pushed_on_hand
+    pushed_version, pushed_quantity, pushed_on_hand
 `
 
 type RecordListingPushParams struct {
-	PushedVersion int64  `json:"pushed_version"`
-	PushedOnHand  int64  `json:"pushed_on_hand"`
-	ListingID     string `json:"listing_id"`
+	PushedVersion  int64  `json:"pushed_version"`
+	PushedQuantity int64  `json:"pushed_quantity"`
+	PushedOnHand   int64  `json:"pushed_on_hand"`
+	ListingID      string `json:"listing_id"`
 }
 
 type RecordListingPushRow struct {
-	ID            string      `json:"id"`
-	ChannelID     string      `json:"channel_id"`
-	VariantID     string      `json:"variant_id"`
-	PushedVersion int64       `json:"pushed_version"`
-	PushedOnHand  pgtype.Int8 `json:"pushed_on_hand"`
+	ID             string      `json:"id"`
+	ChannelID      string      `json:"channel_id"`
+	VariantID      string      `json:"variant_id"`
+	PushedVersion  int64       `json:"pushed_version"`
+	PushedQuantity pgtype.Int8 `json:"pushed_quantity"`
+	PushedOnHand   pgtype.Int8 `json:"pushed_on_hand"`
 }
 
 // Only forward. The WHERE clause is the whole anti-stale-write guard: a push computed from a
 // read that has since been overtaken updates nothing and returns no rows, and the worker
 // treats that as "already superseded" rather than as a failure. Timestamps cannot decide this
 // — two pushes can leave the database in either order.
+//
+// pushed_quantity is the AVAILABLE-TO-SELL figure that was actually sent. pushed_on_hand is
+// dual-written with the same push's gross on_hand so a reader that only knows the old column
+// still sees the number it always did; quantity_basis='ats' marks which of the two the
+// comparison must use. Neither is the channel's answer — that is RecordListingReport.
 func (q *Queries) RecordListingPush(ctx context.Context, arg RecordListingPushParams) (RecordListingPushRow, error) {
-	row := q.db.QueryRow(ctx, recordListingPush, arg.PushedVersion, arg.PushedOnHand, arg.ListingID)
+	row := q.db.QueryRow(ctx, recordListingPush,
+		arg.PushedVersion,
+		arg.PushedQuantity,
+		arg.PushedOnHand,
+		arg.ListingID,
+	)
 	var i RecordListingPushRow
 	err := row.Scan(
 		&i.ID,
 		&i.ChannelID,
 		&i.VariantID,
 		&i.PushedVersion,
+		&i.PushedQuantity,
 		&i.PushedOnHand,
 	)
 	return i, err
@@ -343,38 +402,40 @@ func (q *Queries) RecordListingPush(ctx context.Context, arg RecordListingPushPa
 
 const recordListingReport = `-- name: RecordListingReport :one
 UPDATE channel_listings
-SET reported_on_hand = $1::bigint,
+SET reported_quantity = $1::bigint,
     reported_at = clock_timestamp(),
     updated_at = clock_timestamp()
 WHERE id = $2::text::uuid
+  AND quantity_basis = 'ats'
 RETURNING id::text AS id, channel_id::text AS channel_id, variant_id::text AS variant_id,
-    reported_on_hand, reported_at
+    reported_quantity, reported_at
 `
 
 type RecordListingReportParams struct {
-	ReportedOnHand int64  `json:"reported_on_hand"`
-	ListingID      string `json:"listing_id"`
+	ReportedQuantity int64  `json:"reported_quantity"`
+	ListingID        string `json:"listing_id"`
 }
 
 type RecordListingReportRow struct {
-	ID             string             `json:"id"`
-	ChannelID      string             `json:"channel_id"`
-	VariantID      string             `json:"variant_id"`
-	ReportedOnHand pgtype.Int8        `json:"reported_on_hand"`
-	ReportedAt     pgtype.Timestamptz `json:"reported_at"`
+	ID               string             `json:"id"`
+	ChannelID        string             `json:"channel_id"`
+	VariantID        string             `json:"variant_id"`
+	ReportedQuantity pgtype.Int8        `json:"reported_quantity"`
+	ReportedAt       pgtype.Timestamptz `json:"reported_at"`
 }
 
-// What the channel says it has. Distinct from RecordListingPush on purpose: a channel that
-// has not answered yet and a channel that answered with a different number are different
-// states, and only the second one is drift.
+// What the channel says it has, on the basis it was told to hold: reported_quantity is the
+// channel's own answer and is deliberately NOT written into pushed_quantity. A channel can
+// accept a write and still hold a different number, and copying the acknowledgement over the
+// pushed figure would make the drift detector mark its own homework.
 func (q *Queries) RecordListingReport(ctx context.Context, arg RecordListingReportParams) (RecordListingReportRow, error) {
-	row := q.db.QueryRow(ctx, recordListingReport, arg.ReportedOnHand, arg.ListingID)
+	row := q.db.QueryRow(ctx, recordListingReport, arg.ReportedQuantity, arg.ListingID)
 	var i RecordListingReportRow
 	err := row.Scan(
 		&i.ID,
 		&i.ChannelID,
 		&i.VariantID,
-		&i.ReportedOnHand,
+		&i.ReportedQuantity,
 		&i.ReportedAt,
 	)
 	return i, err

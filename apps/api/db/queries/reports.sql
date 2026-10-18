@@ -135,6 +135,11 @@ WHERE e.occurred_at >= sqlc.arg(from_at)::timestamptz
 -- what we last pushed, and what the core holds now are not all the same number. Storing a
 -- boolean would be a fourth copy of a fact that changes whenever any of the three moves.
 --
+-- The comparison is on the listing's own BASIS. An 'ats' row is judged on available-to-sell;
+-- a 'legacy' row on gross on_hand, exactly as before this change. Comparing an old on_hand
+-- number against the core's ATS would flag every historical row as drifted, which is the one
+-- outcome a reconciliation must never produce.
+--
 -- A listed mapping the channel has never answered is counted as drifted, not ignored. Silence
 -- and disagreement are different states, but an operator who has not heard from a channel has
 -- the same problem either way, and the single `drifted` count is the one figure that should
@@ -142,13 +147,24 @@ WHERE e.occurred_at >= sqlc.arg(from_at)::timestamptz
 SELECT
     count(*)::bigint AS listing_count,
     count(*) FILTER (
-        WHERE l.listed
-          AND (l.reported_on_hand IS NULL
-               OR l.reported_on_hand IS DISTINCT FROM l.pushed_on_hand
-               OR l.reported_on_hand IS DISTINCT FROM b.on_hand))::bigint AS drifted,
-    count(*) FILTER (WHERE l.reported_on_hand IS NULL AND l.listed)::bigint AS awaiting_report,
+        WHERE l.listed AND (
+            (l.quantity_basis = 'ats' AND (
+                 l.reported_quantity IS NULL
+                 OR l.reported_quantity IS DISTINCT FROM l.pushed_quantity
+                 OR l.reported_quantity IS DISTINCT FROM (b.on_hand - b.reserved - b.safety_buffer)))
+            OR
+            (l.quantity_basis = 'legacy' AND (
+                 l.reported_on_hand IS NULL
+                 OR l.reported_on_hand IS DISTINCT FROM l.pushed_on_hand
+                 OR l.reported_on_hand IS DISTINCT FROM b.on_hand))
+        ))::bigint AS drifted,
+    count(*) FILTER (WHERE l.listed AND (
+        (l.quantity_basis = 'ats' AND l.reported_quantity IS NULL)
+        OR (l.quantity_basis = 'legacy' AND l.reported_on_hand IS NULL)))::bigint AS awaiting_report,
     count(*) FILTER (WHERE NOT l.listed)::bigint AS unlisted,
-    count(*) FILTER (WHERE l.listed AND l.pushed_version < b.version)::bigint AS behind_core
+    count(*) FILTER (WHERE l.listed AND l.pushed_version < b.version)::bigint AS behind_core,
+    count(*) FILTER (WHERE l.listed AND l.quantity_basis = 'ats')::bigint AS ats_basis,
+    count(*) FILTER (WHERE l.listed AND l.quantity_basis = 'legacy')::bigint AS legacy_basis
 FROM channel_listings l
 JOIN inventory_balances b ON b.variant_id = l.variant_id
 -- No filter on the channel's own status here. A listing that drifted because the channel went

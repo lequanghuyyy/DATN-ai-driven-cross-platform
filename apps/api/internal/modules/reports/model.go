@@ -136,6 +136,12 @@ type ListingDrift struct {
 	AwaitingReport int64 `json:"awaiting_report"`
 	Unlisted       int64 `json:"unlisted"`
 	BehindCore     int64 `json:"behind_core"`
+	// ATSBasis and LegacyBasis count the listed mappings on each basis. They are reported
+	// rather than hidden so a reader can see how much of the reconciliation is still being
+	// judged on the old gross on_hand basis — a number that should fall to zero as listings
+	// are re-pushed, and that would be invisible if the two bases were merged.
+	ATSBasis    int64 `json:"ats_basis"`
+	LegacyBasis int64 `json:"legacy_basis"`
 }
 
 type Summary struct {

@@ -70,10 +70,14 @@ func (s *Simulator) Channel(ctx context.Context, id string) (string, error) {
 // Push applies the stock number to the channel's own listing record and echoes back what the
 // channel now holds.
 //
-// "Holds" here is channel_listings.reported_on_hand — the third number in the reconciliation.
+// "Holds" here is channel_listings.reported_quantity — the third number in the reconciliation.
 // Writing it in the same call that accepts the write is what makes a drift test possible at
 // all: with only two numbers, agreement is arithmetic, and the project would have no evidence
 // that it can detect disagreement.
+//
+// The number echoed is req.Quantity, the available-to-sell figure it was told, NOT req.OnHand.
+// A simulator that echoed the gross on_hand back would report agreement with itself on a channel
+// holding a different sellable number, and the whole drift surface would be a tautology.
 func (s *Simulator) Push(ctx context.Context, req PushRequest) (PushResult, error) {
 	s.mu.Lock()
 	fail, refuse := s.failNext, s.refuseNext
@@ -95,17 +99,26 @@ func (s *Simulator) Push(ctx context.Context, req PushRequest) (PushResult, erro
 	// A version the listing has already passed is not re-applied, and the channel says so.
 	// The dispatcher treats that as superseded; the simulator reports it here so the
 	// behaviour is visible from the adapter's side too.
-	var current pgtype.Int8
+	//
+	// It echoes the quantity it ALREADY holds, not its stored version. Returning the version
+	// as if it were a quantity was a bug that only surfaced in a superseded-push test: the two
+	// are both integers, so nothing typechecked it away.
+	var pushedVersion, held pgtype.Int8
 	err := s.pool.QueryRow(ctx,
-		`SELECT pushed_version FROM channel_listings WHERE id = $1::uuid`, req.ListingID).Scan(&current)
+		`SELECT pushed_version, COALESCE(reported_quantity, pushed_quantity)
+		 FROM channel_listings WHERE id = $1::uuid`, req.ListingID).Scan(&pushedVersion, &held)
 	if err != nil {
 		return PushResult{}, err
 	}
-	if current.Valid && current.Int64 >= req.Version {
-		return PushResult{Accepted: true, Reported: current.Int64,
-			Message: "already at version " + strconv.FormatInt(current.Int64, 10)}, nil
+	if pushedVersion.Valid && pushedVersion.Int64 >= req.Version {
+		reported := int64(0)
+		if held.Valid {
+			reported = held.Int64
+		}
+		return PushResult{Accepted: true, Reported: reported,
+			Message: "already at version " + strconv.FormatInt(pushedVersion.Int64, 10)}, nil
 	}
-	return PushResult{Accepted: true, Reported: req.OnHand}, nil
+	return PushResult{Accepted: true, Reported: req.Quantity}, nil
 }
 
 // FailNext makes the next n pushes fail as a transport error would.
@@ -128,12 +141,19 @@ func (s *Simulator) RefuseNext(n int, message string) {
 // The listing is addressed by (channel, SKU) rather than by listing id because that is how
 // an operator and a test script both think about it, and because the channel's own
 // identifiers are what the reconciliation is about.
-func (s *Simulator) Report(ctx context.Context, channelID, variantSKU string, onHand int64) error {
+//
+// The number lands on the column the row's own basis uses: reported_quantity for an ATS row,
+// reported_on_hand for a legacy one. Writing an ATS figure into reported_on_hand would relocate
+// the value the drift detector reads out from under it, which is the same class of error this
+// change exists to remove.
+func (s *Simulator) Report(ctx context.Context, channelID, variantSKU string, quantity int64) error {
 	tag, err := s.pool.Exec(ctx, `UPDATE channel_listings l
-		SET reported_on_hand = $3::bigint, reported_at = clock_timestamp(), updated_at = clock_timestamp()
+		SET reported_quantity = CASE WHEN l.quantity_basis = 'ats' THEN $3::bigint ELSE l.reported_quantity END,
+		    reported_on_hand  = CASE WHEN l.quantity_basis = 'legacy' THEN $3::bigint ELSE l.reported_on_hand END,
+		    reported_at = clock_timestamp(), updated_at = clock_timestamp()
 		FROM product_variants v
 		WHERE l.variant_id = v.id AND v.sku = $2::text AND l.channel_id = $1::uuid`,
-		channelID, variantSKU, onHand)
+		channelID, variantSKU, quantity)
 	if err != nil {
 		return err
 	}

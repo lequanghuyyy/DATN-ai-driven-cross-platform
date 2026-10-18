@@ -127,6 +127,8 @@ export function ReportApiLedger({ inventory, sync, drift }: { inventory: ReportI
     ['Sự kiện chết', sync.dead, 'Đã hết số lần thử, cần người xử lý'],
     ['Chết trước kỳ này', sync.dead_before_period, 'Vẫn chưa được xử lý từ trước'],
     ['Listing đang bán', drift.listing_count, 'Tổng mapping trên kênh hoạt động'],
+    ['Listing cơ sở ATS', drift.ats_basis, 'Đối chiếu theo available-to-sell — số kênh được thông báo'],
+    ['Listing cơ sở legacy', drift.legacy_basis, 'Dòng cũ đối chiếu theo on_hand gộp, giữ nguyên nghĩa cũ'],
     ['Chưa có listing', drift.unlisted, 'Kênh chưa list biến thể này'],
     ['Kênh chưa báo lại', drift.awaiting_report, 'Đẩy đi nhưng chưa có câu trả lời'],
     ['Sau core', drift.behind_core, 'Listing còn version cũ hơn core'],

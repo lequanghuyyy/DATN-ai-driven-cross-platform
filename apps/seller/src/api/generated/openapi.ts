@@ -864,8 +864,10 @@ export interface components {
             sync_events_available?: boolean;
             /** @description Whether a live server-sent event stream is attached. */
             sync_stream_available?: boolean;
-            /** @description Whether a push adapter would deliver to at least one channel. Stays false while no adapter holds a credential for a real marketplace. */
+            /** @description Whether a push adapter would deliver to a real selling channel. Stays false while no adapter holds a credential for a real marketplace: wiring the stream is not delivery, and the simulator below is not a marketplace. */
             sync_delivery_available?: boolean;
+            /** @description Whether the simulated channel adapter is attached, so events are delivered into this deployment's own database rather than to any marketplace. Kept separate from sync_delivery_available so a simulation is never reported as an integration. */
+            simulator_delivery_available?: boolean;
             /** @description Whether the fault-injection routes are registered. They are attached outside production only. */
             simulator_available?: boolean;
         };
@@ -1239,6 +1241,26 @@ export interface components {
             reported_on_hand?: number | null;
             /**
              * Format: int64
+             * @description The available-to-sell figure last pushed to the channel (on_hand - reserved - safety_buffer). This is the number a channel should hold, and the value the comparison uses when quantity_basis is 'ats'. Null on a row that was never pushed on the ATS basis.
+             */
+            pushed_quantity?: number | null;
+            /**
+             * Format: int64
+             * @description The available-to-sell figure the channel last reported. Distinct from pushed_quantity on purpose: a channel can acknowledge a write and still hold a different sellable number, and that gap is the drift this surface exists to show.
+             */
+            reported_quantity?: number | null;
+            /**
+             * @description Which pair the comparison reads. 'ats' compares available-to-sell; 'legacy' marks a pre-migration row whose quantities are gross on_hand and must be compared as such — otherwise every historical row would read as drift the moment this shipped.
+             * @enum {string}
+             */
+            quantity_basis?: "legacy" | "ats";
+            /**
+             * Format: int64
+             * @description Frozen pre-migration gross push, kept so a legacy row's basis stays explainable after pushed_on_hand begins moving under the dual write. A copy, never read as the current value.
+             */
+            legacy_on_hand?: number | null;
+            /**
+             * Format: int64
              * @description NULL, not zero, when the variant has no balance row. Zero would render exactly like a sold-out variant and the reconciliation would hide the broken row it exists to find.
              */
             core_on_hand?: number | null;
@@ -1507,6 +1529,16 @@ export interface components {
             unlisted: number;
             /** Format: int64 */
             behind_core: number;
+            /**
+             * Format: int64
+             * @description Listed mappings compared on the available-to-sell basis. This is the count that should grow as listings are re-pushed.
+             */
+            ats_basis: number;
+            /**
+             * Format: int64
+             * @description Listed mappings still compared on the gross on_hand basis. Visible rather than merged so the migration's progress is measurable, and so a reader knows how much of the reconciliation is still on the old meaning.
+             */
+            legacy_basis: number;
         };
         ReportSummary: {
             period: string;

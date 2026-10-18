@@ -323,6 +323,49 @@ func TestSummaryReportsDriftOnlyWhereTheChannelAnswered(t *testing.T) {
 	}
 }
 
+// A reconciliation that judged every row on one basis would either flag every pre-migration
+// row as drift or hide a channel holding the wrong sellable number. This asserts the two bases
+// are counted separately AND judged separately: the legacy row holds the gross on_hand it was
+// pushed and is NOT drifted, while the ATS row holding the gross number IS.
+func TestDriftJudgesEachListingOnItsOwnQuantityBasis(t *testing.T) {
+	d, service := fixture(t)
+	// v41: 12 on_hand, buffer 2 → ATS 10. A legacy row pushed and reporting the gross 12 has
+	// not drifted; judging it on ATS would call it drift on the day this shipped.
+	mustExec(t, d, `INSERT INTO channel_listings
+		(channel_id,variant_id,external_sku,listed,pushed_version,pushed_on_hand,reported_on_hand,quantity_basis)
+		VALUES ($1::uuid,$2::uuid,'EXT-LEGACY',true,1,12,12,'legacy')`, chanA, v41)
+	// v42: 12 on_hand, buffer 9 → ATS 3. An ATS row pushed and holding 3 has not drifted.
+	mustExec(t, d, `INSERT INTO channel_listings
+		(channel_id,variant_id,external_sku,listed,pushed_version,pushed_quantity,reported_quantity,quantity_basis)
+		VALUES ($1::uuid,$2::uuid,'EXT-ATS',true,1,3,3,'ats')`, chanB, v42)
+
+	period, _ := Periods("7d", anchor)
+	summary, err := service.Summary(context.Background(), period, Filter{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if summary.Drift.ATSBasis != 1 || summary.Drift.LegacyBasis != 1 {
+		t.Fatalf("basis counts = ats %d / legacy %d, want 1 and 1", summary.Drift.ATSBasis, summary.Drift.LegacyBasis)
+	}
+	if summary.Drift.Drifted != 0 {
+		t.Fatalf("Drifted = %d, want 0: both listings hold exactly what they were pushed on their own basis", summary.Drift.Drifted)
+	}
+
+	// The ATS channel now claims the GROSS 12. On its own basis that is 9 units too many.
+	mustExec(t, d, `UPDATE channel_listings SET reported_quantity = 12 WHERE channel_id = $1::uuid`, chanB)
+	summary, err = service.Summary(context.Background(), period, Filter{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if summary.Drift.Drifted != 1 {
+		t.Fatalf("Drifted = %d, want 1: an ATS channel holding 12 sellable against a core selling 3", summary.Drift.Drifted)
+	}
+	// The legacy row is untouched by that change, which is what "judged on its own basis" means.
+	if summary.Drift.LegacyBasis != 1 {
+		t.Fatalf("LegacyBasis = %d, want 1", summary.Drift.LegacyBasis)
+	}
+}
+
 func TestHandlerRejectsAnUnknownPeriodWithFourHundred(t *testing.T) {
 	_, service := fixture(t)
 	handler := Handler{Service: service, Now: func() time.Time { return anchor }}

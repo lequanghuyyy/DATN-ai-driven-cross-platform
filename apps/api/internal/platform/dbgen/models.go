@@ -46,6 +46,10 @@ type ChannelListing struct {
 	ReportedOnHand    pgtype.Int8        `json:"reported_on_hand"`
 	ReportedAt        pgtype.Timestamptz `json:"reported_at"`
 	UpdatedAt         pgtype.Timestamptz `json:"updated_at"`
+	PushedQuantity    pgtype.Int8        `json:"pushed_quantity"`
+	ReportedQuantity  pgtype.Int8        `json:"reported_quantity"`
+	QuantityBasis     string             `json:"quantity_basis"`
+	LegacyOnHand      pgtype.Int8        `json:"legacy_on_hand"`
 }
 
 type InventoryAdjustment struct {

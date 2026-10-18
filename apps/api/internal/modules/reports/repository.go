@@ -196,6 +196,8 @@ func toDrift(row dbgen.ReportListingDriftRow) ListingDrift {
 		AwaitingReport: row.AwaitingReport,
 		Unlisted:       row.Unlisted,
 		BehindCore:     row.BehindCore,
+		ATSBasis:       row.AtsBasis,
+		LegacyBasis:    row.LegacyBasis,
 	}
 }
 

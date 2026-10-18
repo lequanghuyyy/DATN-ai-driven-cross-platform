@@ -63,6 +63,8 @@ export type ReportListingDrift = {
   awaiting_report: number;
   unlisted: number;
   behind_core: number;
+  ats_basis: number;
+  legacy_basis: number;
 };
 
 export type ReportSummary = {

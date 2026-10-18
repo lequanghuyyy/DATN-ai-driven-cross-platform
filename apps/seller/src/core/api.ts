@@ -29,6 +29,18 @@ export interface SystemInfo {
   inventory_write_available?: boolean;
   marketplace_connected: boolean;
   ai_ready: boolean;
+  /** The transaction outbox is wired, so stock changes are recorded. Not delivery. */
+  outbox_available?: boolean;
+  sync_events_available?: boolean;
+  sync_stream_available?: boolean;
+  /**
+   * A REAL selling channel was told, by an adapter that can reach it. Stays false while no
+   * marketplace credential exists — a wired stream is not delivery.
+   */
+  sync_delivery_available?: boolean;
+  /** The simulated adapter is attached: delivery lands in this deployment's own database. */
+  simulator_delivery_available?: boolean;
+  simulator_available?: boolean;
 }
 
 export interface Snapshot { live: Health; ready: Health; system: SystemInfo }

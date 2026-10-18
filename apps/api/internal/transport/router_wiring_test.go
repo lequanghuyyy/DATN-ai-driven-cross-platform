@@ -15,6 +15,7 @@ import (
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/orders"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/products"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/reservations"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/syncing"
 )
 
 // TestEveryWiredRouteIsActuallyReachable pins the property that makes the 503s in the field
@@ -232,6 +233,34 @@ const validOrderUUID = "20000000-0000-4000-8000-000000000002"
 // testRouter, which deliberately wires none, this one is about which modules ARE present.
 func routerWith(deps *Dependencies) http.Handler {
 	return withAuthenticatedTestCaller(rawRouterWith(deps))
+}
+
+// The honesty of /system: wiring the stream is not delivery to a marketplace. This asserts the
+// two move independently — with a hub attached but no real adapter, sync_delivery_available must
+// stay false, and only simulator_delivery_available may turn true. The bug this replaces made
+// sync_delivery_available follow the hub, so a demo deployment reported real marketplace
+// delivery the moment a stream existed.
+func TestSystemSeparatesSimulatorDeliveryFromRealDelivery(t *testing.T) {
+	router := routerWith(&Dependencies{SyncHub: syncing.NewHub(), Simulator: syncing.NewSimulator(nil)})
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/system", nil))
+	var body struct {
+		Stream    *bool `json:"sync_stream_available"`
+		Delivery  *bool `json:"sync_delivery_available"`
+		Simulator *bool `json:"simulator_delivery_available"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	if body.Stream == nil || !*body.Stream {
+		t.Fatal("the stream flag did not report the attached hub")
+	}
+	if body.Delivery == nil || *body.Delivery {
+		t.Fatal("sync_delivery_available claimed real marketplace delivery with only a simulator attached")
+	}
+	if body.Simulator == nil || !*body.Simulator {
+		t.Fatal("simulator_delivery_available did not report the attached simulator")
+	}
 }
 
 func rawRouterWith(deps *Dependencies) http.Handler {

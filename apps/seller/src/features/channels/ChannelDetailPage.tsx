@@ -80,7 +80,7 @@ export function ChannelDetailPage({ id, mode }: { id: string; mode: DemoMode }) 
         <ChannelApiHeader channel={channel} onBack={() => navigate('/channels')} />
         <MockDataNotice
           source="api"
-          detail="Kênh và sổ đối soát SKU đến từ GET /api/v1/channels và /mappings. Cột 'Kênh báo' là số kênh tự khai; lệch được tính ở server để mọi màn hình cùng kết luận."
+          detail="Kênh và sổ đối soát SKU đến từ GET /api/v1/channels và /mappings. Cột 'Cơ sở' cho biết đọc theo ATS (còn bán) hay legacy (on_hand): ATS là số kênh được thông báo, legacy là dòng cũ giữ nguyên nghĩa cũ. Lệch được tính ở server để mọi màn hình cùng kết luận."
           className="mb-0"
         />
         {mappingsError ? <ErrorState error={mappingsError} retry={refresh} /> : null}
