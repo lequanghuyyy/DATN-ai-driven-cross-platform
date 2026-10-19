@@ -146,12 +146,22 @@ func TestInboundMultilineOrderUsesAllCanonicalMappings(t *testing.T) {
 	if order.Items[0].SKU != sku41 || order.Items[0].Quantity != 2 || order.Items[1].SKU != sku42 || order.Items[1].Quantity != 1 {
 		t.Fatalf("external listings were not resolved to canonical variants: %+v", order.Items)
 	}
-	var inboundOutbox int
-	if err := d.Pool.QueryRow(context.Background(), `SELECT count(*) FROM sync_events WHERE correlation_id=$1::uuid AND source='orders'`, result.OrderID).Scan(&inboundOutbox); err != nil {
+	// Hold events correlate directly to the order. Sell events correlate to the reservation
+	// they convert, so trace both correlation shapes through order_items instead of assuming
+	// every outbox row carries the order UUID.
+	var reservedEvents, soldEvents, inboundOutbox int
+	if err := d.Pool.QueryRow(context.Background(), `
+		SELECT count(*) FILTER (WHERE e.operation='reserved'),
+		       count(*) FILTER (WHERE e.operation='sold'), count(*)
+		FROM sync_events e
+		WHERE e.source='orders'
+		  AND (e.correlation_id=$1::uuid OR e.correlation_id IN (
+			SELECT reservation_id FROM order_items WHERE order_id=$1::uuid
+		  ))`, result.OrderID).Scan(&reservedEvents, &soldEvents, &inboundOutbox); err != nil {
 		t.Fatal(err)
 	}
-	if inboundOutbox != 4 {
-		t.Fatalf("inbound sale wrote %d order outbox events, want 4 (hold and sell per line)", inboundOutbox)
+	if inboundOutbox != 4 || reservedEvents != 2 || soldEvents != 2 {
+		t.Fatalf("inbound sale wrote reserved=%d sold=%d total=%d order outbox events, want 2/2/4", reservedEvents, soldEvents, inboundOutbox)
 	}
 	assertBalance(t, d, v41, balance{onHand: 10, version: 3, ats: 10})
 	assertBalance(t, d, v42, balance{onHand: 11, version: 3, ats: 11})
