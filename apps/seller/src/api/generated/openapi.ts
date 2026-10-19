@@ -609,6 +609,43 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/channels/simulator/orders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Receive a development simulator inbound order event
+         * @description Development/test only. The payload is normalized by the same channel adapter boundary used by future marketplace adapters. This simulator is not an official marketplace sandbox.
+         */
+        post: operations["receiveSimulatorInboundOrderEvent"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/channels/simulator/orders/{eventId}/reprocess": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Retry a quarantined simulator inbound event */
+        post: operations["reprocessInboundOrderEvent"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/reports/summary": {
         parameters: {
             query?: never;
@@ -1386,6 +1423,43 @@ export interface components {
              * @description Echoed when the metric was filtered, so one channel's numbers cannot be read as the whole shop's.
              */
             channel_id?: string;
+        };
+        /** @description Canonical simulator payload. External listing identifiers are resolved through channel_listings and are never treated as canonical SKUs. */
+        CanonicalInboundOrderEvent: {
+            /** Format: uuid */
+            shop_id: string;
+            /** Format: uuid */
+            channel_id: string;
+            external_order_id: string;
+            event_id: string;
+            /** @enum {string} */
+            event_type: "created" | "cancelled";
+            external_status: string;
+            /** Format: date-time */
+            event_timestamp: string;
+            /** @enum {string} */
+            currency: "VND";
+            reason?: string;
+            lines?: {
+                external_listing_id?: string;
+                external_variant_id?: string;
+                /** Format: int64 */
+                quantity?: number;
+            }[];
+        };
+        InboundOrderResult: {
+            /**
+             * Format: uuid
+             * @description Internal inbound_order_events.id used by the reprocess endpoint.
+             */
+            event_record_id: string;
+            event_id: string;
+            /** @enum {string} */
+            status: "processed" | "quarantined" | "rejected" | "conflict";
+            /** Format: uuid */
+            order_id?: string;
+            reason?: string;
+            missing_listings?: string[];
         };
         /** @description Ask the channel simulator to misbehave on purpose. Exists as a route rather than a test hook because the claim worth testing is about a RUNNING process: that a live deployment retries a live failing channel and dead-letters a live refusal. */
         ChannelFaultRequest: {
@@ -3633,6 +3707,125 @@ export interface operations {
                 };
             };
             /** @description Module unavailable on this deployment */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    receiveSimulatorInboundOrderEvent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CanonicalInboundOrderEvent"];
+            };
+        };
+        responses: {
+            /** @description Event processed */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InboundOrderResult"];
+                };
+            };
+            /** @description Event quarantined for mapping or ordering */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InboundOrderResult"];
+                };
+            };
+            /** @description Invalid event */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Event ID payload conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Inbound storage unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    reprocessInboundOrderEvent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Internal inbound_order_events.id returned as event_record_id by the receive endpoint, not the marketplace event_id. */
+                eventId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Event processed */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InboundOrderResult"];
+                };
+            };
+            /** @description Event remains quarantined */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InboundOrderResult"];
+                };
+            };
+            /** @description Invalid event ID */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Inbound event not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Inbound storage unavailable */
             503: {
                 headers: {
                     [name: string]: unknown;

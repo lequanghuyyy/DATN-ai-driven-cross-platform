@@ -55,6 +55,8 @@ for (const doc of [live, proposed, sellerProposed]) {
         // a deployment's delivery behaviour look worse than it is never reachable from one.
         const developmentOnlyWrites = new Set([
           'POST /api/v1/channels/simulator/fault', 'POST /api/v1/channels/simulator/report',
+          'POST /api/v1/channels/simulator/orders',
+          'POST /api/v1/channels/simulator/orders/{eventId}/reprocess',
         ]);
         const key = `${method.toUpperCase()} ${path}`;
         assert.ok(method === 'get' || deployedWrites.has(key) || developmentOnlyWrites.has(key), 'undeployed operation leaked into runtime contract');
@@ -82,6 +84,7 @@ for (const path of [
   '/api/v1/channels', '/api/v1/channels/{channelId}', '/api/v1/channels/{channelId}/mappings',
   '/api/v1/sync-events', '/api/v1/sync-events/{eventId}', '/api/v1/sync-jobs', '/api/v1/sync/metrics',
   '/api/v1/reports/summary', '/api/v1/products/{productId}/variants/{variantId}', '/api/v1/products/import',
+  '/api/v1/channels/simulator/orders', '/api/v1/channels/simulator/orders/{eventId}/reprocess',
   '/api/v1/receipts', '/api/v1/receipts/{receiptId}', '/api/v1/receipts/{receiptId}/receive', '/api/v1/receipts/{receiptId}/cancel',
 ]) assert.ok(live.paths[path], `${path} is missing from the runtime contract`);
 assert.ok(live.paths['/api/v1/inventory'].get);

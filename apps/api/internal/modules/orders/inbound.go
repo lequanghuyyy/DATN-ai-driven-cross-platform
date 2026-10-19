@@ -20,13 +20,20 @@ import (
 )
 
 const (
-	InboundCreated     = "created"
-	InboundCancelled   = "cancelled"
-	InboundProcessed   = "processed"
-	InboundQuarantined = "quarantined"
-	InboundRejected    = "rejected"
-	InboundConflict    = "conflict"
-	maxInboundPayload  = 256 << 10
+	InboundCreated                   = "created"
+	InboundCancelled                 = "cancelled"
+	InboundProcessed                 = "processed"
+	InboundQuarantined               = "quarantined"
+	InboundRejected                  = "rejected"
+	InboundConflict                  = "conflict"
+	maxInboundPayload                = 256 << 10
+	reasonMappingMissing             = "mapping_missing"
+	reasonChannelUnavailable         = "channel_unavailable"
+	reasonChannelOwnership           = "channel_ownership"
+	reasonCancellationBeforeCreation = "cancellation_before_creation"
+	reasonCancellationStateConflict  = "cancellation_state_conflict"
+	reasonExternalOrderConflict      = "external_order_conflict"
+	reasonCancellationReplay         = "cancellation_replay"
 )
 
 var inboundIdentifier = regexp.MustCompile(`^[A-Za-z0-9._:/-]{1,128}$`)
@@ -85,6 +92,7 @@ func (SimulatorAdapter) Normalize(raw []byte) (CanonicalOrderEvent, error) {
 }
 
 type InboundResult struct {
+	EventRecordID   string   `json:"event_record_id"`
 	EventID         string   `json:"event_id"`
 	Status          string   `json:"status"`
 	OrderID         string   `json:"order_id,omitempty"`
@@ -172,6 +180,11 @@ func (s *InboundService) receiveCanonical(ctx context.Context, event CanonicalOr
 	}
 	defer func() { _ = tx.Rollback(context.Background()) }()
 	q := dbgen.New(tx)
+	if err := q.LockInboundOrderIdentity(ctx, dbgen.LockInboundOrderIdentityParams{
+		ShopID: event.ShopID, ChannelID: event.ChannelID, ExternalOrderID: event.ExternalOrderID,
+	}); err != nil {
+		return InboundResult{}, err
+	}
 	inserted, err := q.InsertInboundEvent(ctx, dbgen.InsertInboundEventParams{
 		ShopID: event.ShopID, ChannelID: event.ChannelID, ExternalOrderID: event.ExternalOrderID,
 		ExternalEventID: event.EventID, EventType: event.EventType, ExternalStatus: event.ExternalStatus,
@@ -192,7 +205,7 @@ func (s *InboundService) receiveCanonical(ctx context.Context, event CanonicalOr
 			return InboundResult{}, ErrInboundConflict
 		}
 		if existing.Status == InboundProcessed {
-			return inboundResult(existing.ExternalEventID, existing.Status, existing.InternalOrderID, existing.MissingListings, existing.RejectionReason), nil
+			return inboundResult(existing.ID, existing.ExternalEventID, existing.Status, existing.InternalOrderID, existing.MissingListings, existing.RejectionReason), nil
 		}
 	} else if err != nil {
 		return InboundResult{}, err
@@ -221,20 +234,15 @@ func (s *InboundService) receiveCanonical(ctx context.Context, event CanonicalOr
 func (s *InboundService) processInboundTx(ctx context.Context, q *dbgen.Queries, event CanonicalOrderEvent, eventRowID string) (InboundResult, error) {
 	channel, err := q.GetInboundChannel(ctx, dbgen.GetInboundChannelParams{ShopID: event.ShopID, ChannelID: event.ChannelID})
 	if errors.Is(err, pgx.ErrNoRows) {
-		return s.updateInbound(ctx, q, eventRowID, InboundRejected, "channel does not belong to shop", nil, nil)
+		return s.updateInbound(ctx, q, eventRowID, InboundRejected, reasonChannelOwnership, "channel does not belong to shop", nil, nil)
 	}
 	if err != nil {
 		return InboundResult{}, err
 	}
 	if channel.Status != "connected" && channel.Status != "syncing" {
-		return s.updateInbound(ctx, q, eventRowID, InboundQuarantined, "channel is not accepting inbound orders", nil, nil)
+		return s.updateInbound(ctx, q, eventRowID, InboundQuarantined, reasonChannelUnavailable, "channel is not accepting inbound orders", nil, nil)
 	}
 
-	// This database advisory lock serializes different source event IDs for one external order.
-	// It complements, rather than replaces, the unique order identity constraint.
-	if err := q.LockInboundOrderIdentity(ctx, event.ShopID+"\x00"+event.ChannelID+"\x00"+event.ExternalOrderID); err != nil {
-		return InboundResult{}, err
-	}
 	if event.EventType == InboundCancelled {
 		return s.processInboundCancellation(ctx, q, event, eventRowID)
 	}
@@ -244,7 +252,7 @@ func (s *InboundService) processInboundTx(ctx context.Context, q *dbgen.Queries,
 		return InboundResult{}, err
 	}
 	if len(missing) > 0 {
-		return s.updateInbound(ctx, q, eventRowID, InboundQuarantined, reason, missing, nil)
+		return s.updateInbound(ctx, q, eventRowID, InboundQuarantined, reasonMappingMissing, reason, missing, nil)
 	}
 	identity := dbgen.GetInboundOrderParams{ShopID: event.ShopID, ChannelID: event.ChannelID, ExternalOrderID: event.ExternalOrderID}
 	existing, err := q.GetInboundOrder(ctx, identity)
@@ -267,10 +275,10 @@ func (s *InboundService) processInboundTx(ctx context.Context, q *dbgen.Queries,
 			return InboundResult{}, err
 		}
 		if !s.inboundOrderMatches(ctx, q, order.ID, mapped) {
-			return s.updateInbound(ctx, q, eventRowID, InboundConflict, "external order already exists with different lines", nil, nil)
+			return s.updateInbound(ctx, q, eventRowID, InboundConflict, reasonExternalOrderConflict, "external order already exists with different lines", nil, nil)
 		}
 	}
-	result, err := s.updateInbound(ctx, q, eventRowID, InboundProcessed, "", nil, &order)
+	result, err := s.updateInbound(ctx, q, eventRowID, InboundProcessed, "", "", nil, &order)
 	if err != nil {
 		return InboundResult{}, err
 	}
@@ -348,7 +356,7 @@ func (s *InboundService) resolveInboundLines(ctx context.Context, q *dbgen.Queri
 }
 
 func (s *InboundService) createInboundOrder(ctx context.Context, q *dbgen.Queries, event CanonicalOrderEvent, channelCode string, lines []Line) (Order, error) {
-	input := CreateRequest{Reference: inboundReference(channelCode, event.ExternalOrderID), ExternalID: event.ExternalOrderID, ChannelCode: channelCode,
+	input := CreateRequest{Reference: inboundReference(event.ShopID, event.ChannelID, event.ExternalOrderID), ExternalID: event.ExternalOrderID, ChannelCode: channelCode,
 		CustomerName: event.CustomerName, CustomerPhone: event.CustomerPhone, Lines: lines}
 	return NewService(s.pool).sellWithIdentity(ctx, q, input, pgxText(event.ShopID), pgxText(event.ChannelID), outbox.SourceOrders)
 }
@@ -356,7 +364,7 @@ func (s *InboundService) createInboundOrder(ctx context.Context, q *dbgen.Querie
 func (s *InboundService) processInboundCancellation(ctx context.Context, q *dbgen.Queries, event CanonicalOrderEvent, eventRowID string) (InboundResult, error) {
 	row, err := q.GetInboundOrder(ctx, dbgen.GetInboundOrderParams{ShopID: event.ShopID, ChannelID: event.ChannelID, ExternalOrderID: event.ExternalOrderID})
 	if errors.Is(err, pgx.ErrNoRows) {
-		return s.updateInbound(ctx, q, eventRowID, InboundQuarantined, "cancellation arrived before order creation", nil, nil)
+		return s.updateInbound(ctx, q, eventRowID, InboundQuarantined, reasonCancellationBeforeCreation, "cancellation arrived before order creation", nil, nil)
 	}
 	if err != nil {
 		return InboundResult{}, err
@@ -371,14 +379,14 @@ func (s *InboundService) processInboundCancellation(ctx context.Context, q *dbge
 	}
 	if current != "cancelled" {
 		if _, ok := transitionFulfillment(current, "cancelled"); !ok {
-			return s.updateInbound(ctx, q, eventRowID, InboundQuarantined, "order is beyond the cancellation boundary", nil, nil)
+			return s.updateInbound(ctx, q, eventRowID, InboundQuarantined, reasonCancellationStateConflict, "order is beyond the cancellation boundary", nil, nil)
 		}
 	}
 	order, err = s.cancelInboundOrder(ctx, q, event, eventRowID, order.ID)
 	if err != nil {
 		return InboundResult{}, err
 	}
-	return InboundResult{EventID: event.EventID, Status: InboundProcessed, OrderID: order.ID}, nil
+	return InboundResult{EventRecordID: eventRowID, EventID: event.EventID, Status: InboundProcessed, OrderID: order.ID}, nil
 }
 
 func (s *InboundService) cancelInboundOrder(ctx context.Context, q *dbgen.Queries, event CanonicalOrderEvent, eventRowID, orderID string) (Order, error) {
@@ -391,22 +399,22 @@ func (s *InboundService) cancelInboundOrder(ctx context.Context, q *dbgen.Querie
 		if err != nil {
 			return Order{}, err
 		}
-		_, err = s.updateInbound(ctx, q, eventRowID, InboundProcessed, "already cancelled", nil, &order)
+		_, err = s.updateInbound(ctx, q, eventRowID, InboundProcessed, reasonCancellationReplay, "already cancelled", nil, &order)
 		return order, err
 	}
 	if _, ok := transitionFulfillment(current, "cancelled"); !ok {
-		_, err := s.updateInbound(ctx, q, eventRowID, InboundQuarantined, "order is beyond the cancellation boundary", nil, nil)
+		_, err := s.updateInbound(ctx, q, eventRowID, InboundQuarantined, reasonCancellationStateConflict, "order is beyond the cancellation boundary", nil, nil)
 		return Order{}, err
 	}
 	order, err := NewService(s.pool).transitionTx(ctx, q, orderID, TransitionRequest{Status: "cancelled", Reason: event.Reason})
 	if err != nil {
 		return Order{}, err
 	}
-	_, err = s.updateInbound(ctx, q, eventRowID, InboundProcessed, "", nil, &order)
+	_, err = s.updateInbound(ctx, q, eventRowID, InboundProcessed, "", "", nil, &order)
 	return order, err
 }
 
-func (s *InboundService) updateInbound(ctx context.Context, q *dbgen.Queries, id, status, reason string, missing []string, order *Order) (InboundResult, error) {
+func (s *InboundService) updateInbound(ctx context.Context, q *dbgen.Queries, id, status, reasonCode, reason string, missing []string, order *Order) (InboundResult, error) {
 	if missing == nil {
 		missing = []string{}
 	}
@@ -418,15 +426,15 @@ func (s *InboundService) updateInbound(ctx context.Context, q *dbgen.Queries, id
 	if order != nil {
 		internal = pgxText(order.ID)
 	}
-	row, err := q.UpdateInboundEvent(ctx, dbgen.UpdateInboundEventParams{Status: status, InternalOrderID: internal, MissingListings: missingJSON, RejectionReason: nullableText(reason), ID: id})
+	row, err := q.UpdateInboundEvent(ctx, dbgen.UpdateInboundEventParams{Status: status, InternalOrderID: internal, MissingListings: missingJSON, RejectionReason: nullableText(reason), ReasonCode: nullableText(reasonCode), ID: id})
 	if err != nil {
 		return InboundResult{}, err
 	}
-	return inboundResult(row.ExternalEventID, row.Status, row.InternalOrderID, row.MissingListings, row.RejectionReason), nil
+	return inboundResult(row.ID, row.ExternalEventID, row.Status, row.InternalOrderID, row.MissingListings, row.RejectionReason), nil
 }
 
-func inboundResult(eventID, status, orderID string, missingJSON []byte, reason pgtype.Text) InboundResult {
-	result := InboundResult{EventID: eventID, Status: status, OrderID: orderID}
+func inboundResult(recordID, eventID, status, orderID string, missingJSON []byte, reason pgtype.Text) InboundResult {
+	result := InboundResult{EventRecordID: recordID, EventID: eventID, Status: status, OrderID: orderID}
 	if len(missingJSON) > 0 {
 		_ = json.Unmarshal(missingJSON, &result.MissingListings)
 	}
@@ -436,8 +444,8 @@ func inboundResult(eventID, status, orderID string, missingJSON []byte, reason p
 	return result
 }
 
-func inboundReference(channel, external string) string {
-	hash, _ := fingerprint(struct{ Channel, External string }{channel, external})
+func inboundReference(shopID, channelID, external string) string {
+	hash, _ := fingerprint(struct{ ShopID, ChannelID, External string }{shopID, channelID, external})
 	return "IN-" + hash[:32]
 }
 
@@ -482,15 +490,42 @@ func (s *InboundService) Reprocess(ctx context.Context, eventID string) (Inbound
 	}
 	defer func() { _ = tx.Rollback(context.Background()) }()
 	q := dbgen.New(tx)
-	row, err := q.GetInboundEventByIDForUpdate(ctx, eventID)
+	// Read the identity without locking first. Every writer takes the identity advisory lock
+	// before locking an inbound event row; this avoids the event-row -> advisory order that can
+	// deadlock with a creation transaction holding the advisory lock while claiming deferred rows.
+	identity, err := q.GetInboundEventByID(ctx, eventID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return InboundResult{}, ErrInboundNotFound
 	}
 	if err != nil {
 		return InboundResult{}, err
 	}
+	if identity.Status == InboundProcessed {
+		return inboundResult(identity.ID, identity.ExternalEventID, identity.Status, identity.InternalOrderID, identity.MissingListings, identity.RejectionReason), nil
+	}
+	if identity.Status == InboundConflict {
+		return InboundResult{}, ErrInboundConflict
+	}
+	if identity.Status != InboundQuarantined && identity.Status != "received" {
+		return inboundResult(identity.ID, identity.ExternalEventID, identity.Status, identity.InternalOrderID, identity.MissingListings, identity.RejectionReason), nil
+	}
+	if err := q.LockInboundOrderIdentity(ctx, dbgen.LockInboundOrderIdentityParams{
+		ShopID: identity.ShopID, ChannelID: identity.ChannelID, ExternalOrderID: identity.ExternalOrderID,
+	}); err != nil {
+		return InboundResult{}, err
+	}
+	row, err := q.GetInboundEventByIDForUpdate(ctx, eventID)
+	if err != nil {
+		return InboundResult{}, err
+	}
 	if row.Status == InboundProcessed {
-		return inboundResult(row.ExternalEventID, row.Status, row.InternalOrderID, row.MissingListings, row.RejectionReason), nil
+		return inboundResult(row.ID, row.ExternalEventID, row.Status, row.InternalOrderID, row.MissingListings, row.RejectionReason), nil
+	}
+	if row.Status == InboundConflict {
+		return InboundResult{}, ErrInboundConflict
+	}
+	if row.Status != InboundQuarantined && row.Status != "received" {
+		return inboundResult(row.ID, row.ExternalEventID, row.Status, row.InternalOrderID, row.MissingListings, row.RejectionReason), nil
 	}
 	var event CanonicalOrderEvent
 	if err := json.Unmarshal(row.Payload, &event); err != nil {
@@ -584,6 +619,9 @@ func (h InboundHandler) Reprocess(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
+	if result.Status == InboundQuarantined {
+		w.WriteHeader(http.StatusAccepted)
+	}
 	_ = json.NewEncoder(w).Encode(result)
 }
 

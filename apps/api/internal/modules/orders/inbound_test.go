@@ -43,4 +43,20 @@ func TestInboundValidationRequiresCancellationReasonAndExternalMappingIdentifier
 	}
 }
 
+func TestInboundReferenceIsStableAndScopedToFullIdentity(t *testing.T) {
+	first := inboundReference("10000000-0000-4000-8000-000000000001", "30000000-0000-4000-8000-000000000001", "EXT-1")
+	if first != inboundReference("10000000-0000-4000-8000-000000000001", "30000000-0000-4000-8000-000000000001", "EXT-1") {
+		t.Fatal("reference changed for the same inbound identity")
+	}
+	for _, other := range [][3]string{
+		{"10000000-0000-4000-8000-000000000002", "30000000-0000-4000-8000-000000000001", "EXT-1"},
+		{"10000000-0000-4000-8000-000000000001", "30000000-0000-4000-8000-000000000002", "EXT-1"},
+		{"10000000-0000-4000-8000-000000000001", "30000000-0000-4000-8000-000000000001", "EXT-2"},
+	} {
+		if got := inboundReference(other[0], other[1], other[2]); got == first || !referencePattern.MatchString(got) {
+			t.Fatalf("reference %q collides or violates the order reference contract", got)
+		}
+	}
+}
+
 func nowForInboundTest() (value time.Time) { return time.Date(2026, 10, 19, 10, 0, 0, 0, time.UTC) }

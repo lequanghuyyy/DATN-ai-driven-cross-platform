@@ -33,15 +33,27 @@ func inboundFixture(t *testing.T) (*testdb.Database, *InboundService) {
 }
 
 func inboundMap(t *testing.T, d *testdb.Database, variantID, external string) {
+	inboundMapWithVariant(t, d, variantID, external, "")
+}
+
+func inboundMapWithVariant(t *testing.T, d *testdb.Database, variantID, external, externalVariant string) {
 	t.Helper()
 	mustExec(t, d, `INSERT INTO channel_listings (channel_id,variant_id,external_sku,listed)
 		VALUES ($1,$2::uuid,$3,true)`, inboundChannel, variantID, external)
+	if externalVariant != "" {
+		mustExec(t, d, `UPDATE channel_listings SET external_variant_id=$3
+			WHERE channel_id=$1::uuid AND variant_id=$2::uuid`, inboundChannel, variantID, externalVariant)
+	}
 }
 
 func inboundPayload(t *testing.T, orderID, eventID, eventType string, lines []CanonicalOrderLine, reason string) []byte {
+	return inboundPayloadFor(t, inboundShop, inboundChannel, orderID, eventID, eventType, lines, reason)
+}
+
+func inboundPayloadFor(t *testing.T, shopID, channelID, orderID, eventID, eventType string, lines []CanonicalOrderLine, reason string) []byte {
 	t.Helper()
 	event := CanonicalOrderEvent{
-		ShopID: inboundShop, ChannelID: inboundChannel, ExternalOrderID: orderID, EventID: eventID,
+		ShopID: shopID, ChannelID: channelID, ExternalOrderID: orderID, EventID: eventID,
 		EventType: eventType, ExternalStatus: eventType, EventTimestamp: time.Now().UTC(), Currency: "VND",
 		Reason: reason, Lines: lines,
 	}
@@ -50,6 +62,33 @@ func inboundPayload(t *testing.T, orderID, eventID, eventType string, lines []Ca
 		t.Fatal(err)
 	}
 	return raw
+}
+
+func TestInboundReferenceDoesNotCollideAcrossShops(t *testing.T) {
+	d, service := inboundFixture(t)
+	const secondShop = "10000000-0000-4000-8000-0000000000f2"
+	const secondChannel = "30000000-0000-4000-8000-000000000002"
+	mustExec(t, d, `INSERT INTO shops (id,name,currency) VALUES ($1,'Second Inbound Shop','VND')`, secondShop)
+	mustExec(t, d, `INSERT INTO channels (id,shop_id,code,name,type,environment,status)
+		VALUES ($1,$2,'simulator-inbound','Second Inbound Simulator','marketplace','simulated','connected')`, secondChannel, secondShop)
+	inboundMap(t, d, v41, "LIST-FIRST")
+	mustExec(t, d, `INSERT INTO channel_listings (channel_id,variant_id,external_sku,listed)
+		VALUES ($1,$2::uuid,'LIST-SECOND',true)`, secondChannel, v41)
+	first := receiveInbound(t, service, inboundPayloadFor(t, inboundShop, inboundChannel, "SAME-EXT", "EV-FIRST", InboundCreated, []CanonicalOrderLine{{ExternalListingID: "LIST-FIRST", Quantity: 1}}, ""))
+	second := receiveInbound(t, service, inboundPayloadFor(t, secondShop, secondChannel, "SAME-EXT", "EV-SECOND", InboundCreated, []CanonicalOrderLine{{ExternalListingID: "LIST-SECOND", Quantity: 1}}, ""))
+	if first.Status != InboundProcessed || second.Status != InboundProcessed || first.OrderID == second.OrderID {
+		t.Fatalf("cross-shop external identity was not independent: %+v / %+v", first, second)
+	}
+	var firstReference, secondReference string
+	if err := d.Pool.QueryRow(context.Background(), `SELECT reference FROM orders WHERE id=$1::uuid`, first.OrderID).Scan(&firstReference); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.Pool.QueryRow(context.Background(), `SELECT reference FROM orders WHERE id=$1::uuid`, second.OrderID).Scan(&secondReference); err != nil {
+		t.Fatal(err)
+	}
+	if firstReference == secondReference {
+		t.Fatalf("cross-shop references collided: %q", firstReference)
+	}
 }
 
 func receiveInbound(t *testing.T, service *InboundService, raw []byte) InboundResult {
@@ -118,6 +157,29 @@ func TestInboundMultilineOrderUsesAllCanonicalMappings(t *testing.T) {
 	assertBalance(t, d, v42, balance{onHand: 11, version: 3, ats: 11})
 }
 
+func TestInboundMappingRejectsConflictingExternalIdentifiers(t *testing.T) {
+	d, service := inboundFixture(t)
+	inboundMapWithVariant(t, d, v41, "LIST-41", "VAR-41")
+	inboundMapWithVariant(t, d, v42, "LIST-42", "VAR-42")
+	result := receiveInbound(t, service, inboundPayload(t, "EXT-AMBIGUOUS", "EV-AMBIGUOUS", InboundCreated, []CanonicalOrderLine{{
+		ExternalListingID: "LIST-41", ExternalVariantID: "VAR-42", Quantity: 1,
+	}}, ""))
+	if result.Status != InboundQuarantined || len(result.MissingListings) != 1 {
+		t.Fatalf("conflicting identifiers were not quarantined: %+v", result)
+	}
+	assertBalance(t, d, v41, balance{onHand: 12, version: 1, ats: 12})
+	assertBalance(t, d, v42, balance{onHand: 12, version: 1, ats: 12})
+}
+
+func TestInboundExternalVariantIdentifierIsUniquePerChannel(t *testing.T) {
+	d, _ := inboundFixture(t)
+	inboundMapWithVariant(t, d, v41, "LIST-41", "VAR-SHARED")
+	if _, err := d.Pool.Exec(context.Background(), `INSERT INTO channel_listings (channel_id,variant_id,external_sku,external_variant_id,listed)
+		VALUES ($1,$2::uuid,'LIST-42','VAR-SHARED',true)`, inboundChannel, v42); err == nil {
+		t.Fatal("duplicate external_variant_id was accepted in one channel")
+	}
+}
+
 func TestInboundMissingMappingQuarantinesAndReprocessesWithoutPartialOrder(t *testing.T) {
 	d, service := inboundFixture(t)
 	inboundMap(t, d, v41, "LIST-41")
@@ -127,6 +189,13 @@ func TestInboundMissingMappingQuarantinesAndReprocessesWithoutPartialOrder(t *te
 	first := receiveInbound(t, service, payload)
 	if first.Status != InboundQuarantined || len(first.MissingListings) != 1 {
 		t.Fatalf("missing mapping result = %+v", first)
+	}
+	var missingReason string
+	if err := d.Pool.QueryRow(context.Background(), `SELECT reason_code FROM inbound_order_events WHERE external_event_id='EV-MAP'`).Scan(&missingReason); err != nil {
+		t.Fatal(err)
+	}
+	if missingReason != reasonMappingMissing {
+		t.Fatalf("missing mapping reason_code=%q", missingReason)
 	}
 	assertBalance(t, d, v41, balance{onHand: 12, version: 1, ats: 12})
 	var orders int
@@ -202,6 +271,83 @@ func TestInboundConcurrentDuplicateEventsCommitOneBusinessResult(t *testing.T) {
 	assertBalance(t, d, v41, balance{onHand: 11, version: 3, ats: 11})
 }
 
+func TestInboundReprocessAndReceiveUseOneLockOrder(t *testing.T) {
+	d, service := inboundFixture(t)
+	payload := inboundPayload(t, "EXT-LOCK-ORDER", "EV-LOCK-ORDER", InboundCreated, []CanonicalOrderLine{{ExternalListingID: "LIST-LOCK", Quantity: 1}}, "")
+	first := receiveInbound(t, service, payload)
+	if first.Status != InboundQuarantined || first.EventRecordID == "" {
+		t.Fatalf("setup quarantine = %+v", first)
+	}
+	inboundMap(t, d, v41, "LIST-LOCK")
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	results := make(chan error, 2)
+	go func() {
+		_, err := service.Reprocess(ctx, first.EventRecordID)
+		results <- err
+	}()
+	go func() {
+		_, err := service.Receive(ctx, SimulatorAdapter{}, payload)
+		results <- err
+	}()
+	for range 2 {
+		if err := <-results; err != nil {
+			t.Fatal(err)
+		}
+	}
+	assertBalance(t, d, v41, balance{onHand: 11, version: 3, ats: 11})
+}
+
+func TestInboundConcurrentCancellationEventsRestoreOnce(t *testing.T) {
+	d, service := inboundFixture(t)
+	inboundMap(t, d, v41, "LIST-CANCEL-RACE")
+	created := receiveInbound(t, service, inboundPayload(t, "EXT-CANCEL-RACE", "EV-CANCEL-RACE-CREATE", InboundCreated, []CanonicalOrderLine{{ExternalListingID: "LIST-CANCEL-RACE", Quantity: 2}}, ""))
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	results := make(chan error, 2)
+	for _, eventID := range []string{"EV-CANCEL-RACE-A", "EV-CANCEL-RACE-B"} {
+		go func(eventID string) {
+			_, err := service.Receive(ctx, SimulatorAdapter{}, inboundPayload(t, "EXT-CANCEL-RACE", eventID, InboundCancelled, nil, "race cancellation"))
+			results <- err
+		}(eventID)
+	}
+	for range 2 {
+		if err := <-results; err != nil {
+			t.Fatal(err)
+		}
+	}
+	assertBalance(t, d, v41, balance{onHand: 12, version: 4, ats: 12})
+	var restored int
+	if err := d.Pool.QueryRow(context.Background(), `SELECT count(*) FROM sync_events WHERE operation='restored' AND correlation_id=$1::uuid`, created.OrderID).Scan(&restored); err != nil {
+		t.Fatal(err)
+	}
+	if restored != 1 {
+		t.Fatalf("concurrent cancellations wrote %d restored events", restored)
+	}
+}
+
+func TestInboundCreationAndCancellationSameIdentityDoNotDeadlock(t *testing.T) {
+	d, service := inboundFixture(t)
+	inboundMap(t, d, v41, "LIST-CREATE-CANCEL")
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	results := make(chan error, 2)
+	go func() {
+		_, err := service.Receive(ctx, SimulatorAdapter{}, inboundPayload(t, "EXT-CREATE-CANCEL", "EV-CREATE-RACE", InboundCreated, []CanonicalOrderLine{{ExternalListingID: "LIST-CREATE-CANCEL", Quantity: 1}}, ""))
+		results <- err
+	}()
+	go func() {
+		_, err := service.Receive(ctx, SimulatorAdapter{}, inboundPayload(t, "EXT-CREATE-CANCEL", "EV-CANCEL-RACE", InboundCancelled, nil, "arrived together"))
+		results <- err
+	}()
+	for range 2 {
+		if err := <-results; err != nil {
+			t.Fatal(err)
+		}
+	}
+	assertBalance(t, d, v41, balance{onHand: 12, version: 4, ats: 12})
+}
+
 func TestInboundEventIDConflictDoesNotOverwriteHistory(t *testing.T) {
 	d, service := inboundFixture(t)
 	inboundMap(t, d, v41, "LIST-41")
@@ -259,6 +405,13 @@ func TestInboundOutOfOrderCancellationIsDeferredAndTerminalCancellationIsQuarant
 	if deferred.Status != InboundQuarantined {
 		t.Fatalf("out-of-order cancellation = %+v", deferred)
 	}
+	var deferredReason string
+	if err := d.Pool.QueryRow(context.Background(), `SELECT reason_code FROM inbound_order_events WHERE external_event_id='EV-CANCEL-FIRST'`).Scan(&deferredReason); err != nil {
+		t.Fatal(err)
+	}
+	if deferredReason != reasonCancellationBeforeCreation {
+		t.Fatalf("deferred cancellation reason_code=%q", deferredReason)
+	}
 	created := receiveInbound(t, service, inboundPayload(t, "EXT-ORDER", "EV-CREATE-LATE", InboundCreated, []CanonicalOrderLine{{ExternalListingID: "LIST-41", Quantity: 1}}, ""))
 	if created.Status != InboundProcessed {
 		t.Fatalf("late creation = %+v", created)
@@ -273,6 +426,13 @@ func TestInboundOutOfOrderCancellationIsDeferredAndTerminalCancellationIsQuarant
 	}
 	if terminal := receiveInbound(t, service, inboundPayload(t, "EXT-DELIVERED", "EV-CANCEL-TERMINAL", InboundCancelled, nil, "too late")).Status; terminal != InboundQuarantined {
 		t.Fatalf("terminal cancellation status = %q", terminal)
+	}
+	var terminalReason string
+	if err := d.Pool.QueryRow(context.Background(), `SELECT reason_code FROM inbound_order_events WHERE external_event_id='EV-CANCEL-TERMINAL'`).Scan(&terminalReason); err != nil {
+		t.Fatal(err)
+	}
+	if terminalReason != reasonCancellationStateConflict {
+		t.Fatalf("terminal cancellation reason_code=%q", terminalReason)
 	}
 	assertBalance(t, d, v41, balance{onHand: 11, version: 6, ats: 11})
 }

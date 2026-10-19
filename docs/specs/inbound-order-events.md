@@ -41,6 +41,9 @@ POST /api/v1/channels/simulator/orders
 POST /api/v1/channels/simulator/orders/{eventId}/reprocess
 ```
 
+`{eventId}` is the internal `inbound_order_events.id` returned as `event_record_id`; it is
+different from the marketplace-facing `event_id`.
+
 Example payload:
 
 ```json

@@ -2650,9 +2650,10 @@
         "operationId": "reprocessInboundOrderEvent",
         "summary": "Retry a quarantined simulator inbound event",
         "x-development-only": true,
-        "parameters": [{"name": "eventId", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}],
+        "parameters": [{"name": "eventId", "in": "path", "required": true, "description": "Internal inbound_order_events.id returned as event_record_id by the receive endpoint, not the marketplace event_id.", "schema": {"type": "string", "format": "uuid"}}],
         "responses": {
-          "200": {"description": "Event processed or still quarantined", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/InboundOrderResult"}}}},
+          "200": {"description": "Event processed", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/InboundOrderResult"}}}},
+          "202": {"description": "Event remains quarantined", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/InboundOrderResult"}}}},
           "400": {"description": "Invalid event ID", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
           "404": {"description": "Inbound event not found", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
           "503": {"description": "Inbound storage unavailable", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
@@ -5185,8 +5186,9 @@
       },
       "InboundOrderResult": {
         "type": "object",
-        "required": ["event_id", "status"],
+        "required": ["event_record_id", "event_id", "status"],
         "properties": {
+          "event_record_id": {"type": "string", "format": "uuid", "description": "Internal inbound_order_events.id used by the reprocess endpoint."},
           "event_id": {"type": "string"},
           "status": {"type": "string", "enum": ["processed", "quarantined", "rejected", "conflict"]},
           "order_id": {"type": "string", "format": "uuid"},

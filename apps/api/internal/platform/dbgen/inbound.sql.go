@@ -45,7 +45,8 @@ func (q *Queries) GetInboundChannel(ctx context.Context, arg GetInboundChannelPa
 const getInboundEventByID = `-- name: GetInboundEventByID :one
 SELECT id::text, shop_id::text, channel_id::text, external_order_id, external_event_id,
        event_type, external_status, event_timestamp, currency, payload, payload_fingerprint,
-       status, COALESCE(internal_order_id::text, ''), missing_listings, rejection_reason, created_at, processed_at
+       status, COALESCE(internal_order_id::text, '')::text AS internal_order_id, missing_listings,
+       rejection_reason, reason_code, created_at, processed_at
 FROM inbound_order_events
 WHERE id = $1::text::uuid
 `
@@ -63,9 +64,10 @@ type GetInboundEventByIDRow struct {
 	Payload            []byte             `json:"payload"`
 	PayloadFingerprint string             `json:"payload_fingerprint"`
 	Status             string             `json:"status"`
-	Coalesce           interface{}        `json:"coalesce"`
+	InternalOrderID    string             `json:"internal_order_id"`
 	MissingListings    []byte             `json:"missing_listings"`
 	RejectionReason    pgtype.Text        `json:"rejection_reason"`
+	ReasonCode         pgtype.Text        `json:"reason_code"`
 	CreatedAt          pgtype.Timestamptz `json:"created_at"`
 	ProcessedAt        pgtype.Timestamptz `json:"processed_at"`
 }
@@ -86,9 +88,10 @@ func (q *Queries) GetInboundEventByID(ctx context.Context, id string) (GetInboun
 		&i.Payload,
 		&i.PayloadFingerprint,
 		&i.Status,
-		&i.Coalesce,
+		&i.InternalOrderID,
 		&i.MissingListings,
 		&i.RejectionReason,
+		&i.ReasonCode,
 		&i.CreatedAt,
 		&i.ProcessedAt,
 	)
@@ -98,8 +101,8 @@ func (q *Queries) GetInboundEventByID(ctx context.Context, id string) (GetInboun
 const getInboundEventByIDForUpdate = `-- name: GetInboundEventByIDForUpdate :one
 SELECT id::text, shop_id::text, channel_id::text, external_order_id, external_event_id,
        event_type, external_status, event_timestamp, currency, payload, payload_fingerprint,
-       status, COALESCE(internal_order_id::text, '')::text AS internal_order_id, missing_listings, rejection_reason,
-       created_at, processed_at
+        status, COALESCE(internal_order_id::text, '')::text AS internal_order_id, missing_listings,
+        rejection_reason, reason_code, created_at, processed_at
 FROM inbound_order_events
 WHERE id = $1::text::uuid
 FOR UPDATE
@@ -121,6 +124,7 @@ type GetInboundEventByIDForUpdateRow struct {
 	InternalOrderID    string             `json:"internal_order_id"`
 	MissingListings    []byte             `json:"missing_listings"`
 	RejectionReason    pgtype.Text        `json:"rejection_reason"`
+	ReasonCode         pgtype.Text        `json:"reason_code"`
 	CreatedAt          pgtype.Timestamptz `json:"created_at"`
 	ProcessedAt        pgtype.Timestamptz `json:"processed_at"`
 }
@@ -144,6 +148,7 @@ func (q *Queries) GetInboundEventByIDForUpdate(ctx context.Context, id string) (
 		&i.InternalOrderID,
 		&i.MissingListings,
 		&i.RejectionReason,
+		&i.ReasonCode,
 		&i.CreatedAt,
 		&i.ProcessedAt,
 	)
@@ -153,7 +158,8 @@ func (q *Queries) GetInboundEventByIDForUpdate(ctx context.Context, id string) (
 const getInboundEventForUpdate = `-- name: GetInboundEventForUpdate :one
 SELECT id::text, shop_id::text, channel_id::text, external_order_id, external_event_id,
        event_type, external_status, event_timestamp, currency, payload, payload_fingerprint,
-       status, COALESCE(internal_order_id::text, '')::text AS internal_order_id, missing_listings, rejection_reason, created_at, processed_at
+       status, COALESCE(internal_order_id::text, '')::text AS internal_order_id, missing_listings,
+       rejection_reason, reason_code, created_at, processed_at
 FROM inbound_order_events
 WHERE shop_id = $1::text::uuid
   AND channel_id = $2::text::uuid
@@ -183,6 +189,7 @@ type GetInboundEventForUpdateRow struct {
 	InternalOrderID    string             `json:"internal_order_id"`
 	MissingListings    []byte             `json:"missing_listings"`
 	RejectionReason    pgtype.Text        `json:"rejection_reason"`
+	ReasonCode         pgtype.Text        `json:"reason_code"`
 	CreatedAt          pgtype.Timestamptz `json:"created_at"`
 	ProcessedAt        pgtype.Timestamptz `json:"processed_at"`
 }
@@ -206,6 +213,7 @@ func (q *Queries) GetInboundEventForUpdate(ctx context.Context, arg GetInboundEv
 		&i.InternalOrderID,
 		&i.MissingListings,
 		&i.RejectionReason,
+		&i.ReasonCode,
 		&i.CreatedAt,
 		&i.ProcessedAt,
 	)
@@ -287,7 +295,8 @@ VALUES ($1::text::uuid, $2::text::uuid,
 ON CONFLICT (shop_id, channel_id, external_event_id) DO NOTHING
 RETURNING id::text, shop_id::text, channel_id::text, external_order_id, external_event_id,
     event_type, external_status, event_timestamp, currency, payload, payload_fingerprint,
-    status, COALESCE(internal_order_id::text, '')::text AS internal_order_id, missing_listings, rejection_reason, created_at, processed_at
+    status, COALESCE(internal_order_id::text, '')::text AS internal_order_id, missing_listings,
+    rejection_reason, reason_code, created_at, processed_at
 `
 
 type InsertInboundEventParams struct {
@@ -319,6 +328,7 @@ type InsertInboundEventRow struct {
 	InternalOrderID    string             `json:"internal_order_id"`
 	MissingListings    []byte             `json:"missing_listings"`
 	RejectionReason    pgtype.Text        `json:"rejection_reason"`
+	ReasonCode         pgtype.Text        `json:"reason_code"`
 	CreatedAt          pgtype.Timestamptz `json:"created_at"`
 	ProcessedAt        pgtype.Timestamptz `json:"processed_at"`
 }
@@ -353,6 +363,7 @@ func (q *Queries) InsertInboundEvent(ctx context.Context, arg InsertInboundEvent
 		&i.InternalOrderID,
 		&i.MissingListings,
 		&i.RejectionReason,
+		&i.ReasonCode,
 		&i.CreatedAt,
 		&i.ProcessedAt,
 	)
@@ -395,13 +406,15 @@ func (q *Queries) ListInboundOrderItems(ctx context.Context, orderID string) ([]
 const listPendingInboundCancellations = `-- name: ListPendingInboundCancellations :many
 SELECT id::text, shop_id::text, channel_id::text, external_order_id, external_event_id,
        event_type, external_status, event_timestamp, currency, payload, payload_fingerprint,
-       status, COALESCE(internal_order_id::text, '')::text AS internal_order_id, missing_listings, rejection_reason, created_at, processed_at
+        status, COALESCE(internal_order_id::text, '')::text AS internal_order_id, missing_listings,
+        rejection_reason, reason_code, created_at, processed_at
 FROM inbound_order_events
 WHERE shop_id = $1::text::uuid
   AND channel_id = $2::text::uuid
   AND external_order_id = $3::text
   AND event_type = 'cancelled'
-  AND status = 'quarantined'
+   AND status = 'quarantined'
+   AND reason_code = 'cancellation_before_creation'
 ORDER BY created_at, id
 FOR UPDATE
 `
@@ -428,6 +441,7 @@ type ListPendingInboundCancellationsRow struct {
 	InternalOrderID    string             `json:"internal_order_id"`
 	MissingListings    []byte             `json:"missing_listings"`
 	RejectionReason    pgtype.Text        `json:"rejection_reason"`
+	ReasonCode         pgtype.Text        `json:"reason_code"`
 	CreatedAt          pgtype.Timestamptz `json:"created_at"`
 	ProcessedAt        pgtype.Timestamptz `json:"processed_at"`
 }
@@ -457,6 +471,7 @@ func (q *Queries) ListPendingInboundCancellations(ctx context.Context, arg ListP
 			&i.InternalOrderID,
 			&i.MissingListings,
 			&i.RejectionReason,
+			&i.ReasonCode,
 			&i.CreatedAt,
 			&i.ProcessedAt,
 		); err != nil {
@@ -472,11 +487,21 @@ func (q *Queries) ListPendingInboundCancellations(ctx context.Context, arg ListP
 
 const lockInboundOrderIdentity = `-- name: LockInboundOrderIdentity :exec
 SELECT pg_advisory_xact_lock(hashtextextended(
-    $1::text, 0))
+    jsonb_build_array(
+        $1::text,
+        $2::text,
+        $3::text
+    )::text, 0))
 `
 
-func (q *Queries) LockInboundOrderIdentity(ctx context.Context, identityKey string) error {
-	_, err := q.db.Exec(ctx, lockInboundOrderIdentity, identityKey)
+type LockInboundOrderIdentityParams struct {
+	ShopID          string `json:"shop_id"`
+	ChannelID       string `json:"channel_id"`
+	ExternalOrderID string `json:"external_order_id"`
+}
+
+func (q *Queries) LockInboundOrderIdentity(ctx context.Context, arg LockInboundOrderIdentityParams) error {
+	_, err := q.db.Exec(ctx, lockInboundOrderIdentity, arg.ShopID, arg.ChannelID, arg.ExternalOrderID)
 	return err
 }
 
@@ -491,13 +516,10 @@ JOIN product_variants v ON v.id = l.variant_id
 JOIN products p ON p.id = v.product_id
 WHERE c.id = $1::text::uuid
   AND c.shop_id = $2::text::uuid
-  AND (
-      ($3::text IS NOT NULL
-       AND l.external_sku = $3::text)
-      OR
-      ($4::text IS NOT NULL
-       AND l.external_variant_id = $4::text)
-  )
+  AND ($3::text IS NULL
+       OR l.external_sku = $3::text)
+  AND ($4::text IS NULL
+       OR l.external_variant_id = $4::text)
 `
 
 type ResolveInboundListingParams struct {
@@ -559,11 +581,13 @@ SET status = $1::text,
     internal_order_id = $2::text::uuid,
     missing_listings = $3::jsonb,
     rejection_reason = $4::text,
+    reason_code = $5::text,
     processed_at = CASE WHEN $1::text = 'processed' THEN clock_timestamp() ELSE NULL END
-WHERE id = $5::text::uuid
+WHERE id = $6::text::uuid
 RETURNING id::text, shop_id::text, channel_id::text, external_order_id, external_event_id,
     event_type, external_status, event_timestamp, currency, payload, payload_fingerprint,
-    status, COALESCE(internal_order_id::text, '')::text AS internal_order_id, missing_listings, rejection_reason, created_at, processed_at
+    status, COALESCE(internal_order_id::text, '')::text AS internal_order_id, missing_listings,
+    rejection_reason, reason_code, created_at, processed_at
 `
 
 type UpdateInboundEventParams struct {
@@ -571,6 +595,7 @@ type UpdateInboundEventParams struct {
 	InternalOrderID pgtype.Text `json:"internal_order_id"`
 	MissingListings []byte      `json:"missing_listings"`
 	RejectionReason pgtype.Text `json:"rejection_reason"`
+	ReasonCode      pgtype.Text `json:"reason_code"`
 	ID              string      `json:"id"`
 }
 
@@ -590,6 +615,7 @@ type UpdateInboundEventRow struct {
 	InternalOrderID    string             `json:"internal_order_id"`
 	MissingListings    []byte             `json:"missing_listings"`
 	RejectionReason    pgtype.Text        `json:"rejection_reason"`
+	ReasonCode         pgtype.Text        `json:"reason_code"`
 	CreatedAt          pgtype.Timestamptz `json:"created_at"`
 	ProcessedAt        pgtype.Timestamptz `json:"processed_at"`
 }
@@ -600,6 +626,7 @@ func (q *Queries) UpdateInboundEvent(ctx context.Context, arg UpdateInboundEvent
 		arg.InternalOrderID,
 		arg.MissingListings,
 		arg.RejectionReason,
+		arg.ReasonCode,
 		arg.ID,
 	)
 	var i UpdateInboundEventRow
@@ -619,6 +646,7 @@ func (q *Queries) UpdateInboundEvent(ctx context.Context, arg UpdateInboundEvent
 		&i.InternalOrderID,
 		&i.MissingListings,
 		&i.RejectionReason,
+		&i.ReasonCode,
 		&i.CreatedAt,
 		&i.ProcessedAt,
 	)

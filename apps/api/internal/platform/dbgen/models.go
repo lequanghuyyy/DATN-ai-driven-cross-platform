@@ -70,6 +70,7 @@ type InboundOrderEvent struct {
 	RejectionReason    pgtype.Text        `json:"rejection_reason"`
 	CreatedAt          pgtype.Timestamptz `json:"created_at"`
 	ProcessedAt        pgtype.Timestamptz `json:"processed_at"`
+	ReasonCode         pgtype.Text        `json:"reason_code"`
 }
 
 type InventoryAdjustment struct {

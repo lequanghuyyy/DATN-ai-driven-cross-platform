@@ -11,12 +11,14 @@ VALUES (sqlc.arg(shop_id)::text::uuid, sqlc.arg(channel_id)::text::uuid,
 ON CONFLICT (shop_id, channel_id, external_event_id) DO NOTHING
 RETURNING id::text, shop_id::text, channel_id::text, external_order_id, external_event_id,
     event_type, external_status, event_timestamp, currency, payload, payload_fingerprint,
-    status, COALESCE(internal_order_id::text, '')::text AS internal_order_id, missing_listings, rejection_reason, created_at, processed_at;
+    status, COALESCE(internal_order_id::text, '')::text AS internal_order_id, missing_listings,
+    rejection_reason, reason_code, created_at, processed_at;
 
 -- name: GetInboundEventForUpdate :one
 SELECT id::text, shop_id::text, channel_id::text, external_order_id, external_event_id,
        event_type, external_status, event_timestamp, currency, payload, payload_fingerprint,
-       status, COALESCE(internal_order_id::text, '')::text AS internal_order_id, missing_listings, rejection_reason, created_at, processed_at
+       status, COALESCE(internal_order_id::text, '')::text AS internal_order_id, missing_listings,
+       rejection_reason, reason_code, created_at, processed_at
 FROM inbound_order_events
 WHERE shop_id = sqlc.arg(shop_id)::text::uuid
   AND channel_id = sqlc.arg(channel_id)::text::uuid
@@ -26,15 +28,16 @@ FOR UPDATE;
 -- name: GetInboundEventByID :one
 SELECT id::text, shop_id::text, channel_id::text, external_order_id, external_event_id,
        event_type, external_status, event_timestamp, currency, payload, payload_fingerprint,
-       status, COALESCE(internal_order_id::text, ''), missing_listings, rejection_reason, created_at, processed_at
+       status, COALESCE(internal_order_id::text, '')::text AS internal_order_id, missing_listings,
+       rejection_reason, reason_code, created_at, processed_at
 FROM inbound_order_events
 WHERE id = sqlc.arg(id)::text::uuid;
 
 -- name: GetInboundEventByIDForUpdate :one
 SELECT id::text, shop_id::text, channel_id::text, external_order_id, external_event_id,
        event_type, external_status, event_timestamp, currency, payload, payload_fingerprint,
-       status, COALESCE(internal_order_id::text, '')::text AS internal_order_id, missing_listings, rejection_reason,
-       created_at, processed_at
+        status, COALESCE(internal_order_id::text, '')::text AS internal_order_id, missing_listings,
+        rejection_reason, reason_code, created_at, processed_at
 FROM inbound_order_events
 WHERE id = sqlc.arg(id)::text::uuid
 FOR UPDATE;
@@ -45,11 +48,13 @@ SET status = sqlc.arg(status)::text,
     internal_order_id = sqlc.narg(internal_order_id)::text::uuid,
     missing_listings = sqlc.arg(missing_listings)::jsonb,
     rejection_reason = sqlc.narg(rejection_reason)::text,
+    reason_code = sqlc.narg(reason_code)::text,
     processed_at = CASE WHEN sqlc.arg(status)::text = 'processed' THEN clock_timestamp() ELSE NULL END
 WHERE id = sqlc.arg(id)::text::uuid
 RETURNING id::text, shop_id::text, channel_id::text, external_order_id, external_event_id,
     event_type, external_status, event_timestamp, currency, payload, payload_fingerprint,
-    status, COALESCE(internal_order_id::text, '')::text AS internal_order_id, missing_listings, rejection_reason, created_at, processed_at;
+    status, COALESCE(internal_order_id::text, '')::text AS internal_order_id, missing_listings,
+    rejection_reason, reason_code, created_at, processed_at;
 
 -- name: ResolveInboundListing :one
 SELECT l.id::text AS listing_id, l.channel_id::text AS channel_id,
@@ -62,13 +67,10 @@ JOIN product_variants v ON v.id = l.variant_id
 JOIN products p ON p.id = v.product_id
 WHERE c.id = sqlc.arg(channel_id)::text::uuid
   AND c.shop_id = sqlc.arg(shop_id)::text::uuid
-  AND (
-      (sqlc.narg(external_listing_id)::text IS NOT NULL
-       AND l.external_sku = sqlc.narg(external_listing_id)::text)
-      OR
-      (sqlc.narg(external_variant_id)::text IS NOT NULL
-       AND l.external_variant_id = sqlc.narg(external_variant_id)::text)
-  );
+  AND (sqlc.narg(external_listing_id)::text IS NULL
+       OR l.external_sku = sqlc.narg(external_listing_id)::text)
+  AND (sqlc.narg(external_variant_id)::text IS NULL
+       OR l.external_variant_id = sqlc.narg(external_variant_id)::text);
 
 -- name: GetInboundChannel :one
 SELECT id::text, shop_id::text, code, status
@@ -78,7 +80,11 @@ WHERE id = sqlc.arg(channel_id)::text::uuid
 
 -- name: LockInboundOrderIdentity :exec
 SELECT pg_advisory_xact_lock(hashtextextended(
-    sqlc.arg(identity_key)::text, 0));
+    jsonb_build_array(
+        sqlc.arg(shop_id)::text,
+        sqlc.arg(channel_id)::text,
+        sqlc.arg(external_order_id)::text
+    )::text, 0));
 
 -- name: GetInboundOrder :one
 SELECT o.id::text, o.reference, o.external_id, o.channel_code, o.status, o.payment_status,
@@ -99,12 +105,14 @@ ORDER BY sku;
 -- name: ListPendingInboundCancellations :many
 SELECT id::text, shop_id::text, channel_id::text, external_order_id, external_event_id,
        event_type, external_status, event_timestamp, currency, payload, payload_fingerprint,
-       status, COALESCE(internal_order_id::text, '')::text AS internal_order_id, missing_listings, rejection_reason, created_at, processed_at
+        status, COALESCE(internal_order_id::text, '')::text AS internal_order_id, missing_listings,
+        rejection_reason, reason_code, created_at, processed_at
 FROM inbound_order_events
 WHERE shop_id = sqlc.arg(shop_id)::text::uuid
   AND channel_id = sqlc.arg(channel_id)::text::uuid
   AND external_order_id = sqlc.arg(external_order_id)::text
   AND event_type = 'cancelled'
-  AND status = 'quarantined'
+   AND status = 'quarantined'
+   AND reason_code = 'cancellation_before_creation'
 ORDER BY created_at, id
 FOR UPDATE;
