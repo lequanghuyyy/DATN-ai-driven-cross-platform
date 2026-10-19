@@ -76,7 +76,8 @@ WHERE c.id = sqlc.arg(channel_id)::text::uuid
 SELECT id::text, shop_id::text, code, status
 FROM channels
 WHERE id = sqlc.arg(channel_id)::text::uuid
-  AND shop_id = sqlc.arg(shop_id)::text::uuid;
+  AND shop_id = sqlc.arg(shop_id)::text::uuid
+FOR UPDATE;
 
 -- name: LockInboundOrderIdentity :exec
 SELECT pg_advisory_xact_lock(hashtextextended(

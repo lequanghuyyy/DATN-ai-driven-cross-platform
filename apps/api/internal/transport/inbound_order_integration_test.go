@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/health"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/auth"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/orders"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/syncing"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/seed"
@@ -40,7 +41,7 @@ func TestInboundReprocessWorksThroughTheAuthenticatedRouter(t *testing.T) {
 	}
 
 	deps := Dependencies{
-		Auth:      authenticatedTestManager{role: "admin"},
+		Auth:      authenticatedTestManager{role: auth.RoleAdmin},
 		Inbound:   orders.NewInboundService(d.Pool),
 		Channels:  nil,
 		Sync:      syncing.NewRepository(d.Pool),
@@ -106,5 +107,62 @@ func TestInboundReprocessWorksThroughTheAuthenticatedRouter(t *testing.T) {
 	}
 	if onHand != 11 {
 		t.Fatalf("reprocess changed stock to %d, want 11", onHand)
+	}
+}
+
+func TestInboundOwnershipFailureUsesNotFoundWithoutMutation(t *testing.T) {
+	d := testdb.New(t)
+	if err := seed.Apply(context.Background(), d.Pool, "test"); err != nil {
+		t.Fatal(err)
+	}
+	const shopID = "10000000-0000-4000-8000-0000000000e1"
+	const otherShopID = "10000000-0000-4000-8000-0000000000e2"
+	const channelID = "30000000-0000-4000-8000-0000000000e1"
+	const variantID = "20000000-0000-4000-8000-000000000001"
+	if _, err := d.Pool.Exec(context.Background(), `INSERT INTO shops (id,name,currency) VALUES
+		($1,'HTTP Ownership Shop','VND'),($2,'HTTP Other Shop','VND')`, shopID, otherShopID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.Pool.Exec(context.Background(), `INSERT INTO channels (id,shop_id,code,name,type,environment,status)
+		VALUES ($1,$2,'http-other','HTTP Other','marketplace','simulated','connected')`, channelID, otherShopID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.Pool.Exec(context.Background(), `UPDATE inventory_balances SET on_hand=12 WHERE variant_id=$1::uuid`, variantID); err != nil {
+		t.Fatal(err)
+	}
+
+	deps := Dependencies{
+		Auth:      authenticatedTestManager{role: auth.RoleAdmin},
+		Inbound:   orders.NewInboundService(d.Pool),
+		Sync:      syncing.NewRepository(d.Pool),
+		Simulator: syncing.NewSimulator(d.Pool),
+	}
+	router := NewWithConfig(health.Handler{DB: d.Pool, Timeout: time.Second, Version: "inbound-ownership-test"}, RouterConfig{}, slog.New(slog.NewJSONHandler(io.Discard, nil)), &deps)
+	event, err := json.Marshal(orders.CanonicalOrderEvent{
+		ShopID: shopID, ChannelID: channelID, ExternalOrderID: "HTTP-OWNERSHIP-1", EventID: "HTTP-OWNERSHIP-EVENT",
+		EventType: orders.InboundCreated, ExternalStatus: "placed", EventTimestamp: time.Now().UTC(), Currency: "VND",
+		Lines: []orders.CanonicalOrderLine{{ExternalListingID: "NOT-RESOLVED", Quantity: 1}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/channels/simulator/orders", bytes.NewReader(event))
+	req.Header.Set("Authorization", "Bearer "+testBearer)
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+	if rec.Code != http.StatusNotFound || rec.Body.String() != "inbound source not found\n" {
+		t.Fatalf("ownership failure response=%d body=%q, want generic 404", rec.Code, rec.Body.String())
+	}
+	var ordersCount int
+	if err := d.Pool.QueryRow(context.Background(), `SELECT count(*) FROM orders WHERE shop_id=$1::uuid`, shopID).Scan(&ordersCount); err != nil {
+		t.Fatal(err)
+	}
+	var onHand int64
+	if err := d.Pool.QueryRow(context.Background(), `SELECT on_hand FROM inventory_balances WHERE variant_id=$1::uuid`, variantID).Scan(&onHand); err != nil {
+		t.Fatal(err)
+	}
+	if ordersCount != 0 || onHand != 12 {
+		t.Fatalf("ownership failure mutated orders/inventory: orders=%d on_hand=%d", ordersCount, onHand)
 	}
 }

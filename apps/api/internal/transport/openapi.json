@@ -2641,6 +2641,7 @@
           "202": {"description": "Event quarantined for mapping or ordering", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/InboundOrderResult"}}}},
           "400": {"description": "Invalid event", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
           "409": {"description": "Event ID payload conflict", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "404": {"description": "Inbound source not found", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
           "503": {"description": "Inbound storage unavailable", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
         }
       }

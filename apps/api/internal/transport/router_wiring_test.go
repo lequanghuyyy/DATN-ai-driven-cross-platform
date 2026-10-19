@@ -263,6 +263,16 @@ func TestSystemSeparatesSimulatorDeliveryFromRealDelivery(t *testing.T) {
 	}
 }
 
+func TestSimulatorRoutesAreAbsentWithoutSimulatorDependency(t *testing.T) {
+	router := routerWith(&Dependencies{Sync: syncing.NewRepository(nil)})
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/channels/simulator/orders", strings.NewReader(`{}`))
+	router.ServeHTTP(rec, req)
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("simulator route is exposed without simulator dependency: status=%d body=%s", rec.Code, rec.Body.String())
+	}
+}
+
 func rawRouterWith(deps *Dependencies) http.Handler {
 	copy := *deps
 	copy.Auth = authenticatedTestManager{}

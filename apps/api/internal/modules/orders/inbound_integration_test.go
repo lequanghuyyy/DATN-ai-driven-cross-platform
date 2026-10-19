@@ -91,6 +91,54 @@ func TestInboundReferenceDoesNotCollideAcrossShops(t *testing.T) {
 	}
 }
 
+func TestInboundRejectsInvalidShopChannelWithoutMutation(t *testing.T) {
+	d, service := inboundFixture(t)
+	inboundMap(t, d, v41, "LIST-OWNERSHIP")
+	const secondShop = "10000000-0000-4000-8000-0000000000f2"
+	const secondChannel = "30000000-0000-4000-8000-000000000002"
+	mustExec(t, d, `INSERT INTO shops (id,name,currency) VALUES ($1,'Other Inbound Shop','VND')`, secondShop)
+	mustExec(t, d, `INSERT INTO channels (id,shop_id,code,name,type,environment,status)
+		VALUES ($1,$2,'other-inbound','Other Inbound','marketplace','simulated','connected')`, secondChannel, secondShop)
+
+	valid := receiveInbound(t, service, inboundPayload(t, "EXT-OWNERSHIP-VALID", "EV-OWNERSHIP-VALID", InboundCreated,
+		[]CanonicalOrderLine{{ExternalListingID: "LIST-OWNERSHIP", Quantity: 1}}, ""))
+	if valid.Status != InboundProcessed {
+		t.Fatalf("valid shop/channel pair was rejected: %+v", valid)
+	}
+
+	cases := []struct {
+		name      string
+		shopID    string
+		channelID string
+	}{
+		{name: "channel belongs to another shop", shopID: inboundShop, channelID: secondChannel},
+		{name: "channel does not exist", shopID: inboundShop, channelID: "30000000-0000-4000-8000-000000000099"},
+		{name: "shop does not exist", shopID: "10000000-0000-4000-8000-000000000099", channelID: inboundChannel},
+	}
+	for i, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			payload := inboundPayloadFor(t, tc.shopID, tc.channelID, "EXT-OWNERSHIP-INVALID-"+string(rune('A'+i)),
+				"EV-OWNERSHIP-INVALID-"+string(rune('A'+i)), InboundCreated,
+				[]CanonicalOrderLine{{ExternalListingID: "LIST-OWNERSHIP", Quantity: 1}}, "")
+			if _, err := service.Receive(context.Background(), SimulatorAdapter{}, payload); !errors.Is(err, ErrInboundSourceNotFound) {
+				t.Fatalf("invalid source error = %v, want ErrInboundSourceNotFound", err)
+			}
+		})
+	}
+
+	assertBalance(t, d, v41, balance{onHand: 11, version: 3, ats: 11})
+	var orders, events int
+	if err := d.Pool.QueryRow(context.Background(), `SELECT count(*) FROM orders WHERE shop_id=$1::uuid`, inboundShop).Scan(&orders); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.Pool.QueryRow(context.Background(), `SELECT count(*) FROM inbound_order_events`).Scan(&events); err != nil {
+		t.Fatal(err)
+	}
+	if orders != 1 || events != 1 {
+		t.Fatalf("invalid source requests mutated orders/events = %d/%d, want 1/1", orders, events)
+	}
+}
+
 func receiveInbound(t *testing.T, service *InboundService, raw []byte) InboundResult {
 	t.Helper()
 	result, err := service.Receive(context.Background(), SimulatorAdapter{}, raw)

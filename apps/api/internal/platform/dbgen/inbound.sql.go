@@ -16,6 +16,7 @@ SELECT id::text, shop_id::text, code, status
 FROM channels
 WHERE id = $1::text::uuid
   AND shop_id = $2::text::uuid
+FOR UPDATE
 `
 
 type GetInboundChannelParams struct {

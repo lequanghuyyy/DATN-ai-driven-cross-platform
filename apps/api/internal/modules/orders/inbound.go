@@ -185,6 +185,11 @@ func (s *InboundService) receiveCanonical(ctx context.Context, event CanonicalOr
 	}); err != nil {
 		return InboundResult{}, err
 	}
+	if _, err := q.GetInboundChannel(ctx, dbgen.GetInboundChannelParams{ShopID: event.ShopID, ChannelID: event.ChannelID}); errors.Is(err, pgx.ErrNoRows) {
+		return InboundResult{}, ErrInboundSourceNotFound
+	} else if err != nil {
+		return InboundResult{}, err
+	}
 	inserted, err := q.InsertInboundEvent(ctx, dbgen.InsertInboundEventParams{
 		ShopID: event.ShopID, ChannelID: event.ChannelID, ExternalOrderID: event.ExternalOrderID,
 		ExternalEventID: event.EventID, EventType: event.EventType, ExternalStatus: event.ExternalStatus,
@@ -574,6 +579,10 @@ func (h InboundHandler) ReceiveSimulator(w http.ResponseWriter, r *http.Request)
 	result, err := h.Service.Receive(ctx, SimulatorAdapter{}, raw)
 	if errors.Is(err, ErrInboundConflict) {
 		http.Error(w, "event payload conflicts with stored event", http.StatusConflict)
+		return
+	}
+	if errors.Is(err, ErrInboundSourceNotFound) {
+		http.Error(w, "inbound source not found", http.StatusNotFound)
 		return
 	}
 	if errors.Is(err, ErrValidation) {

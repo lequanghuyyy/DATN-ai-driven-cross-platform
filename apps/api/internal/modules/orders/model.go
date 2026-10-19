@@ -15,14 +15,15 @@ import (
 )
 
 var (
-	ErrValidation          = errors.New("invalid order input")
-	ErrNotFound            = errors.New("order not found")
-	ErrStateConflict       = errors.New("order state conflict")
-	ErrIdempotencyConflict = errors.New("idempotency key reused with different input")
-	ErrUnavailable         = errors.New("order storage unavailable")
-	ErrInboundConflict     = errors.New("inbound order event conflict")
-	ErrInboundQuarantined  = errors.New("inbound order event quarantined")
-	ErrInboundNotFound     = errors.New("inbound order event not found")
+	ErrValidation            = errors.New("invalid order input")
+	ErrNotFound              = errors.New("order not found")
+	ErrStateConflict         = errors.New("order state conflict")
+	ErrIdempotencyConflict   = errors.New("idempotency key reused with different input")
+	ErrUnavailable           = errors.New("order storage unavailable")
+	ErrInboundConflict       = errors.New("inbound order event conflict")
+	ErrInboundQuarantined    = errors.New("inbound order event quarantined")
+	ErrInboundNotFound       = errors.New("inbound order event not found")
+	ErrInboundSourceNotFound = errors.New("inbound source not found")
 	// ErrDuplicateReference means the reference is already on another order. It is distinct
 	// from ErrIdempotencyConflict on purpose: a key collision is a programming error to fix,
 	// whereas two legitimate sales producing one receipt number is an operational fact the
