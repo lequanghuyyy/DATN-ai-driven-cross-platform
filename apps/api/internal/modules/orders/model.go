@@ -20,6 +20,9 @@ var (
 	ErrStateConflict       = errors.New("order state conflict")
 	ErrIdempotencyConflict = errors.New("idempotency key reused with different input")
 	ErrUnavailable         = errors.New("order storage unavailable")
+	ErrInboundConflict     = errors.New("inbound order event conflict")
+	ErrInboundQuarantined  = errors.New("inbound order event quarantined")
+	ErrInboundNotFound     = errors.New("inbound order event not found")
 	// ErrDuplicateReference means the reference is already on another order. It is distinct
 	// from ErrIdempotencyConflict on purpose: a key collision is a programming error to fix,
 	// whereas two legitimate sales producing one receipt number is an operational fact the
@@ -81,6 +84,8 @@ type Item struct {
 type Order struct {
 	ID                string    `json:"id"`
 	Reference         string    `json:"reference"`
+	ShopID            *string   `json:"shop_id,omitempty"`
+	ChannelID         *string   `json:"channel_id,omitempty"`
 	ExternalID        *string   `json:"external_id,omitempty"`
 	ChannelCode       string    `json:"channel_code"`
 	Status            string    `json:"status"`

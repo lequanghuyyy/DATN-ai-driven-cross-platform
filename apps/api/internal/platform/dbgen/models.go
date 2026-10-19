@@ -52,6 +52,26 @@ type ChannelListing struct {
 	LegacyOnHand      pgtype.Int8        `json:"legacy_on_hand"`
 }
 
+type InboundOrderEvent struct {
+	ID                 pgtype.UUID        `json:"id"`
+	ShopID             pgtype.UUID        `json:"shop_id"`
+	ChannelID          pgtype.UUID        `json:"channel_id"`
+	ExternalOrderID    string             `json:"external_order_id"`
+	ExternalEventID    string             `json:"external_event_id"`
+	EventType          string             `json:"event_type"`
+	ExternalStatus     string             `json:"external_status"`
+	EventTimestamp     pgtype.Timestamptz `json:"event_timestamp"`
+	Currency           string             `json:"currency"`
+	Payload            []byte             `json:"payload"`
+	PayloadFingerprint string             `json:"payload_fingerprint"`
+	Status             string             `json:"status"`
+	InternalOrderID    pgtype.UUID        `json:"internal_order_id"`
+	MissingListings    []byte             `json:"missing_listings"`
+	RejectionReason    pgtype.Text        `json:"rejection_reason"`
+	CreatedAt          pgtype.Timestamptz `json:"created_at"`
+	ProcessedAt        pgtype.Timestamptz `json:"processed_at"`
+}
+
 type InventoryAdjustment struct {
 	ID              int64              `json:"id"`
 	VariantID       pgtype.UUID        `json:"variant_id"`
@@ -102,6 +122,8 @@ type Order struct {
 	PlacedAt          pgtype.Timestamptz `json:"placed_at"`
 	UpdatedAt         pgtype.Timestamptz `json:"updated_at"`
 	CancelledReason   pgtype.Text        `json:"cancelled_reason"`
+	ShopID            pgtype.UUID        `json:"shop_id"`
+	ChannelID         pgtype.UUID        `json:"channel_id"`
 }
 
 type OrderItem struct {

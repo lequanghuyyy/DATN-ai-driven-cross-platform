@@ -109,6 +109,7 @@ func run(logger *slog.Logger) error {
 		deps.Reservations = reservations.NewService(pool).WithEvents(recorder)
 		deps.Adjust = inventory.NewAdjustService(pool).WithEvents(recorder)
 		deps.Orders = orders.NewService(pool).WithEvents(recorder)
+		deps.Inbound = orders.NewInboundService(pool)
 		deps.Receiving = receiving.NewService(pool).WithEvents(recorder)
 		// The catalogue lifecycle writer sits in the same gate. It moves no stock, but
 		// archiving a product removes it from LookupReservableVariant and there is no

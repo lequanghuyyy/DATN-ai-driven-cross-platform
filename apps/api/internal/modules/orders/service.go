@@ -109,7 +109,7 @@ func (s *Service) Create(ctx context.Context, key string, input CreateRequest) (
 		return replayed, err
 	}
 
-	order, err := s.sell(ctx, tx, q, input)
+	order, err := s.sell(ctx, q, input)
 	if err != nil {
 		return Order{}, err
 	}
@@ -142,7 +142,11 @@ func (s *Service) Create(ctx context.Context, key string, input CreateRequest) (
 	return order, nil
 }
 
-func (s *Service) sell(ctx context.Context, tx pgx.Tx, q *dbgen.Queries, input CreateRequest) (Order, error) {
+func (s *Service) sell(ctx context.Context, q *dbgen.Queries, input CreateRequest) (Order, error) {
+	return s.sellWithIdentity(ctx, q, input, pgtype.Text{}, pgtype.Text{}, outbox.SourcePOS)
+}
+
+func (s *Service) sellWithIdentity(ctx context.Context, q *dbgen.Queries, input CreateRequest, shopID, channelID pgtype.Text, source string) (Order, error) {
 	// Resolve SKUs to variants WITHOUT locking. Balances are locked afterwards in a
 	// single ascending sweep; locking here would be a second, unordered lock pass.
 	type line struct {
@@ -188,6 +192,8 @@ func (s *Service) sell(ctx context.Context, tx pgx.Tx, q *dbgen.Queries, input C
 		CustomerName:  nullableText(input.CustomerName),
 		CustomerPhone: nullableText(input.CustomerPhone),
 		Currency:      currency,
+		ShopID:        shopID,
+		ChannelID:     channelID,
 	})
 	if duplicateReference(err) {
 		return Order{}, ErrDuplicateReference
@@ -205,7 +211,7 @@ func (s *Service) sell(ctx context.Context, tx pgx.Tx, q *dbgen.Queries, input C
 		recorder = s.events(q)
 	}
 	engine := reservations.NewTxEngineRecording(q, recorder)
-	engine.Source = outbox.SourcePOS
+	engine.Source = source
 	variantIDs := make([]string, 0, len(resolved))
 	for _, l := range resolved {
 		variantIDs = append(variantIDs, l.variantID)
@@ -516,6 +522,124 @@ func (s *Service) Transition(ctx context.Context, orderID, key string, input Tra
 	return replayed, nil
 }
 
+// transitionTx applies a transition inside a caller-owned transaction. Inbound cancellation
+// events use this same state machine and outbox path; they use the inbound event ledger as their
+// idempotency boundary instead of inventory_commands.
+func (s *Service) transitionTx(ctx context.Context, q *dbgen.Queries, orderID string, input TransitionRequest) (Order, error) {
+	orderID = strings.ToLower(orderID)
+	stock := map[string]int64{}
+	var lockedBalances map[string]inventory.Balance
+	if input.Status == "cancelled" {
+		items, err := q.ListOrderItemVariants(ctx, orderID)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return Order{}, ErrNotFound
+		}
+		if err != nil {
+			return Order{}, err
+		}
+		if len(items) == 0 {
+			return Order{}, inventory.ErrInconsistent
+		}
+		engine := reservations.NewTxEngine(q)
+		variantIDs := make([]string, 0, len(items))
+		for _, item := range items {
+			stock[item.VariantID] = int64(item.Quantity)
+			variantIDs = append(variantIDs, item.VariantID)
+		}
+		lockedBalances, err = engine.LockBalances(ctx, variantIDs)
+		if err != nil {
+			return Order{}, err
+		}
+	}
+
+	current, err := q.GetOrderStatus(ctx, orderID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Order{}, ErrNotFound
+	}
+	if err != nil {
+		return Order{}, err
+	}
+	fulfillment, allowed := transitionFulfillment(current, input.Status)
+	if !allowed {
+		return Order{}, ErrStateConflict
+	}
+	moved, err := q.TransitionOrderStatus(ctx, dbgen.TransitionOrderStatusParams{
+		OrderID: orderID, FromStatus: current, ToStatus: input.Status,
+		ToFulfillment: fulfillment, CancelReason: nullableText(input.Reason),
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Order{}, ErrStateConflict
+	}
+	if err != nil {
+		return Order{}, err
+	}
+	if _, err := q.RecordOrderStatusChange(ctx, dbgen.RecordOrderStatusChangeParams{
+		OrderID: orderID, FromStatus: current, ToStatus: input.Status,
+		Reason: nullableText(input.Reason),
+	}); err != nil {
+		return Order{}, err
+	}
+
+	var returned []dbgen.ReturnCancelledOrderStockRow
+	if input.Status == "cancelled" {
+		returned, err = q.ReturnCancelledOrderStock(ctx, orderID)
+		if err != nil {
+			return Order{}, err
+		}
+		if len(returned) != len(stock) {
+			return Order{}, inventory.ErrInconsistent
+		}
+		for _, row := range returned {
+			if stock[row.VariantID] == 0 {
+				return Order{}, inventory.ErrInconsistent
+			}
+			stock[row.VariantID] = 0
+		}
+		for _, remaining := range stock {
+			if remaining != 0 {
+				return Order{}, inventory.ErrInconsistent
+			}
+		}
+	}
+	order, err := s.hydrate(ctx, q, moved)
+	if err != nil {
+		return Order{}, err
+	}
+	if input.Status == "cancelled" {
+		recorder := outbox.Recorder(outbox.NewSQLRecorder(q))
+		if s.events != nil {
+			recorder = s.events(q)
+		}
+		skuMap := make(map[string]string, len(order.Items))
+		for _, item := range order.Items {
+			skuMap[item.VariantID] = item.SKU
+		}
+		for _, row := range returned {
+			beforeBal, ok := lockedBalances[row.VariantID]
+			if !ok {
+				return Order{}, inventory.ErrInconsistent
+			}
+			beforeATS, err := beforeBal.AvailableToSell()
+			if err != nil {
+				return Order{}, err
+			}
+			if err := recorder.Record(ctx, outbox.Event{
+				VariantID: row.VariantID, SKU: skuMap[row.VariantID],
+				Operation: outbox.OpRestored, Source: outbox.SourceOrders,
+				Before: outbox.Snapshot{OnHand: beforeBal.OnHand, Reserved: beforeBal.Reserved,
+					SafetyBuffer: beforeBal.SafetyBuffer, AvailableToSell: beforeATS},
+				After: outbox.Snapshot{OnHand: row.OnHand, Reserved: row.Reserved,
+					SafetyBuffer:    row.SafetyBuffer,
+					AvailableToSell: row.OnHand - row.Reserved - row.SafetyBuffer},
+				Version: row.Version, CorrelationID: orderID,
+			}); err != nil {
+				return Order{}, err
+			}
+		}
+	}
+	return order, nil
+}
+
 // hydrate re-reads an order with its items inside the caller's transaction, so a replayed
 // response carries the same body the first caller was given.
 func (s *Service) hydrate(ctx context.Context, q *dbgen.Queries, moved dbgen.TransitionOrderStatusRow) (Order, error) {
@@ -619,6 +743,14 @@ func toOrder(row dbgen.FinalizeOrderRow, items []Item) Order {
 		ItemCount:         row.ItemCount,
 		TotalMinor:        row.TotalMinor,
 	}
+	if row.ShopID.Valid {
+		v := row.ShopID.String()
+		o.ShopID = &v
+	}
+	if row.ChannelID.Valid {
+		v := row.ChannelID.String()
+		o.ChannelID = &v
+	}
 	if row.ExternalID.Valid {
 		v := row.ExternalID.String
 		o.ExternalID = &v
@@ -659,6 +791,14 @@ func toListOrder(row dbgen.ListOrdersRow) Order {
 		ItemCount:         row.ItemCount,
 		TotalMinor:        row.TotalMinor,
 	}
+	if row.ShopID.Valid {
+		v := row.ShopID.String()
+		o.ShopID = &v
+	}
+	if row.ChannelID.Valid {
+		v := row.ChannelID.String()
+		o.ChannelID = &v
+	}
 	if row.ExternalID.Valid {
 		v := row.ExternalID.String
 		o.ExternalID = &v
@@ -688,6 +828,7 @@ func decodeOrderRow(row dbgen.GetOrderRow) (Order, error) {
 	o := toOrder(dbgen.FinalizeOrderRow{
 		OID: row.OID, Reference: row.Reference, ExternalID: row.ExternalID,
 		ChannelCode: row.ChannelCode, Status: row.Status, PaymentStatus: row.PaymentStatus,
+		ShopID: row.ShopID, ChannelID: row.ChannelID,
 		FulfillmentStatus: row.FulfillmentStatus, CustomerName: row.CustomerName,
 		CustomerPhone: row.CustomerPhone, Currency: row.Currency, ItemCount: row.ItemCount,
 		TotalMinor: row.TotalMinor, PlacedAt: row.PlacedAt, UpdatedAt: row.UpdatedAt,

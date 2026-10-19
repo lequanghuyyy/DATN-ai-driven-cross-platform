@@ -76,6 +76,7 @@ type Dependencies struct {
 	// one field would make "the shop can look but not restock the shelf" inexpressible.
 	ProductWrites products.Writer
 	Orders        orders.Commands
+	Inbound       orders.InboundCommands
 	Receiving     receiving.Commands
 	Auth          auth.Manager
 	// Channels, Sync, AI and Reports are the analytics side of the shop. Each keeps the same
@@ -200,6 +201,9 @@ func NewWithConfig(h health.Handler, cfg RouterConfig, logger *slog.Logger, depe
 			fault := syncing.FaultHandler{Simulator: deps.Simulator, Timeout: h.Timeout}
 			r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/channels/simulator/fault", fault.Fault)
 			r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/channels/simulator/report", fault.Report)
+			inbound := orders.InboundHandler{Service: deps.Inbound, Timeout: h.Timeout}
+			r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/channels/simulator/orders", inbound.ReceiveSimulator)
+			r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/channels/simulator/orders/{eventId}/reprocess", inbound.Reprocess)
 		}
 	}
 	if deps.Reports != nil {

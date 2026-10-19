@@ -22,6 +22,7 @@ SET item_count = totals.item_count, total_minor = totals.total_minor,
     updated_at = clock_timestamp()
 FROM totals WHERE o.id = $1::text::uuid
 RETURNING o.id::text, o.reference, o.external_id, o.channel_code, o.status, o.payment_status,
+    o.shop_id, o.channel_id,
     o.fulfillment_status, o.customer_name, o.customer_phone, o.currency, o.item_count,
     o.total_minor, o.placed_at, o.updated_at, o.cancelled_reason
 `
@@ -33,6 +34,8 @@ type FinalizeOrderRow struct {
 	ChannelCode       string             `json:"channel_code"`
 	Status            string             `json:"status"`
 	PaymentStatus     string             `json:"payment_status"`
+	ShopID            pgtype.UUID        `json:"shop_id"`
+	ChannelID         pgtype.UUID        `json:"channel_id"`
 	FulfillmentStatus string             `json:"fulfillment_status"`
 	CustomerName      pgtype.Text        `json:"customer_name"`
 	CustomerPhone     pgtype.Text        `json:"customer_phone"`
@@ -61,6 +64,8 @@ func (q *Queries) FinalizeOrder(ctx context.Context, orderID string) (FinalizeOr
 		&i.ChannelCode,
 		&i.Status,
 		&i.PaymentStatus,
+		&i.ShopID,
+		&i.ChannelID,
 		&i.FulfillmentStatus,
 		&i.CustomerName,
 		&i.CustomerPhone,
@@ -76,6 +81,7 @@ func (q *Queries) FinalizeOrder(ctx context.Context, orderID string) (FinalizeOr
 
 const getOrder = `-- name: GetOrder :one
 SELECT o.id::text, o.reference, o.external_id, o.channel_code, o.status, o.payment_status,
+       o.shop_id, o.channel_id,
        o.fulfillment_status, o.customer_name, o.customer_phone, o.currency, o.item_count,
        o.total_minor, o.placed_at, o.updated_at, o.cancelled_reason,
        COALESCE(
@@ -97,6 +103,8 @@ type GetOrderRow struct {
 	ChannelCode       string             `json:"channel_code"`
 	Status            string             `json:"status"`
 	PaymentStatus     string             `json:"payment_status"`
+	ShopID            pgtype.UUID        `json:"shop_id"`
+	ChannelID         pgtype.UUID        `json:"channel_id"`
 	FulfillmentStatus string             `json:"fulfillment_status"`
 	CustomerName      pgtype.Text        `json:"customer_name"`
 	CustomerPhone     pgtype.Text        `json:"customer_phone"`
@@ -119,6 +127,8 @@ func (q *Queries) GetOrder(ctx context.Context, orderID string) (GetOrderRow, er
 		&i.ChannelCode,
 		&i.Status,
 		&i.PaymentStatus,
+		&i.ShopID,
+		&i.ChannelID,
 		&i.FulfillmentStatus,
 		&i.CustomerName,
 		&i.CustomerPhone,
@@ -149,11 +159,13 @@ func (q *Queries) GetOrderStatus(ctx context.Context, orderID string) (string, e
 
 const insertOrder = `-- name: InsertOrder :one
 INSERT INTO orders(reference, external_id, channel_code, status, payment_status,
-                   fulfillment_status, customer_name, customer_phone, currency)
+                   fulfillment_status, customer_name, customer_phone, currency, shop_id, channel_id)
 VALUES ($1::text, $2::text, $3::text,
         'placed', 'pending', 'pending', $4::text,
-        $5::text, $6::text)
+        $5::text, $6::text,
+        $7::text::uuid, $8::text::uuid)
 RETURNING id::text, reference, external_id, channel_code, status, payment_status,
+    shop_id, channel_id,
     fulfillment_status, customer_name, customer_phone, currency, item_count,
     total_minor, placed_at, updated_at
 `
@@ -165,6 +177,8 @@ type InsertOrderParams struct {
 	CustomerName  pgtype.Text `json:"customer_name"`
 	CustomerPhone pgtype.Text `json:"customer_phone"`
 	Currency      string      `json:"currency"`
+	ShopID        pgtype.Text `json:"shop_id"`
+	ChannelID     pgtype.Text `json:"channel_id"`
 }
 
 type InsertOrderRow struct {
@@ -174,6 +188,8 @@ type InsertOrderRow struct {
 	ChannelCode       string             `json:"channel_code"`
 	Status            string             `json:"status"`
 	PaymentStatus     string             `json:"payment_status"`
+	ShopID            pgtype.UUID        `json:"shop_id"`
+	ChannelID         pgtype.UUID        `json:"channel_id"`
 	FulfillmentStatus string             `json:"fulfillment_status"`
 	CustomerName      pgtype.Text        `json:"customer_name"`
 	CustomerPhone     pgtype.Text        `json:"customer_phone"`
@@ -192,6 +208,8 @@ func (q *Queries) InsertOrder(ctx context.Context, arg InsertOrderParams) (Inser
 		arg.CustomerName,
 		arg.CustomerPhone,
 		arg.Currency,
+		arg.ShopID,
+		arg.ChannelID,
 	)
 	var i InsertOrderRow
 	err := row.Scan(
@@ -201,6 +219,8 @@ func (q *Queries) InsertOrder(ctx context.Context, arg InsertOrderParams) (Inser
 		&i.ChannelCode,
 		&i.Status,
 		&i.PaymentStatus,
+		&i.ShopID,
+		&i.ChannelID,
 		&i.FulfillmentStatus,
 		&i.CustomerName,
 		&i.CustomerPhone,
@@ -371,6 +391,7 @@ func (q *Queries) ListOrderStatusHistory(ctx context.Context, arg ListOrderStatu
 
 const listOrders = `-- name: ListOrders :many
 SELECT o.id::text, o.reference, o.external_id, o.channel_code, o.status, o.payment_status,
+       o.shop_id, o.channel_id,
        o.fulfillment_status, o.customer_name, o.customer_phone, o.currency, o.item_count,
        o.total_minor, o.placed_at, o.updated_at, o.cancelled_reason
 FROM orders o
@@ -396,6 +417,8 @@ type ListOrdersRow struct {
 	ChannelCode       string             `json:"channel_code"`
 	Status            string             `json:"status"`
 	PaymentStatus     string             `json:"payment_status"`
+	ShopID            pgtype.UUID        `json:"shop_id"`
+	ChannelID         pgtype.UUID        `json:"channel_id"`
 	FulfillmentStatus string             `json:"fulfillment_status"`
 	CustomerName      pgtype.Text        `json:"customer_name"`
 	CustomerPhone     pgtype.Text        `json:"customer_phone"`
@@ -431,6 +454,8 @@ func (q *Queries) ListOrders(ctx context.Context, arg ListOrdersParams) ([]ListO
 			&i.ChannelCode,
 			&i.Status,
 			&i.PaymentStatus,
+			&i.ShopID,
+			&i.ChannelID,
 			&i.FulfillmentStatus,
 			&i.CustomerName,
 			&i.CustomerPhone,
@@ -583,6 +608,7 @@ WHERE o.id = $2::text::uuid AND o.status = allowed.from_status
         ('packed','cancelled')
       )
 RETURNING o.id::text, o.reference, o.external_id, o.channel_code, o.status, o.payment_status,
+    o.shop_id, o.channel_id,
     o.fulfillment_status, o.customer_name, o.customer_phone, o.currency, o.item_count,
     o.total_minor, o.placed_at, o.updated_at, o.cancelled_reason
 `
@@ -602,6 +628,8 @@ type TransitionOrderStatusRow struct {
 	ChannelCode       string             `json:"channel_code"`
 	Status            string             `json:"status"`
 	PaymentStatus     string             `json:"payment_status"`
+	ShopID            pgtype.UUID        `json:"shop_id"`
+	ChannelID         pgtype.UUID        `json:"channel_id"`
 	FulfillmentStatus string             `json:"fulfillment_status"`
 	CustomerName      pgtype.Text        `json:"customer_name"`
 	CustomerPhone     pgtype.Text        `json:"customer_phone"`
@@ -650,6 +678,8 @@ func (q *Queries) TransitionOrderStatus(ctx context.Context, arg TransitionOrder
 		&i.ChannelCode,
 		&i.Status,
 		&i.PaymentStatus,
+		&i.ShopID,
+		&i.ChannelID,
 		&i.FulfillmentStatus,
 		&i.CustomerName,
 		&i.CustomerPhone,

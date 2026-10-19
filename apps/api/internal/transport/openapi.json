@@ -2622,6 +2622,43 @@
         }
       }
     },
+    "/api/v1/channels/simulator/orders": {
+      "post": {
+        "operationId": "receiveSimulatorInboundOrderEvent",
+        "summary": "Receive a development simulator inbound order event",
+        "description": "Development/test only. The payload is normalized by the same channel adapter boundary used by future marketplace adapters. This simulator is not an official marketplace sandbox.",
+        "x-development-only": true,
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {"$ref": "#/components/schemas/CanonicalInboundOrderEvent"}
+            }
+          }
+        },
+        "responses": {
+          "200": {"description": "Event processed", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/InboundOrderResult"}}}},
+          "202": {"description": "Event quarantined for mapping or ordering", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/InboundOrderResult"}}}},
+          "400": {"description": "Invalid event", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "409": {"description": "Event ID payload conflict", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "503": {"description": "Inbound storage unavailable", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
+        }
+      }
+    },
+    "/api/v1/channels/simulator/orders/{eventId}/reprocess": {
+      "post": {
+        "operationId": "reprocessInboundOrderEvent",
+        "summary": "Retry a quarantined simulator inbound event",
+        "x-development-only": true,
+        "parameters": [{"name": "eventId", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}],
+        "responses": {
+          "200": {"description": "Event processed or still quarantined", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/InboundOrderResult"}}}},
+          "400": {"description": "Invalid event ID", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "404": {"description": "Inbound event not found", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "503": {"description": "Inbound storage unavailable", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
+        }
+      }
+    },
     "/api/v1/reports/summary": {
       "get": {
         "summary": "Analytics summary for one period",
@@ -5116,6 +5153,45 @@
             "format": "uuid",
             "description": "Echoed when the metric was filtered, so one channel's numbers cannot be read as the whole shop's."
           }
+        }
+      },
+      "CanonicalInboundOrderEvent": {
+        "type": "object",
+        "description": "Canonical simulator payload. External listing identifiers are resolved through channel_listings and are never treated as canonical SKUs.",
+        "required": ["shop_id", "channel_id", "external_order_id", "event_id", "event_type", "external_status", "event_timestamp", "currency"],
+        "properties": {
+          "shop_id": {"type": "string", "format": "uuid"},
+          "channel_id": {"type": "string", "format": "uuid"},
+          "external_order_id": {"type": "string", "maxLength": 128},
+          "event_id": {"type": "string", "maxLength": 128},
+          "event_type": {"type": "string", "enum": ["created", "cancelled"]},
+          "external_status": {"type": "string", "maxLength": 64},
+          "event_timestamp": {"type": "string", "format": "date-time"},
+          "currency": {"type": "string", "enum": ["VND"]},
+          "reason": {"type": "string", "maxLength": 500},
+          "lines": {
+            "type": "array",
+            "maxItems": 50,
+            "items": {
+              "type": "object",
+              "properties": {
+                "external_listing_id": {"type": "string", "maxLength": 128},
+                "external_variant_id": {"type": "string", "maxLength": 128},
+                "quantity": {"type": "integer", "format": "int64", "minimum": 1}
+              }
+            }
+          }
+        }
+      },
+      "InboundOrderResult": {
+        "type": "object",
+        "required": ["event_id", "status"],
+        "properties": {
+          "event_id": {"type": "string"},
+          "status": {"type": "string", "enum": ["processed", "quarantined", "rejected", "conflict"]},
+          "order_id": {"type": "string", "format": "uuid"},
+          "reason": {"type": "string"},
+          "missing_listings": {"type": "array", "items": {"type": "string"}}
         }
       },
       "ChannelFaultRequest": {
