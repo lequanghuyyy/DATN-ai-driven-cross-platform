@@ -25,6 +25,7 @@ export interface ProductApiVariant {
   priceMinor: number | null;
   barcode: string;
   isActive: boolean;
+  variantIsActive: boolean;
   onHand: number;
   reserved: number;
   safetyBuffer: number;
@@ -78,6 +79,7 @@ export function toProductApiDetail(detail: ProductDetail): ProductApiDetail {
       priceMinor: variant.price_minor ?? null,
       barcode: variant.barcode ?? '',
       isActive: variant.is_active,
+      variantIsActive: variant.variant_is_active,
       onHand: variant.on_hand,
       reserved: variant.reserved,
       safetyBuffer: variant.safety_buffer,

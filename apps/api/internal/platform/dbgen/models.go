@@ -50,6 +50,9 @@ type ChannelListing struct {
 	ReportedQuantity  pgtype.Int8        `json:"reported_quantity"`
 	QuantityBasis     string             `json:"quantity_basis"`
 	LegacyOnHand      pgtype.Int8        `json:"legacy_on_hand"`
+	TargetQuantity    pgtype.Int8        `json:"target_quantity"`
+	TargetVersion     int64              `json:"target_version"`
+	TargetAt          pgtype.Timestamptz `json:"target_at"`
 }
 
 type InboundOrderEvent struct {
@@ -105,6 +108,22 @@ type InventoryCommand struct {
 	Response    []byte             `json:"response"`
 	CreatedAt   pgtype.Timestamptz `json:"created_at"`
 	Reason      pgtype.Text        `json:"reason"`
+}
+
+type InventoryPollAttempt struct {
+	ID               int64              `json:"id"`
+	ListingID        pgtype.UUID        `json:"listing_id"`
+	ChannelID        pgtype.UUID        `json:"channel_id"`
+	VariantID        pgtype.UUID        `json:"variant_id"`
+	SnapshotVersion  int64              `json:"snapshot_version"`
+	TargetQuantity   int64              `json:"target_quantity"`
+	PushedQuantity   pgtype.Int8        `json:"pushed_quantity"`
+	ReportedQuantity pgtype.Int8        `json:"reported_quantity"`
+	Status           string             `json:"status"`
+	Error            pgtype.Text        `json:"error"`
+	StartedAt        pgtype.Timestamptz `json:"started_at"`
+	FinishedAt       pgtype.Timestamptz `json:"finished_at"`
+	LatencyMs        pgtype.Int8        `json:"latency_ms"`
 }
 
 type Order struct {
@@ -203,6 +222,13 @@ type Product struct {
 	MasterSKU   pgtype.Text        `json:"master_sku"`
 	Currency    string             `json:"currency"`
 	Status      string             `json:"status"`
+}
+
+type ProductCreateAudit struct {
+	ID         pgtype.UUID        `json:"id"`
+	ProductID  pgtype.UUID        `json:"product_id"`
+	RequestKey string             `json:"request_key"`
+	CreatedAt  pgtype.Timestamptz `json:"created_at"`
 }
 
 // Per-line record of a CSV product import. Written in the same transaction as the row it created or attached.

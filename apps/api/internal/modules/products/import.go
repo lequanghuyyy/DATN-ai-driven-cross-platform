@@ -2,13 +2,16 @@ package products
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/csv"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"sort"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/dbgen"
@@ -80,42 +83,53 @@ type ImportResult struct {
 // reports every problem without writing anything, so the fix loop costs no import.
 var importColumns = []string{"master_sku", "variant_sku", "name", "category", "brand", "color", "size", "currency"}
 
-func (s *Service) Import(ctx context.Context, reader io.Reader, dryRun bool, maxRows int) (ImportResult, error) {
+func (s *Service) Import(ctx context.Context, reader io.Reader, dryRun bool, maxRows int, keys ...string) (ImportResult, error) {
 	if s == nil || s.pool == nil {
 		return ImportResult{}, ErrUnavailable
 	}
 	if maxRows <= 0 {
 		maxRows = 1000
 	}
-	rows, err := parseImport(reader, maxRows)
+	raw, err := io.ReadAll(reader)
 	if err != nil {
 		return ImportResult{}, err
 	}
-	batchID, err := dbgen.New(s.pool).NewImportBatchID(ctx)
+	rows, err := parseImport(strings.NewReader(string(raw)), maxRows)
 	if err != nil {
 		return ImportResult{}, err
-	}
-	result := ImportResult{
-		BatchID:    batchID,
-		DryRun:     dryRun,
-		Problems:   make([]ImportProblem, 0),
-		ImportTime: time.Now().UTC(),
-	}
-	if len(rows) == 0 {
-		return result, nil
 	}
 
 	if dryRun {
+		batchID, err := dbgen.New(s.pool).NewImportBatchID(ctx)
+		if err != nil {
+			return ImportResult{}, err
+		}
+		result := ImportResult{BatchID: batchID, DryRun: true, Problems: make([]ImportProblem, 0), ImportTime: time.Now().UTC()}
 		// No transaction, no writes. The dry run still resolves identities against the live
 		// catalogue, because "this master SKU already exists" is the single most common
 		// rejection and reporting it without the write is the entire point of the mode.
-		problems, created, attached, unchanged := s.inspect(ctx, rows)
+		problems, created, attached, unchanged, err := s.inspect(ctx, rows)
+		if err != nil {
+			return ImportResult{}, err
+		}
 		result.Problems = problems
 		result.Created = created
 		result.Attached = attached
 		result.Unchanged = unchanged
 		result.Rejected = len(problems)
 		return result, nil
+	}
+	if len(keys) != 1 || !keyPattern.MatchString(keys[0]) {
+		return ImportResult{}, ErrValidation
+	}
+	key := keys[0]
+	csvHash := sha256.Sum256(raw)
+	hash, err := fingerprint(struct {
+		CSVHash [32]byte `json:"csv_sha256"`
+		MaxRows int      `json:"max_rows"`
+	}{CSVHash: csvHash, MaxRows: maxRows})
+	if err != nil {
+		return ImportResult{}, err
 	}
 
 	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
@@ -128,8 +142,35 @@ func (s *Service) Import(ctx context.Context, reader io.Reader, dryRun bool, max
 		_ = tx.Rollback(cleanup)
 	}()
 	q := dbgen.New(tx)
+	claimed, err := q.ClaimInventoryCommand(ctx, dbgen.ClaimInventoryCommandParams{
+		Operation: "product_import", RequestKey: key, Fingerprint: hash, Reason: "",
+	})
+	if err != nil {
+		return ImportResult{}, err
+	}
+	if claimed == 0 {
+		saved, err := q.GetInventoryCommand(ctx, dbgen.GetInventoryCommandParams{Operation: "product_import", RequestKey: key})
+		if err != nil {
+			return ImportResult{}, err
+		}
+		if saved.Fingerprint != hash {
+			return ImportResult{}, ErrIdempotencyConflict
+		}
+		if saved.HttpStatus != 200 {
+			return ImportResult{}, ErrInconsistent
+		}
+		return decodeImportResult(saved.Response)
+	}
+	batchID, err := q.NewImportBatchID(ctx)
+	if err != nil {
+		return ImportResult{}, err
+	}
+	result := ImportResult{BatchID: batchID, Problems: make([]ImportProblem, 0), ImportTime: time.Now().UTC()}
 	for _, row := range rows {
-		action, problem := s.applyLine(ctx, q, batchID, row)
+		action, problem, err := s.applyLine(ctx, q, batchID, row)
+		if err != nil {
+			return ImportResult{}, err
+		}
 		if problem != nil {
 			// The whole file rolls back. That is the decision this service documents: a
 			// catalogue import is a human artefact under review, and a half-applied file is a
@@ -145,6 +186,17 @@ func (s *Service) Import(ctx context.Context, reader io.Reader, dryRun bool, max
 			result.Unchanged++
 		}
 	}
+	body, err := json.Marshal(result)
+	if err != nil {
+		return ImportResult{}, err
+	}
+	if changed, err := q.CompleteInventoryCommand(ctx, dbgen.CompleteInventoryCommandParams{
+		Operation: "product_import", RequestKey: key, HttpStatus: 200, Response: body,
+	}); err != nil {
+		return ImportResult{}, err
+	} else if changed != 1 {
+		return ImportResult{}, ErrInconsistent
+	}
 	if err := tx.Commit(ctx); err != nil {
 		return ImportResult{}, err
 	}
@@ -153,7 +205,7 @@ func (s *Service) Import(ctx context.Context, reader io.Reader, dryRun bool, max
 
 // inspect is the read-only half, shared with the write path's own pre-checks so the two cannot
 // disagree about what a file means.
-func (s *Service) inspect(ctx context.Context, rows []ImportRow) ([]ImportProblem, int, int, int) {
+func (s *Service) inspect(ctx context.Context, rows []ImportRow) ([]ImportProblem, int, int, int, error) {
 	problems := make([]ImportProblem, 0)
 	created, attached, unchanged := 0, 0, 0
 	// Master SKUs this file has already accounted for as new. Without it, line 2 of a file
@@ -163,7 +215,10 @@ func (s *Service) inspect(ctx context.Context, rows []ImportRow) ([]ImportProble
 	// that will not be what they get.
 	pending := make(map[string]bool, len(rows))
 	for _, row := range rows {
-		action, problem := s.classify(ctx, dbgen.New(s.pool), row, pending)
+		action, problem, err := s.classify(ctx, dbgen.New(s.pool), row, pending)
+		if err != nil {
+			return nil, 0, 0, 0, err
+		}
 		if problem != nil {
 			problems = append(problems, *problem)
 			continue
@@ -174,102 +229,101 @@ func (s *Service) inspect(ctx context.Context, rows []ImportRow) ([]ImportProble
 			pending[row.MasterSKU] = true
 		case "attached":
 			attached++
-			pending[row.MasterSKU] = true
 		default:
 			unchanged++
 		}
 	}
 	sort.SliceStable(problems, func(i, j int) bool { return problems[i].RowNumber < problems[j].RowNumber })
-	return problems, created, attached, unchanged
+	return problems, created, attached, unchanged, nil
 }
 
-func (s *Service) classify(ctx context.Context, q *dbgen.Queries, row ImportRow, pending map[string]bool) (string, *ImportProblem) {
+func (s *Service) classify(ctx context.Context, q *dbgen.Queries, row ImportRow, pending map[string]bool) (string, *ImportProblem, error) {
+	variant, variantErr := q.FindVariantBySKU(ctx, row.VariantSKU)
+	if variantErr != nil && !errors.Is(variantErr, pgx.ErrNoRows) {
+		return "", nil, variantErr
+	}
 	// A master SKU this file already treats as new stands in for the row the commit would
 	// create, so the second colourway of line 1 is reported as an attachment rather than a
 	// second product.
 	if pending != nil && pending[row.MasterSKU] {
-		return "attached", nil
+		if variantErr == nil {
+			return "", importConflict(row, "variant_sku", "this SKU already belongs to another product; a SKU is sold under exactly one product"), nil
+		}
+		return "attached", nil, nil
 	}
 	productID, err := q.FindProductByMasterSKU(ctx, row.MasterSKU)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-		return "", &ImportProblem{RowNumber: row.RowNumber, SKU: row.VariantSKU, Message: "product lookup failed"}
+		return "", nil, err
 	}
 	if errors.Is(err, pgx.ErrNoRows) {
-		return "created", nil
+		if variantErr == nil {
+			return "", importConflict(row, "variant_sku", "this SKU already belongs to another product; a SKU is sold under exactly one product"), nil
+		}
+		return "created", nil, nil
 	}
-	// The product exists. Is this line a colourway of it, or a duplicate?
-	variant, err := q.FindVariantBySKU(ctx, row.VariantSKU)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return "attached", nil
-	}
-	if err != nil {
-		return "", &ImportProblem{RowNumber: row.RowNumber, SKU: row.VariantSKU, Message: "variant lookup failed"}
-	}
-	if variant.ProductID != productID {
-		return "", &ImportProblem{
-			RowNumber: row.RowNumber, SKU: row.VariantSKU, Field: "variant_sku",
-			Message: "this SKU already belongs to another product; a SKU is sold under exactly one product",
+	if variantErr == nil {
+		if variant.ProductID != productID {
+			return "", importConflict(row, "variant_sku", "this SKU already belongs to another product; a SKU is sold under exactly one product"), nil
 		}
 	}
-	return "unchanged", nil
+	attributeVariantID, attributeErr := q.FindVariantByAttributes(ctx, dbgen.FindVariantByAttributesParams{ProductID: productID, Color: row.Color, Size: row.Size})
+	if attributeErr != nil && !errors.Is(attributeErr, pgx.ErrNoRows) {
+		return "", nil, attributeErr
+	}
+	if variantErr == nil {
+		if attributeErr == nil && attributeVariantID != variant.ID {
+			return "", importConflict(row, "color,size", "this color and size already belong to another SKU under the product"), nil
+		}
+		return "unchanged", nil, nil
+	}
+	if attributeErr == nil {
+		return "", importConflict(row, "color,size", "this color and size already belong to another SKU under the product"), nil
+	}
+	return "attached", nil, nil
 }
 
-func (s *Service) applyLine(ctx context.Context, q *dbgen.Queries, batchID string, row ImportRow) (string, *ImportProblem) {
+func (s *Service) applyLine(ctx context.Context, q *dbgen.Queries, batchID string, row ImportRow) (string, *ImportProblem, error) {
 	// Identity is resolved separately for the product and for the variant, because a line can
 	// do either, both, or neither. Conflating them into one verdict is how a product ends up
 	// created with no sellable variant under it — a catalogue row nothing can be reserved
 	// against, which is the one outcome the caller would never have predicted from a row that
 	// said "created".
-	existingID, err := q.FindProductByMasterSKU(ctx, row.MasterSKU)
-	productCreated := false
+	action, problem, err := s.classify(ctx, q, row, nil)
+	if problem != nil || err != nil {
+		return "", problem, err
+	}
 	productID := ""
-	switch {
-	case errors.Is(err, pgx.ErrNoRows):
-		productCreated = true
+	if action == "created" {
 		productID, err = q.CreateImportedProduct(ctx, dbgen.CreateImportedProductParams{
 			Name: row.Name, Category: row.Category, Brand: row.Brand,
 			MasterSKU: row.MasterSKU, Currency: row.Currency,
 		})
 		if err != nil {
-			return "", &ImportProblem{RowNumber: row.RowNumber, SKU: row.MasterSKU, Message: "product could not be created"}
+			if isUniqueViolation(err) {
+				return "", importConflict(row, "master_sku", "this master SKU already belongs to another product"), nil
+			}
+			return "", nil, err
 		}
-	case err != nil:
-		return "", &ImportProblem{RowNumber: row.RowNumber, SKU: row.MasterSKU, Message: "product lookup failed"}
-	default:
-		productID = existingID
+	} else {
+		productID, err = q.FindProductByMasterSKU(ctx, row.MasterSKU)
+		if err != nil {
+			return "", nil, err
+		}
 	}
-
-	variant, err := q.FindVariantBySKU(ctx, row.VariantSKU)
-	variantAdded := false
-	switch {
-	case errors.Is(err, pgx.ErrNoRows):
-		variantAdded = true
+	if action != "unchanged" {
 		if _, err := q.AttachImportedVariant(ctx, dbgen.AttachImportedVariantParams{
 			ProductID: productID, SKU: row.VariantSKU, Color: row.Color, Size: row.Size,
 		}); err != nil {
-			return "", &ImportProblem{RowNumber: row.RowNumber, SKU: row.VariantSKU, Field: "variant_sku", Message: "variant could not be created"}
-		}
-	case err != nil:
-		return "", &ImportProblem{RowNumber: row.RowNumber, SKU: row.VariantSKU, Message: "variant lookup failed"}
-	default:
-		if variant.ProductID != productID {
-			return "", &ImportProblem{
-				RowNumber: row.RowNumber, SKU: row.VariantSKU, Field: "variant_sku",
-				Message: "this SKU already belongs to another product; a SKU is sold under exactly one product",
+			if isUniqueViolation(err) {
+				return "", importConflict(row, "variant_sku", "the SKU or color and size already exist"), nil
 			}
+			return "", nil, err
 		}
 	}
 
 	// The audit names the product-level action, which is what a reader of the history asks
 	// about. The variant is recorded as part of that action rather than as its own row, so
 	// "which lines did this file touch" has one answer instead of two.
-	action := "unchanged"
-	switch {
-	case productCreated:
-		action = "created"
-	case variantAdded:
-		action = "attached"
-	}
 	if _, err := q.RecordImportLine(ctx, dbgen.RecordImportLineParams{
 		ImportBatchID: batchID,
 		RowNumber:     int32(row.RowNumber),
@@ -277,9 +331,13 @@ func (s *Service) applyLine(ctx context.Context, q *dbgen.Queries, batchID strin
 		SKU:           row.VariantSKU,
 		Action:        action,
 	}); err != nil {
-		return "", &ImportProblem{RowNumber: row.RowNumber, SKU: row.VariantSKU, Message: "import line could not be recorded"}
+		return "", nil, err
 	}
-	return action, nil
+	return action, nil, nil
+}
+
+func importConflict(row ImportRow, field, message string) *ImportProblem {
+	return &ImportProblem{RowNumber: row.RowNumber, SKU: row.VariantSKU, Field: field, Message: message}
 }
 
 // parseImport reads the file into rows, validating each one.
@@ -319,6 +377,7 @@ func parseImport(reader io.Reader, maxRows int) ([]ImportRow, error) {
 
 	rows := make([]ImportRow, 0, 32)
 	seen := make(map[string]int)
+	seenAttributes := make(map[string]int)
 	line := 1
 	for {
 		record, err := csvReader.Read()
@@ -359,6 +418,11 @@ func parseImport(reader io.Reader, maxRows int) ([]ImportRow, error) {
 			return nil, fmt.Errorf("%w: line %d repeats the SKU from line %d", ErrValidation, line, previous)
 		}
 		seen[row.VariantSKU] = line
+		attributes := row.MasterSKU + "\x00" + row.Color + "\x00" + row.Size
+		if previous, duplicate := seenAttributes[attributes]; duplicate {
+			return nil, fmt.Errorf("%w: line %d repeats master_sku, color and size from line %d", ErrValidation, line, previous)
+		}
+		seenAttributes[attributes] = line
 		rows = append(rows, row)
 	}
 	return rows, nil
@@ -368,8 +432,8 @@ func validateImportRow(row ImportRow) *ImportProblem {
 	problem := func(field, message string) *ImportProblem {
 		return &ImportProblem{RowNumber: row.RowNumber, SKU: row.VariantSKU, Field: field, Message: message}
 	}
-	if !validUUID(row.MasterSKU) && !variantSKUPattern.MatchString(row.MasterSKU) {
-		return problem("master_sku", "must be a UUID or match ^[A-Z0-9][A-Z0-9._-]*$")
+	if !variantSKUPattern.MatchString(row.MasterSKU) {
+		return problem("master_sku", "must match ^[A-Z0-9][A-Z0-9._-]{0,63}$")
 	}
 	if !variantSKUPattern.MatchString(row.VariantSKU) {
 		return problem("variant_sku", "must match ^[A-Z0-9][A-Z0-9._-]{0,63}$")
@@ -377,17 +441,25 @@ func validateImportRow(row ImportRow) *ImportProblem {
 	if strings.TrimSpace(row.Name) == "" {
 		return problem("name", "a product with no name cannot be shelved")
 	}
-	if len(row.Name) > 200 {
+	if utf8.RuneCountInString(row.Name) > 200 {
 		return problem("name", "a product name is at most 200 characters")
 	}
-	if row.Color != "" && !variantColorPattern.MatchString(row.Color) {
+	if !variantColorPattern.MatchString(row.Color) {
 		return problem("color", "must match ^[A-Z0-9][A-Z0-9._-]{0,63}$")
 	}
-	if row.Size != "" && !variantSizePattern.MatchString(row.Size) {
+	if !variantSizePattern.MatchString(row.Size) {
 		return problem("size", "must match ^[A-Z0-9][A-Z0-9._-]{0,31}$")
 	}
-	if len(row.Currency) != 3 || !strings.EqualFold(row.Currency, strings.ToUpper(row.Currency)) {
-		return problem("currency", "must be a three-letter uppercase code")
+	if row.Currency != "VND" {
+		return problem("currency", "must be VND")
 	}
 	return nil
+}
+
+func decodeImportResult(raw []byte) (ImportResult, error) {
+	var result ImportResult
+	if err := json.Unmarshal(raw, &result); err != nil || !validUUID(result.BatchID) || result.DryRun || result.Problems == nil {
+		return ImportResult{}, ErrInconsistent
+	}
+	return result, nil
 }

@@ -1,4 +1,4 @@
-import type { components } from './generated/openapi';
+import type { components, operations } from './generated/openapi';
 import { createApiClient } from './client';
 import { ApiRequestError, parseApiError } from '../core/api-error';
 import { pageOf, type Page } from './list';
@@ -7,13 +7,9 @@ export type ProductSummary = components['schemas']['ProductSummary'];
 export type ProductDetail = components['schemas']['ProductDetail'];
 export type ProductStatus = NonNullable<ProductSummary['status']>;
 export type ProductVariant = NonNullable<ProductDetail['variants']>[number];
+export type CreateProductInput = components['schemas']['CreateProductRequest'];
 
-export interface ProductQuery {
-  limit?: number;
-  cursor?: string;
-  status?: ProductSummary['status'];
-  q?: string;
-}
+export type ProductQuery = NonNullable<operations['listProducts']['parameters']['query']>;
 
 export async function listProducts(query: ProductQuery = {}, signal?: AbortSignal): Promise<Page<ProductSummary>> {
   const client = createApiClient();
@@ -50,6 +46,21 @@ export async function getProduct(productId: string, signal?: AbortSignal): Promi
     throw new Error(`Không kết nối được API (HTTP ${response.status}).`);
   }
   if (!data) throw new Error('Phản hồi chi tiết sản phẩm không đúng định dạng.');
+  return data;
+}
+
+export async function createProduct(input: CreateProductInput, idempotencyKey: string, signal?: AbortSignal): Promise<ProductDetail> {
+  const client = createApiClient();
+  const { data, error, response } = await client.POST('/api/v1/products', {
+    params: { header: { 'Idempotency-Key': idempotencyKey } },
+    body: input,
+    signal,
+  });
+  if (!response.ok) {
+    if (error && typeof error === 'object') throw new ApiRequestError(parseApiError(error), response.status);
+    throw new Error(`Không kết nối được API (HTTP ${response.status}).`);
+  }
+  if (!data) throw new Error('Phản hồi tạo sản phẩm không đúng định dạng.');
   return data;
 }
 /**
@@ -153,10 +164,10 @@ export type ProductImportResult = {
  * catalogue and reports what it would do, writing nothing. Committing first and inspecting
  * afterwards would leave the reviewer looking at a catalogue that already changed.
  */
-export async function importProducts(file: string, dryRun: boolean, signal?: AbortSignal): Promise<ProductImportResult> {
+export async function importProducts(file: string, dryRun: boolean, idempotencyKey?: string, signal?: AbortSignal): Promise<ProductImportResult> {
   const client = createApiClient();
   const { data, error, response } = await client.POST('/api/v1/products/import', {
-    params: { query: { dry_run: dryRun } },
+    params: { query: { dry_run: dryRun }, ...(idempotencyKey ? { header: { 'Idempotency-Key': idempotencyKey } } : {}) },
     body: file,
     bodySerializer: () => file,
     headers: { 'Content-Type': 'text/csv' },

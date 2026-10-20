@@ -13,6 +13,45 @@ function page<T>(items: T[], nextCursor: string | null = null): Page<T> {
 const rows = (n: number, prefix: string) => Array.from({ length: n }, (_, index) => `${prefix}-${index}`);
 
 describe('useApiPage', () => {
+  it('resets to page one and ignores a stale response when requestKey changes', async () => {
+    let resolveOld!: (value: Page<{ id: string }>) => void;
+    const loader = vi.fn((_cursor: string | null, signal: AbortSignal) => signal.aborted
+      ? Promise.reject(new DOMException('aborted', 'AbortError'))
+      : new Promise<Page<{ id: string }>>((resolve) => { resolveOld = resolve; }));
+    const { result, rerender } = renderHook(({ key }) => useApiPage(loader, async () => [], 'default', 50, { requestKey: key, getRowKey: (row) => row.id }), { initialProps: { key: 'old' } });
+    await waitFor(() => expect(loader).toHaveBeenCalledTimes(1));
+    loader.mockResolvedValueOnce(page([{ id: 'new' }]));
+    rerender({ key: 'new' });
+    await waitFor(() => expect(result.current.rows).toEqual([{ id: 'new' }]));
+    await act(async () => { resolveOld(page([{ id: 'stale' }])); await Promise.resolve(); });
+    expect(result.current.rows).toEqual([{ id: 'new' }]);
+    expect(loader).toHaveBeenLastCalledWith(null, expect.any(AbortSignal));
+  });
+
+  it('deduplicates a retried next page and clears its previous error', async () => {
+    const loader = vi.fn()
+      .mockResolvedValueOnce(page([{ id: 'a' }], 'c1'))
+      .mockRejectedValueOnce(new Error('temporary'))
+      .mockResolvedValueOnce(page([{ id: 'a' }, { id: 'b' }]));
+    const { result } = renderHook(() => useApiPage(loader, async () => [], 'default', 50, { getRowKey: (row: { id: string }) => row.id }));
+    await waitFor(() => expect(result.current.hasMore).toBe(true));
+    act(() => result.current.loadMore());
+    await waitFor(() => expect(result.current.error).toBeInstanceOf(Error));
+    act(() => result.current.loadMore());
+    await waitFor(() => expect(result.current.loadingMore).toBe(false));
+    expect(result.current.error).toBeNull();
+    expect(result.current.rows).toEqual([{ id: 'a' }, { id: 'b' }]);
+    expect(result.current.hasMore).toBe(false);
+  });
+
+  it('can fail closed without reading a fixture', async () => {
+    const fixture = vi.fn(async () => ['fixture']);
+    const { result } = renderHook(() => useApiPage(async () => { throw new Error('offline'); }, fixture, 'default', 50, { fallbackOnError: false }));
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(result.current.source).toBe('pending');
+    expect(result.current.fixtureError).toBeInstanceOf(Error);
+    expect(fixture).not.toHaveBeenCalled();
+  });
   it('reports live rows when the API answers', async () => {
     const loader = vi.fn(async () => page(['a', 'b']));
     const loadFixture = vi.fn<FixtureLoader<string>>(async () => ['fixture']);

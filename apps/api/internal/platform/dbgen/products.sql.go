@@ -127,9 +127,9 @@ func (q *Queries) AttachImportedVariant(ctx context.Context, arg AttachImportedV
 }
 
 const createImportedProduct = `-- name: CreateImportedProduct :one
-INSERT INTO products (name, category, brand, master_sku, currency, status)
+INSERT INTO products (name, category, brand, master_sku, currency, status, is_active)
 VALUES ($1::text, $2::text, $3::text,
-        $4::text, $5::text, 'draft')
+        $4::text, $5::text, 'draft', false)
 RETURNING id::text AS id
 `
 
@@ -160,14 +160,106 @@ func (q *Queries) CreateImportedProduct(ctx context.Context, arg CreateImportedP
 	return id, err
 }
 
+const createProduct = `-- name: CreateProduct :one
+INSERT INTO products (name, category, brand, description, master_sku, currency, status, is_active)
+VALUES ($1::text, $2::text, $3::text,
+        $4::text, $5::text, $6::text,
+        'draft', false)
+RETURNING id::text AS id
+`
+
+type CreateProductParams struct {
+	Name        string `json:"name"`
+	Category    string `json:"category"`
+	Brand       string `json:"brand"`
+	Description string `json:"description"`
+	MasterSKU   string `json:"master_sku"`
+	Currency    string `json:"currency"`
+}
+
+func (q *Queries) CreateProduct(ctx context.Context, arg CreateProductParams) (string, error) {
+	row := q.db.QueryRow(ctx, createProduct,
+		arg.Name,
+		arg.Category,
+		arg.Brand,
+		arg.Description,
+		arg.MasterSKU,
+		arg.Currency,
+	)
+	var id string
+	err := row.Scan(&id)
+	return id, err
+}
+
+const createProductVariant = `-- name: CreateProductVariant :one
+WITH variant AS (
+    INSERT INTO product_variants (
+        product_id, sku, color, color_description, size, price_minor, barcode, is_active
+    ) VALUES (
+        $1::text::uuid, $2::text, $3::text,
+        $4::text, $5::text, $6::bigint,
+        $7::text, true
+    )
+    RETURNING id
+)
+INSERT INTO inventory_balances (variant_id)
+SELECT id FROM variant
+RETURNING variant_id::text AS id
+`
+
+type CreateProductVariantParams struct {
+	ProductID        string      `json:"product_id"`
+	SKU              string      `json:"sku"`
+	Color            string      `json:"color"`
+	ColorDescription string      `json:"color_description"`
+	Size             string      `json:"size"`
+	PriceMinor       pgtype.Int8 `json:"price_minor"`
+	Barcode          pgtype.Text `json:"barcode"`
+}
+
+func (q *Queries) CreateProductVariant(ctx context.Context, arg CreateProductVariantParams) (string, error) {
+	row := q.db.QueryRow(ctx, createProductVariant,
+		arg.ProductID,
+		arg.SKU,
+		arg.Color,
+		arg.ColorDescription,
+		arg.Size,
+		arg.PriceMinor,
+		arg.Barcode,
+	)
+	var id string
+	err := row.Scan(&id)
+	return id, err
+}
+
 const findProductByMasterSKU = `-- name: FindProductByMasterSKU :one
 SELECT id::text AS id FROM products WHERE master_sku = $1::text
 `
 
-// The import's identity test. master_sku is NOT NULL UNIQUE (migration 00011), so this is an
-// index lookup and the uniqueness is the constraint rather than a convention.
+// The import's identity test. Non-null master SKUs are unique (migration 00027), so this is
+// an index lookup and the uniqueness is the constraint rather than a convention.
 func (q *Queries) FindProductByMasterSKU(ctx context.Context, masterSku string) (string, error) {
 	row := q.db.QueryRow(ctx, findProductByMasterSKU, masterSku)
+	var id string
+	err := row.Scan(&id)
+	return id, err
+}
+
+const findVariantByAttributes = `-- name: FindVariantByAttributes :one
+SELECT id::text AS id FROM product_variants
+WHERE product_id = $1::text::uuid
+  AND color = $2::text
+  AND size = $3::text
+`
+
+type FindVariantByAttributesParams struct {
+	ProductID string `json:"product_id"`
+	Color     string `json:"color"`
+	Size      string `json:"size"`
+}
+
+func (q *Queries) FindVariantByAttributes(ctx context.Context, arg FindVariantByAttributesParams) (string, error) {
+	row := q.db.QueryRow(ctx, findVariantByAttributes, arg.ProductID, arg.Color, arg.Size)
 	var id string
 	err := row.Scan(&id)
 	return id, err
@@ -266,16 +358,39 @@ func (q *Queries) GetProductStatus(ctx context.Context, productID string) (GetPr
 }
 
 const getVariantForUpdate = `-- name: GetVariantForUpdate :one
-SELECT id::text AS id, sku, color, size, is_active FROM product_variants
-WHERE id = $1::text::uuid
+SELECT v.id::text AS id, v.product_id::text AS product_id, v.sku, v.color,
+       v.color_description, v.size, v.price_minor, v.barcode,
+       v.is_active::boolean AS variant_is_active,
+       (v.is_active AND p.is_active)::boolean AS is_active,
+       (b.variant_id IS NOT NULL)::boolean AS has_balance,
+       COALESCE(b.on_hand, 0)::bigint AS on_hand,
+       COALESCE(b.reserved, 0)::bigint AS reserved,
+       COALESCE(b.safety_buffer, 0)::bigint AS safety_buffer,
+       (COALESCE(b.on_hand, 0)::bigint - COALESCE(b.reserved, 0)::bigint
+          - COALESCE(b.safety_buffer, 0)::bigint)::bigint AS available_to_sell
+FROM product_variants v
+JOIN products p ON p.id = v.product_id
+LEFT JOIN inventory_balances b ON b.variant_id = v.id
+WHERE v.id = $1::text::uuid
+FOR UPDATE OF v
 `
 
 type GetVariantForUpdateRow struct {
-	ID       string `json:"id"`
-	SKU      string `json:"sku"`
-	Color    string `json:"color"`
-	Size     string `json:"size"`
-	IsActive bool   `json:"is_active"`
+	ID               string      `json:"id"`
+	ProductID        string      `json:"product_id"`
+	SKU              string      `json:"sku"`
+	Color            string      `json:"color"`
+	ColorDescription string      `json:"color_description"`
+	Size             string      `json:"size"`
+	PriceMinor       pgtype.Int8 `json:"price_minor"`
+	Barcode          pgtype.Text `json:"barcode"`
+	VariantIsActive  bool        `json:"variant_is_active"`
+	IsActive         bool        `json:"is_active"`
+	HasBalance       bool        `json:"has_balance"`
+	OnHand           int64       `json:"on_hand"`
+	Reserved         int64       `json:"reserved"`
+	SafetyBuffer     int64       `json:"safety_buffer"`
+	AvailableToSell  int64       `json:"available_to_sell"`
 }
 
 // Read inside the write transaction, immediately before the UPDATE, so the audit row records
@@ -287,10 +402,20 @@ func (q *Queries) GetVariantForUpdate(ctx context.Context, variantID string) (Ge
 	var i GetVariantForUpdateRow
 	err := row.Scan(
 		&i.ID,
+		&i.ProductID,
 		&i.SKU,
 		&i.Color,
+		&i.ColorDescription,
 		&i.Size,
+		&i.PriceMinor,
+		&i.Barcode,
+		&i.VariantIsActive,
 		&i.IsActive,
+		&i.HasBalance,
+		&i.OnHand,
+		&i.Reserved,
+		&i.SafetyBuffer,
+		&i.AvailableToSell,
 	)
 	return i, err
 }
@@ -384,7 +509,8 @@ func (q *Queries) ListInventoryRows(ctx context.Context, arg ListInventoryRowsPa
 
 const listProductVariants = `-- name: ListProductVariants :many
 SELECT v.id::text AS id, v.sku, v.color, v.color_description, v.size,
-       v.price_minor, v.barcode, (v.is_active AND p.is_active)::boolean AS is_active,
+       v.price_minor, v.barcode, v.is_active::boolean AS variant_is_active,
+       (v.is_active AND p.is_active)::boolean AS is_active,
        (b.variant_id IS NOT NULL)::boolean AS has_balance,
        COALESCE(b.on_hand, 0)::bigint AS on_hand,
        COALESCE(b.reserved, 0)::bigint AS reserved,
@@ -406,6 +532,7 @@ type ListProductVariantsRow struct {
 	Size             string      `json:"size"`
 	PriceMinor       pgtype.Int8 `json:"price_minor"`
 	Barcode          pgtype.Text `json:"barcode"`
+	VariantIsActive  bool        `json:"variant_is_active"`
 	IsActive         bool        `json:"is_active"`
 	HasBalance       bool        `json:"has_balance"`
 	OnHand           int64       `json:"on_hand"`
@@ -431,6 +558,7 @@ func (q *Queries) ListProductVariants(ctx context.Context, productID string) ([]
 			&i.Size,
 			&i.PriceMinor,
 			&i.Barcode,
+			&i.VariantIsActive,
 			&i.IsActive,
 			&i.HasBalance,
 			&i.OnHand,
@@ -452,6 +580,7 @@ const listProducts = `-- name: ListProducts :many
 SELECT p.id::text AS id, p.name, p.category, p.brand, p.description, p.master_sku,
        p.currency, p.status,
        count(v.id)::bigint AS variant_count,
+       bool_or(v.id IS NOT NULL AND b.variant_id IS NULL)::boolean AS has_missing_balance,
        COALESCE(sum(b.on_hand), 0)::bigint AS total_on_hand,
        COALESCE(sum(b.reserved), 0)::bigint AS total_reserved,
        COALESCE(sum(b.safety_buffer), 0)::bigint AS total_safety_buffer,
@@ -463,18 +592,27 @@ LEFT JOIN product_variants v ON v.product_id = p.id
 LEFT JOIN inventory_balances b ON b.variant_id = v.id
 WHERE (p.name, p.id) > ($1::text, $2::text::uuid)
   AND ($3::text IS NULL OR p.status = $3::text)
-  AND ($4::text IS NULL OR p.name ILIKE '%' || $4::text || '%')
+  AND ($4::text IS NULL OR p.category = $4::text)
+  AND ($5::text IS NULL
+       OR strpos(lower(p.name), lower($5::text)) > 0
+       OR strpos(lower(COALESCE(p.master_sku, '')), lower($5::text)) > 0
+       OR strpos(lower(p.brand), lower($5::text)) > 0
+       OR EXISTS (
+           SELECT 1 FROM product_variants searched
+           WHERE searched.product_id = p.id
+             AND strpos(lower(searched.sku), lower($5::text)) > 0))
 GROUP BY p.id
 ORDER BY p.name, p.id
-LIMIT $5::integer
+LIMIT $6::integer
 `
 
 type ListProductsParams struct {
-	CursorName   string      `json:"cursor_name"`
-	CursorID     string      `json:"cursor_id"`
-	StatusFilter pgtype.Text `json:"status_filter"`
-	Query        pgtype.Text `json:"query"`
-	PageLimit    int32       `json:"page_limit"`
+	CursorName     string      `json:"cursor_name"`
+	CursorID       string      `json:"cursor_id"`
+	StatusFilter   pgtype.Text `json:"status_filter"`
+	CategoryFilter pgtype.Text `json:"category_filter"`
+	Query          pgtype.Text `json:"query"`
+	PageLimit      int32       `json:"page_limit"`
 }
 
 type ListProductsRow struct {
@@ -487,6 +625,7 @@ type ListProductsRow struct {
 	Currency             string      `json:"currency"`
 	Status               string      `json:"status"`
 	VariantCount         int64       `json:"variant_count"`
+	HasMissingBalance    bool        `json:"has_missing_balance"`
 	TotalOnHand          int64       `json:"total_on_hand"`
 	TotalReserved        int64       `json:"total_reserved"`
 	TotalSafetyBuffer    int64       `json:"total_safety_buffer"`
@@ -500,6 +639,7 @@ func (q *Queries) ListProducts(ctx context.Context, arg ListProductsParams) ([]L
 		arg.CursorName,
 		arg.CursorID,
 		arg.StatusFilter,
+		arg.CategoryFilter,
 		arg.Query,
 		arg.PageLimit,
 	)
@@ -520,6 +660,7 @@ func (q *Queries) ListProducts(ctx context.Context, arg ListProductsParams) ([]L
 			&i.Currency,
 			&i.Status,
 			&i.VariantCount,
+			&i.HasMissingBalance,
 			&i.TotalOnHand,
 			&i.TotalReserved,
 			&i.TotalSafetyBuffer,
@@ -598,6 +739,21 @@ func (q *Queries) RecordImportLine(ctx context.Context, arg RecordImportLinePara
 	var id string
 	err := row.Scan(&id)
 	return id, err
+}
+
+const recordProductCreate = `-- name: RecordProductCreate :exec
+INSERT INTO product_create_audit (product_id, request_key)
+VALUES ($1::text::uuid, $2::text)
+`
+
+type RecordProductCreateParams struct {
+	ProductID  string `json:"product_id"`
+	RequestKey string `json:"request_key"`
+}
+
+func (q *Queries) RecordProductCreate(ctx context.Context, arg RecordProductCreateParams) error {
+	_, err := q.db.Exec(ctx, recordProductCreate, arg.ProductID, arg.RequestKey)
+	return err
 }
 
 const recordProductStatusChange = `-- name: RecordProductStatusChange :one

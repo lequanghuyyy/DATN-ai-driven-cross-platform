@@ -24,9 +24,12 @@ describe('API contract', () => {
     expect(() => parseSystem({ stage: 'foundation', service: 'x', version: '1', inventory_ready: 'false', marketplace_connected: false, ai_ready: false })).toThrow();
   });
   it('preserves optional route capability flags and rejects non-booleans', () => {
-    const value = { stage: 'foundation', service: 'x', version: '1', inventory_ready: false, inventory_read_available: true, inventory_write_available: false, marketplace_connected: false, ai_ready: false };
+    const value = { stage: 'foundation', service: 'x', version: '1', inventory_ready: false, inventory_read_available: true, inventory_write_available: false, catalog_available: true, catalog_write_available: false, marketplace_connected: false, ai_ready: false };
     expect(parseSystem(value).inventory_read_available).toBe(true);
+    expect(parseSystem(value).catalog_available).toBe(true);
+    expect(parseSystem(value).catalog_write_available).toBe(false);
     expect(() => parseSystem({ ...value, inventory_write_available: 'false' })).toThrow();
+    expect(() => parseSystem({ ...value, catalog_write_available: 'false' })).toThrow();
   });
   it('normalizes an origin and rejects credentials and paths', () => {
     expect(apiBase('https://api.example.com/')).toBe('https://api.example.com');

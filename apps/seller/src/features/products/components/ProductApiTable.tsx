@@ -5,6 +5,7 @@ import { Checkbox } from '../../../components/ui/Checkbox';
 import { cn } from '../../../lib/cn';
 import type { ProductApiRow } from '../product.api';
 import type { ProductStatus } from '../product.types';
+import type { ProductViewMode } from './ProductToolbar';
 
 const statusPresentation: Record<ProductStatus, { label: string; tone: 'success' | 'neutral' | 'warning' | 'danger' }> = {
   active: { label: 'Đang bán', tone: 'success' },
@@ -31,6 +32,7 @@ export interface ProductApiTableProps {
   loadingMore: boolean;
   loadMoreError: unknown;
   onLoadMore: () => void;
+  viewMode: ProductViewMode;
 }
 
 /**
@@ -47,7 +49,7 @@ export interface ProductApiTableProps {
  * the prototype dossier, which is correct for now because it shows velocity, movement history
  * and procurement — none of which the backend has.
  */
-export function ProductApiTable({ rows, totalRows, selectedIds, onToggle, onToggleAll, onOpen, hasMore, loadingMore, loadMoreError, onLoadMore }: ProductApiTableProps) {
+export function ProductApiTable({ rows, totalRows, selectedIds, onToggle, onToggleAll, onOpen, hasMore, loadingMore, loadMoreError, onLoadMore, viewMode }: ProductApiTableProps) {
   const allVisibleSelected = rows.length > 0 && rows.every((row) => selectedIds.has(row.id));
 
   const totals = (label: string, value: React.ReactNode, className?: string) => (
@@ -62,9 +64,9 @@ export function ProductApiTable({ rows, totalRows, selectedIds, onToggle, onTogg
   );
 
   return (
-    <Card className="overflow-hidden p-0">
-      <header className="flex flex-col justify-between gap-3 border-b border-outline-variant/50 px-5 py-4 sm:flex-row sm:items-center">{header}<Button variant="secondary" size="sm" disabled title="Chưa có bulk product API" className="shrink-0">{selectedIds.size > 0 ? `${selectedIds.size} sản phẩm đã chọn` : 'Chọn sản phẩm để thao tác'}</Button></header>
-      <div className="hidden w-full overflow-x-auto lg:block">
+    <Card className="overflow-hidden p-0" aria-label={viewMode === 'grid' ? 'Lưới sản phẩm API' : undefined}>
+      <header className="flex flex-col justify-between gap-3 border-b border-outline-variant/50 px-5 py-4 sm:flex-row sm:items-center">{header}</header>
+      <div className={cn('w-full overflow-x-auto', viewMode === 'table' ? 'hidden lg:block' : 'hidden')}>
         <table className="w-full min-w-[1040px] border-collapse text-left">
           <caption className="sr-only">Danh mục sản phẩm đọc từ GET /api/v1/products</caption>
           <thead><tr className="h-11 bg-surface-container-low font-body text-caption font-semibold uppercase tracking-wider text-graphite">
@@ -90,7 +92,7 @@ export function ProductApiTable({ rows, totalRows, selectedIds, onToggle, onTogg
           </tbody>
         </table>
       </div>
-      <div className="grid gap-3 p-4 lg:hidden">
+      <div className={cn('grid gap-3 p-4', viewMode === 'table' ? 'lg:hidden' : 'sm:grid-cols-2 lg:grid-cols-3')}>
         {rows.map((row) => {
           const status = statusPresentation[row.status];
           return <article key={row.id} className="grid min-w-0 gap-4 rounded-card bg-surface-container-low p-4">

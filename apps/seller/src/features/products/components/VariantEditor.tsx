@@ -1,103 +1,107 @@
-import { useCallback, useState } from 'react';
-import { updateVariant } from '../../../api/products';
-import type { ProductApiVariant } from '../product.detail.api';
+import { useEffect, useRef, useState } from 'react';
+import { updateVariant, type UpdateVariantInput } from '../../../api/products';
 import { Button } from '../../../components/ui/Button';
 import { Input } from '../../../components/ui/Input';
+import type { ProductApiVariant } from '../product.detail.api';
+import { newIdempotencyKey } from '../product.write';
+
+const SKU_PATTERN = /^[A-Z0-9][A-Z0-9._-]{0,63}$/;
+const COLOR_PATTERN = /^[A-Z0-9][A-Z0-9._-]{0,63}$/;
+const SIZE_PATTERN = /^[A-Z0-9][A-Z0-9._-]{0,31}$/;
 
 export interface VariantEditorProps {
   productId: string;
   variant: ProductApiVariant;
-  /** Re-reads the product so the table shows what the core committed, not what was typed. */
+  canWrite: boolean;
+  disabledReason?: string;
   onUpdated: () => void;
 }
 
-/**
- * The variant editor.
- *
- * Three rules live here rather than being left to the operator:
- *
- *  - Renaming a SKU asks for a reason. The API refuses without one, and it refuses on purpose:
- *    a renamed SKU is the code a human reads out loud, and an unexplained rename leaves nothing
- *    to reconcile against when a barcode stops scanning.
- *  - The idempotency key is derived from the variant and the change, so a retry after a lost
- *    acknowledgement replays the first response instead of applying the edit twice.
- *  - "Ẩn khỏi danh mục" is offered for every variant, and the API may refuse it for one that
- *    has been sold. The refusal is shown as written: a seller told "cannot hide this" learns
- *    something, whereas a silently ignored toggle teaches them the button is broken.
- */
-export function VariantEditor({ productId, variant, onUpdated }: VariantEditorProps) {
-  // The API models colour and size as optional, because a catalogue row may legitimately carry
-  // neither. An editor cannot render an empty field as undefined, so it falls back to ''.
-  const [color, setColor] = useState(variant.color ?? '');
-  const [size, setSize] = useState(variant.size ?? '');
+export function VariantEditor({ productId, variant, canWrite, disabledReason, onUpdated }: VariantEditorProps) {
+  const [canonical, setCanonical] = useState(variant);
+  const [color, setColor] = useState(variant.color);
+  const [size, setSize] = useState(variant.size);
   const [sku, setSku] = useState(variant.sku);
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState<string | null>(null);
+  const attempt = useRef<{ payload: string; key: string } | null>(null);
+  const dirty = sku.trim() !== canonical.sku || (color.trim() !== '' && color.trim() !== canonical.color) || (size.trim() !== '' && size.trim() !== canonical.size);
 
-  const renaming = sku.trim() !== '' && sku.trim() !== variant.sku;
-  const changing = renaming || color.trim() !== (variant.color ?? '') || size.trim() !== (variant.size ?? '');
+  useEffect(() => {
+    if (dirty || busy) return;
+    setCanonical(variant);
+    setSku(variant.sku);
+    setColor(variant.color);
+    setSize(variant.size);
+  }, [busy, dirty, variant]);
 
-  const save = useCallback(async (next: { color?: string; size?: string; is_active?: boolean; reason?: string }) => {
-    setBusy(true);
-    setError(null);
+  const save = async (explicit?: UpdateVariantInput) => {
+    const next: UpdateVariantInput = explicit ?? {};
+    if (!explicit) {
+      const nextSku = sku.trim();
+      const nextColor = color.trim();
+      const nextSize = size.trim();
+      if (nextSku !== canonical.sku) next.sku = nextSku;
+      if (nextColor && nextColor !== canonical.color) next.color = nextColor;
+      if (nextSize && nextSize !== canonical.size) next.size = nextSize;
+      if (next.sku) next.reason = reason.trim();
+      if (next.sku && !SKU_PATTERN.test(next.sku)) { setError('SKU phải đúng định dạng A-Z/0-9 và tối đa 64 ký tự.'); return; }
+      if (next.color && !COLOR_PATTERN.test(next.color)) { setError('Màu phải đúng định dạng A-Z/0-9 và tối đa 64 ký tự.'); return; }
+      if (next.size && !SIZE_PATTERN.test(next.size)) { setError('Kích cỡ phải đúng định dạng A-Z/0-9 và tối đa 32 ký tự.'); return; }
+      if (next.sku && (!next.reason || next.reason.length > 500)) { setError('Lý do đổi SKU là bắt buộc và tối đa 500 ký tự.'); return; }
+      if (Object.keys(next).length === 0) { setError('Không có thuộc tính hợp lệ nào thay đổi.'); return; }
+    }
+    const payload = JSON.stringify(next);
+    if (!attempt.current || attempt.current.payload !== payload) attempt.current = { payload, key: newIdempotencyKey(`variant-${variant.id}`) };
+    setBusy(true); setError(null); setSaved(null);
     try {
-      const payload = JSON.stringify(next);
-      const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(payload));
-      const hex = Array.from(new Uint8Array(digest)).map(b => b.toString(16).padStart(2, '0')).join('');
-      await updateVariant(productId, variant.id, next, `variant-ui-${variant.id}-${hex}`);
-      setSaved(variant.sku);
-      setReason('');
+      const updated = await updateVariant(productId, variant.id, next, attempt.current.key);
+      const nextCanonical: ProductApiVariant = {
+        ...canonical,
+        sku: updated.sku,
+        color: updated.color ?? '',
+        colorDescription: updated.color_description ?? '',
+        size: updated.size ?? '',
+        priceMinor: updated.price_minor ?? null,
+        barcode: updated.barcode ?? '',
+        isActive: updated.is_active,
+        variantIsActive: updated.variant_is_active,
+        onHand: updated.on_hand,
+        reserved: updated.reserved,
+        safetyBuffer: updated.safety_buffer,
+        availableToSell: updated.available_to_sell,
+      };
+      setCanonical(nextCanonical);
+      setSku(nextCanonical.sku); setColor(nextCanonical.color); setSize(nextCanonical.size);
+      setReason(''); setSaved(nextCanonical.sku); attempt.current = null;
       onUpdated();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Không lưu được biến thể.');
-    } finally {
-      setBusy(false);
-    }
-  }, [onUpdated, productId, variant.id, variant.sku]);
+    } finally { setBusy(false); }
+  };
 
+  const renaming = sku.trim() !== canonical.sku;
   return (
-    <section aria-label={`Sửa biến thể ${variant.sku}`} className="grid gap-3 rounded-card border border-line bg-white p-4">
-      <h3 className="font-display text-base font-bold text-on-surface">{variant.sku}</h3>
+    <section aria-label={`Sửa biến thể ${canonical.sku}`} className="grid gap-3 rounded-card border border-line bg-white p-4">
+      <h3 className="font-display text-base font-bold text-on-surface">{canonical.sku}</h3>
       <div className="grid gap-3 sm:grid-cols-2">
-        <Input label="SKU" value={sku} onChange={(event) => setSku(event.target.value)} disabled={busy} />
-        <Input label="Màu" value={color} onChange={(event) => setColor(event.target.value)} disabled={busy} />
-        <Input label="Kích cỡ" value={size} onChange={(event) => setSize(event.target.value)} disabled={busy} />
-        {renaming ? (
-          <Input
-            label="Lý do đổi SKU"
-            value={reason}
-            placeholder="Ví dụ: thay mã vì máy quét cũ không đọc được"
-            onChange={(event) => setReason(event.target.value)}
-            disabled={busy}
-          />
-        ) : null}
+        <Input label="SKU" value={sku} maxLength={64} onChange={(event) => { setSku(event.target.value); setError(null); }} disabled={busy || !canWrite} />
+        <Input label="Màu" value={color} maxLength={64} onChange={(event) => { setColor(event.target.value); setError(null); }} disabled={busy || !canWrite} />
+        <Input label="Kích cỡ" value={size} maxLength={32} onChange={(event) => { setSize(event.target.value); setError(null); }} disabled={busy || !canWrite} />
+        {renaming ? <Input label="Lý do đổi SKU" value={reason} maxLength={500} onChange={(event) => setReason(event.target.value)} disabled={busy || !canWrite} /> : null}
       </div>
-      {error ? <p role="alert" className="font-body text-body-sm text-badge-blocked-text">{error}</p> : null}
+      {error ? <p role="alert" className="font-body text-body-sm text-error">{error}</p> : null}
       {saved && !error ? <p role="status" className="font-body text-body-sm text-badge-progress-text">Đã lưu {saved}.</p> : null}
+      {!canWrite ? <p className="font-body text-caption text-graphite">{disabledReason}</p> : null}
       <div className="flex flex-wrap gap-2">
-        <Button
-          size="sm"
-          disabled={busy || !changing || (renaming && reason.trim() === '')}
-          onClick={() => void save({ ...(renaming ? { sku: sku.trim(), reason: reason.trim() } : {}), color: color.trim(), size: size.trim() })}
-        >
-          {busy ? 'Đang lưu…' : 'Lưu thuộc tính'}
-        </Button>
-        {variant.isActive ? (
-          <Button size="sm" variant="secondary" disabled={busy} onClick={() => void save({ is_active: false, reason: 'hidden from catalogue' })}>
-            Ẩn khỏi danh mục
-          </Button>
-        ) : (
-          <Button size="sm" variant="secondary" disabled={busy} onClick={() => void save({ is_active: true, reason: 'restored to catalogue' })}>
-            Đưa lại danh mục
-          </Button>
-        )}
+        <Button size="sm" disabled={busy || !canWrite || !dirty || (renaming && reason.trim() === '')} onClick={() => void save()}>{busy ? 'Đang lưu…' : 'Lưu thuộc tính'}</Button>
+        {canonical.variantIsActive
+          ? <Button size="sm" variant="secondary" disabled={busy || !canWrite} onClick={() => void save({ is_active: false })}>Ẩn khỏi danh mục</Button>
+          : <Button size="sm" variant="secondary" disabled={busy || !canWrite} onClick={() => void save({ is_active: true })}>Đưa lại danh mục</Button>}
       </div>
-      <p className="font-body text-caption text-graphite">
-        Route này không đổi tồn kho. Mọi thay đổi tồn đi qua reservation hoặc điều chỉnh, đều ghi
-        sự kiện đồng bộ trong cùng transaction.
-      </p>
+      <p className="font-body text-caption text-graphite">Route này không đổi tồn kho; số tồn chỉ thay đổi qua nghiệp vụ inventory.</p>
     </section>
   );
 }

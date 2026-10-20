@@ -89,14 +89,19 @@ Sản phẩm: **Running Shoe 001** (danh mục `FOOTWEAR`, trạng thái `active
 
 | Mã | Bước thao tác | Kết quả mong đợi |
 |---|---|---|
-| **TC-PROD-01** | Bấm **Sản phẩm** → gõ `Running` vào ô tìm kiếm | Chỉ còn **Running Shoe 001** |
-| **TC-PROD-02** | Bấm **Đặt lại bộ lọc** | Danh sách trở về đầy đủ |
-| **TC-PROD-03** | Bấm chuyển chế độ **Lưới / Bảng** | Chuyển qua lại giữa card và bảng, không vỡ layout |
-| **TC-PROD-04** | Bấm một dòng sản phẩm → mở chi tiết | Tabs **Tổng quan / Variant (4) / Channel mapping** hiển thị; tab Variant liệt kê đủ 4 SKU SHOE-001-* |
+| **TC-PROD-01** | Bấm **Sản phẩm** → gõ `Running` vào ô tìm kiếm | Frontend gửi `q=Running` cho Go API; kết quả được tìm trên toàn catalogue, không chỉ 50 dòng đang tải |
+| **TC-PROD-02** | Chọn trạng thái/danh mục rồi bấm **Đặt lại bộ lọc** | Query, cursor, selection được reset; danh sách trang đầu trở lại và request cũ không ghi đè kết quả mới |
+| **TC-PROD-03** | Bấm chuyển chế độ **Lưới / Bảng** trong dữ liệu API | Nội dung thật đổi giữa bảng desktop và card/grid responsive; không hiển thị toggle nếu view không khả dụng |
+| **TC-PROD-04** | Bấm một dòng sản phẩm → mở chi tiết | Chi tiết đọc `GET /api/v1/products/{id}`; metadata, master SKU, variants và bốn totals khớp API; không thay bằng fixture khi 400/404/503 |
 | **TC-PROD-05** | Ở tab Variant, bấm **copy SKU** trên `SHOE-001-BLK-42` | SKU được copy vào clipboard |
 | **TC-PROD-06** | Bấm **Tra cứu tồn** trên một variant | Mở `/inventory?sku=SHOE-001-BLK-42` và nhảy đúng SKU đó |
-| **TC-PROD-07** | Với vai trò **ADMIN**, đổi trạng thái sản phẩm ở *Product Lifecycle* | Request `PATCH /api/v1/products/{id}` trả **200**, audit thay đổi được ghi |
-| **TC-PROD-08** | Quan sát các nút **Xuất CSV / Nhập sản phẩm / Thêm sản phẩm / Đồng bộ variant** | Các nút này **hiển thị mờ (disabled)** kèm tooltip kiểu *"Chưa có … API"* — **không phải bug**, chỉ là tính năng chưa mở |
+| **TC-PROD-07** | Với vai trò **ADMIN**, đổi trạng thái sản phẩm ở *Product Lifecycle* | Chỉ edge backend cho phép được hiển thị; `out_of_stock` bị khóa khi ATS > 0; request ghi dùng idempotency key và refresh lại trạng thái canonical |
+| **TC-PROD-08** | Với capability catalog write bật, dùng **Thêm sản phẩm** | Form validate name/SKU/variant; POST tạo product `draft`, `is_active=false`, balance zero; trùng identity trả conflict, không ghi partial |
+| **TC-PROD-09** | Mở **Nhập sản phẩm**, dán CSV | Phải chạy dry-run trước; lỗi nêu số dòng; commit bị khóa nếu có lỗi; commit thành công refresh list và retry cùng key không tạo audit trùng |
+| **TC-PROD-10** | Mở **Xuất CSV** và chọn toàn bộ/đang lọc/đã chọn | CSV UTF-8 BOM, header public; phạm vi toàn bộ/đang lọc đi hết server pagination, không âm thầm chỉ xuất 50 dòng |
+| **TC-PROD-11** | Với STAFF hoặc deployment read-only, mở Products | Không có thao tác ghi khả dụng; UI hiển thị lý do capability/RBAC, không mở route ghi để làm test pass |
+| **TC-PROD-12** | Mở `http://localhost:5173/products?demo=empty` | Hiện trạng thái **trống** đúng kiểu (không có dữ liệu) |
+| **TC-PROD-13** | Mở `http://localhost:5173/products?demo=error` | Hiện trạng thái **lỗi + nút Thử lại**, không trắng màn hình, không crash |
 | **TC-PROD-09** | Mở `http://localhost:5173/products?demo=empty` | Hiện trạng thái **trống** đúng kiểu (không có dữ liệu) |
 | **TC-PROD-10** | Mở `http://localhost:5173/products?demo=error` | Hiện trạng thái **lỗi + nút Thử lại**, không trắng màn hình, không crash |
 
@@ -279,6 +284,22 @@ Mỗi trang bán hàng hỗ trợ ép trạng thái bằng query string. Test tr
 - [ ] Console F12 **không có lỗi đỏ** ở các trang chính
 - [ ] Không có thanh cuộn ngang trên mobile 390px
 - [ ] STAFF không thấy *Điều chỉnh tồn*
+
+---
+
+## 16.1. EVIDENCE PRODUCTS
+
+Evidence tự động phải ghi lại command, commit SHA, database test và kết quả; số lượng test không thay thế log/artifact.
+
+| Lát cắt | Command/evidence tối thiểu | Trạng thái local hiện tại |
+|---|---|---|
+| Frontend Products | `npm test -- --run src/features/products` và `npm run build` trong `apps/seller` | Đã có unit/component evidence; build PASS |
+| Backend Products | `APP_ENV=test go test -tags=integration -count=1 -timeout=5m ./internal/modules/products` | PASS trên PostgreSQL test database |
+| Go formatting | `gofmt -l .` trong `apps/api` | PASS sau khi format `orderload/service_integration_test.go` |
+| Playwright write flows | Admin/Staff credentials, PostgreSQL test DB, report HTML và trace | Chưa có credentials/artifact trong workspace; không đánh dấu E2E PASS |
+| CI | GitHub Actions run URL và artifact của commit nghiệm thu | Chưa xác nhận từ local; `gh`/run evidence cần được cung cấp hoặc chạy trên GitHub |
+
+Không dùng volume dữ liệu development hoặc fixture để chứng minh thao tác ghi thật. Các case import/create/lifecycle phải chạy trong test environment được phép và lưu response/audit/refresh evidence.
 
 ---
 

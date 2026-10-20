@@ -64,6 +64,7 @@ type Variant struct {
 	Size             string  `json:"size,omitempty"`
 	PriceMinor       *int64  `json:"price_minor"`
 	Barcode          *string `json:"barcode"`
+	VariantIsActive  bool    `json:"variant_is_active"`
 	IsActive         bool    `json:"is_active"`
 	OnHand           int64   `json:"on_hand"`
 	Reserved         int64   `json:"reserved"`
@@ -77,15 +78,16 @@ type Detail struct {
 }
 
 type ListParams struct {
-	Cursor string
-	Limit  int
-	Status string
-	Query  string
+	Cursor   string
+	Limit    int
+	Status   string
+	Category string
+	Query    string
 }
 
 type ProductList struct {
 	Products []Product `json:"products"`
-	// NextCursor is empty when the page was not full, i.e. there is nothing more to walk.
+	// NextCursor is empty unless the limit+1 query proved another row exists.
 	NextCursor string `json:"next_cursor,omitempty"`
 }
 

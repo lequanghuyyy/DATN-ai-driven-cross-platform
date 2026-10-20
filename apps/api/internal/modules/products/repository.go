@@ -41,7 +41,7 @@ func (r *Repository) List(ctx context.Context, page ListParams) (ProductList, er
 	if limit <= 0 || limit > 100 {
 		limit = 25
 	}
-	args := dbgen.ListProductsParams{PageLimit: int32(limit)}
+	args := dbgen.ListProductsParams{PageLimit: int32(limit + 1)}
 	// An absent cursor means "start at the beginning", which the keyset predicate
 	// expresses as a name that sorts before every real one.
 	if page.Cursor == "" {
@@ -61,6 +61,9 @@ func (r *Repository) List(ctx context.Context, page ListParams) (ProductList, er
 		}
 		args.StatusFilter = pgtype.Text{String: page.Status, Valid: true}
 	}
+	if category := strings.TrimSpace(page.Category); category != "" {
+		args.CategoryFilter = pgtype.Text{String: category, Valid: true}
+	}
 	if query := strings.TrimSpace(page.Query); query != "" {
 		if utf8.RuneCountInString(query) > maxQuery {
 			return ProductList{}, ErrValidation
@@ -71,13 +74,18 @@ func (r *Repository) List(ctx context.Context, page ListParams) (ProductList, er
 	if err != nil {
 		return ProductList{}, err
 	}
+	hasMore := len(rows) > limit
+	if hasMore {
+		rows = rows[:limit]
+	}
 	list := ProductList{Products: make([]Product, 0, len(rows))}
 	for _, row := range rows {
+		if row.HasMissingBalance {
+			return ProductList{}, ErrInconsistent
+		}
 		list.Products = append(list.Products, toProduct(row))
 	}
-	// A full page means there may be more. The cursor resumes strictly after the LAST
-	// row returned, which is why the keyset order must be total.
-	if len(rows) == limit {
+	if hasMore {
 		last := rows[len(rows)-1]
 		list.NextCursor = cursor.Encode(last.Name, last.ID)
 	}
@@ -145,7 +153,8 @@ func toProduct(row dbgen.ListProductsRow) Product {
 func toVariant(row dbgen.ListProductVariantsRow) Variant {
 	v := Variant{
 		ID: row.ID, SKU: row.SKU, Color: row.Color, ColorDescription: row.ColorDescription,
-		Size: row.Size, IsActive: row.IsActive, OnHand: row.OnHand, Reserved: row.Reserved,
+		Size: row.Size, VariantIsActive: row.VariantIsActive, IsActive: row.IsActive,
+		OnHand: row.OnHand, Reserved: row.Reserved,
 		SafetyBuffer: row.SafetyBuffer, AvailableToSell: row.AvailableToSell,
 	}
 	if row.PriceMinor.Valid {

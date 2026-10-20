@@ -11,6 +11,7 @@ export interface ProductToolbarProps {
   viewMode: ProductViewMode;
   onReset: () => void;
   onViewModeChange: (mode: ProductViewMode) => void;
+  onExportSelected?: () => void;
   /**
    * Set only in fixture mode. The count line names the source out loud because this bar sits
    * directly above the rows: "12 / 48 bản ghi mẫu" beside live API rows would be a claim
@@ -24,12 +25,12 @@ export interface ProductToolbarProps {
   hideViewToggle?: boolean;
 }
 
-export function ProductToolbar({ filtersActive, hideViewToggle, onReset, onViewModeChange, resultCount, selectedCount, totalCount, viewMode, fixtureOnly }: ProductToolbarProps) {
+export function ProductToolbar({ filtersActive, hideViewToggle, onExportSelected, onReset, onViewModeChange, resultCount, selectedCount, totalCount, viewMode, fixtureOnly }: ProductToolbarProps) {
   return (
     <div className="flex min-h-12 flex-col justify-between gap-3 border-t border-outline-variant/50 pt-4 sm:flex-row sm:items-center">
       <div className="flex flex-wrap items-center gap-3">
-        <Button variant="secondary" size="sm" disabled title={selectedCount === 0 ? 'Chọn ít nhất một sản phẩm' : 'Bulk API chưa được triển khai'} leadingIcon={<span className="material-symbols-outlined text-lg" aria-hidden="true">tune</span>}>
-          {selectedCount > 0 ? `${selectedCount} đã chọn` : 'Thao tác hàng loạt'}
+        <Button variant="secondary" size="sm" disabled={selectedCount === 0 || !onExportSelected} title={selectedCount === 0 ? 'Chọn ít nhất một sản phẩm' : 'Xuất các sản phẩm đã chọn'} onClick={onExportSelected} leadingIcon={<span className="material-symbols-outlined text-lg" aria-hidden="true">file_download</span>}>
+          {selectedCount > 0 ? `Xuất ${selectedCount} đã chọn` : 'Xuất mục đã chọn'}
         </Button>
         <span className="flex items-center gap-2 font-body text-body-sm text-graphite" aria-live="polite">
           <span className="size-2 rounded-full bg-traffic-maximize" aria-hidden="true" />

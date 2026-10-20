@@ -52,8 +52,9 @@ export function ProductApiDetailView({ product }: { product: ProductApiDetail })
             {product.variantCount} biến thể · bốn số lượng canonical đến thẳng từ API, không tính lại ở trình duyệt
           </p>
         </header>
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[820px] border-collapse text-left">
+        {product.variants.length === 0 ? <p className="p-5 font-body text-body-sm text-graphite">Sản phẩm chưa có biến thể.</p> : null}
+        {product.variants.length > 0 ? <div className="hidden overflow-x-auto lg:block">
+          <table className="w-full min-w-[920px] border-collapse text-left">
             <caption className="sr-only">Danh sách biến thể canonical đọc từ Go API</caption>
             <thead>
               <tr className="h-11 bg-surface-container-low font-body text-caption font-semibold uppercase tracking-wider text-graphite">
@@ -64,13 +65,15 @@ export function ProductApiDetailView({ product }: { product: ProductApiDetail })
                 <th className="px-3 text-right">Reserved</th>
                 <th className="px-3 text-right">Buffer</th>
                 <th className="px-5 text-right">Available</th>
+                <th className="px-5 text-right">Kho</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-surface-container">
-              {product.variants.map((variant) => <VariantRow key={variant.id} variant={variant} currency={product.currency} />)}
+              {product.variants.length === 0 ? <tr><td colSpan={7} className="px-5 py-8 text-center font-body text-body-sm text-graphite">Sản phẩm chưa có biến thể.</td></tr> : product.variants.map((variant) => <VariantRow key={variant.id} variant={variant} currency={product.currency} />)}
             </tbody>
           </table>
-        </div>
+        </div> : null}
+        {product.variants.length > 0 ? <div className="grid gap-3 p-4 lg:hidden">{product.variants.map((variant) => <VariantCard key={variant.id} variant={variant} currency={product.currency} />)}</div> : null}
       </Card>
 
       <Card className="grid gap-2 p-5">
@@ -83,9 +86,6 @@ export function ProductApiDetailView({ product }: { product: ProductApiDetail })
         <div className="flex flex-wrap gap-2">
           <button type="button" onClick={() => navigate(href({ name: 'channels' }))} className="font-body text-caption font-semibold text-on-surface underline">
             Mở màn Kênh bán
-          </button>
-          <button type="button" onClick={() => navigate(href({ name: 'inventory' }))} className="font-body text-caption font-semibold text-on-surface underline">
-            Mở màn Kho
           </button>
         </div>
       </Card>
@@ -121,7 +121,7 @@ function VariantRow({ variant, currency }: { variant: ProductApiVariant; currenc
           </button>
         </div>
         <span className="sr-only" aria-live="polite">{copyMessage}</span>
-        {!variant.isActive ? <span className="ml-2 font-body text-[10px] uppercase text-graphite">inactive</span> : null}
+        {!variant.variantIsActive ? <span className="ml-2 font-body text-[10px] uppercase text-graphite">inactive</span> : !variant.isActive ? <span className="ml-2 font-body text-[10px] uppercase text-graphite">product inactive</span> : null}
         {variant.barcode ? <span className="mt-1 block font-mono text-[10px] text-graphite">{variant.barcode}</span> : null}
       </td>
       <td className="px-3 py-3 text-on-surface-variant">
@@ -132,7 +132,23 @@ function VariantRow({ variant, currency }: { variant: ProductApiVariant; currenc
       <td className="px-3 py-3 text-right tabular-nums text-on-surface-variant">{variant.onHand.toLocaleString('vi-VN')}</td>
       <td className="px-3 py-3 text-right tabular-nums text-on-surface-variant">{variant.reserved.toLocaleString('vi-VN')}</td>
       <td className="px-3 py-3 text-right tabular-nums text-on-surface-variant">{variant.safetyBuffer.toLocaleString('vi-VN')}</td>
-      <td className="px-5 py-3 text-right font-semibold tabular-nums text-on-surface">{variant.availableToSell.toLocaleString('vi-VN')}</td>
+       <td className="px-5 py-3 text-right font-semibold tabular-nums text-on-surface"><button type="button" className="underline" onClick={() => navigate(href({ name: 'inventory-detail', id: variant.sku }))}>{variant.availableToSell.toLocaleString('vi-VN')}</button></td>
+      <td className="px-5 py-3 text-right"><button type="button" className="font-body text-caption font-semibold underline" onClick={() => navigate(href({ name: 'inventory-detail', id: variant.sku }))}>Xem tồn</button></td>
     </tr>
   );
+}
+
+function VariantCard({ variant, currency }: { variant: ProductApiVariant; currency: string }) {
+  const [message, setMessage] = useState('');
+  const copy = async () => {
+    try { await navigator.clipboard.writeText(variant.sku); setMessage(`Đã sao chép ${variant.sku}`); }
+    catch { setMessage(`Không thể sao chép ${variant.sku}`); }
+  };
+  return <article className="grid gap-3 rounded-card bg-surface-container-low p-4">
+    <div className="flex items-center justify-between gap-2"><code className="font-mono text-body-sm font-semibold">{variant.sku}</code><button type="button" aria-label={`Sao chép ${variant.sku}`} onClick={() => void copy()} className="underline">Sao chép</button></div>
+    <span className="sr-only" aria-live="polite">{message}</span>
+    <p className="font-body text-caption text-graphite">{variantLabel(variant)} · {priceLabel(variant, currency)}</p>
+    <dl className="grid grid-cols-4 gap-2 text-center"><div><dt className="text-[10px]">OH</dt><dd>{variant.onHand}</dd></div><div><dt className="text-[10px]">RES</dt><dd>{variant.reserved}</dd></div><div><dt className="text-[10px]">BUF</dt><dd>{variant.safetyBuffer}</dd></div><div><dt className="text-[10px]">ATS</dt><dd>{variant.availableToSell}</dd></div></dl>
+    <button type="button" className="justify-self-start font-body text-caption font-semibold underline" onClick={() => navigate(href({ name: 'inventory-detail', id: variant.sku }))}>Xem tồn {variant.sku}</button>
+  </article>;
 }

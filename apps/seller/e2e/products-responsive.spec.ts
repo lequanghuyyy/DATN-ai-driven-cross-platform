@@ -17,3 +17,13 @@ test('product catalog remains usable without document overflow', async ({ page }
     await expect(page.getByRole('table')).toBeVisible();
   }
 });
+
+test('product search is handled by the live catalogue API and reset restores the list', async ({ page }) => {
+  await page.goto('/products');
+  await expect(page.getByText('Dữ liệu thật')).toBeVisible();
+  const search = page.getByLabel('Tìm kiếm catalog');
+  await search.fill('Running');
+  await expect(page.locator('strong:visible', { hasText: 'Running Shoe 001' }).first()).toBeVisible();
+  await page.getByRole('button', { name: 'Đặt lại' }).click();
+  await expect(search).toHaveValue('');
+});

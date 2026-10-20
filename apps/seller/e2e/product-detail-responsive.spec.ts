@@ -20,3 +20,14 @@ test('product detail keeps variants and mappings responsive', async ({ page }, t
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   }
 });
+
+test('product detail copies the canonical SKU and keeps inventory navigation real', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await page.goto('/products/10000000-0000-4000-8000-000000000001');
+  await expect(page.getByText('Dữ liệu thật')).toBeVisible();
+  const copy = page.getByRole('button', { name: 'Sao chép SHOE-001-BLK-42' });
+  await copy.click();
+  await expect(page.getByText('Đã sao chép SHOE-001-BLK-42')).toBeVisible();
+  await page.getByRole('button', { name: 'Tra cứu tồn' }).first().click();
+  await expect(page).toHaveURL(/\/inventory\?sku=SHOE-001-BLK-42$/);
+});

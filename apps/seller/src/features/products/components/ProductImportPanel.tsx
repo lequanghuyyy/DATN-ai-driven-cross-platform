@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { importProducts, type ProductImportResult } from '../../../api/products';
 import { Button } from '../../../components/ui/Button';
+import { newIdempotencyKey } from '../product.write';
 
 const template = 'master_sku,variant_sku,name,category,brand,color,size,currency\n';
 
@@ -17,7 +18,7 @@ const template = 'master_sku,variant_sku,name,category,brand,color,size,currency
  * — line 1 is the header — so "line 47" points at something the operator can find without
  * counting.
  */
-export function ProductImportPanel() {
+export function ProductImportPanel({ canWrite = true, disabledReason, onCommitted }: { canWrite?: boolean; disabledReason?: string; onCommitted?: () => void }) {
   const [text, setText] = useState('');
   const [preview, setPreview] = useState<{ file: string; result: ProductImportResult } | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -25,6 +26,7 @@ export function ProductImportPanel() {
   const [committed, setCommitted] = useState<ProductImportResult | null>(null);
   const requestVersion = useRef(0);
   const activeRequest = useRef<AbortController | null>(null);
+  const commitAttempt = useRef<{ file: string; key: string } | null>(null);
 
   const replaceText = useCallback((next: string) => {
     requestVersion.current += 1;
@@ -35,6 +37,7 @@ export function ProductImportPanel() {
     setCommitted(null);
     setError(null);
     setBusy(null);
+    commitAttempt.current = null;
   }, []);
 
   useEffect(() => () => {
@@ -64,13 +67,18 @@ export function ProductImportPanel() {
       setCommitted(null);
     }
     try {
-      const result = await importProducts(submittedText, dryRun, controller.signal);
+      if (!dryRun && (!commitAttempt.current || commitAttempt.current.file !== submittedText)) {
+        commitAttempt.current = { file: submittedText, key: newIdempotencyKey('product-import') };
+      }
+      const result = await importProducts(submittedText, dryRun, dryRun ? undefined : commitAttempt.current!.key, controller.signal);
       if (controller.signal.aborted || requestVersion.current !== version) return;
       if (dryRun) {
         setPreview({ file: submittedText, result });
         setCommitted(null);
       } else {
         setCommitted(result);
+        setPreview(null);
+        onCommitted?.();
       }
     } catch (cause) {
       if (controller.signal.aborted || requestVersion.current !== version) return;
@@ -81,7 +89,7 @@ export function ProductImportPanel() {
         setBusy(null);
       }
     }
-  }, [preview, text]);
+  }, [onCommitted, preview, text]);
 
   return (
     <section aria-label="Nhập danh mục bằng CSV" className="grid gap-4 rounded-card border border-line bg-white p-5">
@@ -111,7 +119,7 @@ export function ProductImportPanel() {
         onChange={(event) => replaceText(event.target.value)}
       />
       <div className="flex flex-wrap gap-2">
-        <Button size="sm" disabled={busy !== null} onClick={() => void run(true)}>
+        <Button size="sm" disabled={busy !== null || !canWrite} title={!canWrite ? disabledReason : undefined} onClick={() => void run(true)}>
           {busy === 'dry' ? 'Đang kiểm tra…' : 'Kiểm tra (không ghi)'}
         </Button>
         {/* Disabled until a dry run has come back on THIS text. Without that, the commit button
@@ -119,7 +127,8 @@ export function ProductImportPanel() {
         <Button
           size="sm"
           variant="secondary"
-          disabled={busy !== null || !preview || preview.file !== text || preview.result.rejected > 0 || preview.result.created + preview.result.attached === 0}
+          disabled={!canWrite || busy !== null || !!committed || !preview || preview.file !== text || preview.result.rejected > 0 || preview.result.created + preview.result.attached === 0}
+          title={!canWrite ? disabledReason : undefined}
           onClick={() => void run(false)}
         >
           {busy === 'commit' ? 'Đang ghi…' : 'Ghi vào danh mục'}

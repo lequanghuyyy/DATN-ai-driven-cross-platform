@@ -2,6 +2,7 @@ package products
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -250,5 +251,36 @@ func TestTheWithholdingCheckAsksTheSameQuestionAsAvailableToSell(t *testing.T) {
 	pattern := regexp.MustCompile(`b\.on_hand::bigint\s*-\s*b\.reserved::bigint\s*-\s*b\.safety_buffer::bigint\s*>\s*0`)
 	if got := pattern.FindAllString(guard, -1); len(got) < 2 {
 		t.Fatalf("expected WriteProductStatus and ProductWithheld to share the ATS predicate, found %d uses: %v", len(got), got)
+	}
+}
+
+func TestVariantFingerprintPreservesPointersAndReason(t *testing.T) {
+	color := "TAN"
+	inactive := false
+	base := UpdateVariantRequest{Color: &color, Reason: "first reason"}
+	withFalse := base
+	withFalse.IsActive = &inactive
+	otherReason := base
+	otherReason.Reason = "second reason"
+
+	baseHash, err := fingerprint(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	falseHash, _ := fingerprint(withFalse)
+	reasonHash, _ := fingerprint(otherReason)
+	if baseHash == falseHash {
+		t.Error("fingerprint collapsed a nil boolean pointer and an explicit false")
+	}
+	if baseHash == reasonHash {
+		t.Error("fingerprint omitted reason")
+	}
+}
+
+func TestVariantReasonOver500CharactersIsValidationError(t *testing.T) {
+	color := "TAN"
+	_, err := (UpdateVariantRequest{Color: &color, Reason: strings.Repeat("x", 501)}).normalized()
+	if !errors.Is(err, ErrValidation) {
+		t.Fatalf("501-character reason = %v, want ErrValidation", err)
 	}
 }

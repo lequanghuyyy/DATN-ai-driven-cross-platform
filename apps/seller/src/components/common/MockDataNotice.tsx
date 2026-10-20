@@ -1,6 +1,6 @@
 import { cn } from '../../lib/cn';
 
-export type MockDataSource = 'api' | 'fixture' | 'mixed';
+export type MockDataSource = 'pending' | 'api' | 'fixture' | 'mixed';
 
 export interface MockDataNoticeProps {
   className?: string;
@@ -21,6 +21,7 @@ export interface MockDataNoticeProps {
 }
 
 const presentation: Record<MockDataSource, { label: string; className: string }> = {
+  pending: { label: 'Đang tải', className: 'bg-surface-container text-graphite' },
   // Green, not yellow: the amber "Dữ liệu mẫu" badge on a screen of live numbers would be
   // both wrong and, worse, would train the eye to ignore the badge on screens that ARE fake.
   api: { label: 'Dữ liệu thật', className: 'bg-badge-progress-bg text-badge-progress-text' },

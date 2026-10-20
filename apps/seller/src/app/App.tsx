@@ -87,8 +87,8 @@ export function App() {
   const mode = demoMode(window.location.search);
   let page: ReactNode;
   if (route.name === 'dashboard') page = <DashboardPage />;
-  else if (route.name === 'products') page = <ProductsPage mode={mode} />;
-  else if (route.name === 'product-detail' && route.id) page = <ProductDetailPage id={route.id} mode={mode} />;
+  else if (route.name === 'products') page = <ProductsPage mode={mode} canManageCatalog={auth.user.role === 'ADMIN'} />;
+  else if (route.name === 'product-detail' && route.id) page = <ProductDetailPage id={route.id} mode={mode} canManageCatalog={auth.user.role === 'ADMIN'} />;
   else if (route.name === 'inventory') page = <InventoryPage mode={mode} />;
   else if (route.name === 'inventory-detail' && route.id) page = <InventoryDetailPage sku={route.id} mode={mode} canAdjust={auth.user.role === 'ADMIN'} />;
   else if (route.name === 'receipts') page = <ReceiptsPage />;

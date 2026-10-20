@@ -3,14 +3,12 @@ import { Select } from '../../../components/ui/Select';
 import { Card } from '../../../components/ui/Card';
 import type { DataSource } from '../../shared/useApiPage';
 import { categoryOptions, channelOptions, inventoryOptions, statusOptions } from '../products.constants';
-import type { ProductApiRow } from '../product.api';
 import type { ProductFilters } from '../product.types';
 
 export interface ProductFiltersPanelProps {
   filters: ProductFilters;
   onChange: (filters: ProductFilters) => void;
-  /** Present only when the rows come from the API; see the note below. */
-  rows?: ProductApiRow[];
+  apiCategories?: readonly string[];
   source?: DataSource;
 }
 
@@ -31,12 +29,12 @@ export interface ProductFiltersPanelProps {
  * of its values; the API's answer to "what is this product's stock state" is derived from ATS,
  * which the metric cards already count.
  */
-export function ProductFiltersPanel({ filters, onChange, rows, source }: ProductFiltersPanelProps) {
-  const isApi = source === 'api' && rows !== undefined;
+export function ProductFiltersPanel({ apiCategories = [], filters, onChange, source }: ProductFiltersPanelProps) {
+  const isApi = source !== 'fixture';
   // `categoryOptions` already carries the leading 'all'; the API list does not, and the select
   // below writes it out separately so both paths end up with exactly one.
   const categories = isApi
-    ? [...new Set(rows.map((row) => row.category))].sort((a, b) => a.localeCompare(b, 'vi-VN'))
+    ? [...new Set([...apiCategories, ...(filters.category === 'all' ? [] : [filters.category])])].sort((a, b) => a.localeCompare(b, 'vi-VN'))
     : categoryOptions.filter((option) => option !== 'all');
 
   return (
@@ -45,7 +43,8 @@ export function ProductFiltersPanel({ filters, onChange, rows, source }: Product
         label="Tìm kiếm catalog"
         value={filters.query}
         onChange={(event) => onChange({ ...filters, query: event.target.value })}
-        placeholder={isApi ? 'Tên sản phẩm, master SKU, thương hiệu hoặc danh mục…' : 'Tên sản phẩm, master SKU, variant SKU, thương hiệu hoặc danh mục…'}
+        placeholder={isApi ? 'Tên, master SKU, variant SKU hoặc thương hiệu…' : 'Tên sản phẩm, master SKU, variant SKU, thương hiệu hoặc danh mục…'}
+        maxLength={isApi ? 64 : undefined}
         leading={<span className="material-symbols-outlined text-xl">search</span>}
       />
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -57,7 +56,7 @@ export function ProductFiltersPanel({ filters, onChange, rows, source }: Product
           {categories.map((category) => <option key={category} value={category}>{category}</option>)}
         </Select>
         <Select label="Trạng thái sản phẩm" value={filters.status} onChange={(event) => onChange({ ...filters, status: event.target.value as ProductFilters['status'] })}>
-          {statusOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+          {statusOptions.filter((option) => !isApi || option.value !== 'under_review').map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
         </Select>
         {isApi ? null : (
           <Select label="Kênh bán" value={filters.channel} onChange={(event) => onChange({ ...filters, channel: event.target.value as ProductFilters['channel'] })}>

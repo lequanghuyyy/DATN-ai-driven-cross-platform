@@ -1,9 +1,11 @@
 package products
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
+	"mime"
 	"net/http"
 	"regexp"
 	"strconv"
@@ -27,15 +29,59 @@ type Reader interface {
 // would make "catalogue readable, lifecycle frozen" inexpressible, and this API's whole
 // safety posture is that those are two different deployments.
 type Writer interface {
+	Create(context.Context, string, CreateProductRequest) (Detail, error)
 	Transition(context.Context, string, string, TransitionProductRequest) (Detail, error)
 	UpdateVariant(context.Context, string, string, string, UpdateVariantRequest) (Variant, error)
-	Import(context.Context, io.Reader, bool, int) (ImportResult, error)
+	Import(context.Context, io.Reader, bool, int, ...string) (ImportResult, error)
 }
 
 type Handler struct {
 	Reader  Reader
 	Writer  Writer
 	Timeout time.Duration
+}
+
+func (h Handler) Create(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	fail := func(status int, code, message string) { httpjson.WriteError(w, status, code, message) }
+	keys := r.Header.Values("Idempotency-Key")
+	if len(keys) != 1 || !keyPattern.MatchString(keys[0]) {
+		fail(400, "VALIDATION_ERROR", "Supply one Idempotency-Key of 1-128 letters, digits, dot, dash, colon or underscore")
+		return
+	}
+	var input CreateProductRequest
+	allowed := map[string]bool{
+		"name": true, "master_sku": true, "category": true, "brand": true,
+		"description": true, "currency": true, "variants": true,
+	}
+	if !httpjson.Object(w, r, &input, allowed, func(status int, code, message string) {
+		httpjson.WriteError(w, status, code, message)
+	}) {
+		return
+	}
+	if h.Writer == nil {
+		fail(503, "PRODUCTS_UNAVAILABLE", "Product writes are not enabled")
+		return
+	}
+	ctx, cancel := h.context(r)
+	defer cancel()
+	detail, err := h.Writer.Create(ctx, keys[0], input)
+	switch {
+	case errors.Is(err, ErrValidation):
+		fail(400, "VALIDATION_ERROR", "Product fields must match the catalogue schema and at least one variant is required")
+	case errors.Is(err, ErrProductConflict):
+		fail(409, "PRODUCT_CONFLICT", "The master SKU, variant SKU, barcode, or color and size already exists")
+	case errors.Is(err, ErrIdempotencyConflict):
+		fail(409, "IDEMPOTENCY_CONFLICT", "This key was used with a different product payload")
+	case errors.Is(err, ErrInconsistent):
+		fail(503, "PRODUCTS_INCONSISTENT", "Product state needs reconciliation")
+	case err != nil:
+		fail(503, "PRODUCTS_UNAVAILABLE", "Storage unavailable; retry only with the same idempotency key")
+	default:
+		w.WriteHeader(http.StatusCreated)
+		_ = httpjson.Encode(w, detail)
+	}
 }
 
 func (h Handler) List(w http.ResponseWriter, r *http.Request) {
@@ -210,6 +256,11 @@ func (h Handler) Import(w http.ResponseWriter, r *http.Request) {
 		fail(503, "PRODUCTS_UNAVAILABLE", "Product writes are not enabled")
 		return
 	}
+	mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if err != nil || mediaType != "text/csv" || (r.Header.Get("Content-Encoding") != "" && r.Header.Get("Content-Encoding") != "identity") {
+		fail(415, "UNSUPPORTED_MEDIA_TYPE", "Use text/csv without content encoding")
+		return
+	}
 	// The body is the file itself. No JSON envelope, no upload part, no multipart: a catalogue
 	// file is something a human exports from a spreadsheet and hands over, and every layer
 	// between it and the parser is a place for the bytes to change meaning.
@@ -226,6 +277,11 @@ func (h Handler) Import(w http.ResponseWriter, r *http.Request) {
 		}
 		dryRun = parsed
 	}
+	keys := r.Header.Values("Idempotency-Key")
+	if !dryRun && (len(keys) != 1 || !keyPattern.MatchString(keys[0])) {
+		fail(400, "VALIDATION_ERROR", "Supply one Idempotency-Key when dry_run=false")
+		return
+	}
 	maxRows := 1000
 	if raw := strings.TrimSpace(r.URL.Query().Get("max_rows")); raw != "" {
 		parsed, err := strconv.Atoi(raw)
@@ -235,14 +291,26 @@ func (h Handler) Import(w http.ResponseWriter, r *http.Request) {
 		}
 		maxRows = parsed
 	}
+	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 5<<20))
+	if err != nil {
+		var large *http.MaxBytesError
+		if errors.As(err, &large) {
+			fail(413, "FILE_TOO_LARGE", "The catalogue file is larger than 5 MB")
+		} else {
+			fail(400, "VALIDATION_ERROR", "Cannot read CSV body")
+		}
+		return
+	}
 	ctx, cancel := h.context(r)
 	defer cancel()
-	result, err := h.Writer.Import(ctx, r.Body, dryRun, maxRows)
+	result, err := h.Writer.Import(ctx, bytes.NewReader(raw), dryRun, maxRows, keys...)
 	switch {
 	case errors.Is(err, ErrValidation):
 		fail(400, "VALIDATION_ERROR", err.Error())
 	case errors.Is(err, ErrUnavailable):
 		fail(503, "PRODUCTS_UNAVAILABLE", "Storage unavailable")
+	case errors.Is(err, ErrIdempotencyConflict):
+		fail(409, "IDEMPOTENCY_CONFLICT", "This key was used with different CSV bytes or max_rows")
 	case err != nil:
 		// A per-line problem is the caller's file, not a server fault: 409 names it without
 		// pretending the request was malformed, and the whole file rolled back.
@@ -270,7 +338,7 @@ func (h Handler) context(r *http.Request) (ctx context.Context, cancel func()) {
 // conclude the catalogue has 25 products.
 func listParams(r *http.Request) (ListParams, error) {
 	query := r.URL.Query()
-	page := ListParams{Status: query.Get("status"), Query: query.Get("q")}
+	page := ListParams{Status: query.Get("status"), Category: query.Get("category"), Query: query.Get("q")}
 	if raw := query.Get("cursor"); raw != "" {
 		page.Cursor = raw
 	}
