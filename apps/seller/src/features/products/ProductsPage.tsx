@@ -1,7 +1,6 @@
 import { useDeferredValue, useMemo, useState } from 'react';
 import { href, navigate } from '../../app/routes';
 import { EmptyState, ErrorState, LoadingState } from '../../components/common/ScreenState';
-import { MockDataNotice } from '../../components/common/MockDataNotice';
 import { Button } from '../../components/ui/Button';
 import { listProducts } from '../../api/products';
 import { getProducts, type DemoMode } from '../../mocks/mock-api';
@@ -90,17 +89,12 @@ export function ProductsPage({ mode }: { mode: DemoMode }) {
 
   const openProduct = (id: string) => navigate(href({ name: 'product-detail', id }));
 
-  const noticeDetail = isApi
-    ? 'Tên, master SKU, số variant và bốn số tồn kho đến từ GET /api/v1/products — bốn số đó cộng bằng SQL trên toàn bộ variant. Màn chi tiết vẫn đọc fixture.'
-    : 'Catalog, metric, bộ lọc và trạng thái kênh bên dưới là fixture. Chỉ Snapshot Inspector ở màn Inventory gọi Go API thật.';
-
   return (
     <section className="mx-auto flex w-full max-w-[1240px] flex-col gap-7 py-8">
       <ProductsHeader />
       <div className="flex flex-col items-start gap-3 sm:flex-row sm:items-center">
-        <MockDataNotice source={source} detail={noticeDetail} className="mb-0 flex-1" />
         {/* Offered only when we KNOW the API failed — see InventoryPage for the reasoning. */}
-        {source === 'fixture' && apiPage.error ? <Button variant="secondary" size="sm" onClick={apiPage.refresh} loading={apiPage.loading}>Thử lại API</Button> : null}
+        {source === 'fixture' && apiPage.error ? <Button variant="secondary" size="sm" onClick={apiPage.refresh} loading={apiPage.loading}>Thử lại</Button> : null}
       </div>
       <ProductMetricGrid rows={isApi ? filteredApiRows : []} source={source} />
       <ProductFiltersPanel filters={filters} onChange={setFilters} rows={isApi ? filteredApiRows : undefined} source={source} />
@@ -115,16 +109,16 @@ export function ProductsPage({ mode }: { mode: DemoMode }) {
         onReset={resetFilters}
         onViewModeChange={setViewMode}
       />
-      {apiPage.loading ? <LoadingState label={source === 'api' ? 'Đang tải catalog từ Go API…' : 'Đang tải catalog mẫu…'} /> : null}
+      {apiPage.loading ? <LoadingState label={'Đang tải danh sách sản phẩm…'} /> : null}
       {/* Only the fixture's own failure is fatal: when the API failed and the fixture
           answered, an ErrorState above the fallback would contradict the rows below it. */}
       {!apiPage.loading && apiPage.fixtureError ? <ErrorState error={apiPage.fixtureError} retry={apiPage.refresh} /> : null}
       {!apiPage.loading && !apiPage.fixtureError && apiPage.rows.length === 0 ? (
-        <EmptyState title="Chưa có sản phẩm trong catalogue" detail={source === 'api' ? 'Go API không trả sản phẩm nào. Cần chạy `dbtool seed` để nạp catalogue.' : 'Catalog fixture đang ở trạng thái empty.'} />
+        <EmptyState title="Chưa có sản phẩm nào" detail="Cửa hàng chưa có sản phẩm nào trong danh mục." />
       ) : null}
       {!apiPage.loading && !apiPage.fixtureError && apiPage.rows.length > 0 && rowCount === 0 ? (
         <div className="grid gap-3">
-          <EmptyState title="Không có sản phẩm phù hợp" detail="Thử đổi từ khóa hoặc đặt lại bộ lọc catalog." />
+          <EmptyState title="Không có sản phẩm phù hợp" detail="Thử đổi từ khoá hoặc đặt lại bộ lọc." />
           <Button variant="secondary" onClick={resetFilters} className="justify-self-start">Đặt lại bộ lọc</Button>
         </div>
       ) : null}

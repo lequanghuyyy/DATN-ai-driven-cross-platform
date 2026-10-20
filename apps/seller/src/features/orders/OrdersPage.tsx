@@ -1,6 +1,5 @@
 import { useCallback, useDeferredValue, useMemo, useState } from 'react';
 import { href, navigate } from '../../app/routes';
-import { MockDataNotice } from '../../components/common/MockDataNotice';
 import { EmptyState, ErrorState, LoadingState } from '../../components/common/ScreenState';
 import { Button } from '../../components/ui/Button';
 import { listOrders } from '../../api/orders';
@@ -89,13 +88,6 @@ export function OrdersPage({ mode }: { mode: DemoMode }) {
 
   return <section className="mx-auto flex w-full max-w-[1280px] flex-col gap-7 py-8">
     <OrdersHeader />
-    <MockDataNotice
-      source={page.source}
-      detail={isApi
-        ? 'Order, tổng tiền và trạng thái đến từ GET /api/v1/orders. Lịch sử trạng thái và audit chưa có API nên những khối đó không được vẽ.'
-        : 'Chưa kết nối API runtime. Order stream, KPI, lifecycle, payment, customer và fulfillment đều là typed fixture.'}
-      className="mb-0"
-    />
     {isApi ? <OrderApiMetricsGrid rows={apiRows} totalRows={totalRows} /> : <OrderMetricsGrid />}
     <OrderStatusTabs
       value={status}
@@ -106,11 +98,11 @@ export function OrdersPage({ mode }: { mode: DemoMode }) {
       apiCounts={apiStatusCounts}
     />
     <OrderFiltersPanel filters={filters} onChange={setFilters} isApi={isApi} channels={apiChannels} />
-    <div className="flex flex-wrap items-center justify-between gap-3"><p className="font-body text-body-sm text-graphite"><strong className="text-on-surface">{filteredCount}</strong> {isApi ? 'đơn từ API' : 'fixture orders'} phù hợp</p>{filtersActive ? <Button variant="ghost" size="sm" onClick={resetFilters}>Đặt lại bộ lọc</Button> : null}</div>
-    {loading ? <LoadingState label={isApi ? 'Đang tải order từ Go API…' : 'Đang tải order fixture…'} /> : null}
+    <div className="flex flex-wrap items-center justify-between gap-3"><p className="font-body text-body-sm text-graphite"><strong className="text-on-surface">{filteredCount}</strong> đơn hàng phù hợp</p>{filtersActive ? <Button variant="ghost" size="sm" onClick={resetFilters}>Đặt lại bộ lọc</Button> : null}</div>
+    {loading ? <LoadingState label={'Đang tải đơn hàng…'} /> : null}
     {!loading && error ? <ErrorState error={error} retry={refresh} /> : null}
-    {!loading && !error && totalRows === 0 ? <EmptyState title="Chưa có đơn hàng" detail={isApi ? 'Go API không trả đơn nào. Cần bán một đơn ở POS trước.' : 'Không có order fixture trong chế độ hiện tại.'} /> : null}
-    {!loading && !error && totalRows > 0 && filteredCount === 0 ? <div className="grid gap-3"><EmptyState title="Không có order phù hợp" detail="Thử đổi tab trạng thái, kênh hoặc từ khóa tìm kiếm." /><Button variant="secondary" onClick={resetFilters} className="justify-self-start">Đặt lại bộ lọc</Button></div> : null}
+    {!loading && !error && totalRows === 0 ? <EmptyState title="Chưa có đơn hàng" detail="Chưa có đơn nào. Hãy bán một đơn ở màn Bán tại quầy trước." /> : null}
+    {!loading && !error && totalRows > 0 && filteredCount === 0 ? <div className="grid gap-3"><EmptyState title="Không có đơn phù hợp" detail="Thử đổi tab trạng thái, kênh hoặc từ khóa tìm kiếm." /><Button variant="secondary" onClick={resetFilters} className="justify-self-start">Đặt lại bộ lọc</Button></div> : null}
     {!loading && !error && filteredCount > 0 && isApi ? (
       <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-12">
         <div className="xl:col-span-8">

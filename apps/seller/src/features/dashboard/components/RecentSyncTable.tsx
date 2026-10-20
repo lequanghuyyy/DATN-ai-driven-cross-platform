@@ -14,7 +14,7 @@ export function RecentSyncTable() {
         </div>
         <div className="flex shrink-0 items-center gap-2 font-body text-caption text-graphite">
           <span className="size-2 shrink-0 rounded-full bg-traffic-maximize motion-safe:animate-pulse" aria-hidden="true" />
-          <span className="whitespace-nowrap">Buffer latency: 42 ms</span>
+          <span className="whitespace-nowrap">Độ trễ đồng bộ: 42 ms</span>
         </div>
       </div>
       <div className="w-full overflow-x-auto">
@@ -22,7 +22,7 @@ export function RecentSyncTable() {
           <thead>
             <tr className="h-10 bg-surface-container-low font-body text-caption font-semibold uppercase tracking-wider text-graphite">
               <th className="px-6">Kênh</th>
-              <th className="px-4">SKU / Variant</th>
+              <th className="px-4">SKU / Biến thể</th>
               <th className="px-4">Sự kiện</th>
               <th className="px-4">Trạng thái</th>
               <th className="px-6 text-right">Thời gian</th>
@@ -47,7 +47,7 @@ export function RecentSyncTable() {
         </table>
       </div>
       <footer className="flex flex-col justify-between gap-2 border-t border-surface-container bg-surface-container-low/40 px-4 py-3 sm:flex-row sm:items-center">
-        <span className="font-body text-caption text-graphite">Hiển thị 5 / 3.412 sự kiện đồng bộ mẫu</span>
+        <span className="font-body text-caption text-graphite">Hiển thị 5 / 3.412 sự kiện đồng bộ</span>
         <Button variant="ghost" size="sm" onClick={() => navigate('/channels')} className="self-start px-2 sm:self-auto">
           Xem trạng thái kênh <span className="material-symbols-outlined text-base" aria-hidden="true">arrow_forward</span>
         </Button>

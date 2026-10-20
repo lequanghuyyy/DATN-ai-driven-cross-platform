@@ -2,10 +2,10 @@ import { MetricCard } from '../../../components/common/MetricCard';
 import type { Metric } from '../../../types/metric';
 
 const metrics: Metric[] = [
-  { id: 'endpoints', label: 'Configured endpoints', value: '5 fixtures', detail: '1 local POS · 4 non-runtime nodes', icon: 'hub' },
-  { id: 'parity', label: 'SKU canonical parity', value: '384 / 386', detail: '2 mapping fixtures cần xử lý', icon: 'link', tone: 'warning' },
-  { id: 'webhooks', label: 'Webhook observation', value: 'N/A', detail: 'Không có probe endpoint', icon: 'network_ping', tone: 'neutral' },
-  { id: 'simulation', label: 'Simulated pipelines', value: '1 local', detail: 'Synthetic events chưa triển khai', icon: 'science', tone: 'neutral' },
+  { id: 'endpoints', label: 'Kênh đã thiết lập', value: '5 kênh', detail: '1 quầy bán hàng · 4 kênh chưa hoạt động', icon: 'hub' },
+  { id: 'parity', label: 'SKU đã liên kết', value: '384 / 386', detail: '2 SKU cần xử lý', icon: 'link', tone: 'warning' },
+  { id: 'webhooks', label: 'Theo dõi đơn từ kênh', value: 'Không có', detail: 'Chưa thiết lập', icon: 'network_ping', tone: 'neutral' },
+  { id: 'simulation', label: 'Luồng giả lập', value: '1 luồng', detail: 'Chưa có sự kiện giả lập', icon: 'science', tone: 'neutral' },
 ];
 
 export function ChannelMetricGrid() {

@@ -44,9 +44,9 @@ export async function getReservation(reservationId: string, signal?: AbortSignal
   });
   if (!response.ok) {
     if (error && typeof error === 'object') throw new ApiRequestError(parseApiError(error), response.status);
-    throw new Error(`Không kết nối được sổ giữ chỗ (HTTP ${response.status}).`);
+    throw new Error('Không kết nối được sổ giữ chỗ. Hãy thử lại sau.');
   }
-  if (!data) throw new Error('Phản hồi sổ giữ chỗ không đúng định dạng.');
+  if (!data) throw new Error('Dữ liệu sổ giữ chỗ nhận về không hợp lệ.');
   return data as unknown as Hold;
 }
 
@@ -57,9 +57,9 @@ export async function listReservations(query: HoldQuery = {}, signal?: AbortSign
   });
   if (!response.ok) {
     if (error && typeof error === 'object') throw new ApiRequestError(parseApiError(error), response.status);
-    throw new Error(`Không kết nối được sổ giữ chỗ (HTTP ${response.status}).`);
+    throw new Error('Không kết nối được sổ giữ chỗ. Hãy thử lại sau.');
   }
-  if (!data) throw new Error('Phản hồi sổ giữ chỗ không đúng định dạng.');
+  if (!data) throw new Error('Dữ liệu sổ giữ chỗ nhận về không hợp lệ.');
   return pageOf<Hold>(data as unknown as Record<string, unknown>, 'reservations');
 }
 
@@ -77,7 +77,7 @@ const command = async (
   });
   if (!response.ok) {
     if (error && typeof error === 'object') throw new ApiRequestError(parseApiError(error), response.status);
-    throw new Error(`Không kết nối được API (HTTP ${response.status}).`);
+    throw new Error('Không kết nối được máy chủ. Hãy thử lại sau.');
   }
   if (!data) throw new Error('Phản hồi không đúng định dạng.');
   return data;
@@ -113,7 +113,7 @@ export async function reserveStock(input: ReserveInput, idempotencyKey: string, 
   });
   if (!response.ok) {
     if (error && typeof error === 'object') throw new ApiRequestError(parseApiError(error), response.status);
-    throw new Error(`Không kết nối được API (HTTP ${response.status}).`);
+    throw new Error('Không kết nối được máy chủ. Hãy thử lại sau.');
   }
   if (!data) throw new Error('Phản hồi không đúng định dạnh.');
   return data;

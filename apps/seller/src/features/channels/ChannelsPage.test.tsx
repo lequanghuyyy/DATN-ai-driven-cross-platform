@@ -12,40 +12,40 @@ afterEach(() => {
 
 async function renderChannels() {
   render(<ChannelsPage mode="default" />);
-  await waitFor(() => expect(screen.getByLabelText('Configured channel endpoints')).toBeInTheDocument());
+  await waitFor(() => expect(screen.getByLabelText('Danh sách kênh bán')).toBeInTheDocument());
 }
 
 describe('ChannelsPage', () => {
   it('renders endpoint topology metrics and guarded actions', async () => {
     await renderChannels();
     expect(screen.getByLabelText('Chỉ số kênh mẫu')).toHaveTextContent('384 / 386');
-    expect(screen.getByText('Shopee Singapore')).toBeInTheDocument();
+    expect(screen.getByText('Shopee')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Kết nối kênh' })).toBeDisabled();
   });
 
   it('combines environment and connection filters', async () => {
     await renderChannels();
-    fireEvent.change(screen.getByLabelText('Environment'), { target: { value: 'sandbox' } });
-    expect(screen.getByLabelText('Configured channel endpoints')).toHaveTextContent('Shopee Singapore');
-    expect(screen.getByLabelText('Configured channel endpoints')).not.toHaveTextContent('Flagship POS Counter');
-    fireEvent.change(screen.getByLabelText('Connection'), { target: { value: 'connected' } });
-    expect(screen.getByRole('heading', { name: 'Không có endpoint phù hợp' })).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Môi trường'), { target: { value: 'sandbox' } });
+    expect(screen.getByLabelText('Danh sách kênh bán')).toHaveTextContent('Shopee');
+    expect(screen.getByLabelText('Danh sách kênh bán')).not.toHaveTextContent('Quầy bán hàng chính');
+    fireEvent.change(screen.getByLabelText('Kết nối'), { target: { value: 'connected' } });
+    expect(screen.getByRole('heading', { name: 'Không có kênh phù hợp' })).toBeInTheDocument();
   });
 
   it('searches and opens the typed channel detail route', async () => {
     await renderChannels();
-    fireEvent.change(screen.getByLabelText('Tìm endpoint'), { target: { value: 'TikTok' } });
-    await waitFor(() => expect(screen.getByText((_, element) => element?.tagName === 'P' && element.textContent === '1 endpoints phù hợp')).toBeInTheDocument());
-    fireEvent.click(screen.getByRole('button', { name: 'Mở endpoint' }));
+    fireEvent.change(screen.getByLabelText('Tìm kênh'), { target: { value: 'TikTok' } });
+    await waitFor(() => expect(screen.getByText((_, element) => element?.tagName === 'P' && element.textContent === '1 kênh phù hợp')).toBeInTheDocument());
+    fireEvent.click(screen.getByRole('button', { name: 'Mở kênh' }));
     expect(window.location.pathname).toBe('/channels/30000000-0000-4000-8000-000000000002');
   });
 
   it('keeps explicit empty and error states', async () => {
     const { unmount } = render(<ChannelsPage mode="empty" />);
-    await waitFor(() => expect(screen.getByRole('heading', { name: 'Chưa cấu hình kênh' })).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Chưa có kênh bán' })).toBeInTheDocument());
     unmount();
     render(<ChannelsPage mode="error" />);
-    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Không thể kết nối API'));
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Không thể tải dữ liệu'));
   });
 });
 
@@ -86,15 +86,15 @@ describe('ChannelsPage · live API', () => {
       liveChannel({ id: '30000000-0000-4000-8000-000000000003', code: 'web', name: 'Seller Web Storefront', type: 'website', environment: 'sandbox', status: 'disconnected', mapping_count: 0 }),
     ])));
     render(<ChannelsPage mode="default" />);
-    await waitFor(() => expect(screen.getByText('Dữ liệu thật')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole('table')).toBeInTheDocument());
 
     const table = screen.getByRole('table');
     // The single field the prototype had cannot say "a marketplace endpoint that is
     // simulated", which is exactly what a demo produces.
-    expect(table).toHaveTextContent('Mô phỏng');
-    expect(table).toHaveTextContent('Sandbox');
-    expect(table).toHaveTextContent('marketplace');
-    expect(table).toHaveTextContent('website');
+    expect(table).toHaveTextContent('Giả lập');
+    expect(table).toHaveTextContent('Thử nghiệm');
+    expect(table).toHaveTextContent('Sàn thương mại điện tử');
+    expect(table).toHaveTextContent('Website');
   });
 
   it('counts its metrics from the rows and says a simulator is not an integration', async () => {
@@ -103,11 +103,11 @@ describe('ChannelsPage · live API', () => {
       liveChannel({ id: 'x', environment: 'sandbox', mapping_count: 5 }),
     ])));
     render(<ChannelsPage mode="default" />);
-    await waitFor(() => expect(screen.getByText('Dữ liệu thật')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole('table')).toBeInTheDocument());
 
-    const metrics = screen.getByLabelText('Chỉ số kênh bán từ Go API');
+    const metrics = screen.getByLabelText('Chỉ số kênh bán');
     expect(metrics).toHaveTextContent('7');
-    expect(metrics).toHaveTextContent('Không phải tích hợp marketplace thật');
+    expect(metrics).toHaveTextContent('Chưa phải sàn thật');
     // The prototype's hardcoded parity numbers must be gone.
     expect(screen.queryByLabelText('Chỉ số kênh mẫu')).toBeNull();
     expect(screen.queryByText(/384 \/ 386/)).toBeNull();
@@ -118,15 +118,16 @@ describe('ChannelsPage · live API', () => {
       liveChannel({ status: 'error', last_error: 'token rejected by channel' }),
     ])));
     render(<ChannelsPage mode="default" />);
-    await waitFor(() => expect(screen.getByText('Dữ liệu thật')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole('table')).toBeInTheDocument());
     expect(screen.getByRole('table')).toHaveTextContent('token rejected by channel');
   });
 
   it('falls back to the prototype endpoints when the API is unreachable', async () => {
     apiOffline();
     render(<ChannelsPage mode="default" />);
-    await waitFor(() => expect(screen.getByLabelText('Configured channel endpoints')).toBeInTheDocument());
-    expect(screen.getByText('Dữ liệu mẫu')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByLabelText('Danh sách kênh bán')).toBeInTheDocument());
+    // The fixture baseline is identified by its own heading, not by a badge.
+    expect(screen.getByLabelText('Chỉ số kênh mẫu')).toBeInTheDocument();
   });
 });
 
@@ -163,7 +164,7 @@ describe('ChannelDetailPage · live API', () => {
     channelResolves({ id: '30000000-0000-4000-8000-000000000003', code: 'web', name: 'Seller Web Storefront', environment: 'sandbox', mapping_count: 0 });
     listChannelMappings.mockImplementation(() => Promise.resolve(apiPage([])));
     render(<ChannelDetailPage id="30000000-0000-4000-8000-000000000003" mode="default" />);
-    await waitFor(() => expect(screen.getByRole('heading', { name: 'Kênh chưa list SKU nào' })).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Kênh chưa đăng bán SKU nào' })).toBeInTheDocument());
   });
 
   it('does not fall back to another channel when the id does not exist', async () => {

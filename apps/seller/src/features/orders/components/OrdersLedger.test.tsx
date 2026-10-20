@@ -72,7 +72,7 @@ describe('OrdersLedger with an order that has no line items', () => {
     const onOpen = vi.fn();
     renderLedger([summary], { onPreview, onOpen });
 
-    expect(screen.getAllByRole('button', { name: `Preview ${summary.reference}` }).length).toBeGreaterThan(0);
+    expect(screen.getAllByRole('button', { name: `Xem nhanh ${summary.reference}` }).length).toBeGreaterThan(0);
     expect(screen.getAllByText('Chi tiết').length).toBeGreaterThan(0);
   });
 

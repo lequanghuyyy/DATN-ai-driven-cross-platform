@@ -47,13 +47,13 @@ export function InventoryAdjustmentModal({ error, onClose, onSubmit, open, sku, 
   const apiPresentation = error ? presentApiError(error) : null;
 
   return (
-    <Modal open={open} onClose={submitting ? () => undefined : onClose} title="Điều chỉnh tồn kho" description={`SKU ${sku}. Backend sẽ kiểm tra số dư, reserved và safety buffer.`}>
+    <Modal open={open} onClose={submitting ? () => undefined : onClose} title="Điều chỉnh tồn kho" description={`SKU ${sku}. Hệ thống sẽ kiểm tra tồn kho, hàng đang giữ và tồn đệm an toàn.`}>
       <form className="grid gap-4" onSubmit={submit} noValidate>
-        {apiPresentation ? <div className="rounded-control border border-error/20 bg-error-container/40 p-3 font-body text-body-sm text-error" role="alert"><strong className="block">{apiPresentation.title}</strong><span className="mt-1 block">{apiPresentation.detail}</span>{apiPresentation.requestId ? <code className="mt-2 block text-caption">Request ID: {apiPresentation.requestId}</code> : null}</div> : null}
-        <Select label="Loại điều chỉnh" value={kind} onChange={(event) => setKind(event.target.value as typeof kind)} disabled={submitting}><option value="increase">INCREASE · Nhập thêm</option><option value="decrease">DECREASE · Xuất giảm</option></Select>
+        {apiPresentation ? <div className="rounded-control border border-error/20 bg-error-container/40 p-3 font-body text-body-sm text-error" role="alert"><strong className="block">{apiPresentation.title}</strong><span className="mt-1 block">{apiPresentation.detail}</span>{apiPresentation.requestId ? <code className="mt-2 block text-caption">Mã yêu cầu: {apiPresentation.requestId}</code> : null}</div> : null}
+        <Select label="Loại điều chỉnh" value={kind} onChange={(event) => setKind(event.target.value as typeof kind)} disabled={submitting}><option value="increase">Nhập thêm</option><option value="decrease">Xuất giảm</option></Select>
         <Input label="Số lượng" type="number" min="1" step="1" inputMode="numeric" value={quantity} onChange={(event) => setQuantity(event.target.value)} error={validation.quantity} disabled={submitting} placeholder="Ví dụ: 2" />
         <Input label="Lý do" value={reason} onChange={(event) => setReason(event.target.value)} error={validation.reason} disabled={submitting} placeholder="Ví dụ: Hàng lỗi sau kiểm kê" maxLength={500} />
-        <p className="font-body text-caption leading-5 text-graphite">Frontend chỉ kiểm tra dữ liệu cơ bản. Quy tắc tồn kho và conflict transaction do Go API quyết định.</p>
+        <p className="font-body text-caption leading-5 text-graphite">Hệ thống sẽ kiểm tra lại số lượng trước khi ghi nhận.</p>
         <div className="mt-2 flex flex-wrap justify-end gap-3 border-t border-outline-variant/60 pt-4"><Button type="button" variant="ghost" onClick={onClose} disabled={submitting}>Hủy</Button><Button type="submit" loading={submitting} disabled={submitting}>{submitting ? 'Đang điều chỉnh…' : 'Xác nhận điều chỉnh'}</Button></div>
       </form>
     </Modal>

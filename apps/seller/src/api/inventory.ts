@@ -14,7 +14,7 @@ export type InventoryAdjustmentLedgerEntry = components['schemas']['InventoryAdj
 
 async function responseError(response: Response): Promise<never> {
   if (!response.headers.get('content-type')?.includes('application/json')) {
-    throw new Error(`Không kết nối được API (HTTP ${response.status}).`);
+    throw new Error('Không kết nối được máy chủ. Hãy thử lại sau.');
   }
 
   const body: unknown = await response.json();
@@ -22,7 +22,7 @@ async function responseError(response: Response): Promise<never> {
     throw new ApiRequestError(parseApiError(body), response.status);
   } catch (error) {
     if (error instanceof ApiRequestError) throw error;
-    throw new Error(`Không kết nối được API (HTTP ${response.status}).`);
+    throw new Error('Không kết nối được máy chủ. Hãy thử lại sau.');
   }
 }
 
@@ -41,7 +41,7 @@ export async function getInventoryBySku(sku: string, signal?: AbortSignal): Prom
     return responseError(response);
   }
 
-  if (!data) throw new Error('Phản hồi tồn kho không đúng định dạng.');
+  if (!data) throw new Error('Dữ liệu tồn kho nhận về không hợp lệ.');
   return data;
 }
 
@@ -68,9 +68,9 @@ export async function listInventory(query: InventoryQuery = {}, signal?: AbortSi
     if (error && typeof error === 'object') {
       throw new ApiRequestError(parseApiError(error), response.status);
     }
-    throw new Error(`Không kết nối được API (HTTP ${response.status}).`);
+    throw new Error('Không kết nối được máy chủ. Hãy thử lại sau.');
   }
-  if (!data) throw new Error('Phản hồi danh sách tồn kho không đúng định dạng.');
+  if (!data) throw new Error('Dữ liệu danh sách tồn kho nhận về không hợp lệ.');
   return pageOf<InventoryRow>(data as unknown as Record<string, unknown>, 'items');
 }
 
@@ -102,9 +102,9 @@ export async function adjustInventory(input: AdjustInput, idempotencyKey: string
     if (error && typeof error === 'object') {
       throw new ApiRequestError(parseApiError(error), response.status);
     }
-    throw new Error(`Không kết nối được API (HTTP ${response.status}).`);
+    throw new Error('Không kết nối được máy chủ. Hãy thử lại sau.');
   }
-  if (!data) throw new Error('Phản hồi điều chỉnh tồn kho không đúng định dạng.');
+  if (!data) throw new Error('Dữ liệu điều chỉnh tồn kho nhận về không hợp lệ.');
   return data;
 }
 
@@ -122,6 +122,6 @@ export async function getInventoryAdjustmentLedger(sku: string, signal?: AbortSi
     }
     return responseError(response);
   }
-  if (!data) throw new Error('Phản hồi nhật ký tồn kho không đúng định dạng.');
+  if (!data) throw new Error('Dữ liệu nhật ký tồn kho nhận về không hợp lệ.');
   return data.items;
 }

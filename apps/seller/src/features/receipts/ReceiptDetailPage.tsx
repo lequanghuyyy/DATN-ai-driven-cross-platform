@@ -21,7 +21,7 @@ function formatTime(iso?: string | null): string {
     return new Intl.DateTimeFormat('vi-VN', {
       dateStyle: 'medium',
       timeStyle: 'short',
-      timeZone: 'Asia/Singapore',
+      timeZone: 'Asia/Ho_Chi_Minh',
     }).format(new Date(iso));
   } catch {
     return iso;
@@ -160,7 +160,7 @@ export function ReceiptDetailPage({ id }: { id: string }) {
         key
       );
       setReceipt(updated);
-      setReceiveSuccess('Đã xác nhận nhận hàng thành công và cập nhật tồn kho PostgreSQL!');
+      setReceiveSuccess('Đã xác nhận nhận hàng và cập nhật tồn kho.');
 
       // Reset receive inputs
       const refreshed: Record<string, ReceiveFormLine> = {};
@@ -348,7 +348,7 @@ export function ReceiptDetailPage({ id }: { id: string }) {
               <h2 className="font-display text-lg font-bold text-on-surface">Ghi nhận đợt nhận hàng thực tế</h2>
             </div>
             <p className="mt-1 font-body text-body-sm text-graphite">
-              Kiểm đếm số lượng thực tế khi xe giao tới. <strong>Chỉ số lượng chấp nhận mới làm tăng tồn kho on-hand</strong>. Hàng hỏng hoặc sai quy cách hãy nhập vào ô từ chối kèm lý do.
+              Kiểm đếm số lượng thực tế khi xe giao tới. <strong>Chỉ số lượng chấp nhận mới làm tăng tồn kho</strong>. Hàng hỏng hoặc sai quy cách hãy nhập vào ô từ chối kèm lý do.
             </p>
           </div>
 
@@ -474,7 +474,7 @@ export function ReceiptDetailPage({ id }: { id: string }) {
         <header className="border-b border-outline-variant/50 px-5 py-4 flex items-center justify-between">
           <div>
             <h2 className="font-display text-lg font-bold text-on-surface">Lịch sử các đợt nhận hàng</h2>
-            <p className="mt-0.5 font-body text-caption text-graphite">Audit trail bất biến từ bảng `receipt_events`</p>
+            <p className="mt-0.5 font-body text-caption text-graphite">Lịch sử không thể chỉnh sửa của phiếu nhập</p>
           </div>
           <span className="font-mono text-caption text-graphite">{receipt.events.length} đợt đã ghi</span>
         </header>

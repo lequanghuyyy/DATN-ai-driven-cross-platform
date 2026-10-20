@@ -8,11 +8,10 @@ export interface SettingsNavigationProps {
 }
 
 const items: ReadonlyArray<{ value: SettingsSection; label: string; detail: string; icon: string }> = [
-  { value: 'store', label: 'Store', detail: 'Fixture', icon: 'storefront' },
-  { value: 'warehouse', label: 'Warehouse', detail: '1 node', icon: 'warehouse' },
-  { value: 'access', label: 'Access', detail: '4 members', icon: 'group' },
-  { value: 'preferences', label: 'Preferences', detail: 'Session', icon: 'tune' },
-  { value: 'system', label: 'System', detail: 'Runtime', icon: 'terminal' },
+  { value: 'store', label: 'Cửa hàng', detail: 'Dữ liệu mẫu', icon: 'storefront' },
+  { value: 'warehouse', label: 'Kho hàng', detail: '1 kho', icon: 'warehouse' },
+  { value: 'access', label: 'Thành viên', detail: '4 người', icon: 'group' },
+  { value: 'preferences', label: 'Tuỳ chọn', detail: 'Trong phiên', icon: 'tune' },
 ];
 
 export function SettingsNavigation({ onChange, value }: SettingsNavigationProps) {
@@ -31,8 +30,8 @@ export function SettingsNavigation({ onChange, value }: SettingsNavigationProps)
   };
 
   return (
-    <nav className="overflow-x-auto border-b border-outline-variant/60 pb-2" aria-label="Settings sections">
-      <div className="flex min-w-max gap-2" role="tablist" aria-label="Configuration ledger sections">
+    <nav className="overflow-x-auto border-b border-outline-variant/60 pb-2" aria-label="Các mục cài đặt">
+      <div className="flex min-w-max gap-2" role="tablist" aria-label="Các mục cài đặt">
         {items.map((item, index) => {
           const active = item.value === value;
           return (

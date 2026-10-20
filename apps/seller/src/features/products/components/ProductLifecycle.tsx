@@ -53,8 +53,8 @@ export function ProductLifecycle({ productId, status, onTransitioned }: ProductL
       <p className="mt-1 font-body text-body-sm text-graphite">
         Trạng thái hiện tại: <strong className="text-on-surface">{labels[status]}</strong>.
         {options.length === 0
-          ? ' Trạng thái này là cuối cùng — API không có đường đi ra, nên không có nút nào được hiển thị.'
-          : ' Đây là đường đi API chấp nhận; chuyển sai sẽ bị 409.'}
+          ? ' Đây là trạng thái cuối, không thể chuyển sang trạng thái khác.'
+          : ' Chỉ chuyển được sang các trạng thái bên dưới.'}
       </p>
       <div className="mt-4 flex flex-wrap gap-2">
         {options.map((option) => (

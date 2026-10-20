@@ -26,7 +26,7 @@ export interface ModelRegistryProps {
 export function ModelRegistry({ registry, loading, error, retry }: ModelRegistryProps) {
   const [expanded, setExpanded] = useState<string | null>(null);
 
-  if (loading) return <LoadingState label="Đang đọc registry mô hình từ Go API…" />;
+  if (loading) return <LoadingState label="Đang tải danh sách mô hình…" />;
   if (error) return <ErrorState error={error} retry={retry} />;
   if (!registry) return null;
 
@@ -36,10 +36,9 @@ export function ModelRegistry({ registry, loading, error, retry }: ModelRegistry
     <Card className="overflow-hidden p-0">
       <header className="flex flex-col justify-between gap-3 border-b border-outline-variant/50 p-5 sm:flex-row sm:items-center sm:p-6">
         <div>
-          <span className="font-body text-caption font-semibold uppercase tracking-wider text-graphite">Registry từ {registry.source}</span>
-          <h2 className="mt-1 font-display text-xl font-bold text-on-surface">Mô hình theo từng tính năng</h2>
+          <h2 className="font-display text-xl font-bold text-on-surface">Mô hình theo từng tính năng</h2>
           <p className="mt-1 font-body text-body-sm text-graphite">
-            {ready} trên {registry.features.length} tính năng có nhà cung cấp. Tính năng chưa cấu hình không có danh sách mô hình để chọn.
+            {ready} trên {registry.features.length} tính năng đã có mô hình. Tính năng chưa có mô hình thì không có gì để chọn.
           </p>
         </div>
       </header>
@@ -50,21 +49,20 @@ export function ModelRegistry({ registry, loading, error, retry }: ModelRegistry
               <div>
                 <strong className="font-body text-body-sm text-on-surface">{feature.label}</strong>
                 <p className="mt-1 font-body text-caption text-graphite">
-                  <span className="font-mono">{feature.key}</span>
                   {feature.ready ? (
-                    <> · {feature.provider} · <span className="font-mono text-on-surface">{feature.model}</span></>
-                  ) : ' · chưa có nhà cung cấp'}
+                    <>{feature.provider} · <span className="font-mono text-on-surface">{feature.model}</span></>
+                  ) : 'Chưa có mô hình'}
                 </p>
               </div>
-              <StatusBadge tone={feature.ready ? 'success' : 'danger'}>{feature.ready ? 'Sẵn sàng' : 'Chưa cấu hình'}</StatusBadge>
+              <StatusBadge tone={feature.ready ? 'success' : 'danger'}>{feature.ready ? 'Sẵn sàng' : 'Chưa kết nối'}</StatusBadge>
             </div>
             {!feature.ready ? (
               <p className="border-t border-outline-variant/50 pt-3 font-body text-caption text-graphite">
-                Lý do: <span className="font-mono">{feature.reason ?? 'no_ai_provider_configured'}</span>. Màn hình này không tự sinh danh sách mô hình thay cho cấu hình thật.
+                Tính năng này chưa được kết nối với mô hình nào nên chưa có gì để chọn.
               </p>
             ) : feature.candidates.length === 0 ? (
               <p className="border-t border-outline-variant/50 pt-3 font-body text-caption text-graphite">
-                Không có mô hình thay thế nào được khai báo (<span className="font-mono">AI_MODELS_{feature.key.toUpperCase()}</span>).
+                Chưa có mô hình thay thế nào.
               </p>
             ) : (
               <>
@@ -86,7 +84,7 @@ export function ModelRegistry({ registry, loading, error, retry }: ModelRegistry
                   ) : null}
                 </div>
                 <p className="font-body text-caption text-graphite">
-                  Đổi mô hình là thay đổi cấu hình máy chủ (<span className="font-mono">AI_MODEL_{feature.key.toUpperCase()}</span>), không phải tuỳ chọn trong phiên.
+                  Việc đổi mô hình do quản trị hệ thống thực hiện, không đổi được tại đây.
                 </p>
               </>
             )}

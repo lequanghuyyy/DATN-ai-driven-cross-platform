@@ -55,14 +55,14 @@ export function ProductCatalogPanel({
   });
 
   return (
-    <section className="grid gap-5" aria-label="Danh mục sản phẩm POS">
+    <section className="grid gap-5" aria-label="Danh mục sản phẩm">
       <div className="grid gap-4 rounded-card border border-outline-variant/60 bg-pure-white p-4 shadow-card sm:p-5">
         <div className="grid gap-3 sm:grid-cols-[1fr_auto]">
           <label className="relative block">
-            <span className="sr-only">Tìm sản phẩm POS</span>
+            <span className="sr-only">Tìm sản phẩm</span>
             <span className="material-symbols-outlined pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-lg text-graphite" aria-hidden="true">search</span>
             <input
-              aria-label="Tìm sản phẩm POS"
+              aria-label="Tìm sản phẩm"
               className="min-h-11 w-full rounded-control border border-outline-variant bg-pure-white pl-10 pr-3 font-body text-body-sm text-on-surface outline-none focus:border-carbon focus:ring-2 focus:ring-carbon/20"
               placeholder="Tìm tên sản phẩm, SKU..."
               type="search"
@@ -72,7 +72,7 @@ export function ProductCatalogPanel({
           </label>
           <Button disabled variant="secondary" aria-label="Quét mã vạch" leadingIcon={<span className="material-symbols-outlined text-lg" aria-hidden="true">barcode_scanner</span>}>Quét mã vạch</Button>
         </div>
-        <div className="flex max-w-full gap-2 overflow-x-auto pb-1" aria-label="Lọc danh mục POS">
+        <div className="flex max-w-full gap-2 overflow-x-auto pb-1" aria-label="Lọc theo danh mục">
           {categoryLabels
             .filter((option) => option.value === 'all' || (categoryCounts.get(option.value) ?? 0) > 0)
             .map((option) => (
@@ -113,7 +113,7 @@ export function ProductCatalogPanel({
         orders read endpoint can fill them.
       */}
       {metrics ? (
-        <dl className="grid gap-px overflow-hidden rounded-card bg-outline-variant/50 sm:grid-cols-3" aria-label="Chỉ số ca bán POS">
+        <dl className="grid gap-px overflow-hidden rounded-card bg-outline-variant/50 sm:grid-cols-3" aria-label="Chỉ số ca bán">
           {[
             ['Tổng doanh thu ca', metrics.totalSalesDisplay],
             ['Số lượng đã bán', metrics.unitsMoved],

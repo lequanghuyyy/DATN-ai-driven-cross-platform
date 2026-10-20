@@ -1,6 +1,5 @@
 import { useMemo, useState } from 'react';
 import { navigate } from '../../app/routes';
-import { MockDataNotice } from '../../components/common/MockDataNotice';
 import { EmptyState, ErrorState, LoadingState } from '../../components/common/ScreenState';
 import { Button } from '../../components/ui/Button';
 import { getOrder as getOrderFromApi, type Order as ApiOrder } from '../../api/orders';
@@ -37,21 +36,14 @@ export function OrderDetailPage({ id, mode }: { id: string; mode: DemoMode }) {
   return <section className="mx-auto flex w-full max-w-[920px] flex-col gap-6 py-8">
     <Button variant="ghost" onClick={() => navigate('/orders')} className="justify-self-start self-start">← Đơn hàng</Button>
     <div>
-      <span className="font-body text-caption font-semibold uppercase tracking-[0.16em] text-graphite">Operations / order detail</span>
+      <span className="font-body text-caption font-semibold uppercase tracking-[0.16em] text-graphite">Đơn hàng / chi tiết</span>
       <h1 className="mt-2 font-display text-[clamp(2rem,5vw,3rem)] font-bold tracking-tight text-on-surface">{row?.reference ?? fixtureOrder?.reference ?? 'Chi tiết đơn hàng'}</h1>
-      <p className="mt-2 font-body text-body-sm text-graphite">Read-only order dossier dùng chung với preview trong order ledger.</p>
+      <p className="mt-2 font-body text-body-sm text-graphite">Thông tin đầy đủ của đơn hàng.</p>
     </div>
-    <MockDataNotice
-      source={page.source}
-      detail={isApi
-        ? 'Đơn, dòng hàng và tổng tiền đến từ GET /api/v1/orders/{orderId}. Lịch sử trạng thái chưa có API nên không được vẽ.'
-        : 'Order aggregate, lifecycle và audit đang là fixture; không có mutation nào được gửi tới reservation runtime.'}
-      className="mb-0"
-    />
     {page.loading ? <LoadingState /> : null}
     {!page.loading && page.fixtureError ? <ErrorState error={page.fixtureError} retry={page.refresh} /> : null}
-    {!page.loading && !page.fixtureError && !isApi && !fixtureOrder ? <EmptyState title="Không tìm thấy đơn" detail="Dữ liệu mẫu không có đơn được yêu cầu." /> : null}
-    {!page.loading && !page.fixtureError && isApi && !row ? <EmptyState title="Không tìm thấy đơn" detail="Go API không có đơn với id này. Kiểm tra lại đường dẫn hoặc id đã nhập." /> : null}
+    {!page.loading && !page.fixtureError && !isApi && !fixtureOrder ? <EmptyState title="Không tìm thấy đơn" detail="Không có đơn này trong dữ liệu mẫu." /> : null}
+    {!page.loading && !page.fixtureError && isApi && !row ? <EmptyState title="Không tìm thấy đơn" detail="Không có đơn hàng với mã này. Kiểm tra lại đường dẫn." /> : null}
     {row ? (
       <>
         <OrderApiDetailPanel order={row} />

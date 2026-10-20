@@ -85,18 +85,17 @@ export function VariantEditor({ productId, variant, onUpdated }: VariantEditorPr
           {busy ? 'Đang lưu…' : 'Lưu thuộc tính'}
         </Button>
         {variant.isActive ? (
-          <Button size="sm" variant="secondary" disabled={busy} onClick={() => void save({ is_active: false, reason: 'hidden from catalogue' })}>
+          <Button size="sm" variant="secondary" disabled={busy} onClick={() => void save({ is_active: false, reason: 'Ẩn khỏi danh mục' })}>
             Ẩn khỏi danh mục
           </Button>
         ) : (
-          <Button size="sm" variant="secondary" disabled={busy} onClick={() => void save({ is_active: true, reason: 'restored to catalogue' })}>
+          <Button size="sm" variant="secondary" disabled={busy} onClick={() => void save({ is_active: true, reason: 'Đưa lại danh mục' })}>
             Đưa lại danh mục
           </Button>
         )}
       </div>
       <p className="font-body text-caption text-graphite">
-        Route này không đổi tồn kho. Mọi thay đổi tồn đi qua reservation hoặc điều chỉnh, đều ghi
-        sự kiện đồng bộ trong cùng transaction.
+        Việc sửa thuộc tính không làm thay đổi tồn kho. Muốn đổi tồn kho, hãy dùng chức năng điều chỉnh tồn kho.
       </p>
     </section>
   );

@@ -25,9 +25,9 @@ export async function listOrders(query: OrderQuery = {}, signal?: AbortSignal): 
     if (error && typeof error === 'object') {
       throw new ApiRequestError(parseApiError(error), response.status);
     }
-    throw new Error(`Không kết nối được API (HTTP ${response.status}).`);
+    throw new Error('Không kết nối được máy chủ. Hãy thử lại sau.');
   }
-  if (!data) throw new Error('Phản hồi danh sách đơn hàng không đúng định dạng.');
+  if (!data) throw new Error('Dữ liệu danh sách đơn hàng nhận về không hợp lệ.');
   return pageOf<Order>(data as unknown as Record<string, unknown>, 'orders');
 }
 
@@ -43,9 +43,9 @@ export async function getOrder(orderId: string, signal?: AbortSignal): Promise<O
     if (error && typeof error === 'object') {
       throw new ApiRequestError(parseApiError(error), response.status);
     }
-    throw new Error(`Không kết nối được API (HTTP ${response.status}).`);
+    throw new Error('Không kết nối được máy chủ. Hãy thử lại sau.');
   }
-  if (!data) throw new Error('Phản hồi chi tiết đơn hàng không đúng định dạng.');
+  if (!data) throw new Error('Dữ liệu chi tiết đơn hàng nhận về không hợp lệ.');
   return data;
 }
 
@@ -83,9 +83,9 @@ export async function transitionOrder(
     if (error && typeof error === 'object') {
       throw new ApiRequestError(parseApiError(error), response.status);
     }
-    throw new Error(`Không kết nối được API (HTTP ${response.status}).`);
+    throw new Error('Không kết nối được máy chủ. Hãy thử lại sau.');
   }
-  if (!data) throw new Error('Phản hồi cập nhật đơn hàng không đúng định dạng.');
+  if (!data) throw new Error('Dữ liệu cập nhật đơn hàng nhận về không hợp lệ.');
   return data;
 }
 
@@ -117,8 +117,8 @@ export async function createOrder(input: CreateOrderInput, idempotencyKey: strin
     if (error && typeof error === 'object') {
       throw new ApiRequestError(parseApiError(error), response.status);
     }
-    throw new Error(`Không kết nối được API (HTTP ${response.status}).`);
+    throw new Error('Không kết nối được máy chủ. Hãy thử lại sau.');
   }
-  if (!data) throw new Error('Phản hồi tạo đơn hàng không đúng định dạng.');
+  if (!data) throw new Error('Dữ liệu tạo đơn hàng nhận về không hợp lệ.');
   return data;
 }

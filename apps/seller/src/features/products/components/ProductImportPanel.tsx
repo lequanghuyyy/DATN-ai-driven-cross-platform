@@ -88,10 +88,10 @@ export function ProductImportPanel() {
       <div>
         <h2 className="font-display text-lg font-bold text-on-surface">Nhập danh mục bằng CSV</h2>
         <p className="mt-1 font-body text-body-sm text-graphite">
-          Kiểm tra trước, ghi sau. Một dòng bị từ chối thì <strong>cả tệp không được ghi</strong> — nhập một nửa sẽ tạo ra danh mục không ai tái tạo lại được từ chính tệp đó.
+          Kiểm tra trước, ghi sau. Chỉ cần một dòng bị từ chối thì <strong>cả tệp không được ghi</strong>, để danh mục không bị nhập dở.
         </p>
         <p className="mt-1 font-body text-caption text-graphite">
-          Sản phẩm mới luôn vào trạng thái <span className="font-mono">draft</span>, không bao giờ là <span className="font-mono">active</span>. Biến thể nhập vào không có số tồn, nên không thể bán cho đến khi nhập kho có ghi sự kiện đồng bộ.
+          Sản phẩm mới luôn vào trạng thái <strong>Bản nháp</strong>, không bao giờ tự động đang bán. Biến thể nhập vào chưa có tồn kho, nên chưa bán được cho đến khi bạn nhập hàng.
         </p>
       </div>
       <div className="flex flex-wrap items-center gap-2">

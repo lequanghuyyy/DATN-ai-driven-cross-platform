@@ -47,15 +47,23 @@ async function renderProducts() {
   await waitFor(() => expect(screen.getAllByText('Pro Lightweight Runner 001').length).toBeGreaterThan(0));
 }
 
+// The live screen is identified by what it RENDERS, not by a badge: the API table carries
+// its own column set and its own counted metric cards, and neither exists over the fixture.
+async function renderLive(rows = apiRows, nextCursor: string | null = null) {
+  listProducts.mockResolvedValue({ items: rows, nextCursor });
+  render(<ProductsPage mode="default" />);
+  await waitFor(() => expect(screen.getByRole('heading', { name: 'Danh sách sản phẩm' })).toBeInTheDocument());
+}
+
 describe('ProductsPage', () => {
   it('filters the typed fixture catalog by SKU search', async () => {
     apiOffline();
     await renderProducts();
-    fireEvent.change(screen.getByLabelText('Tìm kiếm catalog'), { target: { value: 'MSKU-WLT-9930' } });
+    fireEvent.change(screen.getByLabelText('Tìm kiếm'), { target: { value: 'MSKU-WLT-9930' } });
 
     await waitFor(() => expect(screen.getAllByText('Minimalist Leather Zip Wallet').length).toBeGreaterThan(0));
     expect(screen.queryByText('Pro Lightweight Runner 001')).not.toBeInTheDocument();
-    expect(screen.getByText(/Hiển thị/).parentElement).toHaveTextContent('1 / 7');
+    expect(screen.getByText(/Hiển thị/).parentElement).toHaveTextContent('1 / 7 sản phẩm mẫu');
   });
 
   it('combines inventory filters and reset behavior', async () => {
@@ -93,7 +101,7 @@ describe('ProductsPage', () => {
   it('retains explicit empty and error states', async () => {
     apiOffline();
     const { unmount } = render(<ProductsPage mode="empty" />);
-    await waitFor(() => expect(screen.getByRole('heading', { name: 'Chưa có sản phẩm trong catalogue' })).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Chưa có sản phẩm nào' })).toBeInTheDocument());
     unmount();
 
     render(<ProductsPage mode="error" />);
@@ -105,11 +113,8 @@ describe('ProductsPage', () => {
 // are the parts that MUST differ between the two sources. A test that cannot tell them apart
 // cannot catch a screen quietly showing the fixture as live data.
 describe('ProductsPage on live API data', () => {
-  it('labels the screen as live and renders the API rows, not the fixture ones', async () => {
-    listProducts.mockResolvedValue({ items: apiRows, nextCursor: null });
-    render(<ProductsPage mode="default" />);
-
-    await waitFor(() => expect(screen.getByText('Dữ liệu thật')).toBeInTheDocument());
+  it('renders the API rows, not the fixture ones', async () => {
+    await renderLive();
     const table = screen.getByRole('table');
     expect(table).toHaveTextContent('Running Shoe 001');
     // Its absence is the proof that a failed API read did not leave the fixture underneath.
@@ -117,24 +122,20 @@ describe('ProductsPage on live API data', () => {
   });
 
   it('renders the four stock totals the contract sums in SQL', async () => {
-    listProducts.mockResolvedValue({ items: [apiRow()], nextCursor: null });
-    render(<ProductsPage mode="default" />);
-
-    await waitFor(() => expect(screen.getByText('Dữ liệu thật')).toBeInTheDocument());
+    await renderLive([apiRow()]);
     const table = screen.getByRole('table');
-    expect(table).toHaveTextContent('On hand');
-    expect(table).toHaveTextContent('Reserved');
-    expect(table).toHaveTextContent('Buffer');
+    // The API table's own column names, in Vietnamese. The fixture table has no such columns.
+    expect(table).toHaveTextContent('Tồn kho');
+    expect(table).toHaveTextContent('Đang giữ');
+    expect(table).toHaveTextContent('Tồn đệm');
+    expect(table).toHaveTextContent('Có thể bán');
     // 35 is what the API said. Nothing on this screen recomputes it, so it can only be 35.
     expect(within(table).getAllByText('35').length).toBeGreaterThan(0);
     expect(within(table).getAllByText('40').length).toBeGreaterThan(0);
   });
 
   it('has no price column, because ProductSummary carries no price', async () => {
-    listProducts.mockResolvedValue({ items: apiRows, nextCursor: null });
-    render(<ProductsPage mode="default" />);
-
-    await waitFor(() => expect(screen.getByText('Dữ liệu thật')).toBeInTheDocument());
+    await renderLive();
     // The fixture table DOES have one. Its absence here is the honest outcome of a contract
     // with no price field: a column of blanks, or an N+1 GET /products/{id} per row to fill
     // it, would each be worse than no column.
@@ -142,24 +143,18 @@ describe('ProductsPage on live API data', () => {
   });
 
   it('withdraws the filters the contract cannot answer', async () => {
-    listProducts.mockResolvedValue({ items: apiRows, nextCursor: null });
-    render(<ProductsPage mode="default" />);
-
-    await waitFor(() => expect(screen.getByText('Dữ liệu thật')).toBeInTheDocument());
+    await renderLive();
     // ProductSummary has no channel binding and no inventory STATE — only four summed
     // quantities. A select whose every option matches nothing is a control that lies.
     expect(screen.queryByLabelText('Kênh bán')).toBeNull();
     expect(screen.queryByLabelText('Trạng thái tồn')).toBeNull();
     expect(screen.getByLabelText('Trạng thái sản phẩm')).toBeInTheDocument();
     // Nor does the search box still promise variant SKUs it can no longer match.
-    expect(screen.getByLabelText('Tìm kiếm catalog')).toHaveAttribute('placeholder', expect.stringContaining('thương hiệu') as unknown as string);
+    expect(screen.getByLabelText('Tìm kiếm')).toHaveAttribute('placeholder', expect.stringContaining('thương hiệu') as unknown as string);
   });
 
   it('builds the category list from the rows instead of the prototype labels', async () => {
-    listProducts.mockResolvedValue({ items: apiRows, nextCursor: null });
-    render(<ProductsPage mode="default" />);
-
-    await waitFor(() => expect(screen.getByText('Dữ liệu thật')).toBeInTheDocument());
+    await renderLive();
     const options = within(screen.getByLabelText('Danh mục')).getAllByRole('option').map((option) => option.getAttribute('value'));
     expect(options).toEqual(['all', 'ACCESSORIES', 'FOOTWEAR']);
     // "Giày thể thao" is the prototype's display name. Paired with API rows it is a filter
@@ -168,10 +163,7 @@ describe('ProductsPage on live API data', () => {
   });
 
   it('filters live rows by a category the API actually stores', async () => {
-    listProducts.mockResolvedValue({ items: apiRows, nextCursor: null });
-    render(<ProductsPage mode="default" />);
-
-    await waitFor(() => expect(screen.getByText('Dữ liệu thật')).toBeInTheDocument());
+    await renderLive();
     fireEvent.change(screen.getByLabelText('Danh mục'), { target: { value: 'FOOTWEAR' } });
 
     await waitFor(() => expect(screen.getByRole('table')).not.toHaveTextContent('Performance Grip Socks'));
@@ -180,14 +172,11 @@ describe('ProductsPage on live API data', () => {
   });
 
   it('counts the metric cards from the rows instead of quoting the catalogue', async () => {
-    listProducts.mockResolvedValue({ items: apiRows, nextCursor: null });
-    render(<ProductsPage mode="default" />);
-
-    await waitFor(() => expect(screen.getByText('Dữ liệu thật')).toBeInTheDocument());
-    const metrics = screen.getByRole('region', { name: 'Chỉ số catalog từ Go API' });
-    expect(metrics).toHaveTextContent('Cộng 3 sản phẩm đang lọc');
-    // 5 + 3 + 2 variants summed from the rows; "1.482 master SKU" would be a claim about a
-    // catalogue that is not on screen.
+    await renderLive();
+    const metrics = screen.getByRole('region', { name: 'Chỉ số sản phẩm' });
+    expect(metrics).toHaveTextContent('3 sản phẩm đang lọc');
+    // 5 + 3 + 2 variants summed from the rows; "1.482" would be a claim about a catalogue
+    // that is not on screen.
     expect(metrics).toHaveTextContent('10');
     // Read each card's own strong element rather than substring-matching the whole section:
     // toHaveTextContent is a substring match, so 'Sắp hết hàng' and 'Hết hàng' both sit
@@ -201,46 +190,37 @@ describe('ProductsPage on live API data', () => {
   });
 
   it('asks the API for the first page by keyset cursor and walks to the next', async () => {
-    listProducts.mockResolvedValue({ items: apiRows, nextCursor: 'cursor-2' });
-    render(<ProductsPage mode="default" />);
-
+    await renderLive(apiRows, 'cursor-2');
     await waitFor(() => expect(listProducts).toHaveBeenCalledWith({ limit: 50 }, expect.any(AbortSignal)));
     fireEvent.click(screen.getByRole('button', { name: 'Tải thêm' }));
     await waitFor(() => expect(listProducts).toHaveBeenCalledWith({ limit: 50, cursor: 'cursor-2' }, expect.any(AbortSignal)));
   });
 
   it('hides the load-more button on the last page instead of disabling it', async () => {
-    listProducts.mockResolvedValue({ items: apiRows, nextCursor: null });
-    render(<ProductsPage mode="default" />);
-
-    await waitFor(() => expect(screen.getByText('Dữ liệu thật')).toBeInTheDocument());
+    await renderLive();
     // A permanently-disabled button cannot be told apart from "the next page has not loaded
     // yet". An absent next_cursor means the walk is over, so the control goes away.
     expect(screen.queryByRole('button', { name: 'Tải thêm' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Sau →' })).toBeNull();
-    expect(screen.getByText(/next_cursor/)).toBeInTheDocument();
+    expect(screen.getByText('Đã hiển thị hết.')).toBeInTheDocument();
   });
 
   it('keeps the rows already shown when the next page fails', async () => {
     listProducts.mockResolvedValueOnce({ items: [apiRow()], nextCursor: 'cursor-2' });
     listProducts.mockRejectedValueOnce(new Error('page two failed'));
     render(<ProductsPage mode="default" />);
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Danh sách sản phẩm' })).toBeInTheDocument());
 
-    await waitFor(() => expect(screen.getByText('Dữ liệu thật')).toBeInTheDocument());
     fireEvent.click(screen.getByRole('button', { name: 'Tải thêm' }));
 
-    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Không tải được trang tiếp theo'));
-    // The badge stays green: page one was live and is still live. Flipping it would tell the
-    // reader the rows above it are fixture, which they are not.
-    expect(screen.getByText('Dữ liệu thật')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Không tải thêm được. Các dòng ở trên vẫn đúng.'));
+    // The live rows are still the ones on screen. A fallback here would replace one shop's
+    // catalogue with the prototype's, and the reader could not tell.
     expect(screen.getByRole('table')).toHaveTextContent('Running Shoe 001');
   });
 
   it('still navigates to the detail route from a live row', async () => {
-    listProducts.mockResolvedValue({ items: apiRows, nextCursor: null });
-    render(<ProductsPage mode="default" />);
-
-    await waitFor(() => expect(screen.getByText('Dữ liệu thật')).toBeInTheDocument());
+    await renderLive();
     const row = within(screen.getByRole('table')).getByText('MSKU-RUN-4819').closest('tr');
     expect(row).not.toBeNull();
     fireEvent.click(within(row!).getByRole('button', { name: 'Chi tiết' }));
@@ -253,11 +233,11 @@ describe('ProductsPage on live API data', () => {
     apiOffline();
     render(<ProductsPage mode="default" />);
 
-    await waitFor(() => expect(screen.getByText('Dữ liệu mẫu')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getAllByText('Pro Lightweight Runner 001').length).toBeGreaterThan(0));
     listProducts.mockResolvedValue({ items: apiRows, nextCursor: null });
-    fireEvent.click(screen.getByRole('button', { name: 'Thử lại API' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Thử lại' }));
 
-    await waitFor(() => expect(screen.getByText('Dữ liệu thật')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Danh sách sản phẩm' })).toBeInTheDocument());
     expect(screen.getByRole('table')).not.toHaveTextContent('Pro Lightweight Runner 001');
   });
 });

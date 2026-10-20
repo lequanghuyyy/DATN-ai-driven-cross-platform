@@ -68,24 +68,28 @@ afterEach(() => {
 async function renderPOS(mode: 'default' | 'empty' | 'error' = 'default') {
   render(<POSPage mode={mode} userId="user-1" />);
   if (mode === 'default') {
-    await waitFor(() => expect(screen.getByLabelText('Danh mục sản phẩm POS')).toBeInTheDocument(), { timeout: 3000 });
+    await waitFor(() => expect(screen.getByLabelText('Danh mục sản phẩm')).toBeInTheDocument(), { timeout: 3000 });
   }
 }
 
 async function renderLive(rows = apiRows) {
   listInventory.mockResolvedValue({ items: rows, nextCursor: null });
   render(<POSPage mode="default" userId="user-1" />);
-  await waitFor(() => expect(screen.getByText('Dữ liệu thật')).toBeInTheDocument());
+  // The live shelf is identified by what it renders: the seeded product name and the seeded
+  // price. The fixture shelf has neither.
+  await waitFor(() => expect(screen.getByLabelText('Danh mục sản phẩm')).toHaveTextContent('Running Shoe 001'));
 }
 
 describe('POSPage', () => {
   it('renders the POS terminal with product catalog and locked checkout', async () => {
     apiOffline();
     await renderPOS();
-    expect(screen.getByLabelText('Trạng thái dữ liệu')).toHaveTextContent('typed fixtures');
-    expect(screen.getByRole('heading', { name: 'Point of Sale' })).toBeInTheDocument();
-    expect(screen.getByLabelText('Danh mục sản phẩm POS')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: 'Bán tại quầy' })).toBeInTheDocument();
+    expect(screen.getByLabelText('Danh mục sản phẩm')).toBeInTheDocument();
+    // A fixture shelf may not sell: the button stays disabled until a real order can be sent.
     expect(screen.getByRole('button', { name: 'Xác nhận bán hàng' })).toBeDisabled();
+    // The till explains why it cannot sell, rather than offering a button that does nothing.
+    expect(screen.getByText(/Chưa thể bán/)).toBeInTheDocument();
   });
 
   it('adds in-stock products to cart and updates subtotal', async () => {
@@ -105,7 +109,7 @@ describe('POSPage', () => {
   it('simulator switcher shows conflict banner', async () => {
     apiOffline();
     await renderPOS();
-    fireEvent.click(screen.getByRole('tab', { name: 'Xung đột tồn kho đồng thời' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Xung đột tồn kho' }));
     expect(screen.getByRole('alert')).toHaveTextContent('SHOE-001-BLK-42');
     expect(screen.getByRole('button', { name: /Tự điều chỉnh/ })).toBeInTheDocument();
   });
@@ -113,13 +117,13 @@ describe('POSPage', () => {
   it('simulator switcher shows network outage banner', async () => {
     apiOffline();
     await renderPOS();
-    fireEvent.click(screen.getByRole('tab', { name: 'Mất mạng / Khóa' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Mất mạng / Khoá' }));
     expect(screen.getByRole('status')).toHaveTextContent('pos_77a9b');
   });
 
   it('keeps explicit empty and error states', async () => {
     const { unmount } = render(<POSPage mode="empty" userId="user-1" />);
-    await waitFor(() => expect(screen.getByRole('heading', { name: 'Chưa có dữ liệu POS' })).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Chưa có sản phẩm để bán' })).toBeInTheDocument());
     unmount();
     render(<POSPage mode="error" userId="user-1" />);
     await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Không thể tải dữ liệu'));
@@ -131,7 +135,7 @@ describe('POSPage', () => {
 describe('POSPage selling through the Go API', () => {
   it('prices the shelf from price_minor and enables checkout only after adding a sellable item', async () => {
     await renderLive();
-    const catalog = screen.getByLabelText('Danh mục sản phẩm POS');
+    const catalog = screen.getByLabelText('Danh mục sản phẩm');
     expect(catalog).toHaveTextContent('990.000');
     // The prototype's fixture says 1.850.000 for this SKU. Whichever source won, the price on
     // the shelf is the one the order endpoint will charge.
@@ -202,7 +206,7 @@ describe('POSPage selling through the Go API', () => {
     const alert = await screen.findByRole('alert');
     // A cashier who cleared the basket here would have nothing to press F9 on, and the units
     // are still on the shelf — the basket is the one thing that must survive a 409.
-    expect(alert).toHaveTextContent('Server đã từ chối giao dịch');
+    expect(alert).toHaveTextContent('Giao dịch bị từ chối');
     expect(screen.getByLabelText('Danh sách sản phẩm trong giỏ')).toHaveTextContent('Running Shoe 001');
   });
 
@@ -234,12 +238,7 @@ describe('POSPage selling through the Go API', () => {
     await renderLive();
     // "₫ 12.4M" was the prototype's own figure for a shelf of six. With no orders read
     // endpoint there is nothing honest to put there, and three em-dashes are worse than none.
-    expect(screen.queryByLabelText('Chỉ số ca bán POS')).not.toBeInTheDocument();
-  });
-
-  it('names the API as the source on the data notice', async () => {
-    await renderLive();
-    expect(screen.getByLabelText('Trạng thái dữ liệu')).toHaveTextContent('Dữ liệu thật');
+    expect(screen.queryByLabelText('Chỉ số ca bán')).not.toBeInTheDocument();
   });
 
   it('sells two identical baskets as two distinct orders', async () => {
@@ -373,7 +372,7 @@ describe('POSPage selling through the Go API', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Thêm SHOE-001-BLK-42 vào giỏ' }));
     fireEvent.click(screen.getByRole('button', { name: 'Thêm USD-SHOE-42 vào giỏ' }));
 
-    expect(screen.getByRole('alert')).toHaveTextContent('POS không bán một giỏ nhiều loại tiền');
+    expect(screen.getByRole('alert')).toHaveTextContent('Một giỏ hàng chỉ dùng một loại tiền');
     expect(screen.getByLabelText('Danh sách sản phẩm trong giỏ')).not.toHaveTextContent('USD-SHOE-42');
     expect(screen.getByLabelText('Tổng thanh toán')).toHaveTextContent('990.000');
     expect(createOrder).not.toHaveBeenCalled();

@@ -124,7 +124,7 @@ describe('ReceiptDetailPage', () => {
     });
 
     await waitFor(() => {
-      expect(screen.getByText(/Đã xác nhận nhận hàng thành công/i)).toBeInTheDocument();
+      expect(screen.getByText(/Đã xác nhận nhận hàng và cập nhật tồn kho/i)).toBeInTheDocument();
     });
   });
 

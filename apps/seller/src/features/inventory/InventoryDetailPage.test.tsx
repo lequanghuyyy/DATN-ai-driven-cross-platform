@@ -17,7 +17,7 @@ const snapshot = {
 const adjustment = {
   id: 1, variant_id: 'variant-42', sku: 'SHOE-001-BLK-42', event: 'adjustment', delta: -2,
   on_hand_before: 10, on_hand_after: 8, reserved: 8, safety_buffer: 1, available_to_sell: 42,
-  reason: 'Damaged', created_at: '2026-10-06T08:00:00Z',
+  reason: 'Hàng lỗi', created_at: '2026-10-06T08:00:00Z',
 };
 
 function mockLoaded(ledger: unknown[] = []) {
@@ -35,7 +35,7 @@ describe('InventoryDetailPage', () => {
   it('hides the ADMIN-only adjustment action from STAFF', async () => {
     mockLoaded();
     render(<InventoryDetailPage sku="SHOE-001-BLK-42" mode="default" canAdjust={false} />);
-    await waitFor(() => expect(screen.getByText('Go API snapshot · v7')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByLabelText('Tồn kho hiện tại')).toBeInTheDocument());
     expect(screen.queryByRole('button', { name: 'Điều chỉnh tồn' })).toBeNull();
     expect(adjustInventory).not.toHaveBeenCalled();
   });
@@ -44,11 +44,14 @@ describe('InventoryDetailPage', () => {
     mockLoaded();
     render(<InventoryDetailPage sku="SHOE-001-BLK-42" mode="default" />);
 
-    await waitFor(() => expect(screen.getByText('Go API snapshot · v7')).toBeInTheDocument());
-    expect(screen.getByLabelText('Stock snapshot')).toHaveTextContent('On Hand (10)');
-    expect(screen.getByLabelText('Stock snapshot')).toHaveTextContent('Reserved (8)');
-    expect(screen.getByLabelText('Stock snapshot')).toHaveTextContent('Safety Buffer (1)');
-    expect(screen.getByLabelText('Stock snapshot')).toHaveTextContent('42 units');
+    await waitFor(() => expect(screen.getByLabelText('Tồn kho hiện tại')).toBeInTheDocument());
+    // The four canonical numbers come from the backend, and the formula line spells out which
+    // three of them produced the fourth. 42 is the backend's own figure and does NOT equal
+    // 10 - 8 - 1: the client must not recompute it.
+    const metrics = screen.getByLabelText('Tồn kho hiện tại');
+    expect(metrics).toHaveTextContent('Có thể bán = Tồn kho (10) − Đang giữ (8) − Tồn đệm an toàn (1)');
+    expect(metrics).toHaveTextContent('Phiên bản 7');
+    expect(metrics).toHaveTextContent('42');
     expect(screen.getByText('SKU này chưa có biến động tồn kho.')).toBeInTheDocument();
   });
 
@@ -63,16 +66,17 @@ describe('InventoryDetailPage', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Điều chỉnh tồn' }));
     fireEvent.change(screen.getByLabelText('Loại điều chỉnh'), { target: { value: 'decrease' } });
     fireEvent.change(screen.getByLabelText('Số lượng'), { target: { value: '2' } });
-    fireEvent.change(screen.getByLabelText('Lý do'), { target: { value: 'Damaged' } });
+    fireEvent.change(screen.getByLabelText('Lý do'), { target: { value: 'Hàng lỗi' } });
     fireEvent.click(screen.getByRole('button', { name: 'Xác nhận điều chỉnh' }));
 
     await waitFor(() => expect(adjustInventory).toHaveBeenCalledTimes(1));
-    expect(adjustInventory).toHaveBeenCalledWith({ sku: 'SHOE-001-BLK-42', delta: -2, reason: 'Damaged' }, expect.stringMatching(/^adjust-SHOE-001-BLK-42-/));
+    expect(adjustInventory).toHaveBeenCalledWith({ sku: 'SHOE-001-BLK-42', delta: -2, reason: 'Hàng lỗi' }, expect.stringMatching(/^adjust-SHOE-001-BLK-42-/));
     await waitFor(() => expect(getInventoryBySku).toHaveBeenCalledTimes(2));
     await waitFor(() => expect(getInventoryAdjustmentLedger).toHaveBeenCalledTimes(2));
-    expect(screen.getByText('Go API snapshot · v8')).toBeInTheDocument();
-    expect(screen.getByLabelText('Stock snapshot')).toHaveTextContent('On Hand (8)');
-    expect(screen.getAllByText('Damaged').length).toBeGreaterThan(0);
+    // The new version proves the screen re-read the balance from the server rather than
+    // patching the number it already had.
+    expect(screen.getByLabelText('Tồn kho hiện tại')).toHaveTextContent('Phiên bản 8');
+    expect(screen.getAllByText('Hàng lỗi').length).toBeGreaterThan(0);
   });
 
   it('does not mutate client balance or ledger when backend rejects the adjustment', async () => {
@@ -82,11 +86,12 @@ describe('InventoryDetailPage', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: 'Điều chỉnh tồn' })).toBeEnabled());
     fireEvent.click(screen.getByRole('button', { name: 'Điều chỉnh tồn' }));
     fireEvent.change(screen.getByLabelText('Số lượng'), { target: { value: '20' } });
-    fireEvent.change(screen.getByLabelText('Lý do'), { target: { value: 'Damaged' } });
+    fireEvent.change(screen.getByLabelText('Lý do'), { target: { value: 'Hàng lỗi' } });
     fireEvent.change(screen.getByLabelText('Loại điều chỉnh'), { target: { value: 'decrease' } });
     fireEvent.click(screen.getByRole('button', { name: 'Xác nhận điều chỉnh' }));
     await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Không thể giảm tồn kho'));
-    expect(screen.getByLabelText('Stock snapshot')).toHaveTextContent('On Hand (10)');
+    // The balance on screen is still the server's, unchanged.
+    expect(screen.getByLabelText('Tồn kho hiện tại')).toHaveTextContent('Phiên bản 7');
     expect(getInventoryBySku).toHaveBeenCalledTimes(1);
     expect(getInventoryAdjustmentLedger).toHaveBeenCalledTimes(1);
   });
@@ -112,7 +117,7 @@ describe('InventoryDetailPage', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: 'Điều chỉnh tồn' })).toBeEnabled());
     fireEvent.click(screen.getByRole('button', { name: 'Điều chỉnh tồn' }));
     fireEvent.change(screen.getByLabelText('Số lượng'), { target: { value: '2' } });
-    fireEvent.change(screen.getByLabelText('Lý do'), { target: { value: 'Stocktake' } });
+    fireEvent.change(screen.getByLabelText('Lý do'), { target: { value: 'Kiểm kê' } });
     const submit = screen.getByRole('button', { name: 'Xác nhận điều chỉnh' });
     fireEvent.click(submit);
     fireEvent.click(submit);
@@ -127,7 +132,7 @@ describe('InventoryDetailPage', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: 'Điều chỉnh tồn' })).toBeEnabled());
     fireEvent.click(screen.getByRole('button', { name: 'Điều chỉnh tồn' }));
     fireEvent.change(screen.getByLabelText('Số lượng'), { target: { value: '1' } });
-    fireEvent.change(screen.getByLabelText('Lý do'), { target: { value: 'Stocktake' } });
+    fireEvent.change(screen.getByLabelText('Lý do'), { target: { value: 'Kiểm kê' } });
     fireEvent.click(screen.getByRole('button', { name: 'Xác nhận điều chỉnh' }));
     await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Không có quyền thực hiện'));
   });
@@ -136,7 +141,7 @@ describe('InventoryDetailPage', () => {
     getInventoryBySku.mockReturnValue(new Promise(() => undefined));
     getInventoryAdjustmentLedger.mockReturnValue(new Promise(() => undefined));
     render(<InventoryDetailPage sku="SHOE-001-BLK-42" mode="default" />);
-    expect(await screen.findByText('Đang tải dữ liệu tồn kho thật…')).toBeInTheDocument();
+    expect(await screen.findByText('Đang tải dữ liệu tồn kho…')).toBeInTheDocument();
 
     cleanup();
     getInventoryBySku.mockRejectedValue(new ApiRequestError({ code: 'SKU_NOT_FOUND', message: 'missing', request_id: 'req-missing' }));

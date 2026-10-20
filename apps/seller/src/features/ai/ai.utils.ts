@@ -3,8 +3,8 @@ import type { Recommendation, RecommendationFilters, RecommendationStatus } from
 export const initialRecommendationFilters: RecommendationFilters = { query: '', status: 'all', kind: 'all' };
 
 export const recommendationPresentation: Record<RecommendationStatus, { label: string; tone: 'neutral' | 'success' | 'warning' | 'danger' }> = {
-  review_required: { label: 'Cần review', tone: 'warning' },
-  ready: { label: 'Policy preview', tone: 'neutral' },
+  review_required: { label: 'Cần xem xét', tone: 'warning' },
+  ready: { label: 'Xem trước chính sách', tone: 'neutral' },
   stable: { label: 'Ổn định', tone: 'success' },
   unavailable: { label: 'Không khả dụng', tone: 'danger' },
 };

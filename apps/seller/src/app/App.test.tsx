@@ -15,7 +15,7 @@ it('protects a deep business route and renders login outside the workspace shell
     login: vi.fn(), logout: vi.fn(), retry: vi.fn(),
   };
   render(<AuthContext.Provider value={auth}><App /></AuthContext.Provider>);
-  expect(screen.getByRole('heading', { name: 'Đăng nhập workspace' })).toBeInTheDocument();
+  expect(screen.getByRole('heading', { name: 'Đăng nhập vào hệ thống' })).toBeInTheDocument();
   expect(screen.queryByText(/Workspace/)).toBeNull();
   await waitFor(() => expect(window.location.pathname).toBe('/login'));
   expect(new URLSearchParams(window.location.search).get('next')).toBe('/inventory/SHOE-001-BLK-42');

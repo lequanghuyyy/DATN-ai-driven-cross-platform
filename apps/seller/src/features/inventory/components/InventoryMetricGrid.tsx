@@ -4,10 +4,10 @@ import type { InventoryLedgerRow } from '../inventory.types';
 import type { Metric } from '../../../types/metric';
 
 const metrics: Metric[] = [
-  { id: 'on-hand', label: 'Total on hand', value: '38.420', detail: 'Trên 3 warehouse nodes', icon: 'inventory_2' },
-  { id: 'reserved', label: 'Reserved units', value: '3.110', detail: 'Chờ thanh toán và dispatch', icon: 'lock_clock', tone: 'warning' },
-  { id: 'buffers', label: 'Total safety buffers', value: '1.020', detail: 'Áp dụng cho 38 SKU biến động', icon: 'shield', tone: 'neutral' },
-  { id: 'available', label: 'Available to sell', value: '34.290', detail: 'Published trên 5 kênh', icon: 'broadcast_on_personal', tone: 'success' },
+  { id: 'on-hand', label: 'Tổng tồn kho', value: '38.420', detail: 'Trên 3 kho', icon: 'inventory_2' },
+  { id: 'reserved', label: 'Đang giữ', value: '3.110', detail: 'Chờ thanh toán và giao hàng', icon: 'lock_clock', tone: 'warning' },
+  { id: 'buffers', label: 'Tổng tồn đệm an toàn', value: '1.020', detail: 'Áp dụng cho 38 SKU biến động', icon: 'shield', tone: 'neutral' },
+  { id: 'available', label: 'Có thể bán', value: '34.290', detail: 'Đang đăng trên 5 kênh', icon: 'broadcast_on_personal', tone: 'success' },
 ];
 
 /**
@@ -25,7 +25,7 @@ const metrics: Metric[] = [
  */
 export function InventoryMetricGrid({ rows, source }: { rows: InventoryLedgerRow[]; source: DataSource }) {
   if (source === 'fixture') {
-    return <section className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4" aria-label="Chỉ số tồn kho mẫu">{metrics.map((metric) => <MetricCard key={metric.label} metric={metric} />)}</section>;
+    return <section className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4" aria-label="Chỉ số tồn kho">{metrics.map((metric) => <MetricCard key={metric.label} metric={metric} />)}</section>;
   }
 
   const totals = rows.reduce((total, row) => ({
@@ -37,11 +37,11 @@ export function InventoryMetricGrid({ rows, source }: { rows: InventoryLedgerRow
   const counter = new Intl.NumberFormat('vi-VN');
 
   const live: Metric[] = [
-    { id: 'on-hand', label: 'Total on hand', value: counter.format(totals.onHand), detail: `Cộng ${rows.length} variant đang hiển thị`, icon: 'inventory_2' },
-    { id: 'reserved', label: 'Reserved units', value: counter.format(totals.reserved), detail: 'Chờ thanh toán và dispatch', icon: 'lock_clock', tone: 'warning' },
-    { id: 'buffers', label: 'Total safety buffers', value: counter.format(totals.buffers), detail: 'Trừ khỏi available to sell', icon: 'shield', tone: 'neutral' },
-    { id: 'available', label: 'Available to sell', value: counter.format(totals.available), detail: 'Đọc từ available_to_sell của API', icon: 'broadcast_on_personal', tone: 'success' },
+    { id: 'on-hand', label: 'Tổng tồn kho', value: counter.format(totals.onHand), detail: `Cộng ${rows.length} biến thể đang hiển thị`, icon: 'inventory_2' },
+    { id: 'reserved', label: 'Đang giữ', value: counter.format(totals.reserved), detail: 'Chờ thanh toán và giao hàng', icon: 'lock_clock', tone: 'warning' },
+    { id: 'buffers', label: 'Tổng tồn đệm an toàn', value: counter.format(totals.buffers), detail: 'Trừ khỏi số có thể bán', icon: 'shield', tone: 'neutral' },
+    { id: 'available', label: 'Có thể bán', value: counter.format(totals.available), detail: 'Số khách có thể mua', icon: 'broadcast_on_personal', tone: 'success' },
   ];
 
-  return <section className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4" aria-label="Chỉ số tồn kho từ Go API">{live.map((metric) => <MetricCard key={metric.label} metric={metric} />)}</section>;
+  return <section className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4" aria-label="Chỉ số tồn kho">{live.map((metric) => <MetricCard key={metric.label} metric={metric} />)}</section>;
 }

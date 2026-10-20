@@ -13,7 +13,7 @@ function identity(role: 'ADMIN' | 'STAFF' = 'ADMIN') {
 async function signIn(page: Page, role: 'ADMIN' | 'STAFF' = 'ADMIN', path = '/inventory') {
   const account = identity(role);
   await page.goto(path);
-  await expect(page.getByRole('heading', { name: 'Đăng nhập workspace' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Đăng nhập vào hệ thống' })).toBeVisible();
   await page.getByLabel('Email').fill(account.email);
   await page.getByLabel('Mật khẩu', { exact: true }).fill(account.password);
   await page.getByRole('button', { name: 'Đăng nhập' }).click();
@@ -32,13 +32,13 @@ test('web login UI: anonymous guard, generic failure, deep link, refresh, new ta
   const account = identity();
   await page.goto('/orders');
   await expect(page).toHaveURL(/\/login\?next=%2Forders$/);
-  await expect(page.getByRole('heading', { name: 'Đăng nhập workspace' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Đăng nhập vào hệ thống' })).toBeVisible();
   await page.getByLabel('Email').fill(account.email);
   await page.getByLabel('Mật khẩu', { exact: true }).fill('wrong-password');
   await page.getByRole('button', { name: 'Đăng nhập' }).click();
   await expect(page.getByRole('alert')).toContainText('Thông tin đăng nhập không hợp lệ');
   await expect(page.getByRole('alert')).not.toContainText(account.email);
-  await expect(page.getByRole('heading', { name: 'Đăng nhập workspace' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Đăng nhập vào hệ thống' })).toBeVisible();
 
   await page.getByLabel('Mật khẩu', { exact: true }).fill(account.password);
   await page.getByRole('button', { name: 'Đăng nhập' }).click();
@@ -68,7 +68,7 @@ test('web login UI: anonymous guard, generic failure, deep link, refresh, new ta
   await otherTab.close();
 
   await page.getByRole('button', { name: 'Đăng xuất' }).click();
-  await expect(page.getByRole('heading', { name: 'Đăng nhập workspace' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Đăng nhập vào hệ thống' })).toBeVisible();
   await page.goto('/inventory');
   await expect(page).toHaveURL(/\/login\?next=%2Finventory$/);
   const reused = await request.get('/api/v1/auth/session', { headers: { Cookie: `datt_session=${webCookie?.value}` } });
@@ -92,7 +92,7 @@ test('web session is rechecked on refresh after server revocation, without stale
   });
   expect(logout.status()).toBe(200);
   await page.reload();
-  await expect(page.getByRole('heading', { name: 'Đăng nhập workspace' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Đăng nhập vào hệ thống' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Đăng xuất' })).toHaveCount(0);
 });
 
@@ -109,7 +109,7 @@ test('ADMIN vs STAFF: UI permissions and direct server-side 403, plus CSRF rejec
   expect((await staffResponse.json() as { error: { code: string } }).error.code).toBe('FORBIDDEN');
 
   await page.getByRole('button', { name: 'Đăng xuất' }).click();
-  await expect(page.getByRole('heading', { name: 'Đăng nhập workspace' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Đăng nhập vào hệ thống' })).toBeVisible();
   const admin = identity();
   await page.getByLabel('Email').fill(admin.email);
   await page.getByLabel('Mật khẩu', { exact: true }).fill(admin.password);

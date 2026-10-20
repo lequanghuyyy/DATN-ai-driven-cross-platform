@@ -21,7 +21,7 @@ export function ProductDetailHeader({ onShowMappings, product }: ProductDetailHe
         ]} className="mb-0" />
         <div className="flex flex-wrap items-center gap-3 font-body text-caption text-graphite">
           <ProductStatusBadge status={product.status} />
-          <span>Canonical ID <code className="font-mono text-on-surface">{product.canonicalId ?? product.id}</code></span>
+          <span>Mã sản phẩm <code className="font-mono text-on-surface">{product.canonicalId ?? product.id}</code></span>
           <time dateTime={product.createdAt ?? product.updatedAt}>Tạo {formatProductUpdatedAt(product.createdAt ?? product.updatedAt)}</time>
         </div>
       </div>
@@ -31,15 +31,15 @@ export function ProductDetailHeader({ onShowMappings, product }: ProductDetailHe
           <div className="min-w-0">
             <div className="flex items-center gap-2">
               <h1 className="font-display text-[clamp(1.75rem,4vw,2.5rem)] font-bold tracking-tight text-on-surface">{product.name}</h1>
-              <span className="material-symbols-outlined text-xl text-badge-progress-text" aria-label="Master product đã xác minh">verified</span>
+              <span className="material-symbols-outlined text-xl text-badge-progress-text" aria-label="Sản phẩm đã xác minh">verified</span>
             </div>
             <p className="mt-2 max-w-3xl font-body text-body-sm leading-5 text-on-surface-variant">{product.description ?? `${product.brand} · ${product.category}`}</p>
           </div>
         </div>
         <div className="flex shrink-0 flex-wrap gap-2">
           <Button variant="secondary" onClick={onShowMappings} leadingIcon={<span className="material-symbols-outlined text-lg" aria-hidden="true">visibility</span>}>Xem trên kênh</Button>
-          <Button variant="secondary" disabled title="Chưa có sync mutation API" leadingIcon={<span className="material-symbols-outlined text-lg" aria-hidden="true">sync</span>}>Đồng bộ variant</Button>
-          <Button disabled title="Chưa có product mutation API" leadingIcon={<span className="material-symbols-outlined text-lg" aria-hidden="true">save</span>}>Lưu thay đổi</Button>
+          <Button variant="secondary" disabled title="Chưa có" leadingIcon={<span className="material-symbols-outlined text-lg" aria-hidden="true">sync</span>}>Đồng bộ biến thể</Button>
+          <Button disabled title="Chưa có" leadingIcon={<span className="material-symbols-outlined text-lg" aria-hidden="true">save</span>}>Lưu thay đổi</Button>
         </div>
       </div>
     </header>

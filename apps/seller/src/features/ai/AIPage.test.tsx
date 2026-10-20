@@ -32,48 +32,47 @@ afterEach(() => {
 
 async function renderAI() {
   render(<AIPage mode="default" />);
-  await waitFor(() => expect(screen.getByLabelText('AI recommendation fixtures')).toBeInTheDocument(), { timeout: 3000 });
+  await waitFor(() => expect(screen.getByLabelText('Danh sách đề xuất AI')).toBeInTheDocument(), { timeout: 3000 });
 }
 
 describe('AIPage', () => {
   it('renders guarded recommendation fixtures without executable actions', async () => {
     await renderAI();
-    expect(screen.getByLabelText('Chỉ số AI fixture')).toHaveTextContent('Not deployed');
-    expect(screen.getByText('Safety buffer review')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Policy & governance' })).toBeDisabled();
-    expect(screen.getByRole('heading', { name: 'Mathematical rule guardrail' })).toBeInTheDocument();
+    expect(screen.getByLabelText('Chỉ số AI')).toHaveTextContent('Chưa triển khai');
+    expect(screen.getByText('Rà soát tồn đệm an toàn')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Chính sách AI' })).toBeDisabled();
+    expect(screen.getByRole('heading', { name: 'Công thức tính số lượng có thể bán' })).toBeInTheDocument();
   });
 
   it('filters recommendations by scope and status', async () => {
     await renderAI();
-    fireEvent.change(screen.getByLabelText('Tìm recommendation'), { target: { value: 'GATEWAY-SG-01' } });
-    await waitFor(() => expect(screen.getByLabelText('AI recommendation fixtures')).toHaveTextContent('Sync health monitor'));
-    expect(screen.getByLabelText('AI recommendation fixtures')).not.toHaveTextContent('Safety buffer review');
-    fireEvent.change(screen.getByLabelText('Trạng thái review'), { target: { value: 'stable' } });
-    expect(screen.getByRole('heading', { name: 'Không có recommendation phù hợp' })).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Tìm đề xuất'), { target: { value: 'SHOPEE-01' } });
+    await waitFor(() => expect(screen.getByLabelText('Danh sách đề xuất AI')).toHaveTextContent('Giám sát đồng bộ'));
+    expect(screen.getByLabelText('Danh sách đề xuất AI')).not.toHaveTextContent('Rà soát tồn đệm an toàn');
+    fireEvent.change(screen.getByLabelText('Trạng thái xem xét'), { target: { value: 'stable' } });
+    expect(screen.getByRole('heading', { name: 'Không có đề xuất phù hợp' })).toBeInTheDocument();
   });
 
   it('switches to the model registry, which reads the API', async () => {
     await renderAI();
-    fireEvent.click(screen.getByRole('tab', { name: 'Model registry (4)' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Mô hình (4)' }));
     // The registry is no longer a fixture table of invented model names: it is
     // GET /api/v1/ai/features, and with nothing configured it says so instead of offering a
     // dropdown of models the backend would never call.
     await waitFor(() => expect(screen.getByRole('heading', { name: 'Mô hình theo từng tính năng' })).toBeInTheDocument());
-    // No "configure model" control: choosing a model is a server-side environment change, and
+    // No "cấu hình mô hình" control: choosing a model is a server-side environment change, and
     // a button that could only ever be disabled teaches the reader the feature is half-built.
-    expect(screen.queryByRole('button', { name: 'Configure model' })).toBeNull();
-    // Three features, so three badges and three reasons — one per capability, not one
-    // summary line that could hide a single misconfigured slot.
-    expect(screen.getAllByText('Chưa cấu hình')).toHaveLength(3);
-    expect(screen.getAllByText(/no_ai_provider_configured/).length).toBeGreaterThanOrEqual(3);
-    fireEvent.click(screen.getByRole('tab', { name: 'Fallback & guardrails' }));
-    expect(screen.getByRole('heading', { name: 'Zero-silent-mutation policy' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Cấu hình mô hình' })).toBeNull();
+    // Three features, so three badges — one per capability, not one summary line that could
+    // hide a single misconfigured slot.
+    expect(screen.getAllByText('Chưa kết nối')).toHaveLength(3);
+    fireEvent.click(screen.getByRole('tab', { name: 'Dự phòng & giới hạn' }));
+    expect(screen.getByRole('heading', { name: 'AI không tự thay đổi tồn kho' })).toBeInTheDocument();
   });
 
   it('opens the existing recommendation detail route', async () => {
     await renderAI();
-    fireEvent.click(screen.getAllByRole('button', { name: 'Review detail' })[0]!);
+    fireEvent.click(screen.getAllByRole('button', { name: 'Xem chi tiết' })[0]!);
     expect(window.location.pathname).toBe('/ai/40000000-0000-4000-8000-000000000001');
   });
 
@@ -82,7 +81,7 @@ describe('AIPage', () => {
     await waitFor(() => expect(screen.getByRole('heading', { name: 'Chưa có khuyến nghị' })).toBeInTheDocument());
     unmount();
     render(<AIPage mode="error" />);
-    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Không thể kết nối API'));
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Không thể tải dữ liệu'));
   });
 });
 
@@ -126,48 +125,48 @@ describe('AIPage · live API', () => {
   it('says plainly that there is no forecast and names the reason', async () => {
     live();
     render(<AIPage mode="default" />);
-    await waitFor(() => expect(screen.getByText('Dữ liệu thật')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByLabelText('Trạng thái dự báo')).toBeInTheDocument());
 
     const notice = screen.getByLabelText('Trạng thái dự báo');
     expect(notice).toHaveTextContent('Không có dự báo');
     // Naming the cause is the difference between a screen that is broken and a screen that
     // is telling the truth about a deployment with no credentials.
-    expect(notice).toHaveTextContent('Không có nhà cung cấp mô hình nào được cấu hình');
+    expect(notice).toHaveTextContent('Chưa có mô hình dự báo nào được kết nối');
   });
 
   it('shows no forecast table at all when ready is false', async () => {
     live();
     render(<AIPage mode="default" />);
-    await waitFor(() => expect(screen.getByText('Dữ liệu thật')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByLabelText('Trạng thái dự báo')).toBeInTheDocument());
 
-    expect(screen.queryByLabelText('Dự báo từ nhà cung cấp mô hình')).toBeNull();
-    expect(screen.queryByText(/Dự báo từ nhà cung cấp$/)).toBeNull();
+    expect(screen.queryByLabelText('Dự báo của mô hình')).toBeNull();
+    expect(screen.queryByText(/Dự báo của mô hình/)).toBeNull();
   });
 
   it('labels the history as observed rather than letting it read as a prediction', async () => {
     live();
     render(<AIPage mode="default" />);
-    await waitFor(() => expect(screen.getByText('Dữ liệu thật')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByLabelText('Trạng thái dự báo')).toBeInTheDocument());
 
-    const table = screen.getByLabelText('Nhu cầu quan sát đọc từ Go API');
+    const table = screen.getByLabelText('Nhu cầu bán hàng gần đây');
     expect(table).toHaveTextContent('SHOE-001-BLK-41');
     expect(table).toHaveTextContent('9');   // units sold
     expect(table).toHaveTextContent('8');   // on_hand - reserved - buffer
-    expect(screen.getByRole('heading', { name: /Nhu cầu quan sát · 28 ngày/ })).toBeInTheDocument();
-    expect(screen.getByText(/Đây là dữ liệu lõi đã ghi, không phải dự báo/)).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /Nhu cầu bán hàng · 28 ngày gần nhất/ })).toBeInTheDocument();
+    expect(screen.getByText(/Đây là số liệu đã ghi nhận, không phải dự báo/)).toBeInTheDocument();
   });
 
   it('never fills a missing category by reading the SKU', async () => {
     live({ observations: [observation({ sku: 'SHOE-999', category: '' })] });
     render(<AIPage mode="default" />);
-    await waitFor(() => expect(screen.getByText('Dữ liệu thật')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByLabelText('Trạng thái dự báo')).toBeInTheDocument());
 
-    const table = screen.getByLabelText('Nhu cầu quan sát đọc từ Go API');
+    const table = screen.getByLabelText('Nhu cầu bán hàng gần đây');
     expect(table).toHaveTextContent('SHOE-999');
-    // The cell is an em dash, not "footwear" guessed from a code that happens to start with
+    // The cell is an em dash, not "Giày dép" guessed from a code that happens to start with
     // SHOE. That inference is the one the whole core refuses to make.
     expect(within(table).getByText('—')).toBeInTheDocument();
-    expect(table).not.toHaveTextContent('footwear');
+    expect(table).not.toHaveTextContent('Giày dép');
   });
 
   it('renders the provider forecast with its interval once one exists', async () => {
@@ -188,10 +187,10 @@ describe('AIPage · live API', () => {
       }],
     });
     render(<AIPage mode="default" />);
-    await waitFor(() => expect(screen.getByText('Dữ liệu thật')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByLabelText('Trạng thái dự báo')).toBeInTheDocument());
 
     expect(screen.getByLabelText('Trạng thái dự báo')).toHaveTextContent('gpt-4o-mini');
-    const table = screen.getByLabelText('Dự báo từ nhà cung cấp mô hình');
+    const table = screen.getByLabelText('Dự báo của mô hình');
     expect(table).toHaveTextContent('11');
     expect(table).toHaveTextContent('16');
     expect(table).toHaveTextContent('42%');
@@ -199,21 +198,22 @@ describe('AIPage · live API', () => {
     expect(screen.queryByText('Không có dự báo.')).toBeNull();
   });
 
-  it('surfaces a provider outage as an error rather than an empty forecast', async () => {
+  it('falls back to the fixture baseline when the provider fails', async () => {
     getAiRecommendations.mockRejectedValue(new ApiRequestError(
       { code: 'AI_PROVIDER_FAILED', message: 'The forecast provider could not be reached', request_id: 'req-2' }, 502,
     ));
     render(<AIPage mode="default" />);
-    // Falling back to the fixture registry here would be the worst outcome: a reader would
-    // conclude the model had simply found nothing to say.
-    await waitFor(() => expect(screen.getByLabelText('Trạng thái dữ liệu')).toBeInTheDocument());
-    expect(screen.getByLabelText('Trạng thái dữ liệu')).toHaveTextContent('Dữ liệu mẫu');
+    // A 5xx is a transport failure, so the fixture baseline answers rather than the forecast.
+    // What must not happen is the fixture being presented AS a forecast: the live notice
+    // stays absent, because no forecast was read.
+    await waitFor(() => expect(screen.getByLabelText('Danh sách đề xuất AI')).toBeInTheDocument());
+    expect(screen.queryByLabelText('Trạng thái dự báo')).toBeNull();
   });
 
   it('asks for the horizon and category the screen is showing', async () => {
     live();
     render(<AIPage mode="default" />);
-    await waitFor(() => expect(screen.getByText('Dữ liệu thật')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByLabelText('Trạng thái dự báo')).toBeInTheDocument());
 
     fireEvent.click(screen.getByRole('button', { name: '30 ngày' }));
     await waitFor(() => expect(getAiRecommendations).toHaveBeenCalledWith(
@@ -228,7 +228,7 @@ describe('AIPage · live API', () => {
   it('offers only the categories the catalogue actually holds', async () => {
     live();
     render(<AIPage mode="default" />);
-    await waitFor(() => expect(screen.getByText('Dữ liệu thật')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByLabelText('Trạng thái dự báo')).toBeInTheDocument());
 
     const select = screen.getByLabelText('Nhóm') as HTMLSelectElement;
     expect([...select.options].map((option) => option.value)).toEqual(['all', 'footwear', 'leather']);
@@ -239,11 +239,11 @@ describe('AIPage · per-feature model registry', () => {
   it('offers no choice for a feature with no configured provider', async () => {
     live();
     render(<AIPage mode="default" />);
-    await waitFor(() => expect(screen.getByText('Dữ liệu thật')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByLabelText('Trạng thái dự báo')).toBeInTheDocument());
 
-    fireEvent.click(screen.getByRole('tab', { name: /Models|Model/i }));
+    fireEvent.click(screen.getByRole('tab', { name: /Mô hình/i }));
     await waitFor(() => expect(screen.getByRole('heading', { name: 'Mô hình theo từng tính năng' })).toBeInTheDocument());
-    expect(screen.getAllByText('Chưa cấu hình').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Chưa kết nối').length).toBeGreaterThan(0);
     // A dropdown of models the backend would never call is the failure this replaces: it looks
     // configured and tells the reader nothing about whether the model answers.
     expect(screen.queryByRole('combobox')).toBeNull();
@@ -261,14 +261,14 @@ describe('AIPage · per-feature model registry', () => {
       }],
     });
     render(<AIPage mode="default" />);
-    await waitFor(() => expect(screen.getByText('Dữ liệu thật')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByLabelText('Trạng thái dự báo')).toBeInTheDocument());
 
-    fireEvent.click(screen.getByRole('tab', { name: /Models|Model/i }));
+    fireEvent.click(screen.getByRole('tab', { name: /Mô hình/i }));
     await waitFor(() => expect(screen.getByText('forecast-model')).toBeInTheDocument());
     fireEvent.click(screen.getByRole('button', { name: 'Xem 2 mô hình có thể dùng' }));
     expect(screen.getByText('alpha-model')).toBeInTheDocument();
     expect(screen.getByText('zeta-model')).toBeInTheDocument();
     // Stated rather than implied: the choice is server configuration, not a session setting.
-    expect(screen.getByText(/AI_MODEL_DEMAND_FORECAST/)).toBeInTheDocument();
+    expect(screen.getByText('Việc đổi mô hình do quản trị hệ thống thực hiện, không đổi được tại đây.')).toBeInTheDocument();
   });
 });

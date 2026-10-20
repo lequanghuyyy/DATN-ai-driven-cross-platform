@@ -3,21 +3,21 @@ import type { FulfillmentStatus, Order, OrderFilters, OrderStatus } from './orde
 export const initialOrderFilters: OrderFilters = { query: '', channel: 'all', fulfillment: 'all', date: 'all' };
 
 export const statusPresentation: Record<OrderStatus, { label: string; tone: 'neutral' | 'success' | 'warning' | 'danger' }> = {
-  pending: { label: 'Pending', tone: 'warning' },
-  reserved: { label: 'Reserved', tone: 'neutral' },
-  confirmed: { label: 'Confirmed', tone: 'success' },
-  completed: { label: 'Completed', tone: 'success' },
-  cancelled: { label: 'Cancelled', tone: 'danger' },
-  returned: { label: 'Returned', tone: 'neutral' },
+  pending: { label: 'Chờ xử lý', tone: 'warning' },
+  reserved: { label: 'Đang giữ hàng', tone: 'neutral' },
+  confirmed: { label: 'Đã xác nhận', tone: 'success' },
+  completed: { label: 'Hoàn tất', tone: 'success' },
+  cancelled: { label: 'Đã hủy', tone: 'danger' },
+  returned: { label: 'Đã trả hàng', tone: 'neutral' },
 };
 
 export const fulfillmentLabels: Record<FulfillmentStatus, string> = {
-  processing: 'Processing / Pick list',
-  awaiting_dispatch: 'Awaiting dispatch',
-  in_transit: 'In transit',
-  delivered: 'Delivered',
-  cancelled: 'Cancelled',
-  pending_clearance: 'Pending clearance',
+  processing: 'Đang soạn hàng',
+  awaiting_dispatch: 'Chờ giao đi',
+  in_transit: 'Đang vận chuyển',
+  delivered: 'Đã giao',
+  cancelled: 'Đã hủy',
+  pending_clearance: 'Chờ xác nhận thanh toán',
 };
 
 export function filterOrders(orders: Order[], filters: OrderFilters, status: 'all' | OrderStatus): Order[] {
@@ -33,5 +33,5 @@ export function filterOrders(orders: Order[], filters: OrderFilters, status: 'al
 }
 
 export function formatOrderTime(value: string): string {
-  return new Intl.DateTimeFormat('vi-VN', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Singapore' }).format(new Date(value));
+  return new Intl.DateTimeFormat('vi-VN', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Ho_Chi_Minh' }).format(new Date(value));
 }

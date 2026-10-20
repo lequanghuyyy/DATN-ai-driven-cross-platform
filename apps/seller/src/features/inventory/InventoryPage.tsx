@@ -1,7 +1,6 @@
 import { useDeferredValue, useMemo, useState } from 'react';
 import { href, navigate } from '../../app/routes';
 import { EmptyState, ErrorState, LoadingState } from '../../components/common/ScreenState';
-import { MockDataNotice } from '../../components/common/MockDataNotice';
 import { Button } from '../../components/ui/Button';
 import { listInventory } from '../../api/inventory';
 import { getInventoryManagementRows, type DemoMode } from '../../mocks/mock-api';
@@ -76,37 +75,33 @@ export function InventoryPage({ mode = 'default' }: { mode?: DemoMode }) {
     });
   };
 
-  const recordLabel = source === 'api' ? 'variant' : 'fixture records';
+  const recordLabel = 'biến thể';
   // Decided by what the rows actually carry, not by the source label: a price column whose
   // cells all read "Chưa có giá" is worse than no column, and "do we have a price" is a
   // property of the rows rather than of the mode.
   const showPrice = rows.some((row) => row.priceLabel !== undefined);
-  const noticeDetail = source === 'api'
-    ? 'Bốn số lượng canonical và giá đến từ GET /api/v1/inventory. Barcode, kênh bán và sync state vẫn là fixture — API chưa có những trường đó.'
-    : 'Metric, bộ lọc, trạng thái kênh và inventory ledger bên dưới là fixture. Chỉ Snapshot Inspector gọi Go API thật.';
 
   return (
     <section className="mx-auto flex w-full max-w-[1240px] flex-col gap-7 py-8">
       <InventoryHeader />
       <InventoryAllocationBanner />
       <div className="flex flex-col items-start gap-3 sm:flex-row sm:items-center">
-        <MockDataNotice source={source} detail={noticeDetail} className="mb-0 flex-1" />
         {/* Offered only when we KNOW the API failed, not whenever the fixture is on screen:
             a retry button that appears on a screen that never tried the API would invite the
             reader to wait for a live read that was never going to happen. */}
-        {source === 'fixture' && page.error ? <Button variant="secondary" size="sm" onClick={page.refresh} loading={page.loading}>Thử lại API</Button> : null}
+        {source === 'fixture' && page.error ? <Button variant="secondary" size="sm" onClick={page.refresh} loading={page.loading}>Thử lại</Button> : null}
       </div>
       <InventoryMetricGrid rows={rows} source={source} />
       <InventoryFiltersPanel filters={filters} rows={rows} source={source} onChange={setFilters} />
       <div className="flex flex-wrap items-center justify-between gap-3"><p className="font-body text-body-sm text-graphite"><strong className="text-on-surface">{filteredRows.length}</strong> {recordLabel} phù hợp</p>{filtersActive ? <Button variant="ghost" size="sm" onClick={resetFilters}>Đặt lại bộ lọc</Button> : null}</div>
-      {page.loading ? <LoadingState label={source === 'api' ? 'Đang tải inventory từ Go API…' : 'Đang tải inventory ledger mẫu…'} /> : null}
+      {page.loading ? <LoadingState label={'Đang tải tồn kho…'} /> : null}
       {/* Only the fixture's own failure is fatal enough for a page-level error block. When the
           API failed and the fixture answered, the fallback is on screen and a full ErrorState
           above it would contradict the numbers below it. And when the API answered, a failed
           retry is not a broken screen — `useApiPage` keeps those two apart for this reason. */}
       {!page.loading && page.fixtureError ? <ErrorState error={page.fixtureError} retry={page.refresh} /> : null}
-      {!page.loading && !page.fixtureError && rows.length === 0 ? <EmptyState title="Chưa có SKU trong ledger" detail={source === 'api' ? 'Go API không trả variant nào. Cần chạy `dbtool seed` để nạp catalogue.' : 'Inventory management fixture đang ở trạng thái empty.'} /> : null}
-      {!page.loading && !page.fixtureError && rows.length > 0 && filteredRows.length === 0 ? <div className="grid gap-3"><EmptyState title="Không có SKU phù hợp" detail="Thử đổi từ khoá, vị trí hoặc bộ lọc nhanh tồn kho." /><Button variant="secondary" onClick={resetFilters} className="justify-self-start">Đặt lại bộ lọc</Button></div> : null}
+      {!page.loading && !page.fixtureError && rows.length === 0 ? <EmptyState title="Chưa có SKU nào" detail="Cửa hàng chưa có sản phẩm hay biến thể nào trong kho." /> : null}
+      {!page.loading && !page.fixtureError && rows.length > 0 && filteredRows.length === 0 ? <div className="grid gap-3"><EmptyState title="Không có SKU phù hợp" detail="Thử đổi từ khoá, vị trí hoặc bộ lọc nhanh." /><Button variant="secondary" onClick={resetFilters} className="justify-self-start">Đặt lại bộ lọc</Button></div> : null}
       {!page.loading && !page.fixtureError && filteredRows.length > 0 ? (
         <InventoryLedger
           rows={filteredRows}

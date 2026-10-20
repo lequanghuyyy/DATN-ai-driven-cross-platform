@@ -44,14 +44,14 @@ export function ProductCard({
         <p className="font-display text-xl font-bold text-on-surface">{product.priceDisplay}</p>
         <dl className="grid grid-cols-4 gap-px overflow-hidden rounded-control bg-outline-variant/50" aria-label={`Tồn kho ${product.sku}`}>
           {[
-            ['On Hand', product.onHand],
-            ['Reserved', product.reserved],
-            ['Buffer', product.buffer],
-            ['ATS', product.ats],
+            ['Tồn kho', product.onHand],
+            ['Đang giữ', product.reserved],
+            ['Tồn đệm', product.buffer],
+            ['Có thể bán', product.ats],
           ].map(([label, value]) => (
             <div className="bg-surface-container-low p-2 text-center" key={label}>
               <dt className="font-body text-[10px] font-bold uppercase tracking-[0.08em] text-graphite">{label}</dt>
-              <dd className={cn('mt-1 font-mono text-sm font-bold', label === 'ATS' ? (product.status === 'instock' ? 'text-badge-progress-text' : product.status === 'low' ? 'text-badge-blocked-text' : 'text-error') : 'text-on-surface')}>{value}</dd>
+              <dd className={cn('mt-1 font-mono text-sm font-bold', label === 'Có thể bán' ? (product.status === 'instock' ? 'text-badge-progress-text' : product.status === 'low' ? 'text-badge-blocked-text' : 'text-error') : 'text-on-surface')}>{value}</dd>
             </div>
           ))}
         </dl>
@@ -60,7 +60,7 @@ export function ProductCard({
           aria-label={outOfStock ? `Hết hàng ${product.sku}` : `Thêm ${product.sku} vào giỏ`}
           onClick={() => onAdd(product)}
         >
-          {outOfStock ? 'Hết hàng (Central Pool = 0)' : 'Thêm vào giỏ'}
+          {outOfStock ? 'Hết hàng' : 'Thêm vào giỏ'}
         </Button>
       </div>
     </article>

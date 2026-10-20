@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
 import { navigate } from '../../app/routes';
-import { MockDataNotice } from '../../components/common/MockDataNotice';
 import { EmptyState, ErrorState, LoadingState } from '../../components/common/ScreenState';
 import { Button } from '../../components/ui/Button';
 import { Card } from '../../components/ui/Card';
@@ -70,31 +69,24 @@ export function ChannelDetailPage({ id, mode }: { id: string; mode: DemoMode }) 
 
   const refresh = () => { setChannel(null); setFixtureChannel(null); setMappings([]); setAttempt((value) => value + 1); };
 
-  if (loading) return <section className="mx-auto py-8"><LoadingState label="Đang tải kênh bán từ Go API…" /></section>;
+  if (loading) return <section className="mx-auto py-8"><LoadingState label="Đang tải kênh bán…" /></section>;
   if (channelError) return <section className="mx-auto grid max-w-[1200px] gap-4 py-8"><ErrorState error={channelError} retry={refresh} /></section>;
-  if (!channel && !fixtureChannel) return <section className="mx-auto grid max-w-[1200px] gap-4 py-8"><Button variant="ghost" onClick={() => navigate('/channels')} className="justify-self-start">← Kênh bán</Button><EmptyState title="Không tìm thấy kênh" detail="Dữ liệu mẫu không có channel được yêu cầu." /></section>;
+  if (!channel && !fixtureChannel) return <section className="mx-auto grid max-w-[1200px] gap-4 py-8"><Button variant="ghost" onClick={() => navigate('/channels')} className="justify-self-start">← Kênh bán</Button><EmptyState title="Không tìm thấy kênh" detail="Không có kênh này trong dữ liệu mẫu." /></section>;
 
   if (channel) {
     return (
       <section className="mx-auto flex w-full max-w-[1200px] flex-col gap-6 py-8">
         <ChannelApiHeader channel={channel} onBack={() => navigate('/channels')} />
-        <MockDataNotice
-          source="api"
-          detail="Kênh và sổ đối soát SKU đến từ GET /api/v1/channels và /mappings. Cột 'Cơ sở' cho biết đọc theo ATS (còn bán) hay legacy (on_hand): ATS là số kênh được thông báo, legacy là dòng cũ giữ nguyên nghĩa cũ. Lệch được tính ở server để mọi màn hình cùng kết luận."
-          className="mb-0"
-        />
         {mappingsError ? <ErrorState error={mappingsError} retry={refresh} /> : null}
         {!mappingsError && mappings.length === 0 ? (
-          <EmptyState title="Kênh chưa list SKU nào" detail="Không có mapping nào để đối soát. Đây là chưa cấu hình, không phải lỗi." />
+          <EmptyState title="Kênh chưa đăng bán SKU nào" detail="Chưa có SKU nào để đối soát. Đây là chưa thiết lập, không phải lỗi." />
         ) : null}
         {mappings.length > 0 ? <ChannelApiMappingLedger mappings={mappings} /> : null}
         <Card variant="muted" className="grid gap-2">
-          <h2 className="font-display text-lg font-bold text-on-surface">Giới hạn</h2>
+          <h2 className="font-display text-lg font-bold text-on-surface">Lưu ý</h2>
           <p className="font-body text-body-sm text-graphite">
-            Màn này KHÔNG có nút ghi. Đẩy tồn lên kênh là việc của dispatcher chạy nền, và adapter duy nhất
-            đang chạy từ chối mọi kênh có <code className="font-mono">environment</code> khác
-            <code className="font-mono">simulated</code>. Chưa có marketplace nào từng được ghi, và giao diện nói
-            đúng như vậy.
+            Màn hình này chỉ để xem. Việc cập nhật tồn kho lên kênh bán được hệ thống tự thực hiện, và hiện
+            mới chạy với kênh giả lập. Chưa có sàn thương mại điện tử thật nào được cập nhật.
           </p>
         </Card>
       </section>
@@ -104,10 +96,9 @@ export function ChannelDetailPage({ id, mode }: { id: string; mode: DemoMode }) 
   return (
     <section className="mx-auto flex w-full max-w-[1200px] flex-col gap-6 py-8">
       <ChannelDetailHeader channel={fixtureChannel!} />
-      <MockDataNotice detail="Endpoint facts, permissions, mappings và sync timestamps là fixture. Backend marketplace_connected hiện false và chưa triển khai channel API." className="mb-0" />
       <ChannelEvidencePanel channel={fixtureChannel!} />
       <ChannelMappingLedger channel={fixtureChannel!} />
-      <Card variant="muted" className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center"><div><h2 className="font-display text-lg font-bold text-on-surface">Sync jobs</h2><p className="mt-1 font-body text-body-sm text-graphite">Xem ở màn Sync Center, nơi có log giao hàng thật của dispatcher.</p></div><Button disabled title="Chưa có sync-job command API">Yêu cầu sync</Button></Card>
+      <Card variant="muted" className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center"><div><h2 className="font-display text-lg font-bold text-on-surface">Lịch sử đồng bộ</h2><p className="mt-1 font-body text-body-sm text-graphite">Xem chi tiết ở màn Đồng bộ.</p></div><Button disabled title="Chưa có">Yêu cầu đồng bộ</Button></Card>
     </section>
   );
 }

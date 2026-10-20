@@ -64,9 +64,9 @@ export async function getAiRecommendations(query: AiQuery = {}, signal?: AbortSi
     // rather than returned as an empty forecast list, because a caller that cannot tell an
     // outage from a quiet week will act on the outage as if it were the week.
     if (error && typeof error === 'object') throw new ApiRequestError(parseApiError(error), response.status);
-    throw new Error(`Không kết nối được dịch vụ dự báo (HTTP ${response.status}).`);
+    throw new Error('Không kết nối được dự báo. Hãy thử lại sau.');
   }
-  if (!data) throw new Error('Phản hồi dự báo không đúng định dạng.');
+  if (!data) throw new Error('Dữ liệu dự báo nhận về không hợp lệ.');
   return data as unknown as AiRecommendation;
 }
 
@@ -102,8 +102,8 @@ export async function getAiFeatures(signal?: AbortSignal): Promise<AiFeatureRegi
   const { data, error, response } = await client.GET('/api/v1/ai/features', { signal, cache: 'no-store' });
   if (!response.ok) {
     if (error && typeof error === 'object') throw new ApiRequestError(parseApiError(error), response.status);
-    throw new Error(`Không kết nối được registry AI (HTTP ${response.status}).`);
+    throw new Error('Không kết nối được danh sách mô hình AI. Hãy thử lại sau.');
   }
-  if (!data) throw new Error('Phản hồi registry AI không đúng định dạng.');
+  if (!data) throw new Error('Dữ liệu danh sách mô hình AI nhận về không hợp lệ.');
   return data as unknown as AiFeatureRegistry;
 }

@@ -107,8 +107,8 @@ export async function getReportSummary(query: ReportQuery = {}, signal?: AbortSi
   });
   if (!response.ok) {
     if (error && typeof error === 'object') throw new ApiRequestError(parseApiError(error), response.status);
-    throw new Error(`Không kết nối được báo cáo (HTTP ${response.status}).`);
+    throw new Error('Không kết nối được báo cáo. Hãy thử lại sau.');
   }
-  if (!data) throw new Error('Phản hồi báo cáo không đúng định dạng.');
+  if (!data) throw new Error('Dữ liệu báo cáo nhận về không hợp lệ.');
   return data as unknown as ReportSummary;
 }

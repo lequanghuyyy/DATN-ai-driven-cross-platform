@@ -51,9 +51,9 @@ export async function listChannels(query: ChannelQuery = {}, signal?: AbortSigna
   });
   if (!response.ok) {
     if (error && typeof error === 'object') throw new ApiRequestError(parseApiError(error), response.status);
-    throw new Error(`Không kết nối được API (HTTP ${response.status}).`);
+    throw new Error('Không kết nối được máy chủ. Hãy thử lại sau.');
   }
-  if (!data) throw new Error('Phản hồi danh sách kênh bán không đúng định dạng.');
+  if (!data) throw new Error('Dữ liệu danh sách kênh bán nhận về không hợp lệ.');
   return pageOf<Channel>(data as unknown as Record<string, unknown>, 'channels');
 }
 
@@ -64,9 +64,9 @@ export async function getChannel(channelId: string, signal?: AbortSignal): Promi
   });
   if (!response.ok) {
     if (error && typeof error === 'object') throw new ApiRequestError(parseApiError(error), response.status);
-    throw new Error(`Không kết nối được API (HTTP ${response.status}).`);
+    throw new Error('Không kết nối được máy chủ. Hãy thử lại sau.');
   }
-  if (!data) throw new Error('Phản hồi chi tiết kênh bán không đúng định dạng.');
+  if (!data) throw new Error('Dữ liệu chi tiết kênh bán nhận về không hợp lệ.');
   return data;
 }
 
@@ -81,8 +81,8 @@ export async function listChannelMappings(
   });
   if (!response.ok) {
     if (error && typeof error === 'object') throw new ApiRequestError(parseApiError(error), response.status);
-    throw new Error(`Không kết nối được API (HTTP ${response.status}).`);
+    throw new Error('Không kết nối được máy chủ. Hãy thử lại sau.');
   }
-  if (!data) throw new Error('Phản hồi ánh xạ SKU không đúng định dạng.');
+  if (!data) throw new Error('Dữ liệu ánh xạ SKU nhận về không hợp lệ.');
   return pageOf<ChannelMapping>(data as unknown as Record<string, unknown>, 'mappings');
 }

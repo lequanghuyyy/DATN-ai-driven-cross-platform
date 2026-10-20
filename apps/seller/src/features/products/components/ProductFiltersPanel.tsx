@@ -1,3 +1,4 @@
+import { categoryLabel } from '../../../lib/category';
 import { Input } from '../../../components/ui/Input';
 import { Select } from '../../../components/ui/Select';
 import { Card } from '../../../components/ui/Card';
@@ -42,10 +43,10 @@ export function ProductFiltersPanel({ filters, onChange, rows, source }: Product
   return (
     <Card className="grid gap-4 p-4">
       <Input
-        label="Tìm kiếm catalog"
+        label="Tìm kiếm"
         value={filters.query}
         onChange={(event) => onChange({ ...filters, query: event.target.value })}
-        placeholder={isApi ? 'Tên sản phẩm, master SKU, thương hiệu hoặc danh mục…' : 'Tên sản phẩm, master SKU, variant SKU, thương hiệu hoặc danh mục…'}
+        placeholder={isApi ? 'Tên sản phẩm, SKU, thương hiệu hoặc danh mục…' : 'Tên sản phẩm, SKU, thương hiệu hoặc danh mục…'}
         leading={<span className="material-symbols-outlined text-xl">search</span>}
       />
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -54,7 +55,7 @@ export function ProductFiltersPanel({ filters, onChange, rows, source }: Product
               is built from the ROWS and a category with no row behind it simply is not in it.
               Without this the select's own default value would have no option to show. */}
           <option value="all">Tất cả danh mục</option>
-          {categories.map((category) => <option key={category} value={category}>{category}</option>)}
+          {categories.map((category) => <option key={category} value={category}>{isApi ? categoryLabel(category) : category}</option>)}
         </Select>
         <Select label="Trạng thái sản phẩm" value={filters.status} onChange={(event) => onChange({ ...filters, status: event.target.value as ProductFilters['status'] })}>
           {statusOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}

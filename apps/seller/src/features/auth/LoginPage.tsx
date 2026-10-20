@@ -34,11 +34,6 @@ export function LoginPage({ onSuccess }: { onSuccess: () => void }) {
     ? { title: 'Đăng nhập không thành công', detail: 'Thông tin đăng nhập không hợp lệ.' }
     : error ? presentApiError(error) : null;
 
-  const quickFillEmail = (targetEmail: string) => {
-    setEmail(targetEmail);
-    setError(null);
-  };
-
   return (
     <main className="relative min-h-dvh overflow-x-hidden bg-[#090A0E] text-[#F5F2ED] selection:bg-[#F59E0B]/30 selection:text-[#F5F2ED]">
       {/* Ambient background meshes and technical telemetry grid */}
@@ -69,45 +64,45 @@ export function LoginPage({ onSuccess }: { onSuccess: () => void }) {
 
             <div className="mt-8 inline-flex items-center gap-2 rounded-full border border-amber-500/25 bg-amber-500/10 px-3.5 py-1 text-xs font-mono font-medium text-amber-300">
               <span className="size-2 rounded-full bg-amber-400 animate-pulse motion-reduce:animate-none" />
-              OMNICHANNEL SYNC ENGINE · v0.4.0
+              QUẢN LÝ BÁN HÀNG ĐA KÊNH
             </div>
 
             <h2 className="mt-5 font-display text-4xl xl:text-5xl font-extrabold tracking-tight text-[#F5F2ED] leading-[1.14]">
-              Smarter Inventory.
+              Tồn kho thông minh.
               <span className="block mt-1 bg-gradient-to-r from-[#EE5A29] via-[#F59E0B] to-[#D97706] bg-clip-text text-transparent">
-                Bigger Opportunities.
+                Cơ hội lớn hơn.
               </span>
             </h2>
 
             <p className="mt-5 max-w-xl font-body text-sm xl:text-base text-[#9CA3AF] leading-relaxed">
-              Hệ thống đồng bộ tồn kho đa kênh thời gian thực. Cơ chế khóa phân bổ mềm (Soft-Lock) và tính toán khả dụng tức thời (ATS) loại bỏ triệt để xung đột bán vượt tồn giữa sàn TMĐT và điểm bán POS.
+              Quản lý tồn kho tập trung cho mọi kênh bán. Số lượng có thể bán luôn được cập nhật, giúp bạn tránh bán vượt tồn giữa các sàn thương mại điện tử và cửa hàng.
             </p>
 
             {/* Architectural Telemetry Cards */}
             <div className="mt-8 grid max-w-xl grid-cols-3 gap-3">
               <div className="rounded-xl border border-white/10 bg-[#12141A]/80 p-3.5 backdrop-blur-md">
                 <span className="material-symbols-outlined text-amber-400 text-xl" aria-hidden="true">bolt</span>
-                <p className="mt-2 font-display text-xs font-bold text-[#F5F2ED]">Real-time Sync</p>
-                <p className="mt-1 text-[11px] text-[#9CA3AF] leading-tight">Đồng bộ đa sàn dưới 1.2s</p>
+                <p className="mt-2 font-display text-xs font-bold text-[#F5F2ED]">Đồng bộ nhanh</p>
+                <p className="mt-1 text-[11px] text-[#9CA3AF] leading-tight">Cập nhật tồn kho giữa các kênh</p>
               </div>
 
               <div className="rounded-xl border border-white/10 bg-[#12141A]/80 p-3.5 backdrop-blur-md">
                 <span className="material-symbols-outlined text-amber-400 text-xl" aria-hidden="true">lock</span>
-                <p className="mt-2 font-display text-xs font-bold text-[#F5F2ED]">Dual Perimeter</p>
-                <p className="mt-1 text-[11px] text-[#9CA3AF] leading-tight">Cookie HttpOnly & Keystore</p>
+                <p className="mt-2 font-display text-xs font-bold text-[#F5F2ED]">Bảo mật</p>
+                <p className="mt-1 text-[11px] text-[#9CA3AF] leading-tight">Phiên đăng nhập được bảo vệ</p>
               </div>
 
               <div className="rounded-xl border border-white/10 bg-[#12141A]/80 p-3.5 backdrop-blur-md">
                 <span className="material-symbols-outlined text-amber-400 text-xl" aria-hidden="true">layers</span>
-                <p className="mt-2 font-display text-xs font-bold text-[#F5F2ED]">Soft-Lock ATS</p>
-                <p className="mt-1 text-[11px] text-[#9CA3AF] leading-tight">Chặn overselling 100%</p>
+                <p className="mt-2 font-display text-xs font-bold text-[#F5F2ED]">Giữ hàng</p>
+                <p className="mt-1 text-[11px] text-[#9CA3AF] leading-tight">Tránh bán vượt tồn</p>
               </div>
             </div>
           </div>
 
           {/* Active Connected Nodes */}
           <div className="mt-12 border-t border-white/10 pt-6">
-            <p className="text-[11px] font-mono uppercase tracking-widest text-zinc-500">Kênh kết nối đồng bộ chủ động:</p>
+            <p className="text-[11px] font-mono uppercase tracking-widest text-zinc-500">Các kênh bán được hỗ trợ:</p>
             <div className="mt-3 flex flex-wrap items-center gap-3 text-xs font-mono text-[#9CA3AF]">
               <span className="inline-flex items-center gap-1.5 rounded-md bg-white/5 px-2.5 py-1 border border-white/10">
                 <span className="size-1.5 rounded-full bg-emerald-400" />Shopee
@@ -119,7 +114,7 @@ export function LoginPage({ onSuccess }: { onSuccess: () => void }) {
                 <span className="size-1.5 rounded-full bg-emerald-400" />Lazada
               </span>
               <span className="inline-flex items-center gap-1.5 rounded-md bg-white/5 px-2.5 py-1 border border-white/10">
-                <span className="size-1.5 rounded-full bg-emerald-400" />POS Terminal
+                <span className="size-1.5 rounded-full bg-emerald-400" />Bán tại quầy
               </span>
             </div>
           </div>
@@ -138,10 +133,6 @@ export function LoginPage({ onSuccess }: { onSuccess: () => void }) {
                 alt="Octoflow"
                 className="h-9 w-auto max-w-[200px] object-contain"
               />
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/25 bg-emerald-500/10 px-2.5 py-0.5 font-mono text-[10px] font-semibold text-emerald-400">
-                <span className="size-1.5 rounded-full bg-emerald-400 animate-pulse motion-reduce:animate-none" />
-                ONLINE
-              </span>
             </div>
 
             {/* Desktop Brand Badge */}
@@ -152,20 +143,16 @@ export function LoginPage({ onSuccess }: { onSuccess: () => void }) {
                 </div>
                 <div>
                   <span className="block font-display text-sm font-bold tracking-tight text-[#F5F2ED]">Octoflow</span>
-                  <span className="block font-mono text-[10px] tracking-wider text-[#9CA3AF] uppercase">Security Perimeter</span>
+                  <span className="block font-mono text-[10px] tracking-wider text-[#9CA3AF] uppercase">Cửa hàng của bạn</span>
                 </div>
               </div>
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/25 bg-emerald-500/10 px-2.5 py-0.5 font-mono text-[10px] font-semibold text-emerald-400">
-                <span className="size-1.5 rounded-full bg-emerald-400 animate-pulse motion-reduce:animate-none" />
-                READY
-              </span>
             </div>
 
             <h1 id="login-title" className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-[#F5F2ED]">
-              Đăng nhập workspace
+              Đăng nhập vào hệ thống
             </h1>
             <p className="mt-2 font-body text-xs text-[#9CA3AF] leading-relaxed">
-              Phiên web dùng cookie HttpOnly. Ứng dụng di động lưu phiên trong Keychain hoặc Keystore.
+              Nhập email và mật khẩu để tiếp tục.
             </p>
 
             <form className="mt-6 grid gap-4" onSubmit={event => void submit(event)}>
@@ -197,7 +184,7 @@ export function LoginPage({ onSuccess }: { onSuccess: () => void }) {
                   <label htmlFor="password" className="font-semibold uppercase tracking-wider text-[#A1A7B5]">
                     Mật khẩu
                   </label>
-                  <span className="text-[10px] font-mono text-zinc-500">Bảo mật cấp cao</span>
+                  
                 </div>
                 <div className="relative flex items-center">
                   <span className="material-symbols-outlined pointer-events-none absolute left-3.5 text-lg text-zinc-400" aria-hidden="true">
@@ -251,7 +238,7 @@ export function LoginPage({ onSuccess }: { onSuccess: () => void }) {
                 {submitting ? (
                   <>
                     <span className="size-4 animate-spin rounded-full border-2 border-white border-r-transparent motion-reduce:animate-none" aria-hidden="true" />
-                    <span>Đang xác thực…</span>
+                    <span>Đang đăng nhập…</span>
                   </>
                 ) : (
                   <span>Đăng nhập</span>
@@ -259,34 +246,6 @@ export function LoginPage({ onSuccess }: { onSuccess: () => void }) {
               </button>
             </form>
 
-            {/* Quick Fill Pills for Verification & Touch Devices */}
-            <div className="mt-5 border-t border-white/10 pt-4">
-              <p className="text-[10px] font-mono uppercase tracking-wider text-zinc-500 mb-2">Điền nhanh email kiểm thử:</p>
-              <div className="flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  onClick={() => quickFillEmail('device.admin@example.test')}
-                  className="rounded-lg border border-white/10 bg-white/5 px-2.5 py-1 text-[11px] font-mono text-zinc-300 hover:border-amber-500/40 hover:bg-amber-500/10 hover:text-amber-300 transition-colors"
-                >
-                  <span className="text-amber-400 font-semibold mr-1.5">[ADMIN]</span>device.admin
-                </button>
-                <button
-                  type="button"
-                  onClick={() => quickFillEmail('device.staff@example.test')}
-                  className="rounded-lg border border-white/10 bg-white/5 px-2.5 py-1 text-[11px] font-mono text-zinc-300 hover:border-amber-500/40 hover:bg-amber-500/10 hover:text-amber-300 transition-colors"
-                >
-                  <span className="text-zinc-400 font-semibold mr-1.5">[STAFF]</span>device.staff
-                </button>
-              </div>
-            </div>
-
-            {/* Security Guarantee Note */}
-            <div className="mt-4 flex items-center justify-center gap-1.5 text-[11px] text-zinc-500 font-mono">
-              <span className="material-symbols-outlined text-sm text-zinc-500" aria-hidden="true">
-                verified_user
-              </span>
-              <span>Octoflow Zero-Trust Protocol</span>
-            </div>
           </section>
         </div>
       </div>

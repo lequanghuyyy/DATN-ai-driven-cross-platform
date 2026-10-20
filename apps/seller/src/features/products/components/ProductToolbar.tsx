@@ -28,12 +28,12 @@ export function ProductToolbar({ filtersActive, hideViewToggle, onReset, onViewM
   return (
     <div className="flex min-h-12 flex-col justify-between gap-3 border-t border-outline-variant/50 pt-4 sm:flex-row sm:items-center">
       <div className="flex flex-wrap items-center gap-3">
-        <Button variant="secondary" size="sm" disabled title={selectedCount === 0 ? 'Chọn ít nhất một sản phẩm' : 'Bulk API chưa được triển khai'} leadingIcon={<span className="material-symbols-outlined text-lg" aria-hidden="true">tune</span>}>
+        <Button variant="secondary" size="sm" disabled title={selectedCount === 0 ? 'Chọn ít nhất một sản phẩm' : 'Chưa có'} leadingIcon={<span className="material-symbols-outlined text-lg" aria-hidden="true">tune</span>}>
           {selectedCount > 0 ? `${selectedCount} đã chọn` : 'Thao tác hàng loạt'}
         </Button>
         <span className="flex items-center gap-2 font-body text-body-sm text-graphite" aria-live="polite">
           <span className="size-2 rounded-full bg-traffic-maximize" aria-hidden="true" />
-          Hiển thị <strong className="text-on-surface">{resultCount}</strong> / {totalCount} {fixtureOnly ? 'bản ghi mẫu' : 'sản phẩm'}
+          Hiển thị <strong className="text-on-surface">{resultCount}</strong> / {totalCount} {fixtureOnly ? 'sản phẩm mẫu' : 'sản phẩm'}
         </span>
       </div>
       <div className="flex items-center gap-2">

@@ -48,7 +48,7 @@ describe('catalogue, order and inventory list clients', () => {
     // empty catalogue rather than a contract mismatch.
     vi.stubGlobal('fetch', vi.fn(async () => jsonResponse({ items: [] })));
 
-    await expect(listProducts()).rejects.toThrow('không đúng định dạng');
+    await expect(listProducts()).rejects.toThrow('Dữ liệu nhận về không hợp lệ.');
   });
 
   it('sends filter and paging parameters the backend declared', async () => {

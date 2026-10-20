@@ -57,7 +57,7 @@ function safeNext(): string {
 }
 
 function NotFoundPage() {
-  return <section className="page"><div className="screen-state"><span className="state-mark">?</span><h1>Không tìm thấy màn hình</h1><p>Đường dẫn này không có trong Seller App skeleton.</p><button className="button-primary" type="button" onClick={() => navigate('/')}>Về Tổng quan</button></div></section>;
+  return <section className="page"><div className="screen-state"><span className="state-mark">?</span><h1>Không tìm thấy màn hình</h1><p>Đường dẫn này không tồn tại.</p><button className="button-primary" type="button" onClick={() => navigate('/')}>Về Tổng quan</button></div></section>;
 }
 
 export function App() {
@@ -83,7 +83,7 @@ export function App() {
   if (auth.status === 'anonymous') return <LoginPage onSuccess={() => {
     replaceNavigate(safeNext());
   }} />;
-  if (!auth.user || route.name === 'login') return <main className="grid min-h-dvh place-items-center bg-surface-container-low"><LoadingState label="Đang mở workspace…" /></main>;
+  if (!auth.user || route.name === 'login') return <main className="grid min-h-dvh place-items-center bg-surface-container-low"><LoadingState label="Đang mở ứng dụng…" /></main>;
   const mode = demoMode(window.location.search);
   let page: ReactNode;
   if (route.name === 'dashboard') page = <DashboardPage />;
@@ -106,5 +106,5 @@ export function App() {
   else if (route.name === 'settings') page = <SettingsPage mode={mode} />;
   else if (route.name === 'simulator') page = auth.user.role === 'ADMIN' ? <LivestreamSimulatorPage /> : <NotFoundPage />;
   else page = <NotFoundPage />;
-  return <RootLayout route={route} user={auth.user} onLogout={() => void auth.logout()}><Suspense fallback={<section className="mx-auto w-full max-w-[1240px] py-8"><LoadingState label="Đang mở configuration ledger…" /></section>}>{page}</Suspense></RootLayout>;
+  return <RootLayout route={route} user={auth.user} onLogout={() => void auth.logout()}><Suspense fallback={<section className="mx-auto w-full max-w-[1240px] py-8"><LoadingState label="Đang tải…" /></section>}>{page}</Suspense></RootLayout>;
 }

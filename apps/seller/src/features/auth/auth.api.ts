@@ -12,7 +12,7 @@ async function requestError(response: Response, error: unknown): Promise<never> 
     const body: unknown = await response.json();
     throw new ApiRequestError(parseApiError(body));
   }
-  throw new Error(`Không kết nối được API (HTTP ${response.status}).`);
+  throw new Error('Không kết nối được máy chủ. Hãy thử lại sau.');
 }
 
 export async function login(email: string, password: string): Promise<SessionData> {
