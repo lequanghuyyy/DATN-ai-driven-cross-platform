@@ -1,10 +1,12 @@
 -- name: InsertOrder :one
 INSERT INTO orders(reference, external_id, channel_code, status, payment_status,
-                   fulfillment_status, customer_name, customer_phone, currency)
+                   fulfillment_status, customer_name, customer_phone, currency, shop_id, channel_id)
 VALUES (sqlc.arg(reference)::text, sqlc.narg(external_id)::text, sqlc.arg(channel_code)::text,
         'placed', 'pending', 'pending', sqlc.narg(customer_name)::text,
-        sqlc.narg(customer_phone)::text, sqlc.arg(currency)::text)
+        sqlc.narg(customer_phone)::text, sqlc.arg(currency)::text,
+        sqlc.narg(shop_id)::text::uuid, sqlc.narg(channel_id)::text::uuid)
 RETURNING id::text, reference, external_id, channel_code, status, payment_status,
+    shop_id, channel_id,
     fulfillment_status, customer_name, customer_phone, currency, item_count,
     total_minor, placed_at, updated_at;
 
@@ -26,6 +28,7 @@ SET item_count = totals.item_count, total_minor = totals.total_minor,
     updated_at = clock_timestamp()
 FROM totals WHERE o.id = sqlc.arg(order_id)::text::uuid
 RETURNING o.id::text, o.reference, o.external_id, o.channel_code, o.status, o.payment_status,
+    o.shop_id, o.channel_id,
     o.fulfillment_status, o.customer_name, o.customer_phone, o.currency, o.item_count,
     o.total_minor, o.placed_at, o.updated_at, o.cancelled_reason;
 
@@ -41,6 +44,7 @@ RETURNING id::text, order_id::text, variant_id::text, reservation_id::text, sku,
 
 -- name: GetOrder :one
 SELECT o.id::text, o.reference, o.external_id, o.channel_code, o.status, o.payment_status,
+       o.shop_id, o.channel_id,
        o.fulfillment_status, o.customer_name, o.customer_phone, o.currency, o.item_count,
        o.total_minor, o.placed_at, o.updated_at, o.cancelled_reason,
        COALESCE(
@@ -58,6 +62,7 @@ WHERE o.id = sqlc.arg(order_id)::text::uuid;
 -- Keyset on the total order (placed_at, id). Rows sharing a placed_at are broken by id, so
 -- the walk is total and stable even when a batch lands on the same timestamp.
 SELECT o.id::text, o.reference, o.external_id, o.channel_code, o.status, o.payment_status,
+       o.shop_id, o.channel_id,
        o.fulfillment_status, o.customer_name, o.customer_phone, o.currency, o.item_count,
        o.total_minor, o.placed_at, o.updated_at, o.cancelled_reason
 FROM orders o
@@ -113,6 +118,7 @@ WHERE o.id = sqlc.arg(order_id)::text::uuid AND o.status = allowed.from_status
         ('packed','cancelled')
       )
 RETURNING o.id::text, o.reference, o.external_id, o.channel_code, o.status, o.payment_status,
+    o.shop_id, o.channel_id,
     o.fulfillment_status, o.customer_name, o.customer_phone, o.currency, o.item_count,
     o.total_minor, o.placed_at, o.updated_at, o.cancelled_reason;
 

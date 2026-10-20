@@ -65,7 +65,10 @@ test('mobile bottom navigation and More menu reach every area', async ({ page },
   test.slow();
   await page.goto('/');
   const quickNavigation = page.getByRole('navigation', { name: 'Điều hướng nhanh' });
-  for (const [label, path, content] of sections.slice(0, 3)) {
+  // The quick bar renders navigationItems.slice(0, 4): Tổng quan, Sản phẩm, Kho, Nhập hàng.
+  // `sections` omits the dashboard and receipts, so its first two entries are the only ones
+  // reachable from the bar itself; every other entry now lives behind the More menu.
+  for (const [label, path, content] of sections.slice(0, 2)) {
     // force:true for the same reason as the reports tabs on this project: under isMobile
     // emulation Chromium's hit test refuses a click whose point resolves to an ancestor,
     // even though the button is topmost at its own centre. The destination URL and the
@@ -77,7 +80,7 @@ test('mobile bottom navigation and More menu reach every area', async ({ page },
     else await expect(page.locator('main')).toContainText(content);
   }
 
-  for (const [label, path, content] of sections.slice(3)) {
+  for (const [label, path, content] of sections.slice(2)) {
     await quickNavigation.getByRole('button', { name: 'Thêm', exact: true }).click();
     await quickNavigation.getByRole('menuitem', { name: label, exact: true }).click();
     await expect(page).toHaveURL(new RegExp(`${path}$`));

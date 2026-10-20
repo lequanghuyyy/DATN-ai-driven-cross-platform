@@ -17,6 +17,7 @@ import (
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/auth"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/channels"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/inventory"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/orderload"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/orders"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/products"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/receiving"
@@ -76,6 +77,7 @@ type Dependencies struct {
 	// one field would make "the shop can look but not restock the shelf" inexpressible.
 	ProductWrites products.Writer
 	Orders        orders.Commands
+	Inbound       orders.InboundCommands
 	Receiving     receiving.Commands
 	Auth          auth.Manager
 	// Channels, Sync, AI and Reports are the analytics side of the shop. Each keeps the same
@@ -85,6 +87,7 @@ type Dependencies struct {
 	Sync      syncing.Reader
 	SyncHub   *syncing.Hub
 	Simulator *syncing.Simulator
+	OrderLoad *orderload.Service
 	AI        *ai.Service
 	Reports   *reports.Service
 }
@@ -200,7 +203,21 @@ func NewWithConfig(h health.Handler, cfg RouterConfig, logger *slog.Logger, depe
 			fault := syncing.FaultHandler{Simulator: deps.Simulator, Timeout: h.Timeout}
 			r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/channels/simulator/fault", fault.Fault)
 			r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/channels/simulator/report", fault.Report)
+			inbound := orders.InboundHandler{Service: deps.Inbound, Timeout: h.Timeout}
+			r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/channels/simulator/orders", inbound.ReceiveSimulator)
+			r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/channels/simulator/orders/{eventId}/reprocess", inbound.Reprocess)
 		}
+	}
+	if deps.OrderLoad != nil {
+		load := OrderLoadHandler{Service: deps.OrderLoad}
+		r.With(security.Authenticate, adminOnly).Get("/api/v1/dev/order-load-catalog", load.Catalog)
+		r.With(security.Authenticate, adminOnly).Get("/api/v1/dev/order-load-runs", load.List)
+		r.With(security.Authenticate, adminOnly).Get("/api/v1/dev/order-load-runs/{runId}", load.Get)
+		r.With(security.Authenticate, adminOnly).Get("/api/v1/dev/order-load-runs/{runId}/events", load.Events)
+		r.With(security.Authenticate, adminOnly).Get("/api/v1/dev/order-load-runs/{runId}/input", load.ExportInput)
+		r.With(security.Authenticate, adminOnly).Get("/api/v1/dev/order-load-runs/{runId}/results", load.ExportResults)
+		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/dev/order-load-runs", load.Start)
+		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/dev/order-load-runs/{runId}/stop", load.Stop)
 	}
 	if deps.Reports != nil {
 		handler := reports.Handler{Service: deps.Reports, Timeout: h.Timeout}

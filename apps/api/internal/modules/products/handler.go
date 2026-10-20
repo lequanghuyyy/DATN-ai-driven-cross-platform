@@ -28,7 +28,7 @@ type Reader interface {
 // safety posture is that those are two different deployments.
 type Writer interface {
 	Transition(context.Context, string, string, TransitionProductRequest) (Detail, error)
-	UpdateVariant(context.Context, string, string, UpdateVariantRequest) (Variant, error)
+	UpdateVariant(context.Context, string, string, string, UpdateVariantRequest) (Variant, error)
 	Import(context.Context, io.Reader, bool, int) (ImportResult, error)
 }
 
@@ -174,7 +174,7 @@ func (h Handler) UpdateVariant(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := h.context(r)
 	defer cancel()
-	variant, err := h.Writer.UpdateVariant(ctx, chi.URLParam(r, "variantId"), keys[0], input)
+	variant, err := h.Writer.UpdateVariant(ctx, chi.URLParam(r, "productId"), chi.URLParam(r, "variantId"), keys[0], input)
 	switch {
 	case errors.Is(err, ErrValidation):
 		fail(400, "VALIDATION_ERROR", "Provide at least one of sku, color, size or is_active; sku, color and size must match ^[A-Z0-9][A-Z0-9._-]*$")

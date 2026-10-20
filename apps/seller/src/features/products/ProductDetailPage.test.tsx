@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiRequestError } from '../../core/api-error';
 import { ProductDetailPage } from './ProductDetailPage';
@@ -328,8 +328,59 @@ describe('ProductDetailPage · CSV import', () => {
 
     fireEvent.change(panel.getByLabelText('Nội dung CSV'), { target: { value: file } });
     fireEvent.click(panel.getByRole('button', { name: 'Kiểm tra (không ghi)' }));
-    await waitFor(() => expect(importProductsMock).toHaveBeenCalledWith(file, true));
+    await waitFor(() => expect(importProductsMock).toHaveBeenCalledWith(file, true, expect.any(AbortSignal)));
     await waitFor(() => expect(commit).toBeEnabled());
+  });
+
+  it('invalidates the dry run when the CSV is edited, forcing a re-check', async () => {
+    importProductsMock.mockResolvedValue({ batch_id: 'b-3', dry_run: true, created: 1, attached: 0, unchanged: 0, rejected: 0, problems: [], imported_at: '2026-10-13T00:00:00Z' });
+    render(<ProductDetailPage id={pid} mode="default" />);
+    await waitFor(() => expect(screen.getByLabelText('Nhập danh mục bằng CSV')).toBeInTheDocument());
+
+    const panel = within(screen.getByLabelText('Nhập danh mục bằng CSV'));
+    const commit = panel.getByRole('button', { name: 'Ghi vào danh mục' });
+    fireEvent.change(panel.getByLabelText('Nội dung CSV'), { target: { value: file } });
+    fireEvent.click(panel.getByRole('button', { name: 'Kiểm tra (không ghi)' }));
+    await waitFor(() => expect(commit).toBeEnabled());
+
+    // Editing the text makes the preview describe a file that no longer exists in the box. The
+    // commit must go back to disabled until the NEW text has been checked.
+    fireEvent.change(panel.getByLabelText('Nội dung CSV'), { target: { value: `${file}IMP-D,IMP-D-42,Two,FOOTWEAR,N,BLACK,42,VND\n` } });
+    await expect(commit).toBeDisabled();
+    await expect(panel.queryByText(/Kiểm tra xong/)).toBeNull();
+    // Committing now would send text nobody dry-ran, so the API mock must not have been asked.
+    expect(importProductsMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('ignores a dry-run response that arrives after the CSV changed', async () => {
+    let resolveDryRun!: (value: {
+      batch_id: string; dry_run: boolean; created: number; attached: number; unchanged: number;
+      rejected: number; problems: never[]; imported_at: string;
+    }) => void;
+    let signal: AbortSignal | undefined;
+    importProductsMock.mockImplementationOnce((_csv: string, _dryRun: boolean, requestSignal?: AbortSignal) => {
+      signal = requestSignal;
+      return new Promise((resolve) => { resolveDryRun = resolve; });
+    });
+    render(<ProductDetailPage id={pid} mode="default" />);
+    await waitFor(() => expect(screen.getByLabelText('Nhập danh mục bằng CSV')).toBeInTheDocument());
+
+    const panel = within(screen.getByLabelText('Nhập danh mục bằng CSV'));
+    const nextFile = `${file}IMP-D,IMP-D-42,Two,FOOTWEAR,N,BLACK,42,VND\n`;
+    fireEvent.change(panel.getByLabelText('Nội dung CSV'), { target: { value: file } });
+    fireEvent.click(panel.getByRole('button', { name: 'Kiểm tra (không ghi)' }));
+    await waitFor(() => expect(importProductsMock).toHaveBeenCalledTimes(1));
+
+    fireEvent.change(panel.getByLabelText('Nội dung CSV'), { target: { value: nextFile } });
+    expect(signal?.aborted).toBe(true);
+    await act(async () => {
+      resolveDryRun({ batch_id: 'stale-a', dry_run: true, created: 1, attached: 0, unchanged: 0, rejected: 0, problems: [], imported_at: '2026-10-13T00:00:00Z' });
+      await Promise.resolve();
+    });
+
+    expect(panel.queryByText(/Kiểm tra xong/)).toBeNull();
+    expect(panel.getByRole('button', { name: 'Ghi vào danh mục' })).toBeDisabled();
+    expect(importProductsMock).toHaveBeenCalledTimes(1);
   });
 
   it('names the offending line and keeps the commit disabled', async () => {

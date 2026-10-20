@@ -2,17 +2,19 @@ import { useState } from 'react';
 import type { Route } from '../app/routes';
 import { href } from '../app/routes';
 import { cn } from '../lib/cn';
-import { isNavigationActive, navigationItems } from './navigation';
+import { isNavigationActive, visibleNavigationItems } from './navigation';
+import type { AuthUser } from '../features/auth/auth.api';
 
 export interface MobileNavigationProps {
   route: Route;
   onNavigate: (path: string) => void;
+  user?: AuthUser;
 }
 
-const primaryItems = navigationItems.slice(0, 4);
-const secondaryItems = navigationItems.slice(4);
-
-export function MobileNavigation({ onNavigate, route }: MobileNavigationProps) {
+export function MobileNavigation({ onNavigate, route, user }: MobileNavigationProps) {
+  const navigationItems = visibleNavigationItems(user);
+  const primaryItems = navigationItems.slice(0, 4);
+  const secondaryItems = navigationItems.slice(4);
   const [moreOpen, setMoreOpen] = useState(false);
   const navigateAndClose = (path: string) => {
     setMoreOpen(false);

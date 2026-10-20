@@ -16,6 +16,7 @@ it('parses Seller App area routes and details', () => {
   expect(parseRoute('/reports')).toEqual({ name: 'reports' });
   expect(parseRoute('/ai/recommendation-1')).toEqual({ name: 'ai-detail', id: 'recommendation-1' });
   expect(parseRoute('/settings')).toEqual({ name: 'settings' });
+  expect(parseRoute('/simulator/orders')).toEqual({ name: 'simulator' });
   expect(parseRoute('/missing')).toEqual({ name: 'not-found' });
 });
 
@@ -29,4 +30,5 @@ it('serializes typed detail routes', () => {
   expect(href({ name: 'settings' })).toBe('/settings');
   expect(href({ name: 'sync' })).toBe('/sync');
   expect(href({ name: 'reports' })).toBe('/reports');
+  expect(href({ name: 'simulator' })).toBe('/simulator/orders');
 });

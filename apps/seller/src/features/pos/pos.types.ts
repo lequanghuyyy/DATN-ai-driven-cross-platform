@@ -37,6 +37,8 @@ export interface CartItem {
   name: string;
   variant: string;
   unitPrice: number;
+  /** ISO 4217 code for unitPrice. A cart may contain exactly one currency. */
+  currency: string;
   qty: number;
   maxQty: number;
 }
@@ -46,6 +48,7 @@ export interface PosSale {
   orderId: string;
   reference: string;
   status: string;
+  paymentStatus: string;
   currency: string;
   totalMinor: number;
   itemCount: number;

@@ -2,14 +2,10 @@
 // a decimal or a float: the OpenAPI contract says so, and the Go side stores bigint. This
 // module's only job is turning those integers into text without ever doing arithmetic on them.
 //
-// The one rule that matters: **there is no divisor anywhere in this file.** Dividing by 100 is
-// the classic money bug, and for VND it is catastrophic rather than cosmetic — VND has no
-// circulating minor unit, so one minor unit in this system means one đồng, and a `/100` would
-// show every price in the catalogue 100 times too small. Rather than hardcode which currencies
-// need scaling (a list that goes stale the day someone adds SGD), the scaling is delegated to
-// `Intl.NumberFormat`, which already knows VND and JPY have 0 fraction digits and USD has 2.
-// Verified against this runtime: VND resolves to 0, USD to 2. That also keeps every value a
-// plain integer on the way in — no rounding step, no float to drift.
+// A minor-unit integer must be converted by the currency's own fraction scale before Intl sees
+// it: VND/JPY/KRW use 0 digits, USD uses 2 and KWD uses 3. Hardcoding `/100` would make VND 100x
+// too small; passing USD cents straight to Intl would make USD 100x too large. Intl's resolved
+// fraction digits are the single source of that scale.
 //
 // Nothing here computes a total. Totals are summed in SQL (`line_total_minor` is a generated
 // column), and available-to-sell is computed by the backend too. A price formatter that could
@@ -19,6 +15,7 @@
 export const noPriceLabel = 'Chưa có giá';
 
 const groupers = new Map<string, Intl.NumberFormat>();
+const currencyFormatters = new Map<string, Intl.NumberFormat>();
 
 function grouper(currency: string): Intl.NumberFormat {
   const cached = groupers.get(currency);
@@ -33,12 +30,15 @@ function grouper(currency: string): Intl.NumberFormat {
  * and currency comes from a database column — a render must not die because someone typed
  * "VND " or because a row predates a currency rename.
  */
-function isKnownCurrency(currency: string): boolean {
+function currencyFormatter(currency: string): Intl.NumberFormat | null {
+  const cached = currencyFormatters.get(currency);
+  if (cached) return cached;
   try {
-    new Intl.NumberFormat('vi-VN', { style: 'currency', currency });
-    return true;
+    const created = new Intl.NumberFormat('vi-VN', { style: 'currency', currency });
+    currencyFormatters.set(currency, created);
+    return created;
   } catch {
-    return false;
+    return null;
   }
 }
 
@@ -53,12 +53,14 @@ function isKnownCurrency(currency: string): boolean {
 export function formatMinor(amount: number | null | undefined, currency: string): string {
   if (amount === null || amount === undefined) return noPriceLabel;
   if (!Number.isFinite(amount)) return noPriceLabel;
-  if (!currency || !isKnownCurrency(currency)) {
+  const formatter = currency ? currencyFormatter(currency) : null;
+  if (!formatter) {
     // Unknown currency: show the number and the code rather than guessing a scale. The raw
     // minor amount is still truthful — it is what the database holds.
     return `${grouper(currency || 'VND').format(amount)}${currency ? ` ${currency}` : ''}`;
   }
-  return new Intl.NumberFormat('vi-VN', { style: 'currency', currency }).format(amount);
+  const fractionDigits = formatter.resolvedOptions().maximumFractionDigits ?? 0;
+  return formatter.format(amount / (10 ** fractionDigits));
 }
 
 /**

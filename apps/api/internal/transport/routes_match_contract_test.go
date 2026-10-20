@@ -12,6 +12,7 @@ import (
 	aimod "github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/ai"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/channels"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/inventory"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/orderload"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/orders"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/products"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/receiving"
@@ -268,6 +269,7 @@ func allModules() *Dependencies {
 		Products:         products.NewRepository(nil),
 		ProductWrites:    products.NewService(nil),
 		Orders:           orders.NewService(nil),
+		OrderLoad:        orderload.NewService(nil, nil, "development", true),
 		Receiving:        receiving.NewService(nil),
 		Channels:         channels.NewRepository(nil),
 		Sync:             syncing.NewRepository(nil),

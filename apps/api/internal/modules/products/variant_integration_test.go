@@ -15,6 +15,7 @@ import (
 )
 
 const (
+	productA = "10000000-0000-4000-8000-000000000001"
 	variantA = "20000000-0000-4000-8000-000000000001"
 	skuA     = "SHOE-001-BLK-41"
 )
@@ -33,7 +34,7 @@ func boolean(b bool) *bool { return &b }
 
 func TestUpdateVariantRenamesWithinOneTransaction(t *testing.T) {
 	_, service := variantFixture(t)
-	updated, err := service.UpdateVariant(context.Background(), variantA, "key-1", UpdateVariantRequest{
+	updated, err := service.UpdateVariant(context.Background(), productA, variantA, "key-1", UpdateVariantRequest{
 		Color:  str("BROWN"),
 		Reason: "corrected at the till",
 	})
@@ -52,7 +53,7 @@ func TestUpdateVariantRenamesWithinOneTransaction(t *testing.T) {
 // colour fix does not, because a typo in a colour is self-evident.
 func TestUpdateVariantRefusesARenameWithoutAReason(t *testing.T) {
 	_, service := variantFixture(t)
-	_, err := service.UpdateVariant(context.Background(), variantA, "key-1", UpdateVariantRequest{SKU: str("SHOE-001-BLK-43")})
+	_, err := service.UpdateVariant(context.Background(), productA, variantA, "key-1", UpdateVariantRequest{SKU: str("SHOE-001-BLK-43")})
 	if err != ErrReasonRequired {
 		t.Fatalf("err = %v, want ErrReasonRequired; an unexplained SKU rename leaves nothing to reconcile against", err)
 	}
@@ -60,23 +61,23 @@ func TestUpdateVariantRefusesARenameWithoutAReason(t *testing.T) {
 
 func TestUpdateVariantRejectsAnEmptyRequestAndBadShapes(t *testing.T) {
 	_, service := variantFixture(t)
-	if _, err := service.UpdateVariant(context.Background(), variantA, "key-1", UpdateVariantRequest{Reason: "nothing to change"}); err != ErrValidation {
+	if _, err := service.UpdateVariant(context.Background(), productA, variantA, "key-1", UpdateVariantRequest{Reason: "nothing to change"}); err != ErrValidation {
 		t.Errorf("empty update err = %v, want ErrValidation", err)
 	}
-	if _, err := service.UpdateVariant(context.Background(), variantA, "key-2", UpdateVariantRequest{Color: str("")}); err != ErrValidation {
+	if _, err := service.UpdateVariant(context.Background(), productA, variantA, "key-2", UpdateVariantRequest{Color: str("")}); err != ErrValidation {
 		t.Errorf("blank colour err = %v, want ErrValidation; there is no variant with no colour", err)
 	}
-	if _, err := service.UpdateVariant(context.Background(), variantA, "key-3", UpdateVariantRequest{Color: str("brown")}); err != ErrValidation {
+	if _, err := service.UpdateVariant(context.Background(), productA, variantA, "key-3", UpdateVariantRequest{Color: str("brown")}); err != ErrValidation {
 		t.Errorf("lowercase colour err = %v, want ErrValidation; the CHECK constraint is uppercase", err)
 	}
-	if _, err := service.UpdateVariant(context.Background(), variantA, "key-4", UpdateVariantRequest{SKU: str("SHOE-1")}); err != ErrReasonRequired && err != ErrValidation {
+	if _, err := service.UpdateVariant(context.Background(), productA, variantA, "key-4", UpdateVariantRequest{SKU: str("SHOE-1")}); err != ErrReasonRequired && err != ErrValidation {
 		t.Errorf("valid-shaped rename without reason err = %v", err)
 	}
 }
 
 func TestUpdateVariantRejectsADuplicateSKU(t *testing.T) {
 	_, service := variantFixture(t)
-	_, err := service.UpdateVariant(context.Background(), variantA, "key-1", UpdateVariantRequest{
+	_, err := service.UpdateVariant(context.Background(), productA, variantA, "key-1", UpdateVariantRequest{
 		SKU: str("SHOE-001-BLK-42"), Reason: "merge the two colourways",
 	})
 	if err != ErrVariantConflict {
@@ -94,29 +95,29 @@ func TestUpdateVariantRefusesToDeactivateSomethingAlreadySold(t *testing.T) {
 		SELECT o.id, $1::uuid, gen_random_uuid(), $2, 'Sold Shoe', 1, 100000 FROM orders o WHERE o.reference='V-1'`,
 		variantA, skuA)
 
-	if _, err := service.UpdateVariant(context.Background(), variantA, "key-1", UpdateVariantRequest{IsActive: boolean(false)}); err != ErrVariantSold {
+	if _, err := service.UpdateVariant(context.Background(), productA, variantA, "key-1", UpdateVariantRequest{IsActive: boolean(false)}); err != ErrVariantSold {
 		t.Fatalf("err = %v, want ErrVariantSold", err)
 	}
 	// A rename is still fine on the same variant: the order line carries its own snapshot.
-	if _, err := service.UpdateVariant(context.Background(), variantA, "key-2", UpdateVariantRequest{SKU: str("SHOE-001-BLK-49"), Reason: "rebranded for autumn"}); err != nil {
+	if _, err := service.UpdateVariant(context.Background(), productA, variantA, "key-2", UpdateVariantRequest{SKU: str("SHOE-001-BLK-49"), Reason: "rebranded for autumn"}); err != nil {
 		t.Errorf("rename of a sold variant failed: %v; the order line snapshot makes it safe", err)
 	}
 }
 
 func TestUpdateVariantReplaysTheSameKeyAndRefusesAReusedOne(t *testing.T) {
 	_, service := variantFixture(t)
-	first, err := service.UpdateVariant(context.Background(), variantA, "key-1", UpdateVariantRequest{Color: str("TAN")})
+	first, err := service.UpdateVariant(context.Background(), productA, variantA, "key-1", UpdateVariantRequest{Color: str("TAN")})
 	if err != nil {
 		t.Fatal(err)
 	}
-	replay, err := service.UpdateVariant(context.Background(), variantA, "key-1", UpdateVariantRequest{Color: str("TAN")})
+	replay, err := service.UpdateVariant(context.Background(), productA, variantA, "key-1", UpdateVariantRequest{Color: str("TAN")})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if replay.Color != first.Color || replay.ID != first.ID {
 		t.Errorf("replay = %+v, want the stored response %+v", replay, first)
 	}
-	if _, err := service.UpdateVariant(context.Background(), variantA, "key-1", UpdateVariantRequest{Color: str("NAVY")}); err != ErrIdempotencyConflict {
+	if _, err := service.UpdateVariant(context.Background(), productA, variantA, "key-1", UpdateVariantRequest{Color: str("NAVY")}); err != ErrIdempotencyConflict {
 		t.Errorf("same key, different input err = %v, want ErrIdempotencyConflict", err)
 	}
 }
@@ -130,7 +131,7 @@ func TestUpdateVariantDoesNotMoveStock(t *testing.T) {
 	if err := d.Pool.QueryRow(context.Background(), `SELECT on_hand FROM inventory_balances WHERE variant_id = $1::uuid`, variantA).Scan(&before); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := service.UpdateVariant(context.Background(), variantA, "key-1", UpdateVariantRequest{Color: str("TAN"), IsActive: boolean(true)}); err != nil {
+	if _, err := service.UpdateVariant(context.Background(), productA, variantA, "key-1", UpdateVariantRequest{Color: str("TAN"), IsActive: boolean(true)}); err != nil {
 		t.Fatal(err)
 	}
 	var after int32
@@ -144,9 +145,25 @@ func TestUpdateVariantDoesNotMoveStock(t *testing.T) {
 
 func TestUpdateVariantReportsAMissingVariantAsNotFound(t *testing.T) {
 	_, service := variantFixture(t)
-	_, err := service.UpdateVariant(context.Background(), "30000000-0000-4000-8000-000000000099", "key-1", UpdateVariantRequest{Color: str("TAN")})
+	_, err := service.UpdateVariant(context.Background(), productA, "30000000-0000-4000-8000-000000000099", "key-1", UpdateVariantRequest{Color: str("TAN")})
 	if err != ErrNotFound {
 		t.Fatalf("err = %v, want ErrNotFound", err)
+	}
+}
+
+func TestUpdateVariantRefusesAVariantOutsideTheProductInTheURL(t *testing.T) {
+	d, service := variantFixture(t)
+	wrongProduct := "10000000-0000-4000-8000-000000000099"
+	_, err := service.UpdateVariant(context.Background(), wrongProduct, variantA, "wrong-parent", UpdateVariantRequest{Color: str("TAN")})
+	if err != ErrNotFound {
+		t.Fatalf("err = %v, want ErrNotFound for a variant outside the URL product", err)
+	}
+	var color string
+	if err := d.Pool.QueryRow(context.Background(), `SELECT color FROM product_variants WHERE id=$1::uuid`, variantA).Scan(&color); err != nil {
+		t.Fatal(err)
+	}
+	if color != "BLACK" {
+		t.Fatalf("cross-product request changed color to %q", color)
 	}
 }
 
@@ -166,7 +183,7 @@ func TestVariantHandlerExplainsEveryRefusal(t *testing.T) {
 	}
 	for _, testCase := range cases {
 		t.Run(testCase.name, func(t *testing.T) {
-			r := httptest.NewRequest(http.MethodPatch, "/api/v1/products/x/variants/"+variantA, stringReader(testCase.body))
+			r := httptest.NewRequest(http.MethodPatch, "/api/v1/products/"+productA+"/variants/"+variantA, stringReader(testCase.body))
 			// The JSON decoder refuses a request without the content type, and answering 415
 			// before the handler runs would mask every case below.
 			r.Header.Set("Content-Type", "application/json")
@@ -174,7 +191,7 @@ func TestVariantHandlerExplainsEveryRefusal(t *testing.T) {
 			// chi puts the path parameter in its own context key; without it the handler
 			// reads an empty id and every case would answer 400 for the wrong reason.
 			rec := httptest.NewRecorder()
-			handler.UpdateVariant(rec, r.WithContext(withVariantID(r.Context(), variantA)))
+			handler.UpdateVariant(rec, r.WithContext(withProductVariantIDs(r.Context(), productA, variantA)))
 			if rec.Code != testCase.want {
 				t.Fatalf("status = %d, want %d: %s", rec.Code, testCase.want, rec.Body.String())
 			}
@@ -186,11 +203,11 @@ func TestVariantHandlerExplainsEveryRefusal(t *testing.T) {
 }
 
 func TestVariantHandlerRefusesWithoutAWriter(t *testing.T) {
-	r := httptest.NewRequest(http.MethodPatch, "/api/v1/products/x/variants/"+variantA, stringReader(`{"color":"TAN"}`))
+	r := httptest.NewRequest(http.MethodPatch, "/api/v1/products/"+productA+"/variants/"+variantA, stringReader(`{"color":"TAN"}`))
 	r.Header.Set("Content-Type", "application/json")
 	r.Header.Set("Idempotency-Key", "k1")
 	rec := httptest.NewRecorder()
-	Handler{}.UpdateVariant(rec, r.WithContext(withVariantID(r.Context(), variantA)))
+	Handler{}.UpdateVariant(rec, r.WithContext(withProductVariantIDs(r.Context(), productA, variantA)))
 	if rec.Code != http.StatusServiceUnavailable {
 		t.Fatalf("status = %d, want 503 rather than a 500 from a nil writer", rec.Code)
 	}
@@ -198,11 +215,12 @@ func TestVariantHandlerRefusesWithoutAWriter(t *testing.T) {
 
 func stringReader(s string) *strings.Reader { return strings.NewReader(s) }
 
-// withVariantID injects the chi path parameter the handler reads through
-// chi.URLParam. Setting it directly keeps the test off a whole router for a single field.
-func withVariantID(ctx context.Context, id string) context.Context {
+// Setting the path parameters directly keeps the handler tests off a whole router while still
+// proving the variant is constrained by its product parent.
+func withProductVariantIDs(ctx context.Context, productID, variantID string) context.Context {
 	route := chi.NewRouteContext()
-	route.URLParams.Add("variantId", id)
+	route.URLParams.Add("productId", productID)
+	route.URLParams.Add("variantId", variantID)
 	return context.WithValue(ctx, chi.RouteCtxKey, route)
 }
 
@@ -211,7 +229,7 @@ func withVariantID(ctx context.Context, id string) context.Context {
 // scanning a week later.
 func TestUpdateVariantRecordsWhyInTheSameTransaction(t *testing.T) {
 	d, service := variantFixture(t)
-	if _, err := service.UpdateVariant(context.Background(), variantA, "key-1", UpdateVariantRequest{
+	if _, err := service.UpdateVariant(context.Background(), productA, variantA, "key-1", UpdateVariantRequest{
 		SKU: str("SHOE-001-BLK-49"), Reason: "rebranded for autumn",
 	}); err != nil {
 		t.Fatal(err)
@@ -238,7 +256,7 @@ func TestUpdateVariantRecordsWhyInTheSameTransaction(t *testing.T) {
 // line rather than a missing one.
 func TestUpdateVariantAuditNamesTheChangeWhenNoReasonIsGiven(t *testing.T) {
 	d, service := variantFixture(t)
-	if _, err := service.UpdateVariant(context.Background(), variantA, "key-1", UpdateVariantRequest{Color: str("TAN")}); err != nil {
+	if _, err := service.UpdateVariant(context.Background(), productA, variantA, "key-1", UpdateVariantRequest{Color: str("TAN")}); err != nil {
 		t.Fatal(err)
 	}
 	var reason string
