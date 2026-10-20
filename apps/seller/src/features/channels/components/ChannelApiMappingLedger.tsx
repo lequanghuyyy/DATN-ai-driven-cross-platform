@@ -30,14 +30,19 @@ function number(value: number | null | undefined): string {
  * flag every historical row as drift. "Core" stays NULL when the balance is missing, so a
  * broken row renders as "—" rather than a sold-out zero.
  */
-function reconciliation(mapping: ChannelMapping): { core: number | null; sent: number | null; reported: number | null } {
+function reconciliation(mapping: ChannelMapping): { globalATS: number | null; target: number | null; sent: number | null; reported: number | null } {
   if (mapping.quantity_basis === 'ats') {
-    const core = mapping.core_on_hand == null || mapping.core_reserved == null || mapping.core_safety_buffer == null
+    const globalATS = mapping.core_on_hand == null || mapping.core_reserved == null || mapping.core_safety_buffer == null
       ? null
       : Math.max(0, mapping.core_on_hand - mapping.core_reserved - mapping.core_safety_buffer);
-    return { core, sent: mapping.pushed_quantity ?? null, reported: mapping.reported_quantity ?? null };
+    return {
+      globalATS,
+      target: mapping.target_quantity ?? globalATS,
+      sent: mapping.pushed_quantity ?? null,
+      reported: mapping.reported_quantity ?? null,
+    };
   }
-  return { core: mapping.core_on_hand ?? null, sent: mapping.pushed_on_hand ?? null, reported: mapping.reported_on_hand ?? null };
+  return { globalATS: mapping.core_on_hand ?? null, target: null, sent: mapping.pushed_on_hand ?? null, reported: mapping.reported_on_hand ?? null };
 }
 
 /**
@@ -79,7 +84,8 @@ export function ChannelApiMappingLedger({ mappings }: { mappings: ChannelMapping
                 <th className="px-5">SKU kênh</th>
                 <th className="px-3">Canonical SKU</th>
                 <th className="px-3">Cơ sở</th>
-                <th className="px-3 text-right">Core</th>
+                <th className="px-3 text-right">Global ATS</th>
+                <th className="px-3 text-right">Target</th>
                 <th className="px-3 text-right">Đã gửi</th>
                 <th className="px-3 text-right">Kênh báo</th>
                 <th className="px-3">Giao</th>
@@ -88,7 +94,7 @@ export function ChannelApiMappingLedger({ mappings }: { mappings: ChannelMapping
             </thead>
             <tbody className="divide-y divide-surface-container">
               {mappings.map((mapping) => {
-                const { core, sent, reported } = reconciliation(mapping);
+                const { globalATS, target, sent, reported } = reconciliation(mapping);
                 const isATS = mapping.quantity_basis === 'ats';
                 return (
                   <tr key={mapping.id} className="font-body text-body-sm">
@@ -105,7 +111,8 @@ export function ChannelApiMappingLedger({ mappings }: { mappings: ChannelMapping
                         {isATS ? 'ATS (còn bán)' : 'legacy (on_hand)'}
                       </StatusBadge>
                     </td>
-                    <td className="px-3 py-3 text-right tabular-nums text-on-surface-variant">{number(core)}</td>
+                    <td className="px-3 py-3 text-right tabular-nums text-on-surface-variant">{number(globalATS)}</td>
+                    <td className="px-3 py-3 text-right tabular-nums text-on-surface-variant">{number(target)}</td>
                     <td className="px-3 py-3 text-right tabular-nums text-on-surface-variant">{number(sent)}</td>
                     <td className="px-3 py-3 text-right tabular-nums">
                       <span className={mapping.drifted ? 'font-semibold text-apricot' : 'text-on-surface-variant'}>{number(reported)}</span>
@@ -127,8 +134,9 @@ export function ChannelApiMappingLedger({ mappings }: { mappings: ChannelMapping
         <h3 className="font-display text-base font-bold text-on-surface">Cách đọc lệch</h3>
         <p className="font-body text-caption leading-5 text-graphite">
           <strong className="text-on-surface">Cơ sở</strong> quyết định đọc cặp số nào.
-          <strong className="text-on-surface"> ATS (còn bán)</strong> là số khách mua được: on_hand trừ hàng đang giữ
-          và buffer an toàn — đây là số kênh được thông báo. <strong className="text-on-surface">legacy (on_hand)</strong> là
+          <strong className="text-on-surface"> Global ATS</strong> là số Core có thể bán: on_hand trừ hàng đang giữ
+          và buffer an toàn. <strong className="text-on-surface">Target</strong> là quota riêng của listing, không phải
+          tồn vật lý và không được cộng ngược về on_hand. <strong className="text-on-surface">legacy (on_hand)</strong> là
           các dòng cũ ghi theo on_hand gộp, được đối chiếu đúng như trước, không tự đổi nghĩa.
           <strong className="text-on-surface"> Lệch</strong> nghĩa là kênh giữ số khác với core hoặc khác với số ta đã
           gửi. <strong className="text-on-surface">Trễ</strong> nghĩa là core đã đổi nhưng chưa gửi lại — hai việc khác

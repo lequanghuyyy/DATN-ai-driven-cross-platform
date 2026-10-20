@@ -59,6 +59,10 @@ func run(logger *slog.Logger) error {
 	if err != nil {
 		return err
 	}
+	allocation, err := syncing.NewQuotaPolicy(cfg.AllocationWeights)
+	if err != nil {
+		return err
+	}
 	signals, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	pool, err := database.Open(signals, cfg)
@@ -123,31 +127,41 @@ func run(logger *slog.Logger) error {
 			}
 		}
 	}
-	// The sync dispatcher is NOT behind the APP_ENV gate either. It only talks to adapters
-	// inside this database, so it cannot reach a platform this deployment has no credential
-	// for — and a queue that quietly stops running in production is how an integration
-	// silently rots. What it does to a real channel is decided by the adapter, which refuses
-	// anything whose environment is not 'simulated'.
-	dispatchDone := make(chan struct{})
-	if cfg.SyncInterval > 0 {
+	// EDA and polling are mutually exclusive experiment modes. Both use the same simulator and
+	// allocation policy, so changing mode changes timing/transport rather than stock semantics.
+	if cfg.InventorySyncMode != "disabled" {
 		simulator := syncing.NewSimulator(pool)
 		if cfg.Env != "production" {
 			deps.Simulator = simulator
 		}
-		dispatcher := syncing.NewDispatcher(pool, simulator, logger).WithHub(syncHub)
-		dispatcher.Batch = cfg.SyncBatch
-		dispatcher.Interval = cfg.SyncInterval
-		syncCtx, cancelSync := context.WithCancel(context.Background())
-		go func() {
-			defer close(dispatchDone)
-			if err := dispatcher.Run(syncCtx); err != nil && !errors.Is(err, context.Canceled) {
-				logger.Error("sync dispatcher stopped", "error", err.Error())
+		var runWorker func(context.Context) error
+		switch cfg.InventorySyncMode {
+		case "eda":
+			if cfg.SyncInterval > 0 {
+				dispatcher := syncing.NewDispatcher(pool, simulator, logger).WithAllocation(allocation).WithHub(syncHub)
+				dispatcher.Batch = cfg.SyncBatch
+				dispatcher.Interval = cfg.SyncInterval
+				runWorker = dispatcher.Run
 			}
-		}()
-		defer func() {
-			cancelSync()
-			<-dispatchDone
-		}()
+		case "polling":
+			poller := syncing.NewPoller(pool, simulator, allocation, logger)
+			poller.Interval = cfg.PollInterval
+			runWorker = poller.Run
+		}
+		if runWorker != nil {
+			workerDone := make(chan struct{})
+			syncCtx, cancelSync := context.WithCancel(context.Background())
+			go func() {
+				defer close(workerDone)
+				if err := runWorker(syncCtx); err != nil && !errors.Is(err, context.Canceled) {
+					logger.Error("inventory sync worker stopped", "mode", cfg.InventorySyncMode, "error", err.Error())
+				}
+			}()
+			defer func() {
+				cancelSync()
+				<-workerDone
+			}()
+		}
 	}
 
 	// Passed as a pointer, deliberately. It makes "no modules at all" a single explicit nil

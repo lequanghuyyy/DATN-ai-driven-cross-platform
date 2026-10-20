@@ -143,12 +143,17 @@ func toMapping(row dbgen.ListChannelMappingsRow) Mapping {
 		ID: row.ID, ChannelID: row.ChannelID, VariantID: row.VariantID,
 		ExternalSKU: row.ExternalSKU, CanonicalSKU: row.CanonicalSKU,
 		Listed: row.Listed, VariantIsActive: row.IsActive, PushedVersion: row.PushedVersion,
+		TargetVersion: row.TargetVersion,
 	}
 	if row.ExternalProductID.Valid {
 		m.ExternalProduct = row.ExternalProductID.String
 	}
 	if row.ExternalVariantID.Valid {
 		m.ExternalVariant = row.ExternalVariantID.String
+	}
+	m.TargetQuantity = int8Ptr(row.TargetQuantity)
+	if row.TargetAt.Valid {
+		m.TargetAt = row.TargetAt.Time.UTC().Format(time.RFC3339Nano)
 	}
 	m.PushedOnHand = int8Ptr(row.PushedOnHand)
 	m.ReportedOnHand = int8Ptr(row.ReportedOnHand)
@@ -219,7 +224,13 @@ func classify(m Mapping) (bool, string) {
 	}
 	var sent, reported, core *int64
 	if m.QuantityBasis == BasisATS {
-		sent, reported, core = m.PushedQuantity, m.ReportedQuantity, coreAvailableToSell(m)
+		core = m.TargetQuantity
+		// Rows written before target_quantity existed genuinely persisted a global ATS push.
+		// Preserve that historical basis instead of relabelling it as an unknown quota.
+		if core == nil {
+			core = coreAvailableToSell(m)
+		}
+		sent, reported = m.PushedQuantity, m.ReportedQuantity
 	} else {
 		sent, reported, core = m.PushedOnHand, m.ReportedOnHand, m.CoreOnHand
 	}

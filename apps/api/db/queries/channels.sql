@@ -40,6 +40,7 @@ SELECT l.id::text AS id, l.channel_id::text AS channel_id,
        l.external_sku, l.external_product_id,
        l.external_variant_id, l.listed, l.pushed_version, l.pushed_on_hand, l.pushed_at,
        l.reported_on_hand, l.reported_at,
+       l.target_quantity, l.target_version, l.target_at,
        l.pushed_quantity, l.reported_quantity, l.quantity_basis, l.legacy_on_hand,
        b.on_hand AS core_on_hand, b.reserved AS core_reserved,
        b.safety_buffer AS core_safety_buffer, b.version AS core_version,
@@ -116,7 +117,7 @@ RETURNING id::text AS id, channel_id::text AS channel_id, variant_id::text AS va
 SELECT l.id::text AS id, l.channel_id::text AS channel_id, l.variant_id::text AS variant_id,
        l.external_sku, v.sku AS canonical_sku,
        l.pushed_on_hand, l.reported_on_hand, l.pushed_quantity, l.reported_quantity,
-       l.quantity_basis, b.on_hand AS core_on_hand,
+       l.target_quantity, l.target_version, l.quantity_basis, b.on_hand AS core_on_hand,
        (b.on_hand - b.reserved - b.safety_buffer)::bigint AS core_available_to_sell,
        l.pushed_version, b.version AS core_version
 FROM channel_listings l
@@ -127,7 +128,8 @@ WHERE l.listed
     (l.quantity_basis = 'ats' AND (
          l.reported_quantity IS NULL
          OR l.reported_quantity IS DISTINCT FROM l.pushed_quantity
-         OR l.reported_quantity IS DISTINCT FROM (b.on_hand - b.reserved - b.safety_buffer)))
+         OR l.reported_quantity IS DISTINCT FROM
+            COALESCE(l.target_quantity, (b.on_hand - b.reserved - b.safety_buffer))))
     OR
     (l.quantity_basis = 'legacy' AND (
          l.reported_on_hand IS NULL

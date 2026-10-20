@@ -145,3 +145,63 @@ func TestShortRetentionIsRejectedByTheFloorAndNotByParsing(t *testing.T) {
 		t.Fatalf("the refusal does not name the floor, so an operator cannot fix it: %v", err)
 	}
 }
+
+func TestInventorySyncModeAndAllocationConfig(t *testing.T) {
+	c, err := From(func(k string) string {
+		switch k {
+		case "DB_PASSWORD":
+			return "sensitive-example"
+		case "INVENTORY_SYNC_MODE":
+			return "polling"
+		case "POLL_INTERVAL":
+			return "5s"
+		case "INVENTORY_ALLOCATION_WEIGHTS":
+			return "shopee=35,tiktok=25,pos-web=20"
+		}
+		return ""
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.InventorySyncMode != "polling" || c.PollInterval != 5*time.Second ||
+		c.AllocationWeights["shopee"] != 35 || c.AllocationWeights["tiktok"] != 25 || c.AllocationWeights["pos-web"] != 20 {
+		t.Fatalf("unexpected polling config: %+v", c)
+	}
+}
+
+func TestInvalidInventorySyncConfigIsRejected(t *testing.T) {
+	for _, tc := range []struct{ key, value string }{
+		{key: "INVENTORY_SYNC_MODE", value: "both"},
+		{key: "POLL_INTERVAL", value: "-1s"},
+		{key: "INVENTORY_ALLOCATION_WEIGHTS", value: "shopee=0"},
+		{key: "INVENTORY_ALLOCATION_WEIGHTS", value: "Shopee=35"},
+		{key: "INVENTORY_ALLOCATION_WEIGHTS", value: "shopee=1,shopee=2"},
+	} {
+		_, err := From(func(k string) string {
+			if k == "DB_PASSWORD" {
+				return "sensitive-example"
+			}
+			if k == tc.key {
+				return tc.value
+			}
+			return ""
+		})
+		if err == nil {
+			t.Fatalf("accepted %s=%q", tc.key, tc.value)
+		}
+	}
+	_, err := From(func(k string) string {
+		switch k {
+		case "DB_PASSWORD":
+			return "sensitive-example"
+		case "INVENTORY_SYNC_MODE":
+			return "polling"
+		case "POLL_INTERVAL":
+			return "0"
+		}
+		return ""
+	})
+	if err == nil {
+		t.Fatal("polling mode accepted a disabled interval")
+	}
+}

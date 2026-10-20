@@ -100,6 +100,7 @@ type Dispatcher struct {
 	queries   *dbgen.Queries
 	deliverer Deliverer
 	logger    *slog.Logger
+	policy    *QuotaPolicy
 	// hub, when set, is told about every event whose delivery finished. It is fed from HERE
 	// rather than from the writer of the event, because a Sync Center showing "delivered"
 	// for a push that never happened is worse than one that shows nothing.
@@ -126,17 +127,29 @@ func NewDispatcher(pool *pgxpool.Pool, deliverer Deliverer, logger *slog.Logger)
 	if logger == nil {
 		logger = slog.Default()
 	}
+	policy, _ := NewQuotaPolicy(nil)
 	return &Dispatcher{
 		pool: pool, queries: dbgen.New(pool), deliverer: deliverer, logger: logger,
-		Batch: 100, Lease: 30 * time.Second, MaxAttempts: 8,
+		policy: policy,
+		Batch:  100, Lease: 30 * time.Second, MaxAttempts: 8,
 		BaseBackoff: 2 * time.Second, Interval: time.Second,
 	}
+}
+
+// WithAllocation makes EDA and polling use the exact same target calculation.
+func (d *Dispatcher) WithAllocation(policy *QuotaPolicy) *Dispatcher {
+	if d == nil {
+		return nil
+	}
+	copied := *d
+	copied.policy = policy
+	return &copied
 }
 
 // Run drains until the context is cancelled. It owns no state: everything needed to resume
 // after a restart is in the queue.
 func (d *Dispatcher) Run(ctx context.Context) error {
-	if d == nil || d.pool == nil || d.deliverer == nil {
+	if d == nil || d.pool == nil || d.deliverer == nil || d.policy == nil {
 		return ErrUnavailable
 	}
 	// Abandoned leases are returned first so a restart makes progress immediately instead of
@@ -168,7 +181,7 @@ func (d *Dispatcher) Run(ctx context.Context) error {
 // timer, which is the difference between a test that proves the retry schedule and one that
 // merely waits long enough to hope it passed.
 func (d *Dispatcher) Step(ctx context.Context) (int, error) {
-	if d == nil || d.pool == nil || d.deliverer == nil {
+	if d == nil || d.pool == nil || d.deliverer == nil || d.policy == nil {
 		return 0, ErrUnavailable
 	}
 	events, err := d.claim(ctx)
@@ -240,6 +253,14 @@ func (d *Dispatcher) deliver(ctx context.Context, event dbgen.ClaimSyncEventsRow
 		return d.delivered(ctx, event)
 	}
 	eventID := uuidText(event.EventID.Bytes[:])
+	allocationListings := make([]AllocationListing, 0, len(listings))
+	for _, listing := range listings {
+		allocationListings = append(allocationListings, AllocationListing{ID: listing.ID, ChannelCode: listing.ChannelCode})
+	}
+	targets, err := d.policy.Allocate(after.AvailableToSell, allocationListings)
+	if err != nil {
+		return d.dead(ctx, event, "", err.Error())
+	}
 	for _, listing := range listings {
 		job, err := d.startJob(ctx, listing.ChannelID, eventID)
 		if err != nil {
@@ -247,12 +268,29 @@ func (d *Dispatcher) deliver(ctx context.Context, event dbgen.ClaimSyncEventsRow
 		}
 		code, err := d.deliverer.Channel(ctx, listing.ChannelID)
 		if err != nil {
+			var refused *RefusedError
+			if errors.As(err, &refused) {
+				return d.dead(ctx, event, job.ID, err.Error())
+			}
 			return d.retry(ctx, event, job.ID, fmt.Errorf("cannot identify channel: %w", err))
+		}
+		target := targets[listing.ID]
+		_, err = d.queries.RecordListingTarget(ctx, dbgen.RecordListingTargetParams{
+			ListingID: listing.ID, TargetQuantity: target, TargetVersion: event.Version,
+		})
+		if errors.Is(err, pgx.ErrNoRows) {
+			if err := d.finishJob(ctx, job.ID, "succeeded", "already superseded", event); err != nil {
+				return err
+			}
+			continue
+		}
+		if err != nil {
+			return err
 		}
 		req := PushRequest{
 			ChannelID: listing.ChannelID, ListingID: listing.ID, VariantID: event.VariantID,
 			SKU: event.SKU, ExternalSKU: listing.ExternalSKU,
-			Quantity: after.AvailableToSell, OnHand: after.OnHand,
+			Quantity: target, OnHand: after.OnHand,
 			Version: event.Version, EventID: eventID,
 		}
 		result, err := d.deliverer.Push(ctx, req)
@@ -410,9 +448,13 @@ func (d *Dispatcher) WithHub(hub *Hub) *Dispatcher {
 // skipped with it: the channel's answer is about the older version, and writing it would
 // clobber the newer answer that is already stored.
 func (d *Dispatcher) recordPush(ctx context.Context, listingID string, event dbgen.ClaimSyncEventsRow, req PushRequest, result PushResult) error {
-	_, err := d.queries.RecordListingPush(ctx, dbgen.RecordListingPushParams{
+	return recordListingPush(ctx, d.queries, listingID, event.Version, req, result)
+}
+
+func recordListingPush(ctx context.Context, queries *dbgen.Queries, listingID string, version int64, req PushRequest, result PushResult) error {
+	_, err := queries.RecordListingPush(ctx, dbgen.RecordListingPushParams{
 		ListingID:      listingID,
-		PushedVersion:  event.Version,
+		PushedVersion:  version,
 		PushedQuantity: req.Quantity,
 		PushedOnHand:   req.OnHand,
 	})
@@ -422,7 +464,7 @@ func (d *Dispatcher) recordPush(ctx context.Context, listingID string, event dbg
 	if err != nil {
 		return err
 	}
-	_, err = d.queries.RecordListingReport(ctx, dbgen.RecordListingReportParams{
+	_, err = queries.RecordListingReport(ctx, dbgen.RecordListingReportParams{
 		ListingID:        listingID,
 		ReportedQuantity: result.Reported,
 	})

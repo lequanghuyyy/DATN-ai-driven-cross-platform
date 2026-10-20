@@ -57,7 +57,13 @@ services:
     environment:
       <<: *database-env
       HTTP_ADDR: 0.0.0.0:8080
+      # The local stack is the development/test simulator surface. The API config still
+      # rejects this flag in production, and the route remains ADMIN-only and simulator-only.
       CORS_ORIGINS: "http://localhost:${WEB_PORT:-5173},http://127.0.0.1:${WEB_PORT:-5173},capacitor://localhost,https://localhost"
+      ORDER_LOAD_ENABLED: ${ORDER_LOAD_ENABLED:-true}
+      INVENTORY_SYNC_MODE: ${INVENTORY_SYNC_MODE:-eda}
+      POLL_INTERVAL: ${POLL_INTERVAL:-5s}
+      INVENTORY_ALLOCATION_WEIGHTS: ${INVENTORY_ALLOCATION_WEIGHTS:-}
     depends_on:
       db: {condition: service_healthy}
       migrate: {condition: service_completed_successfully}

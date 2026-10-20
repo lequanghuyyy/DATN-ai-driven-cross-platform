@@ -34,6 +34,11 @@ type Config struct {
 	// has no credential for.
 	SyncInterval time.Duration
 	SyncBatch    int32
+	// InventorySyncMode makes the benchmark mechanisms mutually exclusive. Running event
+	// delivery and polling against the same listing would measure their race, not either mode.
+	InventorySyncMode string
+	PollInterval      time.Duration
+	AllocationWeights map[string]int64
 	// ReplayRetention and PruneInterval control the replay ledger's retention. They default to
 	// ON, unlike every write route: pruning completed idempotency rows deletes no sales
 	// history and no live state, and a table that grows without bound eventually stops taking
@@ -109,6 +114,23 @@ func From(get func(string) string) (Config, error) {
 		return c, fmt.Errorf("SYNC_BATCH must be 1..10000")
 	}
 	c.SyncBatch = int32(syncBatch)
+	c.InventorySyncMode = value("INVENTORY_SYNC_MODE", "eda")
+	switch c.InventorySyncMode {
+	case "eda", "polling", "disabled":
+	default:
+		return c, fmt.Errorf("INVENTORY_SYNC_MODE must be eda, polling or disabled")
+	}
+	c.PollInterval, err = time.ParseDuration(value("POLL_INTERVAL", "5s"))
+	if err != nil || c.PollInterval < 0 || c.PollInterval > 10*time.Minute {
+		return c, fmt.Errorf("POLL_INTERVAL must be >=0 and <=10m")
+	}
+	if c.InventorySyncMode == "polling" && c.PollInterval == 0 {
+		return c, fmt.Errorf("POLL_INTERVAL must be >0 when INVENTORY_SYNC_MODE=polling")
+	}
+	c.AllocationWeights, err = parseAllocationWeights(value("INVENTORY_ALLOCATION_WEIGHTS", ""))
+	if err != nil {
+		return c, err
+	}
 
 	// Retention for the replay ledger, on for the same reason the sweeper is. The floor is
 	// the important number here: a REPLAY_RETENTION of a few hours is a configuration that
@@ -195,6 +217,37 @@ func parseBool(value string) (bool, error) {
 	default:
 		return false, fmt.Errorf("invalid boolean")
 	}
+}
+
+func parseAllocationWeights(raw string) (map[string]int64, error) {
+	weights := make(map[string]int64)
+	var total int64
+	for _, entry := range strings.Split(raw, ",") {
+		entry = strings.TrimSpace(entry)
+		if entry == "" {
+			continue
+		}
+		channel, value, ok := strings.Cut(entry, "=")
+		channel = strings.TrimSpace(channel)
+		weight, err := strconv.ParseInt(strings.TrimSpace(value), 10, 64)
+		if !ok || err != nil || channel == "" || weight <= 0 || weight > 1_000_000-total {
+			return nil, fmt.Errorf("INVENTORY_ALLOCATION_WEIGHTS must be channel=positive_weight pairs totaling at most 1000000")
+		}
+		if _, duplicate := weights[channel]; duplicate {
+			return nil, fmt.Errorf("INVENTORY_ALLOCATION_WEIGHTS contains duplicate channel %q", channel)
+		}
+		for i, r := range channel {
+			if !((r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') || (i > 0 && (r == '_' || r == '-'))) {
+				return nil, fmt.Errorf("INVENTORY_ALLOCATION_WEIGHTS contains invalid channel %q", channel)
+			}
+		}
+		if len(channel) > 32 {
+			return nil, fmt.Errorf("INVENTORY_ALLOCATION_WEIGHTS contains invalid channel %q", channel)
+		}
+		weights[channel] = weight
+		total += weight
+	}
+	return weights, nil
 }
 
 // parseOrigins accepts exact origins only. A wildcard, a path or a credential in an origin
