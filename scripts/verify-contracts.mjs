@@ -57,6 +57,7 @@ for (const doc of [live, proposed, sellerProposed]) {
           'POST /api/v1/channels/simulator/fault', 'POST /api/v1/channels/simulator/report',
           'POST /api/v1/channels/simulator/orders',
           'POST /api/v1/channels/simulator/orders/{eventId}/reprocess',
+          'POST /api/v1/dev/order-load-runs', 'POST /api/v1/dev/order-load-runs/{runId}/stop',
         ]);
         const key = `${method.toUpperCase()} ${path}`;
         assert.ok(method === 'get' || deployedWrites.has(key) || developmentOnlyWrites.has(key), 'undeployed operation leaked into runtime contract');
@@ -158,7 +159,7 @@ for (const [path, operations] of Object.entries(live.paths)) {
 // the only way to take a product off the shelf without editing the database by hand — and 9
 // became 19 when the shop topology, the reconciliation ledger, the reporting summary and the
 // AI observation endpoints were promoted out of the proposal.
-assert.equal(promoted.length, 19, `expected 19 promoted operations, found ${promoted.length}: ${promoted.join(', ')}`);
+assert.equal(promoted.length, 25, `expected 25 promoted operations, found ${promoted.length}: ${promoted.join(', ')}`);
 // Money is integer minor units everywhere it crosses the contract, and the `_minor` suffix
 // is what makes that checkable rather than a matter of taste: a price typed as `number` or
 // `string` would let a generated client round a total in a float, which is the failure mode

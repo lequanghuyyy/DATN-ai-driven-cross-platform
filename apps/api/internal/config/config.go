@@ -45,9 +45,10 @@ type Config struct {
 	// the way a browser origin can: capacitor://localhost and https://localhost are sent by
 	// the native shell, so a cookie scoped to them is a much weaker statement than one scoped
 	// to the browser's origin.
-	WebOrigins     []string
-	WebViewOrigins []string
-	AuthSessionTTL time.Duration
+	WebOrigins       []string
+	WebViewOrigins   []string
+	AuthSessionTTL   time.Duration
+	OrderLoadEnabled bool
 }
 
 func Load() (Config, error) { return From(os.Getenv) }
@@ -139,6 +140,14 @@ func From(get func(string) string) (Config, error) {
 	if c.Env == "production" && c.DBSSLMode != "verify-full" {
 		return c, fmt.Errorf("production requires DB_SSLMODE=verify-full")
 	}
+	loadEnabled, err := parseBool(value("ORDER_LOAD_ENABLED", "false"))
+	if err != nil {
+		return c, fmt.Errorf("ORDER_LOAD_ENABLED must be true or false")
+	}
+	if c.Env == "production" && loadEnabled {
+		return c, fmt.Errorf("ORDER_LOAD_ENABLED is forbidden in production")
+	}
+	c.OrderLoadEnabled = loadEnabled
 	webDefault := "http://localhost:5173,http://127.0.0.1:5173"
 	webViewDefault := "capacitor://localhost,https://localhost"
 	if c.Env == "production" && (value("WEB_ORIGINS", "") == "" || value("WEBVIEW_ORIGINS", "") == "") {
@@ -175,6 +184,17 @@ func From(get func(string) string) (Config, error) {
 		return c, fmt.Errorf("AUTH_SESSION_TTL must be between 5m and 720h")
 	}
 	return c, nil
+}
+
+func parseBool(value string) (bool, error) {
+	switch strings.ToLower(strings.TrimSpace(value)) {
+	case "1", "true", "yes":
+		return true, nil
+	case "0", "false", "no":
+		return false, nil
+	default:
+		return false, fmt.Errorf("invalid boolean")
+	}
 }
 
 // parseOrigins accepts exact origins only. A wildcard, a path or a credential in an origin

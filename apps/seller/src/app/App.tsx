@@ -41,6 +41,11 @@ const POSPage = lazy(async () => {
   return { default: module.POSPage };
 });
 
+const LivestreamSimulatorPage = lazy(async () => {
+  const module = await import('../features/order-load/LivestreamSimulatorPage');
+  return { default: module.LivestreamSimulatorPage };
+});
+
 function currentRoute(): Route {
   return parseRoute(window.location.pathname);
 }
@@ -99,6 +104,7 @@ export function App() {
   else if (route.name === 'ai') page = <AIPage mode={mode} />;
   else if (route.name === 'ai-detail' && route.id) page = <RecommendationDetailPage id={route.id} mode={mode} />;
   else if (route.name === 'settings') page = <SettingsPage mode={mode} />;
+  else if (route.name === 'simulator') page = auth.user.role === 'ADMIN' ? <LivestreamSimulatorPage /> : <NotFoundPage />;
   else page = <NotFoundPage />;
   return <RootLayout route={route} user={auth.user} onLogout={() => void auth.logout()}><Suspense fallback={<section className="mx-auto w-full max-w-[1240px] py-8"><LoadingState label="Đang mở configuration ledger…" /></section>}>{page}</Suspense></RootLayout>;
 }

@@ -646,6 +646,126 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/dev/order-load-catalog": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List usable listings for the internal order-load simulator */
+        get: operations["getOrderLoadCatalog"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/dev/order-load-runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List internal order-load runs */
+        get: operations["listOrderLoadRuns"];
+        put?: never;
+        /** Start an internal deterministic order-load run */
+        post: operations["startOrderLoadRun"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/dev/order-load-runs/{runId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read one order-load run */
+        get: operations["getOrderLoadRun"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/dev/order-load-runs/{runId}/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read captured order-load events */
+        get: operations["listOrderLoadRunEvents"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/dev/order-load-runs/{runId}/input": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Download deterministic raw input JSONL */
+        get: operations["downloadOrderLoadInput"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/dev/order-load-runs/{runId}/results": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Download captured order-load results JSONL */
+        get: operations["downloadOrderLoadResults"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/dev/order-load-runs/{runId}/stop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Stop an order-load run */
+        post: operations["stopOrderLoadRun"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/reports/summary": {
         parameters: {
             query?: never;
@@ -1423,6 +1543,106 @@ export interface components {
              * @description Echoed when the metric was filtered, so one channel's numbers cannot be read as the whole shop's.
              */
             channel_id?: string;
+        };
+        OrderLoadCatalogItem: {
+            external_listing_id: string;
+            external_variant_id?: string;
+            sku: string;
+            /** Format: int64 */
+            on_hand: number;
+            /** Format: int64 */
+            available_to_sell: number;
+        };
+        OrderLoadCatalog: {
+            /** Format: uuid */
+            shop_id: string;
+            /** Format: uuid */
+            channel_id: string;
+            items: components["schemas"]["OrderLoadCatalogItem"][];
+        };
+        OrderLoadConfig: {
+            /** @enum {string} */
+            mode: "normal" | "burst";
+            /** Format: int64 */
+            seed: number;
+            /** Format: double */
+            rate: number;
+            /** Format: double */
+            burst_rate?: number;
+            /** Format: int64 */
+            burst_after_ms?: number;
+            /** Format: int64 */
+            burst_duration_ms?: number;
+            /** Format: int64 */
+            duration_ms: number;
+            max_events: number;
+            concurrency: number;
+            /** Format: date-time */
+            start_at: string;
+            /** Format: uuid */
+            shop_id: string;
+            /** Format: uuid */
+            channel_id: string;
+            catalog: {
+                external_listing_id: string;
+                external_variant_id?: string;
+            }[];
+        };
+        OrderLoadRun: {
+            /** Format: uuid */
+            id: string;
+            config: components["schemas"]["OrderLoadConfig"];
+            config_hash: string;
+            input_hash: string;
+            generator_version: string;
+            /** @enum {string} */
+            status: "pending" | "running" | "stopping" | "completed" | "failed" | "cancelled";
+            planned_events: number;
+            sent_events: number;
+            processed_events: number;
+            quarantined_events: number;
+            failed_events: number;
+            cancelled_events: number;
+            error_message?: string;
+            simulator_only: boolean;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            started_at?: string;
+            /** Format: date-time */
+            completed_at?: string;
+        };
+        OrderLoadRunList: {
+            items: components["schemas"]["OrderLoadRun"][];
+        };
+        /** @description Start configuration. The backend revalidates every catalog item against a simulated channel before writing any run data. */
+        OrderLoadStartRequest: components["schemas"]["OrderLoadConfig"];
+        OrderLoadEvent: {
+            sequence: number;
+            event_id: string;
+            external_order_id: string;
+            /** Format: int64 */
+            scheduled_offset_ms: number;
+            payload: components["schemas"]["CanonicalInboundOrderEvent"];
+            /** @enum {string} */
+            processing_status: "pending" | "processed" | "quarantined" | "failed" | "cancelled";
+            /** Format: date-time */
+            sent_at?: string;
+            /** Format: date-time */
+            received_at?: string;
+            http_status?: number;
+            /** Format: int64 */
+            latency_ms?: number;
+            /** Format: uuid */
+            event_record_id?: string;
+            /** Format: uuid */
+            order_id?: string;
+            error_code?: string;
+        };
+        OrderLoadEventList: {
+            items: components["schemas"]["OrderLoadEvent"][];
+            limit?: number;
+            offset?: number;
         };
         /** @description Canonical simulator payload. External listing identifiers are resolved through channel_listings and are never treated as canonical SKUs. */
         CanonicalInboundOrderEvent: {
@@ -3836,6 +4056,321 @@ export interface operations {
             };
             /** @description Inbound storage unavailable */
             503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    getOrderLoadCatalog: {
+        parameters: {
+            query: {
+                shop_id?: string;
+                channel_id: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Simulator-safe catalog */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderLoadCatalog"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description Source is not a simulated channel */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Simulator unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    listOrderLoadRuns: {
+        parameters: {
+            query?: {
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Run history */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderLoadRunList"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description Simulator endpoint is disabled */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    startOrderLoadRun: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OrderLoadStartRequest"];
+            };
+        };
+        responses: {
+            /** @description Run accepted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderLoadRun"];
+                };
+            };
+            /** @description Invalid run configuration */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description Source is not a simulated channel */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Concurrent run limit or conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Simulator unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    getOrderLoadRun: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                runId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Run state and metrics */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderLoadRun"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description Run not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    listOrderLoadRunEvents: {
+        parameters: {
+            query?: {
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path: {
+                runId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Captured events */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderLoadEventList"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description Run not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    downloadOrderLoadInput: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                runId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Raw input JSONL */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/x-ndjson": string;
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description Run not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    downloadOrderLoadResults: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                runId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Captured results JSONL */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/x-ndjson": string;
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description Run not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    stopOrderLoadRun: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                runId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Stop requested */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderLoadRun"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description Run not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Run is not stoppable */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

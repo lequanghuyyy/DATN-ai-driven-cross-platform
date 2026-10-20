@@ -18,6 +18,7 @@ import (
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/auth"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/channels"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/inventory"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/orderload"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/orders"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/products"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/receiving"
@@ -115,6 +116,12 @@ func run(logger *slog.Logger) error {
 		// archiving a product removes it from LookupReservableVariant and there is no
 		// authentication here to say who may do that.
 		deps.ProductWrites = products.NewService(pool)
+		if cfg.OrderLoadEnabled {
+			deps.OrderLoad = orderload.NewService(pool, deps.Inbound.(*orders.InboundService), cfg.Env, true)
+			if err := deps.OrderLoad.Recover(signals); err != nil {
+				return err
+			}
+		}
 	}
 	// The sync dispatcher is NOT behind the APP_ENV gate either. It only talks to adapters
 	// inside this database, so it cannot reach a platform this deployment has no credential

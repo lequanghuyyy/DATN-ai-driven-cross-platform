@@ -1,11 +1,13 @@
 import type { Route } from '../app/routes';
+import type { AuthUser } from '../features/auth/auth.api';
 
-export type NavigationRouteName = 'dashboard' | 'products' | 'inventory' | 'receipts' | 'orders' | 'pos' | 'channels' | 'sync' | 'reports' | 'ai' | 'settings';
+export type NavigationRouteName = 'dashboard' | 'products' | 'inventory' | 'receipts' | 'orders' | 'pos' | 'channels' | 'sync' | 'reports' | 'ai' | 'settings' | 'simulator';
 
 export interface NavigationItem {
   name: NavigationRouteName;
   label: string;
   icon: string;
+  adminOnly?: boolean;
 }
 
 export const navigationItems: readonly NavigationItem[] = [
@@ -20,7 +22,12 @@ export const navigationItems: readonly NavigationItem[] = [
   { name: 'reports', label: 'Báo cáo', icon: 'monitoring' },
   { name: 'ai', label: 'AI', icon: 'neurology' },
   { name: 'settings', label: 'Cài đặt', icon: 'settings' },
+  { name: 'simulator', label: 'Mô phỏng Livestream', icon: 'bolt', adminOnly: true },
 ];
+
+export function visibleNavigationItems(user?: AuthUser): readonly NavigationItem[] {
+  return navigationItems.filter((item) => !item.adminOnly || user?.role === 'ADMIN');
+}
 
 const parentRoutes: Partial<Record<Route['name'], NavigationRouteName>> = {
   'product-detail': 'products',

@@ -140,6 +140,48 @@ type OrderItem struct {
 	CreatedAt      pgtype.Timestamptz `json:"created_at"`
 }
 
+type OrderLoadEvent struct {
+	RunID             pgtype.UUID        `json:"run_id"`
+	Sequence          int32              `json:"sequence"`
+	EventID           string             `json:"event_id"`
+	ExternalOrderID   string             `json:"external_order_id"`
+	ScheduledOffsetMs int64              `json:"scheduled_offset_ms"`
+	EventTimestamp    pgtype.Timestamptz `json:"event_timestamp"`
+	Payload           []byte             `json:"payload"`
+	ProcessingStatus  string             `json:"processing_status"`
+	SentAt            pgtype.Timestamptz `json:"sent_at"`
+	ReceivedAt        pgtype.Timestamptz `json:"received_at"`
+	HttpStatus        pgtype.Int2        `json:"http_status"`
+	LatencyMs         pgtype.Int8        `json:"latency_ms"`
+	EventRecordID     pgtype.UUID        `json:"event_record_id"`
+	OrderID           pgtype.UUID        `json:"order_id"`
+	ErrorCode         pgtype.Text        `json:"error_code"`
+}
+
+type OrderLoadRun struct {
+	ID                pgtype.UUID        `json:"id"`
+	ShopID            pgtype.UUID        `json:"shop_id"`
+	ChannelID         pgtype.UUID        `json:"channel_id"`
+	Mode              string             `json:"mode"`
+	Seed              int64              `json:"seed"`
+	GeneratorVersion  string             `json:"generator_version"`
+	Config            []byte             `json:"config"`
+	ConfigHash        string             `json:"config_hash"`
+	InputHash         string             `json:"input_hash"`
+	Status            string             `json:"status"`
+	PlannedEvents     int32              `json:"planned_events"`
+	SentEvents        int32              `json:"sent_events"`
+	ProcessedEvents   int32              `json:"processed_events"`
+	QuarantinedEvents int32              `json:"quarantined_events"`
+	FailedEvents      int32              `json:"failed_events"`
+	CancelledEvents   int32              `json:"cancelled_events"`
+	ErrorMessage      pgtype.Text        `json:"error_message"`
+	SimulatorOnly     bool               `json:"simulator_only"`
+	CreatedAt         pgtype.Timestamptz `json:"created_at"`
+	StartedAt         pgtype.Timestamptz `json:"started_at"`
+	CompletedAt       pgtype.Timestamptz `json:"completed_at"`
+}
+
 type OrderStatusHistory struct {
 	ID         int64              `json:"id"`
 	OrderID    pgtype.UUID        `json:"order_id"`

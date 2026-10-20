@@ -1198,6 +1198,58 @@
       }
     },
     "/api/v1/products/import": {}
+    ,"/api/v1/dev/order-load-catalog": {
+      "get": {
+        "operationId": "getOrderLoadCatalog",
+        "x-status": "deployed-by-runtime",
+        "summary": "Seller App reads the simulator-safe catalog.",
+        "responses": {"200": {"description": "Runtime spec is authoritative for the response shape."}}
+      }
+    },
+    "/api/v1/dev/order-load-runs": {
+      "get": {
+        "operationId": "listOrderLoadRuns",
+        "x-status": "deployed-by-runtime",
+        "summary": "Seller App reads load-run history.",
+        "responses": {"200": {"description": "Runtime spec is authoritative for the response shape."}}
+      }
+    },
+    "/api/v1/dev/order-load-runs/{runId}": {
+      "get": {
+        "operationId": "getOrderLoadRun",
+        "x-status": "deployed-by-runtime",
+        "summary": "Seller App reads one load-run state.",
+        "parameters": [{"name": "runId", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}],
+        "responses": {"200": {"description": "Runtime spec is authoritative for the response shape."}}
+      }
+    },
+    "/api/v1/dev/order-load-runs/{runId}/events": {
+      "get": {
+        "operationId": "listOrderLoadRunEvents",
+        "x-status": "deployed-by-runtime",
+        "summary": "Seller App reads captured load-run events.",
+        "parameters": [{"name": "runId", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}],
+        "responses": {"200": {"description": "Runtime spec is authoritative for the response shape."}}
+      }
+    },
+    "/api/v1/dev/order-load-runs/{runId}/input": {
+      "get": {
+        "operationId": "downloadOrderLoadInput",
+        "x-status": "deployed-by-runtime",
+        "summary": "Seller App downloads deterministic load input.",
+        "parameters": [{"name": "runId", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}],
+        "responses": {"200": {"description": "Runtime spec is authoritative for the JSONL response shape."}}
+      }
+    }
+    ,"/api/v1/dev/order-load-runs/{runId}/results": {
+      "get": {
+        "operationId": "downloadOrderLoadResults",
+        "x-status": "deployed-by-runtime",
+        "summary": "Seller App downloads captured load results.",
+        "parameters": [{"name": "runId", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}],
+        "responses": {"200": {"description": "Runtime spec is authoritative for the JSONL response shape."}}
+      }
+    }
   },
   "components": {
     "parameters": {
