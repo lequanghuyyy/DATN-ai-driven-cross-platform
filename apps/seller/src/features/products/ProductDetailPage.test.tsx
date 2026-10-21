@@ -75,11 +75,12 @@ describe('ProductDetailPage', () => {
 // Live API mode.
 // ---------------------------------------------------------------------------
 
-const { getProductFromApi, transitionProductMock, updateVariantMock, importProductsMock } = vi.hoisted(() => ({
+const { getProductFromApi, transitionProductMock, updateVariantMock, importProductsMock, createProductVariantMock } = vi.hoisted(() => ({
   getProductFromApi: vi.fn(),
   transitionProductMock: vi.fn(),
   updateVariantMock: vi.fn(),
   importProductsMock: vi.fn(),
+  createProductVariantMock: vi.fn(),
 }));
 vi.mock('../shared/useSystemSnapshot', () => ({
   useSystemSnapshot: () => ({ snapshot: { system: { catalog_write_available: true } }, loading: false, error: '', checked: '', refresh: vi.fn() }),
@@ -90,6 +91,7 @@ vi.mock('../../api/products', async (importOriginal) => ({
   transitionProduct: transitionProductMock,
   updateVariant: updateVariantMock,
   importProducts: importProductsMock,
+  createProductVariant: createProductVariantMock,
 }));
 
 function apiDetail(overrides: Record<string, unknown> = {}) {
@@ -117,6 +119,26 @@ function apiDetail(overrides: Record<string, unknown> = {}) {
 const apiResolves = (detail: unknown) => getProductFromApi.mockImplementation(() => Promise.resolve(detail));
 
 describe('ProductDetailPage · live API', () => {
+  it('adds a SKU to the existing product without asking for product fields', async () => {
+    apiResolves(apiDetail());
+    createProductVariantMock.mockResolvedValue({ sku: 'SHOE-001-RED-43' });
+    render(<ProductDetailPage id="10000000-0000-4000-8000-000000000001" mode="default" canManageCatalog />);
+    await waitFor(() => expect(screen.getByRole('table')).toBeInTheDocument());
+    const panel = within(screen.getByLabelText('Thêm biến thể cho sản phẩm'));
+    fireEvent.click(panel.getByRole('button', { name: 'Thêm biến thể' }));
+    fireEvent.change(panel.getByLabelText('SKU'), { target: { value: 'SHOE-001-RED-43' } });
+    fireEvent.change(panel.getByLabelText('Màu'), { target: { value: 'RED' } });
+    fireEvent.change(panel.getByLabelText('Kích cỡ'), { target: { value: '43' } });
+    fireEvent.click(panel.getByRole('button', { name: 'Lưu biến thể' }));
+    await waitFor(() => expect(createProductVariantMock).toHaveBeenCalledWith(
+      '10000000-0000-4000-8000-000000000001',
+      { sku: 'SHOE-001-RED-43', color: 'RED', size: '43' },
+      expect.stringMatching(/^variant-create-/),
+    ));
+    expect(await panel.findByText('Đã thêm SHOE-001-RED-43; tồn kho hiện bằng 0.')).toBeInTheDocument();
+    expect(screen.queryByLabelText('Master SKU')).toBeNull();
+  });
+
   it('renders the product totals the server summed', async () => {
     apiResolves(apiDetail());
     render(<ProductDetailPage id="10000000-0000-4000-8000-000000000001" mode="default" canManageCatalog />);

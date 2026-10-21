@@ -810,6 +810,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/products/{productId}/variants": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add a variant to an existing product
+         * @description Adds one SKU to a non-archived product. The variant, zero inventory balance, audit record and idempotency response commit atomically; this operation never moves stock.
+         */
+        post: operations["createProductVariant"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/products/{productId}/variants/{variantId}": {
         parameters: {
             query?: never;
@@ -1135,7 +1155,10 @@ export interface components {
             sku: string;
             color: string;
             size: string;
-            /** Format: int64 */
+            /**
+             * Format: int64
+             * @description Integer minor units of the shop currency (VND, whose minor unit is the dong). Optional: a variant created without a price cannot be sold through POST /api/v1/orders until a price is set.
+             */
             price_minor?: number;
             barcode?: string;
         };
@@ -4563,6 +4586,50 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
+        };
+    };
+    createProductVariant: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Required for unsafe cookie-authenticated requests; ignored for native bearer sessions. */
+                "X-CSRF-Token"?: components["parameters"]["CSRFToken"];
+                "Idempotency-Key": string;
+            };
+            path: {
+                productId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateProductVariantRequest"];
+            };
+        };
+        responses: {
+            /** @description Created variant with zero stock; an idempotent replay returns the same representation. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductVariant"];
+                };
+            };
+            400: components["responses"]["WriteValidation"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description Product was not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            409: components["responses"]["WriteConflict"];
+            503: components["responses"]["WriteUnavailable"];
         };
     };
     updateProductVariant: {

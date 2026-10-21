@@ -676,6 +676,24 @@ func (q *Queries) ListProducts(ctx context.Context, arg ListProductsParams) ([]L
 	return items, nil
 }
 
+const lockProductForVariantCreate = `-- name: LockProductForVariantCreate :one
+SELECT id::text AS id, status FROM products
+WHERE id = $1::text::uuid
+FOR UPDATE
+`
+
+type LockProductForVariantCreateRow struct {
+	ID     string `json:"id"`
+	Status string `json:"status"`
+}
+
+func (q *Queries) LockProductForVariantCreate(ctx context.Context, productID string) (LockProductForVariantCreateRow, error) {
+	row := q.db.QueryRow(ctx, lockProductForVariantCreate, productID)
+	var i LockProductForVariantCreateRow
+	err := row.Scan(&i.ID, &i.Status)
+	return i, err
+}
+
 const newImportBatchID = `-- name: NewImportBatchID :one
 SELECT gen_random_uuid()::text AS batch_id
 `
@@ -779,6 +797,22 @@ func (q *Queries) RecordProductStatusChange(ctx context.Context, arg RecordProdu
 	var changed_at pgtype.Timestamptz
 	err := row.Scan(&changed_at)
 	return changed_at, err
+}
+
+const recordProductVariantCreate = `-- name: RecordProductVariantCreate :exec
+INSERT INTO product_variant_create_audit (product_id, variant_id, request_key)
+VALUES ($1::text::uuid, $2::text::uuid, $3::text)
+`
+
+type RecordProductVariantCreateParams struct {
+	ProductID  string `json:"product_id"`
+	VariantID  string `json:"variant_id"`
+	RequestKey string `json:"request_key"`
+}
+
+func (q *Queries) RecordProductVariantCreate(ctx context.Context, arg RecordProductVariantCreateParams) error {
+	_, err := q.db.Exec(ctx, recordProductVariantCreate, arg.ProductID, arg.VariantID, arg.RequestKey)
+	return err
 }
 
 const recordVariantUpdate = `-- name: RecordVariantUpdate :one

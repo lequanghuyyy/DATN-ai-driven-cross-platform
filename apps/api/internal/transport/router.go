@@ -171,6 +171,7 @@ func NewWithConfig(h health.Handler, cfg RouterConfig, logger *slog.Logger, depe
 		if deps.ProductWrites != nil {
 			r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/products", handler.Create)
 			r.With(security.Authenticate, adminOnly, security.CSRF).Patch("/api/v1/products/{productId}", handler.Update)
+			r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/products/{productId}/variants", handler.AddVariant)
 			// Renaming a SKU is the field a human reads aloud at the till, so it sits under the
 			// admin guard with the same CSRF requirement as the status change.
 			r.With(security.Authenticate, adminOnly, security.CSRF).Patch("/api/v1/products/{productId}/variants/{variantId}", handler.UpdateVariant)

@@ -33,6 +33,24 @@ type CreateVariantRequest struct {
 	Barcode    *string `json:"barcode,omitempty"`
 }
 
+func (v CreateVariantRequest) normalized() (CreateVariantRequest, error) {
+	v.SKU = strings.TrimSpace(v.SKU)
+	v.Color = strings.TrimSpace(v.Color)
+	v.Size = strings.TrimSpace(v.Size)
+	if !variantSKUPattern.MatchString(v.SKU) || !variantColorPattern.MatchString(v.Color) ||
+		!variantSizePattern.MatchString(v.Size) || v.PriceMinor != nil && *v.PriceMinor < 0 {
+		return v, ErrValidation
+	}
+	if v.Barcode != nil {
+		barcode := strings.TrimSpace(*v.Barcode)
+		if !barcodePattern.MatchString(barcode) {
+			return v, ErrValidation
+		}
+		v.Barcode = &barcode
+	}
+	return v, nil
+}
+
 func (r CreateProductRequest) normalized() (CreateProductRequest, error) {
 	r.Name = strings.TrimSpace(r.Name)
 	r.MasterSKU = strings.TrimSpace(r.MasterSKU)
@@ -52,15 +70,11 @@ func (r CreateProductRequest) normalized() (CreateProductRequest, error) {
 	seenBarcode := make(map[string]bool, len(r.Variants))
 	for i := range r.Variants {
 		variant := &r.Variants[i]
-		variant.SKU = strings.TrimSpace(variant.SKU)
-		variant.Color = strings.TrimSpace(variant.Color)
-		variant.Size = strings.TrimSpace(variant.Size)
-		if !variantSKUPattern.MatchString(variant.SKU) ||
-			!variantColorPattern.MatchString(variant.Color) ||
-			!variantSizePattern.MatchString(variant.Size) ||
-			variant.PriceMinor != nil && *variant.PriceMinor < 0 {
-			return r, ErrValidation
+		normalized, err := variant.normalized()
+		if err != nil {
+			return r, err
 		}
+		*variant = normalized
 		attributes := variant.Color + "\x00" + variant.Size
 		if seenSKU[variant.SKU] || seenAttributes[attributes] {
 			return r, ErrProductConflict
@@ -68,11 +82,7 @@ func (r CreateProductRequest) normalized() (CreateProductRequest, error) {
 		seenSKU[variant.SKU] = true
 		seenAttributes[attributes] = true
 		if variant.Barcode != nil {
-			barcode := strings.TrimSpace(*variant.Barcode)
-			variant.Barcode = &barcode
-			if !barcodePattern.MatchString(barcode) {
-				return r, ErrValidation
-			}
+			barcode := *variant.Barcode
 			if seenBarcode[barcode] {
 				return r, ErrProductConflict
 			}

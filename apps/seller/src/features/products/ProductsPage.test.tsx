@@ -152,13 +152,38 @@ describe('ProductsPage on live API data', () => {
     fireEvent.change(panel.getByLabelText('Tên sản phẩm'), { target: { value: 'New Product' } });
     fireEvent.change(panel.getByLabelText('Master SKU'), { target: { value: 'NEW-1' } });
     fireEvent.change(panel.getByLabelText('Danh mục'), { target: { value: 'FOOTWEAR' } });
-    fireEvent.change(panel.getByLabelText('Variant SKU'), { target: { value: 'NEW-1-BLK' } });
-    fireEvent.change(panel.getByLabelText('Màu'), { target: { value: 'BLACK' } });
-    fireEvent.change(panel.getByLabelText('Kích cỡ'), { target: { value: '41' } });
+    fireEvent.change(panel.getByLabelText('SKU'), { target: { value: 'NEW-1-BLK' } });
+    fireEvent.change(panel.getAllByLabelText('Màu')[0]!, { target: { value: 'BLACK' } });
+    fireEvent.change(panel.getAllByLabelText('Kích cỡ')[0]!, { target: { value: '41' } });
+    fireEvent.click(panel.getByRole('button', { name: '+ Thêm SKU' }));
+    fireEvent.change(panel.getAllByLabelText('SKU')[1]!, { target: { value: 'NEW-1-WHT' } });
+    fireEvent.change(panel.getAllByLabelText('Màu')[1]!, { target: { value: 'WHITE' } });
+    fireEvent.change(panel.getAllByLabelText('Kích cỡ')[1]!, { target: { value: '42' } });
     fireEvent.click(panel.getByRole('button', { name: 'Tạo sản phẩm' }));
-    await waitFor(() => expect(createProductMock).toHaveBeenCalledWith(expect.objectContaining({ name: 'New Product', master_sku: 'NEW-1', variants: [expect.objectContaining({ sku: 'NEW-1-BLK' })] }), expect.stringMatching(/^product-create-/)));
+    await waitFor(() => expect(createProductMock).toHaveBeenCalledWith(expect.objectContaining({ name: 'New Product', master_sku: 'NEW-1', variants: [expect.objectContaining({ sku: 'NEW-1-BLK' }), expect.objectContaining({ sku: 'NEW-1-WHT' })] }), expect.stringMatching(/^product-create-/)));
     await waitFor(() => expect(listProducts).toHaveBeenCalledTimes(2));
     expect(screen.queryByLabelText('Tạo sản phẩm')).toBeNull();
+  });
+
+  it('rejects duplicate SKU and duplicate color-size pairs before writing', async () => {
+    listProducts.mockResolvedValue({ items: apiRows, nextCursor: null });
+    render(<ProductsPage mode="default" canManageCatalog />);
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Danh sách sản phẩm' })).toBeInTheDocument());
+    fireEvent.click(screen.getByRole('button', { name: 'Thêm sản phẩm' }));
+    const panel = within(screen.getByLabelText('Tạo sản phẩm'));
+    fireEvent.change(panel.getByLabelText('Tên sản phẩm'), { target: { value: 'New Product' } });
+    fireEvent.change(panel.getByLabelText('Master SKU'), { target: { value: 'NEW-2' } });
+    fireEvent.change(panel.getByLabelText('Danh mục'), { target: { value: 'FOOTWEAR' } });
+    fireEvent.change(panel.getAllByLabelText('SKU')[0]!, { target: { value: 'NEW-2-BLK' } });
+    fireEvent.change(panel.getAllByLabelText('Màu')[0]!, { target: { value: 'BLACK' } });
+    fireEvent.change(panel.getAllByLabelText('Kích cỡ')[0]!, { target: { value: '41' } });
+    fireEvent.click(panel.getByRole('button', { name: '+ Thêm SKU' }));
+    fireEvent.change(panel.getAllByLabelText('SKU')[1]!, { target: { value: 'NEW-2-BLK' } });
+    fireEvent.change(panel.getAllByLabelText('Màu')[1]!, { target: { value: 'BLACK' } });
+    fireEvent.change(panel.getAllByLabelText('Kích cỡ')[1]!, { target: { value: '41' } });
+    fireEvent.click(panel.getByRole('button', { name: 'Tạo sản phẩm' }));
+    expect(panel.getByRole('alert')).toHaveTextContent('SKU bị trùng');
+    expect(createProductMock).not.toHaveBeenCalled();
   });
 
   it('fails closed for catalog writes without the ADMIN role', async () => {

@@ -15,6 +15,7 @@ import { ProductApiDetailView } from './components/ProductApiDetailView';
 import { ProductDetailHeader } from './components/ProductDetailHeader';
 import { ProductDetailTabs, type ProductDetailTab } from './components/ProductDetailTabs';
 import { ProductImportPanel } from './components/ProductImportPanel';
+import { AddProductVariantPanel } from './components/AddProductVariantPanel';
 import { ProductLifecycle } from './components/ProductLifecycle';
 import { VariantEditor } from './components/VariantEditor';
 import { ProductSummaryGrid } from './components/ProductSummaryGrid';
@@ -64,6 +65,7 @@ export function ProductDetailPage({ id, mode, canManageCatalog = false }: { id: 
       {/* Only in API mode. The lifecycle route writes products.is_active, and offering it
           beside a fixture row would let someone archive a product the screen never showed. */}
       <ProductLifecycle productId={id} status={apiProduct.status} availableToSell={apiProduct.availableToSell} canWrite={canWrite} disabledReason={disabledReason} onTransitioned={page.refresh} />
+      <AddProductVariantPanel productId={id} canWrite={canWrite} disabledReason={disabledReason} onAdded={page.refresh} />
       <ProductImportPanel canWrite={canWrite} disabledReason={disabledReason} onCommitted={page.refresh} />
       {/* One editor per variant, and only in API mode. Editing a variant beside a fixture row
           would write a record the screen never showed. */}

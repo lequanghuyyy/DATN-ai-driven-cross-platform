@@ -248,6 +248,15 @@ VALUES (sqlc.arg(variant_id)::text::uuid, sqlc.arg(from_sku)::text, sqlc.arg(to_
         sqlc.arg(reason)::text)
 RETURNING id::text AS id, changed_at;
 
+-- name: LockProductForVariantCreate :one
+SELECT id::text AS id, status FROM products
+WHERE id = sqlc.arg(product_id)::text::uuid
+FOR UPDATE;
+
+-- name: RecordProductVariantCreate :exec
+INSERT INTO product_variant_create_audit (product_id, variant_id, request_key)
+VALUES (sqlc.arg(product_id)::text::uuid, sqlc.arg(variant_id)::text::uuid, sqlc.arg(request_key)::text);
+
 -- name: GetVariantForUpdate :one
 -- Read inside the write transaction, immediately before the UPDATE, so the audit row records
 -- what the row actually held rather than what the caller believed it held. A client that sent

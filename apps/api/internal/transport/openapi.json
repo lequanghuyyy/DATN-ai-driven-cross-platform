@@ -3002,6 +3002,47 @@
         }
       }
     },
+    "/api/v1/products/{productId}/variants": {
+      "post": {
+        "operationId": "createProductVariant",
+        "summary": "Add a variant to an existing product",
+        "description": "Adds one SKU to a non-archived product. The variant, zero inventory balance, audit record and idempotency response commit atomically; this operation never moves stock.",
+        "parameters": [
+          { "$ref": "#/components/parameters/CSRFToken" },
+          {
+            "name": "productId",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid" }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[A-Za-z0-9._:-]{1,128}$" }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CreateProductVariantRequest" } } }
+        },
+        "responses": {
+          "201": {
+            "description": "Created variant with zero stock; an idempotent replay returns the same representation.",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ProductVariant" } } }
+          },
+          "400": { "$ref": "#/components/responses/WriteValidation" },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": {
+            "description": "Product was not found",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } }
+          },
+          "409": { "$ref": "#/components/responses/WriteConflict" },
+          "503": { "$ref": "#/components/responses/WriteUnavailable" }
+        }
+      }
+    },
     "/api/v1/products/{productId}/variants/{variantId}": {
       "patch": {
         "summary": "Change one variant's own attributes",
