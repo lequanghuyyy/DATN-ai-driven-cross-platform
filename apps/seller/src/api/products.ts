@@ -8,6 +8,7 @@ export type ProductDetail = components['schemas']['ProductDetail'];
 export type ProductStatus = NonNullable<ProductSummary['status']>;
 export type ProductVariant = NonNullable<ProductDetail['variants']>[number];
 export type CreateProductInput = components['schemas']['CreateProductRequest'];
+export type CreateProductVariantInput = components['schemas']['CreateProductVariantRequest'];
 
 export type ProductQuery = NonNullable<operations['listProducts']['parameters']['query']>;
 
@@ -61,6 +62,21 @@ export async function createProduct(input: CreateProductInput, idempotencyKey: s
     throw new Error(`Không kết nối được API (HTTP ${response.status}).`);
   }
   if (!data) throw new Error('Phản hồi tạo sản phẩm không đúng định dạng.');
+  return data;
+}
+
+export async function createProductVariant(productId: string, input: CreateProductVariantInput, idempotencyKey: string, signal?: AbortSignal): Promise<ProductVariant> {
+  const client = createApiClient();
+  const { data, error, response } = await client.POST('/api/v1/products/{productId}/variants', {
+    params: { path: { productId }, header: { 'Idempotency-Key': idempotencyKey } },
+    body: input,
+    signal,
+  });
+  if (!response.ok) {
+    if (error && typeof error === 'object') throw new ApiRequestError(parseApiError(error), response.status);
+    throw new Error('Không kết nối được máy chủ. Hãy thử lại sau.');
+  }
+  if (!data) throw new Error('Phản hồi thêm biến thể không đúng định dạng.');
   return data;
 }
 /**

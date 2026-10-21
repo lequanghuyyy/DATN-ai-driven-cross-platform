@@ -30,6 +30,7 @@ type Reader interface {
 // safety posture is that those are two different deployments.
 type Writer interface {
 	Create(context.Context, string, CreateProductRequest) (Detail, error)
+	AddVariant(context.Context, string, string, CreateVariantRequest) (Variant, error)
 	Transition(context.Context, string, string, TransitionProductRequest) (Detail, error)
 	UpdateVariant(context.Context, string, string, string, UpdateVariantRequest) (Variant, error)
 	Import(context.Context, io.Reader, bool, int, ...string) (ImportResult, error)
@@ -239,6 +240,52 @@ func (h Handler) UpdateVariant(w http.ResponseWriter, r *http.Request) {
 	case err != nil:
 		fail(503, "PRODUCTS_UNAVAILABLE", "Storage unavailable; retry only with the same idempotency key")
 	default:
+		_ = httpjson.Encode(w, variant)
+	}
+}
+
+// AddVariant creates a new SKU under an existing product. It is admin-only at the router and
+// keeps variant, zero balance, audit and idempotency result in one service transaction.
+func (h Handler) AddVariant(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	fail := func(status int, code, message string) { httpjson.WriteError(w, status, code, message) }
+	keys := r.Header.Values("Idempotency-Key")
+	if len(keys) != 1 || !keyPattern.MatchString(keys[0]) {
+		fail(400, "VALIDATION_ERROR", "Supply one Idempotency-Key of 1-128 letters, digits, dot, dash, colon or underscore")
+		return
+	}
+	var input CreateVariantRequest
+	allowed := map[string]bool{"sku": true, "color": true, "size": true, "price_minor": true, "barcode": true}
+	if !httpjson.Object(w, r, &input, allowed, func(status int, code, message string) {
+		httpjson.WriteError(w, status, code, message)
+	}) {
+		return
+	}
+	if h.Writer == nil {
+		fail(503, "PRODUCTS_UNAVAILABLE", "Product writes are not enabled")
+		return
+	}
+	ctx, cancel := h.context(r)
+	defer cancel()
+	variant, err := h.Writer.AddVariant(ctx, chi.URLParam(r, "productId"), keys[0], input)
+	switch {
+	case errors.Is(err, ErrValidation):
+		fail(400, "VALIDATION_ERROR", "SKU, màu, kích cỡ, giá hoặc barcode không đúng định dạng")
+	case errors.Is(err, ErrNotFound):
+		fail(404, "PRODUCT_NOT_FOUND", "Không tìm thấy sản phẩm")
+	case errors.Is(err, ErrStateConflict):
+		fail(409, "STATE_CONFLICT", "Không thể thêm biến thể cho sản phẩm đã lưu trữ")
+	case errors.Is(err, ErrVariantConflict):
+		fail(409, "VARIANT_CONFLICT", "SKU, barcode hoặc cặp màu và kích cỡ đã tồn tại")
+	case errors.Is(err, ErrIdempotencyConflict):
+		fail(409, "IDEMPOTENCY_CONFLICT", "Idempotency-Key này đã được dùng với thông tin biến thể khác")
+	case errors.Is(err, ErrInconsistent):
+		fail(503, "PRODUCTS_INCONSISTENT", "Dữ liệu sản phẩm cần được đối soát")
+	case err != nil:
+		fail(503, "PRODUCTS_UNAVAILABLE", "Không thể lưu sản phẩm; khi thử lại hãy dùng cùng Idempotency-Key")
+	default:
+		w.WriteHeader(http.StatusCreated)
 		_ = httpjson.Encode(w, variant)
 	}
 }

@@ -37,12 +37,12 @@ type OrderResult struct {
 // published to it, and how much it has accepted since that publication. Available is derived,
 // not stored, so the two numbers a reader can see always add up.
 type channelStock struct {
-	channelID        string
-	channelCode      string
-	externalSKU      string
-	published        int64
-	accepted         int64
-	lastPushedAt     *time.Time
+	channelID    string
+	channelCode  string
+	externalSKU  string
+	published    int64
+	accepted     int64
+	lastPushedAt *time.Time
 }
 
 func (s *channelStock) available() int64 { return s.published - s.accepted }

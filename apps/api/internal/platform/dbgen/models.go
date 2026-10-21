@@ -265,6 +265,15 @@ type ProductVariant struct {
 	ColorDescription string             `json:"color_description"`
 }
 
+// Append-only history of variants added to existing products. Written atomically with the new variant and its zero balance.
+type ProductVariantCreateAudit struct {
+	ID         pgtype.UUID        `json:"id"`
+	ProductID  pgtype.UUID        `json:"product_id"`
+	VariantID  pgtype.UUID        `json:"variant_id"`
+	RequestKey string             `json:"request_key"`
+	CreatedAt  pgtype.Timestamptz `json:"created_at"`
+}
+
 type Receipt struct {
 	ID              pgtype.UUID        `json:"id"`
 	ReceiptNumber   string             `json:"receipt_number"`

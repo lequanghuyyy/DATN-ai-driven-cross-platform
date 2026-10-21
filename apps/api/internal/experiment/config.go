@@ -171,23 +171,23 @@ func ParseWeights(raw string) (map[string]int64, error) {
 // describe where evidence was written, not what was measured, and two runs that differ only
 // in those fields are the same experiment.
 type hashConfig struct {
-	Scenario      string           `json:"scenario"`
-	Seed          int64            `json:"seed"`
-	Mode          string           `json:"mode"`
-	Rate          float64          `json:"rate"`
-	BurstRate     float64          `json:"burst_rate,omitempty"`
-	BurstAfterMS  int64            `json:"burst_after_ms,omitempty"`
-	BurstDurMS    int64            `json:"burst_duration_ms,omitempty"`
-	DurationMS    int64            `json:"duration_ms"`
-	MaxEvents     int              `json:"max_events"`
-	PollIntervalMS int64           `json:"poll_interval_ms"`
-	Weights       map[string]int64 `json:"allocation_weights,omitempty"`
-	InitialOnHand int64            `json:"initial_on_hand"`
-	SafetyBuffer  int64            `json:"safety_buffer"`
-	ShopID        string           `json:"shop_id"`
-	ChannelAID    string           `json:"channel_a_id"`
-	ChannelBID    string           `json:"channel_b_id"`
-	LogicalStart  string           `json:"logical_start_at"`
+	Scenario       string           `json:"scenario"`
+	Seed           int64            `json:"seed"`
+	Mode           string           `json:"mode"`
+	Rate           float64          `json:"rate"`
+	BurstRate      float64          `json:"burst_rate,omitempty"`
+	BurstAfterMS   int64            `json:"burst_after_ms,omitempty"`
+	BurstDurMS     int64            `json:"burst_duration_ms,omitempty"`
+	DurationMS     int64            `json:"duration_ms"`
+	MaxEvents      int              `json:"max_events"`
+	PollIntervalMS int64            `json:"poll_interval_ms"`
+	Weights        map[string]int64 `json:"allocation_weights,omitempty"`
+	InitialOnHand  int64            `json:"initial_on_hand"`
+	SafetyBuffer   int64            `json:"safety_buffer"`
+	ShopID         string           `json:"shop_id"`
+	ChannelAID     string           `json:"channel_a_id"`
+	ChannelBID     string           `json:"channel_b_id"`
+	LogicalStart   string           `json:"logical_start_at"`
 }
 
 func (c Config) ConfigHash() (string, error) {
