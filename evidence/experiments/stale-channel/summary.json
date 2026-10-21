@@ -1,0 +1,45 @@
+{
+  "scenario": "stale-channel",
+  "run_id": "20261020t172616-6a2f4398",
+  "started_at": "2026-10-20T17:26:18.0065796Z",
+  "finished_at": "2026-10-20T17:26:18.8601295Z",
+  "duration_seconds": 0.8535499,
+  "poll_steps": 2,
+  "channel_orders": 10,
+  "core_orders": 1,
+  "accepted_by_channel": 10,
+  "refused_by_channel": 0,
+  "core_confirmed": 3,
+  "core_rejected": 8,
+  "core_quarantined": 0,
+  "core_other": 0,
+  "oversell": {
+    "status": "measured",
+    "reason": "channel accepted orders against a publication the Core had already invalidated",
+    "orders": 8,
+    "units": 8
+  },
+  "core_latency_ms": {
+    "count": 11,
+    "p50_ms": 22,
+    "p95_ms": 92,
+    "max_ms": 110
+  },
+  "final_core_balances": {
+    "20000000-0000-4000-8000-000000000001": {
+      "OnHand": 0,
+      "Reserved": 0,
+      "SafetyBuffer": 0,
+      "Version": 8,
+      "GlobalATS": 0
+    },
+    "20000000-0000-4000-8000-000000000002": {
+      "OnHand": 10,
+      "Reserved": 0,
+      "SafetyBuffer": 0,
+      "Version": 1,
+      "GlobalATS": 10
+    }
+  },
+  "invariant_violations": null
+}

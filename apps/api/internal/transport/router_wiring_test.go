@@ -191,6 +191,11 @@ func TestTheCatalogueStaysReadableWhenItsWriterIsWithheld(t *testing.T) {
 	if errorCode(t, rec.Body.Bytes()) == "" {
 		t.Errorf("a withheld method must still answer a typed error: %s", rec.Body.String())
 	}
+	rec = httptest.NewRecorder()
+	readable.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/v1/products", nil))
+	if rec.Code != http.StatusMethodNotAllowed {
+		t.Errorf("POST /api/v1/products answered %d without ProductWrites; want 405", rec.Code)
+	}
 
 	// And with both wired, the write route is present and the flag reports it.
 	full := routerWith(&Dependencies{
@@ -209,6 +214,14 @@ func TestTheCatalogueStaysReadableWhenItsWriterIsWithheld(t *testing.T) {
 	// being absent — the distinction the reachability probe above relies on.
 	if rec.Code != http.StatusServiceUnavailable {
 		t.Errorf("PATCH with a nil pool answered %d; want 503 from the wired handler", rec.Code)
+	}
+	rec = httptest.NewRecorder()
+	create := httptest.NewRequest(http.MethodPost, "/api/v1/products", strings.NewReader(`{"name":"New","master_sku":"NEW-1","category":"TEST","variants":[{"sku":"NEW-1-A","color":"BLACK","size":"1"}]}`))
+	create.Header.Set("Content-Type", "application/json")
+	create.Header.Set("Idempotency-Key", "create-wiring-probe")
+	full.ServeHTTP(rec, create)
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Errorf("POST /api/v1/products with a nil pool answered %d; want 503 from the wired handler", rec.Code)
 	}
 	rec = httptest.NewRecorder()
 	full.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/system", nil))

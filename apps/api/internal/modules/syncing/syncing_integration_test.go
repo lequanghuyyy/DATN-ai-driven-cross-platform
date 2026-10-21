@@ -5,6 +5,7 @@ package syncing
 import (
 	"context"
 	"errors"
+	"reflect"
 	"testing"
 	"time"
 
@@ -26,6 +27,7 @@ const (
 
 	channelA = "30000000-0000-4000-8000-000000000001"
 	channelB = "30000000-0000-4000-8000-000000000002"
+	channelC = "30000000-0000-4000-8000-000000000003"
 	shopID   = "10000000-0000-4000-8000-0000000000f1"
 )
 
@@ -363,11 +365,9 @@ func TestAStalePushNeverMovesAListingBackwards(t *testing.T) {
 	}
 }
 
-// The bug this whole change exists to fix. The channel is told what a buyer can actually buy
-// (on_hand minus holds minus buffer), not the gross on_hand. With 10 of 61 units held, the
-// sellable number is 51; the old code pushed 61, and any shop holding stock would have told
-// every channel it had more to sell than it did.
-func TestThePushTellsTheChannelAvailableToSellNotGrossOnHand(t *testing.T) {
+// The target comes from global ATS but is a quota, not the full global number repeated on
+// every channel. With two equal channels and ATS 51, deterministic targets are 26 and 25.
+func TestThePushAllocatesAvailableToSellInsteadOfRepeatingIt(t *testing.T) {
 	h := newHarness(t)
 	// A hold sitting on the balance before the movement. The adjustment then raises on_hand to
 	// 61 with the 10 still held, so available-to-sell is 51.
@@ -378,16 +378,16 @@ func TestThePushTellsTheChannelAvailableToSellNotGrossOnHand(t *testing.T) {
 	}
 	h.drain(t, 10)
 
-	var pushedQuantity, pushedOnHand, reportedQuantity int64
+	var pushedQuantity, pushedOnHand, reportedQuantity, targetQuantity int64
 	var basis string
 	if err := h.pool.QueryRow(context.Background(),
-		`SELECT pushed_quantity, pushed_on_hand, reported_quantity, quantity_basis
+		`SELECT target_quantity, pushed_quantity, pushed_on_hand, reported_quantity, quantity_basis
 		 FROM channel_listings WHERE channel_id = $1::uuid AND variant_id = $2::uuid`,
-		channelA, v41).Scan(&pushedQuantity, &pushedOnHand, &reportedQuantity, &basis); err != nil {
+		channelA, v41).Scan(&targetQuantity, &pushedQuantity, &pushedOnHand, &reportedQuantity, &basis); err != nil {
 		t.Fatal(err)
 	}
-	if pushedQuantity != 51 {
-		t.Fatalf("pushed_quantity = %d, want 51 (61 on_hand less 10 held)", pushedQuantity)
+	if targetQuantity != 26 || pushedQuantity != targetQuantity {
+		t.Fatalf("target/pushed = %d/%d, want 26/26", targetQuantity, pushedQuantity)
 	}
 	if pushedOnHand != 61 {
 		t.Fatalf("pushed_on_hand = %d, want the gross 61 dual-written", pushedOnHand)
@@ -395,17 +395,266 @@ func TestThePushTellsTheChannelAvailableToSellNotGrossOnHand(t *testing.T) {
 	if pushedQuantity == pushedOnHand {
 		t.Fatal("the sellable number equals the gross number; a hold is not being subtracted")
 	}
-	if reportedQuantity != 51 {
-		t.Fatalf("reported_quantity = %d, want what the channel echoed: 51", reportedQuantity)
+	if reportedQuantity != 26 {
+		t.Fatalf("reported_quantity = %d, want what the channel echoed: 26", reportedQuantity)
 	}
 	if basis != "ats" {
 		t.Fatalf("quantity_basis = %q, want ats", basis)
 	}
 
-	// The pushed pair is the core's own arithmetic, not a second opinion about it.
+	var total int64
+	if err := h.pool.QueryRow(context.Background(),
+		`SELECT sum(pushed_quantity)::bigint FROM channel_listings WHERE variant_id=$1::uuid`, v41).Scan(&total); err != nil {
+		t.Fatal(err)
+	}
 	event := h.latest(t, sku41)
-	if event.After.AvailableToSell != pushedQuantity {
-		t.Fatalf("the event says %d sellable but the channel was told %d", event.After.AvailableToSell, pushedQuantity)
+	if event.After.AvailableToSell != total {
+		t.Fatalf("global ATS is %d but quota total is %d", event.After.AvailableToSell, total)
+	}
+}
+
+func addThirdChannel(t *testing.T, h *harness, variantID string) {
+	t.Helper()
+	mustExec(t, h.db, `INSERT INTO channels (id,shop_id,code,name,type,environment,status)
+		VALUES ($1,$2,'pos-web','POS/Web Simulator','website','simulated','connected')`, channelC, shopID)
+	listOne(t, h.db, channelC, variantID, "POS-"+variantID[len(variantID)-4:])
+}
+
+func examplePolicy(t *testing.T) *QuotaPolicy {
+	t.Helper()
+	policy, err := NewQuotaPolicy(map[string]int64{"shop-a": 35, "shop-b": 25, "pos-web": 20})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return policy
+}
+
+func setExampleBalance(t *testing.T, h *harness) {
+	t.Helper()
+	mustExec(t, h.db, `UPDATE inventory_balances SET on_hand=100,reserved=10,safety_buffer=10,
+		version=10,updated_at=clock_timestamp() WHERE variant_id=$1::uuid`, v41)
+}
+
+func readTargets(t *testing.T, h *harness) map[string]int64 {
+	t.Helper()
+	rows, err := h.pool.Query(context.Background(), `SELECT c.code,l.target_quantity
+		FROM channel_listings l JOIN channels c ON c.id=l.channel_id
+		WHERE l.variant_id=$1::uuid ORDER BY c.code`, v41)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	got := map[string]int64{}
+	for rows.Next() {
+		var code string
+		var target int64
+		if err := rows.Scan(&code, &target); err != nil {
+			t.Fatal(err)
+		}
+		got[code] = target
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	return got
+}
+
+func TestPollingPublishesVerifiableQuotaExample(t *testing.T) {
+	h := newHarness(t)
+	addThirdChannel(t, h, v41)
+	setExampleBalance(t, h)
+	poller := NewPoller(h.pool, h.simulator, examplePolicy(t), nil)
+	processed, err := poller.Step(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if processed != 5 { // Three listings for v41 and two existing listings for v42.
+		t.Fatalf("processed %d listings, want 5", processed)
+	}
+	got := readTargets(t, h)
+	want := map[string]int64{"shop-a": 35, "shop-b": 25, "pos-web": 20}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("targets=%v want=%v", got, want)
+	}
+	var total, pushed, reported int64
+	if err := h.pool.QueryRow(context.Background(), `SELECT sum(target_quantity)::bigint,
+		sum(pushed_quantity)::bigint,sum(reported_quantity)::bigint FROM channel_listings
+		WHERE variant_id=$1::uuid`, v41).Scan(&total, &pushed, &reported); err != nil {
+		t.Fatal(err)
+	}
+	if total != 80 || pushed != 80 || reported != 80 {
+		t.Fatalf("target/pushed/reported totals=%d/%d/%d, want 80/80/80", total, pushed, reported)
+	}
+}
+
+func TestSaleOnChannelAIsVisibleOnBAfterPolling(t *testing.T) {
+	h := newHarness(t)
+	mustExec(t, h.db, `UPDATE inventory_balances SET on_hand=20,reserved=0,safety_buffer=0,
+		version=1,updated_at=clock_timestamp() WHERE variant_id=$1::uuid`, v41)
+	policy, err := NewQuotaPolicy(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	poller := NewPoller(h.pool, h.simulator, policy, nil)
+	if _, err := poller.Step(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.orders.Create(context.Background(), "poll-sale-a", orders.CreateRequest{
+		Reference: "POLL-A", ChannelCode: "shop-a", Lines: []orders.Line{{SKU: sku41, Quantity: 2}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	core, err := inventory.NewRepository(h.pool).Get(context.Background(), sku41)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if core.OnHand != 18 || core.Reserved != 0 || core.AvailableToSell != 18 || core.Version != 3 {
+		t.Fatalf("core after channel A sale: %+v", core)
+	}
+	if _, err := poller.Step(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	var target, pushed, reported, version, latency int64
+	if err := h.pool.QueryRow(context.Background(), `SELECT l.target_quantity,l.pushed_quantity,
+		l.reported_quantity,l.pushed_version,a.latency_ms FROM channel_listings l
+		JOIN inventory_poll_attempts a ON a.listing_id=l.id
+		WHERE l.channel_id=$1::uuid AND l.variant_id=$2::uuid AND a.snapshot_version=3
+		ORDER BY a.id DESC LIMIT 1`, channelB, v41).Scan(&target, &pushed, &reported, &version, &latency); err != nil {
+		t.Fatal(err)
+	}
+	if target != 9 || pushed != 9 || reported != 9 || version != 3 || latency < 0 {
+		t.Fatalf("channel B target/pushed/reported/version/latency=%d/%d/%d/%d/%d", target, pushed, reported, version, latency)
+	}
+	t.Logf("core commit -> channel B acknowledgement latency: %dms, snapshot version %d", latency, version)
+}
+
+func TestPollingRejectsStaleSnapshotVersion(t *testing.T) {
+	h := newHarness(t)
+	mustExec(t, h.db, `UPDATE inventory_balances SET version=10,updated_at=clock_timestamp() WHERE variant_id=$1::uuid`, v41)
+	policy, _ := NewQuotaPolicy(nil)
+	poller := NewPoller(h.pool, h.simulator, policy, nil)
+	if _, err := poller.Step(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := dbgen.New(h.pool).ListPollingCandidates(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var stale dbgen.ListPollingCandidatesRow
+	for _, row := range rows {
+		if row.ListingID != "" && row.VariantID == v41 {
+			stale = row
+			break
+		}
+	}
+	stale.Version = 9
+	didProcess, err := poller.pushCandidate(context.Background(), stale, 999)
+	if err != nil || didProcess {
+		t.Fatalf("stale candidate processed=%v err=%v", didProcess, err)
+	}
+	var target, pushedVersion int64
+	if err := h.pool.QueryRow(context.Background(), `SELECT target_quantity,pushed_version
+		FROM channel_listings WHERE id=$1::uuid`, stale.ListingID).Scan(&target, &pushedVersion); err != nil {
+		t.Fatal(err)
+	}
+	if target == 999 || pushedVersion != 10 {
+		t.Fatalf("stale version overwrote target/version: %d/%d", target, pushedVersion)
+	}
+}
+
+func TestPollingFailureIsRecordedAndRecovers(t *testing.T) {
+	h := newHarness(t)
+	policy, _ := NewQuotaPolicy(nil)
+	poller := NewPoller(h.pool, h.simulator, policy, nil)
+	h.simulator.FailNext(1)
+	if _, err := poller.Step(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	var failed int
+	if err := h.pool.QueryRow(context.Background(), `SELECT count(*) FROM inventory_poll_attempts
+		WHERE status='failed' AND error IS NOT NULL`).Scan(&failed); err != nil || failed != 1 {
+		t.Fatalf("failed attempts=%d err=%v", failed, err)
+	}
+	if _, err := poller.Step(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	var succeeded int
+	if err := h.pool.QueryRow(context.Background(), `SELECT count(*) FROM inventory_poll_attempts
+		WHERE status='succeeded'`).Scan(&succeeded); err != nil || succeeded != 4 {
+		t.Fatalf("successful attempts=%d err=%v, want all four listings recovered", succeeded, err)
+	}
+	cancelled, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := poller.Step(cancelled); !errors.Is(err, context.Canceled) {
+		t.Fatalf("cancelled database read returned %v", err)
+	}
+	if _, err := poller.Step(context.Background()); err != nil {
+		t.Fatalf("poller did not remain usable after a read failure: %v", err)
+	}
+}
+
+func TestPollingSkipsInvalidMappingsAndNonSimulatedChannels(t *testing.T) {
+	h := newHarness(t)
+	mustExec(t, h.db, `DELETE FROM channel_listings`)
+	const sandbox = "30000000-0000-4000-8000-000000000009"
+	mustExec(t, h.db, `INSERT INTO channels (id,shop_id,code,name,type,environment,status)
+		VALUES ($1,$2,'sandbox-shop','Sandbox','marketplace','sandbox','connected')`, sandbox, shopID)
+	listOne(t, h.db, sandbox, v41, "SANDBOX-41")
+	mustExec(t, h.db, `INSERT INTO channel_listings (channel_id,variant_id,external_sku,listed)
+		VALUES ($1,$2::uuid,'UNLISTED-42',false)`, channelA, v42)
+	policy, _ := NewQuotaPolicy(map[string]int64{"sandbox-shop": 1})
+	poller := NewPoller(h.pool, h.simulator, policy, nil)
+	processed, err := poller.Step(context.Background())
+	if err != nil || processed != 1 {
+		t.Fatalf("processed=%d err=%v", processed, err)
+	}
+	var status string
+	var pushed *int64
+	var target *int64
+	if err := h.pool.QueryRow(context.Background(), `SELECT a.status,l.pushed_quantity
+		FROM inventory_poll_attempts a JOIN channel_listings l ON l.id=a.listing_id
+		WHERE l.channel_id=$1::uuid`, sandbox).Scan(&status, &pushed); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.pool.QueryRow(context.Background(), `SELECT l.target_quantity FROM channel_listings l
+		WHERE l.channel_id=$1::uuid`, sandbox).Scan(&target); err != nil {
+		t.Fatal(err)
+	}
+	if status != "skipped" || pushed != nil || target != nil {
+		t.Fatalf("sandbox listing status=%s target=%v pushed=%v", status, target, pushed)
+	}
+	var unlistedAttempts int
+	if err := h.pool.QueryRow(context.Background(), `SELECT count(*) FROM inventory_poll_attempts a
+		JOIN channel_listings l ON l.id=a.listing_id WHERE NOT l.listed`).Scan(&unlistedAttempts); err != nil || unlistedAttempts != 0 {
+		t.Fatalf("unlisted mapping received %d attempts err=%v", unlistedAttempts, err)
+	}
+}
+
+func TestPollingAndEDATargetsMatchForTheSameSnapshot(t *testing.T) {
+	policy := examplePolicy(t)
+	pollHarness := newHarness(t)
+	addThirdChannel(t, pollHarness, v41)
+	setExampleBalance(t, pollHarness)
+	if _, err := NewPoller(pollHarness.pool, pollHarness.simulator, policy, nil).Step(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	pollTargets := readTargets(t, pollHarness)
+
+	edaHarness := newHarness(t)
+	addThirdChannel(t, edaHarness, v41)
+	setExampleBalance(t, edaHarness)
+	snapshot := outbox.Snapshot{OnHand: 100, Reserved: 10, SafetyBuffer: 10, AvailableToSell: 80}
+	if err := outbox.NewSQLRecorder(dbgen.New(edaHarness.pool)).Record(context.Background(), outbox.Event{
+		VariantID: v41, SKU: sku41, Operation: outbox.OpAdjusted, Source: outbox.SourceAdjust,
+		Before: snapshot, After: snapshot, Version: 10,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	edaHarness.dispatch = NewDispatcher(edaHarness.pool, edaHarness.simulator, nil).WithAllocation(policy)
+	edaHarness.drain(t, 10)
+	edaTargets := readTargets(t, edaHarness)
+	if !reflect.DeepEqual(pollTargets, edaTargets) {
+		t.Fatalf("polling targets %v differ from EDA targets %v", pollTargets, edaTargets)
 	}
 }
 

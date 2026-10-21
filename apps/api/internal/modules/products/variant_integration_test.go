@@ -73,6 +73,9 @@ func TestUpdateVariantRejectsAnEmptyRequestAndBadShapes(t *testing.T) {
 	if _, err := service.UpdateVariant(context.Background(), productA, variantA, "key-4", UpdateVariantRequest{SKU: str("SHOE-1")}); err != ErrReasonRequired && err != ErrValidation {
 		t.Errorf("valid-shaped rename without reason err = %v", err)
 	}
+	if _, err := service.UpdateVariant(context.Background(), productA, variantA, "key-5", UpdateVariantRequest{Color: str("TAN"), Reason: strings.Repeat("x", 501)}); err != ErrValidation {
+		t.Errorf("501-character reason err = %v, want ErrValidation", err)
+	}
 }
 
 func TestUpdateVariantRejectsADuplicateSKU(t *testing.T) {
@@ -119,6 +122,27 @@ func TestUpdateVariantReplaysTheSameKeyAndRefusesAReusedOne(t *testing.T) {
 	}
 	if _, err := service.UpdateVariant(context.Background(), productA, variantA, "key-1", UpdateVariantRequest{Color: str("NAVY")}); err != ErrIdempotencyConflict {
 		t.Errorf("same key, different input err = %v, want ErrIdempotencyConflict", err)
+	}
+	if _, err := service.UpdateVariant(context.Background(), productA, variantA, "key-1", UpdateVariantRequest{Color: str("TAN"), IsActive: boolean(false)}); err != ErrIdempotencyConflict {
+		t.Errorf("fingerprint collapsed nil and false active pointers: %v", err)
+	}
+}
+
+func TestUpdateVariantReturnsCanonicalMetadataBalanceAndBothActivityFlags(t *testing.T) {
+	d, service := variantFixture(t)
+	mustExec(t, d, `UPDATE products SET status='draft', is_active=false WHERE id=$1::uuid`, productA)
+	updated, err := service.UpdateVariant(context.Background(), productA, variantA, "canonical-response", UpdateVariantRequest{Color: str("TAN")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if updated.PriceMinor == nil || updated.ColorDescription == "" {
+		t.Fatalf("PATCH response lost price or description: %+v", updated)
+	}
+	if !updated.VariantIsActive || updated.IsActive {
+		t.Fatalf("own/effective activity was not distinguished: %+v", updated)
+	}
+	if updated.AvailableToSell != updated.OnHand-updated.Reserved-updated.SafetyBuffer {
+		t.Fatalf("PATCH response has a non-canonical balance: %+v", updated)
 	}
 }
 

@@ -1041,10 +1041,19 @@
             "name": "q",
             "in": "query",
             "required": false,
-            "description": "Substring search over name, master SKU and brand, at most 64 characters.",
+            "description": "Literal case-insensitive substring search over name, master SKU, brand and every variant SKU in the catalogue, at most 64 characters.",
             "schema": {
               "type": "string",
               "maxLength": 64
+            }
+          },
+          {
+            "name": "category",
+            "in": "query",
+            "required": false,
+            "description": "Exact products.category match.",
+            "schema": {
+              "type": "string"
             }
           }
         ],
@@ -1081,6 +1090,70 @@
                 }
               }
             }
+          }
+        }
+      },
+      "post": {
+        "operationId": "createProduct",
+        "summary": "Create a draft product and its variants",
+        "description": "Creates one draft, effectively inactive product. Variants are individually active but remain effectively inactive until the product is activated. Every variant receives a zero inventory balance; this operation cannot accept or move stock. The product, variants, balances, audit record and idempotency response commit in one transaction.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/CSRFToken"
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9._:-]{1,128}$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateProductRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created product detail; an idempotent replay returns the same representation.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductDetail"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/WriteValidation"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/WriteConflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/TooLarge"
+          },
+          "415": {
+            "$ref": "#/components/responses/MediaType"
+          },
+          "503": {
+            "$ref": "#/components/responses/WriteUnavailable"
           }
         }
       }
@@ -3081,12 +3154,27 @@
     "/api/v1/products/import": {
       "post": {
         "summary": "Create or extend catalogue rows from a CSV file",
-        "description": "The request body IS the file: text/csv with the header master_sku,variant_sku,name,category,brand,color,size,currency. No JSON envelope and no multipart — a catalogue file is something a human exports from a spreadsheet, and every layer between it and the parser is a place for the bytes to change meaning.\\n\\ndry_run defaults to TRUE and is what a client should send first: it resolves every line against the live catalogue and reports what it would do, writing nothing.\\n\\nIdentity is resolved per line and separately for product and variant, because one line can create a product, attach a colourway to an existing product, or change nothing. A product whose master SKU is new is created with status='draft', never 'active': an import is bulk data from a spreadsheet a human edited, and a typo on line 400 must not put a sellable product on the shelf nobody reviewed.\\n\\nAn imported variant gets NO inventory balance, which means it cannot be reserved against. That is the correct state for something nobody has counted; stock arrives through an adjustment, the only path that writes an outbox event.\\n\\nOne rejected line rejects the WHOLE file and writes nothing (409 IMPORT_REJECTED, naming the line). A catalogue import is a human artefact under review, so a half-applied file is a catalogue nobody can reproduce from the file that produced it.",
+        "description": "The request body is a text/csv file, hard-limited to 5 MB including chunked requests. dry_run defaults to true and writes nothing. A commit requires Idempotency-Key and fingerprints the exact CSV bytes together with max_rows; a retry returns the stored response without duplicate audit rows. Identity is resolved for product, variant SKU, and product/color/size. New products are draft with is_active=false, and every variant receives a zero inventory balance. Import never accepts or invents stock. One rejected line rolls back the whole file.",
         "operationId": "importProducts",
         "tags": [
           "products"
         ],
         "parameters": [
+          {
+            "$ref": "#/components/parameters/CSRFToken"
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "Required when dry_run=false; optional for a dry run. Commit retries fingerprint exact CSV bytes and max_rows.",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9._:-]{1,128}$"
+            }
+          },
           {
             "name": "dry_run",
             "in": "query",
@@ -3115,7 +3203,7 @@
             "text/csv": {
               "schema": {
                 "type": "string",
-                "description": "UTF-8 CSV. master_sku, variant_sku and name are required columns."
+                "description": "UTF-8 CSV up to 5 MB. master_sku, variant_sku, name, color and size must satisfy the database formats; currency is VND (or omitted to default to VND). No stock quantity column is accepted."
               }
             }
           }
@@ -3160,6 +3248,9 @@
                 }
               }
             }
+          },
+          "415": {
+            "$ref": "#/components/responses/MediaType"
           },
           "503": {
             "description": "Product writes are not enabled.",
@@ -4181,6 +4272,84 @@
           }
         }
       },
+      "CreateProductVariantRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "sku",
+          "color",
+          "size"
+        ],
+        "properties": {
+          "sku": {
+            "type": "string",
+            "pattern": "^[A-Z0-9][A-Z0-9._-]{0,63}$"
+          },
+          "color": {
+            "type": "string",
+            "pattern": "^[A-Z0-9][A-Z0-9._-]{0,63}$"
+          },
+          "size": {
+            "type": "string",
+            "pattern": "^[A-Z0-9][A-Z0-9._-]{0,31}$"
+          },
+          "price_minor": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "description": "Integer minor units of the shop currency (VND, whose minor unit is the dong). Optional: a variant created without a price cannot be sold through POST /api/v1/orders until a price is set."
+          },
+          "barcode": {
+            "type": "string",
+            "pattern": "^[0-9]{8,14}$"
+          }
+        }
+      },
+      "CreateProductRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "master_sku",
+          "category",
+          "variants"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "master_sku": {
+            "type": "string",
+            "pattern": "^[A-Z0-9][A-Z0-9._-]{0,63}$"
+          },
+          "category": {
+            "type": "string",
+            "minLength": 1
+          },
+          "brand": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "currency": {
+            "type": "string",
+            "enum": [
+              "VND"
+            ],
+            "default": "VND"
+          },
+          "variants": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "$ref": "#/components/schemas/CreateProductVariantRequest"
+            }
+          }
+        }
+      },
       "ProductTotals": {
         "type": "object",
         "required": [
@@ -4298,6 +4467,7 @@
         "required": [
           "id",
           "sku",
+          "variant_is_active",
           "is_active",
           "on_hand",
           "reserved",
@@ -4335,7 +4505,11 @@
           },
           "is_active": {
             "type": "boolean",
-            "description": "An inactive variant cannot be reserved, adjusted or ordered."
+            "description": "Effective activity: variant_is_active AND the product's lifecycle-derived is_active. A false value cannot be reserved or ordered."
+          },
+          "variant_is_active": {
+            "type": "boolean",
+            "description": "The variant's own active flag, independent of the product lifecycle."
           },
           "on_hand": {
             "type": "integer",
@@ -4908,6 +5082,25 @@
             "format": "int64",
             "minimum": 0,
             "description": "The core balance version last successfully pushed. Monotonic: a delivery computed from an overtaken read is refused rather than applied."
+          },
+          "target_quantity": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "nullable": true,
+            "description": "The quota quantity targeted for this channel listing. It is allocated from global available-to-sell and must not be summed as physical stock."
+          },
+          "target_version": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "description": "The Core snapshot version used to calculate target_quantity."
+          },
+          "target_at": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true,
+            "description": "When target_quantity was calculated for this listing."
           },
           "pushed_on_hand": {
             "type": "integer",
@@ -6704,6 +6897,16 @@
       },
       "WriteBadRequest": {
         "description": "VALIDATION_ERROR or INVALID_SKU",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "WriteValidation": {
+        "description": "VALIDATION_ERROR",
         "content": {
           "application/json": {
             "schema": {

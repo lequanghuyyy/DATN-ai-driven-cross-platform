@@ -21,6 +21,7 @@ var (
 	ErrIdempotencyConflict = errors.New("idempotency key reused with different input")
 	ErrVariantSold         = errors.New("variant has sales history and cannot be deactivated")
 	ErrVariantConflict     = errors.New("variant attributes collide with an existing variant")
+	ErrProductConflict     = errors.New("product or variant identity already exists")
 	ErrReasonRequired      = errors.New("a reason is required for this change")
 )
 

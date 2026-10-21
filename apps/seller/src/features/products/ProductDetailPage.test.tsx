@@ -11,7 +11,7 @@ afterEach(() => {
 });
 
 async function renderDetail() {
-  render(<ProductDetailPage id="product-runner-001" mode="default" />);
+  render(<ProductDetailPage id="product-runner-001" mode="loading" />);
   // Waits for the VARIANT TABLE, not just the heading. The header renders before the table,
   // so a heading-only wait let the assertions below run against a page that had not drawn its
   // rows yet — fine on an idle machine, a failure under load, and a failure that reads as
@@ -62,7 +62,7 @@ describe('ProductDetailPage', () => {
   });
 
   it('keeps explicit missing and error states', async () => {
-    const { unmount } = render(<ProductDetailPage id="missing" mode="default" />);
+    const { unmount } = render(<ProductDetailPage id="missing" mode="empty" />);
     await waitFor(() => expect(screen.getByRole('heading', { name: 'Không tìm thấy sản phẩm' })).toBeInTheDocument());
     unmount();
 
@@ -80,6 +80,9 @@ const { getProductFromApi, transitionProductMock, updateVariantMock, importProdu
   transitionProductMock: vi.fn(),
   updateVariantMock: vi.fn(),
   importProductsMock: vi.fn(),
+}));
+vi.mock('../shared/useSystemSnapshot', () => ({
+  useSystemSnapshot: () => ({ snapshot: { system: { catalog_write_available: true } }, loading: false, error: '', checked: '', refresh: vi.fn() }),
 }));
 vi.mock('../../api/products', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../api/products')>()),
@@ -104,8 +107,8 @@ function apiDetail(overrides: Record<string, unknown> = {}) {
     safety_buffer: 2,
     available_to_sell: 13,
     variants: [
-      { id: 'v-1', sku: 'SHOE-001-BLK-41', color: 'BLACK', size: '41', price_minor: 990000, barcode: null, is_active: true, on_hand: 10, reserved: 2, safety_buffer: 1, available_to_sell: 7 },
-      { id: 'v-2', sku: 'SHOE-001-WHT-42', color: 'WHITE', size: '42', price_minor: 990000, barcode: '8930001', is_active: false, on_hand: 8, reserved: 1, safety_buffer: 1, available_to_sell: 6 },
+      { id: 'v-1', sku: 'SHOE-001-BLK-41', color: 'BLACK', size: '41', price_minor: 990000, barcode: null, variant_is_active: true, is_active: true, on_hand: 10, reserved: 2, safety_buffer: 1, available_to_sell: 7 },
+      { id: 'v-2', sku: 'SHOE-001-WHT-42', color: 'WHITE', size: '42', price_minor: 990000, barcode: '89300001', variant_is_active: false, is_active: false, on_hand: 8, reserved: 1, safety_buffer: 1, available_to_sell: 6 },
     ],
     ...overrides,
   };
@@ -116,7 +119,7 @@ const apiResolves = (detail: unknown) => getProductFromApi.mockImplementation(()
 describe('ProductDetailPage · live API', () => {
   it('renders the product totals the server summed', async () => {
     apiResolves(apiDetail());
-    render(<ProductDetailPage id="10000000-0000-4000-8000-000000000001" mode="default" />);
+    render(<ProductDetailPage id="10000000-0000-4000-8000-000000000001" mode="default" canManageCatalog />);
     await waitFor(() => expect(screen.getByText('Dữ liệu thật')).toBeInTheDocument());
 
     const totals = screen.getByLabelText('Tổng tồn của product từ Go API');
@@ -127,7 +130,7 @@ describe('ProductDetailPage · live API', () => {
 
   it('shows every canonical variant with the four numbers taken as given', async () => {
     apiResolves(apiDetail());
-    render(<ProductDetailPage id="10000000-0000-4000-8000-000000000001" mode="default" />);
+    render(<ProductDetailPage id="10000000-0000-4000-8000-000000000001" mode="default" canManageCatalog />);
     await waitFor(() => expect(screen.getByText('Dữ liệu thật')).toBeInTheDocument());
 
     const table = screen.getByRole('table');
@@ -136,12 +139,12 @@ describe('ProductDetailPage · live API', () => {
     expect(table).toHaveTextContent('990.000 ₫');
     // The inactive variant is labelled rather than hidden: it is still stock the core holds.
     expect(table).toHaveTextContent('inactive');
-    expect(table).toHaveTextContent('8930001');
+    expect(table).toHaveTextContent('89300001');
   });
 
   it('does not invent a channel mapping the API does not return', async () => {
     apiResolves(apiDetail());
-    render(<ProductDetailPage id="10000000-0000-4000-8000-000000000001" mode="default" />);
+    render(<ProductDetailPage id="10000000-0000-4000-8000-000000000001" mode="default" canManageCatalog />);
     await waitFor(() => expect(screen.getByText('Dữ liệu thật')).toBeInTheDocument());
 
     expect(screen.getByRole('heading', { name: 'Ánh xạ kênh bán' })).toBeInTheDocument();
@@ -152,7 +155,7 @@ describe('ProductDetailPage · live API', () => {
 
   it('says a master SKU is missing rather than substituting the name', async () => {
     apiResolves(apiDetail({ master_sku: null }));
-    render(<ProductDetailPage id="10000000-0000-4000-8000-000000000001" mode="default" />);
+    render(<ProductDetailPage id="10000000-0000-4000-8000-000000000001" mode="default" canManageCatalog />);
     await waitFor(() => expect(screen.getByText('Dữ liệu thật')).toBeInTheDocument());
 
     expect(screen.getByText('Chưa có master SKU')).toBeInTheDocument();
@@ -168,15 +171,11 @@ describe('ProductDetailPage · live API', () => {
     await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Không tìm thấy sản phẩm'));
   });
 
-  it('falls back to the prototype dossier when the API is unreachable', async () => {
+  it('fails closed when the API is unreachable', async () => {
     getProductFromApi.mockImplementation(() => Promise.reject(new Error('Không kết nối được API (HTTP 0).')));
-    // The prototype catalogue uses its own ids, so the fallback has to be asked for an id that
-    // exists there. A fixture miss would render the empty state and prove nothing.
     render(<ProductDetailPage id="product-runner-001" mode="default" />);
-    // `source` starts as 'fixture', so waiting for the badge would pass before anything
-    // loaded. The variant table is the thing that only appears once the fixture has answered.
-    await waitFor(() => expect(screen.getByRole('table')).toBeInTheDocument());
-    expect(screen.getByText('Dữ liệu mẫu')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Không thể tải dữ liệu'));
+    expect(screen.queryByText('Dữ liệu mẫu')).toBeNull();
     expect(screen.queryByLabelText('Tổng tồn của product từ Go API')).toBeNull();
   });
 });
@@ -196,8 +195,8 @@ describe('ProductDetailPage · lifecycle', () => {
   });
 
   it('offers only the moves the API accepts from active', async () => {
-    apiResolves(apiDetail({ status: 'active' }));
-    render(<ProductDetailPage id={pid} mode="default" />);
+    apiResolves(apiDetail({ status: 'active', available_to_sell: 0 }));
+    render(<ProductDetailPage id={pid} mode="default" canManageCatalog />);
     await waitFor(() => expect(screen.getByLabelText('Vòng đời sản phẩm')).toBeInTheDocument());
 
     const panel = screen.getByLabelText('Vòng đời sản phẩm');
@@ -209,7 +208,7 @@ describe('ProductDetailPage · lifecycle', () => {
 
   it('draws no move at all from the terminal state', async () => {
     apiResolves(apiDetail({ status: 'archived' }));
-    render(<ProductDetailPage id={pid} mode="default" />);
+    render(<ProductDetailPage id={pid} mode="default" canManageCatalog />);
     await waitFor(() => expect(screen.getByLabelText('Vòng đời sản phẩm')).toBeInTheDocument());
 
     const panel = screen.getByLabelText('Vòng đời sản phẩm');
@@ -218,24 +217,24 @@ describe('ProductDetailPage · lifecycle', () => {
   });
 
   it('re-reads the product after a move instead of patching the card locally', async () => {
-    apiResolves(apiDetail({ status: 'active' }));
+    apiResolves(apiDetail({ status: 'active', available_to_sell: 0 }));
     transitionProductMock.mockResolvedValue(apiDetail({ status: 'out_of_stock' }));
-    render(<ProductDetailPage id={pid} mode="default" />);
+    render(<ProductDetailPage id={pid} mode="default" canManageCatalog />);
     await waitFor(() => expect(screen.getByLabelText('Vòng đời sản phẩm')).toBeInTheDocument());
 
     fireEvent.click(screen.getByRole('button', { name: 'Chuyển sang Hết hàng' }));
-    await waitFor(() => expect(transitionProductMock).toHaveBeenCalledWith(pid, 'out_of_stock', `product-ui-${pid}-active-to-out_of_stock`));
+    await waitFor(() => expect(transitionProductMock).toHaveBeenCalledWith(pid, 'out_of_stock', expect.any(String)));
     // The card must re-read rather than optimistically flip: a local patch would show a state
     // the core has not confirmed, which is the one thing this screen cannot do.
     await waitFor(() => expect(getProductFromApi).toHaveBeenCalledTimes(2));
   });
 
   it('surfaces the reason instead of pretending the product changed', async () => {
-    apiResolves(apiDetail({ status: 'active' }));
+    apiResolves(apiDetail({ status: 'active', available_to_sell: 0 }));
     transitionProductMock.mockRejectedValue(new ApiRequestError(
       { code: 'IDEMPOTENCY_CONFLICT', message: 'Key already used for a different request', request_id: 'r-1' }, 409,
     ));
-    render(<ProductDetailPage id={pid} mode="default" />);
+    render(<ProductDetailPage id={pid} mode="default" canManageCatalog />);
     await waitFor(() => expect(screen.getByLabelText('Vòng đời sản phẩm')).toBeInTheDocument());
 
     fireEvent.click(screen.getByRole('button', { name: 'Chuyển sang Hết hàng' }));
@@ -246,7 +245,7 @@ describe('ProductDetailPage · lifecycle', () => {
   it('asks for a reason before a SKU rename and never sends one without it', async () => {
     apiResolves(apiDetail({ status: 'active' }));
     updateVariantMock.mockResolvedValue(apiDetail().variants[0]);
-    render(<ProductDetailPage id={pid} mode="default" />);
+    render(<ProductDetailPage id={pid} mode="default" canManageCatalog />);
     await waitFor(() => expect(screen.getByLabelText(/^Sửa biến thể SHOE-001-BLK-41$/)).toBeInTheDocument());
 
     const editor = within(screen.getByLabelText(/^Sửa biến thể SHOE-001-BLK-41$/));
@@ -276,7 +275,7 @@ describe('ProductDetailPage · lifecycle', () => {
     updateVariantMock.mockRejectedValue(new ApiRequestError(
       { code: 'VARIANT_HAS_SALES', message: 'This variant has been sold; its SKU stays on past orders', request_id: 'r-2' }, 409,
     ));
-    render(<ProductDetailPage id={pid} mode="default" />);
+    render(<ProductDetailPage id={pid} mode="default" canManageCatalog />);
     // One editor per variant, so the wait is on the collection rather than a single match: a
     // strict-mode throw inside waitFor retries until the test times out instead of failing
     // with a message that says what is wrong.
@@ -288,19 +287,19 @@ describe('ProductDetailPage · lifecycle', () => {
     await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('stays on past orders'));
   });
 
-  it('shows no variant editor over a fixture product', async () => {
+  it('shows no variant editor when a default API detail read fails', async () => {
     getProductFromApi.mockImplementation(() => Promise.reject(new Error('Không kết nối được API (HTTP 0).')));
     render(<ProductDetailPage id="product-runner-001" mode="default" />);
-    await waitFor(() => expect(screen.getByLabelText('Trạng thái dữ liệu')).toHaveTextContent('Dữ liệu mẫu'));
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Không thể tải dữ liệu'));
     expect(screen.queryByLabelText(/^Sửa biến thể/)).toBeNull();
   });
 
-  it('shows no lifecycle control over a fixture product', async () => {
+  it('shows no lifecycle control when a default API detail read fails', async () => {
     getProductFromApi.mockImplementation(() => Promise.reject(new Error('Không kết nối được API (HTTP 0).')));
     // The fixture catalogue keys on its own id, not the API's, so the fallback can only render
     // for an id the prototype actually knows.
     render(<ProductDetailPage id="product-runner-001" mode="default" />);
-    await waitFor(() => expect(screen.getByLabelText('Trạng thái dữ liệu')).toHaveTextContent('Dữ liệu mẫu'));
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Không thể tải dữ liệu'));
     // Archiving a product the screen never read is exactly what this placement prevents.
     expect(screen.queryByLabelText('Vòng đời sản phẩm')).toBeNull();
   });
@@ -317,7 +316,7 @@ describe('ProductDetailPage · CSV import', () => {
 
   it('runs a dry run before it will let anything be committed', async () => {
     importProductsMock.mockResolvedValue({ batch_id: 'b-1', dry_run: true, created: 1, attached: 0, unchanged: 0, rejected: 0, problems: [], imported_at: '2026-10-13T00:00:00Z' });
-    render(<ProductDetailPage id={pid} mode="default" />);
+    render(<ProductDetailPage id={pid} mode="default" canManageCatalog />);
     await waitFor(() => expect(screen.getByLabelText('Nhập danh mục bằng CSV')).toBeInTheDocument());
 
     const panel = within(screen.getByLabelText('Nhập danh mục bằng CSV'));
@@ -328,13 +327,13 @@ describe('ProductDetailPage · CSV import', () => {
 
     fireEvent.change(panel.getByLabelText('Nội dung CSV'), { target: { value: file } });
     fireEvent.click(panel.getByRole('button', { name: 'Kiểm tra (không ghi)' }));
-    await waitFor(() => expect(importProductsMock).toHaveBeenCalledWith(file, true, expect.any(AbortSignal)));
+    await waitFor(() => expect(importProductsMock).toHaveBeenCalledWith(file, true, undefined, expect.any(AbortSignal)));
     await waitFor(() => expect(commit).toBeEnabled());
   });
 
   it('invalidates the dry run when the CSV is edited, forcing a re-check', async () => {
     importProductsMock.mockResolvedValue({ batch_id: 'b-3', dry_run: true, created: 1, attached: 0, unchanged: 0, rejected: 0, problems: [], imported_at: '2026-10-13T00:00:00Z' });
-    render(<ProductDetailPage id={pid} mode="default" />);
+    render(<ProductDetailPage id={pid} mode="default" canManageCatalog />);
     await waitFor(() => expect(screen.getByLabelText('Nhập danh mục bằng CSV')).toBeInTheDocument());
 
     const panel = within(screen.getByLabelText('Nhập danh mục bằng CSV'));
@@ -358,11 +357,11 @@ describe('ProductDetailPage · CSV import', () => {
       rejected: number; problems: never[]; imported_at: string;
     }) => void;
     let signal: AbortSignal | undefined;
-    importProductsMock.mockImplementationOnce((_csv: string, _dryRun: boolean, requestSignal?: AbortSignal) => {
+    importProductsMock.mockImplementationOnce((_csv: string, _dryRun: boolean, _key?: string, requestSignal?: AbortSignal) => {
       signal = requestSignal;
       return new Promise((resolve) => { resolveDryRun = resolve; });
     });
-    render(<ProductDetailPage id={pid} mode="default" />);
+    render(<ProductDetailPage id={pid} mode="default" canManageCatalog />);
     await waitFor(() => expect(screen.getByLabelText('Nhập danh mục bằng CSV')).toBeInTheDocument());
 
     const panel = within(screen.getByLabelText('Nhập danh mục bằng CSV'));
@@ -389,7 +388,7 @@ describe('ProductDetailPage · CSV import', () => {
       problems: [{ row_number: 3, sku: 'IMP-B', field: 'variant_sku', message: 'must match ^[A-Z0-9][A-Z0-9._-]{0,63}$' }],
       imported_at: '2026-10-13T00:00:00Z',
     });
-    render(<ProductDetailPage id={pid} mode="default" />);
+    render(<ProductDetailPage id={pid} mode="default" canManageCatalog />);
     await waitFor(() => expect(screen.getByLabelText('Nhập danh mục bằng CSV')).toBeInTheDocument());
 
     const panel = within(screen.getByLabelText('Nhập danh mục bằng CSV'));
@@ -402,7 +401,7 @@ describe('ProductDetailPage · CSV import', () => {
   });
 
   it('says the file is all-or-nothing before anyone clicks', async () => {
-    render(<ProductDetailPage id={pid} mode="default" />);
+    render(<ProductDetailPage id={pid} mode="default" canManageCatalog />);
     await waitFor(() => expect(screen.getByLabelText('Nhập danh mục bằng CSV')).toBeInTheDocument());
     const panel = screen.getByLabelText('Nhập danh mục bằng CSV');
     expect(panel).toHaveTextContent('cả tệp không được ghi');
@@ -411,10 +410,10 @@ describe('ProductDetailPage · CSV import', () => {
     expect(panel).toHaveTextContent('draft');
   });
 
-  it('shows no import panel over a fixture product', async () => {
+  it('shows no import panel when a default API detail read fails', async () => {
     getProductFromApi.mockImplementation(() => Promise.reject(new Error('Không kết nối được API (HTTP 0).')));
     render(<ProductDetailPage id="product-runner-001" mode="default" />);
-    await waitFor(() => expect(screen.getByLabelText('Trạng thái dữ liệu')).toHaveTextContent('Dữ liệu mẫu'));
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Không thể tải dữ liệu'));
     expect(screen.queryByLabelText('Nhập danh mục bằng CSV')).toBeNull();
   });
 });

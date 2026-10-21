@@ -259,6 +259,66 @@ func (q *Queries) FailSyncEvent(ctx context.Context, arg FailSyncEventParams) (F
 	return i, err
 }
 
+const finishPollAttempt = `-- name: FinishPollAttempt :one
+UPDATE inventory_poll_attempts
+SET status = $1::text,
+    pushed_quantity = $2::bigint,
+    reported_quantity = $3::bigint,
+    error = $4::text,
+    finished_at = clock_timestamp(),
+    latency_ms = $5::bigint
+WHERE id = $6::bigint AND status = 'running'
+RETURNING id, status, snapshot_version, target_quantity, pushed_quantity,
+          reported_quantity, error, started_at, finished_at, latency_ms
+`
+
+type FinishPollAttemptParams struct {
+	Status           string      `json:"status"`
+	PushedQuantity   pgtype.Int8 `json:"pushed_quantity"`
+	ReportedQuantity pgtype.Int8 `json:"reported_quantity"`
+	Error            pgtype.Text `json:"error"`
+	LatencyMs        pgtype.Int8 `json:"latency_ms"`
+	ID               int64       `json:"id"`
+}
+
+type FinishPollAttemptRow struct {
+	ID               int64              `json:"id"`
+	Status           string             `json:"status"`
+	SnapshotVersion  int64              `json:"snapshot_version"`
+	TargetQuantity   int64              `json:"target_quantity"`
+	PushedQuantity   pgtype.Int8        `json:"pushed_quantity"`
+	ReportedQuantity pgtype.Int8        `json:"reported_quantity"`
+	Error            pgtype.Text        `json:"error"`
+	StartedAt        pgtype.Timestamptz `json:"started_at"`
+	FinishedAt       pgtype.Timestamptz `json:"finished_at"`
+	LatencyMs        pgtype.Int8        `json:"latency_ms"`
+}
+
+func (q *Queries) FinishPollAttempt(ctx context.Context, arg FinishPollAttemptParams) (FinishPollAttemptRow, error) {
+	row := q.db.QueryRow(ctx, finishPollAttempt,
+		arg.Status,
+		arg.PushedQuantity,
+		arg.ReportedQuantity,
+		arg.Error,
+		arg.LatencyMs,
+		arg.ID,
+	)
+	var i FinishPollAttemptRow
+	err := row.Scan(
+		&i.ID,
+		&i.Status,
+		&i.SnapshotVersion,
+		&i.TargetQuantity,
+		&i.PushedQuantity,
+		&i.ReportedQuantity,
+		&i.Error,
+		&i.StartedAt,
+		&i.FinishedAt,
+		&i.LatencyMs,
+	)
+	return i, err
+}
+
 const finishSyncJob = `-- name: FinishSyncJob :one
 UPDATE sync_jobs
 SET status = $1::text,
@@ -398,16 +458,23 @@ func (q *Queries) LeaseSyncEvents(ctx context.Context, arg LeaseSyncEventsParams
 }
 
 const listListingsForVariant = `-- name: ListListingsForVariant :many
-SELECT id::text AS id, channel_id::text AS channel_id, external_sku
-FROM channel_listings
-WHERE variant_id = $1::text::uuid AND listed
-ORDER BY channel_id
+SELECT l.id::text AS id, l.channel_id::text AS channel_id, c.code AS channel_code,
+       c.environment, l.external_sku, l.pushed_version, l.target_version
+FROM channel_listings l
+JOIN channels c ON c.id = l.channel_id
+JOIN product_variants v ON v.id = l.variant_id
+WHERE l.variant_id = $1::text::uuid AND l.listed AND v.is_active
+ORDER BY c.code, l.id
 `
 
 type ListListingsForVariantRow struct {
-	ID          string `json:"id"`
-	ChannelID   string `json:"channel_id"`
-	ExternalSKU string `json:"external_sku"`
+	ID            string `json:"id"`
+	ChannelID     string `json:"channel_id"`
+	ChannelCode   string `json:"channel_code"`
+	Environment   string `json:"environment"`
+	ExternalSKU   string `json:"external_sku"`
+	PushedVersion int64  `json:"pushed_version"`
+	TargetVersion int64  `json:"target_version"`
 }
 
 // Which channels currently carry this SKU. The dispatcher's fan-out list.
@@ -420,7 +487,83 @@ func (q *Queries) ListListingsForVariant(ctx context.Context, variantID string) 
 	items := []ListListingsForVariantRow{}
 	for rows.Next() {
 		var i ListListingsForVariantRow
-		if err := rows.Scan(&i.ID, &i.ChannelID, &i.ExternalSKU); err != nil {
+		if err := rows.Scan(
+			&i.ID,
+			&i.ChannelID,
+			&i.ChannelCode,
+			&i.Environment,
+			&i.ExternalSKU,
+			&i.PushedVersion,
+			&i.TargetVersion,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listPollingCandidates = `-- name: ListPollingCandidates :many
+SELECT l.id::text AS listing_id, l.channel_id::text AS channel_id,
+       c.code AS channel_code, c.environment, l.variant_id::text AS variant_id,
+       v.sku, l.external_sku, b.on_hand, b.reserved, b.safety_buffer,
+       b.version, b.updated_at, l.pushed_version, l.target_version
+FROM channel_listings l
+JOIN channels c ON c.id = l.channel_id
+JOIN product_variants v ON v.id = l.variant_id
+JOIN inventory_balances b ON b.variant_id = l.variant_id
+WHERE l.listed AND v.is_active
+ORDER BY l.variant_id, c.code, l.id
+`
+
+type ListPollingCandidatesRow struct {
+	ListingID     string             `json:"listing_id"`
+	ChannelID     string             `json:"channel_id"`
+	ChannelCode   string             `json:"channel_code"`
+	Environment   string             `json:"environment"`
+	VariantID     string             `json:"variant_id"`
+	SKU           string             `json:"sku"`
+	ExternalSKU   string             `json:"external_sku"`
+	OnHand        int64              `json:"on_hand"`
+	Reserved      int64              `json:"reserved"`
+	SafetyBuffer  int64              `json:"safety_buffer"`
+	Version       int64              `json:"version"`
+	UpdatedAt     pgtype.Timestamptz `json:"updated_at"`
+	PushedVersion int64              `json:"pushed_version"`
+	TargetVersion int64              `json:"target_version"`
+}
+
+// One statement gives a polling step a committed PostgreSQL snapshot of the core balances,
+// canonical-to-external mappings and publication versions. Unlisted/inactive mappings never
+// become candidates, so polling cannot make an invalid listing sellable by accident.
+func (q *Queries) ListPollingCandidates(ctx context.Context) ([]ListPollingCandidatesRow, error) {
+	rows, err := q.db.Query(ctx, listPollingCandidates)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListPollingCandidatesRow{}
+	for rows.Next() {
+		var i ListPollingCandidatesRow
+		if err := rows.Scan(
+			&i.ListingID,
+			&i.ChannelID,
+			&i.ChannelCode,
+			&i.Environment,
+			&i.VariantID,
+			&i.SKU,
+			&i.ExternalSKU,
+			&i.OnHand,
+			&i.Reserved,
+			&i.SafetyBuffer,
+			&i.Version,
+			&i.UpdatedAt,
+			&i.PushedVersion,
+			&i.TargetVersion,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -661,6 +804,81 @@ func (q *Queries) ListSyncJobs(ctx context.Context, arg ListSyncJobsParams) ([]L
 		return nil, err
 	}
 	return items, nil
+}
+
+const recordListingTarget = `-- name: RecordListingTarget :one
+UPDATE channel_listings
+SET target_quantity = $1::bigint,
+    target_version = $2::bigint,
+    target_at = clock_timestamp(),
+    updated_at = clock_timestamp()
+WHERE id = $3::text::uuid
+  AND listed
+  AND target_version <= $2::bigint
+  AND pushed_version < $2::bigint
+RETURNING id::text AS id, target_quantity, target_version, target_at
+`
+
+type RecordListingTargetParams struct {
+	TargetQuantity int64  `json:"target_quantity"`
+	TargetVersion  int64  `json:"target_version"`
+	ListingID      string `json:"listing_id"`
+}
+
+type RecordListingTargetRow struct {
+	ID             string             `json:"id"`
+	TargetQuantity pgtype.Int8        `json:"target_quantity"`
+	TargetVersion  int64              `json:"target_version"`
+	TargetAt       pgtype.Timestamptz `json:"target_at"`
+}
+
+// Equal versions are allowed so a failed adapter call can be retried next cycle. Older
+// snapshots and versions already pushed are refused before the adapter is called.
+func (q *Queries) RecordListingTarget(ctx context.Context, arg RecordListingTargetParams) (RecordListingTargetRow, error) {
+	row := q.db.QueryRow(ctx, recordListingTarget, arg.TargetQuantity, arg.TargetVersion, arg.ListingID)
+	var i RecordListingTargetRow
+	err := row.Scan(
+		&i.ID,
+		&i.TargetQuantity,
+		&i.TargetVersion,
+		&i.TargetAt,
+	)
+	return i, err
+}
+
+const startPollAttempt = `-- name: StartPollAttempt :one
+INSERT INTO inventory_poll_attempts
+    (listing_id, channel_id, variant_id, snapshot_version, target_quantity, status)
+VALUES ($1::text::uuid, $2::text::uuid,
+        $3::text::uuid, $4::bigint,
+        $5::bigint, 'running')
+RETURNING id, started_at
+`
+
+type StartPollAttemptParams struct {
+	ListingID       string `json:"listing_id"`
+	ChannelID       string `json:"channel_id"`
+	VariantID       string `json:"variant_id"`
+	SnapshotVersion int64  `json:"snapshot_version"`
+	TargetQuantity  int64  `json:"target_quantity"`
+}
+
+type StartPollAttemptRow struct {
+	ID        int64              `json:"id"`
+	StartedAt pgtype.Timestamptz `json:"started_at"`
+}
+
+func (q *Queries) StartPollAttempt(ctx context.Context, arg StartPollAttemptParams) (StartPollAttemptRow, error) {
+	row := q.db.QueryRow(ctx, startPollAttempt,
+		arg.ListingID,
+		arg.ChannelID,
+		arg.VariantID,
+		arg.SnapshotVersion,
+		arg.TargetQuantity,
+	)
+	var i StartPollAttemptRow
+	err := row.Scan(&i.ID, &i.StartedAt)
+	return i, err
 }
 
 const startSyncJob = `-- name: StartSyncJob :one

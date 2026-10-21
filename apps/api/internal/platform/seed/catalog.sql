@@ -32,56 +32,56 @@
 -- deliberately: a variant with no balance row at all is refused by GET /api/v1/inventory
 -- with a 503 rather than reported as zero, so a demo catalogue has to have a balance row for
 -- every variant it lists.
-INSERT INTO products (id,name,category,brand,description,master_sku,currency,status) VALUES
+INSERT INTO products (id,name,category,brand,description,master_sku,currency,status,is_active) VALUES
 ('10000000-0000-4000-8000-000000000001','Running Shoe 001','FOOTWEAR','Northline',
  'Demo running shoe, the product the inventory and order fixtures both use.',
- 'SHOE-001','VND','active'),
+  'SHOE-001','VND','active',true),
 ('10000000-0000-4000-8000-000000000002','Thermal Insulated Bottle 750ml','ACCESSORIES','Northline',
  'Demo insulated bottle, the accessory the product fixtures list as a whole product.',
- 'BTL-750','VND','active'),
+  'BTL-750','VND','active',true),
 ('10000000-0000-4000-8000-000000000003','Oversized Boxy Heavy Tee','APPAREL','Northline',
  'Demo heavyweight tee, the apparel product the product fixtures list in full.',
- 'TEE-OVS','VND','active'),
+  'TEE-OVS','VND','active',true),
 ('10000000-0000-4000-8000-000000000004','Heavyweight French Terry Hoodie','APPAREL','Northline',
  'Demo hoodie, seeded as a draft so the catalogue screen has a non-active row to show.',
- 'HD-FTR','VND','draft'),
+  'HD-FTR','VND','draft',false),
 ('10000000-0000-4000-8000-000000000005','Minimalist Leather Zip Wallet','ACCESSORIES','Northline',
  'Demo wallet, seeded as active so the low-stock path is reachable once stock exists.',
- 'WLT-ZIP','VND','active'),
+  'WLT-ZIP','VND','active',true),
 ('10000000-0000-4000-8000-000000000006','Performance Grip Socks (3-Pack)','ACCESSORIES','Northline',
  'Demo socks, the remaining whole product the product fixtures list.',
- 'SCK-GRIP','VND','active'),
+  'SCK-GRIP','VND','active',true),
 ('10000000-0000-4000-8000-000000000007','Corduroy Overshirt Autumn Edition','APPAREL','Northline',
  'Demo overshirt, the last whole product the product fixtures list.',
- 'SHT-CORD','VND','active'),
+  'SHT-CORD','VND','active',true),
 ('10000000-0000-4000-8000-000000000008','AeroGlide Runner 001','FOOTWEAR','Northline',
  'Demo running shoe, the product the POS fixture lists under its retail name.',
- 'SHOE-AG1','VND','active'),
+  'SHOE-AG1','VND','active',true),
 ('10000000-0000-4000-8000-000000000009','Minimalist Leather Tote','ACCESSORIES','Northline',
  'Demo tote, the bag line the POS fixture sells.',
- 'BAG-TOT','VND','active'),
+  'BAG-TOT','VND','active',true),
 ('10000000-0000-4000-8000-000000000010','Nordic Oxford Derbies','FOOTWEAR','Northline',
  'Demo derby shoe, the second shoe line the POS fixture sells.',
- 'SHOE-OXF','VND','active'),
+  'SHOE-OXF','VND','active',true),
 ('10000000-0000-4000-8000-000000000011','Canvas Utility Crossbody','ACCESSORIES','Northline',
  'Demo crossbody, the third bag line the POS fixture sells.',
- 'BAG-CRB','VND','active'),
+  'BAG-CRB','VND','active',true),
 ('10000000-0000-4000-8000-000000000012','Silk-Touch Linen Overshirt','APPAREL','Northline',
  'Demo linen overshirt, the apparel line the POS fixture sells.',
- 'APP-LSH','VND','active'),
+  'APP-LSH','VND','active',true),
 -- The inventory-management fixture's own SKUs. Seeded as separate products because the
 -- schema forbids two variants of one product sharing a colour and size, and these SKUs
 -- repeat attributes the product fixture's tee and wallet already use.
 ('10000000-0000-4000-8000-000000000013','Oversized Boxy Tee (Inventory)','APPAREL','Northline',
  'Demo tee SKUs that only the inventory-management fixture names, as their own product so the schema allows them.',
- 'TEE-OVS-ALT','VND','active'),
+  'TEE-OVS-ALT','VND','active',true),
 ('10000000-0000-4000-8000-000000000014','Vintage Leather Zip Wallet (Inventory)','ACCESSORIES','Northline',
  'Demo wallet SKU that only the inventory-management fixture names, as its own product so the schema allows it.',
- 'WLT-ZIP-ALT','VND','active')
+  'WLT-ZIP-ALT','VND','active',true)
 ON CONFLICT (id) DO UPDATE SET
     name=EXCLUDED.name, category=EXCLUDED.category, brand=EXCLUDED.brand,
     description=EXCLUDED.description, master_sku=EXCLUDED.master_sku,
-    currency=EXCLUDED.currency, status=EXCLUDED.status;
+    currency=EXCLUDED.currency, status=EXCLUDED.status, is_active=EXCLUDED.is_active;
 
 -- The four original demo variants keep their ids: the integration tests and the write smoke
 -- scripts address them directly, and an id that moved would silently point them at a

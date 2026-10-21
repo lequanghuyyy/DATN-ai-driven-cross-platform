@@ -83,8 +83,29 @@ func New(t *testing.T) *Database {
 	return d
 }
 
+// migrationSlots bounds how many goose migrations may run against one database at the same
+// time. `go test ./...` starts one test binary per package, and each package migrated its
+// schema by spawning goose, so a full run used to launch a dozen DDL storms at once. On a
+// development machine that is enough load for PostgreSQL or the container to stall for a
+// minute; when that happened, several packages were killed mid-migration at the old 60s
+// timeout and the suite failed as a group. Four slots keeps most of the parallelism while
+// making the peak self-inflicted load bounded.
+const (
+	migrationSlots    = 4
+	migrationLockKind = 0x64617474 // "datt"
+	// migrationTimeout is 5 minutes, not 60 seconds. It is not a guess: a measured failure
+	// left every connection idle for ~89s with no database error, so the budget has to clear
+	// a host/container pause and still have room for the migration itself.
+	migrationTimeout = 5 * time.Minute
+)
+
 func (d *Database) Migrate(dir, action string) error {
-	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	release, err := d.acquireMigrationSlot()
+	if err != nil {
+		return err
+	}
+	defer release()
+	ctx, cancel := context.WithTimeout(context.Background(), migrationTimeout)
 	defer cancel()
 	bin := os.Getenv("GOOSE_BIN")
 	if bin == "" {
@@ -102,9 +123,62 @@ func (d *Database) Migrate(dir, action string) error {
 		if pass := os.Getenv("DB_PASSWORD"); pass != "" {
 			text = strings.ReplaceAll(text, pass, "[redacted]")
 		}
+		if ctx.Err() != nil {
+			return fmt.Errorf("goose %s did not finish within %s (the database stayed silent rather than refusing) %s", action, migrationTimeout, text)
+		}
 		return fmt.Errorf("goose %s failed: %v %s", action, err, text)
 	}
 	return nil
+}
+
+// acquireMigrationSlot takes one of migrationSlots database-wide advisory locks. The lock is
+// held on a dedicated pooled connection for the duration of the goose run and released
+// afterwards; a killed test process releases it automatically because session advisory locks
+// die with the session. Waiting is bounded by the same budget as the migration itself.
+func (d *Database) acquireMigrationSlot() (func(), error) {
+	ctx, cancel := context.WithTimeout(context.Background(), migrationTimeout)
+	conn, err := d.Pool.Acquire(ctx)
+	if err != nil {
+		cancel()
+		return nil, fmt.Errorf("cannot acquire a migration-lock connection: %w", err)
+	}
+	release := func() {
+		_, _ = conn.Exec(context.Background(), "SELECT pg_advisory_unlock($1,$2)", migrationLockKind, 0)
+		cancel()
+		conn.Release()
+	}
+	for {
+		for slot := int32(1); slot <= migrationSlots; slot++ {
+			var locked bool
+			if err := conn.QueryRow(ctx, "SELECT pg_try_advisory_lock($1,$2)", migrationLockKind, slot).Scan(&locked); err != nil {
+				release()
+				return nil, fmt.Errorf("cannot take a migration lock: %w", err)
+			}
+			if locked {
+				slot := slot
+				return func() {
+					_, _ = conn.Exec(context.Background(), "SELECT pg_advisory_unlock($1,$2)", migrationLockKind, slot)
+					cancel()
+					conn.Release()
+				}, nil
+			}
+		}
+		if err := sleepOrDone(ctx, 100*time.Millisecond); err != nil {
+			release()
+			return nil, err
+		}
+	}
+}
+
+func sleepOrDone(ctx context.Context, d time.Duration) error {
+	timer := time.NewTimer(d)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-timer.C:
+		return nil
+	}
 }
 
 // MigrateTo lands on an exact migration version. Prefer this over N repeated "down"

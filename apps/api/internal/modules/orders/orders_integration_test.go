@@ -357,25 +357,18 @@ func TestOrderWithUnknownSKUIsRejectedAndSellsNothing(t *testing.T) {
 	assertBalance(t, d, v42, balance{onHand: 10, version: 1, ats: 10})
 }
 
-func TestMixedCurrencyLinesAreRejected(t *testing.T) {
-	d, s := fixture(t)
-	// A second product in a different currency. One order total cannot mix them, so the
-	// cart is refused before a single balance lock is taken.
+func TestForeignCurrencyProductsAreRejectedByTheSchema(t *testing.T) {
+	d, _ := fixture(t)
+	// Product create/import are VND-only. The schema carries the same rule so another writer
+	// cannot create a catalogue row whose price cannot enter a VND order.
 	//
 	// The ids sit far above anything the seed mints. A helper that collides with a seeded
 	// primary key aborts with "duplicate key value violates unique constraint" — which names
 	// a constraint, not the SKU that caused it, and reads like a schema bug.
-	mustExec(t, d, `INSERT INTO products (id,name,category,currency) VALUES
-	  ('10000000-0000-4000-8000-000000009009','Imported Bag','ACCESSORIES','USD')`)
-	mustExec(t, d, `INSERT INTO product_variants (id,product_id,sku,color,size,price_minor) VALUES
-	  ('20000000-0000-4000-8000-000000009009','10000000-0000-4000-8000-000000009009','BAG-IMPORT-TAN-01','TAN','01',4500000)`)
-	mustExec(t, d, `INSERT INTO inventory_balances (variant_id,on_hand) VALUES
-	  ('20000000-0000-4000-8000-000000009009',4)`)
-	if _, err := s.Create(context.Background(), "order-mixed",
-		cart("ORD-MIX", Line{SKU: sku42, Quantity: 1}, Line{SKU: "BAG-IMPORT-TAN-01", Quantity: 1})); !errors.Is(err, ErrValidation) {
-		t.Fatalf("expected mixed-currency rejection, got %v", err)
+	if _, err := d.Pool.Exec(context.Background(), `INSERT INTO products (id,name,category,currency) VALUES
+	  ('10000000-0000-4000-8000-000000009009','Imported Bag','ACCESSORIES','USD')`); err == nil {
+		t.Fatal("the schema accepted a foreign-currency product")
 	}
-	assertBalance(t, d, v42, balance{onHand: 10, version: 1, ats: 10})
 }
 
 // TestSep26ConcurrentOrdersForTheLastUnitProduceExactlyOneWinner is the deadlock test.

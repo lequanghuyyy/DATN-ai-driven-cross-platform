@@ -150,10 +150,62 @@ RETURNING id::text AS id, status, attempts, last_error, latency_ms, queued_at, s
 
 -- name: ListListingsForVariant :many
 -- Which channels currently carry this SKU. The dispatcher's fan-out list.
-SELECT id::text AS id, channel_id::text AS channel_id, external_sku
-FROM channel_listings
-WHERE variant_id = sqlc.arg(variant_id)::text::uuid AND listed
-ORDER BY channel_id;
+SELECT l.id::text AS id, l.channel_id::text AS channel_id, c.code AS channel_code,
+       c.environment, l.external_sku, l.pushed_version, l.target_version
+FROM channel_listings l
+JOIN channels c ON c.id = l.channel_id
+JOIN product_variants v ON v.id = l.variant_id
+WHERE l.variant_id = sqlc.arg(variant_id)::text::uuid AND l.listed AND v.is_active
+ORDER BY c.code, l.id;
+
+-- name: ListPollingCandidates :many
+-- One statement gives a polling step a committed PostgreSQL snapshot of the core balances,
+-- canonical-to-external mappings and publication versions. Unlisted/inactive mappings never
+-- become candidates, so polling cannot make an invalid listing sellable by accident.
+SELECT l.id::text AS listing_id, l.channel_id::text AS channel_id,
+       c.code AS channel_code, c.environment, l.variant_id::text AS variant_id,
+       v.sku, l.external_sku, b.on_hand, b.reserved, b.safety_buffer,
+       b.version, b.updated_at, l.pushed_version, l.target_version
+FROM channel_listings l
+JOIN channels c ON c.id = l.channel_id
+JOIN product_variants v ON v.id = l.variant_id
+JOIN inventory_balances b ON b.variant_id = l.variant_id
+WHERE l.listed AND v.is_active
+ORDER BY l.variant_id, c.code, l.id;
+
+-- name: RecordListingTarget :one
+-- Equal versions are allowed so a failed adapter call can be retried next cycle. Older
+-- snapshots and versions already pushed are refused before the adapter is called.
+UPDATE channel_listings
+SET target_quantity = sqlc.arg(target_quantity)::bigint,
+    target_version = sqlc.arg(target_version)::bigint,
+    target_at = clock_timestamp(),
+    updated_at = clock_timestamp()
+WHERE id = sqlc.arg(listing_id)::text::uuid
+  AND listed
+  AND target_version <= sqlc.arg(target_version)::bigint
+  AND pushed_version < sqlc.arg(target_version)::bigint
+RETURNING id::text AS id, target_quantity, target_version, target_at;
+
+-- name: StartPollAttempt :one
+INSERT INTO inventory_poll_attempts
+    (listing_id, channel_id, variant_id, snapshot_version, target_quantity, status)
+VALUES (sqlc.arg(listing_id)::text::uuid, sqlc.arg(channel_id)::text::uuid,
+        sqlc.arg(variant_id)::text::uuid, sqlc.arg(snapshot_version)::bigint,
+        sqlc.arg(target_quantity)::bigint, 'running')
+RETURNING id, started_at;
+
+-- name: FinishPollAttempt :one
+UPDATE inventory_poll_attempts
+SET status = sqlc.arg(status)::text,
+    pushed_quantity = sqlc.narg(pushed_quantity)::bigint,
+    reported_quantity = sqlc.narg(reported_quantity)::bigint,
+    error = sqlc.narg(error)::text,
+    finished_at = clock_timestamp(),
+    latency_ms = sqlc.narg(latency_ms)::bigint
+WHERE id = sqlc.arg(id)::bigint AND status = 'running'
+RETURNING id, status, snapshot_version, target_quantity, pushed_quantity,
+          reported_quantity, error, started_at, finished_at, latency_ms;
 
 -- name: ListSyncJobs :many
 SELECT j.id::text AS id, j.channel_id::text AS channel_id, j.event_id AS event_id,

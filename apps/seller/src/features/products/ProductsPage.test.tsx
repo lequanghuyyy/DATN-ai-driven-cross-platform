@@ -2,8 +2,16 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ProductsPage } from './ProductsPage';
 
-const { listProducts } = vi.hoisted(() => ({ listProducts: vi.fn() }));
-vi.mock('../../api/products', () => ({ listProducts }));
+const { createProductMock, importProductsMock, listProducts } = vi.hoisted(() => ({ createProductMock: vi.fn(), importProductsMock: vi.fn(), listProducts: vi.fn() }));
+vi.mock('../../api/products', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../api/products')>()),
+  createProduct: createProductMock,
+  importProducts: importProductsMock,
+  listProducts,
+}));
+vi.mock('../shared/useSystemSnapshot', () => ({
+  useSystemSnapshot: () => ({ snapshot: { system: { catalog_write_available: true } }, loading: false, error: '', checked: '', refresh: vi.fn() }),
+}));
 
 function apiRow(overrides: Record<string, unknown> = {}) {
   return {
@@ -74,7 +82,7 @@ describe('ProductsPage', () => {
     await renderProducts();
     const table = screen.getByRole('table');
     fireEvent.click(within(table).getByLabelText('Chọn Pro Lightweight Runner 001'));
-    expect(screen.getByRole('button', { name: '1 đã chọn' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Xuất 1 đã chọn' })).toBeDisabled();
 
     fireEvent.click(screen.getByRole('button', { name: 'Xem dạng lưới' }));
     expect(screen.getByRole('button', { name: 'Xem dạng lưới' })).toHaveAttribute('aria-pressed', 'true');
@@ -105,6 +113,62 @@ describe('ProductsPage', () => {
 // are the parts that MUST differ between the two sources. A test that cannot tell them apart
 // cannot catch a screen quietly showing the fixture as live data.
 describe('ProductsPage on live API data', () => {
+  it('sends deferred search to the server, including matches beyond the loaded page', async () => {
+    listProducts.mockResolvedValue({ items: [apiRow()], nextCursor: null });
+    render(<ProductsPage mode="default" />);
+    await waitFor(() => expect(screen.getByText('Dữ liệu thật')).toBeInTheDocument());
+    fireEvent.change(screen.getByLabelText('Tìm kiếm catalog'), { target: { value: 'SECOND-PAGE-SKU' } });
+    await waitFor(() => expect(listProducts).toHaveBeenLastCalledWith({ limit: 50, q: 'SECOND-PAGE-SKU' }, expect.any(AbortSignal)));
+  });
+
+  it('sends status and category together and resets selection', async () => {
+    listProducts.mockResolvedValue({ items: apiRows, nextCursor: null });
+    render(<ProductsPage mode="default" />);
+    await waitFor(() => expect(screen.getByText('Dữ liệu thật')).toBeInTheDocument());
+    fireEvent.click(screen.getAllByLabelText('Chọn Running Shoe 001')[0]!);
+    fireEvent.change(screen.getByLabelText('Trạng thái sản phẩm'), { target: { value: 'active' } });
+    fireEvent.change(screen.getByLabelText('Danh mục'), { target: { value: 'FOOTWEAR' } });
+    await waitFor(() => expect(listProducts).toHaveBeenLastCalledWith({ limit: 50, status: 'active', category: 'FOOTWEAR' }, expect.any(AbortSignal)));
+    expect(screen.getByRole('button', { name: 'Xuất mục đã chọn' })).toBeDisabled();
+  });
+
+  it('renders live API rows in grid mode', async () => {
+    listProducts.mockResolvedValue({ items: apiRows, nextCursor: null });
+    render(<ProductsPage mode="default" />);
+    await waitFor(() => expect(screen.getByText('Dữ liệu thật')).toBeInTheDocument());
+    fireEvent.click(screen.getByRole('button', { name: 'Xem dạng lưới' }));
+    expect(screen.getByLabelText('Lưới sản phẩm API')).toHaveTextContent('Running Shoe 001');
+  });
+
+  it('validates and creates a product, then refreshes page one', async () => {
+    listProducts.mockResolvedValue({ items: apiRows, nextCursor: null });
+    createProductMock.mockResolvedValue({});
+    render(<ProductsPage mode="default" canManageCatalog />);
+    await waitFor(() => expect(screen.getByText('Dữ liệu thật')).toBeInTheDocument());
+    fireEvent.click(screen.getByRole('button', { name: 'Thêm sản phẩm' }));
+    const panel = within(screen.getByLabelText('Tạo sản phẩm'));
+    fireEvent.click(panel.getByRole('button', { name: 'Tạo sản phẩm' }));
+    expect(panel.getByRole('alert')).toHaveTextContent('Tên sản phẩm');
+    fireEvent.change(panel.getByLabelText('Tên sản phẩm'), { target: { value: 'New Product' } });
+    fireEvent.change(panel.getByLabelText('Master SKU'), { target: { value: 'NEW-1' } });
+    fireEvent.change(panel.getByLabelText('Danh mục'), { target: { value: 'FOOTWEAR' } });
+    fireEvent.change(panel.getByLabelText('Variant SKU'), { target: { value: 'NEW-1-BLK' } });
+    fireEvent.change(panel.getByLabelText('Màu'), { target: { value: 'BLACK' } });
+    fireEvent.change(panel.getByLabelText('Kích cỡ'), { target: { value: '41' } });
+    fireEvent.click(panel.getByRole('button', { name: 'Tạo sản phẩm' }));
+    await waitFor(() => expect(createProductMock).toHaveBeenCalledWith(expect.objectContaining({ name: 'New Product', master_sku: 'NEW-1', variants: [expect.objectContaining({ sku: 'NEW-1-BLK' })] }), expect.stringMatching(/^product-create-/)));
+    await waitFor(() => expect(listProducts).toHaveBeenCalledTimes(2));
+    expect(screen.queryByLabelText('Tạo sản phẩm')).toBeNull();
+  });
+
+  it('fails closed for catalog writes without the ADMIN role', async () => {
+    listProducts.mockResolvedValue({ items: apiRows, nextCursor: null });
+    render(<ProductsPage mode="default" canManageCatalog={false} />);
+    await waitFor(() => expect(screen.getByText('Dữ liệu thật')).toBeInTheDocument());
+    expect(screen.getByRole('button', { name: 'Thêm sản phẩm' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Nhập sản phẩm' })).toBeDisabled();
+    expect(screen.getByText('Chỉ ADMIN được quản lý danh mục.')).toBeInTheDocument();
+  });
   it('labels the screen as live and renders the API rows, not the fixture ones', async () => {
     listProducts.mockResolvedValue({ items: apiRows, nextCursor: null });
     render(<ProductsPage mode="default" />);
@@ -167,16 +231,15 @@ describe('ProductsPage on live API data', () => {
     expect(options).not.toContain('Giày thể thao');
   });
 
-  it('filters live rows by a category the API actually stores', async () => {
+  it('sends a stored category to the server and does not filter the loaded subset locally', async () => {
     listProducts.mockResolvedValue({ items: apiRows, nextCursor: null });
     render(<ProductsPage mode="default" />);
 
     await waitFor(() => expect(screen.getByText('Dữ liệu thật')).toBeInTheDocument());
     fireEvent.change(screen.getByLabelText('Danh mục'), { target: { value: 'FOOTWEAR' } });
 
-    await waitFor(() => expect(screen.getByRole('table')).not.toHaveTextContent('Performance Grip Socks'));
-    expect(screen.getByRole('table')).toHaveTextContent('Running Shoe 001');
-    expect(screen.getByText(/Hiển thị/).parentElement).toHaveTextContent('1 / 3 sản phẩm');
+    await waitFor(() => expect(listProducts).toHaveBeenLastCalledWith({ limit: 50, category: 'FOOTWEAR' }, expect.any(AbortSignal)));
+    expect(screen.getByRole('table')).toHaveTextContent('Performance Grip Socks');
   });
 
   it('counts the metric cards from the rows instead of quoting the catalogue', async () => {
@@ -185,7 +248,7 @@ describe('ProductsPage on live API data', () => {
 
     await waitFor(() => expect(screen.getByText('Dữ liệu thật')).toBeInTheDocument());
     const metrics = screen.getByRole('region', { name: 'Chỉ số catalog từ Go API' });
-    expect(metrics).toHaveTextContent('Cộng 3 sản phẩm đang lọc');
+    expect(metrics).toHaveTextContent('Chỉ tính 3 sản phẩm đã tải');
     // 5 + 3 + 2 variants summed from the rows; "1.482 master SKU" would be a claim about a
     // catalogue that is not on screen.
     expect(metrics).toHaveTextContent('10');

@@ -14,6 +14,9 @@ export function useMockData<T>(load: (mode: DemoMode) => Promise<T>, mode: DemoM
     }).finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
   }, [load, mode]);
-  useEffect(() => refresh(), [refresh]);
+  useEffect(() => {
+    const cleanup = refresh();
+    return cleanup;
+  }, [refresh]);
   return { value, error, loading, refresh };
 }

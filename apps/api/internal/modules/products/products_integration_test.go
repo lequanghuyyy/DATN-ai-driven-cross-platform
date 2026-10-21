@@ -236,6 +236,83 @@ func TestListWalksEveryProductWithoutDuplicateOrSkip(t *testing.T) {
 	}
 }
 
+func TestListSearchesWholeCatalogueAndEndsOnAnExactFullPage(t *testing.T) {
+	d, repo := fixture(t)
+	const added = 105
+	for i := range added {
+		token := fmt.Sprintf("BULK-PRODUCT-%03d", i)
+		if i == added-1 {
+			token = "MATCH-TAIL-SKU"
+		}
+		id := addProduct(t, d, 100+i, fmt.Sprintf("ZZ Bulk Product %03d", i), token, 1)
+		mustExec(t, d, `UPDATE products SET category='BULK_TEST' WHERE id=$1::uuid`, id)
+		if i == added-1 {
+			mustExec(t, d, `UPDATE products SET brand='100% LITERAL' WHERE id=$1::uuid`, id)
+		}
+	}
+
+	first, err := repo.List(context.Background(), ListParams{Limit: 10})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, product := range first.Products {
+		if product.Name == "ZZ Bulk Product 104" {
+			t.Fatal("tail fixture unexpectedly appeared on the first unfiltered page")
+		}
+	}
+	found, err := repo.List(context.Background(), ListParams{Limit: 10, Query: "match-tail-sku"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(found.Products) != 1 || found.Products[0].Name != "ZZ Bulk Product 104" {
+		t.Fatalf("variant SKU search did not search beyond page one: %+v", found.Products)
+	}
+	literal, err := repo.List(context.Background(), ListParams{Query: "% LITERAL"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(literal.Products) != 1 || literal.Products[0].Name != "ZZ Bulk Product 104" {
+		t.Fatalf("search treated %% as an ILIKE wildcard: %+v", literal.Products)
+	}
+
+	seen := make(map[string]bool, added)
+	cursor := ""
+	pages := 0
+	for {
+		page, err := repo.List(context.Background(), ListParams{
+			Limit: 5, Cursor: cursor, Status: StatusActive, Category: "BULK_TEST",
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		pages++
+		if len(page.Products) != 5 {
+			t.Fatalf("page %d has %d products, want an exact full page of 5", pages, len(page.Products))
+		}
+		for _, product := range page.Products {
+			if product.Category != "BULK_TEST" || product.Status != StatusActive || seen[product.ID] {
+				t.Fatalf("filter/pagination leaked or duplicated product: %+v", product)
+			}
+			seen[product.ID] = true
+		}
+		if page.NextCursor == "" {
+			break
+		}
+		cursor = page.NextCursor
+	}
+	if len(seen) != added || pages != added/5 {
+		t.Fatalf("walk saw %d products in %d pages, want %d in %d", len(seen), pages, added, added/5)
+	}
+}
+
+func TestListRefusesAProductWhoseVariantHasNoBalance(t *testing.T) {
+	d, repo := fixture(t)
+	mustExec(t, d, `DELETE FROM inventory_balances WHERE variant_id=$1::uuid`, v41)
+	if _, err := repo.List(context.Background(), ListParams{Query: sku41}); !errors.Is(err, ErrInconsistent) {
+		t.Fatalf("list reported a missing balance as zero stock: %v", err)
+	}
+}
+
 func TestListRejectsACursorItCannotDecode(t *testing.T) {
 	_, repo := fixture(t)
 	// A cursor that fails to decode is a 400, never a silent reset to page one.
@@ -251,9 +328,9 @@ func TestListFiltersByStatusAndSearchTerm(t *testing.T) {
 	// addProduct always creates an ACTIVE row; the status is set afterwards, because the
 	// filter below is only meaningful if the row it acts on exists first.
 	addProduct(t, d, 20, "Draft Bag", "BAG-TOT-TAN", 1)
-	mustExec(t, d, `UPDATE products SET status='draft' WHERE name='Draft Bag'`)
+	mustExec(t, d, `UPDATE products SET status='draft', is_active=false WHERE name='Draft Bag'`)
 	addProduct(t, d, 21, "Archived Coat", "COAT-BLK-01", 1)
-	mustExec(t, d, `UPDATE products SET status='archived' WHERE name='Archived Coat'`)
+	mustExec(t, d, `UPDATE products SET status='archived', is_active=false WHERE name='Archived Coat'`)
 
 	active, err := repo.List(context.Background(), ListParams{Status: StatusActive})
 	if err != nil {
@@ -375,5 +452,51 @@ func TestOrderLinePricesSurviveIntoTheCatalogue(t *testing.T) {
 				t.Fatalf("a sibling variant was repriced too: %+v", v)
 			}
 		}
+	}
+}
+
+func TestProductSafetyMigrationRefusesDuplicateMasterSKUWithoutMerging(t *testing.T) {
+	d, _ := fixture(t)
+	if err := d.MigrateTo(d.MigrationDir, 26); err != nil {
+		t.Fatal(err)
+	}
+	mustExec(t, d, `INSERT INTO products (id,name,master_sku) VALUES
+		('10000000-0000-4000-8000-000000009901','Duplicate One','DUP-MASTER'),
+		('10000000-0000-4000-8000-000000009902','Duplicate Two','DUP-MASTER')`)
+	if err := d.Migrate(d.MigrationDir, "up"); err == nil || !strings.Contains(err.Error(), "duplicate value DUP-MASTER") {
+		t.Fatalf("migration did not fail clearly on duplicate master SKU: %v", err)
+	}
+	var count int
+	if err := d.Pool.QueryRow(context.Background(), `SELECT count(*) FROM products WHERE master_sku='DUP-MASTER'`).Scan(&count); err != nil {
+		t.Fatal(err)
+	}
+	if count != 2 {
+		t.Fatalf("failed migration merged or deleted duplicate rows; count=%d", count)
+	}
+}
+
+func TestProductSafetyMigrationBackfillsActivityWithoutChangingStock(t *testing.T) {
+	d, _ := fixture(t)
+	if err := d.MigrateTo(d.MigrationDir, 26); err != nil {
+		t.Fatal(err)
+	}
+	mustExec(t, d, `UPDATE products SET is_active=true WHERE status='draft'`)
+	mustExec(t, d, `UPDATE inventory_balances SET on_hand=7 WHERE variant_id=$1::uuid`, v41)
+	if err := d.Migrate(d.MigrationDir, "up"); err != nil {
+		t.Fatal(err)
+	}
+	var active bool
+	var onHand int
+	if err := d.Pool.QueryRow(context.Background(), `SELECT is_active FROM products WHERE status='draft' LIMIT 1`).Scan(&active); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.Pool.QueryRow(context.Background(), `SELECT on_hand FROM inventory_balances WHERE variant_id=$1::uuid`, v41).Scan(&onHand); err != nil {
+		t.Fatal(err)
+	}
+	if active || onHand != 7 {
+		t.Fatalf("backfill result active=%v on_hand=%d, want false and unchanged stock 7", active, onHand)
+	}
+	if _, err := d.Pool.Exec(context.Background(), `UPDATE products SET is_active=true WHERE status='draft'`); err == nil {
+		t.Fatal("status/is_active consistency check accepted drift")
 	}
 }

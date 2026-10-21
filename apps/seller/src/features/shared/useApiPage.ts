@@ -3,7 +3,7 @@ import { ApiRequestError } from '../../core/api-error';
 import type { Page } from '../../api/list';
 import type { DemoMode } from '../../mocks/mock-api';
 
-export type DataSource = 'api' | 'fixture';
+export type DataSource = 'pending' | 'api' | 'fixture';
 
 /**
  * Fetches one page from the API, keyed by cursor.
@@ -34,6 +34,17 @@ export interface ApiPage<T> {
   loadMore: () => void;
 }
 
+export interface ApiPageOptions<T> {
+  /** Refetches page one and invalidates every older response when this value changes. */
+  requestKey?: string | number | boolean | null;
+  /** Detail reads use false so an outage cannot substitute a different fixture entity. */
+  fallbackOnError?: boolean;
+  /** Prevents overlapping cursor pages from duplicating an entity. */
+  getRowKey?: (row: T) => string;
+  /** Live catalog/detail screens must not label the first pending render as fixture. */
+  pendingUntilResolved?: boolean;
+}
+
 /**
  * `TFixture` defaults to `TApi` because most screens project their API rows into the very
  * shape the fixture already had, and one type parameter is then enough.
@@ -44,7 +55,14 @@ export interface ApiPage<T> {
  * alternative, casting the fallback into the API shape, would make the fixture screen print
  * empty cells for every field it was actually full of.
  */
-export function useApiPage<TApi, TFixture = TApi>(loader: ApiPageLoader<TApi>, loadFixture: FixtureLoader<TFixture>, mode: DemoMode, limit = 50): ApiPage<TApi | TFixture> {
+export function useApiPage<TApi, TFixture = TApi>(
+  loader: ApiPageLoader<TApi>,
+  loadFixture: FixtureLoader<TFixture>,
+  mode: DemoMode,
+  limit = 50,
+  options: ApiPageOptions<TApi | TFixture> = {},
+): ApiPage<TApi | TFixture> {
+  const fallbackOnError = options.fallbackOnError ?? true;
   const [rows, setRows] = useState<(TApi | TFixture)[] | null>(null);
   const [cursor, setCursor] = useState<string | null>(null);
   const [error, setError] = useState<unknown>(null);
@@ -56,7 +74,7 @@ export function useApiPage<TApi, TFixture = TApi>(loader: ApiPageLoader<TApi>, l
   // API failed" both leave rows null. Deriving it would label the very first render as
   // fixture — putting a "Dữ liệu mẫu" badge over a screen that is still loading, and racing
   // the fixture read so a caller can observe 'fixture' with no fixture rows on it.
-  const [source, setSource] = useState<DataSource>('fixture');
+  const [source, setSource] = useState<DataSource>(options.pendingUntilResolved || options.fallbackOnError === false ? 'pending' : 'fixture');
 
   // The loaders are held in refs rather than listed as effect dependencies. Both are inline
   // arrows at the call site (`(cursor, signal) => listInventory(...)`), so their identity
@@ -66,8 +84,10 @@ export function useApiPage<TApi, TFixture = TApi>(loader: ApiPageLoader<TApi>, l
   // react to new input calls refresh() when that input changes.
   const loaderRef = useRef(loader);
   const fixtureRef = useRef(loadFixture);
+  const keyOfRef = useRef(options.getRowKey);
   loaderRef.current = loader;
   fixtureRef.current = loadFixture;
+  keyOfRef.current = options.getRowKey;
 
   // Mirrors the cursor so loadMore can read it without re-subscribing the fetch effect to a
   // value that changes on every page.
@@ -81,6 +101,9 @@ export function useApiPage<TApi, TFixture = TApi>(loader: ApiPageLoader<TApi>, l
     setLoading(true);
     setError(null);
     setFixtureError(null);
+    setRows(null);
+    setCursor(null);
+    if (options.pendingUntilResolved || fallbackOnError === false) setSource('pending');
     cursorRef.current = null;
 
     // An explicit demo mode is an instruction, not a preference. `?demo=error` exists to show
@@ -100,11 +123,13 @@ export function useApiPage<TApi, TFixture = TApi>(loader: ApiPageLoader<TApi>, l
         // the API call being flaky. A page showing the API error slot here would offer a
         // retry that re-runs the API, which is not what failed.
         setFixtureError(fixtureReason);
+      }).finally(() => {
+        if (!controller.signal.aborted) setLoading(false);
       });
       // The spinner has to be cleared on this path too: returning early from the effect
       // skips the shared `setLoading(false)` further down, and a screen that spins for ever
       // is indistinguishable from a screen that is still working.
-      if (!controller.signal.aborted) setLoading(false);
+      // Loading ends only after the asynchronous fixture request settles.
       return;
     }
 
@@ -131,7 +156,7 @@ export function useApiPage<TApi, TFixture = TApi>(loader: ApiPageLoader<TApi>, l
       // because the URL and the contents disagree. 5xx and transport failures still fall back:
       // there the server could not answer, and the fixture is strictly better than a blank
       // screen.
-      if (reason instanceof ApiRequestError && reason.isClientError) {
+      if (!fallbackOnError || (reason instanceof ApiRequestError && reason.isClientError)) {
         setFixtureError(reason);
         return;
       }
@@ -150,7 +175,7 @@ export function useApiPage<TApi, TFixture = TApi>(loader: ApiPageLoader<TApi>, l
     });
 
     return () => controller.abort();
-  }, [attempt, limit, mode]);
+  }, [attempt, fallbackOnError, limit, mode, options.pendingUntilResolved, options.requestKey]);
 
   // loadMore installs its own controller, so the effect's cleanup — which only knows about
   // the controller it created — would not abort it. Without this an unmount mid-"load more"
@@ -166,13 +191,21 @@ export function useApiPage<TApi, TFixture = TApi>(loader: ApiPageLoader<TApi>, l
     inFlight.current?.abort();
     inFlight.current = controller;
     setLoadingMore(true);
+    setError(null);
     // Same reason as the initial load above: a synchronous throw here would strand
     // `loadingMore` on and never surface the error.
     void Promise.resolve().then(() => loaderRef.current(next, controller.signal)).then((result) => {
       if (controller.signal.aborted) return;
       cursorRef.current = result.nextCursor;
       setCursor(result.nextCursor);
-      setRows((current) => (current === null ? result.items : [...current, ...result.items]));
+      setError(null);
+      setRows((current) => {
+        if (current === null) return result.items;
+        const keyOf = keyOfRef.current;
+        if (!keyOf) return [...current, ...result.items];
+        const seen = new Set(current.map(keyOf));
+        return [...current, ...result.items.filter((row) => !seen.has(keyOf(row)))];
+      });
     }).catch((reason: unknown) => {
       if (controller.signal.aborted) return;
       // The pages already shown stay. Dropping them would punish the reader for a failed
@@ -181,7 +214,7 @@ export function useApiPage<TApi, TFixture = TApi>(loader: ApiPageLoader<TApi>, l
     }).finally(() => {
       if (!controller.signal.aborted) setLoadingMore(false);
     });
-  }, [loader, loadingMore]);
+  }, [loadingMore]);
 
   return {
     rows: rows ?? [],

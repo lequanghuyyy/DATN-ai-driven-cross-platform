@@ -196,7 +196,8 @@ SELECT
             (l.quantity_basis = 'ats' AND (
                  l.reported_quantity IS NULL
                  OR l.reported_quantity IS DISTINCT FROM l.pushed_quantity
-                 OR l.reported_quantity IS DISTINCT FROM (b.on_hand - b.reserved - b.safety_buffer)))
+                 OR l.reported_quantity IS DISTINCT FROM
+                    COALESCE(l.target_quantity, (b.on_hand - b.reserved - b.safety_buffer))))
             OR
             (l.quantity_basis = 'legacy' AND (
                  l.reported_on_hand IS NULL

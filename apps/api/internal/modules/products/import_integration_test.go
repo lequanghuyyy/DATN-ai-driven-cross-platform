@@ -42,7 +42,7 @@ func TestImportCreatesProductsAsDraftAndNeverAsActive(t *testing.T) {
 		"IMP-A,IMP-A-41,Imported Running Shoe,FOOTWEAR,Northline,BLACK,41,VND\n" +
 		"IMP-B,IMP-B-42,Imported Canvas Bag,ACCESSORIES,Northline,TAN,OS,VND\n"
 
-	result, err := service.Import(context.Background(), strings.NewReader(file), false, 1000)
+	result, err := service.Import(context.Background(), strings.NewReader(file), false, 1000, "import-create")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -74,6 +74,14 @@ func TestImportCreatesProductsAsDraftAndNeverAsActive(t *testing.T) {
 	if draft != 2 {
 		t.Errorf("%d imported products are draft, want 2", draft)
 	}
+	var inactive int
+	if err := d.Pool.QueryRow(context.Background(),
+		`SELECT count(*) FROM products WHERE master_sku IN ('IMP-A','IMP-B') AND is_active=false`).Scan(&inactive); err != nil {
+		t.Fatal(err)
+	}
+	if inactive != 2 {
+		t.Errorf("%d imported products are inactive, want 2", inactive)
+	}
 }
 
 // An imported variant has no balance row, which means it cannot be reserved against. That is
@@ -82,7 +90,7 @@ func TestImportCreatesProductsAsDraftAndNeverAsActive(t *testing.T) {
 func TestImportDoesNotInventStock(t *testing.T) {
 	d, service := importFixture(t)
 	if _, err := service.Import(context.Background(),
-		strings.NewReader(header+"IMP-A,IMP-A-41,Imported Shoe,FOOTWEAR,N,B,41,VND\n"), false, 1000); err != nil {
+		strings.NewReader(header+"IMP-A,IMP-A-41,Imported Shoe,FOOTWEAR,N,B,41,VND\n"), false, 1000, "import-zero-stock"); err != nil {
 		t.Fatal(err)
 	}
 	// The invariant is that the import INVENTS NOTHING, not that it writes no balance row. A
@@ -111,11 +119,11 @@ func TestImportDoesNotInventStock(t *testing.T) {
 func TestImportAttachesAColourwayToAnExistingProduct(t *testing.T) {
 	d, service := importFixture(t)
 	if _, err := service.Import(context.Background(),
-		strings.NewReader(header+"IMP-A,IMP-A-41,Imported Shoe,FOOTWEAR,N,BLACK,41,VND\n"), false, 1000); err != nil {
+		strings.NewReader(header+"IMP-A,IMP-A-41,Imported Shoe,FOOTWEAR,N,BLACK,41,VND\n"), false, 1000, "import-attach-first"); err != nil {
 		t.Fatal(err)
 	}
 	result, err := service.Import(context.Background(),
-		strings.NewReader(header+"IMP-A,IMP-A-42,Imported Shoe,FOOTWEAR,N,BLACK,42,VND\n"), false, 1000)
+		strings.NewReader(header+"IMP-A,IMP-A-42,Imported Shoe,FOOTWEAR,N,BLACK,42,VND\n"), false, 1000, "import-attach-second")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -135,10 +143,10 @@ func TestImportAttachesAColourwayToAnExistingProduct(t *testing.T) {
 func TestImportCountsARepeatedLineAsUnchanged(t *testing.T) {
 	_, service := importFixture(t)
 	file := header + "IMP-A,IMP-A-41,Imported Shoe,FOOTWEAR,N,BLACK,41,VND\n"
-	if _, err := service.Import(context.Background(), strings.NewReader(file), false, 1000); err != nil {
+	if _, err := service.Import(context.Background(), strings.NewReader(file), false, 1000, "import-repeat-first"); err != nil {
 		t.Fatal(err)
 	}
-	result, err := service.Import(context.Background(), strings.NewReader(file), false, 1000)
+	result, err := service.Import(context.Background(), strings.NewReader(file), false, 1000, "import-repeat-second")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -174,7 +182,7 @@ func TestImportDryRunWritesNothing(t *testing.T) {
 func TestImportDryRunReportsAgainstTheLiveCatalogue(t *testing.T) {
 	d, service := importFixture(t)
 	if _, err := service.Import(context.Background(),
-		strings.NewReader(header+"IMP-A,IMP-A-41,Imported Shoe,FOOTWEAR,N,BLACK,41,VND\n"), false, 1000); err != nil {
+		strings.NewReader(header+"IMP-A,IMP-A-41,Imported Shoe,FOOTWEAR,N,BLACK,41,VND\n"), false, 1000, "import-live-first"); err != nil {
 		t.Fatal(err)
 	}
 	result, err := service.Import(context.Background(),
@@ -199,7 +207,7 @@ func TestImportRejectsTheWholeFileOnOneBadLine(t *testing.T) {
 		"IMP-B,,Imported Bag,ACCESSORIES,N,TAN,OS,VND\n" +
 		"IMP-C,IMP-C-41,Imported Belt,ACCESSORIES,N,BROWN,32,VND\n"
 
-	_, err := service.Import(context.Background(), strings.NewReader(file), false, 1000)
+	_, err := service.Import(context.Background(), strings.NewReader(file), false, 1000, "import-bad-line")
 	if err == nil {
 		t.Fatal("a file with an empty SKU was accepted")
 	}
@@ -222,7 +230,7 @@ func TestImportRejectsASkuThatBelongsToAnotherProduct(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, err := service.Import(context.Background(),
-		strings.NewReader(header+"IMP-B,"+takenSKU+",Conflicting,FOOTWEAR,N,BLACK,41,VND\n"), false, 1000)
+		strings.NewReader(header+"IMP-B,"+takenSKU+",Conflicting,FOOTWEAR,N,BLACK,41,VND\n"), false, 1000, "import-conflict")
 	if err == nil {
 		t.Fatalf("SKU %s already belongs to another product and was accepted anyway", takenSKU)
 	}
@@ -241,14 +249,61 @@ func TestImportRejectsASkuThatBelongsToAnotherProduct(t *testing.T) {
 	_ = d
 }
 
+func TestImportDryRunChecksTakenSKUForANewMaster(t *testing.T) {
+	d, service := importFixture(t)
+	var takenSKU string
+	if err := d.Pool.QueryRow(context.Background(), `SELECT sku FROM product_variants LIMIT 1`).Scan(&takenSKU); err != nil {
+		t.Fatal(err)
+	}
+	result, err := service.Import(context.Background(),
+		strings.NewReader(header+"NEW-MASTER,"+takenSKU+",Conflicting,FOOTWEAR,N,BLACK,50,VND\n"), true, 1000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Rejected != 1 || len(result.Problems) != 1 || !strings.Contains(result.Problems[0].Message, "another product") {
+		t.Fatalf("dry run accepted a taken SKU under a new master: %+v", result)
+	}
+}
+
+func TestImportCommitReplaysWithoutDuplicateAudit(t *testing.T) {
+	d, service := importFixture(t)
+	file := header + "IDEMP-IMP,IDEMP-IMP-41,Imported,FOOTWEAR,N,BLACK,41,VND\n"
+	first, err := service.Import(context.Background(), strings.NewReader(file), false, 1000, "import-idempotent")
+	if err != nil {
+		t.Fatal(err)
+	}
+	replay, err := service.Import(context.Background(), strings.NewReader(file), false, 1000, "import-idempotent")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if replay.BatchID != first.BatchID || replay.Created != first.Created {
+		t.Fatalf("replay = %+v, want %+v", replay, first)
+	}
+	var audits int
+	if err := d.Pool.QueryRow(context.Background(), `SELECT count(*) FROM product_import_audit WHERE import_batch_id=$1::uuid`, first.BatchID).Scan(&audits); err != nil {
+		t.Fatal(err)
+	}
+	if audits != 1 {
+		t.Fatalf("retry produced %d audit rows, want 1", audits)
+	}
+	changed := file + "\n"
+	if _, err := service.Import(context.Background(), strings.NewReader(changed), false, 1000, "import-idempotent"); err != ErrIdempotencyConflict {
+		t.Fatalf("same key with different exact bytes = %v, want ErrIdempotencyConflict", err)
+	}
+}
+
 func TestImportRefusesAMissingHeaderAndARepeatedSku(t *testing.T) {
 	_, service := importFixture(t)
-	if _, err := service.Import(context.Background(), strings.NewReader("a,b\n1,2\n"), false, 1000); err == nil {
+	if _, err := service.Import(context.Background(), strings.NewReader("a,b\n1,2\n"), false, 1000, "import-header"); err == nil {
 		t.Error("a file with no required header was accepted")
 	}
 	dup := header + "IMP-A,IMP-A-41,One,FOOTWEAR,N,BLACK,41,VND\nIMP-A,IMP-A-41,Two,FOOTWEAR,N,BLACK,41,VND\n"
-	if _, err := service.Import(context.Background(), strings.NewReader(dup), false, 1000); err == nil {
+	if _, err := service.Import(context.Background(), strings.NewReader(dup), false, 1000, "import-dup"); err == nil {
 		t.Error("a file repeating a SKU was accepted")
+	}
+	duplicateAttributes := header + "IMP-A,IMP-A-41,One,FOOTWEAR,N,BLACK,41,VND\nIMP-A,IMP-A-OTHER,Two,FOOTWEAR,N,BLACK,41,VND\n"
+	if _, err := service.Import(context.Background(), strings.NewReader(duplicateAttributes), false, 1000, "import-dup-attributes"); err == nil {
+		t.Error("a file repeating master_sku, color and size was accepted")
 	}
 }
 
@@ -263,7 +318,7 @@ func TestImportStopsAtMaxRowsAndSkipsBlankLines(t *testing.T) {
 		t.Errorf("created = %d, want 2; a spreadsheet's trailing blank line must not fail the file", result.Created)
 	}
 	tooMany := header + "IMP-A,IMP-A-41,One,FOOTWEAR,N,BLACK,41,VND\nIMP-B,IMP-B-41,Two,FOOTWEAR,N,BLACK,41,VND\n"
-	if _, err := service.Import(context.Background(), strings.NewReader(tooMany), false, 1); err == nil {
+	if _, err := service.Import(context.Background(), strings.NewReader(tooMany), false, 1, "import-max"); err == nil {
 		t.Error("a file past max_rows was accepted")
 	}
 }
@@ -296,9 +351,39 @@ func TestImportHandlerRejectsABadDryRunFlag(t *testing.T) {
 	handler := Handler{Writer: service}
 	rec := httptest.NewRecorder()
 	r := httptest.NewRequest(http.MethodPost, "/api/v1/products/import?dry_run=perhaps", strings.NewReader(header))
+	r.Header.Set("Content-Type", "text/csv")
 	handler.Import(rec, r)
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("status = %d, want 400", rec.Code)
+	}
+}
+
+func TestImportHandlerRequiresCSVAndHardLimitsChunkedBodies(t *testing.T) {
+	_, service := importFixture(t)
+	handler := Handler{Writer: service}
+
+	rec := httptest.NewRecorder()
+	r := httptest.NewRequest(http.MethodPost, "/api/v1/products/import", strings.NewReader(header))
+	handler.Import(rec, r)
+	if rec.Code != http.StatusUnsupportedMediaType {
+		t.Fatalf("missing CSV content type status=%d, want 415", rec.Code)
+	}
+
+	rec = httptest.NewRecorder()
+	r = httptest.NewRequest(http.MethodPost, "/api/v1/products/import?dry_run=false", strings.NewReader(header))
+	r.Header.Set("Content-Type", "text/csv")
+	handler.Import(rec, r)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("commit without Idempotency-Key status=%d, want 400", rec.Code)
+	}
+
+	rec = httptest.NewRecorder()
+	r = httptest.NewRequest(http.MethodPost, "/api/v1/products/import", strings.NewReader(strings.Repeat("x", (5<<20)+1)))
+	r.ContentLength = -1
+	r.Header.Set("Content-Type", "text/csv; charset=utf-8")
+	handler.Import(rec, r)
+	if rec.Code != http.StatusRequestEntityTooLarge {
+		t.Fatalf("chunked oversized body status=%d, want 413", rec.Code)
 	}
 }
 
@@ -321,7 +406,7 @@ func TestImportDryRunAgreesWithItsOwnCommit(t *testing.T) {
 	}
 	products := countRows(t, d, "products")
 
-	committed, err := service.Import(context.Background(), strings.NewReader(file), false, 1000)
+	committed, err := service.Import(context.Background(), strings.NewReader(file), false, 1000, "import-dry-commit")
 	if err != nil {
 		t.Fatal(err)
 	}

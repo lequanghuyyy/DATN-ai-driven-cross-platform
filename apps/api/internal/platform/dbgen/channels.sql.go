@@ -96,6 +96,7 @@ SELECT l.id::text AS id, l.channel_id::text AS channel_id,
        l.external_sku, l.external_product_id,
        l.external_variant_id, l.listed, l.pushed_version, l.pushed_on_hand, l.pushed_at,
        l.reported_on_hand, l.reported_at,
+       l.target_quantity, l.target_version, l.target_at,
        l.pushed_quantity, l.reported_quantity, l.quantity_basis, l.legacy_on_hand,
        b.on_hand AS core_on_hand, b.reserved AS core_reserved,
        b.safety_buffer AS core_safety_buffer, b.version AS core_version,
@@ -129,6 +130,9 @@ type ListChannelMappingsRow struct {
 	PushedAt          pgtype.Timestamptz `json:"pushed_at"`
 	ReportedOnHand    pgtype.Int8        `json:"reported_on_hand"`
 	ReportedAt        pgtype.Timestamptz `json:"reported_at"`
+	TargetQuantity    pgtype.Int8        `json:"target_quantity"`
+	TargetVersion     int64              `json:"target_version"`
+	TargetAt          pgtype.Timestamptz `json:"target_at"`
 	PushedQuantity    pgtype.Int8        `json:"pushed_quantity"`
 	ReportedQuantity  pgtype.Int8        `json:"reported_quantity"`
 	QuantityBasis     string             `json:"quantity_basis"`
@@ -179,6 +183,9 @@ func (q *Queries) ListChannelMappings(ctx context.Context, arg ListChannelMappin
 			&i.PushedAt,
 			&i.ReportedOnHand,
 			&i.ReportedAt,
+			&i.TargetQuantity,
+			&i.TargetVersion,
+			&i.TargetAt,
 			&i.PushedQuantity,
 			&i.ReportedQuantity,
 			&i.QuantityBasis,
@@ -264,7 +271,7 @@ const listDriftedListings = `-- name: ListDriftedListings :many
 SELECT l.id::text AS id, l.channel_id::text AS channel_id, l.variant_id::text AS variant_id,
        l.external_sku, v.sku AS canonical_sku,
        l.pushed_on_hand, l.reported_on_hand, l.pushed_quantity, l.reported_quantity,
-       l.quantity_basis, b.on_hand AS core_on_hand,
+       l.target_quantity, l.target_version, l.quantity_basis, b.on_hand AS core_on_hand,
        (b.on_hand - b.reserved - b.safety_buffer)::bigint AS core_available_to_sell,
        l.pushed_version, b.version AS core_version
 FROM channel_listings l
@@ -275,7 +282,8 @@ WHERE l.listed
     (l.quantity_basis = 'ats' AND (
          l.reported_quantity IS NULL
          OR l.reported_quantity IS DISTINCT FROM l.pushed_quantity
-         OR l.reported_quantity IS DISTINCT FROM (b.on_hand - b.reserved - b.safety_buffer)))
+         OR l.reported_quantity IS DISTINCT FROM
+            COALESCE(l.target_quantity, (b.on_hand - b.reserved - b.safety_buffer))))
     OR
     (l.quantity_basis = 'legacy' AND (
          l.reported_on_hand IS NULL
@@ -295,6 +303,8 @@ type ListDriftedListingsRow struct {
 	ReportedOnHand      pgtype.Int8 `json:"reported_on_hand"`
 	PushedQuantity      pgtype.Int8 `json:"pushed_quantity"`
 	ReportedQuantity    pgtype.Int8 `json:"reported_quantity"`
+	TargetQuantity      pgtype.Int8 `json:"target_quantity"`
+	TargetVersion       int64       `json:"target_version"`
 	QuantityBasis       string      `json:"quantity_basis"`
 	CoreOnHand          int64       `json:"core_on_hand"`
 	CoreAvailableToSell int64       `json:"core_available_to_sell"`
@@ -326,6 +336,8 @@ func (q *Queries) ListDriftedListings(ctx context.Context) ([]ListDriftedListing
 			&i.ReportedOnHand,
 			&i.PushedQuantity,
 			&i.ReportedQuantity,
+			&i.TargetQuantity,
+			&i.TargetVersion,
 			&i.QuantityBasis,
 			&i.CoreOnHand,
 			&i.CoreAvailableToSell,

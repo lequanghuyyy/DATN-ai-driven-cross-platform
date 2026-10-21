@@ -4,6 +4,7 @@
 SELECT p.id::text AS id, p.name, p.category, p.brand, p.description, p.master_sku,
        p.currency, p.status,
        count(v.id)::bigint AS variant_count,
+       bool_or(v.id IS NOT NULL AND b.variant_id IS NULL)::boolean AS has_missing_balance,
        COALESCE(sum(b.on_hand), 0)::bigint AS total_on_hand,
        COALESCE(sum(b.reserved), 0)::bigint AS total_reserved,
        COALESCE(sum(b.safety_buffer), 0)::bigint AS total_safety_buffer,
@@ -15,14 +16,23 @@ LEFT JOIN product_variants v ON v.product_id = p.id
 LEFT JOIN inventory_balances b ON b.variant_id = v.id
 WHERE (p.name, p.id) > (sqlc.arg(cursor_name)::text, sqlc.arg(cursor_id)::text::uuid)
   AND (sqlc.narg(status_filter)::text IS NULL OR p.status = sqlc.narg(status_filter)::text)
-  AND (sqlc.narg(query)::text IS NULL OR p.name ILIKE '%' || sqlc.narg(query)::text || '%')
+  AND (sqlc.narg(category_filter)::text IS NULL OR p.category = sqlc.narg(category_filter)::text)
+  AND (sqlc.narg(query)::text IS NULL
+       OR strpos(lower(p.name), lower(sqlc.narg(query)::text)) > 0
+       OR strpos(lower(COALESCE(p.master_sku, '')), lower(sqlc.narg(query)::text)) > 0
+       OR strpos(lower(p.brand), lower(sqlc.narg(query)::text)) > 0
+       OR EXISTS (
+           SELECT 1 FROM product_variants searched
+           WHERE searched.product_id = p.id
+             AND strpos(lower(searched.sku), lower(sqlc.narg(query)::text)) > 0))
 GROUP BY p.id
 ORDER BY p.name, p.id
 LIMIT sqlc.arg(page_limit)::integer;
 
 -- name: ListProductVariants :many
 SELECT v.id::text AS id, v.sku, v.color, v.color_description, v.size,
-       v.price_minor, v.barcode, (v.is_active AND p.is_active)::boolean AS is_active,
+       v.price_minor, v.barcode, v.is_active::boolean AS variant_is_active,
+       (v.is_active AND p.is_active)::boolean AS is_active,
        (b.variant_id IS NOT NULL)::boolean AS has_balance,
        COALESCE(b.on_hand, 0)::bigint AS on_hand,
        COALESCE(b.reserved, 0)::bigint AS reserved,
@@ -243,12 +253,25 @@ RETURNING id::text AS id, changed_at;
 -- what the row actually held rather than what the caller believed it held. A client that sent
 -- a stale colour would otherwise write an audit line claiming the old colour was something it
 -- never was.
-SELECT id::text AS id, sku, color, size, is_active FROM product_variants
-WHERE id = sqlc.arg(variant_id)::text::uuid;
+SELECT v.id::text AS id, v.product_id::text AS product_id, v.sku, v.color,
+       v.color_description, v.size, v.price_minor, v.barcode,
+       v.is_active::boolean AS variant_is_active,
+       (v.is_active AND p.is_active)::boolean AS is_active,
+       (b.variant_id IS NOT NULL)::boolean AS has_balance,
+       COALESCE(b.on_hand, 0)::bigint AS on_hand,
+       COALESCE(b.reserved, 0)::bigint AS reserved,
+       COALESCE(b.safety_buffer, 0)::bigint AS safety_buffer,
+       (COALESCE(b.on_hand, 0)::bigint - COALESCE(b.reserved, 0)::bigint
+          - COALESCE(b.safety_buffer, 0)::bigint)::bigint AS available_to_sell
+FROM product_variants v
+JOIN products p ON p.id = v.product_id
+LEFT JOIN inventory_balances b ON b.variant_id = v.id
+WHERE v.id = sqlc.arg(variant_id)::text::uuid
+FOR UPDATE OF v;
 
 -- name: FindProductByMasterSKU :one
--- The import's identity test. master_sku is NOT NULL UNIQUE (migration 00011), so this is an
--- index lookup and the uniqueness is the constraint rather than a convention.
+-- The import's identity test. Non-null master SKUs are unique (migration 00027), so this is
+-- an index lookup and the uniqueness is the constraint rather than a convention.
 SELECT id::text AS id FROM products WHERE master_sku = sqlc.arg(master_sku)::text;
 
 -- name: FindVariantBySKU :one
@@ -258,6 +281,12 @@ SELECT id::text AS id FROM products WHERE master_sku = sqlc.arg(master_sku)::tex
 SELECT v.id::text AS id, v.product_id::text AS product_id FROM product_variants v
 WHERE v.sku = sqlc.arg(sku)::text;
 
+-- name: FindVariantByAttributes :one
+SELECT id::text AS id FROM product_variants
+WHERE product_id = sqlc.arg(product_id)::text::uuid
+  AND color = sqlc.arg(color)::text
+  AND size = sqlc.arg(size)::text;
+
 -- name: CreateImportedProduct :one
 -- A product created by an import starts at 'draft', never 'active'.
 --
@@ -265,9 +294,9 @@ WHERE v.sku = sqlc.arg(sku)::text;
 -- spreadsheet a human edited; a typo in row 400 must not put a sellable product on the shelf
 -- that nobody reviewed. 'draft' also means the lifecycle's only legal next move exists, so the
 -- row is not created into a state it cannot leave.
-INSERT INTO products (name, category, brand, master_sku, currency, status)
+INSERT INTO products (name, category, brand, master_sku, currency, status, is_active)
 VALUES (sqlc.arg(name)::text, sqlc.arg(category)::text, sqlc.arg(brand)::text,
-        sqlc.arg(master_sku)::text, sqlc.arg(currency)::text, 'draft')
+        sqlc.arg(master_sku)::text, sqlc.arg(currency)::text, 'draft', false)
 RETURNING id::text AS id;
 
 -- name: AttachImportedVariant :one
@@ -289,6 +318,32 @@ WITH variant AS (
 )
 INSERT INTO inventory_balances (variant_id) SELECT id::uuid FROM variant
 RETURNING variant_id::text AS id, (SELECT product_id FROM variant)::text AS product_id, (SELECT sku FROM variant) AS sku;
+
+-- name: CreateProductVariant :one
+WITH variant AS (
+    INSERT INTO product_variants (
+        product_id, sku, color, color_description, size, price_minor, barcode, is_active
+    ) VALUES (
+        sqlc.arg(product_id)::text::uuid, sqlc.arg(sku)::text, sqlc.arg(color)::text,
+        sqlc.arg(color_description)::text, sqlc.arg(size)::text, sqlc.narg(price_minor)::bigint,
+        sqlc.narg(barcode)::text, true
+    )
+    RETURNING id
+)
+INSERT INTO inventory_balances (variant_id)
+SELECT id FROM variant
+RETURNING variant_id::text AS id;
+
+-- name: CreateProduct :one
+INSERT INTO products (name, category, brand, description, master_sku, currency, status, is_active)
+VALUES (sqlc.arg(name)::text, sqlc.arg(category)::text, sqlc.arg(brand)::text,
+        sqlc.arg(description)::text, sqlc.arg(master_sku)::text, sqlc.arg(currency)::text,
+        'draft', false)
+RETURNING id::text AS id;
+
+-- name: RecordProductCreate :exec
+INSERT INTO product_create_audit (product_id, request_key)
+VALUES (sqlc.arg(product_id)::text::uuid, sqlc.arg(request_key)::text);
 
 -- name: RecordImportLine :one
 INSERT INTO product_import_audit (import_batch_id, row_number, product_id, sku, action)

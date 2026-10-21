@@ -320,7 +320,11 @@ export interface paths {
          */
         get: operations["listProducts"];
         put?: never;
-        post?: never;
+        /**
+         * Create a draft product and its variants
+         * @description Creates one draft, effectively inactive product. Variants are individually active but remain effectively inactive until the product is activated. Every variant receives a zero inventory balance; this operation cannot accept or move stock. The product, variants, balances, audit record and idempotency response commit in one transaction.
+         */
+        post: operations["createProduct"];
         delete?: never;
         options?: never;
         head?: never;
@@ -857,7 +861,7 @@ export interface paths {
         put?: never;
         /**
          * Create or extend catalogue rows from a CSV file
-         * @description The request body IS the file: text/csv with the header master_sku,variant_sku,name,category,brand,color,size,currency. No JSON envelope and no multipart — a catalogue file is something a human exports from a spreadsheet, and every layer between it and the parser is a place for the bytes to change meaning.\n\ndry_run defaults to TRUE and is what a client should send first: it resolves every line against the live catalogue and reports what it would do, writing nothing.\n\nIdentity is resolved per line and separately for product and variant, because one line can create a product, attach a colourway to an existing product, or change nothing. A product whose master SKU is new is created with status='draft', never 'active': an import is bulk data from a spreadsheet a human edited, and a typo on line 400 must not put a sellable product on the shelf nobody reviewed.\n\nAn imported variant gets NO inventory balance, which means it cannot be reserved against. That is the correct state for something nobody has counted; stock arrives through an adjustment, the only path that writes an outbox event.\n\nOne rejected line rejects the WHOLE file and writes nothing (409 IMPORT_REJECTED, naming the line). A catalogue import is a human artefact under review, so a half-applied file is a catalogue nobody can reproduce from the file that produced it.
+         * @description The request body is a text/csv file, hard-limited to 5 MB including chunked requests. dry_run defaults to true and writes nothing. A commit requires Idempotency-Key and fingerprints the exact CSV bytes together with max_rows; a retry returns the stored response without duplicate audit rows. Identity is resolved for product, variant SKU, and product/color/size. New products are draft with is_active=false, and every variant receives a zero inventory balance. Import never accepts or invents stock. One rejected line rolls back the whole file.
          */
         post: operations["importProducts"];
         delete?: never;
@@ -1127,6 +1131,27 @@ export interface components {
             /** Format: date-time */
             created_at: string;
         };
+        CreateProductVariantRequest: {
+            sku: string;
+            color: string;
+            size: string;
+            /** Format: int64 */
+            price_minor?: number;
+            barcode?: string;
+        };
+        CreateProductRequest: {
+            name: string;
+            master_sku: string;
+            category: string;
+            brand?: string;
+            description?: string;
+            /**
+             * @default VND
+             * @enum {string}
+             */
+            currency: "VND";
+            variants: components["schemas"]["CreateProductVariantRequest"][];
+        };
         ProductTotals: {
             /** Format: int64 */
             variant_count: number;
@@ -1178,8 +1203,10 @@ export interface components {
              */
             price_minor?: number | null;
             barcode?: string | null;
-            /** @description An inactive variant cannot be reserved, adjusted or ordered. */
+            /** @description Effective activity: variant_is_active AND the product's lifecycle-derived is_active. A false value cannot be reserved or ordered. */
             is_active: boolean;
+            /** @description The variant's own active flag, independent of the product lifecycle. */
+            variant_is_active: boolean;
             /** Format: int64 */
             on_hand: number;
             /** Format: int64 */
@@ -1389,6 +1416,21 @@ export interface components {
              * @description The core balance version last successfully pushed. Monotonic: a delivery computed from an overtaken read is refused rather than applied.
              */
             pushed_version: number;
+            /**
+             * Format: int64
+             * @description The quota quantity targeted for this channel listing. It is allocated from global available-to-sell and must not be summed as physical stock.
+             */
+            target_quantity?: number | null;
+            /**
+             * Format: int64
+             * @description The Core snapshot version used to calculate target_quantity.
+             */
+            target_version?: number;
+            /**
+             * Format: date-time
+             * @description When target_quantity was calculated for this listing.
+             */
+            target_at?: string | null;
             /** Format: int64 */
             pushed_on_hand?: number | null;
             /**
@@ -2155,6 +2197,15 @@ export interface components {
                 "application/json": components["schemas"]["Error"];
             };
         };
+        /** @description VALIDATION_ERROR */
+        WriteValidation: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Error"];
+            };
+        };
         /** @description SKU_NOT_FOUND or RESERVATION_NOT_FOUND */
         WriteNotFound: {
             headers: {
@@ -2834,8 +2885,10 @@ export interface operations {
                 /** @description Opaque next_cursor from a previous page. Never construct one. */
                 cursor?: string;
                 status?: "active" | "draft" | "archived" | "out_of_stock";
-                /** @description Substring search over name, master SKU and brand, at most 64 characters. */
+                /** @description Literal case-insensitive substring search over name, master SKU, brand and every variant SKU in the catalogue, at most 64 characters. */
                 q?: string;
+                /** @description Exact products.category match. */
+                category?: string;
             };
             header?: never;
             path?: never;
@@ -2871,6 +2924,41 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
+        };
+    };
+    createProduct: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Required for unsafe cookie-authenticated requests; ignored for native bearer sessions. */
+                "X-CSRF-Token"?: components["parameters"]["CSRFToken"];
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateProductRequest"];
+            };
+        };
+        responses: {
+            /** @description Created product detail; an idempotent replay returns the same representation. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductDetail"];
+                };
+            };
+            400: components["responses"]["WriteValidation"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["WriteConflict"];
+            413: components["responses"]["TooLarge"];
+            415: components["responses"]["MediaType"];
+            503: components["responses"]["WriteUnavailable"];
         };
     };
     getProduct: {
@@ -4576,7 +4664,12 @@ export interface operations {
                 dry_run?: boolean;
                 max_rows?: number;
             };
-            header?: never;
+            header?: {
+                /** @description Required for unsafe cookie-authenticated requests; ignored for native bearer sessions. */
+                "X-CSRF-Token"?: components["parameters"]["CSRFToken"];
+                /** @description Required when dry_run=false; optional for a dry run. Commit retries fingerprint exact CSV bytes and max_rows. */
+                "Idempotency-Key"?: string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -4622,6 +4715,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
+            415: components["responses"]["MediaType"];
             /** @description Product writes are not enabled. */
             503: {
                 headers: {

@@ -1,0 +1,45 @@
+{
+  "scenario": "traffic",
+  "run_id": "20261020t172736-3df57688",
+  "started_at": "2026-10-20T17:27:37.7946231Z",
+  "finished_at": "2026-10-20T17:27:52.7083964Z",
+  "duration_seconds": 14.9137733,
+  "poll_steps": 8,
+  "channel_orders": 280,
+  "core_orders": 0,
+  "accepted_by_channel": 137,
+  "refused_by_channel": 143,
+  "core_confirmed": 134,
+  "core_rejected": 3,
+  "core_quarantined": 0,
+  "core_other": 0,
+  "oversell": {
+    "status": "not_measured",
+    "reason": "oversell is only expected in the stale-channel scenario where the Core moves without telling the channel",
+    "orders": 0,
+    "units": 0
+  },
+  "core_latency_ms": {
+    "count": 137,
+    "p50_ms": 61,
+    "p95_ms": 87,
+    "max_ms": 198
+  },
+  "final_core_balances": {
+    "20000000-0000-4000-8000-000000000001": {
+      "OnHand": 0,
+      "Reserved": 0,
+      "SafetyBuffer": 0,
+      "Version": 134,
+      "GlobalATS": 0
+    },
+    "20000000-0000-4000-8000-000000000002": {
+      "OnHand": 0,
+      "Reserved": 0,
+      "SafetyBuffer": 0,
+      "Version": 138,
+      "GlobalATS": 0
+    }
+  },
+  "invariant_violations": null
+}

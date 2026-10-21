@@ -1,0 +1,205 @@
+package syncing
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/dbgen"
+)
+
+// Poller is the periodic baseline. It reads committed PostgreSQL snapshots and talks only to
+// the injected adapter; the server injects Simulator, which refuses non-simulated channels.
+type Poller struct {
+	pool      *pgxpool.Pool
+	queries   *dbgen.Queries
+	deliverer Deliverer
+	policy    *QuotaPolicy
+	logger    *slog.Logger
+
+	Interval time.Duration
+}
+
+func NewPoller(pool *pgxpool.Pool, deliverer Deliverer, policy *QuotaPolicy, logger *slog.Logger) *Poller {
+	if logger == nil {
+		logger = slog.Default()
+	}
+	return &Poller{
+		pool: pool, queries: dbgen.New(pool), deliverer: deliverer, policy: policy,
+		logger: logger, Interval: 5 * time.Second,
+	}
+}
+
+// Run performs one immediate step, then one per interval. A failed step is bounded to that
+// tick and logged; it never turns a transient database or adapter failure into a busy loop.
+func (p *Poller) Run(ctx context.Context) error {
+	if p == nil || p.pool == nil || p.deliverer == nil || p.policy == nil || p.Interval <= 0 {
+		return ErrUnavailable
+	}
+	return runPolling(ctx, p.Interval, p.logger, p.Step)
+}
+
+func runPolling(ctx context.Context, interval time.Duration, logger *slog.Logger, step func(context.Context) (int, error)) error {
+	if interval <= 0 || step == nil {
+		return ErrUnavailable
+	}
+	if logger == nil {
+		logger = slog.Default()
+	}
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
+		if _, err := step(ctx); err != nil && !errors.Is(err, context.Canceled) {
+			logger.Error("inventory polling step failed", "error", err)
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-ticker.C:
+		}
+	}
+}
+
+// Step handles one deterministic cycle so tests and experiment runners do not sleep.
+func (p *Poller) Step(ctx context.Context) (int, error) {
+	if p == nil || p.pool == nil || p.deliverer == nil || p.policy == nil {
+		return 0, ErrUnavailable
+	}
+	rows, err := p.queries.ListPollingCandidates(ctx)
+	if err != nil {
+		return 0, err
+	}
+	processed := 0
+	for first := 0; first < len(rows); {
+		last := first + 1
+		for last < len(rows) && rows[last].VariantID == rows[first].VariantID {
+			last++
+		}
+		group := rows[first:last]
+		listings := make([]AllocationListing, 0, len(group))
+		for _, row := range group {
+			listings = append(listings, AllocationListing{ID: row.ListingID, ChannelCode: row.ChannelCode})
+		}
+		globalATS, err := snapshotATS(group[0])
+		if err != nil {
+			return processed, err
+		}
+		targets, err := p.policy.Allocate(globalATS, listings)
+		if err != nil {
+			return processed, err
+		}
+		for _, row := range group {
+			didProcess, err := p.pushCandidate(ctx, row, targets[row.ListingID])
+			if didProcess {
+				processed++
+			}
+			if err != nil {
+				if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+					return processed, err
+				}
+				p.logger.Warn("inventory polling delivery failed",
+					"listing_id", row.ListingID, "channel", row.ChannelCode,
+					"snapshot_version", row.Version, "target_quantity", targets[row.ListingID],
+					"error", err)
+			}
+		}
+		first = last
+	}
+	return processed, nil
+}
+
+func snapshotATS(row dbgen.ListPollingCandidatesRow) (int64, error) {
+	if row.OnHand < 0 || row.Reserved < 0 || row.SafetyBuffer < 0 || row.Version < 1 ||
+		row.Reserved > row.OnHand || row.SafetyBuffer > row.OnHand-row.Reserved {
+		return 0, ErrInconsistent
+	}
+	return row.OnHand - row.Reserved - row.SafetyBuffer, nil
+}
+
+func (p *Poller) pushCandidate(ctx context.Context, row dbgen.ListPollingCandidatesRow, target int64) (bool, error) {
+	attempt, err := p.queries.StartPollAttempt(ctx, dbgen.StartPollAttemptParams{
+		ListingID: row.ListingID, ChannelID: row.ChannelID, VariantID: row.VariantID,
+		SnapshotVersion: row.Version, TargetQuantity: target,
+	})
+	if err != nil {
+		return false, err
+	}
+	finishFailure := func(cause error) error {
+		_, finishErr := p.queries.FinishPollAttempt(ctx, dbgen.FinishPollAttemptParams{
+			ID: attempt.ID, Status: "failed", Error: pgtype.Text{String: truncate(cause.Error(), 500), Valid: true},
+		})
+		if finishErr != nil {
+			return fmt.Errorf("%v; recording polling failure: %w", cause, finishErr)
+		}
+		return cause
+	}
+	if row.Environment != "simulated" {
+		reason := "polling simulator refuses environment " + row.Environment
+		_, err = p.queries.FinishPollAttempt(ctx, dbgen.FinishPollAttemptParams{
+			ID: attempt.ID, Status: "skipped", Error: pgtype.Text{String: reason, Valid: true},
+		})
+		return true, err
+	}
+	_, err = p.queries.RecordListingTarget(ctx, dbgen.RecordListingTargetParams{
+		ListingID: row.ListingID, TargetQuantity: target, TargetVersion: row.Version,
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		_, finishErr := p.queries.FinishPollAttempt(ctx, dbgen.FinishPollAttemptParams{
+			ID: attempt.ID, Status: "skipped", Error: pgtype.Text{String: "snapshot was superseded before publish", Valid: true},
+		})
+		return false, finishErr
+	}
+	if err != nil {
+		return true, finishFailure(err)
+	}
+	if _, err = p.deliverer.Channel(ctx, row.ChannelID); err != nil {
+		return true, finishFailure(err)
+	}
+	req := PushRequest{
+		ChannelID: row.ChannelID, ListingID: row.ListingID, VariantID: row.VariantID,
+		SKU: row.SKU, ExternalSKU: row.ExternalSKU, Quantity: target, OnHand: row.OnHand,
+		Version: row.Version, EventID: fmt.Sprintf("poll-%d", attempt.ID),
+	}
+	result, err := p.deliverer.Push(ctx, req)
+	if err != nil {
+		return true, finishFailure(err)
+	}
+	if !result.Accepted {
+		return true, finishFailure(errors.New(result.Message))
+	}
+	if err = recordListingPush(ctx, p.queries, row.ListingID, row.Version, req, result); err != nil {
+		return true, finishFailure(err)
+	}
+	latency := latencyFrom(row.UpdatedAt)
+	_, err = p.queries.FinishPollAttempt(ctx, dbgen.FinishPollAttemptParams{
+		ID: attempt.ID, Status: "succeeded",
+		PushedQuantity:   pgtype.Int8{Int64: target, Valid: true},
+		ReportedQuantity: pgtype.Int8{Int64: result.Reported, Valid: true},
+		LatencyMs:        pgtype.Int8{Int64: latency, Valid: true},
+	})
+	if err != nil {
+		return true, err
+	}
+	p.logger.Info("inventory polling push succeeded",
+		"listing_id", row.ListingID, "channel", row.ChannelCode,
+		"snapshot_version", row.Version, "target_quantity", target,
+		"pushed_quantity", target, "reported_quantity", result.Reported,
+		"latency_ms", latency)
+	return true, nil
+}
+
+func latencyFrom(committedAt pgtype.Timestamptz) int64 {
+	if !committedAt.Valid {
+		return 0
+	}
+	latency := time.Since(committedAt.Time).Milliseconds()
+	if latency < 0 {
+		return 0
+	}
+	return latency
+}

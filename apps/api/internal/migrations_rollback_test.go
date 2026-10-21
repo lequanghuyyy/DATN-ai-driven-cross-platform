@@ -529,13 +529,12 @@ func TestVndCurrencyConstraintRefusesForeignOrdersAndShops(t *testing.T) {
 	// A VND row is still accepted, so the guard refuses the wrong thing rather than the table.
 	mustExec(t, d, `INSERT INTO orders (reference,channel_code,currency) VALUES ('CUR-VND','pos','VND')`)
 
-	// products is deliberately NOT constrained: a foreign-currency product is a modelled state
-	// the cart refuses to mix, and pinning products to VND would delete that rule by making it
-	// unreachable rather than keeping it enforced.
+	// Catalogue writes are VND-only as well: accepting another currency here would let import
+	// and create validation disagree with the database that ultimately owns the value.
 	if _, err := d.Pool.Exec(context.Background(),
 		`INSERT INTO products (id,name,category,currency) VALUES
-		 ('10000000-0000-4000-8000-00000000abcd','Imported Bag','ACCESSORIES','USD')`); err != nil {
-		t.Fatalf("the schema refused a USD product: %v — products must stay open so the mixed-cart rule remains testable", err)
+		 ('10000000-0000-4000-8000-00000000abcd','Imported Bag','ACCESSORIES','USD')`); err == nil {
+		t.Fatal("the schema accepted a USD product")
 	}
 }
 

@@ -27,6 +27,8 @@ export interface SystemInfo {
   inventory_ready: boolean;
   inventory_read_available?: boolean;
   inventory_write_available?: boolean;
+  catalog_available?: boolean;
+  catalog_write_available?: boolean;
   marketplace_connected: boolean;
   ai_ready: boolean;
   /** The transaction outbox is wired, so stock changes are recorded. Not delivery. */
@@ -64,6 +66,8 @@ export function parseSystem(value: unknown): SystemInfo {
       typeof value.version !== 'string' || typeof value.inventory_ready !== 'boolean' ||
       (value.inventory_read_available !== undefined && typeof value.inventory_read_available !== 'boolean') ||
       (value.inventory_write_available !== undefined && typeof value.inventory_write_available !== 'boolean') ||
+      (value.catalog_available !== undefined && typeof value.catalog_available !== 'boolean') ||
+      (value.catalog_write_available !== undefined && typeof value.catalog_write_available !== 'boolean') ||
       typeof value.marketplace_connected !== 'boolean' || typeof value.ai_ready !== 'boolean') {
     throw new Error('Phản hồi thông tin phiên bản không đúng định dạng.');
   }

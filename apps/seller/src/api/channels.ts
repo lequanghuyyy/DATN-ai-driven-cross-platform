@@ -25,6 +25,9 @@ export type ChannelMapping = {
   listed: boolean;
   variant_is_active: boolean;
   pushed_version: number;
+  target_quantity?: number | null;
+  target_version: number;
+  target_at?: string;
   pushed_on_hand?: number | null;
   reported_on_hand?: number | null;
   pushed_quantity?: number | null;

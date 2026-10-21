@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5/pgtype"
 
@@ -69,6 +70,9 @@ func (r UpdateVariantRequest) normalized() (UpdateVariantRequest, error) {
 	}
 	if out.SKU != nil && out.Reason == "" {
 		return out, ErrReasonRequired
+	}
+	if utf8.RuneCountInString(out.Reason) > 500 {
+		return out, ErrValidation
 	}
 	if out.Reason == "" {
 		// The audit column is NOT NULL and it has to be: an attribute change with no stated
@@ -136,13 +140,10 @@ func (w *Service) UpdateVariant(ctx context.Context, productID, variantID, key s
 	productID = strings.ToLower(productID)
 	id := strings.ToLower(variantID)
 	hash, err := fingerprint(struct {
-		ProductID string
-		VariantID string
-		SKU       string
-		Color     string
-		Size      string
-		IsActive  bool
-	}{ProductID: productID, VariantID: id, SKU: deref(input.SKU), Color: deref(input.Color), Size: deref(input.Size), IsActive: input.IsActive != nil && *input.IsActive})
+		ProductID string               `json:"product_id"`
+		VariantID string               `json:"variant_id"`
+		Input     UpdateVariantRequest `json:"input"`
+	}{ProductID: productID, VariantID: id, Input: input})
 	if err != nil {
 		return Variant{}, err
 	}
@@ -156,13 +157,6 @@ func (w *Service) UpdateVariant(ctx context.Context, productID, variantID, key s
 		_ = tx.Rollback(cleanup)
 	}()
 	q := dbgen.New(tx)
-	identity, err := q.VariantIdentity(ctx, id)
-	if errors.Is(err, pgx.ErrNoRows) || (err == nil && identity.ProductID != productID) {
-		return Variant{}, ErrNotFound
-	}
-	if err != nil {
-		return Variant{}, err
-	}
 	claimed, err := q.ClaimInventoryCommand(ctx, dbgen.ClaimInventoryCommandParams{
 		Operation: "variant_update", RequestKey: key, Fingerprint: hash, Reason: input.Reason,
 	})
@@ -185,6 +179,16 @@ func (w *Service) UpdateVariant(ctx context.Context, productID, variantID, key s
 		return decodeVariant(saved.Response)
 	}
 
+	before, err := q.GetVariantForUpdate(ctx, id)
+	if errors.Is(err, pgx.ErrNoRows) || (err == nil && before.ProductID != productID) {
+		return Variant{}, ErrNotFound
+	}
+	if err != nil {
+		return Variant{}, err
+	}
+	if !before.HasBalance {
+		return Variant{}, ErrInconsistent
+	}
 	if input.IsActive != nil && !*input.IsActive {
 		hasHistory, err := q.VariantHasOrderHistory(ctx, id)
 		if err != nil {
@@ -195,13 +199,6 @@ func (w *Service) UpdateVariant(ctx context.Context, productID, variantID, key s
 			// and the refusal is about state the caller can see.
 			return Variant{}, ErrVariantSold
 		}
-	}
-	before, err := q.GetVariantForUpdate(ctx, id)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return Variant{}, ErrNotFound
-	}
-	if err != nil {
-		return Variant{}, err
 	}
 	row, err := q.UpdateVariant(ctx, dbgen.UpdateVariantParams{
 		VariantID:   id,
@@ -222,10 +219,6 @@ func (w *Service) UpdateVariant(ctx context.Context, productID, variantID, key s
 		}
 		return Variant{}, err
 	}
-	// The response reuses the READ shape rather than inventing a write-only one: the caller
-	// that just changed a colour is looking at the same variant record the next GET returns,
-	// and two shapes for one entity is how the two drift apart.
-	variant := Variant{ID: row.ID, SKU: row.SKU, Color: row.Color, Size: row.Size, IsActive: row.IsActive}
 	if _, err := q.RecordVariantUpdate(ctx, dbgen.RecordVariantUpdateParams{
 		VariantID: id,
 		FromSKU:   before.SKU, ToSKU: row.SKU,
@@ -235,6 +228,14 @@ func (w *Service) UpdateVariant(ctx context.Context, productID, variantID, key s
 	}); err != nil {
 		return Variant{}, err
 	}
+	after, err := q.GetVariantForUpdate(ctx, id)
+	if err != nil {
+		return Variant{}, err
+	}
+	if !after.HasBalance {
+		return Variant{}, ErrInconsistent
+	}
+	variant := toLockedVariant(after)
 	encoded, err := encodeVariant(variant)
 	if err != nil {
 		return Variant{}, err
@@ -248,6 +249,24 @@ func (w *Service) UpdateVariant(ctx context.Context, productID, variantID, key s
 		return Variant{}, err
 	}
 	return variant, nil
+}
+
+func toLockedVariant(row dbgen.GetVariantForUpdateRow) Variant {
+	variant := Variant{
+		ID: row.ID, SKU: row.SKU, Color: row.Color, ColorDescription: row.ColorDescription,
+		Size: row.Size, VariantIsActive: row.VariantIsActive, IsActive: row.IsActive,
+		OnHand: row.OnHand, Reserved: row.Reserved, SafetyBuffer: row.SafetyBuffer,
+		AvailableToSell: row.AvailableToSell,
+	}
+	if row.PriceMinor.Valid {
+		price := row.PriceMinor.Int64
+		variant.PriceMinor = &price
+	}
+	if row.Barcode.Valid {
+		barcode := row.Barcode.String
+		variant.Barcode = &barcode
+	}
+	return variant
 }
 
 func narg(p *string) pgtype.Text {

@@ -102,6 +102,9 @@ type Mapping struct {
 	Listed          bool   `json:"listed"`
 	VariantIsActive bool   `json:"variant_is_active"`
 	PushedVersion   int64  `json:"pushed_version"`
+	TargetQuantity  *int64 `json:"target_quantity"`
+	TargetVersion   int64  `json:"target_version"`
+	TargetAt        string `json:"target_at,omitempty"`
 	PushedOnHand    *int64 `json:"pushed_on_hand"`
 	ReportedOnHand  *int64 `json:"reported_on_hand"`
 	// PushedQuantity and ReportedQuantity are the SAME reconciliation, measured on the
