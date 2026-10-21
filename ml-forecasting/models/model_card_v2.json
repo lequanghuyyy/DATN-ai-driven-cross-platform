@@ -1,0 +1,78 @@
+{
+  "model_id": "octoflow-demand-chronos-ses",
+  "version": "2.0.0",
+  "task": "Dự báo tổng số lượng bán 7 ngày tới theo SKU (kỳ vọng + khoảng 80%)",
+  "chronos": {
+    "hf_id": "amazon/chronos-bolt-small",
+    "sha256": "06a6a19bbe74bc10a9cd193bd4bf2bf638ae07f7e0d51653ae7ab8ea968a21dd",
+    "mode": "zero-shot (không huấn luyện lại)",
+    "context_weeks": 52,
+    "expected_value": "trung bình 9 phân vị 0.1..0.9",
+    "interval": "phân vị 0.1 và 0.9"
+  },
+  "point_forecast_rule": {
+    "w_chronos": 0.5,
+    "ses_only_if_sales_91d_below": 11,
+    "ses_alpha": 0.05,
+    "calibration_c": 1.0,
+    "chosen_on": "validation của Online Retail II fold 0 (results/interim_chronos_ses.json)"
+  },
+  "protocol": "PROTOCOL_v2.md",
+  "eligibility": {
+    "min_history_days": 56,
+    "min_sales_events_91d": 1
+  },
+  "results": {
+    "A_f0": {
+      "wape": 0.6150342807933264,
+      "wape_ses": 0.6363012798855984,
+      "wape_ma91": 0.6582730759714194,
+      "rmse": 97.42315111540593,
+      "rmse_ses": 97.68289945671596,
+      "bias": -0.09396454995301576,
+      "interval_coverage": 0.8291254010322221,
+      "calibration_c_on_val": 1.0102370037718706,
+      "criteria_all_pass": true
+    },
+    "A_f1": {
+      "wape": 0.7187448671533132,
+      "wape_ses": 0.7646005262868393,
+      "wape_ma91": 0.7530482850081903,
+      "rmse": 71.12222184492968,
+      "rmse_ses": 73.46597188985999,
+      "bias": -0.07841655464588211,
+      "interval_coverage": 0.8224800293561408,
+      "calibration_c_on_val": 0.9310176985603016,
+      "criteria_all_pass": true
+    },
+    "A_f2": {
+      "wape": 0.8244462481511685,
+      "wape_ses": 0.8795055746739237,
+      "wape_ma91": 0.8347810777804425,
+      "rmse": 73.87542718537907,
+      "rmse_ses": 78.83925229572357,
+      "bias": 0.07201579481011584,
+      "interval_coverage": 0.8431474575781227,
+      "calibration_c_on_val": 0.9992938521731975,
+      "criteria_all_pass": true
+    },
+    "B_f0": {
+      "wape": 0.34036929286825135,
+      "wape_ses": 0.35051046939489894,
+      "wape_ma91": 0.3916336390198744,
+      "rmse": 7.544259564957206,
+      "rmse_ses": 7.791098469306781,
+      "bias": -0.0031696594491636442,
+      "interval_coverage": 0.7854771431003661,
+      "calibration_c_on_val": 1.0074917841554532,
+      "criteria_all_pass": true
+    }
+  },
+  "limitations": [
+    "Mô hình nền Chronos-Bolt được huấn luyện sẵn bởi Amazon; ở đây không huấn luyện lại. Phần 'của chúng tôi' là quy tắc trộn, ngưỡng và kiểm định.",
+    "Tập ứng viên (Chronos + SES) được chọn sau khi đã xem WAPE test của Chronos; w, ngưỡng, hệ số hiệu chỉnh chỉ lấy từ validation.",
+    "Chưa kiểm trên dữ liệu của shop thật. Cải thiện so với SES nhỏ (khoảng 1-5 điểm WAPE).",
+    "Dự báo thấp hơn thực tế khoảng 9% trên Online Retail II fold 0 (trong ngưỡng 15% đã đặt).",
+    "Horizon khác 7 ngày chỉ là quy đổi tỉ lệ, chưa đo riêng."
+  ]
+}

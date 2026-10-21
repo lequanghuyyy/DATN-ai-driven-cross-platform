@@ -9,7 +9,7 @@ const stateLabels: Record<string, string> = {
   pending: 'Chờ giao',
   delivered: 'Đã giao',
   failed: 'Đang thử lại',
-  dead: 'Cần người xử lý',
+  dead: 'Cần xử lý',
 };
 
 const stateTone: Record<string, 'neutral' | 'success' | 'warning' | 'danger'> = {
@@ -32,20 +32,21 @@ const operationLabels: Record<string, string> = {
 };
 
 const sourceLabels: Record<string, string> = {
-  pos: 'POS',
+  pos: 'Bán tại quầy',
   orders: 'Đơn hàng',
   adjust: 'Điều chỉnh tồn',
-  reservation: 'Reservation',
+  reservation: 'Giữ hàng',
   channel: 'Kênh bán',
-  sweeper: 'Sweeper',
+  sweeper: 'Tự động giải phóng',
   admin: 'Quản trị',
+  receiving: 'Nhập hàng',
 };
 
 function timeLabel(value: string | undefined): string {
   if (!value) return '—';
   const parsed = Date.parse(value);
   if (Number.isNaN(parsed)) return '—';
-  return new Intl.DateTimeFormat('vi-VN', { dateStyle: 'short', timeStyle: 'medium', timeZone: 'Asia/Singapore' }).format(new Date(parsed));
+  return new Intl.DateTimeFormat('vi-VN', { dateStyle: 'short', timeStyle: 'medium', timeZone: 'Asia/Ho_Chi_Minh' }).format(new Date(parsed));
 }
 
 function ms(value: number | null | undefined): string {
@@ -74,23 +75,23 @@ export function SyncApiMetrics({ metrics }: { metrics: SyncMetrics }) {
       id: 'delivered',
       label: 'Đã giao tới kênh',
       value: delivered.toLocaleString('vi-VN'),
-      detail: 'Chỉ tính sự kiện đã được kênh xác nhận',
+      detail: 'Chỉ tính sự kiện kênh đã xác nhận',
       icon: 'task_alt',
       tone: 'success',
     },
     {
       id: 'p50',
-      label: 'Độ trễ p50',
+      label: 'Độ trễ thường gặp',
       value: ms(metrics.sync_latency_p50_ms),
-      detail: 'Từ commit của core tới kênh xác nhận',
+      detail: 'Từ lúc tồn kho đổi tới khi kênh xác nhận',
       icon: 'timer',
       tone: 'neutral',
     },
     {
       id: 'p95',
-      label: 'Độ trễ p95',
+      label: 'Độ trễ chậm nhất',
       value: ms(metrics.sync_latency_p95_ms),
-      detail: delivered === 0 ? 'Chưa có sự kiện nào để đo' : `Trên ${delivered} sự kiện đã giao`,
+      detail: delivered === 0 ? 'Chưa có sự kiện nào để đo' : `Tính trên ${delivered} sự kiện đã giao`,
       icon: 'timer',
       tone: 'neutral',
     },
@@ -98,14 +99,14 @@ export function SyncApiMetrics({ metrics }: { metrics: SyncMetrics }) {
       id: 'attention',
       label: 'Cần xử lý',
       value: (dead + failed).toLocaleString('vi-VN'),
-      detail: `${dead} chết · ${failed} đang thử lại · ${pending} chờ`,
+      detail: `${dead} lỗi hẳn · ${failed} đang thử lại · ${pending} chờ`,
       icon: 'report',
       tone: dead > 0 ? 'danger' : failed > 0 ? 'warning' : 'success',
     },
   ];
 
   return (
-    <section className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4" aria-label="Số đo đồng bộ tính từ Go API">
+    <section className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4" aria-label="Số liệu đồng bộ">
       {cards.map((card) => <MetricCard key={card.id} metric={card} />)}
     </section>
   );
@@ -144,13 +145,13 @@ export function SyncApiEventLedger({
         <div>
           <h2 className="font-display text-lg font-bold text-on-surface">Nhật ký thay đổi tồn</h2>
           <p className="mt-1 font-body text-caption text-graphite">
-            {events.length} / {totalRows} sự kiện từ Go API · mỗi dòng ghi trong CÙNG transaction với thay đổi tồn
+            {events.length} / {totalRows} sự kiện
           </p>
         </div>
       </header>
       <div className="overflow-x-auto">
         <table className="w-full min-w-[1040px] border-collapse text-left">
-          <caption className="sr-only">Nhật ký sự kiện tồn kho đọc từ Go API</caption>
+          <caption className="sr-only">Nhật ký thay đổi tồn kho</caption>
           <thead>
             <tr className="h-11 bg-surface-container-low font-body text-caption font-semibold uppercase tracking-wider text-graphite">
               <th className="px-5">Thời điểm</th>
@@ -175,12 +176,12 @@ export function SyncApiEventLedger({
                   <span className="mx-1" aria-hidden="true">→</span>
                   <span className="font-semibold tabular-nums text-on-surface">{event.after.on_hand}</span>
                   <span className="mt-1 block text-[10px] text-graphite">
-                    ATS {event.before.available_to_sell} → {event.after.available_to_sell} · v{event.version}
+                    Có thể bán {event.before.available_to_sell} → {event.after.available_to_sell} · phiên bản {event.version}
                   </span>
                 </td>
                 <td className="px-3 py-3">
                   {event.delivered_channels.length === 0 ? (
-                    <span className="text-caption text-graphite">Chưa kênh nào list SKU này</span>
+                    <span className="text-caption text-graphite">Chưa kênh nào đăng bán SKU này</span>
                   ) : (
                     <span className="text-caption text-on-surface-variant">{event.delivered_channels.join(', ')}</span>
                   )}
@@ -209,8 +210,7 @@ export function SyncApiEventLedger({
       </div>
       <footer className="flex flex-col justify-between gap-3 border-t border-outline-variant/50 bg-surface-container-low/50 px-5 py-4 sm:flex-row sm:items-center">
         <p className="font-body text-caption text-graphite">
-          Đang hiển thị {events.length} trên {totalRows} sự kiện đã tải. API không trả tổng toàn hệ thống và màn hình
-          không bịa ra một con số.
+          Đang hiển thị {events.length} trên {totalRows} sự kiện đã tải. Bấm "Tải thêm" để xem các sự kiện cũ hơn.
         </p>
         <Button variant="secondary" size="sm" disabled={!hasMore} loading={loadingMore} onClick={onLoadMore}>Tải thêm</Button>
       </footer>
@@ -223,7 +223,7 @@ const jobStatusLabels: Record<string, string> = {
   running: 'Đang chạy',
   succeeded: 'Thành công',
   failed: 'Thử lại',
-  dead: 'Chết',
+  dead: 'Thất bại hẳn',
 };
 
 const jobStatusTone: Record<string, 'neutral' | 'success' | 'warning' | 'danger'> = {
@@ -246,18 +246,18 @@ export function SyncApiJobLedger({ jobs }: { jobs: SyncJob[] }) {
   return (
     <Card className="overflow-hidden p-0">
       <header className="border-b border-outline-variant/50 px-5 py-4">
-        <h2 className="font-display text-lg font-bold text-on-surface">Lịch sử giao hàng</h2>
+        <h2 className="font-display text-lg font-bold text-on-surface">Lịch sử gửi lên kênh</h2>
         <p className="mt-1 font-body text-caption text-graphite">
-          {jobs.length} lần gửi từ GET /api/v1/sync-jobs · mỗi sự kiện có một dòng cho mỗi kênh
+          {jobs.length} lần gửi · mỗi sự kiện có một dòng cho mỗi kênh
         </p>
       </header>
       <div className="overflow-x-auto">
         <table className="w-full min-w-[860px] border-collapse text-left">
-          <caption className="sr-only">Lịch sử giao sự kiện tới kênh bán đọc từ Go API</caption>
+          <caption className="sr-only">Lịch sử gửi sự kiện tới kênh bán</caption>
           <thead>
             <tr className="h-11 bg-surface-container-low font-body text-caption font-semibold uppercase tracking-wider text-graphite">
               <th className="px-5">Kênh</th>
-              <th className="px-3">Sự kiện</th>
+              <th className="px-3">Mã sự kiện</th>
               <th className="px-3 text-right">Lần thử</th>
               <th className="px-3 text-right">Độ trễ</th>
               <th className="px-3">Kết quả</th>

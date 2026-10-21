@@ -46,7 +46,7 @@ export function HoldLedger({ holds, loading, error, onChanged }: HoldLedgerProps
     } catch (cause) {
       // No fallback to a nearby row. This is the audit surface.
       setInspected(null);
-      setFailure(cause instanceof Error ? cause.message : 'Không đọc được lần giữ.');
+      setFailure(cause instanceof Error ? cause.message : 'Không tra được lần giữ này.');
     }
   }, [lookup]);
 
@@ -70,11 +70,11 @@ export function HoldLedger({ holds, loading, error, onChanged }: HoldLedgerProps
   }, [onChanged]);
 
   return (
-    <section aria-label="Sổ giữ chỗ đọc từ Go API" className="grid gap-3 rounded-card border border-line bg-white p-5">
+    <section aria-label="Sổ giữ chỗ" className="grid gap-3 rounded-card border border-line bg-white p-5">
       <div>
         <h2 className="font-display text-lg font-bold text-on-surface">Sổ giữ chỗ</h2>
         <p className="mt-1 font-body text-body-sm text-graphite">
-          Ai đang giữ tồn này, giữ đến khi nào. Không có màn này thì con số <span className="font-mono">reserved</span> chỉ nói có người giữ, không nói ai.
+          Cho biết hàng đang được giữ cho đơn nào và giữ đến khi nào.
         </p>
       </div>
       <div className="flex flex-wrap items-end gap-2">
@@ -96,7 +96,7 @@ export function HoldLedger({ holds, loading, error, onChanged }: HoldLedgerProps
           {inspected.is_due ? ' · đã quá hạn' : ''} · hết hạn {inspected.expires_at.slice(0, 16).replace('T', ' ')}
         </p>
       ) : null}
-      {loading ? <p className="font-body text-body-sm text-graphite">Đang đọc sổ giữ chỗ…</p> : null}
+      {loading ? <p className="font-body text-body-sm text-graphite">Đang tải sổ giữ chỗ…</p> : null}
       {error ? <p role="alert" className="font-body text-body-sm text-badge-blocked-text">{error instanceof Error ? error.message : String(error)}</p> : null}
       {!loading && !error && holds.length === 0 ? (
         <p className="font-body text-body-sm text-graphite">Không có lần giữ nào cho SKU này.</p>
@@ -114,7 +114,7 @@ export function HoldLedger({ holds, loading, error, onChanged }: HoldLedgerProps
                 <StatusBadge tone={hold.status === 'ACTIVE' ? 'warning' : 'neutral'}>{stateLabel[hold.status] ?? hold.status}</StatusBadge>
               </div>
               <p className="font-body text-caption text-graphite">SL {hold.quantity} · hết hạn {hold.expires_at.slice(11, 16)}</p>
-              {hold.is_due ? <p className="font-body text-caption text-badge-blocked-text">đã quá hạn, chờ worker</p> : null}
+              {hold.is_due ? <p className="font-body text-caption text-badge-blocked-text">đã quá hạn, đang chờ hệ thống giải phóng</p> : null}
               {hold.status === 'ACTIVE' ? (
                 <div className="flex flex-wrap gap-2">
                   <Button size="sm" variant="secondary" disabled={busy !== null} onClick={() => void move(hold, 'sell')}>Bán ra</Button>
@@ -128,7 +128,7 @@ export function HoldLedger({ holds, loading, error, onChanged }: HoldLedgerProps
         </div>
         <div className="hidden md:block">
         <table className="w-full text-left font-body text-body-sm">
-          <caption className="sr-only">Sổ giữ chỗ đọc từ Go API</caption>
+          <caption className="sr-only">Sổ giữ chỗ</caption>
           <thead>
             <tr className="text-caption uppercase tracking-[0.1em] text-graphite">
               <th className="py-2">Mã giữ</th><th className="py-2">SL</th><th className="py-2">Trạng thái</th>
@@ -144,7 +144,7 @@ export function HoldLedger({ holds, loading, error, onChanged }: HoldLedgerProps
                   {stateLabel[hold.status] ?? hold.status}
                   {/* is_due describes the clock, not the sweeper. Saying so here is what
                       stops an operator from reading it as "the worker has been and gone". */}
-                  {hold.status === 'ACTIVE' && hold.is_due ? <span className="block text-caption text-badge-blocked-text">đã quá hạn, chờ worker</span> : null}
+                  {hold.status === 'ACTIVE' && hold.is_due ? <span className="block text-caption text-badge-blocked-text">đã quá hạn, đang chờ hệ thống giải phóng</span> : null}
                 </td>
                 <td className="py-2 text-caption text-graphite">{hold.expires_at.slice(0, 16).replace('T', ' ')}</td>
                 <td className="py-2">

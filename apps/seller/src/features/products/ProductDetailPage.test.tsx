@@ -23,13 +23,13 @@ async function renderDetail() {
 describe('ProductDetailPage', () => {
   it('renders the variant ledger and precomputed inventory fields', async () => {
     await renderDetail();
-    expect(screen.getByLabelText('Tóm tắt master product')).toHaveTextContent('245');
+    expect(screen.getByLabelText('Tóm tắt sản phẩm')).toHaveTextContent('245');
     expect(screen.getByRole('table')).toHaveTextContent('SHOE-001-BLK-42');
     expect(screen.getByRole('table')).toHaveTextContent('15');
     expect(screen.getByRole('table')).toHaveTextContent('10');
     expect(screen.getByRole('table')).toHaveTextContent('2');
     expect(screen.getByRole('table')).toHaveTextContent('3');
-    expect(screen.getByRole('heading', { name: 'Channel mapping preview' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Liên kết kênh bán' })).toBeInTheDocument();
   });
 
   it('copies a canonical SKU with accessible feedback', async () => {
@@ -54,10 +54,10 @@ describe('ProductDetailPage', () => {
   it('switches between overview and channel mapping panels', async () => {
     await renderDetail();
     fireEvent.click(screen.getByRole('tab', { name: 'Tổng quan' }));
-    expect(screen.getByRole('heading', { name: 'Ranh giới product master' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Lưu ý' })).toBeInTheDocument();
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('tab', { name: 'Channel mapping' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Liên kết kênh bán' }));
     expect(screen.getByText('SHOPEE-LR-B42')).toBeInTheDocument();
   });
 
@@ -120,32 +120,32 @@ describe('ProductDetailPage · live API', () => {
   it('renders the product totals the server summed', async () => {
     apiResolves(apiDetail());
     render(<ProductDetailPage id="10000000-0000-4000-8000-000000000001" mode="default" canManageCatalog />);
-    await waitFor(() => expect(screen.getByText('Dữ liệu thật')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole('region', { name: 'Tổng tồn kho của sản phẩm' })).toBeInTheDocument());
 
-    const totals = screen.getByLabelText('Tổng tồn của product từ Go API');
+    const totals = screen.getByRole('region', { name: 'Tổng tồn kho của sản phẩm' });
     expect(totals).toHaveTextContent('18');
     expect(totals).toHaveTextContent('13');
-    expect(totals).toHaveTextContent('on_hand − reserved − buffer');
+    expect(totals).toHaveTextContent('Tồn kho − đang giữ − tồn đệm');
   });
 
   it('shows every canonical variant with the four numbers taken as given', async () => {
     apiResolves(apiDetail());
     render(<ProductDetailPage id="10000000-0000-4000-8000-000000000001" mode="default" canManageCatalog />);
-    await waitFor(() => expect(screen.getByText('Dữ liệu thật')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole('region', { name: 'Tổng tồn kho của sản phẩm' })).toBeInTheDocument());
 
-    const table = screen.getByRole('table');
+    const table = screen.getByRole('table', { name: 'Danh sách biến thể' });
     expect(table).toHaveTextContent('SHOE-001-BLK-41');
     expect(table).toHaveTextContent('SHOE-001-WHT-42');
     expect(table).toHaveTextContent('990.000 ₫');
     // The inactive variant is labelled rather than hidden: it is still stock the core holds.
-    expect(table).toHaveTextContent('inactive');
+    expect(table).toHaveTextContent('ngừng bán');
     expect(table).toHaveTextContent('89300001');
   });
 
   it('does not invent a channel mapping the API does not return', async () => {
     apiResolves(apiDetail());
     render(<ProductDetailPage id="10000000-0000-4000-8000-000000000001" mode="default" canManageCatalog />);
-    await waitFor(() => expect(screen.getByText('Dữ liệu thật')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole('region', { name: 'Tổng tồn kho của sản phẩm' })).toBeInTheDocument());
 
     expect(screen.getByRole('heading', { name: 'Ánh xạ kênh bán' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Mở màn Kênh bán' })).toBeInTheDocument();
@@ -156,9 +156,9 @@ describe('ProductDetailPage · live API', () => {
   it('says a master SKU is missing rather than substituting the name', async () => {
     apiResolves(apiDetail({ master_sku: null }));
     render(<ProductDetailPage id="10000000-0000-4000-8000-000000000001" mode="default" canManageCatalog />);
-    await waitFor(() => expect(screen.getByText('Dữ liệu thật')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole('region', { name: 'Tổng tồn kho của sản phẩm' })).toBeInTheDocument());
 
-    expect(screen.getByText('Chưa có master SKU')).toBeInTheDocument();
+    expect(screen.getByText('Chưa có SKU gốc')).toBeInTheDocument();
     expect(screen.queryByText('MSKU-RUN-4819')).toBeNull();
   });
 
@@ -175,8 +175,7 @@ describe('ProductDetailPage · live API', () => {
     getProductFromApi.mockImplementation(() => Promise.reject(new Error('Không kết nối được API (HTTP 0).')));
     render(<ProductDetailPage id="product-runner-001" mode="default" />);
     await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Không thể tải dữ liệu'));
-    expect(screen.queryByText('Dữ liệu mẫu')).toBeNull();
-    expect(screen.queryByLabelText('Tổng tồn của product từ Go API')).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Tổng tồn kho của sản phẩm' })).toBeNull();
   });
 });
 
@@ -212,7 +211,7 @@ describe('ProductDetailPage · lifecycle', () => {
     await waitFor(() => expect(screen.getByLabelText('Vòng đời sản phẩm')).toBeInTheDocument());
 
     const panel = screen.getByLabelText('Vòng đời sản phẩm');
-    expect(panel).toHaveTextContent('Trạng thái này là cuối cùng');
+    expect(panel).toHaveTextContent('Đây là trạng thái cuối');
     expect(screen.queryByRole('button', { name: /^Chuyển sang/ })).toBeNull();
   });
 
@@ -407,7 +406,7 @@ describe('ProductDetailPage · CSV import', () => {
     expect(panel).toHaveTextContent('cả tệp không được ghi');
     // The draft rule is on screen because it is the part an operator is most likely to be
     // surprised by: an import that produced sellable products.
-    expect(panel).toHaveTextContent('draft');
+    expect(panel).toHaveTextContent('Bản nháp');
   });
 
   it('shows no import panel when a default API detail read fails', async () => {

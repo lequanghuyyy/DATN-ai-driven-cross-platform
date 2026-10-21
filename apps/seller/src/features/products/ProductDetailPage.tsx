@@ -1,6 +1,5 @@
 import { useMemo, useState } from 'react';
 import { navigate } from '../../app/routes';
-import { MockDataNotice } from '../../components/common/MockDataNotice';
 import { EmptyState, ErrorState, LoadingState } from '../../components/common/ScreenState';
 import { PageHeader } from '../../components/common/PageHeader';
 import { Button } from '../../components/ui/Button';
@@ -54,14 +53,13 @@ export function ProductDetailPage({ id, mode, canManageCatalog = false }: { id: 
     </section>
   );
 
-  if (page.loading) return <section className="mx-auto grid w-full max-w-[1200px] gap-6 py-8"><PageHeader eyebrow="CATALOG / PRODUCT DETAIL" title="Chi tiết sản phẩm" description="Đang tải product master và canonical variant…" /><LoadingState /></section>;
-  if (page.fixtureError) return <section className="mx-auto grid w-full max-w-[1200px] gap-6 py-8"><PageHeader eyebrow="CATALOG / PRODUCT DETAIL" title="Chi tiết sản phẩm" description="Không thể đọc product từ API." /><ErrorState error={page.fixtureError} retry={page.refresh} /></section>;
-  if (!isApi && !fixtureProduct) return <section className="mx-auto grid w-full max-w-[1200px] gap-6 py-8"><Button variant="ghost" onClick={() => navigate('/products')} className="justify-self-start">← Sản phẩm</Button><EmptyState title="Không tìm thấy sản phẩm" detail="Dữ liệu mẫu này không còn tồn tại hoặc đang ở empty state." /></section>;
-  if (isApi && !apiProduct) return <section className="mx-auto grid w-full max-w-[1200px] gap-6 py-8"><Button variant="ghost" onClick={() => navigate('/products')} className="justify-self-start">← Sản phẩm</Button><EmptyState title="Không tìm thấy sản phẩm" detail="Go API không có product với id này." /></section>;
+  if (page.loading) return <section className="mx-auto grid w-full max-w-[1200px] gap-6 py-8"><PageHeader eyebrow="SẢN PHẨM / CHI TIẾT" title="Chi tiết sản phẩm" description="Đang tải thông tin sản phẩm…" /><LoadingState /></section>;
+  if (page.fixtureError) return <section className="mx-auto grid w-full max-w-[1200px] gap-6 py-8"><PageHeader eyebrow="SẢN PHẨM / CHI TIẾT" title="Chi tiết sản phẩm" description="Không thể đọc thông tin sản phẩm." /><ErrorState error={page.fixtureError} retry={page.refresh} /></section>;
+  if (!isApi && !fixtureProduct) return <section className="mx-auto grid w-full max-w-[1200px] gap-6 py-8"><Button variant="ghost" onClick={() => navigate('/products')} className="justify-self-start">← Sản phẩm</Button><EmptyState title="Không tìm thấy sản phẩm" detail="Sản phẩm này không có trong dữ liệu mẫu." /></section>;
+  if (isApi && !apiProduct) return <section className="mx-auto grid w-full max-w-[1200px] gap-6 py-8"><Button variant="ghost" onClick={() => navigate('/products')} className="justify-self-start">← Sản phẩm</Button><EmptyState title="Không tìm thấy sản phẩm" detail="Không có sản phẩm với mã này." /></section>;
 
   if (isApi && apiProduct) {
     return shell(<>
-      <MockDataNotice source="api" detail="Product, biến thể, giá và bốn số lượng canonical đến từ GET /api/v1/products/{productId}. Ánh xạ kênh bán nằm ở API riêng và được dẫn tới màn Kênh bán." className="mb-0" />
       <ProductApiDetailView product={apiProduct} />
       {/* Only in API mode. The lifecycle route writes products.is_active, and offering it
           beside a fixture row would let someone archive a product the screen never showed. */}
@@ -81,12 +79,11 @@ export function ProductDetailPage({ id, mode, canManageCatalog = false }: { id: 
   const product = fixtureProduct!;
   return shell(<>
     <ProductDetailHeader product={product} onShowMappings={() => setActiveTab('mappings')} />
-    <MockDataNotice />
     <ProductDetailTabs value={activeTab} variantCount={product.variants.length} onChange={setActiveTab} />
     {activeTab === 'overview' ? (
       <>
         <ProductSummaryGrid product={product} />
-        <Card className="grid gap-3" variant="muted"><h2 className="font-display text-xl font-bold text-on-surface">Ranh giới product master</h2><p className="font-body text-body-sm leading-6 text-on-surface-variant">Metadata, giá và channel mapping đang là fixture chỉ đọc. Inventory quantity được hiển thị nguyên trạng từ fixture; trang này không thực hiện stock mutation hoặc tự tính available-to-sell.</p></Card>
+        <Card className="grid gap-3" variant="muted"><h2 className="font-display text-xl font-bold text-on-surface">Lưu ý</h2><p className="font-body text-body-sm leading-6 text-on-surface-variant">Thông tin sản phẩm, giá và liên kết kênh bán ở đây chỉ là dữ liệu mẫu để xem. Trang này không thay đổi tồn kho.</p></Card>
       </>
     ) : null}
     {activeTab === 'variants' ? (

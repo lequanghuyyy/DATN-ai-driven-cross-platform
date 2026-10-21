@@ -131,9 +131,9 @@ export async function listReceipts(query: ReceiptsQuery = {}, signal?: AbortSign
     if (error && typeof error === 'object') {
       throw new ApiRequestError(parseApiError(error));
     }
-    throw new Error(`Không kết nối được API (HTTP ${response.status}).`);
+    throw new Error('Không kết nối được máy chủ. Hãy thử lại sau.');
   }
-  if (!data) throw new Error('Phản hồi danh sách phiếu nhập không đúng định dạng.');
+  if (!data) throw new Error('Dữ liệu danh sách phiếu nhập nhận về không hợp lệ.');
   return {
     items: data.items,
     nextCursor: data.next_cursor,
@@ -152,9 +152,9 @@ export async function getReceipt(receiptId: string, signal?: AbortSignal): Promi
     if (error && typeof error === 'object') {
       throw new ApiRequestError(parseApiError(error));
     }
-    throw new Error(`Không kết nối được API (HTTP ${response.status}).`);
+    throw new Error('Không kết nối được máy chủ. Hãy thử lại sau.');
   }
-  if (!data) throw new Error('Phản hồi chi tiết phiếu nhập không đúng định dạng.');
+  if (!data) throw new Error('Dữ liệu chi tiết phiếu nhập nhận về không hợp lệ.');
   return data;
 }
 
@@ -170,9 +170,9 @@ export async function createReceipt(input: CreateReceiptRequest, idempotencyKey:
     if (error && typeof error === 'object') {
       throw new ApiRequestError(parseApiError(error));
     }
-    throw new Error(`Không kết nối được API (HTTP ${response.status}).`);
+    throw new Error('Không kết nối được máy chủ. Hãy thử lại sau.');
   }
-  if (!data) throw new Error('Phản hồi tạo phiếu nhập không đúng định dạng.');
+  if (!data) throw new Error('Dữ liệu tạo phiếu nhập nhận về không hợp lệ.');
   return data;
 }
 
@@ -191,9 +191,9 @@ export async function receiveReceipt(receiptId: string, input: ReceiveRequest, i
     if (error && typeof error === 'object') {
       throw new ApiRequestError(parseApiError(error));
     }
-    throw new Error(`Không kết nối được API (HTTP ${response.status}).`);
+    throw new Error('Không kết nối được máy chủ. Hãy thử lại sau.');
   }
-  if (!data) throw new Error('Phản hồi nhận hàng không đúng định dạng.');
+  if (!data) throw new Error('Dữ liệu nhận hàng nhận về không hợp lệ.');
   return data;
 }
 
@@ -212,8 +212,8 @@ export async function cancelReceipt(receiptId: string, input: CancelReceiptReque
     if (error && typeof error === 'object') {
       throw new ApiRequestError(parseApiError(error));
     }
-    throw new Error(`Không kết nối được API (HTTP ${response.status}).`);
+    throw new Error('Không kết nối được máy chủ. Hãy thử lại sau.');
   }
-  if (!data) throw new Error('Phản hồi hủy phiếu nhập không đúng định dạng.');
+  if (!data) throw new Error('Dữ liệu hủy phiếu nhập nhận về không hợp lệ.');
   return data;
 }

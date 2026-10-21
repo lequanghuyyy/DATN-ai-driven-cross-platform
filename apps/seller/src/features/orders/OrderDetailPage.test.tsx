@@ -35,12 +35,18 @@ function apiOrder(overrides: Record<string, unknown> = {}) {
 const live = (order: unknown) => getOrder.mockImplementation(() => Promise.resolve(order));
 const offline = () => getOrder.mockImplementation(() => Promise.reject(new Error('Không kết nối được API (HTTP 0).')));
 
+// The live order is identified by what it RENDERS, not by a badge: the API panel and its
+// lifecycle card exist only for a row the server sent. A fixture order has neither.
+async function renderLive(order: unknown = apiOrder()) {
+  live(order);
+  render(<OrderDetailPage id="00000000-0000-4000-8000-00000000000a" mode="default" />);
+  await waitFor(() => expect(screen.getByRole('heading', { level: 1, name: 'ORD-LIVE-001' })).toBeInTheDocument());
+}
+
 describe('OrderDetailPage · live API', () => {
   it('renders the live order with its lines and total', async () => {
-    live(apiOrder());
-    render(<OrderDetailPage id="00000000-0000-4000-8000-00000000000a" mode="default" />);
+    await renderLive();
 
-    await waitFor(() => expect(screen.getByText('Dữ liệu thật')).toBeInTheDocument());
     // The reference is both the page heading and the panel heading; assert on the level-1 one
     // so the test says which element it means.
     expect(screen.getByRole('heading', { level: 1, name: 'ORD-LIVE-001' })).toBeInTheDocument();
@@ -48,13 +54,13 @@ describe('OrderDetailPage · live API', () => {
     // Twice on purpose: the order total and the single line total are the same number here
     // (2 x 990000), and asserting both is what proves neither was recomputed in the browser.
     expect(screen.getAllByText('1.980.000 ₫')).toHaveLength(2);
-    expect(screen.getByLabelText('Chi tiết ORD-LIVE-001')).toHaveTextContent('API chưa trả lịch sử trạng thái');
+    // The live panel says plainly that the server has no history for this order, instead of
+    // drawing a journey it never recorded.
+    expect(screen.getByLabelText('Chi tiết ORD-LIVE-001')).toHaveTextContent('Chưa có lịch sử thay đổi trạng thái của đơn này.');
   });
 
   it('offers only the moves the API allows and hides cancel once the goods have left', async () => {
-    live(apiOrder({ status: 'delivered', fulfillment_status: 'delivered' }));
-    render(<OrderDetailPage id="00000000-0000-4000-8000-00000000000a" mode="default" />);
-    await waitFor(() => expect(screen.getByText('Dữ liệu thật')).toBeInTheDocument());
+    await renderLive(apiOrder({ status: 'delivered', fulfillment_status: 'delivered' }));
 
     // Delivered is terminal: the edge list has no exit, so neither button is offered.
     expect(screen.queryByRole('button', { name: /Xác nhận đơn/ })).toBeNull();
@@ -63,20 +69,16 @@ describe('OrderDetailPage · live API', () => {
   });
 
   it('warns that a packed order must be physically unpacked before cancelling', async () => {
-    live(apiOrder({ status: 'packed', fulfillment_status: 'awaiting_dispatch' }));
-    render(<OrderDetailPage id="00000000-0000-4000-8000-00000000000a" mode="default" />);
-    await waitFor(() => expect(screen.getByText('Dữ liệu thật')).toBeInTheDocument());
+    await renderLive(apiOrder({ status: 'packed', fulfillment_status: 'shipped' }));
 
     // The stock is restored by the API, but the parcel on the bench is not: the seller needs
     // to be told the units are only back on the shelf once someone unpacks them.
-    expect(screen.getByText(/Đơn đã đóng gói/)).toBeInTheDocument();
-    expect(screen.getByText(/bóc kiện và hoàn trả hàng vật lý/)).toBeInTheDocument();
+    expect(screen.getByText(/đơn đã đóng gói/)).toBeInTheDocument();
+    expect(screen.getByText(/bóc kiện và xếp hàng trở lại kệ kho/)).toBeInTheDocument();
   });
 
   it('refuses to cancel without a reason, because the reason is the only record left', async () => {
-    live(apiOrder());
-    render(<OrderDetailPage id="00000000-0000-4000-8000-00000000000a" mode="default" />);
-    await waitFor(() => expect(screen.getByText('Dữ liệu thật')).toBeInTheDocument());
+    await renderLive();
 
     const cancel = screen.getByRole('button', { name: /Hủy đơn/ });
     expect(cancel).toBeDisabled();
@@ -86,10 +88,8 @@ describe('OrderDetailPage · live API', () => {
   });
 
   it('sends a key derived from the order and target, not from the click', async () => {
-    live(apiOrder());
+    await renderLive();
     transitionOrder.mockImplementation(() => Promise.resolve(apiOrder({ status: 'cancelled', cancelled_reason: 'Khách đổi ý' })));
-    render(<OrderDetailPage id="00000000-0000-4000-8000-00000000000a" mode="default" />);
-    await waitFor(() => expect(screen.getByText('Dữ liệu thật')).toBeInTheDocument());
 
     fireEvent.change(screen.getByLabelText(/Lý do hủy/), { target: { value: 'Khách đổi ý' } });
     fireEvent.click(screen.getByRole('button', { name: /Hủy đơn/ }));
@@ -105,7 +105,6 @@ describe('OrderDetailPage · live API', () => {
   });
 
   it('keeps the server message when a move is refused', async () => {
-    live(apiOrder({ status: 'confirmed' }));
     // The constructor takes the wire field name, `request_id`, not the class's own
     // `requestId`. Passing the camelCase one silently yields an undefined request id and a
     // support panel with nothing to quote.
@@ -114,8 +113,7 @@ describe('OrderDetailPage · live API', () => {
       message: 'This order cannot move to that status from where it is now',
       request_id: 'req-9',
     })));
-    render(<OrderDetailPage id="00000000-0000-4000-8000-00000000000a" mode="default" />);
-    await waitFor(() => expect(screen.getByText('Dữ liệu thật')).toBeInTheDocument());
+    await renderLive(apiOrder({ status: 'confirmed' }));
 
     fireEvent.click(screen.getByRole('button', { name: /Đóng gói/ }));
     // The alert presents the code's operator sentence rather than the raw message, and it
@@ -129,11 +127,14 @@ describe('OrderDetailPage · live API', () => {
   it('falls back to the prototype dossier when the API is unreachable', async () => {
     offline();
     render(<OrderDetailPage id="20000000-0000-4000-8000-000000000001" mode="default" />);
-    await waitFor(() => expect(screen.getByRole('heading', { name: 'Lifecycle fixture' })).toBeInTheDocument());
-    expect(screen.getByText('Dữ liệu mẫu')).toBeInTheDocument();
-    // The lifecycle buttons belong to the live order alone. Offering them over a fixture row
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Tiến trình đơn hàng (mẫu)' })).toBeInTheDocument());
+    // The live lifecycle card belongs to a live order alone. Offering it over a fixture row
     // would send a PATCH for an order the API has never heard of.
-    expect(screen.queryByRole('button', { name: /Hủy đơn/ })).toBeNull();
+    expect(screen.queryByLabelText('Vòng đời đơn hàng')).toBeNull();
+    // The prototype panel does draw a "Hủy đơn" button, but it is disabled: a cashier must
+    // not be able to press it and believe an order was cancelled.
+    expect(screen.getByRole('button', { name: 'Hủy đơn' })).toBeDisabled();
+    expect(transitionOrder).not.toHaveBeenCalled();
   });
 
   it('says an unknown id is missing rather than unreachable', async () => {

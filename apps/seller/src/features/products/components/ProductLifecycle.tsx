@@ -26,7 +26,7 @@ export function ProductLifecycle({ availableToSell, canWrite, disabledReason, on
   return (
     <section aria-label="Vòng đời sản phẩm" className="rounded-card border border-line bg-white p-5">
       <h2 className="font-display text-lg font-bold text-on-surface">Vòng đời sản phẩm</h2>
-      <p className="mt-1 font-body text-body-sm text-graphite">Trạng thái hiện tại: <strong>{labels[status]}</strong>. {options.length === 0 ? 'Trạng thái này là cuối cùng.' : 'Chỉ các chuyển đổi backend cho phép được hiển thị.'}</p>
+      <p className="mt-1 font-body text-body-sm text-graphite">Trạng thái hiện tại: <strong className="text-on-surface">{labels[status]}</strong>. {options.length === 0 ? 'Đây là trạng thái cuối, không thể chuyển sang trạng thái khác.' : 'Chỉ chuyển được sang các trạng thái bên dưới.'}</p>
       {!canWrite ? <p className="mt-2 font-body text-caption text-graphite">{disabledReason}</p> : null}
       <div className="mt-4 flex flex-wrap gap-2">{options.map((option) => {
         const stockBlocked = option === 'out_of_stock' && availableToSell > 0;

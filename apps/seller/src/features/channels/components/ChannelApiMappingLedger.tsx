@@ -6,7 +6,7 @@ import type { Channel, ChannelMapping } from '../../../api/channels';
 const pushLabels: Record<string, string> = {
   never: 'Chưa gửi lần nào',
   unknown: 'Đã gửi, chưa có phản hồi',
-  superseded: 'Core đã đổi, chưa gửi lại',
+  superseded: 'Tồn kho đã đổi, chưa gửi lại',
   current: 'Đã đồng bộ',
 };
 
@@ -72,24 +72,24 @@ export function ChannelApiMappingLedger({ mappings }: { mappings: ChannelMapping
           <div>
             <h2 className="font-display text-lg font-bold text-on-surface">Sổ đối soát SKU</h2>
             <p className="mt-1 font-body text-caption text-graphite">
-              {mappings.length} dòng · lệch: {drifted} · cơ sở ATS: {ats} · nguồn GET /api/v1/channels/{'{'}channelId{'}'}/mappings
+              {mappings.length} dòng · lệch: {drifted} · tính theo số có thể bán: {ats}
             </p>
           </div>
         </header>
         <div className="overflow-x-auto">
           <table className="w-full min-w-[1080px] border-collapse text-left">
-            <caption className="sr-only">Đối soát tồn giữa core và kênh bán</caption>
+            <caption className="sr-only">Đối soát tồn kho giữa hệ thống và kênh bán</caption>
             <thead>
               <tr className="h-11 bg-surface-container-low font-body text-caption font-semibold uppercase tracking-wider text-graphite">
-                <th className="px-5">SKU kênh</th>
-                <th className="px-3">Canonical SKU</th>
+                <th className="px-5">SKU trên kênh</th>
+                <th className="px-3">SKU nội bộ</th>
                 <th className="px-3">Cơ sở</th>
-                <th className="px-3 text-right">Global ATS</th>
-                <th className="px-3 text-right">Target</th>
+                <th className="px-3 text-right">Hệ thống</th>
+                <th className="px-3 text-right">Giới hạn listing</th>
                 <th className="px-3 text-right">Đã gửi</th>
                 <th className="px-3 text-right">Kênh báo</th>
-                <th className="px-3">Giao</th>
-                <th className="px-5 text-right">Version</th>
+                <th className="px-3">Gửi</th>
+                <th className="px-5 text-right">Phiên bản</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-surface-container">
@@ -100,15 +100,15 @@ export function ChannelApiMappingLedger({ mappings }: { mappings: ChannelMapping
                   <tr key={mapping.id} className="font-body text-body-sm">
                     <td className="px-5 py-3">
                       <code className="font-mono text-on-surface">{mapping.external_sku}</code>
-                      {!mapping.listed ? <span className="mt-1 block font-body text-[10px] uppercase text-graphite">chưa list</span> : null}
+                      {!mapping.listed ? <span className="mt-1 block font-body text-[10px] uppercase text-graphite">chưa đăng bán</span> : null}
                     </td>
                     <td className="px-3 py-3">
                       <code className="font-mono text-on-surface-variant">{mapping.canonical_sku}</code>
-                      {!mapping.variant_is_active ? <span className="mt-1 block font-body text-[10px] uppercase text-graphite">inactive</span> : null}
+                      {!mapping.variant_is_active ? <span className="mt-1 block font-body text-[10px] uppercase text-graphite">ngừng bán</span> : null}
                     </td>
                     <td className="px-3 py-3">
                       <StatusBadge tone={isATS ? 'success' : 'neutral'}>
-                        {isATS ? 'ATS (còn bán)' : 'legacy (on_hand)'}
+                        {isATS ? 'Số có thể bán' : 'Tồn kho gộp (cũ)'}
                       </StatusBadge>
                     </td>
                     <td className="px-3 py-3 text-right tabular-nums text-on-surface-variant">{number(globalATS)}</td>
@@ -131,17 +131,15 @@ export function ChannelApiMappingLedger({ mappings }: { mappings: ChannelMapping
         </div>
       </Card>
       <Card className="grid gap-2 p-5" variant="muted">
-        <h3 className="font-display text-base font-bold text-on-surface">Cách đọc lệch</h3>
+        <h3 className="font-display text-base font-bold text-on-surface">Cách đọc bảng đối soát</h3>
         <p className="font-body text-caption leading-5 text-graphite">
           <strong className="text-on-surface">Cơ sở</strong> quyết định đọc cặp số nào.
-          <strong className="text-on-surface"> Global ATS</strong> là số Core có thể bán: on_hand trừ hàng đang giữ
-          và buffer an toàn. <strong className="text-on-surface">Target</strong> là quota riêng của listing, không phải
-          tồn vật lý và không được cộng ngược về on_hand. <strong className="text-on-surface">legacy (on_hand)</strong> là
-          các dòng cũ ghi theo on_hand gộp, được đối chiếu đúng như trước, không tự đổi nghĩa.
-          <strong className="text-on-surface"> Lệch</strong> nghĩa là kênh giữ số khác với core hoặc khác với số ta đã
-          gửi. <strong className="text-on-surface">Trễ</strong> nghĩa là core đã đổi nhưng chưa gửi lại — hai việc khác
-          nhau và sửa bằng hai cách khác nhau: gửi lại không chữa được một kênh đang giữ sai số. Đối chiếu không bao
-          giờ sửa tồn core, vì bằng chứng của lệch chính là thứ mà đối chiếu phá hủy.
+          <strong className="text-on-surface"> Số có thể bán</strong> là số khách mua được: tồn kho trừ hàng đang giữ
+          và tồn đệm an toàn. <strong className="text-on-surface">Giới hạn listing</strong> là quota riêng của sản phẩm
+          trên kênh, không phải tồn vật lý. <strong className="text-on-surface">Tồn kho gộp (cũ)</strong> là các dòng
+          cũ ghi theo tổng tồn kho. <strong className="text-on-surface">Lệch</strong> nghĩa là kênh đang giữ số khác
+          với hệ thống hoặc khác với số đã gửi. <strong className="text-on-surface">Trễ</strong> nghĩa là tồn kho đã
+          đổi nhưng chưa gửi lại. Đối soát không bao giờ tự sửa tồn kho.
         </p>
       </Card>
     </div>
@@ -157,7 +155,7 @@ export function ChannelApiHeader({ channel, onBack }: { channel: Channel; onBack
           <code className="font-mono text-caption text-graphite">{channel.code}</code>
         </div>
         <StatusBadge tone={channel.status === 'connected' ? 'success' : channel.status === 'error' ? 'danger' : 'neutral'}>
-          {channel.status}
+          {{ connected: 'Đang kết nối', disconnected: 'Chưa kết nối', syncing: 'Đang đồng bộ', error: 'Lỗi' }[channel.status] ?? channel.status}
         </StatusBadge>
       </div>
       <div className="flex flex-wrap gap-2">

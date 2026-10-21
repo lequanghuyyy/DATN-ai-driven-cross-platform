@@ -44,7 +44,7 @@ export function StockAdjustment({ sku, onAdjusted }: StockAdjustmentProps) {
       return;
     }
     if (reason.trim() === '') {
-      setError('Cần nhập lý do. Đây là bản ghi audit duy nhất giải thích vì sao tồn thay đổi.');
+      setError('Cần nhập lý do để biết vì sao tồn kho thay đổi.');
       return;
     }
     const delta = direction === 'increase' ? parsed : -parsed;
@@ -71,7 +71,7 @@ export function StockAdjustment({ sku, onAdjusted }: StockAdjustmentProps) {
     <section aria-label="Điều chỉnh tồn kho" className="rounded-card border border-line bg-white p-5">
       <h2 className="font-display text-lg font-bold text-on-surface">Điều chỉnh tồn kho</h2>
       <p className="mt-1 font-body text-body-sm text-graphite">
-        Ghi thẳng vào <span className="font-mono">{sku}</span> trong cùng transaction với sự kiện đồng bộ. Không có nút bù lại nếu gõ sai: mọi thay đổi đều để lại vết.
+        Ghi thẳng vào <span className="font-mono">{sku}</span>. Mọi thay đổi đều được lưu lại, nên hãy kiểm tra kỹ trước khi ghi.
       </p>
       <div className="mt-4 grid gap-3 sm:grid-cols-2">
         <Select label="Chiều" value={direction} onChange={(event) => setDirection(event.target.value as 'increase' | 'decrease')}>
@@ -91,7 +91,7 @@ export function StockAdjustment({ sku, onAdjusted }: StockAdjustmentProps) {
       {error ? <p role="alert" className="mt-3 font-body text-body-sm text-badge-blocked-text">{error}</p> : null}
       {receipt ? (
         <p role="status" className="mt-3 font-body text-body-sm text-badge-progress-text">
-          Đã ghi: còn {receipt.onHand} trên tay, phiên bản v{receipt.version}.
+          Đã ghi: tồn kho còn {receipt.onHand}.
         </p>
       ) : null}
       <Button className="mt-4 justify-self-start" disabled={phase === 'submitting'} onClick={() => void submit()}>

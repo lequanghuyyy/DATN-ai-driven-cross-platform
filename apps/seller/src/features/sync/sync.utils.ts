@@ -3,15 +3,15 @@ import type { SyncEventFixture, SyncEventHealth, SyncEventKind, SyncEventStatus,
 export const initialSyncFilters: SyncFilters = { query: '', channel: 'all', status: 'all', kind: 'all', health: 'all' };
 
 export const syncStatusLabels: Record<SyncEventStatus, string> = {
-  confirmed: 'Confirmed fixture', processing: 'Processing fixture', conflict: 'Conflict lock fixture', retrying: 'Retrying fixture', failed: 'Mapping missing fixture',
+  confirmed: 'Đã xác nhận', processing: 'Đang xử lý', conflict: 'Xung đột', retrying: 'Đang thử lại', failed: 'Thiếu liên kết SKU',
 };
 
 export const syncKindLabels: Record<SyncEventKind, string> = {
-  inventory_changed: 'Inventory changed', order_reserved: 'Order reserved', buffer_adjusted: 'Buffer adjusted', mass_push: 'Mass push', sku_ingestion: 'SKU ingestion webhook', stock_depleted: 'Zero stock depleted',
+  inventory_changed: 'Tồn kho thay đổi', order_reserved: 'Đơn đã giữ hàng', buffer_adjusted: 'Điều chỉnh tồn đệm', mass_push: 'Gửi hàng loạt', sku_ingestion: 'Nhận SKU mới', stock_depleted: 'Hết hàng',
 };
 
 export const syncHealthLabels: Record<SyncEventHealth, string> = {
-  optimal: 'Optimal fixture', degraded: 'Degraded fixture', discrepancy: 'Discrepancy fixture',
+  optimal: 'Tốt', degraded: 'Chậm', discrepancy: 'Lệch',
 };
 
 export function filterSyncEvents(events: SyncEventFixture[], filters: SyncFilters, section: SyncSection): SyncEventFixture[] {

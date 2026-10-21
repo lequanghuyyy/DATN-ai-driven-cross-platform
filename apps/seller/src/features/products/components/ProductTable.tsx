@@ -49,7 +49,7 @@ export function ProductTable({ onOpen, onToggle, onToggleAll, products, selected
                   <td className="px-3 py-3 text-center"><input type="checkbox" checked={selected} onChange={() => onToggle(product.id)} aria-label={`Chọn ${product.name}`} className="size-4 accent-carbon" /></td>
                   <td className="px-3 py-3"><ProductIdentity product={product} /></td>
                   <td className="px-3 py-3 text-on-surface-variant">{product.category}</td>
-                  <td className="px-3 py-3"><strong className="tabular-nums text-on-surface">{product.variants.length}</strong><span className="block text-caption text-graphite">canonical SKU</span></td>
+                  <td className="px-3 py-3"><strong className="tabular-nums text-on-surface">{product.variants.length}</strong><span className="block text-caption text-graphite">SKU</span></td>
                   <td className="px-3 py-3"><ProductInventorySummary product={product} /></td>
                   <td className="px-3 py-3"><ProductChannelBadges product={product} /></td>
                   <td className="px-3 py-3"><ProductStatusBadge status={product.status} /></td>

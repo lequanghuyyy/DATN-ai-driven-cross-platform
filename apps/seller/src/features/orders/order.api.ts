@@ -110,21 +110,46 @@ export function toOrderApiRow(order: ApiOrder): OrderApiRow {
 
 /** The labels the live ledger uses for the API's own enum values. */
 export const apiStatusPresentation: Record<ApiOrderStatus, { label: string; tone: 'neutral' | 'success' | 'warning' | 'danger' }> = {
-  placed: { label: 'Placed', tone: 'warning' },
-  confirmed: { label: 'Confirmed', tone: 'success' },
-  packed: { label: 'Packed', tone: 'neutral' },
-  shipped: { label: 'Shipped', tone: 'neutral' },
-  delivered: { label: 'Delivered', tone: 'success' },
-  cancelled: { label: 'Cancelled', tone: 'danger' },
+  placed: { label: 'Mới đặt', tone: 'warning' },
+  confirmed: { label: 'Đã xác nhận', tone: 'success' },
+  packed: { label: 'Đã đóng gói', tone: 'neutral' },
+  shipped: { label: 'Đang giao', tone: 'neutral' },
+  delivered: { label: 'Đã giao', tone: 'success' },
+  cancelled: { label: 'Đã hủy', tone: 'danger' },
 };
 
 export const apiFulfillmentLabels: Record<ApiFulfillmentStatus, string> = {
-  pending: 'Pending',
-  picking: 'Picking',
-  shipped: 'Shipped',
-  delivered: 'Delivered',
-  returned: 'Returned',
+  pending: 'Chờ xử lý',
+  picking: 'Đang lấy hàng',
+  shipped: 'Đang giao',
+  delivered: 'Đã giao',
+  returned: 'Đã trả hàng',
 };
+
+const paymentLabels: Record<string, string> = {
+  pending: 'Chờ thanh toán',
+  paid: 'Đã thanh toán',
+  refunded: 'Đã hoàn tiền',
+  failed: 'Thanh toán lỗi',
+};
+
+/** Vietnamese name for a stored payment status; an unknown value is shown as stored. */
+export function paymentLabel(status: string): string {
+  return paymentLabels[status] ?? status;
+}
+
+const channelNames: Record<string, string> = {
+  pos: 'Bán tại quầy',
+  shopee: 'Shopee',
+  tiktok: 'TikTok Shop',
+  lazada: 'Lazada',
+  web: 'Website',
+};
+
+/** Vietnamese name for a stored channel code; an unknown code is shown as stored. */
+export function channelName(code: string): string {
+  return channelNames[code] ?? code;
+}
 
 /**
  * Filters live order rows.

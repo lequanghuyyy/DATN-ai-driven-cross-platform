@@ -71,15 +71,15 @@ export interface LoadEvent {
 
 async function requestError(error: unknown, response: Response, fallback: string): Promise<never> {
   if (error && typeof error === 'object') throw new ApiRequestError(parseApiError(error), response.status);
-  throw new Error(`${fallback} (HTTP ${response.status}).`);
+  throw new Error(`${fallback}. Hãy thử lại sau.`);
 }
 
 export async function getOrderLoadCatalog(channelId: string, shopId?: string, signal?: AbortSignal): Promise<LoadCatalog> {
   const client = createApiClient();
   const query = shopId ? { shop_id: shopId, channel_id: channelId } : { channel_id: channelId };
   const { data, error, response } = await client.GET('/api/v1/dev/order-load-catalog', { params: { query }, signal, cache: 'no-store' });
-  if (!response.ok) return requestError(error, response, 'Không đọc được danh mục simulator');
-  if (!data) throw new Error('Phản hồi danh mục simulator không đúng định dạng.');
+  if (!response.ok) return requestError(error, response, 'Không đọc được danh mục sản phẩm giả lập');
+  if (!data) throw new Error('Dữ liệu danh mục sản phẩm giả lập nhận về không hợp lệ.');
   return data as unknown as LoadCatalog;
 }
 
@@ -94,7 +94,7 @@ export async function getOrderLoadRun(runId: string, signal?: AbortSignal): Prom
   const client = createApiClient();
   const { data, error, response } = await client.GET('/api/v1/dev/order-load-runs/{runId}', { params: { path: { runId } }, signal, cache: 'no-store' });
   if (!response.ok) return requestError(error, response, 'Không đọc được phiên mô phỏng');
-  if (!data) throw new Error('Phản hồi phiên mô phỏng không đúng định dạng.');
+  if (!data) throw new Error('Dữ liệu phiên mô phỏng nhận về không hợp lệ.');
   return data as unknown as LoadRun;
 }
 
@@ -109,7 +109,7 @@ export async function startOrderLoadRun(request: LoadConfig): Promise<LoadRun> {
   const client = createApiClient();
   const { data, error, response } = await client.POST('/api/v1/dev/order-load-runs', { body: request as never });
   if (!response.ok) return requestError(error, response, 'Không thể bắt đầu mô phỏng');
-  if (!data) throw new Error('Phản hồi bắt đầu mô phỏng không đúng định dạng.');
+  if (!data) throw new Error('Dữ liệu bắt đầu mô phỏng nhận về không hợp lệ.');
   return data as unknown as LoadRun;
 }
 
@@ -117,7 +117,7 @@ export async function stopOrderLoadRun(runId: string): Promise<LoadRun> {
   const client = createApiClient();
   const { data, error, response } = await client.POST('/api/v1/dev/order-load-runs/{runId}/stop', { params: { path: { runId } } });
   if (!response.ok) return requestError(error, response, 'Không thể dừng mô phỏng');
-  if (!data) throw new Error('Phản hồi dừng mô phỏng không đúng định dạng.');
+  if (!data) throw new Error('Dữ liệu dừng mô phỏng nhận về không hợp lệ.');
   return data as unknown as LoadRun;
 }
 

@@ -103,8 +103,8 @@ export function OrderApiLifecycleActions({
         <h2 className="font-display text-base font-bold text-on-surface">Vòng đời đơn hàng</h2>
         <p className="font-body text-caption text-graphite">
           {order.status === 'cancelled'
-            ? 'Đơn đã hủy. Tồn đã được trả về kho trong cùng transaction với lúc hủy.'
-            : 'Đơn đã giao. Không còn chuyển trạng thái nào được phép.'}
+            ? 'Đơn đã hủy. Hàng đã được trả về kho.'
+            : 'Đơn đã giao. Không thể thay đổi trạng thái nữa.'}
         </p>
       </Card>
     );
@@ -116,9 +116,7 @@ export function OrderApiLifecycleActions({
     <Card className="grid gap-4 p-5" aria-label="Vòng đời đơn hàng">
       <h2 className="font-display text-base font-bold text-on-surface">Vòng đời đơn hàng</h2>
       <p className="font-body text-caption text-graphite">
-        Mỗi nút gửi <code className="font-mono">PATCH /api/v1/orders/{'{'}orderId{'}'}</code> với một
-        <code className="mx-1 font-mono">Idempotency-Key</code> suy ra từ đơn và trạng thái đích. Bấm lại sau khi mất
-        mạng sẽ PHÁT LẠI kết quả cũ, không tạo đơn thứ hai.
+        Bấm nút để chuyển đơn sang bước tiếp theo. Nếu bị mất mạng, bạn có thể bấm lại mà không bị tạo trùng.
       </p>
       {target ? (
         <div>
@@ -152,12 +150,11 @@ export function OrderApiLifecycleActions({
             </Button>
           </div>
           <p className="font-body text-[11px] text-graphite">
-            Hủy trả đúng số lượng của từng dòng về on_hand TRONG CÙNG transaction. Nút bị khoá cho tới khi có lý do,
-            vì lý do là thứ duy nhất còn lại để giải thích khoảng tồn đó sau này.
+            Khi hủy, số lượng của từng dòng hàng được trả về kho. Cần nhập lý do trước khi hủy.
           </p>
           {order.status === 'packed' ? (
             <p className="rounded-control bg-badge-blocked-bg/40 px-3 py-2 font-body text-[11px] text-badge-blocked-text">
-              Lưu ý nghiệp vụ: Đơn đã đóng gói. Hãy đảm bảo bóc kiện và hoàn trả hàng vật lý lên kệ kho.
+              Lưu ý: đơn đã đóng gói. Hãy bóc kiện và xếp hàng trở lại kệ kho.
             </p>
           ) : null}
         </div>

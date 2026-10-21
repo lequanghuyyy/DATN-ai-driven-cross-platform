@@ -188,7 +188,7 @@ export function ReceiptCreatePage() {
             <div>
               <h2 className="font-display text-lg font-bold text-on-surface">Danh sách SKU dự kiến nhận</h2>
               <p className="mt-0.5 font-body text-caption text-graphite">
-                Chọn canonical SKU từ kho hoặc nhập trực tiếp mã SKU cần nhập.
+                Chọn SKU từ kho hoặc nhập trực tiếp mã SKU cần nhập.
               </p>
             </div>
             <span className="font-mono text-caption text-graphite">

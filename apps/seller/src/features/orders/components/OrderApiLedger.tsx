@@ -3,7 +3,7 @@ import { Card } from '../../../components/ui/Card';
 import { Checkbox } from '../../../components/ui/Checkbox';
 import { StatusBadge } from '../../../components/common/StatusBadge';
 import { cn } from '../../../lib/cn';
-import { apiFulfillmentLabels, apiStatusPresentation, type OrderApiRow } from '../order.api';
+import { apiFulfillmentLabels, apiStatusPresentation, type OrderApiRow, channelName, paymentLabel } from '../order.api';
 import { formatOrderTime } from '../order.utils';
 
 export interface OrderApiLedgerProps {
@@ -58,27 +58,27 @@ export function OrderApiLedger(props: OrderApiLedgerProps) {
     <Card className="overflow-hidden p-0">
       <header className="flex flex-col justify-between gap-3 border-b border-outline-variant/50 px-5 py-4 sm:flex-row sm:items-center">
         <div>
-          <h2 className="font-display text-lg font-bold text-on-surface">Omnichannel order ledger</h2>
+          <h2 className="font-display text-lg font-bold text-on-surface">Danh sách đơn hàng</h2>
           <p className="mt-1 font-body text-caption text-graphite">
-            {orders.length} / {totalRows} đơn từ Go API · keyset theo placed_at
+            {orders.length} / {totalRows} đơn hàng
           </p>
         </div>
-        <Button variant="secondary" size="sm" disabled title="Chưa có batch fulfillment API">
-          {selectedIds.size > 0 ? `${selectedIds.size} order đã chọn` : 'Batch action unavailable'}
+        <Button variant="secondary" size="sm" disabled title="Chưa có">
+          {selectedIds.size > 0 ? `${selectedIds.size} đơn đã chọn` : 'Chọn đơn để thao tác'}
         </Button>
       </header>
       <div className="hidden overflow-x-auto xl:block">
         <table className="w-full min-w-[1080px] border-collapse text-left">
-          <caption className="sr-only">Order ledger đọc từ Go API</caption>
+          <caption className="sr-only">Danh sách đơn hàng</caption>
           <thead>
             <tr className="h-11 bg-surface-container-low font-body text-caption font-semibold uppercase tracking-wider text-graphite">
-              <th className="w-12 px-4"><Checkbox label={<span className="sr-only">Chọn tất cả order đang hiển thị</span>} checked={allSelected} onChange={onToggleAll} /></th>
-              <th className="px-3">Order / channel</th>
+              <th className="w-12 px-4"><Checkbox label={<span className="sr-only">Chọn tất cả đơn đang hiển thị</span>} checked={allSelected} onChange={onToggleAll} /></th>
+              <th className="px-3">Đơn / kênh</th>
               <th className="px-3">Khách hàng</th>
               <th className="px-3">Dòng hàng</th>
               <th className="px-3">Tổng / thanh toán</th>
               <th className="px-3">Trạng thái</th>
-              <th className="px-3">Fulfillment</th>
+              <th className="px-3">Giao hàng</th>
               <th className="px-4 text-right">Thao tác</th>
             </tr>
           </thead>
@@ -93,7 +93,7 @@ export function OrderApiLedger(props: OrderApiLedgerProps) {
                       "—" rather than as the fixture's marketplace reference keeps "this
                       channel did not supply one" distinguishable from "we do not know". */}
                   <code className="block font-mono text-[10px] text-graphite">{order.externalId || '—'}</code>
-                  <div className="mt-2"><span className="inline-flex min-h-7 min-w-7 place-items-center rounded px-1.5 font-body text-[9px] font-bold text-pure-white bg-carbon">{order.channelCode}</span></div>
+                  <div className="mt-2"><span className="inline-flex min-h-7 min-w-7 place-items-center rounded px-1.5 font-body text-[9px] font-bold text-pure-white bg-carbon">{channelName(order.channelCode)}</span></div>
                 </td>
                 <td className="px-3 py-3">
                   <strong className="block text-on-surface">{order.customerName || 'Không có tên khách'}</strong>
@@ -103,7 +103,7 @@ export function OrderApiLedger(props: OrderApiLedgerProps) {
                   {order.items[0] ? (
                     <>
                       <strong className="block truncate text-on-surface" title={order.items[0].name}>{order.items[0].name}</strong>
-                      <span className="block text-caption text-graphite">Qty {order.items[0].quantity}</span>
+                      <span className="block text-caption text-graphite">SL {order.items[0].quantity}</span>
                       <code className="font-mono text-[10px] text-graphite">{order.items[0].sku}</code>
                     </>
                   ) : (
@@ -112,13 +112,13 @@ export function OrderApiLedger(props: OrderApiLedgerProps) {
                 </td>
                 <td className="px-3 py-3">
                   <strong className="block tabular-nums text-on-surface">{order.totalFormatted}</strong>
-                  <span className="mt-1 block text-caption text-graphite">{order.paymentStatus}</span>
+                  <span className="mt-1 block text-caption text-graphite">{paymentLabel(order.paymentStatus)}</span>
                 </td>
                 <td className="px-3 py-3"><StatusCell order={order} /></td>
                 <td className="px-3 py-3"><FulfillmentCell order={order} /><time className="mt-1 block text-[10px] text-graphite">{formatOrderTime(order.updatedAt)}</time></td>
                 <td className="px-4 py-3 text-right">
                   <div className="flex justify-end gap-1">
-                    <Button variant="ghost" size="sm" onClick={() => onPreview(order.id)} aria-label={`Preview ${order.reference}`} className="px-2"><span className="material-symbols-outlined text-base" aria-hidden="true">preview</span></Button>
+                    <Button variant="ghost" size="sm" onClick={() => onPreview(order.id)} aria-label={`Xem nhanh ${order.reference}`} className="px-2"><span className="material-symbols-outlined text-base" aria-hidden="true">preview</span></Button>
                     <Button variant="ghost" size="sm" onClick={() => onOpen(order.id)} className="px-2">Chi tiết <span className="material-symbols-outlined text-base" aria-hidden="true">arrow_forward</span></Button>
                   </div>
                 </td>
@@ -134,7 +134,7 @@ export function OrderApiLedger(props: OrderApiLedgerProps) {
               <Checkbox label={<span className="sr-only">Chọn {order.reference}</span>} checked={selectedIds.has(order.id)} onChange={() => onToggle(order.id)} />
               <div className="min-w-0 flex-1">
                 <strong className="block font-body text-body-sm text-on-surface">{order.reference}</strong>
-                <code className="font-mono text-caption text-graphite">{order.channelCode}</code>
+                <span className="font-body text-caption text-graphite">{channelName(order.channelCode)}</span>
               </div>
               <StatusCell order={order} />
             </div>
@@ -143,12 +143,12 @@ export function OrderApiLedger(props: OrderApiLedgerProps) {
               <strong className="font-display text-lg text-on-surface">{order.totalFormatted}</strong>
             </div>
             <div className="grid gap-1 font-body text-caption">
-              {order.items[0] ? <span className="truncate text-graphite">{order.items[0].name} · Qty {order.items[0].quantity}</span> : <span className="text-graphite">{missingItemsLabel(order)}</span>}
+              {order.items[0] ? <span className="truncate text-graphite">{order.items[0].name} · SL {order.items[0].quantity}</span> : <span className="text-graphite">{missingItemsLabel(order)}</span>}
             </div>
             <div className="flex flex-wrap items-center justify-between gap-3 border-t border-outline-variant/50 pt-3">
               <FulfillmentCell order={order} />
               <div className="flex gap-2">
-                <Button variant="secondary" size="sm" onClick={() => onPreview(order.id)}>Preview</Button>
+                <Button variant="secondary" size="sm" onClick={() => onPreview(order.id)}>Xem nhanh</Button>
                 <Button size="sm" onClick={() => onOpen(order.id)}>Chi tiết</Button>
               </div>
             </div>
@@ -157,7 +157,7 @@ export function OrderApiLedger(props: OrderApiLedgerProps) {
       </div>
       <footer className="flex flex-col justify-between gap-3 border-t border-outline-variant/50 bg-surface-container-low/50 px-5 py-4 sm:flex-row sm:items-center">
         <p className="font-body text-caption text-graphite">
-          Đang hiển thị {orders.length} trên {totalRows} đơn đã tải. Con số này là SỐ DÒNG ĐANG CÓ, không phải tổng của cửa hàng: API không trả tổng số đơn và màn hình không bịa ra một con số.
+          Đang hiển thị {orders.length} trên {totalRows} đơn đã tải. Bấm "Tải thêm" để xem các đơn cũ hơn.
         </p>
         <div className="flex gap-2">
           <Button variant="secondary" size="sm" disabled={!hasMore} loading={loadingMore} onClick={onLoadMore}>Tải thêm</Button>
@@ -165,7 +165,7 @@ export function OrderApiLedger(props: OrderApiLedgerProps) {
       </footer>
       {loadMoreError ? (
         <p className="border-t border-outline-variant/50 px-5 py-3 font-body text-caption text-danger">
-          Không tải được trang tiếp theo: {(loadMoreError as Error).message}
+          Không tải thêm được. Hãy thử lại.
         </p>
       ) : null}
     </Card>

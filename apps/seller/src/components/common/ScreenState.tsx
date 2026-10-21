@@ -27,7 +27,7 @@ function StateShell({ busy = false, children, detail, mark, title, tone = 'defau
   );
 }
 
-export function LoadingState({ label = 'Đang tải dữ liệu mẫu…' }: { label?: string }) {
+export function LoadingState({ label = 'Đang tải…' }: { label?: string }) {
   return <StateShell mark="◌" detail={label} busy />;
 }
 
@@ -39,7 +39,7 @@ export function ErrorState({ error, retry }: { error: unknown; retry: () => void
   const presentation = presentApiError(error);
   return (
     <StateShell mark="!" title={presentation.title} detail={presentation.detail} tone="error">
-      {presentation.requestId ? <p className="m-0 text-caption">Request ID: <code>{presentation.requestId}</code></p> : null}
+      {presentation.requestId ? <p className="m-0 text-caption">Mã yêu cầu: <code>{presentation.requestId}</code></p> : null}
       <Button variant="secondary" onClick={retry}>Thử lại</Button>
     </StateShell>
   );

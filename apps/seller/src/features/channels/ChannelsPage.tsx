@@ -1,6 +1,5 @@
 import { useDeferredValue, useMemo, useState } from 'react';
 import { href, navigate } from '../../app/routes';
-import { MockDataNotice } from '../../components/common/MockDataNotice';
 import { EmptyState, ErrorState, LoadingState } from '../../components/common/ScreenState';
 import { Button } from '../../components/ui/Button';
 import { listChannels, type Channel } from '../../api/channels';
@@ -55,29 +54,22 @@ export function ChannelsPage({ mode }: { mode: DemoMode }) {
 
   return <section className="mx-auto flex w-full max-w-[1240px] flex-col gap-7 py-8">
     <ChannelsHeader />
-    <MockDataNotice
-      source={page.source}
-      detail={isApi
-        ? 'Kênh, loại, môi trường và số SKU list đến từ GET /api/v1/channels. Một kênh có environment=simulated KHÔNG phải tích hợp marketplace thật.'
-        : 'Chưa kết nối API runtime. Endpoint state, mapping parity, permissions và sync timestamps bên dưới đều là typed fixture.'}
-      className="mb-0"
-    />
     {isApi ? null : <ChannelMetricGrid />}
     <ChannelFiltersPanel filters={filters} onChange={setFilters} />
     <div className="flex flex-wrap items-center justify-between gap-3">
-      <p className="font-body text-body-sm text-graphite"><strong className="text-on-surface">{shown.length}</strong> endpoints phù hợp</p>
+      <p className="font-body text-body-sm text-graphite"><strong className="text-on-surface">{shown.length}</strong> kênh phù hợp</p>
       {filtersActive ? <Button variant="ghost" size="sm" onClick={resetFilters}>Đặt lại bộ lọc</Button> : null}
     </div>
-    {page.loading ? <LoadingState label={isApi ? 'Đang tải kênh bán từ Go API…' : 'Đang tải channel fixtures…'} /> : null}
+    {page.loading ? <LoadingState label={'Đang tải kênh bán…'} /> : null}
     {!page.loading && page.fixtureError ? <ErrorState error={page.fixtureError} retry={page.refresh} /> : null}
     {/* Two different empty states on purpose. "There are no channels" and "your filters
         excluded all of them" are different facts, and collapsing them tells an operator their
         shop has no channels when it has five. */}
     {!page.loading && !page.fixtureError && shown.length === 0 && (page.rows?.length ?? 0) === 0
-      ? <EmptyState title="Chưa cấu hình kênh" detail={isApi ? 'Go API không trả kênh nào. Chạy `dbtool seed-channels` để tạo topology demo.' : 'Không có channel fixture trong chế độ hiện tại.'} />
+      ? <EmptyState title="Chưa có kênh bán" detail="Cửa hàng chưa kết nối kênh bán nào." />
       : null}
     {!page.loading && !page.fixtureError && shown.length === 0 && (page.rows?.length ?? 0) > 0
-      ? <div className="grid gap-3"><EmptyState title="Không có endpoint phù hợp" detail="Thử đổi environment, loại endpoint hoặc connection state." /><Button variant="secondary" onClick={resetFilters} className="justify-self-start">Đặt lại bộ lọc</Button></div>
+      ? <div className="grid gap-3"><EmptyState title="Không có kênh phù hợp" detail="Thử đổi loại kênh, môi trường hoặc trạng thái kết nối." /><Button variant="secondary" onClick={resetFilters} className="justify-self-start">Đặt lại bộ lọc</Button></div>
       : null}
     {!page.loading && !page.fixtureError && shown.length > 0 && isApi
       ? <ChannelApiGrid channels={filteredApi} onOpen={(id) => navigate(href({ name: 'channel-detail', id }))} />

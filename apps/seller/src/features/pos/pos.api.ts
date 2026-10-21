@@ -26,7 +26,7 @@ export function toPosProducts(rows: readonly InventoryRow[], fixtures: readonly 
       const ats = row.available_to_sell;
       const color = fallback?.color ?? row.color ?? '—';
       const size = fallback?.size ?? row.size ?? '—';
-      const variant = color === '—' && size === '—' ? '' : [color, size === '—' ? '' : `Size ${size}`].filter(Boolean).join(' / ');
+      const variant = color === '—' && size === '—' ? '' : [color, size === '—' ? '' : `Cỡ ${size}`].filter(Boolean).join(' / ');
       return {
         id: row.variant_id,
         // product_name is `optional` in the contract, and `omitempty` on the Go side, so a
@@ -49,7 +49,7 @@ export function toPosProducts(rows: readonly InventoryRow[], fixtures: readonly 
         // already did; recomputing it here is the one thing this screen must never do.
         ats,
         status: ats <= 0 ? 'out' : ats <= lowStockThreshold ? 'low' : 'instock',
-        imageAlt: `Placeholder ${row.product_name ?? row.sku} ${variant}`.trim(),
+        imageAlt: `Ảnh minh hoạ ${row.product_name ?? row.sku} ${variant}`.trim(),
         currency: row.currency,
       };
     });

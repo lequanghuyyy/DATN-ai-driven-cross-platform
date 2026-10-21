@@ -3,80 +3,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiRequestError } from '../../core/api-error';
 import { SyncPage } from './SyncPage';
 
-const { loadSnapshot } = vi.hoisted(() => ({ loadSnapshot: vi.fn() }));
-vi.mock('../../core/api', () => ({ loadSnapshot }));
-
-const snapshot = {
-  live: { status: 'ok' as const, service: 'datt-api', version: '0.4.0' },
-  ready: { status: 'ready' as const, service: 'datt-api', version: '0.4.0', database: 'up' as const },
-  system: { service: 'datt-api', version: '0.4.0', stage: 'foundation' as const, inventory_ready: false, inventory_read_available: true, inventory_write_available: false, marketplace_connected: false, ai_ready: false },
-};
-
-afterEach(() => {
-  cleanup();
-  vi.clearAllMocks();
-});
-
-async function renderSync(mode: 'default' | 'empty' | 'error' = 'default') {
-  loadSnapshot.mockResolvedValue(snapshot);
-  render(<SyncPage mode={mode} />);
-  if (mode === 'default') await waitFor(() => expect(screen.getByLabelText('Sync event fixture ledger')).toBeInTheDocument(), { timeout: 3000 });
-}
-
-describe('SyncPage', () => {
-  it('renders the transport boundary and static fixture metrics', async () => {
-    await renderSync();
-    expect(screen.getByLabelText('Sync runtime boundary')).toHaveTextContent('false');
-    expect(screen.getByLabelText('Sync runtime boundary')).toHaveTextContent('NOT DEPLOYED');
-    expect(screen.getByLabelText('Sync fixture metrics')).toHaveTextContent('6');
-    expect(screen.getByRole('button', { name: 'Global resync' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Retry selected' })).toBeDisabled();
-  });
-
-  it('filters event evidence without changing supplied ATS values', async () => {
-    await renderSync();
-    fireEvent.change(screen.getByLabelText('Tìm sync event'), { target: { value: 'ACC-BELT-BLK-M' } });
-    await waitFor(() => expect(screen.getByLabelText('Kết quả sync fixture')).toHaveTextContent('1 fixture events phù hợp'));
-    const ledger = screen.getByLabelText('Sync event fixture ledger');
-    expect(ledger).toHaveTextContent('— → 12 · supplied');
-    expect(ledger).not.toHaveTextContent('SHOE-001-BLK-42');
-  });
-
-  it('supports keyboard tabs and reveals forensic evidence', async () => {
-    await renderSync();
-    const overview = screen.getByRole('tab', { name: 'Overview' });
-    fireEvent.keyDown(overview, { key: 'ArrowRight' });
-    expect(screen.getByRole('tab', { name: 'Activity · 6' })).toHaveAttribute('aria-selected', 'true');
-    fireEvent.click(screen.getByRole('tab', { name: 'Errors · 3' }));
-    expect(screen.getByLabelText('Kết quả sync fixture')).toHaveTextContent('3 fixture events phù hợp');
-    fireEvent.click(screen.getAllByRole('button', { name: 'Inspect' })[0]!);
-    expect(screen.getByLabelText('Sync event fixture ledger')).toHaveTextContent('Mutex race is a fixture scenario.');
-  });
-
-  it('tracks local selection without enabling bulk commands', async () => {
-    await renderSync();
-    fireEvent.click(screen.getAllByLabelText('Chọn EV-90241')[0]!);
-    expect(within(screen.getByLabelText('Sync event fixture ledger')).getByLabelText('Sync event selection')).toHaveTextContent('1 selected');
-    expect(screen.getByRole('button', { name: 'Force push ATS' })).toBeDisabled();
-  });
-
-  it('keeps explicit empty and error fixture states', async () => {
-    const { unmount } = render(<SyncPage mode="empty" />);
-    await waitFor(() => expect(screen.getByRole('heading', { name: 'Chưa có sync evidence' })).toBeInTheDocument());
-    unmount();
-    render(<SyncPage mode="error" />);
-    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Không thể tải dữ liệu'));
-  });
-});
-
-// ---------------------------------------------------------------------------
-// Live API mode.
-//
-// The prototype block above asserts a fixture snapshot. Everything here asserts the
-// transactional outbox: that every row on this screen is a change the core actually recorded
-// in the same transaction as the stock movement it describes.
-// ---------------------------------------------------------------------------
-
 const { getSyncMetrics, listSyncEvents, listSyncJobs, openSyncStream, getSyncEvent } = vi.hoisted(() => ({
   getSyncMetrics: vi.fn(),
   listSyncEvents: vi.fn(),
@@ -88,6 +14,11 @@ const { getSyncMetrics, listSyncEvents, listSyncJobs, openSyncStream, getSyncEve
   openSyncStream: vi.fn((_onEvent: () => void) => ({ close: () => undefined })),
 }));
 vi.mock('../../api/sync', () => ({ getSyncMetrics, listSyncEvents, listSyncJobs, openSyncStream, getSyncEvent }));
+
+afterEach(() => {
+  cleanup();
+  vi.clearAllMocks();
+});
 
 const liveSnapshot = (overrides: Record<string, unknown> = {}) => ({
   on_hand: 10,
@@ -144,47 +75,145 @@ const liveResolves = (events: unknown[], metrics: Record<string, unknown> = {}, 
 
 const apiOffline = () => listSyncEvents.mockImplementation(() => Promise.reject(new Error('Không kết nối được API (HTTP 0).')));
 
+// ---------------------------------------------------------------------------
+// The two sources are told apart by WHAT THEY RENDER, never by a badge. The prototype ledger
+// owns the checkbox column, the "Xem" button and the sample metric cards; the live ledger
+// owns the "Tra chi tiết" button, the job log and the measured latency cards. A test that
+// cannot tell them apart cannot catch a prototype event passing for a recorded one.
+// ---------------------------------------------------------------------------
+async function renderFixture(mode: 'default' | 'empty' | 'error' = 'default') {
+  apiOffline();
+  getSyncMetrics.mockRejectedValue(new Error('Không kết nối được máy chủ. Hãy thử lại sau.'));
+  render(<SyncPage mode={mode} />);
+  if (mode === 'default') {
+    await waitFor(() => expect(screen.getByRole('region', { name: 'Danh sách sự kiện đồng bộ' })).toBeInTheDocument(), { timeout: 3000 });
+  }
+}
+
+async function renderLive() {
+  render(<SyncPage mode="default" />);
+  await waitFor(() => expect(screen.getByRole('heading', { name: 'Nhật ký thay đổi tồn' })).toBeInTheDocument(), { timeout: 3000 });
+}
+
+describe('SyncPage · prototype ledger', () => {
+  it('states that it is only synchronising with a simulated channel', async () => {
+    await renderFixture();
+
+    expect(screen.getByRole('heading', { level: 1, name: 'Đồng bộ' })).toBeInTheDocument();
+    // The header says outright that no real marketplace is connected.
+    expect(screen.getByText(/chưa kết nối sàn thật/)).toBeInTheDocument();
+
+    const metrics = screen.getByRole('region', { name: 'Số liệu đồng bộ' });
+    const value = (label: string) => within(metrics).getByText(label).closest('article')?.querySelector('strong')?.textContent;
+    expect(value('Sự kiện mẫu')).toBe('6');
+    expect(value('Đã xác nhận')).toBe('2');
+    expect(value('Cần xem lại')).toBe('3');
+    expect(value('Thiếu liên kết SKU')).toBe('1');
+
+    // Both commands are honest absences: nothing in this API accepts a manual retry or a
+    // forced push, so offering a button that would 404 is worse than not offering it.
+    expect(screen.getByRole('button', { name: 'Thử lại mục đã chọn' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Gửi lại tồn kho' })).toBeDisabled();
+  });
+
+  it('lists the simulated channels and says which of them are not deployed', async () => {
+    await renderFixture();
+
+    const nodes = screen.getByRole('region', { name: 'Các kênh' });
+    expect(within(nodes).getByRole('heading', { name: 'Shopee (thử nghiệm)' })).toBeInTheDocument();
+    expect(within(nodes).getByRole('heading', { name: 'TikTok Shop' })).toBeInTheDocument();
+    expect(nodes).toHaveTextContent('mẫu · cần xem');
+    expect(nodes).toHaveTextContent('chưa triển khai');
+  });
+
+  it('filters event evidence without changing the supplied sellable figures', async () => {
+    await renderFixture();
+    fireEvent.change(screen.getByLabelText('Tìm sự kiện đồng bộ'), { target: { value: 'ACC-BELT-BLK-M' } });
+
+    await waitFor(() => expect(screen.getByLabelText('Kết quả đồng bộ')).toHaveTextContent('1 sự kiện phù hợp'));
+    const ledger = screen.getByRole('region', { name: 'Danh sách sự kiện đồng bộ' });
+    expect(ledger).toHaveTextContent('— → 12 · nhập mới');
+    expect(ledger).not.toHaveTextContent('SHOE-001-BLK-42');
+  });
+
+  it('supports keyboard tabs and reveals the forensic evidence of a row', async () => {
+    await renderFixture();
+    const overview = screen.getByRole('tab', { name: 'Tổng quan' });
+    fireEvent.keyDown(overview, { key: 'ArrowRight' });
+    expect(screen.getByRole('tab', { name: 'Hoạt động · 6' })).toHaveAttribute('aria-selected', 'true');
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Lỗi · 3' }));
+    expect(screen.getByLabelText('Kết quả đồng bộ')).toHaveTextContent('3 sự kiện phù hợp');
+
+    // "Xem" renders once per row in the desktop table and once more in the mobile card.
+    // The error tab opens on EV-90235 (conflict) — the first row of that tab — so the
+    // evidence shown is that row's own note, not another event's.
+    fireEvent.click(screen.getAllByRole('button', { name: 'Xem' })[0]!);
+    expect(screen.getByRole('region', { name: 'Danh sách sự kiện đồng bộ' })).toHaveTextContent('Tình huống hai kênh cùng mua món hàng cuối cùng, chỉ là minh hoạ.');
+    expect(screen.getByRole('region', { name: 'Danh sách sự kiện đồng bộ' })).toHaveTextContent('#EV-90235');
+  });
+
+  it('tracks local selection without enabling bulk commands', async () => {
+    await renderFixture();
+    fireEvent.click(screen.getAllByLabelText('Chọn EV-90241')[0]!);
+
+    expect(screen.getByLabelText('Số sự kiện đã chọn')).toHaveTextContent('1 đã chọn');
+    // The count says what selection is for: nothing yet.
+    expect(screen.getByLabelText('Số sự kiện đã chọn')).toHaveTextContent('chưa có thao tác');
+    expect(screen.getByRole('button', { name: 'Thử lại mục đã chọn' })).toBeDisabled();
+  });
+
+  it('keeps explicit empty and error states', async () => {
+    const { unmount } = render(<SyncPage mode="empty" />);
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Chưa có dữ liệu đồng bộ' })).toBeInTheDocument());
+    unmount();
+
+    render(<SyncPage mode="error" />);
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Không thể tải dữ liệu'));
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Live API mode: the transactional outbox. Every row on this screen is a change the core
+// actually recorded in the same transaction as the stock movement it describes.
+// ---------------------------------------------------------------------------
+
 describe('SyncPage · live API', () => {
   it('renders the committed transition, not just a status word', async () => {
     liveResolves([liveEvent()]);
-    render(<SyncPage mode="default" />);
-    await waitFor(() => expect(screen.getByText('Dữ liệu thật')).toBeInTheDocument());
+    await renderLive();
 
     // Two tables render in live mode — the event log and the job log — so the event ledger is
     // addressed by its own caption rather than by position, which would break the moment a
     // third table appears above it.
-    const table = screen.getByRole('table', { name: 'Nhật ký sự kiện tồn kho đọc từ Go API' });
+    const table = screen.getByRole('table', { name: 'Nhật ký thay đổi tồn kho' });
     expect(table).toHaveTextContent('SHOE-001-BLK-41');
     expect(table).toHaveTextContent('Bán ra');
-    expect(table).toHaveTextContent('POS');
-    // before → after on the canonical numbers, plus the ATS pair and the version. An event
-    // that only said "sold" would leave a reader unable to tell a sale of two from twenty.
+    expect(table).toHaveTextContent('Bán tại quầy');
+    // before → after on the canonical numbers, plus the sellable pair and the version. An
+    // event that only said "sold" would leave a reader unable to tell a sale of two from twenty.
     expect(table).toHaveTextContent('10');
     expect(table).toHaveTextContent('8');
-    expect(table).toHaveTextContent('ATS 10 → 8');
-    expect(table).toHaveTextContent('v23');
+    expect(table).toHaveTextContent('Có thể bán 10 → 8 · phiên bản 23');
   });
 
   it('names the channels that acknowledged the change', async () => {
     liveResolves([liveEvent()]);
-    render(<SyncPage mode="default" />);
-    await waitFor(() => expect(screen.getByText('Dữ liệu thật')).toBeInTheDocument());
+    await renderLive();
     // Without this the screen cannot answer the only question it exists for.
-    expect(screen.getByRole('table', { name: 'Nhật ký sự kiện tồn kho đọc từ Go API' })).toHaveTextContent('shop-a, shop-b');
+    expect(screen.getByRole('table', { name: 'Nhật ký thay đổi tồn kho' })).toHaveTextContent('shop-a, shop-b');
   });
 
   it('shows measured latency and says what it covers', async () => {
     liveResolves([liveEvent()], { delivered: 1, sync_latency_p50_ms: 128, sync_latency_p95_ms: 400 });
-    render(<SyncPage mode="default" />);
-    await waitFor(() => expect(screen.getByText('Dữ liệu thật')).toBeInTheDocument());
+    await renderLive();
 
-    // The metrics arrive on their own request, so waiting for the source badge is not enough:
-    // that flips as soon as the event page resolves and the numbers may still be loading.
-    await waitFor(() => expect(screen.getByLabelText('Số đo đồng bộ tính từ Go API')).toBeInTheDocument());
-    const metrics = screen.getByLabelText('Số đo đồng bộ tính từ Go API');
+    // The metrics arrive on their own request, so waiting for the event ledger is not enough:
+    // the ledger resolves first and the numbers may still be loading.
+    const metrics = await screen.findByRole('region', { name: 'Số liệu đồng bộ' }, { timeout: 15000 });
     expect(metrics).toHaveTextContent('128 ms');
     expect(metrics).toHaveTextContent('400 ms');
-    expect(metrics).toHaveTextContent('Chỉ tính sự kiện đã được kênh xác nhận');
+    expect(metrics).toHaveTextContent('Chỉ tính sự kiện kênh đã xác nhận');
   });
 
   it('surfaces the delivery job log with its retry count and latency', async () => {
@@ -193,16 +222,12 @@ describe('SyncPage · live API', () => {
       kind: 'push_event', status: 'succeeded', attempts: 3, latency_ms: 900,
       queued_at: '2026-10-13T02:00:00Z', started_at: '2026-10-13T02:00:00Z', finished_at: '2026-10-13T02:00:01Z',
     }]);
-    render(<SyncPage mode="default" />);
-    await waitFor(() => expect(screen.getByText('Dữ liệu thật')).toBeInTheDocument());
+    await renderLive();
 
     // The job log arrives on its own request, independently of the event page. Waiting for
     // the event ledger alone races it, and the failure looks like a rendering bug rather than
     // a missing await.
-    // 15s, not the default 1s: the job log resolves on its own request, and the whole suite
-    // shares this machine's cores, so a short bound here would measure CPU contention rather
-    // than the behaviour under test.
-    const jobs = await screen.findByRole('table', { name: 'Lịch sử giao sự kiện tới kênh bán đọc từ Go API' }, { timeout: 15000 });
+    const jobs = await screen.findByRole('table', { name: 'Lịch sử gửi sự kiện tới kênh bán' }, { timeout: 15000 });
     expect(jobs).toHaveTextContent('shop-a');
     expect(jobs).toHaveTextContent('Thành công');
     expect(jobs).toHaveTextContent('900 ms');
@@ -213,45 +238,48 @@ describe('SyncPage · live API', () => {
       liveEvent({ id: 1, state: 'dead', attempts: 8, last_error: 'listing archived on this channel', delivered_channels: [] }),
       liveEvent({ id: 2, state: 'delivered' }),
     ], { events_by_state: { dead: 1, delivered: 1 }, delivered: 1 });
-    render(<SyncPage mode="default" />);
-    await waitFor(() => expect(screen.getByText('Dữ liệu thật')).toBeInTheDocument());
+    await renderLive();
 
-    await waitFor(() => expect(screen.getByLabelText('Số đo đồng bộ tính từ Go API')).toBeInTheDocument());
-    expect(screen.getByLabelText('Số đo đồng bộ tính từ Go API')).toHaveTextContent('1 chết');
+    const metrics = await screen.findByRole('region', { name: 'Số liệu đồng bộ' }, { timeout: 15000 });
+    expect(metrics).toHaveTextContent('1 lỗi hẳn');
     // The channel's own words survive into the log; that sentence is what an operator acts on.
-    const table = screen.getByRole('table', { name: 'Nhật ký sự kiện tồn kho đọc từ Go API' });
+    const table = screen.getByRole('table', { name: 'Nhật ký thay đổi tồn kho' });
     expect(table).toHaveTextContent('listing archived on this channel');
     expect(table).toHaveTextContent('8 lần thử');
+    // An event that reached no channel says so instead of showing an empty cell.
+    expect(table).toHaveTextContent('Chưa kênh nào đăng bán SKU này');
   });
 
   it('sends reconciliation to the channel ledger instead of faking it from events', async () => {
     liveResolves([liveEvent()]);
-    render(<SyncPage mode="default" />);
-    await waitFor(() => expect(screen.getByText('Dữ liệu thật')).toBeInTheDocument());
+    await renderLive();
 
-    fireEvent.click(screen.getByRole('tab', { name: /Reconciliation/ }));
+    fireEvent.click(screen.getByRole('tab', { name: /Đối soát/ }));
     await waitFor(() => expect(screen.getByRole('heading', { name: 'Đối soát nằm ở màn Kênh bán' })).toBeInTheDocument());
   });
 
-  it('never shows a fixture latency figure beside a live event', async () => {
+  it('never shows a prototype latency figure beside a live event', async () => {
     liveResolves([liveEvent()], { delivered: 1, sync_latency_p50_ms: 128, sync_latency_p95_ms: 400 });
-    render(<SyncPage mode="default" />);
-    await waitFor(() => expect(screen.getByText('Dữ liệu thật')).toBeInTheDocument());
+    await renderLive();
 
-    await waitFor(() => expect(screen.getByLabelText('Số đo đồng bộ tính từ Go API')).toBeInTheDocument());
-    // The prototype card and its hardcoded SLA are gone. "99,4%" under live events would read
-    // as a measured figure.
+    const metrics = await screen.findByRole('region', { name: 'Số liệu đồng bộ' }, { timeout: 15000 });
+    expect(metrics).toHaveTextContent('128 ms');
+    // The prototype cards and their hardcoded SLA are gone. A made-up percentage under live
+    // events would read as a measured figure.
+    expect(screen.queryByText('Sự kiện mẫu')).toBeNull();
     expect(screen.queryByText(/99,4%/)).toBeNull();
     expect(screen.queryByText(/99,9%/)).toBeNull();
   });
 
-  it('falls back to the fixture snapshot when the API is unreachable', async () => {
+  it('falls back to the prototype ledger when the API is unreachable', async () => {
     apiOffline();
+    getSyncMetrics.mockRejectedValue(new Error('offline'));
     render(<SyncPage mode="default" />);
-    // `source` starts as 'fixture', so waiting for the badge would pass before anything
-    // loaded. The fixture ledger's own label is what only appears once the snapshot arrives.
-    await waitFor(() => expect(screen.getByLabelText('Sync runtime boundary')).toHaveTextContent('NOT DEPLOYED'));
-    expect(screen.getByText('Dữ liệu mẫu')).toBeInTheDocument();
+    // The prototype ledger's own landmark is what only appears once the snapshot arrives.
+    await waitFor(() => expect(screen.getByRole('region', { name: 'Danh sách sự kiện đồng bộ' })).toBeInTheDocument(), { timeout: 3000 });
+    expect(screen.getByText('Sự kiện mẫu')).toBeInTheDocument();
+    // No stream is opened over a screen that is not reading from the API.
+    expect(openSyncStream).not.toHaveBeenCalled();
   });
 });
 
@@ -260,26 +288,24 @@ describe('SyncPage · live stream', () => {
 
   it('opens the dispatcher stream only once the ledger is live', async () => {
     liveResolves([liveEvent()]);
-    render(<SyncPage mode="default" />);
-    await waitFor(() => expect(screen.getByText('Dữ liệu thật')).toBeInTheDocument());
+    await renderLive();
     // The stream exists only to tell the screen something changed; opening it against a
-    // fixture screen would be a connection to an API it is not using.
+    // prototype screen would be a connection to an API it is not using.
     expect(openSyncStream).toHaveBeenCalledTimes(1);
-    expect(screen.getByText(/Đang chờ sự kiện từ luồng SSE/)).toBeInTheDocument();
+    expect(screen.getByText('Đang chờ sự kiện mới…')).toBeInTheDocument();
   });
 
-  it('does not open a stream over the fixture baseline', async () => {
+  it('does not open a stream over the prototype ledger', async () => {
+    apiOffline();
     getSyncMetrics.mockRejectedValue(new Error('offline'));
-    listSyncEvents.mockRejectedValue(new Error('offline'));
     render(<SyncPage mode="default" />);
-    await waitFor(() => expect(screen.getByText('Dữ liệu mẫu')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole('region', { name: 'Danh sách sự kiện đồng bộ' })).toBeInTheDocument(), { timeout: 3000 });
     expect(openSyncStream).not.toHaveBeenCalled();
   });
 
   it('re-reads the rows when the dispatcher publishes, rather than patching them', async () => {
     liveResolves([liveEvent()]);
-    render(<SyncPage mode="default" />);
-    await waitFor(() => expect(screen.getByText('Dữ liệu thật')).toBeInTheDocument());
+    await renderLive();
 
     const before = listSyncEvents.mock.calls.length;
     fireStreamEvent();
@@ -301,7 +327,7 @@ describe('SyncPage · live stream', () => {
     openSyncStream.mockReturnValue({ close });
     liveResolves([liveEvent()]);
     const { unmount } = render(<SyncPage mode="default" />);
-    await waitFor(() => expect(screen.getByText('Dữ liệu thật')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Nhật ký thay đổi tồn' })).toBeInTheDocument(), { timeout: 3000 });
     unmount();
     // A stream left open keeps a connection and a reconnect loop alive with nobody reading.
     expect(close).toHaveBeenCalled();
@@ -313,15 +339,14 @@ describe('SyncPage · one event, read by id', () => {
 
   it('reads the event by its id and shows the committed pair', async () => {
     liveResolves([liveEvent()]);
-    render(<SyncPage mode="default" />);
-    await waitFor(() => expect(screen.getByText('Dữ liệu thật')).toBeInTheDocument());
+    await renderLive();
 
     fireEvent.click(screen.getByRole('button', { name: /^Tra sự kiện/ }));
     await waitFor(() => expect(getSyncEvent).toHaveBeenCalledWith('0e68457d-8a0b-4f91-8edb-71d705eea69f'));
     const detail = await screen.findByRole('status');
     expect(detail).toHaveTextContent('0e68457d-8a0b-4f91-8edb-71d705eea69f');
-    expect(detail).toHaveTextContent('ATS 10 → 8');
-    expect(detail).toHaveTextContent('v23');
+    expect(detail).toHaveTextContent('Có thể bán 10 → 8');
+    expect(detail).toHaveTextContent('phiên bản 23');
   });
 
   it('reports a 404 instead of substituting a different event', async () => {
@@ -329,8 +354,7 @@ describe('SyncPage · one event, read by id', () => {
     getSyncEvent.mockRejectedValue(new ApiRequestError(
       { code: 'SYNC_EVENT_NOT_FOUND', message: 'Sync event was not found', request_id: 'r-1' }, 404,
     ));
-    render(<SyncPage mode="default" />);
-    await waitFor(() => expect(screen.getByText('Dữ liệu thật')).toBeInTheDocument());
+    await renderLive();
 
     fireEvent.click(screen.getByRole('button', { name: /^Tra sự kiện/ }));
     // Putting a different event on screen under the id the reader clicked is the one

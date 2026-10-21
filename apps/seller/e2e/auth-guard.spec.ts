@@ -6,7 +6,7 @@ test.use({ storageState: { cookies: [], origins: [] } });
 
 test('anonymous visitors are redirected to login, not shown seller screens', async ({ page }) => {
   await page.goto('/inventory');
-  await expect(page.getByRole('heading', { name: 'Đăng nhập workspace' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Đăng nhập vào hệ thống' })).toBeVisible();
   await expect(page).toHaveURL(/\/login\?next=%2Finventory$/);
   await expect(page.getByRole('heading', { name: 'Quản lý tồn kho' })).toHaveCount(0);
 });

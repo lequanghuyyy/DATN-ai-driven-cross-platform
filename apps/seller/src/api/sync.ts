@@ -60,9 +60,9 @@ export async function listSyncEvents(query: SyncQuery = {}, signal?: AbortSignal
   });
   if (!response.ok) {
     if (error && typeof error === 'object') throw new ApiRequestError(parseApiError(error), response.status);
-    throw new Error(`Không kết nối được API (HTTP ${response.status}).`);
+    throw new Error('Không kết nối được máy chủ. Hãy thử lại sau.');
   }
-  if (!data) throw new Error('Phản hồi nhật ký sự kiện không đúng định dạng.');
+  if (!data) throw new Error('Dữ liệu nhật ký sự kiện nhận về không hợp lệ.');
   return pageOf<SyncEvent>(data as unknown as Record<string, unknown>, 'events');
 }
 
@@ -73,9 +73,9 @@ export async function listSyncJobs(query: SyncQuery = {}, signal?: AbortSignal):
   });
   if (!response.ok) {
     if (error && typeof error === 'object') throw new ApiRequestError(parseApiError(error), response.status);
-    throw new Error(`Không kết nối được API (HTTP ${response.status}).`);
+    throw new Error('Không kết nối được máy chủ. Hãy thử lại sau.');
   }
-  if (!data) throw new Error('Phản hồi danh sách giao hàng không đúng định dạng.');
+  if (!data) throw new Error('Dữ liệu danh sách giao hàng nhận về không hợp lệ.');
   return pageOf<SyncJob>(data as unknown as Record<string, unknown>, 'jobs');
 }
 
@@ -86,9 +86,9 @@ export async function getSyncMetrics(channelId: string | undefined, signal?: Abo
   });
   if (!response.ok) {
     if (error && typeof error === 'object') throw new ApiRequestError(parseApiError(error), response.status);
-    throw new Error(`Không kết nối được API (HTTP ${response.status}).`);
+    throw new Error('Không kết nối được máy chủ. Hãy thử lại sau.');
   }
-  if (!data) throw new Error('Phản hồi số đo đồng bộ không đúng định dạng.');
+  if (!data) throw new Error('Dữ liệu số đo đồng bộ nhận về không hợp lệ.');
   return data;
 }
 
@@ -136,8 +136,8 @@ export async function getSyncEvent(eventId: string, signal?: AbortSignal): Promi
   });
   if (!response.ok) {
     if (error && typeof error === 'object') throw new ApiRequestError(parseApiError(error), response.status);
-    throw new Error(`Không kết nối được sự kiện (HTTP ${response.status}).`);
+    throw new Error('Không kết nối được sự kiện. Hãy thử lại sau.');
   }
-  if (!data) throw new Error('Phản hồi sự kiện không đúng định dạng.');
+  if (!data) throw new Error('Dữ liệu sự kiện nhận về không hợp lệ.');
   return data as unknown as SyncEvent;
 }

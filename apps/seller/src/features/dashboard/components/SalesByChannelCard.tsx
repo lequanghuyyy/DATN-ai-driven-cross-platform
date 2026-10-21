@@ -6,7 +6,7 @@ export function SalesByChannelCard() {
     <Card className="flex flex-col gap-4 p-5 sm:p-6">
       <div className="flex items-center justify-between gap-3">
         <h2 className="whitespace-nowrap font-display text-lg font-bold tracking-tight text-on-surface">Doanh số theo kênh</h2>
-        <span className="shrink-0 font-body text-caption text-graphite">Tổng: 14.820 USD</span>
+        <span className="shrink-0 font-body text-caption text-graphite">Tổng: 370,5 triệu đ</span>
       </div>
       <div className="grid gap-3.5">
         {salesChannels.map((channel) => (

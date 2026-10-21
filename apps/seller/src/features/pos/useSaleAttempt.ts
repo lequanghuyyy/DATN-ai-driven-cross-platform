@@ -117,35 +117,35 @@ function validPending(value: unknown): value is PendingSaleV2 {
 
 function loadTillId(): string {
   const storage = globalThis.sessionStorage;
-  if (!storage) throw new Error('Thiết bị không cung cấp sessionStorage cho POS.');
+  if (!storage) throw new Error('Thiết bị không cho phép lưu phiên bán hàng.');
   const existing = storage.getItem(tillStorageKey);
   if (existing) return existing;
   const id = `${Date.now().toString(36)}-${Math.floor(Math.random() * 0x1_0000_0000).toString(36)}`;
   storage.setItem(tillStorageKey, id);
-  if (storage.getItem(tillStorageKey) !== id) throw new Error('Không thể lưu định danh phiên POS.');
+  if (storage.getItem(tillStorageKey) !== id) throw new Error('Không thể lưu phiên bán hàng.');
   return id;
 }
 
 function writePending(storageKey: string, pending: PendingSaleV2): void {
   const storage = globalThis.localStorage;
-  if (!storage) throw new Error('Thiết bị không cung cấp localStorage cho POS.');
+  if (!storage) throw new Error('Thiết bị không cho phép lưu giao dịch đang chờ.');
   const encoded = JSON.stringify(pending);
   storage.setItem(storageKey, encoded);
-  if (storage.getItem(storageKey) !== encoded) throw new Error('Không thể xác minh giao dịch chờ trong bộ nhớ thiết bị.');
+  if (storage.getItem(storageKey) !== encoded) throw new Error('Không thể kiểm tra giao dịch đang chờ trên thiết bị.');
 }
 
 function verifyPending(storageKey: string, pending: PendingSaleV2): void {
   const storage = globalThis.localStorage;
   if (!storage || storage.getItem(storageKey) !== JSON.stringify(pending)) {
-    throw new Error('Giao dịch chờ không còn được lưu nguyên vẹn trên thiết bị.');
+    throw new Error('Giao dịch đang chờ không còn nguyên vẹn trên thiết bị.');
   }
 }
 
 function removePending(storageKey: string): void {
   const storage = globalThis.localStorage;
-  if (!storage) throw new Error('Thiết bị không cung cấp localStorage cho POS.');
+  if (!storage) throw new Error('Thiết bị không cho phép lưu giao dịch đang chờ.');
   storage.removeItem(storageKey);
-  if (storage.getItem(storageKey) !== null) throw new Error('Không thể giải phóng giao dịch đã kết thúc khỏi bộ nhớ thiết bị.');
+  if (storage.getItem(storageKey) !== null) throw new Error('Không thể xoá giao dịch đã hoàn tất khỏi thiết bị.');
 }
 
 function blocked(reason: string, record: PendingSaleV2 | null = null, storageKey: string | null = null): InitialState {
@@ -157,31 +157,31 @@ function blocked(reason: string, record: PendingSaleV2 | null = null, storageKey
 }
 
 function initialize(ownerUserId: string): InitialState {
-  if (!ownerUserId) return blocked('Không xác định được tài khoản đang vận hành POS.');
+  if (!ownerUserId) return blocked('Không xác định được tài khoản đang bán hàng.');
   let tillId: string;
   try {
     tillId = loadTillId();
   } catch (error) {
-    return blocked(error instanceof Error ? error.message : 'Không thể khởi tạo bộ nhớ giao dịch POS.');
+    return blocked(error instanceof Error ? error.message : 'Không thể chuẩn bị lưu giao dịch bán hàng.');
   }
   const storageKey = `${pendingStoragePrefix}:${tillId}`;
   try {
     const storage = globalThis.localStorage;
-    if (!storage) return blocked('Thiết bị không cung cấp localStorage cho POS.', null, storageKey);
+    if (!storage) return blocked('Thiết bị không cho phép lưu giao dịch đang chờ.', null, storageKey);
     if (storage.getItem(`${legacyPendingStoragePrefix}:${tillId}`) !== null) {
-      return blocked('Có giao dịch chờ từ phiên bản POS cũ nhưng thiếu payload để phát lại an toàn. Hãy đối chiếu đơn theo reference trước khi tiếp tục.', null, storageKey);
+      return blocked('Có giao dịch đang chờ từ phiên bản cũ nhưng thiếu thông tin để gửi lại an toàn. Hãy kiểm tra đơn theo mã tham chiếu trước khi tiếp tục.', null, storageKey);
     }
     const raw = storage.getItem(storageKey);
     if (raw === null) {
       return { storageKey, record: null, view: { status: 'new', pendingCart: null, reference: null, blockedReason: null } };
     }
     const parsed: unknown = JSON.parse(raw);
-    if (!validPending(parsed)) return blocked('Dữ liệu giao dịch chờ bị hỏng; POS đã khóa để tránh bán trùng.', null, storageKey);
+    if (!validPending(parsed)) return blocked('Dữ liệu giao dịch đang chờ bị hỏng; quầy đã khoá để tránh bán trùng.', null, storageKey);
     if (parsed.ownerUserId !== ownerUserId) {
-      return blocked('POS còn giao dịch chưa đối soát của tài khoản khác. Tài khoản đó phải xử lý giao dịch trước khi bán tiếp.', parsed, storageKey);
+      return blocked('Còn giao dịch chưa kiểm tra của tài khoản khác. Tài khoản đó cần xử lý giao dịch trước khi bán tiếp.', parsed, storageKey);
     }
     if (Date.now() - parsed.createdAt > maxPendingAgeMs) {
-      return blocked('Giao dịch chờ đã vượt thời hạn replay an toàn của server. Cần đối chiếu đơn thủ công trước khi tiếp tục.', parsed, storageKey);
+      return blocked('Giao dịch đang chờ đã quá thời hạn gửi lại an toàn. Cần kiểm tra đơn thủ công trước khi tiếp tục.', parsed, storageKey);
     }
     return {
       storageKey,
@@ -189,7 +189,7 @@ function initialize(ownerUserId: string): InitialState {
       view: { status: 'indeterminate', pendingCart: cloneCart(parsed.cart), reference: parsed.attempt.reference, blockedReason: null },
     };
   } catch (error) {
-    return blocked(error instanceof Error ? error.message : 'Không đọc được bộ nhớ giao dịch POS.', null, storageKey);
+    return blocked(error instanceof Error ? error.message : 'Không đọc được giao dịch bán hàng đã lưu.', null, storageKey);
   }
 }
 
@@ -230,23 +230,23 @@ export function useSaleAttempt(ownerUserId: string) {
   }, [updateView]);
 
   const runSubmit = useCallback(async (items: readonly CartItem[]): Promise<SaleOutcome> => {
-    if (ownerUserId !== ownerRef.current) return failBlocked('Tài khoản POS đã thay đổi trong khi giao dịch đang mở.');
+    if (ownerUserId !== ownerRef.current) return failBlocked('Tài khoản đã thay đổi khi giao dịch đang mở.');
     if (viewRef.current.status === 'blocked') {
-      return { kind: 'failed', error: new Error(viewRef.current.blockedReason ?? 'POS đang bị khóa.'), indeterminate: true, blocked: true };
+      return { kind: 'failed', error: new Error(viewRef.current.blockedReason ?? 'Quầy bán hàng đang bị khoá.'), indeterminate: true, blocked: true };
     }
 
     const storageKey = storageKeyRef.current;
-    if (!storageKey) return failBlocked('POS không có bộ nhớ bền vững để bảo vệ giao dịch này.');
+    if (!storageKey) return failBlocked('Thiết bị không lưu được giao dịch này một cách an toàn.');
 
     let pending = recordRef.current;
     if (pending) {
       if (!sameCart(items, pending.cart)) {
-        return { kind: 'failed', error: new Error('Phải đối soát giao dịch đang chờ bằng đúng giỏ đã gửi.'), indeterminate: true, blocked: true };
+        return { kind: 'failed', error: new Error('Cần kiểm tra giao dịch đang chờ bằng đúng giỏ hàng đã gửi.'), indeterminate: true, blocked: true };
       }
       pending = { ...pending, phase: 'submitting', updatedAt: Date.now() };
     } else {
       if (items.length === 0) return { kind: 'failed', error: new Error('Giỏ hàng đang trống.'), indeterminate: false };
-      if (!hasOneCurrency(items)) return { kind: 'failed', error: new Error('Giỏ hàng có nhiều loại tiền và không thể xác nhận.'), indeterminate: false };
+      if (!hasOneCurrency(items)) return { kind: 'failed', error: new Error('Giỏ hàng có nhiều loại tiền nên không thể xác nhận.'), indeterminate: false };
       const cart = cloneCart(items);
       const baseRequest = { channel_code: 'pos', lines: cart.map((item) => ({ sku: item.sku, quantity: item.qty })) } satisfies Omit<CreateOrderInput, 'reference'>;
       const attempt = mintAttempt(baseRequest, Date.now(), minted.current++);
@@ -265,7 +265,7 @@ export function useSaleAttempt(ownerUserId: string) {
     try {
       writePending(storageKey, pending);
     } catch (error) {
-      return failBlocked(error instanceof Error ? error.message : 'Không lưu được giao dịch chờ.', error);
+      return failBlocked(error instanceof Error ? error.message : 'Không lưu được giao dịch đang chờ.', error);
     }
     recordRef.current = pending;
     updateView({ status: 'submitting', pendingCart: cloneCart(pending.cart), reference: pending.attempt.reference, blockedReason: null });
@@ -275,7 +275,7 @@ export function useSaleAttempt(ownerUserId: string) {
     try {
       verifyPending(storageKey, pending);
     } catch (error) {
-      return failBlocked(error instanceof Error ? error.message : 'Không xác minh được giao dịch chờ.', error);
+      return failBlocked(error instanceof Error ? error.message : 'Không kiểm tra được giao dịch đang chờ.', error);
     }
 
     try {
@@ -289,7 +289,7 @@ export function useSaleAttempt(ownerUserId: string) {
           status: 'blocked',
           pendingCart: cloneCart(pending.cart),
           reference: pending.attempt.reference,
-          blockedReason: storageError instanceof Error ? storageError.message : 'Không giải phóng được giao dịch đã xác nhận.',
+          blockedReason: storageError instanceof Error ? storageError.message : 'Không xoá được giao dịch đã xác nhận.',
         });
         return {
           kind: 'sold',
@@ -302,7 +302,7 @@ export function useSaleAttempt(ownerUserId: string) {
       return { kind: 'sold', sale: toSale(order, pending.attempt.reference), indeterminate: false };
     } catch (error) {
       if (isIdempotencyConflict(error)) {
-        return failBlocked('Server báo Idempotency-Key đã gắn với payload khác. Không được tạo key mới trước khi đối chiếu đơn.', error);
+        return failBlocked('Giao dịch này trùng với một lần bán trước nhưng nội dung khác. Hãy kiểm tra đơn cũ trước khi bán tiếp.', error);
       }
       if (isIndeterminate(error)) {
         const indeterminate = { ...pending, phase: 'indeterminate' as const, updatedAt: Date.now() };
@@ -321,7 +321,7 @@ export function useSaleAttempt(ownerUserId: string) {
         recordRef.current = null;
         updateView({ status: 'rejected', pendingCart: null, reference: pending.attempt.reference, blockedReason: null });
       } catch (storageError) {
-        return failBlocked(storageError instanceof Error ? storageError.message : 'Không giải phóng được giao dịch bị từ chối.', storageError);
+        return failBlocked(storageError instanceof Error ? storageError.message : 'Không xoá được giao dịch bị từ chối.', storageError);
       }
       const stockConflict = error instanceof ApiRequestError && error.code === 'INSUFFICIENT_STOCK';
       return { kind: 'failed', error, stockConflict, indeterminate: false };

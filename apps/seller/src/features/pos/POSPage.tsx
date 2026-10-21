@@ -1,7 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
 import { EmptyState, ErrorState, LoadingState } from '../../components/common/ScreenState';
-import { MockDataNotice } from '../../components/common/MockDataNotice';
-import { Button } from '../../components/ui/Button';
 import { listInventory } from '../../api/inventory';
 import { getPosFixture, type DemoMode } from '../../mocks/mock-api';
 import { useApiPage } from '../shared/useApiPage';
@@ -82,7 +80,7 @@ export function POSPage({ mode, userId }: { mode: DemoMode; userId: string }) {
     const currency = product.currency ?? 'VND';
     const currentCurrency = cart[0]?.currency;
     if (currentCurrency && currentCurrency !== currency) {
-      setCartError(`Không thể thêm ${product.sku}: giỏ đang dùng ${currentCurrency}, sản phẩm này dùng ${currency}. POS không bán một giỏ nhiều loại tiền.`);
+      setCartError(`Không thể thêm ${product.sku}: giỏ đang dùng ${currentCurrency}, sản phẩm này dùng ${currency}. Một giỏ hàng chỉ dùng một loại tiền.`);
       return;
     }
     setCartError(null);
@@ -144,28 +142,21 @@ export function POSPage({ mode, userId }: { mode: DemoMode; userId: string }) {
     setSimMode('normal');
   };
 
-  const noticeDetail = canSell
-    ? 'Danh mục, giá và available_to_sell đến từ GET /api/v1/inventory. Giỏ hàng gửi thật qua POST /api/v1/orders — tồn kho chỉ giảm sau khi Go API commit.'
-    : online
-      ? 'POS terminal đang chạy typed fixtures. Giỏ hàng chỉ là local UI state và KHÔNG bán được — cần Go API ở chế độ development để nút xác nhận hoạt động.'
-      : 'Thiết bị đang mất kết nối. POS chỉ bán khi kết nối được tới Go API và server xác nhận giao dịch, nên nút xác nhận bị khóa cho tới khi có mạng trở lại.';
-
   return (
     <section className="mx-auto flex w-full max-w-[1280px] flex-col gap-6 py-8">
       <POSHeader />
       {!online ? (
         <div role="alert" className="rounded-card border border-outline-variant/60 bg-error-container p-4 font-body text-body-sm text-on-error-container">
           <strong className="block font-display text-base">Mất kết nối mạng.</strong>
-          POS chỉ bán khi giao dịch tới được Go API và server xác nhận. Không có đơn nào được tạo khi đang offline; kết nối lại rồi bán tiếp bằng đúng giao dịch đang chờ.
+          Chỉ bán được khi có mạng. Không có đơn nào được tạo khi đang mất mạng; hãy kết nối lại rồi bán tiếp.
         </div>
       ) : null}
-      <MockDataNotice source={source} className="mb-0" detail={noticeDetail} />
-      {page.loading ? <LoadingState label="Đang tải danh mục POS từ Go API…" /> : null}
+      {page.loading ? <LoadingState label="Đang tải danh mục sản phẩm…" /> : null}
       {!page.loading && page.fixtureError ? <ErrorState error={page.fixtureError} retry={page.refresh} /> : null}
-      {!page.loading && !page.fixtureError && products.length === 0 ? <EmptyState title="Chưa có dữ liệu POS" detail={source === 'api' ? 'Go API không trả variant nào. Cần chạy `dbtool seed` để nạp catalogue.' : 'POS fixture đang ở trạng thái empty.'} /> : null}
+      {!page.loading && !page.fixtureError && products.length === 0 ? <EmptyState title="Chưa có sản phẩm để bán" detail="Cửa hàng chưa có sản phẩm nào trong kho." /> : null}
       {!page.loading && !page.fixtureError && products.length > 0 ? (
         <>
-          <SimulatorSwitcher mode={simMode} onModeChange={setSimMode} onResolveConflict={resolveConflict} canSell={canSell} />
+          {canSell ? null : <SimulatorSwitcher mode={simMode} onModeChange={setSimMode} onResolveConflict={resolveConflict} canSell={canSell} />}
           <div className="grid gap-6 lg:grid-cols-12">
             <div className="lg:col-span-7"><ProductCatalogPanel products={products} metrics={metrics} onAdd={addProduct} interactionDisabled={cartLocked} /></div>
             <div className="lg:col-span-5">
@@ -192,17 +183,6 @@ export function POSPage({ mode, userId }: { mode: DemoMode; userId: string }) {
               />
             </div>
           </div>
-          <footer className="flex flex-col gap-4 rounded-card bg-carbon p-5 text-pure-white sm:flex-row sm:items-center sm:justify-between">
-            <div>
-              <p className="font-body text-caption font-bold uppercase tracking-[0.12em] text-pure-white/45">Runtime boundary</p>
-              <p className="mt-2 max-w-3xl font-body text-body-sm leading-6 text-pure-white/65">
-                {canSell
-                  ? 'Đơn hàng đi qua POST /api/v1/orders: giữ chỗ và chốt bán trong một transaction, khoá balance theo variant_id tăng dần. Vẫn chưa có payment gateway, máy in fiscal, SSE hay outbox.'
-                  : 'Không có payment gateway, order transaction API hay fiscal printer API được triển khai cho màn này. Cart và simulator chỉ là local UI state.'}
-              </p>
-            </div>
-            <Button disabled variant="secondary">Xem trong Đơn hàng</Button>
-          </footer>
         </>
       ) : null}
     </section>

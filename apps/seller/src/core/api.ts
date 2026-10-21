@@ -56,7 +56,7 @@ export function parseHealth(value: unknown): Health {
       typeof value.service !== 'string' || typeof value.version !== 'string' ||
       (value.database !== undefined && value.database !== 'up' && value.database !== 'unavailable') ||
       (value.sweeper !== undefined && !['ok', 'stale', 'never_run'].includes(String(value.sweeper)))) {
-    throw new Error('Phản hồi kiểm tra hệ thống không đúng định dạng.');
+    throw new Error('Dữ liệu kiểm tra hệ thống nhận về không hợp lệ.');
   }
   return value as unknown as Health;
 }
@@ -69,7 +69,7 @@ export function parseSystem(value: unknown): SystemInfo {
       (value.catalog_available !== undefined && typeof value.catalog_available !== 'boolean') ||
       (value.catalog_write_available !== undefined && typeof value.catalog_write_available !== 'boolean') ||
       typeof value.marketplace_connected !== 'boolean' || typeof value.ai_ready !== 'boolean') {
-    throw new Error('Phản hồi thông tin phiên bản không đúng định dạng.');
+    throw new Error('Dữ liệu thông tin phiên bản nhận về không hợp lệ.');
   }
   return value as unknown as SystemInfo;
 }
@@ -80,7 +80,7 @@ async function request(path: string, signal: AbortSignal, acceptUnavailable = fa
     signal, headers: { Accept: 'application/json' }, cache: 'no-store',
   });
   if (!response.headers.get('content-type')?.includes('application/json')) {
-    throw new Error('Địa chỉ đang trả trang web, không phải JSON của API.');
+    throw new Error('Máy chủ trả về trang web thay vì dữ liệu. Hãy kiểm tra lại địa chỉ kết nối.');
   }
   const body: unknown = await response.json();
   if (!response.ok && !(acceptUnavailable && response.status === 503)) {
@@ -88,8 +88,8 @@ async function request(path: string, signal: AbortSignal, acceptUnavailable = fa
       const error = parseApiError(body);
       throw new ApiRequestError(error, response.status);
     } catch (error) {
-      if (error instanceof Error && error.message !== 'Phản hồi lỗi API không đúng định dạng.') throw error;
-      throw new Error(`Không kết nối được API (HTTP ${response.status}).`);
+      if (error instanceof Error && error.message !== 'Phản hồi lỗi không đúng định dạng.') throw error;
+      throw new Error('Không kết nối được máy chủ. Hãy thử lại sau.');
     }
   }
   return body;

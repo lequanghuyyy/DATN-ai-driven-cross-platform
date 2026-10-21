@@ -1,6 +1,7 @@
+import { categoryLabel } from '../../lib/category';
+import { channelName } from '../orders/order.api';
 import { useMemo, useState } from 'react';
 import { EmptyState, ErrorState, LoadingState } from '../../components/common/ScreenState';
-import { MockDataNotice } from '../../components/common/MockDataNotice';
 import { Button } from '../../components/ui/Button';
 import { Tabs, type TabItem } from '../../components/ui/Tabs';
 import { getReportSummary, type ReportPeriod as ApiPeriod, type ReportSummary } from '../../api/reports';
@@ -19,8 +20,9 @@ import { TopSkuLedger } from './components/TopSkuLedger';
 import type { ReportFixture, ReportFilters, ReportPeriod, ReportSection } from './report.types';
 
 const sections: readonly TabItem<ReportSection>[] = [
-  { value: 'overview', label: 'Overview' }, { value: 'sales', label: 'Sales' }, { value: 'inventory', label: 'Inventory' }, { value: 'channels', label: 'Channels' }, { value: 'synchronization', label: 'Synchronization' },
+  { value: 'overview', label: 'Tổng quan' }, { value: 'sales', label: 'Bán hàng' }, { value: 'inventory', label: 'Tồn kho' }, { value: 'channels', label: 'Kênh bán' }, { value: 'synchronization', label: 'Đồng bộ' },
 ];
+const periodNames: Record<string, string> = { today: 'Hôm nay', '7d': '7 ngày', '30d': '30 ngày', '90d': '90 ngày' };
 const initialFilters: ReportFilters = { channel: 'all', category: 'all' };
 /** The prototype's three windows plus the server's longest. 'today' has no server meaning. */
 type PeriodChoice = ReportPeriod | '90d';
@@ -96,18 +98,11 @@ export function ReportsPage({ mode }: { mode: DemoMode }) {
   return (
     <section className="mx-auto flex w-full max-w-[1240px] flex-col gap-7 py-8">
       <ReportsHeader />
-      <MockDataNotice
-        source={report.source}
-        className="mb-0"
-        detail={isApi
-          ? 'Mọi số dưới đây là phép tổng hợp trên dữ liệu lõi: đơn hàng, tồn kho và sự kiện đồng bộ. Không có số nào được suy ra từ chuỗi mã SKU.'
-          : 'KPI, chart, observations, SKU aggregates và gateway telemetry đều là typed fixtures. Không có report hoặc export API runtime.'}
-      />
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex flex-wrap gap-2" role="group" aria-label="Khoảng thời gian báo cáo">
           {(isApi ? apiPeriods : fixturePeriods).map((option) => (
             <Button key={option} size="sm" variant={isApi ? (livePeriod === option ? 'primary' : 'secondary') : (period === option ? 'primary' : 'secondary')} onClick={() => setPeriod(option)}>
-              {option}
+              {periodNames[option] ?? option}
             </Button>
           ))}
         </div>
@@ -127,7 +122,7 @@ export function ReportsPage({ mode }: { mode: DemoMode }) {
           {/* Options come from the database, not from a checked-in list: a channel with no
               orders in range must still be selectable, or it disappears from its own report. */}
           {(isApi ? liveOptions.channels : ['shopee', 'tiktok', 'pos', 'lazada']).map((code) => (
-            <option key={code} value={code}>{code}</option>
+            <option key={code} value={code}>{channelName(code)}</option>
           ))}
         </select>
         <label className="font-body text-body-sm text-graphite" htmlFor="report-category">Nhóm</label>
@@ -139,24 +134,24 @@ export function ReportsPage({ mode }: { mode: DemoMode }) {
         >
           <option value="all">Tất cả nhóm</option>
           {(isApi ? liveOptions.categories : ['footwear', 'leather', 'apparel', 'accessories']).map((category) => (
-            <option key={category} value={category}>{category}</option>
+            <option key={category} value={category}>{categoryLabel(category)}</option>
           ))}
         </select>
       </div>
-      {report.loading ? <LoadingState label={isApi ? 'Đang tổng hợp báo cáo từ Go API…' : 'Đang tải supplied report snapshots…'} /> : null}
+      {report.loading ? <LoadingState label={'Đang tổng hợp báo cáo…'} /> : null}
       {!report.loading && report.fixtureError ? <ErrorState error={report.fixtureError} retry={report.refresh} /> : null}
-      {!report.loading && !report.fixtureError && !isApi && !fixture ? <EmptyState title="Chưa có report snapshot" detail="Không có supplied analytics fixture trong chế độ hiện tại." /> : null}
-      {!report.loading && !report.fixtureError && isApi && !summary ? <EmptyState title="Chưa có dữ liệu báo cáo" detail="API đã trả về rỗng cho khoảng thời gian này." /> : null}
+      {!report.loading && !report.fixtureError && !isApi && !fixture ? <EmptyState title="Chưa có báo cáo" detail="Hiện chưa có dữ liệu báo cáo." /> : null}
+      {!report.loading && !report.fixtureError && isApi && !summary ? <EmptyState title="Chưa có dữ liệu báo cáo" detail="Không có dữ liệu trong khoảng thời gian này." /> : null}
       {isApi && summary ? (
         <div className="flex flex-col gap-6">
           <ReportApiKpis summary={summary} />
           <p className="font-body text-body-sm text-graphite">
-            Nguồn: <strong className="text-on-surface">{summary.source}</strong> · cửa sổ {summary.from.slice(0, 10)} → {summary.to.slice(0, 10)} (không bao gồm mốc cuối) · đọc lúc {summary.generated_at.slice(0, 16).replace('T', ' ')}
+            Từ {summary.from.slice(0, 10)} đến {summary.to.slice(0, 10)} (không gồm ngày cuối) · cập nhật lúc {summary.generated_at.slice(0, 16).replace('T', ' ')}
           </p>
           <p className="font-body text-body-sm text-graphite">
-            Bộ lọc kênh/nhóm áp dụng cho chỉ số, biểu đồ theo ngày, bảng SKU và tỷ trọng kênh. Sự kiện đồng bộ và độ lệch listing là toàn cục nên không bị lọc. Các con số tiền là <strong className="text-on-surface">giá trị đơn</strong> tổng hợp từ đơn hàng, không phải tiền đã thu — chưa có sổ thanh toán, nên đơn <em>pending</em> vẫn được tính.
+            Bộ lọc kênh và nhóm áp dụng cho chỉ số, biểu đồ theo ngày, bảng SKU và tỷ trọng kênh. Số liệu đồng bộ và độ lệch đăng bán luôn tính trên toàn bộ. Số tiền ở đây là <strong className="text-on-surface">giá trị đơn hàng</strong>, không phải tiền đã thu, nên đơn đang chờ thanh toán vẫn được tính.
           </p>
-          <Tabs ariaLabel="Report views" className="w-fit max-w-full" idPrefix="reports" items={sections} value={section} onValueChange={setSection} />
+          <Tabs ariaLabel="Các phần của báo cáo" className="w-fit max-w-full" idPrefix="reports" items={sections} value={section} onValueChange={setSection} />
           <div aria-labelledby={`reports-tab-${section}`} id={`reports-panel-${section}`} role="tabpanel" tabIndex={0} className="grid gap-6">{content}</div>
         </div>
       ) : null}
@@ -165,18 +160,18 @@ export function ReportsPage({ mode }: { mode: DemoMode }) {
           <ReportProvenance snapshot={snapshotFor(fixture, period)!} />
           <ReportControls period={period === '90d' ? '30d' : period} filters={filters} onPeriodChange={(next) => setPeriod(next)} onFiltersChange={setFilters} onReset={() => setFilters(initialFilters)} filtersActive={filtersActive} />
           <ReportMetricGrid metrics={snapshotFor(fixture, period)!.metrics} />
-          <Tabs ariaLabel="Report views" className="w-fit max-w-full" idPrefix="reports" items={sections} value={section} onValueChange={setSection} />
+          <Tabs ariaLabel="Các phần của báo cáo" className="w-fit max-w-full" idPrefix="reports" items={sections} value={section} onValueChange={setSection} />
           <div aria-labelledby={`reports-tab-${section}`} id={`reports-panel-${section}`} role="tabpanel" tabIndex={0} className="grid gap-6">{content}</div>
           {/* Kept in the fixture view only. An audit package is not something this API can
               produce, and in live mode the boundary is stated by the provenance line above
               rather than by a button that would have nothing behind it. */}
           <footer className="flex flex-col gap-4 rounded-card bg-carbon p-5 text-pure-white sm:p-6 lg:flex-row lg:items-center lg:justify-between">
             <div>
-              <p className="font-body text-caption font-bold uppercase tracking-[0.12em] text-pure-white/45">Audit boundary</p>
-              <h2 className="mt-1 font-display text-xl font-bold">No immutable report package exists.</h2>
-              <p className="mt-2 max-w-2xl font-body text-body-sm leading-6 text-pure-white/60">Snapshots are presentation fixtures. Ledger close, settlements, refunds and signed exports require authoritative backend resources.</p>
+              <p className="font-body text-caption font-bold uppercase tracking-[0.12em] text-pure-white/45">Lưu ý</p>
+              <h2 className="mt-1 font-display text-xl font-bold">Đây là số liệu mẫu.</h2>
+              <p className="mt-2 max-w-2xl font-body text-body-sm leading-6 text-pure-white/60">Các báo cáo ở đây chỉ để minh hoạ. Chưa có chốt sổ cuối kỳ, đối soát thanh toán hay xuất báo cáo chính thức.</p>
             </div>
-            <button className="min-h-11 rounded-control bg-pure-white/10 px-4 font-body text-body-sm font-semibold text-pure-white opacity-60" disabled type="button">Download audit package</button>
+            <button className="min-h-11 rounded-control bg-pure-white/10 px-4 font-body text-body-sm font-semibold text-pure-white opacity-60" disabled type="button">Tải báo cáo kiểm toán</button>
           </footer>
         </div>
       ) : null}

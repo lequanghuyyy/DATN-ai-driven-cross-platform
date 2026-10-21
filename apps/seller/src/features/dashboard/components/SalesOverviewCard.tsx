@@ -20,7 +20,7 @@ export function SalesOverviewCard() {
       <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
         <div className="min-w-0">
           <h2 className="whitespace-nowrap font-display text-lg font-bold tracking-tight text-on-surface">Tổng quan bán hàng theo kênh</h2>
-          <p className="mt-1 font-body text-body-sm text-graphite">Phân bổ đa kênh theo ngày từ dữ liệu trình diễn.</p>
+          <p className="mt-1 font-body text-body-sm text-graphite">Doanh số theo ngày của từng kênh bán.</p>
         </div>
         <div className="shrink-0">
           <Tabs items={metricTabs} value={metric} onValueChange={setMetric} ariaLabel="Chọn chỉ số biểu đồ" />
@@ -51,7 +51,7 @@ export function SalesOverviewCard() {
           ))}
         </div>
         <div className="mt-3 flex flex-col justify-between gap-1 border-t border-outline-variant/50 pt-3 font-body text-caption text-graphite sm:flex-row">
-          <span>Đỉnh vận tốc: <strong className="text-on-surface">TikTok Shop · 14:00 SGT</strong></span>
+          <span>Giờ bán cao điểm: <strong className="text-on-surface">TikTok Shop · 14:00</strong></span>
           <span className="font-semibold text-badge-progress-text">+22,4% so với tuần trước</span>
         </div>
       </div>

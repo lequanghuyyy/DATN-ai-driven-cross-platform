@@ -30,7 +30,7 @@ function pause(): Promise<void> {
 async function respond<T>(value: T, mode: DemoMode): Promise<T> {
   if (mode === 'loading') await new Promise(resolve => globalThis.setTimeout(resolve, 900));
   else await pause();
-  if (mode === 'error') throw new Error('Mock API hiện không phản hồi. Hãy thử lại.');
+  if (mode === 'error') throw new Error('Dữ liệu mẫu tạm thời không tải được. Hãy thử lại.');
   return value;
 }
 

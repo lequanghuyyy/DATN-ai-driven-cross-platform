@@ -7,8 +7,8 @@ function SalesPoint({ point }: { point: ReportSalesPointFixture }) {
 export function SalesVelocityPanel({ snapshot, wide = false }: { snapshot: ReportSnapshotFixture; wide?: boolean }) {
   return (
     <figure className={`rounded-card border border-outline-variant/60 bg-pure-white p-5 shadow-card sm:p-6 ${wide ? 'max-w-none' : ''}`} aria-labelledby="sales-velocity-title">
-      <figcaption><p className="font-body text-caption font-bold uppercase tracking-[0.12em] text-graphite">Velocity folio</p><h2 className="mt-1 font-display text-xl font-bold text-on-surface" id="sales-velocity-title">Sales velocity over time</h2><p className="mt-1 font-body text-body-sm text-graphite">Orders and units are supplied labels from {snapshot.periodLabel.toLowerCase()}.</p></figcaption>
-      <ul className="mt-6 grid gap-4" aria-label={`Sales velocity fixture for ${snapshot.periodLabel}`}>{snapshot.salesPoints.map((point) => <SalesPoint key={point.label} point={point} />)}</ul>
+      <figcaption><p className="font-body text-caption font-bold uppercase tracking-[0.12em] text-graphite">Tốc độ bán</p><h2 className="mt-1 font-display text-xl font-bold text-on-surface" id="sales-velocity-title">Tốc độ bán theo thời gian</h2><p className="mt-1 font-body text-body-sm text-graphite">Số đơn và số sản phẩm của {snapshot.periodLabel.toLowerCase()}.</p></figcaption>
+      <ul className="mt-6 grid gap-4" aria-label={`Tốc độ bán của ${snapshot.periodLabel}`}>{snapshot.salesPoints.map((point) => <SalesPoint key={point.label} point={point} />)}</ul>
       <p className="mt-6 border-t border-outline-variant/50 pt-4 font-body text-caption text-graphite">{snapshot.footer}</p>
     </figure>
   );

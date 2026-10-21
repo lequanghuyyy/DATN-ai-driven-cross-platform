@@ -28,7 +28,7 @@ function formatTime(iso: string): string {
     return new Intl.DateTimeFormat('vi-VN', {
       dateStyle: 'medium',
       timeStyle: 'short',
-      timeZone: 'Asia/Singapore',
+      timeZone: 'Asia/Ho_Chi_Minh',
     }).format(new Date(iso));
   } catch {
     return iso;
@@ -88,15 +88,15 @@ export function ReceiptsPage() {
       <header className="flex flex-col justify-between gap-5 md:flex-row md:items-end">
         <div className="min-w-0">
           <div className="mb-2 flex flex-wrap items-center gap-2 font-body text-caption">
-            <span className="font-semibold uppercase tracking-[0.16em] text-graphite">Inbound logistics</span>
+            <span className="font-semibold uppercase tracking-[0.16em] text-graphite">Nhập kho</span>
             <span className="size-1.5 rounded-full bg-traffic-maximize motion-safe:animate-pulse" aria-hidden="true" />
-            <span className="font-semibold text-badge-progress-text">PostgreSQL Transaction</span>
+            <span className="font-semibold text-badge-progress-text">Cập nhật tồn kho tự động</span>
           </div>
           <h1 className="whitespace-nowrap font-display text-2xl sm:text-3xl lg:text-headline-md font-bold tracking-tight text-on-surface">
             Quản lý nhập hàng
           </h1>
           <p className="mt-1 max-w-3xl font-body text-body-sm leading-5 text-on-surface-variant">
-            Tạo phiếu nhập từ nhà cung cấp, kiểm đếm hàng thực tế và xác nhận tăng tồn kho on-hand chính xác.
+            Tạo phiếu nhập từ nhà cung cấp, kiểm đếm hàng thực tế và xác nhận để tăng tồn kho.
           </p>
         </div>
         <div className="flex shrink-0 flex-wrap gap-2">
@@ -157,7 +157,7 @@ export function ReceiptsPage() {
         <Card className="overflow-hidden p-0">
           <div className="hidden w-full overflow-x-auto lg:block">
             <table className="w-full min-w-[960px] border-collapse text-left">
-              <caption className="sr-only">Danh sách phiếu nhập hàng từ Go API</caption>
+              <caption className="sr-only">Danh sách phiếu nhập hàng</caption>
               <thead>
                 <tr className="h-11 bg-surface-container-low font-body text-caption font-semibold uppercase tracking-wider text-graphite">
                   <th className="px-5" scope="col">Mã phiếu</th>

@@ -1,10 +1,10 @@
 import { useState } from 'react';
 import { EmptyState, ErrorState, LoadingState } from '../../components/common/ScreenState';
-import { MockDataNotice } from '../../components/common/MockDataNotice';
 import { Button } from '../../components/ui/Button';
 import { getAiFeatures, getAiRecommendations, type AiFeatureRegistry, type AiForecast, type AiObservation, type AiRecommendation } from '../../api/ai';
 import { getRecommendations, type DemoMode } from '../../mocks/mock-api';
 import { href, navigate } from '../../app/routes';
+import { categoryLabel } from '../../lib/category';
 import { useApiResource } from '../shared/useApiResource';
 import { AIFailureStates } from './components/AIFailureStates';
 import { AIGuardrail } from './components/AIGuardrail';
@@ -30,22 +30,22 @@ const units = (value: number) => new Intl.NumberFormat('vi-VN', { maximumFractio
  * reader who scrolls past the missing-forecast notice must still not be able to mistake
  * "sold 12 units in 28 days" for "will sell 12 units next week".
  */
-function ObservedDemand({ observations, windowDays, currency }: { observations: AiObservation[]; windowDays: number; currency: string }) {
+function ObservedDemand({ observations, windowDays }: { observations: AiObservation[]; windowDays: number }) {
   if (observations.length === 0) {
     return <EmptyState title="Không có dữ liệu nhu cầu" detail="Chưa có biến thể đang bán nào trong nhóm đã chọn." />;
   }
   const sold = observations.reduce((total, row) => total + row.units_sold, 0);
   const sellable = observations.reduce((total, row) => total + row.on_hand - row.reserved - row.safety_buffer, 0);
   return (
-    <section aria-label="Nhu cầu quan sát đọc từ Go API" className="flex flex-col gap-4">
+    <section aria-label="Nhu cầu bán hàng gần đây" className="flex flex-col gap-4">
       <header className="flex flex-col gap-2">
-        <h2 className="font-display text-xl font-bold text-on-surface">Nhu cầu quan sát · {windowDays} ngày gần nhất</h2>
+        <h2 className="font-display text-xl font-bold text-on-surface">Nhu cầu bán hàng · {windowDays} ngày gần nhất</h2>
         <p className="font-body text-body-sm text-graphite">
-          Đã bán <strong className="text-on-surface">{count(sold)}</strong> sản phẩm trên {count(observations.length)} biến thể · còn bán được {count(sellable)}. Đây là dữ liệu lõi đã ghi, không phải dự báo.
+          Đã bán <strong className="text-on-surface">{count(sold)}</strong> sản phẩm trên {count(observations.length)} biến thể · còn bán được {count(sellable)}. Đây là số liệu đã ghi nhận, không phải dự báo.
         </p>
       </header>
       <table className="w-full text-left font-body text-body-sm">
-        <caption className="sr-only">Nhu cầu quan sát đọc từ Go API</caption>
+        <caption className="sr-only">Nhu cầu bán hàng gần đây</caption>
         <thead>
           <tr className="text-caption uppercase tracking-[0.1em] text-graphite">
             <th className="py-2">SKU</th><th className="py-2">Nhóm</th><th className="py-2">Đã bán</th>
@@ -58,7 +58,7 @@ function ObservedDemand({ observations, windowDays, currency }: { observations: 
               <td className="py-2 font-mono text-caption">{row.sku}</td>
               {/* Straight from products.category. A SKU that reads like footwear is still not
                   footwear until someone filed it under a category. */}
-              <td className="py-2">{row.category === '' ? '—' : row.category}</td>
+              <td className="py-2">{categoryLabel(row.category)}</td>
               <td className="py-2 tabular-nums">{count(row.units_sold)}</td>
               <td className="py-2 tabular-nums">{count(row.on_hand)}</td>
               <td className="py-2 tabular-nums">{count(row.reserved)}</td>
@@ -67,20 +67,20 @@ function ObservedDemand({ observations, windowDays, currency }: { observations: 
           ))}
         </tbody>
       </table>
-      <p className="font-body text-caption text-graphite">Đơn vị: sản phẩm. Tiền tệ hệ thống: {currency}.</p>
+      <p className="font-body text-caption text-graphite">Đơn vị: sản phẩm.</p>
     </section>
   );
 }
 
 function ForecastLedger({ forecasts }: { forecasts: AiForecast[] }) {
   return (
-    <section aria-label="Dự báo từ nhà cung cấp mô hình" className="flex flex-col gap-4">
+    <section aria-label="Dự báo của mô hình" className="flex flex-col gap-4">
       <header>
-        <h2 className="font-display text-xl font-bold text-on-surface">Dự báo từ nhà cung cấp</h2>
-        <p className="font-body text-body-sm text-graphite">{forecasts.length} SKU được mô hình trả lời. Khoảng dự báo là khoảng tin cậy, không phải cam kết.</p>
+        <h2 className="font-display text-xl font-bold text-on-surface">Dự báo của mô hình</h2>
+        <p className="font-body text-body-sm text-graphite">Có dự báo cho {forecasts.length} SKU. Khoảng dự báo chỉ mang tính tham khảo, không phải cam kết.</p>
       </header>
       <table className="w-full text-left font-body text-body-sm">
-        <caption className="sr-only">Dự báo từ nhà cung cấp mô hình</caption>
+        <caption className="sr-only">Dự báo của mô hình</caption>
         <thead>
           <tr className="text-caption uppercase tracking-[0.1em] text-graphite">
             <th className="py-2">SKU</th><th className="py-2">Kỳ vọng</th><th className="py-2">Thấp</th>
@@ -144,13 +144,6 @@ export function AIPage({ mode }: { mode: DemoMode }) {
     <section className="mx-auto flex w-full max-w-[1240px] flex-col gap-7 py-8">
       <AIHeader />
       <AIGuardrail />
-      <MockDataNotice
-        source={forecast.source}
-        className="mb-0"
-        detail={isApi
-          ? 'Nhu cầu quan sát đọc từ Go API. Dự báo chỉ xuất hiện khi có nhà cung cấp mô hình và nó đã trả lời; không có dự báo thì màn hình nói thẳng là không có.'
-          : 'Chưa kết nối API runtime. Recommendation, model registry, scores, fallback và evidence bên dưới đều là typed fixture.'}
-      />
       <AISectionTabs value={tab} onChange={setTab} />
 
       {tab === 'recommendations' ? (
@@ -172,7 +165,7 @@ export function AIPage({ mode }: { mode: DemoMode }) {
             >
               <option value="all">Tất cả nhóm</option>
               {(isApi ? categoryOptions : ['footwear', 'leather', 'apparel']).map((option) => (
-                <option key={option} value={option}>{option}</option>
+                <option key={option} value={option}>{categoryLabel(option)}</option>
               ))}
             </select>
           </div>
@@ -181,34 +174,34 @@ export function AIPage({ mode }: { mode: DemoMode }) {
               would have no way to know the forecast half of this screen is missing. */}
           {isApi ? (ready ? (
             <p aria-label="Trạng thái dự báo" className="rounded-card bg-badge-progress-bg px-5 py-4 font-body text-body-sm text-badge-progress-text">
-              <strong>Dự báo từ {live?.provider} · {live?.model}</strong>
-              <span> — nhà cung cấp đã trả lời lúc {live?.generated_at.slice(0, 16).replace('T', ' ')}.</span>
+              <strong>Dự báo bởi {live?.provider} · {live?.model}</strong>
+              <span> — cập nhật lúc {live?.generated_at.slice(0, 16).replace('T', ' ')}.</span>
             </p>
           ) : (
             <p aria-label="Trạng thái dự báo" className="rounded-card bg-badge-blocked-bg px-5 py-4 font-body text-body-sm text-badge-blocked-text">
               <strong>Không có dự báo.</strong>
-              <span> Không có nhà cung cấp mô hình nào được cấu hình, nên không có con số nào dưới đây là dự đoán. Bảng bên dưới là nhu cầu đã ghi trong {live?.window_days} ngày qua.</span>
+              <span> Chưa có mô hình dự báo nào được kết nối, nên các con số bên dưới không phải dự đoán. Bảng bên dưới là nhu cầu đã ghi nhận trong {live?.window_days} ngày qua.</span>
             </p>
           )) : null}
 
-          {forecast.loading ? <LoadingState label={isApi ? 'Đang đọc nhu cầu quan sát từ Go API…' : 'Đang tải recommendation fixtures…'} /> : null}
+          {forecast.loading ? <LoadingState label={isApi ? 'Đang tải nhu cầu bán hàng…' : 'Đang tải đề xuất…'} /> : null}
           {!forecast.loading && forecast.fixtureError ? <ErrorState error={forecast.fixtureError} retry={forecast.refresh} /> : null}
           {!forecast.loading && !forecast.fixtureError && !isApi ? (
             <>
               <AIMetricGrid />
               <RecommendationFiltersPanel filters={filters} onChange={setFilters} />
               <div className="flex flex-wrap items-center justify-between gap-3">
-                <p className="font-body text-body-sm text-graphite"><strong className="text-on-surface">{filtered.length}</strong> recommendations phù hợp</p>
+                <p className="font-body text-body-sm text-graphite"><strong className="text-on-surface">{filtered.length}</strong> đề xuất phù hợp</p>
                 {filtersActive(filters) ? <Button variant="ghost" size="sm" onClick={() => setFilters(initialRecommendationFilters)}>Đặt lại bộ lọc</Button> : null}
               </div>
-              {fixtureItems && fixtureItems.length === 0 ? <EmptyState title="Chưa có khuyến nghị" detail="Không có AI recommendation fixture trong chế độ hiện tại." /> : null}
-              {fixtureItems && fixtureItems.length > 0 && filtered.length === 0 ? <EmptyState title="Không có recommendation phù hợp" detail="Thử đổi SKU, trạng thái hoặc loại insight." /> : null}
+              {fixtureItems && fixtureItems.length === 0 ? <EmptyState title="Chưa có khuyến nghị" detail="Hiện chưa có đề xuất nào." /> : null}
+              {fixtureItems && fixtureItems.length > 0 && filtered.length === 0 ? <EmptyState title="Không có đề xuất phù hợp" detail="Thử đổi SKU, trạng thái hoặc loại gợi ý." /> : null}
               {filtered.length > 0 ? <RecommendationGrid items={filtered} onOpen={(id) => navigate(href({ name: 'ai-detail', id }))} /> : null}
             </>
           ) : null}
           {isApi && live ? (
             <div className="flex flex-col gap-7">
-              <ObservedDemand observations={live.observations} windowDays={live.window_days} currency="VND" />
+              <ObservedDemand observations={live.observations} windowDays={live.window_days} />
               {ready && live.forecasts.length > 0 ? <ForecastLedger forecasts={live.forecasts} /> : null}
             </div>
           ) : null}

@@ -20,7 +20,7 @@ export function AttentionPanel() {
         </div>
         <span className="shrink-0 rounded-full bg-on-tertiary-container px-2 py-1 font-body text-[10px] font-bold text-pure-white">2 CẦN XỬ LÝ</span>
       </div>
-      <p className="font-body text-body-sm text-on-surface-variant">Sai lệch tồn kho và độ trễ kênh cần được kiểm tra.</p>
+      <p className="font-body text-body-sm text-on-surface-variant">Cần kiểm tra sai lệch tồn kho và độ trễ của các kênh bán.</p>
       <div className="grid gap-3">
         {dashboardAlerts.map((alert) => {
           const tone = alertTone[alert.tone];

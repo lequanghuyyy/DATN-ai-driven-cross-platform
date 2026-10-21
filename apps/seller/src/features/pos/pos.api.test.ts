@@ -84,7 +84,7 @@ describe('toPosProducts', () => {
     const [product] = toPosProducts([row()], [{ ...toPosProducts([row({ sku: 'OTHER' })])[0]! }]);
     expect(product?.color).toBe('BLACK');
     expect(product?.size).toBe('42');
-    expect(product?.variant).toBe('BLACK / Size 42');
+    expect(product?.variant).toBe('BLACK / Cỡ 42');
   });
 
   it('falls back to the SKU when the row carries no product name', () => {

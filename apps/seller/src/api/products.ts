@@ -23,9 +23,9 @@ export async function listProducts(query: ProductQuery = {}, signal?: AbortSigna
     if (error && typeof error === 'object') {
       throw new ApiRequestError(parseApiError(error), response.status);
     }
-    throw new Error(`Không kết nối được API (HTTP ${response.status}).`);
+    throw new Error('Không kết nối được máy chủ. Hãy thử lại sau.');
   }
-  if (!data) throw new Error('Phản hồi danh mục sản phẩm không đúng định dạng.');
+  if (!data) throw new Error('Dữ liệu danh mục sản phẩm nhận về không hợp lệ.');
   // The list response is keyed `products`, not `items`. A client that assumed `items`
   // would silently show an empty catalogue rather than fail, so the key is explicit.
   return pageOf<ProductSummary>(data as unknown as Record<string, unknown>, 'products');
@@ -43,9 +43,9 @@ export async function getProduct(productId: string, signal?: AbortSignal): Promi
     if (error && typeof error === 'object') {
       throw new ApiRequestError(parseApiError(error), response.status);
     }
-    throw new Error(`Không kết nối được API (HTTP ${response.status}).`);
+    throw new Error('Không kết nối được máy chủ. Hãy thử lại sau.');
   }
-  if (!data) throw new Error('Phản hồi chi tiết sản phẩm không đúng định dạng.');
+  if (!data) throw new Error('Dữ liệu chi tiết sản phẩm nhận về không hợp lệ.');
   return data;
 }
 
@@ -94,9 +94,9 @@ export async function transitionProduct(productId: string, status: ProductStatus
   });
   if (!response.ok) {
     if (error && typeof error === 'object') throw new ApiRequestError(parseApiError(error), response.status);
-    throw new Error(`Không kết nối được API (HTTP ${response.status}).`);
+    throw new Error('Không kết nối được máy chủ. Hãy thử lại sau.');
   }
-  if (!data) throw new Error('Phản hồi cập nhật sản phẩm không đúng định dạng.');
+  if (!data) throw new Error('Dữ liệu cập nhật sản phẩm nhận về không hợp lệ.');
   return data;
 }
 
@@ -130,9 +130,9 @@ export async function updateVariant(productId: string, variantId: string, input:
   });
   if (!response.ok) {
     if (error && typeof error === 'object') throw new ApiRequestError(parseApiError(error), response.status);
-    throw new Error(`Không kết nối được API (HTTP ${response.status}).`);
+    throw new Error('Không kết nối được máy chủ. Hãy thử lại sau.');
   }
-  if (!data) throw new Error('Phản hồi cập nhật biến thể không đúng định dạng.');
+  if (!data) throw new Error('Dữ liệu cập nhật biến thể nhận về không hợp lệ.');
   return data;
 }
 
@@ -175,8 +175,8 @@ export async function importProducts(file: string, dryRun: boolean, idempotencyK
   });
   if (!response.ok) {
     if (error && typeof error === 'object') throw new ApiRequestError(parseApiError(error), response.status);
-    throw new Error(`Không kết nối được API (HTTP ${response.status}).`);
+    throw new Error('Không kết nối được máy chủ. Hãy thử lại sau.');
   }
-  if (!data) throw new Error('Phản hồi nhập danh mục không đúng định dạng.');
+  if (!data) throw new Error('Dữ liệu nhập danh mục nhận về không hợp lệ.');
   return data as unknown as ProductImportResult;
 }

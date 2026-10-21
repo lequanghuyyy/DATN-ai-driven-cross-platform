@@ -2,10 +2,10 @@ import type { Metric } from '../../types/metric';
 import type { InventoryState, ProductChannelId, ProductStatus } from './product.types';
 
 export const productMetrics: readonly Metric[] = [
-  { id: 'master-sku', label: 'Master SKU', value: '1.482', detail: '+14 trong tuần', icon: 'qr_code_2', tone: 'success' },
-  { id: 'listings', label: 'Listing hoạt động', value: '4.120', detail: '96,8% ổn định', icon: 'storefront' },
+  { id: 'master-sku', label: 'SKU gốc', value: '1.482', detail: '+14 trong tuần', icon: 'qr_code_2', tone: 'success' },
+  { id: 'listings', label: 'SKU đang đăng bán', value: '4.120', detail: '96,8% ổn định', icon: 'storefront' },
   { id: 'low-stock', label: 'Cảnh báo sắp hết', value: '24', detail: 'Cần nhập thêm', icon: 'warning', tone: 'warning' },
-  { id: 'out-of-stock', label: 'Buffer hết hàng', value: '9', detail: 'Kênh đã tạm dừng', icon: 'block', tone: 'danger' },
+  { id: 'out-of-stock', label: 'Tồn đệm đã hết', value: '9', detail: 'Kênh đã tạm dừng', icon: 'block', tone: 'danger' },
 ];
 
 /**
@@ -17,7 +17,7 @@ export const productMetrics: readonly Metric[] = [
  * rows themselves, and mixing the two would make every API row vanish the moment a category
  * filter was touched.
  */
-export const categoryOptions = ['all', 'Giày thể thao', 'Áo / Tops', 'Áo khoác', 'Đồ da', 'Phụ kiện'] as const;
+export const categoryOptions = ['all', 'Giày thể thao', 'Áo', 'Áo khoác', 'Đồ da', 'Phụ kiện'] as const;
 
 export const statusOptions: readonly { value: ProductStatus | 'all'; label: string }[] = [
   { value: 'all', label: 'Tất cả trạng thái' },
@@ -33,8 +33,8 @@ export const channelOptions: readonly { value: ProductChannelId | 'all'; label: 
   { value: 'shopee', label: 'Shopee' },
   { value: 'tiktok', label: 'TikTok Shop' },
   { value: 'lazada', label: 'Lazada' },
-  { value: 'web', label: 'Web Store' },
-  { value: 'pos', label: 'Retail POS' },
+  { value: 'web', label: 'Website bán hàng' },
+  { value: 'pos', label: 'Bán tại quầy' },
 ];
 
 export const inventoryOptions: readonly { value: InventoryState | 'all'; label: string }[] = [

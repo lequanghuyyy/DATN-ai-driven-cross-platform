@@ -23,17 +23,17 @@ export function OrderApiMetricsGrid({ rows, totalRows }: { rows: OrderApiRow[]; 
   const metrics: Metric[] = [
     {
       id: 'gross',
-      label: 'Gross trên trang đang xem',
+      label: 'Doanh thu các đơn đang xem',
       value: formatMinor(gross, currency),
-      detail: `${scope} · API không trả tổng toàn cửa hàng`,
+      detail: scope,
       icon: 'payments',
       tone: 'success',
     },
     {
       id: 'units',
       label: 'Sản phẩm bán được',
-      value: `${units.toLocaleString('vi-VN')} đơn vị`,
-      detail: 'item_count là SỐ LƯỢNG, không phải số dòng',
+      value: `${units.toLocaleString('vi-VN')} sản phẩm`,
+      detail: 'Tổng số lượng, không phải số dòng',
       icon: 'inventory_2',
       tone: 'neutral',
     },
@@ -41,7 +41,7 @@ export function OrderApiMetricsGrid({ rows, totalRows }: { rows: OrderApiRow[]; 
       id: 'cancelled',
       label: 'Đơn đã hủy',
       value: cancelled.toLocaleString('vi-VN'),
-      detail: 'Hủy trả tồn trong CÙNG transaction với lúc bán',
+      detail: 'Hàng được trả về kho khi hủy',
       icon: 'cancel',
       tone: cancelled > 0 ? 'warning' : 'success',
     },
@@ -49,13 +49,13 @@ export function OrderApiMetricsGrid({ rows, totalRows }: { rows: OrderApiRow[]; 
       id: 'delivered',
       label: 'Đã giao',
       value: delivered.toLocaleString('vi-VN'),
-      detail: 'Mốc cuối trong edge list của API',
+      detail: 'Hoàn tất giao hàng',
       icon: 'local_shipping',
       tone: delivered === rows.length && rows.length > 0 ? 'success' : 'neutral',
     },
   ];
   return (
-    <section className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4" aria-label="Chỉ số đơn hàng tính từ Go API">
+    <section className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4" aria-label="Chỉ số đơn hàng">
       {metrics.map((metric) => <MetricCard key={metric.id} metric={metric} />)}
     </section>
   );

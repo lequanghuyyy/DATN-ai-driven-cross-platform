@@ -9,12 +9,12 @@ export interface Page<T> {
 
 export function pageOf<T>(body: unknown, key: string): Page<T> {
   if (typeof body !== 'object' || body === null) {
-    throw new Error(`Phản hồi ${key} từ API không đúng định dạng.`);
+    throw new Error('Dữ liệu nhận về không hợp lệ.');
   }
   const record = body as Record<string, unknown>;
   const rows = record[key];
   if (!Array.isArray(rows)) {
-    throw new Error(`Phản hồi ${key} từ API không đúng định dạng.`);
+    throw new Error('Dữ liệu nhận về không hợp lệ.');
   }
   return { items: rows as T[], nextCursor: typeof record.next_cursor === 'string' ? record.next_cursor : null };
 }

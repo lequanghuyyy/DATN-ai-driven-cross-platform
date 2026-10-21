@@ -21,15 +21,15 @@ export function ProductMetricGrid({ rows, source }: { rows: ProductApiRow[]; sou
   const counter = new Intl.NumberFormat('vi-VN');
   const live: Metric[] = [
     { id: 'products', label: 'Sản phẩm đã tải', value: counter.format(summary.products), detail: `Chỉ tính ${summary.products} sản phẩm đã tải`, icon: 'inventory_2' },
-    { id: 'variants', label: 'Variants đã tải', value: counter.format(summary.variants), detail: 'Tổng variant của các sản phẩm đã tải', icon: 'grid_view' },
-    { id: 'low-stock', label: 'Sắp hết hàng', value: counter.format(summary.lowStock), detail: 'Còn bán được từ 1 đến 10 units', icon: 'warning', tone: 'warning' },
+    { id: 'variants', label: 'Biến thể', value: counter.format(summary.variants), detail: 'Tổng biến thể của các sản phẩm trên', icon: 'grid_view' },
+    { id: 'low-stock', label: 'Sắp hết hàng', value: counter.format(summary.lowStock), detail: 'Còn bán được từ 1 đến 10 sản phẩm', icon: 'warning', tone: 'warning' },
     // Counted from available_to_sell, not from `status`: an ACTIVE product with nothing
     // sellable is exactly the row a shopkeeper needs on this card.
-    { id: 'out-of-stock', label: 'Hết hàng', value: counter.format(summary.outOfStock), detail: 'available_to_sell bằng 0', icon: 'block', tone: 'danger' },
+    { id: 'out-of-stock', label: 'Hết hàng', value: counter.format(summary.outOfStock), detail: 'Không còn sản phẩm nào để bán', icon: 'block', tone: 'danger' },
   ];
 
   return (
-    <section className="grid grid-cols-2 gap-3.5 md:grid-cols-4" aria-label="Chỉ số catalog từ Go API">
+    <section className="grid grid-cols-2 gap-3.5 md:grid-cols-4" aria-label="Chỉ số sản phẩm">
       {live.map((metric) => <MetricCard key={metric.id} metric={metric} />)}
     </section>
   );

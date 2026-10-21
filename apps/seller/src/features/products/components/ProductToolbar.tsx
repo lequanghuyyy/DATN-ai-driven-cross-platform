@@ -14,8 +14,7 @@ export interface ProductToolbarProps {
   onExportSelected?: () => void;
   /**
    * Set only in fixture mode. The count line names the source out loud because this bar sits
-   * directly above the rows: "12 / 48 bản ghi mẫu" beside live API rows would be a claim
-   * about the data that the badge above it contradicts.
+   * directly above the rows, so fixture counts are named explicitly.
    */
   fixtureOnly?: boolean;
   /**
@@ -34,7 +33,7 @@ export function ProductToolbar({ filtersActive, hideViewToggle, onExportSelected
         </Button>
         <span className="flex items-center gap-2 font-body text-body-sm text-graphite" aria-live="polite">
           <span className="size-2 rounded-full bg-traffic-maximize" aria-hidden="true" />
-          Hiển thị <strong className="text-on-surface">{resultCount}</strong> / {totalCount} {fixtureOnly ? 'bản ghi mẫu' : 'sản phẩm'}
+          Hiển thị <strong className="text-on-surface">{resultCount}</strong> / {totalCount} {fixtureOnly ? 'sản phẩm mẫu' : 'sản phẩm'}
         </span>
       </div>
       <div className="flex items-center gap-2">

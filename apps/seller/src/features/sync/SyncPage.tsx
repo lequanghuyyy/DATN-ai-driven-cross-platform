@@ -1,17 +1,14 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { EmptyState, ErrorState, LoadingState } from '../../components/common/ScreenState';
-import { MockDataNotice } from '../../components/common/MockDataNotice';
 import { Button } from '../../components/ui/Button';
 import { Tabs, type TabItem } from '../../components/ui/Tabs';
 import { getSyncEvent, getSyncMetrics, listSyncEvents, listSyncJobs, openSyncStream, type SyncEvent, type SyncJob, type SyncMetrics } from '../../api/sync';
 import { getSyncFixture, type DemoMode } from '../../mocks/mock-api';
 import type { SyncFixture } from './sync.types';
 import { useApiPage } from '../shared/useApiPage';
-import { useSystemSnapshot } from '../shared/useSystemSnapshot';
 import { SyncApiEventLedger, SyncApiJobLedger, SyncApiMetrics } from './components/SyncApiLedger';
 import { SyncEventLedger } from './components/SyncEventLedger';
 import { SyncFiltersPanel } from './components/SyncFiltersPanel';
-import { SyncGuardrail } from './components/SyncGuardrail';
 import { SyncHeader } from './components/SyncHeader';
 import { SyncMetricGrid } from './components/SyncMetricGrid';
 import { SyncNodeStrip } from './components/SyncNodeStrip';
@@ -19,14 +16,13 @@ import type { SyncFilters, SyncSection } from './sync.types';
 import { filterSyncEvents, initialSyncFilters } from './sync.utils';
 
 const sections: readonly TabItem<SyncSection>[] = [
-  { value: 'overview', label: 'Overview' },
-  { value: 'activity', label: 'Activity · 6' },
-  { value: 'errors', label: 'Errors · 3' },
-  { value: 'reconciliation', label: 'Reconciliation · 2' },
+  { value: 'overview', label: 'Tổng quan' },
+  { value: 'activity', label: 'Hoạt động · 6' },
+  { value: 'errors', label: 'Lỗi · 3' },
+  { value: 'reconciliation', label: 'Đối soát · 2' },
 ];
 
 export function SyncPage({ mode }: { mode: DemoMode }) {
-  const systemState = useSystemSnapshot();
   const [section, setSection] = useState<SyncSection>('overview');
   const [filters, setFilters] = useState<SyncFilters>(initialSyncFilters);
   const [selected, setSelected] = useState<Set<string>>(() => new Set());
@@ -98,7 +94,7 @@ export function SyncPage({ mode }: { mode: DemoMode }) {
       setInspected(await getSyncEvent(eventId));
     } catch (cause) {
       setInspected(null);
-      setInspectError(cause instanceof Error ? cause.message : 'Không đọc được sự kiện.');
+      setInspectError(cause instanceof Error ? cause.message : 'Không đọc được sự kiện này.');
     }
   }, []);
 
@@ -147,46 +143,37 @@ export function SyncPage({ mode }: { mode: DemoMode }) {
 
   return (
     <section className="mx-auto flex w-full max-w-[1240px] flex-col gap-7 py-8">
-      <SyncHeader snapshot={systemState.snapshot} loading={systemState.loading} error={systemState.error} onRefresh={() => { void systemState.refresh(); refreshSidecars(); }} />
-      <SyncGuardrail snapshot={systemState.snapshot} />
-      <MockDataNotice
-        source={page.source}
-        className="mb-0"
-        detail={isApi
-          ? 'Sự kiện, độ trễ và lịch sử giao đến từ transactional outbox của Go API. Mỗi dòng ghi trong CÙNG transaction với thay đổi tồn.'
-          : 'Event, node, latency, status, ATS transition và correlation ID bên dưới đều là typed fixture. Không có SSE hoặc command endpoint.'}
-      />
+      <SyncHeader />
       {isApi
         ? (metrics ? <SyncApiMetrics metrics={metrics} /> : metricsError ? <ErrorState error={metricsError} retry={() => refreshSidecars()} /> : <LoadingState label="Đang đo độ trễ đồng bộ…" />)
         : (fixture ? <SyncMetricGrid events={fixture.events} /> : null)}
-      <Tabs ariaLabel="Sync Center sections" className="w-fit max-w-full" idPrefix="sync" items={sections} value={section} onValueChange={setSection} />
+      <Tabs ariaLabel="Các phần của trang Đồng bộ" className="w-fit max-w-full" idPrefix="sync" items={sections} value={section} onValueChange={setSection} />
       <div aria-labelledby={`sync-tab-${section}`} id={`sync-panel-${section}`} role="tabpanel" tabIndex={0} className="grid gap-5">
         {fixture && !isApi && section === 'overview' ? <SyncNodeStrip nodes={fixture.nodes} /> : null}
         <SyncFiltersPanel filters={filters} onChange={setFilters} />
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <p aria-label={isApi ? 'Kết quả sync từ API' : 'Kết quả sync fixture'} className="font-body text-body-sm text-graphite">
-            <strong className="text-on-surface">{filtered.length}</strong> {isApi ? 'sự kiện từ API' : 'fixture events'} phù hợp
-            {isApi ? ' · outbox thật' : ' · static snapshot'}
+          <p aria-label="Kết quả đồng bộ" className="font-body text-body-sm text-graphite">
+            <strong className="text-on-surface">{filtered.length}</strong> sự kiện phù hợp
           </p>
           <div className="flex flex-wrap gap-2">
-            {filtersActive ? <Button size="sm" variant="ghost" onClick={() => setFilters(initialSyncFilters)}>Reset filters</Button> : null}
+            {filtersActive ? <Button size="sm" variant="ghost" onClick={() => setFilters(initialSyncFilters)}>Đặt lại bộ lọc</Button> : null}
             {/* Both commands are honest absences, not placeholders: nothing in this API accepts
                 a manual retry or a forced push. The dispatcher owns delivery, and offering a
                 button that would 404 is worse than not offering it. */}
-            <Button size="sm" variant="secondary" disabled title="Không có command API: dispatcher tự thử lại theo backoff">Retry selected</Button>
-            <Button size="sm" disabled title="Không có command API: dispatcher tự giao theo SKIP LOCKED + lease">Force push ATS</Button>
+            <Button size="sm" variant="secondary" disabled title="Hệ thống tự thử lại khi gửi lỗi">Thử lại mục đã chọn</Button>
+            <Button size="sm" disabled title="Hệ thống tự gửi số lượng mới lên các kênh">Gửi lại tồn kho</Button>
           </div>
         </div>
-        {page.loading ? <LoadingState label={isApi ? 'Đang tải nhật ký sự kiện từ Go API…' : 'Đang tải sync event fixtures…'} /> : null}
+        {page.loading ? <LoadingState label={'Đang tải nhật ký đồng bộ…'} /> : null}
         {!page.loading && page.fixtureError ? <ErrorState error={page.fixtureError} retry={page.refresh} /> : null}
-        {!page.loading && !page.fixtureError && !isApi && !fixture ? <EmptyState title="Chưa có sync evidence" detail="Không có event hoặc channel node fixture trong chế độ hiện tại." /> : null}
+        {!page.loading && !page.fixtureError && !isApi && !fixture ? <EmptyState title="Chưa có dữ liệu đồng bộ" detail="Hiện chưa có sự kiện hay kênh nào." /> : null}
         {reconciliationLivesElsewhere ? (
           <EmptyState
             title="Đối soát nằm ở màn Kênh bán"
-            detail="Lệch là thuộc tính của một LISTING (core, đã gửi, kênh báo), không phải của một sự kiện. Mở Kênh bán để xem sổ đối soát SKU."
+            detail="Sai lệch được xem theo từng SKU trên kênh bán, không phải theo từng sự kiện. Mở màn Kênh bán để xem bảng đối soát."
           />
         ) : null}
-        {!reconciliationLivesElsewhere && !page.loading && !page.fixtureError && filtered.length === 0 ? <EmptyState title="Không có event phù hợp" detail="Thử đổi section, query hoặc bộ lọc evidence." /> : null}
+        {!reconciliationLivesElsewhere && !page.loading && !page.fixtureError && filtered.length === 0 ? <EmptyState title="Không có sự kiện phù hợp" detail="Thử đổi tab, từ khoá hoặc bộ lọc." /> : null}
         {!page.loading && !page.fixtureError && filtered.length > 0 && isApi ? (
           <div className="grid gap-5">
             <SyncApiEventLedger
@@ -201,7 +188,7 @@ export function SyncPage({ mode }: { mode: DemoMode }) {
               <div role="status" className="rounded-card border border-line bg-white p-4 font-body text-body-sm">
                 <strong className="text-on-surface">{inspected.sku}</strong> · {inspected.event_id}
                 <span className="mt-1 block text-caption text-graphite">
-                  ATS {inspected.before.available_to_sell} → {inspected.after.available_to_sell} · phiên bản v{inspected.version}
+                  Có thể bán {inspected.before.available_to_sell} → {inspected.after.available_to_sell} · phiên bản {inspected.version}
                   {inspected.correlation_id ? ` · liên kết ${inspected.correlation_id}` : ''}
                 </span>
               </div>
@@ -212,8 +199,8 @@ export function SyncPage({ mode }: { mode: DemoMode }) {
             <SyncApiJobLedger jobs={jobs} />
             <p className="font-body text-caption text-graphite">
               {liveAt
-                ? <>Cập nhật trực tiếp lúc {liveAt.slice(11, 19)} qua SSE.</>
-                : 'Đang chờ sự kiện từ luồng SSE của dispatcher.'}
+                ? <>Cập nhật trực tiếp lúc {liveAt.slice(11, 19)}.</>
+                : 'Đang chờ sự kiện mới…'}
             </p>
           </div>
         ) : null}

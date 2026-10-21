@@ -101,7 +101,7 @@ export function VariantEditor({ productId, variant, canWrite, disabledReason, on
           ? <Button size="sm" variant="secondary" disabled={busy || !canWrite} onClick={() => void save({ is_active: false })}>Ẩn khỏi danh mục</Button>
           : <Button size="sm" variant="secondary" disabled={busy || !canWrite} onClick={() => void save({ is_active: true })}>Đưa lại danh mục</Button>}
       </div>
-      <p className="font-body text-caption text-graphite">Route này không đổi tồn kho; số tồn chỉ thay đổi qua nghiệp vụ inventory.</p>
+      <p className="font-body text-caption text-graphite">Việc sửa thuộc tính không làm thay đổi tồn kho. Muốn đổi tồn kho, hãy dùng chức năng điều chỉnh tồn kho.</p>
     </section>
   );
 }

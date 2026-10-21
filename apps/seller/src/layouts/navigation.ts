@@ -16,13 +16,13 @@ export const navigationItems: readonly NavigationItem[] = [
   { name: 'inventory', label: 'Kho', icon: 'warehouse' },
   { name: 'receipts', label: 'Nhập hàng', icon: 'local_shipping' },
   { name: 'orders', label: 'Đơn hàng', icon: 'receipt_long' },
-  { name: 'pos', label: 'POS', icon: 'point_of_sale' },
+  { name: 'pos', label: 'Bán tại quầy', icon: 'point_of_sale' },
   { name: 'channels', label: 'Kênh bán', icon: 'hub' },
   { name: 'sync', label: 'Đồng bộ', icon: 'sync_alt' },
   { name: 'reports', label: 'Báo cáo', icon: 'monitoring' },
-  { name: 'ai', label: 'AI', icon: 'neurology' },
+  { name: 'ai', label: 'Trợ lý AI', icon: 'neurology' },
   { name: 'settings', label: 'Cài đặt', icon: 'settings' },
-  { name: 'simulator', label: 'Mô phỏng Livestream', icon: 'bolt', adminOnly: true },
+  { name: 'simulator', label: 'Giả lập livestream', icon: 'bolt', adminOnly: true },
 ];
 
 export function visibleNavigationItems(user?: AuthUser): readonly NavigationItem[] {

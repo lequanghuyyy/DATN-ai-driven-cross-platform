@@ -87,7 +87,7 @@ export function toInventoryLedgerRow(row: ApiInventoryRow, source: 'api' | 'fixt
     channels: channelLookup(fallback?.channels.map((channel) => channel.id) ?? []),
     status: inventoryStatusOf(row),
     syncState: fallback?.syncState ?? inventorySyncStateOf(source),
-    updatedLabel: source === 'api' ? 'Từ Go API' : (fallback?.updatedLabel ?? 'Không rõ'),
+    updatedLabel: source === 'api' ? 'Vừa cập nhật' : (fallback?.updatedLabel ?? 'Chưa rõ'),
     location: 'central',
     customBuffer,
     syncConflict,

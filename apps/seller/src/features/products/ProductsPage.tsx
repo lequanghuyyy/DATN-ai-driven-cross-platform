@@ -2,7 +2,6 @@ import { useDeferredValue, useEffect, useMemo, useState } from 'react';
 import { href, navigate } from '../../app/routes';
 import { listProducts, type ProductQuery, type ProductSummary } from '../../api/products';
 import { EmptyState, ErrorState, LoadingState } from '../../components/common/ScreenState';
-import { MockDataNotice } from '../../components/common/MockDataNotice';
 import { Button } from '../../components/ui/Button';
 import { getProducts, type DemoMode } from '../../mocks/mock-api';
 import { useApiPage } from '../shared/useApiPage';
@@ -118,7 +117,7 @@ export function ProductsPage({ mode, canManageCatalog = false }: { mode: DemoMod
       {showCreate && canWrite ? <CreateProductPanel onClose={() => setShowCreate(false)} onCreated={refresh} /> : null}
       {showImport && canWrite ? <ProductImportPanel canWrite={canWrite} disabledReason={disabledReason} onCommitted={refresh} /> : null}
       {showExport ? <section aria-label="Xuất catalog CSV" className="grid gap-3 rounded-card border border-line bg-white p-5"><div><h2 className="font-display font-bold">Phạm vi xuất CSV</h2><p className="font-body text-caption text-graphite">UTF-8 BOM, chỉ gồm các trường public của product summary. “Đang lọc” và “Tất cả” đi hết server pagination.</p></div><div className="flex flex-wrap gap-2"><Button size="sm" variant="secondary" onClick={() => void runExport('filtered')} loading={exporting === 'filtered'}>Xuất đang lọc</Button><Button size="sm" variant="secondary" onClick={() => void runExport('all')} loading={exporting === 'all'}>Xuất tất cả</Button><Button size="sm" variant="secondary" disabled={selectedIds.size === 0 || !isApi} onClick={() => void runExport('selected')} loading={exporting === 'selected'}>Xuất {selectedIds.size} đã chọn</Button></div>{exportError ? <p role="alert" className="text-error">{exportError}</p> : null}</section> : null}
-      {apiPage.source !== 'pending' ? <div className="flex flex-col items-start gap-3 sm:flex-row sm:items-center"><MockDataNotice source={apiPage.source} detail={isApi ? 'Product summary và ATS đến trực tiếp từ GET /api/v1/products. Chỉ số chỉ tính trên số sản phẩm đã tải.' : 'Catalog đang hiển thị dữ liệu mẫu; không dùng để kết luận trạng thái marketplace hoặc tổng toàn catalog.'} className="mb-0 flex-1" />{apiPage.source === 'fixture' && apiPage.error ? <Button variant="secondary" size="sm" onClick={apiPage.refresh}>Thử lại API</Button> : null}</div> : null}
+      {apiPage.source === 'fixture' && apiPage.error ? <div className="flex items-center"><Button variant="secondary" size="sm" onClick={apiPage.refresh}>Thử lại</Button></div> : null}
       <ProductMetricGrid rows={apiRows} source={apiPage.source} />
        <ProductFiltersPanel filters={filters} onChange={changeFilters} apiCategories={[...new Set([...knownCategories, ...apiRows.map((row) => row.category)])]} source={apiPage.source} />
       <ProductToolbar resultCount={rowsShown} totalCount={apiPage.rows.length} selectedCount={selectedIds.size} filtersActive={filtersActive} viewMode={viewMode} fixtureOnly={apiPage.source === 'fixture'} onReset={resetFilters} onViewModeChange={setViewMode} onExportSelected={isApi ? () => void runExport('selected') : undefined} />

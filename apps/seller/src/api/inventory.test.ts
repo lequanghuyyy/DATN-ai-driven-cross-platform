@@ -40,6 +40,8 @@ describe('inventory OpenAPI client', () => {
   it('rejects a non-JSON HTTP error rather than treating it as an API response', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response('upstream failure', { status: 502, headers: { 'Content-Type': 'text/plain' } })));
 
-    await expect(getInventoryBySku('SHOE-001-BLK-42')).rejects.toThrow('HTTP 502');
+    // A gateway that answers with an HTML error page must not be mistaken for an API
+    // response; the client says it cannot reach the server instead.
+    await expect(getInventoryBySku('SHOE-001-BLK-42')).rejects.toThrow('Không kết nối được máy chủ');
   });
 });

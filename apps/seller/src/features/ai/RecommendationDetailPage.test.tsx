@@ -7,11 +7,11 @@ afterEach(() => cleanup());
 describe('RecommendationDetailPage', () => {
   it('discloses score semantics, supplied comparisons and disabled policy actions', async () => {
     render(<RecommendationDetailPage id="40000000-0000-4000-8000-000000000001" mode="default" />);
-    await waitFor(() => expect(screen.getByLabelText('Recommendation SHOE-001-BLK-42')).toBeInTheDocument(), { timeout: 3000 });
-    expect(screen.getByText('Score không được calibrated', { exact: false })).toBeInTheDocument();
-    expect(screen.getByText('ATS fixture: 14 → 11 units', { exact: false })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Apply recommendation' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Dismiss' })).toBeDisabled();
+    await waitFor(() => expect(screen.getByLabelText('Đề xuất SHOE-001-BLK-42')).toBeInTheDocument(), { timeout: 3000 });
+    expect(screen.getByText('Điểm này chưa được hiệu chuẩn', { exact: false })).toBeInTheDocument();
+    expect(screen.getByText('Có thể bán: 14 → 11 sản phẩm', { exact: false })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Áp dụng đề xuất' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Bỏ qua' })).toBeDisabled();
   });
 
   it('renders an explicit missing recommendation state', async () => {
