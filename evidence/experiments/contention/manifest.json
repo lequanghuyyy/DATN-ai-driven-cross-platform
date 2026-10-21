@@ -1,0 +1,20 @@
+{
+  "allocation_weights": null,
+  "commit": "610b1b4680001e28856c45da6653f5c243cfed6f",
+  "config_hash": "41d979a08d9019df281a35c44b6141a48487a64311d7e11b92347ecb820b8a5d",
+  "finished_at": "2026-10-20T17:27:56.5478704Z",
+  "generator_version": "orderload/v1",
+  "go_version": "go1.26.8",
+  "input_hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "logical_start_at": "2026-01-01T00:00:00Z",
+  "mode": "normal",
+  "poll_interval_ms": 2000,
+  "postgres_version": "17.11",
+  "run_id": "20261020t172754-20d60c57",
+  "scenario": "contention",
+  "schema": "datt_exp_20261020t172754_2b6fd5b7a1c24f67",
+  "seed": 42,
+  "simulated_only": true,
+  "started_at": "2026-10-20T17:27:55.8430013Z",
+  "status": "succeeded"
+}

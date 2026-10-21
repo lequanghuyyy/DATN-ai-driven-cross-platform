@@ -44,9 +44,16 @@ for (const doc of [live, proposed, sellerProposed]) {
           'POST /api/v1/inventory/expire', 'POST /api/v1/inventory/adjust',
           'POST /api/v1/orders', 'PATCH /api/v1/orders/{orderId}',
           'PATCH /api/v1/products/{productId}',
-          // Catalogue writes that ARE deployed. Both sit behind the ADMIN guard in production
-          // and neither is development-only, so they belong in this list and must keep
+          // Catalogue writes that ARE deployed. All three sit behind the ADMIN guard in
+          // production and none is development-only, so they belong in this list and must keep
           // failing the assertion below if anyone adds the flag.
+          //
+          // POST /api/v1/products was missing while the route, the handler and the OpenAPI
+          // operation (createProduct) had all shipped, which made this check fail on a
+          // deployment that was in fact complete. The route is registered at
+          // router.go:172 behind Authenticate + adminOnly + CSRF; a write that creates
+          // catalogue rows must not be reachable by a staff session.
+          'POST /api/v1/products',
           'PATCH /api/v1/products/{productId}/variants/{variantId}', 'POST /api/v1/products/import',
           'POST /api/v1/receipts', 'POST /api/v1/receipts/{receiptId}/receive', 'POST /api/v1/receipts/{receiptId}/cancel',
         ]);
@@ -90,6 +97,7 @@ for (const path of [
 ]) assert.ok(live.paths[path], `${path} is missing from the runtime contract`);
 assert.ok(live.paths['/api/v1/inventory'].get);
 assert.ok(live.paths['/api/v1/products'].get);
+assert.ok(live.paths['/api/v1/products'].post);
 assert.ok(live.paths['/api/v1/reservations'].get);
 assert.ok(live.paths['/api/v1/reservations/{reservationId}'].get);
 assert.ok(live.paths['/api/v1/products/{productId}'].get);

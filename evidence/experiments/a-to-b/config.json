@@ -1,0 +1,17 @@
+{
+  "Scenario": "a-to-b",
+  "Seed": 42,
+  "Mode": "normal",
+  "Rate": 10,
+  "BurstRate": 50,
+  "BurstAfter": 4000000000,
+  "BurstDuration": 2000000000,
+  "Duration": 10000000000,
+  "MaxEvents": 1000,
+  "PollInterval": 2000000000,
+  "Weights": null,
+  "InitialOnHand": 100,
+  "SafetyBuffer": 0,
+  "Output": "evidence\\experiments\\smoke-a-to-b",
+  "KeepSchema": false
+}

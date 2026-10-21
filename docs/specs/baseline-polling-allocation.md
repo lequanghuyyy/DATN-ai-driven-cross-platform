@@ -120,11 +120,39 @@ Bản ghi kết quả lần chạy trong workspace được tóm tắt tại
 `evidence/baseline-polling/README.md`. Log runtime của Poller có timestamp, channel, snapshot
 version, target/pushed/reported quantity và latency.
 
+## Runner Thực Nghiệm
+
+Runner reset/seed/run/export chạy được bằng một lệnh:
+
+```powershell
+scripts/run-polling-experiment.ps1 -Scenario traffic -seed 42
+scripts/run-polling-experiment.ps1 -Scenario stale-channel
+scripts/run-polling-experiment.ps1 -Scenario traffic -mode burst -duration 6s -burst-after 4s
+```
+
+Script nạp `.env` như `verify.ps1`, ép `APP_ENV=test`, gọi `go run ./cmd/experiment` và khôi phục
+environment trong `finally`. Runner từ chối chạy nếu `APP_ENV` không phải `test`, nên nó không thể
+vô tình migrate/seed một database không phải đồ dùng một lần.
+
+Mỗi lượt chạy tạo schema cô lập `datt_exp_<timestamp>_<rand>`, migrate bằng goose, seed, chạy
+scenario, export bằng chứng rồi drop schema (trừ `-keep-schema`). Hai bảng chỉ dùng cho thực nghiệm
+(`experiment_channel_stock`, `experiment_channel_orders`) được tạo lúc chạy trong schema cô lập, không
+thêm migration cho production.
+
+Scenario: `traffic` (normal/burst, poller nền), `a-to-b`, `contention`, `stale-channel`,
+`failure-recovery`. Mỗi lượt ghi `config.json`, `manifest.json` (commit SHA, phiên bản Go/PostgreSQL,
+config hash, input hash), `input.jsonl`, `orders.jsonl` (quyết định của cả kênh và Core trên cùng một
+đơn), `polling-attempts.jsonl`, `inventory-snapshots.jsonl`, `channel-state.jsonl`, `summary.json`,
+`run.log`, `README.md` dưới `evidence/experiments/`.
+
+Input hash chỉ phủ payload/timing và bỏ run id, nên cùng scenario + seed + weights phải cho cùng
+input hash; `summary.json` ghi `oversell` là `measured` hoặc `not_measured` (kèm lý do) để số 0 không
+bị đọc thành "đã kiểm và không có".
+
 ## Giới Hạn Ngoài Phạm Vi
 
 - Chưa có adapter marketplace thật hoặc sandbox credential; simulator không chứng minh hành vi
-  rate limit/webhook/API của sàn.
-- Chưa triển khai runner reset/seed/export của ngày 17/10/2026.
+  rate limit/webhook/API của sàn, và mọi kênh của runner đều là `environment='simulated'`.
 - Chưa thực hiện EX01 Polling so với EDA của ngày 17/11/2026; task này chỉ thêm cùng allocation
   policy và test đối chiếu target trong cùng snapshot, không phải benchmark EX01.
 - Chưa có cơ chế reserve atomically trên marketplace thật; quota chỉ là baseline kiểm soát công

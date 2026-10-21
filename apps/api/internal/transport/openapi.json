@@ -4296,7 +4296,8 @@
           "price_minor": {
             "type": "integer",
             "format": "int64",
-            "minimum": 0
+            "minimum": 0,
+            "description": "Integer minor units of the shop currency (VND, whose minor unit is the dong). Optional: a variant created without a price cannot be sold through POST /api/v1/orders until a price is set."
           },
           "barcode": {
             "type": "string",
