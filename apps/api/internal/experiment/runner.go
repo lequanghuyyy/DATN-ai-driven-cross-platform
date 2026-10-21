@@ -25,12 +25,12 @@ import (
 
 // Outcome is what the CLI prints and what summary.json opens with.
 type Outcome struct {
-	RunID      string `json:"run_id"`
-	OutputDir  string `json:"output_dir"`
-	Status     string `json:"status"`
-	ConfigHash string `json:"config_hash"`
-	InputHash  string `json:"input_hash"`
-	Schema     string `json:"schema"`
+	RunID      string  `json:"run_id"`
+	OutputDir  string  `json:"output_dir"`
+	Status     string  `json:"status"`
+	ConfigHash string  `json:"config_hash"`
+	InputHash  string  `json:"input_hash"`
+	Schema     string  `json:"schema"`
 	Summary    Summary `json:"summary"`
 }
 
@@ -49,24 +49,24 @@ type latencySummary struct {
 }
 
 type Summary struct {
-	Scenario          string         `json:"scenario"`
-	RunID             string         `json:"run_id"`
-	StartedAt         string         `json:"started_at"`
-	FinishedAt        string         `json:"finished_at"`
-	DurationSeconds   float64        `json:"duration_seconds"`
-	PollSteps         int64          `json:"poll_steps"`
-	ChannelOrders     int64          `json:"channel_orders"`
-	CoreOrders        int64          `json:"core_orders"`
-	AcceptedByChannel int64          `json:"accepted_by_channel"`
-	RefusedByChannel  int64          `json:"refused_by_channel"`
-	CoreConfirmed     int64          `json:"core_confirmed"`
-	CoreRejected      int64          `json:"core_rejected"`
-	CoreQuarantined   int64          `json:"core_quarantined"`
-	CoreOther         int64          `json:"core_other"`
-	Oversell          oversellStatus `json:"oversell"`
-	Latency           latencySummary `json:"core_latency_ms"`
-	FinalCore         map[string]coreSnapshot `json:"final_core_balances"`
-	InvariantViolations []string     `json:"invariant_violations"`
+	Scenario            string                  `json:"scenario"`
+	RunID               string                  `json:"run_id"`
+	StartedAt           string                  `json:"started_at"`
+	FinishedAt          string                  `json:"finished_at"`
+	DurationSeconds     float64                 `json:"duration_seconds"`
+	PollSteps           int64                   `json:"poll_steps"`
+	ChannelOrders       int64                   `json:"channel_orders"`
+	CoreOrders          int64                   `json:"core_orders"`
+	AcceptedByChannel   int64                   `json:"accepted_by_channel"`
+	RefusedByChannel    int64                   `json:"refused_by_channel"`
+	CoreConfirmed       int64                   `json:"core_confirmed"`
+	CoreRejected        int64                   `json:"core_rejected"`
+	CoreQuarantined     int64                   `json:"core_quarantined"`
+	CoreOther           int64                   `json:"core_other"`
+	Oversell            oversellStatus          `json:"oversell"`
+	Latency             latencySummary          `json:"core_latency_ms"`
+	FinalCore           map[string]coreSnapshot `json:"final_core_balances"`
+	InvariantViolations []string                `json:"invariant_violations"`
 }
 
 // counters is written from the workload goroutines and read by the summary, so every access is
@@ -154,19 +154,19 @@ type counterTotals struct {
 // state is the running experiment: one schema, one channel model, one poller, and the recorder
 // every decision goes through.
 type state struct {
-	cfg      Config
-	runID    string
-	db       *database
-	ev       *evidence
-	log      *slog.Logger
-	sim      *syncing.Simulator
-	poller   *syncing.Poller
-	channels *channelModel
-	inbound  *orders.InboundService
-	orders   *orders.Service
-	counters counters
+	cfg       Config
+	runID     string
+	db        *database
+	ev        *evidence
+	log       *slog.Logger
+	sim       *syncing.Simulator
+	poller    *syncing.Poller
+	channels  *channelModel
+	inbound   *orders.InboundService
+	orders    *orders.Service
+	counters  counters
 	pollSteps int64
-	startAt  time.Time
+	startAt   time.Time
 }
 
 // Run executes one experiment and writes its evidence. It is the whole public surface of the
@@ -483,7 +483,7 @@ func (s *state) summarise(ctx context.Context, runErr error) (Summary, error) {
 		AcceptedByChannel: counters.acceptedByChannel, RefusedByChannel: counters.refusedByChannel,
 		CoreConfirmed: counters.coreConfirmed, CoreRejected: counters.coreRejected,
 		CoreQuarantined: counters.coreQuarantined, CoreOther: counters.coreOther,
-		Latency: percentileSummary(counters.latencies),
+		Latency:   percentileSummary(counters.latencies),
 		FinalCore: map[string]coreSnapshot{},
 	}
 	summary.Oversell = s.oversellStatus(counters)
@@ -525,24 +525,24 @@ func (s *state) oversellStatus(counters counterTotals) oversellStatus {
 
 func (s *state) manifest(ctx context.Context, cfg Config, configHash, inputHash string, outcome Outcome) map[string]any {
 	return map[string]any{
-		"run_id":            s.runID,
-		"scenario":          cfg.Scenario,
-		"status":            outcome.Status,
-		"seed":              cfg.Seed,
-		"mode":              cfg.Mode,
-		"config_hash":       configHash,
-		"input_hash":        inputHash,
-		"generator_version": orderload.GeneratorVersion,
-		"commit":            commitSHA(),
-		"go_version":        runtime.Version(),
-		"postgres_version":  s.db.postgresVersion(ctx),
-		"schema":            s.db.schema,
-		"logical_start_at":  logicalStart().Format(time.RFC3339),
-		"started_at":        outcome.Summary.StartedAt,
-		"finished_at":       outcome.Summary.FinishedAt,
+		"run_id":             s.runID,
+		"scenario":           cfg.Scenario,
+		"status":             outcome.Status,
+		"seed":               cfg.Seed,
+		"mode":               cfg.Mode,
+		"config_hash":        configHash,
+		"input_hash":         inputHash,
+		"generator_version":  orderload.GeneratorVersion,
+		"commit":             commitSHA(),
+		"go_version":         runtime.Version(),
+		"postgres_version":   s.db.postgresVersion(ctx),
+		"schema":             s.db.schema,
+		"logical_start_at":   logicalStart().Format(time.RFC3339),
+		"started_at":         outcome.Summary.StartedAt,
+		"finished_at":        outcome.Summary.FinishedAt,
 		"allocation_weights": cfg.Weights,
-		"poll_interval_ms":  cfg.PollInterval.Milliseconds(),
-		"simulated_only":    true,
+		"poll_interval_ms":   cfg.PollInterval.Milliseconds(),
+		"simulated_only":     true,
 	}
 }
 
