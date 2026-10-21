@@ -1,0 +1,104 @@
+{
+  "schema_version": "sync-health-dataset-manifest/v1",
+  "dataset_id": "task2-development-fixtures",
+  "split": "development",
+  "permitted_use": [
+    "tests",
+    "research",
+    "development"
+  ],
+  "prohibited_use": [
+    "final_evaluation"
+  ],
+  "final_evaluation": {
+    "status": "not_created",
+    "reason": "No independent final-evaluation run is included in the supplied evidence."
+  },
+  "leakage_policy": "Keep runs grouped by input_hash; do not split records or equivalent inputs across development and final evaluation. Group linked failure and recovery events together.",
+  "duplicate_input_groups": {
+    "09a9b43de85edf1b76dbbf7268d8e14ea8e8d99af3e2abf5591a5691f2eb1d5a": [
+      "20261020t172625-3351ae45",
+      "20261020t172648-f1df8208"
+    ]
+  },
+  "fixture_file": "sync-health-fixtures.jsonl",
+  "fixture_count": 508,
+  "sources": [
+    {
+      "run_id": "20261020t172625-3351ae45",
+      "path": "evidence/experiments/traffic-seed42-run1",
+      "scenario": "traffic",
+      "seed": 42,
+      "commit": "610b1b4680001e28856c45da6653f5c243cfed6f",
+      "config_hash": "407e63b99849bff4457508c0d44edc2488461fae88cdd72ea2285ec1d5bb3d4b",
+      "input_hash": "09a9b43de85edf1b76dbbf7268d8e14ea8e8d99af3e2abf5591a5691f2eb1d5a",
+      "files": {
+        "manifest.json": "094f1cd1c57c00b5765c36ecd28ec357a3897585293eea430c287a99b2968c16",
+        "config.json": "a2ab9ab0c058b5af868607a672b01a5395c9502202679c339fc9882c30fd8a01",
+        "input.jsonl": "09a9b43de85edf1b76dbbf7268d8e14ea8e8d99af3e2abf5591a5691f2eb1d5a",
+        "orders.jsonl": "a1f37e42d4aa26a6d5fb013f1f4a5595d94a6e58a410e819a6022b5910848f2c",
+        "polling-attempts.jsonl": "8f1f056ccd447bbb6a1b780279c7fbc2dac03d0932276d8ab70c30a2113a5090",
+        "inventory-snapshots.jsonl": "3630013fc06ff218d7e6ea2fa09a90b27a3fdbc051c60cc04343e7e1f77fdfec",
+        "channel-state.jsonl": "12722d4f136dd393cdc929d903c05e0a2a2d42c491c86bf113575671319d3a44",
+        "summary.json": "e082ea84f6b56c00437a5f76a01d64dfd932b300dd024afedcbdb06a547930f8"
+      }
+    },
+    {
+      "run_id": "20261020t172648-f1df8208",
+      "path": "evidence/experiments/traffic-seed42-run2",
+      "scenario": "traffic",
+      "seed": 42,
+      "commit": "610b1b4680001e28856c45da6653f5c243cfed6f",
+      "config_hash": "407e63b99849bff4457508c0d44edc2488461fae88cdd72ea2285ec1d5bb3d4b",
+      "input_hash": "09a9b43de85edf1b76dbbf7268d8e14ea8e8d99af3e2abf5591a5691f2eb1d5a",
+      "files": {
+        "manifest.json": "6014606b4ff081821613b367b45885b8f0fc18463e8c1a17c3f7e55e20d0e964",
+        "config.json": "fa3d78882a128a3e235b61f787da7bfb37b3e65b3311a4bf8bafcb8d0a03c780",
+        "input.jsonl": "09a9b43de85edf1b76dbbf7268d8e14ea8e8d99af3e2abf5591a5691f2eb1d5a",
+        "orders.jsonl": "f523d967cfa9eedbd5ca5f5baa9f80348b2f3dfbc66de948cd0c2b3b4ad64849",
+        "polling-attempts.jsonl": "850d40d11937a361cbddeb6116259f41ae0ce2b029e5b115ab0c52488eed7696",
+        "inventory-snapshots.jsonl": "8c95c5aaeec9aba8c8a389fe4350cd3c7a73f1bfa45c75cb7761f92e190a1b85",
+        "channel-state.jsonl": "ee948e774efabae99bf608e083b59775bb864d77d572c2b2ea481e9625c8bd60",
+        "summary.json": "7c2440b012dd90fe959bb6b06fbc9a973843a845986e82908c82ca74e4a192a0"
+      }
+    },
+    {
+      "run_id": "20261020t172757-3f1c36e7",
+      "path": "evidence/experiments/failure-recovery",
+      "scenario": "failure-recovery",
+      "seed": 42,
+      "commit": "610b1b4680001e28856c45da6653f5c243cfed6f",
+      "config_hash": "a72f24662540f5fbeaec804443b31265c5061c7aa86da0c5ddea83ebb0febc45",
+      "input_hash": "1b2c8014d3957d8c26d5cbc856d176df709fc5a97d9c92c43aa4bc243d0946e4",
+      "files": {
+        "manifest.json": "2e3e727db2dc0ae8c162fbfc2cc3c8f25cbe897b169ded342f525244a173cb43",
+        "config.json": "07fb77214e5d2b3b909432aeff64bc84c8943a14f66bacc6d49dcd4989a4bd47",
+        "input.jsonl": "1b2c8014d3957d8c26d5cbc856d176df709fc5a97d9c92c43aa4bc243d0946e4",
+        "orders.jsonl": "13d8ee9969fa6feafff5213fa488023d08ed82df7bb7122081713e45ee4eb558",
+        "polling-attempts.jsonl": "e5a4d1246d155ef38a19221c0ed6d6199ab3eb3164e695dbaf3ff5764f20e72c",
+        "inventory-snapshots.jsonl": "9fbdbbd4fb0590fd5df684afb378a1ef5a0ba099aba226c750f893ca705bf28c",
+        "channel-state.jsonl": "2a7d393a432e79ff7b7d91e2867d48447ed7a7d2664af8df0d3d038347e6b758",
+        "summary.json": "61a783c8a097b853bbc5ba325ce6f00e8a11c6c3460c10bc395dbf6fc55e7d6a"
+      }
+    },
+    {
+      "run_id": "20261020t172616-6a2f4398",
+      "path": "evidence/experiments/stale-channel",
+      "scenario": "stale-channel",
+      "seed": 42,
+      "commit": "610b1b4680001e28856c45da6653f5c243cfed6f",
+      "config_hash": "f771c2bfd40e0989843aaa81cb5759adb6995891d685e06ae417a10cd9d76bb4",
+      "input_hash": "eb173e22297ef562cc64d9f02ba5e4cccac70dc12c878c5ca70489d5fff06237",
+      "files": {
+        "manifest.json": "a56fc1e5c5e521fd22e38ab0f2b58596a301701c4197f5c5bc035210765b6792",
+        "config.json": "a0d3294b30f205e074337ca2d50d0a80d3d00b91bec33a16d0cc00bc406315c5",
+        "input.jsonl": "eb173e22297ef562cc64d9f02ba5e4cccac70dc12c878c5ca70489d5fff06237",
+        "orders.jsonl": "af2232e5c141b4ddbde599395c6d853f4d6c16c918fe9b3c5bdf3a00822f65d3",
+        "polling-attempts.jsonl": "dfb61a17abde83df72a88ecd61414ef4b71b133335f909ad8a7a710c287b9649",
+        "inventory-snapshots.jsonl": "c3380f43c0196f23905962e1ac2a4751dc70575b7cf314fa29841c557255f17e",
+        "channel-state.jsonl": "a118bfe82e49fd6ddb00fbb703792480d8ec6f356ae35d644a0538b41c24d78c",
+        "summary.json": "d20940e8f2d6fcc6892f0e7114cfcb97cebbb9a4738184e11b9073fa5afdecd3"
+      }
+    }
+  ]
+}
