@@ -1,0 +1,131 @@
+{
+  "model_id": "octoflow-demand-lgbm",
+  "version": "1.1.0",
+  "config": "tweedie_1.5",
+  "scaled_target": false,
+  "task": "Dự báo tổng số lượng bán 7 ngày tới theo SKU (kỳ vọng + khoảng 80%)",
+  "trained_on": {
+    "source": "UCI Online Retail II (id 502), CC BY 4.0",
+    "raw_rows": 1067371,
+    "kept_rows": 1036877,
+    "skus": 4878,
+    "panel_rows": 3010452,
+    "date_min": "2009-12-01",
+    "date_max": "2011-12-09",
+    "panel_sha256": "ac0bed7ab4709b73d1e87719675a5858d3ca67913a7e1d15f203d3b7c6326b09"
+  },
+  "features": [
+    "hist_days",
+    "s7",
+    "s14",
+    "s28",
+    "s56",
+    "s91",
+    "w1",
+    "w2",
+    "w3",
+    "w4",
+    "w5",
+    "w6",
+    "w7",
+    "w8",
+    "act14",
+    "act28",
+    "act91",
+    "ord28",
+    "age",
+    "avg_pos",
+    "ratio7_28",
+    "ratio28_91",
+    "w9",
+    "w10",
+    "w11",
+    "w12",
+    "w13",
+    "s182",
+    "s364",
+    "max91",
+    "max28",
+    "conc91",
+    "cv2_pos",
+    "adi",
+    "trend28",
+    "yoy_next",
+    "yoy_trail28",
+    "yoy_growth",
+    "dow",
+    "shop_idx7",
+    "shop_idx28",
+    "price_pct",
+    "price_rel"
+  ],
+  "horizon_days": 7,
+  "split": {
+    "train_origins": [
+      91,
+      563
+    ],
+    "val_origins": [
+      570,
+      647
+    ],
+    "test_origins": [
+      654,
+      731
+    ]
+  },
+  "files": {
+    "mean": "04c20c766ef11e2d4ffc8b181b924a4e2652cb0bedad893d1bd35503ee63f326",
+    "q10": "cddc97e6b7ad5e18e067666c690bb1f9e2a0db0c047ea2e061ed186a02969f83",
+    "q90": "17766be6eace1265b68c581656b2f28fec9eb9fa4ca7a71c06330b05b4eda583"
+  },
+  "point_forecast_rule": {
+    "type": "hybrid",
+    "if_sales_91d_below": 101,
+    "use": "ses",
+    "else": "lightgbm_tweedie_1.5",
+    "ses_alpha": 0.05,
+    "chosen_on": "validation (2011-06-24 .. 2011-09-09 origins)"
+  },
+  "lightgbm_params": {
+    "num_leaves": 127,
+    "min_data_in_leaf": 50,
+    "feature_fraction": 0.5,
+    "bagging_fraction": 1.0,
+    "lambda_l2": 5.0,
+    "max_bin": 255
+  },
+  "interval": {
+    "level": 0.8,
+    "method": "lightgbm quantile 0.1 / 0.9",
+    "test_coverage": 0.8341749197935556
+  },
+  "test_metrics_hybrid": {
+    "n": 35845,
+    "wape": 0.6062925955607321,
+    "mae": 29.599713635295206,
+    "rmse": 106.28754657181805,
+    "bias": -0.21269323168491105
+  },
+  "test_metrics_ses": {
+    "n": 35845,
+    "wape": 0.6363012798855984,
+    "mae": 31.064762803125657,
+    "rmse": 97.68289945671596,
+    "bias": -0.05121766175381714
+  },
+  "test_metrics_ma91": {
+    "n": 35845,
+    "wape": 0.6582730759714194,
+    "mae": 32.137444338337076,
+    "rmse": 104.78844062572186,
+    "bias": -0.18778657146515573
+  },
+  "limitations": [
+    "Huấn luyện trên Online Retail II (UK 2009-2011, GBP), không phải dữ liệu của shop này.",
+    "Dự báo thấp hơn thực tế (lệch âm) trong mùa cao điểm; không dùng riêng làm mức tồn tối thiểu, hãy dùng upper_units.",
+    "SKU dưới 101 sp/91 ngày dùng SES; SKU mới (<56 ngày) bị bỏ qua, không dự báo.",
+    "Chỉ 12 tuần test; chênh lệch nhỏ giữa các mô hình chưa đủ bằng chứng thống kê."
+  ],
+  "changes_vs_1.0": "bỏ doy, month, days_to_xmas (chuyển miền); chọn trên validation theo quy tắc đặt trước"
+}

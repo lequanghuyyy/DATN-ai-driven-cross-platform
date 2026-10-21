@@ -1,0 +1,180 @@
+{
+  "trials": [
+    {
+      "params": {
+        "num_leaves": 255,
+        "min_data_in_leaf": 500,
+        "feature_fraction": 0.9,
+        "bagging_fraction": 0.6,
+        "lambda_l2": 50.0,
+        "max_bin": 255
+      },
+      "iters": 71,
+      "n": 35427,
+      "wape": 0.7113846849759697,
+      "mae": 21.347002390087333,
+      "rmse": 69.79485535684908,
+      "bias": -0.048202428827025606
+    },
+    {
+      "params": {
+        "num_leaves": 63,
+        "min_data_in_leaf": 100,
+        "feature_fraction": 0.7,
+        "bagging_fraction": 0.8,
+        "lambda_l2": 50.0,
+        "max_bin": 63
+      },
+      "iters": 95,
+      "n": 35427,
+      "wape": 0.7192913900364163,
+      "mae": 21.584264247683787,
+      "rmse": 69.8219236410651,
+      "bias": -0.02415102377856719
+    },
+    {
+      "params": {
+        "num_leaves": 31,
+        "min_data_in_leaf": 50,
+        "feature_fraction": 0.5,
+        "bagging_fraction": 1.0,
+        "lambda_l2": 0.0,
+        "max_bin": 63
+      },
+      "iters": 198,
+      "n": 35427,
+      "wape": 0.7232147207913308,
+      "mae": 21.701994292722766,
+      "rmse": 69.92226211638365,
+      "bias": -0.007834547378065238
+    },
+    {
+      "params": {
+        "num_leaves": 127,
+        "min_data_in_leaf": 500,
+        "feature_fraction": 0.5,
+        "bagging_fraction": 0.6,
+        "lambda_l2": 20.0,
+        "max_bin": 255
+      },
+      "iters": 89,
+      "n": 35427,
+      "wape": 0.7147860631199584,
+      "mae": 21.44906984937171,
+      "rmse": 69.61585853174785,
+      "bias": -0.03282287070926158
+    },
+    {
+      "params": {
+        "num_leaves": 31,
+        "min_data_in_leaf": 100,
+        "feature_fraction": 0.5,
+        "bagging_fraction": 0.6,
+        "lambda_l2": 0.0,
+        "max_bin": 63
+      },
+      "iters": 147,
+      "n": 35427,
+      "wape": 0.7211974993983187,
+      "mae": 21.64146216319088,
+      "rmse": 69.80512901758459,
+      "bias": -0.018598387632386082
+    },
+    {
+      "params": {
+        "num_leaves": 15,
+        "min_data_in_leaf": 200,
+        "feature_fraction": 0.5,
+        "bagging_fraction": 0.8,
+        "lambda_l2": 0.0,
+        "max_bin": 255
+      },
+      "iters": 277,
+      "n": 35427,
+      "wape": 0.7292281614674505,
+      "mae": 21.882443682760048,
+      "rmse": 70.0737912791037,
+      "bias": -0.0006715239564501644
+    },
+    {
+      "params": {
+        "num_leaves": 63,
+        "min_data_in_leaf": 1000,
+        "feature_fraction": 0.5,
+        "bagging_fraction": 0.6,
+        "lambda_l2": 0.0,
+        "max_bin": 255
+      },
+      "iters": 106,
+      "n": 35427,
+      "wape": 0.7166981885334662,
+      "mae": 21.50644829261677,
+      "rmse": 69.7521143101738,
+      "bias": -0.028067302466597843
+    },
+    {
+      "params": {
+        "num_leaves": 127,
+        "min_data_in_leaf": 50,
+        "feature_fraction": 0.5,
+        "bagging_fraction": 1.0,
+        "lambda_l2": 5.0,
+        "max_bin": 255
+      },
+      "iters": 89,
+      "n": 35427,
+      "wape": 0.7074429818181732,
+      "mae": 21.22872103190299,
+      "rmse": 69.7134201544944,
+      "bias": -0.048629130371848996
+    },
+    {
+      "params": {
+        "num_leaves": 15,
+        "min_data_in_leaf": 500,
+        "feature_fraction": 0.7,
+        "bagging_fraction": 0.6,
+        "lambda_l2": 0.0,
+        "max_bin": 63
+      },
+      "iters": 514,
+      "n": 35427,
+      "wape": 0.7249270424752758,
+      "mae": 21.753377090035883,
+      "rmse": 70.32941560026164,
+      "bias": -0.00833962418141653
+    },
+    {
+      "params": {
+        "num_leaves": 63,
+        "min_data_in_leaf": 1000,
+        "feature_fraction": 0.9,
+        "bagging_fraction": 1.0,
+        "lambda_l2": 20.0,
+        "max_bin": 63
+      },
+      "iters": 83,
+      "n": 35427,
+      "wape": 0.7203541180851423,
+      "mae": 21.616154248516363,
+      "rmse": 69.63800950694365,
+      "bias": -0.02710491282178767
+    }
+  ],
+  "best": {
+    "params": {
+      "num_leaves": 127,
+      "min_data_in_leaf": 50,
+      "feature_fraction": 0.5,
+      "bagging_fraction": 1.0,
+      "lambda_l2": 5.0,
+      "max_bin": 255
+    },
+    "iters": 89,
+    "n": 35427,
+    "wape": 0.7074429818181732,
+    "mae": 21.22872103190299,
+    "rmse": 69.7134201544944,
+    "bias": -0.048629130371848996
+  }
+}
