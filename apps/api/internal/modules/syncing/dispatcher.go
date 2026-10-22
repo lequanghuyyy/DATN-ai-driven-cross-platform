@@ -289,7 +289,7 @@ func (d *Dispatcher) deliver(ctx context.Context, event dbgen.ClaimSyncEventsRow
 					"incoming_version", event.Version,
 					"result", "superseded",
 					"skip_reason", "listing already has a newer target or push")
-				if err := d.finishJob(ctx, job.ID, "succeeded", "already superseded", event); err != nil {
+				if err := d.finishJob(ctx, job.ID, "superseded", "", event); err != nil {
 					return err
 				}
 				return nil

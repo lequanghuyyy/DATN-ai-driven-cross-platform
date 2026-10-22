@@ -224,6 +224,7 @@ const jobStatusLabels: Record<string, string> = {
   succeeded: 'Thành công',
   failed: 'Thử lại',
   dead: 'Thất bại hẳn',
+  superseded: 'Đã thay bằng bản mới hơn',
 };
 
 const jobStatusTone: Record<string, 'neutral' | 'success' | 'warning' | 'danger'> = {
@@ -232,6 +233,7 @@ const jobStatusTone: Record<string, 'neutral' | 'success' | 'warning' | 'danger'
   succeeded: 'success',
   failed: 'warning',
   dead: 'danger',
+  superseded: 'neutral',
 };
 
 /**

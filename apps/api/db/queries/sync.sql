@@ -144,7 +144,7 @@ SET status = sqlc.arg(status)::text,
     last_error = sqlc.narg(last_error)::text,
     latency_ms = sqlc.narg(latency_ms)::bigint,
     lease_until = NULL,
-    finished_at = CASE WHEN sqlc.arg(status)::text IN ('succeeded','dead') THEN clock_timestamp() ELSE NULL END
+    finished_at = CASE WHEN sqlc.arg(status)::text IN ('succeeded','dead','superseded') THEN clock_timestamp() ELSE NULL END
 WHERE id = sqlc.arg(id)::text::uuid
 RETURNING id::text AS id, status, attempts, last_error, latency_ms, queued_at, started_at, finished_at;
 

@@ -723,6 +723,34 @@ func TestLateAcknowledgementCannotOverwriteNewerReportedQuantity(t *testing.T) {
 	}
 }
 
+func TestSupersededSnapshotHasDistinctNonSuccessJobStatus(t *testing.T) {
+	h := newHarness(t)
+	if _, err := h.adjust.Adjust(context.Background(), "sync-superseded",
+		inventory.AdjustRequest{SKU: sku41, Delta: 1, Reason: "supersede old snapshot"}); err != nil {
+		t.Fatal(err)
+	}
+	event := h.latest(t, sku41)
+	mustExec(t, h.db, `UPDATE channel_listings
+		SET target_quantity = 0, target_version = $2 + 1, target_at = clock_timestamp()
+		WHERE variant_id = $1::uuid`, v41, event.Version)
+	h.drain(t, 10)
+
+	var superseded, succeeded int
+	if err := h.pool.QueryRow(context.Background(), `SELECT
+		count(*) FILTER (WHERE status = 'superseded'),
+		count(*) FILTER (WHERE status = 'succeeded')
+		FROM sync_jobs WHERE event_id = $1::uuid`, event.EventID).Scan(&superseded, &succeeded); err != nil {
+		t.Fatal(err)
+	}
+	if superseded != 2 || succeeded != 0 {
+		t.Fatalf("jobs superseded/succeeded = %d/%d, want 2/0", superseded, succeeded)
+	}
+	event = h.latest(t, sku41)
+	if event.State != StateDelivered || len(event.DeliveredChannels) != 0 {
+		t.Fatalf("event state/channels = %s/%v, want processed event with no channel acknowledgement", event.State, event.DeliveredChannels)
+	}
+}
+
 func TestLatencyCoversOnlyEventsThatActuallyReachedAChannel(t *testing.T) {
 	h := newHarness(t)
 	if _, err := h.adjust.Adjust(context.Background(), "sync-latency",

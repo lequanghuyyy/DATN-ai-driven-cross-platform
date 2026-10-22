@@ -2420,7 +2420,8 @@
                 "running",
                 "succeeded",
                 "failed",
-                "dead"
+                "dead",
+                "superseded"
               ]
             }
           }
@@ -5412,7 +5413,8 @@
               "running",
               "succeeded",
               "failed",
-              "dead"
+              "dead",
+              "superseded"
             ]
           },
           "attempts": {

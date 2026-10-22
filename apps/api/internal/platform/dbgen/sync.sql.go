@@ -325,7 +325,7 @@ SET status = $1::text,
     last_error = $2::text,
     latency_ms = $3::bigint,
     lease_until = NULL,
-    finished_at = CASE WHEN $1::text IN ('succeeded','dead') THEN clock_timestamp() ELSE NULL END
+    finished_at = CASE WHEN $1::text IN ('succeeded','dead','superseded') THEN clock_timestamp() ELSE NULL END
 WHERE id = $4::text::uuid
 RETURNING id::text AS id, status, attempts, last_error, latency_ms, queued_at, started_at, finished_at
 `

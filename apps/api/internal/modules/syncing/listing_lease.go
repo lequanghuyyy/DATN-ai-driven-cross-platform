@@ -21,20 +21,69 @@ func withListingLease(ctx context.Context, pool *pgxpool.Pool, listingID string,
 	if err != nil {
 		return err
 	}
-	locked := false
+	locked, discarded := false, false
 	defer func() {
+		if conn == nil || discarded {
+			return
+		}
 		if locked {
 			unlockCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-			defer cancel()
-			_, _ = conn.Exec(unlockCtx,
-				`SELECT pg_advisory_unlock(hashtextextended('inventory-listing:' || $1::text, 0))`, listingID)
+			var unlocked bool
+			err := conn.QueryRow(unlockCtx,
+				`SELECT pg_advisory_unlock(hashtextextended('inventory-listing:' || $1::text, 0))`, listingID).
+				Scan(&unlocked)
+			cancel()
+			if err != nil || !unlocked {
+				// The session may still own the lock. A failed unlock must never return this
+				// connection to the pool, where a later borrower could inherit that ownership.
+				discarded = true
+				discardListingLockConn(conn)
+				return
+			}
 		}
 		conn.Release()
 	}()
-	if _, err := conn.Exec(ctx,
-		`SELECT pg_advisory_lock(hashtextextended('inventory-listing:' || $1::text, 0))`, listingID); err != nil {
-		return err
+	for {
+		var acquired bool
+		err := conn.QueryRow(ctx,
+			`SELECT pg_try_advisory_lock(hashtextextended('inventory-listing:' || $1::text, 0))`, listingID).
+			Scan(&acquired)
+		if err != nil {
+			// The server could have acquired the session lock even if the response was lost.
+			discarded = true
+			discardListingLockConn(conn)
+			return err
+		}
+		if acquired {
+			locked = true
+			break
+		}
+
+		// Do not occupy a pool connection while waiting for another publisher. The current
+		// lock owner may need the pool to finish its database work and release the lock.
+		conn.Release()
+		conn = nil
+		timer := time.NewTimer(25 * time.Millisecond)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return ctx.Err()
+		case <-timer.C:
+		}
+		conn, err = pool.Acquire(ctx)
+		if err != nil {
+			return err
+		}
 	}
-	locked = true
 	return work()
+}
+
+func discardListingLockConn(conn *pgxpool.Conn) {
+	if conn == nil {
+		return
+	}
+	raw := conn.Hijack()
+	closeCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	_ = raw.Close(closeCtx)
 }
