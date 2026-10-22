@@ -1,19 +1,20 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiRequestError } from '../../core/api-error';
 import { SyncPage } from './SyncPage';
 
-const { getSyncMetrics, listSyncEvents, listSyncJobs, openSyncStream, getSyncEvent } = vi.hoisted(() => ({
+const { getSyncMetrics, listSyncEvents, listSyncJobs, getSyncEvent, onRealtimeRefresh } = vi.hoisted(() => ({
   getSyncMetrics: vi.fn(),
   listSyncEvents: vi.fn(),
   listSyncJobs: vi.fn(),
   getSyncEvent: vi.fn(),
-  // The stream is opened on mount in API mode. A stub that records whether it was opened and
-  // lets the test fire an event is what makes the live-update path testable at all — jsdom has
-  // no EventSource, and a real connection in a unit test is a flake waiting to happen.
-  openSyncStream: vi.fn((_onEvent: () => void) => ({ close: () => undefined })),
+  onRealtimeRefresh: vi.fn(),
 }));
-vi.mock('../../api/sync', () => ({ getSyncMetrics, listSyncEvents, listSyncJobs, openSyncStream, getSyncEvent }));
+vi.mock('../../api/sync', () => ({ getSyncMetrics, listSyncEvents, listSyncJobs, getSyncEvent }));
+vi.mock('../realtime/RealtimeProvider', () => ({
+  useRealtime: () => ({ available: true, status: 'live' }),
+  useRealtimeRefresh: (_domains: string[], refresh: () => void) => { onRealtimeRefresh(refresh); },
+}));
 
 afterEach(() => {
   cleanup();
@@ -50,12 +51,12 @@ const liveEvent = (overrides: Record<string, unknown> = {}) => ({
 const page = (items: unknown[], nextCursor: string | null = null) => ({ items, nextCursor });
 
 const fireStreamEvent = () => {
-  const call = openSyncStream.mock.calls[0] as unknown as [(() => void)] | undefined;
-  call?.[0]?.();
+  const callback = onRealtimeRefresh.mock.calls.at(-1)?.[0] as (() => void) | undefined;
+  callback?.();
 };
 
 const liveResolves = (events: unknown[], metrics: Record<string, unknown> = {}, jobs: unknown[] = []) => {
-  openSyncStream.mockClear();
+  onRealtimeRefresh.mockClear();
   getSyncEvent.mockClear();
   getSyncEvent.mockImplementation((id: string) => Promise.resolve({
     ...(events.find((event) => (event as { event_id: string }).event_id === id) ?? {}),
@@ -290,20 +291,17 @@ describe('SyncPage · live API', () => {
     // The prototype ledger's own landmark is what only appears once the snapshot arrives.
     await waitFor(() => expect(screen.getByRole('region', { name: 'Danh sách sự kiện đồng bộ' })).toBeInTheDocument(), { timeout: 3000 });
     expect(screen.getByText('Sự kiện mẫu')).toBeInTheDocument();
-    // No stream is opened over a screen that is not reading from the API.
-    expect(openSyncStream).not.toHaveBeenCalled();
+    expect(listSyncEvents).toHaveBeenCalled();
   });
 });
 
 describe('SyncPage · live stream', () => {
-  beforeEach(() => openSyncStream.mockClear());
+  beforeEach(() => onRealtimeRefresh.mockClear());
 
-  it('opens the dispatcher stream only once the ledger is live', async () => {
+  it('subscribes the live ledger to the shared realtime manager', async () => {
     liveResolves([liveEvent()]);
     await renderLive();
-    // The stream exists only to tell the screen something changed; opening it against a
-    // prototype screen would be a connection to an API it is not using.
-    expect(openSyncStream).toHaveBeenCalledTimes(1);
+    expect(onRealtimeRefresh).toHaveBeenCalled();
     expect(screen.getByText('Đang chờ sự kiện mới…')).toBeInTheDocument();
   });
 
@@ -312,7 +310,9 @@ describe('SyncPage · live stream', () => {
     getSyncMetrics.mockRejectedValue(new Error('offline'));
     render(<SyncPage mode="default" />);
     await waitFor(() => expect(screen.getByRole('region', { name: 'Danh sách sự kiện đồng bộ' })).toBeInTheDocument(), { timeout: 3000 });
-    expect(openSyncStream).not.toHaveBeenCalled();
+    const before = listSyncEvents.mock.calls.length;
+    fireStreamEvent();
+    expect(listSyncEvents).toHaveBeenCalledTimes(before);
   });
 
   it('re-reads the rows when the dispatcher publishes, rather than patching them', async () => {
@@ -334,27 +334,45 @@ describe('SyncPage · live stream', () => {
     }, { timeout: 20000 });
   });
 
-  it('closes the stream when the screen goes away', async () => {
-    const close = vi.fn();
-    openSyncStream.mockReturnValue({ close });
+  it('does not let an older sidecar response replace the latest metrics', async () => {
+    let resolveOld!: (value: { sync_latency_p50_ms: number; sync_latency_p95_ms: number; sync_latency_max_ms: number; events_by_state: Record<string, number>; delivered: number }) => void;
+    liveResolves([liveEvent()]);
+    getSyncMetrics.mockImplementationOnce(() => new Promise((resolve) => { resolveOld = resolve; }));
+    await renderLive();
+    await waitFor(() => expect(getSyncMetrics).toHaveBeenCalledTimes(1));
+
+    fireStreamEvent();
+    await waitFor(() => expect(getSyncMetrics).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.getByRole('region', { name: 'Số liệu đồng bộ' })).toHaveTextContent('128 ms'));
+
+    await act(async () => resolveOld({
+      events_by_state: { delivered: 1 }, delivered: 1,
+      sync_latency_p50_ms: 999, sync_latency_p95_ms: 999, sync_latency_max_ms: 999,
+    }));
+    expect(screen.getByRole('region', { name: 'Số liệu đồng bộ' })).toHaveTextContent('128 ms');
+    expect(screen.getByRole('region', { name: 'Số liệu đồng bộ' })).not.toHaveTextContent('999 ms');
+  });
+
+  it('unsubscribes the page callback when the screen goes away', async () => {
     liveResolves([liveEvent()]);
     const { unmount } = render(<SyncPage mode="default" />);
     await waitFor(() => expect(screen.getByRole('heading', { name: 'Nhật ký thay đổi tồn' })).toBeInTheDocument(), { timeout: 3000 });
+    const callbackCount = onRealtimeRefresh.mock.calls.length;
     unmount();
-    // A stream left open keeps a connection and a reconnect loop alive with nobody reading.
-    expect(close).toHaveBeenCalled();
+    fireStreamEvent();
+    expect(onRealtimeRefresh.mock.calls.length).toBe(callbackCount);
   });
 });
 
 describe('SyncPage · one event, read by id', () => {
-  beforeEach(() => { openSyncStream.mockClear(); getSyncEvent.mockClear(); });
+  beforeEach(() => { onRealtimeRefresh.mockClear(); getSyncEvent.mockClear(); });
 
   it('reads the event by its id and shows the committed pair', async () => {
     liveResolves([liveEvent()]);
     await renderLive();
 
     fireEvent.click(screen.getByRole('button', { name: /^Tra sự kiện/ }));
-    await waitFor(() => expect(getSyncEvent).toHaveBeenCalledWith('0e68457d-8a0b-4f91-8edb-71d705eea69f'));
+    await waitFor(() => expect(getSyncEvent).toHaveBeenCalledWith('0e68457d-8a0b-4f91-8edb-71d705eea69f', expect.any(AbortSignal)));
     const detail = await screen.findByRole('status');
     expect(detail).toHaveTextContent('0e68457d-8a0b-4f91-8edb-71d705eea69f');
     expect(detail).toHaveTextContent('Có thể bán 10 → 8');

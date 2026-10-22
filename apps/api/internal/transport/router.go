@@ -250,6 +250,12 @@ func NewWithConfig(h health.Handler, cfg RouterConfig, logger *slog.Logger, depe
 	r.Get("/health/live", h.Live)
 	r.Get("/health/ready", h.Ready)
 	r.Get("/api/v1/system", func(w http.ResponseWriter, r *http.Request) {
+		activeSubscribers := 0
+		streamConnections, droppedFrames := uint64(0), uint64(0)
+		if deps.SyncHub != nil {
+			activeSubscribers = deps.SyncHub.Subscribers()
+			streamConnections, droppedFrames = deps.SyncHub.ConnectionStats()
+		}
 		// inventory_ready stays false and stage stays "foundation": sync/oversell are not
 		// implemented, and router_test.go asserts this exact shape. The new flags below
 		// report what is genuinely wired rather than claiming a milestone.
@@ -273,9 +279,12 @@ func NewWithConfig(h health.Handler, cfg RouterConfig, logger *slog.Logger, depe
 			// outbox_available means the transactional outbox is wired, NOT that anything was
 			// delivered. Delivery is sync_delivery_available, and it stays false while no
 			// adapter holds a credential for a real marketplace.
-			"outbox_available":      deps.Reservations != nil || deps.Orders != nil || deps.Adjust != nil || deps.Receiving != nil,
-			"sync_events_available": deps.Sync != nil,
-			"sync_stream_available": deps.SyncHub != nil,
+			"outbox_available":              deps.Reservations != nil || deps.Orders != nil || deps.Adjust != nil || deps.Receiving != nil,
+			"sync_events_available":         deps.Sync != nil,
+			"sync_stream_available":         deps.SyncHub != nil,
+			"sync_active_subscribers":       activeSubscribers,
+			"sync_stream_connections_total": streamConnections,
+			"sync_dropped_frames_total":     droppedFrames,
 			// sync_delivery_available means a channel was actually told, by an adapter that
 			// can reach it. It stays false because no adapter here holds a real marketplace
 			// credential. Wiring the stream (sync_stream_available) is NOT delivery, and

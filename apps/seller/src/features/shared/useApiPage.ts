@@ -31,6 +31,15 @@ export interface ApiPage<T> {
   fixtureError: unknown;
   source: DataSource;
   refresh: () => void;
+  /**
+   * Re-reads page one without clearing the rows already on screen.
+   *
+   * Realtime notifications and degraded-mode polling call this instead of `refresh`: a
+   * background re-read must not blank the page, flash a spinner, or swap live rows for the
+   * fixture because one request failed. A revalidation only replaces the rows when the API
+   * actually answers.
+   */
+  revalidate: () => void;
   loadMore: () => void;
 }
 
@@ -93,18 +102,30 @@ export function useApiPage<TApi, TFixture = TApi>(
   // value that changes on every page.
   const cursorRef = useRef<string | null>(null);
   const inFlight = useRef<AbortController | null>(null);
+  // `source` is read through a ref because adding it to the fetch effect's dependencies would
+  // refetch every time the source label changed. Only a silent revalidation needs it, and it
+  // must only preserve rows that are actually live API rows.
+  const sourceRef = useRef(source);
+  sourceRef.current = source;
+  const rowsRef = useRef(rows);
+  rowsRef.current = rows;
+  const silentRefresh = useRef(false);
 
   useEffect(() => {
     const controller = new AbortController();
     inFlight.current?.abort();
     inFlight.current = controller;
-    setLoading(true);
-    setError(null);
-    setFixtureError(null);
-    setRows(null);
-    setCursor(null);
-    if (options.pendingUntilResolved || fallbackOnError === false) setSource('pending');
-    cursorRef.current = null;
+    const keepRows = silentRefresh.current && sourceRef.current === 'api' && rowsRef.current !== null;
+    silentRefresh.current = false;
+    if (!keepRows) {
+      setLoading(true);
+      setError(null);
+      setFixtureError(null);
+      setRows(null);
+      setCursor(null);
+      if (options.pendingUntilResolved || fallbackOnError === false) setSource('pending');
+      cursorRef.current = null;
+    }
 
     // An explicit demo mode is an instruction, not a preference. `?demo=error` exists to show
     // the failure state on a machine whose API is perfectly healthy — if the real request ran
@@ -145,8 +166,16 @@ export function useApiPage<TApi, TFixture = TApi>(
       setCursor(result.nextCursor);
       setRows(result.items);
       setSource('api');
+      setError(null);
+      setFixtureError(null);
     }).catch((reason: unknown) => {
       if (controller.signal.aborted) return;
+      // A failed background re-read is not evidence that the rows on screen are wrong. They
+      // stay; the realtime status and the next successful poll report the recovery.
+      if (keepRows) {
+        setError(reason);
+        return;
+      }
       // null, not the previous rows: this is what makes the fixture visible below.
       setRows(null);
       setError(reason);
@@ -182,7 +211,15 @@ export function useApiPage<TApi, TFixture = TApi>(
   // leaves a request running and calling setState on a gone component.
   useEffect(() => () => { inFlight.current?.abort(); }, []);
 
-  const refresh = useCallback(() => setAttempt((value) => value + 1), []);
+  const refresh = useCallback(() => {
+    silentRefresh.current = false;
+    setAttempt((value) => value + 1);
+  }, []);
+
+  const revalidate = useCallback(() => {
+    silentRefresh.current = true;
+    setAttempt((value) => value + 1);
+  }, []);
 
   const loadMore = useCallback(() => {
     const next = cursorRef.current;
@@ -227,6 +264,7 @@ export function useApiPage<TApi, TFixture = TApi>(
     // The badge and the numbers can never disagree, because both read this one field.
     source,
     refresh,
+    revalidate,
     loadMore,
   };
 }

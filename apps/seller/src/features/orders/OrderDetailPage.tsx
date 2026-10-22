@@ -4,6 +4,7 @@ import { EmptyState, ErrorState, LoadingState } from '../../components/common/Sc
 import { Button } from '../../components/ui/Button';
 import { getOrder as getOrderFromApi, type Order as ApiOrder } from '../../api/orders';
 import { getOrder, type DemoMode } from '../../mocks/mock-api';
+import { useRealtimeRefresh } from '../realtime/RealtimeProvider';
 import { useApiPage } from '../shared/useApiPage';
 import { OrderDetailPanel } from './components/OrderDetailPanel';
 import { OrderApiDetailPanel } from './components/OrderApiDetailPanel';
@@ -23,6 +24,11 @@ export function OrderDetailPage({ id, mode }: { id: string; mode: DemoMode }) {
     (currentMode) => loadFixture(id, currentMode).then((order) => (order ? [order] : [])),
     mode,
   );
+
+  useRealtimeRefresh(['orders'], page.revalidate, {
+    match: (change) => !change.orderId || change.orderId === id,
+    pollWhileDegradedMs: 15_000,
+  });
 
   const isApi = page.source === 'api';
   const row = isApi ? (page.rows[0] as ReturnType<typeof toOrderApiRow> | undefined) : undefined;

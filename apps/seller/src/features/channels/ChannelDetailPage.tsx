@@ -5,6 +5,7 @@ import { Button } from '../../components/ui/Button';
 import { Card } from '../../components/ui/Card';
 import { getChannel as getChannelFromApi, listChannelMappings, type Channel, type ChannelMapping } from '../../api/channels';
 import { getChannel, type DemoMode } from '../../mocks/mock-api';
+import { useRealtimeRefresh } from '../realtime/RealtimeProvider';
 import { ChannelApiHeader, ChannelApiMappingLedger } from './components/ChannelApiMappingLedger';
 import { ChannelDetailHeader } from './components/ChannelDetailHeader';
 import { ChannelEvidencePanel } from './components/ChannelEvidencePanel';
@@ -66,6 +67,10 @@ export function ChannelDetailPage({ id, mode }: { id: string; mode: DemoMode }) 
   }, [attempt, id, mode]);
 
   const [fixtureChannel, setFixtureChannel] = useState<SalesChannel | null>(null);
+
+  useRealtimeRefresh(['inventory'], () => {
+    if (channel) setAttempt((value) => value + 1);
+  });
 
   const refresh = () => { setChannel(null); setFixtureChannel(null); setMappings([]); setAttempt((value) => value + 1); };
 

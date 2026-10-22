@@ -1045,6 +1045,12 @@ export interface components {
             sync_events_available?: boolean;
             /** @description Whether a live server-sent event stream is attached. */
             sync_stream_available?: boolean;
+            /** @description Number of clients currently subscribed to live sync events. */
+            sync_active_subscribers?: number;
+            /** @description Total number of live sync stream connections accepted since process start. */
+            sync_stream_connections_total?: number;
+            /** @description Total number of live sync event frames dropped because a subscriber was too slow. */
+            sync_dropped_frames_total?: number;
             /** @description Whether a push adapter would deliver to a real selling channel. Stays false while no adapter holds a credential for a real marketplace: wiring the stream is not delivery, and the simulator below is not a marketplace. */
             sync_delivery_available?: boolean;
             /** @description Whether the simulated channel adapter is attached, so events are delivered into this deployment's own database rather than to any marketplace. Kept separate from sync_delivery_available so a simulation is never reported as an integration. */

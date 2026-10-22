@@ -1,5 +1,6 @@
 import { createApiClient } from './client';
 import { ApiRequestError, parseApiError } from '../core/api-error';
+import { realtimeManager } from '../features/realtime/manager';
 import { pageOf, type Page } from './list';
 
 export type SyncEvent = {
@@ -93,33 +94,19 @@ export async function getSyncMetrics(channelId: string | undefined, signal?: Abo
 }
 
 /**
- * Opens the dispatcher's SSE stream and calls `onEvent` whenever it publishes.
+ * Subscribes to the shared authenticated realtime stream.
  *
- * Returns a handle rather than an EventSource so the caller owns the lifetime: a stream left
- * open after the screen unmounts keeps a connection and a reconnect loop alive with nobody
- * reading them.
- *
- * A push only says "something was delivered". It never carries the updated row, because the
- * dispatcher writes the job state and the event state in its own transaction and a payload
- * assembled before that commit would be stale by the time it arrives. The caller re-reads.
+ * The stream itself belongs to `RealtimeManager`, not this call: one connection is shared by
+ * every screen, and closing the last subscription does not tear it down while another page is
+ * still listening. A push never carries a row to render — it says that committed data changed,
+ * and the caller re-reads through the same API it already trusts.
  */
 export function openSyncStream(onEvent: () => void): { close: () => void } {
-  if (typeof EventSource === 'undefined') return { close: () => undefined };
-  const source = new EventSource('/api/v1/sync/stream', { withCredentials: false });
-  const handle = (message: MessageEvent<string>) => {
-    if (!message.data) return;
-    try {
-      const payload = JSON.parse(message.data) as { type?: string };
-      if (payload.type === 'ping') return;
-      onEvent();
-    } catch {
-      // A frame this client cannot parse is not a reason to tear down the stream; the next
-      // one may be the one that matters, and a reconnect costs a full round trip.
-    }
-  };
-  source.addEventListener('event', handle as EventListener);
-  source.addEventListener('message', handle as EventListener);
-  return { close: () => source.close() };
+  const unsubscribe = realtimeManager.subscribeChange((signal) => {
+    if (signal.type === 'change' || signal.type === 'resync') onEvent();
+  });
+  realtimeManager.start();
+  return { close: unsubscribe };
 }
 
 /**

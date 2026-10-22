@@ -4,6 +4,7 @@ import { EmptyState, ErrorState, LoadingState } from '../../components/common/Sc
 import { Button } from '../../components/ui/Button';
 import { listInventory } from '../../api/inventory';
 import { getInventoryManagementRows, type DemoMode } from '../../mocks/mock-api';
+import { useRealtimeRefresh } from '../realtime/RealtimeProvider';
 import { useApiPage } from '../shared/useApiPage';
 import { useInventoryLookup } from './hooks/useInventoryLookup';
 import { InventoryAllocationBanner } from './components/InventoryAllocationBanner';
@@ -32,6 +33,8 @@ export function InventoryPage({ mode = 'default' }: { mode?: DemoMode }) {
     loadFixture,
     mode,
   );
+
+  useRealtimeRefresh(['inventory'], page.revalidate, { pollWhileDegradedMs: 15_000 });
 
   const [filters, setFilters] = useState<InventoryFilters>(initialInventoryFilters);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
