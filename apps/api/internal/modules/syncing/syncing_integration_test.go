@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/inventory"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/orders"
@@ -684,6 +685,41 @@ func TestASupersededPushEchoesTheHeldQuantityNotTheVersion(t *testing.T) {
 	}
 	if result.Reported != 3 {
 		t.Fatalf("superseded push reported %d, want the held quantity 3 — reporting the version 7 would make drift compare a version against a quantity", result.Reported)
+	}
+}
+
+func TestLateAcknowledgementCannotOverwriteNewerReportedQuantity(t *testing.T) {
+	h := newHarness(t)
+	var listingID string
+	if err := h.pool.QueryRow(context.Background(),
+		`SELECT id::text FROM channel_listings WHERE channel_id = $1::uuid AND variant_id = $2::uuid`,
+		channelA, v41).Scan(&listingID); err != nil {
+		t.Fatal(err)
+	}
+	queries := dbgen.New(h.pool)
+	if _, err := queries.RecordListingPush(context.Background(), dbgen.RecordListingPushParams{
+		ListingID: listingID, PushedVersion: 12, PushedQuantity: 8, PushedOnHand: 8,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := queries.RecordListingReport(context.Background(), dbgen.RecordListingReportParams{
+		ListingID: listingID, ReportedQuantity: 8, ReportVersion: 12,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := queries.RecordListingReport(context.Background(), dbgen.RecordListingReportParams{
+		ListingID: listingID, ReportedQuantity: 9, ReportVersion: 11,
+	}); !errors.Is(err, pgx.ErrNoRows) {
+		t.Fatalf("late version 11 acknowledgement error = %v, want stale no-op", err)
+	}
+	var version, reported int64
+	if err := h.pool.QueryRow(context.Background(),
+		`SELECT pushed_version, reported_quantity FROM channel_listings WHERE id = $1::uuid`, listingID).
+		Scan(&version, &reported); err != nil {
+		t.Fatal(err)
+	}
+	if version != 12 || reported != 8 {
+		t.Fatalf("listing version/report = %d/%d, want 12/8 after late ack", version, reported)
 	}
 }
 

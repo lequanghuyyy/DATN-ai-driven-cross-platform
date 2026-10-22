@@ -262,50 +262,75 @@ func (d *Dispatcher) deliver(ctx context.Context, event dbgen.ClaimSyncEventsRow
 		return d.dead(ctx, event, "", err.Error())
 	}
 	for _, listing := range listings {
-		job, err := d.startJob(ctx, listing.ChannelID, eventID)
-		if err != nil {
-			return err
-		}
-		code, err := d.deliverer.Channel(ctx, listing.ChannelID)
-		if err != nil {
-			var refused *RefusedError
-			if errors.As(err, &refused) {
-				return d.dead(ctx, event, job.ID, err.Error())
-			}
-			return d.retry(ctx, event, job.ID, fmt.Errorf("cannot identify channel: %w", err))
-		}
-		target := targets[listing.ID]
-		_, err = d.queries.RecordListingTarget(ctx, dbgen.RecordListingTargetParams{
-			ListingID: listing.ID, TargetQuantity: target, TargetVersion: event.Version,
-		})
-		if errors.Is(err, pgx.ErrNoRows) {
-			if err := d.finishJob(ctx, job.ID, "succeeded", "already superseded", event); err != nil {
+		if err := withListingLease(ctx, d.pool, listing.ID, func() error {
+			job, err := d.startJob(ctx, listing.ChannelID, eventID)
+			if err != nil {
 				return err
 			}
-			continue
-		}
-		if err != nil {
-			return err
-		}
-		req := PushRequest{
-			ChannelID: listing.ChannelID, ListingID: listing.ID, VariantID: event.VariantID,
-			SKU: event.SKU, ExternalSKU: listing.ExternalSKU,
-			Quantity: target, OnHand: after.OnHand,
-			Version: event.Version, EventID: eventID,
-		}
-		result, err := d.deliverer.Push(ctx, req)
-		if err != nil {
-			// The channel code is prefixed so the operator reading a Sync Center row knows
-			// WHICH channel refused without cross-referencing the event.
-			return d.retry(ctx, event, job.ID, &RefusedError{Channel: code, Reason: err.Error()})
-		}
-		if !result.Accepted {
-			return d.dead(ctx, event, job.ID, result.Message)
-		}
-		if err := d.recordPush(ctx, listing.ID, event, req, result); err != nil {
-			return err
-		}
-		if err := d.finishJob(ctx, job.ID, "succeeded", result.Message, event); err != nil {
+			code, err := d.deliverer.Channel(ctx, listing.ChannelID)
+			if err != nil {
+				var refused *RefusedError
+				if errors.As(err, &refused) {
+					return d.dead(ctx, event, job.ID, err.Error())
+				}
+				return d.retry(ctx, event, job.ID, fmt.Errorf("cannot identify channel: %w", err))
+			}
+			target := targets[listing.ID]
+			_, err = d.queries.RecordListingTarget(ctx, dbgen.RecordListingTargetParams{
+				ListingID: listing.ID, TargetQuantity: target, TargetVersion: event.Version,
+			})
+			if errors.Is(err, pgx.ErrNoRows) {
+				d.logger.Info("inventory publication superseded before delivery",
+					"event_id", eventID,
+					"listing_id", listing.ID,
+					"variant_id", event.VariantID,
+					"sku", event.SKU,
+					"channel", code,
+					"incoming_version", event.Version,
+					"result", "superseded",
+					"skip_reason", "listing already has a newer target or push")
+				if err := d.finishJob(ctx, job.ID, "succeeded", "already superseded", event); err != nil {
+					return err
+				}
+				return nil
+			}
+			if err != nil {
+				return err
+			}
+			req := PushRequest{
+				ChannelID: listing.ChannelID, ListingID: listing.ID, VariantID: event.VariantID,
+				SKU: event.SKU, ExternalSKU: listing.ExternalSKU,
+				Quantity: target, OnHand: after.OnHand,
+				Version: event.Version, EventID: eventID,
+			}
+			result, err := d.deliverer.Push(ctx, req)
+			if err != nil {
+				// The channel code is prefixed so the operator reading a Sync Center row knows
+				// WHICH channel refused without cross-referencing the event.
+				return d.retry(ctx, event, job.ID, &RefusedError{Channel: code, Reason: err.Error()})
+			}
+			if !result.Accepted {
+				return d.dead(ctx, event, job.ID, result.Message)
+			}
+			if err := d.recordPush(ctx, listing.ID, event, req, result); err != nil {
+				return err
+			}
+			if err := d.finishJob(ctx, job.ID, "succeeded", result.Message, event); err != nil {
+				return err
+			}
+			d.logger.Info("inventory publication applied",
+				"event_id", eventID,
+				"listing_id", listing.ID,
+				"variant_id", event.VariantID,
+				"sku", event.SKU,
+				"channel", code,
+				"incoming_version", event.Version,
+				"pushed_version", event.Version,
+				"result", "applied",
+				"attempt", job.Attempts,
+				"latency_ms", sinceMS(event.OccurredAt))
+			return nil
+		}); err != nil {
 			return err
 		}
 	}
@@ -467,6 +492,7 @@ func recordListingPush(ctx context.Context, queries *dbgen.Queries, listingID st
 	_, err = queries.RecordListingReport(ctx, dbgen.RecordListingReportParams{
 		ListingID:        listingID,
 		ReportedQuantity: result.Reported,
+		ReportVersion:    version,
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil

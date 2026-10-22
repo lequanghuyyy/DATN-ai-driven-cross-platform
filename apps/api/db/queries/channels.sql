@@ -105,6 +105,7 @@ SET reported_quantity = sqlc.arg(reported_quantity)::bigint,
     updated_at = clock_timestamp()
 WHERE id = sqlc.arg(listing_id)::text::uuid
   AND quantity_basis = 'ats'
+  AND pushed_version = sqlc.arg(report_version)::bigint
 RETURNING id::text AS id, channel_id::text AS channel_id, variant_id::text AS variant_id,
     reported_quantity, reported_at;
 

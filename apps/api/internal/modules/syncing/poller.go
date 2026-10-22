@@ -122,6 +122,16 @@ func snapshotATS(row dbgen.ListPollingCandidatesRow) (int64, error) {
 }
 
 func (p *Poller) pushCandidate(ctx context.Context, row dbgen.ListPollingCandidatesRow, target int64) (bool, error) {
+	processed := false
+	err := withListingLease(ctx, p.pool, row.ListingID, func() error {
+		var err error
+		processed, err = p.pushCandidateUnderLease(ctx, row, target)
+		return err
+	})
+	return processed, err
+}
+
+func (p *Poller) pushCandidateUnderLease(ctx context.Context, row dbgen.ListPollingCandidatesRow, target int64) (bool, error) {
 	attempt, err := p.queries.StartPollAttempt(ctx, dbgen.StartPollAttemptParams{
 		ListingID: row.ListingID, ChannelID: row.ChannelID, VariantID: row.VariantID,
 		SnapshotVersion: row.Version, TargetQuantity: target,
