@@ -165,6 +165,17 @@ func (h Handler) Stream(w http.ResponseWriter, r *http.Request) {
 	sub := h.Hub.Subscribe()
 	defer h.Hub.Unsubscribe(sub)
 
+	// Clearing the connection-wide deadline is necessary but not sufficient: one stalled
+	// client must not pin this goroutine forever on a single Write. Every frame gets its own
+	// bounded deadline, and the next frame extends it again.
+	const writeTimeout = 10 * time.Second
+	beginWrite := func() bool {
+		return controller.SetWriteDeadline(time.Now().Add(writeTimeout)) == nil
+	}
+
+	if !beginWrite() {
+		return
+	}
 	fmtFrame(w, "ready", map[string]any{"at": time.Now().UTC().Format(time.RFC3339Nano)})
 	flusher.Flush()
 
@@ -177,17 +188,23 @@ func (h Handler) Stream(w http.ResponseWriter, r *http.Request) {
 		case <-ticker.C:
 			// A comment frame is the keep-alive. Without it an idle stream is indistinguishable
 			// from a dead one to every proxy and load balancer in between.
+			if !beginWrite() {
+				return
+			}
 			if _, err := w.Write([]byte(": keep-alive\n\n")); err != nil {
 				return
 			}
 			flusher.Flush()
 		case frame, open := <-sub:
-			if !open {
+			if !open || !beginWrite() {
 				return
 			}
-			if frame.Kind == FrameDropped {
+			switch frame.Kind {
+			case FrameDropped:
 				fmtFrame(w, "dropped", map[string]any{"count": frame.Count})
-			} else {
+			case FrameChange:
+				fmtFrame(w, "change", frame.Change)
+			default:
 				fmtFrame(w, "event", frame.Event)
 			}
 			flusher.Flush()
@@ -228,18 +245,39 @@ func listParams(r *http.Request) (ListParams, error) {
 	return page, nil
 }
 
-// FrameKind distinguishes a delivered event from a notification that frames were lost.
+// FrameKind distinguishes a delivered event from a committed change and from a notification
+// that frames were lost.
 type FrameKind int
 
 const (
 	FrameEvent FrameKind = iota
 	FrameDropped
+	// FrameChange announces a change that is already committed but has not necessarily been
+	// delivered to a channel. Reading pages use it to re-read their snapshot; the Sync Center
+	// still waits for FrameEvent before claiming a delivery happened.
+	FrameChange
 )
 
 type Frame struct {
-	Kind  FrameKind
-	Event Event
-	Count int
+	Kind   FrameKind
+	Event  Event
+	Change Change
+	Count  int
+}
+
+// Change is the deliberately small payload behind a "re-read this" notification. It is not a
+// substitute for the API row: it names the domains and, when known, the entity so a page can
+// ignore a change to a different SKU or order instead of refetching everything.
+type Change struct {
+	Entity    string   `json:"entity"`
+	Domains   []string `json:"domains"`
+	SKU       string   `json:"sku,omitempty"`
+	VariantID string   `json:"variant_id,omitempty"`
+	OrderID   string   `json:"order_id,omitempty"`
+	EventID   string   `json:"event_id,omitempty"`
+	Operation string   `json:"operation,omitempty"`
+	Version   int64    `json:"version,omitempty"`
+	At        string   `json:"at"`
 }
 
 // Hub fans committed events out to connected Sync Centers.
@@ -293,20 +331,41 @@ func (h *Hub) Unsubscribe(ch <-chan Frame) {
 // FrameDropped marker queued the moment there is room, so its next read is a full re-read
 // rather than a plausible-looking gap.
 func (h *Hub) Publish(event Event) {
+	h.publishFrame(Frame{Kind: FrameEvent, Event: event})
+}
+
+// PublishChange tells connected readers that committed data changed. It is separate from
+// Publish because a change is not a delivery: the same Sync Center must still show the event as
+// pending until the dispatcher says a channel acknowledged it.
+func (h *Hub) PublishChange(change Change) {
+	h.publishFrame(Frame{Kind: FrameChange, Change: change})
+}
+
+func (h *Hub) publishFrame(frame Frame) {
 	if h == nil {
 		return
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	for id, ch := range h.subs {
-		select {
-		case ch <- Frame{Kind: FrameEvent, Event: event}:
-			delete(h.dropped, id)
-		default:
-			h.dropped[id]++
-			missed := h.dropped[id]
+		// A pending drop is more important than the newest frame: the marker tells the reader
+		// to re-read everything it missed. Sending the new frame first and clearing the count
+		// would make the gap look complete.
+		if missed := h.dropped[id]; missed > 0 {
 			select {
 			case ch <- Frame{Kind: FrameDropped, Count: missed}:
+				delete(h.dropped, id)
+			default:
+				h.dropped[id] = missed + 1
+			}
+			continue
+		}
+		select {
+		case ch <- frame:
+		default:
+			h.dropped[id] = 1
+			select {
+			case ch <- Frame{Kind: FrameDropped, Count: 1}:
 				delete(h.dropped, id)
 			default:
 			}

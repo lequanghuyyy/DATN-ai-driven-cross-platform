@@ -4,6 +4,7 @@ import { EmptyState, ErrorState, LoadingState } from '../../components/common/Sc
 import { Button } from '../../components/ui/Button';
 import { listOrders } from '../../api/orders';
 import { getOrders, type DemoMode } from '../../mocks/mock-api';
+import { useRealtimeRefresh } from '../realtime/RealtimeProvider';
 import { useApiPage } from '../shared/useApiPage';
 import { OrderDetailPanel } from './components/OrderDetailPanel';
 import { OrderApiDetailPanel } from './components/OrderApiDetailPanel';
@@ -31,6 +32,8 @@ export function OrdersPage({ mode }: { mode: DemoMode }) {
     loadFixture,
     mode,
   );
+
+  useRealtimeRefresh(['orders'], page.revalidate, { pollWhileDegradedMs: 15_000 });
 
   const [filters, setFilters] = useState<OrderFilters>(initialOrderFilters);
   const [status, setStatus] = useState<OrderStatusTab>('all');

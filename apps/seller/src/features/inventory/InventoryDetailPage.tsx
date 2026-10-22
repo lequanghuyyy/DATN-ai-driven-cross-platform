@@ -6,6 +6,7 @@ import { PageHeader } from '../../components/common/PageHeader';
 import { Button } from '../../components/ui/Button';
 import { Card } from '../../components/ui/Card';
 import { getInventoryDetailFixture, type DemoMode } from '../../mocks/mock-api';
+import { useRealtimeRefresh } from '../realtime/RealtimeProvider';
 import { useMockData } from '../shared/useMockData';
 import { InventoryAnchorMetrics } from './components/detail/InventoryAnchorMetrics';
 import { InventoryDetailHeader } from './components/detail/InventoryDetailHeader';
@@ -21,6 +22,13 @@ export function InventoryDetailPage({ mode, sku, canAdjust = true }: { mode: Dem
   const { value: detail, error, loading, refresh } = useMockData(loadDetail, mode);
   const live = useInventoryDetailSnapshot(sku);
   const ledger = useInventoryAdjustmentLedger(sku);
+  useRealtimeRefresh(['inventory'], () => {
+    live.revalidate();
+    ledger.revalidate();
+  }, {
+    match: (change) => !change.sku || change.sku === sku,
+    pollWhileDegradedMs: 15_000,
+  });
   const [adjustmentOpen, setAdjustmentOpen] = useState(false);
   const [adjustmentSubmitting, setAdjustmentSubmitting] = useState(false);
   const [adjustmentError, setAdjustmentError] = useState<unknown>(null);

@@ -97,6 +97,23 @@ func run(logger *slog.Logger) error {
 	deps.AI = aimod.NewService(pool, aimod.NewHTTPProviderFromEnv(""), 30*time.Second)
 	syncHub := syncing.NewHub()
 	deps.SyncHub = syncHub
+	// The change feed is independent of delivery mode. It announces rows that have already
+	// committed, so a stock adjustment or order transition still refreshes open screens while
+	// the dispatcher is disabled, retrying, or waiting on a channel. It is read-only and never
+	// marks an event delivered; the Sync Center still learns that from FrameEvent.
+	feedDone := make(chan struct{})
+	feedCtx, cancelFeed := context.WithCancel(context.Background())
+	changeFeed := syncing.NewChangeFeed(pool, syncHub, logger)
+	go func() {
+		defer close(feedDone)
+		if err := changeFeed.Run(feedCtx); err != nil && !errors.Is(err, context.Canceled) {
+			logger.Error("realtime change feed stopped", "error", err.Error())
+		}
+	}()
+	defer func() {
+		cancelFeed()
+		<-feedDone
+	}()
 	// Write routes remain development/test-only until authentication is implemented.
 	// Order creation and stock adjustments are wider than a single hold — they move
 	// on_hand with no reservation to trace back to — so they share the same gate.

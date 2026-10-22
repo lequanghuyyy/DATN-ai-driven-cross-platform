@@ -219,6 +219,46 @@ describe('useApiPage', () => {
 
 // A 4xx is an answer, not an outage.
 //
+describe('useApiPage revalidation', () => {
+  it('keeps live rows on screen while a background re-read is pending', async () => {
+    let resolveRefresh!: (value: Page<string>) => void;
+    const loader = vi.fn()
+      .mockResolvedValueOnce(page(['old']))
+      .mockImplementationOnce(() => new Promise<Page<string>>((resolve) => { resolveRefresh = resolve; }));
+    const { result } = renderHook(() => useApiPage(loader, async () => [], 'default'));
+
+    await waitFor(() => expect(result.current.rows).toEqual(['old']));
+    act(() => result.current.revalidate());
+    await waitFor(() => expect(loader).toHaveBeenCalledTimes(2));
+
+    expect(result.current.loading).toBe(false);
+    expect(result.current.rows).toEqual(['old']);
+    expect(result.current.source).toBe('api');
+
+    await act(async () => {
+      resolveRefresh(page(['new']));
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(result.current.rows).toEqual(['new']));
+  });
+
+  it('does not replace live rows with the fixture when a revalidation fails', async () => {
+    const loadFixture = vi.fn<FixtureLoader<string>>(async () => ['fixture']);
+    const loader = vi.fn()
+      .mockResolvedValueOnce(page(['live']))
+      .mockRejectedValueOnce(new Error('network down'));
+    const { result } = renderHook(() => useApiPage(loader, loadFixture, 'default'));
+
+    await waitFor(() => expect(result.current.rows).toEqual(['live']));
+    await act(async () => { result.current.revalidate(); });
+    await waitFor(() => expect(loader).toHaveBeenCalledTimes(2));
+
+    expect(result.current.rows).toEqual(['live']);
+    expect(result.current.source).toBe('api');
+    expect(loadFixture).not.toHaveBeenCalled();
+  });
+});
+
 // These two cases are the reason the hook carries the HTTP status at all. Before it did, a
 // 404 and a dropped connection were the same event to this code, so a detail page answered
 // "this order does not exist" by showing the prototype's row for a DIFFERENT id under the

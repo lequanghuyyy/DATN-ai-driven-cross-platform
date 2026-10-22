@@ -4,6 +4,7 @@ import { Button } from '../../components/ui/Button';
 import { Tabs, type TabItem } from '../../components/ui/Tabs';
 import { getSyncEvent, getSyncMetrics, listSyncEvents, listSyncJobs, openSyncStream, type SyncEvent, type SyncJob, type SyncMetrics } from '../../api/sync';
 import { getSyncFixture, type DemoMode } from '../../mocks/mock-api';
+import { useRealtime } from '../realtime/RealtimeProvider';
 import type { SyncFixture } from './sync.types';
 import { useApiPage } from '../shared/useApiPage';
 import { SyncApiEventLedger, SyncApiJobLedger, SyncApiMetrics } from './components/SyncApiLedger';
@@ -31,6 +32,7 @@ export function SyncPage({ mode }: { mode: DemoMode }) {
   const [metricsError, setMetricsError] = useState<unknown>(null);
   const [jobs, setJobs] = useState<SyncJob[]>([]);
 
+  const realtime = useRealtime();
   const loadFixture = useMemo(() => getSyncFixture, []);
   // The fixture loader answers with one SyncFixture object; `useApiPage` is generic over the
   // RENDERED rows, so it is wrapped in a one-element array. The two sources therefore never
@@ -76,11 +78,23 @@ export function SyncPage({ mode }: { mode: DemoMode }) {
     if (!isApi) return;
     const stream = openSyncStream(() => {
       setLiveAt(new Date().toISOString());
-      page.refresh();
+      page.revalidate();
       refreshSidecars();
     });
     return () => stream.close();
-  }, [isApi, page.refresh, refreshSidecars]);
+  }, [isApi, page.revalidate, refreshSidecars]);
+
+  // While the stream is degraded, keep the same read-only snapshot contract on a slow timer.
+  // It never writes anything and it stops the moment the live stream recovers, so a reconnect
+  // does not leave two refresh loops running.
+  useEffect(() => {
+    if (!isApi || !realtime.available || realtime.status === 'live' || realtime.status === 'disabled') return;
+    const timer = setInterval(() => {
+      page.revalidate();
+      refreshSidecars();
+    }, 15_000);
+    return () => clearInterval(timer);
+  }, [isApi, page.revalidate, realtime.available, realtime.status, refreshSidecars]);
 
   // One event, read by id. A 404 is reported as itself rather than swapped for a row from the
   // list: putting a DIFFERENT event on screen under the id the reader clicked is the failure

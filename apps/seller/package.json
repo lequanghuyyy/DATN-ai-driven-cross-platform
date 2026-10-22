@@ -29,15 +29,16 @@
     "ios:open": "cap open ios"
   },
   "dependencies": {
+    "@aparajita/capacitor-secure-storage": "8.0.1",
     "@capacitor/android": "^8.0.0",
+    "@capacitor/app": "^8.1.2",
     "@capacitor/core": "^8.0.0",
     "@capacitor/ios": "^8.0.0",
     "clsx": "^2.1.1",
     "openapi-fetch": "^0.17.0",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
-    "tailwind-merge": "^3.7.0",
-    "@aparajita/capacitor-secure-storage": "8.0.1"
+    "tailwind-merge": "^3.7.0"
   },
   "devDependencies": {
     "@apidevtools/swagger-parser": "^10.1.1",

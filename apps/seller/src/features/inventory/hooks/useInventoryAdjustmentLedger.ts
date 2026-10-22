@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { getInventoryAdjustmentLedger, type InventoryAdjustmentLedgerEntry } from '../../../api/inventory';
 
 type LedgerState = 'loading' | 'success' | 'error';
@@ -8,23 +8,40 @@ export function useInventoryAdjustmentLedger(sku: string) {
   const [state, setState] = useState<LedgerState>('loading');
   const [entries, setEntries] = useState<InventoryAdjustmentLedgerEntry[]>([]);
   const [error, setError] = useState<unknown>(null);
+  const silentRefresh = useRef(false);
 
   useEffect(() => {
     const controller = new AbortController();
-    setState('loading');
-    setEntries([]);
-    setError(null);
+    const keepEntries = silentRefresh.current && state === 'success';
+    silentRefresh.current = false;
+    if (!keepEntries) {
+      setState('loading');
+      setEntries([]);
+      setError(null);
+    }
     void getInventoryAdjustmentLedger(sku, controller.signal).then((result) => {
       if (controller.signal.aborted) return;
       setEntries(result);
       setState('success');
+      setError(null);
     }).catch((nextError: unknown) => {
       if (controller.signal.aborted) return;
+      // Keep the last committed ledger visible; a failed refresh is not an empty ledger.
+      if (keepEntries) return;
       setError(nextError);
       setState('error');
     });
     return () => controller.abort();
   }, [requestVersion, sku]);
 
-  return { entries, error, refresh: () => setRequestVersion((value) => value + 1), state };
+  const refresh = () => {
+    silentRefresh.current = false;
+    setRequestVersion((value) => value + 1);
+  };
+  const revalidate = () => {
+    silentRefresh.current = true;
+    setRequestVersion((value) => value + 1);
+  };
+
+  return { entries, error, refresh, revalidate, state };
 }
