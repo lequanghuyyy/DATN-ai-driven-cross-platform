@@ -35,6 +35,9 @@ export interface SystemInfo {
   outbox_available?: boolean;
   sync_events_available?: boolean;
   sync_stream_available?: boolean;
+  sync_active_subscribers?: number;
+  sync_stream_connections_total?: number;
+  sync_dropped_frames_total?: number;
   /**
    * A REAL selling channel was told, by an adapter that can reach it. Stays false while no
    * marketplace credential exists — a wired stream is not delivery.

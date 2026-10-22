@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiRequestError } from '../../core/api-error';
 import { SyncPage } from './SyncPage';
@@ -322,6 +322,25 @@ describe('SyncPage · live stream', () => {
     }, { timeout: 20000 });
   });
 
+  it('does not let an older sidecar response replace the latest metrics', async () => {
+    let resolveOld!: (value: { sync_latency_p50_ms: number; sync_latency_p95_ms: number; sync_latency_max_ms: number; events_by_state: Record<string, number>; delivered: number }) => void;
+    liveResolves([liveEvent()]);
+    getSyncMetrics.mockImplementationOnce(() => new Promise((resolve) => { resolveOld = resolve; }));
+    await renderLive();
+    await waitFor(() => expect(getSyncMetrics).toHaveBeenCalledTimes(1));
+
+    fireStreamEvent();
+    await waitFor(() => expect(getSyncMetrics).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.getByRole('region', { name: 'Số liệu đồng bộ' })).toHaveTextContent('128 ms'));
+
+    await act(async () => resolveOld({
+      events_by_state: { delivered: 1 }, delivered: 1,
+      sync_latency_p50_ms: 999, sync_latency_p95_ms: 999, sync_latency_max_ms: 999,
+    }));
+    expect(screen.getByRole('region', { name: 'Số liệu đồng bộ' })).toHaveTextContent('128 ms');
+    expect(screen.getByRole('region', { name: 'Số liệu đồng bộ' })).not.toHaveTextContent('999 ms');
+  });
+
   it('unsubscribes the page callback when the screen goes away', async () => {
     liveResolves([liveEvent()]);
     const { unmount } = render(<SyncPage mode="default" />);
@@ -341,7 +360,7 @@ describe('SyncPage · one event, read by id', () => {
     await renderLive();
 
     fireEvent.click(screen.getByRole('button', { name: /^Tra sự kiện/ }));
-    await waitFor(() => expect(getSyncEvent).toHaveBeenCalledWith('0e68457d-8a0b-4f91-8edb-71d705eea69f'));
+    await waitFor(() => expect(getSyncEvent).toHaveBeenCalledWith('0e68457d-8a0b-4f91-8edb-71d705eea69f', expect.any(AbortSignal)));
     const detail = await screen.findByRole('status');
     expect(detail).toHaveTextContent('0e68457d-8a0b-4f91-8edb-71d705eea69f');
     expect(detail).toHaveTextContent('Có thể bán 10 → 8');

@@ -7,6 +7,7 @@ export function useInventoryDetailSnapshot(sku: string) {
   const [requestVersion, setRequestVersion] = useState(0);
   const [state, setState] = useState<SnapshotState>('loading');
   const [snapshot, setSnapshot] = useState<InventorySnapshot | null>(null);
+  const [snapshotSku, setSnapshotSku] = useState<string | null>(null);
   const [error, setError] = useState<unknown>(null);
   const silentRefresh = useRef(false);
   const committedVersion = useRef({ sku, version: -1 });
@@ -14,11 +15,12 @@ export function useInventoryDetailSnapshot(sku: string) {
 
   useEffect(() => {
     const controller = new AbortController();
-    const keepSnapshot = silentRefresh.current && snapshot !== null;
+    const keepSnapshot = silentRefresh.current && snapshot !== null && snapshotSku === sku;
     silentRefresh.current = false;
     if (!keepSnapshot) {
       setState('loading');
       setSnapshot(null);
+      setSnapshotSku(null);
       setError(null);
     }
     void getInventoryBySku(sku, controller.signal).then((result) => {
@@ -30,6 +32,7 @@ export function useInventoryDetailSnapshot(sku: string) {
       }
       committedVersion.current.version = result.version;
       setSnapshot(result);
+      setSnapshotSku(sku);
       setState('success');
       setError(null);
     }).catch((nextError: unknown) => {

@@ -7,21 +7,24 @@ export function useInventoryAdjustmentLedger(sku: string) {
   const [requestVersion, setRequestVersion] = useState(0);
   const [state, setState] = useState<LedgerState>('loading');
   const [entries, setEntries] = useState<InventoryAdjustmentLedgerEntry[]>([]);
+  const [entriesSku, setEntriesSku] = useState<string | null>(null);
   const [error, setError] = useState<unknown>(null);
   const silentRefresh = useRef(false);
 
   useEffect(() => {
     const controller = new AbortController();
-    const keepEntries = silentRefresh.current && state === 'success';
+    const keepEntries = silentRefresh.current && state === 'success' && entriesSku === sku;
     silentRefresh.current = false;
     if (!keepEntries) {
       setState('loading');
       setEntries([]);
+      setEntriesSku(null);
       setError(null);
     }
     void getInventoryAdjustmentLedger(sku, controller.signal).then((result) => {
       if (controller.signal.aborted) return;
       setEntries(result);
+      setEntriesSku(sku);
       setState('success');
       setError(null);
     }).catch((nextError: unknown) => {

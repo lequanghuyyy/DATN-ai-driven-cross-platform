@@ -130,7 +130,33 @@ export function useRealtimeRefresh(
 
   useEffect(() => {
     if (!available || pollMs <= 0 || status === 'live' || status === 'disabled') return;
-    const timer = setInterval(() => refreshRef.current(), pollMs);
-    return () => clearInterval(timer);
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    let stopped = false;
+    const schedule = (delay = pollMs) => {
+      if (stopped || document.visibilityState === 'hidden') return;
+      timer = setTimeout(() => {
+        timer = null;
+        refreshRef.current();
+        schedule();
+      }, delay);
+    };
+    const onVisibility = () => {
+      if (document.visibilityState !== 'visible') {
+        if (timer) clearTimeout(timer);
+        timer = null;
+        return;
+      }
+      if (!timer) {
+        refreshRef.current();
+        schedule();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    schedule();
+    return () => {
+      stopped = true;
+      if (timer) clearTimeout(timer);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
   }, [available, pollMs, status]);
 }

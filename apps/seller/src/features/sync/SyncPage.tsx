@@ -114,15 +114,25 @@ export function SyncPage({ mode }: { mode: DemoMode }) {
   // damage.
   const [inspected, setInspected] = useState<SyncEvent | null>(null);
   const [inspectError, setInspectError] = useState<string | null>(null);
+  const inspectRequest = useRef<AbortController | null>(null);
+  const inspectGeneration = useRef(0);
   const inspect = useCallback(async (eventId: string) => {
+    inspectRequest.current?.abort();
+    const controller = new AbortController();
+    inspectRequest.current = controller;
+    const generation = ++inspectGeneration.current;
     setInspectError(null);
     try {
-      setInspected(await getSyncEvent(eventId));
+      const event = await getSyncEvent(eventId, controller.signal);
+      if (controller.signal.aborted || generation !== inspectGeneration.current) return;
+      setInspected(event);
     } catch (cause) {
+      if (controller.signal.aborted || generation !== inspectGeneration.current) return;
       setInspected(null);
       setInspectError(cause instanceof Error ? cause.message : 'Không đọc được sự kiện này.');
     }
   }, []);
+  useEffect(() => () => inspectRequest.current?.abort(), []);
 
   const fixture = fixtureState;
   const filteredFixture = fixture ? filterSyncEvents(fixture.events, filters, section) : [];

@@ -288,10 +288,12 @@ type Change struct {
 // source of truth about what a client has seen, which is exactly the kind of state this
 // project has been careful not to invent.
 type Hub struct {
-	mu      sync.Mutex
-	next    uint64
-	subs    map[uint64]chan Frame
-	dropped map[uint64]int
+	mu                 sync.Mutex
+	next               uint64
+	subs               map[uint64]chan Frame
+	dropped            map[uint64]int
+	connectionsTotal   uint64
+	droppedFramesTotal uint64
 	// Buffer is how many frames one slow client may fall behind before it is told to
 	// re-read. Deep enough for a burst of a day's events, shallow enough that the goroutine
 	// feeding it cannot grow without bound.
@@ -307,6 +309,7 @@ func (h *Hub) Subscribe() <-chan Frame {
 	defer h.mu.Unlock()
 	h.next++
 	id := h.next
+	h.connectionsTotal++
 	ch := make(chan Frame, h.Buffer)
 	h.subs[id] = ch
 	return ch
@@ -352,11 +355,13 @@ func (h *Hub) publishFrame(frame Frame) {
 		// to re-read everything it missed. Sending the new frame first and clearing the count
 		// would make the gap look complete.
 		if missed := h.dropped[id]; missed > 0 {
+			missed++ // the current frame is also replaced by this resync marker
+			h.droppedFramesTotal++
 			select {
 			case ch <- Frame{Kind: FrameDropped, Count: missed}:
 				delete(h.dropped, id)
 			default:
-				h.dropped[id] = missed + 1
+				h.dropped[id] = missed
 			}
 			continue
 		}
@@ -364,6 +369,7 @@ func (h *Hub) publishFrame(frame Frame) {
 		case ch <- frame:
 		default:
 			h.dropped[id] = 1
+			h.droppedFramesTotal++
 			select {
 			case ch <- Frame{Kind: FrameDropped, Count: 1}:
 				delete(h.dropped, id)
@@ -373,8 +379,7 @@ func (h *Hub) publishFrame(frame Frame) {
 	}
 }
 
-// Subscribers is the live connection count, which the system route reports so an operator can
-// tell "no Sync Center is listening" apart from "no events are happening".
+// Subscribers is the live connection count for operational health and lifecycle checks.
 func (h *Hub) Subscribers() int {
 	if h == nil {
 		return 0
@@ -382,4 +387,15 @@ func (h *Hub) Subscribers() int {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	return len(h.subs)
+}
+
+// ConnectionStats reports monotonic stream-open and dropped-frame totals without exposing
+// payloads or authentication details.
+func (h *Hub) ConnectionStats() (opened, dropped uint64) {
+	if h == nil {
+		return 0, 0
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.connectionsTotal, h.droppedFramesTotal
 }

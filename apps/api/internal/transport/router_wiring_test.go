@@ -77,6 +77,31 @@ func TestEveryWiredRouteIsActuallyReachable(t *testing.T) {
 	})
 }
 
+func TestSystemReportsSafeRealtimeConnectionCounters(t *testing.T) {
+	hub := syncing.NewHub()
+	hub.Buffer = 1
+	sub := hub.Subscribe()
+	defer hub.Unsubscribe(sub)
+	hub.PublishChange(syncing.Change{})
+	hub.PublishChange(syncing.Change{})
+
+	recorder := httptest.NewRecorder()
+	routerWith(&Dependencies{SyncHub: hub}).ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/api/v1/system", nil))
+	var system map[string]any
+	if err := json.Unmarshal(recorder.Body.Bytes(), &system); err != nil {
+		t.Fatal(err)
+	}
+	for key, want := range map[string]float64{
+		"sync_active_subscribers":       1,
+		"sync_stream_connections_total": 1,
+		"sync_dropped_frames_total":     1,
+	} {
+		if got, ok := system[key].(float64); !ok || got != want {
+			t.Errorf("%s=%v, want %v", key, system[key], want)
+		}
+	}
+}
+
 // TestTheSystemEndpointReportsWhatIsWired keeps /api/v1/system honest. It advertises a
 // module as available, and a caller deciding whether it can write at all reads it — so a
 // route that answers 503 while this claims availability is exactly the confusion above,

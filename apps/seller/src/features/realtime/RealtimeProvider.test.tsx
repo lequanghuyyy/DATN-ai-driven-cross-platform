@@ -42,7 +42,9 @@ describe('useRealtimeRefresh', () => {
     renderHook(() => useRealtimeRefresh(['inventory'], refresh), { wrapper: stream.wrapper });
 
     act(() => {
-      stream.emit({ type: 'change', domains: ['inventory'], sku: 'AO-01', at: '2026-10-22T00:00:00Z' });
+      for (let index = 0; index < 100; index += 1) {
+        stream.emit({ type: 'change', domains: ['inventory'], sku: `SKU-${index}`, at: '2026-10-22T00:00:00Z' });
+      }
       stream.emit({ type: 'change', domains: ['orders'], orderId: 'order-1', at: '2026-10-22T00:00:01Z' });
     });
     act(() => vi.advanceTimersByTime(150));
@@ -83,5 +85,27 @@ describe('useRealtimeRefresh', () => {
     expect(refresh).not.toHaveBeenCalled();
     act(() => vi.advanceTimersByTime(1));
     expect(refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it('pauses degraded polling in a hidden tab and refreshes once on resume', () => {
+    vi.useFakeTimers();
+    const original = Object.getOwnPropertyDescriptor(document, 'visibilityState');
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' });
+    const refresh = vi.fn();
+    const stream = harness('degraded');
+    const { unmount } = renderHook(() => useRealtimeRefresh(['inventory'], refresh, { pollWhileDegradedMs: 5_000 }), {
+      wrapper: stream.wrapper,
+    });
+
+    act(() => vi.advanceTimersByTime(20_000));
+    expect(refresh).not.toHaveBeenCalled();
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
+    act(() => document.dispatchEvent(new Event('visibilitychange')));
+    expect(refresh).toHaveBeenCalledTimes(1);
+    act(() => vi.advanceTimersByTime(5_000));
+    expect(refresh).toHaveBeenCalledTimes(2);
+
+    unmount();
+    if (original) Object.defineProperty(document, 'visibilityState', original);
   });
 });

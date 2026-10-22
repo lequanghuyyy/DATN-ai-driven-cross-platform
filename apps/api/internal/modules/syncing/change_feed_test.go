@@ -41,8 +41,27 @@ func TestADropMarkerIsNotLostBehindANewerFrame(t *testing.T) {
 	hub.PublishChange(Change{Entity: "inventory", Domains: []string{"inventory"}})
 
 	next := <-sub
-	if next.Kind != FrameDropped || next.Count != 2 {
-		t.Fatalf("next frame = %+v, want a dropped marker for two missed frames", next)
+	if next.Kind != FrameDropped || next.Count != 3 {
+		t.Fatalf("next frame = %+v, want a dropped marker for all three missed frames", next)
+	}
+}
+
+func TestHubTracksConnectionsAndDroppedFrames(t *testing.T) {
+	hub := NewHub()
+	hub.Buffer = 1
+	sub := hub.Subscribe()
+	if hub.Subscribers() != 1 {
+		t.Fatal("new stream was not counted")
+	}
+	hub.PublishChange(Change{})
+	hub.PublishChange(Change{})
+	opened, dropped := hub.ConnectionStats()
+	if opened != 1 || dropped != 1 {
+		t.Fatalf("connection stats=(%d,%d), want (1,1)", opened, dropped)
+	}
+	hub.Unsubscribe(sub)
+	if hub.Subscribers() != 0 {
+		t.Fatal("closed stream remained subscribed")
 	}
 }
 
