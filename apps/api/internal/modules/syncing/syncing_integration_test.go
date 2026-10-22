@@ -3,9 +3,12 @@
 package syncing
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log/slog"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -40,6 +43,25 @@ type harness struct {
 	dispatch  *Dispatcher
 	orders    *orders.Service
 	adjust    *inventory.AdjustService
+}
+
+type selectiveFailureDeliverer struct {
+	base       *Simulator
+	failID     string
+	fail       bool
+	pushCounts map[string]int
+}
+
+func (d *selectiveFailureDeliverer) Channel(ctx context.Context, id string) (string, error) {
+	return d.base.Channel(ctx, id)
+}
+
+func (d *selectiveFailureDeliverer) Push(ctx context.Context, req PushRequest) (PushResult, error) {
+	d.pushCounts[req.ChannelID]++
+	if d.fail && req.ChannelID == d.failID {
+		return PushResult{}, errors.New("selective transport failure")
+	}
+	return d.base.Push(ctx, req)
 }
 
 // recorder is the factory every stock writer is given in this package's fixtures. It writes
@@ -295,8 +317,43 @@ func TestATransportFailureIsRetriedAndThenDelivered(t *testing.T) {
 	}
 }
 
+func TestRetryDoesNotRepeatPreviouslyAcknowledgedChannel(t *testing.T) {
+	h := newHarness(t)
+	deliverer := &selectiveFailureDeliverer{
+		base: h.simulator, failID: channelB, fail: true,
+		pushCounts: make(map[string]int),
+	}
+	h.dispatch.deliverer = deliverer
+	if _, err := h.adjust.Adjust(context.Background(), "sync-partial-fanout",
+		inventory.AdjustRequest{SKU: sku41, Delta: 1, Reason: "partial fanout recovery"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.dispatch.Step(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if deliverer.pushCounts[channelA] != 1 || deliverer.pushCounts[channelB] != 1 {
+		t.Fatalf("first attempt push counts A/B = %d/%d, want 1/1", deliverer.pushCounts[channelA], deliverer.pushCounts[channelB])
+	}
+	deliverer.fail = false
+	mustExec(t, h.db, `UPDATE sync_events SET next_attempt_at = clock_timestamp() WHERE state = 'failed'`)
+	if _, err := h.dispatch.Step(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if deliverer.pushCounts[channelA] != 1 || deliverer.pushCounts[channelB] != 2 {
+		t.Fatalf("retry push counts A/B = %d/%d, want acknowledged A not repeated and B retried once", deliverer.pushCounts[channelA], deliverer.pushCounts[channelB])
+	}
+	event := h.latest(t, sku41)
+	if event.State != StateDelivered || len(event.DeliveredChannels) != 2 {
+		t.Fatalf("partial fanout recovery state/channels = %s/%v, want delivered to both", event.State, event.DeliveredChannels)
+	}
+}
+
 func TestARefusalIsNotRetried(t *testing.T) {
 	h := newHarness(t)
+	hub := NewHub()
+	frames := hub.Subscribe()
+	h.dispatch = h.dispatch.WithHub(hub)
+	defer hub.Unsubscribe(frames)
 	// Five refusals queued. If a refusal were retried, the event would consume all five and
 	// end 'failed' rather than 'dead'; the assertion below is on the dead-letter AND on the
 	// attempt count, because the count is what proves it was not retried.
@@ -315,6 +372,23 @@ func TestARefusalIsNotRetried(t *testing.T) {
 	}
 	if event.LastError == "" {
 		t.Fatal("the dead-letter carries no reason")
+	}
+	if len(event.DeliveredChannels) != 0 {
+		t.Fatalf("dead event claims successful channel delivery: %v", event.DeliveredChannels)
+	}
+	var deadJobs, succeededJobs int
+	if err := h.pool.QueryRow(context.Background(), `SELECT
+		count(*) FILTER (WHERE status = 'dead'), count(*) FILTER (WHERE status = 'succeeded')
+		FROM sync_jobs WHERE event_id = $1::uuid`, event.EventID).Scan(&deadJobs, &succeededJobs); err != nil {
+		t.Fatal(err)
+	}
+	if deadJobs != 1 || succeededJobs != 0 {
+		t.Fatalf("refusal jobs dead/succeeded = %d/%d, want 1/0", deadJobs, succeededJobs)
+	}
+	select {
+	case frame := <-frames:
+		t.Fatalf("permanently refused event emitted an SSE completion: %+v", frame)
+	default:
 	}
 }
 
@@ -723,6 +797,39 @@ func TestLateAcknowledgementCannotOverwriteNewerReportedQuantity(t *testing.T) {
 	}
 }
 
+func TestPushAndAcknowledgementPersistAtomically(t *testing.T) {
+	h := newHarness(t)
+	var listingID string
+	var before int64
+	if err := h.pool.QueryRow(context.Background(), `SELECT id::text, pushed_version
+		FROM channel_listings WHERE channel_id = $1::uuid AND variant_id = $2::uuid`, channelA, v41).
+		Scan(&listingID, &before); err != nil {
+		t.Fatal(err)
+	}
+	version := before + 5
+	req := PushRequest{Quantity: 7, OnHand: 7}
+	if err := recordListingPush(context.Background(), h.pool, listingID, version, req, PushResult{Reported: -1}); err == nil {
+		t.Fatal("invalid report unexpectedly committed")
+	}
+	var after int64
+	if err := h.pool.QueryRow(context.Background(), `SELECT pushed_version FROM channel_listings WHERE id = $1::uuid`, listingID).Scan(&after); err != nil {
+		t.Fatal(err)
+	}
+	if after != before {
+		t.Fatalf("pushed_version after failed report = %d, want transaction rollback to %d", after, before)
+	}
+	if err := recordListingPush(context.Background(), h.pool, listingID, version, req, PushResult{Reported: 7}); err != nil {
+		t.Fatalf("retry valid push/report for version %d: %v", version, err)
+	}
+	if err := h.pool.QueryRow(context.Background(), `SELECT pushed_version, reported_quantity FROM channel_listings WHERE id = $1::uuid`, listingID).
+		Scan(&after, &before); err != nil {
+		t.Fatal(err)
+	}
+	if after != version || before != 7 {
+		t.Fatalf("atomic listing push/report = %d/%d, want %d/7", after, before, version)
+	}
+}
+
 func TestSupersededSnapshotHasDistinctNonSuccessJobStatus(t *testing.T) {
 	h := newHarness(t)
 	if _, err := h.adjust.Adjust(context.Background(), "sync-superseded",
@@ -748,6 +855,90 @@ func TestSupersededSnapshotHasDistinctNonSuccessJobStatus(t *testing.T) {
 	event = h.latest(t, sku41)
 	if event.State != StateDelivered || len(event.DeliveredChannels) != 0 {
 		t.Fatalf("event state/channels = %s/%v, want processed event with no channel acknowledgement", event.State, event.DeliveredChannels)
+	}
+	metrics, err := h.repo.Metrics(context.Background(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if metrics.Delivered != 0 || metrics.P50MS != 0 || metrics.P95MS != 0 {
+		t.Fatalf("all-superseded event counted as channel acknowledgement: %+v", metrics)
+	}
+}
+
+func TestMixedSupersededAndAcknowledgedJobsCountOnlyAcknowledgement(t *testing.T) {
+	h := newHarness(t)
+	if _, err := h.adjust.Adjust(context.Background(), "sync-mixed-outcome",
+		inventory.AdjustRequest{SKU: sku41, Delta: 1, Reason: "mixed channel outcome"}); err != nil {
+		t.Fatal(err)
+	}
+	event := h.latest(t, sku41)
+	mustExec(t, h.db, `UPDATE channel_listings
+		SET target_quantity = 0, target_version = $2 + 1, target_at = clock_timestamp()
+		WHERE channel_id = $3::uuid AND variant_id = $1::uuid`, v41, event.Version, channelA)
+	h.drain(t, 10)
+
+	all, err := h.repo.Metrics(context.Background(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, err := h.repo.Metrics(context.Background(), channelA)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := h.repo.Metrics(context.Background(), channelB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if all.Delivered != 1 || a.Delivered != 0 || b.Delivered != 1 {
+		t.Fatalf("acknowledgement counts all/A/B = %d/%d/%d, want 1/0/1", all.Delivered, a.Delivered, b.Delivered)
+	}
+	if event := h.latest(t, sku41); len(event.DeliveredChannels) != 1 || event.DeliveredChannels[0] != "shop-b" {
+		t.Fatalf("mixed event acknowledged channels = %v, want [shop-b]", event.DeliveredChannels)
+	}
+}
+
+func TestInventoryPublicationLogsOutcomeAndVersion(t *testing.T) {
+	h := newHarness(t)
+	var logs bytes.Buffer
+	h.dispatch.logger = slog.New(slog.NewTextHandler(&logs, nil))
+
+	if _, err := h.adjust.Adjust(context.Background(), "sync-log-retry",
+		inventory.AdjustRequest{SKU: sku41, Delta: 1, Reason: "log retry"}); err != nil {
+		t.Fatal(err)
+	}
+	h.simulator.FailNext(1)
+	if _, err := h.dispatch.Step(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	mustExec(t, h.db, `UPDATE sync_events SET next_attempt_at = clock_timestamp() WHERE state = 'failed'`)
+	h.drain(t, 10)
+
+	if _, err := h.adjust.Adjust(context.Background(), "sync-log-superseded",
+		inventory.AdjustRequest{SKU: sku41, Delta: 1, Reason: "log superseded"}); err != nil {
+		t.Fatal(err)
+	}
+	event := h.latest(t, sku41)
+	mustExec(t, h.db, `UPDATE channel_listings SET target_version = $2 + 1 WHERE variant_id = $1::uuid`, v41, event.Version)
+	if _, err := h.dispatch.Step(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := h.adjust.Adjust(context.Background(), "sync-log-dead",
+		inventory.AdjustRequest{SKU: sku41, Delta: 1, Reason: "log dead"}); err != nil {
+		t.Fatal(err)
+	}
+	h.simulator.RefuseNext(1, "archived")
+	if _, err := h.dispatch.Step(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+
+	text := logs.String()
+	for _, want := range []string{
+		"result=retry", "result=applied", "result=superseded", "result=dead", "incoming_version=2", "sku=SHOE-001-BLK-41",
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("structured logs missing %q:\n%s", want, text)
+		}
 	}
 }
 
@@ -777,8 +968,8 @@ func TestLatencyCoversOnlyEventsThatActuallyReachedAChannel(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if after.Delivered != 1 {
-		t.Fatalf("delivered = %d, want 1", after.Delivered)
+	if after.Delivered != 2 {
+		t.Fatalf("channel acknowledgements = %d, want 2", after.Delivered)
 	}
 	if after.P95MS < after.P50MS {
 		t.Fatalf("p95 (%d) below p50 (%d) is not a distribution", after.P95MS, after.P50MS)
@@ -796,8 +987,8 @@ func TestLatencyCoversOnlyEventsThatActuallyReachedAChannel(t *testing.T) {
 	if filtered.ChannelID != channelA {
 		t.Fatalf("filtered metric does not name its channel: %q", filtered.ChannelID)
 	}
-	if filtered.Delivered > after.Delivered {
-		t.Fatalf("a filtered metric counted %d deliveries, more than the %d that happened", filtered.Delivered, after.Delivered)
+	if filtered.Delivered != 1 || filtered.Delivered > after.Delivered {
+		t.Fatalf("channel-filtered acknowledgements = %d, want 1 of %d", filtered.Delivered, after.Delivered)
 	}
 }
 

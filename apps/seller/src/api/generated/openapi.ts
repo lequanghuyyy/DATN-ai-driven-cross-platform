@@ -1540,14 +1540,17 @@ export interface components {
             /** Format: date-time */
             occurred_at: string;
             /**
-             * @description `failed` is the backoff wait, not the end: it will be retried. `dead` means the attempts are exhausted or a channel refused, and it needs a person.
+             * @description `delivered` means outbox processing completed; it does not by itself mean an adapter acknowledged. Use `delivered_channels` for acknowledged channels; it can be empty when every snapshot was superseded. `failed` is the backoff wait, not the end: it will be retried. `dead` means a channel permanently refused or the event cannot be processed, and it needs a person.
              * @enum {string}
              */
             state: "pending" | "delivered" | "failed" | "dead";
             /** Format: int32 */
             attempts: number;
             last_error?: string;
-            /** Format: date-time */
+            /**
+             * Format: date-time
+             * @description When outbox processing completed. It is not an adapter acknowledgement timestamp; use delivered_channels and the job log for channel acknowledgement.
+             */
             delivered_at?: string;
             /** @description Channels that acknowledged this event. An event is ONE core change and the channels it reached is a property of the delivery, so the Sync Center needs both to answer 'did the shop hear about this sale?' */
             delivered_channels: string[];
@@ -1567,7 +1570,7 @@ export interface components {
             /** @enum {string} */
             kind: "push_event" | "full_sync";
             /** @enum {string} */
-            status: "queued" | "running" | "succeeded" | "failed" | "dead";
+            status: "queued" | "running" | "succeeded" | "failed" | "dead" | "superseded";
             /** Format: int32 */
             attempts: number;
             last_error?: string;
@@ -1594,7 +1597,7 @@ export interface components {
             };
             /**
              * Format: int64
-             * @description Events that actually reached a channel. Events still queued are EXCLUDED rather than counted as instant, which is the difference between 'sync is fast' and 'nothing has needed syncing yet'.
+             * @description Channel jobs that actually acknowledged a push; superseded jobs are excluded. P50/P95 use these acknowledged jobs, and channel_id filters by the acknowledging channel.
              */
             delivered: number;
             /** Format: int64 */
@@ -3804,7 +3807,7 @@ export interface operations {
                 /** @description Opaque keyset cursor. A cursor this server cannot read is refused with 400 and is NEVER treated as 'start from the beginning': a silently-reset cursor makes page 2 look like page 1 and hides rows with no visible error. */
                 cursor?: string;
                 channel_id?: string;
-                status?: "queued" | "running" | "succeeded" | "failed" | "dead";
+                status?: "queued" | "running" | "succeeded" | "failed" | "dead" | "superseded";
             };
             header?: never;
             path?: never;

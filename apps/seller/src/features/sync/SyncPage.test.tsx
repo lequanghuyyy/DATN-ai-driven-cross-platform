@@ -228,7 +228,7 @@ describe('SyncPage · live API', () => {
     // the event ledger alone races it, and the failure looks like a rendering bug rather than
     // a missing await.
     const jobs = await screen.findByRole('table', { name: 'Lịch sử gửi sự kiện tới kênh bán' }, { timeout: 15000 });
-    expect(jobs).toHaveTextContent('shop-a');
+    await within(jobs).findByText('shop-a', {}, { timeout: 15000 });
     expect(jobs).toHaveTextContent('Thành công');
     expect(jobs).toHaveTextContent('900 ms');
   });
@@ -248,6 +248,18 @@ describe('SyncPage · live API', () => {
     expect(table).toHaveTextContent('8 lần thử');
     // An event that reached no channel says so instead of showing an empty cell.
     expect(table).toHaveTextContent('Chưa kênh nào đăng bán SKU này');
+  });
+
+  it('does not present an all-superseded event as delivered to a channel', async () => {
+    liveResolves([liveEvent({ id: 1, state: 'delivered', delivered_channels: [] })], {
+      events_by_state: { delivered: 1 }, delivered: 0,
+    });
+    await renderLive();
+
+    const table = screen.getByRole('table', { name: 'Nhật ký thay đổi tồn kho' });
+    expect(table).toHaveTextContent('Đã xử lý, chưa có xác nhận');
+    expect(table).toHaveTextContent('Không có kênh nào xác nhận lần cập nhật này');
+    expect(table).not.toHaveTextContent('Đã giao');
   });
 
   it('sends reconciliation to the channel ledger instead of faking it from events', async () => {

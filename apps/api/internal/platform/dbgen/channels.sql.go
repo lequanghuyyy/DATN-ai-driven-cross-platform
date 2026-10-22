@@ -363,7 +363,8 @@ SET pushed_version = $1::bigint,
     pushed_at = clock_timestamp(),
     updated_at = clock_timestamp()
 WHERE id = $4::text::uuid
-  AND pushed_version < $1::bigint
+  AND pushed_version <= $1::bigint
+  AND target_version <= $1::bigint
 RETURNING id::text AS id, channel_id::text AS channel_id, variant_id::text AS variant_id,
     pushed_version, pushed_quantity, pushed_on_hand
 `

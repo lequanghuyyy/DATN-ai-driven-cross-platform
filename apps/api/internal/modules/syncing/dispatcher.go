@@ -55,6 +55,9 @@ type PushResult struct {
 	Message  string
 }
 
+var errPermanentDelivery = errors.New("permanent channel delivery failure")
+var errListingVersionSuperseded = errors.New("listing version superseded before acknowledgement was recorded")
+
 // Deliverer is one channel adapter.
 //
 // It is an interface because the marketplace sandbox credentials this project is waiting on
@@ -192,8 +195,19 @@ func (d *Dispatcher) Step(ctx context.Context) (int, error) {
 		if err := d.deliver(ctx, event); err != nil {
 			// The event has already been recorded as failed or dead inside deliver, so the
 			// error is for the log, not for the queue.
-			d.logger.Warn("sync delivery did not complete",
-				"event_id", uuidText(event.EventID.Bytes[:]), "error", err)
+			result := "retry"
+			level := d.logger.Warn
+			if errors.Is(err, errPermanentDelivery) {
+				result = "dead"
+			}
+			level("sync delivery did not complete",
+				"event_id", uuidText(event.EventID.Bytes[:]),
+				"correlation_id", event.CorrelationID,
+				"sku", event.SKU,
+				"incoming_version", event.Version,
+				"attempt", event.Attempts+1,
+				"result", result,
+				"error", err)
 		}
 	}
 	return len(events), nil
@@ -262,8 +276,14 @@ func (d *Dispatcher) deliver(ctx context.Context, event dbgen.ClaimSyncEventsRow
 		return d.dead(ctx, event, "", err.Error())
 	}
 	for _, listing := range listings {
-		if err := withListingLease(ctx, d.pool, listing.ID, func() error {
+		if err := withListingLease(ctx, d.pool, listing.ID, func(verifyLease func(context.Context) error) error {
 			job, err := d.startJob(ctx, listing.ChannelID, eventID)
+			if errors.Is(err, pgx.ErrNoRows) {
+				// A previous attempt may have acknowledged or superseded this channel before a
+				// different channel failed. Its terminal job is a durable idempotency record: do
+				// not reopen it or repeat the adapter side effect on event retry.
+				return nil
+			}
 			if err != nil {
 				return err
 			}
@@ -303,16 +323,33 @@ func (d *Dispatcher) deliver(ctx context.Context, event dbgen.ClaimSyncEventsRow
 				Quantity: target, OnHand: after.OnHand,
 				Version: event.Version, EventID: eventID,
 			}
+			if err := verifyLease(ctx); err != nil {
+				return d.retry(ctx, event, job.ID, fmt.Errorf("listing lease lost before channel push: %w", err))
+			}
 			result, err := d.deliverer.Push(ctx, req)
 			if err != nil {
-				// The channel code is prefixed so the operator reading a Sync Center row knows
-				// WHICH channel refused without cross-referencing the event.
+				var refused *RefusedError
+				if errors.As(err, &refused) {
+					return d.dead(ctx, event, job.ID, (&RefusedError{Channel: code, Reason: refused.Reason}).Error())
+				}
 				return d.retry(ctx, event, job.ID, &RefusedError{Channel: code, Reason: err.Error()})
 			}
 			if !result.Accepted {
 				return d.dead(ctx, event, job.ID, result.Message)
 			}
-			if err := d.recordPush(ctx, listing.ID, event, req, result); err != nil {
+			if err := verifyLease(ctx); err != nil {
+				return d.retry(ctx, event, job.ID, fmt.Errorf("listing lease lost before recording acknowledgement: %w", err))
+			}
+			if err := d.recordPush(ctx, listing.ID, event, req, result); errors.Is(err, errListingVersionSuperseded) {
+				if err := d.finishJob(ctx, job.ID, "superseded", "newer listing version already pushed", event); err != nil {
+					return err
+				}
+				d.logger.Info("inventory publication superseded before acknowledgement recording",
+					"event_id", eventID, "listing_id", listing.ID, "sku", event.SKU,
+					"channel", code, "incoming_version", event.Version, "result", "superseded",
+					"skip_reason", "newer listing version already pushed")
+				return nil
+			} else if err != nil {
 				return err
 			}
 			if err := d.finishJob(ctx, job.ID, "succeeded", result.Message, event); err != nil {
@@ -376,16 +413,24 @@ func (d *Dispatcher) retry(ctx context.Context, event dbgen.ClaimSyncEventsRow, 
 // dead is for a failure that retrying cannot fix: an unreadable snapshot, or a channel that
 // answered and declined.
 func (d *Dispatcher) dead(ctx context.Context, event dbgen.ClaimSyncEventsRow, jobID, reason string) error {
-	if _, err := d.pool.Exec(ctx, `UPDATE sync_events
+	tag, err := d.pool.Exec(ctx, `UPDATE sync_events
 		SET state = 'dead', last_error = $2, lease_until = NULL
-		WHERE id = $1::bigint AND state <> 'delivered'`,
-		event.ID, truncate(reason, 500)); err != nil {
+		WHERE id = $1::bigint AND state IN ('pending','failed')`,
+		event.ID, truncate(reason, 500))
+	if err != nil {
 		return err
 	}
-	if jobID == "" {
-		return nil
+	if tag.RowsAffected() == 0 {
+		return fmt.Errorf("event %d is no longer eligible for permanent failure", event.ID)
 	}
-	return d.finishJob(ctx, jobID, "dead", reason, event)
+	if jobID != "" {
+		if err := d.finishJob(ctx, jobID, "dead", reason, event); err != nil {
+			return err
+		}
+	}
+	// Returning a typed outcome stops fan-out and prevents deliver() from marking a
+	// permanently refused event delivered after this callback completed normally.
+	return fmt.Errorf("%w: %s", errPermanentDelivery, reason)
 }
 
 func (d *Dispatcher) failEvent(ctx context.Context, event dbgen.ClaimSyncEventsRow, cause error) (dbgen.FailSyncEventRow, error) {
@@ -403,7 +448,7 @@ func (d *Dispatcher) delivered(ctx context.Context, event dbgen.ClaimSyncEventsR
 	tag, err := d.pool.Exec(ctx,
 		`UPDATE sync_events
 		 SET state = 'delivered', delivered_at = clock_timestamp(), lease_until = NULL, last_error = NULL
-		 WHERE id = $1::bigint AND state <> 'delivered'`, event.ID)
+		 WHERE id = $1::bigint AND state IN ('pending','failed')`, event.ID)
 	if err != nil {
 		return err
 	}
@@ -473,18 +518,24 @@ func (d *Dispatcher) WithHub(hub *Hub) *Dispatcher {
 // skipped with it: the channel's answer is about the older version, and writing it would
 // clobber the newer answer that is already stored.
 func (d *Dispatcher) recordPush(ctx context.Context, listingID string, event dbgen.ClaimSyncEventsRow, req PushRequest, result PushResult) error {
-	return recordListingPush(ctx, d.queries, listingID, event.Version, req, result)
+	return recordListingPush(ctx, d.pool, listingID, event.Version, req, result)
 }
 
-func recordListingPush(ctx context.Context, queries *dbgen.Queries, listingID string, version int64, req PushRequest, result PushResult) error {
-	_, err := queries.RecordListingPush(ctx, dbgen.RecordListingPushParams{
+func recordListingPush(ctx context.Context, pool *pgxpool.Pool, listingID string, version int64, req PushRequest, result PushResult) error {
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(context.Background()) }()
+	queries := dbgen.New(tx)
+	_, err = queries.RecordListingPush(ctx, dbgen.RecordListingPushParams{
 		ListingID:      listingID,
 		PushedVersion:  version,
 		PushedQuantity: req.Quantity,
 		PushedOnHand:   req.OnHand,
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
-		return nil
+		return errListingVersionSuperseded
 	}
 	if err != nil {
 		return err
@@ -495,9 +546,12 @@ func recordListingPush(ctx context.Context, queries *dbgen.Queries, listingID st
 		ReportVersion:    version,
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
-		return nil
+		return errListingVersionSuperseded
 	}
-	return err
+	if err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
 }
 
 func jobStateOf(state string) string {

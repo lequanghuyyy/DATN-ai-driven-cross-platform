@@ -2,30 +2,33 @@ package syncing
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
+var errListingLeaseLost = errors.New("listing lease ownership was lost")
+
 // withListingLease serializes EDA and polling publications for one listing across goroutines
-// and API instances. PostgreSQL owns the session advisory lock, so process/connection death
-// releases it without a cleanup worker. The connection is reserved, but no transaction or
-// row lock is held, while the adapter runs.
+// and API instances. The advisory lock uses a dedicated PostgreSQL connection instead of a
+// pool connection, so the callback can still use the pool when DB_MAX_CONNS=1. PostgreSQL
+// releases the session lock when that connection closes after cancellation, a process crash,
+// or an unlock error. No transaction or row lock is held while the adapter runs.
 //
 // A session lock is intentionally held until the adapter returns; unlike an expiring lease it
 // cannot silently admit a second publisher while a slow request is still running. If an
 // adapter ignores cancellation after its caller dies, remote ordering still depends on that
 // adapter's conditional-write support and must be reconciled by read-back.
-func withListingLease(ctx context.Context, pool *pgxpool.Pool, listingID string, work func() error) error {
-	conn, err := pool.Acquire(ctx)
+func withListingLease(ctx context.Context, pool *pgxpool.Pool, listingID string, work func(func(context.Context) error) error) (workErr error) {
+	conn, err := pgx.ConnectConfig(ctx, pool.Config().ConnConfig.Copy())
 	if err != nil {
 		return err
 	}
-	locked, discarded := false, false
+	locked := false
 	defer func() {
-		if conn == nil || discarded {
-			return
-		}
 		if locked {
 			unlockCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 			var unlocked bool
@@ -34,56 +37,37 @@ func withListingLease(ctx context.Context, pool *pgxpool.Pool, listingID string,
 				Scan(&unlocked)
 			cancel()
 			if err != nil || !unlocked {
-				// The session may still own the lock. A failed unlock must never return this
-				// connection to the pool, where a later borrower could inherit that ownership.
-				discarded = true
-				discardListingLockConn(conn)
-				return
+				// The dedicated session is always closed below and is never returned to the
+				// application pool, so PostgreSQL drops any lock that might remain.
+				if err == nil {
+					err = errors.New("PostgreSQL reported that the session did not own the listing lock")
+				}
+				workErr = errors.Join(workErr, fmt.Errorf("release listing lease: %w", err))
 			}
 		}
-		conn.Release()
+		closeCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		_ = conn.Close(closeCtx)
 	}()
-	for {
-		var acquired bool
-		err := conn.QueryRow(ctx,
-			`SELECT pg_try_advisory_lock(hashtextextended('inventory-listing:' || $1::text, 0))`, listingID).
-			Scan(&acquired)
-		if err != nil {
-			// The server could have acquired the session lock even if the response was lost.
-			discarded = true
-			discardListingLockConn(conn)
-			return err
-		}
-		if acquired {
-			locked = true
-			break
-		}
-
-		// Do not occupy a pool connection while waiting for another publisher. The current
-		// lock owner may need the pool to finish its database work and release the lock.
-		conn.Release()
-		conn = nil
-		timer := time.NewTimer(25 * time.Millisecond)
-		select {
-		case <-ctx.Done():
-			timer.Stop()
-			return ctx.Err()
-		case <-timer.C:
-		}
-		conn, err = pool.Acquire(ctx)
-		if err != nil {
-			return err
-		}
+	if _, err := conn.Exec(ctx,
+		`SELECT pg_advisory_lock(hashtextextended('inventory-listing:' || $1::text, 0))`, listingID); err != nil {
+		// A cancelled query can race with lock acquisition. Closing the session in the defer
+		// releases it regardless of which side won that race.
+		return err
 	}
-	return work()
-}
-
-func discardListingLockConn(conn *pgxpool.Conn) {
-	if conn == nil {
-		return
+	locked = true
+	verify := func(verifyCtx context.Context) error {
+		var owned bool
+		if err := conn.QueryRow(verifyCtx, `SELECT EXISTS (
+			SELECT 1 FROM pg_locks WHERE pid = pg_backend_pid()
+			AND locktype = 'advisory' AND granted
+		)`).Scan(&owned); err != nil {
+			return errors.Join(errListingLeaseLost, err)
+		}
+		if !owned {
+			return errListingLeaseLost
+		}
+		return nil
 	}
-	raw := conn.Hijack()
-	closeCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-	defer cancel()
-	_ = raw.Close(closeCtx)
+	return work(verify)
 }

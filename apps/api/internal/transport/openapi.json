@@ -5331,7 +5331,7 @@
               "failed",
               "dead"
             ],
-            "description": "`failed` is the backoff wait, not the end: it will be retried. `dead` means the attempts are exhausted or a channel refused, and it needs a person."
+            "description": "`delivered` means outbox processing completed; it does not by itself mean an adapter acknowledged. Use `delivered_channels` for acknowledged channels; it can be empty when every snapshot was superseded. `failed` is the backoff wait, not the end: it will be retried. `dead` means a channel permanently refused or the event cannot be processed, and it needs a person."
           },
           "attempts": {
             "type": "integer",
@@ -5343,7 +5343,8 @@
           },
           "delivered_at": {
             "type": "string",
-            "format": "date-time"
+            "format": "date-time",
+            "description": "When outbox processing completed. It is not an adapter acknowledgement timestamp; use delivered_channels and the job log for channel acknowledgement."
           },
           "delivered_channels": {
             "type": "array",
@@ -5485,7 +5486,7 @@
             "type": "integer",
             "format": "int64",
             "minimum": 0,
-            "description": "Events that actually reached a channel. Events still queued are EXCLUDED rather than counted as instant, which is the difference between 'sync is fast' and 'nothing has needed syncing yet'."
+            "description": "Channel jobs that actually acknowledged a push; superseded jobs are excluded. P50/P95 use these acknowledged jobs, and channel_id filters by the acknowledging channel."
           },
           "sync_latency_p50_ms": {
             "type": "integer",

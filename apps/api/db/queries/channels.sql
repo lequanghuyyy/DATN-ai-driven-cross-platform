@@ -90,7 +90,8 @@ SET pushed_version = sqlc.arg(pushed_version)::bigint,
     pushed_at = clock_timestamp(),
     updated_at = clock_timestamp()
 WHERE id = sqlc.arg(listing_id)::text::uuid
-  AND pushed_version < sqlc.arg(pushed_version)::bigint
+  AND pushed_version <= sqlc.arg(pushed_version)::bigint
+  AND target_version <= sqlc.arg(pushed_version)::bigint
 RETURNING id::text AS id, channel_id::text AS channel_id, variant_id::text AS variant_id,
     pushed_version, pushed_quantity, pushed_on_hand;
 
