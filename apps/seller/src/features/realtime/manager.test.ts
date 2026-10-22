@@ -68,6 +68,35 @@ describe('RealtimeManager', () => {
     expect(manager.getSnapshot().reconnectAttempt).toBe(2);
 
     manager.stop();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('closes a silent stream when heartbeat activity stops', async () => {
+    vi.useFakeTimers();
+    const stream = pendingRun();
+    const manager = new RealtimeManager({ run: stream.run, isOnline: () => true, inactivityMs: 1000 });
+    manager.start();
+    await vi.advanceTimersByTimeAsync(0);
+    stream.handlers.onOpen();
+    expect(manager.getSnapshot().status).toBe('live');
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(stream.signal.aborted).toBe(true);
+    expect(manager.getSnapshot()).toMatchObject({ status: 'degraded', lastError: 'Sync stream heartbeat timed out' });
+    manager.stop();
+  });
+
+  it('does not retry streams rejected by authentication', async () => {
+    vi.useFakeTimers();
+    const error = Object.assign(new Error('unauthorized'), { status: 401 });
+    const run = vi.fn(() => Promise.reject(error));
+    const manager = new RealtimeManager({ run, isOnline: () => true });
+    manager.start();
+    await vi.advanceTimersByTimeAsync(0);
+    await Promise.resolve();
+    expect(manager.getSnapshot().status).toBe('disabled');
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(run).toHaveBeenCalledTimes(1);
+    manager.stop();
   });
 
   it('resyncs on resume and aborts the stream on stop', () => {

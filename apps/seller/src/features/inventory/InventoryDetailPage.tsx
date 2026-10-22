@@ -60,7 +60,7 @@ export function InventoryDetailPage({ mode, sku, canAdjust = true }: { mode: Dem
   if (loading) return <section className="mx-auto grid w-full max-w-[1200px] gap-6 py-8"><PageHeader eyebrow="KHO / CHI TIẾT SKU" title="Chi tiết tồn kho" description="Đang tải thông tin SKU…" /><LoadingState /></section>;
   if (error) return <section className="mx-auto grid w-full max-w-[1200px] gap-6 py-8"><PageHeader eyebrow="KHO / CHI TIẾT SKU" title="Chi tiết tồn kho" description="Không thể đọc thông tin SKU." /><ErrorState error={error} retry={refresh} /></section>;
   if (live.state === 'loading') return <section className="mx-auto grid w-full max-w-[1200px] gap-6 py-8"><PageHeader eyebrow="KHO / CHI TIẾT SKU" title="Chi tiết tồn kho" description="Đang tải tồn kho và nhật ký…" /><LoadingState label="Đang tải dữ liệu tồn kho…" /></section>;
-  if (live.error) return <section className="mx-auto grid w-full max-w-[1200px] gap-6 py-8"><Button variant="ghost" onClick={() => navigate('/inventory')} className="justify-self-start">← Kho</Button><ErrorState error={live.error} retry={live.refresh} /></section>;
+  if (live.error && !live.snapshot) return <section className="mx-auto grid w-full max-w-[1200px] gap-6 py-8"><Button variant="ghost" onClick={() => navigate('/inventory')} className="justify-self-start">← Kho</Button><ErrorState error={live.error} retry={live.refresh} /></section>;
   if (!detail || !live.snapshot) return <section className="mx-auto grid w-full max-w-[1200px] gap-6 py-8"><Button variant="ghost" onClick={() => navigate('/inventory')} className="justify-self-start">← Kho</Button><EmptyState title="Không tìm thấy SKU" detail={`Chưa có dữ liệu tồn kho của SKU ${sku}.`} /></section>;
 
   const stock = { onHand: live.snapshot.on_hand, reserved: live.snapshot.reserved, safetyBuffer: live.snapshot.safety_buffer, availableToSell: live.snapshot.available_to_sell };
@@ -68,6 +68,7 @@ export function InventoryDetailPage({ mode, sku, canAdjust = true }: { mode: Dem
   return (
     <section className="mx-auto flex w-full max-w-[1200px] flex-col gap-6 py-8">
       <InventoryDetailHeader detail={detail} onAdjust={() => { setAdjustmentError(null); setAdjustmentOpen(true); }} adjustmentDisabled={adjustmentSubmitting || live.state !== 'success'} canAdjust={canAdjust} />
+      {live.error ? <p role="status" className="rounded-card border border-amber-300 bg-amber-50 px-4 py-3 font-body text-body-sm text-amber-900">Đang hiển thị snapshot tồn kho gần nhất; lần xác minh mới nhất thất bại. Hãy thử tải lại.</p> : null}
       <InventoryAnchorMetrics stock={stock} source="api" version={live.snapshot.version} apiState={live.state} onRetry={live.refresh} />
       <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-12">
         <div className="grid gap-6 lg:col-span-8">

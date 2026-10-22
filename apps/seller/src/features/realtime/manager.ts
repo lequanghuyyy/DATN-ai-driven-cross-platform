@@ -42,6 +42,7 @@ export interface RealtimeManagerOptions {
   isOnline?: () => boolean;
   baseDelayMs?: number;
   maxDelayMs?: number;
+  inactivityMs?: number;
 }
 
 type ChangeListener = (signal: RealtimeSignal) => void;
@@ -64,6 +65,7 @@ export class RealtimeManager {
   private readonly isOnline: () => boolean;
   private readonly baseDelayMs: number;
   private readonly maxDelayMs: number;
+  private readonly inactivityMs: number;
 
   private readonly changeListeners = new Set<ChangeListener>();
   private readonly stateListeners = new Set<StateListener>();
@@ -73,6 +75,7 @@ export class RealtimeManager {
   private wakeSleep: (() => void) | null = null;
   private forceReconnect = false;
   private attached = false;
+  private resumeTimer: ReturnType<typeof setTimeout> | null = null;
   private snapshot: RealtimeSnapshot = {
     status: 'idle',
     lastEventAt: null,
@@ -90,6 +93,7 @@ export class RealtimeManager {
     this.isOnline = options.isOnline ?? (() => typeof navigator === 'undefined' || navigator.onLine !== false);
     this.baseDelayMs = options.baseDelayMs ?? 1_000;
     this.maxDelayMs = options.maxDelayMs ?? 30_000;
+    this.inactivityMs = options.inactivityMs ?? 45_000;
   }
 
   readonly getSnapshot = (): RealtimeSnapshot => this.snapshot;
@@ -116,9 +120,12 @@ export class RealtimeManager {
     if (!this.started && this.snapshot.status === 'idle') return;
     this.started = false;
     this.runId += 1;
+    this.forceReconnect = false;
     this.detachSignals();
     this.current?.abort();
     this.current = null;
+    if (this.resumeTimer) clearTimeout(this.resumeTimer);
+    this.resumeTimer = null;
     this.wakeSleep?.();
     this.wakeSleep = null;
     this.setSnapshot({ status: 'idle', reconnectAttempt: 0, nextRetryAt: null, lastError: null });
@@ -126,8 +133,13 @@ export class RealtimeManager {
 
   readonly resume = (): void => {
     if (!this.started) return;
+    if (this.resumeTimer) return;
+    this.resumeTimer = setTimeout(() => { this.resumeTimer = null; }, 500);
     if (this.snapshot.status === 'live') {
       this.emitResync('resume');
+      this.forceReconnect = true;
+      this.current?.abort();
+      this.wakeSleep?.();
       return;
     }
     this.forceReconnect = true;
@@ -155,20 +167,51 @@ export class RealtimeManager {
       });
       const controller = new AbortController();
       this.current = controller;
+      let timedOut = false;
+      let watchdog: ReturnType<typeof setTimeout> | null = null;
+      const clearWatchdog = () => {
+        if (watchdog) clearTimeout(watchdog);
+        watchdog = null;
+      };
+      const armWatchdog = () => {
+        clearWatchdog();
+        watchdog = setTimeout(() => {
+          if (this.runId !== runId || controller.signal.aborted) return;
+          timedOut = true;
+          this.setSnapshot({ status: 'degraded', lastError: 'Sync stream heartbeat timed out' });
+          controller.abort();
+        }, this.inactivityMs);
+      };
       try {
         await this.run({
           onOpen: () => {
-            if (this.runId !== runId) return;
+            if (this.runId !== runId || controller.signal.aborted) return;
+            armWatchdog();
             this.setSnapshot({ status: 'live', reconnectAttempt: 0, nextRetryAt: null, lastError: null });
           },
           onMessage: (message) => {
-            if (this.runId === runId) this.handleMessage(message);
+            if (this.runId === runId && !controller.signal.aborted) { armWatchdog(); this.handleMessage(message); }
           },
+          onActivity: () => { if (this.runId === runId && !controller.signal.aborted) armWatchdog(); },
         }, controller.signal);
-        if (this.runId === runId) this.markDisconnected(new Error('Sync stream ended'));
+        if (this.runId === runId) {
+          if (!timedOut) this.markDisconnected(new Error('Sync stream ended'));
+        }
       } catch (error) {
-        if (this.runId === runId && !isAbortError(error)) this.markDisconnected(error);
+        if (this.runId === runId && !isAbortError(error)) {
+          const status = error && typeof error === 'object' && 'status' in error
+            ? Number((error as { status: unknown }).status)
+            : 0;
+          if (status === 401 || status === 403) {
+            this.started = false;
+            this.detachSignals();
+            this.setSnapshot({ status: 'disabled', lastError: `Sync stream authorization failed (${status})`, nextRetryAt: null });
+            return;
+          }
+          this.markDisconnected(error);
+        }
       } finally {
+        clearWatchdog();
         if (this.current === controller) this.current = null;
       }
       if (!this.started || this.runId !== runId) break;
@@ -201,9 +244,11 @@ export class RealtimeManager {
   private pause(ms: number, runId: number): Promise<void> {
     return new Promise((resolve) => {
       let settled = false;
+      let timer: ReturnType<typeof setTimeout> | null = null;
       const finish = () => {
         if (settled) return;
         settled = true;
+        if (timer) clearTimeout(timer);
         if (this.wakeSleep === finish) this.wakeSleep = null;
         resolve();
       };
@@ -212,7 +257,7 @@ export class RealtimeManager {
         finish();
         return;
       }
-      setTimeout(finish, ms);
+      timer = setTimeout(finish, ms);
     });
   }
 

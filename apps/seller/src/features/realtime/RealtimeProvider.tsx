@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useRef, useSyncExternalStore, typ
 import { App } from '@capacitor/app';
 import { useAuth } from '../auth/AuthProvider';
 import { isNativeSession } from '../auth/native-session-storage';
+import { runtimeAuthGeneration } from '../auth/auth-runtime';
 import {
   realtimeManager,
   type RealtimeChange,
@@ -38,6 +39,7 @@ export const RealtimeContext = createContext<RealtimeContextValue>(defaultValue)
 
 export function RealtimeProvider({ children }: { children: ReactNode }) {
   const auth = useAuth();
+  const authGeneration = runtimeAuthGeneration();
   const snapshot = useSyncExternalStore(realtimeManager.subscribeState, realtimeManager.getSnapshot, realtimeManager.getSnapshot);
 
   useEffect(() => {
@@ -47,7 +49,7 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
     }
     realtimeManager.start();
     return () => realtimeManager.stop();
-  }, [auth.status]);
+  }, [auth.status, authGeneration]);
 
   useEffect(() => {
     if (!isNativeSession()) return;

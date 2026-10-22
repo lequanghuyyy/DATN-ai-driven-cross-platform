@@ -27,7 +27,10 @@ export function useInventoryAdjustmentLedger(sku: string) {
     }).catch((nextError: unknown) => {
       if (controller.signal.aborted) return;
       // Keep the last committed ledger visible; a failed refresh is not an empty ledger.
-      if (keepEntries) return;
+      if (keepEntries) {
+        setError(nextError);
+        return;
+      }
       setError(nextError);
       setState('error');
     });

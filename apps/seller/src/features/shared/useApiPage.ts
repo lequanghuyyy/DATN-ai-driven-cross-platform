@@ -172,7 +172,10 @@ export function useApiPage<TApi, TFixture = TApi>(
       if (controller.signal.aborted) return;
       // A failed background re-read is not evidence that the rows on screen are wrong. They
       // stay; the realtime status and the next successful poll report the recovery.
-      if (keepRows) return;
+      if (keepRows) {
+        setError(reason);
+        return;
+      }
       // null, not the previous rows: this is what makes the fixture visible below.
       setRows(null);
       setError(reason);

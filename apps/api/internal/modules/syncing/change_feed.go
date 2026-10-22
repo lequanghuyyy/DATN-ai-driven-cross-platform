@@ -6,7 +6,6 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -25,13 +24,19 @@ type ChangeFeed struct {
 	pool     *pgxpool.Pool
 	hub      *Hub
 	logger   *slog.Logger
-	Batch    int
 	Interval time.Duration
 
-	primed          bool
-	inventoryCursor int64
-	orderCursorAt   time.Time
-	orderCursorID   string
+	primed bool
+	// PostgreSQL sequences and row timestamps are assigned before commit, so neither can
+	// safely be used as a high-water mark. Track rows we have observed and re-scan the
+	// committed source tables; this also discovers a lower sequence value that commits late.
+	seenInventory map[int64]struct{}
+	knownOrders   map[string]orderFeedState
+}
+
+type orderFeedState struct {
+	status    string
+	updatedAt time.Time
 }
 
 func NewChangeFeed(pool *pgxpool.Pool, hub *Hub, logger *slog.Logger) *ChangeFeed {
@@ -40,8 +45,8 @@ func NewChangeFeed(pool *pgxpool.Pool, hub *Hub, logger *slog.Logger) *ChangeFee
 	}
 	return &ChangeFeed{
 		pool: pool, hub: hub, logger: logger,
-		Batch: 200, Interval: time.Second,
-		orderCursorID: "00000000-0000-0000-0000-000000000000",
+		Interval:      time.Second,
+		seenInventory: make(map[int64]struct{}), knownOrders: make(map[string]orderFeedState),
 	}
 }
 
@@ -85,26 +90,37 @@ func (f *ChangeFeed) Step(ctx context.Context) (int, error) {
 }
 
 func (f *ChangeFeed) prime(ctx context.Context) error {
-	if err := f.pool.QueryRow(ctx, `SELECT COALESCE(MAX(id), 0) FROM sync_events`).Scan(&f.inventoryCursor); err != nil {
-		return err
-	}
-	var at time.Time
-	var id string
-	err := f.pool.QueryRow(ctx, `SELECT updated_at, id::text FROM orders ORDER BY updated_at DESC, id DESC LIMIT 1`).Scan(&at, &id)
-	if errors.Is(err, pgx.ErrNoRows) {
-		// An empty table means "start from the beginning", not "start at this process's clock".
-		// The app and database clocks can disagree by more than the gap before the first order
-		// is committed, and a cursor ahead of that row would skip it permanently.
-		f.orderCursorAt = time.Time{}
-		f.orderCursorID = "00000000-0000-0000-0000-000000000000"
-		return nil
-	}
+	rows, err := f.pool.Query(ctx, `SELECT id FROM sync_events`)
 	if err != nil {
 		return err
 	}
-	f.orderCursorAt = at
-	f.orderCursorID = id
-	return nil
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			rows.Close()
+			return err
+		}
+		f.seenInventory[id] = struct{}{}
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return err
+	}
+	rows.Close()
+	orders, err := f.pool.Query(ctx, `SELECT id::text, status, updated_at FROM orders`)
+	if err != nil {
+		return err
+	}
+	defer orders.Close()
+	for orders.Next() {
+		var id, status string
+		var at time.Time
+		if err := orders.Scan(&id, &status, &at); err != nil {
+			return err
+		}
+		f.knownOrders[id] = orderFeedState{status: status, updatedAt: at}
+	}
+	return orders.Err()
 }
 
 func (f *ChangeFeed) publishInventory(ctx context.Context) (int, error) {
@@ -112,9 +128,7 @@ func (f *ChangeFeed) publishInventory(ctx context.Context) (int, error) {
 		SELECT id, event_id::text, variant_id::text, sku, operation, source, version,
 		       COALESCE(correlation_id::text, ''), occurred_at
 		FROM sync_events
-		WHERE id > $1
-		ORDER BY id
-		LIMIT $2`, f.inventoryCursor, f.Batch)
+		ORDER BY id`)
 	if err != nil {
 		return 0, err
 	}
@@ -128,6 +142,9 @@ func (f *ChangeFeed) publishInventory(ctx context.Context) (int, error) {
 		if err := rows.Scan(&id, &eventID, &variantID, &sku, &operation, &source, &version, &correlation, &occurredAt); err != nil {
 			return published, err
 		}
+		if _, seen := f.seenInventory[id]; seen {
+			continue
+		}
 		domains := []string{"inventory", "sync"}
 		if correlation != "" {
 			domains = append(domains, "orders")
@@ -137,7 +154,7 @@ func (f *ChangeFeed) publishInventory(ctx context.Context) (int, error) {
 			OrderID: correlation, EventID: eventID, Operation: operation, Version: version,
 			At: occurredAt.UTC().Format(time.RFC3339Nano),
 		})
-		f.inventoryCursor = id
+		f.seenInventory[id] = struct{}{}
 		published++
 	}
 	return published, rows.Err()
@@ -146,10 +163,7 @@ func (f *ChangeFeed) publishInventory(ctx context.Context) (int, error) {
 func (f *ChangeFeed) publishOrders(ctx context.Context) (int, error) {
 	rows, err := f.pool.Query(ctx, `
 		SELECT id::text, status, updated_at
-		FROM orders
-		WHERE (updated_at, id) > ($1, $2::uuid)
-		ORDER BY updated_at, id
-		LIMIT $3`, f.orderCursorAt, f.orderCursorID, f.Batch)
+		FROM orders`)
 	if err != nil {
 		return 0, err
 	}
@@ -162,12 +176,15 @@ func (f *ChangeFeed) publishOrders(ctx context.Context) (int, error) {
 		if err := rows.Scan(&id, &status, &updatedAt); err != nil {
 			return published, err
 		}
+		state := orderFeedState{status: status, updatedAt: updatedAt}
+		if previous, known := f.knownOrders[id]; known && previous == state {
+			continue
+		}
 		f.hub.PublishChange(Change{
 			Entity: "orders", Domains: []string{"orders", "sync"}, OrderID: id,
 			Operation: status, At: updatedAt.UTC().Format(time.RFC3339Nano),
 		})
-		f.orderCursorAt = updatedAt
-		f.orderCursorID = id
+		f.knownOrders[id] = state
 		published++
 	}
 	return published, rows.Err()

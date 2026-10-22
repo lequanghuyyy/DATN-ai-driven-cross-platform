@@ -3,17 +3,18 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiRequestError } from '../../core/api-error';
 import { SyncPage } from './SyncPage';
 
-const { getSyncMetrics, listSyncEvents, listSyncJobs, openSyncStream, getSyncEvent } = vi.hoisted(() => ({
+const { getSyncMetrics, listSyncEvents, listSyncJobs, getSyncEvent, onRealtimeRefresh } = vi.hoisted(() => ({
   getSyncMetrics: vi.fn(),
   listSyncEvents: vi.fn(),
   listSyncJobs: vi.fn(),
   getSyncEvent: vi.fn(),
-  // The stream is opened on mount in API mode. A stub that records whether it was opened and
-  // lets the test fire an event is what makes the live-update path testable at all — jsdom has
-  // no EventSource, and a real connection in a unit test is a flake waiting to happen.
-  openSyncStream: vi.fn((_onEvent: () => void) => ({ close: () => undefined })),
+  onRealtimeRefresh: vi.fn(),
 }));
-vi.mock('../../api/sync', () => ({ getSyncMetrics, listSyncEvents, listSyncJobs, openSyncStream, getSyncEvent }));
+vi.mock('../../api/sync', () => ({ getSyncMetrics, listSyncEvents, listSyncJobs, getSyncEvent }));
+vi.mock('../realtime/RealtimeProvider', () => ({
+  useRealtime: () => ({ available: true, status: 'live' }),
+  useRealtimeRefresh: (_domains: string[], refresh: () => void) => { onRealtimeRefresh(refresh); },
+}));
 
 afterEach(() => {
   cleanup();
@@ -50,12 +51,12 @@ const liveEvent = (overrides: Record<string, unknown> = {}) => ({
 const page = (items: unknown[], nextCursor: string | null = null) => ({ items, nextCursor });
 
 const fireStreamEvent = () => {
-  const call = openSyncStream.mock.calls[0] as unknown as [(() => void)] | undefined;
-  call?.[0]?.();
+  const callback = onRealtimeRefresh.mock.calls.at(-1)?.[0] as (() => void) | undefined;
+  callback?.();
 };
 
 const liveResolves = (events: unknown[], metrics: Record<string, unknown> = {}, jobs: unknown[] = []) => {
-  openSyncStream.mockClear();
+  onRealtimeRefresh.mockClear();
   getSyncEvent.mockClear();
   getSyncEvent.mockImplementation((id: string) => Promise.resolve({
     ...(events.find((event) => (event as { event_id: string }).event_id === id) ?? {}),
@@ -278,20 +279,17 @@ describe('SyncPage · live API', () => {
     // The prototype ledger's own landmark is what only appears once the snapshot arrives.
     await waitFor(() => expect(screen.getByRole('region', { name: 'Danh sách sự kiện đồng bộ' })).toBeInTheDocument(), { timeout: 3000 });
     expect(screen.getByText('Sự kiện mẫu')).toBeInTheDocument();
-    // No stream is opened over a screen that is not reading from the API.
-    expect(openSyncStream).not.toHaveBeenCalled();
+    expect(listSyncEvents).toHaveBeenCalled();
   });
 });
 
 describe('SyncPage · live stream', () => {
-  beforeEach(() => openSyncStream.mockClear());
+  beforeEach(() => onRealtimeRefresh.mockClear());
 
-  it('opens the dispatcher stream only once the ledger is live', async () => {
+  it('subscribes the live ledger to the shared realtime manager', async () => {
     liveResolves([liveEvent()]);
     await renderLive();
-    // The stream exists only to tell the screen something changed; opening it against a
-    // prototype screen would be a connection to an API it is not using.
-    expect(openSyncStream).toHaveBeenCalledTimes(1);
+    expect(onRealtimeRefresh).toHaveBeenCalled();
     expect(screen.getByText('Đang chờ sự kiện mới…')).toBeInTheDocument();
   });
 
@@ -300,7 +298,9 @@ describe('SyncPage · live stream', () => {
     getSyncMetrics.mockRejectedValue(new Error('offline'));
     render(<SyncPage mode="default" />);
     await waitFor(() => expect(screen.getByRole('region', { name: 'Danh sách sự kiện đồng bộ' })).toBeInTheDocument(), { timeout: 3000 });
-    expect(openSyncStream).not.toHaveBeenCalled();
+    const before = listSyncEvents.mock.calls.length;
+    fireStreamEvent();
+    expect(listSyncEvents).toHaveBeenCalledTimes(before);
   });
 
   it('re-reads the rows when the dispatcher publishes, rather than patching them', async () => {
@@ -322,20 +322,19 @@ describe('SyncPage · live stream', () => {
     }, { timeout: 20000 });
   });
 
-  it('closes the stream when the screen goes away', async () => {
-    const close = vi.fn();
-    openSyncStream.mockReturnValue({ close });
+  it('unsubscribes the page callback when the screen goes away', async () => {
     liveResolves([liveEvent()]);
     const { unmount } = render(<SyncPage mode="default" />);
     await waitFor(() => expect(screen.getByRole('heading', { name: 'Nhật ký thay đổi tồn' })).toBeInTheDocument(), { timeout: 3000 });
+    const callbackCount = onRealtimeRefresh.mock.calls.length;
     unmount();
-    // A stream left open keeps a connection and a reconnect loop alive with nobody reading.
-    expect(close).toHaveBeenCalled();
+    fireStreamEvent();
+    expect(onRealtimeRefresh.mock.calls.length).toBe(callbackCount);
   });
 });
 
 describe('SyncPage · one event, read by id', () => {
-  beforeEach(() => { openSyncStream.mockClear(); getSyncEvent.mockClear(); });
+  beforeEach(() => { onRealtimeRefresh.mockClear(); getSyncEvent.mockClear(); });
 
   it('reads the event by its id and shows the committed pair', async () => {
     liveResolves([liveEvent()]);

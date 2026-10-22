@@ -7,6 +7,8 @@ import { SseParser } from './sse';
 export interface SyncStreamHandlers {
   onOpen(): void;
   onMessage(message: SseMessage): void;
+  /** Called for every received chunk, including SSE comment heartbeats. */
+  onActivity?(): void;
 }
 
 export class SyncStreamHttpError extends Error {
@@ -55,6 +57,7 @@ export async function readSyncStream(handlers: SyncStreamHandlers, signal: Abort
     for (;;) {
       const { done, value } = await reader.read();
       if (done) break;
+      handlers.onActivity?.();
       const messages = parser.feed(decoder.decode(value, { stream: true }));
       for (const message of messages) handlers.onMessage(message);
     }
