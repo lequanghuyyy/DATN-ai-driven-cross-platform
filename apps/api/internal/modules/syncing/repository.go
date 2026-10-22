@@ -24,6 +24,188 @@ type Repository struct {
 	queries *dbgen.Queries
 }
 
+// RequestRetry serializes manual requests with the worker using the event row lock. It only
+// requeues the committed outbox snapshot and existing channel jobs; it never calls inventory
+// business commands or creates a new sync event.
+func (r *Repository) RequestRetry(ctx context.Context, eventID, idempotencyKey, requestedBy, reason, correlationID string) (RetryRequest, error) {
+	if r == nil || dbgen.Missing(r.db) {
+		return RetryRequest{}, ErrUnavailable
+	}
+	if !uuidPattern.MatchString(eventID) || !uuidPattern.MatchString(requestedBy) ||
+		len(idempotencyKey) == 0 || len(idempotencyKey) > 128 || !idempotencyKeyPattern.MatchString(idempotencyKey) ||
+		len(strings.TrimSpace(reason)) == 0 || len(reason) > 500 || len(correlationID) > 128 {
+		return RetryRequest{}, ErrValidation
+	}
+	beg, ok := r.db.(interface {
+		BeginTx(context.Context, pgx.TxOptions) (pgx.Tx, error)
+	})
+	if !ok {
+		return RetryRequest{}, ErrUnavailable
+	}
+	tx, err := beg.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
+	if err != nil {
+		return RetryRequest{}, err
+	}
+	defer func() { _ = tx.Rollback(context.Background()) }()
+	var existing RetryRequest
+	err = tx.QueryRow(ctx, `SELECT id::text, event_id::text, status,
+		to_char(requested_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')
+		FROM sync_manual_retry_requests WHERE event_id = $1::text::uuid AND idempotency_key = $2`,
+		strings.ToLower(eventID), idempotencyKey).Scan(&existing.ID, &existing.EventID, &existing.Status, &existing.RequestedAt)
+	if err == nil {
+		existing.Repeated = true
+		if err := tx.Commit(ctx); err != nil {
+			return RetryRequest{}, err
+		}
+		return existing, nil
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return RetryRequest{}, err
+	}
+	var state string
+	var attempts int32
+	var lastError pgtype.Text
+	var leased bool
+	err = tx.QueryRow(ctx, `SELECT state, attempts, last_error,
+		lease_until IS NOT NULL AND lease_until >= clock_timestamp()
+		FROM sync_events WHERE event_id = $1::text::uuid FOR UPDATE`, strings.ToLower(eventID)).Scan(&state, &attempts, &lastError, &leased)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return RetryRequest{}, ErrNotFound
+	}
+	if err != nil {
+		return RetryRequest{}, err
+	}
+	// Recheck after locking: another request with this key may have committed while this
+	// transaction waited for the event row. Returning its receipt makes lost acknowledgements
+	// safe and avoids turning a double click into a conflict.
+	err = tx.QueryRow(ctx, `SELECT id::text, event_id::text, status,
+		to_char(requested_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')
+		FROM sync_manual_retry_requests WHERE event_id = $1::text::uuid AND idempotency_key = $2`,
+		strings.ToLower(eventID), idempotencyKey).Scan(&existing.ID, &existing.EventID, &existing.Status, &existing.RequestedAt)
+	if err == nil {
+		existing.Repeated = true
+		if err := tx.Commit(ctx); err != nil {
+			return RetryRequest{}, err
+		}
+		return existing, nil
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return RetryRequest{}, err
+	}
+	if (state != StateFailed && state != StateDead) || leased {
+		return RetryRequest{}, ErrRetryConflict
+	}
+	// Lock every existing target and only reopen failed/dead deliveries. A live job lease
+	// means a worker may still be calling the adapter; queueing beside it risks concurrent
+	// pushes. A dead event without a dead/failed job has no recoverable delivery target.
+	rows, err := tx.Query(ctx, `SELECT status, lease_until IS NOT NULL AND lease_until >= clock_timestamp()
+		FROM sync_jobs WHERE event_id = $1::text::uuid FOR UPDATE`, strings.ToLower(eventID))
+	if err != nil {
+		return RetryRequest{}, err
+	}
+	eligible := 0
+	for rows.Next() {
+		var jobState string
+		var jobLeased bool
+		if err := rows.Scan(&jobState, &jobLeased); err != nil {
+			rows.Close()
+			return RetryRequest{}, err
+		}
+		if jobState == "running" && jobLeased {
+			rows.Close()
+			return RetryRequest{}, ErrRetryConflict
+		}
+		if jobState == "failed" || jobState == "dead" || jobState == "running" {
+			eligible++
+		}
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return RetryRequest{}, err
+	}
+	rows.Close()
+	if eligible == 0 {
+		return RetryRequest{}, ErrRetryConflict
+	}
+	var request RetryRequest
+	err = tx.QueryRow(ctx, `INSERT INTO sync_manual_retry_requests
+		(event_id, idempotency_key, requested_by, reason, correlation_id, previous_state, previous_attempts, previous_error, status)
+		VALUES ($1::text::uuid, $2, $3::text::uuid, $4, $5, $6, $7, $8, 'queued')
+		RETURNING id::text, event_id::text, status,
+		to_char(requested_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`,
+		strings.ToLower(eventID), idempotencyKey, strings.ToLower(requestedBy), strings.TrimSpace(reason), correlationID, state, attempts, lastError).
+		Scan(&request.ID, &request.EventID, &request.Status, &request.RequestedAt)
+	if err != nil {
+		return RetryRequest{}, err
+	}
+	_, err = tx.Exec(ctx, `UPDATE sync_events SET state = 'pending', retry_attempts = 0,
+		manual_retry_request_id = $2::text::uuid, next_attempt_at = clock_timestamp(), lease_until = NULL
+		WHERE event_id = $1::text::uuid`, strings.ToLower(eventID), request.ID)
+	if err != nil {
+		return RetryRequest{}, err
+	}
+	_, err = tx.Exec(ctx, `UPDATE sync_jobs SET status = 'queued', retry_attempts = 0,
+		next_attempt_at = clock_timestamp(), lease_until = NULL
+		WHERE event_id = $1::text::uuid AND status IN ('failed','dead','running')`, strings.ToLower(eventID))
+	if err != nil {
+		return RetryRequest{}, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return RetryRequest{}, err
+	}
+	return request, nil
+}
+
+// RetryHistory returns prior manual requests and per-channel adapter attempts for one event.
+// It is intentionally read from append-only audit rows and never from the mutable job summary.
+func (r *Repository) RetryHistory(ctx context.Context, eventID string) ([]RetryHistoryEntry, error) {
+	if r == nil || dbgen.Missing(r.db) {
+		return nil, ErrUnavailable
+	}
+	if !uuidPattern.MatchString(eventID) {
+		return nil, ErrValidation
+	}
+	var exists bool
+	if err := r.db.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM sync_events WHERE event_id=$1::uuid)`, strings.ToLower(eventID)).Scan(&exists); err != nil {
+		return nil, err
+	}
+	if !exists {
+		return nil, ErrNotFound
+	}
+	rows, err := r.db.Query(ctx, `
+		SELECT 'attempt'::text, a.id::text, j.id::text, c.code, COALESCE(u.email,''), COALESCE(r.reason,''),
+		       COALESCE(a.correlation_id,''), a.status, COALESCE(a.error,''), a.attempt_no,
+		       to_char(a.started_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"'),
+		       COALESCE(to_char(a.finished_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"'),'')
+		FROM sync_job_attempts a JOIN sync_jobs j ON j.id=a.job_id JOIN channels c ON c.id=j.channel_id
+		JOIN sync_events e ON e.event_id=j.event_id
+		LEFT JOIN sync_manual_retry_requests r ON r.id=a.manual_retry_request_id
+		LEFT JOIN users u ON u.id=r.requested_by
+		WHERE e.event_id=$1::uuid
+		UNION ALL
+		SELECT 'manual_request'::text, r.id::text, '', '', u.email, r.reason, r.correlation_id, r.status,
+		       COALESCE(r.previous_error,''), r.previous_attempts,
+		       to_char(r.requested_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"'),
+		       COALESCE(to_char(r.finished_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"'),'')
+		FROM sync_manual_retry_requests r JOIN users u ON u.id=r.requested_by
+		WHERE r.event_id=$1::uuid AND NOT EXISTS(
+			SELECT 1 FROM sync_job_attempts a WHERE a.manual_retry_request_id=r.id)
+		ORDER BY 11 DESC LIMIT 100`, strings.ToLower(eventID))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := make([]RetryHistoryEntry, 0)
+	for rows.Next() {
+		var item RetryHistoryEntry
+		if err := rows.Scan(&item.Kind, &item.ID, &item.JobID, &item.ChannelCode, &item.RequestedBy, &item.Reason, &item.CorrelationID, &item.Status, &item.Error, &item.Attempt, &item.StartedAt, &item.FinishedAt); err != nil {
+			return nil, err
+		}
+		items = append(items, item)
+	}
+	return items, rows.Err()
+}
+
 func NewRepository(db dbgen.DBTX) *Repository {
 	return &Repository{db: db, queries: dbgen.New(db)}
 }
@@ -94,7 +276,7 @@ func (r *Repository) Jobs(ctx context.Context, page ListParams) (JobList, error)
 	}
 	args := dbgen.ListSyncJobsParams{PageLimit: int32(limit), StatusFilter: pgtype.Text{}}
 	if page.State != "" {
-		if !jobState(page.State) {
+		if !validJobStateFilter(page.State) {
 			return JobList{}, ErrValidation
 		}
 		args.StatusFilter = pgtype.Text{String: page.State, Valid: true}
@@ -119,7 +301,18 @@ func (r *Repository) Jobs(ctx context.Context, page ListParams) (JobList, error)
 	}
 	list := JobList{Jobs: make([]Job, 0, len(rows))}
 	for _, row := range rows {
-		list.Jobs = append(list.Jobs, toJob(row))
+		job := toJob(row)
+		if row.SKU.Valid {
+			job.SKU = row.SKU.String
+		}
+		if row.Operation.Valid {
+			job.Operation = row.Operation.String
+		}
+		if row.RetryRequestedBy.Valid {
+			job.RetryRequestedBy = row.RetryRequestedBy.String
+		}
+		job.LastAttemptAt, job.NextAttemptAt = stamp(row.LastAttemptAt), stamp(row.NextAttemptAt)
+		list.Jobs = append(list.Jobs, job)
 	}
 	if len(rows) == limit {
 		last := rows[len(rows)-1]
@@ -150,8 +343,12 @@ func (r *Repository) Metrics(ctx context.Context, channelID string) (Metrics, er
 	if err != nil {
 		return Metrics{}, err
 	}
+	jobStates, err := r.queries.CountSyncJobsByStatus(ctx)
+	if err != nil {
+		return Metrics{}, err
+	}
 	m := Metrics{
-		ByState:   make(map[string]int64, len(states)),
+		ByState: make(map[string]int64, len(states)), JobsByStatus: make(map[string]int64, len(jobStates)),
 		Delivered: latency.Delivered, P50MS: latency.P50Ms, P95MS: latency.P95Ms,
 		MaxMS: latency.MaxMs,
 	}
@@ -160,6 +357,9 @@ func (r *Repository) Metrics(ctx context.Context, channelID string) (Metrics, er
 	}
 	for _, row := range states {
 		m.ByState[row.State] = row.Total
+	}
+	for _, row := range jobStates {
+		m.JobsByStatus[row.Status] = row.Total
 	}
 	return m, nil
 }
@@ -170,7 +370,7 @@ func (p ListParams) Args() (int, dbgen.ListSyncEventsParams, error) {
 	if limit <= 0 || limit > 100 {
 		limit = 25
 	}
-	args := dbgen.ListSyncEventsParams{PageLimit: int32(limit), StateFilter: pgtype.Text{}}
+	args := dbgen.ListSyncEventsParams{PageLimit: int32(limit), StateFilter: pgtype.Text{}, ErrorsOnly: p.ErrorsOnly}
 	if p.State != "" {
 		if !stateValues[p.State] {
 			return 0, args, ErrValidation
@@ -226,6 +426,24 @@ func jobState(v string) bool {
 		return true
 	}
 	return false
+}
+
+func validJobStateFilter(value string) bool {
+	if jobState(value) {
+		return true
+	}
+	parts := strings.Split(value, ",")
+	if len(parts) < 2 || len(parts) > 2 {
+		return false
+	}
+	seen := map[string]bool{}
+	for _, part := range parts {
+		if !jobState(part) || seen[part] {
+			return false
+		}
+		seen[part] = true
+	}
+	return true
 }
 
 // text renders a nullable uuid column. A NULL is the empty string, which is the shape the

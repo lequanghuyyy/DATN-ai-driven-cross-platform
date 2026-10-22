@@ -391,8 +391,37 @@ func (d *Dispatcher) finishJob(ctx context.Context, jobID, status, note string, 
 	}
 	_, err := d.queries.FinishSyncJob(ctx, dbgen.FinishSyncJobParams{
 		ID: jobID, Status: status,
-		LastError: pgtype.Text{String: truncate(note, 500), Valid: note != ""}, LatencyMs: latency,
+		LastError: pgtype.Text{String: truncate(note, 500), Valid: note != "" && status != "succeeded"}, LatencyMs: latency,
 	})
+	if err != nil {
+		return err
+	}
+	var attemptError pgtype.Text
+	if status != "succeeded" && note != "" {
+		attemptError = pgtype.Text{String: truncate(note, 500), Valid: true}
+	}
+	if err := d.queries.FinishSyncJobAttempt(ctx, dbgen.FinishSyncJobAttemptParams{
+		JobID: jobID, Status: status, Error: attemptError,
+	}); err != nil {
+		return err
+	}
+	return nil
+}
+
+func (d *Dispatcher) finishManualRetry(ctx context.Context, event dbgen.ClaimSyncEventsRow, status, result string) error {
+	if !event.EventID.Valid {
+		return nil
+	}
+	_, err := d.pool.Exec(ctx, `WITH finished AS (
+		UPDATE sync_manual_retry_requests r SET status = $2, result = $3,
+			finished_at = CASE WHEN $2 IN ('recovered','dead') THEN clock_timestamp() ELSE NULL END
+		FROM sync_events e WHERE e.event_id = $1::uuid AND e.manual_retry_request_id = r.id
+		AND r.status IN ('queued','running')
+		RETURNING r.event_id, r.id, r.status
+	)
+	UPDATE sync_events e SET manual_retry_request_id = NULL
+	FROM finished f WHERE e.event_id = f.event_id AND e.manual_retry_request_id = f.id
+	AND f.status IN ('recovered','dead')`, uuidText(event.EventID.Bytes[:]), status, pgtype.Text{String: truncate(result, 500), Valid: result != ""})
 	return err
 }
 
@@ -405,6 +434,13 @@ func (d *Dispatcher) retry(ctx context.Context, event dbgen.ClaimSyncEventsRow, 
 		return err
 	}
 	if err := d.finishJob(ctx, jobID, jobStateOf(row.State), cause.Error(), event); err != nil {
+		return err
+	}
+	requestState := "queued"
+	if row.State == StateDead {
+		requestState = "dead"
+	}
+	if err := d.finishManualRetry(ctx, event, requestState, cause.Error()); err != nil {
 		return err
 	}
 	return cause
@@ -422,6 +458,9 @@ func (d *Dispatcher) dead(ctx context.Context, event dbgen.ClaimSyncEventsRow, j
 	}
 	if tag.RowsAffected() == 0 {
 		return fmt.Errorf("event %d is no longer eligible for permanent failure", event.ID)
+	}
+	if err := d.finishManualRetry(ctx, event, "dead", reason); err != nil {
+		return err
 	}
 	if jobID != "" {
 		if err := d.finishJob(ctx, jobID, "dead", reason, event); err != nil {
@@ -457,6 +496,11 @@ func (d *Dispatcher) delivered(ctx context.Context, event dbgen.ClaimSyncEventsR
 	// the operator had already seen.
 	if tag.RowsAffected() == 1 && d.hub != nil {
 		d.publish(ctx, event)
+	}
+	if tag.RowsAffected() == 1 {
+		if err := d.finishManualRetry(ctx, event, "recovered", "delivery completed"); err != nil {
+			return err
+		}
 	}
 	return nil
 }

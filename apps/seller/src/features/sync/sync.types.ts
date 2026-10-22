@@ -1,4 +1,4 @@
-export type SyncEventStatus = 'confirmed' | 'processing' | 'conflict' | 'retrying' | 'failed';
+export type SyncEventStatus = 'confirmed' | 'processing' | 'conflict' | 'retrying' | 'failed' | 'pending' | 'delivered' | 'dead';
 export type SyncEventHealth = 'optimal' | 'degraded' | 'discrepancy';
 export type SyncEventKind = 'inventory_changed' | 'order_reserved' | 'buffer_adjusted' | 'mass_push' | 'sku_ingestion' | 'stock_depleted';
 export type SyncChannel = 'shopee' | 'tiktok' | 'lazada' | 'pos' | 'shopify';

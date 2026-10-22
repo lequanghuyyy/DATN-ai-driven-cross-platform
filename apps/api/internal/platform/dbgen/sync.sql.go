@@ -188,6 +188,37 @@ func (q *Queries) CountSyncEventsByState(ctx context.Context, channelFilter pgty
 	return items, nil
 }
 
+const countSyncJobsByStatus = `-- name: CountSyncJobsByStatus :many
+SELECT status, count(*)::bigint AS total
+FROM sync_jobs
+GROUP BY status
+`
+
+type CountSyncJobsByStatusRow struct {
+	Status string `json:"status"`
+	Total  int64  `json:"total"`
+}
+
+func (q *Queries) CountSyncJobsByStatus(ctx context.Context) ([]CountSyncJobsByStatusRow, error) {
+	rows, err := q.db.Query(ctx, countSyncJobsByStatus)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []CountSyncJobsByStatusRow{}
+	for rows.Next() {
+		var i CountSyncJobsByStatusRow
+		if err := rows.Scan(&i.Status, &i.Total); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const deliverSyncEvent = `-- name: DeliverSyncEvent :exec
 UPDATE sync_events
 SET state = 'delivered', delivered_at = clock_timestamp(), lease_until = NULL, last_error = NULL
@@ -217,11 +248,11 @@ func (q *Queries) FailAllExpiredLeases(ctx context.Context) error {
 
 const failSyncEvent = `-- name: FailSyncEvent :one
 UPDATE sync_events
-SET state = CASE WHEN attempts >= $1::integer THEN 'dead' ELSE 'failed' END,
+SET state = CASE WHEN retry_attempts >= $1::integer THEN 'dead' ELSE 'failed' END,
     last_error = $2::text,
     next_attempt_at = clock_timestamp()
                        + ($3::double precision
-                          * power(2, attempts)
+                          * power(2, retry_attempts)
                           * (0.5 + random())) * interval '1 second',
     lease_until = NULL
 WHERE id = $4::bigint
@@ -377,6 +408,27 @@ func (q *Queries) FinishSyncJob(ctx context.Context, arg FinishSyncJobParams) (F
 	return i, err
 }
 
+const finishSyncJobAttempt = `-- name: FinishSyncJobAttempt :exec
+UPDATE sync_job_attempts
+SET status = $1::text,
+    error = $2::text,
+    finished_at = clock_timestamp()
+WHERE id = (SELECT id FROM sync_job_attempts
+            WHERE job_id = $3::text::uuid AND status = 'running'
+            ORDER BY attempt_no DESC LIMIT 1)
+`
+
+type FinishSyncJobAttemptParams struct {
+	Status string      `json:"status"`
+	Error  pgtype.Text `json:"error"`
+	JobID  string      `json:"job_id"`
+}
+
+func (q *Queries) FinishSyncJobAttempt(ctx context.Context, arg FinishSyncJobAttemptParams) error {
+	_, err := q.db.Exec(ctx, finishSyncJobAttempt, arg.Status, arg.Error, arg.JobID)
+	return err
+}
+
 const getSyncEvent = `-- name: GetSyncEvent :one
 SELECT e.id, e.event_id AS event_id, e.channel_id,
        e.variant_id::text AS variant_id, e.sku, e.operation,
@@ -448,7 +500,8 @@ func (q *Queries) GetSyncEvent(ctx context.Context, eventID string) (GetSyncEven
 const leaseSyncEvents = `-- name: LeaseSyncEvents :exec
 UPDATE sync_events
 SET lease_until = clock_timestamp() + $1::interval,
-    attempts = attempts + 1
+    attempts = attempts + 1,
+    retry_attempts = retry_attempts + 1
 WHERE id = ANY($2::bigint[])
 `
 
@@ -651,14 +704,16 @@ LEFT JOIN channels c ON c.id = e.channel_id
 WHERE ($1::bigint IS NULL OR e.id < $1::bigint)
   AND ($2::text::uuid IS NULL OR e.channel_id = $2::text::uuid)
   AND ($3::text IS NULL OR e.state = $3::text)
+  AND (NOT $4::boolean OR e.state IN ('failed','dead'))
 ORDER BY e.id DESC
-LIMIT $4::integer
+LIMIT $5::integer
 `
 
 type ListSyncEventsParams struct {
 	CursorID      pgtype.Int8 `json:"cursor_id"`
 	ChannelFilter pgtype.Text `json:"channel_filter"`
 	StateFilter   pgtype.Text `json:"state_filter"`
+	ErrorsOnly    bool        `json:"errors_only"`
 	PageLimit     int32       `json:"page_limit"`
 }
 
@@ -696,6 +751,7 @@ func (q *Queries) ListSyncEvents(ctx context.Context, arg ListSyncEventsParams) 
 		arg.CursorID,
 		arg.ChannelFilter,
 		arg.StateFilter,
+		arg.ErrorsOnly,
 		arg.PageLimit,
 	)
 	if err != nil {
@@ -738,13 +794,19 @@ func (q *Queries) ListSyncEvents(ctx context.Context, arg ListSyncEventsParams) 
 const listSyncJobs = `-- name: ListSyncJobs :many
 SELECT j.id::text AS id, j.channel_id::text AS channel_id, j.event_id AS event_id,
        j.kind, j.status, j.attempts, j.last_error, j.latency_ms,
-       j.queued_at, j.started_at, j.finished_at, c.code AS channel_code
+       j.queued_at, j.started_at, j.finished_at, c.code AS channel_code,
+       e.sku, e.operation, j.next_attempt_at,
+       COALESCE((SELECT max(a.started_at) FROM sync_job_attempts a WHERE a.job_id = j.id), j.started_at) AS last_attempt_at,
+       u.email AS retry_requested_by
 FROM sync_jobs j
 JOIN channels c ON c.id = j.channel_id
+LEFT JOIN sync_events e ON e.event_id = j.event_id
+LEFT JOIN sync_manual_retry_requests rr ON rr.id = e.manual_retry_request_id
+LEFT JOIN users u ON u.id = rr.requested_by
 WHERE ($1::timestamptz IS NULL
        OR (j.queued_at, j.id) < ($1::timestamptz, $2::text::uuid))
   AND ($3::text::uuid IS NULL OR j.channel_id = $3::text::uuid)
-  AND ($4::text IS NULL OR j.status = $4::text)
+  AND ($4::text IS NULL OR j.status = ANY(string_to_array($4::text, ',')))
 ORDER BY j.queued_at DESC, j.id DESC
 LIMIT $5::integer
 `
@@ -758,18 +820,23 @@ type ListSyncJobsParams struct {
 }
 
 type ListSyncJobsRow struct {
-	ID          string             `json:"id"`
-	ChannelID   string             `json:"channel_id"`
-	EventID     pgtype.UUID        `json:"event_id"`
-	Kind        string             `json:"kind"`
-	Status      string             `json:"status"`
-	Attempts    int32              `json:"attempts"`
-	LastError   pgtype.Text        `json:"last_error"`
-	LatencyMs   pgtype.Int8        `json:"latency_ms"`
-	QueuedAt    pgtype.Timestamptz `json:"queued_at"`
-	StartedAt   pgtype.Timestamptz `json:"started_at"`
-	FinishedAt  pgtype.Timestamptz `json:"finished_at"`
-	ChannelCode string             `json:"channel_code"`
+	ID               string             `json:"id"`
+	ChannelID        string             `json:"channel_id"`
+	EventID          pgtype.UUID        `json:"event_id"`
+	Kind             string             `json:"kind"`
+	Status           string             `json:"status"`
+	Attempts         int32              `json:"attempts"`
+	LastError        pgtype.Text        `json:"last_error"`
+	LatencyMs        pgtype.Int8        `json:"latency_ms"`
+	QueuedAt         pgtype.Timestamptz `json:"queued_at"`
+	StartedAt        pgtype.Timestamptz `json:"started_at"`
+	FinishedAt       pgtype.Timestamptz `json:"finished_at"`
+	ChannelCode      string             `json:"channel_code"`
+	SKU              pgtype.Text        `json:"sku"`
+	Operation        pgtype.Text        `json:"operation"`
+	NextAttemptAt    pgtype.Timestamptz `json:"next_attempt_at"`
+	LastAttemptAt    pgtype.Timestamptz `json:"last_attempt_at"`
+	RetryRequestedBy pgtype.Text        `json:"retry_requested_by"`
 }
 
 func (q *Queries) ListSyncJobs(ctx context.Context, arg ListSyncJobsParams) ([]ListSyncJobsRow, error) {
@@ -800,6 +867,11 @@ func (q *Queries) ListSyncJobs(ctx context.Context, arg ListSyncJobsParams) ([]L
 			&i.StartedAt,
 			&i.FinishedAt,
 			&i.ChannelCode,
+			&i.SKU,
+			&i.Operation,
+			&i.NextAttemptAt,
+			&i.LastAttemptAt,
+			&i.RetryRequestedBy,
 		); err != nil {
 			return nil, err
 		}
@@ -887,14 +959,16 @@ func (q *Queries) StartPollAttempt(ctx context.Context, arg StartPollAttemptPara
 }
 
 const startSyncJob = `-- name: StartSyncJob :one
-INSERT INTO sync_jobs (channel_id, event_id, kind, status, attempts, next_attempt_at,
+WITH started AS (
+INSERT INTO sync_jobs (channel_id, event_id, kind, status, attempts, retry_attempts, next_attempt_at,
                        lease_until, last_error, started_at, finished_at, latency_ms)
 VALUES ($1::text::uuid, $2::text::uuid,
-        $3::text, 'running', 1, clock_timestamp(), NULL, NULL,
+        $3::text, 'running', 1, 1, clock_timestamp(), NULL, NULL,
         clock_timestamp(), NULL, NULL)
 ON CONFLICT (channel_id, event_id) DO UPDATE
 SET status = 'running',
     attempts = sync_jobs.attempts + 1,
+    retry_attempts = sync_jobs.retry_attempts + 1,
     next_attempt_at = clock_timestamp(),
     lease_until = NULL,
     last_error = NULL,
@@ -902,8 +976,28 @@ SET status = 'running',
     finished_at = NULL,
     latency_ms = NULL
 WHERE sync_jobs.status NOT IN ('succeeded','dead','superseded')
-RETURNING id::text AS id, channel_id::text AS channel_id, event_id AS event_id, kind, status,
-    attempts, last_error, latency_ms, queued_at, started_at, finished_at
+RETURNING id, channel_id, event_id, kind, status, attempts, last_error, latency_ms,
+    queued_at, started_at, finished_at
+) , retry_request AS (
+UPDATE sync_manual_retry_requests r SET status = 'running'
+FROM started
+JOIN sync_events e ON e.event_id = started.event_id
+WHERE r.id = e.manual_retry_request_id AND r.status = 'queued'
+RETURNING r.id, r.correlation_id
+), attempt AS (
+INSERT INTO sync_job_attempts (job_id, attempt_no, manual_retry_request_id, status, correlation_id)
+SELECT started.id, started.attempts, COALESCE(retry_request.id, e.manual_retry_request_id), 'running',
+       COALESCE(retry_request.correlation_id, r.correlation_id)
+FROM started
+LEFT JOIN sync_events e ON e.event_id = started.event_id
+LEFT JOIN sync_manual_retry_requests r ON r.id = e.manual_retry_request_id
+LEFT JOIN retry_request ON true
+RETURNING id
+)
+SELECT started.id::text AS id, started.channel_id::text AS channel_id, started.event_id,
+       started.kind, started.status, started.attempts, started.last_error, started.latency_ms,
+       started.queued_at, started.started_at, started.finished_at
+FROM started CROSS JOIN attempt
 `
 
 type StartSyncJobParams struct {

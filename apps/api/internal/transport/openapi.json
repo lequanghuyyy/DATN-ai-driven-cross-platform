@@ -188,9 +188,6 @@
         "operationId": "getAuthSession",
         "summary": "Restore and validate the current session",
         "responses": {
-          "503": {
-            "$ref": "#/components/responses/AuthUnavailable"
-          },
           "200": {
             "description": "Current user and browser CSRF token when cookie authenticated",
             "content": {
@@ -203,6 +200,9 @@
           },
           "401": {
             "$ref": "#/components/responses/Unauthenticated"
+          },
+          "503": {
+            "$ref": "#/components/responses/AuthUnavailable"
           }
         }
       }
@@ -286,9 +286,6 @@
           }
         ],
         "responses": {
-          "401": {
-            "$ref": "#/components/responses/Unauthenticated"
-          },
           "200": {
             "description": "One page of variants",
             "content": {
@@ -308,6 +305,9 @@
                 }
               }
             }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
           },
           "503": {
             "description": "AUTH_UNAVAILABLE, INVENTORY_UNAVAILABLE or INVENTORY_INCONSISTENT",
@@ -342,9 +342,6 @@
           }
         ],
         "responses": {
-          "401": {
-            "$ref": "#/components/responses/Unauthenticated"
-          },
           "200": {
             "description": "Inventory snapshot",
             "content": {
@@ -364,6 +361,9 @@
                 }
               }
             }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
           },
           "404": {
             "description": "SKU_NOT_FOUND",
@@ -429,9 +429,6 @@
           }
         ],
         "responses": {
-          "401": {
-            "$ref": "#/components/responses/Unauthenticated"
-          },
           "200": {
             "description": "Adjustment history, newest first",
             "content": {
@@ -451,6 +448,9 @@
                 }
               }
             }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
           },
           "404": {
             "description": "SKU_NOT_FOUND",
@@ -555,6 +555,12 @@
               }
             }
           },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
           "404": {
             "description": "SKU_NOT_FOUND",
             "content": {
@@ -574,12 +580,6 @@
                 }
               }
             }
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthenticated"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
           },
           "413": {
             "description": "PAYLOAD_TOO_LARGE",
@@ -672,17 +672,17 @@
           }
         },
         "responses": {
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthenticated"
-          },
           "200": {
             "$ref": "#/components/responses/WriteSuccess"
           },
           "400": {
             "$ref": "#/components/responses/WriteBadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
           },
           "404": {
             "$ref": "#/components/responses/WriteNotFound"
@@ -743,17 +743,17 @@
           }
         },
         "responses": {
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthenticated"
-          },
           "200": {
             "$ref": "#/components/responses/WriteSuccess"
           },
           "400": {
             "$ref": "#/components/responses/WriteBadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
           },
           "404": {
             "$ref": "#/components/responses/WriteNotFound"
@@ -817,17 +817,17 @@
           }
         },
         "responses": {
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthenticated"
-          },
           "200": {
             "$ref": "#/components/responses/WriteSuccess"
           },
           "400": {
             "$ref": "#/components/responses/WriteBadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
           },
           "404": {
             "$ref": "#/components/responses/WriteNotFound"
@@ -891,17 +891,17 @@
           }
         },
         "responses": {
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthenticated"
-          },
           "200": {
             "$ref": "#/components/responses/WriteSuccess"
           },
           "400": {
             "$ref": "#/components/responses/WriteBadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
           },
           "404": {
             "$ref": "#/components/responses/WriteNotFound"
@@ -965,17 +965,17 @@
           }
         },
         "responses": {
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthenticated"
-          },
           "200": {
             "$ref": "#/components/responses/WriteSuccess"
           },
           "400": {
             "$ref": "#/components/responses/WriteBadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
           },
           "404": {
             "$ref": "#/components/responses/WriteNotFound"
@@ -1058,9 +1058,6 @@
           }
         ],
         "responses": {
-          "401": {
-            "$ref": "#/components/responses/Unauthenticated"
-          },
           "200": {
             "description": "One page of products",
             "content": {
@@ -1080,6 +1077,9 @@
                 }
               }
             }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
           },
           "503": {
             "description": "AUTH_UNAVAILABLE, PRODUCTS_UNAVAILABLE or PRODUCTS_INCONSISTENT",
@@ -1175,9 +1175,6 @@
           }
         ],
         "responses": {
-          "401": {
-            "$ref": "#/components/responses/Unauthenticated"
-          },
           "200": {
             "description": "Product detail with variants",
             "content": {
@@ -1197,6 +1194,9 @@
                 }
               }
             }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
           },
           "404": {
             "description": "PRODUCT_NOT_FOUND",
@@ -1276,12 +1276,6 @@
           }
         },
         "responses": {
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthenticated"
-          },
           "200": {
             "description": "Product detail with its new status",
             "content": {
@@ -1301,6 +1295,12 @@
                 }
               }
             }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
           },
           "404": {
             "description": "PRODUCT_NOT_FOUND",
@@ -1426,9 +1426,6 @@
           }
         ],
         "responses": {
-          "401": {
-            "$ref": "#/components/responses/Unauthenticated"
-          },
           "200": {
             "description": "One page of holds",
             "content": {
@@ -1448,6 +1445,9 @@
                 }
               }
             }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
           },
           "503": {
             "description": "AUTH_UNAVAILABLE, INVENTORY_UNAVAILABLE or INVENTORY_INCONSISTENT",
@@ -1480,9 +1480,6 @@
           }
         ],
         "responses": {
-          "401": {
-            "$ref": "#/components/responses/Unauthenticated"
-          },
           "200": {
             "description": "One hold",
             "content": {
@@ -1502,6 +1499,9 @@
                 }
               }
             }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
           },
           "404": {
             "description": "RESERVATION_NOT_FOUND",
@@ -1612,12 +1612,6 @@
           }
         },
         "responses": {
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthenticated"
-          },
           "201": {
             "description": "Order committed with every line sold",
             "content": {
@@ -1637,6 +1631,12 @@
                 }
               }
             }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
           },
           "404": {
             "description": "SKU_NOT_FOUND",
@@ -1744,9 +1744,6 @@
           }
         ],
         "responses": {
-          "401": {
-            "$ref": "#/components/responses/Unauthenticated"
-          },
           "200": {
             "description": "One page of order summaries",
             "content": {
@@ -1766,6 +1763,9 @@
                 }
               }
             }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
           },
           "503": {
             "description": "AUTH_UNAVAILABLE, ORDERS_UNAVAILABLE or ORDERS_INCONSISTENT",
@@ -1797,9 +1797,6 @@
           }
         ],
         "responses": {
-          "401": {
-            "$ref": "#/components/responses/Unauthenticated"
-          },
           "200": {
             "description": "Order with items",
             "content": {
@@ -1819,6 +1816,9 @@
                 }
               }
             }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
           },
           "404": {
             "description": "ORDER_NOT_FOUND",
@@ -1903,12 +1903,6 @@
           }
         },
         "responses": {
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthenticated"
-          },
           "200": {
             "description": "Order with its new status",
             "content": {
@@ -1928,6 +1922,12 @@
                 }
               }
             }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
           },
           "404": {
             "description": "ORDER_NOT_FOUND",
@@ -2031,8 +2031,8 @@
               }
             }
           },
-          "503": {
-            "description": "Module unavailable on this deployment",
+          "500": {
+            "description": "Storage unavailable",
             "content": {
               "application/json": {
                 "schema": {
@@ -2041,8 +2041,8 @@
               }
             }
           },
-          "500": {
-            "description": "Storage unavailable",
+          "503": {
+            "description": "Module unavailable on this deployment",
             "content": {
               "application/json": {
                 "schema": {
@@ -2100,8 +2100,8 @@
               }
             }
           },
-          "503": {
-            "description": "Module unavailable on this deployment",
+          "500": {
+            "description": "Storage unavailable",
             "content": {
               "application/json": {
                 "schema": {
@@ -2110,8 +2110,8 @@
               }
             }
           },
-          "500": {
-            "description": "Storage unavailable",
+          "503": {
+            "description": "Module unavailable on this deployment",
             "content": {
               "application/json": {
                 "schema": {
@@ -2190,8 +2190,8 @@
               }
             }
           },
-          "503": {
-            "description": "Module unavailable on this deployment",
+          "500": {
+            "description": "Storage unavailable",
             "content": {
               "application/json": {
                 "schema": {
@@ -2200,8 +2200,8 @@
               }
             }
           },
-          "500": {
-            "description": "Storage unavailable",
+          "503": {
+            "description": "Module unavailable on this deployment",
             "content": {
               "application/json": {
                 "schema": {
@@ -2253,6 +2253,16 @@
             }
           },
           {
+            "name": "errors_only",
+            "in": "query",
+            "required": false,
+            "description": "When true, walks all failed and dead events from PostgreSQL, independent of the currently loaded page.",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
+          },
+          {
             "name": "channel_id",
             "in": "query",
             "required": false,
@@ -2283,7 +2293,7 @@
               }
             }
           },
-          "503": {
+          "500": {
             "description": "Storage unavailable",
             "content": {
               "application/json": {
@@ -2293,7 +2303,7 @@
               }
             }
           },
-          "500": {
+          "503": {
             "description": "Storage unavailable",
             "content": {
               "application/json": {
@@ -2352,16 +2362,6 @@
               }
             }
           },
-          "503": {
-            "description": "State needs reconciliation",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
           "500": {
             "description": "Storage unavailable",
             "content": {
@@ -2371,7 +2371,30 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "State needs reconciliation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
+        }
+      }
+    },
+    "/api/v1/sync-events/{eventId}/retry-history": {
+      "get": {
+        "operationId": "getSyncRetryHistory",
+        "summary": "Append-only attempts and operator retry history for one sync event",
+        "parameters": [{"name":"eventId","in":"path","required":true,"schema":{"type":"string","format":"uuid"}}],
+        "responses": {
+          "200": {"description":"Retry history","content":{"application/json":{"schema":{"$ref":"#/components/schemas/SyncRetryHistory"}}}},
+          "400": {"description":"Invalid event id","content":{"application/json":{"schema":{"$ref":"#/components/schemas/Error"}}}},
+          "404": {"description":"Sync event was not found","content":{"application/json":{"schema":{"$ref":"#/components/schemas/Error"}}}},
+          "503": {"description":"Sync storage unavailable","content":{"application/json":{"schema":{"$ref":"#/components/schemas/Error"}}}}
         }
       }
     },
@@ -2414,16 +2437,9 @@
             "in": "query",
             "required": false,
             "schema": {
-              "type": "string",
-              "enum": [
-                "queued",
-                "running",
-                "succeeded",
-                "failed",
-                "dead",
-                "superseded"
-              ]
-            }
+              "type": "string"
+            },
+            "description": "One job status, or the comma-separated pair failed,dead for the complete operator error queue."
           }
         ],
         "responses": {
@@ -2447,7 +2463,7 @@
               }
             }
           },
-          "503": {
+          "500": {
             "description": "Storage unavailable",
             "content": {
               "application/json": {
@@ -2457,7 +2473,7 @@
               }
             }
           },
-          "500": {
+          "503": {
             "description": "Storage unavailable",
             "content": {
               "application/json": {
@@ -2506,7 +2522,7 @@
               }
             }
           },
-          "503": {
+          "500": {
             "description": "Storage unavailable",
             "content": {
               "application/json": {
@@ -2516,7 +2532,7 @@
               }
             }
           },
-          "500": {
+          "503": {
             "description": "Storage unavailable",
             "content": {
               "application/json": {
@@ -2545,8 +2561,8 @@
               }
             }
           },
-          "503": {
-            "description": "Module unavailable on this deployment",
+          "500": {
+            "description": "Storage unavailable",
             "content": {
               "application/json": {
                 "schema": {
@@ -2555,8 +2571,8 @@
               }
             }
           },
-          "500": {
-            "description": "Storage unavailable",
+          "503": {
+            "description": "Module unavailable on this deployment",
             "content": {
               "application/json": {
                 "schema": {
@@ -2604,8 +2620,8 @@
               }
             }
           },
-          "503": {
-            "description": "Module unavailable on this deployment",
+          "500": {
+            "description": "Storage unavailable",
             "content": {
               "application/json": {
                 "schema": {
@@ -2614,8 +2630,8 @@
               }
             }
           },
-          "500": {
-            "description": "Storage unavailable",
+          "503": {
+            "description": "Module unavailable on this deployment",
             "content": {
               "application/json": {
                 "schema": {
@@ -2673,8 +2689,8 @@
               }
             }
           },
-          "503": {
-            "description": "Module unavailable on this deployment",
+          "500": {
+            "description": "Storage unavailable",
             "content": {
               "application/json": {
                 "schema": {
@@ -2683,8 +2699,8 @@
               }
             }
           },
-          "500": {
-            "description": "Storage unavailable",
+          "503": {
+            "description": "Module unavailable on this deployment",
             "content": {
               "application/json": {
                 "schema": {
@@ -2706,17 +2722,73 @@
           "required": true,
           "content": {
             "application/json": {
-              "schema": {"$ref": "#/components/schemas/CanonicalInboundOrderEvent"}
+              "schema": {
+                "$ref": "#/components/schemas/CanonicalInboundOrderEvent"
+              }
             }
           }
         },
         "responses": {
-          "200": {"description": "Event processed", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/InboundOrderResult"}}}},
-          "202": {"description": "Event quarantined for mapping or ordering", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/InboundOrderResult"}}}},
-          "400": {"description": "Invalid event", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
-          "409": {"description": "Event ID payload conflict", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
-          "404": {"description": "Inbound source not found", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
-          "503": {"description": "Inbound storage unavailable", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
+          "200": {
+            "description": "Event processed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InboundOrderResult"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "Event quarantined for mapping or ordering",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InboundOrderResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid event",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Inbound source not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Event ID payload conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Inbound storage unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
         }
       }
     },
@@ -2725,13 +2797,69 @@
         "operationId": "reprocessInboundOrderEvent",
         "summary": "Retry a quarantined simulator inbound event",
         "x-development-only": true,
-        "parameters": [{"name": "eventId", "in": "path", "required": true, "description": "Internal inbound_order_events.id returned as event_record_id by the receive endpoint, not the marketplace event_id.", "schema": {"type": "string", "format": "uuid"}}],
+        "parameters": [
+          {
+            "name": "eventId",
+            "in": "path",
+            "required": true,
+            "description": "Internal inbound_order_events.id returned as event_record_id by the receive endpoint, not the marketplace event_id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
         "responses": {
-          "200": {"description": "Event processed", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/InboundOrderResult"}}}},
-          "202": {"description": "Event remains quarantined", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/InboundOrderResult"}}}},
-          "400": {"description": "Invalid event ID", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
-          "404": {"description": "Inbound event not found", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
-          "503": {"description": "Inbound storage unavailable", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
+          "200": {
+            "description": "Event processed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InboundOrderResult"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "Event remains quarantined",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InboundOrderResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid event ID",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Inbound event not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Inbound storage unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
         }
       }
     },
@@ -2740,15 +2868,62 @@
         "operationId": "getOrderLoadCatalog",
         "summary": "List usable listings for the internal order-load simulator",
         "parameters": [
-          {"name": "shop_id", "in": "query", "required": false, "schema": {"type": "string", "format": "uuid"}},
-          {"name": "channel_id", "in": "query", "required": true, "schema": {"type": "string", "format": "uuid"}}
+          {
+            "name": "shop_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "channel_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
         ],
         "responses": {
-          "200": {"description": "Simulator-safe catalog", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/OrderLoadCatalog"}}}},
-          "401": {"$ref": "#/components/responses/Unauthenticated"},
-          "403": {"$ref": "#/components/responses/Forbidden"},
-          "404": {"description": "Source is not a simulated channel", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
-          "503": {"description": "Simulator unavailable", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
+          "200": {
+            "description": "Simulator-safe catalog",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderLoadCatalog"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "Source is not a simulated channel",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Simulator unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
         }
       }
     },
@@ -2756,27 +2931,118 @@
       "get": {
         "operationId": "listOrderLoadRuns",
         "summary": "List internal order-load runs",
-        "parameters": [{"name": "limit", "in": "query", "schema": {"type": "integer", "minimum": 1, "maximum": 100, "default": 50}}],
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 50
+            }
+          }
+        ],
         "responses": {
-          "200": {"description": "Run history", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/OrderLoadRunList"}}}},
-          "401": {"$ref": "#/components/responses/Unauthenticated"},
-          "403": {"$ref": "#/components/responses/Forbidden"},
-          "404": {"description": "Simulator endpoint is disabled", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
+          "200": {
+            "description": "Run history",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderLoadRunList"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "Simulator endpoint is disabled",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
         }
       },
       "post": {
         "operationId": "startOrderLoadRun",
         "summary": "Start an internal deterministic order-load run",
         "x-development-only": true,
-        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/OrderLoadStartRequest"}}}},
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OrderLoadStartRequest"
+              }
+            }
+          }
+        },
         "responses": {
-          "202": {"description": "Run accepted", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/OrderLoadRun"}}}},
-          "400": {"description": "Invalid run configuration", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
-          "401": {"$ref": "#/components/responses/Unauthenticated"},
-          "403": {"$ref": "#/components/responses/Forbidden"},
-          "404": {"description": "Source is not a simulated channel", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
-          "409": {"description": "Concurrent run limit or conflict", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
-          "503": {"description": "Simulator unavailable", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
+          "202": {
+            "description": "Run accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderLoadRun"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid run configuration",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "Source is not a simulated channel",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Concurrent run limit or conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Simulator unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
         }
       }
     },
@@ -2784,12 +3050,44 @@
       "get": {
         "operationId": "getOrderLoadRun",
         "summary": "Read one order-load run",
-        "parameters": [{"name": "runId", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}],
+        "parameters": [
+          {
+            "name": "runId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
         "responses": {
-          "200": {"description": "Run state and metrics", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/OrderLoadRun"}}}},
-          "401": {"$ref": "#/components/responses/Unauthenticated"},
-          "403": {"$ref": "#/components/responses/Forbidden"},
-          "404": {"description": "Run not found", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
+          "200": {
+            "description": "Run state and metrics",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderLoadRun"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "Run not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
         }
       }
     },
@@ -2798,15 +3096,62 @@
         "operationId": "listOrderLoadRunEvents",
         "summary": "Read captured order-load events",
         "parameters": [
-          {"name": "runId", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}},
-          {"name": "limit", "in": "query", "schema": {"type": "integer", "minimum": 1, "maximum": 500, "default": 100}},
-          {"name": "offset", "in": "query", "schema": {"type": "integer", "minimum": 0, "default": 0}}
+          {
+            "name": "runId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 500,
+              "default": 100
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0
+            }
+          }
         ],
         "responses": {
-          "200": {"description": "Captured events", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/OrderLoadEventList"}}}},
-          "401": {"$ref": "#/components/responses/Unauthenticated"},
-          "403": {"$ref": "#/components/responses/Forbidden"},
-          "404": {"description": "Run not found", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
+          "200": {
+            "description": "Captured events",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderLoadEventList"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "Run not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
         }
       }
     },
@@ -2814,12 +3159,44 @@
       "get": {
         "operationId": "downloadOrderLoadInput",
         "summary": "Download deterministic raw input JSONL",
-        "parameters": [{"name": "runId", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}],
+        "parameters": [
+          {
+            "name": "runId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
         "responses": {
-          "200": {"description": "Raw input JSONL", "content": {"application/x-ndjson": {"schema": {"type": "string"}}}},
-          "401": {"$ref": "#/components/responses/Unauthenticated"},
-          "403": {"$ref": "#/components/responses/Forbidden"},
-          "404": {"description": "Run not found", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
+          "200": {
+            "description": "Raw input JSONL",
+            "content": {
+              "application/x-ndjson": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "Run not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
         }
       }
     },
@@ -2827,12 +3204,44 @@
       "get": {
         "operationId": "downloadOrderLoadResults",
         "summary": "Download captured order-load results JSONL",
-        "parameters": [{"name": "runId", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}],
+        "parameters": [
+          {
+            "name": "runId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
         "responses": {
-          "200": {"description": "Captured results JSONL", "content": {"application/x-ndjson": {"schema": {"type": "string"}}}},
-          "401": {"$ref": "#/components/responses/Unauthenticated"},
-          "403": {"$ref": "#/components/responses/Forbidden"},
-          "404": {"description": "Run not found", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
+          "200": {
+            "description": "Captured results JSONL",
+            "content": {
+              "application/x-ndjson": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "Run not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
         }
       }
     },
@@ -2841,13 +3250,54 @@
         "operationId": "stopOrderLoadRun",
         "summary": "Stop an order-load run",
         "x-development-only": true,
-        "parameters": [{"name": "runId", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}],
+        "parameters": [
+          {
+            "name": "runId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
         "responses": {
-          "200": {"description": "Stop requested", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/OrderLoadRun"}}}},
-          "401": {"$ref": "#/components/responses/Unauthenticated"},
-          "403": {"$ref": "#/components/responses/Forbidden"},
-          "404": {"description": "Run not found", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
-          "409": {"description": "Run is not stoppable", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
+          "200": {
+            "description": "Stop requested",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderLoadRun"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "Run not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Run is not stoppable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
         }
       }
     },
@@ -3009,38 +3459,76 @@
         "summary": "Add a variant to an existing product",
         "description": "Adds one SKU to a non-archived product. The variant, zero inventory balance, audit record and idempotency response commit atomically; this operation never moves stock.",
         "parameters": [
-          { "$ref": "#/components/parameters/CSRFToken" },
+          {
+            "$ref": "#/components/parameters/CSRFToken"
+          },
           {
             "name": "productId",
             "in": "path",
             "required": true,
-            "schema": { "type": "string", "format": "uuid" }
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
           },
           {
             "name": "Idempotency-Key",
             "in": "header",
             "required": true,
-            "schema": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[A-Za-z0-9._:-]{1,128}$" }
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9._:-]{1,128}$"
+            }
           }
         ],
         "requestBody": {
           "required": true,
-          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CreateProductVariantRequest" } } }
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateProductVariantRequest"
+              }
+            }
+          }
         },
         "responses": {
           "201": {
             "description": "Created variant with zero stock; an idempotent replay returns the same representation.",
-            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ProductVariant" } } }
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductVariant"
+                }
+              }
+            }
           },
-          "400": { "$ref": "#/components/responses/WriteValidation" },
-          "401": { "$ref": "#/components/responses/Unauthenticated" },
-          "403": { "$ref": "#/components/responses/Forbidden" },
+          "400": {
+            "$ref": "#/components/responses/WriteValidation"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
           "404": {
             "description": "Product was not found",
-            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } }
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           },
-          "409": { "$ref": "#/components/responses/WriteConflict" },
-          "503": { "$ref": "#/components/responses/WriteUnavailable" }
+          "409": {
+            "$ref": "#/components/responses/WriteConflict"
+          },
+          "503": {
+            "$ref": "#/components/responses/WriteUnavailable"
+          }
         }
       }
     },
@@ -3722,6 +4210,111 @@
           },
           "503": {
             "description": "RECEIVING_UNAVAILABLE or INCONSISTENT_STATE",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/sync-events/{eventId}/retry": {
+      "post": {
+        "operationId": "retrySyncEvent",
+        "summary": "Queue a controlled delivery retry for a committed sync event",
+        "description": "Admin-only. Reuses the existing outbox event and eligible channel jobs; it does not repeat the inventory command. Accepted means queued, not delivered.",
+        "security": [
+          {
+            "cookieSession": [],
+            "bearerSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "eventId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            }
+          },
+          {
+            "$ref": "#/components/parameters/CSRFToken"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SyncRetryRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Retry request durably queued",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SyncRetryReceipt"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid event, reason or idempotency key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "Sync event was not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Event is already processed, leased, or otherwise not retryable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Sync storage unavailable",
             "content": {
               "application/json": {
                 "schema": {
@@ -5367,6 +5960,77 @@
           }
         }
       },
+      "SyncRetryRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "reason"
+        ],
+        "properties": {
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500,
+            "description": "Operator note that the cause of the previous delivery failure was addressed."
+          }
+        }
+      },
+      "SyncRetryReceipt": {
+        "type": "object",
+        "required": [
+          "id",
+          "event_id",
+          "status",
+          "repeated",
+          "requested_at"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "event_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "queued",
+              "running",
+              "recovered",
+              "failed",
+              "dead"
+            ]
+          },
+          "repeated": {
+            "type": "boolean",
+            "description": "True when this is the durable receipt for a duplicate idempotency key."
+          },
+          "requested_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "SyncRetryHistory": {
+        "type": "object",
+        "required": ["attempts"],
+        "properties": {
+          "attempts": {"type":"array","items":{"$ref":"#/components/schemas/SyncRetryHistoryEntry"}}
+        }
+      },
+      "SyncRetryHistoryEntry": {
+        "type":"object",
+        "required":["kind","id","status","attempt","started_at"],
+        "properties": {
+          "kind":{"type":"string","enum":["attempt","manual_request"]},
+          "id":{"type":"string"}, "job_id":{"type":"string"}, "channel_code":{"type":"string"},
+          "requested_by":{"type":"string"}, "reason":{"type":"string"}, "correlation_id":{"type":"string"},
+          "status":{"type":"string"}, "error":{"type":"string"}, "attempt":{"type":"integer","format":"int32"},
+          "started_at":{"type":"string","format":"date-time"}, "finished_at":{"type":"string","format":"date-time"}
+        }
+      },
       "SyncEventList": {
         "type": "object",
         "required": [
@@ -5406,6 +6070,15 @@
             "format": "uuid"
           },
           "channel_code": {
+            "type": "string"
+          },
+          "sku": {
+            "type": "string"
+          },
+          "operation": {
+            "type": "string"
+          },
+          "retry_requested_by": {
             "type": "string"
           },
           "event_id": {
@@ -5455,6 +6128,14 @@
           "finished_at": {
             "type": "string",
             "format": "date-time"
+          },
+          "last_attempt_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "next_attempt_at": {
+            "type": "string",
+            "format": "date-time"
           }
         }
       },
@@ -5481,12 +6162,20 @@
         "description": "Counted in SQL from rows that exist. Nothing here is derived from a counter the process kept in memory, so a restart reports the same numbers as the run before it.",
         "required": [
           "events_by_state",
+          "jobs_by_status",
           "delivered",
           "sync_latency_p50_ms",
           "sync_latency_p95_ms",
           "sync_latency_max_ms"
         ],
         "properties": {
+          "jobs_by_status": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
           "events_by_state": {
             "type": "object",
             "additionalProperties": {
@@ -5524,122 +6213,423 @@
       },
       "OrderLoadCatalogItem": {
         "type": "object",
-        "required": ["external_listing_id", "sku", "on_hand", "available_to_sell"],
+        "required": [
+          "external_listing_id",
+          "sku",
+          "on_hand",
+          "available_to_sell"
+        ],
         "properties": {
-          "external_listing_id": {"type": "string"},
-          "external_variant_id": {"type": "string"},
-          "sku": {"type": "string"},
-          "on_hand": {"type": "integer", "format": "int64", "minimum": 0},
-          "available_to_sell": {"type": "integer", "format": "int64", "minimum": 0}
+          "external_listing_id": {
+            "type": "string"
+          },
+          "external_variant_id": {
+            "type": "string"
+          },
+          "sku": {
+            "type": "string"
+          },
+          "on_hand": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "available_to_sell": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
         }
       },
       "OrderLoadCatalog": {
         "type": "object",
-        "required": ["shop_id", "channel_id", "items"],
+        "required": [
+          "shop_id",
+          "channel_id",
+          "items"
+        ],
         "properties": {
-          "shop_id": {"type": "string", "format": "uuid"},
-          "channel_id": {"type": "string", "format": "uuid"},
-          "items": {"type": "array", "items": {"$ref": "#/components/schemas/OrderLoadCatalogItem"}}
+          "shop_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "channel_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OrderLoadCatalogItem"
+            }
+          }
         }
       },
       "OrderLoadConfig": {
         "type": "object",
-        "required": ["mode", "seed", "rate", "duration_ms", "max_events", "concurrency", "start_at", "shop_id", "channel_id", "catalog"],
+        "required": [
+          "mode",
+          "seed",
+          "rate",
+          "duration_ms",
+          "max_events",
+          "concurrency",
+          "start_at",
+          "shop_id",
+          "channel_id",
+          "catalog"
+        ],
         "properties": {
-          "mode": {"type": "string", "enum": ["normal", "burst"]},
-          "seed": {"type": "integer", "format": "int64"},
-          "rate": {"type": "number", "format": "double", "minimum": 0},
-          "burst_rate": {"type": "number", "format": "double", "minimum": 0},
-          "burst_after_ms": {"type": "integer", "format": "int64", "minimum": 0},
-          "burst_duration_ms": {"type": "integer", "format": "int64", "minimum": 0},
-          "duration_ms": {"type": "integer", "format": "int64", "minimum": 1},
-          "max_events": {"type": "integer", "minimum": 1, "maximum": 100000},
-          "concurrency": {"type": "integer", "minimum": 1, "maximum": 100},
-          "start_at": {"type": "string", "format": "date-time"},
-          "shop_id": {"type": "string", "format": "uuid"},
-          "channel_id": {"type": "string", "format": "uuid"},
-          "catalog": {"type": "array", "items": {"type": "object", "required": ["external_listing_id"], "properties": {"external_listing_id": {"type": "string"}, "external_variant_id": {"type": "string"}}}}
+          "mode": {
+            "type": "string",
+            "enum": [
+              "normal",
+              "burst"
+            ]
+          },
+          "seed": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "rate": {
+            "type": "number",
+            "format": "double",
+            "minimum": 0
+          },
+          "burst_rate": {
+            "type": "number",
+            "format": "double",
+            "minimum": 0
+          },
+          "burst_after_ms": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "burst_duration_ms": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "duration_ms": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          },
+          "max_events": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100000
+          },
+          "concurrency": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "start_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "shop_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "channel_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "catalog": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "external_listing_id"
+              ],
+              "properties": {
+                "external_listing_id": {
+                  "type": "string"
+                },
+                "external_variant_id": {
+                  "type": "string"
+                }
+              }
+            }
+          }
         }
       },
       "OrderLoadRun": {
         "type": "object",
-        "required": ["id", "config", "config_hash", "input_hash", "generator_version", "status", "planned_events", "sent_events", "processed_events", "quarantined_events", "failed_events", "cancelled_events", "simulator_only", "created_at"],
+        "required": [
+          "id",
+          "config",
+          "config_hash",
+          "input_hash",
+          "generator_version",
+          "status",
+          "planned_events",
+          "sent_events",
+          "processed_events",
+          "quarantined_events",
+          "failed_events",
+          "cancelled_events",
+          "simulator_only",
+          "created_at"
+        ],
         "properties": {
-          "id": {"type": "string", "format": "uuid"},
-          "config": {"$ref": "#/components/schemas/OrderLoadConfig"},
-          "config_hash": {"type": "string"},
-          "input_hash": {"type": "string"},
-          "generator_version": {"type": "string"},
-          "status": {"type": "string", "enum": ["pending", "running", "stopping", "completed", "failed", "cancelled"]},
-          "planned_events": {"type": "integer", "minimum": 0},
-          "sent_events": {"type": "integer", "minimum": 0},
-          "processed_events": {"type": "integer", "minimum": 0},
-          "quarantined_events": {"type": "integer", "minimum": 0},
-          "failed_events": {"type": "integer", "minimum": 0},
-          "cancelled_events": {"type": "integer", "minimum": 0},
-          "error_message": {"type": "string"},
-          "simulator_only": {"type": "boolean"},
-          "created_at": {"type": "string", "format": "date-time"},
-          "started_at": {"type": "string", "format": "date-time"},
-          "completed_at": {"type": "string", "format": "date-time"}
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "config": {
+            "$ref": "#/components/schemas/OrderLoadConfig"
+          },
+          "config_hash": {
+            "type": "string"
+          },
+          "input_hash": {
+            "type": "string"
+          },
+          "generator_version": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "running",
+              "stopping",
+              "completed",
+              "failed",
+              "cancelled"
+            ]
+          },
+          "planned_events": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "sent_events": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "processed_events": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "quarantined_events": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "failed_events": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "cancelled_events": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "error_message": {
+            "type": "string"
+          },
+          "simulator_only": {
+            "type": "boolean"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "started_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "completed_at": {
+            "type": "string",
+            "format": "date-time"
+          }
         }
       },
       "OrderLoadRunList": {
         "type": "object",
-        "required": ["items"],
-        "properties": {"items": {"type": "array", "items": {"$ref": "#/components/schemas/OrderLoadRun"}}}
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OrderLoadRun"
+            }
+          }
+        }
       },
       "OrderLoadStartRequest": {
-        "allOf": [{"$ref": "#/components/schemas/OrderLoadConfig"}],
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/OrderLoadConfig"
+          }
+        ],
         "description": "Start configuration. The backend revalidates every catalog item against a simulated channel before writing any run data."
       },
       "OrderLoadEvent": {
         "type": "object",
-        "required": ["sequence", "event_id", "external_order_id", "scheduled_offset_ms", "payload", "processing_status"],
+        "required": [
+          "sequence",
+          "event_id",
+          "external_order_id",
+          "scheduled_offset_ms",
+          "payload",
+          "processing_status"
+        ],
         "properties": {
-          "sequence": {"type": "integer", "minimum": 0},
-          "event_id": {"type": "string"},
-          "external_order_id": {"type": "string"},
-          "scheduled_offset_ms": {"type": "integer", "format": "int64", "minimum": 0},
-          "payload": {"$ref": "#/components/schemas/CanonicalInboundOrderEvent"},
-          "processing_status": {"type": "string", "enum": ["pending", "processed", "quarantined", "failed", "cancelled"]},
-          "sent_at": {"type": "string", "format": "date-time"},
-          "received_at": {"type": "string", "format": "date-time"},
-          "http_status": {"type": "integer"},
-          "latency_ms": {"type": "integer", "format": "int64"},
-          "event_record_id": {"type": "string", "format": "uuid"},
-          "order_id": {"type": "string", "format": "uuid"},
-          "error_code": {"type": "string"}
+          "sequence": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "event_id": {
+            "type": "string"
+          },
+          "external_order_id": {
+            "type": "string"
+          },
+          "scheduled_offset_ms": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "payload": {
+            "$ref": "#/components/schemas/CanonicalInboundOrderEvent"
+          },
+          "processing_status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "processed",
+              "quarantined",
+              "failed",
+              "cancelled"
+            ]
+          },
+          "sent_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "received_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "http_status": {
+            "type": "integer"
+          },
+          "latency_ms": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "event_record_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "order_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "error_code": {
+            "type": "string"
+          }
         }
       },
       "OrderLoadEventList": {
         "type": "object",
-        "required": ["items"],
-        "properties": {"items": {"type": "array", "items": {"$ref": "#/components/schemas/OrderLoadEvent"}}, "limit": {"type": "integer"}, "offset": {"type": "integer"}}
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OrderLoadEvent"
+            }
+          },
+          "limit": {
+            "type": "integer"
+          },
+          "offset": {
+            "type": "integer"
+          }
+        }
       },
       "CanonicalInboundOrderEvent": {
         "type": "object",
         "description": "Canonical simulator payload. External listing identifiers are resolved through channel_listings and are never treated as canonical SKUs.",
-        "required": ["shop_id", "channel_id", "external_order_id", "event_id", "event_type", "external_status", "event_timestamp", "currency"],
+        "required": [
+          "shop_id",
+          "channel_id",
+          "external_order_id",
+          "event_id",
+          "event_type",
+          "external_status",
+          "event_timestamp",
+          "currency"
+        ],
         "properties": {
-          "shop_id": {"type": "string", "format": "uuid"},
-          "channel_id": {"type": "string", "format": "uuid"},
-          "external_order_id": {"type": "string", "maxLength": 128},
-          "event_id": {"type": "string", "maxLength": 128},
-          "event_type": {"type": "string", "enum": ["created", "cancelled"]},
-          "external_status": {"type": "string", "maxLength": 64},
-          "event_timestamp": {"type": "string", "format": "date-time"},
-          "currency": {"type": "string", "enum": ["VND"]},
-          "reason": {"type": "string", "maxLength": 500},
+          "shop_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "channel_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "external_order_id": {
+            "type": "string",
+            "maxLength": 128
+          },
+          "event_id": {
+            "type": "string",
+            "maxLength": 128
+          },
+          "event_type": {
+            "type": "string",
+            "enum": [
+              "created",
+              "cancelled"
+            ]
+          },
+          "external_status": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "event_timestamp": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "currency": {
+            "type": "string",
+            "enum": [
+              "VND"
+            ]
+          },
+          "reason": {
+            "type": "string",
+            "maxLength": 500
+          },
           "lines": {
             "type": "array",
             "maxItems": 50,
             "items": {
               "type": "object",
               "properties": {
-                "external_listing_id": {"type": "string", "maxLength": 128},
-                "external_variant_id": {"type": "string", "maxLength": 128},
-                "quantity": {"type": "integer", "format": "int64", "minimum": 1}
+                "external_listing_id": {
+                  "type": "string",
+                  "maxLength": 128
+                },
+                "external_variant_id": {
+                  "type": "string",
+                  "maxLength": 128
+                },
+                "quantity": {
+                  "type": "integer",
+                  "format": "int64",
+                  "minimum": 1
+                }
               }
             }
           }
@@ -5647,14 +6637,42 @@
       },
       "InboundOrderResult": {
         "type": "object",
-        "required": ["event_record_id", "event_id", "status"],
+        "required": [
+          "event_record_id",
+          "event_id",
+          "status"
+        ],
         "properties": {
-          "event_record_id": {"type": "string", "format": "uuid", "description": "Internal inbound_order_events.id used by the reprocess endpoint."},
-          "event_id": {"type": "string"},
-          "status": {"type": "string", "enum": ["processed", "quarantined", "rejected", "conflict"]},
-          "order_id": {"type": "string", "format": "uuid"},
-          "reason": {"type": "string"},
-          "missing_listings": {"type": "array", "items": {"type": "string"}}
+          "event_record_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Internal inbound_order_events.id used by the reprocess endpoint."
+          },
+          "event_id": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "processed",
+              "quarantined",
+              "rejected",
+              "conflict"
+            ]
+          },
+          "order_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "missing_listings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
         }
       },
       "ChannelFaultRequest": {

@@ -39,6 +39,7 @@ LEFT JOIN channels c ON c.id = e.channel_id
 WHERE (sqlc.narg(cursor_id)::bigint IS NULL OR e.id < sqlc.narg(cursor_id)::bigint)
   AND (sqlc.narg(channel_filter)::text::uuid IS NULL OR e.channel_id = sqlc.narg(channel_filter)::text::uuid)
   AND (sqlc.narg(state_filter)::text IS NULL OR e.state = sqlc.narg(state_filter)::text)
+  AND (NOT sqlc.arg(errors_only)::boolean OR e.state IN ('failed','dead'))
 ORDER BY e.id DESC
 LIMIT sqlc.arg(page_limit)::integer;
 
@@ -68,6 +69,11 @@ FROM sync_events
 WHERE (sqlc.narg(channel_filter)::text::uuid IS NULL OR channel_id = sqlc.narg(channel_filter)::text::uuid)
 GROUP BY state;
 
+-- name: CountSyncJobsByStatus :many
+SELECT status, count(*)::bigint AS total
+FROM sync_jobs
+GROUP BY status;
+
 -- name: ClaimSyncEvents :many
 -- SKIP LOCKED with a lease, which is the only safe way for N workers to share one queue.
 -- Two properties matter and both are load-bearing: SKIP LOCKED means a worker never blocks
@@ -90,7 +96,8 @@ LIMIT sqlc.arg(batch_size)::integer;
 -- name: LeaseSyncEvents :exec
 UPDATE sync_events
 SET lease_until = clock_timestamp() + sqlc.arg(lease)::interval,
-    attempts = attempts + 1
+    attempts = attempts + 1,
+    retry_attempts = retry_attempts + 1
 WHERE id = ANY(sqlc.arg(ids)::bigint[]);
 
 -- name: DeliverSyncEvent :exec
@@ -104,11 +111,11 @@ WHERE id = sqlc.arg(id)::bigint AND state IN ('pending','failed');
 -- budget. The backoff grows with each attempt and the jitter keeps a burst of events that all
 -- failed together from retrying on the same tick.
 UPDATE sync_events
-SET state = CASE WHEN attempts >= sqlc.arg(max_attempts)::integer THEN 'dead' ELSE 'failed' END,
+SET state = CASE WHEN retry_attempts >= sqlc.arg(max_attempts)::integer THEN 'dead' ELSE 'failed' END,
     last_error = sqlc.arg(last_error)::text,
     next_attempt_at = clock_timestamp()
                        + (sqlc.arg(backoff_seconds)::double precision
-                          * power(2, attempts)
+                          * power(2, retry_attempts)
                           * (0.5 + random())) * interval '1 second',
     lease_until = NULL
 WHERE id = sqlc.arg(id)::bigint
@@ -119,14 +126,16 @@ RETURNING id, state, attempts, next_attempt_at;
 -- One job per (channel, event), reopened on every attempt. DO UPDATE rather than DO NOTHING:
 -- a retry of the same push has to reopen the row it failed on, so the job's attempt count
 -- and error are the history of one delivery rather than a pile of single-attempt rows.
-INSERT INTO sync_jobs (channel_id, event_id, kind, status, attempts, next_attempt_at,
+WITH started AS (
+INSERT INTO sync_jobs (channel_id, event_id, kind, status, attempts, retry_attempts, next_attempt_at,
                        lease_until, last_error, started_at, finished_at, latency_ms)
 VALUES (sqlc.arg(channel_id)::text::uuid, sqlc.narg(event_id)::text::uuid,
-        sqlc.arg(kind)::text, 'running', 1, clock_timestamp(), NULL, NULL,
+        sqlc.arg(kind)::text, 'running', 1, 1, clock_timestamp(), NULL, NULL,
         clock_timestamp(), NULL, NULL)
 ON CONFLICT (channel_id, event_id) DO UPDATE
 SET status = 'running',
     attempts = sync_jobs.attempts + 1,
+    retry_attempts = sync_jobs.retry_attempts + 1,
     next_attempt_at = clock_timestamp(),
     lease_until = NULL,
     last_error = NULL,
@@ -134,8 +143,28 @@ SET status = 'running',
     finished_at = NULL,
     latency_ms = NULL
 WHERE sync_jobs.status NOT IN ('succeeded','dead','superseded')
-RETURNING id::text AS id, channel_id::text AS channel_id, event_id AS event_id, kind, status,
-    attempts, last_error, latency_ms, queued_at, started_at, finished_at;
+RETURNING id, channel_id, event_id, kind, status, attempts, last_error, latency_ms,
+    queued_at, started_at, finished_at
+) , retry_request AS (
+UPDATE sync_manual_retry_requests r SET status = 'running'
+FROM started
+JOIN sync_events e ON e.event_id = started.event_id
+WHERE r.id = e.manual_retry_request_id AND r.status = 'queued'
+RETURNING r.id, r.correlation_id
+), attempt AS (
+INSERT INTO sync_job_attempts (job_id, attempt_no, manual_retry_request_id, status, correlation_id)
+SELECT started.id, started.attempts, COALESCE(retry_request.id, e.manual_retry_request_id), 'running',
+       COALESCE(retry_request.correlation_id, r.correlation_id)
+FROM started
+LEFT JOIN sync_events e ON e.event_id = started.event_id
+LEFT JOIN sync_manual_retry_requests r ON r.id = e.manual_retry_request_id
+LEFT JOIN retry_request ON true
+RETURNING id
+)
+SELECT started.id::text AS id, started.channel_id::text AS channel_id, started.event_id,
+       started.kind, started.status, started.attempts, started.last_error, started.latency_ms,
+       started.queued_at, started.started_at, started.finished_at
+FROM started CROSS JOIN attempt;
 
 -- name: FinishSyncJob :one
 -- latency_ms is the measured core-commit-to-acknowledgement time for THIS attempt, and is
@@ -149,6 +178,15 @@ SET status = sqlc.arg(status)::text,
     finished_at = CASE WHEN sqlc.arg(status)::text IN ('succeeded','dead','superseded') THEN clock_timestamp() ELSE NULL END
 WHERE id = sqlc.arg(id)::text::uuid AND status = 'running'
 RETURNING id::text AS id, status, attempts, last_error, latency_ms, queued_at, started_at, finished_at;
+
+-- name: FinishSyncJobAttempt :exec
+UPDATE sync_job_attempts
+SET status = sqlc.arg(status)::text,
+    error = sqlc.narg(error)::text,
+    finished_at = clock_timestamp()
+WHERE id = (SELECT id FROM sync_job_attempts
+            WHERE job_id = sqlc.arg(job_id)::text::uuid AND status = 'running'
+            ORDER BY attempt_no DESC LIMIT 1);
 
 -- name: ListListingsForVariant :many
 -- Which channels currently carry this SKU. The dispatcher's fan-out list.
@@ -212,13 +250,19 @@ RETURNING id, status, snapshot_version, target_quantity, pushed_quantity,
 -- name: ListSyncJobs :many
 SELECT j.id::text AS id, j.channel_id::text AS channel_id, j.event_id AS event_id,
        j.kind, j.status, j.attempts, j.last_error, j.latency_ms,
-       j.queued_at, j.started_at, j.finished_at, c.code AS channel_code
+       j.queued_at, j.started_at, j.finished_at, c.code AS channel_code,
+       e.sku, e.operation, j.next_attempt_at,
+       COALESCE((SELECT max(a.started_at) FROM sync_job_attempts a WHERE a.job_id = j.id), j.started_at) AS last_attempt_at,
+       u.email AS retry_requested_by
 FROM sync_jobs j
 JOIN channels c ON c.id = j.channel_id
+LEFT JOIN sync_events e ON e.event_id = j.event_id
+LEFT JOIN sync_manual_retry_requests rr ON rr.id = e.manual_retry_request_id
+LEFT JOIN users u ON u.id = rr.requested_by
 WHERE (sqlc.narg(cursor_queued_at)::timestamptz IS NULL
        OR (j.queued_at, j.id) < (sqlc.narg(cursor_queued_at)::timestamptz, sqlc.narg(cursor_id)::text::uuid))
   AND (sqlc.narg(channel_filter)::text::uuid IS NULL OR j.channel_id = sqlc.narg(channel_filter)::text::uuid)
-  AND (sqlc.narg(status_filter)::text IS NULL OR j.status = sqlc.narg(status_filter)::text)
+  AND (sqlc.narg(status_filter)::text IS NULL OR j.status = ANY(string_to_array(sqlc.narg(status_filter)::text, ',')))
 ORDER BY j.queued_at DESC, j.id DESC
 LIMIT sqlc.arg(page_limit)::integer;
 

@@ -175,6 +175,103 @@ func TestAnAdjustmentIsRecordedInTheSameTransactionAsTheChange(t *testing.T) {
 	}
 }
 
+func TestManualRetryReopensDeadDeliveryWithoutRepeatingInventoryBusinessWork(t *testing.T) {
+	h := newHarness(t)
+	if _, err := h.adjust.Adjust(context.Background(), "manual-retry-adjust", inventory.AdjustRequest{SKU: sku41, Delta: 3, Reason: "receipt"}); err != nil {
+		t.Fatal(err)
+	}
+	h.drain(t, 10)
+	event := h.latest(t, sku41)
+	// Simulate a terminal adapter failure after the core change committed. Both channel jobs
+	// are dead so this exercises the critical event+job requeue, not just the event state.
+	mustExec(t, h.db, `UPDATE sync_events SET state = 'dead', last_error = 'channel refused' WHERE event_id = $1::uuid`, event.EventID)
+	mustExec(t, h.db, `UPDATE sync_jobs SET status = 'dead', last_error = 'channel refused', finished_at = clock_timestamp() WHERE event_id = $1::uuid`, event.EventID)
+	var beforeOnHand, beforeReserved, beforeBuffer, beforeVersion int64
+	if err := h.pool.QueryRow(context.Background(), `SELECT on_hand, reserved, safety_buffer, version FROM inventory_balances WHERE variant_id = $1::uuid`, v41).
+		Scan(&beforeOnHand, &beforeReserved, &beforeBuffer, &beforeVersion); err != nil {
+		t.Fatal(err)
+	}
+	var adminID string
+	if err := h.pool.QueryRow(context.Background(), `SELECT id::text FROM users WHERE role = 'ADMIN' LIMIT 1`).Scan(&adminID); err != nil {
+		t.Fatalf("find seeded administrator: %v", err)
+	}
+	request, err := h.repo.RequestRetry(context.Background(), event.EventID, "retry-dead-event-001", adminID, "channel token renewed", "corr-manual-retry")
+	if err != nil {
+		t.Fatalf("request retry: %v", err)
+	}
+	if request.Status != "queued" || request.Repeated {
+		t.Fatalf("first receipt = %+v, want queued/new", request)
+	}
+	duplicate, err := h.repo.RequestRetry(context.Background(), event.EventID, "retry-dead-event-001", adminID, "channel token renewed", "corr-manual-retry")
+	if err != nil {
+		t.Fatalf("repeat retry: %v", err)
+	}
+	if !duplicate.Repeated || duplicate.ID != request.ID {
+		t.Fatalf("repeat receipt = %+v, want original %s", duplicate, request.ID)
+	}
+	var pendingJobs int
+	if err := h.pool.QueryRow(context.Background(), `SELECT count(*) FROM sync_jobs WHERE event_id = $1::uuid AND status = 'queued'`, event.EventID).Scan(&pendingJobs); err != nil {
+		t.Fatal(err)
+	}
+	if pendingJobs != 2 {
+		t.Fatalf("queued jobs = %d, want both existing channel jobs reopened", pendingJobs)
+	}
+	var eventCount int
+	if err := h.pool.QueryRow(context.Background(), `SELECT count(*) FROM sync_events WHERE event_id = $1::uuid`, event.EventID).Scan(&eventCount); err != nil {
+		t.Fatal(err)
+	}
+	if eventCount != 1 {
+		t.Fatalf("event count for original committed change = %d, want 1", eventCount)
+	}
+	var afterOnHand, afterReserved, afterBuffer, afterVersion int64
+	if err := h.pool.QueryRow(context.Background(), `SELECT on_hand, reserved, safety_buffer, version FROM inventory_balances WHERE variant_id = $1::uuid`, v41).
+		Scan(&afterOnHand, &afterReserved, &afterBuffer, &afterVersion); err != nil {
+		t.Fatal(err)
+	}
+	if afterOnHand != beforeOnHand || afterReserved != beforeReserved || afterBuffer != beforeBuffer || afterVersion != beforeVersion {
+		t.Fatalf("retry mutated inventory balance: before=(%d,%d,%d,v%d) after=(%d,%d,%d,v%d)", beforeOnHand, beforeReserved, beforeBuffer, beforeVersion, afterOnHand, afterReserved, afterBuffer, afterVersion)
+	}
+	h.drain(t, 10)
+	if got := h.latest(t, sku41); got.EventID != event.EventID || got.State != StateDelivered {
+		t.Fatalf("delivery retry result = %s/%s, want original event delivered", got.EventID, got.State)
+	}
+	var retryStatus string
+	if err := h.pool.QueryRow(context.Background(), `SELECT status FROM sync_manual_retry_requests WHERE id = $1::uuid`, request.ID).Scan(&retryStatus); err != nil {
+		t.Fatal(err)
+	}
+	if retryStatus != "recovered" {
+		t.Fatalf("manual retry status = %s, want recovered", retryStatus)
+	}
+	history, err := h.repo.RetryHistory(context.Background(), event.EventID)
+	if err != nil {
+		t.Fatalf("read retry history: %v", err)
+	}
+	if len(history) < 2 {
+		t.Fatalf("retry history has %d entries, want channel attempts for both jobs", len(history))
+	}
+	manualAttempts := 0
+	for _, item := range history {
+		if item.Kind != "attempt" || item.CorrelationID != "corr-manual-retry" {
+			continue
+		}
+		manualAttempts++
+		if item.Status != "succeeded" || item.Reason != "channel token renewed" || item.RequestedBy == "" {
+			t.Fatalf("manual retry attempt lost result or operator audit: %+v", item)
+		}
+	}
+	if manualAttempts != 2 {
+		t.Fatalf("manual retry attempts = %d, want 2 channel audit rows", manualAttempts)
+	}
+	var finalOnHand, finalReserved, finalBuffer, finalVersion int64
+	if err := h.pool.QueryRow(context.Background(), `SELECT on_hand, reserved, safety_buffer, version FROM inventory_balances WHERE variant_id = $1::uuid`, v41).
+		Scan(&finalOnHand, &finalReserved, &finalBuffer, &finalVersion); err != nil {
+		t.Fatal(err)
+	}
+	if finalOnHand != beforeOnHand || finalReserved != beforeReserved || finalBuffer != beforeBuffer || finalVersion != beforeVersion {
+		t.Fatalf("delivery retry changed inventory: before=(%d,%d,%d,v%d) after=(%d,%d,%d,v%d)", beforeOnHand, beforeReserved, beforeBuffer, beforeVersion, finalOnHand, finalReserved, finalBuffer, finalVersion)
+	}
+}
+
 func TestAnOrderSaleRecordsBothTheHoldAndTheSale(t *testing.T) {
 	h := newHarness(t)
 	if _, err := h.orders.Create(context.Background(), "sync-order-1", orders.CreateRequest{

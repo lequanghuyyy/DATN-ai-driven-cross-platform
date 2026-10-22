@@ -89,7 +89,10 @@ func run(logger *slog.Logger) error {
 	authService := auth.NewService(pool, cfg.AuthSessionTTL)
 	deps.Auth = authService
 	deps.Channels = channels.NewRepository(pool)
-	deps.Sync = syncing.NewRepository(pool)
+	syncRepository := syncing.NewRepository(pool)
+	deps.Sync = syncRepository
+	deps.SyncRetry = syncRepository
+	deps.SyncHistory = syncRepository
 	deps.Reports = reports.NewService(pool)
 	// NewHTTPProviderFromEnv returns nil unless AI_BASE_URL and AI_API_KEY are both set. In
 	// this deployment neither is, so deps.AI is wired with no provider and reports

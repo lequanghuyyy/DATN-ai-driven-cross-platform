@@ -3,14 +3,18 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiRequestError } from '../../core/api-error';
 import { SyncPage } from './SyncPage';
 
-const { getSyncMetrics, listSyncEvents, listSyncJobs, getSyncEvent, onRealtimeRefresh } = vi.hoisted(() => ({
+const { getSyncMetrics, listSyncEvents, listSyncJobs, getSyncEvent, getSyncRetryHistory, retrySyncEvent, onRealtimeRefresh, authRole } = vi.hoisted(() => ({
   getSyncMetrics: vi.fn(),
   listSyncEvents: vi.fn(),
   listSyncJobs: vi.fn(),
   getSyncEvent: vi.fn(),
+  getSyncRetryHistory: vi.fn(),
+  retrySyncEvent: vi.fn(),
   onRealtimeRefresh: vi.fn(),
+  authRole: { current: 'ADMIN' as string },
 }));
-vi.mock('../../api/sync', () => ({ getSyncMetrics, listSyncEvents, listSyncJobs, getSyncEvent }));
+vi.mock('../../api/sync', () => ({ getSyncMetrics, listSyncEvents, listSyncJobs, getSyncEvent, getSyncRetryHistory, retrySyncEvent }));
+vi.mock('../auth/AuthProvider', () => ({ useAuth: () => ({ user: { role: authRole.current } }) }));
 vi.mock('../realtime/RealtimeProvider', () => ({
   useRealtime: () => ({ available: true, status: 'live' }),
   useRealtimeRefresh: (_domains: string[], refresh: () => void) => { onRealtimeRefresh(refresh); },
@@ -19,6 +23,7 @@ vi.mock('../realtime/RealtimeProvider', () => ({
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+  authRole.current = 'ADMIN';
 });
 
 const liveSnapshot = (overrides: Record<string, unknown> = {}) => ({
@@ -48,6 +53,13 @@ const liveEvent = (overrides: Record<string, unknown> = {}) => ({
   ...overrides,
 });
 
+const failedJob = (overrides: Record<string, unknown> = {}) => ({
+  id: 'job-dead-1', channel_id: 'channel-a', channel_code: 'shop-a',
+  event_id: '0e68457d-8a0b-4f91-8edb-71d705eea69f', sku: 'SHOE-001-BLK-41', operation: 'sold',
+  kind: 'push_event', status: 'dead', attempts: 7, last_error: 'channel token expired',
+  queued_at: '2026-10-13T02:00:00Z', ...overrides,
+});
+
 const page = (items: unknown[], nextCursor: string | null = null) => ({ items, nextCursor });
 
 const fireStreamEvent = () => {
@@ -72,6 +84,7 @@ const liveResolves = (events: unknown[], metrics: Record<string, unknown> = {}, 
     ...metrics,
   }));
   listSyncJobs.mockImplementation(() => Promise.resolve(page(jobs)));
+  retrySyncEvent.mockResolvedValue({ id: 'retry-1', event_id: 'event-1', status: 'queued', repeated: false, requested_at: '2026-10-13T02:00:00Z' });
 };
 
 const apiOffline = () => listSyncEvents.mockImplementation(() => Promise.reject(new Error('Không kết nối được API (HTTP 0).')));
@@ -82,11 +95,11 @@ const apiOffline = () => listSyncEvents.mockImplementation(() => Promise.reject(
 // owns the "Tra chi tiết" button, the job log and the measured latency cards. A test that
 // cannot tell them apart cannot catch a prototype event passing for a recorded one.
 // ---------------------------------------------------------------------------
-async function renderFixture(mode: 'default' | 'empty' | 'error' = 'default') {
+async function renderFixture(mode: 'loading' | 'empty' | 'error' = 'loading') {
   apiOffline();
   getSyncMetrics.mockRejectedValue(new Error('Không kết nối được máy chủ. Hãy thử lại sau.'));
   render(<SyncPage mode={mode} />);
-  if (mode === 'default') {
+  if (mode === 'loading') {
     await waitFor(() => expect(screen.getByRole('region', { name: 'Danh sách sự kiện đồng bộ' })).toBeInTheDocument(), { timeout: 3000 });
   }
 }
@@ -111,9 +124,8 @@ describe('SyncPage · prototype ledger', () => {
     expect(value('Cần xem lại')).toBe('3');
     expect(value('Thiếu liên kết SKU')).toBe('1');
 
-    // Both commands are honest absences: nothing in this API accepts a manual retry or a
-    // forced push, so offering a button that would 404 is worse than not offering it.
-    expect(screen.getByRole('button', { name: 'Thử lại mục đã chọn' })).toBeDisabled();
+    // A prototype row is not an operator retry target.
+    expect(screen.queryByRole('button', { name: /Thử lại mục đã chọn/ })).toBeNull();
     expect(screen.getByRole('button', { name: 'Gửi lại tồn kho' })).toBeDisabled();
   });
 
@@ -161,7 +173,7 @@ describe('SyncPage · prototype ledger', () => {
     expect(screen.getByLabelText('Số sự kiện đã chọn')).toHaveTextContent('1 đã chọn');
     // The count says what selection is for: nothing yet.
     expect(screen.getByLabelText('Số sự kiện đã chọn')).toHaveTextContent('chưa có thao tác');
-    expect(screen.getByRole('button', { name: 'Thử lại mục đã chọn' })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: /Thử lại mục đã chọn/ })).toBeNull();
   });
 
   it('keeps explicit empty and error states', async () => {
@@ -170,7 +182,7 @@ describe('SyncPage · prototype ledger', () => {
     unmount();
 
     render(<SyncPage mode="error" />);
-    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Không thể tải dữ liệu'));
+    await waitFor(() => expect(screen.getAllByRole('alert').some((alert) => alert.textContent?.includes('Không thể tải dữ liệu'))).toBe(true));
   });
 });
 
@@ -180,6 +192,57 @@ describe('SyncPage · prototype ledger', () => {
 // ---------------------------------------------------------------------------
 
 describe('SyncPage · live API', () => {
+  it('queries backend errors and lets an admin queue a confirmed, idempotent retry', async () => {
+    const failed = liveEvent({ state: 'dead', attempts: 7, last_error: 'channel token expired', delivered_channels: [] });
+    liveResolves([failed], { events_by_state: { dead: 1 } }, [failedJob()]);
+    await renderLive();
+    fireEvent.click(screen.getByRole('tab', { name: /Lỗi/ }));
+    await waitFor(() => expect(listSyncEvents).toHaveBeenCalledWith(expect.objectContaining({ errors_only: true }), expect.any(AbortSignal)));
+    await waitFor(() => expect(listSyncJobs).toHaveBeenCalledWith(expect.objectContaining({ status: 'failed,dead' }), expect.any(AbortSignal)));
+    const errorTable = await screen.findByRole('table', { name: 'Lịch sử gửi sự kiện tới kênh bán' }, { timeout: 5000 });
+    expect(errorTable).toHaveTextContent('channel token expired');
+    expect(errorTable).toHaveTextContent('7');
+
+    fireEvent.click(screen.getByLabelText('Chọn shop-a 0e68457d-8a0b-4f91-8edb-71d705eea69f'));
+    fireEvent.click(screen.getByRole('button', { name: /Thử lại mục đã chọn/ }));
+    expect(screen.getByRole('dialog')).toHaveTextContent('Không chạy lại lệnh bán');
+    fireEvent.change(screen.getByLabelText('Lý do vận hành'), { target: { value: 'Đã cập nhật token channel' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Xác nhận xếp hàng' }));
+    await waitFor(() => expect(retrySyncEvent).toHaveBeenCalledWith(failed.event_id, 'Đã cập nhật token channel', expect.any(String)));
+    expect(await screen.findByText(/Đã xếp hàng; đang chờ channel xác nhận/)).toBeInTheDocument();
+  });
+
+  it('keeps failed and dead rows visible when the API is unavailable instead of showing fixture data', async () => {
+    apiOffline();
+    getSyncMetrics.mockRejectedValue(new Error('offline'));
+    render(<SyncPage mode="default" />);
+    await waitFor(() => expect(screen.getAllByRole('alert').some((alert) => alert.textContent?.includes('Không thể tải dữ liệu'))).toBe(true));
+    expect(screen.queryByText('Sự kiện mẫu')).toBeNull();
+  });
+
+  it('does not expose retry actions to staff', async () => {
+    authRole.current = 'STAFF';
+    liveResolves([liveEvent({ state: 'failed', last_error: 'temporary' })], { events_by_state: { failed: 1 } }, [failedJob({ status: 'failed', last_error: 'temporary' })]);
+    await renderLive();
+    fireEvent.click(screen.getByRole('tab', { name: /Lỗi/ }));
+    expect(screen.queryByRole('button', { name: /Thử lại mục đã chọn/ })).toBeNull();
+    expect(screen.queryByLabelText('Chọn shop-a 0e68457d-8a0b-4f91-8edb-71d705eea69f')).toBeNull();
+  });
+
+  it('reports a state conflict without claiming that retry was queued', async () => {
+    liveResolves([liveEvent({ state: 'failed', last_error: 'temporary' })], { events_by_state: { failed: 1 } }, [failedJob({ status: 'failed', last_error: 'temporary' })]);
+    retrySyncEvent.mockRejectedValue(new ApiRequestError({ code: 'SYNC_RETRY_CONFLICT', message: 'Event is already running', request_id: 'r-1' }, 409));
+    await renderLive();
+    fireEvent.click(screen.getByRole('tab', { name: /Lỗi/ }));
+    await screen.findByRole('table', { name: 'Lịch sử gửi sự kiện tới kênh bán' }, { timeout: 5000 });
+    fireEvent.click(screen.getByLabelText('Chọn shop-a 0e68457d-8a0b-4f91-8edb-71d705eea69f'));
+    fireEvent.click(screen.getByRole('button', { name: /Thử lại mục đã chọn/ }));
+    fireEvent.change(screen.getByLabelText('Lý do vận hành'), { target: { value: 'Lỗi đã được xử lý' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Xác nhận xếp hàng' }));
+    expect(await screen.findByText(/Event is already running/)).toBeInTheDocument();
+    expect(screen.queryByText(/Đã xếp hàng; đang chờ channel xác nhận/)).toBeNull();
+  });
+
   it('renders the committed transition, not just a status word', async () => {
     liveResolves([liveEvent()]);
     await renderLive();
@@ -284,13 +347,12 @@ describe('SyncPage · live API', () => {
     expect(screen.queryByText(/99,9%/)).toBeNull();
   });
 
-  it('falls back to the prototype ledger when the API is unreachable', async () => {
+  it('does not fall back to the prototype ledger when the API is unreachable', async () => {
     apiOffline();
     getSyncMetrics.mockRejectedValue(new Error('offline'));
     render(<SyncPage mode="default" />);
-    // The prototype ledger's own landmark is what only appears once the snapshot arrives.
-    await waitFor(() => expect(screen.getByRole('region', { name: 'Danh sách sự kiện đồng bộ' })).toBeInTheDocument(), { timeout: 3000 });
-    expect(screen.getByText('Sự kiện mẫu')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getAllByRole('alert').some((alert) => alert.textContent?.includes('Không thể tải dữ liệu'))).toBe(true), { timeout: 3000 });
+    expect(screen.queryByText('Sự kiện mẫu')).toBeNull();
     expect(listSyncEvents).toHaveBeenCalled();
   });
 });
@@ -305,14 +367,15 @@ describe('SyncPage · live stream', () => {
     expect(screen.getByText('Đang chờ sự kiện mới…')).toBeInTheDocument();
   });
 
-  it('does not open a stream over the prototype ledger', async () => {
+  it('keeps API errors explicit when the stream asks the screen to re-read', async () => {
     apiOffline();
     getSyncMetrics.mockRejectedValue(new Error('offline'));
     render(<SyncPage mode="default" />);
-    await waitFor(() => expect(screen.getByRole('region', { name: 'Danh sách sự kiện đồng bộ' })).toBeInTheDocument(), { timeout: 3000 });
+    await waitFor(() => expect(screen.getAllByRole('alert').some((alert) => alert.textContent?.includes('Không thể tải dữ liệu'))).toBe(true), { timeout: 3000 });
     const before = listSyncEvents.mock.calls.length;
     fireStreamEvent();
-    expect(listSyncEvents).toHaveBeenCalledTimes(before);
+    await waitFor(() => expect(listSyncEvents.mock.calls.length).toBeGreaterThan(before));
+    expect(screen.queryByText('Sự kiện mẫu')).toBeNull();
   });
 
   it('re-reads the rows when the dispatcher publishes, rather than patching them', async () => {
