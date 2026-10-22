@@ -92,7 +92,7 @@ func (q *Queries) AppendEvent(ctx context.Context, arg AppendEventParams) (Appen
 
 const claimSyncEvents = `-- name: ClaimSyncEvents :many
 SELECT id, event_id AS event_id, channel_id, variant_id::text AS variant_id, sku, operation,
-       version, after, occurred_at
+       version, after, occurred_at, correlation_id, attempts
 FROM sync_events
 WHERE state IN ('pending','failed')
   AND next_attempt_at <= clock_timestamp()
@@ -103,15 +103,17 @@ LIMIT $1::integer
 `
 
 type ClaimSyncEventsRow struct {
-	ID         int64              `json:"id"`
-	EventID    pgtype.UUID        `json:"event_id"`
-	ChannelID  pgtype.UUID        `json:"channel_id"`
-	VariantID  string             `json:"variant_id"`
-	SKU        string             `json:"sku"`
-	Operation  string             `json:"operation"`
-	Version    int64              `json:"version"`
-	After      []byte             `json:"after"`
-	OccurredAt pgtype.Timestamptz `json:"occurred_at"`
+	ID            int64              `json:"id"`
+	EventID       pgtype.UUID        `json:"event_id"`
+	ChannelID     pgtype.UUID        `json:"channel_id"`
+	VariantID     string             `json:"variant_id"`
+	SKU           string             `json:"sku"`
+	Operation     string             `json:"operation"`
+	Version       int64              `json:"version"`
+	After         []byte             `json:"after"`
+	OccurredAt    pgtype.Timestamptz `json:"occurred_at"`
+	CorrelationID pgtype.UUID        `json:"correlation_id"`
+	Attempts      int32              `json:"attempts"`
 }
 
 // SKIP LOCKED with a lease, which is the only safe way for N workers to share one queue.
@@ -141,6 +143,8 @@ func (q *Queries) ClaimSyncEvents(ctx context.Context, batchSize int32) ([]Claim
 			&i.Version,
 			&i.After,
 			&i.OccurredAt,
+			&i.CorrelationID,
+			&i.Attempts,
 		); err != nil {
 			return nil, err
 		}
@@ -187,7 +191,7 @@ func (q *Queries) CountSyncEventsByState(ctx context.Context, channelFilter pgty
 const deliverSyncEvent = `-- name: DeliverSyncEvent :exec
 UPDATE sync_events
 SET state = 'delivered', delivered_at = clock_timestamp(), lease_until = NULL, last_error = NULL
-WHERE id = $1::bigint AND state <> 'delivered'
+WHERE id = $1::bigint AND state IN ('pending','failed')
 `
 
 func (q *Queries) DeliverSyncEvent(ctx context.Context, id int64) error {
@@ -221,6 +225,7 @@ SET state = CASE WHEN attempts >= $1::integer THEN 'dead' ELSE 'failed' END,
                           * (0.5 + random())) * interval '1 second',
     lease_until = NULL
 WHERE id = $4::bigint
+  AND state IN ('pending','failed')
 RETURNING id, state, attempts, next_attempt_at
 `
 
@@ -325,8 +330,8 @@ SET status = $1::text,
     last_error = $2::text,
     latency_ms = $3::bigint,
     lease_until = NULL,
-    finished_at = CASE WHEN $1::text IN ('succeeded','dead') THEN clock_timestamp() ELSE NULL END
-WHERE id = $4::text::uuid
+    finished_at = CASE WHEN $1::text IN ('succeeded','dead','superseded') THEN clock_timestamp() ELSE NULL END
+WHERE id = $4::text::uuid AND status = 'running'
 RETURNING id::text AS id, status, attempts, last_error, latency_ms, queued_at, started_at, finished_at
 `
 
@@ -896,6 +901,7 @@ SET status = 'running',
     started_at = COALESCE(sync_jobs.started_at, clock_timestamp()),
     finished_at = NULL,
     latency_ms = NULL
+WHERE sync_jobs.status NOT IN ('succeeded','dead','superseded')
 RETURNING id::text AS id, channel_id::text AS channel_id, event_id AS event_id, kind, status,
     attempts, last_error, latency_ms, queued_at, started_at, finished_at
 `
@@ -949,10 +955,12 @@ SELECT
     COALESCE(percentile_cont(0.95) WITHIN GROUP (ORDER BY latency_ms), 0)::bigint AS p95_ms,
     COALESCE(max(latency_ms), 0)::bigint AS max_ms
 FROM (
-    SELECT EXTRACT(EPOCH FROM (e.delivered_at - e.occurred_at)) * 1000 AS latency_ms
-    FROM sync_events e
-    WHERE e.delivered_at IS NOT NULL
-      AND ($1::text::uuid IS NULL OR e.channel_id = $1::text::uuid)
+    SELECT j.latency_ms::double precision AS latency_ms
+    FROM sync_jobs j
+    WHERE j.event_id IS NOT NULL
+      AND j.status = 'succeeded'
+      AND j.latency_ms IS NOT NULL
+      AND ($1::text::uuid IS NULL OR j.channel_id = $1::text::uuid)
 ) measured
 `
 
@@ -963,9 +971,10 @@ type SyncLatencyPercentilesRow struct {
 	MaxMs     int64 `json:"max_ms"`
 }
 
-// Measured, not promised: p50/p95 over the events that actually reached a channel, measured
-// from the core's commit to the channel's acknowledgement. Rows still pending are excluded
-// rather than counted as zero, which would make a stalled queue look like a fast one.
+// Measured, not promised: p50/p95 over channel jobs that actually acknowledged a push.
+// Event processing can complete with every snapshot superseded, so delivered_at alone is not
+// evidence of an adapter acknowledgement. Job latency is recorded only on success and is
+// scoped to the channel, including when a caller filters the metric by channel.
 func (q *Queries) SyncLatencyPercentiles(ctx context.Context, channelFilter pgtype.Text) (SyncLatencyPercentilesRow, error) {
 	row := q.db.QueryRow(ctx, syncLatencyPercentiles, channelFilter)
 	var i SyncLatencyPercentilesRow

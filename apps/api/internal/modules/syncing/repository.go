@@ -222,7 +222,7 @@ func decodeIDCursor(value string) (int64, error) {
 
 func jobState(v string) bool {
 	switch v {
-	case "queued", "running", "succeeded", "failed", "dead":
+	case "queued", "running", "succeeded", "failed", "dead", "superseded":
 		return true
 	}
 	return false

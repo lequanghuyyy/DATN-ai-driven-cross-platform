@@ -107,9 +107,9 @@ type JobList struct {
 // rows that actually exist; none of it is derived from a count the API kept in memory.
 type Metrics struct {
 	ByState map[string]int64 `json:"events_by_state"`
-	// Delivered, P50MS and P95MS cover only events that reached a channel. Events still
-	// queued are excluded rather than counted as instant, which is the difference between
-	// "the sync is fast" and "nothing has needed syncing yet".
+	// Delivered counts channel jobs that acknowledged a push, not outbox events whose
+	// processing completed with every target superseded. P50MS and P95MS cover those same
+	// acknowledgements, and exclude queued work rather than counting it as instant.
 	Delivered int64 `json:"delivered"`
 	P50MS     int64 `json:"sync_latency_p50_ms"`
 	P95MS     int64 `json:"sync_latency_p95_ms"`

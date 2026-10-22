@@ -78,7 +78,7 @@ GROUP BY state;
 -- channel_listings.pushed_version at delivery time — that comparison is what stops an
 -- out-of-order delivery from putting older stock on a listing that already has newer.
 SELECT id, event_id AS event_id, channel_id, variant_id::text AS variant_id, sku, operation,
-       version, after, occurred_at
+       version, after, occurred_at, correlation_id, attempts
 FROM sync_events
 WHERE state IN ('pending','failed')
   AND next_attempt_at <= clock_timestamp()
@@ -96,7 +96,7 @@ WHERE id = ANY(sqlc.arg(ids)::bigint[]);
 -- name: DeliverSyncEvent :exec
 UPDATE sync_events
 SET state = 'delivered', delivered_at = clock_timestamp(), lease_until = NULL, last_error = NULL
-WHERE id = sqlc.arg(id)::bigint AND state <> 'delivered';
+WHERE id = sqlc.arg(id)::bigint AND state IN ('pending','failed');
 
 -- name: FailSyncEvent :one
 -- state is computed, not supplied: 'failed' while attempts remain and 'dead' once they do not,
@@ -112,6 +112,7 @@ SET state = CASE WHEN attempts >= sqlc.arg(max_attempts)::integer THEN 'dead' EL
                           * (0.5 + random())) * interval '1 second',
     lease_until = NULL
 WHERE id = sqlc.arg(id)::bigint
+  AND state IN ('pending','failed')
 RETURNING id, state, attempts, next_attempt_at;
 
 -- name: StartSyncJob :one
@@ -132,6 +133,7 @@ SET status = 'running',
     started_at = COALESCE(sync_jobs.started_at, clock_timestamp()),
     finished_at = NULL,
     latency_ms = NULL
+WHERE sync_jobs.status NOT IN ('succeeded','dead','superseded')
 RETURNING id::text AS id, channel_id::text AS channel_id, event_id AS event_id, kind, status,
     attempts, last_error, latency_ms, queued_at, started_at, finished_at;
 
@@ -144,8 +146,8 @@ SET status = sqlc.arg(status)::text,
     last_error = sqlc.narg(last_error)::text,
     latency_ms = sqlc.narg(latency_ms)::bigint,
     lease_until = NULL,
-    finished_at = CASE WHEN sqlc.arg(status)::text IN ('succeeded','dead') THEN clock_timestamp() ELSE NULL END
-WHERE id = sqlc.arg(id)::text::uuid
+    finished_at = CASE WHEN sqlc.arg(status)::text IN ('succeeded','dead','superseded') THEN clock_timestamp() ELSE NULL END
+WHERE id = sqlc.arg(id)::text::uuid AND status = 'running'
 RETURNING id::text AS id, status, attempts, last_error, latency_ms, queued_at, started_at, finished_at;
 
 -- name: ListListingsForVariant :many
@@ -231,19 +233,22 @@ ORDER BY id DESC
 LIMIT sqlc.arg(page_limit)::integer;
 
 -- name: SyncLatencyPercentiles :one
--- Measured, not promised: p50/p95 over the events that actually reached a channel, measured
--- from the core's commit to the channel's acknowledgement. Rows still pending are excluded
--- rather than counted as zero, which would make a stalled queue look like a fast one.
+-- Measured, not promised: p50/p95 over channel jobs that actually acknowledged a push.
+-- Event processing can complete with every snapshot superseded, so delivered_at alone is not
+-- evidence of an adapter acknowledgement. Job latency is recorded only on success and is
+-- scoped to the channel, including when a caller filters the metric by channel.
 SELECT
     count(*)::bigint AS delivered,
     COALESCE(percentile_cont(0.5) WITHIN GROUP (ORDER BY latency_ms), 0)::bigint AS p50_ms,
     COALESCE(percentile_cont(0.95) WITHIN GROUP (ORDER BY latency_ms), 0)::bigint AS p95_ms,
     COALESCE(max(latency_ms), 0)::bigint AS max_ms
 FROM (
-    SELECT EXTRACT(EPOCH FROM (e.delivered_at - e.occurred_at)) * 1000 AS latency_ms
-    FROM sync_events e
-    WHERE e.delivered_at IS NOT NULL
-      AND (sqlc.narg(channel_filter)::text::uuid IS NULL OR e.channel_id = sqlc.narg(channel_filter)::text::uuid)
+    SELECT j.latency_ms::double precision AS latency_ms
+    FROM sync_jobs j
+    WHERE j.event_id IS NOT NULL
+      AND j.status = 'succeeded'
+      AND j.latency_ms IS NOT NULL
+      AND (sqlc.narg(channel_filter)::text::uuid IS NULL OR j.channel_id = sqlc.narg(channel_filter)::text::uuid)
 ) measured;
 
 -- name: FailAllExpiredLeases :exec

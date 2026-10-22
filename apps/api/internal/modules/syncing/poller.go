@@ -122,6 +122,16 @@ func snapshotATS(row dbgen.ListPollingCandidatesRow) (int64, error) {
 }
 
 func (p *Poller) pushCandidate(ctx context.Context, row dbgen.ListPollingCandidatesRow, target int64) (bool, error) {
+	processed := false
+	err := withListingLease(ctx, p.pool, row.ListingID, func(verifyLease func(context.Context) error) error {
+		var err error
+		processed, err = p.pushCandidateUnderLease(ctx, row, target, verifyLease)
+		return err
+	})
+	return processed, err
+}
+
+func (p *Poller) pushCandidateUnderLease(ctx context.Context, row dbgen.ListPollingCandidatesRow, target int64, verifyLease func(context.Context) error) (bool, error) {
 	attempt, err := p.queries.StartPollAttempt(ctx, dbgen.StartPollAttemptParams{
 		ListingID: row.ListingID, ChannelID: row.ChannelID, VariantID: row.VariantID,
 		SnapshotVersion: row.Version, TargetQuantity: target,
@@ -160,6 +170,9 @@ func (p *Poller) pushCandidate(ctx context.Context, row dbgen.ListPollingCandida
 	if _, err = p.deliverer.Channel(ctx, row.ChannelID); err != nil {
 		return true, finishFailure(err)
 	}
+	if err := verifyLease(ctx); err != nil {
+		return true, finishFailure(fmt.Errorf("listing lease lost before channel push: %w", err))
+	}
 	req := PushRequest{
 		ChannelID: row.ChannelID, ListingID: row.ListingID, VariantID: row.VariantID,
 		SKU: row.SKU, ExternalSKU: row.ExternalSKU, Quantity: target, OnHand: row.OnHand,
@@ -172,7 +185,15 @@ func (p *Poller) pushCandidate(ctx context.Context, row dbgen.ListPollingCandida
 	if !result.Accepted {
 		return true, finishFailure(errors.New(result.Message))
 	}
-	if err = recordListingPush(ctx, p.queries, row.ListingID, row.Version, req, result); err != nil {
+	if err := verifyLease(ctx); err != nil {
+		return true, finishFailure(fmt.Errorf("listing lease lost before recording acknowledgement: %w", err))
+	}
+	if err = recordListingPush(ctx, p.pool, row.ListingID, row.Version, req, result); errors.Is(err, errListingVersionSuperseded) {
+		_, finishErr := p.queries.FinishPollAttempt(ctx, dbgen.FinishPollAttemptParams{
+			ID: attempt.ID, Status: "skipped", Error: pgtype.Text{String: err.Error(), Valid: true},
+		})
+		return false, finishErr
+	} else if err != nil {
 		return true, finishFailure(err)
 	}
 	latency := latencyFrom(row.UpdatedAt)

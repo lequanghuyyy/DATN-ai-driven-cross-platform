@@ -57,7 +57,7 @@ function ms(value: number | null | undefined): string {
 /**
  * Measured sync latency, over deliveries that actually happened.
  *
- * `delivered` counts only events that reached a channel. Events still queued are EXCLUDED
+ * `delivered` counts only channel jobs that acknowledged a push. Events still queued are EXCLUDED
  * rather than counted as instant, and that is the whole difference: a percentile computed
  * over pending rows would report zero — "the sync is instant" — precisely when the queue is
  * stuck. The detail line says which events the number covers so a reader can tell a fast
@@ -91,7 +91,7 @@ export function SyncApiMetrics({ metrics }: { metrics: SyncMetrics }) {
       id: 'p95',
       label: 'Độ trễ chậm nhất',
       value: ms(metrics.sync_latency_p95_ms),
-      detail: delivered === 0 ? 'Chưa có sự kiện nào để đo' : `Tính trên ${delivered} sự kiện đã giao`,
+      detail: delivered === 0 ? 'Chưa có lượt kênh xác nhận để đo' : `Tính trên ${delivered} lượt kênh xác nhận`,
       icon: 'timer',
       tone: 'neutral',
     },
@@ -181,13 +181,17 @@ export function SyncApiEventLedger({
                 </td>
                 <td className="px-3 py-3">
                   {event.delivered_channels.length === 0 ? (
-                    <span className="text-caption text-graphite">Chưa kênh nào đăng bán SKU này</span>
+                    <span className="text-caption text-graphite">
+                      {event.state === 'delivered' ? 'Không có kênh nào xác nhận lần cập nhật này' : 'Chưa kênh nào đăng bán SKU này'}
+                    </span>
                   ) : (
                     <span className="text-caption text-on-surface-variant">{event.delivered_channels.join(', ')}</span>
                   )}
                 </td>
                 <td className="px-5 py-3">
-                  <StatusBadge tone={stateTone[event.state] ?? 'neutral'}>{stateLabels[event.state] ?? event.state}</StatusBadge>
+                  <StatusBadge tone={event.state === 'delivered' && event.delivered_channels.length === 0 ? 'neutral' : stateTone[event.state] ?? 'neutral'}>
+                    {event.state === 'delivered' && event.delivered_channels.length === 0 ? 'Đã xử lý, chưa có xác nhận' : stateLabels[event.state] ?? event.state}
+                  </StatusBadge>
                   {event.attempts > 1 ? <span className="mt-1 block text-[10px] text-graphite">{event.attempts} lần thử</span> : null}
                   {event.last_error ? <span className="mt-1 block max-w-56 text-[10px] text-graphite">{event.last_error}</span> : null}
                   {/* The detail read is by id, not by position. The list is a page of fifty, and
@@ -224,6 +228,7 @@ const jobStatusLabels: Record<string, string> = {
   succeeded: 'Thành công',
   failed: 'Thử lại',
   dead: 'Thất bại hẳn',
+  superseded: 'Đã thay bằng bản mới hơn',
 };
 
 const jobStatusTone: Record<string, 'neutral' | 'success' | 'warning' | 'danger'> = {
@@ -232,6 +237,7 @@ const jobStatusTone: Record<string, 'neutral' | 'success' | 'warning' | 'danger'
   succeeded: 'success',
   failed: 'warning',
   dead: 'danger',
+  superseded: 'neutral',
 };
 
 /**

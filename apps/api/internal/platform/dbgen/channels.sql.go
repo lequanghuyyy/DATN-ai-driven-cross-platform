@@ -363,7 +363,8 @@ SET pushed_version = $1::bigint,
     pushed_at = clock_timestamp(),
     updated_at = clock_timestamp()
 WHERE id = $4::text::uuid
-  AND pushed_version < $1::bigint
+  AND pushed_version <= $1::bigint
+  AND target_version <= $1::bigint
 RETURNING id::text AS id, channel_id::text AS channel_id, variant_id::text AS variant_id,
     pushed_version, pushed_quantity, pushed_on_hand
 `
@@ -419,6 +420,7 @@ SET reported_quantity = $1::bigint,
     updated_at = clock_timestamp()
 WHERE id = $2::text::uuid
   AND quantity_basis = 'ats'
+  AND pushed_version = $3::bigint
 RETURNING id::text AS id, channel_id::text AS channel_id, variant_id::text AS variant_id,
     reported_quantity, reported_at
 `
@@ -426,6 +428,7 @@ RETURNING id::text AS id, channel_id::text AS channel_id, variant_id::text AS va
 type RecordListingReportParams struct {
 	ReportedQuantity int64  `json:"reported_quantity"`
 	ListingID        string `json:"listing_id"`
+	ReportVersion    int64  `json:"report_version"`
 }
 
 type RecordListingReportRow struct {
@@ -441,7 +444,7 @@ type RecordListingReportRow struct {
 // accept a write and still hold a different number, and copying the acknowledgement over the
 // pushed figure would make the drift detector mark its own homework.
 func (q *Queries) RecordListingReport(ctx context.Context, arg RecordListingReportParams) (RecordListingReportRow, error) {
-	row := q.db.QueryRow(ctx, recordListingReport, arg.ReportedQuantity, arg.ListingID)
+	row := q.db.QueryRow(ctx, recordListingReport, arg.ReportedQuantity, arg.ListingID, arg.ReportVersion)
 	var i RecordListingReportRow
 	err := row.Scan(
 		&i.ID,

@@ -86,26 +86,39 @@ assert.equal(event.state, 'delivered', `event ended ${event.state}: ${event.last
 assert.ok(event.delivered_channels.length >= 2,
   `expected both simulator channels to receive it, got ${JSON.stringify(event.delivered_channels)}`);
 
-// The reconciliation now agrees: core, what we pushed, and what the channel says it holds.
+// The reconciliation agrees on each listing's OWN allocation, not the SKU's global ATS.
+// Under quota allocation, the global ATS is partitioned across channel listings: for three
+// sellable units, shop-a may publish two and shop-b one. Requiring EACH channel to hold all
+// three would silently undo the oversell protection the allocation policy provides.
 //
-// The row is read on its OWN basis. A push on the ATS basis records what we sent in
-// pushed_quantity and leaves reported_on_hand NULL; a pre-migration row is still compared on the
-// gross on_hand pair. Reading the wrong pair — or the wrong column for the basis — is what made
-// this smoke fail: it compared a NULL reported_on_hand against the core.
+// ATS listings compare pushed_quantity and reported_quantity with their target_quantity.
+// Legacy listings still compare gross on_hand; never conflate either with the other basis.
 const reconciliation = (mapping) => mapping.quantity_basis === 'ats'
-  ? { sent: mapping.pushed_quantity, held: mapping.reported_quantity, expected: event.after.available_to_sell }
+  ? { sent: mapping.pushed_quantity, held: mapping.reported_quantity, expected: mapping.target_quantity }
   : { sent: mapping.pushed_on_hand, held: mapping.reported_on_hand, expected: event.after.on_hand };
-const mappings = await call(`/api/v1/channels/${CHANNEL_A}/mappings`);
-assert.equal(mappings.status, 200);
-const mapped = mappings.body.mappings.find((m) => m.canonical_sku === MAPPED_SKU);
-assert.ok(mapped, `${MAPPED_SKU} is not mapped on shop-a`);
-assert.equal(mapped.core_on_hand, event.after.on_hand);
-const first = reconciliation(mapped);
-assert.equal(first.sent, first.expected,
-  `the ${mapped.quantity_basis}-basis push is not the number the core holds`);
-assert.equal(first.held, first.expected,
-  `the ${mapped.quantity_basis}-basis channel report is not the number the core holds`);
-assert.equal(mapped.drifted, false, `a channel that agrees is reported as drifted: ${mapped.push_state}`);
+const mappedListings = [];
+for (const [channelId, code] of [[CHANNEL_A, 'shop-a'], [CHANNEL_B, 'shop-b']]) {
+  const response = await call(`/api/v1/channels/${channelId}/mappings`);
+  assert.equal(response.status, 200);
+  const listing = response.body.mappings.find((m) => m.canonical_sku === MAPPED_SKU);
+  assert.ok(listing, `${MAPPED_SKU} is not mapped on ${code}`);
+  assert.equal(listing.core_on_hand, event.after.on_hand);
+  assert.equal(listing.quantity_basis, 'ats', `${code} should publish on the ATS basis`);
+  assert.equal(listing.target_version, event.version, `${code} target version is stale`);
+  assert.equal(listing.pushed_version, event.version, `${code} pushed version is stale`);
+  assert.ok(Number.isSafeInteger(listing.target_quantity) &&
+    listing.target_quantity >= 0 && listing.target_quantity <= event.after.available_to_sell,
+    `${code} target is outside the core's available-to-sell budget`);
+  const { sent, held, expected } = reconciliation(listing);
+  assert.equal(sent, expected, `${code} published a different quantity from its allocated target`);
+  assert.equal(held, expected, `${code} reported a different quantity from its allocated target`);
+  assert.equal(listing.drifted, false,
+    `${code} agrees with its target but is marked drifted: ${listing.push_state}`);
+  mappedListings.push(listing);
+}
+assert.ok(mappedListings.reduce((total, listing) => total + listing.target_quantity, 0)
+  <= event.after.available_to_sell, 'channel allocations exceed the SKU available-to-sell budget');
+const mapped = mappedListings[0];
 
 // 4. Drift is DETECTED, not assumed away. The channel is made to report a different number
 // than the core holds — which is what a marketplace doing something the seller did not ask

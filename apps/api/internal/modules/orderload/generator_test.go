@@ -2,6 +2,7 @@ package orderload
 
 import (
 	"context"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -113,10 +114,9 @@ func TestExecuteStopsSchedulingAndReportsActualResponses(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	count := 0
+	var count atomic.Int64
 	result := Execute(ctx, time.Now().UTC().Add(-time.Second), 2, events[:5], func(context.Context, Event) Response {
-		count++
-		if count == 3 {
+		if count.Add(1) == 3 {
 			cancel()
 		}
 		return Response{HTTPStatus: 200, ProcessingStatus: "processed"}
