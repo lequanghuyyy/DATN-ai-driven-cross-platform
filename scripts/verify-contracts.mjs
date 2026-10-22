@@ -53,7 +53,7 @@ for (const doc of [live, proposed, sellerProposed]) {
           // deployment that was in fact complete. The route is registered at
           // router.go:172 behind Authenticate + adminOnly + CSRF; a write that creates
           // catalogue rows must not be reachable by a staff session.
-          'POST /api/v1/products',
+          'POST /api/v1/products', 'POST /api/v1/products/{productId}/variants',
           'PATCH /api/v1/products/{productId}/variants/{variantId}', 'POST /api/v1/products/import',
           'POST /api/v1/receipts', 'POST /api/v1/receipts/{receiptId}/receive', 'POST /api/v1/receipts/{receiptId}/cancel',
         ]);
