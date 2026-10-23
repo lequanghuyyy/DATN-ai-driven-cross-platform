@@ -30,7 +30,7 @@ type ChangeFeed struct {
 	// PostgreSQL sequences and row timestamps are assigned before commit, so neither can
 	// safely be used as a high-water mark. Track rows we have observed and re-scan the
 	// committed source tables; this also discovers a lower sequence value that commits late.
-	seenInventory map[int64]struct{}
+	seenInventory map[int64]string
 	knownOrders   map[string]orderFeedState
 }
 
@@ -46,7 +46,7 @@ func NewChangeFeed(pool *pgxpool.Pool, hub *Hub, logger *slog.Logger) *ChangeFee
 	return &ChangeFeed{
 		pool: pool, hub: hub, logger: logger,
 		Interval:      time.Second,
-		seenInventory: make(map[int64]struct{}), knownOrders: make(map[string]orderFeedState),
+		seenInventory: make(map[int64]string), knownOrders: make(map[string]orderFeedState),
 	}
 }
 
@@ -90,17 +90,18 @@ func (f *ChangeFeed) Step(ctx context.Context) (int, error) {
 }
 
 func (f *ChangeFeed) prime(ctx context.Context) error {
-	rows, err := f.pool.Query(ctx, `SELECT id FROM sync_events`)
+	rows, err := f.pool.Query(ctx, `SELECT id, state FROM sync_events`)
 	if err != nil {
 		return err
 	}
 	for rows.Next() {
 		var id int64
-		if err := rows.Scan(&id); err != nil {
+		var state string
+		if err := rows.Scan(&id, &state); err != nil {
 			rows.Close()
 			return err
 		}
-		f.seenInventory[id] = struct{}{}
+		f.seenInventory[id] = state
 	}
 	if err := rows.Err(); err != nil {
 		rows.Close()
@@ -126,6 +127,7 @@ func (f *ChangeFeed) prime(ctx context.Context) error {
 func (f *ChangeFeed) publishInventory(ctx context.Context) (int, error) {
 	rows, err := f.pool.Query(ctx, `
 		SELECT id, event_id::text, variant_id::text, sku, operation, source, version,
+		       state,
 		       COALESCE(correlation_id::text, ''), occurred_at
 		FROM sync_events
 		ORDER BY id`)
@@ -137,12 +139,12 @@ func (f *ChangeFeed) publishInventory(ctx context.Context) (int, error) {
 	var published int
 	for rows.Next() {
 		var id, version int64
-		var eventID, variantID, sku, operation, source, correlation string
+		var eventID, variantID, sku, operation, source, state, correlation string
 		var occurredAt time.Time
-		if err := rows.Scan(&id, &eventID, &variantID, &sku, &operation, &source, &version, &correlation, &occurredAt); err != nil {
+		if err := rows.Scan(&id, &eventID, &variantID, &sku, &operation, &source, &version, &state, &correlation, &occurredAt); err != nil {
 			return published, err
 		}
-		if _, seen := f.seenInventory[id]; seen {
+		if previous, seen := f.seenInventory[id]; seen && previous == state {
 			continue
 		}
 		domains := []string{"inventory", "sync"}
@@ -154,7 +156,7 @@ func (f *ChangeFeed) publishInventory(ctx context.Context) (int, error) {
 			OrderID: correlation, EventID: eventID, Operation: operation, Version: version,
 			At: occurredAt.UTC().Format(time.RFC3339Nano),
 		})
-		f.seenInventory[id] = struct{}{}
+		f.seenInventory[id] = state
 		published++
 	}
 	return published, rows.Err()

@@ -2,9 +2,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { EmptyState, ErrorState, LoadingState } from '../../components/common/ScreenState';
 import { Button } from '../../components/ui/Button';
 import { Tabs, type TabItem } from '../../components/ui/Tabs';
-import { getSyncEvent, getSyncMetrics, listSyncEvents, listSyncJobs, type SyncEvent, type SyncJob, type SyncMetrics } from '../../api/sync';
+import { getSyncEvent, getSyncMetrics, getSyncRetryHistory, listSyncEvents, listSyncJobs, retrySyncEvent, type SyncEvent, type SyncJob, type SyncMetrics, type SyncRetryHistoryEntry } from '../../api/sync';
+import { ApiRequestError } from '../../core/api-error';
 import { getSyncFixture, type DemoMode } from '../../mocks/mock-api';
 import { useRealtime, useRealtimeRefresh } from '../realtime/RealtimeProvider';
+import { useAuth } from '../auth/AuthProvider';
+import { Modal } from '../../components/ui/Modal';
 import type { SyncFixture } from './sync.types';
 import { useApiPage } from '../shared/useApiPage';
 import { SyncApiEventLedger, SyncApiJobLedger, SyncApiMetrics } from './components/SyncApiLedger';
@@ -16,13 +19,6 @@ import { SyncNodeStrip } from './components/SyncNodeStrip';
 import type { SyncFilters, SyncSection } from './sync.types';
 import { filterSyncEvents, initialSyncFilters } from './sync.utils';
 
-const sections: readonly TabItem<SyncSection>[] = [
-  { value: 'overview', label: 'Tổng quan' },
-  { value: 'activity', label: 'Hoạt động · 6' },
-  { value: 'errors', label: 'Lỗi · 3' },
-  { value: 'reconciliation', label: 'Đối soát · 2' },
-];
-
 export function SyncPage({ mode }: { mode: DemoMode }) {
   const [section, setSection] = useState<SyncSection>('overview');
   const [filters, setFilters] = useState<SyncFilters>(initialSyncFilters);
@@ -31,7 +27,16 @@ export function SyncPage({ mode }: { mode: DemoMode }) {
   const [metrics, setMetrics] = useState<SyncMetrics | null>(null);
   const [metricsError, setMetricsError] = useState<unknown>(null);
   const [jobs, setJobs] = useState<SyncJob[]>([]);
+  const [retryDialogOpen, setRetryDialogOpen] = useState(false);
+  const [retryReason, setRetryReason] = useState('');
+  const [retrying, setRetrying] = useState(false);
+  const [retryResults, setRetryResults] = useState<Record<string, { status: 'queued' | 'running' | 'recovered' | 'dead' | 'conflict' | 'failed'; message: string }>>({});
+  const [retryHistory, setRetryHistory] = useState<Record<string, SyncRetryHistoryEntry[]>>({});
+  const [retryHistoryError, setRetryHistoryError] = useState<string | null>(null);
+  const retryKeys = useRef(new Map<string, string>());
 
+  const auth = useAuth();
+  const canRetry = auth.user?.role === 'ADMIN';
   const realtime = useRealtime();
   const loadFixture = useMemo(() => getSyncFixture, []);
   // The fixture loader answers with one SyncFixture object; `useApiPage` is generic over the
@@ -40,14 +45,29 @@ export function SyncPage({ mode }: { mode: DemoMode }) {
   // ledger and printing a fabricated `before → after`.
   const page = useApiPage<SyncEvent, SyncFixture>(
     async (cursor, signal) => {
-      const response = await listSyncEvents({ limit: 50, ...(cursor === null ? {} : { cursor }) }, signal);
+      const response = await listSyncEvents({
+        limit: 50,
+        ...(section === 'errors' ? { errors_only: true } : {}),
+        ...(cursor === null ? {} : { cursor }),
+      }, signal);
       return { items: response.items, nextCursor: response.nextCursor };
     },
     (currentMode) => loadFixture(currentMode).then((fixtureValue) => (fixtureValue ? [fixtureValue] : [])),
     mode,
+    50,
+    { requestKey: mode === 'default' ? (section === 'errors' ? 'errors' : 'all') : 'fixture', fallbackOnError: false, pendingUntilResolved: true },
+  );
+  const errorJobStatus = filters.status === 'failed' || filters.status === 'dead' ? filters.status : 'failed,dead';
+  const errorJobsPage = useApiPage<SyncJob>(
+    async (cursor, signal) => {
+      const response = await listSyncJobs({ limit: 50, status: errorJobStatus, ...(cursor ? { cursor } : {}) }, signal);
+      return { items: response.items, nextCursor: response.nextCursor };
+    },
+    async () => [], mode, 50,
+    { requestKey: `${section}:${errorJobStatus}`, fallbackOnError: false, pendingUntilResolved: true, getRowKey: (job) => job.id },
   );
 
-  const isApi = page.source === 'api';
+  const isApi = page.source === 'api' || (mode === 'default' && page.source === 'pending');
   const apiEvents = isApi ? (page.rows as SyncEvent[]) : [];
   const fixtureState = isApi ? undefined : (page.rows[0] as SyncFixture | undefined);
 
@@ -61,9 +81,15 @@ export function SyncPage({ mode }: { mode: DemoMode }) {
     const controller = new AbortController();
     sidecarRequest.current = controller;
     const generation = ++sidecarGeneration.current;
+    const jobsPromise = section === 'errors'
+      ? Promise.all([
+          listSyncJobs({ limit: 100, status: 'failed' }, controller.signal),
+          listSyncJobs({ limit: 100, status: 'dead' }, controller.signal),
+        ]).then(([failed, dead]) => ({ items: [...new Map([...failed.items, ...dead.items].map((job) => [job.id, job])).values()] }))
+      : listSyncJobs({ limit: 50 }, controller.signal);
     void Promise.allSettled([
       getSyncMetrics(undefined, controller.signal),
-      listSyncJobs({ limit: 50 }, controller.signal),
+      jobsPromise,
     ]).then(([metricsResult, jobsResult]) => {
       if (controller.signal.aborted || generation !== sidecarGeneration.current) return;
       if (metricsResult.status === 'fulfilled') {
@@ -76,13 +102,14 @@ export function SyncPage({ mode }: { mode: DemoMode }) {
       if (jobsResult.status === 'fulfilled') setJobs(jobsResult.value.items);
       else setMetricsError(jobsResult.reason);
     });
-  }, []);
+  }, [section]);
 
   useEffect(() => {
     if (isApi) refreshSidecars();
     else sidecarRequest.current?.abort();
-  }, [isApi, page.rows, refreshSidecars]);
+  }, [isApi, refreshSidecars]);
   useEffect(() => () => sidecarRequest.current?.abort(), []);
+  useEffect(() => setSelected(new Set()), [section]);
 
   // Live updates arrive through the shared manager, and re-read the same rows already shown —
   // the ledger is never patched from a pushed payload,
@@ -92,6 +119,7 @@ export function SyncPage({ mode }: { mode: DemoMode }) {
     if (isApi) {
       setLiveAt(new Date().toISOString());
       page.revalidate();
+      errorJobsPage.revalidate();
       refreshSidecars();
     }
   });
@@ -103,6 +131,7 @@ export function SyncPage({ mode }: { mode: DemoMode }) {
     if (!isApi || !realtime.available || realtime.status === 'live' || realtime.status === 'disabled') return;
     const timer = setInterval(() => {
       page.revalidate();
+      errorJobsPage.revalidate();
       refreshSidecars();
     }, 15_000);
     return () => clearInterval(timer);
@@ -136,6 +165,20 @@ export function SyncPage({ mode }: { mode: DemoMode }) {
 
   const fixture = fixtureState;
   const filteredFixture = fixture ? filterSyncEvents(fixture.events, filters, section) : [];
+  const eventCounts = metrics?.events_by_state ?? {};
+  const jobCounts = metrics?.jobs_by_status ?? {};
+  const errorCount = isApi
+    ? (jobCounts.failed ?? 0) + (jobCounts.dead ?? 0)
+    : fixture?.events.filter((event) => ['failed', 'conflict', 'retrying'].includes(event.status)).length;
+  const activityCount = isApi
+    ? Object.values(eventCounts).reduce((total, count) => total + count, 0)
+    : fixture?.events.length;
+  const sections: readonly TabItem<SyncSection>[] = [
+    { value: 'overview', label: 'Tổng quan' },
+    { value: 'activity', label: activityCount === undefined ? 'Hoạt động' : `Hoạt động · ${activityCount}` },
+    { value: 'errors', label: errorCount === undefined ? 'Lỗi' : `Lỗi · ${errorCount}` },
+    { value: 'reconciliation', label: 'Đối soát' },
+  ];
   const filteredApi = useMemo(() => {
     const query = filters.query.trim().toLocaleLowerCase('vi');
     return apiEvents.filter((event) => {
@@ -147,10 +190,12 @@ export function SyncPage({ mode }: { mode: DemoMode }) {
       // means rows in failed or dead, because that is the state the API has, and
       // "reconciliation" is handled below rather than given a fake predicate.
       const matchesSection =
-        section === 'overview' || section === 'activity'
+        section === 'overview'
           ? true
+          : section === 'activity'
+            ? event.state === 'pending' || event.state === 'delivered'
           : section === 'errors'
-            ? event.state === 'failed' || event.state === 'dead'
+            ? true // The server-side errors_only query pages over every failed and dead event.
             : false;
       const matchesStatus = filters.status === 'all' || event.state === filters.status;
       const matchesChannel = filters.channel === 'all' || event.delivered_channels.includes(filters.channel);
@@ -163,12 +208,12 @@ export function SyncPage({ mode }: { mode: DemoMode }) {
   // predicate over event fields to fill that tab would produce a plausible-looking answer to a
   // question the event log cannot answer.
   const reconciliationLivesElsewhere = isApi && section === 'reconciliation';
-  const filtered = reconciliationLivesElsewhere ? [] : (isApi ? filteredApi : filteredFixture);
-  const filtersActive = filters.query.trim() !== '' || filters.channel !== 'all' || filters.status !== 'all' || filters.kind !== 'all' || filters.health !== 'all';
+  const filtered = reconciliationLivesElsewhere || (isApi && section === 'errors') ? [] : (isApi ? filteredApi : filteredFixture);
+  const filtersActive = filters.query.trim() !== '' || (isApi ? filters.status !== 'all' : filters.channel !== 'all' || filters.status !== 'all' || filters.kind !== 'all' || filters.health !== 'all');
   const toggle = (id: string) => setSelected((current) => { const next = new Set(current); if (next.has(id)) next.delete(id); else next.add(id); return next; });
   const toggleAll = () => setSelected((current) => {
-    // Selection belongs to the fixture ledger only: the live ledger has no checkbox column,
-    // and adding one to track ids nothing acts on would be a control that does nothing.
+    // Fixture selection is only local preview state; live retries are selected from actual
+    // failed event/job rows and submitted to the backend.
     if (isApi) return current;
     const rows = filteredFixture;
     return rows.length > 0 && rows.every((event) => current.has(event.id))
@@ -176,6 +221,61 @@ export function SyncPage({ mode }: { mode: DemoMode }) {
       : new Set<string>(rows.map((event) => event.id));
   });
   const inspectFixtureRow = (id: string) => setInspectedId((current) => current === id ? null : id);
+  const errorJobs = (errorJobsPage.rows as SyncJob[]).filter((job) => {
+    const query = filters.query.trim().toLocaleLowerCase('vi');
+    return !query || [job.event_id ?? '', job.sku ?? '', job.channel_code, job.operation ?? '', job.last_error ?? ''].some((value) => value.toLocaleLowerCase('vi').includes(query));
+  });
+
+  const retrySelected = async () => {
+    if (!canRetry || retrying || selected.size === 0 || selected.size > 10 || retryReason.trim().length === 0) return;
+    setRetrying(true);
+    const ids = [...selected];
+    const results: Record<string, { status: 'queued' | 'running' | 'recovered' | 'dead' | 'conflict' | 'failed'; message: string }> = {};
+    await Promise.all(ids.map(async (eventId) => {
+      const key = retryKeys.current.get(eventId) ?? crypto.randomUUID();
+      retryKeys.current.set(eventId, key);
+      try {
+        const receipt = await retrySyncEvent(eventId, retryReason.trim(), key);
+        const receiptMessages = {
+          queued: 'Đã xếp hàng; đang chờ channel xác nhận.',
+          running: 'Backend đang xử lý yêu cầu retry.',
+          recovered: 'Backend xác nhận việc gửi đã khôi phục.',
+          failed: 'Backend ghi nhận retry thất bại; lỗi vẫn cần theo dõi.',
+          dead: 'Backend xác nhận tác vụ vẫn ở trạng thái lỗi hẳn.',
+        } as const;
+        results[eventId] = { status: receipt.status, message: receipt.repeated ? `Yêu cầu trước đã được ghi nhận. ${receiptMessages[receipt.status]}` : receiptMessages[receipt.status] };
+        retryKeys.current.delete(eventId);
+      } catch (cause) {
+        const conflict = cause instanceof ApiRequestError && cause.status === 409;
+        results[eventId] = { status: conflict ? 'conflict' : 'failed', message: cause instanceof Error ? cause.message : 'Không xác định được kết quả thử lại.' };
+        // The server may have committed before a transport error. Reuse this key on the next
+        // click so the user retrieves the same receipt instead of queueing twice.
+        if (conflict || (cause instanceof ApiRequestError && cause.isClientError)) retryKeys.current.delete(eventId);
+      }
+    }));
+    setRetryResults((current) => ({ ...current, ...results }));
+    const accepted = new Set(Object.entries(results).filter(([, result]) => ['queued', 'running', 'recovered', 'dead'].includes(result.status)).map(([id]) => id));
+    if (accepted.size) setSelected((current) => new Set([...current].filter((id) => !accepted.has(id))));
+    setRetrying(false);
+    setRetryDialogOpen(false);
+    setRetryReason('');
+    page.revalidate();
+    errorJobsPage.revalidate();
+    refreshSidecars();
+  };
+  const inspectRetryHistory = async (eventId: string) => {
+    setRetryHistoryError(null);
+    try {
+      const history = await getSyncRetryHistory(eventId);
+      setRetryHistory((current) => ({ ...current, [eventId]: history }));
+    } catch (cause) {
+      setRetryHistoryError(cause instanceof Error ? cause.message : 'Không đọc được lịch sử thử lại.');
+    }
+  };
+  const selectedEvents = [...new Map([
+    ...apiEvents.filter((event) => selected.has(event.event_id)).map((event) => [event.event_id, event] as const),
+    ...(errorJobsPage.rows as SyncJob[]).filter((job) => job.event_id && selected.has(job.event_id)).map((job) => [job.event_id!, { event_id: job.event_id!, sku: job.sku ?? job.event_id, state: job.status } as SyncEvent] as const),
+  ]).values()];
 
   return (
     <section className="mx-auto flex w-full max-w-[1240px] flex-col gap-7 py-8">
@@ -186,17 +286,14 @@ export function SyncPage({ mode }: { mode: DemoMode }) {
       <Tabs ariaLabel="Các phần của trang Đồng bộ" className="w-fit max-w-full" idPrefix="sync" items={sections} value={section} onValueChange={setSection} />
       <div aria-labelledby={`sync-tab-${section}`} id={`sync-panel-${section}`} role="tabpanel" tabIndex={0} className="grid gap-5">
         {fixture && !isApi && section === 'overview' ? <SyncNodeStrip nodes={fixture.nodes} /> : null}
-        <SyncFiltersPanel filters={filters} onChange={setFilters} />
+        <SyncFiltersPanel filters={filters} onChange={setFilters} live={mode === 'default'} errorsOnly={section === 'errors'} />
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <p aria-label="Kết quả đồng bộ" className="font-body text-body-sm text-graphite">
-            <strong className="text-on-surface">{filtered.length}</strong> sự kiện phù hợp
+            <strong className="text-on-surface">{isApi && section === 'errors' ? errorJobs.length : filtered.length}</strong> {isApi && section === 'errors' ? 'tác vụ lỗi đang hiển thị' : 'sự kiện phù hợp'}
           </p>
           <div className="flex flex-wrap gap-2">
             {filtersActive ? <Button size="sm" variant="ghost" onClick={() => setFilters(initialSyncFilters)}>Đặt lại bộ lọc</Button> : null}
-            {/* Both commands are honest absences, not placeholders: nothing in this API accepts
-                a manual retry or a forced push. The dispatcher owns delivery, and offering a
-                button that would 404 is worse than not offering it. */}
-            <Button size="sm" variant="secondary" disabled title="Hệ thống tự thử lại khi gửi lỗi">Thử lại mục đã chọn</Button>
+            {isApi && canRetry && section === 'errors' ? <Button size="sm" variant="secondary" disabled={selected.size === 0 || selected.size > 10} onClick={() => setRetryDialogOpen(true)}>Thử lại mục đã chọn{selected.size ? ` · ${selected.size}` : ''}</Button> : null}
             <Button size="sm" disabled title="Hệ thống tự gửi số lượng mới lên các kênh">Gửi lại tồn kho</Button>
           </div>
         </div>
@@ -209,7 +306,10 @@ export function SyncPage({ mode }: { mode: DemoMode }) {
             detail="Sai lệch được xem theo từng SKU trên kênh bán, không phải theo từng sự kiện. Mở màn Kênh bán để xem bảng đối soát."
           />
         ) : null}
-        {!reconciliationLivesElsewhere && !page.loading && !page.fixtureError && filtered.length === 0 ? <EmptyState title="Không có sự kiện phù hợp" detail="Thử đổi tab, từ khoá hoặc bộ lọc." /> : null}
+        {isApi && section === 'errors' && errorJobsPage.error ? <ErrorState error={errorJobsPage.error} retry={errorJobsPage.refresh} /> : null}
+        {isApi && section === 'errors' && errorJobsPage.loading ? <LoadingState label="Đang tải tác vụ lỗi từ máy chủ…" /> : null}
+        {isApi && section === 'errors' && !errorJobsPage.loading && !errorJobsPage.error && errorJobs.length === 0 ? <EmptyState title="Không có tác vụ lỗi" detail="Không có job ở trạng thái failed/dead khớp bộ lọc hiện tại." /> : null}
+        {!reconciliationLivesElsewhere && section !== 'errors' && !page.loading && !page.fixtureError && filtered.length === 0 ? <EmptyState title="Không có sự kiện phù hợp" detail="Thử đổi tab, từ khoá hoặc bộ lọc." /> : null}
         {!page.loading && !page.fixtureError && filtered.length > 0 && isApi ? (
           <div className="grid gap-5">
             <SyncApiEventLedger
@@ -218,6 +318,9 @@ export function SyncPage({ mode }: { mode: DemoMode }) {
               hasMore={page.hasMore}
               loadingMore={page.loadingMore}
               onLoadMore={page.loadMore}
+              selected={selected}
+              onToggle={(eventId) => toggle(eventId)}
+              canSelectRetry={false}
               onInspect={(eventId) => void inspect(eventId)}
             />
             {inspected ? (
@@ -234,14 +337,42 @@ export function SyncPage({ mode }: { mode: DemoMode }) {
             ) : null}
             <SyncApiJobLedger jobs={jobs} />
             <p className="font-body text-caption text-graphite">
-              {liveAt
-                ? <>Cập nhật trực tiếp lúc {liveAt.slice(11, 19)}.</>
-                : 'Đang chờ sự kiện mới…'}
+              {liveAt ? <>Cập nhật trực tiếp lúc {liveAt.slice(11, 19)}.</> : 'Đang chờ sự kiện mới…'}
             </p>
           </div>
         ) : null}
+        {isApi && section === 'errors' && !errorJobsPage.loading && !errorJobsPage.error && errorJobs.length > 0 ? <SyncApiJobLedger
+          jobs={errorJobs} selected={selected} onToggle={canRetry ? toggle : undefined} canRetry={canRetry}
+          onHistory={(eventId) => void inspectRetryHistory(eventId)}
+          hasMore={errorJobsPage.hasMore} loadingMore={errorJobsPage.loadingMore} onLoadMore={errorJobsPage.loadMore}
+        /> : null}
+        {isApi && section === 'errors' && retryHistoryError ? <p role="alert" className="font-body text-body-sm text-badge-blocked-text">{retryHistoryError}</p> : null}
+        {isApi && section === 'errors' ? Object.entries(retryHistory).map(([eventId, items]) => <section key={eventId} className="grid gap-2 rounded-card border border-line bg-white p-4" aria-label={`Lịch sử retry ${eventId}`}>
+          <h2 className="font-display text-base font-bold text-on-surface">Lịch sử thử lại · <code>{eventId}</code></h2>
+          {items.length === 0 ? <p className="text-caption text-graphite">Chưa có lần gửi hoặc yêu cầu retry được ghi.</p> : items.map((item) => <article key={`${item.kind}-${item.id}`} className="border-t border-line pt-2 font-body text-caption text-graphite">
+            <strong>{item.kind === 'manual_request' ? 'Yêu cầu thủ công' : `${item.channel_code || 'Channel'} · lần thử ${item.attempt}`}</strong> · {item.status} · {new Date(item.started_at).toLocaleString('vi-VN')}
+            {item.requested_by ? <span className="block">Người yêu cầu: {item.requested_by}</span> : null}
+            {item.reason ? <span className="block">Ghi chú: {item.reason}</span> : null}
+            {item.error ? <span className="block">Nguyên nhân/kết quả: {item.error}</span> : null}
+          </article>)}
+        </section>) : null}
+        {mode === 'default' && Object.entries(retryResults).length ? <section aria-label="Kết quả thử lại" className="grid gap-2 rounded-card border border-line bg-white p-4">
+          <h2 className="font-display text-base font-bold text-on-surface">Kết quả thử lại</h2>
+          {Object.entries(retryResults).map(([eventId, result]) => <p key={eventId} role="status" className="font-body text-body-sm text-graphite"><code>{eventId}</code> · {result.message}</p>)}
+        </section> : null}
         {!page.loading && !page.fixtureError && filtered.length > 0 && !isApi && fixture ? <SyncEventLedger events={filteredFixture} selected={selected} inspectedId={inspectedId} onToggle={toggle} onToggleAll={toggleAll} onInspect={inspectFixtureRow} /> : null}
       </div>
+      <Modal
+        open={retryDialogOpen}
+        onClose={() => { if (!retrying) setRetryDialogOpen(false); }}
+        title={`Xác nhận thử lại ${selectedEvents.length} sự kiện`}
+        description="Thao tác chỉ gửi lại snapshot tồn kho đã ghi nhận lên các channel chưa xác nhận. Không chạy lại lệnh bán, giữ hàng hay điều chỉnh tồn."
+        footer={<><Button variant="ghost" disabled={retrying} onClick={() => setRetryDialogOpen(false)}>Huỷ</Button><Button variant="primary" loading={retrying} disabled={!retryReason.trim()} onClick={() => void retrySelected()}>Xác nhận xếp hàng</Button></>}
+      >
+        <label htmlFor="sync-retry-reason" className="mb-2 block font-body text-body-sm font-semibold text-on-surface">Lý do vận hành</label>
+        <textarea id="sync-retry-reason" value={retryReason} onChange={(event) => setRetryReason(event.target.value)} maxLength={500} rows={3} required className="w-full rounded-control border border-outline-variant bg-white p-3 font-body text-body-sm text-on-surface" placeholder="Ví dụ: đã khắc phục lỗi xác thực channel" />
+        <p className="mt-2 font-body text-caption text-graphite">{selectedEvents.map((event) => `${event.sku} (${event.state})`).join(' · ')}</p>
+      </Modal>
     </section>
   );
 }

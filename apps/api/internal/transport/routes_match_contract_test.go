@@ -273,6 +273,8 @@ func allModules() *Dependencies {
 		Receiving:        receiving.NewService(nil),
 		Channels:         channels.NewRepository(nil),
 		Sync:             syncing.NewRepository(nil),
+		SyncRetry:        syncing.NewRepository(nil),
+		SyncHistory:      syncing.NewRepository(nil),
 		Reports:          reports.NewService(nil),
 		AI:               aimod.NewService(nil, nil, 0),
 		SyncHub:          syncHub,

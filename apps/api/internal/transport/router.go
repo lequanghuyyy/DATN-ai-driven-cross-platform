@@ -83,13 +83,15 @@ type Dependencies struct {
 	// Channels, Sync, AI and Reports are the analytics side of the shop. Each keeps the same
 	// separation the core uses: a read dependency that is always wired, and write-shaped
 	// surfaces (the simulator's fault switch) behind their own optional field.
-	Channels  channels.Reader
-	Sync      syncing.Reader
-	SyncHub   *syncing.Hub
-	Simulator *syncing.Simulator
-	OrderLoad *orderload.Service
-	AI        *ai.Service
-	Reports   *reports.Service
+	Channels    channels.Reader
+	Sync        syncing.Reader
+	SyncRetry   syncing.Retryer
+	SyncHistory syncing.HistoryReader
+	SyncHub     *syncing.Hub
+	Simulator   *syncing.Simulator
+	OrderLoad   *orderload.Service
+	AI          *ai.Service
+	Reports     *reports.Service
 }
 
 type RouterConfig struct {
@@ -187,10 +189,12 @@ func NewWithConfig(h health.Handler, cfg RouterConfig, logger *slog.Logger, depe
 		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/channels/{channelId}/mappings", handler.Mappings)
 	}
 	if deps.Sync != nil {
-		handler := syncing.Handler{Reader: deps.Sync, Hub: deps.SyncHub, Timeout: h.Timeout}
+		handler := syncing.Handler{Reader: deps.Sync, Retryer: deps.SyncRetry, History: deps.SyncHistory, Hub: deps.SyncHub, Timeout: h.Timeout}
 		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/sync-events", handler.List)
 		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/sync-events/{eventId}", handler.Read)
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/sync-events/{eventId}/retry-history", handler.RetryHistory)
 		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/sync-jobs", handler.Jobs)
+		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/sync-events/{eventId}/retry", handler.Retry)
 		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/sync/metrics", handler.Metrics)
 		// A stream is a long-lived connection, so it carries the same role check the one-shot
 		// reads do. Registered only when a hub is attached: a stream with nothing to publish to
@@ -320,6 +324,9 @@ func observe(logger *slog.Logger) func(http.Handler) http.Handler {
 			}
 			id := hex.EncodeToString(raw[:])
 			r = r.WithContext(context.WithValue(r.Context(), requestIDKey{}, id))
+			// Downstream audit handlers need the server-issued correlation id too; discard
+			// any client-supplied value before passing it on.
+			r.Header.Set("X-Request-ID", id)
 			w.Header().Set("X-Request-ID", id)
 			w.Header().Set("X-Content-Type-Options", "nosniff")
 			w.Header().Set("Referrer-Policy", "no-referrer")

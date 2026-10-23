@@ -528,6 +528,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/sync-events/{eventId}/retry-history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Append-only attempts and operator retry history for one sync event */
+        get: operations["getSyncRetryHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/sync-jobs": {
         parameters: {
             query?: never;
@@ -959,6 +976,26 @@ export interface paths {
         put?: never;
         /** Cancel a draft goods receipt */
         post: operations["cancelReceipt"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sync-events/{eventId}/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Queue a controlled delivery retry for a committed sync event
+         * @description Admin-only. Reuses the existing outbox event and eligible channel jobs; it does not repeat the inventory command. Accepted means queued, not delivered.
+         */
+        post: operations["retrySyncEvent"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1561,6 +1598,43 @@ export interface components {
             /** @description Channels that acknowledged this event. An event is ONE core change and the channels it reached is a property of the delivery, so the Sync Center needs both to answer 'did the shop hear about this sale?' */
             delivered_channels: string[];
         };
+        SyncRetryRequest: {
+            /** @description Operator note that the cause of the previous delivery failure was addressed. */
+            reason: string;
+        };
+        SyncRetryReceipt: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            event_id: string;
+            /** @enum {string} */
+            status: "queued" | "running" | "recovered" | "failed" | "dead";
+            /** @description True when this is the durable receipt for a duplicate idempotency key. */
+            repeated: boolean;
+            /** Format: date-time */
+            requested_at: string;
+        };
+        SyncRetryHistory: {
+            attempts: components["schemas"]["SyncRetryHistoryEntry"][];
+        };
+        SyncRetryHistoryEntry: {
+            /** @enum {string} */
+            kind: "attempt" | "manual_request";
+            id: string;
+            job_id?: string;
+            channel_code?: string;
+            requested_by?: string;
+            reason?: string;
+            correlation_id?: string;
+            status: string;
+            error?: string;
+            /** Format: int32 */
+            attempt: number;
+            /** Format: date-time */
+            started_at: string;
+            /** Format: date-time */
+            finished_at?: string;
+        };
         SyncEventList: {
             events: components["schemas"]["SyncEvent"][];
             next_cursor?: string | null;
@@ -1571,6 +1645,9 @@ export interface components {
             /** Format: uuid */
             channel_id: string;
             channel_code: string;
+            sku?: string;
+            operation?: string;
+            retry_requested_by?: string;
             /** Format: uuid */
             event_id?: string;
             /** @enum {string} */
@@ -1591,6 +1668,10 @@ export interface components {
             started_at?: string;
             /** Format: date-time */
             finished_at?: string;
+            /** Format: date-time */
+            last_attempt_at?: string;
+            /** Format: date-time */
+            next_attempt_at?: string;
         };
         SyncJobList: {
             jobs: components["schemas"]["SyncJob"][];
@@ -1598,6 +1679,9 @@ export interface components {
         };
         /** @description Counted in SQL from rows that exist. Nothing here is derived from a counter the process kept in memory, so a restart reports the same numbers as the run before it. */
         SyncMetrics: {
+            jobs_by_status: {
+                [key: string]: number;
+            };
             events_by_state: {
                 [key: string]: number;
             };
@@ -3702,6 +3786,8 @@ export interface operations {
                 /** @description Opaque keyset cursor. A cursor this server cannot read is refused with 400 and is NEVER treated as 'start from the beginning': a silently-reset cursor makes page 2 look like page 1 and hides rows with no visible error. */
                 cursor?: string;
                 state?: "pending" | "delivered" | "failed" | "dead";
+                /** @description When true, walks all failed and dead events from PostgreSQL, independent of the currently loaded page. */
+                errors_only?: boolean;
                 channel_id?: string;
             };
             header?: never;
@@ -3806,6 +3892,55 @@ export interface operations {
             };
         };
     };
+    getSyncRetryHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                eventId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Retry history */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SyncRetryHistory"];
+                };
+            };
+            /** @description Invalid event id */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Sync event was not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Sync storage unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
     listSyncJobs: {
         parameters: {
             query?: {
@@ -3813,7 +3948,8 @@ export interface operations {
                 /** @description Opaque keyset cursor. A cursor this server cannot read is refused with 400 and is NEVER treated as 'start from the beginning': a silently-reset cursor makes page 2 look like page 1 and hides rows with no visible error. */
                 cursor?: string;
                 channel_id?: string;
-                status?: "queued" | "running" | "succeeded" | "failed" | "dead" | "superseded";
+                /** @description One job status, or the comma-separated pair failed,dead for the complete operator error queue. */
+                status?: string;
             };
             header?: never;
             path?: never;
@@ -5084,6 +5220,74 @@ export interface operations {
                 };
             };
             /** @description RECEIVING_UNAVAILABLE or INCONSISTENT_STATE */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    retrySyncEvent: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+                /** @description Required for unsafe cookie-authenticated requests; ignored for native bearer sessions. */
+                "X-CSRF-Token"?: components["parameters"]["CSRFToken"];
+            };
+            path: {
+                eventId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SyncRetryRequest"];
+            };
+        };
+        responses: {
+            /** @description Retry request durably queued */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SyncRetryReceipt"];
+                };
+            };
+            /** @description Invalid event, reason or idempotency key */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description Sync event was not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Event is already processed, leased, or otherwise not retryable */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Sync storage unavailable */
             503: {
                 headers: {
                     [name: string]: unknown;

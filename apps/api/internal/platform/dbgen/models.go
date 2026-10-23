@@ -345,24 +345,26 @@ type Shop struct {
 }
 
 type SyncEvent struct {
-	ID            int64              `json:"id"`
-	EventID       pgtype.UUID        `json:"event_id"`
-	ChannelID     pgtype.UUID        `json:"channel_id"`
-	VariantID     pgtype.UUID        `json:"variant_id"`
-	SKU           string             `json:"sku"`
-	Operation     string             `json:"operation"`
-	Source        string             `json:"source"`
-	Before        []byte             `json:"before"`
-	After         []byte             `json:"after"`
-	Version       int64              `json:"version"`
-	CorrelationID pgtype.UUID        `json:"correlation_id"`
-	OccurredAt    pgtype.Timestamptz `json:"occurred_at"`
-	State         string             `json:"state"`
-	Attempts      int32              `json:"attempts"`
-	NextAttemptAt pgtype.Timestamptz `json:"next_attempt_at"`
-	LeaseUntil    pgtype.Timestamptz `json:"lease_until"`
-	LastError     pgtype.Text        `json:"last_error"`
-	DeliveredAt   pgtype.Timestamptz `json:"delivered_at"`
+	ID                   int64              `json:"id"`
+	EventID              pgtype.UUID        `json:"event_id"`
+	ChannelID            pgtype.UUID        `json:"channel_id"`
+	VariantID            pgtype.UUID        `json:"variant_id"`
+	SKU                  string             `json:"sku"`
+	Operation            string             `json:"operation"`
+	Source               string             `json:"source"`
+	Before               []byte             `json:"before"`
+	After                []byte             `json:"after"`
+	Version              int64              `json:"version"`
+	CorrelationID        pgtype.UUID        `json:"correlation_id"`
+	OccurredAt           pgtype.Timestamptz `json:"occurred_at"`
+	State                string             `json:"state"`
+	Attempts             int32              `json:"attempts"`
+	NextAttemptAt        pgtype.Timestamptz `json:"next_attempt_at"`
+	LeaseUntil           pgtype.Timestamptz `json:"lease_until"`
+	LastError            pgtype.Text        `json:"last_error"`
+	DeliveredAt          pgtype.Timestamptz `json:"delivered_at"`
+	RetryAttempts        int32              `json:"retry_attempts"`
+	ManualRetryRequestID pgtype.UUID        `json:"manual_retry_request_id"`
 }
 
 type SyncJob struct {
@@ -379,6 +381,35 @@ type SyncJob struct {
 	QueuedAt      pgtype.Timestamptz `json:"queued_at"`
 	StartedAt     pgtype.Timestamptz `json:"started_at"`
 	FinishedAt    pgtype.Timestamptz `json:"finished_at"`
+	RetryAttempts int32              `json:"retry_attempts"`
+}
+
+type SyncJobAttempt struct {
+	ID                   int64              `json:"id"`
+	JobID                pgtype.UUID        `json:"job_id"`
+	AttemptNo            int32              `json:"attempt_no"`
+	ManualRetryRequestID pgtype.UUID        `json:"manual_retry_request_id"`
+	Status               string             `json:"status"`
+	Error                pgtype.Text        `json:"error"`
+	CorrelationID        pgtype.Text        `json:"correlation_id"`
+	StartedAt            pgtype.Timestamptz `json:"started_at"`
+	FinishedAt           pgtype.Timestamptz `json:"finished_at"`
+}
+
+type SyncManualRetryRequest struct {
+	ID               pgtype.UUID        `json:"id"`
+	EventID          pgtype.UUID        `json:"event_id"`
+	IdempotencyKey   string             `json:"idempotency_key"`
+	RequestedBy      pgtype.UUID        `json:"requested_by"`
+	Reason           string             `json:"reason"`
+	CorrelationID    string             `json:"correlation_id"`
+	PreviousState    string             `json:"previous_state"`
+	PreviousAttempts int32              `json:"previous_attempts"`
+	PreviousError    pgtype.Text        `json:"previous_error"`
+	Status           string             `json:"status"`
+	Result           pgtype.Text        `json:"result"`
+	RequestedAt      pgtype.Timestamptz `json:"requested_at"`
+	FinishedAt       pgtype.Timestamptz `json:"finished_at"`
 }
 
 type User struct {

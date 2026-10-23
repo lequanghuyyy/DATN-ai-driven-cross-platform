@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/auth"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/cursor"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/httpjson"
 )
@@ -22,10 +23,91 @@ type Reader interface {
 	Metrics(context.Context, string) (Metrics, error)
 }
 
+type Retryer interface {
+	RequestRetry(context.Context, string, string, string, string, string) (RetryRequest, error)
+}
+
+type HistoryReader interface {
+	RetryHistory(context.Context, string) ([]RetryHistoryEntry, error)
+}
+
 type Handler struct {
 	Reader  Reader
+	Retryer Retryer
+	History HistoryReader
 	Hub     *Hub
 	Timeout time.Duration
+}
+
+func (h Handler) RetryHistory(w http.ResponseWriter, r *http.Request) {
+	fail := func(status int, code, message string) { httpjson.WriteError(w, status, code, message) }
+	if h.History == nil {
+		fail(503, "SYNC_UNAVAILABLE", "Sync retry history is unavailable")
+		return
+	}
+	ctx, cancel := h.context(r)
+	defer cancel()
+	items, err := h.History.RetryHistory(ctx, chi.URLParam(r, "eventId"))
+	switch {
+	case errors.Is(err, ErrValidation):
+		fail(400, "VALIDATION_ERROR", "Event id must be a UUID")
+	case errors.Is(err, ErrNotFound):
+		fail(404, "SYNC_EVENT_NOT_FOUND", "Sync event was not found")
+	case err != nil:
+		fail(503, "SYNC_UNAVAILABLE", "Sync storage is unavailable")
+	default:
+		_ = httpjson.Encode(w, map[string]any{"attempts": items})
+	}
+}
+
+type retryInput struct {
+	Reason string `json:"reason"`
+}
+
+// Retry accepts an operator request to redeliver the already committed outbox snapshot.
+// The route is admin-only and CSRF protected by transport middleware; the handler still
+// requires an authenticated principal and a request idempotency key.
+func (h Handler) Retry(w http.ResponseWriter, r *http.Request) {
+	fail := func(status int, code, message string) { httpjson.WriteError(w, status, code, message) }
+	if h.Retryer == nil {
+		fail(503, "SYNC_UNAVAILABLE", "Sync retry is unavailable")
+		return
+	}
+	principal, ok := auth.PrincipalFromContext(r.Context())
+	if !ok {
+		fail(401, "UNAUTHENTICATED", "Authentication is required")
+		return
+	}
+	if principal.Role != auth.RoleAdmin {
+		fail(403, "FORBIDDEN", "Only administrators can retry sync delivery")
+		return
+	}
+	key := r.Header.Get("Idempotency-Key")
+	if len(key) == 0 || len(key) > 128 || !idempotencyKeyPattern.MatchString(key) {
+		fail(400, "VALIDATION_ERROR", "A valid Idempotency-Key is required")
+		return
+	}
+	var input retryInput
+	if !httpjson.Object(w, r, &input, map[string]bool{"reason": true}, func(status int, code, message string) { fail(status, code, message) }) {
+		return
+	}
+	ctx, cancel := h.context(r)
+	defer cancel()
+	request, err := h.Retryer.RequestRetry(ctx, chi.URLParam(r, "eventId"), key,
+		principal.User.ID, input.Reason, r.Header.Get("X-Request-ID"))
+	switch {
+	case errors.Is(err, ErrValidation):
+		fail(400, "VALIDATION_ERROR", "Invalid event, retry key or reason")
+	case errors.Is(err, ErrNotFound):
+		fail(404, "SYNC_EVENT_NOT_FOUND", "Sync event was not found")
+	case errors.Is(err, ErrRetryConflict):
+		fail(409, "SYNC_RETRY_CONFLICT", "This event is not retryable in its current state")
+	case err != nil:
+		fail(503, "SYNC_UNAVAILABLE", "Sync storage is unavailable")
+	default:
+		w.WriteHeader(http.StatusAccepted)
+		_ = httpjson.Encode(w, request)
+	}
 }
 
 func (h Handler) List(w http.ResponseWriter, r *http.Request) {
@@ -83,6 +165,9 @@ func (h Handler) Jobs(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	page, err := listParams(r)
+	if err == nil {
+		page.State = r.URL.Query().Get("status")
+	}
 	if err != nil {
 		fail(400, "VALIDATION_ERROR", "Invalid status, channel, limit or cursor")
 		return
@@ -234,6 +319,13 @@ func listParams(r *http.Request) (ListParams, error) {
 		Cursor:    query.Get("cursor"),
 		State:     query.Get("state"),
 		ChannelID: query.Get("channel_id"),
+	}
+	if raw := query.Get("errors_only"); raw != "" {
+		value, err := strconv.ParseBool(raw)
+		if err != nil {
+			return page, ErrValidation
+		}
+		page.ErrorsOnly = value
 	}
 	if raw := query.Get("limit"); raw != "" {
 		limit, err := strconv.Atoi(raw)

@@ -17,13 +17,15 @@ import (
 )
 
 var (
-	ErrValidation   = errors.New("invalid sync query")
-	ErrNotFound     = errors.New("sync event not found")
-	ErrInconsistent = errors.New("sync state is inconsistent")
-	ErrUnavailable  = errors.New("sync storage unavailable")
+	ErrValidation    = errors.New("invalid sync query")
+	ErrNotFound      = errors.New("sync event not found")
+	ErrInconsistent  = errors.New("sync state is inconsistent")
+	ErrUnavailable   = errors.New("sync storage unavailable")
+	ErrRetryConflict = errors.New("sync retry state conflict")
 )
 
 var uuidPattern = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
+var idempotencyKeyPattern = regexp.MustCompile(`^[A-Za-z0-9._:-]{1,128}$`)
 
 // skuPattern is inventory.ValidateSKU's rule restated, because the sync package must not
 // import the inventory module for one regexp and the two must not be able to drift.
@@ -81,21 +83,26 @@ type EventList struct {
 
 // Job is one attempt to get an event to one channel.
 type Job struct {
-	ID          string `json:"id"`
-	ChannelID   string `json:"channel_id"`
-	ChannelCode string `json:"channel_code"`
-	EventID     string `json:"event_id,omitempty"`
-	Kind        string `json:"kind"`
-	Status      string `json:"status"`
-	Attempts    int32  `json:"attempts"`
-	LastError   string `json:"last_error,omitempty"`
+	ID               string `json:"id"`
+	ChannelID        string `json:"channel_id"`
+	ChannelCode      string `json:"channel_code"`
+	SKU              string `json:"sku,omitempty"`
+	Operation        string `json:"operation,omitempty"`
+	RetryRequestedBy string `json:"retry_requested_by,omitempty"`
+	EventID          string `json:"event_id,omitempty"`
+	Kind             string `json:"kind"`
+	Status           string `json:"status"`
+	Attempts         int32  `json:"attempts"`
+	LastError        string `json:"last_error,omitempty"`
 	// LatencyMS is measured from the core's commit to this channel's acknowledgement, and is
 	// NULL for a job that has not finished. Reporting zero for an unfinished job would make
 	// a stalled queue look like the fastest one in the system.
-	LatencyMS  *int64 `json:"latency_ms,omitempty"`
-	QueuedAt   string `json:"queued_at"`
-	StartedAt  string `json:"started_at,omitempty"`
-	FinishedAt string `json:"finished_at,omitempty"`
+	LatencyMS     *int64 `json:"latency_ms,omitempty"`
+	QueuedAt      string `json:"queued_at"`
+	StartedAt     string `json:"started_at,omitempty"`
+	FinishedAt    string `json:"finished_at,omitempty"`
+	LastAttemptAt string `json:"last_attempt_at,omitempty"`
+	NextAttemptAt string `json:"next_attempt_at,omitempty"`
 }
 
 type JobList struct {
@@ -103,10 +110,36 @@ type JobList struct {
 	NextCursor string `json:"next_cursor,omitempty"`
 }
 
+// RetryRequest is the durable acceptance receipt for an operator retry. Accepted means
+// queued; only a later read can report that a channel actually acknowledged the snapshot.
+type RetryRequest struct {
+	ID          string `json:"id"`
+	EventID     string `json:"event_id"`
+	Status      string `json:"status"`
+	Repeated    bool   `json:"repeated"`
+	RequestedAt string `json:"requested_at"`
+}
+
+type RetryHistoryEntry struct {
+	Kind          string `json:"kind"`
+	ID            string `json:"id"`
+	JobID         string `json:"job_id,omitempty"`
+	ChannelCode   string `json:"channel_code,omitempty"`
+	RequestedBy   string `json:"requested_by,omitempty"`
+	Reason        string `json:"reason,omitempty"`
+	CorrelationID string `json:"correlation_id,omitempty"`
+	Status        string `json:"status"`
+	Error         string `json:"error,omitempty"`
+	Attempt       int32  `json:"attempt"`
+	StartedAt     string `json:"started_at"`
+	FinishedAt    string `json:"finished_at,omitempty"`
+}
+
 // Metrics is what a reconciliation report quotes. Every number here is counted in SQL from
 // rows that actually exist; none of it is derived from a count the API kept in memory.
 type Metrics struct {
-	ByState map[string]int64 `json:"events_by_state"`
+	ByState      map[string]int64 `json:"events_by_state"`
+	JobsByStatus map[string]int64 `json:"jobs_by_status"`
 	// Delivered counts channel jobs that acknowledged a push, not outbox events whose
 	// processing completed with every target superseded. P50MS and P95MS cover those same
 	// acknowledgements, and exclude queued work rather than counting it as instant.
@@ -125,7 +158,8 @@ type ListParams struct {
 	// ChannelID filters to one channel. It is a filter and not a partition: an event with no
 	// channel is the core's own change and belongs to no channel, so a channel-filtered
 	// query correctly excludes it.
-	ChannelID string
+	ChannelID  string
+	ErrorsOnly bool
 }
 
 // uuidText renders the 16 bytes pgx hands back for a uuid column. google/uuid is already an

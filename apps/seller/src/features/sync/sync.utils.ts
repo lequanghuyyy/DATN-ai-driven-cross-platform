@@ -3,7 +3,7 @@ import type { SyncEventFixture, SyncEventHealth, SyncEventKind, SyncEventStatus,
 export const initialSyncFilters: SyncFilters = { query: '', channel: 'all', status: 'all', kind: 'all', health: 'all' };
 
 export const syncStatusLabels: Record<SyncEventStatus, string> = {
-  confirmed: 'Đã xác nhận', processing: 'Đang xử lý', conflict: 'Xung đột', retrying: 'Đang thử lại', failed: 'Thiếu liên kết SKU',
+  confirmed: 'Đã xác nhận', processing: 'Đang xử lý', conflict: 'Xung đột', retrying: 'Đang thử lại', failed: 'Thất bại', pending: 'Đang chờ', delivered: 'Đã giao', dead: 'Cần xử lý',
 };
 
 export const syncKindLabels: Record<SyncEventKind, string> = {
