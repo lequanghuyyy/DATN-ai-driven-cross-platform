@@ -8,42 +8,50 @@ Branch: `feat/complete-order-management`
 
 ## Acceptance status
 
-**PARTIALLY COMPLETED.** This branch connects the existing counter-sale button to `/pos`, adds server-side search/filter/counts with keyset pagination, and exposes recorded order status history through a read-only API and detail-page timeline. Payment confirmation, returns, CSV export, and bulk fulfillment remain missing.
+**PARTIALLY COMPLETED.** This branch connects the counter-sale button to `/pos`, adds server-side search/filter/counts, exposes saved status history, records manual payment confirmations, streams CSV exports, and supports all-or-nothing manual packed-to-shipped batches. Independent returns, full-scope KPI value/unit aggregates, and final browser/full-stack verification remain incomplete.
 
 ## Plan versus current source
 
 | Requirement | Plan item | Backend | Frontend | Tests | Conclusion |
 |---|---|---|---|---|---|
-| Internal orders, POS, reservation, payment confirmation, idempotency | D19 | Existing atomic POS creation and idempotency; no manual payment endpoint | Existing POS flow; Orders button now opens it | Orders integration suite and Seller tests | Partial; payment confirmation is missing |
+| Internal orders, POS, reservation, payment confirmation, idempotency | D19 | Existing atomic POS creation plus manual payment command, actor audit and replay protection | POS route connected; payment confirmation dialog on order details | Focused payment PostgreSQL integration passed; final Seller suite not rerun after later UI work | Partial; no external payment provider verification |
 | POS SKU and quantity sale through backend | F19 | Existing order creation transaction | Existing `/pos`; Orders action now navigates there | Route UI test and full Seller suite | POS flow exists; full-stack end-to-end smoke was not run |
-| Cancel before shipment versus post-sale return | D20 | Cancellation returns stock before shipping; no return model/API | Existing cancellation action; no return controls | Existing cancellation suite; no return tests | Partial; returns are missing |
-| Order list, filters, status, history, KPI, responsive data | F20 | Search, channel/status/fulfillment/date filters, exact result count and status distribution run before pagination | Live filters, count tabs, result count, and persisted history timeline | Orders PostgreSQL integration, Orders UI tests, full Seller suite | List/history implemented; KPI money/units still summarize loaded rows, responsive browser evidence is missing |
+| Cancel before shipment versus post-sale return | D20 | Cancellation returns stock before shipping; no return model/API | Cancellation remains available; return controls absent | Cancellation tests predate this branch; no return tests | Partial; post-sale returns are missing |
+| Order list, filters, status, history, KPI, responsive data | F20 | Search, channel/status/fulfillment/date filters and exact counts run before pagination | Live filters, count tabs, result count, timeline, manual payment and CSV controls | Backend unit/targeted integration passed; final Seller test rerun was stopped per user direction | List/history implemented; money and units summarize loaded rows, responsive evidence missing |
 | Normalize order events and preserve simulator input | D27 | Inbound simulator paths unchanged | No simulator UI changes | Orders PostgreSQL integration suite | No inbound regression in package tests; full all-repository integration was constrained by database container failure |
 | Marketplace channel lifecycle | D42 | Unchanged | Unchanged | Not applicable | Out of scope; no marketplace API integration claimed |
+| CSV export and manual bulk fulfillment | Additional acceptance items | Filtered/selected CSV; atomic `packed → shipped` transition | Filtered/selected download and packed-only batch preview | Targeted PostgreSQL integration passed; no final frontend rerun | Implemented; full E2E verification remains |
 
 ## Source findings
 
 - POS is already an authenticated route and uses the existing POS page. The previous Orders button was disabled; it now navigates to the existing `/pos` route.
 - Lifecycle changes are persisted in `order_status_history`, and cancellation reasons are written with the transition. A new authenticated, staff/admin read endpoint returns up to 100 saved events in newest-first order.
-- The history endpoint exposes the database event ID, transition, timestamp, and saved reason. It omits actor because the schema does not record one. Old rows are not attributed to a guessed user.
+- The history endpoint exposes database event ID, transition, timestamp, saved reason, and actor ID only for rows where a writer recorded one. Old rows are not attributed to a guessed user.
 - The detail timeline reads from the API, handles loading/error/retry/empty states, and aborts a stale request when the order changes.
 - Order listing filters in PostgreSQL before keyset pagination. Search covers reference, external ID, customer name, and phone. Date-only filters use UTC; `placed_to` is exclusive. The response returns exact filtered `total_count` and `status_counts` across the active scope while omitting the selected status.
 - A one-row probe distinguishes an exactly full final page from a page with more rows, so the final page omits `next_cursor`. Trigram indexes support contains search; very short searches may still scan. No production-scale query plan was captured.
 - Live text search is debounced, changing filters resets selection and page one, and in-flight old page requests are aborted. The visible count and tab counts come from the server.
-- KPI totals group amounts by currency rather than adding currencies together. Money and units still summarize loaded rows; order counts and cancelled/delivered counts use server scope.
+- KPI totals group amounts by currency, but money and units summarize loaded rows only; the value label says it is not collected revenue and includes cancelled orders. Order counts and cancelled/delivered counts use server scope.
+- CSV exports all rows in the active server-side filter scope or intersects that scope with up to 500 selected IDs. It writes UTF-8 with BOM in stable order and prefixes formula-like text fields. Customer name is the only personal field exported.
+- Manual payment confirmation is an operator attestation, not provider verification. It is idempotent, writes actor/time/note audit, rejects cancelled or already-paid orders, and does not touch inventory or fulfillment.
+- Bulk fulfillment is all-or-nothing for 1–50 distinct IDs. It locks in UUID order, requires every order to be `packed`, records actor history, and creates no stock, tracking, carrier, or outbox record.
 - No production write gate was changed. No marketplace provider, shipping provider, tracking number, or simulator endpoint was introduced.
 
 ## API and schema
 
 Added `GET /api/v1/orders/{orderId}/history` and extended `GET /api/v1/orders` with `q`, `fulfillment_status`, `placed_from`, and `placed_to`, plus total/status counts. These endpoints use the existing authenticated staff/admin boundary. The history read uses the existing `order_status_history` table.
 
+Added `POST /api/v1/orders/{orderId}/payment/confirm`, `GET /api/v1/orders/export`, and `POST /api/v1/orders/bulk/ship`. Staff/admin authentication protects reads and CSRF protects writes.
+
 Migration `00034_order_search_indexes.sql` adds trigram indexes for searchable order text and a fulfillment listing index. It creates `pg_trgm` in `public` when absent and qualifies the operator class so isolated-schema integration tests can resolve it. Rollback drops the indexes and leaves the extension installed because it may predate this migration or serve other indexes.
+
+Migration `00035_manual_order_payment.sql` adds manual payment audit, actor attribution on future order history rows, and replay scopes for payment and bulk transitions. Returns do not yet have a schema.
 
 The result is limited to the latest 100 rows. Current lifecycle transitions are few, but if the system later allows longer histories, cursor pagination should be added before that bound becomes material.
 
 ## State machines and safety
 
-No lifecycle or payment state machine was changed. Existing order transitions remain `placed → confirmed → packed → shipped → delivered`, with cancellation limited to pre-shipment states. Payment remains unchanged and delivery does not imply payment. Returns remain unimplemented and are not represented as cancellations.
+Order transitions remain `placed → confirmed → packed → shipped → delivered`, with cancellation limited to pre-shipment states. Manual payment changes only payment status; delivery does not imply payment. Returns remain unimplemented and are not represented as cancellations. Bulk fulfillment only permits `packed → shipped`.
 
 No inventory mutation occurs in the history read path. The POS route reuses the existing transaction/idempotency implementation. This patch does not add evidence of before/after inventory balances, ledger rows, or outbox records because no live PostgreSQL smoke workflow was run.
 
@@ -54,32 +62,30 @@ Commands run on this branch:
 - `go test ./...` from `apps/api` — **PASS**.
 - `go vet ./...` from `apps/api` — **PASS**.
 - `go test -p 1 -tags=integration ./internal/modules/orders -count=1` from `apps/api` — **PASS** against local PostgreSQL.
+- Focused payment, CSV, bulk, and migration-operation integration checks — **PASS** against disposable PostgreSQL schemas.
 - Migration contract checks for upgrade/rollback — **PASS** after qualifying `public.gin_trgm_ops`.
 - `go test ./internal/modules/orders ./internal/transport` from `apps/api` — **PASS**.
 - `tsc --noEmit` from `apps/seller` — **PASS**.
-- Focused Vitest run for Orders, order details, and the history timeline — **PASS, 26 tests**.
+- Focused Seller Orders/detail suites passed before final bulk UI adjustments. A later run showed two frontend assertion failures; assertions were corrected, then testing was stopped at the user's request, so no final rerun is claimed.
 - Full Seller Vitest suite — **PASS, 431 tests across 49 files**.
 - `npm run build` from `apps/seller` — **PASS**; Vite reports the main bundle at 669.51 kB.
 - OpenAPI contract validation — **PASS**.
 - `git diff --check` — **PASS**.
 
-The full `go test -p 1 -tags=integration ./...` run did not complete: PostgreSQL exited with code 137 during the repository-wide migration/integration suite, and dependent tests then reported the database unavailable. The Orders integration suite and migration contract checks passed separately. `go test -race ./internal/modules/orders ./internal/transport` could not run because this Go toolchain requires CGO for race builds and CGO is unavailable in the environment. Playwright desktop/mobile, full-stack smoke, and before/after inventory-ledger-outbox evidence were not collected. No screenshots are included.
+The full `go test ./...` and `go vet ./...` passed after the API additions. An earlier `go test -p 1 -tags=integration ./...` did not complete because PostgreSQL exited with code 137. `go test -race ./internal/modules/orders ./internal/transport` could not run because CGO is unavailable. Playwright desktop/mobile, full-stack POS-to-return smoke, and before/after inventory-ledger-outbox evidence were not collected. No screenshots are included. No tests were run after the user's instruction to stop the test phase.
 
 Raw command logs: [Go unit output](evidence/2026-10-24-order-go-test.log), [Orders PostgreSQL integration output](evidence/2026-10-24-order-postgres-integration-final.log), and [Seller Vitest output](evidence/2026-10-24-order-seller-vitest-final.log). The all-repository integration output is not a passing result.
 
 ## Delivery
 
-- Commit: 33e791268b2551c27e701c320046c0018d813e71.
+- Commits: the branch history contains POS/history, server-side filters, payment, CSV, and bulk fulfillment changes.
 - Branch pushed: `feat/complete-order-management`.
 - Draft PR: https://github.com/lequanghuyyy/DATN-ai-driven-cross-platform/pull/12.
 - CI status is reported for the latest pushed revision in the PR checks; no passing CI result is claimed until both verify jobs complete successfully.
 
 ## Remaining acceptance gaps
 
-- Manual payment confirmation with durable audit and idempotency.
 - Independent partial-return workflow with receipt/condition decisions and exactly-once restock.
-- CSV export for all filtered records and selected rows, with UTF-8 and injection protection.
-- All-or-nothing bulk fulfillment transition and UI preview/validation.
-- Selected-order CSV export, beyond export of the filtered result set.
-- Further KPI audit beyond preventing cross-currency addition, and desktop/mobile browser evidence.
-- Full repository PostgreSQL integration after the local database container resource failure; race, E2E, and full lifecycle smoke evidence.
+- Full-scope KPI value/unit aggregates, desktop/mobile browser evidence, race tests, E2E, and full lifecycle smoke evidence.
+- Final Seller typecheck/Vitest/build after the bulk UI changes.
+- Full repository PostgreSQL integration after the earlier local database container resource failure.

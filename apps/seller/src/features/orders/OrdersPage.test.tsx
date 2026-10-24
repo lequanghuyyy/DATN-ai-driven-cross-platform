@@ -2,11 +2,12 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { OrdersPage } from './OrdersPage';
 
-const { listOrders } = vi.hoisted(() => ({ listOrders: vi.fn() }));
-vi.mock('../../api/orders', () => ({ listOrders }));
+const { listOrders, exportOrdersCSV, bulkShipOrders } = vi.hoisted(() => ({ listOrders: vi.fn(), exportOrdersCSV: vi.fn(), bulkShipOrders: vi.fn() }));
+vi.mock('../../api/orders', () => ({ listOrders, exportOrdersCSV, bulkShipOrders }));
 
 afterEach(() => {
   cleanup();
+  vi.unstubAllGlobals();
   vi.clearAllMocks();
   window.history.replaceState({}, '', '/orders');
 });
@@ -102,12 +103,42 @@ function apiOrder(overrides: Record<string, unknown> = {}) {
   };
 }
 
-const apiPage = (orders: unknown[], nextCursor: string | null = null) => ({ items: orders, nextCursor });
+const apiPage = (orders: unknown[], nextCursor: string | null = null) => ({ items: orders, nextCursor, totalCount: orders.length, statusCounts: { placed: orders.length } });
 const apiOffline = () => listOrders.mockImplementation(() => Promise.reject(new Error('Không kết nối được API (HTTP 0).')));
 const apiResolves = (rows: unknown[], nextCursor: string | null = null) =>
   listOrders.mockImplementation(() => Promise.resolve(apiPage(rows, nextCursor)));
 
 describe('OrdersPage · live API', () => {
+  it('exports the complete filtered result set from the API', async () => {
+    apiResolves([apiOrder()], null);
+    exportOrdersCSV.mockResolvedValue(new Blob(['csv'], { type: 'text/csv' }));
+    const TestURL = class extends URL {};
+    Object.defineProperty(TestURL, 'createObjectURL', { value: vi.fn(() => 'blob:orders') });
+    vi.stubGlobal('URL', TestURL);
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    render(<OrdersPage mode="default" />);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Xuất CSV phù hợp bộ lọc' })).toBeEnabled());
+    fireEvent.change(screen.getByLabelText('Tìm kiếm đơn hàng'), { target: { value: 'ORD-LIVE' } });
+    await waitFor(() => expect(listOrders).toHaveBeenCalledWith(expect.objectContaining({ q: 'ORD-LIVE' }), expect.anything()));
+    fireEvent.click(screen.getByRole('button', { name: 'Xuất CSV phù hợp bộ lọc' }));
+    await waitFor(() => expect(exportOrdersCSV).toHaveBeenCalledWith({ q: 'ORD-LIVE' }, []));
+  });
+
+  it('previews packed-only batch fulfillment and sends one atomic request', async () => {
+    apiResolves([apiOrder({ status: 'packed', fulfillment_status: 'picking' })], null);
+    bulkShipOrders.mockResolvedValue({ orders: [apiOrder({ status: 'shipped', fulfillment_status: 'shipped' })] });
+    render(<OrdersPage mode="default" />);
+    await waitFor(() => expect(screen.getAllByRole('button', { name: 'Giao hàng loạt' })).toHaveLength(2));
+    fireEvent.click(screen.getAllByLabelText('Chọn ORD-LIVE-001')[0]!);
+    await waitFor(() => expect(screen.getAllByRole('button', { name: 'Giao hàng loạt' }).some((button) => !button.hasAttribute('disabled'))).toBe(true));
+    fireEvent.click(screen.getAllByRole('button', { name: 'Giao hàng loạt' }).at(0)!);
+    expect(screen.getByRole('dialog', { name: 'Giao hàng loạt' })).toHaveTextContent('đủ điều kiện 1');
+    fireEvent.click(screen.getByRole('button', { name: 'Ghi nhận bàn giao' }));
+    await waitFor(() => expect(bulkShipOrders).toHaveBeenCalledWith(
+      ['00000000-0000-4000-8000-00000000000a'], expect.stringMatching(/^bulk-[a-f0-9]{64}$/),
+    ));
+  });
+
   it('renders API rows, with no prototype columns', async () => {
     apiResolves([
       apiOrder(),
@@ -132,7 +163,7 @@ describe('OrdersPage · live API', () => {
     const metrics = screen.getByLabelText('Chỉ số đơn hàng');
     expect(metrics).not.toHaveTextContent('186 sản phẩm');
     expect(metrics).not.toHaveTextContent('870,3 triệu đ');
-    expect(metrics).toHaveTextContent('Doanh thu các đơn đang xem');
+    expect(metrics).toHaveTextContent('Giá trị đơn đang xem');
   });
 
   it('counts metrics from the loaded rows and says the page is not the whole shop', async () => {

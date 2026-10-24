@@ -239,9 +239,13 @@ func NewWithConfig(h health.Handler, cfg RouterConfig, logger *slog.Logger, depe
 	if deps.Orders != nil {
 		history, _ := deps.Orders.(orders.HistoryReader)
 		payments, _ := deps.Orders.(orders.PaymentWriter)
-		handler := orders.Handler{Service: deps.Orders, History: history, Payments: payments, Timeout: h.Timeout}
+		exporter, _ := deps.Orders.(orders.Exporter)
+		bulk, _ := deps.Orders.(orders.BulkWriter)
+		handler := orders.Handler{Service: deps.Orders, History: history, Payments: payments, Exporter: exporter, Bulk: bulk, Timeout: h.Timeout}
 		r.With(security.Authenticate, staffOrAdmin, security.CSRF).Post("/api/v1/orders", handler.Create)
 		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/orders", handler.List)
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/orders/export", handler.ExportCSV)
+		r.With(security.Authenticate, staffOrAdmin, security.CSRF).Post("/api/v1/orders/bulk/ship", handler.BulkShip)
 		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/orders/{orderId}", handler.Read)
 		if history != nil {
 			r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/orders/{orderId}/history", handler.ReadHistory)

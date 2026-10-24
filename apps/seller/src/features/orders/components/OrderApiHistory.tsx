@@ -40,6 +40,7 @@ export function OrderApiHistory({ orderId }: { orderId: string }) {
               {new Intl.DateTimeFormat('vi-VN', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(event.changed_at))}
             </time>
             {event.reason ? <p className="mt-2 break-words font-body text-body-sm text-on-surface-variant">Lý do: {event.reason}</p> : null}
+            {event.actor_user_id ? <p className="mt-1 break-all font-body text-[11px] text-graphite">Nhân viên: {event.actor_user_id}</p> : null}
           </div>
         </li>;
       })}

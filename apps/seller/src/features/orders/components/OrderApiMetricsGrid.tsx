@@ -24,9 +24,9 @@ export function OrderApiMetricsGrid({ rows, totalRows, statusCounts = {} }: { ro
   const metrics: Metric[] = [
     {
       id: 'gross',
-      label: 'Doanh thu các đơn đang xem',
+      label: 'Giá trị đơn đang xem',
       value: gross,
-      detail: scope,
+      detail: `${scope}; gồm cả đơn đã hủy và không phải tiền đã thu`,
       icon: 'payments',
       tone: 'success',
     },
@@ -34,7 +34,7 @@ export function OrderApiMetricsGrid({ rows, totalRows, statusCounts = {} }: { ro
       id: 'units',
       label: 'Sản phẩm bán được',
       value: `${units.toLocaleString('vi-VN')} sản phẩm`,
-      detail: 'Trong các đơn đã tải; đây là tổng số lượng, không phải số dòng',
+      detail: 'Trong các đơn đã tải, gồm cả đơn đã hủy; đây là tổng số lượng, không phải số dòng',
       icon: 'inventory_2',
       tone: 'neutral',
     },

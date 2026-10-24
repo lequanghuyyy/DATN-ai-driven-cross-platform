@@ -130,15 +130,15 @@ RETURNING o.id::text, o.reference, o.external_id, o.channel_code, o.status, o.pa
 -- and the status it describes commit together or neither does. A reason recorded outside the
 -- transaction that changed the status could outlive a rollback and describe a move that never
 -- happened.
-INSERT INTO order_status_history (order_id, from_status, to_status, reason)
+INSERT INTO order_status_history (order_id, from_status, to_status, reason, actor_user_id)
 VALUES (sqlc.arg(order_id)::text::uuid, sqlc.arg(from_status)::text,
-        sqlc.arg(to_status)::text, sqlc.narg(reason)::text)
+        sqlc.arg(to_status)::text, sqlc.narg(reason)::text, sqlc.narg(actor_user_id)::text::uuid)
 RETURNING id, order_id::text, from_status, to_status, reason, changed_at;
 
 -- name: ListOrderStatusHistory :many
 -- Keyset, never OFFSET: the history grows with every move, and a page that shifts under the
 -- reader turns "what happened next" into a different question on each page.
-SELECT id, order_id::text, from_status, to_status, reason, changed_at
+SELECT id, order_id::text, from_status, to_status, reason, changed_at, actor_user_id
 FROM order_status_history
 WHERE order_id = sqlc.arg(order_id)::text::uuid
   AND (id, changed_at) < (sqlc.arg(cursor_id)::bigint, sqlc.arg(cursor_changed_at)::timestamptz)

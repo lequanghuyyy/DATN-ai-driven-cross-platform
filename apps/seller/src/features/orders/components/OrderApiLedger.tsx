@@ -17,6 +17,8 @@ export interface OrderApiLedgerProps {
   activeId?: string;
   onToggle: (id: string) => void;
   onToggleAll: () => void;
+  onExportSelected: () => void;
+  onBulkSelected: () => void;
   onPreview: (id: string) => void;
   onOpen: (id: string) => void;
 }
@@ -52,7 +54,7 @@ function FulfillmentCell({ order }: { order: OrderApiRow }) {
 }
 
 export function OrderApiLedger(props: OrderApiLedgerProps) {
-  const { activeId, hasMore, loadMoreError, loadingMore, onLoadMore, onOpen, onPreview, onToggle, onToggleAll, orders, selectedIds, totalRows } = props;
+  const { activeId, hasMore, loadMoreError, loadingMore, onLoadMore, onOpen, onPreview, onToggle, onToggleAll, onExportSelected, onBulkSelected, orders, selectedIds, totalRows } = props;
   const allSelected = orders.length > 0 && orders.every((order) => selectedIds.has(order.id));
   return (
     <Card className="overflow-hidden p-0">
@@ -63,9 +65,7 @@ export function OrderApiLedger(props: OrderApiLedgerProps) {
             {orders.length} / {totalRows} đơn hàng
           </p>
         </div>
-        <Button variant="secondary" size="sm" disabled title="Chưa có">
-          {selectedIds.size > 0 ? `${selectedIds.size} đơn đã chọn` : 'Chọn đơn để thao tác'}
-        </Button>
+        <div className="flex flex-wrap gap-2"><Button variant="secondary" size="sm" disabled={selectedIds.size === 0} onClick={onExportSelected}>Xuất {selectedIds.size} đơn đã chọn</Button><Button variant="secondary" size="sm" disabled={selectedIds.size === 0} onClick={onBulkSelected}>Giao hàng loạt</Button></div>
       </header>
       <div className="hidden overflow-x-auto xl:block">
         <table className="w-full min-w-[1080px] border-collapse text-left">

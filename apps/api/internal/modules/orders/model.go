@@ -5,6 +5,7 @@ package orders
 import (
 	"errors"
 	"regexp"
+	"sort"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -117,18 +118,44 @@ type StatusChange struct {
 	FromStatus string `json:"from_status"`
 	ToStatus   string `json:"to_status"`
 	// Reason is set only for a cancellation, matching the order column above.
-	Reason    *string   `json:"reason,omitempty"`
-	ChangedAt time.Time `json:"changed_at"`
+	Reason      *string   `json:"reason,omitempty"`
+	ActorUserID *string   `json:"actor_user_id,omitempty"`
+	ChangedAt   time.Time `json:"changed_at"`
 }
 
-// OrderHistory is the persisted status transition log. It intentionally contains no actor:
-// older writers did not record one, so returning a guessed identity would be misleading.
+// OrderHistory is the persisted status transition log. ActorUserID is present only on rows
+// written after an authenticated actor was captured; older rows remain unattributed.
 type OrderHistory struct {
 	History []StatusChange `json:"history"`
 }
 
 type PaymentConfirmRequest struct {
 	Note string `json:"note,omitempty"`
+}
+
+type BulkShipRequest struct {
+	OrderIDs []string `json:"order_ids"`
+}
+
+func (r BulkShipRequest) normalized() (BulkShipRequest, error) {
+	if len(r.OrderIDs) < 1 || len(r.OrderIDs) > 50 {
+		return r, ErrValidation
+	}
+	seen := make(map[string]bool, len(r.OrderIDs))
+	for i, id := range r.OrderIDs {
+		id = strings.ToLower(strings.TrimSpace(id))
+		if !validUUID(id) || seen[id] {
+			return r, ErrValidation
+		}
+		seen[id] = true
+		r.OrderIDs[i] = id
+	}
+	sort.Strings(r.OrderIDs)
+	return r, nil
+}
+
+type BulkShipResult struct {
+	Orders []Order `json:"orders"`
 }
 
 func (r PaymentConfirmRequest) normalized() (PaymentConfirmRequest, error) {

@@ -3,6 +3,7 @@ package orders
 import (
 	"context"
 	"errors"
+	"io"
 	"net/http"
 	"regexp"
 	"strconv"
@@ -33,10 +34,20 @@ type PaymentWriter interface {
 	ConfirmPayment(context.Context, string, string, PaymentConfirmRequest) (Order, error)
 }
 
+type Exporter interface {
+	Export(context.Context, ListParams, []string, io.Writer) error
+}
+
+type BulkWriter interface {
+	BulkShip(context.Context, string, BulkShipRequest) (BulkShipResult, error)
+}
+
 type Handler struct {
 	Service  Commands
 	History  HistoryReader
 	Payments PaymentWriter
+	Exporter Exporter
+	Bulk     BulkWriter
 	Timeout  time.Duration
 }
 
@@ -72,6 +83,85 @@ func (h Handler) ConfirmPayment(w http.ResponseWriter, r *http.Request) {
 		httpjson.WriteError(w, 503, "ORDERS_UNAVAILABLE", "Payment could not be recorded; retry only with the same key")
 	default:
 		_ = httpjson.Encode(w, order)
+	}
+}
+
+func (h Handler) ExportCSV(w http.ResponseWriter, r *http.Request) {
+	if h.Exporter == nil {
+		httpjson.WriteError(w, 503, "ORDERS_UNAVAILABLE", "Order export is unavailable")
+		return
+	}
+	page, err := listParams(r)
+	if err != nil {
+		httpjson.WriteError(w, 400, "VALIDATION_ERROR", "Invalid export filters")
+		return
+	}
+	page.Cursor = "" // Export always covers the complete filtered result set.
+	ids := r.URL.Query()["ids"]
+	if len(ids) > 500 {
+		httpjson.WriteError(w, 400, "VALIDATION_ERROR", "At most 500 selected orders can be exported at once")
+		return
+	}
+	seen := map[string]bool{}
+	for _, id := range ids {
+		if !validUUID(id) {
+			httpjson.WriteError(w, 400, "VALIDATION_ERROR", "Selected order IDs must be UUIDs")
+			return
+		}
+		id = strings.ToLower(id)
+		if seen[id] {
+			httpjson.WriteError(w, 400, "VALIDATION_ERROR", "Selected order IDs must not repeat")
+			return
+		}
+		seen[id] = true
+	}
+	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
+	w.Header().Set("Content-Disposition", "attachment; filename=orders.csv")
+	w.Header().Set("Cache-Control", "no-store")
+	tracked := &exportResponseWriter{ResponseWriter:w}
+	if err := h.Exporter.Export(r.Context(), page, ids, tracked); err != nil && !tracked.wrote {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		httpjson.WriteError(w,503,"ORDERS_UNAVAILABLE","Order export could not be read")
+		return
+	}
+}
+
+type exportResponseWriter struct { http.ResponseWriter; wrote bool }
+func (w *exportResponseWriter) WriteHeader(status int) { w.wrote=true; w.ResponseWriter.WriteHeader(status) }
+func (w *exportResponseWriter) Write(data []byte) (int,error) { w.wrote=true; return w.ResponseWriter.Write(data) }
+
+func (h Handler) BulkShip(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	keys := r.Header.Values("Idempotency-Key")
+	if len(keys) != 1 || !keyPattern.MatchString(keys[0]) {
+		httpjson.WriteError(w, 400, "VALIDATION_ERROR", "Supply one Idempotency-Key")
+		return
+	}
+	var input BulkShipRequest
+	if !httpjson.Object(w, r, &input, map[string]bool{"order_ids": true}, func(s int, c, m string) { httpjson.WriteError(w, s, c, m) }) {
+		return
+	}
+	if h.Bulk == nil {
+		httpjson.WriteError(w, 503, "ORDERS_UNAVAILABLE", "Bulk fulfillment is unavailable")
+		return
+	}
+	ctx, cancel := h.context(r)
+	defer cancel()
+	result, err := h.Bulk.BulkShip(ctx, keys[0], input)
+	switch {
+	case errors.Is(err, ErrValidation):
+		httpjson.WriteError(w, 400, "VALIDATION_ERROR", "Provide 1-50 distinct order UUIDs")
+	case errors.Is(err, ErrNotFound):
+		httpjson.WriteError(w, 404, "ORDER_NOT_FOUND", "One or more selected orders were not found")
+	case errors.Is(err, ErrStateConflict):
+		httpjson.WriteError(w, 409, "STATE_CONFLICT", "Every selected order must still be packed; no order was changed")
+	case errors.Is(err, ErrIdempotencyConflict):
+		httpjson.WriteError(w, 409, "IDEMPOTENCY_CONFLICT", "This key was used with a different batch")
+	case err != nil:
+		httpjson.WriteError(w, 503, "ORDERS_UNAVAILABLE", "Bulk transition failed; retry only with the same key")
+	default:
+		_ = httpjson.Encode(w, result)
 	}
 }
 

@@ -574,9 +574,13 @@ func (s *Service) transitionTx(ctx context.Context, q *dbgen.Queries, orderID st
 	if err != nil {
 		return Order{}, err
 	}
+	var actorID pgtype.Text
+	if principal, ok := auth.PrincipalFromContext(ctx); ok {
+		actorID = nullableText(principal.ID)
+	}
 	if _, err := q.RecordOrderStatusChange(ctx, dbgen.RecordOrderStatusChangeParams{
 		OrderID: orderID, FromStatus: current, ToStatus: input.Status,
-		Reason: nullableText(input.Reason),
+		Reason: nullableText(input.Reason), ActorUserID: actorID,
 	}); err != nil {
 		return Order{}, err
 	}
@@ -681,25 +685,23 @@ func (s *Service) History(ctx context.Context, orderID string) (OrderHistory, er
 	if _, err := s.Get(ctx, orderID); err != nil {
 		return OrderHistory{}, err
 	}
-	rows, err := dbgen.New(s.pool).ListOrderStatusHistory(ctx, dbgen.ListOrderStatusHistoryParams{
-		OrderID: strings.ToLower(orderID), CursorID: int64(^uint64(0) >> 1),
-		CursorChangedAt: pgtype.Timestamptz{Time: time.Date(9999, 12, 31, 23, 59, 59, 0, time.UTC), Valid: true},
-		PageLimit:       100,
-	})
+	rows, err := s.pool.Query(ctx, `SELECT id,from_status,to_status,reason,changed_at,actor_user_id
+FROM order_status_history WHERE order_id=$1::uuid ORDER BY changed_at DESC,id DESC LIMIT 100`, strings.ToLower(orderID))
 	if err != nil {
 		return OrderHistory{}, err
 	}
-	history := OrderHistory{History: make([]StatusChange, 0, len(rows))}
-	for _, row := range rows {
-		change := StatusChange{ID: row.ID, FromStatus: row.FromStatus, ToStatus: row.ToStatus}
-		if row.Reason.Valid {
-			reason := row.Reason.String
-			change.Reason = &reason
+	defer rows.Close()
+	history := OrderHistory{History: make([]StatusChange, 0, 16)}
+	for rows.Next() {
+		var change StatusChange
+		if err := rows.Scan(&change.ID, &change.FromStatus, &change.ToStatus, &change.Reason, &change.ChangedAt, &change.ActorUserID); err != nil {
+			return OrderHistory{}, err
 		}
-		if row.ChangedAt.Valid {
-			change.ChangedAt = row.ChangedAt.Time.UTC()
-		}
+		change.ChangedAt = change.ChangedAt.UTC()
 		history.History = append(history.History, change)
+	}
+	if err := rows.Err(); err != nil {
+		return OrderHistory{}, err
 	}
 	return history, nil
 }
@@ -799,6 +801,148 @@ WHERE id=$1::uuid AND payment_status='pending' AND status<>'cancelled' RETURNING
 	}
 	if err = tx.Commit(ctx); err != nil {
 		return Order{}, err
+	}
+	return result, nil
+}
+
+// BulkShip applies the single allowed batch move (packed -> shipped) atomically. Orders are
+// locked by UUID order, and no stock or outbox rows are touched because fulfillment records
+// a manual handoff only.
+func (s *Service) BulkShip(ctx context.Context, key string, input BulkShipRequest) (BulkShipResult, error) {
+	if s == nil || s.pool == nil {
+		return BulkShipResult{}, ErrUnavailable
+	}
+	if !keyPattern.MatchString(key) {
+		return BulkShipResult{}, ErrValidation
+	}
+	principal, ok := auth.PrincipalFromContext(ctx)
+	if !ok || !validUUID(principal.ID) {
+		return BulkShipResult{}, ErrUnauthorized
+	}
+	input, err := input.normalized()
+	if err != nil {
+		return BulkShipResult{}, err
+	}
+	hash, err := fingerprint(struct {
+		OrderIDs []string
+		ActorID  string
+	}{input.OrderIDs, strings.ToLower(principal.ID)})
+	if err != nil {
+		return BulkShipResult{}, err
+	}
+	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
+	if err != nil {
+		return BulkShipResult{}, err
+	}
+	defer func() {
+		cleanup, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		_ = tx.Rollback(cleanup)
+	}()
+	var claimed int
+	err = tx.QueryRow(ctx, `INSERT INTO inventory_commands(operation,request_key,fingerprint) VALUES('order_bulk',$1,$2)
+ON CONFLICT(operation,request_key) DO NOTHING RETURNING 1`, key, hash).Scan(&claimed)
+	if errors.Is(err, pgx.ErrNoRows) {
+		var savedHash string
+		var status int16
+		var body []byte
+		if err = tx.QueryRow(ctx, `SELECT fingerprint,http_status,response FROM inventory_commands WHERE operation='order_bulk' AND request_key=$1`, key).Scan(&savedHash, &status, &body); err != nil {
+			return BulkShipResult{}, err
+		}
+		if savedHash != hash {
+			return BulkShipResult{}, ErrIdempotencyConflict
+		}
+		if status != 200 {
+			return BulkShipResult{}, inventory.ErrInconsistent
+		}
+		var replay BulkShipResult
+		if err = json.Unmarshal(body, &replay); err != nil {
+			return BulkShipResult{}, err
+		}
+		if err = tx.Commit(ctx); err != nil {
+			return BulkShipResult{}, err
+		}
+		return replay, nil
+	}
+	if err != nil {
+		return BulkShipResult{}, err
+	}
+	rows, err := tx.Query(ctx, `SELECT id::text,status FROM orders WHERE id=ANY($1::uuid[]) ORDER BY id FOR UPDATE`, input.OrderIDs)
+	if err != nil {
+		return BulkShipResult{}, err
+	}
+	count, eligible := 0, true
+	for rows.Next() {
+		var id, status string
+		if err = rows.Scan(&id, &status); err != nil {
+			rows.Close()
+			return BulkShipResult{}, err
+		}
+		count++
+		if status != "packed" {
+			eligible = false
+		}
+	}
+	err = rows.Err()
+	rows.Close()
+	if err != nil {
+		return BulkShipResult{}, err
+	}
+	if count != len(input.OrderIDs) {
+		return BulkShipResult{}, ErrNotFound
+	}
+	if !eligible {
+		return BulkShipResult{}, ErrStateConflict
+	}
+	moved, err := tx.Query(ctx, `UPDATE orders SET status='shipped',fulfillment_status='shipped',updated_at=clock_timestamp()
+WHERE id=ANY($1::uuid[]) AND status='packed' RETURNING id::text`, input.OrderIDs)
+	if err != nil {
+		return BulkShipResult{}, err
+	}
+	var movedIDs []string
+	for moved.Next() {
+		var id string
+		if err = moved.Scan(&id); err != nil {
+			moved.Close()
+			return BulkShipResult{}, err
+		}
+		movedIDs = append(movedIDs, id)
+	}
+	err = moved.Err()
+	moved.Close()
+	if err != nil {
+		return BulkShipResult{}, err
+	}
+	if len(movedIDs) != len(input.OrderIDs) {
+		return BulkShipResult{}, ErrStateConflict
+	}
+	for _, id := range movedIDs {
+		if _, err = tx.Exec(ctx, `INSERT INTO order_status_history(order_id,from_status,to_status,actor_user_id) VALUES($1::uuid,'packed','shipped',$2::uuid)`, id, strings.ToLower(principal.ID)); err != nil {
+			return BulkShipResult{}, err
+		}
+	}
+	result := BulkShipResult{Orders: make([]Order, 0, len(movedIDs))}
+	q := dbgen.New(tx)
+	for _, id := range input.OrderIDs {
+		row, e := q.GetOrder(ctx, id)
+		if e != nil {
+			return BulkShipResult{}, e
+		}
+		order, e := decodeOrderRow(row)
+		if e != nil {
+			return BulkShipResult{}, e
+		}
+		result.Orders = append(result.Orders, order)
+	}
+	body, err := json.Marshal(result)
+	if err != nil {
+		return BulkShipResult{}, err
+	}
+	if _, err = tx.Exec(ctx, `UPDATE inventory_commands SET http_status=200,response=$2::jsonb WHERE operation='order_bulk' AND request_key=$1`, key, string(body)); err != nil {
+		return BulkShipResult{}, err
+	}
+	if err = tx.Commit(ctx); err != nil {
+		return BulkShipResult{}, err
 	}
 	return result, nil
 }

@@ -463,6 +463,46 @@ export interface paths {
         patch: operations["transitionOrder"];
         trace?: never;
     };
+    "/api/v1/orders/bulk/ship": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Move a batch of packed orders to shipped
+         * @description All-or-nothing manual handoff record for 1-50 orders. Every order must still be packed. Locks are taken in UUID order, histories include the authenticated actor, and no inventory, tracking, carrier, or outbox data is created. Retry the same batch with the same key.
+         */
+        post: operations["bulkShipOrders"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/orders/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Stream filtered or selected orders as CSV
+         * @description Exports all matching orders in stable order, or intersects the same filters with up to 500 selected order IDs. CSV is UTF-8 with BOM and formula-safe text cells. No inventory, payment, or outbox writes occur.
+         */
+        get: operations["exportOrdersCsv"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/orders/{orderId}/payment/confirm": {
         parameters: {
             query?: never;
@@ -1413,6 +1453,9 @@ export interface components {
         OrderHistory: {
             history: components["schemas"]["OrderStatusChange"][];
         };
+        BulkShipResult: {
+            orders: components["schemas"]["Order"][];
+        };
         OrderStatusChange: {
             /** Format: int64 */
             id: number;
@@ -1421,6 +1464,8 @@ export interface components {
             /** @enum {string} */
             to_status: "placed" | "confirmed" | "packed" | "shipped" | "delivered" | "cancelled";
             reason?: string | null;
+            /** Format: uuid */
+            actor_user_id?: string | null;
             /** Format: date-time */
             changed_at: string;
         };
@@ -3719,6 +3764,120 @@ export interface operations {
                 };
             };
             /** @description AUTH_UNAVAILABLE, ORDERS_UNAVAILABLE, ORDERS_INCONSISTENT or INVENTORY_INCONSISTENT */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    bulkShipOrders: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Required for unsafe cookie-authenticated requests; ignored for native bearer sessions. */
+                "X-CSRF-Token"?: components["parameters"]["CSRFToken"];
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    order_ids: string[];
+                };
+            };
+        };
+        responses: {
+            /** @description All orders moved to shipped */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BulkShipResult"];
+                };
+            };
+            /** @description VALIDATION_ERROR */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            /** @description ORDER_NOT_FOUND */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description STATE_CONFLICT or IDEMPOTENCY_CONFLICT; no order is changed */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description ORDERS_UNAVAILABLE */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    exportOrdersCsv: {
+        parameters: {
+            query?: {
+                status?: "placed" | "confirmed" | "packed" | "shipped" | "delivered" | "cancelled";
+                channel?: string;
+                q?: string;
+                fulfillment_status?: "pending" | "picking" | "shipped" | "delivered" | "returned";
+                placed_from?: string;
+                placed_to?: string;
+                ids?: string[];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description UTF-8 CSV stream */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": string;
+                };
+            };
+            /** @description Invalid filter or selected order ID */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            /** @description ORDERS_UNAVAILABLE */
             503: {
                 headers: {
                     [name: string]: unknown;

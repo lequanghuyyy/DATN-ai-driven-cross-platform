@@ -18,6 +18,23 @@ export interface OrderQuery {
   placed_to?: string;
 }
 
+export type OrderExportQuery = operations['exportOrdersCsv']['parameters']['query'];
+
+export async function exportOrdersCSV(query: OrderExportQuery, ids: string[] = []): Promise<Blob> {
+  const client = createApiClient();
+  const { data, error, response } = await client.GET('/api/v1/orders/export', {
+    params: { query: { ...query, ...(ids.length ? { ids } : {}) } },
+    parseAs: 'blob',
+    cache: 'no-store',
+  });
+  if (!response.ok) {
+    if (error && typeof error === 'object') throw new ApiRequestError(parseApiError(error), response.status);
+    throw new Error('Không thể xuất danh sách đơn hàng.');
+  }
+  if (!(data instanceof Blob)) throw new Error('Phản hồi CSV không hợp lệ.');
+  return data;
+}
+
 export async function listOrders(query: OrderQuery = {}, signal?: AbortSignal): Promise<Page<Order>> {
   const client = createApiClient();
   const { data, error, response } = await client.GET('/api/v1/orders', {
@@ -84,6 +101,23 @@ export async function confirmOrderPayment(orderId: string, note: string, idempot
     throw new Error('Không thể ghi nhận xác nhận thanh toán.');
   }
   if (!data) throw new Error('Phản hồi xác nhận thanh toán không hợp lệ.');
+  return data;
+}
+
+export type BulkShipResult = components['schemas']['BulkShipResult'];
+
+export async function bulkShipOrders(orderIds: string[], idempotencyKey: string): Promise<BulkShipResult> {
+  const client = createApiClient();
+  const { data, error, response } = await client.POST('/api/v1/orders/bulk/ship', {
+    params: { header: { 'Idempotency-Key': idempotencyKey } },
+    body: { order_ids: orderIds },
+    cache: 'no-store',
+  });
+  if (!response.ok) {
+    if (error && typeof error === 'object') throw new ApiRequestError(parseApiError(error), response.status);
+    throw new Error('Không thể giao hàng loạt.');
+  }
+  if (!data) throw new Error('Phản hồi giao hàng loạt không hợp lệ.');
   return data;
 }
 

@@ -2036,6 +2036,48 @@
         "description": "The lifecycle edge list is enforced by one conditional UPDATE, so a concurrent transition of the same order cannot both succeed: the loser matches no row and gets 409. A cancellation returns every line to on_hand in the SAME transaction, after locking those variant balances in the same global ascending order every other writer uses. Cancelling is refused once an order is shipped or delivered, because the units are then with a courier and crediting them would invent stock nobody can pick - returns are a separate flow this API does not implement. Replaying the same key returns the stored response without restocking a second time; the same key against a different order is 409."
       }
     },
+    "/api/v1/orders/bulk/ship": {
+      "post": {
+        "operationId": "bulkShipOrders",
+        "summary": "Move a batch of packed orders to shipped",
+        "description": "All-or-nothing manual handoff record for 1-50 orders. Every order must still be packed. Locks are taken in UUID order, histories include the authenticated actor, and no inventory, tracking, carrier, or outbox data is created. Retry the same batch with the same key.",
+        "parameters": [
+          { "$ref": "#/components/parameters/CSRFToken" },
+          { "name": "Idempotency-Key", "in": "header", "required": true, "schema": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[A-Za-z0-9._:-]{1,128}$" } }
+        ],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "object", "additionalProperties": false, "required": ["order_ids"], "properties": { "order_ids": { "type": "array", "minItems": 1, "maxItems": 50, "uniqueItems": true, "items": { "type": "string", "format": "uuid" } } } } } } },
+        "responses": {
+          "200": { "description": "All orders moved to shipped", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/BulkShipResult" } } } },
+          "400": { "description": "VALIDATION_ERROR", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "404": { "description": "ORDER_NOT_FOUND", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "409": { "description": "STATE_CONFLICT or IDEMPOTENCY_CONFLICT; no order is changed", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "503": { "description": "ORDERS_UNAVAILABLE", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      }
+    },
+    "/api/v1/orders/export": {
+      "get": {
+        "operationId": "exportOrdersCsv",
+        "summary": "Stream filtered or selected orders as CSV",
+        "description": "Exports all matching orders in stable order, or intersects the same filters with up to 500 selected order IDs. CSV is UTF-8 with BOM and formula-safe text cells. No inventory, payment, or outbox writes occur.",
+        "parameters": [
+          { "name": "status", "in": "query", "schema": { "type": "string", "enum": ["placed","confirmed","packed","shipped","delivered","cancelled"] } },
+          { "name": "channel", "in": "query", "schema": { "type": "string" } },
+          { "name": "q", "in": "query", "schema": { "type": "string", "maxLength": 256 } },
+          { "name": "fulfillment_status", "in": "query", "schema": { "type": "string", "enum": ["pending","picking","shipped","delivered","returned"] } },
+          { "name": "placed_from", "in": "query", "schema": { "type": "string", "format": "date-time" } },
+          { "name": "placed_to", "in": "query", "schema": { "type": "string", "format": "date-time" } },
+          { "name": "ids", "in": "query", "style": "form", "explode": true, "schema": { "type": "array", "maxItems": 500, "items": { "type": "string", "format": "uuid" } } }
+        ],
+        "responses": {
+          "200": { "description": "UTF-8 CSV stream", "content": { "text/csv": { "schema": { "type": "string", "format": "binary" } } } },
+          "400": { "description": "Invalid filter or selected order ID", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "503": { "description": "ORDERS_UNAVAILABLE", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      }
+    },
     "/api/v1/orders/{orderId}/payment/confirm": {
       "post": {
         "operationId": "confirmOrderPayment",
@@ -5486,6 +5528,11 @@
           }
         }
       },
+      "BulkShipResult": {
+        "type": "object",
+        "required": ["orders"],
+        "properties": { "orders": { "type": "array", "items": { "$ref": "#/components/schemas/Order" } } }
+      },
       "OrderStatusChange": {
         "type": "object",
         "required": ["id", "from_status", "to_status", "changed_at"],
@@ -5494,6 +5541,7 @@
           "from_status": { "type": "string", "enum": ["placed", "confirmed", "packed", "shipped", "delivered", "cancelled"] },
           "to_status": { "type": "string", "enum": ["placed", "confirmed", "packed", "shipped", "delivered", "cancelled"] },
           "reason": { "type": "string", "nullable": true },
+          "actor_user_id": { "type": "string", "format": "uuid", "nullable": true },
           "changed_at": { "type": "string", "format": "date-time" }
         }
       },
