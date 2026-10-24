@@ -1002,6 +1002,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/inventory/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Export a stable inventory snapshot as UTF-8 CSV */
+        get: operations["exportInventoryCSV"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/inventory/adjust/bulk/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Validate a batch of stock changes without writing */
+        post: operations["previewBulkInventoryAdjustment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/inventory/adjust/bulk": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Atomically apply a previewed stock adjustment batch */
+        post: operations["commitBulkInventoryAdjustment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -2247,6 +2298,39 @@ export interface components {
         };
         CancelReceiptRequest: {
             reason: string;
+        };
+        BulkAdjustmentLine: {
+            sku: string;
+            /** Format: int32 */
+            delta: number;
+            /** Format: int64 */
+            expected_version: number;
+        };
+        BulkAdjustmentRequest: {
+            reason: string;
+            items: components["schemas"]["BulkAdjustmentLine"][];
+        };
+        BulkAdjustmentPreviewItem: {
+            sku: string;
+            /** Format: int32 */
+            delta: number;
+            /** Format: int64 */
+            current_on_hand: number;
+            /** Format: int64 */
+            projected_on_hand: number;
+            /** Format: int64 */
+            version: number;
+            valid: boolean;
+            errors: string[];
+        };
+        BulkAdjustmentPreview: {
+            items: components["schemas"]["BulkAdjustmentPreviewItem"][];
+            valid: boolean;
+        };
+        BulkAdjustmentResult: {
+            /** Format: uuid */
+            batch_id: string;
+            items: components["schemas"]["Adjustment"][];
         };
     };
     responses: {
@@ -5298,6 +5382,149 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
+        };
+    };
+    exportInventoryCSV: {
+        parameters: {
+            query: {
+                scope: "all" | "selected";
+                /** @description Repeat once per selected variant; maximum 100. */
+                variant_id?: string[];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description CSV snapshot with a UTF-8 BOM and spreadsheet formula protection */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": string;
+                };
+            };
+            /** @description Invalid scope or selected IDs */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description One or more selected variants were not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description All inventory exports are capped at 20000 variants */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Inventory unavailable or inconsistent */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    previewBulkInventoryAdjustment: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required for unsafe cookie-authenticated requests; ignored for native bearer sessions. */
+                "X-CSRF-Token"?: components["parameters"]["CSRFToken"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BulkAdjustmentRequest"];
+            };
+        };
+        responses: {
+            /** @description Dry-run results for every requested SKU */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BulkAdjustmentPreview"];
+                };
+            };
+            400: components["responses"]["WriteBadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description STALE_INVENTORY, INSUFFICIENT_BUFFER or IDEMPOTENCY_CONFLICT */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            503: components["responses"]["WriteUnavailable"];
+        };
+    };
+    commitBulkInventoryAdjustment: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Required for unsafe cookie-authenticated requests; ignored for native bearer sessions. */
+                "X-CSRF-Token"?: components["parameters"]["CSRFToken"];
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BulkAdjustmentRequest"];
+            };
+        };
+        responses: {
+            /** @description Committed batch; an idempotent replay returns the same result */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BulkAdjustmentResult"];
+                };
+            };
+            400: components["responses"]["WriteBadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description STALE_INVENTORY, INSUFFICIENT_BUFFER or IDEMPOTENCY_CONFLICT */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            503: components["responses"]["WriteUnavailable"];
         };
     };
 }

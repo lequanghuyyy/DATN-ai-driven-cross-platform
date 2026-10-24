@@ -36,3 +36,24 @@ export function createApiClient(baseUrl: string = apiBase()) {
     headers: { Accept: 'application/json' },
   });
 }
+
+/** Raw response path for authenticated downloads whose body is not JSON (for example CSV). */
+export async function apiFetch(path: string, init: RequestInit = {}, baseUrl: string = apiBase()): Promise<Response> {
+  if (isNativeSession()) nativeApiBase(baseUrl);
+  const requestGeneration = runtimeAuthGeneration();
+  const headers = new Headers(init.headers);
+  if (isNativeSession()) {
+    const token = runtimeBearer();
+    if (token) headers.set('Authorization', `Bearer ${token}`);
+  } else if (!['GET', 'HEAD', 'OPTIONS'].includes((init.method ?? 'GET').toUpperCase())) {
+    const csrf = runtimeCSRF();
+    if (csrf) headers.set('X-CSRF-Token', csrf);
+  }
+  const response = await globalThis.fetch(new Request(new URL(path, resolvedBaseUrl(baseUrl)), {
+    ...init,
+    headers,
+    credentials: isNativeSession() ? 'omit' : 'include',
+  }));
+  if (response.status === 401) notifyUnauthorized(requestGeneration);
+  return response;
+}

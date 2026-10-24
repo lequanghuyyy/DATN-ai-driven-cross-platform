@@ -21,6 +21,8 @@ export interface InventoryLedgerRow {
   reserved: number;
   safetyBuffer: number;
   availableToSell: number;
+  /** Live API version used for optimistic concurrency in bulk adjustments. */
+  version?: number;
   channels: InventoryChannel[];
   status: InventoryStatus;
   syncState: InventorySyncState;

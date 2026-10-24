@@ -22,17 +22,56 @@ WHERE sku = $1;
 -- name: InsertInventoryAdjustment :one
 INSERT INTO inventory_adjustments(
     variant_id, request_key, delta, on_hand_before, on_hand_after,
-    reserved, safety_buffer, available_to_sell, reason, actor_user_id
+    reserved, safety_buffer, available_to_sell, reason, actor_user_id, batch_id
 )
 VALUES (
     sqlc.arg(variant_id)::text::uuid, sqlc.arg(request_key)::text,
     sqlc.arg(delta)::integer, sqlc.arg(on_hand_before)::bigint, sqlc.arg(on_hand_after)::bigint,
     sqlc.arg(reserved)::bigint, sqlc.arg(safety_buffer)::bigint,
     sqlc.arg(available_to_sell)::bigint, sqlc.arg(reason)::text,
-    sqlc.narg(actor_user_id)::uuid
+    sqlc.narg(actor_user_id)::uuid, sqlc.narg(batch_id)::uuid
 )
 RETURNING id, variant_id::text, delta::bigint, on_hand_before, on_hand_after,
-          reserved, safety_buffer, available_to_sell, reason, created_at;
+          reserved, safety_buffer, available_to_sell, reason, batch_id, created_at;
+
+-- name: ExportInventoryRows :many
+-- A bounded, stable snapshot used by CSV export. `variant_ids` is NULL for all rows.
+SELECT v.id::text AS variant_id, v.sku, p.name AS product_name, v.color, v.size,
+       (b.variant_id IS NOT NULL)::boolean AS has_balance,
+       COALESCE(b.on_hand, 0)::bigint AS on_hand,
+       COALESCE(b.reserved, 0)::bigint AS reserved,
+       COALESCE(b.safety_buffer, 0)::bigint AS safety_buffer,
+       (COALESCE(b.on_hand, 0)::bigint - COALESCE(b.reserved, 0)::bigint
+          - COALESCE(b.safety_buffer, 0)::bigint)::bigint AS available_to_sell,
+       COALESCE(b.version, 0)::bigint AS version
+FROM product_variants v
+JOIN products p ON p.id = v.product_id
+LEFT JOIN inventory_balances b ON b.variant_id = v.id
+WHERE (sqlc.narg(variant_ids)::uuid[] IS NULL OR v.id = ANY(sqlc.narg(variant_ids)::uuid[]))
+ORDER BY v.sku, v.id
+LIMIT sqlc.arg(row_limit)::integer;
+
+-- name: LockInventoryBalancesByIDs :many
+-- Caller supplies all variant UUIDs. Sorting before FOR UPDATE makes concurrent batches
+-- that overlap acquire balance locks in the same order.
+SELECT variant_id::text AS variant_id, on_hand, reserved, safety_buffer, version
+FROM inventory_balances
+WHERE variant_id = ANY(sqlc.arg(variant_ids)::uuid[])
+ORDER BY variant_id
+FOR UPDATE;
+
+-- name: InventoryVariantsBySKUs :many
+SELECT v.id::text AS variant_id, v.sku, v.is_active AND p.is_active AS is_active,
+       (b.variant_id IS NOT NULL)::boolean AS has_balance,
+       COALESCE(b.on_hand, 0)::bigint AS on_hand,
+       COALESCE(b.reserved, 0)::bigint AS reserved,
+       COALESCE(b.safety_buffer, 0)::bigint AS safety_buffer,
+       COALESCE(b.version, 0)::bigint AS version
+FROM product_variants v
+JOIN products p ON p.id = v.product_id
+LEFT JOIN inventory_balances b ON b.variant_id = v.id
+WHERE v.sku = ANY(sqlc.arg(skus)::text[])
+ORDER BY v.id;
 
 -- name: ListInventoryAdjustments :many
 SELECT id, variant_id::text, delta::bigint, on_hand_before, on_hand_after,

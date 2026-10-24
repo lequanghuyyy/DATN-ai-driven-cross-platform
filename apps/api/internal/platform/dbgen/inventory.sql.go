@@ -11,6 +11,75 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const exportInventoryRows = `-- name: ExportInventoryRows :many
+SELECT v.id::text AS variant_id, v.sku, p.name AS product_name, v.color, v.size,
+       (b.variant_id IS NOT NULL)::boolean AS has_balance,
+       COALESCE(b.on_hand, 0)::bigint AS on_hand,
+       COALESCE(b.reserved, 0)::bigint AS reserved,
+       COALESCE(b.safety_buffer, 0)::bigint AS safety_buffer,
+       (COALESCE(b.on_hand, 0)::bigint - COALESCE(b.reserved, 0)::bigint
+          - COALESCE(b.safety_buffer, 0)::bigint)::bigint AS available_to_sell,
+       COALESCE(b.version, 0)::bigint AS version
+FROM product_variants v
+JOIN products p ON p.id = v.product_id
+LEFT JOIN inventory_balances b ON b.variant_id = v.id
+WHERE ($1::uuid[] IS NULL OR v.id = ANY($1::uuid[]))
+ORDER BY v.sku, v.id
+LIMIT $2::integer
+`
+
+type ExportInventoryRowsParams struct {
+	VariantIds []pgtype.UUID `json:"variant_ids"`
+	RowLimit   int32         `json:"row_limit"`
+}
+
+type ExportInventoryRowsRow struct {
+	VariantID       string `json:"variant_id"`
+	SKU             string `json:"sku"`
+	ProductName     string `json:"product_name"`
+	Color           string `json:"color"`
+	Size            string `json:"size"`
+	HasBalance      bool   `json:"has_balance"`
+	OnHand          int64  `json:"on_hand"`
+	Reserved        int64  `json:"reserved"`
+	SafetyBuffer    int64  `json:"safety_buffer"`
+	AvailableToSell int64  `json:"available_to_sell"`
+	Version         int64  `json:"version"`
+}
+
+// A bounded, stable snapshot used by CSV export. `variant_ids` is NULL for all rows.
+func (q *Queries) ExportInventoryRows(ctx context.Context, arg ExportInventoryRowsParams) ([]ExportInventoryRowsRow, error) {
+	rows, err := q.db.Query(ctx, exportInventoryRows, arg.VariantIds, arg.RowLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ExportInventoryRowsRow{}
+	for rows.Next() {
+		var i ExportInventoryRowsRow
+		if err := rows.Scan(
+			&i.VariantID,
+			&i.SKU,
+			&i.ProductName,
+			&i.Color,
+			&i.Size,
+			&i.HasBalance,
+			&i.OnHand,
+			&i.Reserved,
+			&i.SafetyBuffer,
+			&i.AvailableToSell,
+			&i.Version,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const getInventory = `-- name: GetInventory :one
 SELECT v.id::text AS variant_id, v.product_id::text AS product_id,
        v.sku, v.color, v.size,
@@ -64,17 +133,17 @@ func (q *Queries) GetInventory(ctx context.Context, sku string) (GetInventoryRow
 const insertInventoryAdjustment = `-- name: InsertInventoryAdjustment :one
 INSERT INTO inventory_adjustments(
     variant_id, request_key, delta, on_hand_before, on_hand_after,
-    reserved, safety_buffer, available_to_sell, reason, actor_user_id
+    reserved, safety_buffer, available_to_sell, reason, actor_user_id, batch_id
 )
 VALUES (
     $1::text::uuid, $2::text,
     $3::integer, $4::bigint, $5::bigint,
     $6::bigint, $7::bigint,
     $8::bigint, $9::text,
-    $10::uuid
+    $10::uuid, $11::uuid
 )
 RETURNING id, variant_id::text, delta::bigint, on_hand_before, on_hand_after,
-          reserved, safety_buffer, available_to_sell, reason, created_at
+          reserved, safety_buffer, available_to_sell, reason, batch_id, created_at
 `
 
 type InsertInventoryAdjustmentParams struct {
@@ -88,6 +157,7 @@ type InsertInventoryAdjustmentParams struct {
 	AvailableToSell int64       `json:"available_to_sell"`
 	Reason          string      `json:"reason"`
 	ActorUserID     pgtype.UUID `json:"actor_user_id"`
+	BatchID         pgtype.UUID `json:"batch_id"`
 }
 
 type InsertInventoryAdjustmentRow struct {
@@ -100,6 +170,7 @@ type InsertInventoryAdjustmentRow struct {
 	SafetyBuffer    int64              `json:"safety_buffer"`
 	AvailableToSell int64              `json:"available_to_sell"`
 	Reason          string             `json:"reason"`
+	BatchID         pgtype.UUID        `json:"batch_id"`
 	CreatedAt       pgtype.Timestamptz `json:"created_at"`
 }
 
@@ -115,6 +186,7 @@ func (q *Queries) InsertInventoryAdjustment(ctx context.Context, arg InsertInven
 		arg.AvailableToSell,
 		arg.Reason,
 		arg.ActorUserID,
+		arg.BatchID,
 	)
 	var i InsertInventoryAdjustmentRow
 	err := row.Scan(
@@ -127,6 +199,7 @@ func (q *Queries) InsertInventoryAdjustment(ctx context.Context, arg InsertInven
 		&i.SafetyBuffer,
 		&i.AvailableToSell,
 		&i.Reason,
+		&i.BatchID,
 		&i.CreatedAt,
 	)
 	return i, err
@@ -143,6 +216,60 @@ func (q *Queries) InventoryVariantID(ctx context.Context, sku string) (string, e
 	var id string
 	err := row.Scan(&id)
 	return id, err
+}
+
+const inventoryVariantsBySKUs = `-- name: InventoryVariantsBySKUs :many
+SELECT v.id::text AS variant_id, v.sku, v.is_active AND p.is_active AS is_active,
+       (b.variant_id IS NOT NULL)::boolean AS has_balance,
+       COALESCE(b.on_hand, 0)::bigint AS on_hand,
+       COALESCE(b.reserved, 0)::bigint AS reserved,
+       COALESCE(b.safety_buffer, 0)::bigint AS safety_buffer,
+       COALESCE(b.version, 0)::bigint AS version
+FROM product_variants v
+JOIN products p ON p.id = v.product_id
+LEFT JOIN inventory_balances b ON b.variant_id = v.id
+WHERE v.sku = ANY($1::text[])
+ORDER BY v.id
+`
+
+type InventoryVariantsBySKUsRow struct {
+	VariantID    string      `json:"variant_id"`
+	SKU          string      `json:"sku"`
+	IsActive     pgtype.Bool `json:"is_active"`
+	HasBalance   bool        `json:"has_balance"`
+	OnHand       int64       `json:"on_hand"`
+	Reserved     int64       `json:"reserved"`
+	SafetyBuffer int64       `json:"safety_buffer"`
+	Version      int64       `json:"version"`
+}
+
+func (q *Queries) InventoryVariantsBySKUs(ctx context.Context, skus []string) ([]InventoryVariantsBySKUsRow, error) {
+	rows, err := q.db.Query(ctx, inventoryVariantsBySKUs, skus)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []InventoryVariantsBySKUsRow{}
+	for rows.Next() {
+		var i InventoryVariantsBySKUsRow
+		if err := rows.Scan(
+			&i.VariantID,
+			&i.SKU,
+			&i.IsActive,
+			&i.HasBalance,
+			&i.OnHand,
+			&i.Reserved,
+			&i.SafetyBuffer,
+			&i.Version,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listInventoryAdjustments = `-- name: ListInventoryAdjustments :many
@@ -192,6 +319,50 @@ func (q *Queries) ListInventoryAdjustments(ctx context.Context, arg ListInventor
 			&i.AvailableToSell,
 			&i.Reason,
 			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const lockInventoryBalancesByIDs = `-- name: LockInventoryBalancesByIDs :many
+SELECT variant_id::text AS variant_id, on_hand, reserved, safety_buffer, version
+FROM inventory_balances
+WHERE variant_id = ANY($1::uuid[])
+ORDER BY variant_id
+FOR UPDATE
+`
+
+type LockInventoryBalancesByIDsRow struct {
+	VariantID    string `json:"variant_id"`
+	OnHand       int64  `json:"on_hand"`
+	Reserved     int64  `json:"reserved"`
+	SafetyBuffer int64  `json:"safety_buffer"`
+	Version      int64  `json:"version"`
+}
+
+// Caller supplies all variant UUIDs. Sorting before FOR UPDATE makes concurrent batches
+// that overlap acquire balance locks in the same order.
+func (q *Queries) LockInventoryBalancesByIDs(ctx context.Context, variantIds []pgtype.UUID) ([]LockInventoryBalancesByIDsRow, error) {
+	rows, err := q.db.Query(ctx, lockInventoryBalancesByIDs, variantIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []LockInventoryBalancesByIDsRow{}
+	for rows.Next() {
+		var i LockInventoryBalancesByIDsRow
+		if err := rows.Scan(
+			&i.VariantID,
+			&i.OnHand,
+			&i.Reserved,
+			&i.SafetyBuffer,
+			&i.Version,
 		); err != nil {
 			return nil, err
 		}

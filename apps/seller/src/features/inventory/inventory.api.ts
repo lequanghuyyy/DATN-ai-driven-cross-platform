@@ -84,6 +84,7 @@ export function toInventoryLedgerRow(row: ApiInventoryRow, source: 'api' | 'fixt
     reserved: row.reserved,
     safetyBuffer: row.safety_buffer,
     availableToSell: row.available_to_sell,
+    ...(source === 'api' ? { version: row.version } : {}),
     channels: channelLookup(fallback?.channels.map((channel) => channel.id) ?? []),
     status: inventoryStatusOf(row),
     syncState: fallback?.syncState ?? inventorySyncStateOf(source),

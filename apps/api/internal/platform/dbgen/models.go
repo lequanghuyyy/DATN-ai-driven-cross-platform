@@ -89,6 +89,7 @@ type InventoryAdjustment struct {
 	Reason          string             `json:"reason"`
 	CreatedAt       pgtype.Timestamptz `json:"created_at"`
 	ActorUserID     pgtype.UUID        `json:"actor_user_id"`
+	BatchID         pgtype.UUID        `json:"batch_id"`
 }
 
 type InventoryBalance struct {
