@@ -12,19 +12,20 @@ import type { OrderApiRow } from '../order.api';
  * page instead, and the detail line says so — including the part that would be easy to hide,
  * which is that a page of 50 is not the shop's whole order book.
  */
-export function OrderApiMetricsGrid({ rows, totalRows }: { rows: OrderApiRow[]; totalRows: number }) {
-  const gross = rows.reduce((sum, order) => sum + order.totalMinor, 0);
-  const currency = rows[0]?.currency ?? 'VND';
-  const cancelled = rows.filter((order) => order.status === 'cancelled').length;
-  const delivered = rows.filter((order) => order.status === 'delivered').length;
+export function OrderApiMetricsGrid({ rows, totalRows, statusCounts = {} }: { rows: OrderApiRow[]; totalRows: number; statusCounts?: Record<string, number> }) {
+  const totalsByCurrency = new Map<string, number>();
+  for (const order of rows) totalsByCurrency.set(order.currency, (totalsByCurrency.get(order.currency) ?? 0) + order.totalMinor);
+  const gross = [...totalsByCurrency.entries()].map(([currency, amount]) => formatMinor(amount, currency)).join(' · ') || formatMinor(0, 'VND');
+  const cancelled = statusCounts.cancelled ?? rows.filter((order) => order.status === 'cancelled').length;
+  const delivered = statusCounts.delivered ?? rows.filter((order) => order.status === 'delivered').length;
   const units = rows.reduce((sum, order) => sum + order.itemCount, 0);
-  const scope = rows.length === totalRows ? `${rows.length} đơn đang tải` : `${rows.length} / ${totalRows} đơn đã tải`;
+  const scope = rows.length === totalRows ? `${rows.length} đơn phù hợp` : `Đang xem ${rows.length} / ${totalRows} đơn phù hợp`;
 
   const metrics: Metric[] = [
     {
       id: 'gross',
       label: 'Doanh thu các đơn đang xem',
-      value: formatMinor(gross, currency),
+      value: gross,
       detail: scope,
       icon: 'payments',
       tone: 'success',
@@ -33,7 +34,7 @@ export function OrderApiMetricsGrid({ rows, totalRows }: { rows: OrderApiRow[]; 
       id: 'units',
       label: 'Sản phẩm bán được',
       value: `${units.toLocaleString('vi-VN')} sản phẩm`,
-      detail: 'Tổng số lượng, không phải số dòng',
+      detail: 'Trong các đơn đã tải; đây là tổng số lượng, không phải số dòng',
       icon: 'inventory_2',
       tone: 'neutral',
     },
@@ -41,7 +42,7 @@ export function OrderApiMetricsGrid({ rows, totalRows }: { rows: OrderApiRow[]; 
       id: 'cancelled',
       label: 'Đơn đã hủy',
       value: cancelled.toLocaleString('vi-VN'),
-      detail: 'Hàng được trả về kho khi hủy',
+      detail: 'Trong phạm vi bộ lọc hiện tại',
       icon: 'cancel',
       tone: cancelled > 0 ? 'warning' : 'success',
     },
@@ -49,7 +50,7 @@ export function OrderApiMetricsGrid({ rows, totalRows }: { rows: OrderApiRow[]; 
       id: 'delivered',
       label: 'Đã giao',
       value: delivered.toLocaleString('vi-VN'),
-      detail: 'Hoàn tất giao hàng',
+      detail: 'Trong phạm vi bộ lọc hiện tại',
       icon: 'local_shipping',
       tone: delivered === rows.length && rows.length > 0 ? 'success' : 'neutral',
     },

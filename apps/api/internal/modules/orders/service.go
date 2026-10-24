@@ -711,46 +711,118 @@ func (s *Service) List(ctx context.Context, page ListParams) (OrderList, error) 
 	if limit <= 0 || limit > 100 {
 		limit = 25
 	}
-	args := dbgen.ListOrdersParams{PageLimit: int32(limit)}
+	if (page.Status != "" && !orderStatusPattern.MatchString(page.Status)) ||
+		(page.Channel != "" && !channelPattern.MatchString(page.Channel)) ||
+		(page.Fulfillment != "" && !fulfillmentStatusPattern.MatchString(page.Fulfillment)) || len(page.Query) > 256 {
+		return OrderList{}, ErrValidation
+	}
+	var statusArg, channelArg, fulfillmentArg, queryArg any
+	if page.Status != "" {
+		statusArg = page.Status
+	}
+	if page.Channel != "" {
+		channelArg = page.Channel
+	}
+	if page.Fulfillment != "" {
+		fulfillmentArg = page.Fulfillment
+	}
+	if page.Query != "" {
+		queryArg = strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(page.Query)
+	}
+	// Counts are computed over the same server-side search/channel/fulfillment/date scope.
+	// total_count honors the selected status; status_counts intentionally omit that one filter
+	// so tabs remain useful for showing the distribution in the current search scope.
+	var total int64
+	var statusCounts = map[string]int64{}
+	var placedCount, confirmedCount, packedCount, shippedCount, deliveredCount, cancelledCount int64
+	countSQL := `SELECT
+  count(*) FILTER (WHERE ($1::text IS NULL OR o.status = $1::text)),
+  count(*) FILTER (WHERE o.status = 'placed'),
+  count(*) FILTER (WHERE o.status = 'confirmed'),
+  count(*) FILTER (WHERE o.status = 'packed'),
+  count(*) FILTER (WHERE o.status = 'shipped'),
+  count(*) FILTER (WHERE o.status = 'delivered'),
+  count(*) FILTER (WHERE o.status = 'cancelled')
+FROM orders o
+WHERE ($2::text IS NULL OR o.channel_code = $2::text)
+  AND ($3::text IS NULL OR o.fulfillment_status = $3::text)
+  AND ($4::text IS NULL OR lower(o.reference) LIKE '%' || lower($4::text) || '%' ESCAPE E'\\'
+       OR lower(coalesce(o.external_id, '')) LIKE '%' || lower($4::text) || '%' ESCAPE E'\\'
+       OR lower(coalesce(o.customer_name, '')) LIKE '%' || lower($4::text) || '%' ESCAPE E'\\'
+       OR lower(coalesce(o.customer_phone, '')) LIKE '%' || lower($4::text) || '%' ESCAPE E'\\')
+  AND ($5::timestamptz IS NULL OR o.placed_at >= $5::timestamptz)
+  AND ($6::timestamptz IS NULL OR o.placed_at < $6::timestamptz)`
+	if err := s.pool.QueryRow(ctx, countSQL, statusArg, channelArg, fulfillmentArg, queryArg, page.PlacedFrom, page.PlacedTo).Scan(
+		&total, &placedCount, &confirmedCount, &packedCount, &shippedCount, &deliveredCount, &cancelledCount,
+	); err != nil {
+		return OrderList{}, err
+	}
+	statusCounts["placed"] = placedCount
+	statusCounts["confirmed"] = confirmedCount
+	statusCounts["packed"] = packedCount
+	statusCounts["shipped"] = shippedCount
+	statusCounts["delivered"] = deliveredCount
+	statusCounts["cancelled"] = cancelledCount
+	args := []any{statusArg, channelArg, fulfillmentArg, queryArg, page.PlacedFrom, page.PlacedTo}
 	// A cursor is a validated (placed_at, id) pair. Absent means "start from the newest",
 	// which the keyset predicate expresses as the maximum possible timestamp.
+	var cursorPlacedAt time.Time
+	cursorID := "ffffffff-ffff-ffff-ffff-ffffffffffff"
 	if page.Cursor == "" {
-		args.CursorPlacedAt = pgtype.Timestamptz{Time: time.Unix(1<<40, 0).UTC(), Valid: true}
-		args.CursorID = "ffffffff-ffff-ffff-ffff-ffffffffffff"
+		cursorPlacedAt = time.Unix(1<<40, 0).UTC()
 	} else {
 		placedAt, id, err := cursor.DecodeTime(page.Cursor)
 		if err != nil {
 			return OrderList{}, err
 		}
-		args.CursorPlacedAt = pgtype.Timestamptz{Time: placedAt, Valid: true}
-		args.CursorID = id
+		cursorPlacedAt, cursorID = placedAt, id
 	}
-	if page.Status != "" {
-		if !orderStatusPattern.MatchString(page.Status) {
-			return OrderList{}, ErrValidation
-		}
-		args.StatusFilter = pgtype.Text{String: page.Status, Valid: true}
-	}
-	if page.Channel != "" {
-		if !channelPattern.MatchString(page.Channel) {
-			return OrderList{}, ErrValidation
-		}
-		args.ChannelFilter = pgtype.Text{String: page.Channel, Valid: true}
-	}
-	rows, err := dbgen.New(s.pool).ListOrders(ctx, args)
+	args = append(args, cursorPlacedAt, cursorID, int32(limit+1))
+	listSQL := `SELECT o.id::text, o.reference, o.external_id, o.channel_code, o.status, o.payment_status,
+       o.shop_id, o.channel_id, o.fulfillment_status, o.customer_name, o.customer_phone,
+       o.currency, o.item_count, o.total_minor, o.placed_at, o.updated_at, o.cancelled_reason
+FROM orders o
+WHERE ($1::text IS NULL OR o.status = $1::text)
+  AND ($2::text IS NULL OR o.channel_code = $2::text)
+  AND ($3::text IS NULL OR o.fulfillment_status = $3::text)
+  AND ($4::text IS NULL OR lower(o.reference) LIKE '%' || lower($4::text) || '%' ESCAPE E'\\'
+       OR lower(coalesce(o.external_id, '')) LIKE '%' || lower($4::text) || '%' ESCAPE E'\\'
+       OR lower(coalesce(o.customer_name, '')) LIKE '%' || lower($4::text) || '%' ESCAPE E'\\'
+       OR lower(coalesce(o.customer_phone, '')) LIKE '%' || lower($4::text) || '%' ESCAPE E'\\')
+  AND ($5::timestamptz IS NULL OR o.placed_at >= $5::timestamptz)
+  AND ($6::timestamptz IS NULL OR o.placed_at < $6::timestamptz)
+  AND (o.placed_at, o.id) < ($7::timestamptz, $8::uuid)
+ORDER BY o.placed_at DESC, o.id DESC
+LIMIT $9::integer`
+	rows, err := s.pool.Query(ctx, listSQL, args...)
 	if err != nil {
 		return OrderList{}, err
 	}
-	list := OrderList{Orders: make([]Order, 0, len(rows))}
-	for _, row := range rows {
-		list.Orders = append(list.Orders, toListOrder(row))
+	defer rows.Close()
+	orders := make([]Order, 0, limit)
+	for rows.Next() {
+		var row dbgen.ListOrdersRow
+		if err := rows.Scan(&row.OID, &row.Reference, &row.ExternalID, &row.ChannelCode, &row.Status, &row.PaymentStatus,
+			&row.ShopID, &row.ChannelID, &row.FulfillmentStatus, &row.CustomerName, &row.CustomerPhone,
+			&row.Currency, &row.ItemCount, &row.TotalMinor, &row.PlacedAt, &row.UpdatedAt, &row.CancelledReason); err != nil {
+			return OrderList{}, err
+		}
+		orders = append(orders, toListOrder(row))
 	}
-	// A full page means there may be more. The cursor resumes strictly after the LAST
-	// row returned, which is why the keyset order must be total.
-	if len(rows) == limit && len(rows) > 0 {
-		last := rows[len(rows)-1]
-		if last.PlacedAt.Valid {
-			list.NextCursor = cursor.Encode(last.PlacedAt.Time.UTC().Format(time.RFC3339Nano), last.OID)
+	if err := rows.Err(); err != nil {
+		return OrderList{}, err
+	}
+	hasMore := len(orders) > limit
+	if hasMore {
+		orders = orders[:limit]
+	}
+	list := OrderList{Orders: orders, TotalCount: total, StatusCounts: statusCounts}
+	// The extra probe row distinguishes a full final page from an actual next page. The cursor
+	// resumes strictly after the last row returned to the client, never after the probe.
+	if hasMore && len(orders) > 0 {
+		last := orders[len(orders)-1]
+		if !last.PlacedAt.IsZero() {
+			list.NextCursor = cursor.Encode(last.PlacedAt.UTC().Format(time.RFC3339Nano), last.ID)
 		}
 	}
 	return list, nil

@@ -1741,6 +1741,33 @@
               "type": "string",
               "pattern": "^[a-z0-9][a-z0-9_-]{0,31}$"
             }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "description": "Case-insensitive contains search across order reference, external id, customer name and phone. Applied before keyset pagination.",
+            "schema": { "type": "string", "maxLength": 256 }
+          },
+          {
+            "name": "fulfillment_status",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "string", "enum": ["pending", "picking", "shipped", "delivered", "returned"] }
+          },
+          {
+            "name": "placed_from",
+            "in": "query",
+            "required": false,
+            "description": "Inclusive lower bound. Date-only values are interpreted as UTC midnight; timestamps must include a timezone.",
+            "schema": { "oneOf": [{ "type": "string", "format": "date" }, { "type": "string", "format": "date-time" }] }
+          },
+          {
+            "name": "placed_to",
+            "in": "query",
+            "required": false,
+            "description": "Exclusive upper bound. Date-only values are interpreted as UTC midnight; timestamps must include a timezone.",
+            "schema": { "oneOf": [{ "type": "string", "format": "date" }, { "type": "string", "format": "date-time" }] }
           }
         ],
         "responses": {
@@ -5403,9 +5430,7 @@
       },
       "OrderList": {
         "type": "object",
-        "required": [
-          "orders"
-        ],
+        "required": ["orders", "total_count", "status_counts"],
         "properties": {
           "orders": {
             "type": "array",
@@ -5416,6 +5441,17 @@
           "next_cursor": {
             "type": "string",
             "description": "Opaque. Omitted entirely when there is nothing more to walk; never construct one."
+          },
+          "total_count": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "description": "Count after all active filters, including status, across the complete result set and before pagination."
+          },
+          "status_counts": {
+            "type": "object",
+            "description": "Counts across the active query/channel/fulfillment/date scope, omitting the selected status so status tabs show the distribution for the current scope.",
+            "additionalProperties": { "type": "integer", "format": "int64", "minimum": 0 }
           }
         }
       },

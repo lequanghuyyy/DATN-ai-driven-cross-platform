@@ -146,7 +146,7 @@ describe('OrdersPage · live API', () => {
     expect(metrics).toHaveTextContent('3 sản phẩm');
     // The scope line says how much of the shop this page covers: a page of 50 is not the
     // whole order book, and the reader has to be told which one they are looking at.
-    expect(metrics).toHaveTextContent('2 đơn đang tải');
+    expect(metrics).toHaveTextContent('2 đơn phù hợp');
   });
 
   it('offers the API lifecycle vocabulary, not the prototype one', async () => {
@@ -163,16 +163,37 @@ describe('OrdersPage · live API', () => {
     expect(screen.queryByRole('tab', { name: /Đang giữ hàng/ })).toBeNull();
   });
 
-  it('drops the fixture-only filters rather than offering values the API rejects', async () => {
+  it('offers only server-supported fulfillment and date filters in live API mode', async () => {
     apiResolves([apiOrder()]);
     render(<OrdersPage mode="default" />);
     await waitFor(() => expect(screen.getByRole('heading', { name: 'Danh sách đơn hàng' })).toBeInTheDocument());
 
-    expect(screen.queryByLabelText('Ngày đặt')).toBeNull();
-    expect(screen.queryByLabelText('Giao hàng')).toBeNull();
+    expect(screen.getByLabelText('Trạng thái giao hàng')).toBeInTheDocument();
+    expect(screen.getByLabelText('Từ ngày (UTC)')).toBeInTheDocument();
+    expect(screen.getByLabelText('Đến ngày (UTC)')).toBeInTheDocument();
     // The channel list is built from the loaded rows, so it cannot promise a filter that
     // returns nothing.
     expect(screen.getByLabelText('Kênh')).toHaveTextContent('Bán tại quầy');
+  });
+
+  it('sends text and lifecycle filters to the server before pagination', async () => {
+    apiResolves([apiOrder()]);
+    render(<OrdersPage mode="default" />);
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Danh sách đơn hàng' })).toBeInTheDocument());
+    listOrders.mockClear();
+
+    fireEvent.change(screen.getByLabelText('Tìm kiếm đơn hàng'), { target: { value: 'ORD-LIVE-001' } });
+    await waitFor(() => expect(listOrders).toHaveBeenCalledWith(expect.objectContaining({ q: 'ORD-LIVE-001' }), expect.any(AbortSignal)), { timeout: 2000 });
+
+    fireEvent.change(screen.getByLabelText('Trạng thái giao hàng'), { target: { value: 'pending' } });
+    await waitFor(() => expect(listOrders).toHaveBeenCalledWith(expect.objectContaining({ q: 'ORD-LIVE-001', fulfillment_status: 'pending' }), expect.any(AbortSignal)));
+
+    fireEvent.change(screen.getByLabelText('Từ ngày (UTC)'), { target: { value: '2026-10-01' } });
+    fireEvent.change(screen.getByLabelText('Đến ngày (UTC)'), { target: { value: '2026-10-02' } });
+    await waitFor(() => expect(listOrders).toHaveBeenCalledWith(expect.objectContaining({
+      placed_from: '2026-10-01',
+      placed_to: '2026-10-03',
+    }), expect.any(AbortSignal)));
   });
 
   it('says the order lines were not requested rather than that the order is empty', async () => {

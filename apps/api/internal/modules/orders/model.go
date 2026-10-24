@@ -44,10 +44,11 @@ var (
 var ErrInsufficientStock = reservations.ErrInsufficientStock
 
 var (
-	referencePattern   = regexp.MustCompile(`^[A-Za-z0-9._:-]{1,64}$`)
-	channelPattern     = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,31}$`)
-	uuidPattern        = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
-	orderStatusPattern = regexp.MustCompile(`^(placed|confirmed|packed|shipped|delivered|cancelled)$`)
+	referencePattern         = regexp.MustCompile(`^[A-Za-z0-9._:-]{1,64}$`)
+	channelPattern           = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,31}$`)
+	fulfillmentStatusPattern = regexp.MustCompile(`^(pending|picking|shipped|delivered|returned)$`)
+	uuidPattern              = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
+	orderStatusPattern       = regexp.MustCompile(`^(placed|confirmed|packed|shipped|delivered|cancelled)$`)
 )
 
 // maxLines bounds how many balance locks one order may hold at once. Every locked row
@@ -277,14 +278,20 @@ func (r TransitionRequest) normalized() (TransitionRequest, error) {
 }
 
 type ListParams struct {
-	Cursor  string
-	Limit   int
-	Status  string
-	Channel string
+	Cursor      string
+	Limit       int
+	Status      string
+	Channel     string
+	Fulfillment string
+	Query       string
+	PlacedFrom  *time.Time
+	PlacedTo    *time.Time
 }
 
 type OrderList struct {
 	Orders []Order `json:"orders"`
 	// NextCursor is empty when the page was not full, i.e. there is nothing more to walk.
-	NextCursor string `json:"next_cursor,omitempty"`
+	NextCursor   string           `json:"next_cursor,omitempty"`
+	TotalCount   int64            `json:"total_count"`
+	StatusCounts map[string]int64 `json:"status_counts"`
 }

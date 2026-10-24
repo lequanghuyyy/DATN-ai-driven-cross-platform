@@ -157,7 +157,7 @@ export function OrderApiLedger(props: OrderApiLedgerProps) {
       </div>
       <footer className="flex flex-col justify-between gap-3 border-t border-outline-variant/50 bg-surface-container-low/50 px-5 py-4 sm:flex-row sm:items-center">
         <p className="font-body text-caption text-graphite">
-          Đang hiển thị {orders.length} trên {totalRows} đơn đã tải. Bấm "Tải thêm" để xem các đơn cũ hơn.
+          Đang hiển thị {orders.length} trên {totalRows} đơn phù hợp trong toàn bộ kết quả. Bấm "Tải thêm" để xem các đơn cũ hơn.
         </p>
         <div className="flex gap-2">
           <Button variant="secondary" size="sm" disabled={!hasMore} loading={loadingMore} onClick={onLoadMore}>Tải thêm</Button>

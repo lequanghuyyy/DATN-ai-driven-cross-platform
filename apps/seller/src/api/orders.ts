@@ -12,6 +12,10 @@ export interface OrderQuery {
   cursor?: string;
   status?: Order['status'];
   channel?: string;
+  q?: string;
+  fulfillment_status?: Order['fulfillment_status'];
+  placed_from?: string;
+  placed_to?: string;
 }
 
 export async function listOrders(query: OrderQuery = {}, signal?: AbortSignal): Promise<Page<Order>> {

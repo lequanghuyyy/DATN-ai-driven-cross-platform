@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"regexp"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -223,7 +224,10 @@ func (h Handler) context(r *http.Request) (context.Context, func()) {
 // conclude there are only 25 orders.
 func listParams(r *http.Request) (ListParams, error) {
 	query := r.URL.Query()
-	page := ListParams{Status: query.Get("status"), Channel: query.Get("channel"), Cursor: query.Get("cursor")}
+	page := ListParams{
+		Status: query.Get("status"), Channel: query.Get("channel"), Cursor: query.Get("cursor"),
+		Fulfillment: query.Get("fulfillment_status"), Query: strings.TrimSpace(query.Get("q")),
+	}
 	if raw := query.Get("limit"); raw != "" {
 		limit, err := strconv.Atoi(raw)
 		if err != nil || limit < 1 || limit > 100 {
@@ -237,5 +241,41 @@ func listParams(r *http.Request) (ListParams, error) {
 	if page.Channel != "" && !channelPattern.MatchString(page.Channel) {
 		return page, ErrValidation
 	}
+	if page.Fulfillment != "" && !fulfillmentStatusPattern.MatchString(page.Fulfillment) {
+		return page, ErrValidation
+	}
+	if len(page.Query) > 256 {
+		return page, ErrValidation
+	}
+	if raw := query.Get("placed_from"); raw != "" {
+		parsed, err := parseOrderDate(raw)
+		if err != nil {
+			return page, ErrValidation
+		}
+		page.PlacedFrom = &parsed
+	}
+	if raw := query.Get("placed_to"); raw != "" {
+		parsed, err := parseOrderDate(raw)
+		if err != nil {
+			return page, ErrValidation
+		}
+		page.PlacedTo = &parsed
+	}
+	if page.PlacedFrom != nil && page.PlacedTo != nil && !page.PlacedFrom.Before(*page.PlacedTo) {
+		return page, ErrValidation
+	}
 	return page, nil
+}
+
+// Date-only values are UTC calendar dates. Timestamps must include their timezone, so a
+// boundary never inherits the server machine's local zone. placed_to is an exclusive bound.
+func parseOrderDate(value string) (time.Time, error) {
+	if parsed, err := time.Parse(time.RFC3339Nano, value); err == nil {
+		return parsed.UTC(), nil
+	}
+	parsed, err := time.Parse("2006-01-02", value)
+	if err != nil {
+		return time.Time{}, ErrValidation
+	}
+	return parsed.UTC(), nil
 }

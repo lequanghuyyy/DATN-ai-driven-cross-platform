@@ -1380,6 +1380,15 @@ export interface components {
             orders: components["schemas"]["Order"][];
             /** @description Opaque. Omitted entirely when there is nothing more to walk; never construct one. */
             next_cursor?: string;
+            /**
+             * Format: int64
+             * @description Count after all active filters, including status, across the complete result set and before pagination.
+             */
+            total_count: number;
+            /** @description Counts across the active query/channel/fulfillment/date scope, omitting the selected status so status tabs show the distribution for the current scope. */
+            status_counts: {
+                [key: string]: number;
+            };
         };
         OrderHistory: {
             history: components["schemas"]["OrderStatusChange"][];
@@ -3363,6 +3372,13 @@ export interface operations {
                 cursor?: string;
                 status?: "placed" | "confirmed" | "packed" | "shipped" | "delivered" | "cancelled";
                 channel?: string;
+                /** @description Case-insensitive contains search across order reference, external id, customer name and phone. Applied before keyset pagination. */
+                q?: string;
+                fulfillment_status?: "pending" | "picking" | "shipped" | "delivered" | "returned";
+                /** @description Inclusive lower bound. Date-only values are interpreted as UTC midnight; timestamps must include a timezone. */
+                placed_from?: string;
+                /** @description Exclusive upper bound. Date-only values are interpreted as UTC midnight; timestamps must include a timezone. */
+                placed_to?: string;
             };
             header?: never;
             path?: never;
