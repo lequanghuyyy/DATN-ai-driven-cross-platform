@@ -61,6 +61,13 @@ The integration-tagged history assertion was added to the existing PostgreSQL in
 
 Raw command logs: [Go test output](evidence/2026-10-24-order-go-test.log) and [Seller Vitest output](evidence/2026-10-24-order-seller-vitest.log).
 
+## Delivery
+
+- Commit: `b96fb05b903a3059bc2d548a39921ee888cced05`.
+- Branch pushed: `feat/complete-order-management`.
+- Draft PR: https://github.com/lequanghuyyy/DATN-ai-driven-cross-platform/pull/12.
+- CI at the first check for this commit: both `verify` jobs were **in progress**. No passing CI result is claimed here.
+
 ## Remaining acceptance gaps
 
 - Backend search, date/channel/status/fulfillment filtering before pagination, filter reset behavior, total and per-status counts, and index/query-plan verification.
@@ -70,4 +77,3 @@ Raw command logs: [Go test output](evidence/2026-10-24-order-go-test.log) and [S
 - All-or-nothing bulk fulfillment transition and UI preview/validation.
 - KPI/currency audit and the full responsive desktop/mobile verification.
 - PostgreSQL integration, concurrency/race, E2E, and full lifecycle smoke evidence.
-- Commit, push, PR, and CI status.
