@@ -56,6 +56,7 @@ for (const doc of [live, proposed, sellerProposed]) {
           'POST /api/v1/products', 'POST /api/v1/products/{productId}/variants',
           'PATCH /api/v1/products/{productId}/variants/{variantId}', 'POST /api/v1/products/import',
           'POST /api/v1/receipts', 'POST /api/v1/receipts/{receiptId}/receive', 'POST /api/v1/receipts/{receiptId}/cancel',
+          'POST /api/v1/sync-events/{eventId}/retry',
         ]);
         // The simulator control surface is the one exception that REMAINS development-only:
         // cmd/server attaches the simulator outside production only, so a route that can make

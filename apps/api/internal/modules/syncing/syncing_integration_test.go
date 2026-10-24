@@ -184,14 +184,20 @@ func TestManualRetryReopensDeadDeliveryWithoutRepeatingInventoryBusinessWork(t *
 	event := h.latest(t, sku41)
 	// Simulate a terminal adapter failure after the core change committed. Both channel jobs
 	// are dead so this exercises the critical event+job requeue, not just the event state.
-	mustExec(t, h.db, `UPDATE sync_events SET state = 'dead', last_error = 'channel refused' WHERE event_id = $1::uuid`, event.EventID)
+	mustExec(t, h.db, `UPDATE sync_events SET state = 'dead', delivered_at = NULL, last_error = 'channel refused' WHERE event_id = $1::uuid`, event.EventID)
 	mustExec(t, h.db, `UPDATE sync_jobs SET status = 'dead', last_error = 'channel refused', finished_at = clock_timestamp() WHERE event_id = $1::uuid`, event.EventID)
+	// Model a delivery failure before the listing acknowledgement was persisted. The simulator
+	// may already have applied this same version, which is safe to retry idempotently.
+	mustExec(t, h.db, `UPDATE channel_listings SET pushed_version = GREATEST(0,pushed_version-1), target_version = GREATEST(0,target_version-1) WHERE variant_id = $1::uuid`, v41)
 	var beforeOnHand, beforeReserved, beforeBuffer, beforeVersion int64
 	if err := h.pool.QueryRow(context.Background(), `SELECT on_hand, reserved, safety_buffer, version FROM inventory_balances WHERE variant_id = $1::uuid`, v41).
 		Scan(&beforeOnHand, &beforeReserved, &beforeBuffer, &beforeVersion); err != nil {
 		t.Fatal(err)
 	}
 	var adminID string
+	// This isolated schema deliberately has no application user seed; the manual retry
+	// authorization record only needs a valid administrator FK for this repository test.
+	mustExec(t, h.db, `INSERT INTO users (email,password_hash,role) VALUES ('retry-admin@example.test',repeat('x',32),'ADMIN') ON CONFLICT (email) DO NOTHING`)
 	if err := h.pool.QueryRow(context.Background(), `SELECT id::text FROM users WHERE role = 'ADMIN' LIMIT 1`).Scan(&adminID); err != nil {
 		t.Fatalf("find seeded administrator: %v", err)
 	}
@@ -843,10 +849,13 @@ func TestASupersededPushEchoesTheHeldQuantityNotTheVersion(t *testing.T) {
 	}
 	mustExec(t, h.db, `UPDATE channel_listings SET quantity_basis = 'ats', pushed_version = 7,
 		pushed_quantity = 3, reported_quantity = 3 WHERE id = $1::uuid`, listingID)
+	mustExec(t, h.db, `INSERT INTO simulated_channel_inventory
+		(listing_id,channel_id,external_sku,actual_quantity,remote_version,remote_revision)
+		VALUES ($1::uuid,$2::uuid,'SKU-A-001',3,7,1)`, listingID, channelA)
 
 	result, err := h.simulator.Push(context.Background(), PushRequest{
 		ChannelID: channelA, ListingID: listingID, VariantID: v41, SKU: sku41,
-		Quantity: 5, OnHand: 8, Version: 1,
+		ExternalSKU: "SKU-A-001", Quantity: 5, OnHand: 8, Version: 1,
 	})
 	if err != nil {
 		t.Fatal(err)

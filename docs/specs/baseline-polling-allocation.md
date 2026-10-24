@@ -60,6 +60,19 @@ Các số có nghĩa khác nhau:
 | `pushed_quantity` | Số ATS/quota đã gửi |
 | `reported_quantity` | Số simulator/kênh xác nhận đang giữ |
 
+Với Simulator, `reported_quantity` là bản ghi read-back gần nhất để hiển thị/đối chiếu; trạng thái
+remote có thẩm quyền nằm riêng trong `simulated_channel_inventory` (`actual_quantity`,
+`remote_version`, `remote_revision`). Push cập nhật trạng thái remote trước, sau đó báo cáo được
+ghi từ `ReadStock()`. Thao tác fault `/api/v1/channels/simulator/report` cũng sửa trạng thái
+remote trước, ghi `simulator_external_adjustments`, rồi gọi read-back; nó không ghi giả trực tiếp
+vào `reported_quantity`.
+
+Periodic reconciliation dùng cùng `QuotaPolicy` và listing lease với các worker đang có. Worker
+này được điều khiển độc lập bằng `RECONCILIATION_ENABLED`, `RECONCILIATION_INTERVAL` và
+`RECONCILIATION_BATCH_SIZE`; mặc định tắt để không làm thay đổi phép đo Polling/EDA. Listing có
+inbound event `received` hoặc `quarantined` trên channel được audit `deferred` cho tới khi luồng
+đơn hàng xử lý xong.
+
 `published_quantity` của nhiều kênh không được cộng để suy ra `on_hand`. Safety buffer được trừ
 một lần trước allocation.
 

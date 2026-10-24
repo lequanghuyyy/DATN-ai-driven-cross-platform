@@ -149,8 +149,9 @@ func run(logger *slog.Logger) error {
 	}
 	// EDA and polling are mutually exclusive experiment modes. Both use the same simulator and
 	// allocation policy, so changing mode changes timing/transport rather than stock semantics.
+	var simulator *syncing.Simulator
 	if cfg.InventorySyncMode != "disabled" {
-		simulator := syncing.NewSimulator(pool)
+		simulator = syncing.NewSimulator(pool)
 		if cfg.Env != "production" {
 			deps.Simulator = simulator
 		}
@@ -182,6 +183,30 @@ func run(logger *slog.Logger) error {
 				<-workerDone
 			}()
 		}
+	}
+
+	// Reconciliation is independent from EDA/polling so experiments can enable or disable it
+	// without changing the benchmark mechanism. The adapter itself still refuses non-simulated
+	// channels, and this worker is not exposed in production.
+	if cfg.ReconciliationEnabled && cfg.Env != "production" {
+		if simulator == nil {
+			simulator = syncing.NewSimulator(pool)
+		}
+		if deps.Simulator == nil {
+			deps.Simulator = simulator
+		}
+		reconciler := syncing.NewReconciler(pool, simulator, simulator, allocation, logger)
+		reconciler.Interval = cfg.ReconciliationInterval
+		reconciler.BatchSize = cfg.ReconciliationBatch
+		reconCtx, cancelReconciliation := context.WithCancel(context.Background())
+		reconciliationDone := make(chan struct{})
+		go func() {
+			defer close(reconciliationDone)
+			if err := reconciler.Run(reconCtx); err != nil && !errors.Is(err, context.Canceled) {
+				logger.Error("inventory reconciliation worker stopped", "error", err.Error())
+			}
+		}()
+		defer func() { cancelReconciliation(); <-reconciliationDone }()
 	}
 
 	// Passed as a pointer, deliberately. It makes "no modules at all" a single explicit nil

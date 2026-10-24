@@ -36,9 +36,12 @@ type Config struct {
 	SyncBatch    int32
 	// InventorySyncMode makes the benchmark mechanisms mutually exclusive. Running event
 	// delivery and polling against the same listing would measure their race, not either mode.
-	InventorySyncMode string
-	PollInterval      time.Duration
-	AllocationWeights map[string]int64
+	InventorySyncMode      string
+	PollInterval           time.Duration
+	AllocationWeights      map[string]int64
+	ReconciliationEnabled  bool
+	ReconciliationInterval time.Duration
+	ReconciliationBatch    int
 	// ReplayRetention and PruneInterval control the replay ledger's retention. They default to
 	// ON, unlike every write route: pruning completed idempotency rows deletes no sales
 	// history and no live state, and a table that grows without bound eventually stops taking
@@ -127,6 +130,22 @@ func From(get func(string) string) (Config, error) {
 	if c.InventorySyncMode == "polling" && c.PollInterval == 0 {
 		return c, fmt.Errorf("POLL_INTERVAL must be >0 when INVENTORY_SYNC_MODE=polling")
 	}
+	c.ReconciliationEnabled, err = parseBool(value("RECONCILIATION_ENABLED", "false"))
+	if err != nil {
+		return c, fmt.Errorf("RECONCILIATION_ENABLED must be true or false")
+	}
+	c.ReconciliationInterval, err = time.ParseDuration(value("RECONCILIATION_INTERVAL", "1m"))
+	if err != nil || c.ReconciliationInterval < 0 || c.ReconciliationInterval > 10*time.Minute {
+		return c, fmt.Errorf("RECONCILIATION_INTERVAL must be >=0 and <=10m")
+	}
+	if c.ReconciliationEnabled && c.ReconciliationInterval == 0 {
+		return c, fmt.Errorf("RECONCILIATION_INTERVAL must be >0 when reconciliation is enabled")
+	}
+	reconciliationBatch, err := strconv.Atoi(value("RECONCILIATION_BATCH_SIZE", "100"))
+	if err != nil || reconciliationBatch < 1 || reconciliationBatch > 10000 {
+		return c, fmt.Errorf("RECONCILIATION_BATCH_SIZE must be 1..10000")
+	}
+	c.ReconciliationBatch = reconciliationBatch
 	c.AllocationWeights, err = parseAllocationWeights(value("INVENTORY_ALLOCATION_WEIGHTS", ""))
 	if err != nil {
 		return c, err

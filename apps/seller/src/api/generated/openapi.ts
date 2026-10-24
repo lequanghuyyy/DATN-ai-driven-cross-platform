@@ -1842,14 +1842,16 @@ export interface components {
         /** @description Ask the channel simulator to misbehave on purpose. Exists as a route rather than a test hook because the claim worth testing is about a RUNNING process: that a live deployment retries a live failing channel and dead-letters a live refusal. */
         ChannelFaultRequest: {
             /**
-             * @description `transport` fails the call and is worth retrying. `refuse` answers and declines and is NOT retried: retrying a refusal is how a channel problem becomes a rate-limit ban.
+             * @description `transport` fails before a remote write. `refuse` answers and declines. `timeout_after_apply` commits the remote stock and loses its acknowledgement to exercise read-back recovery.
              * @enum {string}
              */
-            mode?: "transport" | "refuse";
+            mode?: "transport" | "refuse" | "timeout_after_apply";
             /** Format: int32 */
             fail_next?: number;
             /** Format: int32 */
             refuse_next?: number;
+            /** Format: int32 */
+            timeout_after_apply?: number;
             /** @description What a refusal says, so a Sync Center screenshot shows a real channel message rather than a generic string. */
             message?: string;
             /** Format: uuid */

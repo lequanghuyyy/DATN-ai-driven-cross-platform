@@ -169,6 +169,47 @@ func TestInventorySyncModeAndAllocationConfig(t *testing.T) {
 	}
 }
 
+func TestReconciliationConfigIsIndependentAndValidated(t *testing.T) {
+	c, err := From(func(k string) string {
+		switch k {
+		case "DB_PASSWORD":
+			return "sensitive-example"
+		case "INVENTORY_SYNC_MODE":
+			return "disabled"
+		case "RECONCILIATION_ENABLED":
+			return "true"
+		case "RECONCILIATION_INTERVAL":
+			return "45s"
+		case "RECONCILIATION_BATCH_SIZE":
+			return "12"
+		}
+		return ""
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.InventorySyncMode != "disabled" || !c.ReconciliationEnabled || c.ReconciliationInterval != 45*time.Second || c.ReconciliationBatch != 12 {
+		t.Fatalf("reconciliation was not configured independently: %+v", c)
+	}
+	for _, tc := range []struct{ key, value string }{{"RECONCILIATION_ENABLED", "sometimes"}, {"RECONCILIATION_INTERVAL", "0s"}, {"RECONCILIATION_BATCH_SIZE", "0"}} {
+		_, err := From(func(k string) string {
+			if k == "DB_PASSWORD" {
+				return "sensitive-example"
+			}
+			if k == tc.key {
+				return tc.value
+			}
+			if k == "RECONCILIATION_ENABLED" {
+				return "true"
+			}
+			return ""
+		})
+		if err == nil {
+			t.Fatalf("accepted %s=%q", tc.key, tc.value)
+		}
+	}
+}
+
 func TestInvalidInventorySyncConfigIsRejected(t *testing.T) {
 	for _, tc := range []struct{ key, value string }{
 		{key: "INVENTORY_SYNC_MODE", value: "both"},
