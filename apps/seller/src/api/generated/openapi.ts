@@ -419,6 +419,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/orders/{orderId}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read recorded status changes for an order
+         * @description Returns persisted entries from order_status_history in stable newest-first order. It does not infer missing transitions or actors. The response is bounded to the most recent 100 entries.
+         */
+        get: operations["getOrderHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/orders/{orderId}": {
         parameters: {
             query?: never;
@@ -1360,6 +1380,20 @@ export interface components {
             orders: components["schemas"]["Order"][];
             /** @description Opaque. Omitted entirely when there is nothing more to walk; never construct one. */
             next_cursor?: string;
+        };
+        OrderHistory: {
+            history: components["schemas"]["OrderStatusChange"][];
+        };
+        OrderStatusChange: {
+            /** Format: int64 */
+            id: number;
+            /** @enum {string} */
+            from_status: "placed" | "confirmed" | "packed" | "shipped" | "delivered" | "cancelled";
+            /** @enum {string} */
+            to_status: "placed" | "confirmed" | "packed" | "shipped" | "delivered" | "cancelled";
+            reason?: string | null;
+            /** Format: date-time */
+            changed_at: string;
         };
         Reservation: {
             /** Format: uuid */
@@ -3454,6 +3488,57 @@ export interface operations {
                 };
             };
             /** @description AUTH_UNAVAILABLE, ORDERS_UNAVAILABLE or INVENTORY_INCONSISTENT */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    getOrderHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orderId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Recorded order status history */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderHistory"];
+                };
+            };
+            /** @description VALIDATION_ERROR */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description ORDER_NOT_FOUND */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description AUTH_UNAVAILABLE or ORDERS_UNAVAILABLE */
             503: {
                 headers: {
                     [name: string]: unknown;

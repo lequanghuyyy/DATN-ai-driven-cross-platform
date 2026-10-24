@@ -5,6 +5,7 @@ import { pageOf, type Page } from './list';
 
 export type Order = components['schemas']['Order'];
 export type OrderItem = components['schemas']['OrderItem'];
+export type OrderHistory = components['schemas']['OrderHistory'];
 
 export interface OrderQuery {
   limit?: number;
@@ -46,6 +47,24 @@ export async function getOrder(orderId: string, signal?: AbortSignal): Promise<O
     throw new Error('Không kết nối được máy chủ. Hãy thử lại sau.');
   }
   if (!data) throw new Error('Dữ liệu chi tiết đơn hàng nhận về không hợp lệ.');
+  return data;
+}
+
+export async function getOrderHistory(orderId: string, signal?: AbortSignal): Promise<OrderHistory> {
+  const client = createApiClient();
+  const { data, error, response } = await client.GET('/api/v1/orders/{orderId}/history', {
+    params: { path: { orderId } },
+    signal,
+    cache: 'no-store',
+  });
+
+  if (!response.ok) {
+    if (error && typeof error === 'object') {
+      throw new ApiRequestError(parseApiError(error), response.status);
+    }
+    throw new Error('Không tải được lịch sử trạng thái đơn hàng.');
+  }
+  if (!data) throw new Error('Dữ liệu lịch sử đơn hàng nhận về không hợp lệ.');
   return data;
 }
 

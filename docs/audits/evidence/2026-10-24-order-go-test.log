@@ -1,0 +1,26 @@
+ok  	github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/cmd/dbtool	(cached)
+?   	github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/cmd/experiment	[no test files]
+?   	github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/cmd/orderload	[no test files]
+?   	github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/cmd/server	[no test files]
+ok  	github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/config	(cached)
+ok  	github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/experiment	(cached)
+ok  	github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/health	(cached)
+?   	github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/ai	[no test files]
+ok  	github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/auth	(cached)
+?   	github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/channels	[no test files]
+ok  	github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/inventory	(cached)
+ok  	github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/orderload	(cached)
+ok  	github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/orders	(cached)
+ok  	github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/products	(cached)
+ok  	github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/receiving	(cached)
+?   	github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/reports	[no test files]
+ok  	github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/reservations	(cached)
+ok  	github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/syncing	(cached)
+ok  	github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/cursor	(cached)
+?   	github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/database	[no test files]
+?   	github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/dbgen	[no test files]
+ok  	github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/httpjson	(cached)
+?   	github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/outbox	[no test files]
+?   	github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/seed	[no test files]
+ok  	github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/transport	(cached)
+\n

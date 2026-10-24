@@ -237,10 +237,14 @@ func NewWithConfig(h health.Handler, cfg RouterConfig, logger *slog.Logger, depe
 		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/ai/features", handler.Features)
 	}
 	if deps.Orders != nil {
-		handler := orders.Handler{Service: deps.Orders, Timeout: h.Timeout}
+		history, _ := deps.Orders.(orders.HistoryReader)
+		handler := orders.Handler{Service: deps.Orders, History: history, Timeout: h.Timeout}
 		r.With(security.Authenticate, staffOrAdmin, security.CSRF).Post("/api/v1/orders", handler.Create)
 		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/orders", handler.List)
 		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/orders/{orderId}", handler.Read)
+		if history != nil {
+			r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/orders/{orderId}/history", handler.ReadHistory)
+		}
 		r.With(security.Authenticate, staffOrAdmin, security.CSRF).Patch("/api/v1/orders/{orderId}", handler.Update)
 	}
 	if deps.Receiving != nil {

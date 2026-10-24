@@ -35,6 +35,12 @@ describe('OrdersPage', () => {
     expect(screen.getByRole('button', { name: 'Giao hàng loạt' })).toBeDisabled();
   });
 
+  it('opens the existing POS route from the in-store order action', async () => {
+    await renderOrders();
+    fireEvent.click(screen.getByRole('button', { name: 'Tạo đơn bán tại quầy' }));
+    expect(window.location.pathname).toBe('/pos');
+  });
+
   it('combines SKU search and status tabs', async () => {
     await renderOrders();
     fireEvent.change(screen.getByLabelText('Tìm kiếm đơn hàng'), { target: { value: 'JKT-APX-CHR-M' } });

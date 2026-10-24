@@ -667,6 +667,42 @@ func (s *Service) Get(ctx context.Context, orderID string) (Order, error) {
 	return decodeOrderRow(row)
 }
 
+// History returns the append-only status changes already recorded for an order. This first
+// page is intentionally bounded; current order lifecycles produce only a handful of rows.
+// The query's total ordering is (changed_at DESC, id DESC), so equal timestamps remain stable.
+func (s *Service) History(ctx context.Context, orderID string) (OrderHistory, error) {
+	if s == nil || s.pool == nil {
+		return OrderHistory{}, ErrUnavailable
+	}
+	if !validUUID(orderID) {
+		return OrderHistory{}, ErrValidation
+	}
+	if _, err := s.Get(ctx, orderID); err != nil {
+		return OrderHistory{}, err
+	}
+	rows, err := dbgen.New(s.pool).ListOrderStatusHistory(ctx, dbgen.ListOrderStatusHistoryParams{
+		OrderID: strings.ToLower(orderID), CursorID: int64(^uint64(0) >> 1),
+		CursorChangedAt: pgtype.Timestamptz{Time: time.Date(9999, 12, 31, 23, 59, 59, 0, time.UTC), Valid: true},
+		PageLimit:       100,
+	})
+	if err != nil {
+		return OrderHistory{}, err
+	}
+	history := OrderHistory{History: make([]StatusChange, 0, len(rows))}
+	for _, row := range rows {
+		change := StatusChange{ID: row.ID, FromStatus: row.FromStatus, ToStatus: row.ToStatus}
+		if row.Reason.Valid {
+			reason := row.Reason.String
+			change.Reason = &reason
+		}
+		if row.ChangedAt.Valid {
+			change.ChangedAt = row.ChangedAt.Time.UTC()
+		}
+		history.History = append(history.History, change)
+	}
+	return history, nil
+}
+
 func (s *Service) List(ctx context.Context, page ListParams) (OrderList, error) {
 	if s == nil || s.pool == nil {
 		return OrderList{}, ErrUnavailable

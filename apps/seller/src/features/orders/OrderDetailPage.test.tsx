@@ -3,8 +3,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApiRequestError } from '../../core/api-error';
 import { OrderDetailPage } from './OrderDetailPage';
 
-const { getOrder, transitionOrder } = vi.hoisted(() => ({ getOrder: vi.fn(), transitionOrder: vi.fn() }));
-vi.mock('../../api/orders', () => ({ getOrder, transitionOrder }));
+const { getOrder, getOrderHistory, transitionOrder } = vi.hoisted(() => ({ getOrder: vi.fn(), getOrderHistory: vi.fn(), transitionOrder: vi.fn() }));
+vi.mock('../../api/orders', () => ({ getOrder, getOrderHistory, transitionOrder }));
 
 afterEach(() => {
   cleanup();
@@ -39,6 +39,7 @@ const offline = () => getOrder.mockImplementation(() => Promise.reject(new Error
 // lifecycle card exist only for a row the server sent. A fixture order has neither.
 async function renderLive(order: unknown = apiOrder()) {
   live(order);
+  getOrderHistory.mockResolvedValue({ history: [] });
   render(<OrderDetailPage id="00000000-0000-4000-8000-00000000000a" mode="default" />);
   await waitFor(() => expect(screen.getByRole('heading', { level: 1, name: 'ORD-LIVE-001' })).toBeInTheDocument());
 }

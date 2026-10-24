@@ -1,0 +1,10 @@
+
+ RUN  v4.1.12 D:/DATNCNTT/DATT-ai-driven-cross-platform/apps/seller
+
+
+ Test Files  49 passed (49)
+      Tests  430 passed (430)
+   Start at  22:58:32
+   Duration  108.13s (transform 9.01s, setup 17.42s, import 13.57s, tests 78.58s, environment 88.29s)
+
+\n

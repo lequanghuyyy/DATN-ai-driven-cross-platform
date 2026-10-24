@@ -24,8 +24,13 @@ type Commands interface {
 	Transition(context.Context, string, string, TransitionRequest) (Order, error)
 }
 
+type HistoryReader interface {
+	History(context.Context, string) (OrderHistory, error)
+}
+
 type Handler struct {
 	Service Commands
+	History HistoryReader
 	Timeout time.Duration
 }
 
@@ -102,6 +107,31 @@ func (h Handler) Read(w http.ResponseWriter, r *http.Request) {
 		fail(503, "ORDERS_UNAVAILABLE", "Order storage is unavailable")
 	default:
 		_ = httpjson.Encode(w, order)
+	}
+}
+
+// ReadHistory exposes only persisted lifecycle events. It does not infer missing steps from
+// the current order status, and it does not invent actors for rows written before actors were
+// captured.
+func (h Handler) ReadHistory(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	if h.History == nil {
+		httpjson.WriteError(w, 503, "ORDERS_UNAVAILABLE", "Order history is unavailable")
+		return
+	}
+	ctx, cancel := h.context(r)
+	defer cancel()
+	history, err := h.History.History(ctx, chi.URLParam(r, "orderId"))
+	switch {
+	case errors.Is(err, ErrValidation):
+		httpjson.WriteError(w, 400, "VALIDATION_ERROR", "Order id must be a UUID")
+	case errors.Is(err, ErrNotFound):
+		httpjson.WriteError(w, 404, "ORDER_NOT_FOUND", "Order was not found")
+	case err != nil:
+		httpjson.WriteError(w, 503, "ORDERS_UNAVAILABLE", "Order history is unavailable")
+	default:
+		_ = httpjson.Encode(w, history)
 	}
 }
 

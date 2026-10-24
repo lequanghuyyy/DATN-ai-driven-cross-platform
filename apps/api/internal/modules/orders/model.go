@@ -111,11 +111,18 @@ type Order struct {
 
 // StatusChange is one entry in an order's transition history.
 type StatusChange struct {
+	ID         int64  `json:"id"`
 	FromStatus string `json:"from_status"`
 	ToStatus   string `json:"to_status"`
 	// Reason is set only for a cancellation, matching the order column above.
 	Reason    *string   `json:"reason,omitempty"`
 	ChangedAt time.Time `json:"changed_at"`
+}
+
+// OrderHistory is the persisted status transition log. It intentionally contains no actor:
+// older writers did not record one, so returning a guessed identity would be misleading.
+type OrderHistory struct {
+	History []StatusChange `json:"history"`
 }
 
 func (r CreateRequest) normalized() (CreateRequest, error) {
