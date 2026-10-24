@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/auth"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/inventory"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/reservations"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/cursor"
@@ -701,6 +702,105 @@ func (s *Service) History(ctx context.Context, orderID string) (OrderHistory, er
 		history.History = append(history.History, change)
 	}
 	return history, nil
+}
+
+// ConfirmPayment records an operator's manual confirmation. It has no inventory or
+// fulfillment side effects, and both the payment audit and idempotency response commit
+// atomically with payment_status.
+func (s *Service) ConfirmPayment(ctx context.Context, orderID, key string, input PaymentConfirmRequest) (Order, error) {
+	if s == nil || s.pool == nil {
+		return Order{}, ErrUnavailable
+	}
+	if !validUUID(orderID) || !keyPattern.MatchString(key) {
+		return Order{}, ErrValidation
+	}
+	principal, ok := auth.PrincipalFromContext(ctx)
+	if !ok || !validUUID(principal.ID) {
+		return Order{}, ErrUnauthorized
+	}
+	input, err := input.normalized()
+	if err != nil {
+		return Order{}, err
+	}
+	hash, err := fingerprint(struct{ OrderID, ActorID, Note string }{strings.ToLower(orderID), strings.ToLower(principal.ID), input.Note})
+	if err != nil {
+		return Order{}, err
+	}
+	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
+	if err != nil {
+		return Order{}, err
+	}
+	defer func() {
+		cleanup, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		_ = tx.Rollback(cleanup)
+	}()
+	var claimed int
+	err = tx.QueryRow(ctx, `INSERT INTO inventory_commands(operation,request_key,fingerprint)
+VALUES ('order_payment',$1,$2) ON CONFLICT (operation,request_key) DO NOTHING RETURNING 1`, key, hash).Scan(&claimed)
+	if errors.Is(err, pgx.ErrNoRows) {
+		var savedHash string
+		var status int16
+		var body []byte
+		if err = tx.QueryRow(ctx, `SELECT fingerprint,http_status,response FROM inventory_commands WHERE operation='order_payment' AND request_key=$1`, key).Scan(&savedHash, &status, &body); err != nil {
+			return Order{}, err
+		}
+		if savedHash != hash {
+			return Order{}, ErrIdempotencyConflict
+		}
+		if status != 200 {
+			return Order{}, inventory.ErrInconsistent
+		}
+		var result Order
+		if err = json.Unmarshal(body, &result); err != nil {
+			return Order{}, err
+		}
+		if err = tx.Commit(ctx); err != nil {
+			return Order{}, err
+		}
+		return result, nil
+	}
+	if err != nil {
+		return Order{}, err
+	}
+	var exists bool
+	err = tx.QueryRow(ctx, `UPDATE orders SET payment_status='paid',updated_at=clock_timestamp()
+WHERE id=$1::uuid AND payment_status='pending' AND status<>'cancelled' RETURNING true`, strings.ToLower(orderID)).Scan(&exists)
+	if errors.Is(err, pgx.ErrNoRows) {
+		var found bool
+		if e := tx.QueryRow(ctx, `SELECT true FROM orders WHERE id=$1::uuid`, strings.ToLower(orderID)).Scan(&found); errors.Is(e, pgx.ErrNoRows) {
+			return Order{}, ErrNotFound
+		} else if e != nil {
+			return Order{}, e
+		}
+		return Order{}, ErrStateConflict
+	}
+	if err != nil {
+		return Order{}, err
+	}
+	_, err = tx.Exec(ctx, `INSERT INTO order_payment_confirmations(order_id,actor_user_id,note) VALUES($1::uuid,$2::uuid,$3)`, strings.ToLower(orderID), strings.ToLower(principal.ID), input.Note)
+	if err != nil {
+		return Order{}, err
+	}
+	row, err := dbgen.New(tx).GetOrder(ctx, strings.ToLower(orderID))
+	if err != nil {
+		return Order{}, err
+	}
+	result, err := decodeOrderRow(row)
+	if err != nil {
+		return Order{}, err
+	}
+	body, err := json.Marshal(result)
+	if err != nil {
+		return Order{}, err
+	}
+	if _, err = tx.Exec(ctx, `UPDATE inventory_commands SET http_status=200,response=$2::jsonb WHERE operation='order_payment' AND request_key=$1`, key, string(body)); err != nil {
+		return Order{}, err
+	}
+	if err = tx.Commit(ctx); err != nil {
+		return Order{}, err
+	}
+	return result, nil
 }
 
 func (s *Service) List(ctx context.Context, page ListParams) (OrderList, error) {

@@ -10,6 +10,7 @@ import { OrderDetailPanel } from './components/OrderDetailPanel';
 import { OrderApiDetailPanel } from './components/OrderApiDetailPanel';
 import { OrderApiLifecycleActions } from './components/OrderApiLifecycleActions';
 import { OrderApiHistory } from './components/OrderApiHistory';
+import { OrderApiPaymentAction } from './components/OrderApiPaymentAction';
 import { toOrderApiRow } from './order.api';
 import type { Order } from './order.types';
 
@@ -54,6 +55,7 @@ export function OrderDetailPage({ id, mode }: { id: string; mode: DemoMode }) {
     {row ? (
       <>
         <OrderApiDetailPanel order={row} />
+        <OrderApiPaymentAction order={row} onApplied={() => { void page.revalidate(); setRefreshed((value) => value + 1); }} onError={setTransitionError} />
         <OrderApiLifecycleActions
           order={row}
           onApplied={() => { setTransitionError(null); setRefreshed((value) => value + 1); page.refresh(); }}

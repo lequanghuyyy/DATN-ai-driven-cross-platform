@@ -2036,6 +2036,27 @@
         "description": "The lifecycle edge list is enforced by one conditional UPDATE, so a concurrent transition of the same order cannot both succeed: the loser matches no row and gets 409. A cancellation returns every line to on_hand in the SAME transaction, after locking those variant balances in the same global ascending order every other writer uses. Cancelling is refused once an order is shipped or delivered, because the units are then with a courier and crediting them would invent stock nobody can pick - returns are a separate flow this API does not implement. Replaying the same key returns the stored response without restocking a second time; the same key against a different order is 409."
       }
     },
+    "/api/v1/orders/{orderId}/payment/confirm": {
+      "post": {
+        "operationId": "confirmOrderPayment",
+        "summary": "Record manual payment confirmation",
+        "description": "Staff records an internal manual confirmation. This is not verification by a payment provider and does not change inventory or fulfillment. The order must not be cancelled or already paid. The confirmation, actor audit, and idempotency response commit together.",
+        "parameters": [
+          { "$ref": "#/components/parameters/CSRFToken" },
+          { "name": "orderId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
+          { "name": "Idempotency-Key", "in": "header", "required": true, "schema": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[A-Za-z0-9._:-]{1,128}$" } }
+        ],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "object", "additionalProperties": false, "properties": { "note": { "type": "string", "maxLength": 500 } } } } } },
+        "responses": {
+          "200": { "description": "Order with payment_status paid", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Order" } } } },
+          "400": { "description": "VALIDATION_ERROR", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "404": { "description": "ORDER_NOT_FOUND", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "409": { "description": "STATE_CONFLICT or IDEMPOTENCY_CONFLICT", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "503": { "description": "ORDERS_UNAVAILABLE", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      }
+    },
     "/api/v1/channels": {
       "get": {
         "operationId": "listChannels",

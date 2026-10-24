@@ -72,6 +72,21 @@ export async function getOrderHistory(orderId: string, signal?: AbortSignal): Pr
   return data;
 }
 
+export async function confirmOrderPayment(orderId: string, note: string, idempotencyKey: string): Promise<Order> {
+  const client = createApiClient();
+  const { data, error, response } = await client.POST('/api/v1/orders/{orderId}/payment/confirm', {
+    params: { path: { orderId }, header: { 'Idempotency-Key': idempotencyKey } },
+    body: { note },
+    cache: 'no-store',
+  });
+  if (!response.ok) {
+    if (error && typeof error === 'object') throw new ApiRequestError(parseApiError(error), response.status);
+    throw new Error('Không thể ghi nhận xác nhận thanh toán.');
+  }
+  if (!data) throw new Error('Phản hồi xác nhận thanh toán không hợp lệ.');
+  return data;
+}
+
 export type TransitionOrderInput = operations['transitionOrder']['requestBody']['content']['application/json'];
 
 /**

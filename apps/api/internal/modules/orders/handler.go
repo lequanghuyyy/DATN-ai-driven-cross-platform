@@ -29,10 +29,50 @@ type HistoryReader interface {
 	History(context.Context, string) (OrderHistory, error)
 }
 
+type PaymentWriter interface {
+	ConfirmPayment(context.Context, string, string, PaymentConfirmRequest) (Order, error)
+}
+
 type Handler struct {
-	Service Commands
-	History HistoryReader
-	Timeout time.Duration
+	Service  Commands
+	History  HistoryReader
+	Payments PaymentWriter
+	Timeout  time.Duration
+}
+
+func (h Handler) ConfirmPayment(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	keys := r.Header.Values("Idempotency-Key")
+	if len(keys) != 1 || !keyPattern.MatchString(keys[0]) {
+		httpjson.WriteError(w, 400, "VALIDATION_ERROR", "Supply one Idempotency-Key")
+		return
+	}
+	var input PaymentConfirmRequest
+	if !httpjson.Object(w, r, &input, map[string]bool{"note": true}, func(s int, c, m string) { httpjson.WriteError(w, s, c, m) }) {
+		return
+	}
+	if h.Payments == nil {
+		httpjson.WriteError(w, 503, "ORDERS_UNAVAILABLE", "Manual payment confirmation is unavailable")
+		return
+	}
+	ctx, cancel := h.context(r)
+	defer cancel()
+	order, err := h.Payments.ConfirmPayment(ctx, chi.URLParam(r, "orderId"), keys[0], input)
+	switch {
+	case errors.Is(err, ErrValidation):
+		httpjson.WriteError(w, 400, "VALIDATION_ERROR", "Invalid order id or payment note")
+	case errors.Is(err, ErrNotFound):
+		httpjson.WriteError(w, 404, "ORDER_NOT_FOUND", "Order was not found")
+	case errors.Is(err, ErrStateConflict):
+		httpjson.WriteError(w, 409, "STATE_CONFLICT", "Payment is already recorded or the order is cancelled")
+	case errors.Is(err, ErrIdempotencyConflict):
+		httpjson.WriteError(w, 409, "IDEMPOTENCY_CONFLICT", "This key was used with a different payment confirmation")
+	case err != nil:
+		httpjson.WriteError(w, 503, "ORDERS_UNAVAILABLE", "Payment could not be recorded; retry only with the same key")
+	default:
+		_ = httpjson.Encode(w, order)
+	}
 }
 
 func (h Handler) Create(w http.ResponseWriter, r *http.Request) {

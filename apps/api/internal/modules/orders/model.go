@@ -24,6 +24,7 @@ var (
 	ErrInboundQuarantined    = errors.New("inbound order event quarantined")
 	ErrInboundNotFound       = errors.New("inbound order event not found")
 	ErrInboundSourceNotFound = errors.New("inbound source not found")
+	ErrUnauthorized          = errors.New("authenticated actor required")
 	// ErrDuplicateReference means the reference is already on another order. It is distinct
 	// from ErrIdempotencyConflict on purpose: a key collision is a programming error to fix,
 	// whereas two legitimate sales producing one receipt number is an operational fact the
@@ -124,6 +125,18 @@ type StatusChange struct {
 // older writers did not record one, so returning a guessed identity would be misleading.
 type OrderHistory struct {
 	History []StatusChange `json:"history"`
+}
+
+type PaymentConfirmRequest struct {
+	Note string `json:"note,omitempty"`
+}
+
+func (r PaymentConfirmRequest) normalized() (PaymentConfirmRequest, error) {
+	r.Note = strings.TrimSpace(r.Note)
+	if utf8.RuneCountInString(r.Note) > 500 {
+		return r, ErrValidation
+	}
+	return r, nil
 }
 
 func (r CreateRequest) normalized() (CreateRequest, error) {

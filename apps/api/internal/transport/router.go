@@ -238,7 +238,8 @@ func NewWithConfig(h health.Handler, cfg RouterConfig, logger *slog.Logger, depe
 	}
 	if deps.Orders != nil {
 		history, _ := deps.Orders.(orders.HistoryReader)
-		handler := orders.Handler{Service: deps.Orders, History: history, Timeout: h.Timeout}
+		payments, _ := deps.Orders.(orders.PaymentWriter)
+		handler := orders.Handler{Service: deps.Orders, History: history, Payments: payments, Timeout: h.Timeout}
 		r.With(security.Authenticate, staffOrAdmin, security.CSRF).Post("/api/v1/orders", handler.Create)
 		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/orders", handler.List)
 		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/orders/{orderId}", handler.Read)
@@ -246,6 +247,7 @@ func NewWithConfig(h health.Handler, cfg RouterConfig, logger *slog.Logger, depe
 			r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/orders/{orderId}/history", handler.ReadHistory)
 		}
 		r.With(security.Authenticate, staffOrAdmin, security.CSRF).Patch("/api/v1/orders/{orderId}", handler.Update)
+		r.With(security.Authenticate, staffOrAdmin, security.CSRF).Post("/api/v1/orders/{orderId}/payment/confirm", handler.ConfirmPayment)
 	}
 	if deps.Receiving != nil {
 		handler := receiving.Handler{Service: deps.Receiving, Timeout: h.Timeout}
