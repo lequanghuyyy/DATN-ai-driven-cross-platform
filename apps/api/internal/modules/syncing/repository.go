@@ -139,7 +139,8 @@ func (r *Repository) RequestRetry(ctx context.Context, eventID, idempotencyKey, 
 		return RetryRequest{}, err
 	}
 	_, err = tx.Exec(ctx, `UPDATE sync_events SET state = 'pending', retry_attempts = 0,
-		manual_retry_request_id = $2::text::uuid, next_attempt_at = clock_timestamp(), lease_until = NULL
+		manual_retry_request_id = $2::text::uuid, next_attempt_at = clock_timestamp(), lease_until = NULL,
+		delivered_at = NULL
 		WHERE event_id = $1::text::uuid`, strings.ToLower(eventID), request.ID)
 	if err != nil {
 		return RetryRequest{}, err

@@ -413,8 +413,8 @@ func (d *Dispatcher) finishManualRetry(ctx context.Context, event dbgen.ClaimSyn
 		return nil
 	}
 	_, err := d.pool.Exec(ctx, `WITH finished AS (
-		UPDATE sync_manual_retry_requests r SET status = $2, result = $3,
-			finished_at = CASE WHEN $2 IN ('recovered','dead') THEN clock_timestamp() ELSE NULL END
+		UPDATE sync_manual_retry_requests r SET status = $2::text, result = $3::text,
+			finished_at = CASE WHEN $2::text IN ('recovered','dead') THEN clock_timestamp() ELSE NULL END
 		FROM sync_events e WHERE e.event_id = $1::uuid AND e.manual_retry_request_id = r.id
 		AND r.status IN ('queued','running')
 		RETURNING r.event_id, r.id, r.status

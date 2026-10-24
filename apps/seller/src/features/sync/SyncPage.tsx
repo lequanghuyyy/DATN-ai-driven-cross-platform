@@ -115,27 +115,43 @@ export function SyncPage({ mode }: { mode: DemoMode }) {
   // the ledger is never patched from a pushed payload,
   // because a delivery event says "something changed" and not what the row now says.
   const [liveAt, setLiveAt] = useState<string | null>(null);
+  const awaitingRealtimeSnapshot = useRef(false);
   useRealtimeRefresh(['sync'], () => {
-    if (isApi) {
-      setLiveAt(new Date().toISOString());
+    // Ready/resync and change notifications are hints to re-read. This also runs
+    // while the first API request is degraded and fixture rows are being shown,
+    // so a recovered backend can replace them without a manual refresh.
+    if (mode === 'default') {
+      awaitingRealtimeSnapshot.current = true;
       page.revalidate();
-      errorJobsPage.revalidate();
-      refreshSidecars();
+      if (isApi) {
+        errorJobsPage.revalidate();
+        refreshSidecars();
+      }
     }
   });
+
+  useEffect(() => {
+    if (awaitingRealtimeSnapshot.current && page.source === 'api' && page.apiUpdatedAt) {
+      awaitingRealtimeSnapshot.current = false;
+      setLiveAt(page.apiUpdatedAt);
+    }
+  }, [page.apiUpdatedAt, page.source]);
 
   // While the stream is degraded, keep the same read-only snapshot contract on a slow timer.
   // It never writes anything and it stops the moment the live stream recovers, so a reconnect
   // does not leave two refresh loops running.
   useEffect(() => {
-    if (!isApi || !realtime.available || realtime.status === 'live' || realtime.status === 'disabled') return;
+    if (mode !== 'default' || !realtime.available || realtime.status === 'live' || realtime.status === 'disabled') return;
     const timer = setInterval(() => {
+      awaitingRealtimeSnapshot.current = true;
       page.revalidate();
-      errorJobsPage.revalidate();
-      refreshSidecars();
+      if (isApi) {
+        errorJobsPage.revalidate();
+        refreshSidecars();
+      }
     }, 15_000);
     return () => clearInterval(timer);
-  }, [isApi, page.revalidate, realtime.available, realtime.status, refreshSidecars]);
+  }, [errorJobsPage.revalidate, isApi, mode, page.revalidate, realtime.available, realtime.status, refreshSidecars]);
 
   // One event, read by id. A 404 is reported as itself rather than swapped for a row from the
   // list: putting a DIFFERENT event on screen under the id the reader clicked is the failure

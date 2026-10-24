@@ -1839,7 +1839,7 @@ export interface components {
             reason?: string;
             missing_listings?: string[];
         };
-        /** @description Ask the channel simulator to misbehave on purpose. Exists as a route rather than a test hook because the claim worth testing is about a RUNNING process: that a live deployment retries a live failing channel and dead-letters a live refusal. */
+        /** @description Ask the channel simulator to misbehave on purpose. Exists as a route rather than a test hook because the claim worth testing is about a RUNNING process: that a live deployment retries a live failing channel and dead-letters a live refusal. Optional channel_id and variant_sku fields scope the delivery fault; this switch never replays business commands. */
         ChannelFaultRequest: {
             /**
              * @description `transport` fails the call and is worth retrying. `refuse` answers and declines and is NOT retried: retrying a refusal is how a channel problem becomes a rate-limit ban.

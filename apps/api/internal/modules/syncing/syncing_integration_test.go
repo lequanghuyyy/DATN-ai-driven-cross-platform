@@ -14,6 +14,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/auth"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/inventory"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/orders"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/reservations"
@@ -177,32 +178,35 @@ func TestAnAdjustmentIsRecordedInTheSameTransactionAsTheChange(t *testing.T) {
 
 func TestManualRetryReopensDeadDeliveryWithoutRepeatingInventoryBusinessWork(t *testing.T) {
 	h := newHarness(t)
+	// The first refusal stops fan-out, leaving one dead delivery job. Manual retry must
+	// reopen that committed job and let normal fan-out discover the second channel later.
+	h.simulator.RefuseNext(1, "channel refused")
 	if _, err := h.adjust.Adjust(context.Background(), "manual-retry-adjust", inventory.AdjustRequest{SKU: sku41, Delta: 3, Reason: "receipt"}); err != nil {
 		t.Fatal(err)
 	}
 	h.drain(t, 10)
 	event := h.latest(t, sku41)
-	// Simulate a terminal adapter failure after the core change committed. Both channel jobs
-	// are dead so this exercises the critical event+job requeue, not just the event state.
-	mustExec(t, h.db, `UPDATE sync_events SET state = 'dead', last_error = 'channel refused' WHERE event_id = $1::uuid`, event.EventID)
-	mustExec(t, h.db, `UPDATE sync_jobs SET status = 'dead', last_error = 'channel refused', finished_at = clock_timestamp() WHERE event_id = $1::uuid`, event.EventID)
+	if event.State != StateDead {
+		t.Fatalf("setup event ended %s, want dead after simulated channel refusal", event.State)
+	}
 	var beforeOnHand, beforeReserved, beforeBuffer, beforeVersion int64
 	if err := h.pool.QueryRow(context.Background(), `SELECT on_hand, reserved, safety_buffer, version FROM inventory_balances WHERE variant_id = $1::uuid`, v41).
 		Scan(&beforeOnHand, &beforeReserved, &beforeBuffer, &beforeVersion); err != nil {
 		t.Fatal(err)
 	}
-	var adminID string
-	if err := h.pool.QueryRow(context.Background(), `SELECT id::text FROM users WHERE role = 'ADMIN' LIMIT 1`).Scan(&adminID); err != nil {
-		t.Fatalf("find seeded administrator: %v", err)
+	admin, err := auth.NewService(h.pool, time.Hour).CreateUser(context.Background(),
+		"manual-retry-admin@example.test", "manual-retry-test-password", auth.RoleAdmin)
+	if err != nil {
+		t.Fatalf("create administrator: %v", err)
 	}
-	request, err := h.repo.RequestRetry(context.Background(), event.EventID, "retry-dead-event-001", adminID, "channel token renewed", "corr-manual-retry")
+	request, err := h.repo.RequestRetry(context.Background(), event.EventID, "retry-dead-event-001", admin.ID, "channel token renewed", "corr-manual-retry")
 	if err != nil {
 		t.Fatalf("request retry: %v", err)
 	}
 	if request.Status != "queued" || request.Repeated {
 		t.Fatalf("first receipt = %+v, want queued/new", request)
 	}
-	duplicate, err := h.repo.RequestRetry(context.Background(), event.EventID, "retry-dead-event-001", adminID, "channel token renewed", "corr-manual-retry")
+	duplicate, err := h.repo.RequestRetry(context.Background(), event.EventID, "retry-dead-event-001", admin.ID, "channel token renewed", "corr-manual-retry")
 	if err != nil {
 		t.Fatalf("repeat retry: %v", err)
 	}
@@ -213,8 +217,8 @@ func TestManualRetryReopensDeadDeliveryWithoutRepeatingInventoryBusinessWork(t *
 	if err := h.pool.QueryRow(context.Background(), `SELECT count(*) FROM sync_jobs WHERE event_id = $1::uuid AND status = 'queued'`, event.EventID).Scan(&pendingJobs); err != nil {
 		t.Fatal(err)
 	}
-	if pendingJobs != 2 {
-		t.Fatalf("queued jobs = %d, want both existing channel jobs reopened", pendingJobs)
+	if pendingJobs != 1 {
+		t.Fatalf("queued jobs = %d, want the one existing failed delivery reopened", pendingJobs)
 	}
 	var eventCount int
 	if err := h.pool.QueryRow(context.Background(), `SELECT count(*) FROM sync_events WHERE event_id = $1::uuid`, event.EventID).Scan(&eventCount); err != nil {
@@ -411,6 +415,63 @@ func TestATransportFailureIsRetriedAndThenDelivered(t *testing.T) {
 	}
 	if len(event.DeliveredChannels) != 2 {
 		t.Fatalf("delivered to %v after retrying, want both channels", event.DeliveredChannels)
+	}
+}
+
+func TestScopedSimulatorFaultAffectsOnlySelectedChannelAndSKU(t *testing.T) {
+	h := newHarness(t)
+	h.simulator.ConfigureFault(1, 0, channelA, sku41, "")
+
+	if _, err := h.adjust.Adjust(context.Background(), "sync-scoped-fault-a", inventory.AdjustRequest{
+		SKU: sku41, Delta: 1, Reason: "scoped simulator fault",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.dispatch.Step(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	h.drain(t, 10)
+	var failedA, succeededA, failedB, succeededB int
+	if err := h.pool.QueryRow(context.Background(), `SELECT
+		count(*) FILTER (WHERE j.channel_id=$2::uuid AND a.status='failed'),
+		count(*) FILTER (WHERE j.channel_id=$2::uuid AND a.status='succeeded'),
+		count(*) FILTER (WHERE j.channel_id=$3::uuid AND a.status='failed'),
+		count(*) FILTER (WHERE j.channel_id=$3::uuid AND a.status='succeeded')
+		FROM sync_job_attempts a JOIN sync_jobs j ON j.id=a.job_id
+		WHERE j.event_id=(SELECT event_id FROM sync_events WHERE sku=$1 ORDER BY id DESC LIMIT 1)`,
+		sku41, channelA, channelB).Scan(&failedA, &succeededA, &failedB, &succeededB); err != nil {
+		t.Fatal(err)
+	}
+	if failedA != 1 || succeededA != 1 || failedB != 0 || succeededB != 1 {
+		t.Fatalf("scoped attempts A failed/succeeded=%d/%d B=%d/%d; want 1/1 and 0/1", failedA, succeededA, failedB, succeededB)
+	}
+
+	// The still-pending fault is scoped to SKU 41. A separate business change for SKU 42
+	// must pass both channels, and the simulator fault must not create or replay that change.
+	if _, err := h.adjust.Adjust(context.Background(), "sync-scoped-fault-b", inventory.AdjustRequest{
+		SKU: sku42, Delta: 1, Reason: "scope isolation",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	h.drain(t, 10)
+	if event := h.latest(t, sku42); event.State != StateDelivered || len(event.DeliveredChannels) != 2 {
+		t.Fatalf("unmatched scope result = %s/%v, want delivered to both channels", event.State, event.DeliveredChannels)
+	}
+	var events41, events42, onHand41, onHand42 int64
+	if err := h.pool.QueryRow(context.Background(), `SELECT count(*) FROM sync_events WHERE sku=$1`, sku41).Scan(&events41); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.pool.QueryRow(context.Background(), `SELECT count(*) FROM sync_events WHERE sku=$1`, sku42).Scan(&events42); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.pool.QueryRow(context.Background(), `SELECT on_hand FROM inventory_balances WHERE variant_id=$1::uuid`, v41).Scan(&onHand41); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.pool.QueryRow(context.Background(), `SELECT on_hand FROM inventory_balances WHERE variant_id=$1::uuid`, v42).Scan(&onHand42); err != nil {
+		t.Fatal(err)
+	}
+	if onHand41 != 51 || onHand42 != 51 || events41 != 1 || events42 != 1 {
+		t.Fatalf("business state changed unexpectedly: quantities SKU41=%d SKU42=%d events=%d/%d", onHand41, onHand42, events41, events42)
 	}
 }
 

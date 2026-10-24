@@ -30,6 +30,8 @@ export interface ApiPage<T> {
   /** Set only when the fixture fallback ALSO failed; otherwise the screen still has rows. */
   fixtureError: unknown;
   source: DataSource;
+  /** Wall-clock time at which page one was last accepted from the API. */
+  apiUpdatedAt: string | null;
   refresh: () => void;
   /**
    * Re-reads page one without clearing the rows already on screen.
@@ -84,6 +86,7 @@ export function useApiPage<TApi, TFixture = TApi>(
   // fixture — putting a "Dữ liệu mẫu" badge over a screen that is still loading, and racing
   // the fixture read so a caller can observe 'fixture' with no fixture rows on it.
   const [source, setSource] = useState<DataSource>(options.pendingUntilResolved || options.fallbackOnError === false ? 'pending' : 'fixture');
+  const [apiUpdatedAt, setApiUpdatedAt] = useState<string | null>(null);
 
   // The loaders are held in refs rather than listed as effect dependencies. Both are inline
   // arrows at the call site (`(cursor, signal) => listInventory(...)`), so their identity
@@ -166,6 +169,7 @@ export function useApiPage<TApi, TFixture = TApi>(
       setCursor(result.nextCursor);
       setRows(result.items);
       setSource('api');
+      if (cursor === null) setApiUpdatedAt(new Date().toISOString());
       setError(null);
       setFixtureError(null);
     }).catch((reason: unknown) => {
@@ -263,6 +267,7 @@ export function useApiPage<TApi, TFixture = TApi>(
     // A page that resolved is live data; anything else is the fixture baseline or nothing yet.
     // The badge and the numbers can never disagree, because both read this one field.
     source,
+    apiUpdatedAt,
     refresh,
     revalidate,
     loadMore,

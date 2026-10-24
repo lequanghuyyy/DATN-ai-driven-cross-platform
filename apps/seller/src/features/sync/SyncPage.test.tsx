@@ -367,6 +367,24 @@ describe('SyncPage · live stream', () => {
     expect(screen.getByText('Đang chờ sự kiện mới…')).toBeInTheDocument();
   });
 
+  it('claims a live update only after the revalidation snapshot succeeds', async () => {
+    liveResolves([liveEvent({ version: 23 })]);
+    await renderLive();
+
+    let resolveSnapshot!: (value: ReturnType<typeof page>) => void;
+    listSyncEvents.mockImplementationOnce(() => new Promise((resolve) => { resolveSnapshot = resolve; }));
+    fireStreamEvent();
+    await waitFor(() => expect(listSyncEvents).toHaveBeenCalledTimes(2));
+    expect(screen.getByText('Đang chờ sự kiện mới…')).toBeInTheDocument();
+
+    await act(async () => {
+      resolveSnapshot(page([liveEvent({ version: 24 })]));
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(screen.getByText(/Cập nhật trực tiếp lúc/)).toBeInTheDocument());
+    expect(screen.getByRole('table', { name: 'Nhật ký thay đổi tồn kho' })).toHaveTextContent('24');
+  });
+
   it('keeps API errors explicit when the stream asks the screen to re-read', async () => {
     apiOffline();
     getSyncMetrics.mockRejectedValue(new Error('offline'));

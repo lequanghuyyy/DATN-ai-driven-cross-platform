@@ -32,6 +32,9 @@ type Simulator struct {
 	// error and must not be retried, so it is a separate switch from failNext: one fault
 	// injector that did both would hide the difference the retry logic exists to honour.
 	refuseNext int
+	// Optional scope for the active fault; empty values mean any channel/SKU.
+	faultChannelID string
+	faultSKU       string
 	// lastError is what a refusal says, so a Sync Center screenshot shows a real platform
 	// message shape rather than a generic string.
 	lastError string
@@ -80,7 +83,11 @@ func (s *Simulator) Channel(ctx context.Context, id string) (string, error) {
 // holding a different sellable number, and the whole drift surface would be a tautology.
 func (s *Simulator) Push(ctx context.Context, req PushRequest) (PushResult, error) {
 	s.mu.Lock()
-	fail, refuse := s.failNext, s.refuseNext
+	matched := faultScopeMatches(s.faultChannelID, s.faultSKU, req)
+	fail, refuse := 0, 0
+	if matched {
+		fail, refuse = s.failNext, s.refuseNext
+	}
 	if fail > 0 {
 		s.failNext--
 	}
@@ -121,15 +128,33 @@ func (s *Simulator) Push(ctx context.Context, req PushRequest) (PushResult, erro
 	return PushResult{Accepted: true, Reported: req.Quantity}, nil
 }
 
+func faultScopeMatches(channelID, sku string, req PushRequest) bool {
+	return (channelID == "" || channelID == req.ChannelID) && (sku == "" || sku == req.SKU)
+}
+
 // FailNext makes the next n pushes fail as a transport error would.
-func (s *Simulator) FailNext(n int) { s.mu.Lock(); s.failNext = n; s.mu.Unlock() }
+func (s *Simulator) FailNext(n int) {
+	s.ConfigureFault(n, 0, "", "", "")
+}
 
 // RefuseNext makes the next n pushes answer and decline.
 func (s *Simulator) RefuseNext(n int, message string) {
+	s.ConfigureFault(0, n, "", "", message)
+}
+
+// ConfigureFault atomically replaces all pending simulator faults. Replacing rather than
+// accumulating state makes a test reset deterministic and prevents an old scope/message from
+// leaking into the next scenario.
+func (s *Simulator) ConfigureFault(fail, refuse int, channelID, sku, message string) {
 	s.mu.Lock()
-	s.refuseNext = n
+	s.failNext = fail
+	s.refuseNext = refuse
+	s.faultChannelID = channelID
+	s.faultSKU = sku
 	if message != "" {
 		s.lastError = message
+	} else {
+		s.lastError = "listing is archived on this channel"
 	}
 	s.mu.Unlock()
 }

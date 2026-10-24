@@ -562,8 +562,8 @@
               }
             }
           },
-          "503": {
-            "description": "Module unavailable on this deployment",
+          "500": {
+            "description": "Storage unavailable",
             "content": {
               "application/json": {
                 "schema": {
@@ -572,8 +572,8 @@
               }
             }
           },
-          "500": {
-            "description": "Storage unavailable",
+          "503": {
+            "description": "Module unavailable on this deployment",
             "content": {
               "application/json": {
                 "schema": {
@@ -632,8 +632,8 @@
               }
             }
           },
-          "503": {
-            "description": "Module unavailable on this deployment",
+          "500": {
+            "description": "Storage unavailable",
             "content": {
               "application/json": {
                 "schema": {
@@ -642,8 +642,8 @@
               }
             }
           },
-          "500": {
-            "description": "Storage unavailable",
+          "503": {
+            "description": "Module unavailable on this deployment",
             "content": {
               "application/json": {
                 "schema": {
@@ -723,8 +723,8 @@
               }
             }
           },
-          "503": {
-            "description": "Module unavailable on this deployment",
+          "500": {
+            "description": "Storage unavailable",
             "content": {
               "application/json": {
                 "schema": {
@@ -733,8 +733,8 @@
               }
             }
           },
-          "500": {
-            "description": "Storage unavailable",
+          "503": {
+            "description": "Module unavailable on this deployment",
             "content": {
               "application/json": {
                 "schema": {
@@ -818,7 +818,7 @@
               }
             }
           },
-          "503": {
+          "500": {
             "description": "Storage unavailable",
             "content": {
               "application/json": {
@@ -828,7 +828,7 @@
               }
             }
           },
-          "500": {
+          "503": {
             "description": "Storage unavailable",
             "content": {
               "application/json": {
@@ -974,7 +974,7 @@
               }
             }
           },
-          "503": {
+          "500": {
             "description": "Storage unavailable",
             "content": {
               "application/json": {
@@ -984,7 +984,7 @@
               }
             }
           },
-          "500": {
+          "503": {
             "description": "Storage unavailable",
             "content": {
               "application/json": {
@@ -1044,8 +1044,8 @@
               }
             }
           },
-          "503": {
-            "description": "State needs reconciliation",
+          "500": {
+            "description": "Storage unavailable",
             "content": {
               "application/json": {
                 "schema": {
@@ -1054,8 +1054,8 @@
               }
             }
           },
-          "500": {
-            "description": "Storage unavailable",
+          "503": {
+            "description": "State needs reconciliation",
             "content": {
               "application/json": {
                 "schema": {
@@ -1104,7 +1104,7 @@
               }
             }
           },
-          "503": {
+          "500": {
             "description": "Storage unavailable",
             "content": {
               "application/json": {
@@ -1114,7 +1114,7 @@
               }
             }
           },
-          "500": {
+          "503": {
             "description": "Storage unavailable",
             "content": {
               "application/json": {
@@ -1144,8 +1144,8 @@
               }
             }
           },
-          "503": {
-            "description": "Module unavailable on this deployment",
+          "500": {
+            "description": "Storage unavailable",
             "content": {
               "application/json": {
                 "schema": {
@@ -1154,8 +1154,8 @@
               }
             }
           },
-          "500": {
-            "description": "Storage unavailable",
+          "503": {
+            "description": "Module unavailable on this deployment",
             "content": {
               "application/json": {
                 "schema": {
@@ -1197,13 +1197,17 @@
         }
       }
     },
-    "/api/v1/products/import": {}
-    ,"/api/v1/dev/order-load-catalog": {
+    "/api/v1/products/import": {},
+    "/api/v1/dev/order-load-catalog": {
       "get": {
         "operationId": "getOrderLoadCatalog",
         "x-status": "deployed-by-runtime",
         "summary": "Seller App reads the simulator-safe catalog.",
-        "responses": {"200": {"description": "Runtime spec is authoritative for the response shape."}}
+        "responses": {
+          "200": {
+            "description": "Runtime spec is authoritative for the response shape."
+          }
+        }
       }
     },
     "/api/v1/dev/order-load-runs": {
@@ -1211,7 +1215,11 @@
         "operationId": "listOrderLoadRuns",
         "x-status": "deployed-by-runtime",
         "summary": "Seller App reads load-run history.",
-        "responses": {"200": {"description": "Runtime spec is authoritative for the response shape."}}
+        "responses": {
+          "200": {
+            "description": "Runtime spec is authoritative for the response shape."
+          }
+        }
       }
     },
     "/api/v1/dev/order-load-runs/{runId}": {
@@ -1219,8 +1227,22 @@
         "operationId": "getOrderLoadRun",
         "x-status": "deployed-by-runtime",
         "summary": "Seller App reads one load-run state.",
-        "parameters": [{"name": "runId", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}],
-        "responses": {"200": {"description": "Runtime spec is authoritative for the response shape."}}
+        "parameters": [
+          {
+            "name": "runId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Runtime spec is authoritative for the response shape."
+          }
+        }
       }
     },
     "/api/v1/dev/order-load-runs/{runId}/events": {
@@ -1228,8 +1250,22 @@
         "operationId": "listOrderLoadRunEvents",
         "x-status": "deployed-by-runtime",
         "summary": "Seller App reads captured load-run events.",
-        "parameters": [{"name": "runId", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}],
-        "responses": {"200": {"description": "Runtime spec is authoritative for the response shape."}}
+        "parameters": [
+          {
+            "name": "runId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Runtime spec is authoritative for the response shape."
+          }
+        }
       }
     },
     "/api/v1/dev/order-load-runs/{runId}/input": {
@@ -1237,17 +1273,211 @@
         "operationId": "downloadOrderLoadInput",
         "x-status": "deployed-by-runtime",
         "summary": "Seller App downloads deterministic load input.",
-        "parameters": [{"name": "runId", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}],
-        "responses": {"200": {"description": "Runtime spec is authoritative for the JSONL response shape."}}
+        "parameters": [
+          {
+            "name": "runId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Runtime spec is authoritative for the JSONL response shape."
+          }
+        }
       }
-    }
-    ,"/api/v1/dev/order-load-runs/{runId}/results": {
+    },
+    "/api/v1/dev/order-load-runs/{runId}/results": {
       "get": {
         "operationId": "downloadOrderLoadResults",
         "x-status": "deployed-by-runtime",
         "summary": "Seller App downloads captured load results.",
-        "parameters": [{"name": "runId", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}],
-        "responses": {"200": {"description": "Runtime spec is authoritative for the JSONL response shape."}}
+        "parameters": [
+          {
+            "name": "runId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Runtime spec is authoritative for the JSONL response shape."
+          }
+        }
+      }
+    },
+    "/api/v1/sync-events/{eventId}/retry-history": {
+      "get": {
+        "operationId": "getSyncRetryHistory",
+        "summary": "Append-only attempts and operator retry history for one sync event",
+        "parameters": [
+          {
+            "name": "eventId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Retry history",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SyncRetryHistory"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid event id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Sync event was not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Sync storage unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-status": "deployed-by-runtime"
+      }
+    },
+    "/api/v1/sync-events/{eventId}/retry": {
+      "post": {
+        "operationId": "retrySyncEvent",
+        "summary": "Queue a controlled delivery retry for a committed sync event",
+        "description": "Admin-only. Reuses the existing outbox event and eligible channel jobs; it does not repeat the inventory command. Accepted means queued, not delivered.",
+        "security": [
+          {
+            "cookieSession": [],
+            "bearerSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "eventId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            }
+          },
+          {
+            "$ref": "#/components/parameters/CSRFToken"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SyncRetryRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Retry request durably queued",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SyncRetryReceipt"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid event, reason or idempotency key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "Sync event was not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Event is already processed, leased, or otherwise not retryable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Sync storage unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-status": "deployed-by-runtime"
       }
     }
   },
@@ -1322,6 +1552,17 @@
         "schema": {
           "type": "string",
           "format": "uuid"
+        }
+      },
+      "CSRFToken": {
+        "name": "X-CSRF-Token",
+        "in": "header",
+        "required": false,
+        "description": "Required for unsafe cookie-authenticated requests; ignored for native bearer sessions.",
+        "schema": {
+          "type": "string",
+          "minLength": 43,
+          "maxLength": 43
         }
       }
     },
@@ -1481,6 +1722,26 @@
                 "details": {},
                 "request_id": "req-example-005"
               }
+            }
+          }
+        }
+      },
+      "Unauthenticated": {
+        "description": "UNAUTHENTICATED or SESSION_EXPIRED",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "Forbidden": {
+        "description": "FORBIDDEN, CSRF_INVALID or ORIGIN_NOT_ALLOWED",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
             }
           }
         }
@@ -2808,6 +3069,128 @@
             "format": "int64",
             "minimum": 0,
             "description": "on_hand - reserved - safety_buffer, computed by the core at the instant the event was written."
+          }
+        }
+      },
+      "SyncRetryHistory": {
+        "type": "object",
+        "required": [
+          "attempts"
+        ],
+        "properties": {
+          "attempts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SyncRetryHistoryEntry"
+            }
+          }
+        }
+      },
+      "SyncRetryRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "reason"
+        ],
+        "properties": {
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500,
+            "description": "Operator note that the cause of the previous delivery failure was addressed."
+          }
+        }
+      },
+      "SyncRetryReceipt": {
+        "type": "object",
+        "required": [
+          "id",
+          "event_id",
+          "status",
+          "repeated",
+          "requested_at"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "event_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "queued",
+              "running",
+              "recovered",
+              "failed",
+              "dead"
+            ]
+          },
+          "repeated": {
+            "type": "boolean",
+            "description": "True when this is the durable receipt for a duplicate idempotency key."
+          },
+          "requested_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "SyncRetryHistoryEntry": {
+        "type": "object",
+        "required": [
+          "kind",
+          "id",
+          "status",
+          "attempt",
+          "started_at"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "attempt",
+              "manual_request"
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "job_id": {
+            "type": "string"
+          },
+          "channel_code": {
+            "type": "string"
+          },
+          "requested_by": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "correlation_id": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "error": {
+            "type": "string"
+          },
+          "attempt": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "started_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "finished_at": {
+            "type": "string",
+            "format": "date-time"
           }
         }
       }

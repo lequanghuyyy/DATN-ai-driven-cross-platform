@@ -6677,7 +6677,7 @@
       },
       "ChannelFaultRequest": {
         "type": "object",
-        "description": "Ask the channel simulator to misbehave on purpose. Exists as a route rather than a test hook because the claim worth testing is about a RUNNING process: that a live deployment retries a live failing channel and dead-letters a live refusal.",
+        "description": "Ask the channel simulator to misbehave on purpose. Exists as a route rather than a test hook because the claim worth testing is about a RUNNING process: that a live deployment retries a live failing channel and dead-letters a live refusal. Optional channel_id and variant_sku fields scope the delivery fault; this switch never replays business commands.",
         "properties": {
           "mode": {
             "type": "string",

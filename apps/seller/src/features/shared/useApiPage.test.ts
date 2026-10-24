@@ -52,6 +52,25 @@ describe('useApiPage', () => {
     expect(result.current.fixtureError).toBeInstanceOf(Error);
     expect(fixture).not.toHaveBeenCalled();
   });
+
+  it('retries a cold API failure on revalidation and timestamps only a successful snapshot', async () => {
+    const loader = vi.fn<(_cursor: string | null, _signal: AbortSignal) => Promise<Page<string>>>()
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce(page(['backend-v3']));
+    const { result } = renderHook(() => useApiPage(loader, async () => [], 'default', 50, {
+      fallbackOnError: false,
+      pendingUntilResolved: true,
+    }));
+
+    await waitFor(() => expect(result.current.fixtureError).toBeInstanceOf(Error));
+    expect(result.current.source).toBe('pending');
+    expect(result.current.apiUpdatedAt).toBeNull();
+
+    act(() => result.current.revalidate());
+    await waitFor(() => expect(result.current.rows).toEqual(['backend-v3']));
+    expect(result.current.source).toBe('api');
+    expect(result.current.apiUpdatedAt).toMatch(/^\d{4}-\d\d-/);
+  });
   it('reports live rows when the API answers', async () => {
     const loader = vi.fn(async () => page(['a', 'b']));
     const loadFixture = vi.fn<FixtureLoader<string>>(async () => ['fixture']);

@@ -56,6 +56,7 @@ for (const doc of [live, proposed, sellerProposed]) {
           'POST /api/v1/products', 'POST /api/v1/products/{productId}/variants',
           'PATCH /api/v1/products/{productId}/variants/{variantId}', 'POST /api/v1/products/import',
           'POST /api/v1/receipts', 'POST /api/v1/receipts/{receiptId}/receive', 'POST /api/v1/receipts/{receiptId}/cancel',
+          'POST /api/v1/sync-events/{eventId}/retry',
         ]);
         // The simulator control surface is the one exception that REMAINS development-only:
         // cmd/server attaches the simulator outside production only, so a route that can make
@@ -166,8 +167,9 @@ for (const [path, operations] of Object.entries(live.paths)) {
 // it from quietly shrinking. 8 became 9 when the catalogue lifecycle writer shipped — it is
 // the only way to take a product off the shelf without editing the database by hand — and 9
 // became 19 when the shop topology, the reconciliation ledger, the reporting summary and the
-// AI observation endpoints were promoted out of the proposal.
-assert.equal(promoted.length, 25, `expected 25 promoted operations, found ${promoted.length}: ${promoted.join(', ')}`);
+// AI observation endpoints were promoted out of the proposal. The audited retry receipt and
+// history routes are now promoted from runtime too.
+assert.equal(promoted.length, 27, `expected 27 promoted operations, found ${promoted.length}: ${promoted.join(', ')}`);
 // Money is integer minor units everywhere it crosses the contract, and the `_minor` suffix
 // is what makes that checkable rather than a matter of taste: a price typed as `number` or
 // `string` would let a generated client round a total in a float, which is the failure mode

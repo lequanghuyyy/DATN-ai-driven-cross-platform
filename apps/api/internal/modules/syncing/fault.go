@@ -28,8 +28,8 @@ type FaultRequest struct {
 	FailNext   int32  `json:"fail_next"`
 	RefuseNext int32  `json:"refuse_next"`
 	Message    string `json:"message"`
-	// ChannelID and VariantSKU let a test scope the fault to one listing. Empty means every
-	// simulated channel, which is the blunt version and the one a screenshot normally wants.
+	// ChannelID and VariantSKU scope the fault to matching simulated deliveries. Empty means
+	// any channel/SKU. Notifications and business commands are never replayed by this switch.
 	ChannelID  string `json:"channel_id"`
 	VariantSKU string `json:"variant_sku"`
 }
@@ -87,21 +87,30 @@ func (h FaultHandler) Fault(w http.ResponseWriter, r *http.Request) {
 		fail(400, "VALIDATION_ERROR", "mode must be transport or refuse")
 		return
 	}
-	// The switch is in-memory and takes no lock a context could cancel, so there is nothing
-	// here to pass a context to. It is still a write route and validates exactly like one.
-	switch input.Mode {
-	case "transport":
-		h.Simulator.FailNext(int(input.FailNext))
-	case "refuse":
-		h.Simulator.RefuseNext(int(input.RefuseNext), input.Message)
-	default:
-		h.Simulator.FailNext(int(input.FailNext))
-		h.Simulator.RefuseNext(int(input.RefuseNext), input.Message)
+	if input.ChannelID != "" && !uuidPattern.MatchString(input.ChannelID) {
+		fail(400, "VALIDATION_ERROR", "channel_id must be a UUID")
+		return
 	}
+	if input.VariantSKU != "" && !skuPattern.MatchString(input.VariantSKU) {
+		fail(400, "VALIDATION_ERROR", "variant_sku must be a canonical SKU")
+		return
+	}
+	// The switch is in-memory and takes no lock a context could cancel, so there is nothing
+	// here to pass a context to. ConfigureFault replaces all pending state and applies the
+	// optional channel/SKU scope to delivery attempts only; it never replays business commands.
+	failNext, refuseNext := int(input.FailNext), int(input.RefuseNext)
+	if input.Mode == "transport" {
+		refuseNext = 0
+	} else if input.Mode == "refuse" {
+		failNext = 0
+	}
+	h.Simulator.ConfigureFault(failNext, refuseNext, input.ChannelID, input.VariantSKU, input.Message)
 	_ = httpjson.Encode(w, map[string]any{
 		"mode":        input.Mode,
 		"fail_next":   input.FailNext,
 		"refuse_next": input.RefuseNext,
+		"channel_id":  input.ChannelID,
+		"variant_sku": input.VariantSKU,
 	})
 }
 
