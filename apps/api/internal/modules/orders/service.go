@@ -1007,6 +1007,57 @@ WHERE ($2::text IS NULL OR o.channel_code = $2::text)
 	statusCounts["shipped"] = shippedCount
 	statusCounts["delivered"] = deliveredCount
 	statusCounts["cancelled"] = cancelledCount
+	metrics := OrderMetrics{CurrencyValues: []OrderCurrencyMetric{}}
+	metricScope := `WHERE ($1::text IS NULL OR o.status = $1::text)
+  AND ($2::text IS NULL OR o.channel_code = $2::text)
+  AND ($3::text IS NULL OR o.fulfillment_status = $3::text)
+  AND ($4::text IS NULL OR lower(o.reference) LIKE '%' || lower($4::text) || '%' ESCAPE E'\\'
+       OR lower(coalesce(o.external_id, '')) LIKE '%' || lower($4::text) || '%' ESCAPE E'\\'
+       OR lower(coalesce(o.customer_name, '')) LIKE '%' || lower($4::text) || '%' ESCAPE E'\\'
+       OR lower(coalesce(o.customer_phone, '')) LIKE '%' || lower($4::text) || '%' ESCAPE E'\\')
+  AND ($5::timestamptz IS NULL OR o.placed_at >= $5::timestamptz)
+  AND ($6::timestamptz IS NULL OR o.placed_at < $6::timestamptz)`
+	currencyRows, err := s.pool.Query(ctx, `SELECT o.currency,
+  COALESCE(sum(o.total_minor),0)::bigint,
+  COALESCE(sum(o.total_minor) FILTER (WHERE o.status <> 'cancelled'),0)::bigint,
+  COALESCE(sum(o.total_minor) FILTER (WHERE o.status <> 'cancelled' AND o.payment_status = 'paid' AND EXISTS (SELECT 1 FROM order_payment_confirmations pc WHERE pc.order_id=o.id)),0)::bigint,
+  COALESCE(sum(o.total_minor) FILTER (WHERE o.status = 'cancelled'),0)::bigint
+FROM orders o `+metricScope+` GROUP BY o.currency ORDER BY o.currency`, statusArg, channelArg, fulfillmentArg, queryArg, page.PlacedFrom, page.PlacedTo)
+	if err != nil {
+		return OrderList{}, err
+	}
+	for currencyRows.Next() {
+		var value OrderCurrencyMetric
+		if err = currencyRows.Scan(&value.Currency, &value.GrossOrderValueMinor, &value.NonCancelledValueMinor, &value.ManuallyPaidValueMinor, &value.CancelledOrderValueMinor); err != nil {
+			currencyRows.Close()
+			return OrderList{}, err
+		}
+		metrics.CurrencyValues = append(metrics.CurrencyValues, value)
+	}
+	err = currencyRows.Err()
+	currencyRows.Close()
+	if err != nil {
+		return OrderList{}, err
+	}
+	unitSQL := `WITH scoped AS (SELECT o.id,o.status FROM orders o ` + metricScope + `)
+SELECT
+  count(DISTINCT scoped.id) FILTER (WHERE status='cancelled'),
+  count(DISTINCT scoped.id) FILTER (WHERE status='delivered'),
+  COALESCE(sum(oi.quantity) FILTER (WHERE scoped.status='delivered'),0)::bigint,
+  COALESCE(sum(returned.quantity) FILTER (WHERE scoped.status='delivered'),0)::bigint
+FROM scoped LEFT JOIN order_items oi ON oi.order_id=scoped.id
+LEFT JOIN LATERAL (
+  SELECT sum(ri.requested_quantity)::bigint AS quantity
+  FROM order_return_items ri JOIN order_returns r ON r.id=ri.return_id
+  WHERE ri.order_item_id=oi.id AND r.status IN ('received','completed','rejected')
+) returned ON true`
+	if err = s.pool.QueryRow(ctx, unitSQL, statusArg, channelArg, fulfillmentArg, queryArg, page.PlacedFrom, page.PlacedTo).Scan(&metrics.CancelledOrders, &metrics.DeliveredOrders, &metrics.DeliveredUnits, &metrics.ReturnedUnits); err != nil {
+		return OrderList{}, err
+	}
+	if metrics.ReturnedUnits > metrics.DeliveredUnits {
+		return OrderList{}, inventory.ErrInconsistent
+	}
+	metrics.NetDeliveredUnits = metrics.DeliveredUnits - metrics.ReturnedUnits
 	args := []any{statusArg, channelArg, fulfillmentArg, queryArg, page.PlacedFrom, page.PlacedTo}
 	// A cursor is a validated (placed_at, id) pair. Absent means "start from the newest",
 	// which the keyset predicate expresses as the maximum possible timestamp.
@@ -1060,7 +1111,7 @@ LIMIT $9::integer`
 	if hasMore {
 		orders = orders[:limit]
 	}
-	list := OrderList{Orders: orders, TotalCount: total, StatusCounts: statusCounts}
+	list := OrderList{Orders: orders, TotalCount: total, StatusCounts: statusCounts, Metrics: metrics}
 	// The extra probe row distinguishes a full final page from an actual next page. The cursor
 	// resumes strictly after the last row returned to the client, never after the probe.
 	if hasMore && len(orders) > 0 {

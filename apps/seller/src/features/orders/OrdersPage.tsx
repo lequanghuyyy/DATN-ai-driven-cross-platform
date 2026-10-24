@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { href, navigate } from '../../app/routes';
 import { EmptyState, ErrorState, LoadingState } from '../../components/common/ScreenState';
 import { Button } from '../../components/ui/Button';
-import { exportOrdersCSV, listOrders, type OrderExportQuery } from '../../api/orders';
+import { exportOrdersCSV, listOrders, type OrderExportQuery, type OrderMetrics } from '../../api/orders';
 import { getOrders, type DemoMode } from '../../mocks/mock-api';
 import { useRealtimeRefresh } from '../realtime/RealtimeProvider';
 import { useApiPage } from '../shared/useApiPage';
@@ -36,6 +36,7 @@ export function OrdersPage({ mode }: { mode: DemoMode }) {
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
   const [activeId, setActiveId] = useState<string>();
   const [serverQuery, setServerQuery] = useState('');
+  const [apiMetrics, setApiMetrics] = useState<OrderMetrics | null>(null);
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState<string | null>(null);
   const [bulkOpen, setBulkOpen] = useState(false);
@@ -53,6 +54,7 @@ export function OrdersPage({ mode }: { mode: DemoMode }) {
     placedFrom: apiFilters.placedFrom,
     placedTo: apiFilters.placedTo,
   });
+  useEffect(() => { setApiMetrics(null); }, [requestKey, mode]);
   useEffect(() => setSelectedIds(new Set()), [requestKey]);
   const loadFixture = useMemo(() => getOrders, []);
   // The loader is inline on purpose: useApiPage holds it in a ref, so its identity changing
@@ -69,6 +71,7 @@ export function OrdersPage({ mode }: { mode: DemoMode }) {
         ...(apiFilters.placedFrom ? { placed_from: apiFilters.placedFrom } : {}),
         ...(apiFilters.placedTo ? { placed_to: addUtcDay(apiFilters.placedTo) } : {}),
       }, signal);
+      if (!signal.aborted) setApiMetrics(response.metrics);
       return { items: response.items.map(toOrderApiRow), nextCursor: response.nextCursor, totalCount: response.totalCount, statusCounts: response.statusCounts };
     },
     loadFixture,
@@ -151,7 +154,7 @@ export function OrdersPage({ mode }: { mode: DemoMode }) {
 
   return <section className="mx-auto flex w-full max-w-[1280px] flex-col gap-7 py-8">
     <OrdersHeader onExport={() => void runExport()} onBulk={() => { setBulkNotice(null); setBulkOpen(true); }} bulkEnabled={isApi && selectedIds.size>0} exporting={exporting} exportEnabled={isApi && !loading && !exporting && (page.totalCount ?? 0) > 0} />
-    {isApi ? <OrderApiMetricsGrid rows={apiRows} totalRows={page.totalCount ?? totalRows} statusCounts={page.statusCounts ?? undefined} /> : <OrderMetricsGrid />}
+    {isApi ? <OrderApiMetricsGrid metrics={apiMetrics} totalRows={page.totalCount ?? totalRows} /> : <OrderMetricsGrid />}
     <OrderStatusTabs
       value={status}
       onChange={setStatus}

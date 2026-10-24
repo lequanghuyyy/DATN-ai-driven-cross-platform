@@ -11,6 +11,7 @@ import { OrderApiDetailPanel } from './components/OrderApiDetailPanel';
 import { OrderApiLifecycleActions } from './components/OrderApiLifecycleActions';
 import { OrderApiHistory } from './components/OrderApiHistory';
 import { OrderApiPaymentAction } from './components/OrderApiPaymentAction';
+import { OrderApiReturns } from './components/OrderApiReturns';
 import { toOrderApiRow } from './order.api';
 import type { Order } from './order.types';
 
@@ -62,6 +63,7 @@ export function OrderDetailPage({ id, mode }: { id: string; mode: DemoMode }) {
           onError={setTransitionError}
         />
         <OrderApiHistory orderId={row.id} />
+        <OrderApiReturns orderId={row.id} orderStatus={row.status} />
         {transitionError ? <ErrorState error={transitionError} retry={() => page.refresh()} /> : null}
         {refreshed > 0 ? <p className="font-body text-caption text-graphite">Đã tải lại sau khi chuyển trạng thái ({refreshed} lần).</p> : null}
       </>

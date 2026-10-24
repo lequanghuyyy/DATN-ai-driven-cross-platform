@@ -2036,6 +2036,33 @@
         "description": "The lifecycle edge list is enforced by one conditional UPDATE, so a concurrent transition of the same order cannot both succeed: the loser matches no row and gets 409. A cancellation returns every line to on_hand in the SAME transaction, after locking those variant balances in the same global ascending order every other writer uses. Cancelling is refused once an order is shipped or delivered, because the units are then with a courier and crediting them would invent stock nobody can pick - returns are a separate flow this API does not implement. Replaying the same key returns the stored response without restocking a second time; the same key against a different order is 409."
       }
     },
+    "/api/v1/orders/{orderId}/returns": {
+      "get": {
+        "operationId": "listOrderReturns",
+        "summary": "Read return history and returnable quantities",
+        "parameters": [{ "name": "orderId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }],
+        "responses": { "200": { "description": "Persisted returns and remaining quantities", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ReturnsSummary" } } } }, "401": { "$ref": "#/components/responses/Unauthenticated" }, "404": { "description": "ORDER_NOT_FOUND", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } } }
+      },
+      "post": {
+        "operationId": "createOrderReturn",
+        "summary": "Create a partial return request for a delivered order",
+        "parameters": [{ "$ref": "#/components/parameters/CSRFToken" }, { "name": "orderId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }, { "name": "Idempotency-Key", "in": "header", "required": true, "schema": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[A-Za-z0-9._:-]{1,128}$" } }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ReturnCreateRequest" } } } },
+        "responses": { "201": { "description": "Return request created", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/OrderReturn" } } } }, "400": { "description": "VALIDATION_ERROR", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }, "401": { "$ref": "#/components/responses/Unauthenticated" }, "409": { "description": "STATE_CONFLICT or IDEMPOTENCY_CONFLICT", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } } }
+      }
+    },
+    "/api/v1/order-returns/{returnId}/receive": {
+      "post": { "operationId": "receiveOrderReturn", "summary": "Record physical receipt of returned goods", "parameters": [{ "$ref": "#/components/parameters/CSRFToken" }, { "name": "returnId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }, { "name": "Idempotency-Key", "in": "header", "required": true, "schema": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[A-Za-z0-9._:-]{1,128}$" } }], "responses": { "200": { "description": "Return marked received; stock is unchanged", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/OrderReturn" } } } }, "401": { "$ref": "#/components/responses/Unauthenticated" }, "409": { "description": "STATE_CONFLICT", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } } } }
+    },
+    "/api/v1/order-returns/{returnId}/inspect": {
+      "post": { "operationId": "inspectOrderReturn", "summary": "Inspect returned goods and restock eligible quantities", "description": "Completes inspection in one transaction. Only sellable quantities increase on_hand; damaged quantities do not. Inventory adjustment ledger and outbox events commit with the return audit. No refund is created.", "parameters": [{ "$ref": "#/components/parameters/CSRFToken" }, { "name": "returnId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }, { "name": "Idempotency-Key", "in": "header", "required": true, "schema": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[A-Za-z0-9._:-]{1,128}$" } }], "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ReturnInspectRequest" } } } }, "responses": { "200": { "description": "Return inspection completed", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/OrderReturn" } } } }, "400": { "description": "VALIDATION_ERROR", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }, "401": { "$ref": "#/components/responses/Unauthenticated" }, "409": { "description": "STATE_CONFLICT", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }, "503": { "description": "INVENTORY_INCONSISTENT or ORDERS_UNAVAILABLE", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } } } }
+    },
+    "/api/v1/order-returns/{returnId}/cancel": {
+      "post": { "operationId":"cancelOrderReturn", "summary":"Cancel a return request before physical receipt", "parameters":[{"$ref":"#/components/parameters/CSRFToken"},{"name":"returnId","in":"path","required":true,"schema":{"type":"string","format":"uuid"}},{"name":"Idempotency-Key","in":"header","required":true,"schema":{"type":"string","minLength":1,"maxLength":128,"pattern":"^[A-Za-z0-9._:-]{1,128}$"}}],"requestBody":{"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/ReturnCloseRequest"}}}},"responses":{"200":{"description":"Return cancelled without stock movement","content":{"application/json":{"schema":{"$ref":"#/components/schemas/OrderReturn"}}}},"401":{"$ref":"#/components/responses/Unauthenticated"},"409":{"description":"STATE_CONFLICT","content":{"application/json":{"schema":{"$ref":"#/components/schemas/Error"}}}}} }
+    },
+    "/api/v1/order-returns/{returnId}/reject": {
+      "post": { "operationId":"rejectOrderReturn", "summary":"Reject received goods without restocking", "parameters":[{"$ref":"#/components/parameters/CSRFToken"},{"name":"returnId","in":"path","required":true,"schema":{"type":"string","format":"uuid"}},{"name":"Idempotency-Key","in":"header","required":true,"schema":{"type":"string","minLength":1,"maxLength":128,"pattern":"^[A-Za-z0-9._:-]{1,128}$"}}],"requestBody":{"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/ReturnCloseRequest"}}}},"responses":{"200":{"description":"Return rejected without stock movement","content":{"application/json":{"schema":{"$ref":"#/components/schemas/OrderReturn"}}}},"401":{"$ref":"#/components/responses/Unauthenticated"},"409":{"description":"STATE_CONFLICT","content":{"application/json":{"schema":{"$ref":"#/components/schemas/Error"}}}}} }
+    },
     "/api/v1/orders/bulk/ship": {
       "post": {
         "operationId": "bulkShipOrders",
@@ -5493,7 +5520,7 @@
       },
       "OrderList": {
         "type": "object",
-        "required": ["orders", "total_count", "status_counts"],
+        "required": ["orders", "total_count", "status_counts", "metrics"],
         "properties": {
           "orders": {
             "type": "array",
@@ -5515,7 +5542,34 @@
             "type": "object",
             "description": "Counts across the active query/channel/fulfillment/date scope, omitting the selected status so status tabs show the distribution for the current scope.",
             "additionalProperties": { "type": "integer", "format": "int64", "minimum": 0 }
+          },
+          "metrics": {
+            "$ref": "#/components/schemas/OrderMetrics",
+            "description": "Server aggregates over the complete active filter scope, including the selected order status and before pagination."
           }
+        }
+      },
+      "OrderMetrics": {
+        "type": "object",
+        "required": ["currency_values", "delivered_units", "returned_units", "net_delivered_units", "cancelled_orders", "delivered_orders"],
+        "properties": {
+          "currency_values": { "type": "array", "items": { "$ref": "#/components/schemas/OrderCurrencyMetric" } },
+          "delivered_units": { "type": "integer", "format": "int64", "minimum": 0 },
+          "returned_units": { "type": "integer", "format": "int64", "minimum": 0 },
+          "net_delivered_units": { "type": "integer", "format": "int64", "minimum": 0 },
+          "cancelled_orders": { "type": "integer", "format": "int64", "minimum": 0 },
+          "delivered_orders": { "type": "integer", "format": "int64", "minimum": 0 }
+        }
+      },
+      "OrderCurrencyMetric": {
+        "type": "object",
+        "required": ["currency", "gross_order_value_minor", "non_cancelled_order_value_minor", "manually_paid_order_value_minor", "cancelled_order_value_minor"],
+        "properties": {
+          "currency": { "type": "string", "minLength": 1 },
+          "gross_order_value_minor": { "type": "integer", "format": "int64" },
+          "non_cancelled_order_value_minor": { "type": "integer", "format": "int64" },
+          "manually_paid_order_value_minor": { "type": "integer", "format": "int64" },
+          "cancelled_order_value_minor": { "type": "integer", "format": "int64" }
         }
       },
       "OrderHistory": {
@@ -5533,6 +5587,14 @@
         "required": ["orders"],
         "properties": { "orders": { "type": "array", "items": { "$ref": "#/components/schemas/Order" } } }
       },
+      "ReturnsSummary": { "type": "object", "required": ["returns","returnable_items"], "properties": { "returns": { "type": "array", "items": { "$ref": "#/components/schemas/OrderReturn" } }, "returnable_items": { "type": "array", "items": { "$ref": "#/components/schemas/ReturnableItem" } } } },
+      "ReturnableItem": { "type": "object", "required": ["order_item_id","sku","name","sold_quantity","previously_requested","remaining_quantity"], "properties": { "order_item_id": { "type": "string","format":"uuid" }, "sku": {"type":"string"}, "name":{"type":"string"}, "sold_quantity":{"type":"integer"}, "previously_requested":{"type":"integer"}, "remaining_quantity":{"type":"integer"} } },
+      "ReturnCreateRequest": { "type":"object","additionalProperties":false,"required":["reason","items"],"properties":{"reason":{"type":"string","minLength":1,"maxLength":500},"items":{"type":"array","minItems":1,"maxItems":50,"items":{"type":"object","additionalProperties":false,"required":["order_item_id","quantity"],"properties":{"order_item_id":{"type":"string","format":"uuid"},"quantity":{"type":"integer","minimum":1}}}}} },
+      "ReturnInspectRequest": { "type":"object","additionalProperties":false,"required":["items"],"properties":{"items":{"type":"array","minItems":1,"maxItems":50,"items":{"type":"object","additionalProperties":false,"required":["return_item_id","sellable_quantity"],"properties":{"return_item_id":{"type":"string","format":"uuid"},"sellable_quantity":{"type":"integer","minimum":0},"condition_note":{"type":"string","maxLength":500}}}}} },
+      "ReturnCloseRequest": {"type":"object","additionalProperties":false,"required":["reason"],"properties":{"reason":{"type":"string","minLength":1,"maxLength":500}}},
+      "OrderReturn": { "type":"object","required":["id","order_id","status","reason","created_at","items","history"],"properties":{"id":{"type":"string","format":"uuid"},"order_id":{"type":"string","format":"uuid"},"status":{"type":"string","enum":["requested","received","completed","rejected","cancelled"]},"reason":{"type":"string"},"created_at":{"type":"string","format":"date-time"},"received_at":{"type":"string","format":"date-time","nullable":true},"inspected_at":{"type":"string","format":"date-time","nullable":true},"items":{"type":"array","items":{"$ref":"#/components/schemas/OrderReturnItem"}},"history":{"type":"array","items":{"$ref":"#/components/schemas/ReturnStatusChange"}}} },
+      "OrderReturnItem": { "type":"object","required":["id","order_item_id","sku","name","sold_quantity","requested_quantity","sellable_quantity","condition_note"],"properties":{"id":{"type":"string","format":"uuid"},"order_item_id":{"type":"string","format":"uuid"},"sku":{"type":"string"},"name":{"type":"string"},"sold_quantity":{"type":"integer"},"requested_quantity":{"type":"integer"},"sellable_quantity":{"type":"integer"},"condition_note":{"type":"string"}} },
+      "ReturnStatusChange": { "type":"object","required":["id","to_status","actor_user_id","changed_at"],"properties":{"id":{"type":"integer","format":"int64"},"from_status":{"type":"string","nullable":true},"to_status":{"type":"string"},"actor_user_id":{"type":"string","format":"uuid"},"reason":{"type":"string","nullable":true},"changed_at":{"type":"string","format":"date-time"}} },
       "OrderStatusChange": {
         "type": "object",
         "required": ["id", "from_status", "to_status", "changed_at"],

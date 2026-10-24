@@ -158,6 +158,115 @@ type BulkShipResult struct {
 	Orders []Order `json:"orders"`
 }
 
+type ReturnLineRequest struct {
+	OrderItemID string `json:"order_item_id"`
+	Quantity    int32  `json:"quantity"`
+}
+type ReturnCreateRequest struct {
+	Reason string              `json:"reason"`
+	Items  []ReturnLineRequest `json:"items"`
+}
+
+func (r ReturnCreateRequest) normalized() (ReturnCreateRequest, error) {
+	r.Reason = strings.TrimSpace(r.Reason)
+	if r.Reason == "" || utf8.RuneCountInString(r.Reason) > 500 || len(r.Items) < 1 || len(r.Items) > maxLines {
+		return r, ErrValidation
+	}
+	seen := map[string]bool{}
+	for i, item := range r.Items {
+		id := strings.ToLower(strings.TrimSpace(item.OrderItemID))
+		if !validUUID(id) || item.Quantity < 1 || seen[id] {
+			return r, ErrValidation
+		}
+		seen[id] = true
+		r.Items[i].OrderItemID = id
+	}
+	sort.Slice(r.Items, func(i, j int) bool { return r.Items[i].OrderItemID < r.Items[j].OrderItemID })
+	return r, nil
+}
+
+type ReturnInspectionLine struct {
+	ReturnItemID     string `json:"return_item_id"`
+	SellableQuantity int32  `json:"sellable_quantity"`
+	ConditionNote    string `json:"condition_note"`
+}
+type ReturnInspectRequest struct {
+	Items []ReturnInspectionLine `json:"items"`
+}
+
+type ReturnCloseRequest struct {
+	Reason string `json:"reason"`
+}
+
+func (r ReturnCloseRequest) normalized() (ReturnCloseRequest, error) {
+	r.Reason = strings.TrimSpace(r.Reason)
+	if r.Reason == "" || utf8.RuneCountInString(r.Reason) > 500 {
+		return r, ErrValidation
+	}
+	return r, nil
+}
+
+func (r ReturnInspectRequest) normalized() (ReturnInspectRequest, error) {
+	if len(r.Items) < 1 || len(r.Items) > maxLines {
+		return r, ErrValidation
+	}
+	seen := map[string]bool{}
+	for i, item := range r.Items {
+		id := strings.ToLower(strings.TrimSpace(item.ReturnItemID))
+		note := strings.TrimSpace(item.ConditionNote)
+		if !validUUID(id) || item.SellableQuantity < 0 || utf8.RuneCountInString(note) > 500 || seen[id] {
+			return r, ErrValidation
+		}
+		seen[id] = true
+		r.Items[i].ReturnItemID = id
+		r.Items[i].ConditionNote = note
+	}
+	sort.Slice(r.Items, func(i, j int) bool { return r.Items[i].ReturnItemID < r.Items[j].ReturnItemID })
+	return r, nil
+}
+
+type ReturnItem struct {
+	ID                string `json:"id"`
+	OrderItemID       string `json:"order_item_id"`
+	SKU               string `json:"sku"`
+	Name              string `json:"name"`
+	SoldQuantity      int32  `json:"sold_quantity"`
+	RequestedQuantity int32  `json:"requested_quantity"`
+	SellableQuantity  int32  `json:"sellable_quantity"`
+	ConditionNote     string `json:"condition_note"`
+}
+type ReturnStatusChange struct {
+	ID          int64     `json:"id"`
+	FromStatus  *string   `json:"from_status,omitempty"`
+	ToStatus    string    `json:"to_status"`
+	ActorUserID string    `json:"actor_user_id"`
+	Reason      *string   `json:"reason,omitempty"`
+	ChangedAt   time.Time `json:"changed_at"`
+}
+type OrderReturn struct {
+	ID          string               `json:"id"`
+	OrderID     string               `json:"order_id"`
+	Status      string               `json:"status"`
+	Reason      string               `json:"reason"`
+	CreatedAt   time.Time            `json:"created_at"`
+	ReceivedAt  *time.Time           `json:"received_at,omitempty"`
+	InspectedAt *time.Time           `json:"inspected_at,omitempty"`
+	Items       []ReturnItem         `json:"items"`
+	History     []ReturnStatusChange `json:"history"`
+}
+type ReturnableItem struct {
+	OrderItemID         string `json:"order_item_id"`
+	SKU                 string `json:"sku"`
+	Name                string `json:"name"`
+	SoldQuantity        int32  `json:"sold_quantity"`
+	PreviouslyRequested int32  `json:"previously_requested"`
+	RemainingQuantity   int32  `json:"remaining_quantity"`
+}
+type ReturnsSummary struct {
+	Returns         []OrderReturn    `json:"returns"`
+	ReturnableItems []ReturnableItem `json:"returnable_items"`
+}
+
 func (r PaymentConfirmRequest) normalized() (PaymentConfirmRequest, error) {
 	r.Note = strings.TrimSpace(r.Note)
 	if utf8.RuneCountInString(r.Note) > 500 {
@@ -334,4 +443,22 @@ type OrderList struct {
 	NextCursor   string           `json:"next_cursor,omitempty"`
 	TotalCount   int64            `json:"total_count"`
 	StatusCounts map[string]int64 `json:"status_counts"`
+	Metrics      OrderMetrics     `json:"metrics"`
+}
+
+type OrderCurrencyMetric struct {
+	Currency                 string `json:"currency"`
+	GrossOrderValueMinor     int64  `json:"gross_order_value_minor"`
+	NonCancelledValueMinor   int64  `json:"non_cancelled_order_value_minor"`
+	ManuallyPaidValueMinor   int64  `json:"manually_paid_order_value_minor"`
+	CancelledOrderValueMinor int64  `json:"cancelled_order_value_minor"`
+}
+
+type OrderMetrics struct {
+	CurrencyValues    []OrderCurrencyMetric `json:"currency_values"`
+	DeliveredUnits    int64                 `json:"delivered_units"`
+	ReturnedUnits     int64                 `json:"returned_units"`
+	NetDeliveredUnits int64                 `json:"net_delivered_units"`
+	CancelledOrders   int64                 `json:"cancelled_orders"`
+	DeliveredOrders   int64                 `json:"delivered_orders"`
 }

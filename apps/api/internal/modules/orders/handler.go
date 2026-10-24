@@ -42,12 +42,21 @@ type BulkWriter interface {
 	BulkShip(context.Context, string, BulkShipRequest) (BulkShipResult, error)
 }
 
+type ReturnManager interface {
+	Returns(context.Context, string) (ReturnsSummary, error)
+	CreateReturn(context.Context, string, string, ReturnCreateRequest) (OrderReturn, error)
+	ReceiveReturn(context.Context, string, string) (OrderReturn, error)
+	InspectReturn(context.Context, string, string, ReturnInspectRequest) (OrderReturn, error)
+	CloseReturn(context.Context, string, string, string, ReturnCloseRequest) (OrderReturn, error)
+}
+
 type Handler struct {
 	Service  Commands
 	History  HistoryReader
 	Payments PaymentWriter
 	Exporter Exporter
 	Bulk     BulkWriter
+	Returns  ReturnManager
 	Timeout  time.Duration
 }
 
@@ -118,17 +127,27 @@ func (h Handler) ExportCSV(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
 	w.Header().Set("Content-Disposition", "attachment; filename=orders.csv")
 	w.Header().Set("Cache-Control", "no-store")
-	tracked := &exportResponseWriter{ResponseWriter:w}
+	tracked := &exportResponseWriter{ResponseWriter: w}
 	if err := h.Exporter.Export(r.Context(), page, ids, tracked); err != nil && !tracked.wrote {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
-		httpjson.WriteError(w,503,"ORDERS_UNAVAILABLE","Order export could not be read")
+		httpjson.WriteError(w, 503, "ORDERS_UNAVAILABLE", "Order export could not be read")
 		return
 	}
 }
 
-type exportResponseWriter struct { http.ResponseWriter; wrote bool }
-func (w *exportResponseWriter) WriteHeader(status int) { w.wrote=true; w.ResponseWriter.WriteHeader(status) }
-func (w *exportResponseWriter) Write(data []byte) (int,error) { w.wrote=true; return w.ResponseWriter.Write(data) }
+type exportResponseWriter struct {
+	http.ResponseWriter
+	wrote bool
+}
+
+func (w *exportResponseWriter) WriteHeader(status int) {
+	w.wrote = true
+	w.ResponseWriter.WriteHeader(status)
+}
+func (w *exportResponseWriter) Write(data []byte) (int, error) {
+	w.wrote = true
+	return w.ResponseWriter.Write(data)
+}
 
 func (h Handler) BulkShip(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
@@ -162,6 +181,133 @@ func (h Handler) BulkShip(w http.ResponseWriter, r *http.Request) {
 		httpjson.WriteError(w, 503, "ORDERS_UNAVAILABLE", "Bulk transition failed; retry only with the same key")
 	default:
 		_ = httpjson.Encode(w, result)
+	}
+}
+
+func (h Handler) ListReturns(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	if h.Returns == nil {
+		httpjson.WriteError(w, 503, "ORDERS_UNAVAILABLE", "Order returns are unavailable")
+		return
+	}
+	ctx, cancel := h.context(r)
+	defer cancel()
+	result, err := h.Returns.Returns(ctx, chi.URLParam(r, "orderId"))
+	writeReturnResult(w, result, err)
+}
+func (h Handler) CreateReturn(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	key, ok := idempotencyKey(w, r)
+	if !ok {
+		return
+	}
+	var input ReturnCreateRequest
+	if !httpjson.Object(w, r, &input, map[string]bool{"reason": true, "items": true}, func(s int, c, m string) { httpjson.WriteError(w, s, c, m) }) {
+		return
+	}
+	if h.Returns == nil {
+		httpjson.WriteError(w, 503, "ORDERS_UNAVAILABLE", "Order returns are unavailable")
+		return
+	}
+	ctx, cancel := h.context(r)
+	defer cancel()
+	ret, err := h.Returns.CreateReturn(ctx, chi.URLParam(r, "orderId"), key, input)
+	if err != nil {
+		writeReturnResult(w, ret, err)
+		return
+	}
+	w.WriteHeader(http.StatusCreated)
+	_ = httpjson.Encode(w, ret)
+}
+func (h Handler) ReceiveReturn(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	key, ok := idempotencyKey(w, r)
+	if !ok {
+		return
+	}
+	if h.Returns == nil {
+		httpjson.WriteError(w, 503, "ORDERS_UNAVAILABLE", "Order returns are unavailable")
+		return
+	}
+	ctx, cancel := h.context(r)
+	defer cancel()
+	ret, err := h.Returns.ReceiveReturn(ctx, chi.URLParam(r, "returnId"), key)
+	writeReturnResult(w, ret, err)
+}
+func (h Handler) InspectReturn(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	key, ok := idempotencyKey(w, r)
+	if !ok {
+		return
+	}
+	var input ReturnInspectRequest
+	if !httpjson.Object(w, r, &input, map[string]bool{"items": true}, func(s int, c, m string) { httpjson.WriteError(w, s, c, m) }) {
+		return
+	}
+	if h.Returns == nil {
+		httpjson.WriteError(w, 503, "ORDERS_UNAVAILABLE", "Order returns are unavailable")
+		return
+	}
+	ctx, cancel := h.context(r)
+	defer cancel()
+	ret, err := h.Returns.InspectReturn(ctx, chi.URLParam(r, "returnId"), key, input)
+	writeReturnResult(w, ret, err)
+}
+
+func (h Handler) CancelReturn(w http.ResponseWriter, r *http.Request) {
+	h.closeReturn(w, r, "cancelled")
+}
+func (h Handler) RejectReturn(w http.ResponseWriter, r *http.Request) {
+	h.closeReturn(w, r, "rejected")
+}
+func (h Handler) closeReturn(w http.ResponseWriter, r *http.Request, target string) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	key, ok := idempotencyKey(w, r)
+	if !ok {
+		return
+	}
+	var input ReturnCloseRequest
+	if !httpjson.Object(w, r, &input, map[string]bool{"reason": true}, func(s int, c, m string) { httpjson.WriteError(w, s, c, m) }) {
+		return
+	}
+	if h.Returns == nil {
+		httpjson.WriteError(w, 503, "ORDERS_UNAVAILABLE", "Order returns are unavailable")
+		return
+	}
+	ctx, cancel := h.context(r)
+	defer cancel()
+	ret, err := h.Returns.CloseReturn(ctx, chi.URLParam(r, "returnId"), key, target, input)
+	writeReturnResult(w, ret, err)
+}
+func idempotencyKey(w http.ResponseWriter, r *http.Request) (string, bool) {
+	keys := r.Header.Values("Idempotency-Key")
+	if len(keys) != 1 || !keyPattern.MatchString(keys[0]) {
+		httpjson.WriteError(w, 400, "VALIDATION_ERROR", "Supply one Idempotency-Key")
+		return "", false
+	}
+	return keys[0], true
+}
+func writeReturnResult(w http.ResponseWriter, value any, err error) {
+	switch {
+	case errors.Is(err, ErrValidation):
+		httpjson.WriteError(w, 400, "VALIDATION_ERROR", "Invalid return data or quantity")
+	case errors.Is(err, ErrNotFound):
+		httpjson.WriteError(w, 404, "ORDER_NOT_FOUND", "Order or return was not found")
+	case errors.Is(err, ErrStateConflict):
+		httpjson.WriteError(w, 409, "STATE_CONFLICT", "Return is not eligible in its current state or exceeds the remaining quantity")
+	case errors.Is(err, ErrIdempotencyConflict):
+		httpjson.WriteError(w, 409, "IDEMPOTENCY_CONFLICT", "This key was used with a different return request")
+	case errors.Is(err, inventory.ErrInconsistent):
+		httpjson.WriteError(w, 503, "INVENTORY_INCONSISTENT", "Inventory needs reconciliation")
+	case err != nil:
+		httpjson.WriteError(w, 503, "ORDERS_UNAVAILABLE", "Return operation could not be completed")
+	default:
+		_ = httpjson.Encode(w, value)
 	}
 }
 
