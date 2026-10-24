@@ -5,6 +5,7 @@
 - The manual retry migration has a unique Goose version (`00032`); the previous `00031` collided with the committed-orders change feed migration.
 - Reopening a delivered event for manual retry clears `delivered_at`, preserving the event-state constraint.
 - The worker's manual-retry completion SQL casts nullable text parameters explicitly, avoiding PostgreSQL's inconsistent inferred parameter type error.
+- Retry history now retains the final manual-request receipt alongside its channel attempts, so the UI can replace a `queued` receipt only after reading the backend's terminal status.
 - Simulator transport/refusal faults now apply the optional channel and SKU scope and replace/reset prior fault state.
 - The Sync page marks a realtime update only after its API snapshot has succeeded. The responsive browser scenario creates a real inventory adjustment, interrupts SSE, and compares the recovered Sync, Inventory and channel listing snapshots against API readback.
 - Runtime and proposed OpenAPI contracts include retry history and retry request routes, and the contract validator recognizes the deployed admin write route.
@@ -20,7 +21,7 @@
 - `npm run build` — passed; Vite reports the existing large-chunk advisory.
 - `npm run validate:contracts`, `npm run check:secrets`, `npm run api:check` — passed.
 - `npm audit --audit-level=moderate` — 0 vulnerabilities.
-- `npx playwright test e2e/sync-responsive.spec.ts` — passed on desktop 1440×900 and mobile 390×844 against the isolated Compose API and PostgreSQL. Each case compares committed event/version and stock figures with backend API reads after SSE interruption/reconnect, then checks the channel reconciliation UI.
+- `npx playwright test e2e/sync-responsive.spec.ts e2e/sync-retry.spec.ts` — passed across desktop 1440×900 and mobile 390×844 against the isolated Compose API and PostgreSQL. The tests read back Sync/Inventory/Channels snapshots after SSE reconnect and exercise Admin refusal → retry → recovered receipt while asserting the business stock snapshot/version remains unchanged by retry.
 
 ## Limits
 

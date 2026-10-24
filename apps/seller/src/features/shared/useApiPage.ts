@@ -32,6 +32,8 @@ export interface ApiPage<T> {
   source: DataSource;
   /** Wall-clock time at which page one was last accepted from the API. */
   apiUpdatedAt: string | null;
+  /** Increments only when a page-one API snapshot has been accepted. */
+  apiSnapshotVersion: number;
   refresh: () => void;
   /**
    * Re-reads page one without clearing the rows already on screen.
@@ -87,6 +89,7 @@ export function useApiPage<TApi, TFixture = TApi>(
   // the fixture read so a caller can observe 'fixture' with no fixture rows on it.
   const [source, setSource] = useState<DataSource>(options.pendingUntilResolved || options.fallbackOnError === false ? 'pending' : 'fixture');
   const [apiUpdatedAt, setApiUpdatedAt] = useState<string | null>(null);
+  const [apiSnapshotVersion, setApiSnapshotVersion] = useState(0);
 
   // The loaders are held in refs rather than listed as effect dependencies. Both are inline
   // arrows at the call site (`(cursor, signal) => listInventory(...)`), so their identity
@@ -169,7 +172,10 @@ export function useApiPage<TApi, TFixture = TApi>(
       setCursor(result.nextCursor);
       setRows(result.items);
       setSource('api');
-      if (cursor === null) setApiUpdatedAt(new Date().toISOString());
+      if (cursor === null) {
+        setApiUpdatedAt(new Date().toISOString());
+        setApiSnapshotVersion((version) => version + 1);
+      }
       setError(null);
       setFixtureError(null);
     }).catch((reason: unknown) => {
@@ -268,6 +274,7 @@ export function useApiPage<TApi, TFixture = TApi>(
     // The badge and the numbers can never disagree, because both read this one field.
     source,
     apiUpdatedAt,
+    apiSnapshotVersion,
     refresh,
     revalidate,
     loadMore,

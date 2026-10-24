@@ -189,8 +189,7 @@ func (r *Repository) RetryHistory(ctx context.Context, eventID string) ([]RetryH
 		       to_char(r.requested_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"'),
 		       COALESCE(to_char(r.finished_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"'),'')
 		FROM sync_manual_retry_requests r JOIN users u ON u.id=r.requested_by
-		WHERE r.event_id=$1::uuid AND NOT EXISTS(
-			SELECT 1 FROM sync_job_attempts a WHERE a.manual_retry_request_id=r.id)
+		WHERE r.event_id=$1::uuid
 		ORDER BY 11 DESC LIMIT 100`, strings.ToLower(eventID))
 	if err != nil {
 		return nil, err

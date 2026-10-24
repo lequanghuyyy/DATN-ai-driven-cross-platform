@@ -195,6 +195,7 @@ describe('SyncPage · live API', () => {
   it('queries backend errors and lets an admin queue a confirmed, idempotent retry', async () => {
     const failed = liveEvent({ state: 'dead', attempts: 7, last_error: 'channel token expired', delivered_channels: [] });
     liveResolves([failed], { events_by_state: { dead: 1 } }, [failedJob()]);
+    getSyncRetryHistory.mockResolvedValue([{ kind: 'manual_request', id: 'retry-1', status: 'recovered', attempt: 0, started_at: '2026-10-13T02:00:00Z' }]);
     await renderLive();
     fireEvent.click(screen.getByRole('tab', { name: /Lỗi/ }));
     await waitFor(() => expect(listSyncEvents).toHaveBeenCalledWith(expect.objectContaining({ errors_only: true }), expect.any(AbortSignal)));
@@ -210,6 +211,7 @@ describe('SyncPage · live API', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Xác nhận xếp hàng' }));
     await waitFor(() => expect(retrySyncEvent).toHaveBeenCalledWith(failed.event_id, 'Đã cập nhật token channel', expect.any(String)));
     expect(await screen.findByText(/Đã xếp hàng; đang chờ channel xác nhận/)).toBeInTheDocument();
+    expect(await screen.findByText(/Backend xác nhận việc gửi đã khôi phục/, {}, { timeout: 3000 })).toBeInTheDocument();
   });
 
   it('keeps failed and dead rows visible when the API is unavailable instead of showing fixture data', async () => {

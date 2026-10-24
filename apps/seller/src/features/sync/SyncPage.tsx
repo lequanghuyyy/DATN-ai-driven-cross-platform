@@ -115,13 +115,13 @@ export function SyncPage({ mode }: { mode: DemoMode }) {
   // the ledger is never patched from a pushed payload,
   // because a delivery event says "something changed" and not what the row now says.
   const [liveAt, setLiveAt] = useState<string | null>(null);
-  const awaitingRealtimeSnapshot = useRef(false);
+  const awaitingRealtimeSnapshot = useRef<number | null>(null);
   useRealtimeRefresh(['sync'], () => {
     // Ready/resync and change notifications are hints to re-read. This also runs
     // while the first API request is degraded and fixture rows are being shown,
     // so a recovered backend can replace them without a manual refresh.
     if (mode === 'default') {
-      awaitingRealtimeSnapshot.current = true;
+      awaitingRealtimeSnapshot.current = page.apiSnapshotVersion;
       page.revalidate();
       if (isApi) {
         errorJobsPage.revalidate();
@@ -131,11 +131,12 @@ export function SyncPage({ mode }: { mode: DemoMode }) {
   });
 
   useEffect(() => {
-    if (awaitingRealtimeSnapshot.current && page.source === 'api' && page.apiUpdatedAt) {
-      awaitingRealtimeSnapshot.current = false;
+    const requestedAfter = awaitingRealtimeSnapshot.current;
+    if (requestedAfter !== null && page.apiSnapshotVersion > requestedAfter && page.source === 'api' && page.apiUpdatedAt) {
+      awaitingRealtimeSnapshot.current = null;
       setLiveAt(page.apiUpdatedAt);
     }
-  }, [page.apiUpdatedAt, page.source]);
+  }, [page.apiSnapshotVersion, page.apiUpdatedAt, page.source]);
 
   // While the stream is degraded, keep the same read-only snapshot contract on a slow timer.
   // It never writes anything and it stops the moment the live stream recovers, so a reconnect
@@ -143,7 +144,7 @@ export function SyncPage({ mode }: { mode: DemoMode }) {
   useEffect(() => {
     if (mode !== 'default' || !realtime.available || realtime.status === 'live' || realtime.status === 'disabled') return;
     const timer = setInterval(() => {
-      awaitingRealtimeSnapshot.current = true;
+      awaitingRealtimeSnapshot.current = page.apiSnapshotVersion;
       page.revalidate();
       if (isApi) {
         errorJobsPage.revalidate();
@@ -151,7 +152,7 @@ export function SyncPage({ mode }: { mode: DemoMode }) {
       }
     }, 15_000);
     return () => clearInterval(timer);
-  }, [errorJobsPage.revalidate, isApi, mode, page.revalidate, realtime.available, realtime.status, refreshSidecars]);
+  }, [errorJobsPage.revalidate, isApi, mode, page.apiSnapshotVersion, page.revalidate, realtime.available, realtime.status, refreshSidecars]);
 
   // One event, read by id. A 404 is reported as itself rather than swapped for a row from the
   // list: putting a DIFFERENT event on screen under the id the reader clicked is the failure
@@ -288,6 +289,61 @@ export function SyncPage({ mode }: { mode: DemoMode }) {
       setRetryHistoryError(cause instanceof Error ? cause.message : 'Không đọc được lịch sử thử lại.');
     }
   };
+
+  // A 202 receipt is only an acknowledgement that the retry was queued. Follow the persisted
+  // manual-request history while it is queued/running, and replace that receipt with the
+  // backend's terminal result. Polling is bounded so an offline history endpoint cannot leave
+  // a timer running forever; the queued receipt remains truthful if the deadline expires.
+  useEffect(() => {
+    const pendingIds = Object.entries(retryResults)
+      .filter(([, result]) => result.status === 'queued' || result.status === 'running')
+      .map(([eventId]) => eventId);
+    if (mode !== 'default' || pendingIds.length === 0) return;
+
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let attempts = 0;
+    const poll = async () => {
+      attempts += 1;
+      const stillPending = new Set<string>();
+      await Promise.all(pendingIds.map(async (eventId) => {
+        try {
+          const history = await getSyncRetryHistory(eventId);
+          const request = [...history].reverse().find((item) => item.kind === 'manual_request');
+          if (!request || ['queued', 'running'].includes(request.status)) {
+            stillPending.add(eventId);
+            return;
+          }
+          const terminal = request.status === 'recovered' || request.status === 'dead' || request.status === 'failed'
+            ? request.status
+            : null;
+          if (!terminal) {
+            stillPending.add(eventId);
+            return;
+          }
+          const messages = {
+            recovered: 'Backend xác nhận việc gửi đã khôi phục.',
+            dead: 'Backend xác nhận tác vụ vẫn ở trạng thái lỗi hẳn.',
+            failed: 'Backend ghi nhận retry thất bại; lỗi vẫn cần theo dõi.',
+          } as const;
+          if (!cancelled) setRetryResults((current) => ({
+            ...current,
+            [eventId]: { status: terminal, message: messages[terminal] },
+          }));
+        } catch {
+          stillPending.add(eventId);
+        }
+      }));
+      if (!cancelled && attempts < 40 && stillPending.size > 0) {
+        timer = setTimeout(() => { void poll(); }, 1_500);
+      }
+    };
+    timer = setTimeout(() => { void poll(); }, 1_000);
+    return () => {
+      cancelled = true;
+      if (timer) clearTimeout(timer);
+    };
+  }, [mode, retryResults]);
   const selectedEvents = [...new Map([
     ...apiEvents.filter((event) => selected.has(event.event_id)).map((event) => [event.event_id, event] as const),
     ...(errorJobsPage.rows as SyncJob[]).filter((job) => job.event_id && selected.has(job.event_id)).map((job) => [job.event_id!, { event_id: job.event_id!, sku: job.sku ?? job.event_id, state: job.status } as SyncEvent] as const),

@@ -250,11 +250,19 @@ func TestManualRetryReopensDeadDeliveryWithoutRepeatingInventoryBusinessWork(t *
 	if err != nil {
 		t.Fatalf("read retry history: %v", err)
 	}
-	if len(history) < 2 {
-		t.Fatalf("retry history has %d entries, want channel attempts for both jobs", len(history))
+	if len(history) < 3 {
+		t.Fatalf("retry history has %d entries, want the retry request plus channel attempts", len(history))
 	}
 	manualAttempts := 0
+	manualRequests := 0
 	for _, item := range history {
+		if item.Kind == "manual_request" {
+			manualRequests++
+			if item.Status != "recovered" || item.Reason != "channel token renewed" || item.RequestedBy == "" {
+				t.Fatalf("manual retry request lost its terminal result or operator audit: %+v", item)
+			}
+			continue
+		}
 		if item.Kind != "attempt" || item.CorrelationID != "corr-manual-retry" {
 			continue
 		}
@@ -265,6 +273,9 @@ func TestManualRetryReopensDeadDeliveryWithoutRepeatingInventoryBusinessWork(t *
 	}
 	if manualAttempts != 2 {
 		t.Fatalf("manual retry attempts = %d, want 2 channel audit rows", manualAttempts)
+	}
+	if manualRequests != 1 {
+		t.Fatalf("manual retry request history rows = %d, want the persisted terminal receipt", manualRequests)
 	}
 	var finalOnHand, finalReserved, finalBuffer, finalVersion int64
 	if err := h.pool.QueryRow(context.Background(), `SELECT on_hand, reserved, safety_buffer, version FROM inventory_balances WHERE variant_id = $1::uuid`, v41).
