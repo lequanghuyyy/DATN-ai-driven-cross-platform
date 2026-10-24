@@ -3,7 +3,6 @@ package syncing
 import (
 	"context"
 	"errors"
-	"strconv"
 	"sync"
 
 	"github.com/jackc/pgx/v5"
@@ -31,10 +30,10 @@ type Simulator struct {
 	// refuseNext makes the next N pushes ANSWER and decline. A refusal is not a transport
 	// error and must not be retried, so it is a separate switch from failNext: one fault
 	// injector that did both would hide the difference the retry logic exists to honour.
-	refuseNext int
-	// Optional scope for the active fault; empty values mean any channel/SKU.
-	faultChannelID string
-	faultSKU       string
+	refuseNext        int
+	timeoutAfterApply int
+	faultChannelID    string
+	faultSKU          string
 	// lastError is what a refusal says, so a Sync Center screenshot shows a real platform
 	// message shape rather than a generic string.
 	lastError string
@@ -73,10 +72,8 @@ func (s *Simulator) Channel(ctx context.Context, id string) (string, error) {
 // Push applies the stock number to the channel's own listing record and echoes back what the
 // channel now holds.
 //
-// "Holds" here is channel_listings.reported_quantity — the third number in the reconciliation.
-// Writing it in the same call that accepts the write is what makes a drift test possible at
-// all: with only two numbers, agreement is arithmetic, and the project would have no evidence
-// that it can detect disagreement.
+// The durable remote state is simulated_channel_inventory, separate from the core's listing
+// report columns. The report columns are updated later from adapter read-back.
 //
 // The number echoed is req.Quantity, the available-to-sell figure it was told, NOT req.OnHand.
 // A simulator that echoed the gross on_hand back would report agreement with itself on a channel
@@ -84,15 +81,18 @@ func (s *Simulator) Channel(ctx context.Context, id string) (string, error) {
 func (s *Simulator) Push(ctx context.Context, req PushRequest) (PushResult, error) {
 	s.mu.Lock()
 	matched := faultScopeMatches(s.faultChannelID, s.faultSKU, req)
-	fail, refuse := 0, 0
+	fail, refuse, timeoutAfterApply := 0, 0, 0
 	if matched {
-		fail, refuse = s.failNext, s.refuseNext
+		fail, refuse, timeoutAfterApply = s.failNext, s.refuseNext, s.timeoutAfterApply
 	}
 	if fail > 0 {
 		s.failNext--
 	}
 	if refuse > 0 {
 		s.refuseNext--
+	}
+	if timeoutAfterApply > 0 {
+		s.timeoutAfterApply--
 	}
 	message := s.lastError
 	s.mu.Unlock()
@@ -103,39 +103,95 @@ func (s *Simulator) Push(ctx context.Context, req PushRequest) (PushResult, erro
 	if refuse > 0 {
 		return PushResult{Accepted: false, Message: message}, nil
 	}
-	// A version the listing has already passed is not re-applied, and the channel says so.
-	// The dispatcher treats that as superseded; the simulator reports it here so the
-	// behaviour is visible from the adapter's side too.
-	//
-	// It echoes the quantity it ALREADY holds, not its stored version. Returning the version
-	// as if it were a quantity was a bug that only surfaced in a superseded-push test: the two
-	// are both integers, so nothing typechecked it away.
-	var pushedVersion, held pgtype.Int8
-	err := s.pool.QueryRow(ctx,
-		`SELECT pushed_version, COALESCE(reported_quantity, pushed_quantity)
-		 FROM channel_listings WHERE id = $1::uuid`, req.ListingID).Scan(&pushedVersion, &held)
+	if s.pool == nil {
+		return PushResult{}, ErrUnavailable
+	}
+	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return PushResult{}, err
 	}
-	if pushedVersion.Valid && pushedVersion.Int64 >= req.Version {
-		reported := int64(0)
-		if held.Valid {
-			reported = held.Int64
-		}
-		return PushResult{Accepted: true, Reported: reported,
-			Message: "already at version " + strconv.FormatInt(pushedVersion.Int64, 10)}, nil
+	defer func() { _ = tx.Rollback(context.Background()) }()
+	var externalSKU, environment string
+	var actual, remoteVersion, remoteRevision pgtype.Int8
+	err = tx.QueryRow(ctx, `SELECT l.external_sku, c.environment,
+		i.actual_quantity, i.remote_version, i.remote_revision
+		FROM channel_listings l JOIN channels c ON c.id=l.channel_id
+		LEFT JOIN simulated_channel_inventory i ON i.listing_id=l.id
+		WHERE l.id=$1::uuid AND l.channel_id=$2::uuid FOR UPDATE OF l`, req.ListingID, req.ChannelID).
+		Scan(&externalSKU, &environment, &actual, &remoteVersion, &remoteRevision)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return PushResult{}, ErrNotFound
+	}
+	if err != nil {
+		return PushResult{}, err
+	}
+	if environment != "simulated" {
+		return PushResult{}, &RefusedError{Reason: "simulator refuses non-simulated environment"}
+	}
+	if externalSKU != req.ExternalSKU {
+		return PushResult{}, &RefusedError{Reason: "listing mapping changed"}
+	}
+	if remoteVersion.Valid && remoteVersion.Int64 > req.Version {
+		// The stale write is rejected without mutation; returning the current read-back makes
+		// the idempotent no-op distinguishable from a transport failure.
+		return PushResult{Accepted: true, Reported: actual.Int64, Message: "stale remote version ignored"}, nil
+	}
+	if remoteVersion.Valid && remoteVersion.Int64 == req.Version && !req.Repair {
+		// Duplicate delivery is idempotent. An external same-version change is left for
+		// reconciliation, which must present the observed revision to repair it.
+		return PushResult{Accepted: true, Reported: actual.Int64}, nil
+	}
+	if req.Repair && req.ExpectedRemoteRevision != remoteRevision.Int64 {
+		return PushResult{Accepted: false, Reported: actual.Int64, Message: "remote revision changed before repair"}, nil
+	}
+	if !remoteVersion.Valid {
+		_, err = tx.Exec(ctx, `INSERT INTO simulated_channel_inventory
+			(listing_id,channel_id,external_sku,actual_quantity,remote_version,remote_revision)
+			VALUES ($1::uuid,$2::uuid,$3,$4,$5,1)`, req.ListingID, req.ChannelID, externalSKU, req.Quantity, req.Version)
+	} else {
+		_, err = tx.Exec(ctx, `UPDATE simulated_channel_inventory
+			SET actual_quantity=$2, remote_version=$3, remote_revision=remote_revision+1, observed_at=clock_timestamp()
+			WHERE listing_id=$1::uuid`, req.ListingID, req.Quantity, req.Version)
+	}
+	if err != nil {
+		return PushResult{}, err
+	}
+	if err = tx.Commit(ctx); err != nil {
+		return PushResult{}, err
+	}
+	if timeoutAfterApply > 0 {
+		return PushResult{}, errors.New("simulated acknowledgement timeout after remote apply")
 	}
 	return PushResult{Accepted: true, Reported: req.Quantity}, nil
 }
 
-func faultScopeMatches(channelID, sku string, req PushRequest) bool {
-	return (channelID == "" || channelID == req.ChannelID) && (sku == "" || sku == req.SKU)
+// ReadStock reads the simulator-owned remote quantity, never channel_listings report fields.
+func (s *Simulator) ReadStock(ctx context.Context, listingID string) (ChannelStockSnapshot, error) {
+	if s == nil || s.pool == nil {
+		return ChannelStockSnapshot{}, ErrUnavailable
+	}
+	var snapshot ChannelStockSnapshot
+	var environment string
+	err := s.pool.QueryRow(ctx, `SELECT i.listing_id::text, i.actual_quantity,
+		i.remote_version, i.remote_revision, i.observed_at, c.environment
+		FROM simulated_channel_inventory i JOIN channels c ON c.id=i.channel_id
+		WHERE i.listing_id=$1::uuid`, listingID).Scan(&snapshot.ListingID, &snapshot.Quantity,
+		&snapshot.RemoteVersion, &snapshot.RemoteRevision, &snapshot.ObservedAt, &environment)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ChannelStockSnapshot{}, ErrNotFound
+	}
+	if err != nil {
+		return ChannelStockSnapshot{}, err
+	}
+	if environment != "simulated" {
+		return ChannelStockSnapshot{}, &RefusedError{Reason: "simulator refuses non-simulated environment"}
+	}
+	snapshot.ObservedAt = snapshot.ObservedAt.UTC()
+	return snapshot, nil
 }
 
 // FailNext makes the next n pushes fail as a transport error would.
-func (s *Simulator) FailNext(n int) {
-	s.ConfigureFault(n, 0, "", "", "")
-}
+func (s *Simulator) FailNext(n int) { s.ConfigureFault(n, 0, "", "", "") }
 
 // RefuseNext makes the next n pushes answer and decline.
 func (s *Simulator) RefuseNext(n int, message string) {
@@ -147,16 +203,25 @@ func (s *Simulator) RefuseNext(n int, message string) {
 // leaking into the next scenario.
 func (s *Simulator) ConfigureFault(fail, refuse int, channelID, sku, message string) {
 	s.mu.Lock()
-	s.failNext = fail
-	s.refuseNext = refuse
-	s.faultChannelID = channelID
-	s.faultSKU = sku
+	s.failNext, s.refuseNext, s.timeoutAfterApply = fail, refuse, 0
+	s.faultChannelID, s.faultSKU = channelID, sku
 	if message != "" {
 		s.lastError = message
 	} else {
 		s.lastError = "listing is archived on this channel"
 	}
 	s.mu.Unlock()
+}
+
+func (s *Simulator) TimeoutAfterNext(n int, channelID, sku string) {
+	s.mu.Lock()
+	s.failNext, s.refuseNext, s.timeoutAfterApply = 0, 0, n
+	s.faultChannelID, s.faultSKU = channelID, sku
+	s.mu.Unlock()
+}
+
+func faultScopeMatches(channelID, sku string, req PushRequest) bool {
+	return (channelID == "" || channelID == req.ChannelID) && (sku == "" || sku == req.SKU)
 }
 
 // Report lets a test or a reconciliation script state what the channel claims it holds,
@@ -167,23 +232,60 @@ func (s *Simulator) ConfigureFault(fail, refuse int, channelID, sku, message str
 // an operator and a test script both think about it, and because the channel's own
 // identifiers are what the reconciliation is about.
 //
-// The number lands on the column the row's own basis uses: reported_quantity for an ATS row,
-// reported_on_hand for a legacy one. Writing an ATS figure into reported_on_hand would relocate
-// the value the drift detector reads out from under it, which is the same class of error this
-// change exists to remove.
+// The change lands in the simulator-owned remote inventory table and is audited transactionally.
 func (s *Simulator) Report(ctx context.Context, channelID, variantSKU string, quantity int64) error {
-	tag, err := s.pool.Exec(ctx, `UPDATE channel_listings l
-		SET reported_quantity = CASE WHEN l.quantity_basis = 'ats' THEN $3::bigint ELSE l.reported_quantity END,
-		    reported_on_hand  = CASE WHEN l.quantity_basis = 'legacy' THEN $3::bigint ELSE l.reported_on_hand END,
-		    reported_at = clock_timestamp(), updated_at = clock_timestamp()
-		FROM product_variants v
-		WHERE l.variant_id = v.id AND v.sku = $2::text AND l.channel_id = $1::uuid`,
-		channelID, variantSKU, quantity)
+	if s == nil || s.pool == nil {
+		return ErrUnavailable
+	}
+	if quantity < 0 {
+		return ErrValidation
+	}
+	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return err
 	}
-	if tag.RowsAffected() == 0 {
+	defer func() { _ = tx.Rollback(context.Background()) }()
+	var listingID, externalSKU, environment, basis string
+	err = tx.QueryRow(ctx, `SELECT l.id::text,l.external_sku,c.environment,l.quantity_basis FROM channel_listings l
+		JOIN product_variants v ON v.id=l.variant_id JOIN channels c ON c.id=l.channel_id
+		WHERE l.channel_id=$1::uuid AND v.sku=$2 AND l.listed FOR UPDATE OF l`, channelID, variantSKU).
+		Scan(&listingID, &externalSKU, &environment, &basis)
+	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrNotFound
 	}
-	return nil
+	if err != nil {
+		return err
+	}
+	if environment != "simulated" {
+		return &RefusedError{Reason: "simulator external changes are disabled outside simulated channels"}
+	}
+	var revision int64
+	err = tx.QueryRow(ctx, `INSERT INTO simulated_channel_inventory
+		(listing_id,channel_id,external_sku,actual_quantity,remote_version,remote_revision)
+		VALUES ($1::uuid,$2::uuid,$3,$4,0,1)
+		ON CONFLICT (listing_id) DO UPDATE SET actual_quantity=EXCLUDED.actual_quantity,
+		remote_revision=simulated_channel_inventory.remote_revision+1,observed_at=clock_timestamp()
+		RETURNING remote_revision`, listingID, channelID, externalSKU, quantity).Scan(&revision)
+	if err != nil {
+		return err
+	}
+	if _, err = tx.Exec(ctx, `INSERT INTO simulator_external_adjustments
+		(listing_id,channel_id,external_sku,canonical_sku,quantity,remote_revision)
+		VALUES ($1::uuid,$2::uuid,$3,$4,$5,$6)`, listingID, channelID, externalSKU, variantSKU, quantity, revision); err != nil {
+		return err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return err
+	}
+	// Persist reported_quantity only from an adapter read-back, never from the request value.
+	observed, err := s.ReadStock(ctx, listingID)
+	if err != nil {
+		return err
+	}
+	column := "reported_quantity"
+	if basis == "legacy" {
+		column = "reported_on_hand"
+	}
+	_, err = s.pool.Exec(ctx, `UPDATE channel_listings SET `+column+`=$2,reported_at=clock_timestamp(),updated_at=clock_timestamp() WHERE id=$1::uuid`, listingID, observed.Quantity)
+	return err
 }

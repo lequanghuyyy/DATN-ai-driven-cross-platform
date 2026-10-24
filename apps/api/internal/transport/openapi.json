@@ -6675,7 +6675,7 @@
           }
         }
       },
-      "ChannelFaultRequest": {
+    "ChannelFaultRequest": {
         "type": "object",
         "description": "Ask the channel simulator to misbehave on purpose. Exists as a route rather than a test hook because the claim worth testing is about a RUNNING process: that a live deployment retries a live failing channel and dead-letters a live refusal. Optional channel_id and variant_sku fields scope the delivery fault; this switch never replays business commands.",
         "properties": {
@@ -6683,9 +6683,10 @@
             "type": "string",
             "enum": [
               "transport",
-              "refuse"
+              "refuse",
+              "timeout_after_apply"
             ],
-            "description": "`transport` fails the call and is worth retrying. `refuse` answers and declines and is NOT retried: retrying a refusal is how a channel problem becomes a rate-limit ban."
+            "description": "`transport` fails before a remote write. `refuse` answers and declines. `timeout_after_apply` commits the remote stock and loses its acknowledgement to exercise read-back recovery."
           },
           "fail_next": {
             "type": "integer",
@@ -6693,6 +6694,11 @@
             "minimum": 0
           },
           "refuse_next": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "timeout_after_apply": {
             "type": "integer",
             "format": "int32",
             "minimum": 0

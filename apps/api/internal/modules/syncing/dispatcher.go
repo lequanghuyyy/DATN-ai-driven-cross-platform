@@ -40,6 +40,12 @@ type PushRequest struct {
 	OnHand  int64
 	Version int64
 	EventID string
+	// Repair permits a conditional same-version correction after an independent read-back
+	// has confirmed drift. Normal outbox/poll pushes never set it.
+	Repair bool
+	// ExpectedRemoteRevision lets an adapter reject a repair when the remote state changed
+	// after it was observed.
+	ExpectedRemoteRevision int64
 }
 
 // PushResult is what the channel said.
@@ -69,6 +75,20 @@ type Deliverer interface {
 	// that refused without a registry lookup that might return the wrong one.
 	Channel(ctx context.Context, id string) (string, error)
 	Push(ctx context.Context, req PushRequest) (PushResult, error)
+}
+
+// ChannelStockSnapshot is an independent read-back from a channel adapter.
+type ChannelStockSnapshot struct {
+	ListingID      string
+	Quantity       int64
+	RemoteVersion  int64
+	RemoteRevision int64
+	ObservedAt     time.Time
+}
+
+// StockReader is separate from Deliverer so adapters can expose reads independently.
+type StockReader interface {
+	ReadStock(ctx context.Context, listingID string) (ChannelStockSnapshot, error)
 }
 
 // RefusedError is a channel that answered and said no.

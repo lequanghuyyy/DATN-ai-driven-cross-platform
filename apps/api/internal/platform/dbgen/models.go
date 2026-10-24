@@ -325,6 +325,45 @@ type ReceiptItem struct {
 	CreatedAt        pgtype.Timestamptz `json:"created_at"`
 }
 
+type ReconciliationAttempt struct {
+	ID                  pgtype.UUID        `json:"id"`
+	RunID               pgtype.UUID        `json:"run_id"`
+	ListingID           pgtype.UUID        `json:"listing_id"`
+	ChannelID           pgtype.UUID        `json:"channel_id"`
+	VariantID           pgtype.UUID        `json:"variant_id"`
+	CanonicalSKU        string             `json:"canonical_sku"`
+	ExternalSKU         string             `json:"external_sku"`
+	Environment         string             `json:"environment"`
+	QuantityBasis       string             `json:"quantity_basis"`
+	Reason              string             `json:"reason"`
+	Action              string             `json:"action"`
+	CoreVersionBefore   int64              `json:"core_version_before"`
+	CoreVersionAfter    pgtype.Int8        `json:"core_version_after"`
+	ExpectedTarget      int64              `json:"expected_target"`
+	PushedBefore        pgtype.Int8        `json:"pushed_before"`
+	ReportedBefore      pgtype.Int8        `json:"reported_before"`
+	ObservedBefore      pgtype.Int8        `json:"observed_before"`
+	ObservedAfter       pgtype.Int8        `json:"observed_after"`
+	PushedVersionBefore int64              `json:"pushed_version_before"`
+	PushedVersionAfter  pgtype.Int8        `json:"pushed_version_after"`
+	Status              string             `json:"status"`
+	AttemptCount        int32              `json:"attempt_count"`
+	LastError           pgtype.Text        `json:"last_error"`
+	CorrelationID       pgtype.Text        `json:"correlation_id"`
+	StartedAt           pgtype.Timestamptz `json:"started_at"`
+	FinishedAt          pgtype.Timestamptz `json:"finished_at"`
+}
+
+type ReconciliationRun struct {
+	ID            pgtype.UUID        `json:"id"`
+	Status        string             `json:"status"`
+	StartedAt     pgtype.Timestamptz `json:"started_at"`
+	FinishedAt    pgtype.Timestamptz `json:"finished_at"`
+	ScannedCount  int32              `json:"scanned_count"`
+	RepairedCount int32              `json:"repaired_count"`
+	Error         pgtype.Text        `json:"error"`
+}
+
 type Reservation struct {
 	ID          pgtype.UUID        `json:"id"`
 	VariantID   pgtype.UUID        `json:"variant_id"`
@@ -342,6 +381,27 @@ type Shop struct {
 	Name      string             `json:"name"`
 	Currency  string             `json:"currency"`
 	CreatedAt pgtype.Timestamptz `json:"created_at"`
+}
+
+type SimulatedChannelInventory struct {
+	ListingID      pgtype.UUID        `json:"listing_id"`
+	ChannelID      pgtype.UUID        `json:"channel_id"`
+	ExternalSKU    string             `json:"external_sku"`
+	ActualQuantity int64              `json:"actual_quantity"`
+	RemoteVersion  int64              `json:"remote_version"`
+	RemoteRevision int64              `json:"remote_revision"`
+	ObservedAt     pgtype.Timestamptz `json:"observed_at"`
+}
+
+type SimulatorExternalAdjustment struct {
+	ID             pgtype.UUID        `json:"id"`
+	ListingID      pgtype.UUID        `json:"listing_id"`
+	ChannelID      pgtype.UUID        `json:"channel_id"`
+	ExternalSKU    string             `json:"external_sku"`
+	CanonicalSKU   string             `json:"canonical_sku"`
+	Quantity       int64              `json:"quantity"`
+	RemoteRevision int64              `json:"remote_revision"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
 }
 
 type SyncEvent struct {

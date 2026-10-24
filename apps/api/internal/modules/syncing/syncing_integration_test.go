@@ -915,10 +915,13 @@ func TestASupersededPushEchoesTheHeldQuantityNotTheVersion(t *testing.T) {
 	}
 	mustExec(t, h.db, `UPDATE channel_listings SET quantity_basis = 'ats', pushed_version = 7,
 		pushed_quantity = 3, reported_quantity = 3 WHERE id = $1::uuid`, listingID)
+	mustExec(t, h.db, `INSERT INTO simulated_channel_inventory
+		(listing_id,channel_id,external_sku,actual_quantity,remote_version,remote_revision)
+		VALUES ($1::uuid,$2::uuid,'SKU-A-001',3,7,1)`, listingID, channelA)
 
 	result, err := h.simulator.Push(context.Background(), PushRequest{
 		ChannelID: channelA, ListingID: listingID, VariantID: v41, SKU: sku41,
-		Quantity: 5, OnHand: 8, Version: 1,
+		ExternalSKU: "SKU-A-001", Quantity: 5, OnHand: 8, Version: 1,
 	})
 	if err != nil {
 		t.Fatal(err)

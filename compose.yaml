@@ -64,6 +64,9 @@ services:
       INVENTORY_SYNC_MODE: ${INVENTORY_SYNC_MODE:-eda}
       POLL_INTERVAL: ${POLL_INTERVAL:-5s}
       INVENTORY_ALLOCATION_WEIGHTS: ${INVENTORY_ALLOCATION_WEIGHTS:-}
+      RECONCILIATION_ENABLED: ${RECONCILIATION_ENABLED:-false}
+      RECONCILIATION_INTERVAL: ${RECONCILIATION_INTERVAL:-1m}
+      RECONCILIATION_BATCH_SIZE: ${RECONCILIATION_BATCH_SIZE:-100}
     depends_on:
       db: {condition: service_healthy}
       migrate: {condition: service_completed_successfully}

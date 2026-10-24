@@ -17,17 +17,17 @@ import (
 // Sync Center. A unit test with an injected deliverer would prove the dispatcher's
 // arithmetic and nothing about the deployment.
 //
-// Mode is required and is one of two values, because "make the channel fail" covers two
-// different things that the retry logic treats in opposite ways: a transport error, which is
-// worth retrying, and an answer that declines, which is not.
+// Mode selects a transport error, a refusal, or an acknowledgement timeout after the remote
+// inventory has been applied.
 type FaultRequest struct {
-	// Mode is "transport" (the call fails) or "refuse" (the channel answers and says no).
+	// Mode is "transport", "refuse", or "timeout_after_apply".
 	Mode string `json:"mode"`
 	// FailNext and RefuseNext are how many upcoming pushes to affect. Both default to zero,
 	// which is a request to stop injecting rather than to do nothing ever.
-	FailNext   int32  `json:"fail_next"`
-	RefuseNext int32  `json:"refuse_next"`
-	Message    string `json:"message"`
+	FailNext          int32  `json:"fail_next"`
+	RefuseNext        int32  `json:"refuse_next"`
+	TimeoutAfterApply int32  `json:"timeout_after_apply"`
+	Message           string `json:"message"`
 	// ChannelID and VariantSKU scope the fault to matching simulated deliveries. Empty means
 	// any channel/SKU. Notifications and business commands are never replayed by this switch.
 	ChannelID  string `json:"channel_id"`
@@ -68,23 +68,23 @@ func (h FaultHandler) Fault(w http.ResponseWriter, r *http.Request) {
 		fail(503, "SIMULATOR_UNAVAILABLE", "No simulator is attached to this deployment")
 		return
 	}
-	allowed := map[string]bool{"mode": true, "fail_next": true, "refuse_next": true, "message": true, "channel_id": true, "variant_sku": true}
+	allowed := map[string]bool{"mode": true, "fail_next": true, "refuse_next": true, "timeout_after_apply": true, "message": true, "channel_id": true, "variant_sku": true}
 	var input FaultRequest
 	if !httpjson.Object(w, r, &input, allowed, func(status int, code, message string) {
 		httpjson.WriteError(w, status, code, message)
 	}) {
 		return
 	}
-	if input.FailNext < 0 || input.RefuseNext < 0 {
-		fail(400, "VALIDATION_ERROR", "fail_next and refuse_next must not be negative")
+	if input.FailNext < 0 || input.RefuseNext < 0 || input.TimeoutAfterApply < 0 {
+		fail(400, "VALIDATION_ERROR", "fault counts must not be negative")
 		return
 	}
-	if (input.FailNext > 0 || input.RefuseNext > 0 || input.Message != "") && input.Mode != "transport" && input.Mode != "refuse" {
-		fail(400, "VALIDATION_ERROR", "mode must be transport or refuse when a fault is requested")
+	if (input.FailNext > 0 || input.RefuseNext > 0 || input.TimeoutAfterApply > 0 || input.Message != "") && input.Mode != "transport" && input.Mode != "refuse" && input.Mode != "timeout_after_apply" {
+		fail(400, "VALIDATION_ERROR", "mode must be transport, refuse, or timeout_after_apply when a fault is requested")
 		return
 	}
-	if input.Mode != "" && input.Mode != "transport" && input.Mode != "refuse" {
-		fail(400, "VALIDATION_ERROR", "mode must be transport or refuse")
+	if input.Mode != "" && input.Mode != "transport" && input.Mode != "refuse" && input.Mode != "timeout_after_apply" {
+		fail(400, "VALIDATION_ERROR", "mode must be transport, refuse, or timeout_after_apply")
 		return
 	}
 	if input.ChannelID != "" && !uuidPattern.MatchString(input.ChannelID) {
@@ -96,21 +96,22 @@ func (h FaultHandler) Fault(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// The switch is in-memory and takes no lock a context could cancel, so there is nothing
-	// here to pass a context to. ConfigureFault replaces all pending state and applies the
-	// optional channel/SKU scope to delivery attempts only; it never replays business commands.
+	// here to pass a context to. It is still a write route and validates exactly like one.
 	failNext, refuseNext := int(input.FailNext), int(input.RefuseNext)
 	if input.Mode == "transport" {
 		refuseNext = 0
 	} else if input.Mode == "refuse" {
 		failNext = 0
+	} else if input.Mode == "timeout_after_apply" {
+		failNext, refuseNext = 0, 0
 	}
 	h.Simulator.ConfigureFault(failNext, refuseNext, input.ChannelID, input.VariantSKU, input.Message)
+	if input.Mode == "timeout_after_apply" {
+		h.Simulator.TimeoutAfterNext(int(input.TimeoutAfterApply), input.ChannelID, input.VariantSKU)
+	}
 	_ = httpjson.Encode(w, map[string]any{
-		"mode":        input.Mode,
-		"fail_next":   input.FailNext,
-		"refuse_next": input.RefuseNext,
-		"channel_id":  input.ChannelID,
-		"variant_sku": input.VariantSKU,
+		"mode": input.Mode, "fail_next": input.FailNext, "refuse_next": input.RefuseNext,
+		"timeout_after_apply": input.TimeoutAfterApply, "channel_id": input.ChannelID, "variant_sku": input.VariantSKU,
 	})
 }
 
