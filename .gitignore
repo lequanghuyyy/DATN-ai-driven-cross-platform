@@ -27,3 +27,4 @@ evidence/mobile/
 
 # Locally installed agent skill bundles (tooling only, not app source)
 /.agents/
+scripts/catalog-vn/raw/

@@ -1,0 +1,5833 @@
+[
+ {
+  "id": "2a62ba90-598b-5e0e-8f51-16a72d80e6fe",
+  "master_sku": "TLB-PS163",
+  "name": "Teelab Alter Regular Denim Splatter Jeans PS163",
+  "category": "APPAREL",
+  "brand": "Teelab",
+  "product_type": "Quần dài (PS)",
+  "description": "Thông tin sản phẩm:\nChất liệu: Denim\nForm: Regular\nMàu sắc: Xanh wash\nKỹ thuật: In\nHướng dẫn sử dụng sản phẩm:\nGiặt ở nhiệt độ bình thường, với đồ có màu tương tự.\nKhông dùng hóa chất tẩy.\nHạn chế sử dụng máy sấy và ủi (nếu có) thì ở nhiệt độ thích hợp.",
+  "images": [
+   "TLB-PS163/1.webp",
+   "TLB-PS163/2.webp",
+   "TLB-PS163/3.webp"
+  ],
+  "source_url": "https://teelab.vn/pants-ps163",
+  "source": "teelab",
+  "variants": [
+   {
+    "sku": "TLB-PS163-XANH-WASH-S",
+    "color": "XANH-WASH",
+    "color_description": "Xanh wash",
+    "size": "S",
+    "price_minor": 650000,
+    "compare_at_minor": 950000,
+    "id": "67d608b5-6c9e-585c-a9f9-ef7088515663"
+   },
+   {
+    "sku": "TLB-PS163-XANH-WASH-M",
+    "color": "XANH-WASH",
+    "color_description": "Xanh wash",
+    "size": "M",
+    "price_minor": 650000,
+    "compare_at_minor": 950000,
+    "id": "1485900e-5443-5b9c-965f-8cf4a968a50e"
+   },
+   {
+    "sku": "TLB-PS163-XANH-WASH-L",
+    "color": "XANH-WASH",
+    "color_description": "Xanh wash",
+    "size": "L",
+    "price_minor": 650000,
+    "compare_at_minor": 950000,
+    "id": "c22121a4-80ca-5853-93db-b214a39a798e"
+   },
+   {
+    "sku": "TLB-PS163-XANH-WASH-XL",
+    "color": "XANH-WASH",
+    "color_description": "Xanh wash",
+    "size": "XL",
+    "price_minor": 650000,
+    "compare_at_minor": 950000,
+    "id": "eab35804-d885-5643-b9d8-6e2a06b6bc3c"
+   }
+  ]
+ },
+ {
+  "id": "180f4a44-01f1-58c8-9182-f1290aa88e6e",
+  "master_sku": "TLB-AC126",
+  "name": "Teelab Alter Leather Speedy 40 Camo AC126",
+  "category": "ACCESSORIES",
+  "brand": "Teelab",
+  "product_type": "Phụ kiện (AC)",
+  "description": "Thông tin sản phẩm:\nChất liệu: Da\nMàu sắc: Camo xanh/ Camo xám\nKích thước: 40cm x 26cm x 23cm",
+  "images": [
+   "TLB-AC126/1.webp",
+   "TLB-AC126/2.webp",
+   "TLB-AC126/3.webp"
+  ],
+  "source_url": "https://teelab.vn/bag-ac126",
+  "source": "teelab",
+  "variants": [
+   {
+    "sku": "TLB-AC126-XANH-LA-FREE",
+    "color": "XANH-LA",
+    "color_description": "Xanh lá",
+    "size": "FREE",
+    "price_minor": 650000,
+    "compare_at_minor": 950000,
+    "id": "e6295405-a17c-5922-825a-02aabd4bed32"
+   },
+   {
+    "sku": "TLB-AC126-XANH-NAVY-FREE",
+    "color": "XANH-NAVY",
+    "color_description": "Xanh Navy",
+    "size": "FREE",
+    "price_minor": 650000,
+    "compare_at_minor": 950000,
+    "id": "62dbd8c1-f30e-5005-b38d-926d597429a4"
+   }
+  ]
+ },
+ {
+  "id": "f5e8f122-fa12-554c-a453-9cd6dc5255a6",
+  "master_sku": "TLB-PS165",
+  "name": "Teelab Alter Oversized French Terry Pants PS165",
+  "category": "APPAREL",
+  "brand": "Teelab",
+  "product_type": "Quần dài (PS)",
+  "description": "Thông tin sản phẩm:\nChất liệu: Nỉ hai da\nForm: Oversized\nMàu sắc: Đen/ Xám trắng/ Xám tiêu\nKỹ thuật: In\nHướng dẫn sử dụng sản phẩm:\nGiặt ở nhiệt độ bình thường, với đồ có màu tương tự.\nKhông dùng hóa chất tẩy.\nHạn chế sử dụng máy sấy và ủi (nếu có) thì ở nhiệt độ thích hợp.",
+  "images": [
+   "TLB-PS165/1.webp",
+   "TLB-PS165/2.webp",
+   "TLB-PS165/3.webp"
+  ],
+  "source_url": "https://teelab.vn/pants-ps165",
+  "source": "teelab",
+  "variants": [
+   {
+    "sku": "TLB-PS165-DEN-M",
+    "color": "DEN",
+    "color_description": "Đen",
+    "size": "M",
+    "price_minor": 380000,
+    "compare_at_minor": 650000,
+    "id": "78e750bb-fbb8-5db9-b7f4-ed8a9ffd739c"
+   },
+   {
+    "sku": "TLB-PS165-XAM-TIEU-S",
+    "color": "XAM-TIEU",
+    "color_description": "Xám tiêu",
+    "size": "S",
+    "price_minor": 380000,
+    "compare_at_minor": 650000,
+    "id": "bb5ba1b0-1a10-5fe9-b408-d5774c9fd2ab"
+   },
+   {
+    "sku": "TLB-PS165-XAM-TIEU-M",
+    "color": "XAM-TIEU",
+    "color_description": "Xám tiêu",
+    "size": "M",
+    "price_minor": 380000,
+    "compare_at_minor": 650000,
+    "id": "fc7f3b0c-6632-5dfb-9857-64189b9d7f49"
+   },
+   {
+    "sku": "TLB-PS165-XAM-TIEU-L",
+    "color": "XAM-TIEU",
+    "color_description": "Xám tiêu",
+    "size": "L",
+    "price_minor": 380000,
+    "compare_at_minor": 650000,
+    "id": "9285feda-f477-5032-86c9-236297ace0f2"
+   },
+   {
+    "sku": "TLB-PS165-XAM-TIEU-XL",
+    "color": "XAM-TIEU",
+    "color_description": "Xám tiêu",
+    "size": "XL",
+    "price_minor": 380000,
+    "compare_at_minor": 650000,
+    "id": "09c89cba-aa25-5466-a151-883e0d39fb58"
+   }
+  ]
+ },
+ {
+  "id": "7484f3dd-2cb8-509c-8e95-3c17aa8572e1",
+  "master_sku": "TLB-TS455",
+  "name": "Teelab Alter Regular Cotton Camo Typo Long Sleeve TS455",
+  "category": "APPAREL",
+  "brand": "Teelab",
+  "product_type": "Áo Thun (TS)",
+  "description": "Thông tin sản phẩm:\nChất liệu: Cotton\nForm: Regular\nMàu sắc: Trắng/ Đen\nKỹ thuật: In\nHướng dẫn sử dụng sản phẩm:\nGiặt ở nhiệt độ bình thường, với đồ có màu tương tự.\nKhông dùng hóa chất tẩy.\nHạn chế sử dụng máy sấy và ủi (nếu có) thì ở nhiệt độ thích hợp.",
+  "images": [
+   "TLB-TS455/1.webp",
+   "TLB-TS455/2.webp",
+   "TLB-TS455/3.webp"
+  ],
+  "source_url": "https://teelab.vn/tee-ts455",
+  "source": "teelab",
+  "variants": [
+   {
+    "sku": "TLB-TS455-DEN-S",
+    "color": "DEN",
+    "color_description": "Đen",
+    "size": "S",
+    "price_minor": 350000,
+    "compare_at_minor": 600000,
+    "id": "6c8bb3a9-64db-5831-bd1b-8469789ce973"
+   },
+   {
+    "sku": "TLB-TS455-DEN-M",
+    "color": "DEN",
+    "color_description": "Đen",
+    "size": "M",
+    "price_minor": 350000,
+    "compare_at_minor": 600000,
+    "id": "fed39aa6-4924-5c14-bdd5-cfb8d818850f"
+   },
+   {
+    "sku": "TLB-TS455-DEN-L",
+    "color": "DEN",
+    "color_description": "Đen",
+    "size": "L",
+    "price_minor": 350000,
+    "compare_at_minor": 600000,
+    "id": "e4a80244-8803-5531-b4b9-8c960ce04738"
+   },
+   {
+    "sku": "TLB-TS455-DEN-XL",
+    "color": "DEN",
+    "color_description": "Đen",
+    "size": "XL",
+    "price_minor": 350000,
+    "compare_at_minor": 600000,
+    "id": "aafd5145-5a05-57bc-9331-3cf389e07fec"
+   },
+   {
+    "sku": "TLB-TS455-TRANG-S",
+    "color": "TRANG",
+    "color_description": "Trắng",
+    "size": "S",
+    "price_minor": 350000,
+    "compare_at_minor": 600000,
+    "id": "827c2466-c986-56a4-8114-efe80664a428"
+   },
+   {
+    "sku": "TLB-TS455-TRANG-M",
+    "color": "TRANG",
+    "color_description": "Trắng",
+    "size": "M",
+    "price_minor": 350000,
+    "compare_at_minor": 600000,
+    "id": "902dc2e1-94b4-5136-b5a7-792d67575dec"
+   },
+   {
+    "sku": "TLB-TS455-TRANG-L",
+    "color": "TRANG",
+    "color_description": "Trắng",
+    "size": "L",
+    "price_minor": 350000,
+    "compare_at_minor": 600000,
+    "id": "8a1f1149-21f2-5d17-bc6c-f27634838449"
+   },
+   {
+    "sku": "TLB-TS455-TRANG-XL",
+    "color": "TRANG",
+    "color_description": "Trắng",
+    "size": "XL",
+    "price_minor": 350000,
+    "compare_at_minor": 600000,
+    "id": "dc30cd7d-1e54-5fbf-9cca-8c3f3308944b"
+   }
+  ]
+ },
+ {
+  "id": "293bf8c4-3335-5323-b4e0-f0ecbd754ef2",
+  "master_sku": "TLB-SS098",
+  "name": "Teelab Alter Regular Oxford Basic Pure Shirt SS098",
+  "category": "APPAREL",
+  "brand": "Teelab",
+  "product_type": "Áo sơ mi (SS)",
+  "description": "Thông tin sản phẩm:\nChất liệu: Oxford\nForm: Regular\nMàu sắc: Trắng/ Xanh dương/ Xanh Navy/ Hồng\nKỹ thuật: Thêu\nHướng dẫn sử dụng sản phẩm:\nGiặt ở nhiệt độ bình thường, với đồ có màu tương tự.\nKhông dùng hóa chất tẩy.\nHạn chế sử dụng máy sấy và ủi (nếu có) thì ở nhiệt độ thích hợp.",
+  "images": [
+   "TLB-SS098/1.webp",
+   "TLB-SS098/2.webp",
+   "TLB-SS098/3.webp"
+  ],
+  "source_url": "https://teelab.vn/tee-ss098",
+  "source": "teelab",
+  "variants": [
+   {
+    "sku": "TLB-SS098-TRANG-S",
+    "color": "TRANG",
+    "color_description": "Trắng",
+    "size": "S",
+    "price_minor": 280000,
+    "compare_at_minor": 550000,
+    "id": "b784a891-8e38-5aa3-9fc8-0a8701b5b9ad"
+   },
+   {
+    "sku": "TLB-SS098-TRANG-M",
+    "color": "TRANG",
+    "color_description": "Trắng",
+    "size": "M",
+    "price_minor": 280000,
+    "compare_at_minor": 550000,
+    "id": "7bc51c54-731e-5cb6-a63f-e082def6ca93"
+   },
+   {
+    "sku": "TLB-SS098-TRANG-L",
+    "color": "TRANG",
+    "color_description": "Trắng",
+    "size": "L",
+    "price_minor": 280000,
+    "compare_at_minor": 550000,
+    "id": "2274873e-2708-5fb9-8fcb-2cbcbb9ef230"
+   },
+   {
+    "sku": "TLB-SS098-TRANG-XL",
+    "color": "TRANG",
+    "color_description": "Trắng",
+    "size": "XL",
+    "price_minor": 280000,
+    "compare_at_minor": 550000,
+    "id": "39c2f8e4-ace3-50e5-aca0-037031367355"
+   },
+   {
+    "sku": "TLB-SS098-XANH-DUONG-S",
+    "color": "XANH-DUONG",
+    "color_description": "Xanh Dương",
+    "size": "S",
+    "price_minor": 280000,
+    "compare_at_minor": 550000,
+    "id": "6efe7a8c-9f17-5b9a-9614-1e270f5554a9"
+   },
+   {
+    "sku": "TLB-SS098-XANH-DUONG-M",
+    "color": "XANH-DUONG",
+    "color_description": "Xanh Dương",
+    "size": "M",
+    "price_minor": 280000,
+    "compare_at_minor": 550000,
+    "id": "10183830-25df-5648-be3c-16d1fc4e47bb"
+   },
+   {
+    "sku": "TLB-SS098-XANH-DUONG-L",
+    "color": "XANH-DUONG",
+    "color_description": "Xanh Dương",
+    "size": "L",
+    "price_minor": 280000,
+    "compare_at_minor": 550000,
+    "id": "828a9cd2-376d-56af-a2ad-74da499a7bbf"
+   },
+   {
+    "sku": "TLB-SS098-XANH-DUONG-XL",
+    "color": "XANH-DUONG",
+    "color_description": "Xanh Dương",
+    "size": "XL",
+    "price_minor": 280000,
+    "compare_at_minor": 550000,
+    "id": "a30eb604-ea9a-5227-947b-eafcc721e351"
+   },
+   {
+    "sku": "TLB-SS098-XANH-NAVY-S",
+    "color": "XANH-NAVY",
+    "color_description": "Xanh Navy",
+    "size": "S",
+    "price_minor": 280000,
+    "compare_at_minor": 550000,
+    "id": "68d87fb3-4906-5fd9-9554-a676e438b97e"
+   },
+   {
+    "sku": "TLB-SS098-XANH-NAVY-M",
+    "color": "XANH-NAVY",
+    "color_description": "Xanh Navy",
+    "size": "M",
+    "price_minor": 280000,
+    "compare_at_minor": 550000,
+    "id": "dd6ad4db-f512-521a-9c94-c63071f86681"
+   },
+   {
+    "sku": "TLB-SS098-XANH-NAVY-L",
+    "color": "XANH-NAVY",
+    "color_description": "Xanh Navy",
+    "size": "L",
+    "price_minor": 280000,
+    "compare_at_minor": 550000,
+    "id": "c31be955-baa6-542d-a41a-c8560b9154c1"
+   },
+   {
+    "sku": "TLB-SS098-XANH-NAVY-XL",
+    "color": "XANH-NAVY",
+    "color_description": "Xanh Navy",
+    "size": "XL",
+    "price_minor": 280000,
+    "compare_at_minor": 550000,
+    "id": "951e4469-6395-5411-9384-4d9fc48233b9"
+   }
+  ]
+ },
+ {
+  "id": "0eaa02d1-df8a-51ca-9b86-ff49a7303012",
+  "master_sku": "TLB-PS159",
+  "name": "Teelab Alter Relaxed Windbreaker Pants PS159",
+  "category": "APPAREL",
+  "brand": "Teelab",
+  "product_type": "Quần dài (PS)",
+  "description": "Thông tin sản phẩm:\nChất liệu: Dù\nForm: Relaxed\nMàu sắc: Đen\nKỹ thuật: Thêu\nHướng dẫn sử dụng sản phẩm:\nGiặt ở nhiệt độ bình thường, với đồ có màu tương tự.\nKhông dùng hóa chất tẩy.\nHạn chế sử dụng máy sấy và ủi (nếu có) thì ở nhiệt độ thích hợp.",
+  "images": [
+   "TLB-PS159/1.webp",
+   "TLB-PS159/2.webp",
+   "TLB-PS159/3.webp"
+  ],
+  "source_url": "https://teelab.vn/pants-ps159",
+  "source": "teelab",
+  "variants": [
+   {
+    "sku": "TLB-PS159-DEN-S",
+    "color": "DEN",
+    "color_description": "Đen",
+    "size": "S",
+    "price_minor": 350000,
+    "compare_at_minor": 600000,
+    "id": "19e29be6-362c-5fd8-99eb-195e19397c48"
+   },
+   {
+    "sku": "TLB-PS159-DEN-M",
+    "color": "DEN",
+    "color_description": "Đen",
+    "size": "M",
+    "price_minor": 350000,
+    "compare_at_minor": 600000,
+    "id": "82ad35fb-fcf0-5016-bd52-53bfff4cf6d4"
+   },
+   {
+    "sku": "TLB-PS159-DEN-L",
+    "color": "DEN",
+    "color_description": "Đen",
+    "size": "L",
+    "price_minor": 350000,
+    "compare_at_minor": 600000,
+    "id": "e119c5a3-abdf-5bdc-8d6f-36f930581e7e"
+   },
+   {
+    "sku": "TLB-PS159-DEN-XL",
+    "color": "DEN",
+    "color_description": "Đen",
+    "size": "XL",
+    "price_minor": 350000,
+    "compare_at_minor": 600000,
+    "id": "9aafec2b-86fb-50cd-9f74-4834075bc2a9"
+   }
+  ]
+ },
+ {
+  "id": "6be04f97-d9b0-57e5-9129-11b12dea9a0f",
+  "master_sku": "TLB-AP080",
+  "name": "Teelab Alter Relaxed Cotton Striped Polo AP080",
+  "category": "APPAREL",
+  "brand": "Teelab",
+  "product_type": "Áo polo (AP)",
+  "description": "Thông tin sản phẩm:\nChất liệu: Cotton\nForm: Relaxed\nMàu sắc: Kẻ đen\nKỹ thuật: Thêu\nHướng dẫn sử dụng sản phẩm:\nGiặt ở nhiệt độ bình thường, với đồ có màu tương tự.\nKhông dùng hóa chất tẩy.\nHạn chế sử dụng máy sấy và ủi (nếu có) thì ở nhiệt độ thích hợp.",
+  "images": [
+   "TLB-AP080/1.webp",
+   "TLB-AP080/2.webp",
+   "TLB-AP080/3.webp"
+  ],
+  "source_url": "https://teelab.vn/tee-ap080",
+  "source": "teelab",
+  "variants": [
+   {
+    "sku": "TLB-AP080-KE-DEN-S",
+    "color": "KE-DEN",
+    "color_description": "Kẻ Đen",
+    "size": "S",
+    "price_minor": 420000,
+    "compare_at_minor": 650000,
+    "id": "b8d5ebdb-f987-54bd-9151-2dde7a47e091"
+   },
+   {
+    "sku": "TLB-AP080-KE-DEN-M",
+    "color": "KE-DEN",
+    "color_description": "Kẻ Đen",
+    "size": "M",
+    "price_minor": 420000,
+    "compare_at_minor": 650000,
+    "id": "f5c89d8b-649e-5cac-b2ec-9191229adaf8"
+   },
+   {
+    "sku": "TLB-AP080-KE-DEN-L",
+    "color": "KE-DEN",
+    "color_description": "Kẻ Đen",
+    "size": "L",
+    "price_minor": 420000,
+    "compare_at_minor": 650000,
+    "id": "b1751b96-6678-59ff-b6ce-a02a95fea260"
+   },
+   {
+    "sku": "TLB-AP080-KE-DEN-XL",
+    "color": "KE-DEN",
+    "color_description": "Kẻ Đen",
+    "size": "XL",
+    "price_minor": 420000,
+    "compare_at_minor": 650000,
+    "id": "d7456e05-b9a2-5077-b68d-06552d529a3e"
+   }
+  ]
+ },
+ {
+  "id": "301b78e0-275b-59d2-95d1-5362b75b4fdd",
+  "master_sku": "TLB-TS454",
+  "name": "Teelab Alter Regular Cotton Polo Long Sleeve TS454",
+  "category": "APPAREL",
+  "brand": "Teelab",
+  "product_type": "Áo Thun (TS)",
+  "description": "Thông tin sản phẩm:\nChất liệu: Cotton\nForm: Regular\nMàu sắc: Xanh than kẻ trắng\nKỹ thuật: Thêu\nHướng dẫn sử dụng sản phẩm:\nGiặt ở nhiệt độ bình thường, với đồ có màu tương tự.\nKhông dùng hóa chất tẩy.\nHạn chế sử dụng máy sấy và ủi (nếu có) thì ở nhiệt độ thích hợp.",
+  "images": [
+   "TLB-TS454/1.webp",
+   "TLB-TS454/2.webp",
+   "TLB-TS454/3.webp"
+  ],
+  "source_url": "https://teelab.vn/tee-ts454",
+  "source": "teelab",
+  "variants": [
+   {
+    "sku": "TLB-TS454-XANH-THAN-KE-TRANG-S",
+    "color": "XANH-THAN-KE-TRANG",
+    "color_description": "Xanh than kẻ trắng",
+    "size": "S",
+    "price_minor": 380000,
+    "compare_at_minor": 550000,
+    "id": "37b347fb-9852-5be6-88e3-52492c884c70"
+   },
+   {
+    "sku": "TLB-TS454-XANH-THAN-KE-TRANG-M",
+    "color": "XANH-THAN-KE-TRANG",
+    "color_description": "Xanh than kẻ trắng",
+    "size": "M",
+    "price_minor": 380000,
+    "compare_at_minor": 550000,
+    "id": "182c0de5-5785-55a8-9c71-32a63ca4b202"
+   },
+   {
+    "sku": "TLB-TS454-XANH-THAN-KE-TRANG-L",
+    "color": "XANH-THAN-KE-TRANG",
+    "color_description": "Xanh than kẻ trắng",
+    "size": "L",
+    "price_minor": 380000,
+    "compare_at_minor": 550000,
+    "id": "d6d19006-7142-5a40-8d23-1bd17e8a6306"
+   },
+   {
+    "sku": "TLB-TS454-XANH-THAN-KE-TRANG-XL",
+    "color": "XANH-THAN-KE-TRANG",
+    "color_description": "Xanh than kẻ trắng",
+    "size": "XL",
+    "price_minor": 380000,
+    "compare_at_minor": 550000,
+    "id": "17218cf7-beac-56c1-b8d5-128b09e8bba3"
+   }
+  ]
+ },
+ {
+  "id": "80e09169-958a-5dba-97a3-7ba2605cf9e1",
+  "master_sku": "TLB-TS450",
+  "name": "Teelab Alter Regular Cotton Stars Ribbon Basic Long Sleeve TS450",
+  "category": "APPAREL",
+  "brand": "Teelab",
+  "product_type": "Áo Thun (TS)",
+  "description": "Thông tin sản phẩm:\nChất liệu: Cotton\nForm: Regular\nMàu sắc: Nâu kẻ xanh/ Trắng kẻ xanh\nKỹ thuật: Thêu/ In lụa\nHướng dẫn sử dụng sản phẩm:\nGiặt ở nhiệt độ bình thường, với đồ có màu tương tự.\nKhông dùng hóa chất tẩy.\nHạn chế sử dụng máy sấy và ủi (nếu có) thì ở nhiệt độ thích hợp.",
+  "images": [
+   "TLB-TS450/1.webp",
+   "TLB-TS450/2.webp",
+   "TLB-TS450/3.webp"
+  ],
+  "source_url": "https://teelab.vn/tee-ts450",
+  "source": "teelab",
+  "variants": [
+   {
+    "sku": "TLB-TS450-NAU-KE-XANH-S",
+    "color": "NAU-KE-XANH",
+    "color_description": "Nâu kẻ xanh",
+    "size": "S",
+    "price_minor": 400000,
+    "compare_at_minor": 600000,
+    "id": "73e353ee-ffa8-5680-8758-a83865252b64"
+   },
+   {
+    "sku": "TLB-TS450-NAU-KE-XANH-M",
+    "color": "NAU-KE-XANH",
+    "color_description": "Nâu kẻ xanh",
+    "size": "M",
+    "price_minor": 400000,
+    "compare_at_minor": 600000,
+    "id": "d43daf7d-2e8d-5bde-9cde-3f43a416849d"
+   },
+   {
+    "sku": "TLB-TS450-NAU-KE-XANH-L",
+    "color": "NAU-KE-XANH",
+    "color_description": "Nâu kẻ xanh",
+    "size": "L",
+    "price_minor": 400000,
+    "compare_at_minor": 600000,
+    "id": "8e5bc02d-a2e9-5978-855c-48598e6bdd2d"
+   },
+   {
+    "sku": "TLB-TS450-NAU-KE-XANH-XL",
+    "color": "NAU-KE-XANH",
+    "color_description": "Nâu kẻ xanh",
+    "size": "XL",
+    "price_minor": 400000,
+    "compare_at_minor": 600000,
+    "id": "09b6810e-2a29-5d24-815b-85f4a1dd2541"
+   },
+   {
+    "sku": "TLB-TS450-TRANG-KE-XANH-S",
+    "color": "TRANG-KE-XANH",
+    "color_description": "Trắng kẻ xanh",
+    "size": "S",
+    "price_minor": 400000,
+    "compare_at_minor": 600000,
+    "id": "85b2c7c8-da23-57db-a3eb-157f9c3a3b5a"
+   },
+   {
+    "sku": "TLB-TS450-TRANG-KE-XANH-XL",
+    "color": "TRANG-KE-XANH",
+    "color_description": "Trắng kẻ xanh",
+    "size": "XL",
+    "price_minor": 400000,
+    "compare_at_minor": 600000,
+    "id": "b7c594dd-7e9e-5166-b2db-1bd9b6767bf1"
+   }
+  ]
+ },
+ {
+  "id": "a23abc90-69c1-538f-81b9-ef208974c3b3",
+  "master_sku": "TLB-AC129",
+  "name": "Teelab Alter Typo Kaki Cap AC129",
+  "category": "ACCESSORIES",
+  "brand": "Teelab",
+  "product_type": "Phụ kiện (AC)",
+  "description": "Thông tin sản phẩm:\nChất liệu: Khaki\nMàu sắc: Đen\nKỹ thuật: In",
+  "images": [
+   "TLB-AC129/1.webp",
+   "TLB-AC129/2.webp"
+  ],
+  "source_url": "https://teelab.vn/cap-ac129",
+  "source": "teelab",
+  "variants": [
+   {
+    "sku": "TLB-AC129-DEN-MAC-DINH",
+    "color": "DEN",
+    "color_description": "Đen",
+    "size": "MAC-DINH",
+    "price_minor": 300000,
+    "compare_at_minor": 350000,
+    "id": "2a5ecf91-113f-5384-ac22-7e030dc067db"
+   }
+  ]
+ },
+ {
+  "id": "d37d13db-5b02-58a9-bb75-e221fbfdd5fc",
+  "master_sku": "TLB-PS158",
+  "name": "Teelab Alter Barrel Khaki Pants PS158",
+  "category": "APPAREL",
+  "brand": "Teelab",
+  "product_type": "Quần dài (PS)",
+  "description": "Thông tin sản phẩm:\nChất liệu: Khaki\nForm: Ống cong\nMàu sắc: Đen/ Nâu xám\nKỹ thuật: Không\nHướng dẫn sử dụng sản phẩm:\nGiặt ở nhiệt độ bình thường, với đồ có màu tương tự.\nKhông dùng hóa chất tẩy.\nHạn chế sử dụng máy sấy và ủi (nếu có) thì ở nhiệt độ thích hợp.",
+  "images": [
+   "TLB-PS158/1.webp",
+   "TLB-PS158/2.webp",
+   "TLB-PS158/3.webp"
+  ],
+  "source_url": "https://teelab.vn/pants-ps158",
+  "source": "teelab",
+  "variants": [
+   {
+    "sku": "TLB-PS158-DEN-S",
+    "color": "DEN",
+    "color_description": "Đen",
+    "size": "S",
+    "price_minor": 350000,
+    "compare_at_minor": 600000,
+    "id": "d6a60767-eb88-5995-b740-76a3de2a6742"
+   },
+   {
+    "sku": "TLB-PS158-DEN-M",
+    "color": "DEN",
+    "color_description": "Đen",
+    "size": "M",
+    "price_minor": 350000,
+    "compare_at_minor": 600000,
+    "id": "f4c642a7-2258-55eb-934f-ce2850e26ff4"
+   },
+   {
+    "sku": "TLB-PS158-DEN-L",
+    "color": "DEN",
+    "color_description": "Đen",
+    "size": "L",
+    "price_minor": 350000,
+    "compare_at_minor": 600000,
+    "id": "0efb440a-8d43-5e96-933f-c3126bb3a18f"
+   },
+   {
+    "sku": "TLB-PS158-DEN-XL",
+    "color": "DEN",
+    "color_description": "Đen",
+    "size": "XL",
+    "price_minor": 350000,
+    "compare_at_minor": 600000,
+    "id": "47843b1a-c785-5f7d-b36b-f3cf8556a5f7"
+   },
+   {
+    "sku": "TLB-PS158-NAU-XAM-S",
+    "color": "NAU-XAM",
+    "color_description": "Nâu xám",
+    "size": "S",
+    "price_minor": 350000,
+    "compare_at_minor": 600000,
+    "id": "0466dada-5fbc-59b7-a497-174c22eaac2f"
+   },
+   {
+    "sku": "TLB-PS158-NAU-XAM-M",
+    "color": "NAU-XAM",
+    "color_description": "Nâu xám",
+    "size": "M",
+    "price_minor": 350000,
+    "compare_at_minor": 600000,
+    "id": "81026b42-73b2-512f-9efd-bc0511df574f"
+   },
+   {
+    "sku": "TLB-PS158-NAU-XAM-L",
+    "color": "NAU-XAM",
+    "color_description": "Nâu xám",
+    "size": "L",
+    "price_minor": 350000,
+    "compare_at_minor": 600000,
+    "id": "f86c1ae2-1077-5ba9-bc12-cfa7f1c7c358"
+   },
+   {
+    "sku": "TLB-PS158-NAU-XAM-XL",
+    "color": "NAU-XAM",
+    "color_description": "Nâu xám",
+    "size": "XL",
+    "price_minor": 350000,
+    "compare_at_minor": 600000,
+    "id": "ab39a0e7-76ae-5754-b4ff-4573e3c17b93"
+   }
+  ]
+ },
+ {
+  "id": "dfce18ab-173c-5aad-aef5-ece7244791e8",
+  "master_sku": "TLB-AK155",
+  "name": "Teelab Alter Windbreaker Checked Stand-Collar Jacket AK155",
+  "category": "APPAREL",
+  "brand": "Teelab",
+  "product_type": "Áo khoác (AK)",
+  "description": "Thông tin sản phẩm:\nChất liệu: Dù\nForm: Oversized\nMàu sắc: Đen\nKỹ thuật: Thêu\nHướng dẫn sử dụng sản phẩm:\nGiặt ở nhiệt độ bình thường, với đồ có màu tương tự.\nKhông dùng hóa chất tẩy.\nHạn chế sử dụng máy sấy và ủi (nếu có) thì ở nhiệt độ thích hợp.",
+  "images": [
+   "TLB-AK155/1.webp",
+   "TLB-AK155/2.webp",
+   "TLB-AK155/3.webp"
+  ],
+  "source_url": "https://teelab.vn/jacket-ak155",
+  "source": "teelab",
+  "variants": [
+   {
+    "sku": "TLB-AK155-DEN-S",
+    "color": "DEN",
+    "color_description": "Đen",
+    "size": "S",
+    "price_minor": 550000,
+    "compare_at_minor": 800000,
+    "id": "ced9bc91-2e4f-54bf-b2f8-c47a35147d3c"
+   },
+   {
+    "sku": "TLB-AK155-DEN-M",
+    "color": "DEN",
+    "color_description": "Đen",
+    "size": "M",
+    "price_minor": 550000,
+    "compare_at_minor": 800000,
+    "id": "8c56a219-a6c3-571f-b856-08e608c895b3"
+   },
+   {
+    "sku": "TLB-AK155-DEN-L",
+    "color": "DEN",
+    "color_description": "Đen",
+    "size": "L",
+    "price_minor": 550000,
+    "compare_at_minor": 800000,
+    "id": "520e4f44-3129-5341-9193-d039fbeae595"
+   },
+   {
+    "sku": "TLB-AK155-DEN-XL",
+    "color": "DEN",
+    "color_description": "Đen",
+    "size": "XL",
+    "price_minor": 550000,
+    "compare_at_minor": 800000,
+    "id": "c71af5fc-06fd-50ac-8cdf-6386691b1759"
+   }
+  ]
+ },
+ {
+  "id": "e9af9722-1591-5a5b-a402-f9fa262c56db",
+  "master_sku": "TLB-TS453",
+  "name": "Teelab Alter Regular Cotton Stars Ribbon V2 Long Sleeve TS453",
+  "category": "APPAREL",
+  "brand": "Teelab",
+  "product_type": "Áo Thun (TS)",
+  "description": "Thông tin sản phẩm:\nChất liệu: Cotton\nForm: Regular\nMàu sắc: Xanh trắng/ Đen trắng\nKỹ thuật: Thêu, In lụa\nHướng dẫn sử dụng sản phẩm:\nGiặt ở nhiệt độ bình thường, với đồ có màu tương tự.\nKhông dùng hóa chất tẩy.\nHạn chế sử dụng máy sấy và ủi (nếu có) thì ở nhiệt độ thích hợp.",
+  "images": [
+   "TLB-TS453/1.webp",
+   "TLB-TS453/2.webp",
+   "TLB-TS453/3.webp"
+  ],
+  "source_url": "https://teelab.vn/tee-ts453",
+  "source": "teelab",
+  "variants": [
+   {
+    "sku": "TLB-TS453-TRANG-KE-DEN-S",
+    "color": "TRANG-KE-DEN",
+    "color_description": "Trắng kẻ đen",
+    "size": "S",
+    "price_minor": 380000,
+    "compare_at_minor": 550000,
+    "id": "1a4c893e-a39a-5786-a981-b56d743a7236"
+   },
+   {
+    "sku": "TLB-TS453-TRANG-KE-DEN-M",
+    "color": "TRANG-KE-DEN",
+    "color_description": "Trắng kẻ đen",
+    "size": "M",
+    "price_minor": 380000,
+    "compare_at_minor": 550000,
+    "id": "d74ee991-ea4e-5dc7-9d7c-215ae3f705bd"
+   },
+   {
+    "sku": "TLB-TS453-TRANG-KE-DEN-L",
+    "color": "TRANG-KE-DEN",
+    "color_description": "Trắng kẻ đen",
+    "size": "L",
+    "price_minor": 380000,
+    "compare_at_minor": 550000,
+    "id": "91420efd-cd50-5384-985e-c11db3866bef"
+   },
+   {
+    "sku": "TLB-TS453-TRANG-KE-DEN-XL",
+    "color": "TRANG-KE-DEN",
+    "color_description": "Trắng kẻ đen",
+    "size": "XL",
+    "price_minor": 380000,
+    "compare_at_minor": 550000,
+    "id": "4206b52b-109a-517c-9eab-6142ef92a9d2"
+   },
+   {
+    "sku": "TLB-TS453-TRANG-KE-XANH-THAN-M",
+    "color": "TRANG-KE-XANH-THAN",
+    "color_description": "Trắng kẻ xanh than",
+    "size": "M",
+    "price_minor": 380000,
+    "compare_at_minor": 550000,
+    "id": "5cc3f2a1-4bbb-5a38-8b33-01a0ae45b472"
+   },
+   {
+    "sku": "TLB-TS453-TRANG-KE-XANH-THAN-L",
+    "color": "TRANG-KE-XANH-THAN",
+    "color_description": "Trắng kẻ xanh than",
+    "size": "L",
+    "price_minor": 380000,
+    "compare_at_minor": 550000,
+    "id": "7b41cee9-6292-57e8-9df7-82dc7ab2c8c1"
+   },
+   {
+    "sku": "TLB-TS453-TRANG-KE-XANH-THAN-XL",
+    "color": "TRANG-KE-XANH-THAN",
+    "color_description": "Trắng kẻ xanh than",
+    "size": "XL",
+    "price_minor": 380000,
+    "compare_at_minor": 550000,
+    "id": "5c43720d-7a20-56a6-a0cf-963a1d2ccd7f"
+   }
+  ]
+ },
+ {
+  "id": "ee9d13d9-ed6b-570e-a6b8-3a1b4801f266",
+  "master_sku": "TLB-TS452",
+  "name": "Teelab Alter Raglan Longsleeve Cotton Colour TS452",
+  "category": "APPAREL",
+  "brand": "Teelab",
+  "product_type": "Áo Thun (TS)",
+  "description": "Thông tin sản phẩm:\nChất liệu: Cotton\nForm: Raglan\nMàu sắc: Trắng tay đỏ/ Vàng tay xanh/ Trắng tay xanh\nKỹ thuật: Thêu\nHướng dẫn sử dụng sản phẩm:\nGiặt ở nhiệt độ bình thường, với đồ có màu tương tự.\nKhông dùng hóa chất tẩy.\nHạn chế sử dụng máy sấy và ủi (nếu có) thì ở nhiệt độ thích hợp.",
+  "images": [
+   "TLB-TS452/1.webp",
+   "TLB-TS452/2.webp",
+   "TLB-TS452/3.webp"
+  ],
+  "source_url": "https://teelab.vn/tee-ts452",
+  "source": "teelab",
+  "variants": [
+   {
+    "sku": "TLB-TS452-TRANG-TAY-DO-S",
+    "color": "TRANG-TAY-DO",
+    "color_description": "Trắng tay đỏ",
+    "size": "S",
+    "price_minor": 400000,
+    "compare_at_minor": 600000,
+    "id": "92ba5a34-07e6-5035-9597-eb13c055844a"
+   },
+   {
+    "sku": "TLB-TS452-TRANG-TAY-DO-M",
+    "color": "TRANG-TAY-DO",
+    "color_description": "Trắng tay đỏ",
+    "size": "M",
+    "price_minor": 400000,
+    "compare_at_minor": 600000,
+    "id": "0f230245-fe2c-5cd4-8711-4d0db722ac35"
+   },
+   {
+    "sku": "TLB-TS452-VANG-S",
+    "color": "VANG",
+    "color_description": "Vàng",
+    "size": "S",
+    "price_minor": 400000,
+    "compare_at_minor": 600000,
+    "id": "1bbb82fb-55d3-587c-be83-8ca1eb52801a"
+   },
+   {
+    "sku": "TLB-TS452-VANG-M",
+    "color": "VANG",
+    "color_description": "Vàng",
+    "size": "M",
+    "price_minor": 400000,
+    "compare_at_minor": 600000,
+    "id": "7b92c464-5a91-5a61-9ea2-7386e1529428"
+   },
+   {
+    "sku": "TLB-TS452-VANG-L",
+    "color": "VANG",
+    "color_description": "Vàng",
+    "size": "L",
+    "price_minor": 400000,
+    "compare_at_minor": 600000,
+    "id": "18430d5d-d537-5668-956b-7c7190df4661"
+   },
+   {
+    "sku": "TLB-TS452-VANG-XL",
+    "color": "VANG",
+    "color_description": "Vàng",
+    "size": "XL",
+    "price_minor": 400000,
+    "compare_at_minor": 600000,
+    "id": "ee2e976a-c8d4-5dbd-a6ad-1c1db7960103"
+   },
+   {
+    "sku": "TLB-TS452-TRANG-TAY-XANH-S",
+    "color": "TRANG-TAY-XANH",
+    "color_description": "Trắng tay xanh",
+    "size": "S",
+    "price_minor": 400000,
+    "compare_at_minor": 600000,
+    "id": "9ef47cbc-09bc-523f-a08f-ceec28e71549"
+   },
+   {
+    "sku": "TLB-TS452-TRANG-TAY-XANH-M",
+    "color": "TRANG-TAY-XANH",
+    "color_description": "Trắng tay xanh",
+    "size": "M",
+    "price_minor": 400000,
+    "compare_at_minor": 600000,
+    "id": "86f85597-08c0-5758-a3b6-becfa74eea90"
+   },
+   {
+    "sku": "TLB-TS452-TRANG-TAY-XANH-L",
+    "color": "TRANG-TAY-XANH",
+    "color_description": "Trắng tay xanh",
+    "size": "L",
+    "price_minor": 400000,
+    "compare_at_minor": 600000,
+    "id": "4bb33f2a-727e-5e15-8942-70c02b081c24"
+   },
+   {
+    "sku": "TLB-TS452-TRANG-TAY-XANH-XL",
+    "color": "TRANG-TAY-XANH",
+    "color_description": "Trắng tay xanh",
+    "size": "XL",
+    "price_minor": 400000,
+    "compare_at_minor": 600000,
+    "id": "783ff277-d47f-5e5f-8fae-6d9a373b8ede"
+   }
+  ]
+ },
+ {
+  "id": "c337ac2f-c4ff-5205-b7ff-eac3687c15fc",
+  "master_sku": "TLB-TS451",
+  "name": "Teelab Alter Regular Cotton Star Ribbon Long Sleeve TS451",
+  "category": "APPAREL",
+  "brand": "Teelab",
+  "product_type": "Áo Thun (TS)",
+  "description": "Thông tin sản phẩm:\nChất liệu: Cotton\nForm: Regular\nMàu sắc: Đen/ Trắng\nKỹ thuật: In lụa\nHướng dẫn sử dụng sản phẩm:\nGiặt ở nhiệt độ bình thường, với đồ có màu tương tự.\nKhông dùng hóa chất tẩy.\nHạn chế sử dụng máy sấy và ủi (nếu có) thì ở nhiệt độ thích hợp.",
+  "images": [
+   "TLB-TS451/1.webp",
+   "TLB-TS451/2.webp",
+   "TLB-TS451/3.webp"
+  ],
+  "source_url": "https://teelab.vn/tee-ts451",
+  "source": "teelab",
+  "variants": [
+   {
+    "sku": "TLB-TS451-DEN-M",
+    "color": "DEN",
+    "color_description": "Đen",
+    "size": "M",
+    "price_minor": 350000,
+    "compare_at_minor": 600000,
+    "id": "e6a5c5c4-38bc-5e3b-9af4-2d775015a085"
+   },
+   {
+    "sku": "TLB-TS451-DEN-L",
+    "color": "DEN",
+    "color_description": "Đen",
+    "size": "L",
+    "price_minor": 350000,
+    "compare_at_minor": 600000,
+    "id": "1e7f2012-8e97-5b3e-9c37-756a703deb84"
+   },
+   {
+    "sku": "TLB-TS451-TRANG-M",
+    "color": "TRANG",
+    "color_description": "Trắng",
+    "size": "M",
+    "price_minor": 350000,
+    "compare_at_minor": 600000,
+    "id": "f50f1595-ba68-5268-912f-cf2867f6a31d"
+   },
+   {
+    "sku": "TLB-TS451-TRANG-L",
+    "color": "TRANG",
+    "color_description": "Trắng",
+    "size": "L",
+    "price_minor": 350000,
+    "compare_at_minor": 600000,
+    "id": "0d5319ad-3bf8-540f-9370-07bf27863552"
+   },
+   {
+    "sku": "TLB-TS451-TRANG-XL",
+    "color": "TRANG",
+    "color_description": "Trắng",
+    "size": "XL",
+    "price_minor": 350000,
+    "compare_at_minor": 600000,
+    "id": "4d9e9d9e-ec1d-5570-a060-319e9a767151"
+   }
+  ]
+ },
+ {
+  "id": "fef65893-4090-5fb3-bfb8-579c620071c7",
+  "master_sku": "TLB-TS449",
+  "name": "Teelab Alter Regular Cotton Striped Long Sleeve TS449",
+  "category": "APPAREL",
+  "brand": "Teelab",
+  "product_type": "Áo Thun (TS)",
+  "description": "Thông tin sản phẩm:\nChất liệu: Cotton\nForm: Regular\nMàu sắc: Đen/ Đỏ\nKỹ thuật: In lụa\nHướng dẫn sử dụng sản phẩm:\nGiặt ở nhiệt độ bình thường, với đồ có màu tương tự.\nKhông dùng hóa chất tẩy.\nHạn chế sử dụng máy sấy và ủi (nếu có) thì ở nhiệt độ thích hợp.",
+  "images": [
+   "TLB-TS449/1.webp",
+   "TLB-TS449/2.webp",
+   "TLB-TS449/3.webp"
+  ],
+  "source_url": "https://teelab.vn/tee-ts449",
+  "source": "teelab",
+  "variants": [
+   {
+    "sku": "TLB-TS449-KE-DO-S",
+    "color": "KE-DO",
+    "color_description": "Kẻ đỏ",
+    "size": "S",
+    "price_minor": 380000,
+    "compare_at_minor": 600000,
+    "id": "171cac97-208d-5b50-8ae0-829ee9ea8d71"
+   },
+   {
+    "sku": "TLB-TS449-KE-DO-M",
+    "color": "KE-DO",
+    "color_description": "Kẻ đỏ",
+    "size": "M",
+    "price_minor": 380000,
+    "compare_at_minor": 600000,
+    "id": "ca650e98-3447-54bf-81e5-1116295cb8ec"
+   },
+   {
+    "sku": "TLB-TS449-KE-DO-L",
+    "color": "KE-DO",
+    "color_description": "Kẻ đỏ",
+    "size": "L",
+    "price_minor": 380000,
+    "compare_at_minor": 600000,
+    "id": "edf6f8e5-8153-54e2-b07f-bd7afa1c3a2b"
+   },
+   {
+    "sku": "TLB-TS449-KE-DO-XL",
+    "color": "KE-DO",
+    "color_description": "Kẻ đỏ",
+    "size": "XL",
+    "price_minor": 380000,
+    "compare_at_minor": 600000,
+    "id": "21d6b62e-c8ac-542b-9081-460e2d65e808"
+   },
+   {
+    "sku": "TLB-TS449-KE-DEN-S",
+    "color": "KE-DEN",
+    "color_description": "Kẻ Đen",
+    "size": "S",
+    "price_minor": 380000,
+    "compare_at_minor": 600000,
+    "id": "f0890b49-d6c2-5daf-8ba8-2098ace16fae"
+   },
+   {
+    "sku": "TLB-TS449-KE-DEN-M",
+    "color": "KE-DEN",
+    "color_description": "Kẻ Đen",
+    "size": "M",
+    "price_minor": 380000,
+    "compare_at_minor": 600000,
+    "id": "7ada3610-bda8-5c9b-a620-db21eb2fd46a"
+   },
+   {
+    "sku": "TLB-TS449-KE-DEN-L",
+    "color": "KE-DEN",
+    "color_description": "Kẻ Đen",
+    "size": "L",
+    "price_minor": 380000,
+    "compare_at_minor": 600000,
+    "id": "3d28483f-d02d-55e4-b8f9-16a419e41817"
+   },
+   {
+    "sku": "TLB-TS449-KE-DEN-XL",
+    "color": "KE-DEN",
+    "color_description": "Kẻ Đen",
+    "size": "XL",
+    "price_minor": 380000,
+    "compare_at_minor": 600000,
+    "id": "6a5581b7-fe33-5946-a261-6e5e717a40ec"
+   }
+  ]
+ },
+ {
+  "id": "8573233f-d735-58dd-8949-8cfeef990be4",
+  "master_sku": "TLB-AK154",
+  "name": "Teelab Alter Tokyo Regular Felt Super Star Varsity Jacket AK154",
+  "category": "APPAREL",
+  "brand": "Teelab",
+  "product_type": "Áo khoác (AK)",
+  "description": "Thông tin sản phẩm:\nChất liệu: Vải dạ phối tay da\nForm: Regular\nMàu sắc: Đen/ Kem\nKỹ thuật: Thêu\nHướng dẫn sử dụng sản phẩm:\nGiặt ở nhiệt độ bình thường, với đồ có màu tương tự.\nKhông dùng hóa chất tẩy.\nHạn chế sử dụng máy sấy và ủi (nếu có) thì ở nhiệt độ thích hợp.",
+  "images": [
+   "TLB-AK154/1.webp",
+   "TLB-AK154/2.webp",
+   "TLB-AK154/3.webp"
+  ],
+  "source_url": "https://teelab.vn/jacket-ak154",
+  "source": "teelab",
+  "variants": [
+   {
+    "sku": "TLB-AK154-DEN-S",
+    "color": "DEN",
+    "color_description": "Đen",
+    "size": "S",
+    "price_minor": 750000,
+    "compare_at_minor": 1200000,
+    "id": "e92f6ce6-dcff-5f03-bdcf-9bdcc8274b95"
+   },
+   {
+    "sku": "TLB-AK154-DEN-M",
+    "color": "DEN",
+    "color_description": "Đen",
+    "size": "M",
+    "price_minor": 750000,
+    "compare_at_minor": 1200000,
+    "id": "ae14bf54-8d50-5c08-86ad-739a9d2f11d4"
+   },
+   {
+    "sku": "TLB-AK154-DEN-L",
+    "color": "DEN",
+    "color_description": "Đen",
+    "size": "L",
+    "price_minor": 750000,
+    "compare_at_minor": 1200000,
+    "id": "62425030-c895-5ddf-863c-2435077a8df7"
+   },
+   {
+    "sku": "TLB-AK154-DEN-XL",
+    "color": "DEN",
+    "color_description": "Đen",
+    "size": "XL",
+    "price_minor": 750000,
+    "compare_at_minor": 1200000,
+    "id": "5c6238d5-8817-5746-bb72-94926eff0b98"
+   },
+   {
+    "sku": "TLB-AK154-KEM-S",
+    "color": "KEM",
+    "color_description": "Kem",
+    "size": "S",
+    "price_minor": 750000,
+    "compare_at_minor": 1200000,
+    "id": "3c7b7888-b30e-54ea-8c05-cae16e949b60"
+   },
+   {
+    "sku": "TLB-AK154-KEM-M",
+    "color": "KEM",
+    "color_description": "Kem",
+    "size": "M",
+    "price_minor": 750000,
+    "compare_at_minor": 1200000,
+    "id": "aeb2e614-f63b-5e87-982c-f4cb0dc46e59"
+   },
+   {
+    "sku": "TLB-AK154-KEM-L",
+    "color": "KEM",
+    "color_description": "Kem",
+    "size": "L",
+    "price_minor": 750000,
+    "compare_at_minor": 1200000,
+    "id": "a95a04d7-74ba-5565-ba58-1eea7bec87c4"
+   },
+   {
+    "sku": "TLB-AK154-KEM-XL",
+    "color": "KEM",
+    "color_description": "Kem",
+    "size": "XL",
+    "price_minor": 750000,
+    "compare_at_minor": 1200000,
+    "id": "2eabd1df-11ed-585c-9005-10f5f2b8616e"
+   }
+  ]
+ },
+ {
+  "id": "5f9e1908-0409-5c1a-b6a8-72acc30d0518",
+  "master_sku": "TLB-AC124",
+  "name": "Teelab Alter Cotton Camo Socks AC124",
+  "category": "ACCESSORIES",
+  "brand": "Teelab",
+  "product_type": "Phụ kiện (AC)",
+  "description": "Thông tin sản phẩm:\nChất liệu: Cotton\nMàu sắc: Trắng sọc xanh camo/ Đen sọc xanh camo/ Trắng sọc xám camo/ Đen sọc xám camo\nKỹ thuật: Dệt\nHướng dẫn sử dụng sản phẩm:\nGiặt ở nhiệt độ bình thường, với đồ có màu tương tự.\nKhông dùng hóa chất tẩy.\nHạn chế sử dụng máy sấy và ủi (nếu có) thì ở nhiệt độ thích hợp.",
+  "images": [
+   "TLB-AC124/1.webp",
+   "TLB-AC124/2.webp",
+   "TLB-AC124/3.webp"
+  ],
+  "source_url": "https://teelab.vn/socks-ac124",
+  "source": "teelab",
+  "variants": [
+   {
+    "sku": "TLB-AC124-MAC-DINH-DEN-SOC-XANH-CAMO",
+    "color": "MAC-DINH",
+    "color_description": "Mặc định",
+    "size": "DEN-SOC-XANH-CAMO",
+    "price_minor": 40000,
+    "compare_at_minor": 60000,
+    "id": "f321b098-6601-5501-9377-355440efecaf"
+   },
+   {
+    "sku": "TLB-AC124-MAC-DINH-TRANG-SOC-XAM-CAMO",
+    "color": "MAC-DINH",
+    "color_description": "Mặc định",
+    "size": "TRANG-SOC-XAM-CAMO",
+    "price_minor": 40000,
+    "compare_at_minor": 60000,
+    "id": "d15766f2-ae53-513f-b15a-5c05e80de385"
+   },
+   {
+    "sku": "TLB-AC124-MAC-DINH-DEN-SOC-XAM-CAMO",
+    "color": "MAC-DINH",
+    "color_description": "Mặc định",
+    "size": "DEN-SOC-XAM-CAMO",
+    "price_minor": 40000,
+    "compare_at_minor": 60000,
+    "id": "d2d20323-c623-5dab-af03-15dfcb2449ed"
+   }
+  ]
+ },
+ {
+  "id": "02f2cfd3-54a3-5df1-97b8-7cea298b3156",
+  "master_sku": "TLB-PS149",
+  "name": "Teelab Alter Regular Denim Essentials FW26 Pants PS149",
+  "category": "APPAREL",
+  "brand": "Teelab",
+  "product_type": "Quần dài (PS)",
+  "description": "Thông tin sản phẩm:\nChất liệu: Denim\nForm: Regular\nMàu sắc: Đen wash/ Xanh nhạt\nKỹ thuật: Thêu\nHướng dẫn sử dụng sản phẩm:\nGiặt ở nhiệt độ bình thường, với đồ có màu tương tự.\nKhông dùng hóa chất tẩy.\nHạn chế sử dụng máy sấy và ủi (nếu có) thì ở nhiệt độ thích hợp.",
+  "images": [
+   "TLB-PS149/1.webp",
+   "TLB-PS149/2.webp",
+   "TLB-PS149/3.webp"
+  ],
+  "source_url": "https://teelab.vn/pants-ps149",
+  "source": "teelab",
+  "variants": [
+   {
+    "sku": "TLB-PS149-DEN-WASH-S",
+    "color": "DEN-WASH",
+    "color_description": "Đen Wash",
+    "size": "S",
+    "price_minor": 380000,
+    "compare_at_minor": 800000,
+    "id": "9e1731ed-d90d-5208-92f9-679cf5bd7e70"
+   },
+   {
+    "sku": "TLB-PS149-DEN-WASH-M",
+    "color": "DEN-WASH",
+    "color_description": "Đen Wash",
+    "size": "M",
+    "price_minor": 380000,
+    "compare_at_minor": 800000,
+    "id": "e324ff5c-edc7-5772-a382-b747009070ce"
+   },
+   {
+    "sku": "TLB-PS149-DEN-WASH-L",
+    "color": "DEN-WASH",
+    "color_description": "Đen Wash",
+    "size": "L",
+    "price_minor": 380000,
+    "compare_at_minor": 800000,
+    "id": "289be343-37cd-5c81-a59d-f090be080291"
+   },
+   {
+    "sku": "TLB-PS149-DEN-WASH-XL",
+    "color": "DEN-WASH",
+    "color_description": "Đen Wash",
+    "size": "XL",
+    "price_minor": 380000,
+    "compare_at_minor": 800000,
+    "id": "29152d0f-49ab-5dcb-81dd-2ba2de8cdc95"
+   }
+  ]
+ },
+ {
+  "id": "4b80c3f5-bbae-510a-b24b-396e0bad9f65",
+  "master_sku": "TLB-AK150",
+  "name": "Teelab Alter Regular Denim Essentials FW26 Jacket AK150",
+  "category": "APPAREL",
+  "brand": "Teelab",
+  "product_type": "Áo khoác (AK)",
+  "description": "Thông tin sản phẩm:\nChất liệu: Denim\nForm: Regular\nMàu sắc: Đen/ Xanh nhạt\nKỹ thuật: Thêu.\nHướng dẫn sử dụng sản phẩm:\nGiặt ở nhiệt độ bình thường, với đồ có màu tương tự.\nKhông dùng hóa chất tẩy.\nHạn chế sử dụng máy sấy và ủi (nếu có) thì ở nhiệt độ thích hợp.",
+  "images": [
+   "TLB-AK150/1.webp",
+   "TLB-AK150/2.webp",
+   "TLB-AK150/3.webp"
+  ],
+  "source_url": "https://teelab.vn/jacket-ak150",
+  "source": "teelab",
+  "variants": [
+   {
+    "sku": "TLB-AK150-DEN-WASH-S",
+    "color": "DEN-WASH",
+    "color_description": "Đen wash",
+    "size": "S",
+    "price_minor": 450000,
+    "compare_at_minor": 1000000,
+    "id": "8a435c38-1074-518c-b216-0e0950718491"
+   },
+   {
+    "sku": "TLB-AK150-DEN-WASH-M",
+    "color": "DEN-WASH",
+    "color_description": "Đen wash",
+    "size": "M",
+    "price_minor": 450000,
+    "compare_at_minor": 1000000,
+    "id": "91798e3f-c016-53c5-9305-7e3069633ba0"
+   },
+   {
+    "sku": "TLB-AK150-DEN-WASH-L",
+    "color": "DEN-WASH",
+    "color_description": "Đen wash",
+    "size": "L",
+    "price_minor": 450000,
+    "compare_at_minor": 1000000,
+    "id": "c462a889-fbc3-5b28-af37-2d0fdd224ad5"
+   }
+  ]
+ },
+ {
+  "id": "02346b94-5e03-5a54-a4f4-88555c375826",
+  "master_sku": "TLB-PS157",
+  "name": "Teelab Alter Relaxed Fleece Pants PS157",
+  "category": "APPAREL",
+  "brand": "Teelab",
+  "product_type": "Quần dài (PS)",
+  "description": "Thông tin sản phẩm:\nChất liệu: Nỉ chân cua\nForm: Regular\nMàu sắc: Đen/ Be\nKỹ thuật: Thêu\nHướng dẫn sử dụng sản phẩm:\nGiặt ở nhiệt độ bình thường, với đồ có màu tương tự.\nKhông dùng hóa chất tẩy.\nHạn chế sử dụng máy sấy và ủi (nếu có) thì ở nhiệt độ thích hợp.",
+  "images": [
+   "TLB-PS157/1.webp",
+   "TLB-PS157/2.webp",
+   "TLB-PS157/3.webp"
+  ],
+  "source_url": "https://teelab.vn/pants-ps157",
+  "source": "teelab",
+  "variants": [
+   {
+    "sku": "TLB-PS157-DEN-S",
+    "color": "DEN",
+    "color_description": "Đen",
+    "size": "S",
+    "price_minor": 400000,
+    "compare_at_minor": 600000,
+    "id": "122c1889-f2f2-5c37-9bce-3fca6b62d4d3"
+   },
+   {
+    "sku": "TLB-PS157-DEN-M",
+    "color": "DEN",
+    "color_description": "Đen",
+    "size": "M",
+    "price_minor": 400000,
+    "compare_at_minor": 600000,
+    "id": "1effcb75-30cb-562e-9b8b-2aefd0d455a8"
+   },
+   {
+    "sku": "TLB-PS157-DEN-L",
+    "color": "DEN",
+    "color_description": "Đen",
+    "size": "L",
+    "price_minor": 400000,
+    "compare_at_minor": 600000,
+    "id": "d6f7b76b-629f-5dee-94b1-b451ac177df8"
+   },
+   {
+    "sku": "TLB-PS157-DEN-XL",
+    "color": "DEN",
+    "color_description": "Đen",
+    "size": "XL",
+    "price_minor": 400000,
+    "compare_at_minor": 600000,
+    "id": "0314e714-b703-5a8b-bc4c-ff53df9f82c4"
+   }
+  ]
+ },
+ {
+  "id": "af49a7c2-9a7b-5a00-afdd-6ffd290c67e9",
+  "master_sku": "TLB-TS446",
+  "name": "Teelab Alter Tokyo Waffle Raven Longsleeve TS446",
+  "category": "APPAREL",
+  "brand": "Teelab",
+  "product_type": "Áo Thun (TS)",
+  "description": "Thông tin sản phẩm:\nChất liệu: Waffle\nForm: Long Sleeve\nMàu sắc: Trắng/ Đen\nKỹ thuật: In\nHướng dẫn sử dụng sản phẩm:\nGiặt ở nhiệt độ bình thường, với đồ có màu tương tự.\nKhông dùng hóa chất tẩy.\nHạn chế sử dụng máy sấy và ủi (nếu có) thì ở nhiệt độ thích hợp.",
+  "images": [
+   "TLB-TS446/1.webp",
+   "TLB-TS446/2.webp",
+   "TLB-TS446/3.webp"
+  ],
+  "source_url": "https://teelab.vn/tee-ts446",
+  "source": "teelab",
+  "variants": [
+   {
+    "sku": "TLB-TS446-TRANG-S",
+    "color": "TRANG",
+    "color_description": "Trắng",
+    "size": "S",
+    "price_minor": 350000,
+    "compare_at_minor": 600000,
+    "id": "6af06497-f79b-5fb3-a9e9-bcd8aa9ad17d"
+   },
+   {
+    "sku": "TLB-TS446-TRANG-M",
+    "color": "TRANG",
+    "color_description": "Trắng",
+    "size": "M",
+    "price_minor": 350000,
+    "compare_at_minor": 600000,
+    "id": "0359fdf3-6e92-5fa5-9434-8b5d662a73e4"
+   },
+   {
+    "sku": "TLB-TS446-TRANG-L",
+    "color": "TRANG",
+    "color_description": "Trắng",
+    "size": "L",
+    "price_minor": 350000,
+    "compare_at_minor": 600000,
+    "id": "3a40c56b-1910-53c7-aa48-1d922cc88ca4"
+   },
+   {
+    "sku": "TLB-TS446-TRANG-XL",
+    "color": "TRANG",
+    "color_description": "Trắng",
+    "size": "XL",
+    "price_minor": 350000,
+    "compare_at_minor": 600000,
+    "id": "9a9aef7d-2faa-593a-8d95-b0ff2a974478"
+   },
+   {
+    "sku": "TLB-TS446-DEN-S",
+    "color": "DEN",
+    "color_description": "Đen",
+    "size": "S",
+    "price_minor": 350000,
+    "compare_at_minor": 600000,
+    "id": "8faacf21-a40a-5e34-8abd-e615a37f399a"
+   },
+   {
+    "sku": "TLB-TS446-DEN-M",
+    "color": "DEN",
+    "color_description": "Đen",
+    "size": "M",
+    "price_minor": 350000,
+    "compare_at_minor": 600000,
+    "id": "56a2c526-5485-58b5-a951-37da6b78b199"
+   },
+   {
+    "sku": "TLB-TS446-DEN-L",
+    "color": "DEN",
+    "color_description": "Đen",
+    "size": "L",
+    "price_minor": 350000,
+    "compare_at_minor": 600000,
+    "id": "1bf95e68-e890-5c9a-b5c3-854668406e17"
+   },
+   {
+    "sku": "TLB-TS446-DEN-XL",
+    "color": "DEN",
+    "color_description": "Đen",
+    "size": "XL",
+    "price_minor": 350000,
+    "compare_at_minor": 600000,
+    "id": "5d035f75-eb98-5fd1-8f7c-ad7d709fc8c5"
+   }
+  ]
+ },
+ {
+  "id": "41de0c0f-f8e8-5d34-b84c-84087d503a51",
+  "master_sku": "TLB-HD151",
+  "name": "Teelab Alter Tokyo Fleece Raglan Tiger Japan Hoodie Zip HD151",
+  "category": "APPAREL",
+  "brand": "Teelab",
+  "product_type": "Hoodie sweater (HD)",
+  "description": "Thông tin sản phẩm:\nChất liệu: Nỉ bông\nForm: Relaxed\nMàu sắc: Đen/ Xám\nKỹ thuật: Thêu, In lụa\nHướng dẫn sử dụng sản phẩm:\nGiặt ở nhiệt độ bình thường, với đồ có màu tương tự.\nKhông dùng hóa chất tẩy.\nHạn chế sử dụng máy sấy và ủi (nếu có) thì ở nhiệt độ thích hợp.",
+  "images": [
+   "TLB-HD151/1.webp",
+   "TLB-HD151/2.webp",
+   "TLB-HD151/3.webp"
+  ],
+  "source_url": "https://teelab.vn/zip-hoodie-hd151",
+  "source": "teelab",
+  "variants": [
+   {
+    "sku": "TLB-HD151-DEN-S",
+    "color": "DEN",
+    "color_description": "Đen",
+    "size": "S",
+    "price_minor": 550000,
+    "compare_at_minor": 850000,
+    "id": "d254c72b-4072-5d34-9e34-3ce64b00f238"
+   },
+   {
+    "sku": "TLB-HD151-DEN-M",
+    "color": "DEN",
+    "color_description": "Đen",
+    "size": "M",
+    "price_minor": 550000,
+    "compare_at_minor": 850000,
+    "id": "ad6c7641-47e9-5966-bb9e-587152d52596"
+   },
+   {
+    "sku": "TLB-HD151-DEN-L",
+    "color": "DEN",
+    "color_description": "Đen",
+    "size": "L",
+    "price_minor": 550000,
+    "compare_at_minor": 850000,
+    "id": "be734bc2-78d6-5f15-8187-99530ad68b13"
+   },
+   {
+    "sku": "TLB-HD151-DEN-XL",
+    "color": "DEN",
+    "color_description": "Đen",
+    "size": "XL",
+    "price_minor": 550000,
+    "compare_at_minor": 850000,
+    "id": "085a9edc-a12f-5bec-9e2f-bfb4b0a1399b"
+   },
+   {
+    "sku": "TLB-HD151-XAM-TIEU-S",
+    "color": "XAM-TIEU",
+    "color_description": "Xám tiêu",
+    "size": "S",
+    "price_minor": 550000,
+    "compare_at_minor": 850000,
+    "id": "4b1607d4-d9d0-54db-8022-7e5459fc41a5"
+   },
+   {
+    "sku": "TLB-HD151-XAM-TIEU-M",
+    "color": "XAM-TIEU",
+    "color_description": "Xám tiêu",
+    "size": "M",
+    "price_minor": 550000,
+    "compare_at_minor": 850000,
+    "id": "3a911e7b-43f9-530a-88fa-67caa880d6b0"
+   },
+   {
+    "sku": "TLB-HD151-XAM-TIEU-L",
+    "color": "XAM-TIEU",
+    "color_description": "Xám tiêu",
+    "size": "L",
+    "price_minor": 550000,
+    "compare_at_minor": 850000,
+    "id": "b4166a94-459a-5314-96fc-f38213a26245"
+   },
+   {
+    "sku": "TLB-HD151-XAM-TIEU-XL",
+    "color": "XAM-TIEU",
+    "color_description": "Xám tiêu",
+    "size": "XL",
+    "price_minor": 550000,
+    "compare_at_minor": 850000,
+    "id": "ff3ca5b5-d6f8-54a4-984e-b386c7abffbb"
+   }
+  ]
+ },
+ {
+  "id": "af5dfc16-0416-53cf-84a6-36e1367abdec",
+  "master_sku": "TLB-TS445",
+  "name": "Teelab Alter Tokyo Oversized Cotton Raven Longsleeve TS445",
+  "category": "APPAREL",
+  "brand": "Teelab",
+  "product_type": "Áo Thun (TS)",
+  "description": "Thông tin sản phẩm:\nChất liệu: Cotton\nForm: Oversized\nMàu sắc: Tay đen thân xám\nKỹ thuật: In\nHướng dẫn sử dụng sản phẩm:\nGiặt ở nhiệt độ bình thường, với đồ có màu tương tự.\nKhông dùng hóa chất tẩy.\nHạn chế sử dụng máy sấy và ủi (nếu có) thì ở nhiệt độ thích hợp.",
+  "images": [
+   "TLB-TS445/1.webp",
+   "TLB-TS445/2.webp",
+   "TLB-TS445/3.webp"
+  ],
+  "source_url": "https://teelab.vn/tee-ts445",
+  "source": "teelab",
+  "variants": [
+   {
+    "sku": "TLB-TS445-XAM-TAY-DEN-M",
+    "color": "XAM-TAY-DEN",
+    "color_description": "Xám tay đen",
+    "size": "M",
+    "price_minor": 380000,
+    "compare_at_minor": 550000,
+    "id": "e348dfb1-d34e-538d-8b66-2e5a7f63b3db"
+   },
+   {
+    "sku": "TLB-TS445-XAM-TAY-DEN-L",
+    "color": "XAM-TAY-DEN",
+    "color_description": "Xám tay đen",
+    "size": "L",
+    "price_minor": 380000,
+    "compare_at_minor": 550000,
+    "id": "81b5408d-b155-51e6-87a6-d94900240883"
+   },
+   {
+    "sku": "TLB-TS445-XAM-TAY-DEN-XL",
+    "color": "XAM-TAY-DEN",
+    "color_description": "Xám tay đen",
+    "size": "XL",
+    "price_minor": 380000,
+    "compare_at_minor": 550000,
+    "id": "9ad741e9-93c6-5f6c-b118-7bc0b66fec76"
+   }
+  ]
+ },
+ {
+  "id": "dc94edc1-b1d7-5764-9a86-73294258d9e4",
+  "master_sku": "TLB-HD147",
+  "name": "Teelab Alter Relaxed Fit Fleece Essentials FW26 Sweater HD147",
+  "category": "APPAREL",
+  "brand": "Teelab",
+  "product_type": "Hoodie sweater (HD)",
+  "description": "Thông tin sản phẩm:\nChất liệu: Nỉ bông\nForm: Relaxed\nMàu sắc: Đen/ Xám/ Xanh navy\nKỹ thuật: Thêu\nHướng dẫn sử dụng sản phẩm:\nGiặt ở nhiệt độ bình thường, với đồ có màu tương tự.\nKhông dùng hóa chất tẩy.\nHạn chế sử dụng máy sấy và ủi (nếu có) thì ở nhiệt độ thích hợp.",
+  "images": [
+   "TLB-HD147/1.webp",
+   "TLB-HD147/2.webp",
+   "TLB-HD147/3.webp"
+  ],
+  "source_url": "https://teelab.vn/sweater-hd147",
+  "source": "teelab",
+  "variants": [
+   {
+    "sku": "TLB-HD147-DEN-S",
+    "color": "DEN",
+    "color_description": "Đen",
+    "size": "S",
+    "price_minor": 350000,
+    "compare_at_minor": 700000,
+    "id": "c04bb447-f4ce-56d5-b308-b1123ddab818"
+   },
+   {
+    "sku": "TLB-HD147-DEN-M",
+    "color": "DEN",
+    "color_description": "Đen",
+    "size": "M",
+    "price_minor": 350000,
+    "compare_at_minor": 700000,
+    "id": "1246121c-a9ce-59d4-a74f-a428335c2e1c"
+   },
+   {
+    "sku": "TLB-HD147-DEN-L",
+    "color": "DEN",
+    "color_description": "Đen",
+    "size": "L",
+    "price_minor": 350000,
+    "compare_at_minor": 700000,
+    "id": "5820a903-5b0e-5645-b948-a8dc80a4bcb9"
+   },
+   {
+    "sku": "TLB-HD147-DEN-XL",
+    "color": "DEN",
+    "color_description": "Đen",
+    "size": "XL",
+    "price_minor": 350000,
+    "compare_at_minor": 700000,
+    "id": "c8c3425f-32d3-5904-bcdd-f280abff2b65"
+   },
+   {
+    "sku": "TLB-HD147-XAM-S",
+    "color": "XAM",
+    "color_description": "Xám",
+    "size": "S",
+    "price_minor": 350000,
+    "compare_at_minor": 700000,
+    "id": "7bc5d483-5afc-5eeb-9c90-d6264b34689e"
+   },
+   {
+    "sku": "TLB-HD147-XAM-M",
+    "color": "XAM",
+    "color_description": "Xám",
+    "size": "M",
+    "price_minor": 350000,
+    "compare_at_minor": 700000,
+    "id": "98c6c97d-2701-5e1b-8251-58a5a5863880"
+   },
+   {
+    "sku": "TLB-HD147-XAM-XL",
+    "color": "XAM",
+    "color_description": "Xám",
+    "size": "XL",
+    "price_minor": 350000,
+    "compare_at_minor": 700000,
+    "id": "7a63a080-49da-5a25-a17a-2d09c4e6017d"
+   },
+   {
+    "sku": "TLB-HD147-XANH-NAVY-S",
+    "color": "XANH-NAVY",
+    "color_description": "Xanh Navy",
+    "size": "S",
+    "price_minor": 350000,
+    "compare_at_minor": 700000,
+    "id": "8f244be3-ea52-509d-99b0-0e307e5bb463"
+   },
+   {
+    "sku": "TLB-HD147-XANH-NAVY-M",
+    "color": "XANH-NAVY",
+    "color_description": "Xanh Navy",
+    "size": "M",
+    "price_minor": 350000,
+    "compare_at_minor": 700000,
+    "id": "8a130297-f598-51e7-8de6-a07a6c2c2c7a"
+   },
+   {
+    "sku": "TLB-HD147-XANH-NAVY-L",
+    "color": "XANH-NAVY",
+    "color_description": "Xanh Navy",
+    "size": "L",
+    "price_minor": 350000,
+    "compare_at_minor": 700000,
+    "id": "7ff31a64-51ff-5c7f-8642-8aa1e37121cb"
+   },
+   {
+    "sku": "TLB-HD147-XANH-NAVY-XL",
+    "color": "XANH-NAVY",
+    "color_description": "Xanh Navy",
+    "size": "XL",
+    "price_minor": 350000,
+    "compare_at_minor": 700000,
+    "id": "b917bb87-e76b-521b-845e-e8595b7467c2"
+   }
+  ]
+ },
+ {
+  "id": "da492810-884a-5706-b3c8-955d1d3b2d8b",
+  "master_sku": "TLB-HD144",
+  "name": "Teelab Alter Relaxed Fit Fleece Essentials FW26 Polo Sweatshirt HD144",
+  "category": "APPAREL",
+  "brand": "Teelab",
+  "product_type": "Hoodie sweater (HD)",
+  "description": "Thông tin sản phẩm:\nChất liệu: Nỉ bông\nForm: Relaxed\nMàu sắc: Đen/ Xám/ Be\nKỹ thuật: Thêu\nHướng dẫn sử dụng sản phẩm:\nGiặt ở nhiệt độ bình thường, với đồ có màu tương tự.\nKhông dùng hóa chất tẩy.\nHạn chế sử dụng máy sấy và ủi (nếu có) thì ở nhiệt độ thích hợp.",
+  "images": [
+   "TLB-HD144/1.webp",
+   "TLB-HD144/2.webp",
+   "TLB-HD144/3.webp"
+  ],
+  "source_url": "https://teelab.vn/sweater-hd144",
+  "source": "teelab",
+  "variants": [
+   {
+    "sku": "TLB-HD144-DEN-M",
+    "color": "DEN",
+    "color_description": "Đen",
+    "size": "M",
+    "price_minor": 380000,
+    "compare_at_minor": 700000,
+    "id": "54d3560b-cd20-533d-9bd3-376a72725bac"
+   },
+   {
+    "sku": "TLB-HD144-DEN-L",
+    "color": "DEN",
+    "color_description": "Đen",
+    "size": "L",
+    "price_minor": 380000,
+    "compare_at_minor": 700000,
+    "id": "c2404136-c5ea-5ff6-b530-8d9d05a0fc0a"
+   },
+   {
+    "sku": "TLB-HD144-XAM-S",
+    "color": "XAM",
+    "color_description": "Xám",
+    "size": "S",
+    "price_minor": 380000,
+    "compare_at_minor": 700000,
+    "id": "aaa2a7db-4009-5bd0-9c2f-e6972f8a39de"
+   },
+   {
+    "sku": "TLB-HD144-XAM-M",
+    "color": "XAM",
+    "color_description": "Xám",
+    "size": "M",
+    "price_minor": 380000,
+    "compare_at_minor": 700000,
+    "id": "9e6b4641-85b4-50f1-bf3e-f2dd6f52b8a2"
+   },
+   {
+    "sku": "TLB-HD144-XAM-L",
+    "color": "XAM",
+    "color_description": "Xám",
+    "size": "L",
+    "price_minor": 380000,
+    "compare_at_minor": 700000,
+    "id": "dcf59c4d-2e84-5a46-b776-0a37992bcb3e"
+   },
+   {
+    "sku": "TLB-HD144-XAM-XL",
+    "color": "XAM",
+    "color_description": "Xám",
+    "size": "XL",
+    "price_minor": 380000,
+    "compare_at_minor": 700000,
+    "id": "ca15fda4-a7bf-5d1f-8e1e-7dd98bc01981"
+   },
+   {
+    "sku": "TLB-HD144-BE-S",
+    "color": "BE",
+    "color_description": "Be",
+    "size": "S",
+    "price_minor": 380000,
+    "compare_at_minor": 700000,
+    "id": "27668ffe-aa4c-5a05-90b4-58f21f13d7d6"
+   },
+   {
+    "sku": "TLB-HD144-BE-M",
+    "color": "BE",
+    "color_description": "Be",
+    "size": "M",
+    "price_minor": 380000,
+    "compare_at_minor": 700000,
+    "id": "a69a4573-12b3-5d22-8344-ae920f55ff0c"
+   },
+   {
+    "sku": "TLB-HD144-BE-L",
+    "color": "BE",
+    "color_description": "Be",
+    "size": "L",
+    "price_minor": 380000,
+    "compare_at_minor": 700000,
+    "id": "08377dbd-ea8c-59f1-b682-663ae59e64af"
+   },
+   {
+    "sku": "TLB-HD144-BE-XL",
+    "color": "BE",
+    "color_description": "Be",
+    "size": "XL",
+    "price_minor": 380000,
+    "compare_at_minor": 700000,
+    "id": "c24e5d95-2f97-5a9e-ae7e-43a741534f01"
+   }
+  ]
+ },
+ {
+  "id": "1fc536df-9b28-51a4-bf9c-a9786dece57c",
+  "master_sku": "TLB-AC128",
+  "name": "Teelab Alter Tokyo Kaki Cap AC128",
+  "category": "ACCESSORIES",
+  "brand": "Teelab",
+  "product_type": "Phụ kiện (AC)",
+  "description": "Thông tin sản phẩm:\nChất liệu: Khaki\nMàu sắc: Trắng/ Đen/ Xanh navy\nKỹ thuật: Thêu.",
+  "images": [
+   "TLB-AC128/1.webp",
+   "TLB-AC128/2.webp",
+   "TLB-AC128/3.webp"
+  ],
+  "source_url": "https://teelab.vn/cap-ac128",
+  "source": "teelab",
+  "variants": [
+   {
+    "sku": "TLB-AC128-DEN-THEU-HOA-DAO-FREE",
+    "color": "DEN-THEU-HOA-DAO",
+    "color_description": "Đen thêu hoa đào",
+    "size": "FREE",
+    "price_minor": 300000,
+    "compare_at_minor": 350000,
+    "id": "db78c692-8997-5cbc-b95b-e24cc721a8d4"
+   },
+   {
+    "sku": "TLB-AC128-TRANG-THEU-HOA-DAO-FREE",
+    "color": "TRANG-THEU-HOA-DAO",
+    "color_description": "Trắng thêu hoa đào",
+    "size": "FREE",
+    "price_minor": 300000,
+    "compare_at_minor": 350000,
+    "id": "0eefdcd7-efee-5323-9a98-759cd96b4ee7"
+   },
+   {
+    "sku": "TLB-AC128-DEN-THEU-TOKYO-FREE",
+    "color": "DEN-THEU-TOKYO",
+    "color_description": "Đen thêu Tokyo",
+    "size": "FREE",
+    "price_minor": 300000,
+    "compare_at_minor": 350000,
+    "id": "c31c7fc6-d468-50b5-b4fe-b4d2a5442d79"
+   },
+   {
+    "sku": "TLB-AC128-XANH-DEN-THEU-TOKYO-FREE",
+    "color": "XANH-DEN-THEU-TOKYO",
+    "color_description": "Xanh đen thêu Tokyo",
+    "size": "FREE",
+    "price_minor": 300000,
+    "compare_at_minor": 350000,
+    "id": "f7ba27b2-52ce-5b8a-ae4e-75688bc3d1fb"
+   }
+  ]
+ },
+ {
+  "id": "db55f8a0-97da-5212-8304-d423e45ad8ca",
+  "master_sku": "TLB-TS448",
+  "name": "Teelab Alter Tokyo Oversized Cotton Luckycat Tee TS448",
+  "category": "APPAREL",
+  "brand": "Teelab",
+  "product_type": "Áo Thun (TS)",
+  "description": "Thông tin sản phẩm:\nChất liệu: Cotton\nForm: Oversized\nMàu sắc: Đen/ Trắng\nKỹ thuật: In\nHướng dẫn sử dụng sản phẩm:\nGiặt ở nhiệt độ bình thường, với đồ có màu tương tự.\nKhông dùng hóa chất tẩy.\nHạn chế sử dụng máy sấy và ủi (nếu có) thì ở nhiệt độ thích hợp.",
+  "images": [
+   "TLB-TS448/1.webp",
+   "TLB-TS448/2.webp",
+   "TLB-TS448/3.webp"
+  ],
+  "source_url": "https://teelab.vn/tee-ts448",
+  "source": "teelab",
+  "variants": [
+   {
+    "sku": "TLB-TS448-TRANG-S",
+    "color": "TRANG",
+    "color_description": "Trắng",
+    "size": "S",
+    "price_minor": 320000,
+    "compare_at_minor": 550000,
+    "id": "b46f890e-eca2-5ffc-b498-985cd1aea24d"
+   },
+   {
+    "sku": "TLB-TS448-TRANG-M",
+    "color": "TRANG",
+    "color_description": "Trắng",
+    "size": "M",
+    "price_minor": 320000,
+    "compare_at_minor": 550000,
+    "id": "882cfa14-f4ff-5bcb-ae2b-9ca7f713566c"
+   },
+   {
+    "sku": "TLB-TS448-TRANG-L",
+    "color": "TRANG",
+    "color_description": "Trắng",
+    "size": "L",
+    "price_minor": 320000,
+    "compare_at_minor": 550000,
+    "id": "01b7710f-afbd-51e6-93f6-629feec3b305"
+   },
+   {
+    "sku": "TLB-TS448-TRANG-XL",
+    "color": "TRANG",
+    "color_description": "Trắng",
+    "size": "XL",
+    "price_minor": 320000,
+    "compare_at_minor": 550000,
+    "id": "67ec78c5-3a00-509e-9324-9e572f38a984"
+   },
+   {
+    "sku": "TLB-TS448-DEN-S",
+    "color": "DEN",
+    "color_description": "Đen",
+    "size": "S",
+    "price_minor": 320000,
+    "compare_at_minor": 550000,
+    "id": "3cd018cb-96db-5f08-8298-d14d8977051b"
+   },
+   {
+    "sku": "TLB-TS448-DEN-M",
+    "color": "DEN",
+    "color_description": "Đen",
+    "size": "M",
+    "price_minor": 320000,
+    "compare_at_minor": 550000,
+    "id": "db7070ea-131f-5672-a2d9-3452a1759c84"
+   },
+   {
+    "sku": "TLB-TS448-DEN-L",
+    "color": "DEN",
+    "color_description": "Đen",
+    "size": "L",
+    "price_minor": 320000,
+    "compare_at_minor": 550000,
+    "id": "3fe476ae-fb61-5ad8-a7c1-df263301bcaa"
+   },
+   {
+    "sku": "TLB-TS448-DEN-XL",
+    "color": "DEN",
+    "color_description": "Đen",
+    "size": "XL",
+    "price_minor": 320000,
+    "compare_at_minor": 550000,
+    "id": "f2db8f1d-9017-5762-ae52-99bc8639508a"
+   }
+  ]
+ },
+ {
+  "id": "8508cd94-f8b4-5a07-bef6-0f74b14977bd",
+  "master_sku": "TLB-HD150",
+  "name": "Teelab Alter Regular Velvet Fleece Essentials Sweater HD150",
+  "category": "APPAREL",
+  "brand": "Teelab",
+  "product_type": "Hoodie sweater (HD)",
+  "description": "Thông tin sản phẩm:\nChất liệu: Nỉ lông cáo\nForm: Regular\nMàu sắc: Đen/ Xanh navy/ Xanh dương\nKỹ thuật: In\nHướng dẫn sử dụng sản phẩm:\nGiặt ở nhiệt độ bình thường, với đồ có màu tương tự.\nKhông dùng hóa chất tẩy.\nHạn chế sử dụng máy sấy và ủi (nếu có) thì ở nhiệt độ thích hợp.",
+  "images": [
+   "TLB-HD150/1.webp",
+   "TLB-HD150/2.webp",
+   "TLB-HD150/3.webp"
+  ],
+  "source_url": "https://teelab.vn/sweater-hd150",
+  "source": "teelab",
+  "variants": [
+   {
+    "sku": "TLB-HD150-XANH-NAVY-S",
+    "color": "XANH-NAVY",
+    "color_description": "Xanh Navy",
+    "size": "S",
+    "price_minor": 420000,
+    "compare_at_minor": 700000,
+    "id": "8733d542-a7dc-5293-a9b2-2fa19b58889a"
+   },
+   {
+    "sku": "TLB-HD150-XANH-NAVY-M",
+    "color": "XANH-NAVY",
+    "color_description": "Xanh Navy",
+    "size": "M",
+    "price_minor": 420000,
+    "compare_at_minor": 700000,
+    "id": "ad69af5f-bd16-5ace-b47e-24c44fe92390"
+   },
+   {
+    "sku": "TLB-HD150-XANH-NAVY-L",
+    "color": "XANH-NAVY",
+    "color_description": "Xanh Navy",
+    "size": "L",
+    "price_minor": 420000,
+    "compare_at_minor": 700000,
+    "id": "e83f2fcc-d39f-5e26-a135-0921d2045aac"
+   },
+   {
+    "sku": "TLB-HD150-XANH-NAVY-XL",
+    "color": "XANH-NAVY",
+    "color_description": "Xanh Navy",
+    "size": "XL",
+    "price_minor": 420000,
+    "compare_at_minor": 700000,
+    "id": "e4a4bb8f-0c6f-5040-b7b7-a7d2aef68a08"
+   },
+   {
+    "sku": "TLB-HD150-XANH-XAM-S",
+    "color": "XANH-XAM",
+    "color_description": "Xanh Xám",
+    "size": "S",
+    "price_minor": 420000,
+    "compare_at_minor": 700000,
+    "id": "5c6c888a-b3b6-5ea3-8acb-2fc0a4df8b47"
+   },
+   {
+    "sku": "TLB-HD150-XANH-XAM-M",
+    "color": "XANH-XAM",
+    "color_description": "Xanh Xám",
+    "size": "M",
+    "price_minor": 420000,
+    "compare_at_minor": 700000,
+    "id": "3a26bf66-9b37-5edf-baf1-40c9a506712f"
+   },
+   {
+    "sku": "TLB-HD150-XANH-XAM-L",
+    "color": "XANH-XAM",
+    "color_description": "Xanh Xám",
+    "size": "L",
+    "price_minor": 420000,
+    "compare_at_minor": 700000,
+    "id": "ef934a07-597e-5771-91a0-7d386a84d3a6"
+   },
+   {
+    "sku": "TLB-HD150-XANH-XAM-XL",
+    "color": "XANH-XAM",
+    "color_description": "Xanh Xám",
+    "size": "XL",
+    "price_minor": 420000,
+    "compare_at_minor": 700000,
+    "id": "a2a0bb08-de9f-598f-81fd-c0d5b7c8dd6f"
+   },
+   {
+    "sku": "TLB-HD150-DEN-S",
+    "color": "DEN",
+    "color_description": "Đen",
+    "size": "S",
+    "price_minor": 420000,
+    "compare_at_minor": 700000,
+    "id": "f9669f2f-bdfc-5bcf-bab0-36a8b18729b4"
+   },
+   {
+    "sku": "TLB-HD150-DEN-M",
+    "color": "DEN",
+    "color_description": "Đen",
+    "size": "M",
+    "price_minor": 420000,
+    "compare_at_minor": 700000,
+    "id": "3ed1cfe0-e8f0-5c5c-8813-4e4bc0a9fe87"
+   },
+   {
+    "sku": "TLB-HD150-DEN-L",
+    "color": "DEN",
+    "color_description": "Đen",
+    "size": "L",
+    "price_minor": 420000,
+    "compare_at_minor": 700000,
+    "id": "c8352fca-1bf2-5dcf-9b3b-7cb2353b0efb"
+   },
+   {
+    "sku": "TLB-HD150-DEN-XL",
+    "color": "DEN",
+    "color_description": "Đen",
+    "size": "XL",
+    "price_minor": 420000,
+    "compare_at_minor": 700000,
+    "id": "3ef58121-8733-50ee-b6b9-4f22156174ff"
+   }
+  ]
+ },
+ {
+  "id": "65b2ed25-b638-5ed4-bcc4-4ec9417cad8e",
+  "master_sku": "TLB-AK152",
+  "name": "Teelab Alter Loose-Fit Nylon Essentials FW26 Windbreaker AK152",
+  "category": "APPAREL",
+  "brand": "Teelab",
+  "product_type": "Áo khoác (AK)",
+  "description": "Thông tin sản phẩm:\nChất liệu: Dù nhăn\nForm: Loose-Fit\nMàu sắc: Đen/ Xanh navy/ Xanh lá\nKỹ thuật: In\nHướng dẫn sử dụng sản phẩm:\nGiặt ở nhiệt độ bình thường, với đồ có màu tương tự.\nKhông dùng hóa chất tẩy.\nHạn chế sử dụng máy sấy và ủi (nếu có) thì ở nhiệt độ thích hợp.",
+  "images": [
+   "TLB-AK152/1.webp",
+   "TLB-AK152/2.webp",
+   "TLB-AK152/3.webp"
+  ],
+  "source_url": "https://teelab.vn/windbreaker-ak152",
+  "source": "teelab",
+  "variants": [
+   {
+    "sku": "TLB-AK152-DEN-S",
+    "color": "DEN",
+    "color_description": "Đen",
+    "size": "S",
+    "price_minor": 420000,
+    "compare_at_minor": 750000,
+    "id": "0f25058c-8db4-5cc5-9b29-9dd264e078d2"
+   },
+   {
+    "sku": "TLB-AK152-DEN-M",
+    "color": "DEN",
+    "color_description": "Đen",
+    "size": "M",
+    "price_minor": 420000,
+    "compare_at_minor": 750000,
+    "id": "0ccbe6fb-3b50-5435-ba86-fc9232b602ba"
+   },
+   {
+    "sku": "TLB-AK152-DEN-L",
+    "color": "DEN",
+    "color_description": "Đen",
+    "size": "L",
+    "price_minor": 420000,
+    "compare_at_minor": 750000,
+    "id": "7231101b-083c-5013-99af-c04f525eb6e0"
+   },
+   {
+    "sku": "TLB-AK152-DEN-XL",
+    "color": "DEN",
+    "color_description": "Đen",
+    "size": "XL",
+    "price_minor": 420000,
+    "compare_at_minor": 750000,
+    "id": "4f81d3f0-757d-5cd4-baac-5ca5d745006c"
+   },
+   {
+    "sku": "TLB-AK152-NAVY-S",
+    "color": "NAVY",
+    "color_description": "Navy",
+    "size": "S",
+    "price_minor": 420000,
+    "compare_at_minor": 750000,
+    "id": "30ad0595-f3e4-5007-a036-e9e221686bc4"
+   },
+   {
+    "sku": "TLB-AK152-NAVY-M",
+    "color": "NAVY",
+    "color_description": "Navy",
+    "size": "M",
+    "price_minor": 420000,
+    "compare_at_minor": 750000,
+    "id": "654696a8-8753-5d39-8865-d5758d0e837b"
+   },
+   {
+    "sku": "TLB-AK152-NAVY-L",
+    "color": "NAVY",
+    "color_description": "Navy",
+    "size": "L",
+    "price_minor": 420000,
+    "compare_at_minor": 750000,
+    "id": "0f2e3199-0bd8-5461-8896-3aab38ecff50"
+   },
+   {
+    "sku": "TLB-AK152-NAVY-XL",
+    "color": "NAVY",
+    "color_description": "Navy",
+    "size": "XL",
+    "price_minor": 420000,
+    "compare_at_minor": 750000,
+    "id": "52dc6d95-fb4a-53de-879c-c240fbeb1ffb"
+   },
+   {
+    "sku": "TLB-AK152-XANH-OLIVE-S",
+    "color": "XANH-OLIVE",
+    "color_description": "Xanh Olive",
+    "size": "S",
+    "price_minor": 420000,
+    "compare_at_minor": 750000,
+    "id": "b42c55cd-1b02-50be-8ab0-a4f1e2a261ba"
+   },
+   {
+    "sku": "TLB-AK152-XANH-OLIVE-M",
+    "color": "XANH-OLIVE",
+    "color_description": "Xanh Olive",
+    "size": "M",
+    "price_minor": 420000,
+    "compare_at_minor": 750000,
+    "id": "c254089d-ae79-5cb1-99f7-90bb8e8a5369"
+   },
+   {
+    "sku": "TLB-AK152-XANH-OLIVE-L",
+    "color": "XANH-OLIVE",
+    "color_description": "Xanh Olive",
+    "size": "L",
+    "price_minor": 420000,
+    "compare_at_minor": 750000,
+    "id": "e80bff9b-3952-5af4-8c82-f28eb1902fc6"
+   },
+   {
+    "sku": "TLB-AK152-XANH-OLIVE-XL",
+    "color": "XANH-OLIVE",
+    "color_description": "Xanh Olive",
+    "size": "XL",
+    "price_minor": 420000,
+    "compare_at_minor": 750000,
+    "id": "c7995c4a-4e93-52f3-9faa-ea58115bfa51"
+   }
+  ]
+ },
+ {
+  "id": "ee7b3507-e181-5164-8861-a0f01f736a51",
+  "master_sku": "TLB-TS447",
+  "name": "Teelab Alter Tokyo Oversized Cotton Japan Patterns Tee TS447",
+  "category": "APPAREL",
+  "brand": "Teelab",
+  "product_type": "Áo Thun (TS)",
+  "description": "Thông tin sản phẩm:\nChất liệu: Cotton\nForm: Oversized\nMàu sắc: Trắng\nKỹ thuật: In, thêu\nHướng dẫn sử dụng sản phẩm:\nGiặt ở nhiệt độ bình thường, với đồ có màu tương tự.\nKhông dùng hóa chất tẩy.\nHạn chế sử dụng máy sấy và ủi (nếu có) thì ở nhiệt độ thích hợp.",
+  "images": [
+   "TLB-TS447/1.webp",
+   "TLB-TS447/2.webp",
+   "TLB-TS447/3.webp"
+  ],
+  "source_url": "https://teelab.vn/tee-ts447",
+  "source": "teelab",
+  "variants": [
+   {
+    "sku": "TLB-TS447-TRANG-S",
+    "color": "TRANG",
+    "color_description": "Trắng",
+    "size": "S",
+    "price_minor": 350000,
+    "compare_at_minor": 550000,
+    "id": "e561c062-8f66-5de9-ad09-811b3ddaae6e"
+   },
+   {
+    "sku": "TLB-TS447-TRANG-M",
+    "color": "TRANG",
+    "color_description": "Trắng",
+    "size": "M",
+    "price_minor": 350000,
+    "compare_at_minor": 550000,
+    "id": "fc9bd0e6-8ab5-56b8-8243-56289e05cdd8"
+   },
+   {
+    "sku": "TLB-TS447-TRANG-L",
+    "color": "TRANG",
+    "color_description": "Trắng",
+    "size": "L",
+    "price_minor": 350000,
+    "compare_at_minor": 550000,
+    "id": "9a0b7e00-dab8-588e-afe1-835cc556d375"
+   },
+   {
+    "sku": "TLB-TS447-TRANG-XL",
+    "color": "TRANG",
+    "color_description": "Trắng",
+    "size": "XL",
+    "price_minor": 350000,
+    "compare_at_minor": 550000,
+    "id": "85c7c5cc-7078-5622-b860-aaf15eae8589"
+   }
+  ]
+ },
+ {
+  "id": "3fa7fb8d-7e7b-5f34-a92d-fcc71e2e3074",
+  "master_sku": "TLB-TS444",
+  "name": "Teelab Alter Tokyo Oversized Cotton Scenery Tee TS444",
+  "category": "APPAREL",
+  "brand": "Teelab",
+  "product_type": "Áo Thun (TS)",
+  "description": "Thông tin sản phẩm:\nChất liệu: Cotton\nForm: Oversized\nMàu sắc: Trắng\nKỹ thuật: In\nHướng dẫn sử dụng sản phẩm:\nGiặt ở nhiệt độ bình thường, với đồ có màu tương tự.\nKhông dùng hóa chất tẩy.\nHạn chế sử dụng máy sấy và ủi (nếu có) thì ở nhiệt độ thích hợp.",
+  "images": [
+   "TLB-TS444/1.webp",
+   "TLB-TS444/2.webp",
+   "TLB-TS444/3.webp"
+  ],
+  "source_url": "https://teelab.vn/tee-ts444",
+  "source": "teelab",
+  "variants": [
+   {
+    "sku": "TLB-TS444-TRANG-S",
+    "color": "TRANG",
+    "color_description": "Trắng",
+    "size": "S",
+    "price_minor": 350000,
+    "compare_at_minor": 550000,
+    "id": "79dc2ee5-e00e-5e16-9ccd-cdc9f536a806"
+   },
+   {
+    "sku": "TLB-TS444-TRANG-M",
+    "color": "TRANG",
+    "color_description": "Trắng",
+    "size": "M",
+    "price_minor": 350000,
+    "compare_at_minor": 550000,
+    "id": "b8be976a-cd58-5c53-8f74-67e183ec900f"
+   },
+   {
+    "sku": "TLB-TS444-TRANG-L",
+    "color": "TRANG",
+    "color_description": "Trắng",
+    "size": "L",
+    "price_minor": 350000,
+    "compare_at_minor": 550000,
+    "id": "730e2af9-8bc9-5cc1-9b35-03796effafc6"
+   },
+   {
+    "sku": "TLB-TS444-TRANG-XL",
+    "color": "TRANG",
+    "color_description": "Trắng",
+    "size": "XL",
+    "price_minor": 350000,
+    "compare_at_minor": 550000,
+    "id": "90cfd165-7f38-5963-86b8-c1c362a9ae97"
+   }
+  ]
+ },
+ {
+  "id": "1da05fe7-c7c3-5d14-b3ed-1c751e9f968b",
+  "master_sku": "TLB-AK149",
+  "name": "Teelab Alter Relaxed Fit Suede Essentials Track Jacket AK149",
+  "category": "APPAREL",
+  "brand": "Teelab",
+  "product_type": "Áo khoác (AK)",
+  "description": "Thông tin sản phẩm:\nChất liệu: Da lộn\nForm: Relaxed\nMàu sắc: Đen/ Nâu\nKỹ thuật: In nổi\nHướng dẫn sử dụng sản phẩm:\nGiặt ở nhiệt độ bình thường, với đồ có màu tương tự.\nKhông dùng hóa chất tẩy.\nHạn chế sử dụng máy sấy và ủi (nếu có) thì ở nhiệt độ thích hợp.",
+  "images": [
+   "TLB-AK149/1.webp",
+   "TLB-AK149/2.webp",
+   "TLB-AK149/3.webp"
+  ],
+  "source_url": "https://teelab.vn/jacket-ak149",
+  "source": "teelab",
+  "variants": [
+   {
+    "sku": "TLB-AK149-DEN-S",
+    "color": "DEN",
+    "color_description": "Đen",
+    "size": "S",
+    "price_minor": 680000,
+    "compare_at_minor": 1000000,
+    "id": "174cfdb5-dfb8-5c38-9eb0-bec8739447f2"
+   },
+   {
+    "sku": "TLB-AK149-DEN-M",
+    "color": "DEN",
+    "color_description": "Đen",
+    "size": "M",
+    "price_minor": 680000,
+    "compare_at_minor": 1000000,
+    "id": "fd825320-d4a1-5fd5-95f9-13b980a3edac"
+   },
+   {
+    "sku": "TLB-AK149-DEN-L",
+    "color": "DEN",
+    "color_description": "Đen",
+    "size": "L",
+    "price_minor": 680000,
+    "compare_at_minor": 1000000,
+    "id": "d2c949d8-5d95-5943-95ca-016d4ff86091"
+   },
+   {
+    "sku": "TLB-AK149-DEN-XL",
+    "color": "DEN",
+    "color_description": "Đen",
+    "size": "XL",
+    "price_minor": 680000,
+    "compare_at_minor": 1000000,
+    "id": "16921839-fe85-5453-843e-4d07e68e1aed"
+   }
+  ]
+ },
+ {
+  "id": "a8902864-7054-58b7-b7ae-3d9c82d1ec2d",
+  "master_sku": "TLB-TS442",
+  "name": "Teelab Alter Regular Waffle Essentials FW26 Henley TS442",
+  "category": "APPAREL",
+  "brand": "Teelab",
+  "product_type": "Áo Thun (TS)",
+  "description": "Thông tin sản phẩm:\nChất liệu: Waffle\nForm: Regular\nMàu sắc: Đen/ Trắng\nKỹ thuật: Thêu.\nHướng dẫn sử dụng sản phẩm:\nGiặt ở nhiệt độ bình thường, với đồ có màu tương tự.\nKhông dùng hóa chất tẩy.\nHạn chế sử dụng máy sấy và ủi (nếu có) thì ở nhiệt độ thích hợp.",
+  "images": [
+   "TLB-TS442/1.webp",
+   "TLB-TS442/2.webp",
+   "TLB-TS442/3.webp"
+  ],
+  "source_url": "https://teelab.vn/tee-ts442",
+  "source": "teelab",
+  "variants": [
+   {
+    "sku": "TLB-TS442-TRANG-S",
+    "color": "TRANG",
+    "color_description": "Trắng",
+    "size": "S",
+    "price_minor": 400000,
+    "compare_at_minor": 600000,
+    "id": "ee09b980-b493-5638-b04b-5b230fc5f2fe"
+   },
+   {
+    "sku": "TLB-TS442-TRANG-M",
+    "color": "TRANG",
+    "color_description": "Trắng",
+    "size": "M",
+    "price_minor": 400000,
+    "compare_at_minor": 600000,
+    "id": "635d28d0-cc54-5a6e-b569-00bf95fb1df9"
+   },
+   {
+    "sku": "TLB-TS442-TRANG-L",
+    "color": "TRANG",
+    "color_description": "Trắng",
+    "size": "L",
+    "price_minor": 400000,
+    "compare_at_minor": 600000,
+    "id": "c8ce5855-1be3-5a1d-96f2-9fbbdbddd911"
+   },
+   {
+    "sku": "TLB-TS442-TRANG-XL",
+    "color": "TRANG",
+    "color_description": "Trắng",
+    "size": "XL",
+    "price_minor": 400000,
+    "compare_at_minor": 600000,
+    "id": "6d5ed2d4-701a-585c-affb-a59e4026f075"
+   },
+   {
+    "sku": "TLB-TS442-DEN-S",
+    "color": "DEN",
+    "color_description": "Đen",
+    "size": "S",
+    "price_minor": 400000,
+    "compare_at_minor": 600000,
+    "id": "f5765f54-c7e6-536c-9e9b-cbf353f5025a"
+   },
+   {
+    "sku": "TLB-TS442-DEN-M",
+    "color": "DEN",
+    "color_description": "Đen",
+    "size": "M",
+    "price_minor": 400000,
+    "compare_at_minor": 600000,
+    "id": "4ed82380-9970-5f6d-80fb-b3dcb44969b5"
+   },
+   {
+    "sku": "TLB-TS442-DEN-L",
+    "color": "DEN",
+    "color_description": "Đen",
+    "size": "L",
+    "price_minor": 400000,
+    "compare_at_minor": 600000,
+    "id": "bfa885e4-7e4f-57d3-b784-4c58b280836b"
+   },
+   {
+    "sku": "TLB-TS442-DEN-XL",
+    "color": "DEN",
+    "color_description": "Đen",
+    "size": "XL",
+    "price_minor": 400000,
+    "compare_at_minor": 600000,
+    "id": "aae3b881-00e0-574e-87c4-415278bca376"
+   }
+  ]
+ },
+ {
+  "id": "68fbd591-eeca-53c2-a42e-7a7efe885856",
+  "master_sku": "TLB-TS440",
+  "name": "Teelab Alter Raglan Cotton Essentials FW26 Long Sleeve TS440",
+  "category": "APPAREL",
+  "brand": "Teelab",
+  "product_type": "Áo Thun (TS)",
+  "description": "Thông tin sản phẩm:\nChất liệu: Cotton\nForm: Regular\nMàu sắc: Xám tay đen/ Xám tay vàng/ Trắng tay xanh\nKỹ thuật: Thêu.\nHướng dẫn sử dụng sản phẩm:\nGiặt ở nhiệt độ bình thường, với đồ có màu tương tự.\nKhông dùng hóa chất tẩy.\nHạn chế sử dụng máy sấy và ủi (nếu có) thì ở nhiệt độ thích hợp.",
+  "images": [
+   "TLB-TS440/1.webp",
+   "TLB-TS440/2.webp",
+   "TLB-TS440/3.webp"
+  ],
+  "source_url": "https://teelab.vn/tee-ts440",
+  "source": "teelab",
+  "variants": [
+   {
+    "sku": "TLB-TS440-XAM-NHAT-TAY-DEN-S",
+    "color": "XAM-NHAT-TAY-DEN",
+    "color_description": "Xám nhạt tay đen",
+    "size": "S",
+    "price_minor": 360000,
+    "compare_at_minor": 600000,
+    "id": "bb1d1732-63bc-5cd7-9591-2d14bd080257"
+   },
+   {
+    "sku": "TLB-TS440-XAM-NHAT-TAY-DEN-M",
+    "color": "XAM-NHAT-TAY-DEN",
+    "color_description": "Xám nhạt tay đen",
+    "size": "M",
+    "price_minor": 360000,
+    "compare_at_minor": 600000,
+    "id": "ce5c8b8e-592d-5560-a7dd-46375472a6a0"
+   },
+   {
+    "sku": "TLB-TS440-XAM-NHAT-TAY-DEN-L",
+    "color": "XAM-NHAT-TAY-DEN",
+    "color_description": "Xám nhạt tay đen",
+    "size": "L",
+    "price_minor": 360000,
+    "compare_at_minor": 600000,
+    "id": "d7da221b-5a01-5e4c-9ab0-099604081a07"
+   },
+   {
+    "sku": "TLB-TS440-XAM-NHAT-TAY-DEN-XL",
+    "color": "XAM-NHAT-TAY-DEN",
+    "color_description": "Xám nhạt tay đen",
+    "size": "XL",
+    "price_minor": 360000,
+    "compare_at_minor": 600000,
+    "id": "a75ecacd-888a-58c8-96d9-939e92ad548b"
+   },
+   {
+    "sku": "TLB-TS440-XAM-NHAT-TAY-VANG-S",
+    "color": "XAM-NHAT-TAY-VANG",
+    "color_description": "Xám nhạt tay vàng",
+    "size": "S",
+    "price_minor": 360000,
+    "compare_at_minor": 600000,
+    "id": "2c7f12fa-48cd-5a9c-84f5-21eb06dc7f96"
+   },
+   {
+    "sku": "TLB-TS440-XAM-NHAT-TAY-VANG-M",
+    "color": "XAM-NHAT-TAY-VANG",
+    "color_description": "Xám nhạt tay vàng",
+    "size": "M",
+    "price_minor": 360000,
+    "compare_at_minor": 600000,
+    "id": "9ddfa25a-ee72-50fc-8497-51d5e58ed97e"
+   },
+   {
+    "sku": "TLB-TS440-XAM-NHAT-TAY-VANG-L",
+    "color": "XAM-NHAT-TAY-VANG",
+    "color_description": "Xám nhạt tay vàng",
+    "size": "L",
+    "price_minor": 360000,
+    "compare_at_minor": 600000,
+    "id": "79c2a30a-f39c-568c-8375-0abe1c2f76ca"
+   },
+   {
+    "sku": "TLB-TS440-XAM-NHAT-TAY-VANG-XL",
+    "color": "XAM-NHAT-TAY-VANG",
+    "color_description": "Xám nhạt tay vàng",
+    "size": "XL",
+    "price_minor": 360000,
+    "compare_at_minor": 600000,
+    "id": "f4e03495-7b47-53b5-8592-c3fd05e65979"
+   },
+   {
+    "sku": "TLB-TS440-TRANG-TAY-XANH-S",
+    "color": "TRANG-TAY-XANH",
+    "color_description": "Trắng tay xanh",
+    "size": "S",
+    "price_minor": 360000,
+    "compare_at_minor": 600000,
+    "id": "dbb95a30-fd51-598a-a477-49550e300098"
+   },
+   {
+    "sku": "TLB-TS440-TRANG-TAY-XANH-M",
+    "color": "TRANG-TAY-XANH",
+    "color_description": "Trắng tay xanh",
+    "size": "M",
+    "price_minor": 360000,
+    "compare_at_minor": 600000,
+    "id": "807c3913-2825-5c13-b681-e0a3fb0507a5"
+   },
+   {
+    "sku": "TLB-TS440-TRANG-TAY-XANH-L",
+    "color": "TRANG-TAY-XANH",
+    "color_description": "Trắng tay xanh",
+    "size": "L",
+    "price_minor": 360000,
+    "compare_at_minor": 600000,
+    "id": "5f453ea5-ecfd-5d1d-af39-95c8b0fee5e5"
+   },
+   {
+    "sku": "TLB-TS440-TRANG-TAY-XANH-XL",
+    "color": "TRANG-TAY-XANH",
+    "color_description": "Trắng tay xanh",
+    "size": "XL",
+    "price_minor": 360000,
+    "compare_at_minor": 600000,
+    "id": "3ce9bb11-a752-596e-bd42-b71b0dbccfde"
+   }
+  ]
+ },
+ {
+  "id": "94ffb4c0-b574-5ada-a829-bff93372d6bf",
+  "master_sku": "TLB-AC123",
+  "name": "Teelab Alter Kaki Essentials FW26 Cap AC123",
+  "category": "ACCESSORIES",
+  "brand": "Teelab",
+  "product_type": "Phụ kiện (AC)",
+  "description": "Thông tin sản phẩm:\nChất liệu: Khaki/ Vải dạ\nMàu sắc: Trắng ngà lưỡi đen/ Be lưỡi xanh/ Caro lưỡi nhung tăm đen\nKỹ thuật: Thêu.",
+  "images": [
+   "TLB-AC123/1.webp",
+   "TLB-AC123/2.webp",
+   "TLB-AC123/3.webp"
+  ],
+  "source_url": "https://teelab.vn/cap-ac123",
+  "source": "teelab",
+  "variants": [
+   {
+    "sku": "TLB-AC123-TRANG-NGA-LUOI-DEN-FREE",
+    "color": "TRANG-NGA-LUOI-DEN",
+    "color_description": "Trắng ngà lưỡi đen",
+    "size": "FREE",
+    "price_minor": 200000,
+    "compare_at_minor": 250000,
+    "id": "c83f5f02-cd3c-5163-b127-c5a2489e1479"
+   },
+   {
+    "sku": "TLB-AC123-BE-LUOI-XANH-DEN-FREE",
+    "color": "BE-LUOI-XANH-DEN",
+    "color_description": "Be lưỡi xanh đen",
+    "size": "FREE",
+    "price_minor": 200000,
+    "compare_at_minor": 250000,
+    "id": "41483bcc-3d60-55ee-aad2-e1d9414d5367"
+   },
+   {
+    "sku": "TLB-AC123-CARO-LUOI-NHUNG-TAM--FREE",
+    "color": "CARO-LUOI-NHUNG-TAM-DEN",
+    "color_description": "Caro lưỡi nhung tăm đen",
+    "size": "FREE",
+    "price_minor": 200000,
+    "compare_at_minor": 250000,
+    "id": "2f86cbdd-2674-50d0-9c73-6fc777ff08c9"
+   }
+  ]
+ },
+ {
+  "id": "d22673a1-5cbc-53d8-9cbc-14bafa24ec49",
+  "master_sku": "TLB-AK151",
+  "name": "Teelab Alter Oversized Nylon Essentials FW26 Bomber AK151",
+  "category": "APPAREL",
+  "brand": "Teelab",
+  "product_type": "Áo khoác (AK)",
+  "description": "Thông tin sản phẩm:\nChất liệu: Dù\nForm: Oversized\nMàu sắc: Đen/ Ô liu/ Xám\nKỹ thuật: In\nHướng dẫn sử dụng sản phẩm:\nGiặt ở nhiệt độ bình thường, với đồ có màu tương tự.\nKhông dùng hóa chất tẩy.\nHạn chế sử dụng máy sấy và ủi (nếu có) thì ở nhiệt độ thích hợp.",
+  "images": [
+   "TLB-AK151/1.webp",
+   "TLB-AK151/2.webp",
+   "TLB-AK151/3.webp"
+  ],
+  "source_url": "https://teelab.vn/bomber-ak151",
+  "source": "teelab",
+  "variants": [
+   {
+    "sku": "TLB-AK151-DEN-S",
+    "color": "DEN",
+    "color_description": "Đen",
+    "size": "S",
+    "price_minor": 450000,
+    "compare_at_minor": 850000,
+    "id": "38ec9263-f7c7-523b-8cf1-821427afb5a2"
+   },
+   {
+    "sku": "TLB-AK151-DEN-M",
+    "color": "DEN",
+    "color_description": "Đen",
+    "size": "M",
+    "price_minor": 450000,
+    "compare_at_minor": 850000,
+    "id": "4a6fb7ae-b175-5740-917d-1123ec396a32"
+   },
+   {
+    "sku": "TLB-AK151-DEN-L",
+    "color": "DEN",
+    "color_description": "Đen",
+    "size": "L",
+    "price_minor": 450000,
+    "compare_at_minor": 850000,
+    "id": "00daf71d-04b5-57b3-b423-cf399bec283c"
+   },
+   {
+    "sku": "TLB-AK151-DEN-XL",
+    "color": "DEN",
+    "color_description": "Đen",
+    "size": "XL",
+    "price_minor": 450000,
+    "compare_at_minor": 850000,
+    "id": "9406738e-44db-57ea-b85f-2ac41a6b5dfb"
+   },
+   {
+    "sku": "TLB-AK151-XAM-S",
+    "color": "XAM",
+    "color_description": "Xám",
+    "size": "S",
+    "price_minor": 450000,
+    "compare_at_minor": 850000,
+    "id": "b84282d0-cc5c-543c-87f0-506fd5de0da1"
+   },
+   {
+    "sku": "TLB-AK151-XAM-M",
+    "color": "XAM",
+    "color_description": "Xám",
+    "size": "M",
+    "price_minor": 450000,
+    "compare_at_minor": 850000,
+    "id": "5281b99c-20e6-5413-8479-b48dbbae2c61"
+   },
+   {
+    "sku": "TLB-AK151-XAM-L",
+    "color": "XAM",
+    "color_description": "Xám",
+    "size": "L",
+    "price_minor": 450000,
+    "compare_at_minor": 850000,
+    "id": "978ffd01-1165-5b9a-b7b1-18e3066d3c56"
+   },
+   {
+    "sku": "TLB-AK151-XAM-XL",
+    "color": "XAM",
+    "color_description": "Xám",
+    "size": "XL",
+    "price_minor": 450000,
+    "compare_at_minor": 850000,
+    "id": "e5cff975-eb56-5729-af7e-33ecead4c9a4"
+   },
+   {
+    "sku": "TLB-AK151-O-LIU-S",
+    "color": "O-LIU",
+    "color_description": "Ô Liu",
+    "size": "S",
+    "price_minor": 450000,
+    "compare_at_minor": 850000,
+    "id": "0d57cc02-2935-5132-94f2-cfc029bfbefa"
+   },
+   {
+    "sku": "TLB-AK151-O-LIU-M",
+    "color": "O-LIU",
+    "color_description": "Ô Liu",
+    "size": "M",
+    "price_minor": 450000,
+    "compare_at_minor": 850000,
+    "id": "d68ba981-d17e-5d7b-9a68-b05dc6dfb57c"
+   },
+   {
+    "sku": "TLB-AK151-O-LIU-L",
+    "color": "O-LIU",
+    "color_description": "Ô Liu",
+    "size": "L",
+    "price_minor": 450000,
+    "compare_at_minor": 850000,
+    "id": "384fb202-2061-560f-97c6-27d1541178e2"
+   },
+   {
+    "sku": "TLB-AK151-O-LIU-XL",
+    "color": "O-LIU",
+    "color_description": "Ô Liu",
+    "size": "XL",
+    "price_minor": 450000,
+    "compare_at_minor": 850000,
+    "id": "8ebb2db2-1fca-567c-9b40-81943fd8f7a6"
+   }
+  ]
+ },
+ {
+  "id": "50792cb2-396b-5f82-801b-79664289c9f5",
+  "master_sku": "TLB-HD145",
+  "name": "Teelab Alter Relaxed Fit Fleece Essentials FW26 Hoodie HD145",
+  "category": "APPAREL",
+  "brand": "Teelab",
+  "product_type": "Hoodie sweater (HD)",
+  "description": "Thông tin sản phẩm:\nChất liệu: Nỉ bông\nForm: Relaxed\nMàu sắc: Đen/ Xám tiêu/ Xanh Navy\nKỹ thuật: Thêu\nHướng dẫn sử dụng sản phẩm:\nGiặt ở nhiệt độ bình thường, với đồ có màu tương tự.\nKhông dùng hóa chất tẩy.\nHạn chế sử dụng máy sấy và ủi (nếu có) thì ở nhiệt độ thích hợp.",
+  "images": [
+   "TLB-HD145/1.webp",
+   "TLB-HD145/2.webp",
+   "TLB-HD145/3.webp"
+  ],
+  "source_url": "https://teelab.vn/hoodie-hd145",
+  "source": "teelab",
+  "variants": [
+   {
+    "sku": "TLB-HD145-DEN-S",
+    "color": "DEN",
+    "color_description": "Đen",
+    "size": "S",
+    "price_minor": 450000,
+    "compare_at_minor": 850000,
+    "id": "b52c3613-60b4-5483-84f2-586fe4ad4332"
+   },
+   {
+    "sku": "TLB-HD145-DEN-M",
+    "color": "DEN",
+    "color_description": "Đen",
+    "size": "M",
+    "price_minor": 450000,
+    "compare_at_minor": 850000,
+    "id": "9cf1cea1-c5be-5f8c-bc0f-a73654232157"
+   },
+   {
+    "sku": "TLB-HD145-DEN-L",
+    "color": "DEN",
+    "color_description": "Đen",
+    "size": "L",
+    "price_minor": 450000,
+    "compare_at_minor": 850000,
+    "id": "9d697afb-f613-5ac5-a6e8-8f607029cc4a"
+   },
+   {
+    "sku": "TLB-HD145-DEN-XL",
+    "color": "DEN",
+    "color_description": "Đen",
+    "size": "XL",
+    "price_minor": 450000,
+    "compare_at_minor": 850000,
+    "id": "8f944891-1717-5953-814a-97a6f3d37a99"
+   },
+   {
+    "sku": "TLB-HD145-XAM-M",
+    "color": "XAM",
+    "color_description": "Xám",
+    "size": "M",
+    "price_minor": 450000,
+    "compare_at_minor": 850000,
+    "id": "91653094-3627-5e8e-8f7e-e2c0fd75b3d4"
+   },
+   {
+    "sku": "TLB-HD145-XANH-NAVY-M",
+    "color": "XANH-NAVY",
+    "color_description": "Xanh Navy",
+    "size": "M",
+    "price_minor": 450000,
+    "compare_at_minor": 850000,
+    "id": "78bc4360-cc35-5fce-9c8d-2957b9838a8a"
+   },
+   {
+    "sku": "TLB-HD145-XANH-NAVY-L",
+    "color": "XANH-NAVY",
+    "color_description": "Xanh Navy",
+    "size": "L",
+    "price_minor": 450000,
+    "compare_at_minor": 850000,
+    "id": "ddec3007-c497-504b-9c26-d577365ddf1e"
+   }
+  ]
+ },
+ {
+  "id": "da4149fb-bd16-50c0-bab2-68af6e22fb33",
+  "master_sku": "TLB-HD148",
+  "name": "Teelab Alter Relaxed Fit Knit Essentials FW26 Sweater HD148",
+  "category": "APPAREL",
+  "brand": "Teelab",
+  "product_type": "Hoodie sweater (HD)",
+  "description": "Thông tin sản phẩm:\nChất liệu: Knit\nForm: Relaxed\nMàu sắc: Đen/ Xám tiêu/ Xanh đen\nKỹ thuật: Thêu\nHướng dẫn sử dụng sản phẩm:\nGiặt ở nhiệt độ bình thường, với đồ có màu tương tự.\nKhông dùng hóa chất tẩy.\nHạn chế sử dụng máy sấy và ủi (nếu có) thì ở nhiệt độ thích hợp.",
+  "images": [
+   "TLB-HD148/1.webp",
+   "TLB-HD148/2.webp",
+   "TLB-HD148/3.webp"
+  ],
+  "source_url": "https://teelab.vn/sweater-hd148",
+  "source": "teelab",
+  "variants": [
+   {
+    "sku": "TLB-HD148-DEN-S",
+    "color": "DEN",
+    "color_description": "Đen",
+    "size": "S",
+    "price_minor": 550000,
+    "compare_at_minor": 850000,
+    "id": "2acb3263-a6c9-5317-82fb-3eff228a99bd"
+   },
+   {
+    "sku": "TLB-HD148-DEN-M",
+    "color": "DEN",
+    "color_description": "Đen",
+    "size": "M",
+    "price_minor": 550000,
+    "compare_at_minor": 850000,
+    "id": "0bbabaf4-6160-51b2-95e3-155b088e22e8"
+   },
+   {
+    "sku": "TLB-HD148-DEN-L",
+    "color": "DEN",
+    "color_description": "Đen",
+    "size": "L",
+    "price_minor": 550000,
+    "compare_at_minor": 850000,
+    "id": "0224e040-ade6-57e7-ad1f-7b3f48788d48"
+   },
+   {
+    "sku": "TLB-HD148-DEN-XL",
+    "color": "DEN",
+    "color_description": "Đen",
+    "size": "XL",
+    "price_minor": 550000,
+    "compare_at_minor": 850000,
+    "id": "46b71990-477b-5a4c-8609-4fc6241ba328"
+   },
+   {
+    "sku": "TLB-HD148-XANH-DEN-S",
+    "color": "XANH-DEN",
+    "color_description": "Xanh đen",
+    "size": "S",
+    "price_minor": 550000,
+    "compare_at_minor": 850000,
+    "id": "748e8e6f-38bd-5117-b766-4d22c5ec284d"
+   },
+   {
+    "sku": "TLB-HD148-XANH-DEN-M",
+    "color": "XANH-DEN",
+    "color_description": "Xanh đen",
+    "size": "M",
+    "price_minor": 550000,
+    "compare_at_minor": 850000,
+    "id": "9fe316c8-7129-56df-8f8f-743401a1a06c"
+   },
+   {
+    "sku": "TLB-HD148-XANH-DEN-L",
+    "color": "XANH-DEN",
+    "color_description": "Xanh đen",
+    "size": "L",
+    "price_minor": 550000,
+    "compare_at_minor": 850000,
+    "id": "9382b5b4-b9e6-53fb-a1dd-e98a170887da"
+   },
+   {
+    "sku": "TLB-HD148-XANH-DEN-XL",
+    "color": "XANH-DEN",
+    "color_description": "Xanh đen",
+    "size": "XL",
+    "price_minor": 550000,
+    "compare_at_minor": 850000,
+    "id": "b88af33c-c666-59ce-82db-1758468892f3"
+   },
+   {
+    "sku": "TLB-HD148-XAM-TIEU-S",
+    "color": "XAM-TIEU",
+    "color_description": "Xám tiêu",
+    "size": "S",
+    "price_minor": 550000,
+    "compare_at_minor": 850000,
+    "id": "ae8bc268-2fe8-582c-9cb6-e68f062c6669"
+   },
+   {
+    "sku": "TLB-HD148-XAM-TIEU-M",
+    "color": "XAM-TIEU",
+    "color_description": "Xám tiêu",
+    "size": "M",
+    "price_minor": 550000,
+    "compare_at_minor": 850000,
+    "id": "1303e580-7f26-5e14-81da-4197cf69880b"
+   },
+   {
+    "sku": "TLB-HD148-XAM-TIEU-L",
+    "color": "XAM-TIEU",
+    "color_description": "Xám tiêu",
+    "size": "L",
+    "price_minor": 550000,
+    "compare_at_minor": 850000,
+    "id": "e66d56d6-5301-523e-bb86-6a8774a0a4e8"
+   },
+   {
+    "sku": "TLB-HD148-XAM-TIEU-XL",
+    "color": "XAM-TIEU",
+    "color_description": "Xám tiêu",
+    "size": "XL",
+    "price_minor": 550000,
+    "compare_at_minor": 850000,
+    "id": "d6e336d6-06a7-5fb5-bcae-cbf47267cae1"
+   }
+  ]
+ },
+ {
+  "id": "5ffc4e72-928f-57f7-b242-85e98a5952a8",
+  "master_sku": "TLB-SS097",
+  "name": "Teelab Alter Regular Cotton Typo Shirt SS097",
+  "category": "APPAREL",
+  "brand": "Teelab",
+  "product_type": "Áo sơ mi (SS)",
+  "description": "Thông tin sản phẩm:\nChất liệu: Cotton\nForm: Regular\nMàu sắc: Kẻ Xanh\nKỹ thuật: Thêu.\nHướng dẫn sử dụng sản phẩm:\nGiặt ở nhiệt độ bình thường, với đồ có màu tương tự.\nKhông dùng hóa chất tẩy.\nHạn chế sử dụng máy sấy và ủi (nếu có) thì ở nhiệt độ thích hợp.",
+  "images": [
+   "TLB-SS097/1.webp",
+   "TLB-SS097/2.webp",
+   "TLB-SS097/3.webp"
+  ],
+  "source_url": "https://teelab.vn/tee-ss097",
+  "source": "teelab",
+  "variants": [
+   {
+    "sku": "TLB-SS097-KE-XANH-S",
+    "color": "KE-XANH",
+    "color_description": "Kẻ xanh",
+    "size": "S",
+    "price_minor": 300000,
+    "compare_at_minor": 550000,
+    "id": "69a326e0-b264-5fd3-8cf3-87d53dfa006a"
+   },
+   {
+    "sku": "TLB-SS097-KE-XANH-M",
+    "color": "KE-XANH",
+    "color_description": "Kẻ xanh",
+    "size": "M",
+    "price_minor": 300000,
+    "compare_at_minor": 550000,
+    "id": "a1014b84-8ea2-5dea-8d57-6fd250066ea8"
+   },
+   {
+    "sku": "TLB-SS097-KE-XANH-L",
+    "color": "KE-XANH",
+    "color_description": "Kẻ xanh",
+    "size": "L",
+    "price_minor": 300000,
+    "compare_at_minor": 550000,
+    "id": "eca993d7-d124-51aa-84c2-79e2cdc0f584"
+   },
+   {
+    "sku": "TLB-SS097-KE-XANH-XL",
+    "color": "KE-XANH",
+    "color_description": "Kẻ xanh",
+    "size": "XL",
+    "price_minor": 300000,
+    "compare_at_minor": 550000,
+    "id": "6ad2c861-a745-5f2e-961e-7264b08a545d"
+   }
+  ]
+ },
+ {
+  "id": "01fc556d-bd0a-55c1-ae3d-0d0f3c33a406",
+  "master_sku": "TLB-AC122",
+  "name": "Teelab Alter Leather Basic Logo Embroidered Backpack AC122",
+  "category": "ACCESSORIES",
+  "brand": "Teelab",
+  "product_type": "Phụ kiện (AC)",
+  "description": "Thông tin sản phẩm:\nChất liệu: Da\nMàu sắc: Đen\nKỹ Thuật: Thêu\nKích thước: 40cm x 29cm x 13cm\nHướng dẫn sử dụng sản phẩm:\nGiặt ở nhiệt độ bình thường, với đồ có màu tương tự.\nKhông dùng hóa chất tẩy.\nHạn chế sử dụng máy sấy và ủi (nếu có) thì ở nhiệt độ thích hợp.",
+  "images": [
+   "TLB-AC122/1.webp",
+   "TLB-AC122/2.webp",
+   "TLB-AC122/3.webp"
+  ],
+  "source_url": "https://teelab.vn/bag-ac122",
+  "source": "teelab",
+  "variants": [
+   {
+    "sku": "TLB-AC122-DEN-FREE",
+    "color": "DEN",
+    "color_description": "Đen",
+    "size": "FREE",
+    "price_minor": 500000,
+    "compare_at_minor": 700000,
+    "id": "3ef71be7-b43f-515b-aedf-d337d85a2e6d"
+   }
+  ]
+ },
+ {
+  "id": "62447f5f-99dd-5a91-8d28-439850aed44f",
+  "master_sku": "TLB-SH015",
+  "name": "Teelab Alter Jogger Khaki Essentials Twill Shorts SH015",
+  "category": "APPAREL",
+  "brand": "Teelab",
+  "product_type": "Quần short (SH)",
+  "description": "Thông tin sản phẩm:\nChất liệu: Khaki\nForm: Jogger\nMàu sắc: Kem/ Đen\nKỹ thuật: Không\nHướng dẫn sử dụng sản phẩm:\nGiặt ở nhiệt độ bình thường, với đồ có màu tương tự.\nKhông dùng hóa chất tẩy.\nHạn chế sử dụng máy sấy và ủi (nếu có) thì ở nhiệt độ thích hợp.",
+  "images": [
+   "TLB-SH015/1.webp",
+   "TLB-SH015/2.webp",
+   "TLB-SH015/3.webp"
+  ],
+  "source_url": "https://teelab.vn/short-sh015",
+  "source": "teelab",
+  "variants": [
+   {
+    "sku": "TLB-SH015-DEN-M",
+    "color": "DEN",
+    "color_description": "Đen",
+    "size": "M",
+    "price_minor": 250000,
+    "compare_at_minor": 500000,
+    "id": "205b4594-83cc-5435-aeae-2e8cda749e3c"
+   },
+   {
+    "sku": "TLB-SH015-DEN-L",
+    "color": "DEN",
+    "color_description": "Đen",
+    "size": "L",
+    "price_minor": 250000,
+    "compare_at_minor": 500000,
+    "id": "d0ae0f3f-6f50-5001-bfa7-858b27d495e6"
+   },
+   {
+    "sku": "TLB-SH015-DEN-XL",
+    "color": "DEN",
+    "color_description": "Đen",
+    "size": "XL",
+    "price_minor": 250000,
+    "compare_at_minor": 500000,
+    "id": "32b93e41-ecfe-5abb-ac1b-d6db8c719dcc"
+   },
+   {
+    "sku": "TLB-SH015-KEM-M",
+    "color": "KEM",
+    "color_description": "Kem",
+    "size": "M",
+    "price_minor": 250000,
+    "compare_at_minor": 500000,
+    "id": "d3a12bf2-2435-5e4d-9eda-f4c6fe171289"
+   },
+   {
+    "sku": "TLB-SH015-KEM-L",
+    "color": "KEM",
+    "color_description": "Kem",
+    "size": "L",
+    "price_minor": 250000,
+    "compare_at_minor": 500000,
+    "id": "593c098a-05bd-5ffa-8695-068f9b3cc702"
+   }
+  ]
+ },
+ {
+  "id": "63badd90-c7e6-50b3-a710-b8378eb4adf2",
+  "master_sku": "TLB-AK146",
+  "name": "Teelab Alter Regular Denim Animal Jacket AK146",
+  "category": "APPAREL",
+  "brand": "Teelab",
+  "product_type": "Áo khoác (AK)",
+  "description": "Thông tin sản phẩm:\nChất liệu: Denim\nForm: Regular\nMàu sắc: Xanh/ Đen\nKỹ thuật: Thêu\nHướng dẫn sử dụng sản phẩm:\nGiặt ở nhiệt độ bình thường, với đồ có màu tương tự.\nKhông dùng hóa chất tẩy.\nHạn chế sử dụng máy sấy và ủi (nếu có) thì ở nhiệt độ thích hợp.",
+  "images": [
+   "TLB-AK146/1.webp",
+   "TLB-AK146/2.webp",
+   "TLB-AK146/3.webp"
+  ],
+  "source_url": "https://teelab.vn/jacket-ak146",
+  "source": "teelab",
+  "variants": [
+   {
+    "sku": "TLB-AK146-XANH-M",
+    "color": "XANH",
+    "color_description": "Xanh",
+    "size": "M",
+    "price_minor": 800000,
+    "compare_at_minor": 1200000,
+    "id": "f9c46c5b-1fe5-5dea-a6aa-13a0a8385353"
+   },
+   {
+    "sku": "TLB-AK146-XANH-L",
+    "color": "XANH",
+    "color_description": "Xanh",
+    "size": "L",
+    "price_minor": 800000,
+    "compare_at_minor": 1200000,
+    "id": "a7d4b313-67e1-5bf6-945a-1f9bec2294ab"
+   },
+   {
+    "sku": "TLB-AK146-XANH-XL",
+    "color": "XANH",
+    "color_description": "Xanh",
+    "size": "XL",
+    "price_minor": 800000,
+    "compare_at_minor": 1200000,
+    "id": "d2d6caf2-be99-5c12-93f9-e09fef7296b5"
+   },
+   {
+    "sku": "TLB-AK146-DEN-M",
+    "color": "DEN",
+    "color_description": "Đen",
+    "size": "M",
+    "price_minor": 800000,
+    "compare_at_minor": 1200000,
+    "id": "6bc748ca-53e9-502a-b6cb-db02085cc70f"
+   },
+   {
+    "sku": "TLB-AK146-DEN-L",
+    "color": "DEN",
+    "color_description": "Đen",
+    "size": "L",
+    "price_minor": 800000,
+    "compare_at_minor": 1200000,
+    "id": "264f6585-ce8b-59ee-a9fd-949f879544ea"
+   },
+   {
+    "sku": "TLB-AK146-DEN-XL",
+    "color": "DEN",
+    "color_description": "Đen",
+    "size": "XL",
+    "price_minor": 800000,
+    "compare_at_minor": 1200000,
+    "id": "3685e827-1ec2-5650-b31c-6cf9e9f02571"
+   }
+  ]
+ },
+ {
+  "id": "899ee101-e494-5ef1-b7ec-e832dd4b181d",
+  "master_sku": "TLB-SH008",
+  "name": "Teelab Alter Regular Pique Essentials Bermuda Shorts SH008",
+  "category": "APPAREL",
+  "brand": "Teelab",
+  "product_type": "Quần short (SH)",
+  "description": "Thông tin sản phẩm:\nChất liệu: Pique\nForm: Regular\nMàu sắc: Đen\nKỹ thuật: Không có\nHướng dẫn sử dụng sản phẩm:\nGiặt ở nhiệt độ bình thường, với đồ có màu tương tự.\nKhông dùng hóa chất tẩy.\nHạn chế sử dụng máy sấy và ủi (nếu có) thì ở nhiệt độ thích hợp.",
+  "images": [
+   "TLB-SH008/1.webp",
+   "TLB-SH008/2.webp",
+   "TLB-SH008/3.webp"
+  ],
+  "source_url": "https://teelab.vn/short-sh008",
+  "source": "teelab",
+  "variants": [
+   {
+    "sku": "TLB-SH008-DEN-S",
+    "color": "DEN",
+    "color_description": "Đen",
+    "size": "S",
+    "price_minor": 320000,
+    "compare_at_minor": 350000,
+    "id": "d4ce9847-5df7-56ec-8890-86252bc8fd59"
+   },
+   {
+    "sku": "TLB-SH008-DEN-M",
+    "color": "DEN",
+    "color_description": "Đen",
+    "size": "M",
+    "price_minor": 320000,
+    "compare_at_minor": 350000,
+    "id": "b4359892-20b6-565c-b03a-aa9b1362f5fa"
+   },
+   {
+    "sku": "TLB-SH008-DEN-L",
+    "color": "DEN",
+    "color_description": "Đen",
+    "size": "L",
+    "price_minor": 320000,
+    "compare_at_minor": 350000,
+    "id": "7ed295de-624b-58c2-98c1-8cf6f05aa9f4"
+   },
+   {
+    "sku": "TLB-SH008-DEN-XL",
+    "color": "DEN",
+    "color_description": "Đen",
+    "size": "XL",
+    "price_minor": 320000,
+    "compare_at_minor": 350000,
+    "id": "e1bb7ed1-eaf8-5de0-8fe5-5e99c5a4d14a"
+   }
+  ]
+ },
+ {
+  "id": "b53703f8-0019-51df-843b-0e13a23477e9",
+  "master_sku": "TLB-AC121",
+  "name": "Teelab Alter Poly Print Basic Backpack AC121",
+  "category": "ACCESSORIES",
+  "brand": "Teelab",
+  "product_type": "Phụ kiện (AC)",
+  "description": "Thông tin sản phẩm:\nChất liệu: Vải Poly\nMàu sắc: Đen/ Be\nKỹ Thuật: In\nKích thước: 41cm x 30.5cm x 13.5cm\nHướng dẫn sử dụng sản phẩm:\nGiặt ở nhiệt độ bình thường, với đồ có màu tương tự.\nKhông dùng hóa chất tẩy.\nHạn chế sử dụng máy sấy và ủi (nếu có) thì ở nhiệt độ thích hợp.",
+  "images": [
+   "TLB-AC121/1.webp",
+   "TLB-AC121/2.webp",
+   "TLB-AC121/3.webp"
+  ],
+  "source_url": "https://teelab.vn/backpack-ac121",
+  "source": "teelab",
+  "variants": [
+   {
+    "sku": "TLB-AC121-DEN-MAC-DINH",
+    "color": "DEN",
+    "color_description": "Đen",
+    "size": "MAC-DINH",
+    "price_minor": 380000,
+    "compare_at_minor": 700000,
+    "id": "6895eb73-355e-5f1e-8345-17404ccbfc37"
+   }
+  ]
+ },
+ {
+  "id": "1762370e-a12f-5cc3-9e56-bd93ffa32a86",
+  "master_sku": "TLB-AC120",
+  "name": "Teelab Alter Nylon Basic Backpack AC120",
+  "category": "ACCESSORIES",
+  "brand": "Teelab",
+  "product_type": "Phụ kiện (AC)",
+  "description": "Thông tin sản phẩm:\nChất liệu: Dù nhăn\nForm: Basic\nMàu sắc: Đen\nKỹ thuật: Thêu\nHướng dẫn sử dụng sản phẩm:\nGiặt ở nhiệt độ bình thường, với đồ có màu tương tự.\nKhông dùng hóa chất tẩy.\nHạn chế sử dụng máy sấy và ủi (nếu có) thì ở nhiệt độ thích hợp.",
+  "images": [
+   "TLB-AC120/1.webp",
+   "TLB-AC120/2.webp",
+   "TLB-AC120/3.webp"
+  ],
+  "source_url": "https://teelab.vn/backpack-ac120",
+  "source": "teelab",
+  "variants": [
+   {
+    "sku": "TLB-AC120-DEN-FREE",
+    "color": "DEN",
+    "color_description": "Đen",
+    "size": "FREE",
+    "price_minor": 380000,
+    "compare_at_minor": 380000,
+    "id": "a7accb24-1c03-5625-9ae7-b773aeafcb3b"
+   }
+  ]
+ },
+ {
+  "id": "5948f4f4-635a-55ed-9047-4221a0aafea5",
+  "master_sku": "TLB-AP079",
+  "name": "Teelab Alter Regular Pique Animal Polo AP079",
+  "category": "APPAREL",
+  "brand": "Teelab",
+  "product_type": "Áo polo (AP)",
+  "description": "Thông tin sản phẩm:\nChất liệu: Pique\nForm: Regular\nMàu sắc: Trắng/ Đen/ Xanh navy/ Nâu/ Be\nKỹ thuật: Thêu\nHướng dẫn sử dụng sản phẩm:\nGiặt ở nhiệt độ bình thường, với đồ có màu tương tự.\nKhông dùng hóa chất tẩy.\nHạn chế sử dụng máy sấy và ủi (nếu có) thì ở nhiệt độ thích hợp.",
+  "images": [
+   "TLB-AP079/1.webp",
+   "TLB-AP079/2.webp",
+   "TLB-AP079/3.webp"
+  ],
+  "source_url": "https://teelab.vn/polo-ap079",
+  "source": "teelab",
+  "variants": [
+   {
+    "sku": "TLB-AP079-DEN-M",
+    "color": "DEN",
+    "color_description": "Đen",
+    "size": "M",
+    "price_minor": 380000,
+    "compare_at_minor": 500000,
+    "id": "a9142c88-d1d1-53dc-aa17-0f944123bc35"
+   },
+   {
+    "sku": "TLB-AP079-DEN-L",
+    "color": "DEN",
+    "color_description": "Đen",
+    "size": "L",
+    "price_minor": 380000,
+    "compare_at_minor": 500000,
+    "id": "e0ae6344-ad98-59c1-bfa2-dc666adabec6"
+   },
+   {
+    "sku": "TLB-AP079-TRANG-M",
+    "color": "TRANG",
+    "color_description": "Trắng",
+    "size": "M",
+    "price_minor": 380000,
+    "compare_at_minor": 500000,
+    "id": "f53bc70a-ed07-5a5b-a049-a91604a84e82"
+   },
+   {
+    "sku": "TLB-AP079-TRANG-L",
+    "color": "TRANG",
+    "color_description": "Trắng",
+    "size": "L",
+    "price_minor": 380000,
+    "compare_at_minor": 500000,
+    "id": "cdec543e-e9f1-51c5-974e-5e4ab5b9d31c"
+   },
+   {
+    "sku": "TLB-AP079-TRANG-XL",
+    "color": "TRANG",
+    "color_description": "Trắng",
+    "size": "XL",
+    "price_minor": 380000,
+    "compare_at_minor": 500000,
+    "id": "15cd5894-c1f8-540a-9c0e-d1c6a16092fc"
+   },
+   {
+    "sku": "TLB-AP079-XANH-NAVY-M",
+    "color": "XANH-NAVY",
+    "color_description": "Xanh navy",
+    "size": "M",
+    "price_minor": 380000,
+    "compare_at_minor": 500000,
+    "id": "4c415556-9dd6-5587-9515-615c5e83a062"
+   },
+   {
+    "sku": "TLB-AP079-XANH-NAVY-L",
+    "color": "XANH-NAVY",
+    "color_description": "Xanh navy",
+    "size": "L",
+    "price_minor": 380000,
+    "compare_at_minor": 500000,
+    "id": "0da516db-3862-5738-bc8a-2088b7c696bf"
+   },
+   {
+    "sku": "TLB-AP079-BE-M",
+    "color": "BE",
+    "color_description": "Be",
+    "size": "M",
+    "price_minor": 380000,
+    "compare_at_minor": 500000,
+    "id": "a755a6df-a419-5f7b-b389-293e2b5dae2e"
+   },
+   {
+    "sku": "TLB-AP079-BE-L",
+    "color": "BE",
+    "color_description": "Be",
+    "size": "L",
+    "price_minor": 380000,
+    "compare_at_minor": 500000,
+    "id": "8b5adc0c-8438-5d3c-9571-814f4224534e"
+   },
+   {
+    "sku": "TLB-AP079-NAU-M",
+    "color": "NAU",
+    "color_description": "Nâu",
+    "size": "M",
+    "price_minor": 380000,
+    "compare_at_minor": 500000,
+    "id": "1d94b986-911b-5fc3-9209-60d65aeaae90"
+   },
+   {
+    "sku": "TLB-AP079-NAU-L",
+    "color": "NAU",
+    "color_description": "Nâu",
+    "size": "L",
+    "price_minor": 380000,
+    "compare_at_minor": 500000,
+    "id": "2e70e288-6098-5d77-9e11-8ee0d23b429f"
+   }
+  ]
+ },
+ {
+  "id": "d0eba4b7-aa5c-5927-8348-7105bb1360da",
+  "master_sku": "TLB-SS096",
+  "name": "Teelab Alter Long-Sleeve Oxford Stripe Shirt SS096",
+  "category": "APPAREL",
+  "brand": "Teelab",
+  "product_type": "Áo sơ mi (SS)",
+  "description": "Thông tin sản phẩm:\nChất liệu: Oxford\nForm: Relax\nMàu sắc: Kẻ Xanh\nKỹ thuật: Thêu\nHướng dẫn sử dụng sản phẩm:\nGiặt ở nhiệt độ bình thường, với đồ có màu tương tự.\nKhông dùng hóa chất tẩy.\nHạn chế sử dụng máy sấy và ủi (nếu có) thì ở nhiệt độ thích hợp.",
+  "images": [
+   "TLB-SS096/1.webp",
+   "TLB-SS096/2.webp",
+   "TLB-SS096/3.webp"
+  ],
+  "source_url": "https://teelab.vn/ao-so-mi-ss096",
+  "source": "teelab",
+  "variants": [
+   {
+    "sku": "TLB-SS096-KE-XANH-M",
+    "color": "KE-XANH",
+    "color_description": "Kẻ Xanh",
+    "size": "M",
+    "price_minor": 320000,
+    "compare_at_minor": 500000,
+    "id": "47b5b96d-7ff2-5e22-9600-7af4544a49be"
+   },
+   {
+    "sku": "TLB-SS096-KE-XANH-L",
+    "color": "KE-XANH",
+    "color_description": "Kẻ Xanh",
+    "size": "L",
+    "price_minor": 320000,
+    "compare_at_minor": 500000,
+    "id": "d0f87494-db54-550e-baf8-4683d6cad64d"
+   }
+  ]
+ },
+ {
+  "id": "928a5c99-41e5-5cc1-84db-c7a515e6fda5",
+  "master_sku": "TLB-SH011",
+  "name": "Teelab Alter Jogger Khaki Essentials Shorts SH011",
+  "category": "APPAREL",
+  "brand": "Teelab",
+  "product_type": "Quần short (SH)",
+  "description": "Thông tin sản phẩm:\nChất liệu: Khaki\nForm: Jogger\nMàu sắc: Trắng/Đen/Kem\nKỹ thuật: Trơn\nHướng dẫn sử dụng sản phẩm:\nGiặt ở nhiệt độ bình thường, với đồ có màu tương tự.\nKhông dùng hóa chất tẩy.\nHạn chế sử dụng máy sấy và ủi (nếu có) thì ở nhiệt độ thích hợp.",
+  "images": [
+   "TLB-SH011/1.webp",
+   "TLB-SH011/2.webp",
+   "TLB-SH011/3.webp"
+  ],
+  "source_url": "https://teelab.vn/quan-short-sh011",
+  "source": "teelab",
+  "variants": [
+   {
+    "sku": "TLB-SH011-XANH-NAVY-S",
+    "color": "XANH-NAVY",
+    "color_description": "Xanh Navy",
+    "size": "S",
+    "price_minor": 250000,
+    "compare_at_minor": 400000,
+    "id": "053a59af-ba60-5fc8-96cb-100956feabc6"
+   },
+   {
+    "sku": "TLB-SH011-XANH-NAVY-M",
+    "color": "XANH-NAVY",
+    "color_description": "Xanh Navy",
+    "size": "M",
+    "price_minor": 250000,
+    "compare_at_minor": 400000,
+    "id": "d9cf7553-b521-5a3d-b239-c04691d8d541"
+   },
+   {
+    "sku": "TLB-SH011-XANH-NAVY-XL",
+    "color": "XANH-NAVY",
+    "color_description": "Xanh Navy",
+    "size": "XL",
+    "price_minor": 250000,
+    "compare_at_minor": 400000,
+    "id": "399b5970-15ea-5789-a574-f56149db4d1b"
+   }
+  ]
+ },
+ {
+  "id": "9b562f9b-d05b-518a-8871-6f54005ac758",
+  "master_sku": "TLB-SH004",
+  "name": "Teelab Alter Relaxed Fleece TI STAR Shorts SH004",
+  "category": "APPAREL",
+  "brand": "Teelab",
+  "product_type": "Quần short (SH)",
+  "description": "Thông tin sản phẩm:\nChất liệu: Nỉ\nForm: Relaxed Fit\nMàu sắc: Xám Tiêu Đậm/Đen\nKỹ thuật: Dập Nổi\nHướng dẫn sử dụng sản phẩm:\nGiặt ở nhiệt độ bình thường, với đồ có màu tương tự.\nKhông dùng hóa chất tẩy.\nHạn chế sử dụng máy sấy và ủi (nếu có) thì ở nhiệt độ thích hợp.",
+  "images": [
+   "TLB-SH004/1.webp",
+   "TLB-SH004/2.webp",
+   "TLB-SH004/3.webp"
+  ],
+  "source_url": "https://teelab.vn/quan-short-sh004",
+  "source": "teelab",
+  "variants": [
+   {
+    "sku": "TLB-SH004-XAM-TIEU-DAM-S",
+    "color": "XAM-TIEU-DAM",
+    "color_description": "Xám Tiêu Đậm",
+    "size": "S",
+    "price_minor": 280000,
+    "compare_at_minor": 350000,
+    "id": "fac435fb-cc37-50ac-8905-ca42753a8810"
+   },
+   {
+    "sku": "TLB-SH004-XAM-TIEU-DAM-L",
+    "color": "XAM-TIEU-DAM",
+    "color_description": "Xám Tiêu Đậm",
+    "size": "L",
+    "price_minor": 280000,
+    "compare_at_minor": 350000,
+    "id": "74f5e3bd-8fff-5d2b-9582-2433a4db0a3b"
+   },
+   {
+    "sku": "TLB-SH004-DEN-S",
+    "color": "DEN",
+    "color_description": "Đen",
+    "size": "S",
+    "price_minor": 280000,
+    "compare_at_minor": 350000,
+    "id": "a1384eef-54ce-5efd-b1a3-059d61ad3218"
+   },
+   {
+    "sku": "TLB-SH004-DEN-M",
+    "color": "DEN",
+    "color_description": "Đen",
+    "size": "M",
+    "price_minor": 280000,
+    "compare_at_minor": 350000,
+    "id": "2b866f5f-5821-5c97-a35c-da8364c48d6a"
+   },
+   {
+    "sku": "TLB-SH004-DEN-L",
+    "color": "DEN",
+    "color_description": "Đen",
+    "size": "L",
+    "price_minor": 280000,
+    "compare_at_minor": 350000,
+    "id": "85aeb521-0c10-5350-9e9c-024dd33c38e9"
+   }
+  ]
+ },
+ {
+  "id": "f9be99b9-18bb-532c-837b-d4af9abe8a4b",
+  "master_sku": "YM-2625382",
+  "name": "Quần Short Lưng The No Style 243 - Xám Nhạt",
+  "category": "APPAREL",
+  "brand": "YaMe",
+  "product_type": "Quần Đùi Lưng Thun",
+  "description": "Quần Đùi Lưng Thun Loose Fit CloudTouch™ The No Style 243\n1. Vải thun đúp 350gsm: Mềm mịn 2 mặt, đứng phom và ít nhăn\nVải dày dặn 350gsm: định lượng vải dày dặn giúp quần đứng dáng tự nhiên, rủ đẹp và không dính sát người.\nMặt trong và ngoài mịn như nhau: cấu trúc dệt 2 lớp đan khít tạo bề mặt phẳng mịn, hạn chế ma sát gây rát da đùi.\nThấm hút tốt và giữ bền phom: tỷ lệ 89% cotton thấm hút mồ hôi thoáng khí; 11% polyester gia cố độ bền co giãn, chống co rút và hạn chế nhăn nhàu khi giặt máy.\n2. Túi chịu lực & Cạp thun chống xoắn: Đựng đồ tiện lợi, ôm eo êm ái\nTúi kép sâu rộng: túi trước xéo kết hợp túi đắp bên trong giúp chứa vừa điện thoại cỡ lớn hay ví tiền mà không trượt rơi.",
+  "images": [
+   "YM-2625382/1.webp",
+   "YM-2625382/2.webp",
+   "YM-2625382/3.webp"
+  ],
+  "source_url": "https://yame.vn/products/quan-short-lung-thun-cloudtouch-vai-interlock-day-dan-ong-cong-xep-ly-tinh-xao-phom-rong-f4-the-no-style-243-xam-nhat-2625382",
+  "source": "yame",
+  "variants": [
+   {
+    "sku": "YM-2625382-XAM-NHAT-S",
+    "color": "XAM-NHAT",
+    "color_description": "Xám Nhạt",
+    "size": "S",
+    "price_minor": 447950,
+    "compare_at_minor": 527000,
+    "id": "dc6ecdeb-87ae-53ad-8c8b-58cdad06d8ec"
+   },
+   {
+    "sku": "YM-2625382-XAM-NHAT-M",
+    "color": "XAM-NHAT",
+    "color_description": "Xám Nhạt",
+    "size": "M",
+    "price_minor": 447950,
+    "compare_at_minor": 527000,
+    "id": "a12f570a-de4f-580f-a461-b97c02c61713"
+   },
+   {
+    "sku": "YM-2625382-XAM-NHAT-L",
+    "color": "XAM-NHAT",
+    "color_description": "Xám Nhạt",
+    "size": "L",
+    "price_minor": 447950,
+    "compare_at_minor": 527000,
+    "id": "c9072cd8-40e8-56d5-9184-d3d9e88023c7"
+   },
+   {
+    "sku": "YM-2625382-XAM-NHAT-XL",
+    "color": "XAM-NHAT",
+    "color_description": "Xám Nhạt",
+    "size": "XL",
+    "price_minor": 447950,
+    "compare_at_minor": 527000,
+    "id": "f75a1229-91f9-546a-81b6-2b7eaac5b510"
+   },
+   {
+    "sku": "YM-2625382-XAM-NHAT-XXL",
+    "color": "XAM-NHAT",
+    "color_description": "Xám Nhạt",
+    "size": "XXL",
+    "price_minor": 447950,
+    "compare_at_minor": 527000,
+    "id": "7a8a7cd3-84a6-5062-a4e6-43efda9ecdb7"
+   }
+  ]
+ },
+ {
+  "id": "14913834-0597-5a39-bba7-ea4f60ea7d21",
+  "master_sku": "YM-2625174",
+  "name": "Áo Thun Cổ Tròn The No Style 291 - Xám Nhạt",
+  "category": "APPAREL",
+  "brand": "YaMe",
+  "product_type": "Áo Thun Cổ Tròn",
+  "description": "Áo Thun The No Style 290: Phom Slim Fit Tôn Dáng Cùng Trải Nghiệm Mềm Mịn \"Cloud Touch\"\n1. Chất Vải Cloud Touch™ CVC Ultra Ribbed 310gsm: Đàn Hồi, Siêu Mềm Mịn\nTrải nghiệm chạm như mây: Ứng dụng công nghệ hoàn tất Axit Béo (Fatty Acid Finish) làm mềm sợi vải tận sâu bên trong. Bề mặt vải mượt mà, hạn chế tĩnh điện và giữ độ ẩm tự nhiên, mang lại cảm giác êm ái tối đa cho làn da.\nCo giãn và phục hồi hoàn hảo: Cấu trúc dệt Double Rib kết hợp 7% Spandex tạo độ đàn hồi đa chiều cực mạnh. Dù định lượng lên tới 310gsm dày dặn, áo vẫn co giãn linh hoạt và tự động phục hồi phom dáng, không lo bai dão cổ hay cửa tay.",
+  "images": [
+   "YM-2625174/1.webp",
+   "YM-2625174/2.webp",
+   "YM-2625174/3.webp"
+  ],
+  "source_url": "https://yame.vn/products/ao-thun-co-tron-cloudtouch-vai-ultra-ribbed-muot-min-co-gian-giu-phom-clean-fit-phom-om-vua-f2-the-no-style-291-xam-nhat-2625174",
+  "source": "yame",
+  "variants": [
+   {
+    "sku": "YM-2625174-XAM-NHAT-S",
+    "color": "XAM-NHAT",
+    "color_description": "Xám Nhạt",
+    "size": "S",
+    "price_minor": 277950,
+    "compare_at_minor": 327000,
+    "id": "30c701af-0cc3-5b9e-9944-c04f6bec4383"
+   },
+   {
+    "sku": "YM-2625174-XAM-NHAT-M",
+    "color": "XAM-NHAT",
+    "color_description": "Xám Nhạt",
+    "size": "M",
+    "price_minor": 277950,
+    "compare_at_minor": 327000,
+    "id": "f6984063-9e1c-508c-be45-9c7864bcb183"
+   },
+   {
+    "sku": "YM-2625174-XAM-NHAT-L",
+    "color": "XAM-NHAT",
+    "color_description": "Xám Nhạt",
+    "size": "L",
+    "price_minor": 277950,
+    "compare_at_minor": 327000,
+    "id": "40cb13ca-0ec6-5513-a291-14456bb7c5cc"
+   },
+   {
+    "sku": "YM-2625174-XAM-NHAT-XL",
+    "color": "XAM-NHAT",
+    "color_description": "Xám Nhạt",
+    "size": "XL",
+    "price_minor": 277950,
+    "compare_at_minor": 327000,
+    "id": "c0f3ef27-34e8-5b99-a72f-91fb7661028d"
+   },
+   {
+    "sku": "YM-2625174-XAM-NHAT-XXL",
+    "color": "XAM-NHAT",
+    "color_description": "Xám Nhạt",
+    "size": "XXL",
+    "price_minor": 277950,
+    "compare_at_minor": 327000,
+    "id": "1403537e-f6bb-5377-8507-862baa9a10fe"
+   }
+  ]
+ },
+ {
+  "id": "8d2882ac-95fd-50a4-a161-93eb1fd8c471",
+  "master_sku": "YM-2625504",
+  "name": "Áo Thun Cổ Tròn The Weekend 097 - Be",
+  "category": "APPAREL",
+  "brand": "YaMe",
+  "product_type": "Áo Thun Cổ Tròn",
+  "description": "Áo Thun Cổ Tròn Typography: Phom Regular Fit Tôn Dáng Cùng Chất Vải FlexFit™\n1. Chất Vải FlexFit™ Cotton Basic Single 225gsm: Thoáng Khí, Co Giãn Tự Nhiên\nThoáng mát, thoát ẩm nhanh: Được dệt từ 100% sợi Cotton Compact loại bỏ xơ ngắn, bề mặt vải láng mịn, mềm mại và hạn chế tối đa hiện tượng xù lông. Cấu trúc sợi bông hút ẩm cực nhanh và đẩy hơi nước ra ngoài, giữ cho làn da luôn khô ráo.\nĐàn hồi & Giữ dáng: Kiểu dệt Single Jersey tạo ra độ co giãn cơ học 2 chiều linh hoạt mà không cần pha Spandex. Công nghệ FlexFit™ giúp các liên kết sợi phục hồi nhanh chóng sau khi kéo căng, chống bai dão và giữ nguyên phom dáng ban đầu qua nhiều lần giặt.",
+  "images": [
+   "YM-2625504/1.webp",
+   "YM-2625504/2.webp",
+   "YM-2625504/3.webp"
+  ],
+  "source_url": "https://yame.vn/products/ao-thun-co-tron-flexfit-vai-single-co-gian-in-typography-phom-vua-f3-the-weekend-097-be-2625504",
+  "source": "yame",
+  "variants": [
+   {
+    "sku": "YM-2625504-BE-S",
+    "color": "BE",
+    "color_description": "Be",
+    "size": "S",
+    "price_minor": 252450,
+    "compare_at_minor": 297000,
+    "id": "bf4180c0-13c5-50e4-86bd-a02766c37655"
+   },
+   {
+    "sku": "YM-2625504-BE-M",
+    "color": "BE",
+    "color_description": "Be",
+    "size": "M",
+    "price_minor": 252450,
+    "compare_at_minor": 297000,
+    "id": "57916325-53a4-5f22-8b54-59cf1b3292f6"
+   },
+   {
+    "sku": "YM-2625504-BE-L",
+    "color": "BE",
+    "color_description": "Be",
+    "size": "L",
+    "price_minor": 252450,
+    "compare_at_minor": 297000,
+    "id": "dee2360d-5775-54ab-aa4f-e76eaa97af45"
+   },
+   {
+    "sku": "YM-2625504-BE-XL",
+    "color": "BE",
+    "color_description": "Be",
+    "size": "XL",
+    "price_minor": 252450,
+    "compare_at_minor": 297000,
+    "id": "f3ed93a1-d4f9-5075-86bb-d77e02a52da2"
+   },
+   {
+    "sku": "YM-2625504-BE-XXL",
+    "color": "BE",
+    "color_description": "Be",
+    "size": "XXL",
+    "price_minor": 252450,
+    "compare_at_minor": 297000,
+    "id": "15f74b2a-e6bd-5a30-9a36-aa33245d75f4"
+   }
+  ]
+ },
+ {
+  "id": "fad24bf0-ca07-5e6d-904a-a8b42a7ac89f",
+  "master_sku": "YM-2625427",
+  "name": "Áo Sơ Mi Tay Ngắn Seventy Seven 065 - Be Nhạt",
+  "category": "APPAREL",
+  "brand": "YaMe",
+  "product_type": "Áo Sơ Mi Tay Ngắn",
+  "description": "Áo Sơ Mi Tay Ngắn EasyCare™ Seventy Seven 065\nĐIỂM NỔI BẬT CỦA SẢN PHẨM\nTỷ lệ F5 Super Boxy hack dáng: Thiết kế dáng hộp rộng rãi, vạt ngang vừa qua cạp quần giúp ăn gian chiều cao, che gọn khuyết điểm vòng 2 và bắp tay.\nChất vải EasyCare™ ít nhăn, nhanh khô: Nhung tăm gân nổi 3D thông minh che giấu vết nhăn hiệu quả, đầm phom, co giãn nhẹ và phơi mau khô.\nCông nghệ may phẳng nách & sườn: Chèn keo tan chuyên dụng triệt tiêu tình trạng co rúm đường may sau khi giặt.\nChi tiết may tinh tế: Nút quấn chân cài mở mượt mà trên nền vải dày, cổ dệt phối màu tương phản cá tính và đứng phom.\nTHÔNG TIN NHANH\nChất liệu: EasyCare™ Polyester Plus Corduroy 190gsm (97% Polyester, 3% Spandex).",
+  "images": [
+   "YM-2625427/1.webp",
+   "YM-2625427/2.webp",
+   "YM-2625427/3.webp"
+  ],
+  "source_url": "https://yame.vn/products/ao-so-mi-tay-ngan-easycare-vai-nhung-tam-co-phoi-nep-lai-nut-bam-phom-hop-rong-f5-seventy-seven-065-be-nhat-2625427",
+  "source": "yame",
+  "variants": [
+   {
+    "sku": "YM-2625427-BE-NHAT-S",
+    "color": "BE-NHAT",
+    "color_description": "Be Nhạt",
+    "size": "S",
+    "price_minor": 294950,
+    "compare_at_minor": 347000,
+    "id": "01fd16c3-c182-5fe4-ba38-b0ced96f7e5e"
+   },
+   {
+    "sku": "YM-2625427-BE-NHAT-M",
+    "color": "BE-NHAT",
+    "color_description": "Be Nhạt",
+    "size": "M",
+    "price_minor": 294950,
+    "compare_at_minor": 347000,
+    "id": "79335478-baff-5e04-82a2-982b1ec1c60a"
+   },
+   {
+    "sku": "YM-2625427-BE-NHAT-L",
+    "color": "BE-NHAT",
+    "color_description": "Be Nhạt",
+    "size": "L",
+    "price_minor": 294950,
+    "compare_at_minor": 347000,
+    "id": "8d3d6271-c264-5972-8668-0f13ad17b5ab"
+   },
+   {
+    "sku": "YM-2625427-BE-NHAT-XL",
+    "color": "BE-NHAT",
+    "color_description": "Be Nhạt",
+    "size": "XL",
+    "price_minor": 294950,
+    "compare_at_minor": 347000,
+    "id": "89635399-8136-53ce-9bf1-fdb7fd139912"
+   },
+   {
+    "sku": "YM-2625427-BE-NHAT-XXL",
+    "color": "BE-NHAT",
+    "color_description": "Be Nhạt",
+    "size": "XXL",
+    "price_minor": 294950,
+    "compare_at_minor": 347000,
+    "id": "cbc20d30-37c2-58f0-b07c-41e073a983e3"
+   }
+  ]
+ },
+ {
+  "id": "d2c1c822-0fec-56ae-bde8-9c61483b33be",
+  "master_sku": "YM-0025009",
+  "name": "Thắt Lưng Nam #Y2010 235 - Đen",
+  "category": "ACCESSORIES",
+  "brand": "YaMe",
+  "product_type": "Thắt Lưng Bản Dây 3.4cm",
+  "description": "Dây Nịt Da Bò Ý #Y2010 235\n1. Vẻ Đẹp \"Trầm Ổn\" & Nam Tính\nĐầu khóa được xử lý bề mặt nhám mờ (Matte Black) mang lại cảm giác đầm chắc và có chiều sâu, thay thế hoàn toàn vẻ bóng bẩy phô trương. Chất liệu Zinc Contract (Hợp kim Kẽm) đúc nguyên khối giúp chống gỉ sét tối ưu, hạn chế bám vân tay và \"giấu\" vết xước dăm hiệu quả.\n2. Chất Da Mill Ý Thượng Hạng\nSử dụng 100% Da Bò Ý (Italian Leather) với hiệu ứng Vân Hạt Tự Nhiên (Da Mill). Cấu trúc hạt da sần không chỉ tạo sự đồng điệu với độ lì của mặt khóa mà còn giúp dây dẻo dai, hạn chế tối đa việc lộ vết trầy xước khi sử dụng.\n3. Tiện Nghi & Vừa Vặn",
+  "images": [
+   "YM-0025009/1.webp",
+   "YM-0025009/2.webp",
+   "YM-0025009/3.webp"
+  ],
+  "source_url": "https://yame.vn/products/day-nit-da-bo-y-matte-black-khoa-tu-dong-y2010-235-0025009",
+  "source": "yame",
+  "variants": [
+   {
+    "sku": "YM-0025009-DEN-FREE",
+    "color": "DEN",
+    "color_description": "Đen",
+    "size": "FREE",
+    "price_minor": 472150,
+    "compare_at_minor": 497000,
+    "id": "c19af27e-3ae2-5eb1-816b-9177d5469372"
+   }
+  ]
+ },
+ {
+  "id": "d130afac-291b-53fb-98db-da152dc6146a",
+  "master_sku": "YM-2625162",
+  "name": "Áo Thun Cổ Polo & Henley The Weekend 055 - Xanh Dương Đậm",
+  "category": "APPAREL",
+  "brand": "YaMe",
+  "product_type": "Áo Thun Cổ Polo & Henley",
+  "description": "Áo Thun Cổ Henley CloudTouch™ The Weekend 055\n1. Dáng áo ôm vừa tôn dáng, cử động thoải mái\nTôn vai và ngực: Áo may rộng vai, ôm nhẹ bắp tay và cắt cao phần nách giúp người mặc nhìn khỏe khoắn, nam tính hơn.\nDễ cử động: Đường may ở nách được căn chỉnh chuẩn xác, đảm bảo áo không bị xếch lên hay co kéo khi bạn vung tay, vươn người.\n2. Chất vải thun gân CloudTouch™ dày dặn, mềm mịn\nĐứng phom, che bụng: Chất vải thun gân 310gsm dày dặn giúp áo luôn suông thẳng, che khuyết điểm vòng hai rất tốt.\nMềm mịn, không nhão: Công nghệ vải CloudTouch™ giúp áo sờ vào êm tay, co giãn 4 chiều linh hoạt và không bị chảy xệ, nhão phom sau nhiều lần giặt.\n3. Cổ áo gài nút gọn gàng, chắc chắn",
+  "images": [
+   "YM-2625162/1.webp",
+   "YM-2625162/2.webp",
+   "YM-2625162/3.webp"
+  ],
+  "source_url": "https://yame.vn/products/ao-thun-cloud-touch-mem-min-than-tron-phom-om-vua-f2-the-weekend-055-mau-xanh-duong-dam-2625162",
+  "source": "yame",
+  "variants": [
+   {
+    "sku": "YM-2625162-XANH-DUONG-DAM-S",
+    "color": "XANH-DUONG-DAM",
+    "color_description": "Xanh Dương Đậm",
+    "size": "S",
+    "price_minor": 339150,
+    "compare_at_minor": 357000,
+    "id": "36e3dccb-aaac-528d-a545-6ec52fe0b8fb"
+   },
+   {
+    "sku": "YM-2625162-XANH-DUONG-DAM-M",
+    "color": "XANH-DUONG-DAM",
+    "color_description": "Xanh Dương Đậm",
+    "size": "M",
+    "price_minor": 339150,
+    "compare_at_minor": 357000,
+    "id": "44593119-d01a-5a2f-94e3-063db5039daf"
+   },
+   {
+    "sku": "YM-2625162-XANH-DUONG-DAM-L",
+    "color": "XANH-DUONG-DAM",
+    "color_description": "Xanh Dương Đậm",
+    "size": "L",
+    "price_minor": 339150,
+    "compare_at_minor": 357000,
+    "id": "1c71eb93-ef69-5479-ae75-1ed1c5950da5"
+   },
+   {
+    "sku": "YM-2625162-XANH-DUONG-DAM-XL",
+    "color": "XANH-DUONG-DAM",
+    "color_description": "Xanh Dương Đậm",
+    "size": "XL",
+    "price_minor": 339150,
+    "compare_at_minor": 357000,
+    "id": "593ebc43-c688-51ef-a916-118463787fcb"
+   },
+   {
+    "sku": "YM-2625162-XANH-DUONG-DAM-XXL",
+    "color": "XANH-DUONG-DAM",
+    "color_description": "Xanh Dương Đậm",
+    "size": "XXL",
+    "price_minor": 339150,
+    "compare_at_minor": 357000,
+    "id": "0c79f5af-f1de-598a-af3c-26117635b626"
+   }
+  ]
+ },
+ {
+  "id": "97601470-3082-5649-844f-771feff51941",
+  "master_sku": "YM-2625354",
+  "name": "Quần Jeans The Original 076 - Xanh Jean Đậm",
+  "category": "APPAREL",
+  "brand": "YaMe",
+  "product_type": "Quần Jeans",
+  "description": "Quần Jeans Regular Fit DurableTex™ The Original 076\n1. Phom Dáng Bootcut Loe Nhẹ – Tôn Vóc Dáng & Đĩnh Đạc\nThiết kế loe nhẹ phủ cổ giày: thiết kế sở hữu phom dáng ôm vừa ở đùi và mở rộng tự nhiên từ gối xuống gấu, trùm vừa vặn lên cổ giày giúp tổng thể vóc dáng trông cao ráo, đôi chân thon gọn và đĩnh đạc hơn.\nĐường cắt đô chữ v tôn vòng 3: cụm đô thân sau được cắt xéo góc chữ v sâu giúp ôm gọn, nâng đỡ vòng 3 tự nhiên mà không gây căng tức khi ngồi.\nGiữ nguyên kích thước sau khi giặt: thông số rập được tính toán trừ hao sẵn độ co rút sau quá trình giặt mài (wash), đảm bảo phom quần giữ chuẩn dáng và độ dài qua thời gian.\n2. Vải DurableTex™ 11.8oz – Đanh Chắc & Mát Phom",
+  "images": [
+   "YM-2625354/1.webp",
+   "YM-2625354/2.webp",
+   "YM-2625354/3.webp"
+  ],
+  "source_url": "https://yame.vn/products/quan-jean-ong-loe-phom-vua-f3-the-original-076-mau-xanh-jean-dam-2625354",
+  "source": "yame",
+  "variants": [
+   {
+    "sku": "YM-2625354-XANH-JEAN-DAM-29",
+    "color": "XANH-JEAN-DAM",
+    "color_description": "Xanh Jean Đậm",
+    "size": "29",
+    "price_minor": 500650,
+    "compare_at_minor": 527000,
+    "id": "47819929-5d2a-5479-92f3-eaee7c572922"
+   },
+   {
+    "sku": "YM-2625354-XANH-JEAN-DAM-30",
+    "color": "XANH-JEAN-DAM",
+    "color_description": "Xanh Jean Đậm",
+    "size": "30",
+    "price_minor": 500650,
+    "compare_at_minor": 527000,
+    "id": "c3b0e1de-3ac3-51a9-942a-f45d665be19b"
+   },
+   {
+    "sku": "YM-2625354-XANH-JEAN-DAM-31",
+    "color": "XANH-JEAN-DAM",
+    "color_description": "Xanh Jean Đậm",
+    "size": "31",
+    "price_minor": 500650,
+    "compare_at_minor": 527000,
+    "id": "21e7eb63-a4df-59d5-b88e-f795c0f02eba"
+   },
+   {
+    "sku": "YM-2625354-XANH-JEAN-DAM-32",
+    "color": "XANH-JEAN-DAM",
+    "color_description": "Xanh Jean Đậm",
+    "size": "32",
+    "price_minor": 500650,
+    "compare_at_minor": 527000,
+    "id": "a470a3e8-258f-5c76-ab39-74f119ce0a48"
+   },
+   {
+    "sku": "YM-2625354-XANH-JEAN-DAM-33",
+    "color": "XANH-JEAN-DAM",
+    "color_description": "Xanh Jean Đậm",
+    "size": "33",
+    "price_minor": 500650,
+    "compare_at_minor": 527000,
+    "id": "56eb1d7e-999a-580c-b75d-e39f5eb01ccb"
+   },
+   {
+    "sku": "YM-2625354-XANH-JEAN-DAM-34",
+    "color": "XANH-JEAN-DAM",
+    "color_description": "Xanh Jean Đậm",
+    "size": "34",
+    "price_minor": 500650,
+    "compare_at_minor": 527000,
+    "id": "805cb794-d7fd-5b02-acbd-25e211f99eef"
+   },
+   {
+    "sku": "YM-2625354-XANH-JEAN-DAM-36",
+    "color": "XANH-JEAN-DAM",
+    "color_description": "Xanh Jean Đậm",
+    "size": "36",
+    "price_minor": 500650,
+    "compare_at_minor": 527000,
+    "id": "07921b42-12de-5348-a18b-48e0e68639e5"
+   }
+  ]
+ },
+ {
+  "id": "0fb35560-b56d-56dd-a64a-3a1f69fd6839",
+  "master_sku": "YM-2625312",
+  "name": "Áo Thun Cổ Tròn The No Style 265 - Đỏ Đậm",
+  "category": "APPAREL",
+  "brand": "YaMe",
+  "product_type": "Áo Thun Cổ Tròn",
+  "description": "Áo Thun Cổ Tròn FlexFit™ The No Style 265\n1. Chất Vải Compact Cotton 260gsm – Đanh Mịn, Kháng Xù Lông\nSợi Compact cao cấp: Kỹ thuật kéo sợi loại bỏ xơ ngắn giúp bề mặt vải Single Jersey láng mịn, sắc nét và hạn chế tối đa tình trạng xù lông sau nhiều lần giặt.\nCo giãn FlexFit™ 2 chiều: 100% Cotton đanh chắc 260gsm nhưng vẫn sở hữu độ đàn hồi cơ học, thấm hút mồ hôi cực tốt, mang lại sự thoáng mát tuyệt đối cho làn da.\n2. Phom Dáng F4 Loose-Fit & Thiết Kế Retro Sport\nCân đối vóc dáng: Vai trễ, nách hạ sâu và cửa tay rộng tạo sự thoải mái cho vùng bụng, bắp tay, giúp vóc dáng trông săn chắc, đầy đặn hơn.",
+  "images": [
+   "YM-2625312/1.webp",
+   "YM-2625312/2.webp",
+   "YM-2625312/3.webp"
+  ],
+  "source_url": "https://yame.vn/products/ao-thun-in-chu-phom-rong-f4-the-no-style-265-mau-do-dam-2625312",
+  "source": "yame",
+  "variants": [
+   {
+    "sku": "YM-2625312-DO-DAM-S",
+    "color": "DO-DAM",
+    "color_description": "Đỏ Đậm",
+    "size": "S",
+    "price_minor": 310650,
+    "compare_at_minor": 327000,
+    "id": "b6e6f55b-4ef3-576a-b7b8-932de536c9fc"
+   },
+   {
+    "sku": "YM-2625312-DO-DAM-M",
+    "color": "DO-DAM",
+    "color_description": "Đỏ Đậm",
+    "size": "M",
+    "price_minor": 310650,
+    "compare_at_minor": 327000,
+    "id": "1b3f0488-ebb9-5a5f-8bcd-e63fc1c9eef4"
+   },
+   {
+    "sku": "YM-2625312-DO-DAM-L",
+    "color": "DO-DAM",
+    "color_description": "Đỏ Đậm",
+    "size": "L",
+    "price_minor": 310650,
+    "compare_at_minor": 327000,
+    "id": "c0f20e8f-0d92-5bf7-8817-6787915fdbed"
+   },
+   {
+    "sku": "YM-2625312-DO-DAM-XL",
+    "color": "DO-DAM",
+    "color_description": "Đỏ Đậm",
+    "size": "XL",
+    "price_minor": 310650,
+    "compare_at_minor": 327000,
+    "id": "04aa22ab-9db4-5143-b8b7-371925aa4232"
+   },
+   {
+    "sku": "YM-2625312-DO-DAM-XXL",
+    "color": "DO-DAM",
+    "color_description": "Đỏ Đậm",
+    "size": "XXL",
+    "price_minor": 310650,
+    "compare_at_minor": 327000,
+    "id": "8ad2fcb4-3188-5e6d-873f-4d85a9f91eb7"
+   }
+  ]
+ },
+ {
+  "id": "9d3e3499-8e96-5ec0-aec2-194303b056f4",
+  "master_sku": "YM-2625423",
+  "name": "Áo Polo Tay The Weekend 098 - Trắng",
+  "category": "APPAREL",
+  "brand": "YaMe",
+  "product_type": "Áo Thun Cổ Polo & Henley",
+  "description": "Áo Polo The Weekend 098: Dáng Hộp Phá Cách Cùng Họa Tiết Sọc Dệt Đàn Hồi\n1. Chất Vải FlexFit™ Extreme Ribbing 255gsm: Đàn Hồi, Đầm Tay\nCo giãn vượt trội: Cấu trúc dệt gân Rib 1x1 kết hợp 6% Spandex mang lại khả năng co giãn và phục hồi ấn tượng (>90%), giúp áo di chuyển linh hoạt theo cử động cơ thể mà ít bị nhăn nhàu.\nSọc dệt (Yarn-dyed) sắc nét: Các đường kẻ sọc được nhuộm từ sợi trước khi dệt, đảm bảo độ bền màu cực cao và không bị nứt vỡ họa tiết khi vải bị kéo giãn. Thành phần 94% Cotton tự nhiên giúp thoát ẩm nhanh chóng.\n2. Phom Dáng F5 Super Boxy: Tối Ưu Tỷ Lệ, Tôn Dáng Vững Chãi",
+  "images": [
+   "YM-2625423/1.webp",
+   "YM-2625423/2.webp",
+   "YM-2625423/3.webp"
+  ],
+  "source_url": "https://yame.vn/products/ao-polo-soc-nhi-phom-hop-rong-f5-the-weekend-098-mau-trang-2625423",
+  "source": "yame",
+  "variants": [
+   {
+    "sku": "YM-2625423-TRANG-S",
+    "color": "TRANG",
+    "color_description": "Trắng",
+    "size": "S",
+    "price_minor": 377150,
+    "compare_at_minor": 397000,
+    "id": "da83ea14-7688-5762-81c5-f7994624b288"
+   },
+   {
+    "sku": "YM-2625423-TRANG-M",
+    "color": "TRANG",
+    "color_description": "Trắng",
+    "size": "M",
+    "price_minor": 377150,
+    "compare_at_minor": 397000,
+    "id": "8d127a72-e721-500b-9b38-4433899daa95"
+   },
+   {
+    "sku": "YM-2625423-TRANG-L",
+    "color": "TRANG",
+    "color_description": "Trắng",
+    "size": "L",
+    "price_minor": 377150,
+    "compare_at_minor": 397000,
+    "id": "7c1a29d3-53bb-5d84-8b72-694d70cab5b5"
+   },
+   {
+    "sku": "YM-2625423-TRANG-XL",
+    "color": "TRANG",
+    "color_description": "Trắng",
+    "size": "XL",
+    "price_minor": 377150,
+    "compare_at_minor": 397000,
+    "id": "56e76bec-041f-57b3-b0e7-e6f162813345"
+   },
+   {
+    "sku": "YM-2625423-TRANG-XXL",
+    "color": "TRANG",
+    "color_description": "Trắng",
+    "size": "XXL",
+    "price_minor": 377150,
+    "compare_at_minor": 397000,
+    "id": "5d6a57bc-b9fc-53e3-ada8-752d821a715a"
+   }
+  ]
+ },
+ {
+  "id": "95656334-5fac-5db9-a458-d71243f2c33b",
+  "master_sku": "YM-2625275",
+  "name": "Áo Thun Cổ Polo & Henley The Weekend 052 - Xanh Dương Đậm",
+  "category": "APPAREL",
+  "brand": "YaMe",
+  "product_type": "Áo Thun Cổ Polo & Henley",
+  "description": "Áo Thun Henley The Weekend 052: Bề Mặt Waffle 3D Thoáng Khí Và Trải Nghiệm \"EasyCare\" Tối Ưu\n1. Công Nghệ Vải Waffle 3D 260gsm – Hiệu Suất Cao, Thoáng Khí\nCấu trúc tổ ong 3D: Cấu trúc dệt Waffle gồ ghề tạo chiều sâu nam tính, đồng thời hoạt động như lớp điều hòa nhiệt tự nhiên: thoáng mát mùa hè, giữ ấm nhẹ mùa đông.\nChống nhăn EasyCare™: Thành phần 100% Polyester đanh chắc kết hợp kết cấu bề mặt nổi giúp hạn chế nếp nhăn tối ưu, khô nhanh, giặt xong có thể mặc ngay không cần ủi.\n2. Phom F3 Regular-Fit & Thiết Kế Cổ Henley Lãng Tử\nTôn dáng hoàn hảo: Dáng H-Shape thẳng cân bằng, vừa vặn, hoàn hảo cho mọi hình thể, kết hợp vai rơi nhẹ tạo biên độ cử động thoải mái và nét phong trần.",
+  "images": [
+   "YM-2625275/1.webp",
+   "YM-2625275/2.webp",
+   "YM-2625275/3.webp"
+  ],
+  "source_url": "https://yame.vn/products/ao-thun-henley-tay-dai-giu-am-vai-to-ong-phom-vua-f3-the-weekend-052-mau-xanh-duong-dam-2625275",
+  "source": "yame",
+  "variants": [
+   {
+    "sku": "YM-2625275-XANH-DUONG-DAM-S",
+    "color": "XANH-DUONG-DAM",
+    "color_description": "Xanh Dương Đậm",
+    "size": "S",
+    "price_minor": 263150,
+    "compare_at_minor": 277000,
+    "id": "4b2c2d97-6c9d-537f-8d59-03bd39a1f3cd"
+   },
+   {
+    "sku": "YM-2625275-XANH-DUONG-DAM-M",
+    "color": "XANH-DUONG-DAM",
+    "color_description": "Xanh Dương Đậm",
+    "size": "M",
+    "price_minor": 263150,
+    "compare_at_minor": 277000,
+    "id": "2bb71c3c-e369-5a48-a292-30a5d0ba527b"
+   },
+   {
+    "sku": "YM-2625275-XANH-DUONG-DAM-L",
+    "color": "XANH-DUONG-DAM",
+    "color_description": "Xanh Dương Đậm",
+    "size": "L",
+    "price_minor": 263150,
+    "compare_at_minor": 277000,
+    "id": "2ac93127-fe17-531f-a791-a1ee16903172"
+   },
+   {
+    "sku": "YM-2625275-XANH-DUONG-DAM-XL",
+    "color": "XANH-DUONG-DAM",
+    "color_description": "Xanh Dương Đậm",
+    "size": "XL",
+    "price_minor": 263150,
+    "compare_at_minor": 277000,
+    "id": "3ff72a47-d210-5448-abe9-6db795c691d8"
+   },
+   {
+    "sku": "YM-2625275-XANH-DUONG-DAM-XXL",
+    "color": "XANH-DUONG-DAM",
+    "color_description": "Xanh Dương Đậm",
+    "size": "XXL",
+    "price_minor": 263150,
+    "compare_at_minor": 277000,
+    "id": "704855b4-94b3-5fa7-a0ff-cf205d54280f"
+   }
+  ]
+ },
+ {
+  "id": "b209608f-ccd3-55ff-8ea2-833f5a51e9be",
+  "master_sku": "YM-2625230",
+  "name": "Áo Khoác Dù Seventy Seven 055 - Xám Nhạt",
+  "category": "APPAREL",
+  "brand": "YaMe",
+  "product_type": "Áo Khoác Dù",
+  "description": "Áo Khoác Dù EasyCare™ Seventy Seven 055\nĐẶC ĐIỂM NỔI BẬT\nVải Siêu Nhẹ & Trượt Nước: Sử dụng chất vải EasyCare™ Ripstop (~120gsm) nhẹ tênh, phủ lớp trượt nước DWR đi mưa nhẹ/sương sớm hiệu quả, khô siêu nhanh và không lo nhàu nhăn.\nPhom Loose Fit Phóng Khoáng: Thiết kế dáng rộng H-Shape che khuyết điểm tốt, kết hợp khe thoáng khí ở lưng, giúp áo tản nhiệt và mồ hôi tối ưu khi di chuyển.\nTiện Ích Khi Đi Đường: Ống tay xỏ ngón che nắng mu bàn tay, mũ trùm 3 mảnh cản gió tốt và đường may bọc viền êm ái không cọ xát da.\nTHÔNG TIN NHANH\nChất liệu: EasyCare™ Polyester Blend Plus Ripstop 120gsm (96% Polyester 4% Nylon)",
+  "images": [
+   "YM-2625230/1.webp",
+   "YM-2625230/2.webp",
+   "YM-2625230/3.webp"
+  ],
+  "source_url": "https://yame.vn/products/ao-khoac-du-tron-mot-mau-co-non-phom-rong-f4-seventy-seven-055-mau-xam-nhat-2625230",
+  "source": "yame",
+  "variants": [
+   {
+    "sku": "YM-2625230-XAM-NHAT-S",
+    "color": "XAM-NHAT",
+    "color_description": "Xám Nhạt",
+    "size": "S",
+    "price_minor": 567150,
+    "compare_at_minor": 597000,
+    "id": "8fa4b396-2dc3-560f-9fe5-5713ca176e36"
+   },
+   {
+    "sku": "YM-2625230-XAM-NHAT-M",
+    "color": "XAM-NHAT",
+    "color_description": "Xám Nhạt",
+    "size": "M",
+    "price_minor": 567150,
+    "compare_at_minor": 597000,
+    "id": "9a434a68-f219-59e4-ad46-9638baab23a2"
+   },
+   {
+    "sku": "YM-2625230-XAM-NHAT-L",
+    "color": "XAM-NHAT",
+    "color_description": "Xám Nhạt",
+    "size": "L",
+    "price_minor": 567150,
+    "compare_at_minor": 597000,
+    "id": "05543eff-14e1-5f01-8821-8867f4777211"
+   },
+   {
+    "sku": "YM-2625230-XAM-NHAT-XL",
+    "color": "XAM-NHAT",
+    "color_description": "Xám Nhạt",
+    "size": "XL",
+    "price_minor": 567150,
+    "compare_at_minor": 597000,
+    "id": "a878439b-a870-59b7-a5b4-d6fb16900082"
+   },
+   {
+    "sku": "YM-2625230-XAM-NHAT-XXL",
+    "color": "XAM-NHAT",
+    "color_description": "Xám Nhạt",
+    "size": "XXL",
+    "price_minor": 567150,
+    "compare_at_minor": 597000,
+    "id": "a01b93d5-3b5d-52d5-a9ae-940973330d3e"
+   }
+  ]
+ },
+ {
+  "id": "82548fca-b951-52e9-9046-4da6595d753b",
+  "master_sku": "YM-2625289",
+  "name": "Áo Sơ Mi Tay Ngắn The Minimalist 026 - Xám Nhạt",
+  "category": "APPAREL",
+  "brand": "YaMe",
+  "product_type": "Áo Sơ Mi Tay Ngắn",
+  "description": "Áo Sơ Mi Tay Ngắn IceVibes™ The Minimalist 026: Lịch sự như sơ mi - thoải mái như áo thun!\nVải thun 2 mặt đanh chắc (270gsm): Vải dệt 2 lớp dày dặn giữ phom áo luôn đứng thẳng tắp, không bị rũ hay dính sát vào người. Tính năng làm mát IceVibes™ hút mồ hôi nhanh, cho cảm giác khô ráo, mát mịn cả ngày.\nPhom Super Boxy \"hack\" dáng: Thân áo dáng hộp vạt ngang cạp quần tạo hiệu ứng chân dài hơn và che khuyết điểm vòng 2. Tay áo hạ trễ chạm khuỷu che bắp tay, kết hợp đô sau 2 lớp giữ khung vai luôn phẳng phiu.\nMay gia cố bền bỉ: Đường may mắt xích (Kansai) co giãn theo chuyển động, hạn chế bục chỉ khi giặt máy. Cổ áo may giấu viền, nẹp ép keo giữ thẳng tắp và túi ngực tiện lợi.\nTHÔNG TIN NHANH",
+  "images": [
+   "YM-2625289/1.webp",
+   "YM-2625289/2.webp",
+   "YM-2625289/3.webp"
+  ],
+  "source_url": "https://yame.vn/products/ao-so-mi-tay-ngan-vai-thun-co-gian-mac-em-phom-hop-rong-f5-the-minimalist-026-mau-xam-nhat-2625289",
+  "source": "yame",
+  "variants": [
+   {
+    "sku": "YM-2625289-XAM-NHAT-S",
+    "color": "XAM-NHAT",
+    "color_description": "Xám Nhạt",
+    "size": "S",
+    "price_minor": 472150,
+    "compare_at_minor": 497000,
+    "id": "58ca801d-2590-5448-9c22-01922a2e8d0a"
+   },
+   {
+    "sku": "YM-2625289-XAM-NHAT-M",
+    "color": "XAM-NHAT",
+    "color_description": "Xám Nhạt",
+    "size": "M",
+    "price_minor": 472150,
+    "compare_at_minor": 497000,
+    "id": "26c3fe06-9c2a-5f7a-99c3-bc792c80f7cb"
+   },
+   {
+    "sku": "YM-2625289-XAM-NHAT-L",
+    "color": "XAM-NHAT",
+    "color_description": "Xám Nhạt",
+    "size": "L",
+    "price_minor": 472150,
+    "compare_at_minor": 497000,
+    "id": "5bf1af75-cf61-5fc1-bc2e-87840952f7a4"
+   },
+   {
+    "sku": "YM-2625289-XAM-NHAT-XL",
+    "color": "XAM-NHAT",
+    "color_description": "Xám Nhạt",
+    "size": "XL",
+    "price_minor": 472150,
+    "compare_at_minor": 497000,
+    "id": "b1b577e6-3a9a-5a0f-a28f-0a93fdeca0d1"
+   },
+   {
+    "sku": "YM-2625289-XAM-NHAT-XXL",
+    "color": "XAM-NHAT",
+    "color_description": "Xám Nhạt",
+    "size": "XXL",
+    "price_minor": 472150,
+    "compare_at_minor": 497000,
+    "id": "02b45e34-52b0-52e0-9d59-bc2ca6d85f16"
+   }
+  ]
+ },
+ {
+  "id": "006895c5-57fd-5e00-97bf-117bd0ef0088",
+  "master_sku": "YM-0022533",
+  "name": "Giày Sneaker Miền Gió Cát 018 - Be",
+  "category": "FOOTWEAR",
+  "brand": "YaMe",
+  "product_type": "Giày Da Thật",
+  "description": "Kiểu sản phẩm: Giày casual hoặc giày thể thao.\nƯu điểm:\nMicrofiber có độ bền cao, khả năng chống thấm nước và chống mài mòn.\nLớp lót mousse và talon mousse kết hợp với lưới mesh mang lại cảm giác thoải mái và hỗ trợ chân tốt.\nĐế cao su chắc chắn giúp tăng cường độ bám chống trơn trượt tốt.\nChất liệu: Làm từ microfiber lót thân và lưỡi gà có mousse 3mm tăng sự êm ái, talon kết hợp giữa mesh và mousse 3.5mm để hỗ trợ gót chân, đế cao su đảm bảo độ bám và bền bỉ.\nKỹ thuật: Đế giày được may vào phần thân của giày, giúp tăng cường độ bền cho người sử dụng ,Logo kim loại được gắn chắc chắn, tạo điểm nhấn thời trang và sang trọng.",
+  "images": [
+   "YM-0022533/1.webp",
+   "YM-0022533/2.webp",
+   "YM-0022533/3.webp"
+  ],
+  "source_url": "https://yame.vn/products/giay-sneaker-mien-gio-cat-018-0022533",
+  "source": "yame",
+  "variants": [
+   {
+    "sku": "YM-0022533-BE-40",
+    "color": "BE",
+    "color_description": "Be",
+    "size": "40",
+    "price_minor": 293500,
+    "compare_at_minor": 587000,
+    "id": "1fa4c1a4-89f1-5621-8921-2d4ca46bfc16"
+   },
+   {
+    "sku": "YM-0022533-BE-41",
+    "color": "BE",
+    "color_description": "Be",
+    "size": "41",
+    "price_minor": 293500,
+    "compare_at_minor": 587000,
+    "id": "14d5df2b-0980-5553-a706-890d506043f8"
+   },
+   {
+    "sku": "YM-0022533-BE-42",
+    "color": "BE",
+    "color_description": "Be",
+    "size": "42",
+    "price_minor": 293500,
+    "compare_at_minor": 587000,
+    "id": "1fec6c1a-b732-5634-a0a0-9c9e7f6780d9"
+   }
+  ]
+ },
+ {
+  "id": "a20e549b-55d9-58b9-b24e-fdab077962d4",
+  "master_sku": "YM-0022213",
+  "name": "Dép Slide Siêu Nhẹ #Y2010 036 - Đen",
+  "category": "FOOTWEAR",
+  "brand": "YaMe",
+  "product_type": "Dép Đế Thấp",
+  "description": "Kiểu sản phẩm: Dép nam, có kiểu dáng slide slipper hoặc dép bánh mì.\nƯu điểm:\nQuai dép Da bò trơn là loại da có sự kết hợp rất hoàn hảo với vẻ bề ngoài tự nhiên, độ bền cao.\nLớp lót bên trong sử dụng vải Mesh kết hợp với Mousse mang lại cảm giác thoải mái và thoáng khí cho người sử dụng\nĐế siêu nhẹ và êm, giúp giảm áp lực lên bàn chân khi di chuyển.\nChất liệu: Đế của dép được làm từ chất liệu Phylon siêu nhẹ; Quai dép được may từ da bò thật ,lót vải mesh kết hợp mousse\nKỹ thuật: Logo YaMe được thêu 2D trên dép, tạo điểm nhấn thẩm mỹ và nhận diện thương hiệu.",
+  "images": [
+   "YM-0022213/1.webp",
+   "YM-0022213/2.webp",
+   "YM-0022213/3.webp"
+  ],
+  "source_url": "https://yame.vn/products/dep-sieu-nhe-y2010-036-0022213",
+  "source": "yame",
+  "variants": [
+   {
+    "sku": "YM-0022213-DEN-40",
+    "color": "DEN",
+    "color_description": "Đen",
+    "size": "40",
+    "price_minor": 178200,
+    "compare_at_minor": 297000,
+    "id": "a4cb8736-79f9-547a-93a4-df27a2520cb7"
+   },
+   {
+    "sku": "YM-0022213-DEN-41",
+    "color": "DEN",
+    "color_description": "Đen",
+    "size": "41",
+    "price_minor": 178200,
+    "compare_at_minor": 297000,
+    "id": "aa7e6296-0258-5722-8f94-7501e554284f"
+   },
+   {
+    "sku": "YM-0022213-DEN-42",
+    "color": "DEN",
+    "color_description": "Đen",
+    "size": "42",
+    "price_minor": 178200,
+    "compare_at_minor": 297000,
+    "id": "c336bc4c-5973-5799-bb1b-6560ed162361"
+   },
+   {
+    "sku": "YM-0022213-DEN-43",
+    "color": "DEN",
+    "color_description": "Đen",
+    "size": "43",
+    "price_minor": 178200,
+    "compare_at_minor": 297000,
+    "id": "e3d7adc6-c746-5984-996f-027391e62cc5"
+   }
+  ]
+ },
+ {
+  "id": "84c805d5-3920-5af3-81cd-d575c311b30d",
+  "master_sku": "YM-0022700",
+  "name": "Balo Essential Canvas Miền Gió Cát 008 - Nâu Xanh Lá",
+  "category": "ACCESSORIES",
+  "brand": "YaMe",
+  "product_type": "Balo Đi Học",
+  "description": "1. Kiểu sản phẩm: Balo Hàng Ngày\n2. Ưu điểm:\nBền: Chất liệu vải Canvas với thành phần 65% Polyester và 35% Cotton giúp balo có độ bền cao\nGiá Tốt: Sản phẩm có mức giá hợp lý, phù hợp với nhiều đối tượng khách hàng, mang lại giá trị cao so với chất lượng.\n3. Chất liệu:\nVải Canvas + Lót 210 KOREA, Thành phần 65% Polyester 35% Cotton\n4. Kỹ thuật và Kích thước:\nKỹ thuật: Thêu đắp giống tinh xảo, tạo nên những họa tiết độc đáo và bắt mắt\nKích thước 42x27x12.5cm\n5. Phù hợp với ai:\nThích hợp cho những người yêu thích thời trang thám hiểm và hoạt động ngoài trời, lên núi hay xuống biển.\n6. Thuộc Bộ Sưu Tập nào:",
+  "images": [
+   "YM-0022700/1.webp",
+   "YM-0022700/2.webp",
+   "YM-0022700/3.webp"
+  ],
+  "source_url": "https://yame.vn/products/balo-essential-mien-gio-cat-008-0022700",
+  "source": "yame",
+  "variants": [
+   {
+    "sku": "YM-0022700-NAU-XANH-LA-FREE",
+    "color": "NAU-XANH-LA",
+    "color_description": "Nâu Xanh Lá",
+    "size": "FREE",
+    "price_minor": 213500,
+    "compare_at_minor": 427000,
+    "id": "caa73ef3-847d-58a2-bf50-4548df40cc97"
+   }
+  ]
+ },
+ {
+  "id": "c35f6da9-129a-5a1e-a7b3-0024ad5fb64c",
+  "master_sku": "YM-2625165",
+  "name": "Quần Tây The Ceo 035 - Đen",
+  "category": "APPAREL",
+  "brand": "YaMe",
+  "product_type": "Quần Tây",
+  "description": "Quần Tây Regular Fit EasyCare™ The CEO 035\n1. Dáng Quần Vừa Vặn – Tự Do Vận Động\nRộng rãi đùi & mông: phom regular fit cải tiến nới nhẹ vùng hông và đùi, giúp ngồi làm việc hay di chuyển cả ngày không bị gò bó, căng tức.\nTôn dáng chân: ống quần thuôn nhẹ gọn gàng từ gối xuống gấu giúp đôi chân trông thẳng hơn.\nGiữ ly cố định: nếp ly được ép nhiệt sẵn nét căng, giữ phom tự nhiên sau nhiều lần giặt mà không mất công ủi lại.\n2. Chất Vải EasyCare™ – Kháng Nhăn & Mát Mịn\nChống nhăn tự nhiên: vải ít nhăn gập, giữ phẳng phiu suốt cả ngày dài, tiết kiệm thời gian ủi là mỗi sáng.\nThoáng mát & mau khó: cấu trúc dệt thông thoáng giúp không khí luân chuyển dễ dàng, thấm hút mồ hôi và nhanh khô.",
+  "images": [
+   "YM-2625165/1.webp",
+   "YM-2625165/2.webp",
+   "YM-2625165/3.webp"
+  ],
+  "source_url": "https://yame.vn/products/quan-tay-lung-thun-an-co-gian-bung-ong-om-gon-phom-vua-f3-the-ceo-035-mau-den-2625165",
+  "source": "yame",
+  "variants": [
+   {
+    "sku": "YM-2625165-DEN-29",
+    "color": "DEN",
+    "color_description": "Đen",
+    "size": "29",
+    "price_minor": 529150,
+    "compare_at_minor": 557000,
+    "id": "14e19040-aeac-5c50-ad75-33d727d413cf"
+   },
+   {
+    "sku": "YM-2625165-DEN-30",
+    "color": "DEN",
+    "color_description": "Đen",
+    "size": "30",
+    "price_minor": 529150,
+    "compare_at_minor": 557000,
+    "id": "2d3bbc49-937c-5f7e-bb28-c35da717509b"
+   },
+   {
+    "sku": "YM-2625165-DEN-31",
+    "color": "DEN",
+    "color_description": "Đen",
+    "size": "31",
+    "price_minor": 529150,
+    "compare_at_minor": 557000,
+    "id": "26acb488-6f0b-55fa-93d2-7bf567ae3d64"
+   },
+   {
+    "sku": "YM-2625165-DEN-32",
+    "color": "DEN",
+    "color_description": "Đen",
+    "size": "32",
+    "price_minor": 529150,
+    "compare_at_minor": 557000,
+    "id": "14df1789-b862-51ce-b3ee-08ba576dbd0d"
+   },
+   {
+    "sku": "YM-2625165-DEN-33",
+    "color": "DEN",
+    "color_description": "Đen",
+    "size": "33",
+    "price_minor": 529150,
+    "compare_at_minor": 557000,
+    "id": "6f143a55-5fd1-5c27-9d07-e14c0fab1ca1"
+   },
+   {
+    "sku": "YM-2625165-DEN-34",
+    "color": "DEN",
+    "color_description": "Đen",
+    "size": "34",
+    "price_minor": 529150,
+    "compare_at_minor": 557000,
+    "id": "b063d205-b6b9-5ba4-83e2-cf24df5c0950"
+   },
+   {
+    "sku": "YM-2625165-DEN-36",
+    "color": "DEN",
+    "color_description": "Đen",
+    "size": "36",
+    "price_minor": 529150,
+    "compare_at_minor": 557000,
+    "id": "b03de355-72e9-591a-a696-5e738edf58cd"
+   }
+  ]
+ },
+ {
+  "id": "78475f55-2b27-5857-8165-ab5efa49c54d",
+  "master_sku": "YM-2625151",
+  "name": "Áo Thun Cổ Tròn The No Style 251 - Xanh Dương Đậm",
+  "category": "APPAREL",
+  "brand": "YaMe",
+  "product_type": "Áo Thun Cổ Tròn",
+  "description": "1. Công Nghệ Vải IceVibes™ 270gsm – Đứng Phom, Mát Mẻ\nLàm mát chủ động: Công nghệ High IQ® Cool Comfort (IceVibes™) hút hơi ẩm từ da và bốc hơi nhanh chóng, hạ nhiệt tức thì và giữ cơ thể khô ráo.\nVải Double Face 270gsm: Cấu trúc dệt kép sọc dọc siêu mịn tạo bề mặt đanh chắc, giúp áo đầm tay và giữ phom thẳng phiu sau nhiều lần giặt.\nCo giãn linh hoạt: Tỉ lệ vàng (72% Cotton, 22% Polyester, 6% Spandex) cân bằng giữa độ mềm mại, bền bỉ và khả năng đàn hồi 4 chiều.\n2. Phom Dáng Boxy V-Shape & Thiết Kế Phá Cách\nDáng Boxy Cropped: Rập áo cắt ngắn chiều dài, mở rộng ngực và thu hẹp nhẹ về lai (V-Shape) giúp \"hack\" chiều cao, mang lại diện mạo streetwear gọn gàng.",
+  "images": [
+   "YM-2625151/1.webp",
+   "YM-2625151/2.webp",
+   "YM-2625151/3.webp"
+  ],
+  "source_url": "https://yame.vn/products/ao-thun-cool-comfort-vai-thun-hai-mat-phom-hop-rong-f5-the-no-style-251-mau-xanh-duong-dam-2625151",
+  "source": "yame",
+  "variants": [
+   {
+    "sku": "YM-2625151-XANH-DUONG-DAM-S",
+    "color": "XANH-DUONG-DAM",
+    "color_description": "Xanh Dương Đậm",
+    "size": "S",
+    "price_minor": 377150,
+    "compare_at_minor": 397000,
+    "id": "4239e8ce-673d-5244-952a-54b62c4eb6be"
+   },
+   {
+    "sku": "YM-2625151-XANH-DUONG-DAM-M",
+    "color": "XANH-DUONG-DAM",
+    "color_description": "Xanh Dương Đậm",
+    "size": "M",
+    "price_minor": 377150,
+    "compare_at_minor": 397000,
+    "id": "4f2fa9f9-169b-5fb4-9622-7361282d5dbe"
+   },
+   {
+    "sku": "YM-2625151-XANH-DUONG-DAM-L",
+    "color": "XANH-DUONG-DAM",
+    "color_description": "Xanh Dương Đậm",
+    "size": "L",
+    "price_minor": 377150,
+    "compare_at_minor": 397000,
+    "id": "1f86497e-e822-575d-a448-c71233d5e6bf"
+   },
+   {
+    "sku": "YM-2625151-XANH-DUONG-DAM-XL",
+    "color": "XANH-DUONG-DAM",
+    "color_description": "Xanh Dương Đậm",
+    "size": "XL",
+    "price_minor": 377150,
+    "compare_at_minor": 397000,
+    "id": "02a3322e-d9fa-5c4e-8237-2372b4f6dbdb"
+   },
+   {
+    "sku": "YM-2625151-XANH-DUONG-DAM-XXL",
+    "color": "XANH-DUONG-DAM",
+    "color_description": "Xanh Dương Đậm",
+    "size": "XXL",
+    "price_minor": 377150,
+    "compare_at_minor": 397000,
+    "id": "c9de8572-86c6-5b19-8dd4-b4f42b8d6736"
+   }
+  ]
+ },
+ {
+  "id": "f1020db6-32c2-554f-b90f-93b875522c0c",
+  "master_sku": "YM-2625128",
+  "name": "Áo Sơ Mi Tay Ngắn Seventy Seven 066 - Be Nhạt",
+  "category": "APPAREL",
+  "brand": "YaMe",
+  "product_type": "Áo Sơ Mi Tay Ngắn",
+  "description": "Áo Sơ Mi Tay Ngắn EasyCare™ Seventy Seven 066\n1. Chất Liệu Corduroy Tiết Kiệm Thời Gian Chăm Sóc\nTự động \"giấu\" nếp nhăn: Bề mặt dệt gân nổi 3D của vải nhung tăm tạo hiệu ứng thị giác che khuyết điểm cực tốt, giúp áo duy trì trạng thái phẳng phiu mà không cần ủi thường xuyên.\nKhô nhanh: Sợi Polyester kỵ nước tự nhiên giúp áo không ngậm nước sâu, thoát ẩm nhanh chóng và rút ngắn tối đa thời gian phơi.\n2. Phom Dáng Regular Fit Thoải Mái, Tôn Dáng\nChe khuyết điểm: Cấu trúc Áo Sơ Mi Seventy Seven 066 suông thẳng (H-Shape) từ trên xuống giúp giấu vòng bụng hiệu quả.",
+  "images": [
+   "YM-2625128/1.webp",
+   "YM-2625128/2.webp",
+   "YM-2625128/3.webp"
+  ],
+  "source_url": "https://yame.vn/products/ao-so-mi-tay-ngan-vai-nhung-ke-phom-vua-f3-seventy-seven-066-mau-be-nhat-2625128",
+  "source": "yame",
+  "variants": [
+   {
+    "sku": "YM-2625128-BE-NHAT-S",
+    "color": "BE-NHAT",
+    "color_description": "Be Nhạt",
+    "size": "S",
+    "price_minor": 310650,
+    "compare_at_minor": 327000,
+    "id": "46940231-ef8c-5003-9ce6-0d078287f741"
+   },
+   {
+    "sku": "YM-2625128-BE-NHAT-M",
+    "color": "BE-NHAT",
+    "color_description": "Be Nhạt",
+    "size": "M",
+    "price_minor": 310650,
+    "compare_at_minor": 327000,
+    "id": "761b0c86-e4ba-500d-b005-b2d8b58251c4"
+   },
+   {
+    "sku": "YM-2625128-BE-NHAT-L",
+    "color": "BE-NHAT",
+    "color_description": "Be Nhạt",
+    "size": "L",
+    "price_minor": 310650,
+    "compare_at_minor": 327000,
+    "id": "bd8c5615-c02f-5486-8ecd-c5a601f90574"
+   },
+   {
+    "sku": "YM-2625128-BE-NHAT-XL",
+    "color": "BE-NHAT",
+    "color_description": "Be Nhạt",
+    "size": "XL",
+    "price_minor": 310650,
+    "compare_at_minor": 327000,
+    "id": "e13d3886-3ed2-54af-9d7b-bf9d73361764"
+   },
+   {
+    "sku": "YM-2625128-BE-NHAT-XXL",
+    "color": "BE-NHAT",
+    "color_description": "Be Nhạt",
+    "size": "XXL",
+    "price_minor": 310650,
+    "compare_at_minor": 327000,
+    "id": "10c3ffd7-039a-53d6-aae7-cbb81c9340b8"
+   }
+  ]
+ },
+ {
+  "id": "7ca55f75-91db-5481-aaba-0ef83510e7fa",
+  "master_sku": "YM-2625387",
+  "name": "Áo Khoác Dù Non Branded 069 - Xám Nhạt",
+  "category": "APPAREL",
+  "brand": "YaMe",
+  "product_type": "Áo Khoác Dù",
+  "description": "Áo Khoác Dù RainShield™ Non Branded 069\nĐIỂM NỔI BẬT CỦA SẢN PHẨM\nTrượt nước & Cản gió: Vải trượt nước hiệu ứng \"lá sen\" bảo vệ bạn trước những cơn mưa nhẹ hay sương sớm, bề mặt dệt khít chặn đứng gió lạnh khi đi xe máy.\nSiêu nhẹ & Dễ mang theo: Vải mỏng nhẹ bất ngờ, dễ dàng cuộn gọn bỏ cốp xe hay balo mà không lo nhăn nhúm nhờ bề mặt nhăn mờ tự nhiên.\nPhom dáng Slim Fit tôn dáng: Thiết kế ôm vừa vặn, đường cắt rã sườn và vai chuẩn xác giúp vận động cử động tay thoải mái, không lo giật gấu áo.\nChi tiết tinh tế & Bền bỉ: Bo thun ôm nhẹ chống gió lùa ở cổ tay/gấu áo; túi khóa kéo an toàn cùng nẹp che đầu khóa êm ái chống cọ xát vùng cổ.\nTHÔNG TIN NHANH",
+  "images": [
+   "YM-2625387/1.webp",
+   "YM-2625387/2.webp",
+   "YM-2625387/3.webp"
+  ],
+  "source_url": "https://yame.vn/products/ao-khoac-du-loang-mau-co-non-phom-om-vua-f2-non-branded-069-mau-xam-nhat-2625387",
+  "source": "yame",
+  "variants": [
+   {
+    "sku": "YM-2625387-XAM-NHAT-S",
+    "color": "XAM-NHAT",
+    "color_description": "Xám Nhạt",
+    "size": "S",
+    "price_minor": 310650,
+    "compare_at_minor": 327000,
+    "id": "8cc94e3d-1cbe-5520-8f6b-bde56b611e1b"
+   },
+   {
+    "sku": "YM-2625387-XAM-NHAT-M",
+    "color": "XAM-NHAT",
+    "color_description": "Xám Nhạt",
+    "size": "M",
+    "price_minor": 310650,
+    "compare_at_minor": 327000,
+    "id": "8893be6c-1884-5acd-b4e1-289e9816493e"
+   },
+   {
+    "sku": "YM-2625387-XAM-NHAT-L",
+    "color": "XAM-NHAT",
+    "color_description": "Xám Nhạt",
+    "size": "L",
+    "price_minor": 310650,
+    "compare_at_minor": 327000,
+    "id": "8dbf5851-3c5f-5a32-a551-275948a927b1"
+   },
+   {
+    "sku": "YM-2625387-XAM-NHAT-XL",
+    "color": "XAM-NHAT",
+    "color_description": "Xám Nhạt",
+    "size": "XL",
+    "price_minor": 310650,
+    "compare_at_minor": 327000,
+    "id": "5bd4dbe7-35b6-5f5a-996a-1d343832c6b0"
+   }
+  ]
+ },
+ {
+  "id": "58361db7-f822-58cd-89cb-fc7e6eee9e2a",
+  "master_sku": "YM-0023865",
+  "name": "Túi Đeo Chéo NB 023 - Đen",
+  "category": "ACCESSORIES",
+  "brand": "YaMe",
+  "product_type": "Túi Cross",
+  "description": "ID sản phẩm: NB 023\nTúi đeo simili , nhỏ gọn, chống bám nước\nLoại sản phẩm: Túi đeo chéo có thiết kế đơn giản\nMàu sắc: Đen\nChất liệu: Simily\nKích thước: Cao 13 x ngang 19 cm.\nKỹ thuật: Túi có 2 ngăn gồm 1 ngăn có dây kéo và bên trong có lót nhung mịn.\nPhong cách: Túi này phù hợp cho những người thích sự tiện lợi và đơn giản\nBộ sưu tập: Non Branded",
+  "images": [
+   "YM-0023865/1.webp",
+   "YM-0023865/2.webp",
+   "YM-0023865/3.webp"
+  ],
+  "source_url": "https://yame.vn/products/tui-deo-cheo-cross-bag-truot-nuoc-nb-23-den-0023865",
+  "source": "yame",
+  "variants": [
+   {
+    "sku": "YM-0023865-DEN-FREE",
+    "color": "DEN",
+    "color_description": "Đen",
+    "size": "FREE",
+    "price_minor": 157600,
+    "compare_at_minor": 197000,
+    "id": "c4e3b013-eb02-5e80-8f34-ab0c2c1aa8c9"
+   }
+  ]
+ },
+ {
+  "id": "bcee91c3-a76d-566f-93f4-6d587ee873ef",
+  "master_sku": "YM-0023187",
+  "name": "Áo Khoác Jean Seventy Seven 038 - Be",
+  "category": "APPAREL",
+  "brand": "YaMe",
+  "product_type": "Áo Khoác Thun",
+  "description": "ID sản phẩm: Seventy Seven 038\nÁo Khoác Cardigan waffle đẹp mắt, thoáng khí, ít nhăn bền màu.\n1. Kiểu sản phẩm: Áo khoác thun không nón.\n2. Ưu điểm:\nChống nắng.\nÍt nhăn, bền màu.\nĐây là một chất liệu vải khá đặc biệt so với những chất liệu khác vì cấu trúc gồ ghề và mô hình bề mặt giống như chiếc bánh waffle. Được dệt kim với sự sắp xếp theo trật tự của sợi, tạo ra những ô vuông hoặc ô vanh nhỏ trên bề mặt. Cấu trúc này tạo ra các khe hở nhẹ và không đồng đều, giúp vải có khả năng thoát ẩm tốt.\n3. Chất liệu: Vải Waffle 100% Polyester\n4. Kỹ thuật: Họa tiết thêu 2D.\n5. Phù hợp với ai: Phong cách dáng rộng phù hợp với nhiều dáng người và sở thích cá nhân.",
+  "images": [
+   "YM-0023187/1.webp",
+   "YM-0023187/2.webp",
+   "YM-0023187/3.webp"
+  ],
+  "source_url": "https://yame.vn/products/ao-khoac-cardigan-vai-waffle-thoang-khi-seventy-seven-38-be-0023187",
+  "source": "yame",
+  "variants": [
+   {
+    "sku": "YM-0023187-BE-S",
+    "color": "BE",
+    "color_description": "Be",
+    "size": "S",
+    "price_minor": 200900,
+    "compare_at_minor": 287000,
+    "id": "14dde497-1a7a-5c0f-b04d-690df287c59f"
+   }
+  ]
+ },
+ {
+  "id": "2307e617-d779-5e85-939e-576e85829519",
+  "master_sku": "YM-2625139",
+  "name": "Quần Jeans The Original 064 - Xám Đậm",
+  "category": "APPAREL",
+  "brand": "YaMe",
+  "product_type": "Quần Jeans",
+  "description": "Quần Jeans Loose Fit DurableTex™ The Original 064\n1. Chất Vải Vân Chéo 11.8oz Dày Dặn & Thoáng Khí\nChắc chắn, đứng dáng: Chất vải dệt chéo (Twill) định lượng 11.8oz vừa đủ đầm tay, giữ phom dáng thẳng tắp mà vẫn dễ chịu khi mặc.\nHạn chế nhăn nhàu: Cấu trúc gân chéo đan chặt giúp bề mặt vải ít nhăn nhúm sau khi ngồi lâu hoặc giặt máy.\nThoáng mát cả ngày: Thành phần 81% Cotton tự nhiên mang lại cảm giác thông thoáng, không bị bí bách khi vận động.\n2. Dáng Ống Suông Rộng Rãi & Nịnh Dáng\nGiấu dáng tự nhiên: Cắt suông thẳng từ đùi xuống lai, khéo léo che đi bắp chân to hoặc dáng chân chưa thẳng.\nĐộ rủ phủ giày mượt mà: Khẩu độ ống rộng tạo nếp gấp nhẹ lăn tăn ở cổ chân, vừa cá tính vừa gọn gàng.",
+  "images": [
+   "YM-2625139/1.webp",
+   "YM-2625139/2.webp",
+   "YM-2625139/3.webp"
+  ],
+  "source_url": "https://yame.vn/products/quan-jean-mai-nhe-vai-mem-ong-suong-phom-rong-f4-the-original-064-mau-xam-den-2625139",
+  "source": "yame",
+  "variants": [
+   {
+    "sku": "YM-2625139-XAM-DAM-29",
+    "color": "XAM-DAM",
+    "color_description": "Xám Đậm",
+    "size": "29",
+    "price_minor": 422450,
+    "compare_at_minor": 497000,
+    "id": "2b889607-8558-5f02-ab51-f39981fd461b"
+   },
+   {
+    "sku": "YM-2625139-XAM-DAM-30",
+    "color": "XAM-DAM",
+    "color_description": "Xám Đậm",
+    "size": "30",
+    "price_minor": 422450,
+    "compare_at_minor": 497000,
+    "id": "f19ab673-8014-5d9b-abec-62fe89c56f9a"
+   },
+   {
+    "sku": "YM-2625139-XAM-DAM-31",
+    "color": "XAM-DAM",
+    "color_description": "Xám Đậm",
+    "size": "31",
+    "price_minor": 422450,
+    "compare_at_minor": 497000,
+    "id": "ae6a601a-6814-551f-95d5-b5fe50bacd5f"
+   },
+   {
+    "sku": "YM-2625139-XAM-DAM-32",
+    "color": "XAM-DAM",
+    "color_description": "Xám Đậm",
+    "size": "32",
+    "price_minor": 422450,
+    "compare_at_minor": 497000,
+    "id": "1377a20a-321b-526b-b31d-6ee149194594"
+   },
+   {
+    "sku": "YM-2625139-XAM-DAM-33",
+    "color": "XAM-DAM",
+    "color_description": "Xám Đậm",
+    "size": "33",
+    "price_minor": 422450,
+    "compare_at_minor": 497000,
+    "id": "13091f90-4232-5cc4-944c-75d1de79a978"
+   },
+   {
+    "sku": "YM-2625139-XAM-DAM-34",
+    "color": "XAM-DAM",
+    "color_description": "Xám Đậm",
+    "size": "34",
+    "price_minor": 422450,
+    "compare_at_minor": 497000,
+    "id": "af5f425f-ccd3-5a3d-abf5-7e0f3b7bef16"
+   },
+   {
+    "sku": "YM-2625139-XAM-DAM-36",
+    "color": "XAM-DAM",
+    "color_description": "Xám Đậm",
+    "size": "36",
+    "price_minor": 422450,
+    "compare_at_minor": 497000,
+    "id": "1c387497-1896-509f-9b1f-fc558f906347"
+   }
+  ]
+ },
+ {
+  "id": "e2f956d1-f59f-5dd0-b9ba-363e3b40e51b",
+  "master_sku": "YM-2625170",
+  "name": "Ví Da Bò Dáng Ngang #Y2010 265 - Xanh Dương Đậm",
+  "category": "ACCESSORIES",
+  "brand": "YaMe",
+  "product_type": "Ví Da Bò",
+  "description": "Ví Ngăn Bí Mật #Y2010 265\nChất liệu: Da Bò\nƯu điểm:\nNgăn bí mật an toàn: Lớp lót ẩn sâu trải dọc mép ví giúp cất giấu kín đáo tiền mặt mệnh giá lớn hay giấy tờ quan trọng, ôm khít cố định không lo rơi rớt khi dốc ngược.\nThiết kế 2-trong-1 tiện lợi: Gồm ví chính gấp gọn và một ví card mỏng nhẹ tách rời. Linh hoạt rút ví thẻ dùng riêng khi đi cà phê, dạo phố.\nDa bò thật láng mịn: Chất liệu da bò bền bỉ, đàn hồi tốt, hạn chế trầy xước và không nổ rộp. Logo ép nhiệt chìm phẳng phiu, tránh làm xước điện thoại khi để chung túi.\nKiểu dáng gọn nhẹ: Phom dáng ví ngang quốc dân dễ dàng bỏ vừa túi quần tây, áo vest mà không làm hỏng dáng trang phục.\nKích thước: Ngang 12cm × Cao 9.5cm\nLưu ý bảo quản:",
+  "images": [
+   "YM-2625170/1.webp",
+   "YM-2625170/2.webp",
+   "YM-2625170/3.webp"
+  ],
+  "source_url": "https://yame.vn/products/vi-ngan-bi-mat-da-bo-kem-vi-card-tach-roi-y2010-265-mau-xanh-duong-2625170",
+  "source": "yame",
+  "variants": [
+   {
+    "sku": "YM-2625170-XANH-DUONG-DAM-FREE",
+    "color": "XANH-DUONG-DAM",
+    "color_description": "Xanh Dương Đậm",
+    "size": "FREE",
+    "price_minor": 310650,
+    "compare_at_minor": 327000,
+    "id": "2e442bf6-26e8-5622-9dd8-d79720cf1d2a"
+   }
+  ]
+ },
+ {
+  "id": "efa3642c-6ea4-5282-910e-705297f82625",
+  "master_sku": "YM-2625410",
+  "name": "Áo Sơ Mi Tay Dài Non Branded 060 - Trắng",
+  "category": "APPAREL",
+  "brand": "YaMe",
+  "product_type": "Áo Sơ Mi Tay Dài",
+  "description": "Áo Sơ Mi Tay Dài AirDry™ Non Branded 060\nChất vải AirDry™ Nhẹ & Mát:\nCấu trúc vải mỏng nhẹ (120gsm) thoát ẩm cực nhanh, không gây bết dính mồ hôi và cực kỳ êm ái với da nhờ sự kết hợp cùng sợi Modal.\nPhom dáng Regular che khuyết điểm:\nThiết kế suông thẳng giúp giấu gọn vòng hai hiệu quả. Đường xếp ly ở lưng tự động nới rộng khi cử động, loại bỏ hoàn toàn cảm giác căng tức vùng vai nách.\nSơ-vin chắc chắn:\nVạt áo sau thiết kế đuôi tôm dài hơn 4cm, neo sâu vào quần giúp hạn chế bị tuột khi ngồi xuống.\nChi tiết tinh tế, bền bỉ:\nĐường sườn áo được chèn keo tàng hình chống nhăn rúm, cổ áo lót vải xám chống ố mồ hôi cùng thiết kế đơm cúc tạo khoảng hở giúp cài mở cực trơn tru.\nTHÔNG TIN NHANH",
+  "images": [
+   "YM-2625410/1.webp",
+   "YM-2625410/2.webp",
+   "YM-2625410/3.webp"
+  ],
+  "source_url": "https://yame.vn/products/ao-so-mi-tay-dai-cho-nguoi-luoi-ui-vai-khong-co-gian-phom-vua-f3-non-branded-060-mau-trang-2625410",
+  "source": "yame",
+  "variants": [
+   {
+    "sku": "YM-2625410-TRANG-S",
+    "color": "TRANG",
+    "color_description": "Trắng",
+    "size": "S",
+    "price_minor": 339150,
+    "compare_at_minor": 357000,
+    "id": "26c15bdb-7f3f-5eec-afac-f8772aac7993"
+   },
+   {
+    "sku": "YM-2625410-TRANG-M",
+    "color": "TRANG",
+    "color_description": "Trắng",
+    "size": "M",
+    "price_minor": 339150,
+    "compare_at_minor": 357000,
+    "id": "2c900fab-5504-5ea4-985e-fefc18383069"
+   },
+   {
+    "sku": "YM-2625410-TRANG-L",
+    "color": "TRANG",
+    "color_description": "Trắng",
+    "size": "L",
+    "price_minor": 339150,
+    "compare_at_minor": 357000,
+    "id": "a5d9a590-c87f-5a42-8943-c7244132c777"
+   },
+   {
+    "sku": "YM-2625410-TRANG-XL",
+    "color": "TRANG",
+    "color_description": "Trắng",
+    "size": "XL",
+    "price_minor": 339150,
+    "compare_at_minor": 357000,
+    "id": "cd5ef812-6696-58e0-ae0b-7ed7bc40be68"
+   },
+   {
+    "sku": "YM-2625410-TRANG-XXL",
+    "color": "TRANG",
+    "color_description": "Trắng",
+    "size": "XXL",
+    "price_minor": 339150,
+    "compare_at_minor": 357000,
+    "id": "8cac2973-6f95-5c87-88d7-f201b5eb6f10"
+   }
+  ]
+ },
+ {
+  "id": "65fc66e8-8ea7-57cc-b3cf-c5e91f726501",
+  "master_sku": "YM-2625367",
+  "name": "Quần Đùi Lưng Thun The No Style 272 - Xám Nhạt",
+  "category": "APPAREL",
+  "brand": "YaMe",
+  "product_type": "Quần Đùi Lưng Thun",
+  "description": "Quần Short Easy Pant Loose Fit FlexFit™ The No Style 272\n1. Chất Vải Dệt Gân Nổi 280gsm: Đứng Phom, Kháng Nhăn & Co Giãn Tự Nhiên\nCấu trúc dệt nổi 3D: Vải được dệt kim 2 lớp đan cài đặc biệt, tạo độ xốp nhẹ bên trong giúp các đường gân khối nổi lên tự nhiên. Cấu trúc này hoạt động như một bộ khung vững chắc giúp quần luôn giữ độ phẳng mịn, không bị nhăn nhúm hay xẹp gân sau nhiều lần giặt hoặc khi ngồi lâu.\nĐịnh lượng 280gsm dày dặn: Trọng lượng vải đầm tay cho cảm giác cứng cáp, tôn dáng đứng phom và giữ được nét khỏe khoắn, hiện đại.",
+  "images": [
+   "YM-2625367/1.webp",
+   "YM-2625367/2.webp",
+   "YM-2625367/3.webp"
+  ],
+  "source_url": "https://yame.vn/products/quan-dui-lung-thun-vai-det-van-noi-ong-rong-phom-rong-f4-the-no-style-272-mau-xam-trang-2625367",
+  "source": "yame",
+  "variants": [
+   {
+    "sku": "YM-2625367-XAM-NHAT-S",
+    "color": "XAM-NHAT",
+    "color_description": "Xám Nhạt",
+    "size": "S",
+    "price_minor": 282150,
+    "compare_at_minor": 297000,
+    "id": "658c1b60-52ad-5613-975f-841c6cd28a17"
+   },
+   {
+    "sku": "YM-2625367-XAM-NHAT-M",
+    "color": "XAM-NHAT",
+    "color_description": "Xám Nhạt",
+    "size": "M",
+    "price_minor": 282150,
+    "compare_at_minor": 297000,
+    "id": "7014cdaa-99e0-5175-8149-219ac14837a8"
+   },
+   {
+    "sku": "YM-2625367-XAM-NHAT-L",
+    "color": "XAM-NHAT",
+    "color_description": "Xám Nhạt",
+    "size": "L",
+    "price_minor": 282150,
+    "compare_at_minor": 297000,
+    "id": "854b4660-b64a-5dad-97fd-da99673b761d"
+   },
+   {
+    "sku": "YM-2625367-XAM-NHAT-XL",
+    "color": "XAM-NHAT",
+    "color_description": "Xám Nhạt",
+    "size": "XL",
+    "price_minor": 282150,
+    "compare_at_minor": 297000,
+    "id": "6effb806-1499-538e-a081-411c0acc9bba"
+   },
+   {
+    "sku": "YM-2625367-XAM-NHAT-XXL",
+    "color": "XAM-NHAT",
+    "color_description": "Xám Nhạt",
+    "size": "XXL",
+    "price_minor": 282150,
+    "compare_at_minor": 297000,
+    "id": "18a864d5-47e2-5d4d-8682-b90b27b954b9"
+   }
+  ]
+ },
+ {
+  "id": "26473346-0ad8-59e3-a46f-5534e9bbf6cf",
+  "master_sku": "YM-2625235",
+  "name": "Quần Tây The Ceo 033 - Xám Đậm",
+  "category": "APPAREL",
+  "brand": "YaMe",
+  "product_type": "Quần Tây",
+  "description": "Quần Tây Regular Fit EasyCare™ The CEO 033\n1. Chất Vải Ít Nhăn, Mềm Mịn Và Co Giãn Nhẹ\nGân vải đan chặt, đứng dáng: Bề mặt dệt gân chéo đầm tay giúp gấu quần buông rủ phẳng êm và giữ phom ống thẳng tắp.\nHạn chế nhăn nhàu tự nhiên: Chất vải kỵ nước giúp hạn chế nếp gấp nhăn khi ngồi lâu hoặc sau khi giặt, tiết kiệm thời gian là ủi.\nCo giãn linh hoạt & Mềm mịn: Độ đàn hồi nhẹ giúp cử động đứng lên ngồi xuống dễ dàng, bề mặt vải mượt mà không gây cộm ngứa.\n2. Dáng Quần Củ Cà Rốt Thoải Mái Vùng Hông\nRộng rãi phần hông đùi: Cắt cúp thoải mái kết hợp xếp 2 ly phía trước giúp tạo không gian thư thái tối đa khi ngồi làm việc.",
+  "images": [
+   "YM-2625235/1.webp",
+   "YM-2625235/2.webp",
+   "YM-2625235/3.webp"
+  ],
+  "source_url": "https://yame.vn/products/quan-tay-can-ban-ong-om-gon-phom-vua-f3-the-ceo-033-mau-xam-dam-2625235",
+  "source": "yame",
+  "variants": [
+   {
+    "sku": "YM-2625235-XAM-DAM-29",
+    "color": "XAM-DAM",
+    "color_description": "Xám Đậm",
+    "size": "29",
+    "price_minor": 434150,
+    "compare_at_minor": 457000,
+    "id": "b77f525d-a5ec-59d3-8ae5-8d19289ee372"
+   },
+   {
+    "sku": "YM-2625235-XAM-DAM-30",
+    "color": "XAM-DAM",
+    "color_description": "Xám Đậm",
+    "size": "30",
+    "price_minor": 434150,
+    "compare_at_minor": 457000,
+    "id": "a140216d-a939-5c5f-950c-19985a9f0a6e"
+   },
+   {
+    "sku": "YM-2625235-XAM-DAM-31",
+    "color": "XAM-DAM",
+    "color_description": "Xám Đậm",
+    "size": "31",
+    "price_minor": 434150,
+    "compare_at_minor": 457000,
+    "id": "67b62fa6-04bd-59bd-b935-e0a94096cb5e"
+   },
+   {
+    "sku": "YM-2625235-XAM-DAM-32",
+    "color": "XAM-DAM",
+    "color_description": "Xám Đậm",
+    "size": "32",
+    "price_minor": 434150,
+    "compare_at_minor": 457000,
+    "id": "556abc92-0527-598e-8eb4-d9c36a4c28cd"
+   },
+   {
+    "sku": "YM-2625235-XAM-DAM-33",
+    "color": "XAM-DAM",
+    "color_description": "Xám Đậm",
+    "size": "33",
+    "price_minor": 434150,
+    "compare_at_minor": 457000,
+    "id": "124f4eef-ac44-5081-a3b9-bd80d4012919"
+   },
+   {
+    "sku": "YM-2625235-XAM-DAM-34",
+    "color": "XAM-DAM",
+    "color_description": "Xám Đậm",
+    "size": "34",
+    "price_minor": 434150,
+    "compare_at_minor": 457000,
+    "id": "bcc864a1-2d60-5210-8c29-429f32200f68"
+   },
+   {
+    "sku": "YM-2625235-XAM-DAM-36",
+    "color": "XAM-DAM",
+    "color_description": "Xám Đậm",
+    "size": "36",
+    "price_minor": 434150,
+    "compare_at_minor": 457000,
+    "id": "5b14ab1b-8449-51c0-bf67-591d326f30b2"
+   }
+  ]
+ },
+ {
+  "id": "d3eae67a-001d-5dff-a726-bfe721b24437",
+  "master_sku": "YM-2625352",
+  "name": "Quần Jeans Multi Color Jean 006 - Trắng",
+  "category": "APPAREL",
+  "brand": "YaMe",
+  "product_type": "Quần Jeans",
+  "description": "Quần Jeans Loose Fit DurableTex™ Multi Color Jean 006\n1. Phom dáng Loose Fit chuẩn mực & Kỹ thuật tôn dáng vượt trội\nỐng suông phủ gấu tự nhiên: Cấu trúc rập xả rộng từ đùi xuống lai kết hợp độ dài buông nhẹ phủ qua cổ giày, tạo nếp gấp tự nhiên cực kỳ bụi bặm và thời thượng.\nĐịnh hình vòng ba ấn tượng: Mặt sau tích hợp ben nâng mông kết hợp túi đắp 2 kim đá góc, giúp định hình phom mông cao đầy và tôn lên vẻ nam tính, khỏe khoắn.\nCạp lưng chống đùn lật: Bản lưng 4cm ép keo lụa khép kín, gia cố 6 đỉa Passant chốt bọ chắc chắn giúp cạp ôm sát eo phẳng phiu, hoàn hảo ngay cả khi sử dụng thắt lưng.\n2. Chất liệu DurableTex™ 12oz – Đầm tay, bền bỉ và vô cùng thoáng mát",
+  "images": [
+   "YM-2625352/1.webp",
+   "YM-2625352/2.webp",
+   "YM-2625352/3.webp"
+  ],
+  "source_url": "https://yame.vn/products/quan-jean-mau-nhuom-ong-suong-phom-rong-f4-multi-color-jean-006-mau-trang-2625352",
+  "source": "yame",
+  "variants": [
+   {
+    "sku": "YM-2625352-TRANG-29",
+    "color": "TRANG",
+    "color_description": "Trắng",
+    "size": "29",
+    "price_minor": 472150,
+    "compare_at_minor": 497000,
+    "id": "945a2a4f-6116-546e-b8d6-7e5eebb58225"
+   },
+   {
+    "sku": "YM-2625352-TRANG-30",
+    "color": "TRANG",
+    "color_description": "Trắng",
+    "size": "30",
+    "price_minor": 472150,
+    "compare_at_minor": 497000,
+    "id": "0d27b0f7-c97a-5f93-b65b-25364fb06332"
+   },
+   {
+    "sku": "YM-2625352-TRANG-31",
+    "color": "TRANG",
+    "color_description": "Trắng",
+    "size": "31",
+    "price_minor": 472150,
+    "compare_at_minor": 497000,
+    "id": "f8bdd10e-7fe1-5d1e-8f61-8b22a6651899"
+   },
+   {
+    "sku": "YM-2625352-TRANG-32",
+    "color": "TRANG",
+    "color_description": "Trắng",
+    "size": "32",
+    "price_minor": 472150,
+    "compare_at_minor": 497000,
+    "id": "2d0446f1-fbb9-5e98-a345-06a48052cf68"
+   },
+   {
+    "sku": "YM-2625352-TRANG-33",
+    "color": "TRANG",
+    "color_description": "Trắng",
+    "size": "33",
+    "price_minor": 472150,
+    "compare_at_minor": 497000,
+    "id": "cee7ccfe-1bb1-5575-af3a-13d66ea88ec2"
+   },
+   {
+    "sku": "YM-2625352-TRANG-34",
+    "color": "TRANG",
+    "color_description": "Trắng",
+    "size": "34",
+    "price_minor": 472150,
+    "compare_at_minor": 497000,
+    "id": "671e7766-951c-545f-86de-848b12901d98"
+   },
+   {
+    "sku": "YM-2625352-TRANG-36",
+    "color": "TRANG",
+    "color_description": "Trắng",
+    "size": "36",
+    "price_minor": 472150,
+    "compare_at_minor": 497000,
+    "id": "4a58e76f-d000-5dfa-a0f8-95fe19b92ceb"
+   }
+  ]
+ },
+ {
+  "id": "d77ebf0b-b343-5c8a-87dc-ae26ef2e6b41",
+  "master_sku": "YM-2625277",
+  "name": "Quần Dài Lưng Thun The No Style 215 - Xám Nhạt",
+  "category": "APPAREL",
+  "brand": "YaMe",
+  "product_type": "Quần Dài Lưng Thun",
+  "description": "Quần Easy Pant Baggy Fit CloudTouch™ The No Style 215\n1.Dáng ống cong chuẩn phom:\nThiết kế xếp ben ở phần lai kết hợp đường viền gân dọc sườn giúp ống quần đứng thẳng, phồng cong cá tính và hạn chế tình trạng bị xoắn lệch khi di chuyển.\n2. Vải Cotton dệt 2 lớp dày dặn: Đứng phom, êm mát cho da\nChất vải dày dặn không lộ khuyết điểm, êm mát cho da, thoát ẩm tốt và giảm thiểu nhăn hay co rút sau khi giặt.\n3.Lưng thun may 3 đường chỉ: Không lo xoắn lật, không lo rách lỗ xỏ:\nBản lưng 5cm chằn 3 hàng chỉ cố định dải thun phẳng phiu khi giặt máy. Lỗ xỏ dây lót ép nhiệt ẩn chống rách vải.\n4.Đường may chịu lực & Đáy thụng:",
+  "images": [
+   "YM-2625277/1.webp",
+   "YM-2625277/2.webp",
+   "YM-2625277/3.webp"
+  ],
+  "source_url": "https://yame.vn/products/quan-lung-thun-dang-ong-dac-biet-phom-sieu-rong-f5-the-no-style-215-mau-xam-trang-2625277",
+  "source": "yame",
+  "variants": [
+   {
+    "sku": "YM-2625277-XAM-NHAT-S",
+    "color": "XAM-NHAT",
+    "color_description": "Xám Nhạt",
+    "size": "S",
+    "price_minor": 519650,
+    "compare_at_minor": 547000,
+    "id": "73130013-3c1f-5b59-b795-c88f8589ab60"
+   },
+   {
+    "sku": "YM-2625277-XAM-NHAT-M",
+    "color": "XAM-NHAT",
+    "color_description": "Xám Nhạt",
+    "size": "M",
+    "price_minor": 519650,
+    "compare_at_minor": 547000,
+    "id": "9f5d842a-604b-5e4a-921f-3b6cc71f950e"
+   },
+   {
+    "sku": "YM-2625277-XAM-NHAT-L",
+    "color": "XAM-NHAT",
+    "color_description": "Xám Nhạt",
+    "size": "L",
+    "price_minor": 519650,
+    "compare_at_minor": 547000,
+    "id": "54125b68-6adb-506d-adf6-157fbb79829f"
+   },
+   {
+    "sku": "YM-2625277-XAM-NHAT-XL",
+    "color": "XAM-NHAT",
+    "color_description": "Xám Nhạt",
+    "size": "XL",
+    "price_minor": 519650,
+    "compare_at_minor": 547000,
+    "id": "18f71eeb-ce69-57f3-8ad1-c2d9b7edc46a"
+   }
+  ]
+ },
+ {
+  "id": "c309a03e-e8d0-54eb-84be-7601f888d674",
+  "master_sku": "YM-2625397",
+  "name": "Nón Nam Baseball #Y2010 318 - Xanh Jean Nhạt",
+  "category": "ACCESSORIES",
+  "brand": "YaMe",
+  "product_type": "Nón Dad Hat",
+  "description": "Nón Baseball Cap #Y2010 318\nChất liệu: 100% Cotton\nƯu điểm:\nPhong cách bụi bặm & hoài cổ: Kỹ thuật giặt wash tạo hiệu ứng màu phai tự nhiên, kết hợp đường dệt chéo chắc chắn mang đến diện diện mạo cá tính, độc đáo.\nPhom dáng tôn nét khuôn mặt: Thiết kế vành cong nhẹ che nắng hiệu quả, ôm sát vòm đầu tự nhiên giúp tổng thể khuôn mặt trông thon gọn hơn.\nDễ phối đồ: Thiết kế tối giản, dễ kết hợp từ outfit Streetwear, Tối giản đến phong cách Layering.\nChất vải mềm mại, thoáng khí: Sợi bông 100% Cotton giúp thấm hút mồ hôi tốt, giải xả độ thô cứng cho da đầu luôn dễ chịu.\nKích thước: Free size",
+  "images": [
+   "YM-2625397/1.webp",
+   "YM-2625397/2.webp",
+   "YM-2625397/3.webp"
+  ],
+  "source_url": "https://yame.vn/products/non-baseball-cap-jean-wash-bui-bam-y2010-318-mau-xanh-jean-nhat-2625397",
+  "source": "yame",
+  "variants": [
+   {
+    "sku": "YM-2625397-XANH-JEAN-NHAT-FREE",
+    "color": "XANH-JEAN-NHAT",
+    "color_description": "Xanh Jean Nhạt",
+    "size": "FREE",
+    "price_minor": 187150,
+    "compare_at_minor": 197000,
+    "id": "728b44f2-4e26-5c18-8062-a4d2db09b803"
+   }
+  ]
+ },
+ {
+  "id": "7bef9bb6-237c-58c3-a92e-57dbaae338aa",
+  "master_sku": "YM-2625408",
+  "name": "Áo Thun Cổ Tròn The Weekend 096 - Trắng",
+  "category": "APPAREL",
+  "brand": "YaMe",
+  "product_type": "Áo Thun Cổ Tròn",
+  "description": "Áo Thun Cổ Tròn FlexFit™ The Weekend 096\n1.Chất Vải FlexFit™ 220gsm Dày Dặn & Co Giãn\nĐứng dáng, giấu khuyết điểm: Độ dày đầm tay giúp áo rủ thẳng đẹp, không dính sát người hay lộ điểm nhạy cảm.\nMịn màng, chống xù: Sợi dệt nén Compact Yarn cho bề mặt lì mịn, hạn chế bám bụi và xù lông.\nCo giãn & Thoáng khí: 92% Cotton tự nhiên thấm hút tốt kết hợp 8% Spandex co giãn 4 chiều, giữ phom bền bỉ không lo chảy xệ.\n2.Dáng Áo H-Shape Che Khuyết Điểm Tối Ưu\nVận động thoải mái: Thiết kế vai rơi nhẹ và nách đánh cong hợp lý, không lo cấn hay siết gầm nách.\nGọn gàng tôn dáng: Thân suông thẳng giấu bụng hiệu quả mà vẫn giữ nét chỉn chu, không thùng hình.",
+  "images": [
+   "YM-2625408/1.webp",
+   "YM-2625408/2.webp",
+   "YM-2625408/3.webp"
+  ],
+  "source_url": "https://yame.vn/products/ao-thun-in-chu-phom-vua-f3-the-weekend-096-mau-trang-2625408",
+  "source": "yame",
+  "variants": [
+   {
+    "sku": "YM-2625408-TRANG-S",
+    "color": "TRANG",
+    "color_description": "Trắng",
+    "size": "S",
+    "price_minor": 282150,
+    "compare_at_minor": 297000,
+    "id": "d61957ea-99f5-5cf4-b834-765acf849ae4"
+   },
+   {
+    "sku": "YM-2625408-TRANG-M",
+    "color": "TRANG",
+    "color_description": "Trắng",
+    "size": "M",
+    "price_minor": 282150,
+    "compare_at_minor": 297000,
+    "id": "398962b2-b0d2-5d81-8c45-9eeed8ad498e"
+   },
+   {
+    "sku": "YM-2625408-TRANG-L",
+    "color": "TRANG",
+    "color_description": "Trắng",
+    "size": "L",
+    "price_minor": 282150,
+    "compare_at_minor": 297000,
+    "id": "0b1a9967-013b-5e95-beff-0188ecc70db3"
+   },
+   {
+    "sku": "YM-2625408-TRANG-XL",
+    "color": "TRANG",
+    "color_description": "Trắng",
+    "size": "XL",
+    "price_minor": 282150,
+    "compare_at_minor": 297000,
+    "id": "218867a3-2108-5bd1-a489-83bded47ec96"
+   },
+   {
+    "sku": "YM-2625408-TRANG-XXL",
+    "color": "TRANG",
+    "color_description": "Trắng",
+    "size": "XXL",
+    "price_minor": 282150,
+    "compare_at_minor": 297000,
+    "id": "f7bf2cc9-50d7-5b83-9458-95ca29b9a988"
+   }
+  ]
+ },
+ {
+  "id": "e8033fd6-524f-5bbd-8cc5-2d72b7e2940f",
+  "master_sku": "YM-0023803",
+  "name": "Nón Baseball Cap NS 141 - Xanh Lá Đậm",
+  "category": "ACCESSORIES",
+  "brand": "YaMe",
+  "product_type": "Nón Baseball Cap",
+  "description": "ID sản phẩm: NS 141\nNón Lưỡi Trai No Style M141\nLoại sản phẩm: PKTT Nón lưỡi trai\nMàu sắc: Xanh Lá Đậm\nChất liệu: Vải denim\nThành phần: 100% Cotton\nKỹ thuật: Họa tiết thêu 3D tinh xảo\nPhong cách: Năng động, cá tính\nBộ sưu tập: No Style",
+  "images": [
+   "YM-0023803/1.webp",
+   "YM-0023803/2.webp",
+   "YM-0023803/3.webp"
+  ],
+  "source_url": "https://yame.vn/products/non-baseball-cap-kaki-dung-form-ns-m141-xanh-la-dam-0023803",
+  "source": "yame",
+  "variants": [
+   {
+    "sku": "YM-0023803-XANH-LA-DAM-FREE",
+    "color": "XANH-LA-DAM",
+    "color_description": "Xanh Lá Đậm",
+    "size": "FREE",
+    "price_minor": 110250,
+    "compare_at_minor": 147000,
+    "id": "df1c363d-9ad0-5505-a09d-7b72274ab955"
+   }
+  ]
+ },
+ {
+  "id": "8b2eac78-3de5-5419-bbb1-165526f9892d",
+  "master_sku": "YM-2625116",
+  "name": "Quần Đùi Lưng Thun The No Style 268 - Trắng",
+  "category": "APPAREL",
+  "brand": "YaMe",
+  "product_type": "Quần Đùi Lưng Thun",
+  "description": "Quần Short Easy Pant Loose Fit EasyCare™ The No Style 268\n1.Phom dáng Loose Fit thụng rộng:\nQuần Short Easy Pant Loose Fit The No Style 268 giúp che được dáng chân đùi to và bắp chân thô.\nThiết kế hạ đáy kết hợp vòng mông rộng giúp di chuyển, đứng lên ngồi xuống hay lái xe hoàn toàn thoải mái, không cọ xát.\n2. Vải co giãn lò xo (Sorona):\nCấu trúc sợi xoắn đàn hồi giúp quần dễ trở về phom cũ sau khi kéo giãn, không bị mất phom.\nBề mặt vải dệt chéo nhẹ mát (154gsm), lì mịn và hạn chế nhăn tối đa, giặt máy xong phơi khô có thể mặc ngay không cần ủi.\n3. Hệ thống túi hộp 3D và lưng thun êm: Đựng đồ không bị cộm, lưng quần không vặn lật",
+  "images": [
+   "YM-2625116/1.webp",
+   "YM-2625116/2.webp",
+   "YM-2625116/3.webp"
+  ],
+  "source_url": "https://yame.vn/products/quan-dui-easy-pant-loose-fit-vai-tu-phang-tui-lon-the-no-style-268-mau-trang-phom-rong-rai-f4-2625116",
+  "source": "yame",
+  "variants": [
+   {
+    "sku": "YM-2625116-TRANG-S",
+    "color": "TRANG",
+    "color_description": "Trắng",
+    "size": "S",
+    "price_minor": 339150,
+    "compare_at_minor": 357000,
+    "id": "0a1903d5-3a00-5f5a-ae7e-0cc08e2261fb"
+   },
+   {
+    "sku": "YM-2625116-TRANG-M",
+    "color": "TRANG",
+    "color_description": "Trắng",
+    "size": "M",
+    "price_minor": 339150,
+    "compare_at_minor": 357000,
+    "id": "4dfc165a-9a2f-5f7f-85ae-8263b0b2c6cb"
+   },
+   {
+    "sku": "YM-2625116-TRANG-L",
+    "color": "TRANG",
+    "color_description": "Trắng",
+    "size": "L",
+    "price_minor": 339150,
+    "compare_at_minor": 357000,
+    "id": "ea58b9f1-1a57-50c8-b682-a9c266abb608"
+   },
+   {
+    "sku": "YM-2625116-TRANG-XL",
+    "color": "TRANG",
+    "color_description": "Trắng",
+    "size": "XL",
+    "price_minor": 339150,
+    "compare_at_minor": 357000,
+    "id": "6be06070-04bd-5f4d-a64e-0a6b6d21f535"
+   },
+   {
+    "sku": "YM-2625116-TRANG-XXL",
+    "color": "TRANG",
+    "color_description": "Trắng",
+    "size": "XXL",
+    "price_minor": 339150,
+    "compare_at_minor": 357000,
+    "id": "510de7fc-fc66-5d38-a27a-862e330b8ed0"
+   }
+  ]
+ },
+ {
+  "id": "d4439f0a-2d94-59f0-8353-4ccd2f8bbdc3",
+  "master_sku": "YM-2625119",
+  "name": "Áo Sơ Mi Tay Dài The No Style 266 - Đen",
+  "category": "APPAREL",
+  "brand": "YaMe",
+  "product_type": "Áo Sơ Mi Tay Dài",
+  "description": "Áo Sơ Mi Tay Dài EasyCare™ The No Style 266\nXuất xứ: Việt Nam\nMô Tả Ngắn: Áo Sơ Mi Tay Dài The No Style 266 vải Oxford thoáng khí, ít nhăn; đường may gia cố chịu lực tốt, bên trong cổ phối vải sọc vừa thời trang vừa định hình dáng cổ.\n1. Chất vải Oxford 163gsm - Thoáng mát & Hạn chế nhăn\nVải Oxford đầm tay vừa vặn: Áo Sơ Mi Tay Dài The No Style 266 dùng vải định lượng ~163gsm ở mức trung bình, đủ dày dặn để đứng phom và mặc layer.\nÍt nhăn, tiết kiệm thời gian: Thành phần Cotton và Polyester giữ cấu trúc sợi ổn định, hạn chế nếp gấp sâu do ngồi nhiều hoặc giặt máy.",
+  "images": [
+   "YM-2625119/1.webp",
+   "YM-2625119/2.webp",
+   "YM-2625119/3.webp"
+  ],
+  "source_url": "https://yame.vn/products/ao-so-mi-tay-dai-easycare-oxford-thoang-mat-it-nhan-the-no-style-266-mau-den-99-dang-vua-van-f3-2625119",
+  "source": "yame",
+  "variants": [
+   {
+    "sku": "YM-2625119-DEN-S",
+    "color": "DEN",
+    "color_description": "Đen",
+    "size": "S",
+    "price_minor": 339150,
+    "compare_at_minor": 357000,
+    "id": "620e302d-3b6c-5b23-a7d0-6308acf554b1"
+   },
+   {
+    "sku": "YM-2625119-DEN-M",
+    "color": "DEN",
+    "color_description": "Đen",
+    "size": "M",
+    "price_minor": 339150,
+    "compare_at_minor": 357000,
+    "id": "a7cbe20d-4fbf-5f66-9d3f-d6fa204b3026"
+   },
+   {
+    "sku": "YM-2625119-DEN-L",
+    "color": "DEN",
+    "color_description": "Đen",
+    "size": "L",
+    "price_minor": 339150,
+    "compare_at_minor": 357000,
+    "id": "5a4f96e4-61c7-545a-9044-47ba5fc9752e"
+   },
+   {
+    "sku": "YM-2625119-DEN-XL",
+    "color": "DEN",
+    "color_description": "Đen",
+    "size": "XL",
+    "price_minor": 339150,
+    "compare_at_minor": 357000,
+    "id": "8a2fc057-7d14-5ba7-b21c-067a26623572"
+   },
+   {
+    "sku": "YM-2625119-DEN-XXL",
+    "color": "DEN",
+    "color_description": "Đen",
+    "size": "XXL",
+    "price_minor": 339150,
+    "compare_at_minor": 357000,
+    "id": "eedc4fc0-fd94-52f8-beb0-dfdfca23aa9d"
+   }
+  ]
+ },
+ {
+  "id": "dce399f0-02dd-5b54-ad3c-0b75bcf1d509",
+  "master_sku": "YM-2625093",
+  "name": "Quần Dài Lưng Thun The No Style 246 - Trắng",
+  "category": "APPAREL",
+  "brand": "YaMe",
+  "product_type": "Quần Dài Lưng Thun",
+  "description": "Quần Easy Pant Baggy Fit IceVibes™ The No Style 246\n1. Chất Vải Dệt 2 Mặt: Đầm Dáng Nhưng Thoáng Khí\nDệt Double Face mắt lưới: Độ dày dặn 350gsm giúp quần đứng dáng. Cấu trúc mắt lưới Pique/Lacoste tạo các khe hở thông thoáng, giúp không khí lưu thông liên tục để cơ thể không bị bí bách.\nThấm hút & Đàn hồi tốt: Sự kết hợp giữa sợi bông CVC và 5% sợi Spandex hỗ trợ vận động dễ dàng, tự phục hồi lại phom gốc sau khi kéo giãn, hạn chế giãn chảy hay đùn vải ở đầu gối.\n2. Dáng Baggy Ống Rộng Cùng Đường Chiết Eo: Phẳng Bụng, Phủ Giày Chuẩn Dáng\nĐường chiết pen thân trước: Chi tiết nếp gấp định hình giúp gom gọn vải thừa, ép phẳng vùng bụng để mặt trước quần không bị phình to.",
+  "images": [
+   "YM-2625093/1.webp",
+   "YM-2625093/2.webp",
+   "YM-2625093/3.webp"
+  ],
+  "source_url": "https://yame.vn/products/quan-easy-pant-baggy-fit-day-thoang-dung-dang-the-no-style-246-mau-trang-phom-sieu-rong-f5-2625093",
+  "source": "yame",
+  "variants": [
+   {
+    "sku": "YM-2625093-TRANG-S",
+    "color": "TRANG",
+    "color_description": "Trắng",
+    "size": "S",
+    "price_minor": 507450,
+    "compare_at_minor": 597000,
+    "id": "c8cf6cfc-b9f7-576a-b574-b85d4791e3cb"
+   },
+   {
+    "sku": "YM-2625093-TRANG-M",
+    "color": "TRANG",
+    "color_description": "Trắng",
+    "size": "M",
+    "price_minor": 507450,
+    "compare_at_minor": 597000,
+    "id": "7e418379-7987-5f2b-beef-ca928bf637b3"
+   },
+   {
+    "sku": "YM-2625093-TRANG-L",
+    "color": "TRANG",
+    "color_description": "Trắng",
+    "size": "L",
+    "price_minor": 507450,
+    "compare_at_minor": 597000,
+    "id": "98ce175a-d87d-56cf-b586-b3b2fcf04612"
+   },
+   {
+    "sku": "YM-2625093-TRANG-XL",
+    "color": "TRANG",
+    "color_description": "Trắng",
+    "size": "XL",
+    "price_minor": 507450,
+    "compare_at_minor": 597000,
+    "id": "df99592c-1c14-5c5f-8459-304efc98590f"
+   }
+  ]
+ },
+ {
+  "id": "f86f6769-93f9-5677-b640-641492cf9d26",
+  "master_sku": "YM-2625136",
+  "name": "Áo Khoác Jean The Original 060 - Xanh Jean Nhạt",
+  "category": "APPAREL",
+  "brand": "YaMe",
+  "product_type": "Áo Khoác Jean",
+  "description": "Áo Khoác Jean DurableTex™ The Original 060\n1.Phom Super Boxy & Sọc Hickory \"hack\" dáng:\nCác đường sọc dọc giúp tạo hiệu ứng thon gọn, kết hợp thiết kế trễ vai và bo gom lai áo giúp mở rộng bờ vai, che bụng hiệu quả và tôn dáng V-Shape nam tính.\n2.Vải Cotton Ultra Twill 11.5oz đứng phom:\nChất liệu 100% Cotton dệt vân chéo đanh chắc, vừa giúp áo tự dựng khung dáng vuông vức, vừa thoáng khí và đã qua xử lý chống co rút giữ sọc luôn thẳng tắp.\n3.Kỹ thuật may gia cố chịu lực:\nDằn 2 đường chỉ to ở vai và nách, dập bọ khóa chặt góc túi, kết hợp đường may móc xích đàn hồi ở lai áo giúp thoải mái cử động mạnh mà không lo bục rách hay xệ túi.\nTỔNG KẾT",
+  "images": [
+   "YM-2625136/1.webp",
+   "YM-2625136/2.webp",
+   "YM-2625136/3.webp"
+  ],
+  "source_url": "https://yame.vn/products/ao-khoac-jean-hoa-tiet-soc-hickory-ton-dang-ca-tinh-day-dan-ben-bi-the-original-060-mau-xanh-nhat-phom-hop-f5-2625136",
+  "source": "yame",
+  "variants": [
+   {
+    "sku": "YM-2625136-XANH-JEAN-NHAT-S",
+    "color": "XANH-JEAN-NHAT",
+    "color_description": "Xanh Jean Nhạt",
+    "size": "S",
+    "price_minor": 662150,
+    "compare_at_minor": 697000,
+    "id": "b8dd77e9-958f-5a2a-acaf-5a961404cde2"
+   },
+   {
+    "sku": "YM-2625136-XANH-JEAN-NHAT-M",
+    "color": "XANH-JEAN-NHAT",
+    "color_description": "Xanh Jean Nhạt",
+    "size": "M",
+    "price_minor": 662150,
+    "compare_at_minor": 697000,
+    "id": "99af2f81-a266-50f3-8b0c-f2611666761e"
+   },
+   {
+    "sku": "YM-2625136-XANH-JEAN-NHAT-L",
+    "color": "XANH-JEAN-NHAT",
+    "color_description": "Xanh Jean Nhạt",
+    "size": "L",
+    "price_minor": 662150,
+    "compare_at_minor": 697000,
+    "id": "d64f3cea-1dd5-560a-a9be-adbdba303115"
+   },
+   {
+    "sku": "YM-2625136-XANH-JEAN-NHAT-XL",
+    "color": "XANH-JEAN-NHAT",
+    "color_description": "Xanh Jean Nhạt",
+    "size": "XL",
+    "price_minor": 662150,
+    "compare_at_minor": 697000,
+    "id": "1d08aa96-b04a-5424-9f82-73a99799c9a8"
+   },
+   {
+    "sku": "YM-2625136-XANH-JEAN-NHAT-XXL",
+    "color": "XANH-JEAN-NHAT",
+    "color_description": "Xanh Jean Nhạt",
+    "size": "XXL",
+    "price_minor": 662150,
+    "compare_at_minor": 697000,
+    "id": "e740d929-85c5-51c2-b2ca-6d9f30434a05"
+   }
+  ]
+ },
+ {
+  "id": "b7416e1e-cde0-53b1-9c97-1fd9c19cd9e5",
+  "master_sku": "YM-0024793",
+  "name": "Dép Đế Trấu #Y2010 133 - Be",
+  "category": "FOOTWEAR",
+  "brand": "YaMe",
+  "product_type": "Dép Đế Trấu",
+  "description": "Dép Đế Trấu #Y2010 133\n1. Công Nghệ Đế Trấu \"Ghi Nhớ Khuôn Chân\"\nCơ chế Custom-fit: Hỗn hợp Cork-Latex tự động định hình theo dáng chân riêng biệt sau 1-2 tuần sử dụng, giúp ôm khít hõm chân và giảm áp lực lên các khớp.\nHỗ trợ cột sống: Đế cao 3cm với tỷ lệ đệm lý tưởng giúp duy trì tư thế đứng thẳng tự nhiên và bảo vệ sức khỏe cột sống.\n2. Thiết Kế Mules Bít Mũi Thời Thượng\nPhong cách đa năng: Kiểu dáng Mules (sục) bít mũi thanh lịch, phù hợp cho cả môi trường công sở lẫn dạo phố.\nBảo vệ tối đa: Mũi dép bít kín giúp che chắn ngón chân an toàn nhưng vẫn đảm bảo không gian co giãn thoải mái, không gây gò bó.",
+  "images": [
+   "YM-0024793/1.webp",
+   "YM-0024793/2.webp",
+   "YM-0024793/3.webp"
+  ],
+  "source_url": "https://yame.vn/products/dep-de-trau-mules-da-suede-mem-y2010-a001-nau-nhat-0024793",
+  "source": "yame",
+  "variants": [
+   {
+    "sku": "YM-0024793-BE-40",
+    "color": "BE",
+    "color_description": "Be",
+    "size": "40",
+    "price_minor": 259000,
+    "compare_at_minor": 377000,
+    "id": "236ff764-50b0-5bd8-9247-7435f153c934"
+   },
+   {
+    "sku": "YM-0024793-BE-41",
+    "color": "BE",
+    "color_description": "Be",
+    "size": "41",
+    "price_minor": 259000,
+    "compare_at_minor": 377000,
+    "id": "1b470509-1956-5a16-bab2-e7e1fc6892dd"
+   },
+   {
+    "sku": "YM-0024793-BE-42",
+    "color": "BE",
+    "color_description": "Be",
+    "size": "42",
+    "price_minor": 259000,
+    "compare_at_minor": 377000,
+    "id": "d66290c9-ed13-5562-8b28-69ffd169d65c"
+   }
+  ]
+ },
+ {
+  "id": "314dc460-8a4b-5ed6-9644-3ee4f0b89478",
+  "master_sku": "YM-0024591",
+  "name": "Áo Sơ Mi Tay Dài Seventy Seven 062 - Xanh Lá Đậm",
+  "category": "APPAREL",
+  "brand": "YaMe",
+  "product_type": "Áo Sơ Mi Tay Dài",
+  "description": "Áo Sơ Mi Tay Dài AirDry™ Seventy Seven 062\n1. Chất liệu AirDry™ Microfiber: Nhẹ tênh và khô thoáng\nSản phẩm sử dụng dòng vải AirDry™ Polyester Plus với định lượng siêu nhẹ (105gsm). Thay vì cảm giác thô ráp thường thấy, công nghệ sợi Microfiber siêu vi mang đến bề mặt vải mịn mượt, êm ái với làn da. Đặc tính thoát ẩm nhanh giúp áo luôn khô ráo, loại bỏ cảm giác bết dính ngay cả khi bạn vận động liên tục.\n2. Kỹ thuật \"Drop-tail\": Giữ sơ vin hoàn hảo",
+  "images": [
+   "YM-0024591/1.webp",
+   "YM-0024591/2.webp",
+   "YM-0024591/3.webp"
+  ],
+  "source_url": "https://yame.vn/products/ao-so-mi-tay-dai-sieu-min-seventy-seven-53-xanh-reu-0024591",
+  "source": "yame",
+  "variants": [
+   {
+    "sku": "YM-0024591-XANH-LA-DAM-S",
+    "color": "XANH-LA-DAM",
+    "color_description": "Xanh Lá Đậm",
+    "size": "S",
+    "price_minor": 159000,
+    "compare_at_minor": 297000,
+    "id": "a640ac5e-7a17-597f-a08d-f22fed084ba5"
+   },
+   {
+    "sku": "YM-0024591-XANH-LA-DAM-M",
+    "color": "XANH-LA-DAM",
+    "color_description": "Xanh Lá Đậm",
+    "size": "M",
+    "price_minor": 159000,
+    "compare_at_minor": 297000,
+    "id": "22d5f5e9-d2db-5c89-99ac-480d98ef45b6"
+   },
+   {
+    "sku": "YM-0024591-XANH-LA-DAM-L",
+    "color": "XANH-LA-DAM",
+    "color_description": "Xanh Lá Đậm",
+    "size": "L",
+    "price_minor": 159000,
+    "compare_at_minor": 297000,
+    "id": "2293bf5b-8797-5bd0-9468-ed67334194a1"
+   },
+   {
+    "sku": "YM-0024591-XANH-LA-DAM-XL",
+    "color": "XANH-LA-DAM",
+    "color_description": "Xanh Lá Đậm",
+    "size": "XL",
+    "price_minor": 159000,
+    "compare_at_minor": 297000,
+    "id": "28f02c2d-b392-5063-8d0c-5fbd31c22091"
+   },
+   {
+    "sku": "YM-0024591-XANH-LA-DAM-XXL",
+    "color": "XANH-LA-DAM",
+    "color_description": "Xanh Lá Đậm",
+    "size": "XXL",
+    "price_minor": 159000,
+    "compare_at_minor": 297000,
+    "id": "199efea3-3a78-58f5-ac63-d4c1851cdca8"
+   }
+  ]
+ },
+ {
+  "id": "2d9e3668-9aaf-52b8-a3ec-fce6ff6d2afd",
+  "master_sku": "YM-0023572",
+  "name": "Áo Thun Ba Lỗ The No Style 174 - Đen",
+  "category": "APPAREL",
+  "brand": "YaMe",
+  "product_type": "Áo Thun Tank Top",
+  "description": "ID sản phẩm: The No Style 174\nÁo Thun 3 Lỗ Cotton Compact mềm mịn, co giãn tốt, năng động hiện đại.\n1. Kiểu sản phẩm: Áo thun 3 lỗ sọc\n2. Ưu điểm:\n○ Co giãn tốt: Đảm bảo sự thoải mái và linh hoạt khi vận động\n○ Thoát ẩm nhanh: Giúp áo nhanh khô sau khi giặt hoặc khi ra mồ hôi\n○ Bề mặt mềm mại: Mang lại cảm giác dễ chịu khi tiếp xúc với da\n○ Kiểm soát mùi: Ngăn ngừa mùi hôi, giữ áo luôn thơm tho\n○ Điều hòa nhiệt: Giữ nhiệt độ cơ thể ổn định, phù hợp cho mọi thời tiết\n○ Thân thiện với môi trường: Sử dụng chất liệu và quy trình sản xuất bền vững\n○ Dễ giặt và bảo quản: Tiết kiệm thời gian và công sức trong việc chăm sóc áo\n○ Không gây kích ứng da: An toàn cho mọi loại da, kể cả da nhạy cảm",
+  "images": [
+   "YM-0023572/1.webp",
+   "YM-0023572/2.webp",
+   "YM-0023572/3.webp"
+  ],
+  "source_url": "https://yame.vn/products/ao-thun-3-lo-soc-cotton-no-style-m23-den-0023572",
+  "source": "yame",
+  "variants": [
+   {
+    "sku": "YM-0023572-DEN-XL",
+    "color": "DEN",
+    "color_description": "Đen",
+    "size": "XL",
+    "price_minor": 181600,
+    "compare_at_minor": 227000,
+    "id": "9d5a8769-7987-5056-9404-05350b12819c"
+   }
+  ]
+ },
+ {
+  "id": "dc128a89-4ca9-5e37-8f58-22ab3ff0768a",
+  "master_sku": "YM-0023495",
+  "name": "Áo Khoác Thun The No Style 055 - Xanh Dương",
+  "category": "APPAREL",
+  "brand": "YaMe",
+  "product_type": "Áo Khoác Thun",
+  "description": "ID sản phẩm: The No Style 055\nÁo khoác chống nắng tay gaplan bền bỉ co giãn nhẹ, linh hoạt khi vận động.\n1. Kiểu sản phẩm: Áo khoác có nón dáng vừa.\n2. Ưu điểm: Vải Pique có độ bền cao, co giãn nhẹ và bền màu. Thiết kế phần tay xỏ ngón và túi lớn tiện lợi, tạo nên sự khác biệt và tiện ích cho người mặc.\n3. Chất liệu: Pique, 92% Polyester và 8% Spandex.\n4. Kỹ thuật: Áo được thiết kế với các chi tiết tinh tế như thân trước và tay áo rã phối cầu kỳ, họng nón cao hỗ trợ chống nắng và giữ ấm, cùng với họa tiết in dẻo bền chắc.",
+  "images": [
+   "YM-0023495/1.webp",
+   "YM-0023495/2.webp",
+   "YM-0023495/3.webp"
+  ],
+  "source_url": "https://yame.vn/products/ao-khoac-thun-nam-chong-nang-vai-pique-the-no-style-055-xanh-duong-0023495",
+  "source": "yame",
+  "variants": [
+   {
+    "sku": "YM-0023495-XANH-DUONG-S",
+    "color": "XANH-DUONG",
+    "color_description": "Xanh Dương",
+    "size": "S",
+    "price_minor": 477600,
+    "compare_at_minor": 597000,
+    "id": "a0a8dde3-ea95-5a18-9b5b-280c032318b6"
+   },
+   {
+    "sku": "YM-0023495-XANH-DUONG-M",
+    "color": "XANH-DUONG",
+    "color_description": "Xanh Dương",
+    "size": "M",
+    "price_minor": 477600,
+    "compare_at_minor": 597000,
+    "id": "44e3103c-6304-57d7-8315-2640f1bd7a04"
+   },
+   {
+    "sku": "YM-0023495-XANH-DUONG-L",
+    "color": "XANH-DUONG",
+    "color_description": "Xanh Dương",
+    "size": "L",
+    "price_minor": 477600,
+    "compare_at_minor": 597000,
+    "id": "375b9188-8d12-56bc-85c0-7587ea78d2ee"
+   },
+   {
+    "sku": "YM-0023495-XANH-DUONG-XL",
+    "color": "XANH-DUONG",
+    "color_description": "Xanh Dương",
+    "size": "XL",
+    "price_minor": 477600,
+    "compare_at_minor": 597000,
+    "id": "48609580-421e-5b3c-899e-d76a09584f5a"
+   }
+  ]
+ },
+ {
+  "id": "f4d87d9a-f495-5a3a-aac2-2b3cb854f6fb",
+  "master_sku": "YM-0025050",
+  "name": "Túi Tote #Y2010 193 - Xanh Lá Đậm",
+  "category": "ACCESSORIES",
+  "brand": "YaMe",
+  "product_type": "Túi Tote",
+  "description": "Túi Tote #Y2010 193\nChất liệu: 100% Cotton\nƯu điểm:\nChất liệu Canvas 100% Cotton: Sợi bông tự nhiên dệt mật độ cao tạo nên \"bộ khung\" dày dặn, chịu tải tốt cho laptop và giáo trình mà vẫn giữ được bề mặt mềm mại, bền bỉ theo năm tháng.\nThiết kế linh hoạt 2-trong-1: Tùy biến giữa quai xách tay thanh lịch và dây đeo chéo có khóa điều chỉnh độ dài, giúp bạn rảnh tay khi di chuyển hoặc chạy xe máy.\nCấu trúc đáy mở rộng: Phần đáy túi rộng giúp túi đứng vững trên mặt phẳng, tối ưu không gian chứa đồ và giúp việc sắp xếp vật dụng trở nên ngăn nắp hơn.",
+  "images": [
+   "YM-0025050/1.webp",
+   "YM-0025050/2.webp",
+   "YM-0025050/3.webp"
+  ],
+  "source_url": "https://yame.vn/products/tui-tote-canvas-chiu-luc-ngan-chua-lon-inside-out-y2010-193-mau-xanh-la-dam-0025050",
+  "source": "yame",
+  "variants": [
+   {
+    "sku": "YM-0025050-XANH-LA-DAM-FREE",
+    "color": "XANH-LA-DAM",
+    "color_description": "Xanh Lá Đậm",
+    "size": "FREE",
+    "price_minor": 282150,
+    "compare_at_minor": 297000,
+    "id": "57f7b088-b3a3-5340-87a9-a513c2f44b20"
+   }
+  ]
+ },
+ {
+  "id": "e8bdd94a-af20-56a9-946f-867761bf669a",
+  "master_sku": "YM-0024965",
+  "name": "Combo 3 Vớ Cổ Ngắn #Y2010 161 - Xám",
+  "category": "ACCESSORIES",
+  "brand": "YaMe",
+  "product_type": "Tất Vớ Cổ Thấp",
+  "description": "Vớ Công Thái Học Cổ Ngắn #Y2010 161 Combo 3\n1. Công nghệ dệt 90° (Ergonomic Design) – Chống tuột, không hằn\nThay vì dệt ống thẳng thông thường, sản phẩm ứng dụng kỹ thuật dệt góc vuông 90° (Heel Contour) mô phỏng góc tự nhiên của bàn chân. Thiết kế này giúp vớ tự động ôm sát khuôn chân mà không cần lực siết mạnh của thun, loại bỏ hoàn toàn tình trạng tuột gót và vết hằn đỏ trên da, phù hợp ngay cả với size chân lớn (tới size 45).\n2. 85% Sợi Modal – Siêu mềm & Kháng khuẩn tự nhiên",
+  "images": [
+   "YM-0024965/1.webp",
+   "YM-0024965/2.webp",
+   "YM-0024965/3.webp"
+  ],
+  "source_url": "https://yame.vn/products/combo-3-vo-cong-thai-hoc-co-ngan-khang-khuan-dem-giam-chan-y2010-161-xam-0024965",
+  "source": "yame",
+  "variants": [
+   {
+    "sku": "YM-0024965-XAM-M",
+    "color": "XAM",
+    "color_description": "Xám",
+    "size": "M",
+    "price_minor": 79000,
+    "compare_at_minor": 97000,
+    "id": "d9fbbfc2-db29-51c2-9bdf-5ee3224dcbfe"
+   },
+   {
+    "sku": "YM-0024965-XAM-L",
+    "color": "XAM",
+    "color_description": "Xám",
+    "size": "L",
+    "price_minor": 79000,
+    "compare_at_minor": 97000,
+    "id": "729a4447-f7e0-54c8-a836-557e6a13b26e"
+   }
+  ]
+ }
+]
