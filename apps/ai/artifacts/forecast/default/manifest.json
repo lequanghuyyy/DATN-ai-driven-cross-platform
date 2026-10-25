@@ -1,0 +1,27 @@
+{
+  "model_id": "octoflow-shop-forecast",
+  "version": "shop-default-ses/1",
+  "final": "ses",
+  "members": [],
+  "c": 1.0,
+  "ses_alpha": 0.1,
+  "tsb": [
+    0.1,
+    0.05
+  ],
+  "resid_quantiles": {
+    "0.1": -1.0,
+    "0.9": 1.8,
+    "0.95": 2.4
+  },
+  "cat_levels": [],
+  "horizon_days": 7,
+  "fallback_only": true,
+  "min_history_days_per_sku": 56,
+  "reason": "mặc định: chưa có lịch sử bán đủ dài để chọn mô hình (cần >= 148 ngày)",
+  "demand": "gross",
+  "data_hash": "none",
+  "simulated_data": false,
+  "history_days": 0,
+  "skus": 0
+}

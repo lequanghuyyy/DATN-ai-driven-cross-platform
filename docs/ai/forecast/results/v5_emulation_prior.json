@@ -1,0 +1,603 @@
+{
+  "summary": {
+    "draws": 30,
+    "median_ratio_vs_ses": 0.9682013983573774,
+    "mean_delta": -0.013002199479159348,
+    "delta_ci90": [
+      -0.01832606661689267,
+      -0.008517929063113605
+    ],
+    "share_worse_than_ses_by_3pct": 0.0,
+    "share_gate_kept_ses": 0.2,
+    "median_abs_bias": 0.016623385971222555,
+    "median_coverage": 0.8031769069504919,
+    "final_counts": {
+      "prior": 17,
+      "ens": 7,
+      "ses": 6
+    },
+    "median_ratio_vs_ma91": 0.8763444613525236,
+    "median_q95_stock_vs_ses": -0.07458981034418,
+    "median_q95_fill": 0.9618954332452601
+  },
+  "criteria": {
+    "c1_median_ratio_lt_1_and_ci_excludes_0": true,
+    "c2_worse_than_ses_by_3pct_in_le_20pct": true,
+    "c3_bias_and_coverage": true,
+    "all": true
+  },
+  "draws": [
+    {
+      "seed": 101,
+      "store": "CA_4",
+      "skus": 40,
+      "final": "prior",
+      "members": [
+        "prior"
+      ],
+      "gate_passed": true,
+      "wape_final": 0.3991298861838226,
+      "wape_ses": 0.4131972042535765,
+      "wape_ma91": 0.46045196889058404,
+      "bias_final": -0.02456502505036652,
+      "coverage": 0.8218029350104822,
+      "val_best_score": 0.9616275836094381,
+      "delta_vs_ses": -0.013854248381302468,
+      "stock_vs_ses_q95": -0.15749205374651676,
+      "fill_q95": 0.9724927642377845
+    },
+    {
+      "seed": 102,
+      "store": "TX_1",
+      "skus": 40,
+      "final": "ens",
+      "members": [
+        "tsb",
+        "glm",
+        "prior"
+      ],
+      "gate_passed": true,
+      "wape_final": 0.3947325724708097,
+      "wape_ses": 0.4018144724389157,
+      "wape_ma91": 0.4778618100050063,
+      "bias_final": -0.03097621280528263,
+      "coverage": 0.7763713080168776,
+      "val_best_score": 0.9779309246365269,
+      "delta_vs_ses": -0.006699629558093683,
+      "stock_vs_ses_q95": 0.009543734718508556,
+      "fill_q95": 0.9323468181156427
+    },
+    {
+      "seed": 103,
+      "store": "TX_2",
+      "skus": 40,
+      "final": "ses",
+      "members": [],
+      "gate_passed": false,
+      "wape_final": 0.41678640694421437,
+      "wape_ses": 0.41678640694421437,
+      "wape_ma91": 0.45994768501778804,
+      "bias_final": 0.023558872762318633,
+      "coverage": 0.8143459915611815,
+      "val_best_score": 0.9887746672647494,
+      "delta_vs_ses": 0.0,
+      "stock_vs_ses_q95": -0.00432179818086198,
+      "fill_q95": 0.9630230025593691
+    },
+    {
+      "seed": 104,
+      "store": "WI_1",
+      "skus": 40,
+      "final": "ses",
+      "members": [],
+      "gate_passed": false,
+      "wape_final": 0.3263873876147487,
+      "wape_ses": 0.3263873876147487,
+      "wape_ma91": 0.3557589618209642,
+      "bias_final": -0.038262839654143795,
+      "coverage": 0.8104166666666667,
+      "val_best_score": 0.9825488052227788,
+      "delta_vs_ses": 0.0,
+      "stock_vs_ses_q95": -0.007876666283613831,
+      "fill_q95": 0.9463406470631689
+    },
+    {
+      "seed": 105,
+      "store": "CA_3",
+      "skus": 40,
+      "final": "prior",
+      "members": [
+        "prior"
+      ],
+      "gate_passed": true,
+      "wape_final": 0.2534373432986715,
+      "wape_ses": 0.2670091407822687,
+      "wape_ma91": 0.3213713274480949,
+      "bias_final": 0.002842503200710006,
+      "coverage": 0.8208333333333333,
+      "val_best_score": 0.9190640184073662,
+      "delta_vs_ses": -0.013711281694579247,
+      "stock_vs_ses_q95": -0.27856461790433074,
+      "fill_q95": 0.9744576594823473
+    },
+    {
+      "seed": 106,
+      "store": "TX_2",
+      "skus": 40,
+      "final": "prior",
+      "members": [
+        "prior"
+      ],
+      "gate_passed": true,
+      "wape_final": 0.33085785268224305,
+      "wape_ses": 0.34683878222207776,
+      "wape_ma91": 0.3766473653634194,
+      "bias_final": 0.01364517129311016,
+      "coverage": 0.8259023354564756,
+      "val_best_score": 0.926098960158894,
+      "delta_vs_ses": -0.015917773719393524,
+      "stock_vs_ses_q95": -0.2092607720462698,
+      "fill_q95": 0.9550028109745141
+    },
+    {
+      "seed": 107,
+      "store": "CA_2",
+      "skus": 40,
+      "final": "prior",
+      "members": [
+        "prior"
+      ],
+      "gate_passed": true,
+      "wape_final": 0.3739649227121035,
+      "wape_ses": 0.45166449327945957,
+      "wape_ma91": 0.6056972803328414,
+      "bias_final": 0.08309034845747153,
+      "coverage": 0.8034188034188035,
+      "val_best_score": 0.8933948313534975,
+      "delta_vs_ses": -0.07847834354406157,
+      "stock_vs_ses_q95": -0.3616699174335616,
+      "fill_q95": 0.98520289329561
+    },
+    {
+      "seed": 108,
+      "store": "CA_1",
+      "skus": 40,
+      "final": "ens",
+      "members": [
+        "tsb",
+        "prior",
+        "glm"
+      ],
+      "gate_passed": true,
+      "wape_final": 0.3704487286717878,
+      "wape_ses": 0.3855485305958445,
+      "wape_ma91": 0.4237282171424506,
+      "bias_final": 0.015518627770077672,
+      "coverage": 0.756578947368421,
+      "val_best_score": 0.9672067673468623,
+      "delta_vs_ses": -0.015116095820857075,
+      "stock_vs_ses_q95": -0.06321064728110859,
+      "fill_q95": 0.9544676220179079
+    },
+    {
+      "seed": 109,
+      "store": "TX_2",
+      "skus": 40,
+      "final": "ens",
+      "members": [
+        "prior",
+        "glm",
+        "tsb"
+      ],
+      "gate_passed": true,
+      "wape_final": 0.3258089755473474,
+      "wape_ses": 0.35232159543204994,
+      "wape_ma91": 0.35881349804390783,
+      "bias_final": 0.007369823981534208,
+      "coverage": 0.8172268907563025,
+      "val_best_score": 0.9687341927601596,
+      "delta_vs_ses": -0.026573931040812803,
+      "stock_vs_ses_q95": -0.7283333155483827,
+      "fill_q95": 0.9801305714735821
+    },
+    {
+      "seed": 110,
+      "store": "TX_2",
+      "skus": 40,
+      "final": "ens",
+      "members": [
+        "prior",
+        "tsb",
+        "glm"
+      ],
+      "gate_passed": true,
+      "wape_final": 0.3216094737407765,
+      "wape_ses": 0.3224104554191281,
+      "wape_ma91": 0.3362624841908747,
+      "bias_final": 0.08811013118230718,
+      "coverage": 0.7768421052631579,
+      "val_best_score": 0.9692898322271284,
+      "delta_vs_ses": -0.0006693387068730056,
+      "stock_vs_ses_q95": -0.021381674285351204,
+      "fill_q95": 0.9748078548072426
+    },
+    {
+      "seed": 111,
+      "store": "TX_1",
+      "skus": 40,
+      "final": "prior",
+      "members": [
+        "prior"
+      ],
+      "gate_passed": true,
+      "wape_final": 0.31570260140586376,
+      "wape_ses": 0.3294505785163651,
+      "wape_ma91": 0.39482262266239565,
+      "bias_final": -0.01084918755619522,
+      "coverage": 0.805439330543933,
+      "val_best_score": 0.9514706250236604,
+      "delta_vs_ses": -0.013872876394784645,
+      "stock_vs_ses_q95": -0.09152295779977926,
+      "fill_q95": 0.9420604150784687
+    },
+    {
+      "seed": 112,
+      "store": "CA_2",
+      "skus": 40,
+      "final": "prior",
+      "members": [
+        "prior"
+      ],
+      "gate_passed": true,
+      "wape_final": 0.27152677022544985,
+      "wape_ses": 0.30044720371202893,
+      "wape_ma91": 0.373264987551455,
+      "bias_final": 0.059712241601648154,
+      "coverage": 0.7745302713987474,
+      "val_best_score": 0.9418340485166324,
+      "delta_vs_ses": -0.02895988795124915,
+      "stock_vs_ses_q95": -0.2259940908919864,
+      "fill_q95": 0.9855328903683348
+    },
+    {
+      "seed": 113,
+      "store": "CA_3",
+      "skus": 40,
+      "final": "prior",
+      "members": [
+        "prior"
+      ],
+      "gate_passed": true,
+      "wape_final": 0.2733555012028889,
+      "wape_ses": 0.27585988932630523,
+      "wape_ma91": 0.33769897625251616,
+      "bias_final": -0.08672740894175675,
+      "coverage": 0.8231578947368421,
+      "val_best_score": 0.9203597441175071,
+      "delta_vs_ses": -0.002488511343777068,
+      "stock_vs_ses_q95": -0.22066149579701977,
+      "fill_q95": 0.9436046410225075
+    },
+    {
+      "seed": 114,
+      "store": "CA_2",
+      "skus": 40,
+      "final": "ens",
+      "members": [
+        "prior",
+        "tsb",
+        "glm"
+      ],
+      "gate_passed": true,
+      "wape_final": 0.4109599078981372,
+      "wape_ses": 0.4177385086567827,
+      "wape_ma91": 0.45164040395851773,
+      "bias_final": -0.013633181681827193,
+      "coverage": 0.7829787234042553,
+      "val_best_score": 0.9772346617181684,
+      "delta_vs_ses": -0.006858797737194531,
+      "stock_vs_ses_q95": -0.049055964049735445,
+      "fill_q95": 0.9561443790466883
+    },
+    {
+      "seed": 115,
+      "store": "TX_3",
+      "skus": 40,
+      "final": "ses",
+      "members": [],
+      "gate_passed": false,
+      "wape_final": 0.4274171750880666,
+      "wape_ses": 0.4274171750880666,
+      "wape_ma91": 0.4959713589982208,
+      "bias_final": 0.08411381177201464,
+      "coverage": 0.7866108786610879,
+      "val_best_score": 0.9829231715885611,
+      "delta_vs_ses": 0.0,
+      "stock_vs_ses_q95": -0.014945082122960862,
+      "fill_q95": 0.9670581066815849
+    },
+    {
+      "seed": 116,
+      "store": "CA_3",
+      "skus": 40,
+      "final": "prior",
+      "members": [
+        "prior"
+      ],
+      "gate_passed": true,
+      "wape_final": 0.31133362983968244,
+      "wape_ses": 0.30666600828146245,
+      "wape_ma91": 0.33166321287510986,
+      "bias_final": 0.012155137637148854,
+      "coverage": 0.8375,
+      "val_best_score": 0.9470204123888581,
+      "delta_vs_ses": 0.004656644764421002,
+      "stock_vs_ses_q95": -0.07220441695119817,
+      "fill_q95": 0.9535612517739811
+    },
+    {
+      "seed": 117,
+      "store": "CA_2",
+      "skus": 40,
+      "final": "ses",
+      "members": [],
+      "gate_passed": false,
+      "wape_final": 0.43957114196659697,
+      "wape_ses": 0.43957114196659697,
+      "wape_ma91": 0.47970817098067337,
+      "bias_final": 0.004389196443329185,
+      "coverage": 0.7592190889370932,
+      "val_best_score": 0.9803442220086556,
+      "delta_vs_ses": 0.0,
+      "stock_vs_ses_q95": 0.03229884414961193,
+      "fill_q95": 0.956832437009139
+    },
+    {
+      "seed": 118,
+      "store": "CA_4",
+      "skus": 40,
+      "final": "prior",
+      "members": [
+        "prior"
+      ],
+      "gate_passed": true,
+      "wape_final": 0.390396454519614,
+      "wape_ses": 0.3920956711003572,
+      "wape_ma91": 0.40705956133912047,
+      "bias_final": 0.025737604814086726,
+      "coverage": 0.7702127659574468,
+      "val_best_score": 0.9599119065926311,
+      "delta_vs_ses": -0.001533003790011974,
+      "stock_vs_ses_q95": -0.012295425575455265,
+      "fill_q95": 0.9624852845063896
+    },
+    {
+      "seed": 119,
+      "store": "TX_1",
+      "skus": 40,
+      "final": "ens",
+      "members": [
+        "prior",
+        "glm",
+        "tsb"
+      ],
+      "gate_passed": true,
+      "wape_final": 0.3985250930009095,
+      "wape_ses": 0.41039300058392475,
+      "wape_ma91": 0.4153512413864457,
+      "bias_final": 0.013696629145899369,
+      "coverage": 0.7735849056603774,
+      "val_best_score": 0.9769506934556512,
+      "delta_vs_ses": -0.011924785587146292,
+      "stock_vs_ses_q95": -0.014569413543072618,
+      "fill_q95": 0.9740794005223823
+    },
+    {
+      "seed": 120,
+      "store": "CA_4",
+      "skus": 40,
+      "final": "ses",
+      "members": [],
+      "gate_passed": false,
+      "wape_final": 0.36696522076564514,
+      "wape_ses": 0.36696522076564514,
+      "wape_ma91": 0.40803259989698815,
+      "bias_final": 0.020417867775206364,
+      "coverage": 0.8111587982832618,
+      "val_best_score": 0.9894348438486344,
+      "delta_vs_ses": 0.0,
+      "stock_vs_ses_q95": -0.07697520373716182,
+      "fill_q95": 0.9701480999802231
+    },
+    {
+      "seed": 121,
+      "store": "CA_3",
+      "skus": 40,
+      "final": "prior",
+      "members": [
+        "prior"
+      ],
+      "gate_passed": true,
+      "wape_final": 0.24583721959278831,
+      "wape_ses": 0.2577955253896215,
+      "wape_ma91": 0.2990082026000332,
+      "bias_final": 0.015513730130688573,
+      "coverage": 0.8294243070362474,
+      "val_best_score": 0.9625140011706883,
+      "delta_vs_ses": -0.012321713665378393,
+      "stock_vs_ses_q95": -0.18858182589522576,
+      "fill_q95": 0.9761992395359657
+    },
+    {
+      "seed": 122,
+      "store": "WI_2",
+      "skus": 40,
+      "final": "ses",
+      "members": [],
+      "gate_passed": false,
+      "wape_final": 0.43364802315996676,
+      "wape_ses": 0.43364802315996676,
+      "wape_ma91": 0.4795961360610207,
+      "bias_final": 0.013154451771237745,
+      "coverage": 0.8159645232815964,
+      "val_best_score": 0.9870324716815233,
+      "delta_vs_ses": 0.0,
+      "stock_vs_ses_q95": -0.6385568569055335,
+      "fill_q95": 0.9972051622402794
+    },
+    {
+      "seed": 123,
+      "store": "CA_1",
+      "skus": 40,
+      "final": "prior",
+      "members": [
+        "prior"
+      ],
+      "gate_passed": true,
+      "wape_final": 0.33435292897786906,
+      "wape_ses": 0.3617689678992994,
+      "wape_ma91": 0.4416425460659178,
+      "bias_final": 0.003960958598175363,
+      "coverage": 0.7822410147991543,
+      "val_best_score": 0.9152471198261064,
+      "delta_vs_ses": -0.02753096074925623,
+      "stock_vs_ses_q95": -0.056197741897208164,
+      "fill_q95": 0.9426898214980117
+    },
+    {
+      "seed": 124,
+      "store": "WI_2",
+      "skus": 40,
+      "final": "prior",
+      "members": [
+        "prior"
+      ],
+      "gate_passed": true,
+      "wape_final": 0.37923632688274705,
+      "wape_ses": 0.42048856570599846,
+      "wape_ma91": 0.460145363437164,
+      "bias_final": 0.026659981458348546,
+      "coverage": 0.7836134453781513,
+      "val_best_score": 0.9078587444798978,
+      "delta_vs_ses": -0.04165412686036015,
+      "stock_vs_ses_q95": -0.24572063889582407,
+      "fill_q95": 0.9613055819841304
+    },
+    {
+      "seed": 125,
+      "store": "TX_1",
+      "skus": 40,
+      "final": "ens",
+      "members": [
+        "glm",
+        "prior",
+        "tsb"
+      ],
+      "gate_passed": true,
+      "wape_final": 0.3761601446432947,
+      "wape_ses": 0.37986379370696566,
+      "wape_ma91": 0.4095569342975587,
+      "bias_final": -0.04575824500406259,
+      "coverage": 0.8451882845188284,
+      "val_best_score": 0.974227098639862,
+      "delta_vs_ses": -0.003251519764876506,
+      "stock_vs_ses_q95": -0.028594998450854114,
+      "fill_q95": 0.9327615965368491
+    },
+    {
+      "seed": 126,
+      "store": "CA_4",
+      "skus": 40,
+      "final": "prior",
+      "members": [
+        "prior"
+      ],
+      "gate_passed": true,
+      "wape_final": 0.3487831687781826,
+      "wape_ses": 0.3606046803577737,
+      "wape_ma91": 0.3892767859843431,
+      "bias_final": -0.0048755509390653266,
+      "coverage": 0.7948717948717948,
+      "val_best_score": 0.8985054279027067,
+      "delta_vs_ses": -0.011430692583789242,
+      "stock_vs_ses_q95": -0.06431158163286932,
+      "fill_q95": 0.97257507236188
+    },
+    {
+      "seed": 127,
+      "store": "TX_2",
+      "skus": 40,
+      "final": "prior",
+      "members": [
+        "prior"
+      ],
+      "gate_passed": true,
+      "wape_final": 0.3707160379307917,
+      "wape_ses": 0.38610730072433463,
+      "wape_ma91": 0.38906903008942956,
+      "bias_final": 0.010806745124610717,
+      "coverage": 0.8029350104821803,
+      "val_best_score": 0.9695412690345057,
+      "delta_vs_ses": -0.015820841512863323,
+      "stock_vs_ses_q95": -0.11308869646626041,
+      "fill_q95": 0.955683961539993
+    },
+    {
+      "seed": 128,
+      "store": "WI_1",
+      "skus": 40,
+      "final": "prior",
+      "members": [
+        "prior"
+      ],
+      "gate_passed": true,
+      "wape_final": 0.2513895336225495,
+      "wape_ses": 0.2678102252824579,
+      "wape_ma91": 0.29136564554966243,
+      "bias_final": -0.0007488077976497197,
+      "coverage": 0.8020833333333334,
+      "val_best_score": 0.8970408085754323,
+      "delta_vs_ses": -0.016474524416993503,
+      "stock_vs_ses_q95": -0.0591261700514073,
+      "fill_q95": 0.9467605498838975
+    },
+    {
+      "seed": 129,
+      "store": "TX_2",
+      "skus": 40,
+      "final": "prior",
+      "members": [
+        "prior"
+      ],
+      "gate_passed": true,
+      "wape_final": 0.30476247120845346,
+      "wape_ses": 0.314452233378444,
+      "wape_ma91": 0.35989287929475766,
+      "bias_final": 0.017728144172367438,
+      "coverage": 0.8336842105263158,
+      "val_best_score": 0.9377562559564139,
+      "delta_vs_ses": -0.00990278120718453,
+      "stock_vs_ses_q95": -0.21941808481147884,
+      "fill_q95": 0.9677617096921545
+    },
+    {
+      "seed": 130,
+      "store": "WI_1",
+      "skus": 40,
+      "final": "prior",
+      "members": [
+        "prior"
+      ],
+      "gate_passed": true,
+      "wape_final": 0.3257394488841611,
+      "wape_ses": 0.34648615125028326,
+      "wape_ma91": 0.41361703675939726,
+      "bias_final": -0.030776359131677148,
+      "coverage": 0.7875,
+      "val_best_score": 0.928623407084912,
+      "delta_vs_ses": -0.021087287782585677,
+      "stock_vs_ses_q95": -0.14453695601046557,
+      "fill_q95": 0.9267778580020393
+    }
+  ]
+}

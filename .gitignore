@@ -30,3 +30,6 @@ evidence/mobile/
 apps/ai/artifacts/**/*.joblib
 apps/ai/**/__pycache__/
 .pytest_cache/
+apps/ai/data/
+apps/ai/models/
+apps/ai/results/
