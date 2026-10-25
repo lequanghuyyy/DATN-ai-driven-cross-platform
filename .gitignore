@@ -27,3 +27,6 @@ evidence/mobile/
 
 # Locally installed agent skill bundles (tooling only, not app source)
 /.agents/
+apps/ai/artifacts/**/*.joblib
+apps/ai/**/__pycache__/
+.pytest_cache/

@@ -1,0 +1,255 @@
+{
+  "simulated": true,
+  "orders_per_min": 12.0,
+  "train_seeds": [
+    1,
+    20
+  ],
+  "calib_seeds": [
+    21,
+    30
+  ],
+  "test_seeds": [
+    101,
+    160
+  ],
+  "windows": {
+    "train": 28800,
+    "calib": 14400,
+    "test": 86400
+  },
+  "detectors": {
+    "rules": {
+      "threshold": 1.0,
+      "events": 263,
+      "recall_all": 0.6806083650190115,
+      "recall_subtle": 0.4473684210526316,
+      "n_subtle": 152,
+      "by_kind": {
+        "outage": {
+          "n": 44,
+          "recall": 1.0
+        },
+        "latency": {
+          "n": 41,
+          "recall": 1.0
+        },
+        "stuck": {
+          "n": 35,
+          "recall": 1.0
+        },
+        "drift": {
+          "n": 50,
+          "recall": 0.7
+        },
+        "storm": {
+          "n": 47,
+          "recall": 0.425531914893617
+        },
+        "partial": {
+          "n": 46,
+          "recall": 0.08695652173913043
+        }
+      },
+      "median_delay_windows": 2.0,
+      "false_alarms_per_day": 2.4833333333333334,
+      "hard_negative_false_alarm": {
+        "surge": {
+          "n": 131,
+          "rate": 0.10687022900763359
+        },
+        "deploy": {
+          "n": 60,
+          "rate": 0.0
+        }
+      },
+      "name": "rules",
+      "ms_per_window": 5.0555553975249896e-05,
+      "window_confusion": {
+        "tp": 955,
+        "fp": 492,
+        "fn": 1372,
+        "tn": 81981
+      }
+    },
+    "iforest": {
+      "threshold": 0.6807196702834196,
+      "events": 263,
+      "recall_all": 0.6958174904942965,
+      "recall_subtle": 0.6776315789473685,
+      "n_subtle": 152,
+      "by_kind": {
+        "outage": {
+          "n": 44,
+          "recall": 1.0
+        },
+        "latency": {
+          "n": 41,
+          "recall": 0.024390243902439025
+        },
+        "stuck": {
+          "n": 35,
+          "recall": 1.0
+        },
+        "drift": {
+          "n": 50,
+          "recall": 0.2
+        },
+        "storm": {
+          "n": 47,
+          "recall": 1.0
+        },
+        "partial": {
+          "n": 46,
+          "recall": 1.0
+        }
+      },
+      "median_delay_windows": 2.0,
+      "false_alarms_per_day": 1.9833333333333334,
+      "hard_negative_false_alarm": {
+        "surge": {
+          "n": 131,
+          "rate": 0.0
+        },
+        "deploy": {
+          "n": 60,
+          "rate": 0.0
+        }
+      },
+      "name": "iforest",
+      "ms_per_window": 0.020103541666887596,
+      "auroc": 0.9792487412283347,
+      "auprc": 0.6725853725039549,
+      "window_confusion": {
+        "tp": 1069,
+        "fp": 457,
+        "fn": 1258,
+        "tn": 82016
+      }
+    },
+    "lof": {
+      "threshold": 6.128414820187294,
+      "events": 263,
+      "recall_all": 0.38783269961977185,
+      "recall_subtle": 0.1513157894736842,
+      "n_subtle": 152,
+      "by_kind": {
+        "outage": {
+          "n": 44,
+          "recall": 1.0
+        },
+        "latency": {
+          "n": 41,
+          "recall": 0.0
+        },
+        "stuck": {
+          "n": 35,
+          "recall": 1.0
+        },
+        "drift": {
+          "n": 50,
+          "recall": 0.14
+        },
+        "storm": {
+          "n": 47,
+          "recall": 0.0851063829787234
+        },
+        "partial": {
+          "n": 46,
+          "recall": 0.2608695652173913
+        }
+      },
+      "median_delay_windows": 1.0,
+      "false_alarms_per_day": 0.95,
+      "hard_negative_false_alarm": {
+        "surge": {
+          "n": 131,
+          "rate": 0.0
+        },
+        "deploy": {
+          "n": 60,
+          "rate": 0.0
+        }
+      },
+      "name": "lof",
+      "ms_per_window": 0.0682490972217743,
+      "auroc": 0.9059596152500504,
+      "auprc": 0.4766240186726441,
+      "window_confusion": {
+        "tp": 449,
+        "fp": 218,
+        "fn": 1878,
+        "tn": 82255
+      }
+    },
+    "hybrid": {
+      "threshold": null,
+      "events": 263,
+      "recall_all": 0.9429657794676806,
+      "recall_subtle": 0.9013157894736842,
+      "n_subtle": 152,
+      "by_kind": {
+        "outage": {
+          "n": 44,
+          "recall": 1.0
+        },
+        "latency": {
+          "n": 41,
+          "recall": 1.0
+        },
+        "stuck": {
+          "n": 35,
+          "recall": 1.0
+        },
+        "drift": {
+          "n": 50,
+          "recall": 0.7
+        },
+        "storm": {
+          "n": 47,
+          "recall": 1.0
+        },
+        "partial": {
+          "n": 46,
+          "recall": 1.0
+        }
+      },
+      "median_delay_windows": 2.0,
+      "false_alarms_per_day": 3.6666666666666665,
+      "hard_negative_false_alarm": {
+        "surge": {
+          "n": 131,
+          "rate": 0.10687022900763359
+        },
+        "deploy": {
+          "n": 60,
+          "rate": 0.0
+        }
+      },
+      "name": "hybrid",
+      "ms_per_window": 0.020154097220862845,
+      "window_confusion": {
+        "tp": 1582,
+        "fp": 740,
+        "fn": 745,
+        "tn": 81733
+      }
+    }
+  },
+  "subtle_diff_iforest_minus_rules_ci90": [
+    0.13071895424836605,
+    0.3312519171779141
+  ],
+  "subtle_diff_lof_minus_rules_ci90": [
+    -0.38,
+    -0.21153846153846154
+  ],
+  "criteria": {
+    "c1_recall_ge_90_and_false_alarms_le_2": false,
+    "c2_subtle_better_than_rules_ci_excludes_0": true,
+    "c3_surge_false_alarm_le_5pct": true,
+    "c4_median_delay_le_3_windows": true,
+    "all": false
+  },
+  "seconds": 33.1
+}

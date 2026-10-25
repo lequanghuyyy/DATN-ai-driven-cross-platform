@@ -1,0 +1,46 @@
+{
+  "model_id": "octoflow-sync-health",
+  "version": "sync-health/1.0.0",
+  "schema": "sync-health-features/v1",
+  "detector": "iforest",
+  "threshold": 0.6807196702834196,
+  "debounce_n": 2,
+  "features": [
+    "fail_rate",
+    "skip_rate",
+    "retry_share",
+    "lat_mean_ms",
+    "lat_p95_ms",
+    "mismatch_rate",
+    "staleness_s",
+    "queue_age_s",
+    "fail_streak",
+    "pending_depth"
+  ],
+  "sha256": "369c58f56b4f34df4be5b34451dba8a9d9df596946465d0028a9855fdc13f61b",
+  "info": {
+    "simulated": true,
+    "orders_per_min": 12.0,
+    "train_seeds": [
+      1,
+      20
+    ],
+    "calibration": "phân vị 99.9 trên 14400 cửa sổ bình thường",
+    "train_windows": 28800,
+    "train_sha256": "1497641f824d31eb9f728af38681306b436b697d5e64cb8678e023f0f271efd9",
+    "features": [
+      "fail_rate",
+      "skip_rate",
+      "retry_share",
+      "lat_mean_ms",
+      "lat_p95_ms",
+      "mismatch_rate",
+      "staleness_s",
+      "queue_age_s",
+      "fail_streak",
+      "pending_depth"
+    ],
+    "limits": "huấn luyện trên log mô phỏng; điểm là điểm xếp hạng, không phải xác suất"
+  },
+  "scores_are_probabilities": false
+}
