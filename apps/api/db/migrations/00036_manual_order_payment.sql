@@ -2,7 +2,7 @@
 ALTER TABLE inventory_commands DROP CONSTRAINT inventory_commands_operation_check;
 ALTER TABLE inventory_commands ADD CONSTRAINT inventory_commands_operation_check
     CHECK (operation IN (
-        'reserve','sell','release','cancel','expire','adjust','order','order_cancel','product_status',
+        'reserve','sell','release','cancel','expire','adjust','adjust_bulk','order','order_cancel','product_status',
         'variant_update','receipt_create','receipt_receive','receipt_cancel','product_create','product_import',
         'variant_create','order_payment','order_bulk'
     ));
@@ -38,7 +38,7 @@ ALTER TABLE order_status_history DROP COLUMN actor_user_id;
 ALTER TABLE inventory_commands DROP CONSTRAINT inventory_commands_operation_check;
 ALTER TABLE inventory_commands ADD CONSTRAINT inventory_commands_operation_check
     CHECK (operation IN (
-        'reserve','sell','release','cancel','expire','adjust','order','order_cancel','product_status',
+        'reserve','sell','release','cancel','expire','adjust','adjust_bulk','order','order_cancel','product_status',
         'variant_update','receipt_create','receipt_receive','receipt_cancel','product_create','product_import',
         'variant_create'
     ));

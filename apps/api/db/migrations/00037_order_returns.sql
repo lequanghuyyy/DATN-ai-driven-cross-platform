@@ -2,7 +2,7 @@
 ALTER TABLE inventory_commands DROP CONSTRAINT inventory_commands_operation_check;
 ALTER TABLE inventory_commands ADD CONSTRAINT inventory_commands_operation_check
     CHECK (operation IN (
-        'reserve','sell','release','cancel','expire','adjust','order','order_cancel','product_status',
+        'reserve','sell','release','cancel','expire','adjust','adjust_bulk','order','order_cancel','product_status',
         'variant_update','receipt_create','receipt_receive','receipt_cancel','product_create','product_import',
         'variant_create','order_payment','order_bulk','order_return_create','order_return_receive','order_return_inspect','order_return_cancel','order_return_reject'
     ));
@@ -63,7 +63,7 @@ DROP TABLE order_returns;
 ALTER TABLE inventory_commands DROP CONSTRAINT inventory_commands_operation_check;
 ALTER TABLE inventory_commands ADD CONSTRAINT inventory_commands_operation_check
     CHECK (operation IN (
-        'reserve','sell','release','cancel','expire','adjust','order','order_cancel','product_status',
+        'reserve','sell','release','cancel','expire','adjust','adjust_bulk','order','order_cancel','product_status',
         'variant_update','receipt_create','receipt_receive','receipt_cancel','product_create','product_import',
         'variant_create','order_payment','order_bulk'
     ));
