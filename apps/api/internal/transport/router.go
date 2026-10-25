@@ -66,7 +66,9 @@ type Dependencies struct {
 	Inventory       inventory.Reader
 	InventoryList   inventory.Lister
 	InventoryLedger inventory.LedgerReader
+	InventoryExport inventory.Exporter
 	Adjust          inventory.Adjuster
+	BulkAdjust      inventory.BulkAdjuster
 	Reservations    reservations.Commands
 	// ReservationReads remains separate from commands so read and write capabilities can be
 	// wired independently. Authentication and role policy are enforced by route middleware.
@@ -143,6 +145,9 @@ func NewWithConfig(h health.Handler, cfg RouterConfig, logger *slog.Logger, depe
 	if deps.InventoryList != nil {
 		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/inventory", inventory.ListHandler{Lister: deps.InventoryList, Timeout: h.Timeout}.List)
 	}
+	if deps.InventoryExport != nil {
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/inventory/export", inventory.ExportHandler{Exporter: deps.InventoryExport, Timeout: h.Timeout}.Export)
+	}
 	if deps.Reservations != nil {
 		handler := reservations.Handler{Service: deps.Reservations, Timeout: h.Timeout}
 		r.With(security.Authenticate, staffOrAdmin, security.CSRF).Post("/api/v1/inventory/reserve", handler.Reserve)
@@ -163,6 +168,11 @@ func NewWithConfig(h health.Handler, cfg RouterConfig, logger *slog.Logger, depe
 	}
 	if deps.Adjust != nil {
 		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/inventory/adjust", inventory.AdjustHandler{Service: deps.Adjust, Timeout: h.Timeout}.Adjust)
+	}
+	if deps.BulkAdjust != nil {
+		handler := inventory.BulkAdjustHandler{Service: deps.BulkAdjust, Timeout: h.Timeout}
+		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/inventory/adjust/bulk/preview", handler.Preview)
+		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/inventory/adjust/bulk", handler.Commit)
 	}
 	if deps.Products != nil {
 		handler := products.Handler{

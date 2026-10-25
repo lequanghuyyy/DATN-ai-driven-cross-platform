@@ -3,6 +3,7 @@ import { href, navigate } from '../../app/routes';
 import { EmptyState, ErrorState, LoadingState } from '../../components/common/ScreenState';
 import { Button } from '../../components/ui/Button';
 import { listInventory } from '../../api/inventory';
+import { exportInventory } from '../../api/inventory';
 import { getInventoryManagementRows, type DemoMode } from '../../mocks/mock-api';
 import { useRealtimeRefresh } from '../realtime/RealtimeProvider';
 import { useApiPage } from '../shared/useApiPage';
@@ -10,6 +11,7 @@ import { useInventoryLookup } from './hooks/useInventoryLookup';
 import { InventoryAllocationBanner } from './components/InventoryAllocationBanner';
 import { InventoryFiltersPanel } from './components/InventoryFiltersPanel';
 import { InventoryHeader } from './components/InventoryHeader';
+import { InventoryBulkAdjustmentModal } from './components/InventoryBulkAdjustmentModal';
 import { InventoryLedger } from './components/InventoryLedger';
 import { InventoryMetricGrid } from './components/InventoryMetricGrid';
 import { InventorySnapshotInspector } from './components/InventorySnapshotInspector';
@@ -38,11 +40,34 @@ export function InventoryPage({ mode = 'default' }: { mode?: DemoMode }) {
 
   const [filters, setFilters] = useState<InventoryFilters>(initialInventoryFilters);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
+  const [bulkOpen, setBulkOpen] = useState(false);
+  const [exportBusy, setExportBusy] = useState(false);
+  const [actionMessage, setActionMessage] = useState<string | null>(null);
   const deferredQuery = useDeferredValue(filters.query);
   const lookup = useInventoryLookup(new URLSearchParams(window.location.search).get('sku') ?? '');
 
   const source = page.source;
   const rows = page.rows;
+  const selectedRows = rows.filter((row) => selectedIds.has(row.id));
+
+  const downloadCsv = async (scope: 'all' | 'selected') => {
+    setExportBusy(true);
+    setActionMessage(null);
+    try {
+      const blob = await exportInventory(scope, scope === 'selected' ? selectedRows.map((row) => row.id) : []);
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = 'inventory.csv';
+      document.body.append(anchor);
+      anchor.click();
+      anchor.remove();
+      URL.revokeObjectURL(url);
+      setActionMessage(`Đã xuất ${scope === 'selected' ? selectedRows.length : 'toàn bộ'} tồn kho.`);
+    } catch (error) {
+      setActionMessage(error instanceof Error ? error.message : 'Không thể xuất tồn kho.');
+    } finally { setExportBusy(false); }
+  };
 
   // Filtering is client-side on purpose. The rows are one page of at most 50, and filtering
   // again server-side would need a cursor re-read for every keystroke; the search box is
@@ -86,7 +111,9 @@ export function InventoryPage({ mode = 'default' }: { mode?: DemoMode }) {
 
   return (
     <section className="mx-auto flex w-full max-w-[1240px] flex-col gap-7 py-8">
-      <InventoryHeader />
+      <InventoryHeader canUseLiveActions={source === 'api'} selectedCount={selectedIds.size} busy={exportBusy} onExportAll={() => void downloadCsv('all')} onExportSelected={() => void downloadCsv('selected')} onBulkAdjust={() => { setActionMessage(null); setBulkOpen(true); }} />
+      {actionMessage ? <p role="status" className="font-body text-body-sm text-on-surface-variant">{actionMessage}</p> : null}
+      <InventoryBulkAdjustmentModal open={bulkOpen} rows={selectedRows} onClose={() => setBulkOpen(false)} onCommitted={() => { setBulkOpen(false); setSelectedIds(new Set()); page.refresh(); }} />
       <InventoryAllocationBanner />
       <div className="flex flex-col items-start gap-3 sm:flex-row sm:items-center">
         {/* Offered only when we KNOW the API failed, not whenever the fixture is on screen:

@@ -3,8 +3,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApiRequestError, parseApiError } from '../../core/api-error';
 import { InventoryPage } from './InventoryPage';
 
-const { getInventoryBySku, listInventory } = vi.hoisted(() => ({ getInventoryBySku: vi.fn(), listInventory: vi.fn() }));
-vi.mock('../../api/inventory', () => ({ getInventoryBySku, listInventory }));
+const { getInventoryBySku, listInventory, exportInventory, previewBulkInventoryAdjustment, commitBulkInventoryAdjustment } = vi.hoisted(() => ({ getInventoryBySku: vi.fn(), listInventory: vi.fn(), exportInventory: vi.fn(), previewBulkInventoryAdjustment: vi.fn(), commitBulkInventoryAdjustment: vi.fn() }));
+vi.mock('../../api/inventory', () => ({ getInventoryBySku, listInventory, exportInventory, previewBulkInventoryAdjustment, commitBulkInventoryAdjustment }));
 
 const snapshot = {
   variant_id: '20000000-0000-4000-8000-000000000002',
@@ -58,6 +58,7 @@ const apiRows = [
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+  vi.restoreAllMocks();
   window.history.replaceState({}, '', '/inventory');
 });
 
@@ -209,6 +210,36 @@ describe('InventoryPage on live API data', () => {
     const metrics = screen.getByLabelText('Chỉ số tồn kho');
     expect(metrics).toHaveTextContent('Cộng 3 biến thể đang hiển thị');
     expect(metrics).not.toHaveTextContent('38.420');
+  });
+
+  it('exports selected live rows and requires preview before bulk commit', async () => {
+    listInventory.mockResolvedValue({ items: [apiRow()], nextCursor: null });
+    exportInventory.mockResolvedValue(new Blob(['csv'], { type: 'text/csv' }));
+    previewBulkInventoryAdjustment.mockResolvedValue({ valid: true, items: [{ sku: 'SHOE-001-BLK-42', delta: 2, current_on_hand: 10, projected_on_hand: 12, version: 3, valid: true, errors: [] }] });
+    commitBulkInventoryAdjustment.mockRejectedValueOnce(new Error('Network unavailable')).mockResolvedValue({ batch_id: 'batch-1', items: [] });
+    vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:inventory');
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
+    render(<InventoryPage />);
+
+    await waitFor(() => expect(screen.getByRole('table')).toBeInTheDocument());
+    fireEvent.click(screen.getAllByLabelText('Chọn SHOE-001-BLK-42').at(0)!);
+    fireEvent.click(screen.getByRole('button', { name: 'Xuất 1 đã chọn' }));
+    await waitFor(() => expect(exportInventory).toHaveBeenCalledWith('selected', ['20000000-0000-4000-8000-000000000002']));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Điều chỉnh hàng loạt' }));
+    fireEvent.change(screen.getByLabelText('Điều chỉnh số lượng SHOE-001-BLK-42'), { target: { value: '2' } });
+    fireEvent.change(screen.getByLabelText('Lý do điều chỉnh'), { target: { value: 'Kiểm kê' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Xem trước' }));
+    await waitFor(() => expect(screen.getByText('Có thể áp dụng toàn bộ thay đổi')).toBeInTheDocument());
+    expect(previewBulkInventoryAdjustment).toHaveBeenCalledWith({ reason: 'Kiểm kê', items: [{ sku: 'SHOE-001-BLK-42', delta: 2, expected_version: 3 }] });
+    fireEvent.click(screen.getByRole('button', { name: 'Xác nhận điều chỉnh' }));
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Network unavailable'));
+    fireEvent.click(screen.getByRole('button', { name: 'Xác nhận điều chỉnh' }));
+    await waitFor(() => expect(commitBulkInventoryAdjustment).toHaveBeenCalledTimes(2));
+    const firstKey = commitBulkInventoryAdjustment.mock.calls[0]![1];
+    const retryKey = commitBulkInventoryAdjustment.mock.calls[1]![1];
+    expect(commitBulkInventoryAdjustment).toHaveBeenNthCalledWith(1, { reason: 'Kiểm kê', items: [{ sku: 'SHOE-001-BLK-42', delta: 2, expected_version: 3 }] }, firstKey);
+    expect(retryKey).toBe(firstKey);
   });
 
   it('renders the price as VND minor units with no divisor', async () => {

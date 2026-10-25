@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/health"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/auth"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/inventory"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/orders"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/products"
@@ -145,17 +146,20 @@ func TestTheSystemEndpointReportsWhatIsWired(t *testing.T) {
 // into the recovery middleware — which returns a 500 with no way to tell it from a crash.
 func TestARouteReachedWithNoStorageNeverPanics(t *testing.T) {
 	deps := &Dependencies{
-		Inventory:     inventory.NewRepository(nil),
-		InventoryList: inventory.NewRepository(nil),
-		Adjust:        inventory.NewAdjustService(nil),
-		Reservations:  reservations.NewService(nil),
-		Products:      products.NewRepository(nil),
-		ProductWrites: products.NewService(nil),
-		Orders:        orders.NewService(nil),
+		Inventory:       inventory.NewRepository(nil),
+		InventoryList:   inventory.NewRepository(nil),
+		InventoryExport: inventory.NewExportService(nil),
+		Adjust:          inventory.NewAdjustService(nil),
+		BulkAdjust:      inventory.NewBulkAdjustService(nil),
+		Reservations:    reservations.NewService(nil),
+		Products:        products.NewRepository(nil),
+		ProductWrites:   products.NewService(nil),
+		Orders:          orders.NewService(nil),
 	}
 	router := routerWith(deps)
 	for _, tc := range []struct{ method, path string }{
 		{http.MethodGet, "/api/v1/inventory/SHOE-001-BLK-42"},
+		{http.MethodGet, "/api/v1/inventory/export?scope=all"},
 		{http.MethodGet, "/api/v1/products"},
 		{http.MethodGet, "/api/v1/orders"},
 	} {
@@ -186,6 +190,29 @@ func TestARouteReachedWithNoStorageNeverPanics(t *testing.T) {
 	}
 	if errorCode(t, rec.Body.Bytes()) == "INTERNAL_ERROR" {
 		t.Error("the catalogue writer panicked into the recovery middleware instead of returning a typed error")
+	}
+}
+
+func TestInventoryExportIsReadableToStaffButBulkPreviewIsAdminOnly(t *testing.T) {
+	deps := &Dependencies{
+		Auth:            authenticatedTestManager{role: auth.RoleStaff},
+		InventoryExport: inventory.NewExportService(nil),
+		BulkAdjust:      inventory.NewBulkAdjustService(nil),
+	}
+	router := withAuthenticatedTestCaller(New(health.Handler{DB: pingOK{}, Timeout: time.Second, Version: "inventory-rbac-test"}, nil, slog.New(slog.NewJSONHandler(io.Discard, nil)), deps))
+
+	export := httptest.NewRecorder()
+	router.ServeHTTP(export, httptest.NewRequest(http.MethodGet, "/api/v1/inventory/export?scope=all", nil))
+	if export.Code != http.StatusServiceUnavailable {
+		t.Fatalf("staff export returned %d; wired read should reach unavailable storage", export.Code)
+	}
+
+	preview := httptest.NewRecorder()
+	request := httptest.NewRequest(http.MethodPost, "/api/v1/inventory/adjust/bulk/preview", strings.NewReader(`{"reason":"test","items":[]}`))
+	request.Header.Set("Content-Type", "application/json")
+	router.ServeHTTP(preview, request)
+	if preview.Code != http.StatusForbidden {
+		t.Fatalf("staff bulk preview returned %d; want 403", preview.Code)
 	}
 }
 

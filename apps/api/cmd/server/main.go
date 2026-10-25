@@ -133,6 +133,8 @@ func run(logger *slog.Logger) error {
 		recorder := func(q *dbgen.Queries) outbox.Recorder { return outbox.NewSQLRecorder(q) }
 		deps.Reservations = reservations.NewService(pool).WithEvents(recorder)
 		deps.Adjust = inventory.NewAdjustService(pool).WithEvents(recorder)
+		deps.BulkAdjust = inventory.NewBulkAdjustService(pool).WithEvents(recorder)
+		deps.InventoryExport = inventory.NewExportService(pool)
 		deps.Orders = orders.NewService(pool).WithEvents(recorder)
 		deps.Inbound = orders.NewInboundService(pool)
 		deps.Receiving = receiving.NewService(pool).WithEvents(recorder)

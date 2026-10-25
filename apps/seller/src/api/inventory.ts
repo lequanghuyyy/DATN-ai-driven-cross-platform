@@ -1,5 +1,5 @@
 import type { components } from './generated/openapi';
-import { createApiClient } from './client';
+import { apiFetch, createApiClient } from './client';
 import { ApiRequestError, parseApiError } from '../core/api-error';
 import { pageOf, type Page } from './list';
 
@@ -84,6 +84,48 @@ export interface AdjustInput {
    * migration 00012 — which is why it cannot be left to a default.
    */
   reason: string;
+}
+
+export interface BulkAdjustLineInput { sku: string; delta: number; expected_version: number }
+export interface BulkPreviewItem { sku: string; delta: number; current_on_hand: number; projected_on_hand: number; version: number; valid: boolean; errors: string[] }
+export interface BulkPreviewResponse { items: BulkPreviewItem[]; valid: boolean }
+export interface BulkAdjustResponse { batch_id: string; items: components['schemas']['Adjustment'][] }
+
+async function checkedJSON<T>(response: Response, invalidMessage: string): Promise<T> {
+  if (!response.ok) {
+    if (response.headers.get('content-type')?.includes('application/json')) {
+      const body: unknown = await response.json();
+      throw new ApiRequestError(parseApiError(body), response.status);
+    }
+    throw new Error('Không kết nối được máy chủ. Hãy thử lại sau.');
+  }
+  try { return await response.json() as T; } catch { throw new Error(invalidMessage); }
+}
+
+export async function exportInventory(scope: 'all' | 'selected', variantIds: string[] = [], signal?: AbortSignal): Promise<Blob> {
+  const params = new URLSearchParams({ scope });
+  if (scope === 'selected') variantIds.forEach((id) => params.append('variant_id', id));
+  const response = await apiFetch(`/api/v1/inventory/export?${params.toString()}`, { signal });
+  if (!response.ok) {
+    if (response.headers.get('content-type')?.includes('application/json')) {
+      const body: unknown = await response.json();
+      throw new ApiRequestError(parseApiError(body), response.status);
+    }
+    const message = response.status === 413 ? 'Danh mục vượt quá giới hạn xuất 20.000 dòng.' : 'Không thể xuất tồn kho.';
+    throw new Error(message);
+  }
+  if (!response.headers.get('content-type')?.includes('text/csv')) throw new Error('Tệp CSV nhận về không hợp lệ.');
+  return response.blob();
+}
+
+export async function previewBulkInventoryAdjustment(input: { reason: string; items: BulkAdjustLineInput[] }, signal?: AbortSignal): Promise<BulkPreviewResponse> {
+  const response = await apiFetch('/api/v1/inventory/adjust/bulk/preview', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input), signal });
+  return checkedJSON<BulkPreviewResponse>(response, 'Dữ liệu xem trước điều chỉnh không hợp lệ.');
+}
+
+export async function commitBulkInventoryAdjustment(input: { reason: string; items: BulkAdjustLineInput[] }, idempotencyKey: string, signal?: AbortSignal): Promise<BulkAdjustResponse> {
+  const response = await apiFetch('/api/v1/inventory/adjust/bulk', { method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': idempotencyKey }, body: JSON.stringify(input), signal });
+  return checkedJSON<BulkAdjustResponse>(response, 'Dữ liệu điều chỉnh hàng loạt không hợp lệ.');
 }
 
 /**

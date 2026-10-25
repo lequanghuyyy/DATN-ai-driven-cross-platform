@@ -180,6 +180,7 @@ func (s *AdjustService) Adjust(ctx context.Context, key string, input AdjustRequ
 			AvailableToSell: result.adjustment.AvailableToSell,
 			Reason:          input.Reason,
 			ActorUserID:     actorID,
+			BatchID:         pgtype.UUID{},
 		}); err != nil {
 			return Adjustment{}, err
 		}
