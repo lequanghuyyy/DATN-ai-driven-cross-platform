@@ -1,0 +1,85 @@
+{
+  "simulated": true,
+  "scale": 5.0,
+  "train_windows": 280159,
+  "if_threshold": 0.756092529229022,
+  "test_seeds": [
+    101,
+    160
+  ],
+  "detection": {
+    "poisson": {
+      "threshold": 6.0,
+      "false_alarms_per_hour": 0.5944444444444444,
+      "livestream": {
+        "n": 90,
+        "recall": 0.9888888888888889,
+        "median_delay_s": 66.61729406164432
+      },
+      "ramp": {
+        "n": 33,
+        "recall": 0.9393939393939394,
+        "median_delay_s": 629.2808198050902
+      },
+      "sale": {
+        "n": 29,
+        "alarm_rate": 0.06896551724137931
+      },
+      "blip": {
+        "n": 161,
+        "alarm_rate": 0.0
+      }
+    },
+    "rule": {
+      "threshold": 1.0,
+      "false_alarms_per_hour": 0.688888888888889,
+      "livestream": {
+        "n": 90,
+        "recall": 1.0,
+        "median_delay_s": 56.17224093985101
+      },
+      "ramp": {
+        "n": 33,
+        "recall": 0.9696969696969697,
+        "median_delay_s": 531.3302383894097
+      },
+      "sale": {
+        "n": 29,
+        "alarm_rate": 0.27586206896551724
+      },
+      "blip": {
+        "n": 161,
+        "alarm_rate": 0.36024844720496896
+      }
+    },
+    "iforest": {
+      "threshold": 0.756092529229022,
+      "false_alarms_per_hour": 0.75,
+      "livestream": {
+        "n": 90,
+        "recall": 1.0,
+        "median_delay_s": 57.5906119849285
+      },
+      "ramp": {
+        "n": 33,
+        "recall": 1.0,
+        "median_delay_s": 339.73668490664477
+      },
+      "sale": {
+        "n": 29,
+        "alarm_rate": 0.27586206896551724
+      },
+      "blip": {
+        "n": 161,
+        "alarm_rate": 0.36024844720496896
+      }
+    }
+  },
+  "criteria": {
+    "c1_livestream_recall_ge_90_delay_le_120_fa_le_1": true,
+    "c2_ramp_within_5pts_of_poisson": true,
+    "c3_sale_and_blip_alarm_le_5pct": false,
+    "all": false
+  },
+  "seconds": 20.6
+}
