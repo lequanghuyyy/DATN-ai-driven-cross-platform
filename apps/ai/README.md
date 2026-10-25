@@ -14,7 +14,7 @@ Mọi bộ dữ liệu ở đây là **mô phỏng** trừ khi ghi khác; số l
 ```
 cd apps/ai
 pip install -r requirements.txt
-python -m pytest -q                                  # 56 test
+python -m pytest -q                                  # 63 test
 python -m sync_health.evaluate --out ../../docs/ai/sync-health-monitor/results.json --save-model artifacts/sync_health/iforest.joblib
 ```
 Seed cố định nên kết quả và artifact tái tạo được (khoảng 35 giây). File `*.joblib` không commit (pickle, 5,7MB); chỉ commit `iforest.json` (manifest + sha256).

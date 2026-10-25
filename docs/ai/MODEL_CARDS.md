@@ -1,0 +1,26 @@
+# Hồ sơ mô hình AI của Octoflow
+
+Tất cả mô hình **chỉ đưa ra gợi ý hoặc cảnh báo; không mô hình nào được ghi vào tồn kho**. Go gọi mô hình, kiểm đầu ra, rồi áp dụng chính sách và ghi audit. Mọi số liệu đánh giá dưới đây có nguồn ở thư mục `docs/ai/*` và đã được đặt giao thức trước khi mở tập kiểm. Chưa mô hình nào được đánh giá trên đơn hàng thật của shop.
+
+| | Dự báo nhu cầu | Sync Health Monitor | Phát hiện sóng đơn (Reservation Lock) | Policy Dynamic Safety Buffer |
+|---|---|---|---|---|
+| Mã | `apps/ai/forecast` | `apps/ai/sync_health` | `apps/ai/reservation_lock` | `apps/ai/buffer/policy.py` |
+| Việc làm | Tổng bán 7 ngày kế tiếp theo SKU + khoảng 80% + `q95` | Cảnh báo đồng bộ tồn kho giữa lõi và kênh bất thường | Phát hiện đợt sóng đơn trên một biến thể; đề xuất session lock | Đề xuất lượng buffer từ dự báo và độ trễ đồng bộ |
+| Phương pháp mặc định | **SES** (α=0,1) + khoảng từ phần dư; mô hình học (GLM, LightGBM, prior) chỉ thay SES khi thắng trên validation của shop (cổng 0,98) | Isolation Forest (300 cây) + luật tay; LOF để so sánh | **Kiểm Poisson** trên tốc độ nền từ dự báo (IF không dùng được) | Công thức phân vị nhị thức âm; **mặc định tắt (buffer = 0)** |
+| Dữ liệu huấn luyện | Lịch sử bán của shop (≥ 148 ngày để chọn mô hình); chưa có → artifact SES mặc định | Log đồng bộ **mô phỏng** (độ trễ bình thường lấy từ log harness thật) | Không huấn luyện (kiểm thống kê); IF huấn luyện trên luồng đơn mô phỏng chỉ để so sánh | Không huấn luyện |
+| Đánh giá | M5 và H&M thu nhỏ shop, 30 lần rút, pre-registered | 60 ngày mô phỏng, 263 sự kiện lỗi tiêm | 60 luồng 3 giờ + 300 kịch bản chính sách (mô phỏng) | EX03: 100 ngày chạy mô phỏng × 4 độ trễ × 2 chế độ |
+| Kết quả chính | M5: tỉ lệ WAPE trung vị 0,968 vs SES (đạt); **H&M thời trang: 1,000 (không thắng SES)**, độ lệch +30% | IF bắt 69,6% lỗi (lỗi tinh tế 67,8% vs luật tay 44,7%), **bỏ sót lỗi độ trễ**; kết hợp IF+luật 94,3% với 3,67 báo sai/ngày | Poisson: 100% livestream trong ~66 giây, báo sai `blip` 0,7%; IF báo sai `blip` 95% | Bán quá tồn hiếm (≤ 1,2/1000 đơn); buffer chỉ có lợi khi đồng bộ ≥ 60 phút và phạt ≳ 25× |
+| Artifact | `artifacts/forecast/default/manifest.json` (SES); bản đã huấn luyện do `forecast.train` ghi, có `manifest.json` (phiên bản, hash dữ liệu, ngưỡng, cờ `simulated_data`) | `artifacts/sync_health/iforest.joblib` (không commit, tái tạo 35 giây) + `iforest.json` (sha256, ngưỡng, đặc trưng) | Không có (kiểm thống kê) | Không có |
+| Dự phòng khi lỗi | Mô hình lỗi/không có → SES; SKU 14–55 ngày → `ses_fallback`; < 14 ngày → bỏ qua | Không có artifact hợp lệ → không cảnh báo, không chặn đồng bộ | Không mở lock | Dự báo hỏng/quá cũ/không có → buffer 0 |
+| Giới hạn đã biết | Không thắng SES trên thời trang; không dự báo trong ngày; nhu cầu bị che khi hết hàng chưa tách | Lỗi là lỗi do bộ sinh tiêm; ít đơn (3/phút) thì IF bắt chỉ 31% | Lock đúng đặc tả làm giảm tổng bán ở đồng bộ ngắn và tăng bán quá tồn | Không hiệu lực ở shop nhỏ đồng bộ nhanh; chưa thử LSTM |
+| Kiểm thử | 18 test dịch vụ + 5 test EX02 | 17 test | 10 test | 13 test |
+
+## Phiên bản và truy vết
+* Dự báo: `model_id=octoflow-shop-forecast`, `version` ghi trong `manifest.json` (hash dữ liệu huấn luyện, `ses_alpha`, thành viên, `final`, `c`, phân vị phần dư, `simulated_data`).
+* Sync Health Monitor: `model_id=octoflow-sync-health`, `version=sync-health/1.0.0`, lược đồ đặc trưng `sync-health-features/v1`, sha256 artifact; điểm là điểm xếp hạng, **không phải xác suất** (`scores_are_probabilities=false`).
+* Hợp đồng đầu vào/đầu ra có test cho đầu vào sai (giá trị âm, NaN, ngày sai, vượt giới hạn kích thước). Mã chạy lại được: các lệnh trong `apps/ai/README.md`, seed cố định.
+
+## Việc chưa làm (ghi rõ để không tính là hoàn thành)
+* EX02 chính thức (naive/ARIMA/LSTM) chưa chạy: cần chạy notebook `apps/ai/notebooks/octoflow_ex02_forecast_compare.ipynb` trên Colab. Chưa tích hợp API provider ngoài.
+* Nối Go với dịch vụ Python (adapter local provider, kiểm đầu ra, audit, UI) chưa làm; chưa có dữ liệu doanh số thật.
+* EX04 (bật/tắt từng module), EX06 (SKU mới và nhu cầu bị che), EX08 (chi phí mô hình) chưa chạy.
