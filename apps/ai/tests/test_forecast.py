@@ -103,6 +103,24 @@ def test_invalid_requests_are_rejected(client, body):
     assert client.post("/forecast", json=body).status_code == 422
 
 
+@pytest.mark.parametrize("body", [
+    {"series": [{"sku": "X", "daily": [{"date": "1900-01-01", "qty": 1}]}]},                                            # quá xa trong quá khứ
+    {"series": [{"sku": "X", "daily": [{"date": "2020-01-01", "qty": 1}, {"date": "2026-10-01", "qty": 1}]}]},         # span > 1100 ngày
+    {"as_of": "9999-12-31", "series": [{"sku": "X", "daily": [{"date": "2026-10-01", "qty": 1}]}]},                   # as_of quá xa
+    {"as_of": "2026-01-01", "series": [{"sku": "X", "daily": [{"date": "2026-10-01", "qty": 1}]}]},                   # as_of sớm hơn dữ liệu: span âm không gây lỗi
+    {"series": [{"sku": "X", "first_sale_date": "1999-01-01", "daily": [{"date": "2026-10-01", "qty": 1}]}]},          # first_sale_date ngoài khoảng
+    {"series": [{"sku": "X", "daily": [{"date": "2026-10-01", "qty": 1}] * 4000}]},                                    # quá nhiều dòng một SKU
+])
+def test_oversized_or_out_of_range_requests_are_rejected_before_allocating(client, body):
+    assert client.post("/forecast", json=body).status_code == 422
+
+
+def test_request_at_the_span_limit_is_accepted(client):
+    days = pd.date_range("2023-10-17", periods=1100)
+    body = {"series": [{"sku": "X", "daily": [{"date": d.date().isoformat(), "qty": float(i % 3 == 0)} for i, d in enumerate(days)]}]}
+    assert client.post("/forecast", json=body).status_code == 200
+
+
 def test_empty_series_returns_empty_forecast(client):
     out = client.post("/forecast", json={"series": []}).json()
     assert out["forecasts"] == [] and out["omitted"] == []

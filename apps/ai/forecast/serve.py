@@ -16,7 +16,7 @@ from datetime import date
 import numpy as np
 import pandas as pd
 from fastapi import FastAPI
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from .baselines import ses_levels
 from .features import MIN_HISTORY_DAYS, Cum
@@ -25,6 +25,12 @@ from .model import ROOT, Deployed, load_chronos
 from .panel import Panel
 
 FALLBACK_RQ = {"0.1": -1.0, "0.9": 1.8, "0.95": 2.4}
+# Giới hạn kích thước yêu cầu: panel dựng từ yêu cầu có (số ngày x số SKU) ô; không có giới hạn thì một ngày rất xa (vd. năm 1900) hoặc as_of rất xa
+# buộc dịch vụ cấp hàng chục triệu ô và làm cạn bộ nhớ.
+MAX_SPAN_DAYS = 1100          # từ ngày sớm nhất tới as_of (~3 năm)
+MAX_ROWS = 300_000            # tổng số dòng daily trong một yêu cầu
+MAX_FUTURE_DAYS = 31          # as_of không được vượt quá ngày bán cuối cùng quá một tháng
+MIN_DATE = date(2000, 1, 1)
 MODEL_DIR = pathlib.Path(os.environ.get("SHOP_MODEL_DIR", ROOT / "artifacts" / "forecast" / "default"))
 
 
@@ -37,7 +43,7 @@ class Day(BaseModel):
 
 class Series(BaseModel):
     sku: str
-    daily: list[Day]
+    daily: list[Day] = Field(max_length=MAX_SPAN_DAYS * 3)
     product_id: str | None = None   # để tính tỉ trọng giữa các biến thể cùng sản phẩm
     category: str | None = None
     size: str | None = None
@@ -48,6 +54,29 @@ class ForecastRequest(BaseModel):
     horizon_days: int = Field(default=H, ge=1, le=90)
     as_of: date | None = None
     series: list[Series] = Field(max_length=1000)
+
+    @model_validator(mode="after")
+    def _bounded(self):
+        rows = sum(len(s.daily) for s in self.series)
+        if rows > MAX_ROWS:
+            raise ValueError(f"tổng số dòng daily {rows} vượt giới hạn {MAX_ROWS}")
+        days = [d.date for s in self.series for d in s.daily]
+        if not days:
+            return self
+        lo, hi = min(days), max(days)
+        if lo < MIN_DATE:
+            raise ValueError("ngày bán quá xa trong quá khứ")
+        as_of = self.as_of or hi
+        if as_of < lo:
+            raise ValueError("as_of sớm hơn mọi ngày bán")
+        if (as_of - hi).days > MAX_FUTURE_DAYS:
+            raise ValueError("as_of quá xa ngày bán cuối cùng")
+        if (as_of - lo).days + 1 > MAX_SPAN_DAYS:
+            raise ValueError(f"khoảng thời gian từ ngày bán sớm nhất tới as_of vượt {MAX_SPAN_DAYS} ngày; chỉ gửi lịch sử gần đây")
+        for s in self.series:
+            if s.first_sale_date is not None and not (lo <= s.first_sale_date <= as_of):
+                raise ValueError("first_sale_date nằm ngoài khoảng thời gian của yêu cầu")
+        return self
 
 
 app = FastAPI(title="Octoflow shop demand forecast", version="5.0.0")
