@@ -5,15 +5,38 @@ import { pageOf, type Page } from './list';
 
 export type Order = components['schemas']['Order'];
 export type OrderItem = components['schemas']['OrderItem'];
+export type OrderHistory = components['schemas']['OrderHistory'];
+export type OrderMetrics = components['schemas']['OrderMetrics'];
 
 export interface OrderQuery {
   limit?: number;
   cursor?: string;
   status?: Order['status'];
   channel?: string;
+  q?: string;
+  fulfillment_status?: Order['fulfillment_status'];
+  placed_from?: string;
+  placed_to?: string;
 }
 
-export async function listOrders(query: OrderQuery = {}, signal?: AbortSignal): Promise<Page<Order>> {
+export type OrderExportQuery = operations['exportOrdersCsv']['parameters']['query'];
+
+export async function exportOrdersCSV(query: OrderExportQuery, ids: string[] = []): Promise<Blob> {
+  const client = createApiClient();
+  const { data, error, response } = await client.GET('/api/v1/orders/export', {
+    params: { query: { ...query, ...(ids.length ? { ids } : {}) } },
+    parseAs: 'blob',
+    cache: 'no-store',
+  });
+  if (!response.ok) {
+    if (error && typeof error === 'object') throw new ApiRequestError(parseApiError(error), response.status);
+    throw new Error('Không thể xuất danh sách đơn hàng.');
+  }
+  if (!(data instanceof Blob)) throw new Error('Phản hồi CSV không hợp lệ.');
+  return data;
+}
+
+export async function listOrders(query: OrderQuery = {}, signal?: AbortSignal): Promise<Page<Order> & { metrics: OrderMetrics }> {
   const client = createApiClient();
   const { data, error, response } = await client.GET('/api/v1/orders', {
     params: { query },
@@ -28,7 +51,7 @@ export async function listOrders(query: OrderQuery = {}, signal?: AbortSignal): 
     throw new Error('Không kết nối được máy chủ. Hãy thử lại sau.');
   }
   if (!data) throw new Error('Dữ liệu danh sách đơn hàng nhận về không hợp lệ.');
-  return pageOf<Order>(data as unknown as Record<string, unknown>, 'orders');
+  return { ...pageOf<Order>(data as unknown as Record<string, unknown>, 'orders'), metrics: data.metrics };
 }
 
 export async function getOrder(orderId: string, signal?: AbortSignal): Promise<Order> {
@@ -47,6 +70,94 @@ export async function getOrder(orderId: string, signal?: AbortSignal): Promise<O
   }
   if (!data) throw new Error('Dữ liệu chi tiết đơn hàng nhận về không hợp lệ.');
   return data;
+}
+
+export async function getOrderHistory(orderId: string, signal?: AbortSignal): Promise<OrderHistory> {
+  const client = createApiClient();
+  const { data, error, response } = await client.GET('/api/v1/orders/{orderId}/history', {
+    params: { path: { orderId } },
+    signal,
+    cache: 'no-store',
+  });
+
+  if (!response.ok) {
+    if (error && typeof error === 'object') {
+      throw new ApiRequestError(parseApiError(error), response.status);
+    }
+    throw new Error('Không tải được lịch sử trạng thái đơn hàng.');
+  }
+  if (!data) throw new Error('Dữ liệu lịch sử đơn hàng nhận về không hợp lệ.');
+  return data;
+}
+
+export async function confirmOrderPayment(orderId: string, note: string, idempotencyKey: string): Promise<Order> {
+  const client = createApiClient();
+  const { data, error, response } = await client.POST('/api/v1/orders/{orderId}/payment/confirm', {
+    params: { path: { orderId }, header: { 'Idempotency-Key': idempotencyKey } },
+    body: { note },
+    cache: 'no-store',
+  });
+  if (!response.ok) {
+    if (error && typeof error === 'object') throw new ApiRequestError(parseApiError(error), response.status);
+    throw new Error('Không thể ghi nhận xác nhận thanh toán.');
+  }
+  if (!data) throw new Error('Phản hồi xác nhận thanh toán không hợp lệ.');
+  return data;
+}
+
+export type BulkShipResult = components['schemas']['BulkShipResult'];
+
+export async function bulkShipOrders(orderIds: string[], idempotencyKey: string): Promise<BulkShipResult> {
+  const client = createApiClient();
+  const { data, error, response } = await client.POST('/api/v1/orders/bulk/ship', {
+    params: { header: { 'Idempotency-Key': idempotencyKey } },
+    body: { order_ids: orderIds },
+    cache: 'no-store',
+  });
+  if (!response.ok) {
+    if (error && typeof error === 'object') throw new ApiRequestError(parseApiError(error), response.status);
+    throw new Error('Không thể giao hàng loạt.');
+  }
+  if (!data) throw new Error('Phản hồi giao hàng loạt không hợp lệ.');
+  return data;
+}
+
+export type ReturnsSummary = components['schemas']['ReturnsSummary'];
+export type OrderReturn = components['schemas']['OrderReturn'];
+export type ReturnCreateInput = components['schemas']['ReturnCreateRequest'];
+export type ReturnInspectInput = components['schemas']['ReturnInspectRequest'];
+export type ReturnCloseInput = components['schemas']['ReturnCloseRequest'];
+
+export async function getOrderReturns(orderId: string, signal?: AbortSignal): Promise<ReturnsSummary> {
+  const client = createApiClient();
+  const { data, error, response } = await client.GET('/api/v1/orders/{orderId}/returns', { params: { path: { orderId } }, signal, cache: 'no-store' });
+  if (!response.ok) { if (error && typeof error === 'object') throw new ApiRequestError(parseApiError(error),response.status); throw new Error('Không tải được lịch sử trả hàng.'); }
+  if (!data) throw new Error('Dữ liệu trả hàng không hợp lệ.'); return data;
+}
+
+export async function createOrderReturn(orderId: string, body: ReturnCreateInput, key: string): Promise<OrderReturn> {
+  const client=createApiClient();const {data,error,response}=await client.POST('/api/v1/orders/{orderId}/returns',{params:{path:{orderId},header:{'Idempotency-Key':key}},body,cache:'no-store'});
+  if(!response.ok){if(error&&typeof error==='object')throw new ApiRequestError(parseApiError(error),response.status);throw new Error('Không thể tạo yêu cầu trả hàng.')}if(!data)throw new Error('Phản hồi trả hàng không hợp lệ.');return data;
+}
+
+export async function receiveOrderReturn(returnId: string, key: string): Promise<OrderReturn> {
+  const client=createApiClient();const {data,error,response}=await client.POST('/api/v1/order-returns/{returnId}/receive',{params:{path:{returnId},header:{'Idempotency-Key':key}},cache:'no-store'});
+  if(!response.ok){if(error&&typeof error==='object')throw new ApiRequestError(parseApiError(error),response.status);throw new Error('Không thể ghi nhận tiếp nhận hàng trả.')}if(!data)throw new Error('Phản hồi trả hàng không hợp lệ.');return data;
+}
+
+export async function inspectOrderReturn(returnId: string, body: ReturnInspectInput, key: string): Promise<OrderReturn> {
+  const client=createApiClient();const {data,error,response}=await client.POST('/api/v1/order-returns/{returnId}/inspect',{params:{path:{returnId},header:{'Idempotency-Key':key}},body,cache:'no-store'});
+  if(!response.ok){if(error&&typeof error==='object')throw new ApiRequestError(parseApiError(error),response.status);throw new Error('Không thể hoàn tất kiểm tra hàng trả.')}if(!data)throw new Error('Phản hồi trả hàng không hợp lệ.');return data;
+}
+
+export async function cancelOrderReturn(returnId: string, body: ReturnCloseInput, key: string): Promise<OrderReturn> {
+  const client=createApiClient();const {data,error,response}=await client.POST('/api/v1/order-returns/{returnId}/cancel',{params:{path:{returnId},header:{'Idempotency-Key':key}},body,cache:'no-store'});
+  if(!response.ok){if(error&&typeof error==='object')throw new ApiRequestError(parseApiError(error),response.status);throw new Error('Không thể hủy yêu cầu trả hàng.')}if(!data)throw new Error('Phản hồi trả hàng không hợp lệ.');return data;
+}
+
+export async function rejectOrderReturn(returnId: string, body: ReturnCloseInput, key: string): Promise<OrderReturn> {
+  const client=createApiClient();const {data,error,response}=await client.POST('/api/v1/order-returns/{returnId}/reject',{params:{path:{returnId},header:{'Idempotency-Key':key}},body,cache:'no-store'});
+  if(!response.ok){if(error&&typeof error==='object')throw new ApiRequestError(parseApiError(error),response.status);throw new Error('Không thể từ chối hàng trả.')}if(!data)throw new Error('Phản hồi trả hàng không hợp lệ.');return data;
 }
 
 export type TransitionOrderInput = operations['transitionOrder']['requestBody']['content']['application/json'];

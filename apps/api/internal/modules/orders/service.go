@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/auth"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/inventory"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/reservations"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/cursor"
@@ -573,9 +574,13 @@ func (s *Service) transitionTx(ctx context.Context, q *dbgen.Queries, orderID st
 	if err != nil {
 		return Order{}, err
 	}
+	var actorID pgtype.Text
+	if principal, ok := auth.PrincipalFromContext(ctx); ok {
+		actorID = nullableText(principal.ID)
+	}
 	if _, err := q.RecordOrderStatusChange(ctx, dbgen.RecordOrderStatusChangeParams{
 		OrderID: orderID, FromStatus: current, ToStatus: input.Status,
-		Reason: nullableText(input.Reason),
+		Reason: nullableText(input.Reason), ActorUserID: actorID,
 	}); err != nil {
 		return Order{}, err
 	}
@@ -667,6 +672,281 @@ func (s *Service) Get(ctx context.Context, orderID string) (Order, error) {
 	return decodeOrderRow(row)
 }
 
+// History returns the append-only status changes already recorded for an order. This first
+// page is intentionally bounded; current order lifecycles produce only a handful of rows.
+// The query's total ordering is (changed_at DESC, id DESC), so equal timestamps remain stable.
+func (s *Service) History(ctx context.Context, orderID string) (OrderHistory, error) {
+	if s == nil || s.pool == nil {
+		return OrderHistory{}, ErrUnavailable
+	}
+	if !validUUID(orderID) {
+		return OrderHistory{}, ErrValidation
+	}
+	if _, err := s.Get(ctx, orderID); err != nil {
+		return OrderHistory{}, err
+	}
+	rows, err := s.pool.Query(ctx, `SELECT id,from_status,to_status,reason,changed_at,actor_user_id
+FROM order_status_history WHERE order_id=$1::uuid ORDER BY changed_at DESC,id DESC LIMIT 100`, strings.ToLower(orderID))
+	if err != nil {
+		return OrderHistory{}, err
+	}
+	defer rows.Close()
+	history := OrderHistory{History: make([]StatusChange, 0, 16)}
+	for rows.Next() {
+		var change StatusChange
+		if err := rows.Scan(&change.ID, &change.FromStatus, &change.ToStatus, &change.Reason, &change.ChangedAt, &change.ActorUserID); err != nil {
+			return OrderHistory{}, err
+		}
+		change.ChangedAt = change.ChangedAt.UTC()
+		history.History = append(history.History, change)
+	}
+	if err := rows.Err(); err != nil {
+		return OrderHistory{}, err
+	}
+	return history, nil
+}
+
+// ConfirmPayment records an operator's manual confirmation. It has no inventory or
+// fulfillment side effects, and both the payment audit and idempotency response commit
+// atomically with payment_status.
+func (s *Service) ConfirmPayment(ctx context.Context, orderID, key string, input PaymentConfirmRequest) (Order, error) {
+	if s == nil || s.pool == nil {
+		return Order{}, ErrUnavailable
+	}
+	if !validUUID(orderID) || !keyPattern.MatchString(key) {
+		return Order{}, ErrValidation
+	}
+	principal, ok := auth.PrincipalFromContext(ctx)
+	if !ok || !validUUID(principal.ID) {
+		return Order{}, ErrUnauthorized
+	}
+	input, err := input.normalized()
+	if err != nil {
+		return Order{}, err
+	}
+	hash, err := fingerprint(struct{ OrderID, ActorID, Note string }{strings.ToLower(orderID), strings.ToLower(principal.ID), input.Note})
+	if err != nil {
+		return Order{}, err
+	}
+	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
+	if err != nil {
+		return Order{}, err
+	}
+	defer func() {
+		cleanup, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		_ = tx.Rollback(cleanup)
+	}()
+	var claimed int
+	err = tx.QueryRow(ctx, `INSERT INTO inventory_commands(operation,request_key,fingerprint)
+VALUES ('order_payment',$1,$2) ON CONFLICT (operation,request_key) DO NOTHING RETURNING 1`, key, hash).Scan(&claimed)
+	if errors.Is(err, pgx.ErrNoRows) {
+		var savedHash string
+		var status int16
+		var body []byte
+		if err = tx.QueryRow(ctx, `SELECT fingerprint,http_status,response FROM inventory_commands WHERE operation='order_payment' AND request_key=$1`, key).Scan(&savedHash, &status, &body); err != nil {
+			return Order{}, err
+		}
+		if savedHash != hash {
+			return Order{}, ErrIdempotencyConflict
+		}
+		if status != 200 {
+			return Order{}, inventory.ErrInconsistent
+		}
+		var result Order
+		if err = json.Unmarshal(body, &result); err != nil {
+			return Order{}, err
+		}
+		if err = tx.Commit(ctx); err != nil {
+			return Order{}, err
+		}
+		return result, nil
+	}
+	if err != nil {
+		return Order{}, err
+	}
+	var exists bool
+	err = tx.QueryRow(ctx, `UPDATE orders SET payment_status='paid',updated_at=clock_timestamp()
+WHERE id=$1::uuid AND payment_status='pending' AND status<>'cancelled' RETURNING true`, strings.ToLower(orderID)).Scan(&exists)
+	if errors.Is(err, pgx.ErrNoRows) {
+		var found bool
+		if e := tx.QueryRow(ctx, `SELECT true FROM orders WHERE id=$1::uuid`, strings.ToLower(orderID)).Scan(&found); errors.Is(e, pgx.ErrNoRows) {
+			return Order{}, ErrNotFound
+		} else if e != nil {
+			return Order{}, e
+		}
+		return Order{}, ErrStateConflict
+	}
+	if err != nil {
+		return Order{}, err
+	}
+	_, err = tx.Exec(ctx, `INSERT INTO order_payment_confirmations(order_id,actor_user_id,note) VALUES($1::uuid,$2::uuid,$3)`, strings.ToLower(orderID), strings.ToLower(principal.ID), input.Note)
+	if err != nil {
+		return Order{}, err
+	}
+	row, err := dbgen.New(tx).GetOrder(ctx, strings.ToLower(orderID))
+	if err != nil {
+		return Order{}, err
+	}
+	result, err := decodeOrderRow(row)
+	if err != nil {
+		return Order{}, err
+	}
+	body, err := json.Marshal(result)
+	if err != nil {
+		return Order{}, err
+	}
+	if _, err = tx.Exec(ctx, `UPDATE inventory_commands SET http_status=200,response=$2::jsonb WHERE operation='order_payment' AND request_key=$1`, key, string(body)); err != nil {
+		return Order{}, err
+	}
+	if err = tx.Commit(ctx); err != nil {
+		return Order{}, err
+	}
+	return result, nil
+}
+
+// BulkShip applies the single allowed batch move (packed -> shipped) atomically. Orders are
+// locked by UUID order, and no stock or outbox rows are touched because fulfillment records
+// a manual handoff only.
+func (s *Service) BulkShip(ctx context.Context, key string, input BulkShipRequest) (BulkShipResult, error) {
+	if s == nil || s.pool == nil {
+		return BulkShipResult{}, ErrUnavailable
+	}
+	if !keyPattern.MatchString(key) {
+		return BulkShipResult{}, ErrValidation
+	}
+	principal, ok := auth.PrincipalFromContext(ctx)
+	if !ok || !validUUID(principal.ID) {
+		return BulkShipResult{}, ErrUnauthorized
+	}
+	input, err := input.normalized()
+	if err != nil {
+		return BulkShipResult{}, err
+	}
+	hash, err := fingerprint(struct {
+		OrderIDs []string
+		ActorID  string
+	}{input.OrderIDs, strings.ToLower(principal.ID)})
+	if err != nil {
+		return BulkShipResult{}, err
+	}
+	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
+	if err != nil {
+		return BulkShipResult{}, err
+	}
+	defer func() {
+		cleanup, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		_ = tx.Rollback(cleanup)
+	}()
+	var claimed int
+	err = tx.QueryRow(ctx, `INSERT INTO inventory_commands(operation,request_key,fingerprint) VALUES('order_bulk',$1,$2)
+ON CONFLICT(operation,request_key) DO NOTHING RETURNING 1`, key, hash).Scan(&claimed)
+	if errors.Is(err, pgx.ErrNoRows) {
+		var savedHash string
+		var status int16
+		var body []byte
+		if err = tx.QueryRow(ctx, `SELECT fingerprint,http_status,response FROM inventory_commands WHERE operation='order_bulk' AND request_key=$1`, key).Scan(&savedHash, &status, &body); err != nil {
+			return BulkShipResult{}, err
+		}
+		if savedHash != hash {
+			return BulkShipResult{}, ErrIdempotencyConflict
+		}
+		if status != 200 {
+			return BulkShipResult{}, inventory.ErrInconsistent
+		}
+		var replay BulkShipResult
+		if err = json.Unmarshal(body, &replay); err != nil {
+			return BulkShipResult{}, err
+		}
+		if err = tx.Commit(ctx); err != nil {
+			return BulkShipResult{}, err
+		}
+		return replay, nil
+	}
+	if err != nil {
+		return BulkShipResult{}, err
+	}
+	rows, err := tx.Query(ctx, `SELECT id::text,status FROM orders WHERE id=ANY($1::uuid[]) ORDER BY id FOR UPDATE`, input.OrderIDs)
+	if err != nil {
+		return BulkShipResult{}, err
+	}
+	count, eligible := 0, true
+	for rows.Next() {
+		var id, status string
+		if err = rows.Scan(&id, &status); err != nil {
+			rows.Close()
+			return BulkShipResult{}, err
+		}
+		count++
+		if status != "packed" {
+			eligible = false
+		}
+	}
+	err = rows.Err()
+	rows.Close()
+	if err != nil {
+		return BulkShipResult{}, err
+	}
+	if count != len(input.OrderIDs) {
+		return BulkShipResult{}, ErrNotFound
+	}
+	if !eligible {
+		return BulkShipResult{}, ErrStateConflict
+	}
+	moved, err := tx.Query(ctx, `UPDATE orders SET status='shipped',fulfillment_status='shipped',updated_at=clock_timestamp()
+WHERE id=ANY($1::uuid[]) AND status='packed' RETURNING id::text`, input.OrderIDs)
+	if err != nil {
+		return BulkShipResult{}, err
+	}
+	var movedIDs []string
+	for moved.Next() {
+		var id string
+		if err = moved.Scan(&id); err != nil {
+			moved.Close()
+			return BulkShipResult{}, err
+		}
+		movedIDs = append(movedIDs, id)
+	}
+	err = moved.Err()
+	moved.Close()
+	if err != nil {
+		return BulkShipResult{}, err
+	}
+	if len(movedIDs) != len(input.OrderIDs) {
+		return BulkShipResult{}, ErrStateConflict
+	}
+	for _, id := range movedIDs {
+		if _, err = tx.Exec(ctx, `INSERT INTO order_status_history(order_id,from_status,to_status,actor_user_id) VALUES($1::uuid,'packed','shipped',$2::uuid)`, id, strings.ToLower(principal.ID)); err != nil {
+			return BulkShipResult{}, err
+		}
+	}
+	result := BulkShipResult{Orders: make([]Order, 0, len(movedIDs))}
+	q := dbgen.New(tx)
+	for _, id := range input.OrderIDs {
+		row, e := q.GetOrder(ctx, id)
+		if e != nil {
+			return BulkShipResult{}, e
+		}
+		order, e := decodeOrderRow(row)
+		if e != nil {
+			return BulkShipResult{}, e
+		}
+		result.Orders = append(result.Orders, order)
+	}
+	body, err := json.Marshal(result)
+	if err != nil {
+		return BulkShipResult{}, err
+	}
+	if _, err = tx.Exec(ctx, `UPDATE inventory_commands SET http_status=200,response=$2::jsonb WHERE operation='order_bulk' AND request_key=$1`, key, string(body)); err != nil {
+		return BulkShipResult{}, err
+	}
+	if err = tx.Commit(ctx); err != nil {
+		return BulkShipResult{}, err
+	}
+	return result, nil
+}
+
 func (s *Service) List(ctx context.Context, page ListParams) (OrderList, error) {
 	if s == nil || s.pool == nil {
 		return OrderList{}, ErrUnavailable
@@ -675,46 +955,169 @@ func (s *Service) List(ctx context.Context, page ListParams) (OrderList, error) 
 	if limit <= 0 || limit > 100 {
 		limit = 25
 	}
-	args := dbgen.ListOrdersParams{PageLimit: int32(limit)}
+	if (page.Status != "" && !orderStatusPattern.MatchString(page.Status)) ||
+		(page.Channel != "" && !channelPattern.MatchString(page.Channel)) ||
+		(page.Fulfillment != "" && !fulfillmentStatusPattern.MatchString(page.Fulfillment)) || len(page.Query) > 256 {
+		return OrderList{}, ErrValidation
+	}
+	var statusArg, channelArg, fulfillmentArg, queryArg any
+	if page.Status != "" {
+		statusArg = page.Status
+	}
+	if page.Channel != "" {
+		channelArg = page.Channel
+	}
+	if page.Fulfillment != "" {
+		fulfillmentArg = page.Fulfillment
+	}
+	if page.Query != "" {
+		queryArg = strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(page.Query)
+	}
+	// Counts are computed over the same server-side search/channel/fulfillment/date scope.
+	// total_count honors the selected status; status_counts intentionally omit that one filter
+	// so tabs remain useful for showing the distribution in the current search scope.
+	var total int64
+	var statusCounts = map[string]int64{}
+	var placedCount, confirmedCount, packedCount, shippedCount, deliveredCount, cancelledCount int64
+	countSQL := `SELECT
+  count(*) FILTER (WHERE ($1::text IS NULL OR o.status = $1::text)),
+  count(*) FILTER (WHERE o.status = 'placed'),
+  count(*) FILTER (WHERE o.status = 'confirmed'),
+  count(*) FILTER (WHERE o.status = 'packed'),
+  count(*) FILTER (WHERE o.status = 'shipped'),
+  count(*) FILTER (WHERE o.status = 'delivered'),
+  count(*) FILTER (WHERE o.status = 'cancelled')
+FROM orders o
+WHERE ($2::text IS NULL OR o.channel_code = $2::text)
+  AND ($3::text IS NULL OR o.fulfillment_status = $3::text)
+  AND ($4::text IS NULL OR lower(o.reference) LIKE '%' || lower($4::text) || '%' ESCAPE E'\\'
+       OR lower(coalesce(o.external_id, '')) LIKE '%' || lower($4::text) || '%' ESCAPE E'\\'
+       OR lower(coalesce(o.customer_name, '')) LIKE '%' || lower($4::text) || '%' ESCAPE E'\\'
+       OR lower(coalesce(o.customer_phone, '')) LIKE '%' || lower($4::text) || '%' ESCAPE E'\\')
+  AND ($5::timestamptz IS NULL OR o.placed_at >= $5::timestamptz)
+  AND ($6::timestamptz IS NULL OR o.placed_at < $6::timestamptz)`
+	if err := s.pool.QueryRow(ctx, countSQL, statusArg, channelArg, fulfillmentArg, queryArg, page.PlacedFrom, page.PlacedTo).Scan(
+		&total, &placedCount, &confirmedCount, &packedCount, &shippedCount, &deliveredCount, &cancelledCount,
+	); err != nil {
+		return OrderList{}, err
+	}
+	statusCounts["placed"] = placedCount
+	statusCounts["confirmed"] = confirmedCount
+	statusCounts["packed"] = packedCount
+	statusCounts["shipped"] = shippedCount
+	statusCounts["delivered"] = deliveredCount
+	statusCounts["cancelled"] = cancelledCount
+	metrics := OrderMetrics{CurrencyValues: []OrderCurrencyMetric{}}
+	metricScope := `WHERE ($1::text IS NULL OR o.status = $1::text)
+  AND ($2::text IS NULL OR o.channel_code = $2::text)
+  AND ($3::text IS NULL OR o.fulfillment_status = $3::text)
+  AND ($4::text IS NULL OR lower(o.reference) LIKE '%' || lower($4::text) || '%' ESCAPE E'\\'
+       OR lower(coalesce(o.external_id, '')) LIKE '%' || lower($4::text) || '%' ESCAPE E'\\'
+       OR lower(coalesce(o.customer_name, '')) LIKE '%' || lower($4::text) || '%' ESCAPE E'\\'
+       OR lower(coalesce(o.customer_phone, '')) LIKE '%' || lower($4::text) || '%' ESCAPE E'\\')
+  AND ($5::timestamptz IS NULL OR o.placed_at >= $5::timestamptz)
+  AND ($6::timestamptz IS NULL OR o.placed_at < $6::timestamptz)`
+	currencyRows, err := s.pool.Query(ctx, `SELECT o.currency,
+  COALESCE(sum(o.total_minor),0)::bigint,
+  COALESCE(sum(o.total_minor) FILTER (WHERE o.status <> 'cancelled'),0)::bigint,
+  COALESCE(sum(o.total_minor) FILTER (WHERE o.status <> 'cancelled' AND o.payment_status = 'paid' AND EXISTS (SELECT 1 FROM order_payment_confirmations pc WHERE pc.order_id=o.id)),0)::bigint,
+  COALESCE(sum(o.total_minor) FILTER (WHERE o.status = 'cancelled'),0)::bigint
+FROM orders o `+metricScope+` GROUP BY o.currency ORDER BY o.currency`, statusArg, channelArg, fulfillmentArg, queryArg, page.PlacedFrom, page.PlacedTo)
+	if err != nil {
+		return OrderList{}, err
+	}
+	for currencyRows.Next() {
+		var value OrderCurrencyMetric
+		if err = currencyRows.Scan(&value.Currency, &value.GrossOrderValueMinor, &value.NonCancelledValueMinor, &value.ManuallyPaidValueMinor, &value.CancelledOrderValueMinor); err != nil {
+			currencyRows.Close()
+			return OrderList{}, err
+		}
+		metrics.CurrencyValues = append(metrics.CurrencyValues, value)
+	}
+	err = currencyRows.Err()
+	currencyRows.Close()
+	if err != nil {
+		return OrderList{}, err
+	}
+	unitSQL := `WITH scoped AS (SELECT o.id,o.status FROM orders o ` + metricScope + `)
+SELECT
+  count(DISTINCT scoped.id) FILTER (WHERE status='cancelled'),
+  count(DISTINCT scoped.id) FILTER (WHERE status='delivered'),
+  COALESCE(sum(oi.quantity) FILTER (WHERE scoped.status='delivered'),0)::bigint,
+  COALESCE(sum(returned.quantity) FILTER (WHERE scoped.status='delivered'),0)::bigint
+FROM scoped LEFT JOIN order_items oi ON oi.order_id=scoped.id
+LEFT JOIN LATERAL (
+  SELECT sum(ri.requested_quantity)::bigint AS quantity
+  FROM order_return_items ri JOIN order_returns r ON r.id=ri.return_id
+  WHERE ri.order_item_id=oi.id AND r.status IN ('received','completed','rejected')
+) returned ON true`
+	if err = s.pool.QueryRow(ctx, unitSQL, statusArg, channelArg, fulfillmentArg, queryArg, page.PlacedFrom, page.PlacedTo).Scan(&metrics.CancelledOrders, &metrics.DeliveredOrders, &metrics.DeliveredUnits, &metrics.ReturnedUnits); err != nil {
+		return OrderList{}, err
+	}
+	if metrics.ReturnedUnits > metrics.DeliveredUnits {
+		return OrderList{}, inventory.ErrInconsistent
+	}
+	metrics.NetDeliveredUnits = metrics.DeliveredUnits - metrics.ReturnedUnits
+	args := []any{statusArg, channelArg, fulfillmentArg, queryArg, page.PlacedFrom, page.PlacedTo}
 	// A cursor is a validated (placed_at, id) pair. Absent means "start from the newest",
 	// which the keyset predicate expresses as the maximum possible timestamp.
+	var cursorPlacedAt time.Time
+	cursorID := "ffffffff-ffff-ffff-ffff-ffffffffffff"
 	if page.Cursor == "" {
-		args.CursorPlacedAt = pgtype.Timestamptz{Time: time.Unix(1<<40, 0).UTC(), Valid: true}
-		args.CursorID = "ffffffff-ffff-ffff-ffff-ffffffffffff"
+		cursorPlacedAt = time.Unix(1<<40, 0).UTC()
 	} else {
 		placedAt, id, err := cursor.DecodeTime(page.Cursor)
 		if err != nil {
 			return OrderList{}, err
 		}
-		args.CursorPlacedAt = pgtype.Timestamptz{Time: placedAt, Valid: true}
-		args.CursorID = id
+		cursorPlacedAt, cursorID = placedAt, id
 	}
-	if page.Status != "" {
-		if !orderStatusPattern.MatchString(page.Status) {
-			return OrderList{}, ErrValidation
-		}
-		args.StatusFilter = pgtype.Text{String: page.Status, Valid: true}
-	}
-	if page.Channel != "" {
-		if !channelPattern.MatchString(page.Channel) {
-			return OrderList{}, ErrValidation
-		}
-		args.ChannelFilter = pgtype.Text{String: page.Channel, Valid: true}
-	}
-	rows, err := dbgen.New(s.pool).ListOrders(ctx, args)
+	args = append(args, cursorPlacedAt, cursorID, int32(limit+1))
+	listSQL := `SELECT o.id::text, o.reference, o.external_id, o.channel_code, o.status, o.payment_status,
+       o.shop_id, o.channel_id, o.fulfillment_status, o.customer_name, o.customer_phone,
+       o.currency, o.item_count, o.total_minor, o.placed_at, o.updated_at, o.cancelled_reason
+FROM orders o
+WHERE ($1::text IS NULL OR o.status = $1::text)
+  AND ($2::text IS NULL OR o.channel_code = $2::text)
+  AND ($3::text IS NULL OR o.fulfillment_status = $3::text)
+  AND ($4::text IS NULL OR lower(o.reference) LIKE '%' || lower($4::text) || '%' ESCAPE E'\\'
+       OR lower(coalesce(o.external_id, '')) LIKE '%' || lower($4::text) || '%' ESCAPE E'\\'
+       OR lower(coalesce(o.customer_name, '')) LIKE '%' || lower($4::text) || '%' ESCAPE E'\\'
+       OR lower(coalesce(o.customer_phone, '')) LIKE '%' || lower($4::text) || '%' ESCAPE E'\\')
+  AND ($5::timestamptz IS NULL OR o.placed_at >= $5::timestamptz)
+  AND ($6::timestamptz IS NULL OR o.placed_at < $6::timestamptz)
+  AND (o.placed_at, o.id) < ($7::timestamptz, $8::uuid)
+ORDER BY o.placed_at DESC, o.id DESC
+LIMIT $9::integer`
+	rows, err := s.pool.Query(ctx, listSQL, args...)
 	if err != nil {
 		return OrderList{}, err
 	}
-	list := OrderList{Orders: make([]Order, 0, len(rows))}
-	for _, row := range rows {
-		list.Orders = append(list.Orders, toListOrder(row))
+	defer rows.Close()
+	orders := make([]Order, 0, limit)
+	for rows.Next() {
+		var row dbgen.ListOrdersRow
+		if err := rows.Scan(&row.OID, &row.Reference, &row.ExternalID, &row.ChannelCode, &row.Status, &row.PaymentStatus,
+			&row.ShopID, &row.ChannelID, &row.FulfillmentStatus, &row.CustomerName, &row.CustomerPhone,
+			&row.Currency, &row.ItemCount, &row.TotalMinor, &row.PlacedAt, &row.UpdatedAt, &row.CancelledReason); err != nil {
+			return OrderList{}, err
+		}
+		orders = append(orders, toListOrder(row))
 	}
-	// A full page means there may be more. The cursor resumes strictly after the LAST
-	// row returned, which is why the keyset order must be total.
-	if len(rows) == limit && len(rows) > 0 {
-		last := rows[len(rows)-1]
-		if last.PlacedAt.Valid {
-			list.NextCursor = cursor.Encode(last.PlacedAt.Time.UTC().Format(time.RFC3339Nano), last.OID)
+	if err := rows.Err(); err != nil {
+		return OrderList{}, err
+	}
+	hasMore := len(orders) > limit
+	if hasMore {
+		orders = orders[:limit]
+	}
+	list := OrderList{Orders: orders, TotalCount: total, StatusCounts: statusCounts, Metrics: metrics}
+	// The extra probe row distinguishes a full final page from an actual next page. The cursor
+	// resumes strictly after the last row returned to the client, never after the probe.
+	if hasMore && len(orders) > 0 {
+		last := orders[len(orders)-1]
+		if !last.PlacedAt.IsZero() {
+			list.NextCursor = cursor.Encode(last.PlacedAt.UTC().Format(time.RFC3339Nano), last.ID)
 		}
 	}
 	return list, nil

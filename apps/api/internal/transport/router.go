@@ -237,11 +237,30 @@ func NewWithConfig(h health.Handler, cfg RouterConfig, logger *slog.Logger, depe
 		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/ai/features", handler.Features)
 	}
 	if deps.Orders != nil {
-		handler := orders.Handler{Service: deps.Orders, Timeout: h.Timeout}
+		history, _ := deps.Orders.(orders.HistoryReader)
+		payments, _ := deps.Orders.(orders.PaymentWriter)
+		exporter, _ := deps.Orders.(orders.Exporter)
+		bulk, _ := deps.Orders.(orders.BulkWriter)
+		returns, _ := deps.Orders.(orders.ReturnManager)
+		handler := orders.Handler{Service: deps.Orders, History: history, Payments: payments, Exporter: exporter, Bulk: bulk, Returns: returns, Timeout: h.Timeout}
 		r.With(security.Authenticate, staffOrAdmin, security.CSRF).Post("/api/v1/orders", handler.Create)
 		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/orders", handler.List)
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/orders/export", handler.ExportCSV)
+		r.With(security.Authenticate, staffOrAdmin, security.CSRF).Post("/api/v1/orders/bulk/ship", handler.BulkShip)
 		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/orders/{orderId}", handler.Read)
+		if history != nil {
+			r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/orders/{orderId}/history", handler.ReadHistory)
+		}
+		if returns != nil {
+			r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/orders/{orderId}/returns", handler.ListReturns)
+			r.With(security.Authenticate, staffOrAdmin, security.CSRF).Post("/api/v1/orders/{orderId}/returns", handler.CreateReturn)
+			r.With(security.Authenticate, staffOrAdmin, security.CSRF).Post("/api/v1/order-returns/{returnId}/receive", handler.ReceiveReturn)
+			r.With(security.Authenticate, staffOrAdmin, security.CSRF).Post("/api/v1/order-returns/{returnId}/inspect", handler.InspectReturn)
+			r.With(security.Authenticate, staffOrAdmin, security.CSRF).Post("/api/v1/order-returns/{returnId}/cancel", handler.CancelReturn)
+			r.With(security.Authenticate, staffOrAdmin, security.CSRF).Post("/api/v1/order-returns/{returnId}/reject", handler.RejectReturn)
+		}
 		r.With(security.Authenticate, staffOrAdmin, security.CSRF).Patch("/api/v1/orders/{orderId}", handler.Update)
+		r.With(security.Authenticate, staffOrAdmin, security.CSRF).Post("/api/v1/orders/{orderId}/payment/confirm", handler.ConfirmPayment)
 	}
 	if deps.Receiving != nil {
 		handler := receiving.Handler{Service: deps.Receiving, Timeout: h.Timeout}

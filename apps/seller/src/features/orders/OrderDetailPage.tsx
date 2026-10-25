@@ -9,6 +9,9 @@ import { useApiPage } from '../shared/useApiPage';
 import { OrderDetailPanel } from './components/OrderDetailPanel';
 import { OrderApiDetailPanel } from './components/OrderApiDetailPanel';
 import { OrderApiLifecycleActions } from './components/OrderApiLifecycleActions';
+import { OrderApiHistory } from './components/OrderApiHistory';
+import { OrderApiPaymentAction } from './components/OrderApiPaymentAction';
+import { OrderApiReturns } from './components/OrderApiReturns';
 import { toOrderApiRow } from './order.api';
 import type { Order } from './order.types';
 
@@ -53,11 +56,14 @@ export function OrderDetailPage({ id, mode }: { id: string; mode: DemoMode }) {
     {row ? (
       <>
         <OrderApiDetailPanel order={row} />
+        <OrderApiPaymentAction order={row} onApplied={() => { void page.revalidate(); setRefreshed((value) => value + 1); }} onError={setTransitionError} />
         <OrderApiLifecycleActions
           order={row}
           onApplied={() => { setTransitionError(null); setRefreshed((value) => value + 1); page.refresh(); }}
           onError={setTransitionError}
         />
+        <OrderApiHistory orderId={row.id} />
+        <OrderApiReturns orderId={row.id} orderStatus={row.status} />
         {transitionError ? <ErrorState error={transitionError} retry={() => page.refresh()} /> : null}
         {refreshed > 0 ? <p className="font-body text-caption text-graphite">Đã tải lại sau khi chuyển trạng thái ({refreshed} lần).</p> : null}
       </>

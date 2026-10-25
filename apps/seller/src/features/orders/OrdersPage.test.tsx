@@ -2,11 +2,12 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { OrdersPage } from './OrdersPage';
 
-const { listOrders } = vi.hoisted(() => ({ listOrders: vi.fn() }));
-vi.mock('../../api/orders', () => ({ listOrders }));
+const { listOrders, exportOrdersCSV, bulkShipOrders } = vi.hoisted(() => ({ listOrders: vi.fn(), exportOrdersCSV: vi.fn(), bulkShipOrders: vi.fn() }));
+vi.mock('../../api/orders', () => ({ listOrders, exportOrdersCSV, bulkShipOrders }));
 
 afterEach(() => {
   cleanup();
+  vi.unstubAllGlobals();
   vi.clearAllMocks();
   window.history.replaceState({}, '', '/orders');
 });
@@ -33,6 +34,12 @@ describe('OrdersPage', () => {
     expect(screen.getByRole('table')).toHaveTextContent('ORD-DEMO-001');
     expect(screen.getByLabelText('Chi tiết ORD-DEMO-001')).toHaveTextContent('Nguyễn Thị Lan');
     expect(screen.getByRole('button', { name: 'Giao hàng loạt' })).toBeDisabled();
+  });
+
+  it('opens the existing POS route from the in-store order action', async () => {
+    await renderOrders();
+    fireEvent.click(screen.getByRole('button', { name: 'Tạo đơn bán tại quầy' }));
+    expect(window.location.pathname).toBe('/pos');
   });
 
   it('combines SKU search and status tabs', async () => {
@@ -96,12 +103,42 @@ function apiOrder(overrides: Record<string, unknown> = {}) {
   };
 }
 
-const apiPage = (orders: unknown[], nextCursor: string | null = null) => ({ items: orders, nextCursor });
+const apiPage = (orders: unknown[], nextCursor: string | null = null) => ({ items: orders, nextCursor, totalCount: orders.length, statusCounts: { placed: orders.length } });
 const apiOffline = () => listOrders.mockImplementation(() => Promise.reject(new Error('Không kết nối được API (HTTP 0).')));
 const apiResolves = (rows: unknown[], nextCursor: string | null = null) =>
   listOrders.mockImplementation(() => Promise.resolve(apiPage(rows, nextCursor)));
 
 describe('OrdersPage · live API', () => {
+  it('exports the complete filtered result set from the API', async () => {
+    apiResolves([apiOrder()], null);
+    exportOrdersCSV.mockResolvedValue(new Blob(['csv'], { type: 'text/csv' }));
+    const TestURL = class extends URL {};
+    Object.defineProperty(TestURL, 'createObjectURL', { value: vi.fn(() => 'blob:orders') });
+    vi.stubGlobal('URL', TestURL);
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    render(<OrdersPage mode="default" />);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Xuất CSV phù hợp bộ lọc' })).toBeEnabled());
+    fireEvent.change(screen.getByLabelText('Tìm kiếm đơn hàng'), { target: { value: 'ORD-LIVE' } });
+    await waitFor(() => expect(listOrders).toHaveBeenCalledWith(expect.objectContaining({ q: 'ORD-LIVE' }), expect.anything()));
+    fireEvent.click(screen.getByRole('button', { name: 'Xuất CSV phù hợp bộ lọc' }));
+    await waitFor(() => expect(exportOrdersCSV).toHaveBeenCalledWith({ q: 'ORD-LIVE' }, []));
+  });
+
+  it('previews packed-only batch fulfillment and sends one atomic request', async () => {
+    apiResolves([apiOrder({ status: 'packed', fulfillment_status: 'picking' })], null);
+    bulkShipOrders.mockResolvedValue({ orders: [apiOrder({ status: 'shipped', fulfillment_status: 'shipped' })] });
+    render(<OrdersPage mode="default" />);
+    await waitFor(() => expect(screen.getAllByRole('button', { name: 'Giao hàng loạt' })).toHaveLength(2));
+    fireEvent.click(screen.getAllByLabelText('Chọn ORD-LIVE-001')[0]!);
+    await waitFor(() => expect(screen.getAllByRole('button', { name: 'Giao hàng loạt' }).some((button) => !button.hasAttribute('disabled'))).toBe(true));
+    fireEvent.click(screen.getAllByRole('button', { name: 'Giao hàng loạt' }).at(0)!);
+    expect(screen.getByRole('dialog', { name: 'Giao hàng loạt' })).toHaveTextContent('đủ điều kiện 1');
+    fireEvent.click(screen.getByRole('button', { name: 'Ghi nhận bàn giao' }));
+    await waitFor(() => expect(bulkShipOrders).toHaveBeenCalledWith(
+      ['00000000-0000-4000-8000-00000000000a'], expect.stringMatching(/^bulk-[a-f0-9]{64}$/),
+    ));
+  });
+
   it('renders API rows, with no prototype columns', async () => {
     apiResolves([
       apiOrder(),
@@ -126,7 +163,7 @@ describe('OrdersPage · live API', () => {
     const metrics = screen.getByLabelText('Chỉ số đơn hàng');
     expect(metrics).not.toHaveTextContent('186 sản phẩm');
     expect(metrics).not.toHaveTextContent('870,3 triệu đ');
-    expect(metrics).toHaveTextContent('Doanh thu các đơn đang xem');
+    expect(metrics).toHaveTextContent('Giá trị đơn đang xem');
   });
 
   it('counts metrics from the loaded rows and says the page is not the whole shop', async () => {
@@ -140,7 +177,7 @@ describe('OrdersPage · live API', () => {
     expect(metrics).toHaveTextContent('3 sản phẩm');
     // The scope line says how much of the shop this page covers: a page of 50 is not the
     // whole order book, and the reader has to be told which one they are looking at.
-    expect(metrics).toHaveTextContent('2 đơn đang tải');
+    expect(metrics).toHaveTextContent('2 đơn phù hợp');
   });
 
   it('offers the API lifecycle vocabulary, not the prototype one', async () => {
@@ -157,16 +194,37 @@ describe('OrdersPage · live API', () => {
     expect(screen.queryByRole('tab', { name: /Đang giữ hàng/ })).toBeNull();
   });
 
-  it('drops the fixture-only filters rather than offering values the API rejects', async () => {
+  it('offers only server-supported fulfillment and date filters in live API mode', async () => {
     apiResolves([apiOrder()]);
     render(<OrdersPage mode="default" />);
     await waitFor(() => expect(screen.getByRole('heading', { name: 'Danh sách đơn hàng' })).toBeInTheDocument());
 
-    expect(screen.queryByLabelText('Ngày đặt')).toBeNull();
-    expect(screen.queryByLabelText('Giao hàng')).toBeNull();
+    expect(screen.getByLabelText('Trạng thái giao hàng')).toBeInTheDocument();
+    expect(screen.getByLabelText('Từ ngày (UTC)')).toBeInTheDocument();
+    expect(screen.getByLabelText('Đến ngày (UTC)')).toBeInTheDocument();
     // The channel list is built from the loaded rows, so it cannot promise a filter that
     // returns nothing.
     expect(screen.getByLabelText('Kênh')).toHaveTextContent('Bán tại quầy');
+  });
+
+  it('sends text and lifecycle filters to the server before pagination', async () => {
+    apiResolves([apiOrder()]);
+    render(<OrdersPage mode="default" />);
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Danh sách đơn hàng' })).toBeInTheDocument());
+    listOrders.mockClear();
+
+    fireEvent.change(screen.getByLabelText('Tìm kiếm đơn hàng'), { target: { value: 'ORD-LIVE-001' } });
+    await waitFor(() => expect(listOrders).toHaveBeenCalledWith(expect.objectContaining({ q: 'ORD-LIVE-001' }), expect.any(AbortSignal)), { timeout: 2000 });
+
+    fireEvent.change(screen.getByLabelText('Trạng thái giao hàng'), { target: { value: 'pending' } });
+    await waitFor(() => expect(listOrders).toHaveBeenCalledWith(expect.objectContaining({ q: 'ORD-LIVE-001', fulfillment_status: 'pending' }), expect.any(AbortSignal)));
+
+    fireEvent.change(screen.getByLabelText('Từ ngày (UTC)'), { target: { value: '2026-10-01' } });
+    fireEvent.change(screen.getByLabelText('Đến ngày (UTC)'), { target: { value: '2026-10-02' } });
+    await waitFor(() => expect(listOrders).toHaveBeenCalledWith(expect.objectContaining({
+      placed_from: '2026-10-01',
+      placed_to: '2026-10-03',
+    }), expect.any(AbortSignal)));
   });
 
   it('says the order lines were not requested rather than that the order is empty', async () => {

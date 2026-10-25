@@ -34,6 +34,8 @@ export interface ApiPage<T> {
   apiUpdatedAt: string | null;
   /** Increments only when a page-one API snapshot has been accepted. */
   apiSnapshotVersion: number;
+  totalCount: number | null;
+  statusCounts: Record<string, number> | null;
   refresh: () => void;
   /**
    * Re-reads page one without clearing the rows already on screen.
@@ -90,6 +92,8 @@ export function useApiPage<TApi, TFixture = TApi>(
   const [source, setSource] = useState<DataSource>(options.pendingUntilResolved || options.fallbackOnError === false ? 'pending' : 'fixture');
   const [apiUpdatedAt, setApiUpdatedAt] = useState<string | null>(null);
   const [apiSnapshotVersion, setApiSnapshotVersion] = useState(0);
+  const [totalCount, setTotalCount] = useState<number | null>(null);
+  const [statusCounts, setStatusCounts] = useState<Record<string, number> | null>(null);
 
   // The loaders are held in refs rather than listed as effect dependencies. Both are inline
   // arrows at the call site (`(cursor, signal) => listInventory(...)`), so their identity
@@ -125,9 +129,12 @@ export function useApiPage<TApi, TFixture = TApi>(
     silentRefresh.current = false;
     if (!keepRows) {
       setLoading(true);
+      setLoadingMore(false);
       setError(null);
       setFixtureError(null);
       setRows(null);
+      setTotalCount(null);
+      setStatusCounts(null);
       setCursor(null);
       if (options.pendingUntilResolved || fallbackOnError === false) setSource('pending');
       cursorRef.current = null;
@@ -171,6 +178,8 @@ export function useApiPage<TApi, TFixture = TApi>(
       cursorRef.current = result.nextCursor;
       setCursor(result.nextCursor);
       setRows(result.items);
+      setTotalCount(result.totalCount ?? null);
+      setStatusCounts(result.statusCounts ?? null);
       setSource('api');
       if (cursor === null) {
         setApiUpdatedAt(new Date().toISOString());
@@ -213,7 +222,10 @@ export function useApiPage<TApi, TFixture = TApi>(
       if (!controller.signal.aborted) setLoading(false);
     });
 
-    return () => controller.abort();
+    return () => {
+      controller.abort();
+      inFlight.current?.abort();
+    };
   }, [attempt, fallbackOnError, limit, mode, options.pendingUntilResolved, options.requestKey]);
 
   // loadMore installs its own controller, so the effect's cleanup — which only knows about
@@ -275,6 +287,8 @@ export function useApiPage<TApi, TFixture = TApi>(
     source,
     apiUpdatedAt,
     apiSnapshotVersion,
+    totalCount,
+    statusCounts,
     refresh,
     revalidate,
     loadMore,

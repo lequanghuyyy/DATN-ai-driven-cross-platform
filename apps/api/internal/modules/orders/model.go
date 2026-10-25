@@ -5,6 +5,7 @@ package orders
 import (
 	"errors"
 	"regexp"
+	"sort"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -24,6 +25,7 @@ var (
 	ErrInboundQuarantined    = errors.New("inbound order event quarantined")
 	ErrInboundNotFound       = errors.New("inbound order event not found")
 	ErrInboundSourceNotFound = errors.New("inbound source not found")
+	ErrUnauthorized          = errors.New("authenticated actor required")
 	// ErrDuplicateReference means the reference is already on another order. It is distinct
 	// from ErrIdempotencyConflict on purpose: a key collision is a programming error to fix,
 	// whereas two legitimate sales producing one receipt number is an operational fact the
@@ -44,10 +46,11 @@ var (
 var ErrInsufficientStock = reservations.ErrInsufficientStock
 
 var (
-	referencePattern   = regexp.MustCompile(`^[A-Za-z0-9._:-]{1,64}$`)
-	channelPattern     = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,31}$`)
-	uuidPattern        = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
-	orderStatusPattern = regexp.MustCompile(`^(placed|confirmed|packed|shipped|delivered|cancelled)$`)
+	referencePattern         = regexp.MustCompile(`^[A-Za-z0-9._:-]{1,64}$`)
+	channelPattern           = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,31}$`)
+	fulfillmentStatusPattern = regexp.MustCompile(`^(pending|picking|shipped|delivered|returned)$`)
+	uuidPattern              = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
+	orderStatusPattern       = regexp.MustCompile(`^(placed|confirmed|packed|shipped|delivered|cancelled)$`)
 )
 
 // maxLines bounds how many balance locks one order may hold at once. Every locked row
@@ -111,11 +114,165 @@ type Order struct {
 
 // StatusChange is one entry in an order's transition history.
 type StatusChange struct {
+	ID         int64  `json:"id"`
 	FromStatus string `json:"from_status"`
 	ToStatus   string `json:"to_status"`
 	// Reason is set only for a cancellation, matching the order column above.
-	Reason    *string   `json:"reason,omitempty"`
-	ChangedAt time.Time `json:"changed_at"`
+	Reason      *string   `json:"reason,omitempty"`
+	ActorUserID *string   `json:"actor_user_id,omitempty"`
+	ChangedAt   time.Time `json:"changed_at"`
+}
+
+// OrderHistory is the persisted status transition log. ActorUserID is present only on rows
+// written after an authenticated actor was captured; older rows remain unattributed.
+type OrderHistory struct {
+	History []StatusChange `json:"history"`
+}
+
+type PaymentConfirmRequest struct {
+	Note string `json:"note,omitempty"`
+}
+
+type BulkShipRequest struct {
+	OrderIDs []string `json:"order_ids"`
+}
+
+func (r BulkShipRequest) normalized() (BulkShipRequest, error) {
+	if len(r.OrderIDs) < 1 || len(r.OrderIDs) > 50 {
+		return r, ErrValidation
+	}
+	seen := make(map[string]bool, len(r.OrderIDs))
+	for i, id := range r.OrderIDs {
+		id = strings.ToLower(strings.TrimSpace(id))
+		if !validUUID(id) || seen[id] {
+			return r, ErrValidation
+		}
+		seen[id] = true
+		r.OrderIDs[i] = id
+	}
+	sort.Strings(r.OrderIDs)
+	return r, nil
+}
+
+type BulkShipResult struct {
+	Orders []Order `json:"orders"`
+}
+
+type ReturnLineRequest struct {
+	OrderItemID string `json:"order_item_id"`
+	Quantity    int32  `json:"quantity"`
+}
+type ReturnCreateRequest struct {
+	Reason string              `json:"reason"`
+	Items  []ReturnLineRequest `json:"items"`
+}
+
+func (r ReturnCreateRequest) normalized() (ReturnCreateRequest, error) {
+	r.Reason = strings.TrimSpace(r.Reason)
+	if r.Reason == "" || utf8.RuneCountInString(r.Reason) > 500 || len(r.Items) < 1 || len(r.Items) > maxLines {
+		return r, ErrValidation
+	}
+	seen := map[string]bool{}
+	for i, item := range r.Items {
+		id := strings.ToLower(strings.TrimSpace(item.OrderItemID))
+		if !validUUID(id) || item.Quantity < 1 || seen[id] {
+			return r, ErrValidation
+		}
+		seen[id] = true
+		r.Items[i].OrderItemID = id
+	}
+	sort.Slice(r.Items, func(i, j int) bool { return r.Items[i].OrderItemID < r.Items[j].OrderItemID })
+	return r, nil
+}
+
+type ReturnInspectionLine struct {
+	ReturnItemID     string `json:"return_item_id"`
+	SellableQuantity int32  `json:"sellable_quantity"`
+	ConditionNote    string `json:"condition_note"`
+}
+type ReturnInspectRequest struct {
+	Items []ReturnInspectionLine `json:"items"`
+}
+
+type ReturnCloseRequest struct {
+	Reason string `json:"reason"`
+}
+
+func (r ReturnCloseRequest) normalized() (ReturnCloseRequest, error) {
+	r.Reason = strings.TrimSpace(r.Reason)
+	if r.Reason == "" || utf8.RuneCountInString(r.Reason) > 500 {
+		return r, ErrValidation
+	}
+	return r, nil
+}
+
+func (r ReturnInspectRequest) normalized() (ReturnInspectRequest, error) {
+	if len(r.Items) < 1 || len(r.Items) > maxLines {
+		return r, ErrValidation
+	}
+	seen := map[string]bool{}
+	for i, item := range r.Items {
+		id := strings.ToLower(strings.TrimSpace(item.ReturnItemID))
+		note := strings.TrimSpace(item.ConditionNote)
+		if !validUUID(id) || item.SellableQuantity < 0 || utf8.RuneCountInString(note) > 500 || seen[id] {
+			return r, ErrValidation
+		}
+		seen[id] = true
+		r.Items[i].ReturnItemID = id
+		r.Items[i].ConditionNote = note
+	}
+	sort.Slice(r.Items, func(i, j int) bool { return r.Items[i].ReturnItemID < r.Items[j].ReturnItemID })
+	return r, nil
+}
+
+type ReturnItem struct {
+	ID                string `json:"id"`
+	OrderItemID       string `json:"order_item_id"`
+	SKU               string `json:"sku"`
+	Name              string `json:"name"`
+	SoldQuantity      int32  `json:"sold_quantity"`
+	RequestedQuantity int32  `json:"requested_quantity"`
+	SellableQuantity  int32  `json:"sellable_quantity"`
+	ConditionNote     string `json:"condition_note"`
+}
+type ReturnStatusChange struct {
+	ID          int64     `json:"id"`
+	FromStatus  *string   `json:"from_status,omitempty"`
+	ToStatus    string    `json:"to_status"`
+	ActorUserID string    `json:"actor_user_id"`
+	Reason      *string   `json:"reason,omitempty"`
+	ChangedAt   time.Time `json:"changed_at"`
+}
+type OrderReturn struct {
+	ID          string               `json:"id"`
+	OrderID     string               `json:"order_id"`
+	Status      string               `json:"status"`
+	Reason      string               `json:"reason"`
+	CreatedAt   time.Time            `json:"created_at"`
+	ReceivedAt  *time.Time           `json:"received_at,omitempty"`
+	InspectedAt *time.Time           `json:"inspected_at,omitempty"`
+	Items       []ReturnItem         `json:"items"`
+	History     []ReturnStatusChange `json:"history"`
+}
+type ReturnableItem struct {
+	OrderItemID         string `json:"order_item_id"`
+	SKU                 string `json:"sku"`
+	Name                string `json:"name"`
+	SoldQuantity        int32  `json:"sold_quantity"`
+	PreviouslyRequested int32  `json:"previously_requested"`
+	RemainingQuantity   int32  `json:"remaining_quantity"`
+}
+type ReturnsSummary struct {
+	Returns         []OrderReturn    `json:"returns"`
+	ReturnableItems []ReturnableItem `json:"returnable_items"`
+}
+
+func (r PaymentConfirmRequest) normalized() (PaymentConfirmRequest, error) {
+	r.Note = strings.TrimSpace(r.Note)
+	if utf8.RuneCountInString(r.Note) > 500 {
+		return r, ErrValidation
+	}
+	return r, nil
 }
 
 func (r CreateRequest) normalized() (CreateRequest, error) {
@@ -270,14 +427,38 @@ func (r TransitionRequest) normalized() (TransitionRequest, error) {
 }
 
 type ListParams struct {
-	Cursor  string
-	Limit   int
-	Status  string
-	Channel string
+	Cursor      string
+	Limit       int
+	Status      string
+	Channel     string
+	Fulfillment string
+	Query       string
+	PlacedFrom  *time.Time
+	PlacedTo    *time.Time
 }
 
 type OrderList struct {
 	Orders []Order `json:"orders"`
 	// NextCursor is empty when the page was not full, i.e. there is nothing more to walk.
-	NextCursor string `json:"next_cursor,omitempty"`
+	NextCursor   string           `json:"next_cursor,omitempty"`
+	TotalCount   int64            `json:"total_count"`
+	StatusCounts map[string]int64 `json:"status_counts"`
+	Metrics      OrderMetrics     `json:"metrics"`
+}
+
+type OrderCurrencyMetric struct {
+	Currency                 string `json:"currency"`
+	GrossOrderValueMinor     int64  `json:"gross_order_value_minor"`
+	NonCancelledValueMinor   int64  `json:"non_cancelled_order_value_minor"`
+	ManuallyPaidValueMinor   int64  `json:"manually_paid_order_value_minor"`
+	CancelledOrderValueMinor int64  `json:"cancelled_order_value_minor"`
+}
+
+type OrderMetrics struct {
+	CurrencyValues    []OrderCurrencyMetric `json:"currency_values"`
+	DeliveredUnits    int64                 `json:"delivered_units"`
+	ReturnedUnits     int64                 `json:"returned_units"`
+	NetDeliveredUnits int64                 `json:"net_delivered_units"`
+	CancelledOrders   int64                 `json:"cancelled_orders"`
+	DeliveredOrders   int64                 `json:"delivered_orders"`
 }

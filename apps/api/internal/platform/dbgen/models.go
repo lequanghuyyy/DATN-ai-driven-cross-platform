@@ -201,13 +201,23 @@ type OrderLoadRun struct {
 	CompletedAt       pgtype.Timestamptz `json:"completed_at"`
 }
 
+type OrderPaymentConfirmation struct {
+	ID          pgtype.UUID        `json:"id"`
+	OrderID     pgtype.UUID        `json:"order_id"`
+	ActorUserID pgtype.UUID        `json:"actor_user_id"`
+	Method      string             `json:"method"`
+	Note        string             `json:"note"`
+	ConfirmedAt pgtype.Timestamptz `json:"confirmed_at"`
+}
+
 type OrderStatusHistory struct {
-	ID         int64              `json:"id"`
-	OrderID    pgtype.UUID        `json:"order_id"`
-	FromStatus string             `json:"from_status"`
-	ToStatus   string             `json:"to_status"`
-	Reason     pgtype.Text        `json:"reason"`
-	ChangedAt  pgtype.Timestamptz `json:"changed_at"`
+	ID          int64              `json:"id"`
+	OrderID     pgtype.UUID        `json:"order_id"`
+	FromStatus  string             `json:"from_status"`
+	ToStatus    string             `json:"to_status"`
+	Reason      pgtype.Text        `json:"reason"`
+	ChangedAt   pgtype.Timestamptz `json:"changed_at"`
+	ActorUserID pgtype.UUID        `json:"actor_user_id"`
 }
 
 type Product struct {

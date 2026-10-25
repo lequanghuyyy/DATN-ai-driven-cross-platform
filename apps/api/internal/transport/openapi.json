@@ -1741,6 +1741,33 @@
               "type": "string",
               "pattern": "^[a-z0-9][a-z0-9_-]{0,31}$"
             }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "description": "Case-insensitive contains search across order reference, external id, customer name and phone. Applied before keyset pagination.",
+            "schema": { "type": "string", "maxLength": 256 }
+          },
+          {
+            "name": "fulfillment_status",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "string", "enum": ["pending", "picking", "shipped", "delivered", "returned"] }
+          },
+          {
+            "name": "placed_from",
+            "in": "query",
+            "required": false,
+            "description": "Inclusive lower bound. Date-only values are interpreted as UTC midnight; timestamps must include a timezone.",
+            "schema": { "oneOf": [{ "type": "string", "format": "date" }, { "type": "string", "format": "date-time" }] }
+          },
+          {
+            "name": "placed_to",
+            "in": "query",
+            "required": false,
+            "description": "Exclusive upper bound. Date-only values are interpreted as UTC midnight; timestamps must include a timezone.",
+            "schema": { "oneOf": [{ "type": "string", "format": "date" }, { "type": "string", "format": "date-time" }] }
           }
         ],
         "responses": {
@@ -1777,6 +1804,32 @@
               }
             }
           }
+        }
+      }
+    },
+    "/api/v1/orders/{orderId}/history": {
+      "get": {
+        "operationId": "getOrderHistory",
+        "summary": "Read recorded status changes for an order",
+        "description": "Returns persisted entries from order_status_history in stable newest-first order. It does not infer missing transitions or actors. The response is bounded to the most recent 100 entries.",
+        "parameters": [
+          {
+            "name": "orderId",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Recorded order status history",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/OrderHistory" } } }
+          },
+          "400": { "description": "VALIDATION_ERROR", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "description": "ORDER_NOT_FOUND", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "503": { "description": "AUTH_UNAVAILABLE or ORDERS_UNAVAILABLE", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
         }
       }
     },
@@ -1981,6 +2034,96 @@
           }
         },
         "description": "The lifecycle edge list is enforced by one conditional UPDATE, so a concurrent transition of the same order cannot both succeed: the loser matches no row and gets 409. A cancellation returns every line to on_hand in the SAME transaction, after locking those variant balances in the same global ascending order every other writer uses. Cancelling is refused once an order is shipped or delivered, because the units are then with a courier and crediting them would invent stock nobody can pick - returns are a separate flow this API does not implement. Replaying the same key returns the stored response without restocking a second time; the same key against a different order is 409."
+      }
+    },
+    "/api/v1/orders/{orderId}/returns": {
+      "get": {
+        "operationId": "listOrderReturns",
+        "summary": "Read return history and returnable quantities",
+        "parameters": [{ "name": "orderId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }],
+        "responses": { "200": { "description": "Persisted returns and remaining quantities", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ReturnsSummary" } } } }, "401": { "$ref": "#/components/responses/Unauthenticated" }, "404": { "description": "ORDER_NOT_FOUND", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } } }
+      },
+      "post": {
+        "operationId": "createOrderReturn",
+        "summary": "Create a partial return request for a delivered order",
+        "parameters": [{ "$ref": "#/components/parameters/CSRFToken" }, { "name": "orderId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }, { "name": "Idempotency-Key", "in": "header", "required": true, "schema": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[A-Za-z0-9._:-]{1,128}$" } }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ReturnCreateRequest" } } } },
+        "responses": { "201": { "description": "Return request created", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/OrderReturn" } } } }, "400": { "description": "VALIDATION_ERROR", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }, "401": { "$ref": "#/components/responses/Unauthenticated" }, "409": { "description": "STATE_CONFLICT or IDEMPOTENCY_CONFLICT", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } } }
+      }
+    },
+    "/api/v1/order-returns/{returnId}/receive": {
+      "post": { "operationId": "receiveOrderReturn", "summary": "Record physical receipt of returned goods", "parameters": [{ "$ref": "#/components/parameters/CSRFToken" }, { "name": "returnId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }, { "name": "Idempotency-Key", "in": "header", "required": true, "schema": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[A-Za-z0-9._:-]{1,128}$" } }], "responses": { "200": { "description": "Return marked received; stock is unchanged", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/OrderReturn" } } } }, "401": { "$ref": "#/components/responses/Unauthenticated" }, "409": { "description": "STATE_CONFLICT", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } } } }
+    },
+    "/api/v1/order-returns/{returnId}/inspect": {
+      "post": { "operationId": "inspectOrderReturn", "summary": "Inspect returned goods and restock eligible quantities", "description": "Completes inspection in one transaction. Only sellable quantities increase on_hand; damaged quantities do not. Inventory adjustment ledger and outbox events commit with the return audit. No refund is created.", "parameters": [{ "$ref": "#/components/parameters/CSRFToken" }, { "name": "returnId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }, { "name": "Idempotency-Key", "in": "header", "required": true, "schema": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[A-Za-z0-9._:-]{1,128}$" } }], "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ReturnInspectRequest" } } } }, "responses": { "200": { "description": "Return inspection completed", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/OrderReturn" } } } }, "400": { "description": "VALIDATION_ERROR", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }, "401": { "$ref": "#/components/responses/Unauthenticated" }, "409": { "description": "STATE_CONFLICT", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }, "503": { "description": "INVENTORY_INCONSISTENT or ORDERS_UNAVAILABLE", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } } } }
+    },
+    "/api/v1/order-returns/{returnId}/cancel": {
+      "post": { "operationId":"cancelOrderReturn", "summary":"Cancel a return request before physical receipt", "parameters":[{"$ref":"#/components/parameters/CSRFToken"},{"name":"returnId","in":"path","required":true,"schema":{"type":"string","format":"uuid"}},{"name":"Idempotency-Key","in":"header","required":true,"schema":{"type":"string","minLength":1,"maxLength":128,"pattern":"^[A-Za-z0-9._:-]{1,128}$"}}],"requestBody":{"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/ReturnCloseRequest"}}}},"responses":{"200":{"description":"Return cancelled without stock movement","content":{"application/json":{"schema":{"$ref":"#/components/schemas/OrderReturn"}}}},"401":{"$ref":"#/components/responses/Unauthenticated"},"409":{"description":"STATE_CONFLICT","content":{"application/json":{"schema":{"$ref":"#/components/schemas/Error"}}}}} }
+    },
+    "/api/v1/order-returns/{returnId}/reject": {
+      "post": { "operationId":"rejectOrderReturn", "summary":"Reject received goods without restocking", "parameters":[{"$ref":"#/components/parameters/CSRFToken"},{"name":"returnId","in":"path","required":true,"schema":{"type":"string","format":"uuid"}},{"name":"Idempotency-Key","in":"header","required":true,"schema":{"type":"string","minLength":1,"maxLength":128,"pattern":"^[A-Za-z0-9._:-]{1,128}$"}}],"requestBody":{"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/ReturnCloseRequest"}}}},"responses":{"200":{"description":"Return rejected without stock movement","content":{"application/json":{"schema":{"$ref":"#/components/schemas/OrderReturn"}}}},"401":{"$ref":"#/components/responses/Unauthenticated"},"409":{"description":"STATE_CONFLICT","content":{"application/json":{"schema":{"$ref":"#/components/schemas/Error"}}}}} }
+    },
+    "/api/v1/orders/bulk/ship": {
+      "post": {
+        "operationId": "bulkShipOrders",
+        "summary": "Move a batch of packed orders to shipped",
+        "description": "All-or-nothing manual handoff record for 1-50 orders. Every order must still be packed. Locks are taken in UUID order, histories include the authenticated actor, and no inventory, tracking, carrier, or outbox data is created. Retry the same batch with the same key.",
+        "parameters": [
+          { "$ref": "#/components/parameters/CSRFToken" },
+          { "name": "Idempotency-Key", "in": "header", "required": true, "schema": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[A-Za-z0-9._:-]{1,128}$" } }
+        ],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "object", "additionalProperties": false, "required": ["order_ids"], "properties": { "order_ids": { "type": "array", "minItems": 1, "maxItems": 50, "uniqueItems": true, "items": { "type": "string", "format": "uuid" } } } } } } },
+        "responses": {
+          "200": { "description": "All orders moved to shipped", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/BulkShipResult" } } } },
+          "400": { "description": "VALIDATION_ERROR", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "404": { "description": "ORDER_NOT_FOUND", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "409": { "description": "STATE_CONFLICT or IDEMPOTENCY_CONFLICT; no order is changed", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "503": { "description": "ORDERS_UNAVAILABLE", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      }
+    },
+    "/api/v1/orders/export": {
+      "get": {
+        "operationId": "exportOrdersCsv",
+        "summary": "Stream filtered or selected orders as CSV",
+        "description": "Exports all matching orders in stable order, or intersects the same filters with up to 500 selected order IDs. CSV is UTF-8 with BOM and formula-safe text cells. No inventory, payment, or outbox writes occur.",
+        "parameters": [
+          { "name": "status", "in": "query", "schema": { "type": "string", "enum": ["placed","confirmed","packed","shipped","delivered","cancelled"] } },
+          { "name": "channel", "in": "query", "schema": { "type": "string" } },
+          { "name": "q", "in": "query", "schema": { "type": "string", "maxLength": 256 } },
+          { "name": "fulfillment_status", "in": "query", "schema": { "type": "string", "enum": ["pending","picking","shipped","delivered","returned"] } },
+          { "name": "placed_from", "in": "query", "schema": { "type": "string", "format": "date-time" } },
+          { "name": "placed_to", "in": "query", "schema": { "type": "string", "format": "date-time" } },
+          { "name": "ids", "in": "query", "style": "form", "explode": true, "schema": { "type": "array", "maxItems": 500, "items": { "type": "string", "format": "uuid" } } }
+        ],
+        "responses": {
+          "200": { "description": "UTF-8 CSV stream", "content": { "text/csv": { "schema": { "type": "string", "format": "binary" } } } },
+          "400": { "description": "Invalid filter or selected order ID", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "503": { "description": "ORDERS_UNAVAILABLE", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      }
+    },
+    "/api/v1/orders/{orderId}/payment/confirm": {
+      "post": {
+        "operationId": "confirmOrderPayment",
+        "summary": "Record manual payment confirmation",
+        "description": "Staff records an internal manual confirmation. This is not verification by a payment provider and does not change inventory or fulfillment. The order must not be cancelled or already paid. The confirmation, actor audit, and idempotency response commit together.",
+        "parameters": [
+          { "$ref": "#/components/parameters/CSRFToken" },
+          { "name": "orderId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
+          { "name": "Idempotency-Key", "in": "header", "required": true, "schema": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[A-Za-z0-9._:-]{1,128}$" } }
+        ],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "object", "additionalProperties": false, "properties": { "note": { "type": "string", "maxLength": 500 } } } } } },
+        "responses": {
+          "200": { "description": "Order with payment_status paid", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Order" } } } },
+          "400": { "description": "VALIDATION_ERROR", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "404": { "description": "ORDER_NOT_FOUND", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "409": { "description": "STATE_CONFLICT or IDEMPOTENCY_CONFLICT", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "503": { "description": "ORDERS_UNAVAILABLE", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
       }
     },
     "/api/v1/channels": {
@@ -5377,9 +5520,7 @@
       },
       "OrderList": {
         "type": "object",
-        "required": [
-          "orders"
-        ],
+        "required": ["orders", "total_count", "status_counts", "metrics"],
         "properties": {
           "orders": {
             "type": "array",
@@ -5390,7 +5531,80 @@
           "next_cursor": {
             "type": "string",
             "description": "Opaque. Omitted entirely when there is nothing more to walk; never construct one."
+          },
+          "total_count": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "description": "Count after all active filters, including status, across the complete result set and before pagination."
+          },
+          "status_counts": {
+            "type": "object",
+            "description": "Counts across the active query/channel/fulfillment/date scope, omitting the selected status so status tabs show the distribution for the current scope.",
+            "additionalProperties": { "type": "integer", "format": "int64", "minimum": 0 }
+          },
+          "metrics": {
+            "$ref": "#/components/schemas/OrderMetrics",
+            "description": "Server aggregates over the complete active filter scope, including the selected order status and before pagination."
           }
+        }
+      },
+      "OrderMetrics": {
+        "type": "object",
+        "required": ["currency_values", "delivered_units", "returned_units", "net_delivered_units", "cancelled_orders", "delivered_orders"],
+        "properties": {
+          "currency_values": { "type": "array", "items": { "$ref": "#/components/schemas/OrderCurrencyMetric" } },
+          "delivered_units": { "type": "integer", "format": "int64", "minimum": 0 },
+          "returned_units": { "type": "integer", "format": "int64", "minimum": 0 },
+          "net_delivered_units": { "type": "integer", "format": "int64", "minimum": 0 },
+          "cancelled_orders": { "type": "integer", "format": "int64", "minimum": 0 },
+          "delivered_orders": { "type": "integer", "format": "int64", "minimum": 0 }
+        }
+      },
+      "OrderCurrencyMetric": {
+        "type": "object",
+        "required": ["currency", "gross_order_value_minor", "non_cancelled_order_value_minor", "manually_paid_order_value_minor", "cancelled_order_value_minor"],
+        "properties": {
+          "currency": { "type": "string", "minLength": 1 },
+          "gross_order_value_minor": { "type": "integer", "format": "int64" },
+          "non_cancelled_order_value_minor": { "type": "integer", "format": "int64" },
+          "manually_paid_order_value_minor": { "type": "integer", "format": "int64" },
+          "cancelled_order_value_minor": { "type": "integer", "format": "int64" }
+        }
+      },
+      "OrderHistory": {
+        "type": "object",
+        "required": ["history"],
+        "properties": {
+          "history": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/OrderStatusChange" }
+          }
+        }
+      },
+      "BulkShipResult": {
+        "type": "object",
+        "required": ["orders"],
+        "properties": { "orders": { "type": "array", "items": { "$ref": "#/components/schemas/Order" } } }
+      },
+      "ReturnsSummary": { "type": "object", "required": ["returns","returnable_items"], "properties": { "returns": { "type": "array", "items": { "$ref": "#/components/schemas/OrderReturn" } }, "returnable_items": { "type": "array", "items": { "$ref": "#/components/schemas/ReturnableItem" } } } },
+      "ReturnableItem": { "type": "object", "required": ["order_item_id","sku","name","sold_quantity","previously_requested","remaining_quantity"], "properties": { "order_item_id": { "type": "string","format":"uuid" }, "sku": {"type":"string"}, "name":{"type":"string"}, "sold_quantity":{"type":"integer"}, "previously_requested":{"type":"integer"}, "remaining_quantity":{"type":"integer"} } },
+      "ReturnCreateRequest": { "type":"object","additionalProperties":false,"required":["reason","items"],"properties":{"reason":{"type":"string","minLength":1,"maxLength":500},"items":{"type":"array","minItems":1,"maxItems":50,"items":{"type":"object","additionalProperties":false,"required":["order_item_id","quantity"],"properties":{"order_item_id":{"type":"string","format":"uuid"},"quantity":{"type":"integer","minimum":1}}}}} },
+      "ReturnInspectRequest": { "type":"object","additionalProperties":false,"required":["items"],"properties":{"items":{"type":"array","minItems":1,"maxItems":50,"items":{"type":"object","additionalProperties":false,"required":["return_item_id","sellable_quantity"],"properties":{"return_item_id":{"type":"string","format":"uuid"},"sellable_quantity":{"type":"integer","minimum":0},"condition_note":{"type":"string","maxLength":500}}}}} },
+      "ReturnCloseRequest": {"type":"object","additionalProperties":false,"required":["reason"],"properties":{"reason":{"type":"string","minLength":1,"maxLength":500}}},
+      "OrderReturn": { "type":"object","required":["id","order_id","status","reason","created_at","items","history"],"properties":{"id":{"type":"string","format":"uuid"},"order_id":{"type":"string","format":"uuid"},"status":{"type":"string","enum":["requested","received","completed","rejected","cancelled"]},"reason":{"type":"string"},"created_at":{"type":"string","format":"date-time"},"received_at":{"type":"string","format":"date-time","nullable":true},"inspected_at":{"type":"string","format":"date-time","nullable":true},"items":{"type":"array","items":{"$ref":"#/components/schemas/OrderReturnItem"}},"history":{"type":"array","items":{"$ref":"#/components/schemas/ReturnStatusChange"}}} },
+      "OrderReturnItem": { "type":"object","required":["id","order_item_id","sku","name","sold_quantity","requested_quantity","sellable_quantity","condition_note"],"properties":{"id":{"type":"string","format":"uuid"},"order_item_id":{"type":"string","format":"uuid"},"sku":{"type":"string"},"name":{"type":"string"},"sold_quantity":{"type":"integer"},"requested_quantity":{"type":"integer"},"sellable_quantity":{"type":"integer"},"condition_note":{"type":"string"}} },
+      "ReturnStatusChange": { "type":"object","required":["id","to_status","actor_user_id","changed_at"],"properties":{"id":{"type":"integer","format":"int64"},"from_status":{"type":"string","nullable":true},"to_status":{"type":"string"},"actor_user_id":{"type":"string","format":"uuid"},"reason":{"type":"string","nullable":true},"changed_at":{"type":"string","format":"date-time"}} },
+      "OrderStatusChange": {
+        "type": "object",
+        "required": ["id", "from_status", "to_status", "changed_at"],
+        "properties": {
+          "id": { "type": "integer", "format": "int64" },
+          "from_status": { "type": "string", "enum": ["placed", "confirmed", "packed", "shipped", "delivered", "cancelled"] },
+          "to_status": { "type": "string", "enum": ["placed", "confirmed", "packed", "shipped", "delivered", "cancelled"] },
+          "reason": { "type": "string", "nullable": true },
+          "actor_user_id": { "type": "string", "format": "uuid", "nullable": true },
+          "changed_at": { "type": "string", "format": "date-time" }
         }
       },
       "Reservation": {

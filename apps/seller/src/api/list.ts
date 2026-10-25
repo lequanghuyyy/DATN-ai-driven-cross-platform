@@ -5,6 +5,8 @@
 export interface Page<T> {
   items: T[];
   nextCursor: string | null;
+  totalCount?: number;
+  statusCounts?: Record<string, number>;
 }
 
 export function pageOf<T>(body: unknown, key: string): Page<T> {
@@ -16,5 +18,13 @@ export function pageOf<T>(body: unknown, key: string): Page<T> {
   if (!Array.isArray(rows)) {
     throw new Error('Dữ liệu nhận về không hợp lệ.');
   }
-  return { items: rows as T[], nextCursor: typeof record.next_cursor === 'string' ? record.next_cursor : null };
+  const statusCounts = typeof record.status_counts === 'object' && record.status_counts !== null
+    ? Object.fromEntries(Object.entries(record.status_counts).filter(([, count]) => typeof count === 'number')) as Record<string, number>
+    : undefined;
+  return {
+    items: rows as T[],
+    nextCursor: typeof record.next_cursor === 'string' ? record.next_cursor : null,
+    totalCount: typeof record.total_count === 'number' ? record.total_count : undefined,
+    statusCounts,
+  };
 }

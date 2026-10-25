@@ -331,7 +331,7 @@ func (q *Queries) ListOrderItemVariants(ctx context.Context, orderID string) ([]
 }
 
 const listOrderStatusHistory = `-- name: ListOrderStatusHistory :many
-SELECT id, order_id::text, from_status, to_status, reason, changed_at
+SELECT id, order_id::text, from_status, to_status, reason, changed_at, actor_user_id
 FROM order_status_history
 WHERE order_id = $1::text::uuid
   AND (id, changed_at) < ($2::bigint, $3::timestamptz)
@@ -347,12 +347,13 @@ type ListOrderStatusHistoryParams struct {
 }
 
 type ListOrderStatusHistoryRow struct {
-	ID         int64              `json:"id"`
-	OrderID    string             `json:"order_id"`
-	FromStatus string             `json:"from_status"`
-	ToStatus   string             `json:"to_status"`
-	Reason     pgtype.Text        `json:"reason"`
-	ChangedAt  pgtype.Timestamptz `json:"changed_at"`
+	ID          int64              `json:"id"`
+	OrderID     string             `json:"order_id"`
+	FromStatus  string             `json:"from_status"`
+	ToStatus    string             `json:"to_status"`
+	Reason      pgtype.Text        `json:"reason"`
+	ChangedAt   pgtype.Timestamptz `json:"changed_at"`
+	ActorUserID pgtype.UUID        `json:"actor_user_id"`
 }
 
 // Keyset, never OFFSET: the history grows with every move, and a page that shifts under the
@@ -378,6 +379,7 @@ func (q *Queries) ListOrderStatusHistory(ctx context.Context, arg ListOrderStatu
 			&i.ToStatus,
 			&i.Reason,
 			&i.ChangedAt,
+			&i.ActorUserID,
 		); err != nil {
 			return nil, err
 		}
@@ -477,17 +479,18 @@ func (q *Queries) ListOrders(ctx context.Context, arg ListOrdersParams) ([]ListO
 }
 
 const recordOrderStatusChange = `-- name: RecordOrderStatusChange :one
-INSERT INTO order_status_history (order_id, from_status, to_status, reason)
+INSERT INTO order_status_history (order_id, from_status, to_status, reason, actor_user_id)
 VALUES ($1::text::uuid, $2::text,
-        $3::text, $4::text)
+        $3::text, $4::text, $5::text::uuid)
 RETURNING id, order_id::text, from_status, to_status, reason, changed_at
 `
 
 type RecordOrderStatusChangeParams struct {
-	OrderID    string      `json:"order_id"`
-	FromStatus string      `json:"from_status"`
-	ToStatus   string      `json:"to_status"`
-	Reason     pgtype.Text `json:"reason"`
+	OrderID     string      `json:"order_id"`
+	FromStatus  string      `json:"from_status"`
+	ToStatus    string      `json:"to_status"`
+	Reason      pgtype.Text `json:"reason"`
+	ActorUserID pgtype.Text `json:"actor_user_id"`
 }
 
 type RecordOrderStatusChangeRow struct {
@@ -512,6 +515,7 @@ func (q *Queries) RecordOrderStatusChange(ctx context.Context, arg RecordOrderSt
 		arg.FromStatus,
 		arg.ToStatus,
 		arg.Reason,
+		arg.ActorUserID,
 	)
 	var i RecordOrderStatusChangeRow
 	err := row.Scan(

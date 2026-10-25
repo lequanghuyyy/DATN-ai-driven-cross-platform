@@ -3,8 +3,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApiRequestError } from '../../core/api-error';
 import { OrderDetailPage } from './OrderDetailPage';
 
-const { getOrder, transitionOrder } = vi.hoisted(() => ({ getOrder: vi.fn(), transitionOrder: vi.fn() }));
-vi.mock('../../api/orders', () => ({ getOrder, transitionOrder }));
+const { getOrder, getOrderHistory, transitionOrder, confirmOrderPayment } = vi.hoisted(() => ({ getOrder: vi.fn(), getOrderHistory: vi.fn(), transitionOrder: vi.fn(), confirmOrderPayment: vi.fn() }));
+vi.mock('../../api/orders', () => ({ getOrder, getOrderHistory, transitionOrder, confirmOrderPayment }));
 
 afterEach(() => {
   cleanup();
@@ -39,6 +39,7 @@ const offline = () => getOrder.mockImplementation(() => Promise.reject(new Error
 // lifecycle card exist only for a row the server sent. A fixture order has neither.
 async function renderLive(order: unknown = apiOrder()) {
   live(order);
+  getOrderHistory.mockResolvedValue({ history: [] });
   render(<OrderDetailPage id="00000000-0000-4000-8000-00000000000a" mode="default" />);
   await waitFor(() => expect(screen.getByRole('heading', { level: 1, name: 'ORD-LIVE-001' })).toBeInTheDocument());
 }
@@ -57,6 +58,19 @@ describe('OrderDetailPage · live API', () => {
     // The live panel says plainly that the server has no history for this order, instead of
     // drawing a journey it never recorded.
     expect(screen.getByLabelText('Chi tiết ORD-LIVE-001')).toHaveTextContent('Chưa có lịch sử thay đổi trạng thái của đơn này.');
+  });
+
+  it('requires an explicit confirmation and records manual payment with a stable key', async () => {
+    await renderLive();
+    confirmOrderPayment.mockResolvedValue(apiOrder({ payment_status: 'paid' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Ghi nhận đã thu tiền' }));
+    expect(screen.getByRole('dialog', { name: 'Xác nhận thanh toán thủ công' })).toBeInTheDocument();
+    expect(screen.getByText(/không phải xác minh từ ngân hàng/i)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText(/Ghi chú/), { target: { value: 'Tiền mặt tại quầy' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Xác nhận đã thu' }));
+    await waitFor(() => expect(confirmOrderPayment).toHaveBeenCalledWith(
+      '00000000-0000-4000-8000-00000000000a', 'Tiền mặt tại quầy', 'payment-ui-00000000-0000-4000-8000-00000000000a',
+    ));
   });
 
   it('offers only the moves the API allows and hides cancel once the goods have left', async () => {

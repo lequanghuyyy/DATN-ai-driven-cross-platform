@@ -419,6 +419,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/orders/{orderId}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read recorded status changes for an order
+         * @description Returns persisted entries from order_status_history in stable newest-first order. It does not infer missing transitions or actors. The response is bounded to the most recent 100 entries.
+         */
+        get: operations["getOrderHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/orders/{orderId}": {
         parameters: {
             query?: never;
@@ -441,6 +461,155 @@ export interface paths {
          * @description The lifecycle edge list is enforced by one conditional UPDATE, so a concurrent transition of the same order cannot both succeed: the loser matches no row and gets 409. A cancellation returns every line to on_hand in the SAME transaction, after locking those variant balances in the same global ascending order every other writer uses. Cancelling is refused once an order is shipped or delivered, because the units are then with a courier and crediting them would invent stock nobody can pick - returns are a separate flow this API does not implement. Replaying the same key returns the stored response without restocking a second time; the same key against a different order is 409.
          */
         patch: operations["transitionOrder"];
+        trace?: never;
+    };
+    "/api/v1/orders/{orderId}/returns": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read return history and returnable quantities */
+        get: operations["listOrderReturns"];
+        put?: never;
+        /** Create a partial return request for a delivered order */
+        post: operations["createOrderReturn"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/order-returns/{returnId}/receive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Record physical receipt of returned goods */
+        post: operations["receiveOrderReturn"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/order-returns/{returnId}/inspect": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Inspect returned goods and restock eligible quantities
+         * @description Completes inspection in one transaction. Only sellable quantities increase on_hand; damaged quantities do not. Inventory adjustment ledger and outbox events commit with the return audit. No refund is created.
+         */
+        post: operations["inspectOrderReturn"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/order-returns/{returnId}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Cancel a return request before physical receipt */
+        post: operations["cancelOrderReturn"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/order-returns/{returnId}/reject": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Reject received goods without restocking */
+        post: operations["rejectOrderReturn"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/orders/bulk/ship": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Move a batch of packed orders to shipped
+         * @description All-or-nothing manual handoff record for 1-50 orders. Every order must still be packed. Locks are taken in UUID order, histories include the authenticated actor, and no inventory, tracking, carrier, or outbox data is created. Retry the same batch with the same key.
+         */
+        post: operations["bulkShipOrders"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/orders/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Stream filtered or selected orders as CSV
+         * @description Exports all matching orders in stable order, or intersects the same filters with up to 500 selected order IDs. CSV is UTF-8 with BOM and formula-safe text cells. No inventory, payment, or outbox writes occur.
+         */
+        get: operations["exportOrdersCsv"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/orders/{orderId}/payment/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Record manual payment confirmation
+         * @description Staff records an internal manual confirmation. This is not verification by a payment provider and does not change inventory or fulfillment. The order must not be cancelled or already paid. The confirmation, actor audit, and idempotency response commit together.
+         */
+        post: operations["confirmOrderPayment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/channels": {
@@ -1360,6 +1529,132 @@ export interface components {
             orders: components["schemas"]["Order"][];
             /** @description Opaque. Omitted entirely when there is nothing more to walk; never construct one. */
             next_cursor?: string;
+            /**
+             * Format: int64
+             * @description Count after all active filters, including status, across the complete result set and before pagination.
+             */
+            total_count: number;
+            /** @description Counts across the active query/channel/fulfillment/date scope, omitting the selected status so status tabs show the distribution for the current scope. */
+            status_counts: {
+                [key: string]: number;
+            };
+            /** @description Server aggregates over the complete active filter scope, including the selected order status and before pagination. */
+            metrics: components["schemas"]["OrderMetrics"];
+        };
+        OrderMetrics: {
+            currency_values: components["schemas"]["OrderCurrencyMetric"][];
+            /** Format: int64 */
+            delivered_units: number;
+            /** Format: int64 */
+            returned_units: number;
+            /** Format: int64 */
+            net_delivered_units: number;
+            /** Format: int64 */
+            cancelled_orders: number;
+            /** Format: int64 */
+            delivered_orders: number;
+        };
+        OrderCurrencyMetric: {
+            currency: string;
+            /** Format: int64 */
+            gross_order_value_minor: number;
+            /** Format: int64 */
+            non_cancelled_order_value_minor: number;
+            /** Format: int64 */
+            manually_paid_order_value_minor: number;
+            /** Format: int64 */
+            cancelled_order_value_minor: number;
+        };
+        OrderHistory: {
+            history: components["schemas"]["OrderStatusChange"][];
+        };
+        BulkShipResult: {
+            orders: components["schemas"]["Order"][];
+        };
+        ReturnsSummary: {
+            returns: components["schemas"]["OrderReturn"][];
+            returnable_items: components["schemas"]["ReturnableItem"][];
+        };
+        ReturnableItem: {
+            /** Format: uuid */
+            order_item_id: string;
+            sku: string;
+            name: string;
+            sold_quantity: number;
+            previously_requested: number;
+            remaining_quantity: number;
+        };
+        ReturnCreateRequest: {
+            reason: string;
+            items: {
+                /** Format: uuid */
+                order_item_id: string;
+                quantity: number;
+            }[];
+        };
+        ReturnInspectRequest: {
+            items: {
+                /** Format: uuid */
+                return_item_id: string;
+                sellable_quantity: number;
+                condition_note?: string;
+            }[];
+        };
+        ReturnCloseRequest: {
+            reason: string;
+        };
+        OrderReturn: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            order_id: string;
+            /** @enum {string} */
+            status: "requested" | "received" | "completed" | "rejected" | "cancelled";
+            reason: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            received_at?: string | null;
+            /** Format: date-time */
+            inspected_at?: string | null;
+            items: components["schemas"]["OrderReturnItem"][];
+            history: components["schemas"]["ReturnStatusChange"][];
+        };
+        OrderReturnItem: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            order_item_id: string;
+            sku: string;
+            name: string;
+            sold_quantity: number;
+            requested_quantity: number;
+            sellable_quantity: number;
+            condition_note: string;
+        };
+        ReturnStatusChange: {
+            /** Format: int64 */
+            id: number;
+            from_status?: string | null;
+            to_status: string;
+            /** Format: uuid */
+            actor_user_id: string;
+            reason?: string | null;
+            /** Format: date-time */
+            changed_at: string;
+        };
+        OrderStatusChange: {
+            /** Format: int64 */
+            id: number;
+            /** @enum {string} */
+            from_status: "placed" | "confirmed" | "packed" | "shipped" | "delivered" | "cancelled";
+            /** @enum {string} */
+            to_status: "placed" | "confirmed" | "packed" | "shipped" | "delivered" | "cancelled";
+            reason?: string | null;
+            /** Format: uuid */
+            actor_user_id?: string | null;
+            /** Format: date-time */
+            changed_at: string;
         };
         Reservation: {
             /** Format: uuid */
@@ -3329,6 +3624,13 @@ export interface operations {
                 cursor?: string;
                 status?: "placed" | "confirmed" | "packed" | "shipped" | "delivered" | "cancelled";
                 channel?: string;
+                /** @description Case-insensitive contains search across order reference, external id, customer name and phone. Applied before keyset pagination. */
+                q?: string;
+                fulfillment_status?: "pending" | "picking" | "shipped" | "delivered" | "returned";
+                /** @description Inclusive lower bound. Date-only values are interpreted as UTC midnight; timestamps must include a timezone. */
+                placed_from?: string;
+                /** @description Exclusive upper bound. Date-only values are interpreted as UTC midnight; timestamps must include a timezone. */
+                placed_to?: string;
             };
             header?: never;
             path?: never;
@@ -3454,6 +3756,57 @@ export interface operations {
                 };
             };
             /** @description AUTH_UNAVAILABLE, ORDERS_UNAVAILABLE or INVENTORY_INCONSISTENT */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    getOrderHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orderId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Recorded order status history */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderHistory"];
+                };
+            };
+            /** @description VALIDATION_ERROR */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description ORDER_NOT_FOUND */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description AUTH_UNAVAILABLE or ORDERS_UNAVAILABLE */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -3598,6 +3951,444 @@ export interface operations {
                 };
             };
             /** @description AUTH_UNAVAILABLE, ORDERS_UNAVAILABLE, ORDERS_INCONSISTENT or INVENTORY_INCONSISTENT */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    listOrderReturns: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orderId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Persisted returns and remaining quantities */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReturnsSummary"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            /** @description ORDER_NOT_FOUND */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    createOrderReturn: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Required for unsafe cookie-authenticated requests; ignored for native bearer sessions. */
+                "X-CSRF-Token"?: components["parameters"]["CSRFToken"];
+                "Idempotency-Key": string;
+            };
+            path: {
+                orderId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReturnCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description Return request created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderReturn"];
+                };
+            };
+            /** @description VALIDATION_ERROR */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            /** @description STATE_CONFLICT or IDEMPOTENCY_CONFLICT */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    receiveOrderReturn: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Required for unsafe cookie-authenticated requests; ignored for native bearer sessions. */
+                "X-CSRF-Token"?: components["parameters"]["CSRFToken"];
+                "Idempotency-Key": string;
+            };
+            path: {
+                returnId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Return marked received; stock is unchanged */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderReturn"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            /** @description STATE_CONFLICT */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    inspectOrderReturn: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Required for unsafe cookie-authenticated requests; ignored for native bearer sessions. */
+                "X-CSRF-Token"?: components["parameters"]["CSRFToken"];
+                "Idempotency-Key": string;
+            };
+            path: {
+                returnId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReturnInspectRequest"];
+            };
+        };
+        responses: {
+            /** @description Return inspection completed */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderReturn"];
+                };
+            };
+            /** @description VALIDATION_ERROR */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            /** @description STATE_CONFLICT */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description INVENTORY_INCONSISTENT or ORDERS_UNAVAILABLE */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    cancelOrderReturn: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Required for unsafe cookie-authenticated requests; ignored for native bearer sessions. */
+                "X-CSRF-Token"?: components["parameters"]["CSRFToken"];
+                "Idempotency-Key": string;
+            };
+            path: {
+                returnId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReturnCloseRequest"];
+            };
+        };
+        responses: {
+            /** @description Return cancelled without stock movement */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderReturn"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            /** @description STATE_CONFLICT */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    rejectOrderReturn: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Required for unsafe cookie-authenticated requests; ignored for native bearer sessions. */
+                "X-CSRF-Token"?: components["parameters"]["CSRFToken"];
+                "Idempotency-Key": string;
+            };
+            path: {
+                returnId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReturnCloseRequest"];
+            };
+        };
+        responses: {
+            /** @description Return rejected without stock movement */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderReturn"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            /** @description STATE_CONFLICT */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    bulkShipOrders: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Required for unsafe cookie-authenticated requests; ignored for native bearer sessions. */
+                "X-CSRF-Token"?: components["parameters"]["CSRFToken"];
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    order_ids: string[];
+                };
+            };
+        };
+        responses: {
+            /** @description All orders moved to shipped */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BulkShipResult"];
+                };
+            };
+            /** @description VALIDATION_ERROR */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            /** @description ORDER_NOT_FOUND */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description STATE_CONFLICT or IDEMPOTENCY_CONFLICT; no order is changed */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description ORDERS_UNAVAILABLE */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    exportOrdersCsv: {
+        parameters: {
+            query?: {
+                status?: "placed" | "confirmed" | "packed" | "shipped" | "delivered" | "cancelled";
+                channel?: string;
+                q?: string;
+                fulfillment_status?: "pending" | "picking" | "shipped" | "delivered" | "returned";
+                placed_from?: string;
+                placed_to?: string;
+                ids?: string[];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description UTF-8 CSV stream */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": string;
+                };
+            };
+            /** @description Invalid filter or selected order ID */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            /** @description ORDERS_UNAVAILABLE */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    confirmOrderPayment: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Required for unsafe cookie-authenticated requests; ignored for native bearer sessions. */
+                "X-CSRF-Token"?: components["parameters"]["CSRFToken"];
+                "Idempotency-Key": string;
+            };
+            path: {
+                orderId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    note?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Order with payment_status paid */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Order"];
+                };
+            };
+            /** @description VALIDATION_ERROR */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            /** @description ORDER_NOT_FOUND */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description STATE_CONFLICT or IDEMPOTENCY_CONFLICT */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description ORDERS_UNAVAILABLE */
             503: {
                 headers: {
                     [name: string]: unknown;

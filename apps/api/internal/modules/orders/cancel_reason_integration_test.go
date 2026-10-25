@@ -109,6 +109,13 @@ func TestTheReasonACancellationGaveIsStillReadableAfterwards(t *testing.T) {
 	if got.ChangedAt.IsZero() {
 		t.Fatal("history has no timestamp")
 	}
+	apiHistory, err := s.History(context.Background(), order.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(apiHistory.History) != 1 || apiHistory.History[0].ToStatus != "cancelled" || apiHistory.History[0].Reason == nil || *apiHistory.History[0].Reason != why {
+		t.Fatalf("history API did not return the persisted cancellation: %+v", apiHistory)
+	}
 }
 
 // The history must be written by the transaction that moved the status. Written after it, a
