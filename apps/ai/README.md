@@ -7,13 +7,14 @@ Mọi bộ dữ liệu ở đây là **mô phỏng** trừ khi ghi khác; số l
 |---|---|---|
 | `sync_health/` | Sync Health Monitor: luật tay, Isolation Forest, LOF, bộ kết hợp | Xong, xem `docs/ai/sync-health-monitor/` |
 | `forecast/` | Dịch vụ dự báo nhu cầu 7 ngày (SES + cổng chọn mô hình), `ex02.py` so sánh naive/ARIMA/LSTM | Dịch vụ xong; EX02 chưa chạy chính thức, xem `docs/ai/forecast/` |
+| `buffer/` | Policy Dynamic Safety Buffer (tham chiếu) và mô phỏng EX03 | Xong, xem `docs/ai/buffer/` |
 | `reservation_lock/` | Reservation Lock: phát hiện sóng đơn (Poisson / IF) và vòng đời session lock | Xong, xem `docs/ai/reservation-lock/` |
 
 ## Chạy
 ```
 cd apps/ai
 pip install -r requirements.txt
-python -m pytest -q                                  # 43 test
+python -m pytest -q                                  # 56 test
 python -m sync_health.evaluate --out ../../docs/ai/sync-health-monitor/results.json --save-model artifacts/sync_health/iforest.joblib
 ```
 Seed cố định nên kết quả và artifact tái tạo được (khoảng 35 giây). File `*.joblib` không commit (pickle, 5,7MB); chỉ commit `iforest.json` (manifest + sha256).
