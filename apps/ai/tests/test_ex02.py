@@ -62,3 +62,20 @@ def test_lstm_trains_and_predicts_non_negative():
     model, info = ex02.train_lstm(Xtr, Str, Ytr, Xva, Sva, Yva, cfg=cfg, device="cpu", log=lambda *a: None)
     pred = ex02.lstm_predict(model, Xva, Sva)
     assert np.isfinite(info["val_wape"]) and info["epochs"] <= 3 and (pred >= 0).all() and pred.shape == Yva.shape
+
+
+def test_train_seed_is_honoured_and_reproducible():
+    torch = pytest.importorskip("torch")
+    rng = np.random.default_rng(0)
+    Q = rng.poisson(2.0, (260, 40)).astype(float)
+    first = np.zeros(40, int)
+    Xtr, Str, Ytr, _ = ex02.lstm_windows(Q, first, range(100, 200, 3))
+    Xva, Sva, Yva, _ = ex02.lstm_windows(Q, first, range(205, 250, 7))
+
+    def fit(seed):
+        cfg = dict(ex02.LSTM_CFG, max_epochs=2, patience=2, seed=seed)
+        m, _ = ex02.train_lstm(Xtr, Str, Ytr, Xva, Sva, Yva, cfg=cfg, device="cpu", log=lambda *a: None)
+        return ex02.lstm_predict(m, Xva, Sva)
+
+    a, b, a2 = fit(1), fit(2), fit(1)
+    assert np.allclose(a, a2) and not np.allclose(a, b)

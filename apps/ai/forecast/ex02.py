@@ -174,7 +174,7 @@ def lstm_predict(model, X, S):
         return model(torch.as_tensor(X), torch.as_tensor(S)).numpy().astype(float)
 
 
-def train_lstm_from_panel(source: str, max_series: int = 0, log=print):
+def train_lstm_from_panel(source: str, max_series: int = 0, log=print, seed: int = 0):
     """Huấn luyện trên panel B của `source`: nhãn kết thúc trước WINDOW ngày cuối, validation = 8 ngày gốc hằng tuần cuối của phần đó."""
     from .prior import PANEL_FILES
     z = np.load(ROOT / "data" / PANEL_FILES[source]["B"])
@@ -190,7 +190,7 @@ def train_lstm_from_panel(source: str, max_series: int = 0, log=print):
     Xtr, Str, Ytr, _ = lstm_windows(Q, first, tr_o)
     Xva, Sva, Yva, _ = lstm_windows(Q, first, val_o)
     log(f"{source}: train {len(Xtr):,} mẫu, val {len(Xva):,} mẫu")
-    return train_lstm(Xtr, Str, Ytr, Xva, Sva, Yva, log=log)
+    return train_lstm(Xtr, Str, Ytr, Xva, Sva, Yva, cfg={**LSTM_CFG, "seed": seed}, log=log)
 
 
 # ---------------------------------------------------------------- đánh giá một lần rút
@@ -199,8 +199,10 @@ def mape_zero(y, f):
     return {"mape_pos": float(np.mean(np.abs(f[m] - y[m]) / y[m])) if m.any() else None, "share_y_pos": float(m.mean())}
 
 
-def evaluate_draw(p, lstm_model=None, n_jobs=1):
-    """Chạy mọi phương pháp trên các dòng kiểm hợp lệ của một shop; trả về {phương_pháp: {chỉ số, ms_per_row}} và số dòng."""
+def evaluate_draw(p, lstm_model=None, n_jobs=1, with_arima=True):
+    """Chạy mọi phương pháp trên các dòng kiểm hợp lệ của một shop; trả về {phương_pháp: {chỉ số, ms_per_row}} và số dòng.
+
+    `lstm_model` là một mô hình (tên "lstm") hoặc dict {tên: mô hình} khi so nhiều seed huấn luyện."""
     sp = shop_split(len(p.dates))
     if sp is None:
         return None
@@ -216,14 +218,17 @@ def evaluate_draw(p, lstm_model=None, n_jobs=1):
     t0 = time.perf_counter(); add("naive", tab.s7.to_numpy(float), time.perf_counter() - t0)
     t0 = time.perf_counter(); ses7 = ses_levels(p.Q, p.first, 0.1)[t_arr, s_arr] * H; add("ses", ses7, time.perf_counter() - t0)
     t0 = time.perf_counter(); add("ma91", tab.s91.to_numpy(float) / 13.0, time.perf_counter() - t0)
-    t0 = time.perf_counter(); fa = arima_rows(p, tab, ses7, n_jobs); add("arima", fa, time.perf_counter() - t0)
+    if with_arima:
+        t0 = time.perf_counter(); fa = arima_rows(p, tab, ses7, n_jobs); add("arima", fa, time.perf_counter() - t0)
     if lstm_model is not None:
-        t0 = time.perf_counter()
+        models = lstm_model if isinstance(lstm_model, dict) else {"lstm": lstm_model}
         X, S, Y, idx = lstm_windows(p.Q, p.first, sorted(set(t_arr.tolist())), with_target=True)
         key = {(int(a), int(b)): k for k, (a, b) in enumerate(idx)}
-        pred = lstm_predict(lstm_model, X, S)
-        f = np.array([pred[key[(int(t), int(s))]] if (int(t), int(s)) in key else ses7[i] for i, (t, s) in enumerate(zip(t_arr, s_arr))])
-        add("lstm", f, time.perf_counter() - t0)
+        for name, m in models.items():
+            t0 = time.perf_counter()
+            pred = lstm_predict(m, X, S)
+            f = np.array([pred[key[(int(t), int(s))]] if (int(t), int(s)) in key else ses7[i] for i, (t, s) in enumerate(zip(t_arr, s_arr))])
+            add(name, f, time.perf_counter() - t0)
     return {"rows": int(len(y)), "methods": out}
 
 
@@ -241,9 +246,12 @@ def cmd_run(a):
     model = None
     if a.lstm:
         import torch
-        model = make_lstm(LSTM_CFG["hidden"])
-        model.load_state_dict(torch.load(a.lstm, map_location="cpu", weights_only=True))
-        model.eval()
+        loaded = {}
+        for path in a.lstm:
+            m = make_lstm(LSTM_CFG["hidden"])
+            m.load_state_dict(torch.load(path, map_location="cpu", weights_only=True))
+            loaded[pathlib.Path(path).stem if len(a.lstm) > 1 else "lstm"] = m.eval()
+        model = loaded if len(loaded) > 1 else next(iter(loaded.values()))
     res = []
     for seed in _seeds(a.seeds):
         sales, var, st = one_draw("D", seed, a.source)
@@ -251,7 +259,7 @@ def cmd_run(a):
         sales.to_csv(tmp / "sales_daily.csv", index=False)
         var.to_csv(tmp / "variants.csv", index=False)
         p = load_panel(tmp / "sales_daily.csv", tmp / "variants.csv")
-        r = evaluate_draw(p, model, a.jobs)
+        r = evaluate_draw(p, model, a.jobs, with_arima=not a.no_arima)
         if r is None:
             continue
         res.append({"seed": seed, "store": st, "skus": len(p.skus), **r})
@@ -262,7 +270,7 @@ def cmd_run(a):
 
 def cmd_train(a):
     import torch
-    model, info = train_lstm_from_panel(a.source, a.max_series)
+    model, info = train_lstm_from_panel(a.source, a.max_series, seed=a.seed)
     pathlib.Path(a.out).parent.mkdir(parents=True, exist_ok=True)
     torch.save(model.state_dict(), a.out)
     pathlib.Path(a.out).with_suffix(".json").write_text(json.dumps(info, indent=1), encoding="utf-8")
@@ -314,8 +322,8 @@ def cmd_report(a):
 def main():
     ap = argparse.ArgumentParser()
     sub = ap.add_subparsers(dest="cmd", required=True)
-    t = sub.add_parser("train-lstm"); t.add_argument("--source", default="m5", choices=["m5", "hm"]); t.add_argument("--out", required=True); t.add_argument("--max-series", type=int, default=0)
-    r = sub.add_parser("run"); r.add_argument("--source", default="m5", choices=["m5", "hm"]); r.add_argument("--lstm"); r.add_argument("--seeds", nargs="+", default=["101..130"])
+    t = sub.add_parser("train-lstm"); t.add_argument("--source", default="m5", choices=["m5", "hm"]); t.add_argument("--out", required=True); t.add_argument("--max-series", type=int, default=0); t.add_argument("--seed", type=int, default=0)
+    r = sub.add_parser("run"); r.add_argument("--source", default="m5", choices=["m5", "hm"]); r.add_argument("--lstm", nargs="+"); r.add_argument("--no-arima", action="store_true"); r.add_argument("--seeds", nargs="+", default=["101..130"])
     r.add_argument("--jobs", type=int, default=1); r.add_argument("--out", required=True)
     q = sub.add_parser("report"); q.add_argument("--inputs", nargs="+", required=True); q.add_argument("--pipeline", nargs="*"); q.add_argument("--out", default="ex02_report.json")
     a = ap.parse_args()
