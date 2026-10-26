@@ -27,4 +27,5 @@ evidence/mobile/
 
 # Locally installed agent skill bundles (tooling only, not app source)
 /.agents/
-scripts/catalog-vn/raw/
+# Ảnh sản phẩm H&M (thuộc H&M / điều khoản cuộc thi Kaggle): sinh lại bằng scripts/catalog-hm, không commit
+apps/seller/public/catalog/

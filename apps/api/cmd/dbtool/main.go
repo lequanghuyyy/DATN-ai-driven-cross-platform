@@ -27,11 +27,11 @@ func main() {
 
 func run(args []string) error {
 	if len(args) < 1 {
-		return errors.New("usage: dbtool up|status|version|seed|seed-vn|seed-channels|reset-demo-stock --confirm-destructive|down --confirm-destructive")
+		return errors.New("usage: dbtool up|status|version|seed|seed-hm|seed-channels|reset-demo-stock --confirm-destructive|down --confirm-destructive")
 	}
 	action := args[0]
 	switch action {
-	case "up", "status", "version", "seed", "seed-vn", "seed-channels", "create-user", "reset-demo-stock", "down":
+	case "up", "status", "version", "seed", "seed-hm", "seed-channels", "create-user", "reset-demo-stock", "down":
 	default:
 		return errors.New("unsupported database action")
 	}
@@ -54,7 +54,7 @@ func run(args []string) error {
 	// The production refusals are checked before anything connects. Opening a pool first
 	// turns "this is disabled here" into "the database was unreachable", which reports a
 	// connection problem where the real answer is a policy one.
-	if cfg.Env == "production" && (action == "seed" || action == "seed-vn" || action == "seed-channels" || action == "reset-demo-stock") {
+	if cfg.Env == "production" && (action == "seed" || action == "seed-hm" || action == "seed-channels" || action == "reset-demo-stock") {
 		return errors.New("demo " + action + " is disabled in production")
 	}
 	if action == "up" || action == "status" || action == "version" {
@@ -104,12 +104,12 @@ func run(args []string) error {
 		fmt.Println("  - sell to a test database, which is what the write smoke scripts do.")
 		return nil
 	}
-	if action == "seed-vn" {
-		products, variants, err := seed.ApplyVN(ctx, pool, cfg.Env)
+	if action == "seed-hm" {
+		products, variants, err := seed.ApplyHM(ctx, pool, cfg.Env)
 		if err != nil {
-			return errors.New("vietnamese catalogue seed failed; nothing was reset: " + err.Error())
+			return errors.New("H&M catalogue seed failed; nothing was reset: " + err.Error())
 		}
-		fmt.Printf("Vietnamese catalogue loaded: %d products, %d variants (Teelab, YaMe); existing stock preserved\n", products, variants)
+		fmt.Printf("H&M-dataset catalogue loaded: %d products, %d variants; existing stock preserved\n", products, variants)
 		fmt.Println("Balances start at zero. Receive stock with POST /api/v1/inventory/adjust (positive delta).")
 		return nil
 	}
