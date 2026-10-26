@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { InventoryRow } from '../../api/inventory';
-import { capCartToStock, toPosProducts } from './pos.api';
+import { cartTotalMinor, parseMoneyInput, reviewCartAvailability, toPosProducts } from './pos.api';
 import type { CartItem, PosProductFixture } from './pos.types';
 
 // The WIRE shape, because that is what `toPosProducts` consumes. A helper that took the
@@ -36,11 +36,10 @@ const item = (overrides: Partial<CartItem> = {}): CartItem => ({
 });
 
 describe('toPosProducts', () => {
-  it('drops a variant with no price, because the order endpoint cannot sell it', () => {
-    // A null price is not a display problem: POST /api/v1/orders answers 409 STATE_CONFLICT for
-    // a line with no price, so showing it would offer a button that always fails at payment.
+  it('keeps a variant with missing price visible but unsellable', () => {
     const products = toPosProducts([row(), row({ sku: 'BAG-001-BRN-01', variant_id: 'v-2', price_minor: null })]);
-    expect(products.map((product) => product.sku)).toEqual(['SHOE-001-BLK-42']);
+    expect(products.map((product) => product.sku)).toEqual(['SHOE-001-BLK-42', 'BAG-001-BRN-01']);
+    expect(products[1]).toMatchObject({ priceValue: null, priceDisplay: 'Chưa có giá' });
   });
 
   it('reads available_to_sell instead of recomputing it', () => {
@@ -99,26 +98,59 @@ describe('toPosProducts', () => {
   });
 });
 
-describe('capCartToStock', () => {
-  const products = toPosProducts([row({ sku: 'A', available_to_sell: 5 }), row({ sku: 'B', variant_id: 'v-b', available_to_sell: 0 })]);
-
-  it('clamps a quantity down to what the live row allows', () => {
-    expect(capCartToStock([item({ sku: 'A', qty: 9, maxQty: 9 })], products)).toEqual([item({ sku: 'A', qty: 5, maxQty: 5 })]);
+describe('checkout money and stock review', () => {
+  it('parses cash as exact minor units for zero, two, and three fraction currencies', () => {
+    expect(parseMoneyInput('2.000.000', 'VND')).toBeNull();
+    expect(parseMoneyInput('2000000', 'VND')).toBe(2000000);
+    expect(parseMoneyInput('129.50', 'USD')).toBe(12950);
+    expect(parseMoneyInput('1.234', 'KWD')).toBe(1234);
+    expect(parseMoneyInput('12.3456', 'USD')).toBeNull();
+    expect(parseMoneyInput('1.2', 'VND')).toBeNull();
   });
 
-  it('drops a line that is no longer sellable at all', () => {
-    // Between adding to the cart and pressing F9 another till can take the last unit. Leaving
-    // the line in place would send a basket the backend is about to reject.
-    expect(capCartToStock([item({ sku: 'B' })], products)).toEqual([]);
+  it('safely totals integer minor prices and rejects unsafe totals', () => {
+    expect(cartTotalMinor([item({ qty: 2 }), item({ sku: 'B', qty: 1, unitPrice: 10 })])).toBe(1980010);
+    expect(cartTotalMinor([item({ unitPrice: Number.MAX_SAFE_INTEGER, qty: 2 })])).toBeNull();
+    expect(cartTotalMinor([item({ unitPrice: -1 })])).toBeNull();
   });
 
-  it('leaves a basket the API still covers untouched', () => {
-    const cart = [item({ sku: 'A', qty: 2, maxQty: 5 })];
-    expect(capCartToStock(cart, products)).toEqual(cart);
+  it('proposes stock reductions without changing the cashier chosen cart', () => {
+    const cart = [item({ sku: 'A', qty: 4, maxQty: 7 }), item({ sku: 'B', qty: 2, maxQty: 3 })];
+    const review = reviewCartAvailability(cart, new Map([
+      ['A', row({ sku: 'A', available_to_sell: 2 })],
+      ['B', row({ sku: 'B', variant_id: 'v-b', available_to_sell: 3 })],
+    ]));
+
+    expect(cart.map(({ sku, qty }) => [sku, qty])).toEqual([['A', 4], ['B', 2]]);
+    expect(review?.proposedCart.map(({ sku, qty, maxQty }) => [sku, qty, maxQty])).toEqual([['A', 2, 2], ['B', 2, 3]]);
+    expect(review?.changes).toEqual([expect.objectContaining({ sku: 'A', quantityBefore: 4, quantityAfter: 2, availableBefore: 7, availableAfter: 2, lineTotalBefore: 3960000, lineTotalAfter: 1980000 })]);
+    expect(review?.totalBefore).toBe(3960000 + 1980000);
+    expect(review?.totalAfter).toBe(1980000 + 1980000);
   });
 
-  it('never raises a quantity above what the cart already asked for', () => {
-    // Stock going UP is not permission to take more than the cashier picked.
-    expect(capCartToStock([item({ sku: 'A', qty: 2, maxQty: 2 })], toPosProducts([row({ sku: 'A', available_to_sell: 50 })]))).toEqual([item({ sku: 'A', qty: 2, maxQty: 50 })]);
+  it('returns an empty proposed cart when live availability reaches zero, for explicit review', () => {
+    const review = reviewCartAvailability([item({ sku: 'A', qty: 1 })], new Map([['A', row({ sku: 'A', available_to_sell: 0 })]]));
+    expect(review?.proposedCart).toEqual([]);
+    expect(review?.changes[0]).toMatchObject({ quantityBefore: 1, quantityAfter: 0, availableAfter: 0 });
+  });
+
+  it('rejects stock snapshots that omit a cart SKU', () => {
+    expect(reviewCartAvailability([item({ sku: 'A' })], new Map())).toBeNull();
+  });
+
+  it('proposes current server prices and rejects a refreshed basket with mixed currencies', () => {
+    const priceReview = reviewCartAvailability([item()], new Map([['SHOE-001-BLK-42', row({ price_minor: 1050000 })]]));
+    expect(priceReview?.proposedCart[0]).toMatchObject({ unitPrice: 1050000, currency: 'VND' });
+    expect(priceReview?.changes[0]).toMatchObject({ priceBeforeMinor: 990000, priceAfterMinor: 1050000, lineTotalAfter: 1050000 });
+    expect(priceReview?.totalAfter).toBe(1050000);
+
+    const mixedReview = reviewCartAvailability(
+      [item(), item({ sku: 'B', qty: 1 })],
+      new Map([
+        ['SHOE-001-BLK-42', row({ price_minor: 990000, currency: 'VND' })],
+        ['B', row({ sku: 'B', variant_id: 'v-b', price_minor: 1200, currency: 'USD' })],
+      ]),
+    );
+    expect(mixedReview).toBeNull();
   });
 });

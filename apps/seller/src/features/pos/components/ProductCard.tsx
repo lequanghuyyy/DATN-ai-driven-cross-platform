@@ -24,7 +24,8 @@ export function ProductCard({
   interactionDisabled?: boolean;
 }) {
   const outOfStock = product.ats <= 0;
-  const disabled = outOfStock || interactionDisabled;
+  const missingPrice = product.priceValue === null;
+  const disabled = outOfStock || missingPrice || interactionDisabled;
   return (
     <article className={cn('overflow-hidden rounded-card border border-outline-variant/60 bg-pure-white shadow-card', disabled ? 'opacity-70' : null)}>
       <div className={cn('grid h-32 place-items-center bg-surface-container', disabled ? 'grayscale' : null)} role="img" aria-label={product.imageAlt}>
@@ -57,10 +58,10 @@ export function ProductCard({
         </dl>
         <Button
           disabled={disabled}
-          aria-label={outOfStock ? `Hết hàng ${product.sku}` : `Thêm ${product.sku} vào giỏ`}
+          aria-label={outOfStock ? `Hết hàng ${product.sku}` : missingPrice ? `Chưa có giá cho ${product.sku}` : `Thêm ${product.sku} vào giỏ`}
           onClick={() => onAdd(product)}
         >
-          {outOfStock ? 'Hết hàng' : 'Thêm vào giỏ'}
+          {outOfStock ? 'Hết hàng' : missingPrice ? 'Chưa có giá' : 'Thêm vào giỏ'}
         </Button>
       </div>
     </article>

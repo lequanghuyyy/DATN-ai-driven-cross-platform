@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApiRequestError } from '../core/api-error';
-import { getInventoryBySku } from './inventory';
+import { getInventoryBySku, getInventoryRowBySku } from './inventory';
 
 const snapshot = {
   variant_id: '20000000-0000-4000-8000-000000000002',
@@ -43,5 +43,21 @@ describe('inventory OpenAPI client', () => {
     // A gateway that answers with an HTML error page must not be mistaken for an API
     // response; the client says it cannot reach the server instead.
     await expect(getInventoryBySku('SHOE-001-BLK-42')).rejects.toThrow('Không kết nối được máy chủ');
+  });
+
+  it('uses an exact SKU match from the priced inventory list and follows its cursor', async () => {
+    const rows = [
+      { ...snapshot, sku: 'OTHER-SHOE-001-BLK-42', price_minor: 990000, currency: 'VND' },
+      { ...snapshot, price_minor: 1050000, currency: 'VND' },
+    ];
+    const fetchMock = vi.fn<(request: Request, init?: RequestInit) => Promise<Response>>()
+      .mockResolvedValueOnce(new Response(JSON.stringify({ items: [rows[0]], next_cursor: 'inventory-next' }), { headers: { 'Content-Type': 'application/json' } }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ items: [rows[1]] }), { headers: { 'Content-Type': 'application/json' } }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(getInventoryRowBySku('SHOE-001-BLK-42')).resolves.toEqual(rows[1]);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(new URL((fetchMock.mock.calls[0]?.[0] as Request).url).searchParams.get('q')).toBe('SHOE-001-BLK-42');
+    expect(new URL((fetchMock.mock.calls[1]?.[0] as Request).url).searchParams.get('cursor')).toBe('inventory-next');
   });
 });

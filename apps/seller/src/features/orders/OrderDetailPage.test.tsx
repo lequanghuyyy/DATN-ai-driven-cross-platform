@@ -3,8 +3,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApiRequestError } from '../../core/api-error';
 import { OrderDetailPage } from './OrderDetailPage';
 
-const { getOrder, getOrderHistory, transitionOrder, confirmOrderPayment } = vi.hoisted(() => ({ getOrder: vi.fn(), getOrderHistory: vi.fn(), transitionOrder: vi.fn(), confirmOrderPayment: vi.fn() }));
-vi.mock('../../api/orders', () => ({ getOrder, getOrderHistory, transitionOrder, confirmOrderPayment }));
+const { getOrder, getOrderHistory, getOrderReturns, transitionOrder, confirmOrderPayment } = vi.hoisted(() => ({ getOrder: vi.fn(), getOrderHistory: vi.fn(), getOrderReturns: vi.fn(), transitionOrder: vi.fn(), confirmOrderPayment: vi.fn() }));
+vi.mock('../../api/orders', () => ({ getOrder, getOrderHistory, getOrderReturns, transitionOrder, confirmOrderPayment }));
 
 afterEach(() => {
   cleanup();
@@ -40,6 +40,7 @@ const offline = () => getOrder.mockImplementation(() => Promise.reject(new Error
 async function renderLive(order: unknown = apiOrder()) {
   live(order);
   getOrderHistory.mockResolvedValue({ history: [] });
+  getOrderReturns.mockResolvedValue({ returns: [], returnable_items: [] });
   render(<OrderDetailPage id="00000000-0000-4000-8000-00000000000a" mode="default" />);
   await waitFor(() => expect(screen.getByRole('heading', { level: 1, name: 'ORD-LIVE-001' })).toBeInTheDocument());
 }

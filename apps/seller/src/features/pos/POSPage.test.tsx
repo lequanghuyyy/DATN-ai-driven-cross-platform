@@ -1,11 +1,17 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApiRequestError } from '../../core/api-error';
 import { POSPage } from './POSPage';
 
-const { listInventory, createOrder } = vi.hoisted(() => ({ listInventory: vi.fn(), createOrder: vi.fn() }));
-vi.mock('../../api/inventory', () => ({ listInventory }));
-vi.mock('../../api/orders', () => ({ createOrder }));
+const { listInventory, getInventoryRowBySku, createOrder, getOrder, confirmOrderPayment } = vi.hoisted(() => ({
+  listInventory: vi.fn(),
+  getInventoryRowBySku: vi.fn(),
+  createOrder: vi.fn(),
+  getOrder: vi.fn(),
+  confirmOrderPayment: vi.fn(),
+}));
+vi.mock('../../api/inventory', () => ({ listInventory, getInventoryRowBySku }));
+vi.mock('../../api/orders', () => ({ createOrder, getOrder, confirmOrderPayment }));
 
 const inventoryRow = (overrides: Record<string, unknown> = {}) => ({
   variant_id: '20000000-0000-4000-8000-000000000001',
@@ -25,17 +31,7 @@ const inventoryRow = (overrides: Record<string, unknown> = {}) => ({
   ...overrides,
 });
 
-// The seeded catalogue and the POS fixture are different lists wearing similar labels: the
-// fixture has "AeroGlide Runner 001" at 1.850.000₫, the seed has "Running Shoe 001" at
-// 990.000₫. Every assertion below can therefore say which source it is looking at.
-const apiRows = [
-  inventoryRow(),
-  inventoryRow({ variant_id: '20000000-0000-4000-8000-000000000002', sku: 'SOCK-002-WHT-M', product_name: 'Performance Grip Socks', category: 'ACCESSORIES', color: 'WHITE', size: 'M', price_minor: 120000, available_to_sell: 0, on_hand: 0 }),
-];
-
-const apiOffline = () => listInventory.mockRejectedValue(new Error('Không kết nối được API (HTTP 0).'));
-
-const soldOrder = {
+const orderPending = {
   id: '30000000-0000-4000-8000-000000000001',
   reference: 'POS-20261004-0001',
   channel_code: 'pos',
@@ -45,17 +41,19 @@ const soldOrder = {
   currency: 'VND',
   item_count: 1,
   total_minor: 990000,
+  items: [{
+    variant_id: '20000000-0000-4000-8000-000000000001',
+    reservation_id: '40000000-0000-4000-8000-000000000001',
+    sku: 'SHOE-001-BLK-42',
+    name: 'Running Shoe 001',
+    quantity: 1,
+    unit_price_minor: 990000,
+    line_total_minor: 990000,
+  }],
   placed_at: '2026-10-04T09:00:00Z',
   updated_at: '2026-10-04T09:00:00Z',
 };
-
-const apiError = (code: string, status = 500) => new ApiRequestError({ code, message: code, request_id: 'req-pos' }, status);
-
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  const promise = new Promise<T>((yes) => { resolve = yes; });
-  return { promise, resolve };
-}
+const orderPaid = { ...orderPending, payment_status: 'paid' };
 
 afterEach(() => {
   cleanup();
@@ -63,327 +61,226 @@ afterEach(() => {
   window.localStorage.clear();
   window.sessionStorage.clear();
   window.history.replaceState({}, '', '/pos');
+  vi.stubGlobal('navigator', window.navigator);
 });
 
-async function renderPOS(mode: 'default' | 'empty' | 'error' = 'default') {
-  render(<POSPage mode={mode} userId="user-1" />);
-  if (mode === 'default') {
-    await waitFor(() => expect(screen.getByLabelText('Danh mục sản phẩm')).toBeInTheDocument(), { timeout: 3000 });
-  }
-}
-
-async function renderLive(rows = apiRows) {
+async function renderLive(rows = [inventoryRow()], snapshots: Record<string, ReturnType<typeof inventoryRow>> = {}) {
   listInventory.mockResolvedValue({ items: rows, nextCursor: null });
+  getInventoryRowBySku.mockImplementation(async (sku: string) => snapshots[sku] ?? rows.find((row) => row.sku === sku) ?? inventoryRow({ sku }));
   render(<POSPage mode="default" userId="user-1" />);
-  // The live shelf is identified by what it renders: the seeded product name and the seeded
-  // price. The fixture shelf has neither.
   await waitFor(() => expect(screen.getByLabelText('Danh mục sản phẩm')).toHaveTextContent('Running Shoe 001'));
 }
 
+function addShoe() {
+  fireEvent.click(screen.getByRole('button', { name: 'Thêm SHOE-001-BLK-42 vào giỏ' }));
+}
+
+function enterCash(value = '1000000') {
+  fireEvent.change(screen.getByRole('textbox', { name: 'Tiền khách đưa' }), { target: { value } });
+}
+
+function confirmSale() {
+  fireEvent.click(screen.getByRole('button', { name: 'Xác nhận đã nhận tiền và tạo đơn' }));
+}
+
 describe('POSPage', () => {
-  it('renders the POS terminal with product catalog and locked checkout', async () => {
-    apiOffline();
-    await renderPOS();
+  it('renders a live catalogue, mobile pane controls, and an empty disabled checkout', async () => {
+    await renderLive();
     expect(screen.getByRole('heading', { level: 1, name: 'Bán tại quầy' })).toBeInTheDocument();
-    expect(screen.getByLabelText('Danh mục sản phẩm')).toBeInTheDocument();
-    // A fixture shelf may not sell: the button stays disabled until a real order can be sent.
-    expect(screen.getByRole('button', { name: 'Xác nhận bán hàng' })).toBeDisabled();
-    // The till explains why it cannot sell, rather than offering a button that does nothing.
-    expect(screen.getByText(/Chưa thể bán/)).toBeInTheDocument();
+    expect(screen.getByLabelText('Danh mục sản phẩm')).toHaveTextContent('990.000');
+    expect(screen.getByRole('button', { name: 'Danh mục (1)' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Giỏ hàng (0)' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Xác nhận đã nhận tiền và tạo đơn' })).toBeDisabled();
   });
 
-  it('adds in-stock products to cart and updates subtotal', async () => {
-    apiOffline();
-    await renderPOS();
-    fireEvent.click(screen.getByRole('button', { name: 'Thêm SHOE-001-BLK-42 vào giỏ' }));
-    expect(screen.getByLabelText('Danh sách sản phẩm trong giỏ')).toHaveTextContent('AeroGlide Runner 001');
-    expect(screen.getByLabelText('Tổng thanh toán')).toHaveTextContent('1.850.000');
+  it('shows missing-price variants but prevents adding them to the basket', async () => {
+    const missing = inventoryRow({ variant_id: '20000000-0000-4000-8000-000000000002', sku: 'BAG-NO-PRICE', product_name: 'Bag without price', price_minor: null });
+    await renderLive([inventoryRow(), missing]);
+    expect(screen.getAllByText('Chưa có giá').length).toBeGreaterThan(0);
+    expect(screen.getByRole('button', { name: 'Chưa có giá cho BAG-NO-PRICE' })).toBeDisabled();
   });
 
-  it('out-of-stock products have disabled add button', async () => {
-    apiOffline();
-    await renderPOS();
-    expect(screen.getByRole('button', { name: 'Hết hàng SHOE-OXF-BRN-41' })).toBeDisabled();
+  it('shows out-of-stock variants but prevents adding them to the basket', async () => {
+    const unavailable = inventoryRow({ variant_id: '20000000-0000-4000-8000-000000000003', sku: 'SHOE-OUT-OF-STOCK', available_to_sell: 0 });
+    await renderLive([unavailable]);
+    expect(screen.getByRole('button', { name: 'Hết hàng SHOE-OUT-OF-STOCK' })).toBeDisabled();
   });
 
-  it('simulator switcher shows conflict banner', async () => {
-    apiOffline();
-    await renderPOS();
-    fireEvent.click(screen.getByRole('tab', { name: 'Xung đột tồn kho' }));
-    expect(screen.getByRole('alert')).toHaveTextContent('SHOE-001-BLK-42');
-    expect(screen.getByRole('button', { name: /Tự điều chỉnh/ })).toBeInTheDocument();
-  });
+  it('rejects products from a different currency instead of creating a mixed basket', async () => {
+    const usd = inventoryRow({ variant_id: '20000000-0000-4000-8000-000000000002', sku: 'BAG-USD-01', product_name: 'USD Bag', category: 'ACCESSORIES', price_minor: 1200, currency: 'USD' });
+    await renderLive([inventoryRow(), usd]);
+    addShoe();
+    fireEvent.click(screen.getByRole('button', { name: 'Thêm BAG-USD-01 vào giỏ' }));
 
-  it('simulator switcher shows network outage banner', async () => {
-    apiOffline();
-    await renderPOS();
-    fireEvent.click(screen.getByRole('tab', { name: 'Mất mạng / Khoá' }));
-    expect(screen.getByRole('status')).toHaveTextContent('pos_77a9b');
-  });
-
-  it('keeps explicit empty and error states', async () => {
-    const { unmount } = render(<POSPage mode="empty" userId="user-1" />);
-    await waitFor(() => expect(screen.getByRole('heading', { name: 'Chưa có sản phẩm để bán' })).toBeInTheDocument());
-    unmount();
-    render(<POSPage mode="error" userId="user-1" />);
-    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Không thể tải dữ liệu'));
-  });
-});
-
-// Kept separate because the sell path is the part that MUST differ between the two sources. A
-// test that cannot tell them apart cannot catch a till quietly selling from fixture rows.
-describe('POSPage selling through the Go API', () => {
-  it('prices the shelf from price_minor and enables checkout only after adding a sellable item', async () => {
-    await renderLive();
-    const catalog = screen.getByLabelText('Danh mục sản phẩm');
-    expect(catalog).toHaveTextContent('990.000');
-    // The prototype's fixture says 1.850.000 for this SKU. Whichever source won, the price on
-    // the shelf is the one the order endpoint will charge.
-    expect(catalog).not.toHaveTextContent('1.850.000');
-
-    // A live catalogue does not make an empty basket a valid order.
-    const confirm = screen.getByRole('button', { name: 'Xác nhận bán hàng' });
-    expect(confirm).toBeDisabled();
-    fireEvent.click(screen.getByRole('button', { name: 'Thêm SHOE-001-BLK-42 vào giỏ' }));
-    expect(screen.getByLabelText('Danh sách sản phẩm trong giỏ')).toHaveTextContent('SHOE-001-BLK-42');
-    expect(confirm).toBeEnabled();
-    // Merely checking button state must not submit a real order.
-    expect(createOrder).not.toHaveBeenCalled();
-  });
-
-  it('never posts a sale in fixture mode', async () => {
-    apiOffline();
-    await renderPOS();
-    fireEvent.click(screen.getByRole('button', { name: 'Thêm SHOE-001-BLK-42 vào giỏ' }));
-    expect(createOrder).not.toHaveBeenCalled();
-  });
-
-  it('posts the cart and shows a receipt built from the server total', async () => {
-    createOrder.mockResolvedValue(soldOrder);
-    await renderLive();
-    fireEvent.click(screen.getByRole('button', { name: 'Thêm SHOE-001-BLK-42 vào giỏ' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Xác nhận bán hàng' }));
-
-    await waitFor(() => expect(createOrder).toHaveBeenCalledTimes(1));
-    const [input, key] = createOrder.mock.calls[0] as [{ lines: { sku: string; quantity: number }[] }, string];
-    expect(input.lines).toEqual([{ sku: 'SHOE-001-BLK-42', quantity: 1 }]);
-    // The key must be a real header value the backend accepts, not empty and not carrying a
-    // character the Idempotency-Key pattern rejects.
-    expect(key).toMatch(/^[A-Za-z0-9._:-]{1,128}$/);
-
-    const receipt = await screen.findByRole('status');
-    expect(receipt).toHaveTextContent('POS-20261004-0001');
-    expect(receipt).toHaveTextContent('990.000');
-    expect(receipt).toHaveTextContent('Thanh toán: chưa được xác nhận');
-    // The basket is emptied only after the server confirmed the sale.
-    await waitFor(() => expect(screen.getByLabelText('Danh sách sản phẩm trong giỏ')).toHaveTextContent('Giỏ hàng đang trống'));
-  });
-
-  it('re-sends the SAME idempotency key after a failed sale', async () => {
-    // The failure modes that matter (a 503, a dropped socket) may have committed the order
-    // before the answer was lost. Pressing F9 again must replay, not sell a second time.
-    createOrder.mockRejectedValue(apiError('INTERNAL_ERROR'));
-    await renderLive();
-    fireEvent.click(screen.getByRole('button', { name: 'Thêm SHOE-001-BLK-42 vào giỏ' }));
-
-    fireEvent.click(screen.getByRole('button', { name: 'Xác nhận bán hàng' }));
-    await waitFor(() => expect(createOrder).toHaveBeenCalledTimes(1));
-    await screen.findByRole('alert');
-
-    fireEvent.click(screen.getByRole('button', { name: 'Xác nhận bán hàng' }));
-    await waitFor(() => expect(createOrder).toHaveBeenCalledTimes(2));
-
-    const keys = createOrder.mock.calls.map((call) => call[1] as string);
-    expect(keys[1]).toBe(keys[0]);
-  });
-
-  it('keeps the cart and explains the replay after a stock conflict', async () => {
-    createOrder.mockRejectedValue(apiError('INSUFFICIENT_STOCK', 409));
-    await renderLive();
-    fireEvent.click(screen.getByRole('button', { name: 'Thêm SHOE-001-BLK-42 vào giỏ' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Xác nhận bán hàng' }));
-
-    const alert = await screen.findByRole('alert');
-    // A cashier who cleared the basket here would have nothing to press F9 on, and the units
-    // are still on the shelf — the basket is the one thing that must survive a 409.
-    expect(alert).toHaveTextContent('Giao dịch bị từ chối');
+    expect(screen.getByRole('alert')).toHaveTextContent('Không thể thêm BAG-USD-01');
     expect(screen.getByLabelText('Danh sách sản phẩm trong giỏ')).toHaveTextContent('Running Shoe 001');
+    expect(screen.getByLabelText('Danh sách sản phẩm trong giỏ')).not.toHaveTextContent('USD Bag');
   });
 
-  it('caps a basket that exceeds what the live row still allows', async () => {
-    // available_to_sell is 7; the counter taps 12 times. What is sent is 7, because the
-    // backend is about to reject anything above it.
-    createOrder.mockResolvedValue(soldOrder);
-    await renderLive();
-    const add = screen.getByRole('button', { name: 'Thêm SHOE-001-BLK-42 vào giỏ' });
-    for (let tap = 0; tap < 12; tap += 1) fireEvent.click(add);
-    fireEvent.click(screen.getByRole('button', { name: 'Xác nhận bán hàng' }));
-
-    await waitFor(() => expect(createOrder).toHaveBeenCalled());
-    const [input] = createOrder.mock.calls[0] as [{ lines: { quantity: number }[] }];
-    expect(input.lines[0]?.quantity).toBe(7);
+  it('keeps fixture mode read only and never creates an order', async () => {
+    listInventory.mockRejectedValue(new Error('network down'));
+    render(<POSPage mode="default" userId="user-1" />);
+    await waitFor(() => expect(screen.getByLabelText('Danh mục sản phẩm')).toBeInTheDocument());
+    addShoe();
+    expect(screen.getByText(/Dữ liệu minh họa hoặc mất kết nối không thể tạo giao dịch thật/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Xác nhận đã nhận tiền và tạo đơn' })).toBeDisabled();
+    expect(createOrder).not.toHaveBeenCalled();
   });
 
-  it('re-reads the shelf after a sale so the next customer is not offered sold stock', async () => {
-    createOrder.mockResolvedValue(soldOrder);
+  it('records cash, change, order creation, and payment before clearing the cart', async () => {
+    createOrder.mockResolvedValue(orderPending);
+    confirmOrderPayment.mockResolvedValue(orderPaid);
     await renderLive();
-    fireEvent.click(screen.getByRole('button', { name: 'Thêm SHOE-001-BLK-42 vào giỏ' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Xác nhận bán hàng' }));
-    await waitFor(() => expect(createOrder).toHaveBeenCalledTimes(1));
+    addShoe();
+    enterCash();
+    expect(screen.getByText(/Tiền thừa:/)).toHaveTextContent('10.000');
+    confirmSale();
 
-    await waitFor(() => expect(listInventory).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(confirmOrderPayment).toHaveBeenCalledTimes(1));
+    expect(createOrder).toHaveBeenCalledTimes(1);
+    expect(createOrder.mock.calls[0]?.[0]).toMatchObject({ channel_code: 'pos', lines: [{ sku: 'SHOE-001-BLK-42', quantity: 1 }] });
+    expect(confirmOrderPayment.mock.calls[0]?.[0]).toBe(orderPending.id);
+    expect(confirmOrderPayment.mock.calls[0]?.[1]).toContain('received_minor=1000000');
+    expect(confirmOrderPayment.mock.calls[0]?.[1]).toContain('change_minor=10000');
+    expect(confirmOrderPayment.mock.calls[0]?.[2]).toMatch(/^[A-Za-z0-9._:-]{1,128}$/);
+    expect(await screen.findByText('Đã hoàn tất bán hàng và ghi nhận thanh toán')).toBeInTheDocument();
+    expect(screen.getByLabelText('Danh sách sản phẩm trong giỏ')).toHaveTextContent('Giỏ hàng đang trống');
   });
 
-  it('withdraws the shift metric cards, which no endpoint feeds', async () => {
+  it('does not create an order until cash received covers the total', async () => {
     await renderLive();
-    // "₫ 12.4M" was the prototype's own figure for a shelf of six. With no orders read
-    // endpoint there is nothing honest to put there, and three em-dashes are worse than none.
-    expect(screen.queryByLabelText('Chỉ số ca bán')).not.toBeInTheDocument();
+    addShoe();
+    enterCash('500000');
+    expect(screen.getByText('Tiền khách đưa chưa đủ để thanh toán.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Xác nhận đã nhận tiền và tạo đơn' })).toBeDisabled();
+    expect(createOrder).not.toHaveBeenCalled();
   });
 
-  it('sells two identical baskets as two distinct orders', async () => {
-    // The same shoes, twice, in one shift. The first sale is confirmed, so its key is spent:
-    // the second must be a new key, or the backend replays the first order to the wrong customer.
-    createOrder.mockResolvedValue(soldOrder);
-    await renderLive();
-    const add = () => fireEvent.click(screen.getByRole('button', { name: 'Thêm SHOE-001-BLK-42 vào giỏ' }));
-    const confirm = () => fireEvent.click(screen.getByRole('button', { name: 'Xác nhận bán hàng' }));
+  it('requires explicit review before applying a reduced fresh-stock quantity', async () => {
+    const reducedStock = inventoryRow({ available_to_sell: 1, on_hand: 6, reserved: 3, safety_buffer: 2 });
+    await renderLive([inventoryRow()], { 'SHOE-001-BLK-42': reducedStock });
+    addShoe();
+    fireEvent.click(screen.getByRole('button', { name: 'Tăng số lượng SHOE-001-BLK-42' }));
+    enterCash('2000000');
+    confirmSale();
 
-    add();
-    confirm();
-    await waitFor(() => expect(createOrder).toHaveBeenCalledTimes(1));
-    await waitFor(() => expect(screen.getByLabelText('Danh sách sản phẩm trong giỏ')).toHaveTextContent('Giỏ hàng đang trống'));
-
-    add();
-    confirm();
-    await waitFor(() => expect(createOrder).toHaveBeenCalledTimes(2));
-
-    const keys = createOrder.mock.calls.map((call) => call[1] as string);
-    expect(keys[1]).not.toBe(keys[0]);
+    const review = await screen.findByRole('region', { name: 'Giá hoặc tồn khả dụng đã thay đổi' });
+    expect(review).toHaveTextContent('Số lượng: 2 → 1');
+    expect(review).toHaveTextContent('Tổng trước: 1.980.000');
+    expect(review).toHaveTextContent('Tổng sau khi xác nhận: 990.000');
+    expect(createOrder).not.toHaveBeenCalled();
+    fireEvent.click(within(review).getByRole('button', { name: 'Xác nhận giỏ hàng mới' }));
+    expect(screen.getByRole('button', { name: 'Giảm số lượng SHOE-001-BLK-42' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Tăng số lượng SHOE-001-BLK-42' })).toBeDisabled();
+    expect(createOrder).not.toHaveBeenCalled();
   });
 
-  it('blocks a new sale while the device is offline', async () => {
-    await renderLive();
-    fireEvent.click(screen.getByRole('button', { name: 'Thêm SHOE-001-BLK-42 vào giỏ' }));
-    expect(screen.getByRole('button', { name: 'Xác nhận bán hàng' })).toBeEnabled();
+  it('requires explicit review and fresh tender when the server price changed before checkout', async () => {
+    const repriced = inventoryRow({ price_minor: 1050000 });
+    await renderLive([inventoryRow()], { 'SHOE-001-BLK-42': repriced });
+    addShoe();
+    enterCash('1000000');
+    confirmSale();
 
-    act(() => { window.dispatchEvent(new Event('offline')); });
-
-    expect(screen.getByText('Mất kết nối mạng.')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Xác nhận bán hàng' })).toBeDisabled();
+    const review = await screen.findByRole('region', { name: 'Giá hoặc tồn khả dụng đã thay đổi' });
+    expect(review).toHaveTextContent(/Đơn giá: 990\.000 ₫ → 1\.050\.000 ₫/);
+    expect(review).toHaveTextContent(/Tổng trước: 990\.000 ₫/);
+    expect(review).toHaveTextContent(/Tổng sau khi xác nhận: 1\.050\.000 ₫/);
+    expect(createOrder).not.toHaveBeenCalled();
+    fireEvent.click(within(review).getByRole('button', { name: 'Xác nhận giỏ hàng mới' }));
+    expect(screen.getByRole('textbox', { name: 'Tiền khách đưa' })).toHaveValue('');
+    expect(screen.getByRole('button', { name: 'Xác nhận đã nhận tiền và tạo đơn' })).toBeDisabled();
   });
 
-  it('says the outcome is unknown when the response is lost, and replays the same key', async () => {
-    // A dropped socket may have committed the order. The till must NOT claim it sold, must NOT
-    // claim it did not, and must replay the SAME key on the next press.
-    createOrder.mockRejectedValue(new Error('Không kết nối được API (HTTP 0).'));
+  it('locks the basket and reuses a saved payment operation after a timeout', async () => {
+    createOrder.mockResolvedValue(orderPending);
+    confirmOrderPayment.mockRejectedValueOnce(new Error('response lost')).mockResolvedValueOnce(orderPaid);
+    getOrder.mockResolvedValue(orderPending);
     await renderLive();
-    fireEvent.click(screen.getByRole('button', { name: 'Thêm SHOE-001-BLK-42 vào giỏ' }));
+    addShoe();
+    enterCash();
+    confirmSale();
+    await waitFor(() => expect(confirmOrderPayment).toHaveBeenCalledTimes(1));
+    expect(await screen.findByText('Chưa xác định được kết quả xác nhận thanh toán.')).toBeInTheDocument();
+    const firstKey = confirmOrderPayment.mock.calls[0]?.[2];
 
-    fireEvent.click(screen.getByRole('button', { name: 'Xác nhận bán hàng' }));
-    await waitFor(() => expect(createOrder).toHaveBeenCalledTimes(1));
-    expect(await screen.findByText('Chưa xác định được kết quả giao dịch.')).toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole('button', { name: 'Xác nhận bán hàng' }));
-    await waitFor(() => expect(createOrder).toHaveBeenCalledTimes(2));
-    const keys = createOrder.mock.calls.map((call) => call[1] as string);
-    expect(keys[1]).toBe(keys[0]);
+    fireEvent.click(screen.getByRole('button', { name: 'Kiểm tra hoặc gửi lại xác nhận thanh toán' }));
+    await waitFor(() => expect(confirmOrderPayment).toHaveBeenCalledTimes(2));
+    expect(createOrder).toHaveBeenCalledTimes(1);
+    expect(confirmOrderPayment.mock.calls[1]?.[2]).toBe(firstKey);
+    expect(await screen.findByText('Đã hoàn tất bán hàng và ghi nhận thanh toán')).toBeInTheDocument();
   });
 
-  it('cannot clear an indeterminate cart and lose its transaction identity', async () => {
-    createOrder.mockRejectedValue(new Error('Không kết nối được API (HTTP 0).'));
-    await renderLive();
-    fireEvent.click(screen.getByRole('button', { name: 'Thêm SHOE-001-BLK-42 vào giỏ' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Xác nhận bán hàng' }));
-    await screen.findByText('Chưa xác định được kết quả giao dịch.');
+  it('holds payment when the order response uses a newer price and shows its actual total', async () => {
+    const repriced = {
+      ...orderPending,
+      total_minor: 1050000,
+      items: [{ ...orderPending.items[0], unit_price_minor: 1050000, line_total_minor: 1050000 }],
+    };
+    createOrder.mockResolvedValue(repriced);
+    await renderLive([inventoryRow()]);
+    addShoe();
+    enterCash('1200000');
+    confirmSale();
 
-    const clear = screen.getByRole('button', { name: 'Xóa giỏ' });
-    const cancel = screen.getByRole('button', { name: 'Hủy đơn' });
-    expect(clear).toBeDisabled();
-    expect(cancel).toBeDisabled();
-    fireEvent.click(clear);
-    fireEvent.click(cancel);
-
-    expect(screen.getByLabelText('Danh sách sản phẩm trong giỏ')).toHaveTextContent('SHOE-001-BLK-42');
+    expect(await screen.findByText(/Giá hoặc loại tiền của SKU đã đổi/)).toBeInTheDocument();
+    await waitFor(() => expect(screen.getAllByText(/1\.050\.000/).length).toBeGreaterThan(0));
+    expect(screen.getByRole('textbox', { name: 'Tiền khách đưa' })).toHaveValue('');
+    expect(confirmOrderPayment).not.toHaveBeenCalled();
     expect(createOrder).toHaveBeenCalledTimes(1);
   });
 
-  it('restores and replays the same pending transaction after a page reload', async () => {
-    createOrder.mockRejectedValue(new Error('Không kết nối được API (HTTP 0).'));
+  it('keeps an unknown order response and retries with the same create idempotency key', async () => {
+    createOrder.mockRejectedValueOnce(new Error('response lost')).mockResolvedValueOnce(orderPending);
+    confirmOrderPayment.mockResolvedValue(orderPaid);
     await renderLive();
-    fireEvent.click(screen.getByRole('button', { name: 'Thêm SHOE-001-BLK-42 vào giỏ' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Xác nhận bán hàng' }));
-    await waitFor(() => expect(createOrder).toHaveBeenCalledTimes(1));
-    const firstInput = createOrder.mock.calls[0]?.[0];
-    const firstKey = createOrder.mock.calls[0]?.[1];
+    addShoe();
+    enterCash();
+    confirmSale();
+    expect(await screen.findByText('Chưa xác định được kết quả tạo đơn.')).toBeInTheDocument();
+    const [firstInput, firstKey] = createOrder.mock.calls[0] as [unknown, string];
 
-    cleanup();
-    await renderLive();
-    expect(await screen.findByText('Chưa xác định được kết quả giao dịch.')).toBeInTheDocument();
-    expect(screen.getByLabelText('Danh sách sản phẩm trong giỏ')).toHaveTextContent('SHOE-001-BLK-42');
-    fireEvent.click(screen.getByRole('button', { name: 'Xác nhận bán hàng' }));
-    await waitFor(() => expect(createOrder).toHaveBeenCalledTimes(2));
-
+    fireEvent.click(screen.getByRole('button', { name: 'Kiểm tra hoặc gửi lại đơn hàng' }));
+    await waitFor(() => expect(confirmOrderPayment).toHaveBeenCalledTimes(1));
+    expect(createOrder).toHaveBeenCalledTimes(2);
     expect(createOrder.mock.calls[1]?.[0]).toEqual(firstInput);
     expect(createOrder.mock.calls[1]?.[1]).toBe(firstKey);
   });
 
-  it('locks every cart mutation while the order request is in flight', async () => {
-    const pending = deferred<typeof soldOrder>();
-    createOrder.mockReturnValue(pending.promise);
+  it('preserves the intended quantity after a stock conflict and asks for review', async () => {
+    const reducedStock = inventoryRow({ available_to_sell: 1, on_hand: 6, reserved: 3, safety_buffer: 2 });
+    createOrder.mockRejectedValue(new ApiRequestError({ code: 'INSUFFICIENT_STOCK', message: 'stock changed', request_id: 'req-pos' }, 409));
+    getInventoryRowBySku.mockResolvedValueOnce(inventoryRow()).mockResolvedValueOnce(reducedStock);
+    listInventory.mockResolvedValue({ items: [inventoryRow()], nextCursor: null });
+    render(<POSPage mode="default" userId="user-1" />);
+    await waitFor(() => expect(screen.getByLabelText('Danh mục sản phẩm')).toBeInTheDocument());
+    addShoe();
+    enterCash();
+    confirmSale();
+
+    expect(await screen.findByRole('region', { name: 'Giá hoặc tồn khả dụng đã thay đổi' })).toBeInTheDocument();
+    expect(createOrder).toHaveBeenCalledTimes(1);
+    expect(screen.getByLabelText('Danh sách sản phẩm trong giỏ')).toHaveTextContent('Running Shoe 001');
+  });
+
+  it('offers server pagination instead of silently stopping at the first inventory page', async () => {
+    listInventory.mockResolvedValueOnce({ items: [inventoryRow()], nextCursor: 'next-page' })
+      .mockResolvedValueOnce({ items: [inventoryRow({ variant_id: '20000000-0000-4000-8000-000000000002', sku: 'SHOE-PAGE-2', product_name: 'Second page shoe' })], nextCursor: null });
+    getInventoryRowBySku.mockResolvedValue(inventoryRow());
+    render(<POSPage mode="default" userId="user-1" />);
+    await waitFor(() => expect(screen.getByLabelText('Danh mục sản phẩm')).toHaveTextContent('Running Shoe 001'));
+    fireEvent.click(screen.getByRole('button', { name: 'Tải thêm sản phẩm' }));
+    await waitFor(() => expect(screen.getByLabelText('Danh mục sản phẩm')).toHaveTextContent('Second page shoe'));
+    expect(listInventory).toHaveBeenLastCalledWith(expect.objectContaining({ cursor: 'next-page' }), expect.anything());
+  });
+
+  it('does not create new sales while offline', async () => {
     await renderLive();
-    const add = screen.getByRole('button', { name: 'Thêm SHOE-001-BLK-42 vào giỏ' });
-    fireEvent.click(add);
-    fireEvent.click(add);
-    fireEvent.click(screen.getByRole('button', { name: 'Xác nhận bán hàng' }));
-    await waitFor(() => expect(createOrder).toHaveBeenCalledTimes(1));
-
-    expect(add).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Xóa SHOE-001-BLK-42 khỏi giỏ' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Giảm số lượng SHOE-001-BLK-42' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Tăng số lượng SHOE-001-BLK-42' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Xóa giỏ' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Hủy đơn' })).toBeDisabled();
-    expect((createOrder.mock.calls[0]?.[0] as { lines: { quantity: number }[] }).lines[0]?.quantity).toBe(2);
-
-    await act(async () => { pending.resolve({ ...soldOrder, item_count: 2, total_minor: 1980000 }); await pending.promise; });
-  });
-
-  it('formats a USD cart from the selected product rather than the first catalogue row', async () => {
-    const usd = inventoryRow({
-      variant_id: '20000000-0000-4000-8000-000000000009', sku: 'USD-SHOE-42', product_name: 'USD Shoe',
-      price_minor: 12900, currency: 'USD', available_to_sell: 3, on_hand: 3, reserved: 0, safety_buffer: 0,
-    });
-    await renderLive([inventoryRow(), usd]);
-    fireEvent.click(screen.getByRole('button', { name: 'Thêm USD-SHOE-42 vào giỏ' }));
-
-    const total = screen.getByLabelText('Tổng thanh toán');
-    expect(total).toHaveTextContent('129');
-    expect(total).toHaveTextContent('US$');
-    expect(total).not.toHaveTextContent('12.900');
-  });
-
-  it('refuses to add a second currency to the current cart', async () => {
-    const usd = inventoryRow({
-      variant_id: '20000000-0000-4000-8000-000000000009', sku: 'USD-SHOE-42', product_name: 'USD Shoe',
-      price_minor: 12900, currency: 'USD', available_to_sell: 3, on_hand: 3, reserved: 0, safety_buffer: 0,
-    });
-    await renderLive([inventoryRow(), usd]);
-    fireEvent.click(screen.getByRole('button', { name: 'Thêm SHOE-001-BLK-42 vào giỏ' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Thêm USD-SHOE-42 vào giỏ' }));
-
-    expect(screen.getByRole('alert')).toHaveTextContent('Một giỏ hàng chỉ dùng một loại tiền');
-    expect(screen.getByLabelText('Danh sách sản phẩm trong giỏ')).not.toHaveTextContent('USD-SHOE-42');
-    expect(screen.getByLabelText('Tổng thanh toán')).toHaveTextContent('990.000');
+    addShoe();
+    enterCash();
+    act(() => { window.dispatchEvent(new Event('offline')); });
+    expect(screen.getByText('Mất kết nối mạng.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Xác nhận đã nhận tiền và tạo đơn' })).toBeDisabled();
     expect(createOrder).not.toHaveBeenCalled();
-  });
-
-  it('shows a payable total that matches the product price, with no invented discount', async () => {
-    // No voucher is applied by the backend, so none may be shown on the till's total.
-    await renderLive();
-    fireEvent.click(screen.getByRole('button', { name: 'Thêm SHOE-001-BLK-42 vào giỏ' }));
-    expect(screen.queryByText('Giảm giá voucher')).toBeNull();
-    expect(screen.queryByPlaceholderText('WELCOME-INSTORE')).toBeNull();
-    expect(screen.getByLabelText('Tổng thanh toán')).toHaveTextContent('990.000');
   });
 });

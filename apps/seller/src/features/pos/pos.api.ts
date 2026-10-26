@@ -20,10 +20,11 @@ export function toPosProducts(rows: readonly InventoryRow[], fixtures: readonly 
   const fixtureBySku = new Map(fixtures.map((fixture) => [fixture.sku, fixture]));
 
   return rows
-    .filter(isSellable)
+    .filter((row) => Number.isSafeInteger(row.available_to_sell) && row.available_to_sell >= 0)
     .map((row) => {
       const fallback = fixtureBySku.get(row.sku);
       const ats = row.available_to_sell;
+      const price = Number.isSafeInteger(row.price_minor) && (row.price_minor ?? -1) >= 0 ? row.price_minor! : null;
       const color = fallback?.color ?? row.color ?? '—';
       const size = fallback?.size ?? row.size ?? '—';
       const variant = color === '—' && size === '—' ? '' : [color, size === '—' ? '' : `Cỡ ${size}`].filter(Boolean).join(' / ');
@@ -38,10 +39,9 @@ export function toPosProducts(rows: readonly InventoryRow[], fixtures: readonly 
         category: categoryOf(row.category ?? '', fallback),
         color,
         size,
-        // Formatted, never summed here: `price_minor` is an integer minor-unit amount and
-        // formatMinor is the only place allowed to decide its scale.
-        priceDisplay: formatMinor(row.price_minor, row.currency),
-        priceValue: row.price_minor,
+        // Missing or unsafe integer prices stay visibly unsellable; no fixture price is used.
+        priceDisplay: formatMinor(price, row.currency),
+        priceValue: price,
         onHand: row.on_hand,
         reserved: row.reserved,
         buffer: row.safety_buffer,
@@ -58,22 +58,6 @@ export function toPosProducts(rows: readonly InventoryRow[], fixtures: readonly 
 /** Matches the inventory ledger's threshold so the two screens never disagree about "low". */
 const lowStockThreshold = 10;
 
-/**
- * A row the till may offer at all.
- *
- * A null `price_minor` means the variant cannot be sold through POST /api/v1/orders — the
- * backend answers 409 STATE_CONFLICT rather than guessing a price — so such a row is dropped
- * here instead of being shown with an empty price that would fail at the moment of payment.
- *
- * It has to be a type guard rather than an inline `.filter(row => row.price_minor != null)`:
- * the filter callback's return type is `boolean`, so the narrowing it performs is erased and
- * every downstream read of `price_minor` still reads as `number | null | undefined`. That is
- * the whole reason this function exists rather than a one-liner at the call site.
- */
-function isSellable(row: InventoryRow): row is InventoryRow & { price_minor: number } {
-  return row.price_minor !== null && row.price_minor !== undefined;
-}
-
 function categoryOf(category: string, fallback: PosProductFixture | undefined): PosProductFixture['category'] {
   if (fallback) return fallback.category;
   if (category === 'FOOTWEAR') return 'shoes';
@@ -84,21 +68,110 @@ function categoryOf(category: string, fallback: PosProductFixture | undefined): 
   return 'bags';
 }
 
-/**
- * The cart, capped by what the API says is sellable.
- *
- * `maxQty` comes from the product row rather than from the cart entry, because between
- * building the cart and pressing F9 another till can sell the same units. Re-reading the
- * cap from the live row at render time is what stops the button from offering a quantity the
- * backend is going to reject with 409.
- */
-export function capCartToStock(items: readonly CartItem[], products: readonly PosProductFixture[]): CartItem[] {
-  const bySku = new Map(products.map((product) => [product.sku, product.ats]));
-  const capped: CartItem[] = [];
+export function cartTotalMinor(items: readonly CartItem[]): number | null {
+  let total = 0n;
   for (const item of items) {
-    const available = bySku.get(item.sku);
-    if (available === undefined || available <= 0) continue;
-    capped.push({ ...item, maxQty: available, qty: Math.min(item.qty, available) });
+    if (!Number.isSafeInteger(item.unitPrice) || item.unitPrice < 0 || !Number.isSafeInteger(item.qty) || item.qty <= 0) return null;
+    total += BigInt(item.unitPrice) * BigInt(item.qty);
+    if (total > BigInt(Number.MAX_SAFE_INTEGER)) return null;
   }
-  return capped;
+  return Number(total);
+}
+
+/** Parse a major-unit input as an exact integer minor-unit amount, without float math. */
+export function parseMoneyInput(value: string, currency: string): number | null {
+  let fractionDigits: number;
+  try {
+    fractionDigits = new Intl.NumberFormat('en-US', { style: 'currency', currency }).resolvedOptions().maximumFractionDigits ?? 0;
+  } catch {
+    return null;
+  }
+  const match = /^(\d+)(?:\.(\d+))?$/.exec(value.trim());
+  if (!match) return null;
+  const fraction = match[2] ?? '';
+  if (fraction.length > fractionDigits) return null;
+  const scale = 10n ** BigInt(fractionDigits);
+  const fractionMinor = fractionDigits === 0 ? 0n : BigInt((fraction + '0'.repeat(fractionDigits)).slice(0, fractionDigits) || '0');
+  const minor = BigInt(match[1]!) * scale + fractionMinor;
+  return minor <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(minor) : null;
+}
+
+export interface CartReviewChange {
+  sku: string;
+  quantityBefore: number;
+  quantityAfter: number;
+  availableBefore: number;
+  availableAfter: number;
+  priceBeforeMinor: number;
+  priceAfterMinor: number;
+  currencyBefore: string;
+  currencyAfter: string;
+  lineTotalBefore: number;
+  lineTotalAfter: number;
+}
+
+export interface CartReview {
+  proposedCart: CartItem[];
+  changes: CartReviewChange[];
+  totalBefore: number;
+  totalAfter: number;
+  currencyBefore: string;
+  currencyAfter: string;
+}
+
+/** Compare the cart with fresh server-owned price, currency, and available_to_sell values. */
+export function reviewCartAvailability(
+  items: readonly CartItem[],
+  inventoryBySku: ReadonlyMap<string, InventoryRow>,
+): CartReview | null {
+  const totalBefore = cartTotalMinor(items);
+  if (totalBefore === null) return null;
+  const proposedCart: CartItem[] = [];
+  const changes: CartReviewChange[] = [];
+  for (const item of items) {
+    const snapshot = inventoryBySku.get(item.sku);
+    if (!snapshot) return null;
+    const available = snapshot.available_to_sell;
+    const price = snapshot.price_minor;
+    if (!Number.isSafeInteger(available) || available < 0
+      || !Number.isSafeInteger(price) || price === undefined || price === null || price < 0
+      || typeof snapshot.currency !== 'string' || snapshot.currency.length !== 3) return null;
+    const quantityAfter = Math.min(item.qty, available);
+    if (available !== item.maxQty || price !== item.unitPrice || snapshot.currency !== item.currency) {
+      changes.push({
+        sku: item.sku,
+        quantityBefore: item.qty,
+        quantityAfter,
+        availableBefore: item.maxQty,
+        availableAfter: available,
+        priceBeforeMinor: item.unitPrice,
+        priceAfterMinor: price,
+        currencyBefore: item.currency,
+        currencyAfter: snapshot.currency,
+        lineTotalBefore: item.unitPrice * item.qty,
+        lineTotalAfter: price * quantityAfter,
+      });
+    }
+    if (quantityAfter > 0) proposedCart.push({
+      ...item,
+      unitPrice: price,
+      currency: snapshot.currency,
+      qty: quantityAfter,
+      maxQty: available,
+    });
+  }
+  // A manual checkout supports one currency per order. Never produce a proposed basket
+  // whose refreshed prices cross currencies, even if the old basket was valid.
+  const proposedCurrencies = new Set(proposedCart.map((item) => item.currency));
+  if (proposedCurrencies.size > 1) return null;
+  const totalAfter = cartTotalMinor(proposedCart);
+  if (totalAfter === null) return null;
+  return {
+    proposedCart,
+    changes,
+    totalBefore,
+    totalAfter,
+    currencyBefore: items[0]?.currency ?? '',
+    currencyAfter: proposedCart[0]?.currency ?? items[0]?.currency ?? '',
+  };
 }

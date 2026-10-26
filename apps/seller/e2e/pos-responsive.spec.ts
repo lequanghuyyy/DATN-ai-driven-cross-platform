@@ -1,18 +1,30 @@
 import { expect, test } from '@playwright/test';
 
-test('POS terminal catalog and cart work without checkout', async ({ page }) => {
+test('POS checkout stays usable from 320px through desktop widths without writing a sale', async ({ page }) => {
   await page.goto('/pos');
-  await expect(page.getByRole('heading', { name: 'Point of Sale' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Xác nhận bán hàng' })).toBeDisabled();
+  await expect(page.getByRole('heading', { name: 'Bán tại quầy' })).toBeVisible();
+  const initialWidth = await page.evaluate(() => window.innerWidth);
+  const checkout = page.getByRole('button', { name: 'Xác nhận đã nhận tiền và tạo đơn' });
+  if (initialWidth >= 1024) await expect(checkout).toBeDisabled();
 
-  // The API-backed till must refuse an empty basket, then allow a valid nonempty basket.
-  // Do not click confirm in this UI test: the Compose order smoke covers a real sale.
-  await page.getByRole('button', { name: 'Thêm SHOE-001-BLK-42 vào giỏ' }).click();
+  // Keep the checkout write untouched in this browser test. The Go integration suite covers
+  // real order/payment writes; this spec checks each supported viewport and the cashier flow.
+  const addShoe = page.getByRole('button', { name: 'Thêm SHOE-001-BLK-42 vào giỏ' });
+  await expect(addShoe).toBeVisible();
+  await addShoe.click();
   await expect(page.getByLabel('Danh sách sản phẩm trong giỏ')).toContainText('SHOE-001-BLK-42');
-  await expect(page.getByRole('button', { name: 'Xác nhận bán hàng' })).toBeEnabled();
+  if (initialWidth < 1024) await page.getByRole('button', { name: /^Giỏ hàng/ }).click();
+  await expect(checkout).toBeDisabled(); // A basket alone is not a payment confirmation.
+  await page.getByRole('textbox', { name: 'Tiền khách đưa' }).fill('999999999');
+  await expect(checkout).toBeEnabled();
 
-  await page.getByRole('tab', { name: 'Xung đột tồn kho đồng thời' }).click();
-  await expect(page.getByRole('alert')).toContainText('SHOE-001-BLK-42');
-
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  for (const width of [320, 360, 390, 768, 1024, 1280, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expect(page.getByRole('heading', { name: 'Bán tại quầy' })).toBeVisible();
+    if (width < 1024) {
+      await page.getByRole('button', { name: /^Giỏ hàng/ }).click();
+      await expect(page.getByLabel('Giỏ hàng và thanh toán')).toBeVisible();
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  }
 });

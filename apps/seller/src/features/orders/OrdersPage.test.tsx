@@ -1,14 +1,16 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { OrdersPage } from './OrdersPage';
+import { invalidateOrderDetailCache } from './components/OrderApiInlinePreview';
 
-const { listOrders, exportOrdersCSV, bulkShipOrders } = vi.hoisted(() => ({ listOrders: vi.fn(), exportOrdersCSV: vi.fn(), bulkShipOrders: vi.fn() }));
-vi.mock('../../api/orders', () => ({ listOrders, exportOrdersCSV, bulkShipOrders }));
+const { listOrders, getOrder, exportOrdersCSV, bulkShipOrders } = vi.hoisted(() => ({ listOrders: vi.fn(), getOrder: vi.fn(), exportOrdersCSV: vi.fn(), bulkShipOrders: vi.fn() }));
+vi.mock('../../api/orders', () => ({ listOrders, getOrder, exportOrdersCSV, bulkShipOrders }));
 
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
   vi.clearAllMocks();
+  invalidateOrderDetailCache();
   window.history.replaceState({}, '', '/orders');
 });
 
@@ -26,14 +28,18 @@ async function renderOrders() {
 }
 
 describe('OrdersPage', () => {
-  it('renders management metrics and a reusable selected-order preview', async () => {
+  it('renders the full-width ledger without opening a preview by default', async () => {
     await renderOrders();
     // The prototype's own figures. They are the fixture baseline, and the live grid replaces
     // them with counted numbers — which is what the second block checks.
     expect(screen.getByLabelText('Chỉ số đơn hàng')).toHaveTextContent('186 sản phẩm');
     expect(screen.getByRole('table')).toHaveTextContent('ORD-DEMO-001');
-    expect(screen.getByLabelText('Chi tiết ORD-DEMO-001')).toHaveTextContent('Nguyễn Thị Lan');
+    expect(screen.queryByRole('region', { name: 'Xem nhanh ORD-DEMO-001' })).toBeNull();
+    expect(screen.queryByText('Thanh toán chưa hoàn tất')).toBeNull();
     expect(screen.getByRole('button', { name: 'Giao hàng loạt' })).toBeDisabled();
+    fireEvent.click(within(screen.getByRole('table')).getByRole('button', { name: 'Xem nhanh ORD-DEMO-001' }));
+    expect(screen.getAllByRole('region', { name: 'Xem nhanh ORD-DEMO-001' })).toHaveLength(2);
+    expect(screen.getAllByRole('region', { name: 'Xem nhanh ORD-DEMO-001' })[0]).toHaveTextContent('Nguyễn Thị Lan');
   });
 
   it('opens the existing POS route from the in-store order action', async () => {
@@ -57,9 +63,12 @@ describe('OrdersPage', () => {
     const secondRow = within(screen.getByRole('table')).getByText('ORD-DEMO-002').closest('tr');
     expect(secondRow).not.toBeNull();
     fireEvent.click(within(secondRow as HTMLTableRowElement).getByRole('button', { name: 'Xem nhanh ORD-DEMO-002' }));
-    expect(screen.getByLabelText('Chi tiết ORD-DEMO-002')).toHaveTextContent('Trần Minh Khôi');
+    expect(screen.getAllByRole('region', { name: 'Xem nhanh ORD-DEMO-002' })).toHaveLength(2);
+    expect(screen.getAllByRole('region', { name: 'Xem nhanh ORD-DEMO-002' })[0]).toHaveTextContent('Trần Minh Khôi');
+    expect(screen.queryByRole('region', { name: 'Xem nhanh ORD-DEMO-001' })).toBeNull();
 
-    fireEvent.click(within(secondRow as HTMLTableRowElement).getByRole('button', { name: 'Chi tiết' }));
+    const refreshedSecondRow = screen.getAllByRole('row').find((row) => row.textContent?.includes('ORD-DEMO-002') && within(row).queryByRole('button', { name: 'Chi tiết' }));
+    fireEvent.click(within(refreshedSecondRow as HTMLTableRowElement).getByRole('button', { name: 'Chi tiết' }));
     expect(window.location.pathname).toBe('/orders/20000000-0000-4000-8000-000000000002');
   });
 
@@ -103,10 +112,33 @@ function apiOrder(overrides: Record<string, unknown> = {}) {
   };
 }
 
-const apiPage = (orders: unknown[], nextCursor: string | null = null) => ({ items: orders, nextCursor, totalCount: orders.length, statusCounts: { placed: orders.length } });
+const apiPage = (orders: unknown[], nextCursor: string | null = null) => ({
+  items: orders,
+  nextCursor,
+  totalCount: orders.length,
+  statusCounts: { placed: orders.length },
+  metrics: {
+    currency_values: [{
+      currency: 'VND',
+      gross_order_value_minor: (orders as Array<{ total_minor?: number }>).reduce((sum, order) => sum + (order.total_minor ?? 0), 0),
+      non_cancelled_order_value_minor: (orders as Array<{ total_minor?: number; status?: string }>).filter((order) => order.status !== 'cancelled').reduce((sum, order) => sum + (order.total_minor ?? 0), 0),
+      manually_paid_order_value_minor: 0,
+      cancelled_order_value_minor: (orders as Array<{ total_minor?: number; status?: string }>).filter((order) => order.status === 'cancelled').reduce((sum, order) => sum + (order.total_minor ?? 0), 0),
+    }],
+    delivered_units: (orders as Array<{ item_count?: number }>).reduce((sum, order) => sum + (order.item_count ?? 0), 0),
+    returned_units: 0,
+    net_delivered_units: (orders as Array<{ item_count?: number }>).reduce((sum, order) => sum + (order.item_count ?? 0), 0),
+    cancelled_orders: (orders as Array<{ status?: string }>).filter((order) => order.status === 'cancelled').length,
+    delivered_orders: 0,
+  },
+});
 const apiOffline = () => listOrders.mockImplementation(() => Promise.reject(new Error('Không kết nối được API (HTTP 0).')));
 const apiResolves = (rows: unknown[], nextCursor: string | null = null) =>
   listOrders.mockImplementation(() => Promise.resolve(apiPage(rows, nextCursor)));
+
+const apiDetail = () => ({
+  ...apiOrder({ customer_name: 'Khách API', items: [{ variant_id: 'v-1', reservation_id: 'r-1', sku: 'SKU-API-1', name: 'Mặt hàng API', quantity: 2, unit_price_minor: 990000, line_total_minor: 1980000 }] }),
+});
 
 describe('OrdersPage · live API', () => {
   it('exports the complete filtered result set from the API', async () => {
@@ -146,7 +178,7 @@ describe('OrdersPage · live API', () => {
     ]);
     render(<OrdersPage mode="default" />);
 
-    await waitFor(() => expect(screen.getByRole('heading', { name: 'Danh sách đơn hàng' })).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole('table')).toHaveTextContent('ORD-LIVE-001'));
     expect(screen.getByRole('table')).toHaveTextContent('ORD-LIVE-001');
     expect(screen.getByRole('table')).not.toHaveTextContent('ORD-DEMO-001');
     // A cancellation reason is real data the API returns, and it is shown.
@@ -156,20 +188,20 @@ describe('OrdersPage · live API', () => {
   it('never prints a fixture figure next to a live id', async () => {
     apiResolves([apiOrder()]);
     render(<OrdersPage mode="default" />);
-    await waitFor(() => expect(screen.getByRole('heading', { name: 'Danh sách đơn hàng' })).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole('table')).toHaveTextContent('ORD-LIVE-001'));
 
     // The prototype's hardcoded figures must be gone: "186 sản phẩm" was a fixture constant
     // that would sit under live ids and read as a real one.
     const metrics = screen.getByLabelText('Chỉ số đơn hàng');
     expect(metrics).not.toHaveTextContent('186 sản phẩm');
     expect(metrics).not.toHaveTextContent('870,3 triệu đ');
-    expect(metrics).toHaveTextContent('Giá trị đơn đang xem');
+    expect(metrics).toHaveTextContent('Tổng giá trị đơn');
   });
 
   it('counts metrics from the loaded rows and says the page is not the whole shop', async () => {
     apiResolves([apiOrder(), apiOrder({ id: 'x', total_minor: 990000, item_count: 1 })]);
     render(<OrdersPage mode="default" />);
-    await waitFor(() => expect(screen.getByRole('heading', { name: 'Danh sách đơn hàng' })).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole('table')).toHaveTextContent('ORD-LIVE-001'));
 
     const metrics = screen.getByLabelText('Chỉ số đơn hàng');
     // 1980000 + 990000 minor units of VND, formatted by formatMinor and nowhere else.
@@ -177,13 +209,13 @@ describe('OrdersPage · live API', () => {
     expect(metrics).toHaveTextContent('3 sản phẩm');
     // The scope line says how much of the shop this page covers: a page of 50 is not the
     // whole order book, and the reader has to be told which one they are looking at.
-    expect(metrics).toHaveTextContent('2 đơn phù hợp');
+    expect(metrics).toHaveTextContent('Toàn bộ 2 đơn theo bộ lọc');
   });
 
   it('offers the API lifecycle vocabulary, not the prototype one', async () => {
     apiResolves([apiOrder()]);
     render(<OrdersPage mode="default" />);
-    await waitFor(() => expect(screen.getByRole('heading', { name: 'Danh sách đơn hàng' })).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole('table')).toHaveTextContent('ORD-LIVE-001'));
 
     // "Đã đóng gói" and "Đang giao" exist in the API and not in the prototype; "Hoàn tất" and
     // "Đang giữ hàng" exist in the prototype and not in the API. Offering the wrong set would
@@ -197,7 +229,7 @@ describe('OrdersPage · live API', () => {
   it('offers only server-supported fulfillment and date filters in live API mode', async () => {
     apiResolves([apiOrder()]);
     render(<OrdersPage mode="default" />);
-    await waitFor(() => expect(screen.getByRole('heading', { name: 'Danh sách đơn hàng' })).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole('table')).toHaveTextContent('ORD-LIVE-001'));
 
     expect(screen.getByLabelText('Trạng thái giao hàng')).toBeInTheDocument();
     expect(screen.getByLabelText('Từ ngày (UTC)')).toBeInTheDocument();
@@ -231,19 +263,43 @@ describe('OrdersPage · live API', () => {
     // A LIST response is a summary and carries no lines by construction.
     apiResolves([apiOrder({ item_count: 3 })]);
     render(<OrdersPage mode="default" />);
-    await waitFor(() => expect(screen.getByRole('heading', { name: 'Danh sách đơn hàng' })).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole('table')).toHaveTextContent('ORD-LIVE-001'));
 
     expect(screen.getByRole('table')).toHaveTextContent('3 dòng · chưa tải chi tiết');
     expect(screen.queryByText('Chưa có dòng hàng')).toBeNull();
+    expect(getOrder).not.toHaveBeenCalled();
   });
 
   it('does not draw a lifecycle timeline the API never recorded', async () => {
     apiResolves([apiOrder()]);
+    getOrder.mockResolvedValue(apiDetail());
     render(<OrdersPage mode="default" />);
-    await waitFor(() => expect(screen.getByRole('heading', { name: 'Danh sách đơn hàng' })).toBeInTheDocument());
-
-    expect(screen.getByLabelText('Chi tiết ORD-LIVE-001')).toHaveTextContent('Chưa có lịch sử thay đổi trạng thái của đơn này.');
+    await waitFor(() => expect(screen.getByRole('table')).toHaveTextContent('ORD-LIVE-001'));
+    expect(getOrder).not.toHaveBeenCalled();
+    fireEvent.click(within(screen.getByRole('table')).getByRole('button', { name: 'Xem nhanh ORD-LIVE-001' }));
+    expect(await screen.findAllByText('Chưa có lịch sử thay đổi trạng thái của đơn này.')).toHaveLength(2);
     expect(screen.queryByText('Sarah Jenkins')).toBeNull();
+    expect(getOrder).toHaveBeenCalledTimes(1);
+  });
+
+  it('retries a failed inline detail request and reuses the successful snapshot', async () => {
+    apiResolves([apiOrder()]);
+    getOrder.mockRejectedValueOnce(new Error('temporary detail failure')).mockResolvedValue(apiDetail());
+    render(<OrdersPage mode="default" />);
+    await waitFor(() => expect(screen.getByRole('table')).toHaveTextContent('ORD-LIVE-001'));
+    expect(getOrder).not.toHaveBeenCalled();
+
+    const previewButton = () => within(screen.getByRole('table')).getByRole('button', { name: /xem nhanh ORD-LIVE-001/i });
+    fireEvent.click(previewButton());
+    expect(await screen.findAllByRole('alert')).toHaveLength(2);
+    expect(screen.getAllByRole('alert')[0]).toHaveTextContent('temporary detail failure');
+    fireEvent.click(screen.getAllByRole('button', { name: 'Thử lại' })[0]!);
+    expect(await screen.findAllByText('Mặt hàng API')).toHaveLength(2);
+    expect(getOrder).toHaveBeenCalledTimes(2);
+
+    fireEvent.click(previewButton());
+    fireEvent.click(previewButton());
+    expect(getOrder).toHaveBeenCalledTimes(2);
   });
 
   it('falls back to the prototype baseline when the API is unreachable', async () => {

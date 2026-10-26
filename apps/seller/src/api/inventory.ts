@@ -74,6 +74,28 @@ export async function listInventory(query: InventoryQuery = {}, signal?: AbortSi
   return pageOf<InventoryRow>(data as unknown as Record<string, unknown>, 'items');
 }
 
+/**
+ * Read the current price and available-to-sell value for a canonical SKU from one inventory
+ * row. The single-SKU balance endpoint intentionally omits price, while the inventory list
+ * exposes both values from the same server query. Search can match names as well as SKUs, so
+ * return only an exact SKU match and walk the cursor when a broad search has many results.
+ */
+export async function getInventoryRowBySku(sku: string, signal?: AbortSignal): Promise<InventoryRow> {
+  let cursor: string | undefined;
+  const seenCursors = new Set<string>();
+  do {
+    const page = await listInventory({ limit: 100, q: sku, ...(cursor ? { cursor } : {}) }, signal);
+    const match = page.items.find((item) => item.sku === sku);
+    if (match) return match;
+    const next = page.nextCursor;
+    if (!next) break;
+    if (seenCursors.has(next)) throw new Error('Danh sách tồn kho trả về con trỏ lặp khi đọc giá theo SKU.');
+    seenCursors.add(next);
+    cursor = next;
+  } while (true);
+  throw new Error(`Không còn tìm thấy SKU ${sku} trong danh sách tồn kho.`);
+}
+
 export interface AdjustInput {
   sku: string;
   delta: number;
