@@ -2350,8 +2350,43 @@ export interface components {
             expected_units: number;
             lower_units: number;
             upper_units: number;
+            /** @description Hosted models: their stated confidence. The local service: the nominal coverage of [lower_units, upper_units] (0.8 = an 80% band), not a probability that the forecast is right. */
             confidence: number;
             rationale: string;
+            /** @description What produced the number (ses, lstm, ensemble, ses_fallback...). Absent for providers that do not say. */
+            method?: string;
+            /** @description 95th-percentile demand over the horizon; the figure to stock against when a stock-out costs more than an unsold unit. Absent when the provider gives none. */
+            q95_units?: number;
+            buffer_suggestion?: components["schemas"]["AIBufferSuggestion"];
+        };
+        /** @description Advice for a person, never applied automatically. The default is 0 (EX03: a buffer costs more lost sales than it saves unless sync is slow and an oversell is very expensive). */
+        AIBufferSuggestion: {
+            /** Format: int64 */
+            units: number;
+            /**
+             * Format: int64
+             * @description on_hand - reserved; the suggestion never exceeds it.
+             */
+            cap_units: number;
+            /** @enum {string} */
+            source: "dynamic" | "disabled" | "no_forecast" | "forecast_invalid" | "forecast_stale" | "no_stock" | "bad_input";
+            reason: string;
+            /**
+             * Format: date-time
+             * @description After this instant the suggestion no longer applies and must be recomputed.
+             */
+            valid_until: string;
+        };
+        /** @description A forecast the output guard refused, with the reason. Reported, never dropped quietly. */
+        AIRejection: {
+            sku: string;
+            /** @enum {string} */
+            reason: "unknown_sku" | "duplicate_sku" | "not_finite" | "negative" | "band_inverted" | "q95_below_upper" | "bad_confidence" | "horizon_mismatch" | "unknown_method" | "implausibly_high";
+        };
+        /** @description A SKU the provider declined to forecast (for example, too little history). */
+        AIOmission: {
+            sku: string;
+            reason: string;
         };
         AIRecommendation: {
             horizon_days: number;
@@ -2376,6 +2411,23 @@ export interface components {
             observations: components["schemas"]["AIObservation"][];
             /** @description Empty whenever ready is false. */
             forecasts: components["schemas"]["AIForecast"][];
+            /** @description The deployed model artifact version the provider reported. */
+            model_version?: string;
+            /** @description ai_forecast_runs.id of the audit row for this request. Absent when the audit write failed. */
+            run_id?: string;
+            /**
+             * Format: date
+             * @description Last complete UTC day of history the provider was shown.
+             */
+            as_of?: string;
+            /** @description Set when the primary provider failed and a fallback answered; names the primary. */
+            fallback_from?: string;
+            /** @description True when the served model was trained on simulated data. */
+            simulated_training_data?: boolean;
+            /** @description Forecasts the output guard refused. */
+            rejected: components["schemas"]["AIRejection"][];
+            /** @description SKUs the provider declined to forecast. */
+            omitted: components["schemas"]["AIOmission"][];
         };
         AIFeatureConfig: {
             /** @enum {string} */

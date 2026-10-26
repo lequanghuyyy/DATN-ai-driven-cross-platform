@@ -7423,9 +7423,107 @@
           "confidence": {
             "type": "number",
             "minimum": 0,
-            "maximum": 1
+            "maximum": 1,
+            "description": "Hosted models: their stated confidence. The local service: the nominal coverage of [lower_units, upper_units] (0.8 = an 80% band), not a probability that the forecast is right."
           },
           "rationale": {
+            "type": "string"
+          },
+          "method": {
+            "type": "string",
+            "description": "What produced the number (ses, lstm, ensemble, ses_fallback...). Absent for providers that do not say."
+          },
+          "q95_units": {
+            "type": "number",
+            "description": "95th-percentile demand over the horizon; the figure to stock against when a stock-out costs more than an unsold unit. Absent when the provider gives none."
+          },
+          "buffer_suggestion": {
+            "$ref": "#/components/schemas/AIBufferSuggestion"
+          }
+        }
+      },
+      "AIBufferSuggestion": {
+        "type": "object",
+        "description": "Advice for a person, never applied automatically. The default is 0 (EX03: a buffer costs more lost sales than it saves unless sync is slow and an oversell is very expensive).",
+        "required": [
+          "units",
+          "cap_units",
+          "source",
+          "reason",
+          "valid_until"
+        ],
+        "properties": {
+          "units": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "cap_units": {
+            "type": "integer",
+            "format": "int64",
+            "description": "on_hand - reserved; the suggestion never exceeds it."
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "dynamic",
+              "disabled",
+              "no_forecast",
+              "forecast_invalid",
+              "forecast_stale",
+              "no_stock",
+              "bad_input"
+            ]
+          },
+          "reason": {
+            "type": "string"
+          },
+          "valid_until": {
+            "type": "string",
+            "format": "date-time",
+            "description": "After this instant the suggestion no longer applies and must be recomputed."
+          }
+        }
+      },
+      "AIRejection": {
+        "type": "object",
+        "description": "A forecast the output guard refused, with the reason. Reported, never dropped quietly.",
+        "required": [
+          "sku",
+          "reason"
+        ],
+        "properties": {
+          "sku": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "unknown_sku",
+              "duplicate_sku",
+              "not_finite",
+              "negative",
+              "band_inverted",
+              "q95_below_upper",
+              "bad_confidence",
+              "horizon_mismatch",
+              "unknown_method",
+              "implausibly_high"
+            ]
+          }
+        }
+      },
+      "AIOmission": {
+        "type": "object",
+        "description": "A SKU the provider declined to forecast (for example, too little history).",
+        "required": [
+          "sku",
+          "reason"
+        ],
+        "properties": {
+          "sku": {
+            "type": "string"
+          },
+          "reason": {
             "type": "string"
           }
         }
@@ -7442,7 +7540,9 @@
           "source",
           "category_options",
           "observations",
-          "forecasts"
+          "forecasts",
+          "rejected",
+          "omitted"
         ],
         "properties": {
           "horizon_days": {
@@ -7499,6 +7599,41 @@
               "$ref": "#/components/schemas/AIForecast"
             },
             "description": "Empty whenever ready is false."
+          },
+          "model_version": {
+            "type": "string",
+            "description": "The deployed model artifact version the provider reported."
+          },
+          "run_id": {
+            "type": "string",
+            "description": "ai_forecast_runs.id of the audit row for this request. Absent when the audit write failed."
+          },
+          "as_of": {
+            "type": "string",
+            "format": "date",
+            "description": "Last complete UTC day of history the provider was shown."
+          },
+          "fallback_from": {
+            "type": "string",
+            "description": "Set when the primary provider failed and a fallback answered; names the primary."
+          },
+          "simulated_training_data": {
+            "type": "boolean",
+            "description": "True when the served model was trained on simulated data."
+          },
+          "rejected": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AIRejection"
+            },
+            "description": "Forecasts the output guard refused."
+          },
+          "omitted": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AIOmission"
+            },
+            "description": "SKUs the provider declined to forecast."
           }
         }
       },

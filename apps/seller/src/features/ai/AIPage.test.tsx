@@ -198,6 +198,69 @@ describe('AIPage · live API', () => {
     expect(screen.queryByText('Không có dự báo.')).toBeNull();
   });
 
+  it('shows the method, the 95% level and a disabled-by-default buffer for a local-service forecast', async () => {
+    live({
+      ready: true,
+      provider: 'octoflow-local',
+      model: 'octoflow-shop-forecast',
+      model_version: 'shop-3399a44d',
+      as_of: '2026-10-25',
+      simulated_training_data: false,
+      reason: undefined,
+      forecasts: [{
+        variant_id: '20000000-0000-4000-8000-000000000001',
+        sku: 'SHOE-001-BLK-41',
+        horizon_days: 7,
+        expected_units: 14,
+        lower_units: 8,
+        upper_units: 20,
+        confidence: 0.8,
+        rationale: 'Bán 40 sp trong 28 ngày',
+        method: 'lstm',
+        q95_units: 26,
+        buffer_suggestion: { units: 0, cap_units: 8, source: 'disabled', reason: 'EX03', valid_until: '2026-10-26T13:00:00Z' },
+      }],
+      rejected: [],
+      omitted: [],
+    });
+    render(<AIPage mode="default" />);
+    await waitFor(() => expect(screen.getByLabelText('Trạng thái dự báo')).toBeInTheDocument());
+
+    expect(screen.getByLabelText('Trạng thái dự báo')).toHaveTextContent('shop-3399a44d');
+    expect(screen.getByLabelText('Trạng thái dự báo')).toHaveTextContent('đến hết ngày 2026-10-25');
+    const table = screen.getByLabelText('Dự báo của mô hình');
+    expect(table).toHaveTextContent('LSTM nhỏ');
+    expect(table).toHaveTextContent('Mức 95%');
+    expect(table).toHaveTextContent('26');
+    expect(table).toHaveTextContent('Khoảng 80%');
+    expect(table).toHaveTextContent('0 (tắt)');
+    expect(screen.queryByLabelText('Dự báo bị bỏ qua')).toBeNull();
+  });
+
+  it('says when a fallback model answered and when rows were refused or left out', async () => {
+    live({
+      ready: true,
+      provider: 'openai-compatible',
+      model: 'gpt-4o-mini',
+      fallback_from: 'octoflow-local',
+      simulated_training_data: true,
+      reason: undefined,
+      forecasts: [],
+      rejected: [{ sku: 'SHOE-001-BLK-41', reason: 'implausibly_high' }],
+      omitted: [{ sku: 'NEW-1', reason: 'insufficient_history' }, { sku: 'NEW-2', reason: 'insufficient_history' }],
+    });
+    render(<AIPage mode="default" />);
+    await waitFor(() => expect(screen.getByLabelText('Trạng thái dự báo')).toBeInTheDocument());
+
+    const notice = screen.getByLabelText('Trạng thái dự báo');
+    expect(notice).toHaveTextContent('Mô hình chính (octoflow-local) không phản hồi');
+    expect(notice).toHaveTextContent('dữ liệu mô phỏng');
+    const gaps = screen.getByLabelText('Dự báo bị bỏ qua');
+    expect(gaps).toHaveTextContent('1 dự báo bị bộ kiểm đầu ra từ chối');
+    expect(gaps).toHaveTextContent('cao bất thường so với lịch sử bán');
+    expect(gaps).toHaveTextContent('2 SKU chưa được dự báo');
+  });
+
   it('falls back to the fixture baseline when the provider fails', async () => {
     getAiRecommendations.mockRejectedValue(new ApiRequestError(
       { code: 'AI_PROVIDER_FAILED', message: 'The forecast provider could not be reached', request_id: 'req-2' }, 502,

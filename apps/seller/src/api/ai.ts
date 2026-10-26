@@ -16,6 +16,24 @@ export type AiObservation = {
   priced_lines: number;
 };
 
+/**
+ * Advice for a person, never applied automatically. The default is 0: a buffer costs more lost sales than it
+ * saves unless sync is slow and an oversell is very expensive (docs/ai/buffer/RESULTS.md).
+ */
+export type AiBufferSuggestion = {
+  units: number;
+  cap_units: number;
+  source: 'dynamic' | 'disabled' | 'no_forecast' | 'forecast_invalid' | 'forecast_stale' | 'no_stock' | 'bad_input';
+  reason: string;
+  valid_until: string;
+};
+
+/** A forecast the output guard refused, with the reason. */
+export type AiRejection = { sku: string; reason: string };
+
+/** A SKU the provider declined to forecast. */
+export type AiOmission = { sku: string; reason: string };
+
 /** The provider's claim. Absent whenever `ready` is false — never a zero-filled stand-in. */
 export type AiForecast = {
   variant_id: string;
@@ -24,8 +42,13 @@ export type AiForecast = {
   expected_units: number;
   lower_units: number;
   upper_units: number;
+  /** Hosted models: their stated confidence. The local service: nominal coverage of [lower, upper], not a probability of being right. */
   confidence: number;
   rationale: string;
+  method?: string;
+  /** 95th-percentile demand over the horizon, when the provider gives one. */
+  q95_units?: number;
+  buffer_suggestion?: AiBufferSuggestion;
 };
 
 export type AiRecommendation = {
@@ -43,6 +66,16 @@ export type AiRecommendation = {
   observations: AiObservation[];
   /** Empty whenever `ready` is false. */
   forecasts: AiForecast[];
+  model_version?: string;
+  /** Audit row for this request; absent when the audit write failed. */
+  run_id?: string;
+  as_of?: string;
+  /** Set when the primary provider failed and a fallback answered. */
+  fallback_from?: string;
+  simulated_training_data?: boolean;
+  /** Forecasts the output guard refused. Optional so an older API response still parses. */
+  rejected?: AiRejection[];
+  omitted?: AiOmission[];
 };
 
 export interface AiQuery {

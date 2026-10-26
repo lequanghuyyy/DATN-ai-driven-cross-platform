@@ -97,7 +97,22 @@ func run(logger *slog.Logger) error {
 	// NewHTTPProviderFromEnv returns nil unless AI_BASE_URL and AI_API_KEY are both set. In
 	// this deployment neither is, so deps.AI is wired with no provider and reports
 	// observed history with ready=false rather than inventing a forecast.
-	deps.AI = aimod.NewService(pool, aimod.NewHTTPProviderFromEnv(""), 30*time.Second)
+	//
+	// AI_LOCAL_URL points at the Python forecast service (apps/ai). When it is set it is the primary
+	// provider, and the hosted model (if also configured) becomes the fallback used only when the local
+	// service fails; the response says so. The buffer policy defaults to OFF (see EX03).
+	var primary aimod.Provider = aimod.NewHTTPProviderFromEnv("")
+	var fallback aimod.Provider
+	if local := aimod.NewLocalProviderFromEnv(); local != nil {
+		primary = local
+		if hosted := aimod.NewHTTPProviderFromEnv(""); hosted != nil {
+			fallback = hosted
+		}
+	}
+	deps.AI = aimod.NewService(pool, primary, 30*time.Second).WithBuffer(aimod.BufferConfigFromEnv())
+	if fallback != nil {
+		deps.AI.WithFallback(fallback)
+	}
 	syncHub := syncing.NewHub()
 	deps.SyncHub = syncHub
 	// The change feed is independent of delivery mode. It announces rows that have already
