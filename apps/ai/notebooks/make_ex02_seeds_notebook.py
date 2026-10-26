@@ -33,7 +33,8 @@ SEEDS = %s
 import os
 os.makedirs('/content/ai/forecast/prepare', exist_ok=True)
 %%cd /content/ai
-!pip -q install statsmodels lightgbm scikit-learn pyarrow joblib kaggle
+!pip -q install statsmodels lightgbm scikit-learn pyarrow joblib
+!pip -q install -U kaggle
 import torch; print('GPU:', torch.cuda.is_available(), torch.cuda.get_device_name(0) if torch.cuda.is_available() else '')
 """ % seeds_py),
     md("## Giao thức\n\n" + protocol),
@@ -62,14 +63,26 @@ sh(f'python -m forecast.ex02 run --source m5 --lstm {files} --no-arima --seeds 1
 """),
     md("""
 ## 3. H&M (tuỳ chọn, cần Kaggle)
-Đăng nhập kaggle.com → trang rules của `h-and-m-personalized-fashion-recommendations` → **I Understand and Accept**; tạo token (Settings → API → Create New Token).
+Đăng nhập kaggle.com → trang rules của `h-and-m-personalized-fashion-recommendations` → **I Understand and Accept**; tạo token: kaggle.com → Settings → API → **Create New Token** (đời mới trả về một chuỗi `KGAT_...`; đời cũ trả về file `kaggle.json`). Cách dễ nhất: trong Colab bấm biểu tượng chìa khoá bên trái → Add new secret → tên `KAGGLE_API_TOKEN`, giá trị là chuỗi token, bật *Notebook access*; hoặc cứ để trống, ô code sẽ hỏi bạn dán token.
 """),
     code("""
 if USE_HM:
-    import pathlib
-    from google.colab import files
+    import getpass, pathlib
     home = pathlib.Path.home() / '.kaggle'
-    if not (home / 'kaggle.json').exists() and not os.environ.get('KAGGLE_API_TOKEN'):
+    token = os.environ.get('KAGGLE_API_TOKEN', '')
+    if not token:
+        try:                                   # Colab: biểu tượng chìa khoá ở thanh trái → Add new secret, tên KAGGLE_API_TOKEN, bật Notebook access
+            from google.colab import userdata
+            token = userdata.get('KAGGLE_API_TOKEN') or ''
+        except Exception:
+            token = ''
+    if not token and not (home / 'kaggle.json').exists():
+        token = getpass.getpass('Dán Kaggle API token (chuỗi bắt đầu bằng KGAT_) rồi Enter; để trống nếu bạn có file kaggle.json cũ: ').strip()
+    if token:
+        os.environ['KAGGLE_API_TOKEN'] = token            # kaggle CLI đời mới đọc biến này; các lệnh ! bên dưới thừa hưởng
+        home.mkdir(exist_ok=True); (home / 'access_token').write_text(token); (home / 'access_token').chmod(0o600)
+    elif not (home / 'kaggle.json').exists():
+        from google.colab import files                    # token kiểu cũ: tải file kaggle.json lên
         up = files.upload(); home.mkdir(exist_ok=True)
         (home / 'kaggle.json').write_bytes(next(iter(up.values()))); (home / 'kaggle.json').chmod(0o600)
     !mkdir -p data/hm_raw
