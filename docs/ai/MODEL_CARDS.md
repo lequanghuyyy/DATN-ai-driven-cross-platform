@@ -24,3 +24,12 @@ Tất cả mô hình **chỉ đưa ra gợi ý hoặc cảnh báo; không mô h�
 * EX02 đã chạy (2026-10-25): LSTM nhỏ thắng SES trên M5 (6/6 seed, ~7%) và H&M (6/6 seed, ~26–29%); là ứng viên của cổng chọn mô hình, xem `docs/ai/forecast/RESULTS_EX02.md`. Chưa tích hợp API provider ngoài.
 * Nối Go với dịch vụ Python (adapter local provider, kiểm đầu ra, audit, UI) chưa làm; chưa có dữ liệu doanh số thật.
 * EX04 (bật/tắt từng module), EX06 (SKU mới và nhu cầu bị che), EX08 (chi phí mô hình) chưa chạy.
+
+## Tích hợp vào ứng dụng (cập nhật 2026-10-26)
+
+| Mô hình | Cách tích hợp | Kiểm soát phía Go | Chưa làm / giới hạn |
+|---|---|---|---|
+| Dự báo nhu cầu | `AI_LOCAL_URL` → `LocalProvider` gửi chuỗi bán theo ngày của mọi biến thể; `GET /api/v1/ai/recommendations` | Bộ kiểm đầu ra (`guard.go`): từ chối SKU lạ/trùng, số không hữu hạn, khoảng bị đảo, sai tầm nhìn, phương pháp lạ, mức cao bất thường; từ chối được báo cáo. Dự phòng sang mô hình ngoài chỉ khi dịch vụ cục bộ sập hoặc quá hạn. Mỗi lần gọi ghi `ai_forecast_runs/items` | Trên shop H&M thật, cổng chọn SES (LSTM hoà SES đã chỉnh), nên dịch vụ đang chạy SES chỉnh α. Chưa có backtest tự động so `ai_forecast_items` với doanh số sau đó |
+| Dynamic Safety Buffer | Bản Go của `buffer/policy.py` (`buffer.go`), đối chiếu 270 vector vàng sinh từ Python; gắn vào từng dự báo như gợi ý | Mặc định tắt (buffer 0, EX03); chỉ bật khi `AI_SYNC_DELAY_SECONDS` ≥ 3600 và `AI_OVERSELL_PENALTY_RATIO` ≥ 25; không bao giờ vượt `on_hand - reserved`; hết hạn sau 1 giờ | Chỉ là gợi ý: không có nút áp dụng và không ghi `safety_buffer` |
+| Sync Health Monitor | `AI_SYNC_HEALTH_URL` → `GET /api/v1/ai/sync-health`; Go tính đặc trưng từ log đồng bộ, Python chấm điểm | Chỉ đọc; không chấm cửa sổ trống; điểm là điểm xếp hạng; lỗi dịch vụ là lỗi 502, không phải "bình thường" | Huấn luyện trên log mô phỏng; chưa kiểm trên kênh thật. Bỏ sót lỗi độ trễ nếu dùng riêng IF (xem PROTOCOL) |
+| Reservation Lock | **Chưa tích hợp** | – | Mô phỏng cho thấy lock đúng đặc tả làm giảm tổng bán khi đồng bộ ngắn và không được khuyến nghị bật mặc định; chỉ có bản Python (`reservation_lock/`) và đặc tả |

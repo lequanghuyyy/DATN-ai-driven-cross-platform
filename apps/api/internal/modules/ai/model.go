@@ -169,6 +169,7 @@ type Service struct {
 	fallback Provider
 	timeout  time.Duration
 	buffer   BufferConfig
+	monitor  *SyncMonitor
 	now      func() time.Time
 }
 

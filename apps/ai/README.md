@@ -14,7 +14,7 @@ Mọi bộ dữ liệu ở đây là **mô phỏng** trừ khi ghi khác; số l
 ```
 cd apps/ai
 pip install -r requirements.txt
-python -m pytest -q                                  # 70 test
+python -m pytest -q                                  # 82 test
 python -m sync_health.evaluate --out ../../docs/ai/sync-health-monitor/results.json --save-model artifacts/sync_health/iforest.joblib
 ```
 Seed cố định nên kết quả và artifact tái tạo được (khoảng 35 giây). File `*.joblib` không commit (pickle, 5,7MB); chỉ commit `iforest.json` (manifest + sha256).
@@ -47,10 +47,14 @@ go run ./cmd/dbtool seed-hm-stock --weeks 3                          # tồn đ�
 cd apps/ai
 SHOP_MODEL_DIR=artifacts/forecast/shop-hm uvicorn forecast.serve:app --port 8090
 
-# 3. API Go trỏ tới dịch vụ
-AI_LOCAL_URL=http://127.0.0.1:8090 go run ./cmd/server
+# 2b. dịch vụ giám sát đồng bộ (artifact .joblib không commit: tạo bằng `python -m sync_health.evaluate ... --save-model artifacts/sync_health/iforest.joblib`)
+uvicorn sync_health.serve:app --port 8091
+
+# 3. API Go trỏ tới các dịch vụ
+AI_LOCAL_URL=http://127.0.0.1:8090 AI_SYNC_HEALTH_URL=http://127.0.0.1:8091 go run ./cmd/server
 #   tuỳ chọn: AI_BASE_URL + AI_API_KEY (mô hình ngoài, chỉ làm dự phòng khi dịch vụ cục bộ sập)
 #   tuỳ chọn: AI_SYNC_DELAY_SECONDS và AI_OVERSELL_PENALTY_RATIO (bật gợi ý buffer; mặc định tắt theo EX03)
 ```
 Huấn luyện lại artifact cho một shop: `python -m forecast.train --sales sales_daily.csv --variants variants.csv --out artifacts/forecast/<shop> [--lstm artifacts/forecast/lstm/lstm_hm.pt]`.
 Mỗi lần gọi `GET /api/v1/ai/recommendations` ghi một dòng `ai_forecast_runs` (kèm `ai_forecast_items` cho các dự báo đã qua bộ kiểm); `run_id` có trong phản hồi.
+`GET /api/v1/ai/sync-health?minutes=30` tính 10 đặc trưng cho từng cửa sổ 60 giây của mỗi kênh từ `sync_jobs`, `sync_job_attempts`, `reconciliation_attempts`, gửi các cửa sổ có hoạt động tới `/score` và trả trạng thái từng kênh (alarm / watch / ok / idle). Cửa sổ không có lần đẩy nào và không có việc chờ không được chấm điểm (mô hình học từ lưu lượng liên tục nên cửa sổ trống sẽ bị coi là "cũ" và báo động giả). Chỉ đọc: báo động không tự thử lại, tạm dừng hay sửa gì.

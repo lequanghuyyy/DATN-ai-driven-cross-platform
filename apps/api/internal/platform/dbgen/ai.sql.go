@@ -214,3 +214,177 @@ func (q *Queries) ReportDemandHistory(ctx context.Context, arg ReportDemandHisto
 	}
 	return items, nil
 }
+
+const syncHealthAttempts = `-- name: SyncHealthAttempts :many
+SELECT a.attempt_no, a.status, a.finished_at, j.latency_ms
+FROM sync_job_attempts a
+JOIN sync_jobs j ON j.id = a.job_id
+WHERE j.channel_id = $1::uuid
+  AND a.finished_at IS NOT NULL
+  AND a.finished_at > $2::timestamptz
+  AND a.finished_at <= $3::timestamptz
+ORDER BY a.finished_at, a.id
+`
+
+type SyncHealthAttemptsParams struct {
+	ChannelID pgtype.UUID        `json:"channel_id"`
+	Since     pgtype.Timestamptz `json:"since"`
+	Until     pgtype.Timestamptz `json:"until"`
+}
+
+type SyncHealthAttemptsRow struct {
+	AttemptNo  int32              `json:"attempt_no"`
+	Status     string             `json:"status"`
+	FinishedAt pgtype.Timestamptz `json:"finished_at"`
+	LatencyMs  pgtype.Int8        `json:"latency_ms"`
+}
+
+// Finished delivery attempts of one channel in (since, until]. latency_ms is the job's end-to-end latency and
+// is only meaningful for a succeeded attempt.
+func (q *Queries) SyncHealthAttempts(ctx context.Context, arg SyncHealthAttemptsParams) ([]SyncHealthAttemptsRow, error) {
+	rows, err := q.db.Query(ctx, syncHealthAttempts, arg.ChannelID, arg.Since, arg.Until)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []SyncHealthAttemptsRow{}
+	for rows.Next() {
+		var i SyncHealthAttemptsRow
+		if err := rows.Scan(
+			&i.AttemptNo,
+			&i.Status,
+			&i.FinishedAt,
+			&i.LatencyMs,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const syncHealthChannels = `-- name: SyncHealthChannels :many
+SELECT id::text AS id, code, name, type, environment
+FROM channels
+ORDER BY code
+`
+
+type SyncHealthChannelsRow struct {
+	ID          string `json:"id"`
+	Code        string `json:"code"`
+	Name        string `json:"name"`
+	Type        string `json:"type"`
+	Environment string `json:"environment"`
+}
+
+// The channels the monitor looks at. Read-only.
+func (q *Queries) SyncHealthChannels(ctx context.Context) ([]SyncHealthChannelsRow, error) {
+	rows, err := q.db.Query(ctx, syncHealthChannels)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []SyncHealthChannelsRow{}
+	for rows.Next() {
+		var i SyncHealthChannelsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Code,
+			&i.Name,
+			&i.Type,
+			&i.Environment,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const syncHealthJobs = `-- name: SyncHealthJobs :many
+SELECT queued_at, started_at, finished_at
+FROM sync_jobs
+WHERE channel_id = $1::uuid
+  AND queued_at <= $2::timestamptz
+  AND (finished_at IS NULL OR finished_at > $3::timestamptz)
+`
+
+type SyncHealthJobsParams struct {
+	ChannelID pgtype.UUID        `json:"channel_id"`
+	Until     pgtype.Timestamptz `json:"until"`
+	Since     pgtype.Timestamptz `json:"since"`
+}
+
+type SyncHealthJobsRow struct {
+	QueuedAt   pgtype.Timestamptz `json:"queued_at"`
+	StartedAt  pgtype.Timestamptz `json:"started_at"`
+	FinishedAt pgtype.Timestamptz `json:"finished_at"`
+}
+
+// Jobs of one channel that existed at some point in (since, until]: for queue depth and age.
+func (q *Queries) SyncHealthJobs(ctx context.Context, arg SyncHealthJobsParams) ([]SyncHealthJobsRow, error) {
+	rows, err := q.db.Query(ctx, syncHealthJobs, arg.ChannelID, arg.Until, arg.Since)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []SyncHealthJobsRow{}
+	for rows.Next() {
+		var i SyncHealthJobsRow
+		if err := rows.Scan(&i.QueuedAt, &i.StartedAt, &i.FinishedAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const syncHealthReconciliation = `-- name: SyncHealthReconciliation :many
+SELECT status, finished_at
+FROM reconciliation_attempts
+WHERE channel_id = $1::uuid
+  AND finished_at IS NOT NULL
+  AND finished_at > $2::timestamptz
+  AND finished_at <= $3::timestamptz
+`
+
+type SyncHealthReconciliationParams struct {
+	ChannelID pgtype.UUID        `json:"channel_id"`
+	Since     pgtype.Timestamptz `json:"since"`
+	Until     pgtype.Timestamptz `json:"until"`
+}
+
+type SyncHealthReconciliationRow struct {
+	Status     string             `json:"status"`
+	FinishedAt pgtype.Timestamptz `json:"finished_at"`
+}
+
+// Reconciliation checks of one channel finished in (since, until]: for the mismatch rate.
+func (q *Queries) SyncHealthReconciliation(ctx context.Context, arg SyncHealthReconciliationParams) ([]SyncHealthReconciliationRow, error) {
+	rows, err := q.db.Query(ctx, syncHealthReconciliation, arg.ChannelID, arg.Since, arg.Until)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []SyncHealthReconciliationRow{}
+	for rows.Next() {
+		var i SyncHealthReconciliationRow
+		if err := rows.Scan(&i.Status, &i.FinishedAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}

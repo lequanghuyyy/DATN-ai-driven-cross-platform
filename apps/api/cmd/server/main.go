@@ -109,7 +109,7 @@ func run(logger *slog.Logger) error {
 			fallback = hosted
 		}
 	}
-	deps.AI = aimod.NewService(pool, primary, 30*time.Second).WithBuffer(aimod.BufferConfigFromEnv())
+	deps.AI = aimod.NewService(pool, primary, 30*time.Second).WithBuffer(aimod.BufferConfigFromEnv()).WithSyncMonitor(aimod.NewSyncMonitorFromEnv())
 	if fallback != nil {
 		deps.AI.WithFallback(fallback)
 	}

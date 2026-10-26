@@ -62,3 +62,39 @@ WITH run AS (
     RETURNING 1
 )
 SELECT run.id::text AS id FROM run;
+
+-- name: SyncHealthChannels :many
+-- The channels the monitor looks at. Read-only.
+SELECT id::text AS id, code, name, type, environment
+FROM channels
+ORDER BY code;
+
+-- name: SyncHealthAttempts :many
+-- Finished delivery attempts of one channel in (since, until]. latency_ms is the job's end-to-end latency and
+-- is only meaningful for a succeeded attempt.
+SELECT a.attempt_no, a.status, a.finished_at, j.latency_ms
+FROM sync_job_attempts a
+JOIN sync_jobs j ON j.id = a.job_id
+WHERE j.channel_id = sqlc.arg(channel_id)::uuid
+  AND a.finished_at IS NOT NULL
+  AND a.finished_at > sqlc.arg(since)::timestamptz
+  AND a.finished_at <= sqlc.arg(until)::timestamptz
+ORDER BY a.finished_at, a.id;
+
+-- name: SyncHealthJobs :many
+-- Jobs of one channel that existed at some point in (since, until]: for queue depth and age.
+SELECT queued_at, started_at, finished_at
+FROM sync_jobs
+WHERE channel_id = sqlc.arg(channel_id)::uuid
+  AND queued_at <= sqlc.arg(until)::timestamptz
+  AND (finished_at IS NULL OR finished_at > sqlc.arg(since)::timestamptz);
+
+-- name: SyncHealthReconciliation :many
+-- Reconciliation checks of one channel finished in (since, until]: for the mismatch rate.
+SELECT status, finished_at
+FROM reconciliation_attempts
+WHERE channel_id = sqlc.arg(channel_id)::uuid
+  AND finished_at IS NOT NULL
+  AND finished_at > sqlc.arg(since)::timestamptz
+  AND finished_at <= sqlc.arg(until)::timestamptz;
+

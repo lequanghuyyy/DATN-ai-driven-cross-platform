@@ -140,3 +140,61 @@ export async function getAiFeatures(signal?: AbortSignal): Promise<AiFeatureRegi
   if (!data) throw new Error('Dữ liệu danh sách mô hình AI nhận về không hợp lệ.');
   return data as unknown as AiFeatureRegistry;
 }
+
+/** A feature that pushed a window over the threshold. */
+export type AiExplanation = { feature: string; value?: number; robust_z?: number; rule_threshold?: number };
+
+export type AiWindowScore = {
+  end: string;
+  /** A ranking score, not a probability. */
+  score: number;
+  over_threshold: boolean;
+  /** True after two consecutive scored windows over the threshold. */
+  alarm: boolean;
+  explanation: AiExplanation[];
+};
+
+export type AiChannelHealth = {
+  code: string;
+  name: string;
+  type: string;
+  environment: string;
+  status: 'alarm' | 'watch' | 'ok' | 'idle';
+  active_windows: number;
+  idle_windows: number;
+  peak_score: number;
+  latest?: AiWindowScore;
+  series: AiWindowScore[];
+};
+
+export type AiSyncHealth = {
+  /** True only when a monitor answered. */
+  ready: boolean;
+  reason?: 'no_sync_monitor_configured';
+  generated_at: string;
+  minutes: number;
+  window_seconds: number;
+  model?: string;
+  version?: string;
+  threshold?: number;
+  /** True when the monitor was trained on simulated logs. */
+  simulated_training_data: boolean;
+  channels: AiChannelHealth[];
+};
+
+/**
+ * Reads the Sync Health Monitor's verdict per channel. Read-only on the server: an alarm is information for
+ * a person and never retries, pauses or rewrites anything.
+ */
+export async function getAiSyncHealth(minutes = 30, signal?: AbortSignal): Promise<AiSyncHealth> {
+  const client = createApiClient();
+  const { data, error, response } = await client.GET('/api/v1/ai/sync-health', {
+    params: { query: { minutes } }, signal, cache: 'no-store',
+  });
+  if (!response.ok) {
+    if (error && typeof error === 'object') throw new ApiRequestError(parseApiError(error), response.status);
+    throw new Error('Không kết nối được dịch vụ giám sát đồng bộ. Hãy thử lại sau.');
+  }
+  if (!data) throw new Error('Dữ liệu giám sát đồng bộ nhận về không hợp lệ.');
+  return data as unknown as AiSyncHealth;
+}

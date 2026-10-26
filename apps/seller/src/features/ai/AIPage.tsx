@@ -11,6 +11,7 @@ import { AIGuardrail } from './components/AIGuardrail';
 import { AIHeader } from './components/AIHeader';
 import { AISectionTabs, type AISectionTab } from './components/AISectionTabs';
 import { ModelRegistry } from './components/ModelRegistry';
+import { SyncHealthPanel } from './components/SyncHealthPanel';
 import { RecommendationFiltersPanel } from './components/RecommendationFiltersPanel';
 import { RecommendationGrid } from './components/RecommendationGrid';
 import { AIMetricGrid } from './components/AIMetricGrid';
@@ -266,6 +267,7 @@ export function AIPage({ mode }: { mode: DemoMode }) {
           retry={features.refresh}
         />
       ) : null}
+      {tab === 'sync-health' ? <SyncHealthPanel mode={mode} /> : null}
       {tab === 'failures' ? <AIFailureStates /> : null}
     </section>
   );
