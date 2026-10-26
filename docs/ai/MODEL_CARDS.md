@@ -12,7 +12,7 @@ Tất cả mô hình **chỉ đưa ra gợi ý hoặc cảnh báo; không mô h�
 | Kết quả chính | M5: tỉ lệ WAPE trung vị 0,968 vs SES (đạt); **H&M thời trang: 1,000 (không thắng SES)**, độ lệch +30% | IF bắt 69,6% lỗi (lỗi tinh tế 67,8% vs luật tay 44,7%), **bỏ sót lỗi độ trễ**; kết hợp IF+luật 94,3% với 3,67 báo sai/ngày | Poisson: 100% livestream trong ~66 giây, báo sai `blip` 0,7%; IF báo sai `blip` 95% | Bán quá tồn hiếm (≤ 1,2/1000 đơn); buffer chỉ có lợi khi đồng bộ ≥ 60 phút và phạt ≳ 25× |
 | Artifact | `artifacts/forecast/default/manifest.json` (SES); bản đã huấn luyện do `forecast.train` ghi, có `manifest.json` (phiên bản, hash dữ liệu, ngưỡng, cờ `simulated_data`) | `artifacts/sync_health/iforest.joblib` (không commit, tái tạo 35 giây) + `iforest.json` (sha256, ngưỡng, đặc trưng) | Không có (kiểm thống kê) | Không có |
 | Dự phòng khi lỗi | Mô hình lỗi/không có → SES; SKU 14–55 ngày → `ses_fallback`; < 14 ngày → bỏ qua | Không có artifact hợp lệ → không cảnh báo, không chặn đồng bộ | Không mở lock | Dự báo hỏng/quá cũ/không có → buffer 0 |
-| Giới hạn đã biết | Không thắng SES trên thời trang; không dự báo trong ngày; nhu cầu bị che khi hết hàng chưa tách | Lỗi là lỗi do bộ sinh tiêm; ít đơn (3/phút) thì IF bắt chỉ 31% | Lock đúng đặc tả làm giảm tổng bán ở đồng bộ ngắn và tăng bán quá tồn | Không hiệu lực ở shop nhỏ đồng bộ nhanh; chưa thử LSTM |
+| Giới hạn đã biết | Không thắng SES trên thời trang; không dự báo trong ngày; nhu cầu bị che khi hết hàng chưa tách | Lỗi là lỗi do bộ sinh tiêm; ít đơn (3/phút) thì IF bắt chỉ 31% | Lock đúng đặc tả làm giảm tổng bán ở đồng bộ ngắn và tăng bán quá tồn | Không hiệu lực ở shop nhỏ đồng bộ nhanh; buffer dùng dự báo LSTM chưa thử |
 | Kiểm thử | 18 test dịch vụ + 5 test EX02 | 17 test | 10 test | 13 test |
 
 ## Phiên bản và truy vết
@@ -21,6 +21,6 @@ Tất cả mô hình **chỉ đưa ra gợi ý hoặc cảnh báo; không mô h�
 * Hợp đồng đầu vào/đầu ra có test cho đầu vào sai (giá trị âm, NaN, ngày sai, vượt giới hạn kích thước). Mã chạy lại được: các lệnh trong `apps/ai/README.md`, seed cố định.
 
 ## Việc chưa làm (ghi rõ để không tính là hoàn thành)
-* EX02 chính thức (naive/ARIMA/LSTM) chưa chạy: cần chạy notebook `apps/ai/notebooks/octoflow_ex02_forecast_compare.ipynb` trên Colab. Chưa tích hợp API provider ngoài.
+* EX02 đã chạy (2026-10-25): LSTM nhỏ thắng SES trên M5 (6/6 seed) và H&M (1 seed); là ứng viên của cổng chọn mô hình, xem `docs/ai/forecast/RESULTS_EX02.md`. Chưa tích hợp API provider ngoài; H&M chưa kiểm theo seed.
 * Nối Go với dịch vụ Python (adapter local provider, kiểm đầu ra, audit, UI) chưa làm; chưa có dữ liệu doanh số thật.
 * EX04 (bật/tắt từng module), EX06 (SKU mới và nhu cầu bị che), EX08 (chi phí mô hình) chưa chạy.
