@@ -1,0 +1,159 @@
+{
+  "simulated": true,
+  "scale": 1.0,
+  "train_windows": 83935,
+  "if_threshold": 0.6697093986836239,
+  "test_seeds": [
+    101,
+    160
+  ],
+  "detection": {
+    "poisson": {
+      "threshold": 6.0,
+      "false_alarms_per_hour": 0.688888888888889,
+      "livestream": {
+        "n": 104,
+        "recall": 1.0,
+        "median_delay_s": 65.78850113660735
+      },
+      "ramp": {
+        "n": 30,
+        "recall": 0.9333333333333333,
+        "median_delay_s": 727.2096994767164
+      },
+      "sale": {
+        "n": 24,
+        "alarm_rate": 0.041666666666666664
+      },
+      "blip": {
+        "n": 150,
+        "alarm_rate": 0.006666666666666667
+      }
+    },
+    "rule": {
+      "threshold": 1.0,
+      "false_alarms_per_hour": 0.8222222222222223,
+      "livestream": {
+        "n": 104,
+        "recall": 1.0,
+        "median_delay_s": 52.67207744878817
+      },
+      "ramp": {
+        "n": 30,
+        "recall": 0.9333333333333333,
+        "median_delay_s": 602.1215319813164
+      },
+      "sale": {
+        "n": 24,
+        "alarm_rate": 0.3333333333333333
+      },
+      "blip": {
+        "n": 150,
+        "alarm_rate": 0.32
+      }
+    },
+    "iforest": {
+      "threshold": 0.6697093986836239,
+      "false_alarms_per_hour": 1.0,
+      "livestream": {
+        "n": 104,
+        "recall": 1.0,
+        "median_delay_s": 42.1204929529199
+      },
+      "ramp": {
+        "n": 30,
+        "recall": 0.7666666666666667,
+        "median_delay_s": 388.26935436582426
+      },
+      "sale": {
+        "n": 24,
+        "alarm_rate": 0.625
+      },
+      "blip": {
+        "n": 150,
+        "alarm_rate": 0.9466666666666667
+      }
+    }
+  },
+  "policy": {
+    "scenarios": 300,
+    "mean": {
+      "fixed": {
+        "sold": 160.28,
+        "sold_A": 151.89333333333335,
+        "sold_B": 4.916666666666667,
+        "lost_A": 5.31,
+        "lost_B": 0.013333333333333334,
+        "oversell": 0.023333333333333334,
+        "leftover": 32.00666666666667,
+        "opens": 0.0,
+        "false_opens": 0.0
+      },
+      "oracle": {
+        "sold": 157.69,
+        "sold_A": 153.54333333333332,
+        "sold_B": 0.7566666666666667,
+        "lost_A": 0.0,
+        "lost_B": 4.083333333333333,
+        "oversell": 0.03333333333333333,
+        "leftover": 34.596666666666664,
+        "opens": 1.0,
+        "false_opens": 0.0
+      },
+      "lock_iforest": {
+        "sold": 157.81,
+        "sold_A": 153.48666666666668,
+        "sold_B": 0.9333333333333333,
+        "lost_A": 0.0,
+        "lost_B": 3.9066666666666667,
+        "oversell": 0.03333333333333333,
+        "leftover": 34.47666666666667,
+        "opens": 1.18,
+        "false_opens": 0.07333333333333333
+      },
+      "lock_poisson": {
+        "sold": 157.9,
+        "sold_A": 153.45333333333335,
+        "sold_B": 1.0633333333333332,
+        "lost_A": 0.006666666666666667,
+        "lost_B": 3.78,
+        "oversell": 0.02666666666666667,
+        "leftover": 34.38666666666666,
+        "opens": 1.0,
+        "false_opens": 0.0
+      }
+    },
+    "oversell_total_orders": {
+      "fixed": 7,
+      "oracle": 10,
+      "lock_iforest": 10,
+      "lock_poisson": 8
+    },
+    "gain_vs_fixed_ci90": {
+      "oracle": [
+        -2.8966666666666665,
+        -2.283333333333333
+      ],
+      "lock_iforest": [
+        -2.77,
+        -2.1633333333333336
+      ],
+      "lock_poisson": [
+        -2.69,
+        -2.0766666666666667
+      ]
+    },
+    "gain_fraction_iforest_of_oracle": null,
+    "sync_s": 60,
+    "peak_mult": 1.0
+  },
+  "criteria": {
+    "c1_livestream_recall_ge_90_delay_le_120_fa_le_1": true,
+    "c2_ramp_within_5pts_of_poisson": false,
+    "c3_sale_and_blip_alarm_le_5pct": false,
+    "c4_lock_gain_ci_excludes_0_and_no_extra_oversell": false,
+    "c5_if_gets_ge_50pct_of_oracle_gain": false,
+    "all": false
+  },
+  "seconds": 26.2
+}

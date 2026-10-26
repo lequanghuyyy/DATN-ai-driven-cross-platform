@@ -4,6 +4,7 @@ package main
 import (
 	"context"
 	"errors"
+	"flag"
 	"fmt"
 	"io"
 	"os"
@@ -11,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/config"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/auth"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/channels"
@@ -27,11 +29,11 @@ func main() {
 
 func run(args []string) error {
 	if len(args) < 1 {
-		return errors.New("usage: dbtool up|status|version|seed|seed-channels|reset-demo-stock --confirm-destructive|down --confirm-destructive")
+		return errors.New("usage: dbtool up|status|version|seed|seed-hm|seed-hm-history|seed-hm-stock|seed-channels|reset-demo-stock --confirm-destructive|down --confirm-destructive")
 	}
 	action := args[0]
 	switch action {
-	case "up", "status", "version", "seed", "seed-channels", "create-user", "reset-demo-stock", "down":
+	case "up", "status", "version", "seed", "seed-hm", "seed-hm-history", "seed-hm-stock", "seed-channels", "create-user", "reset-demo-stock", "down":
 	default:
 		return errors.New("unsupported database action")
 	}
@@ -48,13 +50,13 @@ func run(args []string) error {
 	if action == "create-user" && len(args) != 3 {
 		return errors.New("usage: dbtool create-user EMAIL ADMIN|STAFF (password from AUTH_PASSWORD or stdin)")
 	}
-	if !destructive && action != "create-user" && len(args) != 1 {
+	if !destructive && action != "create-user" && action != "seed-hm-history" && action != "seed-hm-stock" && len(args) != 1 {
 		return errors.New("unexpected database command argument")
 	}
 	// The production refusals are checked before anything connects. Opening a pool first
 	// turns "this is disabled here" into "the database was unreachable", which reports a
 	// connection problem where the real answer is a policy one.
-	if cfg.Env == "production" && (action == "seed" || action == "seed-channels" || action == "reset-demo-stock") {
+	if cfg.Env == "production" && (action == "seed" || action == "seed-hm" || action == "seed-hm-history" || action == "seed-hm-stock" || action == "seed-channels" || action == "reset-demo-stock") {
 		return errors.New("demo " + action + " is disabled in production")
 	}
 	if action == "up" || action == "status" || action == "version" {
@@ -102,6 +104,31 @@ func run(args []string) error {
 		fmt.Println("The seed creates products, prices and balances but stocks nothing new. To have stock to sell:")
 		fmt.Println("  - POST /api/v1/inventory/adjust with a positive delta (the real path, and audited), or")
 		fmt.Println("  - sell to a test database, which is what the write smoke scripts do.")
+		return nil
+	}
+	if action == "seed-hm" {
+		products, variants, err := seed.ApplyHM(ctx, pool, cfg.Env)
+		if err != nil {
+			return errors.New("H&M catalogue seed failed; nothing was reset: " + err.Error())
+		}
+		fmt.Printf("H&M-dataset catalogue loaded: %d products, %d variants; existing stock preserved\n", products, variants)
+		fmt.Println("Balances start at zero. Receive stock with POST /api/v1/inventory/adjust (positive delta).")
+		return nil
+	}
+	if action == "seed-hm-history" {
+		return seedHMHistory(ctx, pool, cfg.Env, args[1:])
+	}
+	if action == "seed-hm-stock" {
+		flags := flag.NewFlagSet("seed-hm-stock", flag.ContinueOnError)
+		weeks := flags.Int("weeks", 3, "opening stock = this many weeks of recent demand (1-26)")
+		if err := flags.Parse(args[1:]); err != nil {
+			return err
+		}
+		n, err := seed.ApplyHMStock(ctx, pool, cfg.Env, *weeks)
+		if err != nil {
+			return errors.New("opening stock failed; nothing was changed: " + err.Error())
+		}
+		fmt.Printf("Opening stock set on %d empty H&M-catalogue balances (%d weeks of recent demand, minimum 5). Balances that already had stock were left alone.\n", n, *weeks)
 		return nil
 	}
 	if action == "seed-channels" {
@@ -158,4 +185,38 @@ func readPassword(stdin io.Reader, getenv func(string) string) (string, error) {
 		return "", errors.New("password must be 12..1024 characters and supplied via AUTH_PASSWORD or stdin")
 	}
 	return password, nil
+}
+
+// seedHMHistory imports the sales history of the H&M-dataset catalogue as past orders. The history file is
+// not in the repository (it belongs to the dataset); pass the path to sales_daily.csv.
+func seedHMHistory(ctx context.Context, pool *pgxpool.Pool, environment string, args []string) error {
+	flags := flag.NewFlagSet("seed-hm-history", flag.ContinueOnError)
+	sales := flags.String("sales", "", "path to sales_daily.csv (date,sku,qty,orders,unit_price,returned_qty)")
+	end := flags.String("end", "", "last day the history should reach, YYYY-MM-DD (default: yesterday UTC)")
+	replace := flags.Bool("replace", false, "delete the previously imported history (channel hm-history) first")
+	if err := flags.Parse(args); err != nil {
+		return err
+	}
+	if *sales == "" {
+		return errors.New("usage: dbtool seed-hm-history --sales PATH [--end YYYY-MM-DD] [--replace]")
+	}
+	options := seed.HistoryOptions{Replace: *replace}
+	if *end != "" {
+		day, err := time.Parse("2006-01-02", *end)
+		if err != nil {
+			return errors.New("--end must be YYYY-MM-DD")
+		}
+		options.End = day
+	}
+	report, err := seed.ApplyHMHistoryFile(ctx, pool, environment, *sales, options)
+	if err != nil {
+		return errors.New("history import failed; nothing was written: " + err.Error())
+	}
+	fmt.Printf("History imported: %d orders, %d units, %d SKUs, %s to %s (shifted +%d days, a whole number of weeks)\n",
+		report.Orders, report.Units, report.SKUs, report.FirstDay.Format("2006-01-02"), report.LastDay.Format("2006-01-02"), report.ShiftDays)
+	if report.ReplacedRows > 0 {
+		fmt.Printf("Replaced %d previously imported orders.\n", report.ReplacedRows)
+	}
+	fmt.Println("Stock was not touched: history import writes orders and order lines only.")
+	return nil
 }

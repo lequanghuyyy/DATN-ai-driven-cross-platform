@@ -1,0 +1,46 @@
+{
+ "products": 120,
+ "variants": 183,
+ "eligible_products_per_group": {
+  "Garment Upper body": 774,
+  "Garment Lower body": 444,
+  "Garment Full body": 295,
+  "Accessories": 243,
+  "Underwear": 149,
+  "Shoes": 75,
+  "Swimwear": 108,
+  "Nightwear": 16,
+  "Socks & Tights": 52
+ },
+ "quota": {
+  "Garment Upper body": 36,
+  "Garment Lower body": 24,
+  "Garment Full body": 14,
+  "Accessories": 14,
+  "Underwear": 8,
+  "Shoes": 8,
+  "Swimwear": 6,
+  "Nightwear": 5,
+  "Socks & Tights": 5
+ },
+ "seeds": {
+  "split": 20261101,
+  "pick": 20261201
+ },
+ "min_units": {
+  "pre": 60,
+  "win": 50
+ },
+ "window_days": 330,
+ "price_factor_vnd_per_unit": 15836265.838600922,
+ "target_median_vnd": 390000,
+ "date_min": "2018-09-20",
+ "days": 734,
+ "sales_rows": 41005,
+ "units": 199838,
+ "images_ok_fail": [
+  175,
+  0
+ ],
+ "sha256_sales": "bb87bef017dda9cd0b61e038bf5c557b224a984fccecc5651c59fa9f110818cc"
+}

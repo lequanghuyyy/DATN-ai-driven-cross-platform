@@ -1,0 +1,208 @@
+{
+ "hm": {
+  "draws": 30,
+  "methods": {
+   "naive": {
+    "wape_median": 0.531410130675902,
+    "ratio_vs_ses_median": 0.906968400646193,
+    "delta_mean": -0.060949176352651895,
+    "delta_ci90": [
+     -0.07611325246552555,
+     -0.045774401193179416
+    ],
+    "wins": 26,
+    "losses": 4,
+    "rmse_median": 14.541740964320159,
+    "mae_median": 4.729857690202518,
+    "bias_median": 0.20441019799383728,
+    "mape_pos_median": 0.8553615912018857,
+    "ms_per_row_median": 6.857291741199807e-05,
+    "better_than_ses": true
+   },
+   "ses": {
+    "wape_median": 0.5984330842641208,
+    "ratio_vs_ses_median": 1.0,
+    "delta_mean": 0.0,
+    "delta_ci90": [
+     0.0,
+     0.0
+    ],
+    "wins": 0,
+    "losses": 0,
+    "rmse_median": 15.507437226337023,
+    "mae_median": 5.624012875640026,
+    "bias_median": 0.3283621182906673,
+    "mape_pos_median": 0.9886438923380427,
+    "ms_per_row_median": 0.009140334186192735,
+    "better_than_ses": false
+   },
+   "ma91": {
+    "wape_median": 1.26605884975695,
+    "ratio_vs_ses_median": 2.128371450676286,
+    "delta_mean": 0.6582512497765284,
+    "delta_ci90": [
+     0.5859028553221622,
+     0.730218507313028
+    ],
+    "wins": 0,
+    "losses": 30,
+    "rmse_median": 28.23892669104461,
+    "mae_median": 11.583176077979449,
+    "bias_median": 0.927672491308855,
+    "mape_pos_median": 2.788618052478639,
+    "ms_per_row_median": 0.00018115093756643062,
+    "better_than_ses": false
+   },
+   "arima": {
+    "wape_median": 0.6892548884922507,
+    "ratio_vs_ses_median": 1.1658486646401545,
+    "delta_mean": 0.10975544191973043,
+    "delta_ci90": [
+     0.08590472048299776,
+     0.13579352741591044
+    ],
+    "wins": 3,
+    "losses": 27,
+    "rmse_median": 17.063966401245906,
+    "mae_median": 5.978668702385404,
+    "bias_median": 0.39608198800631533,
+    "mape_pos_median": 1.194505744897667,
+    "ms_per_row_median": 68.41047415902634,
+    "better_than_ses": false
+   },
+   "lstm": {
+    "wape_median": 0.4426549425551072,
+    "ratio_vs_ses_median": 0.7265625293209543,
+    "delta_mean": -0.15436879965172337,
+    "delta_ci90": [
+     -0.17242113330723038,
+     -0.1357551510333271
+    ],
+    "wins": 30,
+    "losses": 0,
+    "rmse_median": 11.483173698957252,
+    "mae_median": 3.9323400946790024,
+    "bias_median": -0.0026317933992815712,
+    "mape_pos_median": 0.6946505177519241,
+    "ms_per_row_median": 0.020144136981373927,
+    "better_than_ses": true
+   },
+   "pipeline": {
+    "wape_median": 0.5693332763197644,
+    "ratio_vs_ses_median": 0.9499099906206019,
+    "delta_mean": -0.036746035219231706,
+    "delta_ci90": [
+     -0.06176618713700095,
+     -0.01145231486131241
+    ],
+    "wins": 22,
+    "losses": 8,
+    "better_than_ses": true,
+    "note": "từ kết quả v5/v6 (SES tuỳ chỉnh), cùng seed"
+   }
+  }
+ },
+ "m5": {
+  "draws": 30,
+  "methods": {
+   "naive": {
+    "wape_median": 0.4222860370963186,
+    "ratio_vs_ses_median": 1.1289928827122249,
+    "delta_mean": 0.04873427645736394,
+    "delta_ci90": [
+     0.04387054775332563,
+     0.05381398753946885
+    ],
+    "wins": 0,
+    "losses": 30,
+    "rmse_median": 7.091785712270261,
+    "mae_median": 4.053355263157895,
+    "bias_median": -0.006761399316322018,
+    "mape_pos_median": 0.6931791329914483,
+    "ms_per_row_median": 5.483824033386699e-05,
+    "better_than_ses": false
+   },
+   "ses": {
+    "wape_median": 0.36974084909413246,
+    "ratio_vs_ses_median": 1.0,
+    "delta_mean": 0.0,
+    "delta_ci90": [
+     0.0,
+     0.0
+    ],
+    "wins": 0,
+    "losses": 0,
+    "rmse_median": 6.2361948318938545,
+    "mae_median": 3.5653555981206493,
+    "bias_median": 0.01698546639458813,
+    "mape_pos_median": 0.5949776152755308,
+    "ms_per_row_median": 0.00762113611096088,
+    "better_than_ses": false
+   },
+   "ma91": {
+    "wape_median": 0.40794614299842513,
+    "ratio_vs_ses_median": 1.0804369648210042,
+    "delta_mean": 0.03282862236578104,
+    "delta_ci90": [
+     0.02476072308028232,
+     0.04140931177006853
+    ],
+    "wins": 3,
+    "losses": 27,
+    "rmse_median": 6.873301141398134,
+    "mae_median": 3.9302479968830992,
+    "bias_median": -0.04141507567536488,
+    "mape_pos_median": 0.57750400757531,
+    "ms_per_row_median": 0.00014693281746340085,
+    "better_than_ses": false
+   },
+   "arima": {
+    "wape_median": 0.3638238565120041,
+    "ratio_vs_ses_median": 0.9905386158331076,
+    "delta_mean": -0.003996156608062005,
+    "delta_ci90": [
+     -0.007541272705132377,
+     -0.0004363642757036454
+    ],
+    "wins": 19,
+    "losses": 11,
+    "rmse_median": 6.373407617704317,
+    "mae_median": 3.4693391791820085,
+    "bias_median": -0.003401924840184768,
+    "mape_pos_median": 0.5690680363006768,
+    "ms_per_row_median": 71.72023631484176,
+    "better_than_ses": true
+   },
+   "lstm": {
+    "wape_median": 0.35097168237096665,
+    "ratio_vs_ses_median": 0.9329081583854371,
+    "delta_mean": -0.02312534556162323,
+    "delta_ci90": [
+     -0.026790770251730427,
+     -0.019414669541284946
+    ],
+    "wins": 28,
+    "losses": 2,
+    "rmse_median": 6.002883680176975,
+    "mae_median": 3.393568244286085,
+    "bias_median": -0.07505360127566896,
+    "mape_pos_median": 0.5076750294461907,
+    "ms_per_row_median": 0.017015757492708658,
+    "better_than_ses": true
+   },
+   "pipeline": {
+    "wape_median": 0.35787419477191384,
+    "ratio_vs_ses_median": 0.9607239899858412,
+    "delta_mean": -0.015394389207952485,
+    "delta_ci90": [
+     -0.018776547994981192,
+     -0.01209460801643982
+    ],
+    "wins": 27,
+    "losses": 3,
+    "better_than_ses": true,
+    "note": "từ kết quả v5/v6 (SES tuỳ chỉnh), cùng seed"
+   }
+  }
+ }
+}

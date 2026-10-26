@@ -27,3 +27,11 @@ evidence/mobile/
 
 # Locally installed agent skill bundles (tooling only, not app source)
 /.agents/
+apps/ai/artifacts/**/*.joblib
+apps/ai/**/__pycache__/
+.pytest_cache/
+apps/ai/data/
+apps/ai/models/
+apps/ai/results/
+# Ảnh sản phẩm H&M (thuộc H&M / điều khoản cuộc thi Kaggle): sinh lại bằng scripts/catalog-hm, không commit
+apps/seller/public/catalog/

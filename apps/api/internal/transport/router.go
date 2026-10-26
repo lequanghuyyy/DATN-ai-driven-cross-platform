@@ -245,6 +245,7 @@ func NewWithConfig(h health.Handler, cfg RouterConfig, logger *slog.Logger, depe
 		// Readable separately because it has to answer when the forecast cannot: the screen
 		// needs the "no provider configured" state precisely in the case with no forecast.
 		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/ai/features", handler.Features)
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/ai/sync-health", handler.SyncHealth)
 	}
 	if deps.Orders != nil {
 		history, _ := deps.Orders.(orders.HistoryReader)

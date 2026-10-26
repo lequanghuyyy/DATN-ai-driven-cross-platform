@@ -1056,6 +1056,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/ai/sync-health": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The Sync Health Monitor's reading of each channel's recent delivery log
+         * @description Builds the monitor's ten features for each 60-second window of each channel from sync_jobs, sync_job_attempts and reconciliation_attempts, sends the windows that had activity to the scoring service, and returns the verdicts.\n\nWindows with no finished attempt and nothing waiting are counted as idle and not scored: the model was trained on continuous traffic, so an empty window would read as stale and raise a false alarm. The alarm debounce (two consecutive windows over the threshold) therefore runs over the scored windows, not over wall-clock minutes.\n\nThe score is a ranking score, not a probability, and the model was trained on simulated logs. This route only reads; an alarm never retries, pauses or rewrites anything. With no monitor configured it returns ready=false, reason='no_sync_monitor_configured' and no channels.
+         */
+        get: operations["getAiSyncHealth"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/products/import": {
         parameters: {
             query?: never;
@@ -2401,8 +2421,43 @@ export interface components {
             expected_units: number;
             lower_units: number;
             upper_units: number;
+            /** @description Hosted models: their stated confidence. The local service: the nominal coverage of [lower_units, upper_units] (0.8 = an 80% band), not a probability that the forecast is right. */
             confidence: number;
             rationale: string;
+            /** @description What produced the number (ses, lstm, ensemble, ses_fallback...). Absent for providers that do not say. */
+            method?: string;
+            /** @description 95th-percentile demand over the horizon; the figure to stock against when a stock-out costs more than an unsold unit. Absent when the provider gives none. */
+            q95_units?: number;
+            buffer_suggestion?: components["schemas"]["AIBufferSuggestion"];
+        };
+        /** @description Advice for a person, never applied automatically. The default is 0 (EX03: a buffer costs more lost sales than it saves unless sync is slow and an oversell is very expensive). */
+        AIBufferSuggestion: {
+            /** Format: int64 */
+            units: number;
+            /**
+             * Format: int64
+             * @description on_hand - reserved; the suggestion never exceeds it.
+             */
+            cap_units: number;
+            /** @enum {string} */
+            source: "dynamic" | "disabled" | "no_forecast" | "forecast_invalid" | "forecast_stale" | "no_stock" | "bad_input";
+            reason: string;
+            /**
+             * Format: date-time
+             * @description After this instant the suggestion no longer applies and must be recomputed.
+             */
+            valid_until: string;
+        };
+        /** @description A forecast the output guard refused, with the reason. Reported, never dropped quietly. */
+        AIRejection: {
+            sku: string;
+            /** @enum {string} */
+            reason: "unknown_sku" | "duplicate_sku" | "not_finite" | "negative" | "band_inverted" | "q95_below_upper" | "bad_confidence" | "horizon_mismatch" | "unknown_method" | "implausibly_high";
+        };
+        /** @description A SKU the provider declined to forecast (for example, too little history). */
+        AIOmission: {
+            sku: string;
+            reason: string;
         };
         AIRecommendation: {
             horizon_days: number;
@@ -2427,6 +2482,79 @@ export interface components {
             observations: components["schemas"]["AIObservation"][];
             /** @description Empty whenever ready is false. */
             forecasts: components["schemas"]["AIForecast"][];
+            /** @description The deployed model artifact version the provider reported. */
+            model_version?: string;
+            /** @description ai_forecast_runs.id of the audit row for this request. Absent when the audit write failed. */
+            run_id?: string;
+            /**
+             * Format: date
+             * @description Last complete UTC day of history the provider was shown.
+             */
+            as_of?: string;
+            /** @description Set when the primary provider failed and a fallback answered; names the primary. */
+            fallback_from?: string;
+            /** @description True when the served model was trained on simulated data. */
+            simulated_training_data?: boolean;
+            /** @description Forecasts the output guard refused. */
+            rejected: components["schemas"]["AIRejection"][];
+            /** @description SKUs the provider declined to forecast. */
+            omitted: components["schemas"]["AIOmission"][];
+        };
+        /** @description A feature that pushed a window over the threshold. */
+        AIExplanation: {
+            feature: string;
+            value?: number;
+            /** @description Robust z-score against the learned normal state. Not a SHAP value. */
+            robust_z?: number;
+            rule_threshold?: number;
+        };
+        AIWindowScore: {
+            /**
+             * Format: date-time
+             * @description End of the 60-second window.
+             */
+            end: string;
+            /** @description A ranking score, not a probability. */
+            score: number;
+            over_threshold: boolean;
+            /** @description True after two consecutive scored windows over the threshold. */
+            alarm: boolean;
+            explanation: components["schemas"]["AIExplanation"][];
+        };
+        AIChannelHealth: {
+            code: string;
+            name: string;
+            type: string;
+            environment: string;
+            /**
+             * @description alarm: the latest scored window raised the alarm; watch: over the threshold, not yet debounced; ok; idle: no activity in the period.
+             * @enum {string}
+             */
+            status: "alarm" | "watch" | "ok" | "idle";
+            active_windows: number;
+            idle_windows: number;
+            peak_score: number;
+            latest?: components["schemas"]["AIWindowScore"];
+            series: components["schemas"]["AIWindowScore"][];
+        };
+        AISyncHealth: {
+            /** @description True only when a monitor answered. */
+            ready: boolean;
+            /**
+             * @description Present only when ready is false.
+             * @enum {string}
+             */
+            reason?: "no_sync_monitor_configured";
+            /** Format: date-time */
+            generated_at: string;
+            minutes: number;
+            window_seconds: number;
+            model?: string;
+            version?: string;
+            threshold?: number;
+            /** @description True when the monitor was trained on simulated logs. */
+            simulated_training_data: boolean;
+            channels: components["schemas"]["AIChannelHealth"][];
         };
         AIFeatureConfig: {
             /** @enum {string} */
@@ -5736,6 +5864,58 @@ export interface operations {
                 };
             };
             /** @description The AI service is not wired at all. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    getAiSyncHealth: {
+        parameters: {
+            query?: {
+                /** @description How many 60-second windows to look back. 5-240; outside that is a 400. */
+                minutes?: number;
+                /** @description Exact channels.code. Omit for every channel. */
+                channel?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The monitor's reading. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AISyncHealth"];
+                };
+            };
+            /** @description minutes outside 5-240 or not a number. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The monitor was reached and failed, or answered unusably. Never a quiet success. */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Storage is unavailable. */
             503: {
                 headers: {
                     [name: string]: unknown;

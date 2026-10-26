@@ -16,6 +16,24 @@ export type AiObservation = {
   priced_lines: number;
 };
 
+/**
+ * Advice for a person, never applied automatically. The default is 0: a buffer costs more lost sales than it
+ * saves unless sync is slow and an oversell is very expensive (docs/ai/buffer/RESULTS.md).
+ */
+export type AiBufferSuggestion = {
+  units: number;
+  cap_units: number;
+  source: 'dynamic' | 'disabled' | 'no_forecast' | 'forecast_invalid' | 'forecast_stale' | 'no_stock' | 'bad_input';
+  reason: string;
+  valid_until: string;
+};
+
+/** A forecast the output guard refused, with the reason. */
+export type AiRejection = { sku: string; reason: string };
+
+/** A SKU the provider declined to forecast. */
+export type AiOmission = { sku: string; reason: string };
+
 /** The provider's claim. Absent whenever `ready` is false — never a zero-filled stand-in. */
 export type AiForecast = {
   variant_id: string;
@@ -24,8 +42,13 @@ export type AiForecast = {
   expected_units: number;
   lower_units: number;
   upper_units: number;
+  /** Hosted models: their stated confidence. The local service: nominal coverage of [lower, upper], not a probability of being right. */
   confidence: number;
   rationale: string;
+  method?: string;
+  /** 95th-percentile demand over the horizon, when the provider gives one. */
+  q95_units?: number;
+  buffer_suggestion?: AiBufferSuggestion;
 };
 
 export type AiRecommendation = {
@@ -43,6 +66,16 @@ export type AiRecommendation = {
   observations: AiObservation[];
   /** Empty whenever `ready` is false. */
   forecasts: AiForecast[];
+  model_version?: string;
+  /** Audit row for this request; absent when the audit write failed. */
+  run_id?: string;
+  as_of?: string;
+  /** Set when the primary provider failed and a fallback answered. */
+  fallback_from?: string;
+  simulated_training_data?: boolean;
+  /** Forecasts the output guard refused. Optional so an older API response still parses. */
+  rejected?: AiRejection[];
+  omitted?: AiOmission[];
 };
 
 export interface AiQuery {
@@ -106,4 +139,62 @@ export async function getAiFeatures(signal?: AbortSignal): Promise<AiFeatureRegi
   }
   if (!data) throw new Error('Dữ liệu danh sách mô hình AI nhận về không hợp lệ.');
   return data as unknown as AiFeatureRegistry;
+}
+
+/** A feature that pushed a window over the threshold. */
+export type AiExplanation = { feature: string; value?: number; robust_z?: number; rule_threshold?: number };
+
+export type AiWindowScore = {
+  end: string;
+  /** A ranking score, not a probability. */
+  score: number;
+  over_threshold: boolean;
+  /** True after two consecutive scored windows over the threshold. */
+  alarm: boolean;
+  explanation: AiExplanation[];
+};
+
+export type AiChannelHealth = {
+  code: string;
+  name: string;
+  type: string;
+  environment: string;
+  status: 'alarm' | 'watch' | 'ok' | 'idle';
+  active_windows: number;
+  idle_windows: number;
+  peak_score: number;
+  latest?: AiWindowScore;
+  series: AiWindowScore[];
+};
+
+export type AiSyncHealth = {
+  /** True only when a monitor answered. */
+  ready: boolean;
+  reason?: 'no_sync_monitor_configured';
+  generated_at: string;
+  minutes: number;
+  window_seconds: number;
+  model?: string;
+  version?: string;
+  threshold?: number;
+  /** True when the monitor was trained on simulated logs. */
+  simulated_training_data: boolean;
+  channels: AiChannelHealth[];
+};
+
+/**
+ * Reads the Sync Health Monitor's verdict per channel. Read-only on the server: an alarm is information for
+ * a person and never retries, pauses or rewrites anything.
+ */
+export async function getAiSyncHealth(minutes = 30, signal?: AbortSignal): Promise<AiSyncHealth> {
+  const client = createApiClient();
+  const { data, error, response } = await client.GET('/api/v1/ai/sync-health', {
+    params: { query: { minutes } }, signal, cache: 'no-store',
+  });
+  if (!response.ok) {
+    if (error && typeof error === 'object') throw new ApiRequestError(parseApiError(error), response.status);
+    throw new Error('Không kết nối được dịch vụ giám sát đồng bộ. Hãy thử lại sau.');
+  }
+  if (!data) throw new Error('Dữ liệu giám sát đồng bộ nhận về không hợp lệ.');
+  return data as unknown as AiSyncHealth;
 }

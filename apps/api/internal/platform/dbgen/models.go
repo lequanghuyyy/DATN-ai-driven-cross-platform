@@ -8,6 +8,40 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+type AiForecastItem struct {
+	RunID         pgtype.UUID `json:"run_id"`
+	VariantID     pgtype.UUID `json:"variant_id"`
+	SKU           string      `json:"sku"`
+	Method        string      `json:"method"`
+	HorizonDays   int32       `json:"horizon_days"`
+	ExpectedUnits float64     `json:"expected_units"`
+	LowerUnits    float64     `json:"lower_units"`
+	UpperUnits    float64     `json:"upper_units"`
+	Q95Units      float64     `json:"q95_units"`
+}
+
+type AiForecastRun struct {
+	ID                    pgtype.UUID        `json:"id"`
+	Feature               string             `json:"feature"`
+	Provider              string             `json:"provider"`
+	Model                 string             `json:"model"`
+	ModelVersion          string             `json:"model_version"`
+	Status                string             `json:"status"`
+	ErrorCode             pgtype.Text        `json:"error_code"`
+	HorizonDays           int32              `json:"horizon_days"`
+	AsOf                  pgtype.Date        `json:"as_of"`
+	HistoryDays           int32              `json:"history_days"`
+	RequestedSeries       int32              `json:"requested_series"`
+	Accepted              int32              `json:"accepted"`
+	Rejected              int32              `json:"rejected"`
+	Omitted               int32              `json:"omitted"`
+	FallbackFrom          pgtype.Text        `json:"fallback_from"`
+	SimulatedTrainingData bool               `json:"simulated_training_data"`
+	DurationMs            int32              `json:"duration_ms"`
+	RejectedDetail        []byte             `json:"rejected_detail"`
+	CreatedAt             pgtype.Timestamptz `json:"created_at"`
+}
+
 type AuthSession struct {
 	ID         pgtype.UUID        `json:"id"`
 	UserID     pgtype.UUID        `json:"user_id"`
@@ -209,6 +243,38 @@ type OrderPaymentConfirmation struct {
 	Method      string             `json:"method"`
 	Note        string             `json:"note"`
 	ConfirmedAt pgtype.Timestamptz `json:"confirmed_at"`
+}
+
+type OrderReturn struct {
+	ID          pgtype.UUID        `json:"id"`
+	OrderID     pgtype.UUID        `json:"order_id"`
+	Status      string             `json:"status"`
+	Reason      string             `json:"reason"`
+	CreatedBy   pgtype.UUID        `json:"created_by"`
+	ReceivedBy  pgtype.UUID        `json:"received_by"`
+	InspectedBy pgtype.UUID        `json:"inspected_by"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+	ReceivedAt  pgtype.Timestamptz `json:"received_at"`
+	InspectedAt pgtype.Timestamptz `json:"inspected_at"`
+}
+
+type OrderReturnItem struct {
+	ID                pgtype.UUID `json:"id"`
+	ReturnID          pgtype.UUID `json:"return_id"`
+	OrderItemID       pgtype.UUID `json:"order_item_id"`
+	RequestedQuantity int32       `json:"requested_quantity"`
+	SellableQuantity  int32       `json:"sellable_quantity"`
+	ConditionNote     string      `json:"condition_note"`
+}
+
+type OrderReturnStatusHistory struct {
+	ID          int64              `json:"id"`
+	ReturnID    pgtype.UUID        `json:"return_id"`
+	FromStatus  pgtype.Text        `json:"from_status"`
+	ToStatus    string             `json:"to_status"`
+	ActorUserID pgtype.UUID        `json:"actor_user_id"`
+	Reason      pgtype.Text        `json:"reason"`
+	ChangedAt   pgtype.Timestamptz `json:"changed_at"`
 }
 
 type OrderStatusHistory struct {

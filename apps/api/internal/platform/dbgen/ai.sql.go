@@ -11,14 +11,144 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const insertAIForecastRun = `-- name: InsertAIForecastRun :one
+WITH run AS (
+    INSERT INTO ai_forecast_runs (feature, provider, model, model_version, status, error_code, horizon_days, as_of,
+                                  history_days, requested_series, accepted, rejected, omitted, fallback_from,
+                                  simulated_training_data, duration_ms, rejected_detail)
+    VALUES ($1, $2, $3, $4, $5, $6,
+            $7, $8::date, $9, $10, $11,
+            $12, $13, $14, $15, $16,
+            $17::jsonb)
+    RETURNING id
+), items AS (
+    INSERT INTO ai_forecast_items (run_id, variant_id, sku, method, horizon_days, expected_units, lower_units, upper_units, q95_units)
+    SELECT run.id, x.variant_id, x.sku, x.method, $7::int, x.expected_units, x.lower_units, x.upper_units, x.q95_units
+    FROM run, jsonb_to_recordset($18::jsonb)
+         AS x(variant_id uuid, sku text, method text, expected_units double precision, lower_units double precision,
+              upper_units double precision, q95_units double precision)
+    RETURNING 1
+)
+SELECT run.id::text AS id FROM run
+`
+
+type InsertAIForecastRunParams struct {
+	Feature               string      `json:"feature"`
+	Provider              string      `json:"provider"`
+	Model                 string      `json:"model"`
+	ModelVersion          string      `json:"model_version"`
+	Status                string      `json:"status"`
+	ErrorCode             pgtype.Text `json:"error_code"`
+	HorizonDays           int32       `json:"horizon_days"`
+	AsOf                  pgtype.Date `json:"as_of"`
+	HistoryDays           int32       `json:"history_days"`
+	RequestedSeries       int32       `json:"requested_series"`
+	Accepted              int32       `json:"accepted"`
+	Rejected              int32       `json:"rejected"`
+	Omitted               int32       `json:"omitted"`
+	FallbackFrom          pgtype.Text `json:"fallback_from"`
+	SimulatedTrainingData bool        `json:"simulated_training_data"`
+	DurationMs            int32       `json:"duration_ms"`
+	RejectedDetail        []byte      `json:"rejected_detail"`
+	Items                 []byte      `json:"items"`
+}
+
+// One statement writes the run and its accepted items, so a run never exists without the forecasts it
+// reports (or the reverse). `items` is a JSON array of the forecasts that passed the guard, so a later
+// backtest can compare them with what sold.
+func (q *Queries) InsertAIForecastRun(ctx context.Context, arg InsertAIForecastRunParams) (string, error) {
+	row := q.db.QueryRow(ctx, insertAIForecastRun,
+		arg.Feature,
+		arg.Provider,
+		arg.Model,
+		arg.ModelVersion,
+		arg.Status,
+		arg.ErrorCode,
+		arg.HorizonDays,
+		arg.AsOf,
+		arg.HistoryDays,
+		arg.RequestedSeries,
+		arg.Accepted,
+		arg.Rejected,
+		arg.Omitted,
+		arg.FallbackFrom,
+		arg.SimulatedTrainingData,
+		arg.DurationMs,
+		arg.RejectedDetail,
+		arg.Items,
+	)
+	var id string
+	err := row.Scan(&id)
+	return id, err
+}
+
+const reportDailyUnits = `-- name: ReportDailyUnits :many
+SELECT oi.variant_id::text AS variant_id,
+       (o.placed_at AT TIME ZONE 'UTC')::date AS day,
+       sum(oi.quantity)::bigint AS units,
+       count(DISTINCT oi.order_id)::bigint AS orders,
+       (sum(oi.line_total_minor) / NULLIF(sum(oi.quantity), 0))::bigint AS unit_price_minor
+FROM order_items oi
+JOIN orders o ON o.id = oi.order_id
+WHERE o.placed_at >= $1::timestamptz
+  AND o.placed_at < $2::timestamptz
+  AND o.status <> 'cancelled'
+GROUP BY oi.variant_id, (o.placed_at AT TIME ZONE 'UTC')::date
+ORDER BY oi.variant_id, day
+`
+
+type ReportDailyUnitsParams struct {
+	Since pgtype.Timestamptz `json:"since"`
+	Until pgtype.Timestamptz `json:"until"`
+}
+
+type ReportDailyUnitsRow struct {
+	VariantID      string      `json:"variant_id"`
+	Day            pgtype.Date `json:"day"`
+	Units          int64       `json:"units"`
+	Orders         int64       `json:"orders"`
+	UnitPriceMinor int64       `json:"unit_price_minor"`
+}
+
+// Units sold per variant per UTC day, for the providers that learn from the daily series. Cancelled
+// orders are not demand; returned ones are (the model forecasts gross demand). Days with no sales
+// are simply absent: the provider fills zeros itself, so a quiet SKU costs no rows.
+func (q *Queries) ReportDailyUnits(ctx context.Context, arg ReportDailyUnitsParams) ([]ReportDailyUnitsRow, error) {
+	rows, err := q.db.Query(ctx, reportDailyUnits, arg.Since, arg.Until)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ReportDailyUnitsRow{}
+	for rows.Next() {
+		var i ReportDailyUnitsRow
+		if err := rows.Scan(
+			&i.VariantID,
+			&i.Day,
+			&i.Units,
+			&i.Orders,
+			&i.UnitPriceMinor,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const reportDemandHistory = `-- name: ReportDemandHistory :many
 SELECT pv.id::text AS variant_id,
        pv.sku,
+       pv.product_id::text AS product_id,
+       pv.size AS size,
        COALESCE(p.category, '') AS category,
        (SELECT COALESCE(sum(b.on_hand), 0) FROM inventory_balances b WHERE b.variant_id = pv.id)::bigint AS on_hand,
        (SELECT COALESCE(sum(b.reserved), 0) FROM inventory_balances b WHERE b.variant_id = pv.id)::bigint AS reserved,
        (SELECT COALESCE(sum(b.safety_buffer), 0) FROM inventory_balances b WHERE b.variant_id = pv.id)::bigint AS safety_buffer,
-       (SELECT count(*) FROM order_items oi
+       (SELECT COALESCE(sum(oi.quantity), 0) FROM order_items oi
          WHERE oi.variant_id = pv.id AND oi.created_at >= $1::timestamptz)::bigint AS units_sold,
        (SELECT count(*) FROM order_items oi
          WHERE oi.variant_id = pv.id AND oi.created_at >= $1::timestamptz
@@ -40,6 +170,8 @@ type ReportDemandHistoryParams struct {
 type ReportDemandHistoryRow struct {
 	VariantID    string `json:"variant_id"`
 	SKU          string `json:"sku"`
+	ProductID    string `json:"product_id"`
+	Size         string `json:"size"`
 	Category     string `json:"category"`
 	OnHand       int64  `json:"on_hand"`
 	Reserved     int64  `json:"reserved"`
@@ -64,6 +196,8 @@ func (q *Queries) ReportDemandHistory(ctx context.Context, arg ReportDemandHisto
 		if err := rows.Scan(
 			&i.VariantID,
 			&i.SKU,
+			&i.ProductID,
+			&i.Size,
 			&i.Category,
 			&i.OnHand,
 			&i.Reserved,
@@ -71,6 +205,180 @@ func (q *Queries) ReportDemandHistory(ctx context.Context, arg ReportDemandHisto
 			&i.UnitsSold,
 			&i.PricedLines,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const syncHealthAttempts = `-- name: SyncHealthAttempts :many
+SELECT a.attempt_no, a.status, a.finished_at, j.latency_ms
+FROM sync_job_attempts a
+JOIN sync_jobs j ON j.id = a.job_id
+WHERE j.channel_id = $1::uuid
+  AND a.finished_at IS NOT NULL
+  AND a.finished_at > $2::timestamptz
+  AND a.finished_at <= $3::timestamptz
+ORDER BY a.finished_at, a.id
+`
+
+type SyncHealthAttemptsParams struct {
+	ChannelID pgtype.UUID        `json:"channel_id"`
+	Since     pgtype.Timestamptz `json:"since"`
+	Until     pgtype.Timestamptz `json:"until"`
+}
+
+type SyncHealthAttemptsRow struct {
+	AttemptNo  int32              `json:"attempt_no"`
+	Status     string             `json:"status"`
+	FinishedAt pgtype.Timestamptz `json:"finished_at"`
+	LatencyMs  pgtype.Int8        `json:"latency_ms"`
+}
+
+// Finished delivery attempts of one channel in (since, until]. latency_ms is the job's end-to-end latency and
+// is only meaningful for a succeeded attempt.
+func (q *Queries) SyncHealthAttempts(ctx context.Context, arg SyncHealthAttemptsParams) ([]SyncHealthAttemptsRow, error) {
+	rows, err := q.db.Query(ctx, syncHealthAttempts, arg.ChannelID, arg.Since, arg.Until)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []SyncHealthAttemptsRow{}
+	for rows.Next() {
+		var i SyncHealthAttemptsRow
+		if err := rows.Scan(
+			&i.AttemptNo,
+			&i.Status,
+			&i.FinishedAt,
+			&i.LatencyMs,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const syncHealthChannels = `-- name: SyncHealthChannels :many
+SELECT id::text AS id, code, name, type, environment
+FROM channels
+ORDER BY code
+`
+
+type SyncHealthChannelsRow struct {
+	ID          string `json:"id"`
+	Code        string `json:"code"`
+	Name        string `json:"name"`
+	Type        string `json:"type"`
+	Environment string `json:"environment"`
+}
+
+// The channels the monitor looks at. Read-only.
+func (q *Queries) SyncHealthChannels(ctx context.Context) ([]SyncHealthChannelsRow, error) {
+	rows, err := q.db.Query(ctx, syncHealthChannels)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []SyncHealthChannelsRow{}
+	for rows.Next() {
+		var i SyncHealthChannelsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Code,
+			&i.Name,
+			&i.Type,
+			&i.Environment,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const syncHealthJobs = `-- name: SyncHealthJobs :many
+SELECT queued_at, started_at, finished_at
+FROM sync_jobs
+WHERE channel_id = $1::uuid
+  AND queued_at <= $2::timestamptz
+  AND (finished_at IS NULL OR finished_at > $3::timestamptz)
+`
+
+type SyncHealthJobsParams struct {
+	ChannelID pgtype.UUID        `json:"channel_id"`
+	Until     pgtype.Timestamptz `json:"until"`
+	Since     pgtype.Timestamptz `json:"since"`
+}
+
+type SyncHealthJobsRow struct {
+	QueuedAt   pgtype.Timestamptz `json:"queued_at"`
+	StartedAt  pgtype.Timestamptz `json:"started_at"`
+	FinishedAt pgtype.Timestamptz `json:"finished_at"`
+}
+
+// Jobs of one channel that existed at some point in (since, until]: for queue depth and age.
+func (q *Queries) SyncHealthJobs(ctx context.Context, arg SyncHealthJobsParams) ([]SyncHealthJobsRow, error) {
+	rows, err := q.db.Query(ctx, syncHealthJobs, arg.ChannelID, arg.Until, arg.Since)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []SyncHealthJobsRow{}
+	for rows.Next() {
+		var i SyncHealthJobsRow
+		if err := rows.Scan(&i.QueuedAt, &i.StartedAt, &i.FinishedAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const syncHealthReconciliation = `-- name: SyncHealthReconciliation :many
+SELECT status, finished_at
+FROM reconciliation_attempts
+WHERE channel_id = $1::uuid
+  AND finished_at IS NOT NULL
+  AND finished_at > $2::timestamptz
+  AND finished_at <= $3::timestamptz
+`
+
+type SyncHealthReconciliationParams struct {
+	ChannelID pgtype.UUID        `json:"channel_id"`
+	Since     pgtype.Timestamptz `json:"since"`
+	Until     pgtype.Timestamptz `json:"until"`
+}
+
+type SyncHealthReconciliationRow struct {
+	Status     string             `json:"status"`
+	FinishedAt pgtype.Timestamptz `json:"finished_at"`
+}
+
+// Reconciliation checks of one channel finished in (since, until]: for the mismatch rate.
+func (q *Queries) SyncHealthReconciliation(ctx context.Context, arg SyncHealthReconciliationParams) ([]SyncHealthReconciliationRow, error) {
+	rows, err := q.db.Query(ctx, syncHealthReconciliation, arg.ChannelID, arg.Since, arg.Until)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []SyncHealthReconciliationRow{}
+	for rows.Next() {
+		var i SyncHealthReconciliationRow
+		if err := rows.Scan(&i.Status, &i.FinishedAt); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
