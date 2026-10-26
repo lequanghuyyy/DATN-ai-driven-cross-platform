@@ -5,6 +5,8 @@ Thư mục artifact: manifest.json, glm.json (nếu dùng), lgb.txt (nếu dùng
 """
 from __future__ import annotations
 
+import hashlib
+import io
 import json
 import pathlib
 
@@ -49,9 +51,31 @@ def chronos_mean(pipe, p: Panel, tab: pd.DataFrame) -> np.ndarray:
     return out
 
 
+def load_lstm(path, expected_sha256: str):
+    """Tải LSTM nhỏ đã tiền huấn luyện. Chỉ đọc trọng số sau khi sha256 của đúng các byte đó khớp manifest (đọc một lần, không đọc lại từ đĩa)."""
+    import torch
+    from .ex02 import LSTM_CFG, make_lstm
+    raw = pathlib.Path(path).read_bytes()
+    if hashlib.sha256(raw).hexdigest() != expected_sha256:
+        raise ValueError(f"sha256 của {path} không khớp manifest; từ chối tải trọng số")
+    m = make_lstm(LSTM_CFG["hidden"])
+    m.load_state_dict(torch.load(io.BytesIO(raw), map_location="cpu", weights_only=True))
+    return m.eval()
+
+
+def lstm_member(model, p: Panel, tab: pd.DataFrame, ses: np.ndarray) -> np.ndarray:
+    """Dự báo của LSTM cho từng hàng của tab; hàng không đủ điều kiện của LSTM (SKU mới / không bán 91 ngày) dùng SES. Chỉ nhìn lịch sử tới ngày gốc."""
+    from .ex02 import lstm_predict, lstm_windows
+    t_arr, s_arr = tab.t.to_numpy(), tab.sku_idx.to_numpy()
+    X, S, _, idx = lstm_windows(p.Q, p.first, sorted(set(int(t) for t in t_arr)), with_target=False)
+    pred = lstm_predict(model, X, S)
+    key = {(int(a), int(b)): k for k, (a, b) in enumerate(idx)}
+    return np.array([pred[key[(int(t), int(s))]] if (int(t), int(s)) in key else ses[i] for i, (t, s) in enumerate(zip(t_arr, s_arr))])
+
+
 class Deployed:
-    def __init__(self, manifest: dict, glm: UpliftGLM | None = None, booster=None, chronos=None, prior=None):
-        self.m, self.glm, self.booster, self.chronos, self.prior = manifest, glm, booster, chronos, prior
+    def __init__(self, manifest: dict, glm: UpliftGLM | None = None, booster=None, chronos=None, prior=None, lstm=None):
+        self.m, self.glm, self.booster, self.chronos, self.prior, self.lstm = manifest, glm, booster, chronos, prior, lstm
 
     @classmethod
     def load(cls, folder, chronos=None):
@@ -66,8 +90,13 @@ class Deployed:
         if (folder / "prior.txt").exists():
             import lightgbm as lgb
             prior = lgb.Booster(model_file=str(folder / "prior.txt"))
+        lstm = None
+        if (folder / "lstm.pt").exists():
+            if not m.get("lstm_sha256"):
+                raise ValueError("có lstm.pt nhưng manifest không ghi lstm_sha256; từ chối tải")
+            lstm = load_lstm(folder / "lstm.pt", m["lstm_sha256"])
         need_chronos = "v2" in m["members"] or m["final"] == "v2"
-        return cls(m, glm, booster, chronos if need_chronos else None, prior)
+        return cls(m, glm, booster, chronos if need_chronos else None, prior, lstm)
 
     def members(self, p: Panel, tab: pd.DataFrame, names=None) -> dict:
         m = self.m
@@ -79,6 +108,8 @@ class Deployed:
             out["lgb"] = np.maximum(self.booster.predict(tab[LGB_COLS]), 0)
         if self.prior is not None:
             out["prior"] = np.maximum(self.prior.predict(tab[PRIOR_COLS]), 0)
+        if self.lstm is not None:
+            out["lstm"] = lstm_member(self.lstm, p, tab.reset_index(drop=True), out["ses"])
         if self.chronos is not None:
             ch = chronos_mean(self.chronos, p, tab.reset_index(drop=True))
             out["v2"] = np.where(tab.s91.to_numpy() < V2_SES_ONLY_BELOW, tab.f_ses.to_numpy(), V2_W * ch + (1 - V2_W) * tab.f_ses.to_numpy())

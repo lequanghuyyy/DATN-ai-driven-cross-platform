@@ -13,7 +13,7 @@ import math
 from dataclasses import dataclass
 
 UNITS_PER_ORDER = 1.1
-ALLOWED_METHODS = {"ses", "tsb", "ma91", "glm", "lgb", "ens", "ensemble", "prior", "v2", "ses_fallback"}
+ALLOWED_METHODS = {"ses", "tsb", "ma91", "glm", "lgb", "ens", "ensemble", "prior", "v2", "lstm", "ses_fallback"}
 
 
 @dataclass(frozen=True)

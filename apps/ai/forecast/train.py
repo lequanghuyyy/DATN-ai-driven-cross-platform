@@ -24,7 +24,7 @@ import pandas as pd
 
 from .core import (GLM_COLS, H, LGB_COLS, UpliftGLM, baseline_cols, bootstrap_wape, calib, inventory, interval, make_table, metrics,
                        resid_quantiles, score, shop_split)
-from .model import Deployed, load_chronos
+from .model import Deployed, load_chronos, load_lstm
 from .panel import load_panel
 
 GATE = 0.98            # mô hình chọn phải có điểm validation <= 0.98 (tốt hơn SES ít nhất ~2%) mới thay SES
@@ -35,7 +35,7 @@ LGB_PARAMS = dict(objective="tweedie", tweedie_variance_power=1.5, learning_rate
 SES_GRID = (0.02, 0.05, 0.1, 0.2, 0.3)
 TSB_GRID = [(a, b) for a in (0.05, 0.1, 0.2) for b in (0.02, 0.05, 0.1)]
 GLM_ALPHAS = (1.0, 10.0, 100.0, 1000.0)
-NICE = {"ses": "SES", "tsb": "TSB", "glm": "GLM lịch+giá trên SES", "lgb": "LightGBM nhỏ", "v2": "Chronos + SES", "ens": "Ensemble", "ma91": "MA91", "prior": "Tiền huấn luyện (M5)"}
+NICE = {"ses": "SES", "tsb": "TSB", "glm": "GLM lịch+giá trên SES", "lgb": "LightGBM nhỏ", "v2": "Chronos + SES", "ens": "Ensemble", "ma91": "MA91", "prior": "Tiền huấn luyện (M5)", "lstm": "LSTM nhỏ tiền huấn luyện"}
 
 
 def fit_lgb(tr, va, rounds_scale=1.0):
@@ -72,7 +72,7 @@ def write_default(out):
     return m
 
 
-def run(sales, variants, out, demand="gross", use_chronos=False, chronos_path=None, quiet=False, prior_path=None):
+def run(sales, variants, out, demand="gross", use_chronos=False, chronos_path=None, quiet=False, prior_path=None, lstm_path=None):
     out = pathlib.Path(out)
     p = load_panel(sales, variants, demand)
     sim_file = pathlib.Path(sales).parent / "sim_manifest.json"
@@ -102,6 +102,15 @@ def run(sales, variants, out, demand="gross", use_chronos=False, chronos_path=No
         import lightgbm as lgb
         prior = lgb.Booster(model_file=str(prior_path))
 
+    lstm, lstm_sha = None, None
+    if lstm_path:
+        lstm_path = pathlib.Path(lstm_path)
+        lstm_sha = hashlib.sha256(lstm_path.read_bytes()).hexdigest()
+        side = lstm_path.with_suffix(".json")
+        if side.exists() and json.loads(side.read_text(encoding="utf-8")).get("sha256") not in (None, lstm_sha):
+            raise ValueError(f"sha256 của {lstm_path} không khớp {side.name}")
+        lstm = load_lstm(lstm_path, lstm_sha)
+
     # --- GLM: chọn mức phạt trên validation
     glm_tr = {a: UpliftGLM(a).fit(tr, tr.f_ses.to_numpy()) for a in GLM_ALPHAS}
     glm_a = min(GLM_ALPHAS, key=lambda a: metrics(va.y, glm_tr[a].predict(va, va.f_ses.to_numpy()))["wape"])
@@ -112,8 +121,8 @@ def run(sales, variants, out, demand="gross", use_chronos=False, chronos_path=No
     if len(tr) >= LGB_MIN_ROWS:
         bst_tr, lgb_iters = fit_lgb(tr, va, 1.0)
         bst_rf = refit_lgb(rf, int(lgb_iters * 1.15))
-    mem_va = Deployed(tmp, glm_tr[glm_a], bst_tr, chronos, prior).members(p, va)
-    mem_te = Deployed(tmp, glm_rf, bst_rf, chronos, prior).members(p, te)
+    mem_va = Deployed(tmp, glm_tr[glm_a], bst_tr, chronos, prior, lstm).members(p, va)
+    mem_te = Deployed(tmp, glm_rf, bst_rf, chronos, prior, lstm).members(p, te)
 
     ref_v = metrics(va.y, mem_va["ses"])
     val_scores = {}
@@ -181,10 +190,10 @@ def run(sales, variants, out, demand="gross", use_chronos=False, chronos_path=No
                 "glm_alpha": glm_a, "gate": gate, "demand": demand, "data_hash": p.data_hash, "simulated_data": sim,
                 "history_days": int(len(p.dates)), "history_range": [str(p.dates[0].date()), str(p.dates[-1].date())], "skus": int(len(p.skus)),
                 "min_history_days_per_sku": 56, "calendar": "vn-cal/1", "fallback_only": False,
-                "uses_chronos": "v2" in uses, "uses_prior": "prior" in uses, "created_at": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")}
+                "uses_chronos": "v2" in uses, "uses_prior": "prior" in uses, "uses_lstm": "lstm" in uses, "created_at": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")}
     manifest["version"] = "shop-" + hashlib.sha1(json.dumps({k: manifest[k] for k in ("final", "members", "c", "data_hash", "ses_alpha")}, sort_keys=True).encode()).hexdigest()[:8]
     out.mkdir(parents=True, exist_ok=True)
-    for f in ("glm.json", "lgb.txt", "prior.txt"):
+    for f in ("glm.json", "lgb.txt", "prior.txt", "lstm.pt"):
         (out / f).unlink(missing_ok=True)
     if glm_all is not None and ("glm" in uses):
         (out / "glm.json").write_text(json.dumps(glm_all.to_json()), encoding="utf-8")
@@ -193,6 +202,10 @@ def run(sales, variants, out, demand="gross", use_chronos=False, chronos_path=No
     if prior_path and "prior" in uses:
         import shutil
         shutil.copy(prior_path, out / "prior.txt")
+    if lstm_path and "lstm" in uses:
+        import shutil
+        shutil.copy(lstm_path, out / "lstm.pt")
+        manifest["lstm_sha256"] = lstm_sha
     (out / "manifest.json").write_text(json.dumps(manifest, indent=2, ensure_ascii=False), encoding="utf-8")
     (out / "report.json").write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
     (out / "report.md").write_text(render(report, manifest), encoding="utf-8")
@@ -252,6 +265,7 @@ def main():
     ap.add_argument("--demand", default="gross", choices=["gross", "net"])
     ap.add_argument("--chronos", action="store_true")
     ap.add_argument("--chronos-path")
+    ap.add_argument("--lstm", help="trọng số LSTM nhỏ tiền huấn luyện (lstm_*.pt, kèm lstm_*.json có sha256); thành ứng viên, vẫn qua cổng")
     ap.add_argument("--prior", help="mô hình tiền huấn luyện (prior.txt do train_prior.py ghi); thành ứng viên, vẫn qua cổng")
     a = ap.parse_args()
     if a.default:
@@ -259,7 +273,7 @@ def main():
         return
     if not a.sales:
         ap.error("--sales là bắt buộc trừ khi dùng --default")
-    run(a.sales, a.variants, a.out, a.demand, a.chronos, a.chronos_path, prior_path=a.prior)
+    run(a.sales, a.variants, a.out, a.demand, a.chronos, a.chronos_path, prior_path=a.prior, lstm_path=a.lstm)
 
 
 if __name__ == "__main__":

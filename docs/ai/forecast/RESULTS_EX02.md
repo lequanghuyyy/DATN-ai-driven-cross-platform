@@ -34,5 +34,5 @@ Giao thức: `PROTOCOL_EX02.md` (viết trước khi chạy, không đổi sau k
 5. Panel B và D là hai mẫu ngẫu nhiên 3000 chuỗi từ cùng M5 (có thể trùng khoảng 10% chuỗi), nhưng nhãn huấn luyện kết thúc trước 330 ngày cuối nên LSTM không thấy giai đoạn kiểm.
 6. Dữ liệu là M5 (Mỹ, tạp hoá) và H&M (Thuỵ Điển 2018–2020), không phải thời trang Việt. API nhà cung cấp không chạy.
 
-## Chưa dùng trong dịch vụ
-Dịch vụ `serve.py` vẫn dùng SES/pipeline. LSTM chưa được nối vào cổng chọn mô hình; muốn nối thì LSTM chỉ thay SES khi validation của chính shop đạt cổng như các mô hình học khác, và chỉ đọc trọng số sau khi kiểm sha256 trong `lstm_*.json` (`torch.load(..., weights_only=True)`).
+## Cách dùng trong dịch vụ (cập nhật 2026-10-26)
+LSTM là **ứng viên của cổng chọn mô hình** (`python -m forecast.train ... --lstm artifacts/forecast/lstm/lstm_m5.pt`), cạnh GLM, LightGBM, prior. Nó chỉ thay SES khi điểm validation của chính shop ≤ 0,98 (hoặc vào ensemble thắng cổng). SKU không đủ điều kiện của LSTM (mới hoặc không bán 91 ngày) dùng SES. Trọng số chỉ được đọc sau khi sha256 khớp (`manifest.lstm_sha256`, `torch.load(weights_only=True)`). Artifact mặc định vẫn là SES. Chỉ trọng số M5 được phép dùng cho tới khi có kết quả seed của H&M.
