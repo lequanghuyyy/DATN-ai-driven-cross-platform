@@ -12,6 +12,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/config"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/httpjson"
 )
 
 type IntegrationHandler struct {
@@ -112,6 +113,44 @@ func (h IntegrationHandler) ImportMappings(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	writeJSON(w, http.StatusOK, result)
+}
+
+func (h IntegrationHandler) PushProduct(w http.ResponseWriter, r *http.Request) {
+	fail := func(status int, code, message string) { httpjson.WriteError(w, status, code, message) }
+	if !h.Config.Enabled || h.Adapter == nil {
+		fail(http.StatusServiceUnavailable, "SHOPIFY_UNAVAILABLE", "Shopify integration is not available")
+		return
+	}
+	if !h.Config.ProductWriteEnabled {
+		fail(http.StatusConflict, "SHOPIFY_PRODUCT_WRITE_DISABLED", "Shopify product export is disabled in the backend")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), h.timeout())
+	defer cancel()
+	result, err := h.Adapter.PushProduct(ctx, chi.URLParam(r, "productId"))
+	switch {
+	case errors.Is(err, ErrProductWriteDisabled):
+		fail(http.StatusConflict, "SHOPIFY_PRODUCT_WRITE_DISABLED", "Shopify product export is disabled in the backend")
+	case errors.Is(err, ErrProductNotFound):
+		fail(http.StatusNotFound, "PRODUCT_NOT_FOUND", "Core product was not found")
+	case errors.Is(err, ErrProductInvalid):
+		fail(http.StatusConflict, "SHOPIFY_PRODUCT_NOT_READY", "Product needs at least one variant and a price for every variant; archived products cannot be exported")
+	case errors.Is(err, ErrCurrencyMismatch):
+		fail(http.StatusConflict, "SHOPIFY_CURRENCY_MISMATCH", "Core and Shopify store currencies must both be VND; no product data was sent")
+	case errors.Is(err, ErrShopifyNotConnected), errors.Is(err, ErrShopMappingConflict), errors.Is(err, ErrCoreShopUnavailable):
+		fail(http.StatusConflict, "SHOPIFY_NOT_VERIFIED", "Verify the connected Shopify Dev Store before exporting a product")
+	case err != nil:
+		var clientErr *ClientError
+		if errors.As(err, &clientErr) {
+			fail(http.StatusBadGateway, "SHOPIFY_PRODUCT_EXPORT_FAILED", safeShopifyError(err))
+		} else if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+			fail(http.StatusGatewayTimeout, "SHOPIFY_PRODUCT_EXPORT_TIMEOUT", "Shopify did not finish the product export in time; retrying is safe")
+		} else {
+			fail(http.StatusServiceUnavailable, "SHOPIFY_PRODUCT_EXPORT_UNAVAILABLE", "Product export could not be completed; no stock or order data was changed")
+		}
+	default:
+		_ = httpjson.Encode(w, result)
+	}
 }
 
 func (h IntegrationHandler) RequeueWebhook(w http.ResponseWriter, r *http.Request) {

@@ -23,7 +23,14 @@ export interface ShopifyStatus {
   webhook_status: string;
   webhook_url_configured: boolean;
   write_enabled: boolean;
+  product_write_enabled: boolean;
   location_configured: boolean;
+}
+export interface ShopifyProductPush {
+  product_id: string;
+  title: string;
+  status: 'DRAFT';
+  variant_count: number;
 }
 export interface ShopifyMappingImport {
   mapped: number;
@@ -69,4 +76,13 @@ export async function importShopifyMappings(): Promise<ShopifyMappingImport> {
   const { data, error, response } = await client.POST('/api/v1/integrations/shopify/mappings/import');
   if (!response.ok || !data) return throwRequestError(response, error);
   return data as unknown as ShopifyMappingImport;
+}
+
+export async function pushShopifyProduct(productId: string): Promise<ShopifyProductPush> {
+  const client = createApiClient();
+  const { data, error, response } = await client.POST('/api/v1/integrations/shopify/products/{productId}/push', {
+    params: { path: { productId } },
+  });
+  if (!response.ok || !data) return throwRequestError(response, error);
+  return data as ShopifyProductPush;
 }

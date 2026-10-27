@@ -82,6 +82,11 @@ const { getProductFromApi, transitionProductMock, updateVariantMock, importProdu
   importProductsMock: vi.fn(),
   createProductVariantMock: vi.fn(),
 }));
+const shopifyAPI = vi.hoisted(() => ({
+  getShopifyStatus: vi.fn().mockResolvedValue({ enabled: false, connected: false, currency_compatible: false, product_write_enabled: false }),
+  pushShopifyProduct: vi.fn(),
+}));
+vi.mock('../../api/shopify', () => shopifyAPI);
 vi.mock('../shared/useSystemSnapshot', () => ({
   useSystemSnapshot: () => ({ snapshot: { system: { catalog_write_available: true } }, loading: false, error: '', checked: '', refresh: vi.fn() }),
 }));

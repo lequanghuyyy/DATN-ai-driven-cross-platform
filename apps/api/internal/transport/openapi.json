@@ -4960,6 +4960,50 @@
         }
       }
     },
+    "/api/v1/integrations/shopify/products/{productId}/push": {
+      "post": {
+        "operationId": "pushShopifyProduct",
+        "summary": "Create or update one Core product as a Shopify draft",
+        "parameters": [
+          {
+            "name": "productId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Product exported as a Shopify draft",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["product_id", "title", "status", "variant_count"],
+                  "properties": {
+                    "product_id": {"type": "string"},
+                    "title": {"type": "string"},
+                    "status": {"type": "string", "enum": ["DRAFT"]},
+                    "variant_count": {"type": "integer", "minimum": 1}
+                  }
+                }
+              }
+            }
+          },
+          "400": {"description": "Invalid product identifier"},
+          "401": {"description": "Unauthenticated"},
+          "403": {"description": "Forbidden"},
+          "404": {"description": "Core product not found"},
+          "409": {"description": "Product export is disabled or currency and product data are not ready"},
+          "502": {"description": "Shopify rejected the product export"},
+          "503": {"description": "Product export unavailable"},
+          "504": {"description": "Shopify product export timed out"}
+        }
+      }
+    },
     "/api/v1/integrations/shopify/mappings/import": {
       "post": {
         "operationId": "importShopifyMappings",

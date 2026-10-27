@@ -32,6 +32,7 @@ const connected = {
   webhook_status: 'configured',
   webhook_url_configured: true,
   write_enabled: false,
+  product_write_enabled: false,
   location_configured: true,
 };
 

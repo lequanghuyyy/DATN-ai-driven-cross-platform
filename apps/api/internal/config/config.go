@@ -64,14 +64,15 @@ type Config struct {
 // ShopifyConfig contains credentials only in process memory. Callers must never serialize or
 // log it; status APIs use the integration repository's redacted view instead.
 type ShopifyConfig struct {
-	Enabled          bool
-	ShopDomain       string
-	ClientID         string
-	ClientSecret     string
-	APIVersion       string
-	WriteEnabled     bool
-	LocationGID      string
-	WebhookPublicURL string
+	Enabled             bool
+	ShopDomain          string
+	ClientID            string
+	ClientSecret        string
+	APIVersion          string
+	WriteEnabled        bool
+	ProductWriteEnabled bool
+	LocationGID         string
+	WebhookPublicURL    string
 }
 
 func Load() (Config, error) { return From(os.Getenv) }
@@ -263,6 +264,10 @@ func parseShopifyConfig(get func(string) string, appEnv string) (ShopifyConfig, 
 	if err != nil {
 		return c, fmt.Errorf("SHOPIFY_WRITE_ENABLED must be true or false")
 	}
+	c.ProductWriteEnabled, err = parseBool(value("SHOPIFY_PRODUCT_WRITE_ENABLED", "false"))
+	if err != nil {
+		return c, fmt.Errorf("SHOPIFY_PRODUCT_WRITE_ENABLED must be true or false")
+	}
 	c.ShopDomain = strings.ToLower(value("SHOPIFY_SHOP_DOMAIN", ""))
 	c.ClientID = strings.TrimSpace(get("SHOPIFY_CLIENT_ID"))
 	c.ClientSecret = strings.TrimSpace(get("SHOPIFY_CLIENT_SECRET"))
@@ -284,6 +289,9 @@ func parseShopifyConfig(get func(string) string, appEnv string) (ShopifyConfig, 
 	}
 	if c.WriteEnabled && !c.Enabled {
 		return c, fmt.Errorf("SHOPIFY_WRITE_ENABLED requires SHOPIFY_ENABLED=true")
+	}
+	if c.ProductWriteEnabled && !c.Enabled {
+		return c, fmt.Errorf("SHOPIFY_PRODUCT_WRITE_ENABLED requires SHOPIFY_ENABLED=true")
 	}
 	if c.WriteEnabled && c.LocationGID == "" {
 		return c, fmt.Errorf("SHOPIFY_LOCATION_GID is required when Shopify writes are enabled")

@@ -23,12 +23,13 @@ Set these values in the API process environment or an approved local secret inje
 | `SHOPIFY_CLIENT_SECRET` | When enabled | Keep in a local secret store or process environment. Never commit it. |
 | `SHOPIFY_API_VERSION` | No | Defaults to `2026-10`. Must be a quarterly Admin API version. |
 | `SHOPIFY_WRITE_ENABLED` | No | Defaults to `false`. Inventory mutation is refused unless explicitly enabled. |
+| `SHOPIFY_PRODUCT_WRITE_ENABLED` | No | Defaults to `false`; separately enables the admin-only Core catalog export. It does not enable inventory or order writes. |
 | `SHOPIFY_LOCATION_GID` | For mapping and writes | One exact `gid://shopify/Location/...` to map and publish inventory at. |
 | `SHOPIFY_WEBHOOK_PUBLIC_URL` | Optional | Public HTTPS URL ending in `/api/v1/webhooks/shopify`. When omitted, subscriptions remain unconfigured and can be added from the Shopify app configuration. |
 
 The API validates config before enabling the adapter, requires HTTPS for webhook URLs, rejects redirects when calling Shopify, and uses bounded HTTP timeouts and retries. Client Credentials Grant is for eligible Dev Stores where the app and store belong to the same organization; `shop_not_permitted` is reported as a distinct connection error. No alternate OAuth flow is silently substituted.
 
-Shop and Core currencies must both be `VND` for inbound order processing. The current Core order model rejects other currencies; the connector does not convert money. The status API exposes compatibility, and incompatible webhook events remain quarantined for operator review.
+Shop and Core currencies must both be `VND` for catalog export and inbound order processing. The catalog exporter checks the live Shopify currency immediately before a mutation and refuses a mismatch; it creates products as drafts and sends no inventory quantities. Shopify's `productSet` treats the supplied variant list as authoritative, so variants removed from Core are removed from the matching Shopify product on a later export. The current Core order model rejects other currencies; the connector does not convert money. The status API exposes compatibility, and incompatible webhook events remain quarantined for operator review.
 
 ## Local setup on Windows 11
 
@@ -42,11 +43,12 @@ $env:SHOPIFY_CLIENT_ID = '<client-id-from-shopify-dev-dashboard>'
 # Inject SHOPIFY_CLIENT_SECRET through your local secret store or process environment.
 $env:SHOPIFY_API_VERSION = '2026-10'
 $env:SHOPIFY_WRITE_ENABLED = 'false'
+$env:SHOPIFY_PRODUCT_WRITE_ENABLED = 'false'
 $env:SHOPIFY_LOCATION_GID = 'gid://shopify/Location/<location-id>'
 $env:SHOPIFY_WEBHOOK_PUBLIC_URL = 'https://<your-public-host>/api/v1/webhooks/shopify'
 ```
 
-Keep `SHOPIFY_WRITE_ENABLED=false` until the store, product mapping, allocation and webhook behavior have been reviewed. For a first read-only connection, the location and public webhook URL may be left empty; the status panel will report them as unconfigured.
+Keep inventory writes off until the product mapping, allocation and webhook behavior have been reviewed. Enable product export separately only when an administrator is ready to send a VND-priced Core product to the Dev Store; the exporter always leaves it as a draft. For a first read-only connection, the location and public webhook URL may be left empty; the status panel will report them as unconfigured.
 
 Run database migrations explicitly; API startup does not migrate the database:
 

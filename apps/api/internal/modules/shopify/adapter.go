@@ -66,6 +66,12 @@ func (a *ShopifyAdapter) verifyAndRegister(ctx context.Context, allowRegister bo
 			return err
 		}
 	}
+	if a.config.ProductWriteEnabled {
+		if err := a.client.requireScopes(ctx, "write_products"); err != nil {
+			a.recordFailure(ctx, err)
+			return err
+		}
+	}
 	webhookStatus, webhookErr := a.ensureWebhooks(ctx)
 	if webhookErr != nil {
 		webhookStatus = "error"

@@ -15,10 +15,14 @@ import (
 )
 
 var (
-	ErrShopMappingConflict = errors.New("Shopify store is already mapped to a different internal shop or channel")
-	ErrCoreShopUnavailable = errors.New("exactly one internal shop is required before connecting Shopify")
-	ErrShopifyNotConnected = errors.New("Shopify store is not connected")
-	ErrShopifyListing      = errors.New("Shopify listing is missing a valid inventory mapping")
+	ErrShopMappingConflict  = errors.New("Shopify store is already mapped to a different internal shop or channel")
+	ErrCoreShopUnavailable  = errors.New("exactly one internal shop is required before connecting Shopify")
+	ErrShopifyNotConnected  = errors.New("Shopify store is not connected")
+	ErrShopifyListing       = errors.New("Shopify listing is missing a valid inventory mapping")
+	ErrProductWriteDisabled = errors.New("Shopify product writes are disabled")
+	ErrProductNotFound      = errors.New("Core product was not found")
+	ErrProductInvalid       = errors.New("Core product is not ready for Shopify export")
+	ErrCurrencyMismatch     = errors.New("Core and Shopify product currencies must both be VND")
 )
 
 type Repository struct {
@@ -49,6 +53,7 @@ type Status struct {
 	WebhookStatus        string `json:"webhook_status"`
 	WebhookURLConfigured bool   `json:"webhook_url_configured"`
 	WriteEnabled         bool   `json:"write_enabled"`
+	ProductWriteEnabled  bool   `json:"product_write_enabled"`
 	LocationConfigured   bool   `json:"location_configured"`
 }
 
@@ -194,7 +199,8 @@ func (r *Repository) Status(ctx context.Context, cfg config.ShopifyConfig) (Stat
 		Enabled: cfg.Enabled, ShopDomain: cfg.ShopDomain, Environment: "sandbox",
 		ChannelStatus: "disconnected", WebhookStatus: "unconfigured",
 		WebhookURLConfigured: cfg.WebhookPublicURL != "", WriteEnabled: cfg.WriteEnabled,
-		LocationConfigured: cfg.LocationGID != "",
+		ProductWriteEnabled: cfg.ProductWriteEnabled,
+		LocationConfigured:  cfg.LocationGID != "",
 	}
 	if !cfg.Enabled {
 		status.ChannelStatus = "disabled"

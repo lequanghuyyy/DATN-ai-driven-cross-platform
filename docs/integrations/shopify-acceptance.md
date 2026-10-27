@@ -32,20 +32,25 @@ Overall live integration status: `NOT_VERIFIED`. `PASS` means a local automated 
 | Active location read | PASS | Shopify returned one active location; its GID is stored only in ignored local `.env`. |
 | Product variant page read | PASS | Admin GraphQL query completed successfully and returned zero variants. |
 | Opt-in live connection test | PASS | `go test -tags=live ./internal/modules/shopify -run '^TestShopifyLiveConnectionReadOnly$' -v`; shop identity, product page and one location read; no writes. |
-| Real SKU mapping | BLOCKED | Dev Store currently has no product variants; a tracked test variant with an exact Core SKU is needed. |
-| OctoFlow channel registration through backend | BLOCKED | Docker Desktop is unavailable; no local PostgreSQL or API listener was running for migration/connect. |
-| Remote inventory mutation with independent read-back | BLOCKED | `SHOPIFY_WRITE_ENABLED` remains false by default; a live write has not been authorized or attempted. |
+| OctoFlow channel registration through backend | PASS | User verified the connection from the Seller UI. `/api/v1/system` reports `shopify_integration_enabled=true` and `shopify_connection_verified=true`; the database has a `shopify` sandbox channel and verified connection for the configured domain. |
+| Local Docker stack | PASS | `docker compose up -d --build` completed after fixing duplicate migration numbering; `/health/ready` returned `ready` and the web app returned HTTP 200 on 2026-10-27. |
+| Local channel seed | PASS | `dbtools seed-channels` created 3 channels and 4 mappings; Shopify still has no SKU mappings. |
+| Local catalog seed | BLOCKED | The safety guard found existing demo variant IDs whose color/size values differ from the seed. The transaction rolled back without changing catalog data. |
+| Core catalog to Shopify catalog | CODE READY / LIVE BLOCKED | Added an admin-only, CSRF-protected, idempotent product upsert that sends one Core product and its complete SKU/price/options as a Shopify draft. It checks Core currency, the last verified store currency, and Shopify's live currency are all VND before mutation. `SHOPIFY_PRODUCT_WRITE_ENABLED` is separate from inventory writes and defaults to false; local dev configuration enables it for the approved one-product trial. The current verified store currency is still USD, so no product was pushed. |
+| Product export safety and contract | PASS | `productSet` uses a unique Core product ID, exports complete Core variant/options data, escapes plain-text descriptions, creates drafts, and sends no stock or order data. Targeted Go/frontend tests, OpenAPI validation, full Go tests and Seller tests passed. |
+| Real SKU mapping | BLOCKED | The Dev Store has no product variants and the Shopify channel has zero mappings. A Shopify variant with an exact active Core SKU, tracking enabled, and inventory at the configured location is needed. |
+| Remote inventory mutation with independent read-back | BLOCKED | `SHOPIFY_WRITE_ENABLED` remains false; the user approved only a one-product catalog trial. No inventory write was attempted. |
 | Shopify order webhook subscription and Core outbox flow | BLOCKED | No public HTTPS webhook URL is configured; app also lacks `write_webhooks`. No live order was created. |
 | Live retry/reconciliation behavior | BLOCKED | Requires a connected Dev Store and recorded live observations. |
 
 ## Required operator steps for live acceptance
 
 1. Rotate the client secret in Shopify Dev Dashboard because the previous value was pasted into chat, then update it in the ignored local `.env`.
-2. Set the Dev Store currency to VND if Shopify permits it, or formally expand the Core currency model before accepting orders. No conversion is implemented.
-3. Add a tracked test product variant in the Dev Store with an exact SKU that exists in Core. No product is currently present, and this connector does not create products.
-4. Start Docker Desktop/PostgreSQL and the API, run migrations, connect with writes disabled, confirm the shop and import the exact SKU mapping.
+2. Sign in as the Shopify store owner and change the Dev Store currency to VND in Settings > General > Store defaults. Recheck the connection in OctoFlow so the verified currency record is refreshed. Shopify's official instructions note that a currency change can relabel existing product/discount amounts without converting the numbers; the Dev Store currently has no product variants.
+3. On the OctoFlow product detail for `Minimalist Leather Tote` (one priced SKU), use **Đồng bộ sản phẩm này** once. The API checks the live currency again and creates/updates the product as a draft; the user can confirm it in Shopify Admin > Products. Its Core variant list is authoritative for subsequent updates to that product.
+4. To include this draft in inventory synchronization, publish/activate it in Shopify, turn on inventory tracking at the configured location, then use **Đọc và ghép SKU** to import the exact SKU mapping.
 5. Add `write_webhooks` to the app's granted scopes and configure a public HTTPS URL ending with `/api/v1/webhooks/shopify` before verifying subscriptions.
-6. Review the mapping and allocation target. Only after explicit approval, enable `SHOPIFY_WRITE_ENABLED` for this Dev Store and run one controlled quantity update with read-back.
+6. Review the mapping and allocation target. Only after separate approval, enable `SHOPIFY_WRITE_ENABLED` for this Dev Store and run one controlled quantity update with read-back.
 7. Create one explicitly approved Dev Store test order and verify its receipt, inbound event, order, stock transaction, outbox event, follow-up sync and reconciliation evidence. Do not use a production store.
 
 No credentials or live evidence should be added to this document. Record each completed live step with a timestamp and sanitized response identifiers only.

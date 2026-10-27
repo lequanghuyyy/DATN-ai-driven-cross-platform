@@ -82,6 +82,7 @@ export function ShopifyIntegrationPanel({ canManage, onUpdated }: { canManage: b
           <Button size="sm" variant="secondary" loading={busy === 'import'} disabled={busy !== null || !status?.connected || !status.location_configured} onClick={() => void run('import')}>Đọc và ghép SKU</Button>
         </> : <p className="font-body text-caption text-graphite">Thao tác kết nối và ghép SKU dành cho quản trị viên.</p>}
         <span className="font-body text-caption text-graphite">Ghi tồn kho: {status?.write_enabled ? 'được bật trong cấu hình' : 'đang tắt'}</span>
+        <span className="font-body text-caption text-graphite">Xuất sản phẩm: {status?.product_write_enabled ? 'được bật trong cấu hình' : 'đang tắt'}</span>
       </div>
     </Card>
   );

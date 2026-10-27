@@ -261,19 +261,19 @@ func TestShopifyConfigIsOptInAndValidated(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if defaults.Shopify.Enabled || defaults.Shopify.WriteEnabled || defaults.Shopify.APIVersion != "2026-10" {
+	if defaults.Shopify.Enabled || defaults.Shopify.WriteEnabled || defaults.Shopify.ProductWriteEnabled || defaults.Shopify.APIVersion != "2026-10" {
 		t.Fatalf("unexpected Shopify defaults: %+v", defaults.Shopify)
 	}
 	valid, err := From(read(map[string]string{
 		"SHOPIFY_ENABLED": "true", "SHOPIFY_SHOP_DOMAIN": "octoflow-dev.myshopify.com",
 		"SHOPIFY_CLIENT_ID": "app-id", "SHOPIFY_CLIENT_SECRET": "app-secret",
-		"SHOPIFY_WRITE_ENABLED": "true", "SHOPIFY_LOCATION_GID": "gid://shopify/Location/123",
+		"SHOPIFY_WRITE_ENABLED": "true", "SHOPIFY_PRODUCT_WRITE_ENABLED": "true", "SHOPIFY_LOCATION_GID": "gid://shopify/Location/123",
 		"SHOPIFY_WEBHOOK_PUBLIC_URL": "https://example-tunnel.trycloudflare.com/api/v1/webhooks/shopify",
 	}))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !valid.Shopify.Enabled || !valid.Shopify.WriteEnabled || valid.Shopify.ShopDomain != "octoflow-dev.myshopify.com" {
+	if !valid.Shopify.Enabled || !valid.Shopify.WriteEnabled || !valid.Shopify.ProductWriteEnabled || valid.Shopify.ShopDomain != "octoflow-dev.myshopify.com" {
 		t.Fatalf("Shopify configuration was not loaded: %+v", valid.Shopify)
 	}
 
@@ -286,6 +286,7 @@ func TestShopifyConfigIsOptInAndValidated(t *testing.T) {
 		{"non-shop domain", map[string]string{"SHOPIFY_SHOP_DOMAIN": "shop.example.com"}},
 		{"invalid api version", map[string]string{"SHOPIFY_API_VERSION": "latest"}},
 		{"write needs connector", map[string]string{"SHOPIFY_WRITE_ENABLED": "true"}},
+		{"product write needs connector", map[string]string{"SHOPIFY_PRODUCT_WRITE_ENABLED": "true"}},
 		{"write needs location", map[string]string{"SHOPIFY_ENABLED": "true", "SHOPIFY_SHOP_DOMAIN": "octoflow-dev.myshopify.com", "SHOPIFY_CLIENT_ID": "id", "SHOPIFY_CLIENT_SECRET": "secret", "SHOPIFY_WRITE_ENABLED": "true"}},
 		{"insecure webhook", map[string]string{"SHOPIFY_WEBHOOK_PUBLIC_URL": "http://example.com/hooks"}},
 		{"private webhook", map[string]string{"SHOPIFY_WEBHOOK_PUBLIC_URL": "https://localhost/hooks"}},

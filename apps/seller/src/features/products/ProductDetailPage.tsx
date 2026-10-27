@@ -61,7 +61,7 @@ export function ProductDetailPage({ id, mode, canManageCatalog = false }: { id: 
 
   if (isApi && apiProduct) {
     return shell(<>
-      <ProductApiDetailView product={apiProduct} />
+      <ProductApiDetailView product={apiProduct} canManageCatalog={canManageCatalog} />
       {/* Only in API mode. The lifecycle route writes products.is_active, and offering it
           beside a fixture row would let someone archive a product the screen never showed. */}
       <ProductLifecycle productId={id} status={apiProduct.status} availableToSell={apiProduct.availableToSell} canWrite={canWrite} disabledReason={disabledReason} onTransitioned={page.refresh} />
