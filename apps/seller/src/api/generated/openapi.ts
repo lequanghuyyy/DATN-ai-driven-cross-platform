@@ -1652,7 +1652,7 @@ export interface paths {
         };
         /**
          * Read eBay Sandbox orders
-         * @description Read-only Fulfillment API view. Searches are limited to a rolling 90-day window and do not ingest orders into Core.
+         * @description Read-only Fulfillment API view enriched with eBay polling/ingestion evidence. Searches are limited to a rolling 90-day window.
          */
         get: operations["getEbayOrders"];
         put?: never;
@@ -2346,6 +2346,11 @@ export interface components {
              * @description What the channel last reported back. Distinct from pushed_on_hand: a channel that has not answered yet and a channel that answered differently are different states, and only the second is drift.
              */
             reported_on_hand?: number | null;
+            /**
+             * Format: date-time
+             * @description When the channel quantity was last read back.
+             */
+            reported_at?: string | null;
             /**
              * Format: int64
              * @description The available-to-sell figure last pushed to the channel (on_hand - reserved - safety_buffer). This is the number a channel should hold, and the value the comparison uses when quantity_basis is 'ats'. Null on a row that was never pushed on the ATS basis.
@@ -8402,6 +8407,18 @@ export interface operations {
                             lastModifiedDate?: string;
                             orderFulfillmentStatus?: string;
                             orderPaymentStatus?: string;
+                            cancelStatus?: {
+                                cancelState?: string;
+                                cancelRequests?: {
+                                    cancelRequestState?: string;
+                                    cancelReason?: string;
+                                }[];
+                            };
+                            /** @enum {string} */
+                            core_import_status?: "processing" | "imported" | "quarantined" | "skipped" | "failed";
+                            core_import_error?: string;
+                            /** Format: uuid */
+                            core_order_id?: string;
                             pricingSummary?: {
                                 [key: string]: unknown;
                             };
@@ -8413,6 +8430,16 @@ export interface operations {
                         limit?: number;
                         offset?: number;
                         next?: string;
+                        ingestion_summary?: {
+                            imported?: number;
+                            processing?: number;
+                            quarantined?: number;
+                            skipped?: number;
+                            failed?: number;
+                            /** Format: date-time */
+                            last_successful_poll_at?: string;
+                            last_error_code?: string;
+                        };
                     };
                 };
             };
@@ -8432,6 +8459,13 @@ export interface operations {
             };
             /** @description eBay read failed */
             502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Order ingestion evidence unavailable */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };

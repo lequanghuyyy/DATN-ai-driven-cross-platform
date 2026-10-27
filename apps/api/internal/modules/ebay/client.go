@@ -162,34 +162,48 @@ type InventoryLocationsPage struct {
 	Offset    int                 `json:"offset"`
 	Next      string              `json:"next"`
 }
+type OrderLineItem struct {
+	LineItemID   string `json:"lineItemId"`
+	SKU          string `json:"sku"`
+	Quantity     int    `json:"quantity"`
+	LineItemCost struct {
+		Value    string `json:"value"`
+		Currency string `json:"currency"`
+	} `json:"lineItemCost"`
+}
+type OrderCancelRequest struct {
+	CancelRequestState string `json:"cancelRequestState"`
+	CancelReason       string `json:"cancelReason"`
+}
+type OrderCancelStatus struct {
+	CancelState    string               `json:"cancelState"`
+	CancelRequests []OrderCancelRequest `json:"cancelRequests"`
+}
 type Order struct {
-	OrderID                string    `json:"orderId"`
-	CreationDate           time.Time `json:"creationDate"`
-	LastModifiedDate       time.Time `json:"lastModifiedDate"`
-	OrderFulfillmentStatus string    `json:"orderFulfillmentStatus"`
-	OrderPaymentStatus     string    `json:"orderPaymentStatus"`
+	OrderID                string            `json:"orderId"`
+	CreationDate           time.Time         `json:"creationDate"`
+	LastModifiedDate       time.Time         `json:"lastModifiedDate"`
+	OrderFulfillmentStatus string            `json:"orderFulfillmentStatus"`
+	OrderPaymentStatus     string            `json:"orderPaymentStatus"`
+	CancelStatus           OrderCancelStatus `json:"cancelStatus"`
 	PricingSummary         struct {
 		Total struct {
 			Value    string `json:"value"`
 			Currency string `json:"currency"`
 		} `json:"total"`
 	} `json:"pricingSummary"`
-	LineItems []struct {
-		LineItemID   string `json:"lineItemId"`
-		SKU          string `json:"sku"`
-		Quantity     int    `json:"quantity"`
-		LineItemCost struct {
-			Value    string `json:"value"`
-			Currency string `json:"currency"`
-		} `json:"lineItemCost"`
-	} `json:"lineItems"`
+	LineItems        []OrderLineItem `json:"lineItems"`
+	CoreImportStatus string          `json:"core_import_status,omitempty"`
+	CoreImportError  string          `json:"core_import_error,omitempty"`
+	CoreOrderID      string          `json:"core_order_id,omitempty"`
 }
 type OrdersPage struct {
-	Orders []Order `json:"orders"`
-	Total  int     `json:"total"`
-	Limit  int     `json:"limit"`
-	Offset int     `json:"offset"`
-	Next   string  `json:"next"`
+	Orders           []Order                `json:"orders"`
+	Total            int                    `json:"total"`
+	Limit            int                    `json:"limit"`
+	Offset           int                    `json:"offset"`
+	Next             string                 `json:"next"`
+	IngestionSummary *OrderIngestionSummary `json:"ingestion_summary,omitempty"`
 }
 
 type doer interface {

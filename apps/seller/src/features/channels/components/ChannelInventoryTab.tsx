@@ -22,7 +22,27 @@ export function ChannelInventoryTab({ channel, mappings, totalCount, issues, iss
   loading: boolean; error: unknown; loadingMore: boolean; hasMore: boolean; onLoadMore: () => void; onRefresh: () => void;
 }) {
   if (channel.code === 'ebay') return <div className="grid min-w-0 gap-4">
-    <Card className="grid gap-3 p-5"><header><p className="font-body text-caption font-semibold uppercase tracking-[0.13em] text-graphite">Tồn kho eBay Sandbox</p><h2 className="mt-1 font-display text-lg font-bold text-on-surface">Số lượng đang được eBay báo cáo</h2><p className="mt-1 max-w-3xl text-sm leading-6 text-graphite">eBay quantity chỉ là trạng thái từ Inventory Item API. Mapping exact SKU có ở tab Sản phẩm; chưa có adapter ghi tồn nên chưa thể đối chiếu với Core ATS hoặc gọi đây là tồn đã xác minh.</p></header><div className="grid gap-2 sm:grid-cols-2">{[['UNVERIFIED','Chưa có read-back sau thao tác ghi.'],['BLOCKED','Backend chưa triển khai adapter ghi eBay; không có lệnh gửi tồn.']].map(([code,description])=><div key={code} className="flex min-w-0 items-start gap-2 rounded-control bg-surface-container-low p-3"><StatusBadge tone={code==='BLOCKED'?'danger':'neutral'}>{code}</StatusBadge><p className="min-w-0 text-xs leading-5 text-graphite">{description}</p></div>)}</div></Card>
+    <Card className="grid gap-3 p-5">
+      <header>
+        <p className="font-body text-caption font-semibold uppercase tracking-[0.13em] text-graphite">Tồn kho eBay Sandbox</p>
+        <h2 className="mt-1 font-display text-lg font-bold text-on-surface">Đối chiếu ATS Core với eBay Offer</h2>
+        <p className="mt-1 max-w-3xl text-sm leading-6 text-graphite">Mục tiêu là phần ATS Core được phân bổ cho listing; eBay Offer trả về số lượng được công bố. Inventory Item availability được trình bày riêng vì không đồng nghĩa với ATS. OctoFlow chỉ đọc dữ liệu eBay ở đây và không gửi thay đổi tồn.</p>
+      </header>
+      <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
+        {[
+          ['VERIFIED', 'Offer được đọc lại và khớp mục tiêu phân bổ hiện tại.', 'success' as const],
+          ['MISMATCH', 'Offer khác mục tiêu; chỉ ghi nhận chênh lệch, không tự sửa.', 'danger' as const],
+          ['UNVERIFIED', 'Chưa có lần đọc hợp lệ hoặc chưa có mục tiêu phân bổ.', 'neutral' as const],
+          ['BLOCKED', 'Ghi tồn lên eBay chưa được bật hoặc triển khai.', 'danger' as const],
+        ].map(([code, description, tone]) => <div key={code as string} className="flex min-w-0 items-start gap-2 rounded-control bg-surface-container-low p-3"><StatusBadge tone={tone as 'success' | 'neutral' | 'warning' | 'danger'}>{code as string}</StatusBadge><p className="min-w-0 text-xs leading-5 text-graphite">{description as string}</p></div>)}
+      </div>
+    </Card>
+    {loading ? <LoadingState label="Đang tải dữ liệu đối soát eBay…" /> : null}
+    {!loading && error ? <ErrorState error={error} retry={onRefresh} /> : null}
+    {!loading && !error && mappings.length === 0 && issues.length === 0 ? <EmptyState title="Chưa có listing eBay để đối soát" detail="Chưa có mapping exact SKU với Offer đã công bố. Đây không phải xác nhận tồn bằng 0." /> : null}
+    {!loading && !error && mappings.length > 0 ? <ChannelApiMappingLedger mappings={mappings} totalCount={totalCount} issues={issues} issueCount={issueCount} hasMore={hasMore} loadingMore={loadingMore} onLoadMore={onLoadMore} ebay /> : null}
+    {!loading && !error && mappings.length === 0 && issues.length > 0 ? <Card className="grid gap-2 p-5"><h2 className="font-display text-lg font-bold text-on-surface">Chưa có mapping để đối chiếu</h2><p className="text-sm text-graphite">Có {issueCount} SKU/Offer cần xử lý. Mở tab Sản phẩm để xem nguyên nhân.</p></Card> : null}
+    {hasMore ? <div className="flex justify-center"><Button variant="secondary" loading={loadingMore} onClick={onLoadMore}>Tải thêm dòng đối soát</Button></div> : null}
     <EbayInventoryItemsPanel channel={channel} mappings={mappings} onImported={onRefresh} mappingEnabled={false} />
   </div>;
   return <div className="grid min-w-0 gap-4">

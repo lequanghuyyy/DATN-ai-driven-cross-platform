@@ -105,7 +105,35 @@ CREATE TABLE ebay_order_poll_cursors (
     updated_at timestamptz NOT NULL DEFAULT clock_timestamp()
 );
 
+-- A minimized durable receipt ledger for order polling. It stores no buyer address or token;
+-- line SKU/quantity and monetary/status metadata are sufficient for idempotency and quarantine.
+CREATE TABLE ebay_order_receipts (
+    channel_id uuid NOT NULL REFERENCES ebay_connections(channel_id) ON DELETE CASCADE ON UPDATE RESTRICT,
+    external_order_id varchar(128) NOT NULL CHECK (length(btrim(external_order_id)) BETWEEN 1 AND 128),
+    last_modified_at timestamptz NOT NULL,
+    created_at timestamptz,
+    payment_status varchar(32) NOT NULL DEFAULT '',
+    fulfillment_status varchar(32) NOT NULL DEFAULT '',
+    cancel_status varchar(48) NOT NULL DEFAULT '',
+    currency char(3) NOT NULL DEFAULT 'UNK' CHECK (currency ~ '^[A-Z]{3}$'),
+    total_value varchar(40) NOT NULL DEFAULT '',
+    line_items jsonb NOT NULL DEFAULT '[]'::jsonb CHECK (jsonb_typeof(line_items) = 'array'),
+    ingestion_status varchar(16) NOT NULL CHECK (ingestion_status IN ('processing','imported','quarantined','skipped','failed')),
+    safe_error_code varchar(48),
+    core_order_id uuid REFERENCES orders(id) ON DELETE SET NULL ON UPDATE RESTRICT,
+    processing_started_at timestamptz,
+    retry_count integer NOT NULL DEFAULT 0 CHECK (retry_count >= 0),
+    next_retry_at timestamptz,
+    first_seen_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    last_seen_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    updated_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    PRIMARY KEY (channel_id, external_order_id)
+);
+CREATE INDEX ebay_order_receipts_channel_status_time
+    ON ebay_order_receipts(channel_id, ingestion_status, last_modified_at DESC);
+
 -- +goose Down
+DROP TABLE ebay_order_receipts;
 DROP TABLE ebay_order_poll_cursors;
 DROP TABLE ebay_mapping_issues;
 DROP TABLE ebay_capability_evidence;

@@ -5946,7 +5946,7 @@
       "get": {
         "operationId": "getEbayOrders",
         "summary": "Read eBay Sandbox orders",
-        "description": "Read-only Fulfillment API view. Searches are limited to a rolling 90-day window and do not ingest orders into Core.",
+        "description": "Read-only Fulfillment API view enriched with eBay polling/ingestion evidence. Searches are limited to a rolling 90-day window.",
         "parameters": [
           {
             "name": "channelId",
@@ -6033,6 +6033,25 @@
                           "orderPaymentStatus": {
                             "type": "string"
                           },
+                          "cancelStatus": {
+                            "type": "object",
+                            "properties": {
+                              "cancelState": { "type": "string" },
+                              "cancelRequests": {
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "cancelRequestState": { "type": "string" },
+                                    "cancelReason": { "type": "string" }
+                                  }
+                                }
+                              }
+                            }
+                          },
+                          "core_import_status": { "type": "string", "enum": ["processing", "imported", "quarantined", "skipped", "failed"] },
+                          "core_import_error": { "type": "string" },
+                          "core_order_id": { "type": "string", "format": "uuid" },
                           "pricingSummary": {
                             "type": "object",
                             "additionalProperties": true
@@ -6058,6 +6077,18 @@
                     },
                     "next": {
                       "type": "string"
+                    },
+                    "ingestion_summary": {
+                      "type": "object",
+                      "properties": {
+                        "imported": { "type": "integer" },
+                        "processing": { "type": "integer" },
+                        "quarantined": { "type": "integer" },
+                        "skipped": { "type": "integer" },
+                        "failed": { "type": "integer" },
+                        "last_successful_poll_at": { "type": "string", "format": "date-time" },
+                        "last_error_code": { "type": "string" }
+                      }
                     }
                   }
                 }
@@ -6072,6 +6103,9 @@
           },
           "502": {
             "description": "eBay read failed"
+          },
+          "503": {
+            "description": "Order ingestion evidence unavailable"
           }
         }
       }
@@ -7655,6 +7689,12 @@
             "format": "int64",
             "nullable": true,
             "description": "What the channel last reported back. Distinct from pushed_on_hand: a channel that has not answered yet and a channel that answered differently are different states, and only the second is drift."
+          },
+          "reported_at": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true,
+            "description": "When the channel quantity was last read back."
           },
           "pushed_quantity": {
             "type": "integer",

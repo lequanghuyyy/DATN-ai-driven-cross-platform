@@ -287,6 +287,9 @@ func toMapping(row dbgen.ListChannelMappingsRow) Mapping {
 	}
 	m.PushedOnHand = int8Ptr(row.PushedOnHand)
 	m.ReportedOnHand = int8Ptr(row.ReportedOnHand)
+	if row.ReportedAt.Valid {
+		m.ReportedAt = row.ReportedAt.Time.UTC().Format(time.RFC3339Nano)
+	}
 	m.PushedQuantity = int8Ptr(row.PushedQuantity)
 	m.ReportedQuantity = int8Ptr(row.ReportedQuantity)
 	m.LegacyOnHand = int8Ptr(row.LegacyOnHand)

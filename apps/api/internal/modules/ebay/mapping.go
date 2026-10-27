@@ -83,8 +83,8 @@ func (r *Repository) ImportMappings(ctx context.Context, channelID string, remot
 			continue
 		}
 		tag, insertErr := tx.Exec(ctx, `INSERT INTO channel_listings
-			(channel_id,variant_id,external_sku,external_offer_id,external_listing_id,external_marketplace_id,merchant_location_key,listed,external_verified_at)
-			VALUES($1::uuid,$2::uuid,$3,$4,NULLIF($5,''),$6,$7,$8,clock_timestamp()) ON CONFLICT DO NOTHING`,
+			(channel_id,variant_id,external_sku,external_offer_id,external_listing_id,external_marketplace_id,merchant_location_key,quantity_basis,listed,external_verified_at)
+			VALUES($1::uuid,$2::uuid,$3,$4,NULLIF($5,''),$6,$7,'ats',$8,clock_timestamp()) ON CONFLICT DO NOTHING`,
 			channelID, item.CoreVariantID, item.ExternalSKU, item.OfferID, item.ListingID, item.MarketplaceID, item.MerchantLocationKey, item.Listed)
 		if insertErr != nil {
 			return MappingPlan{}, insertErr

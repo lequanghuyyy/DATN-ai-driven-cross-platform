@@ -551,6 +551,10 @@ func (h Integration) Orders(w http.ResponseWriter, r *http.Request) {
 		h.readError(w, err)
 		return
 	}
+	if err := h.Repo.AttachOrderIngestion(ctx, channelID, &page); err != nil {
+		httpjson.WriteError(w, http.StatusServiceUnavailable, "EBAY_ORDER_EVIDENCE_UNAVAILABLE", "Could not read eBay order ingestion evidence")
+		return
+	}
 	h.write(w, http.StatusOK, page)
 }
 func (h Integration) Capabilities(w http.ResponseWriter, r *http.Request) {

@@ -189,9 +189,20 @@ func run(logger *slog.Logger) error {
 		frontendOrigin = cfg.WebOrigins[0]
 	}
 	deps.Ebay = &ebay.Integration{Config: cfg.Ebay, Repo: ebayRepo, Client: ebayClient, Pool: pool, Timeout: 20 * time.Second, FrontendOrigin: frontendOrigin}
+	if cfg.Ebay.Enabled && deps.Inbound != nil {
+		orderPoller := &ebay.OrderPoller{Repo: ebayRepo, Client: ebayClient, Inbound: deps.Inbound, Pool: pool, Interval: 2 * time.Minute, Logger: logger}
+		orderPollerDone := make(chan struct{})
+		go func() {
+			defer close(orderPollerDone)
+			if err := orderPoller.Run(signals); err != nil && !errors.Is(err, context.Canceled) {
+				logger.Error("eBay Sandbox order poller stopped", "error_code", ebay.OrderPollErrorCode(err))
+			}
+		}()
+		defer func() { <-orderPollerDone }()
+	}
 
-	// EDA and polling are mutually exclusive experiment modes. Both use the same simulator and
-	// allocation policy, so changing mode changes timing/transport rather than stock semantics.
+	// EDA and polling are mutually exclusive transport modes. Channel adapters share the same
+	// allocation policy; eBay's adapter reads remote stock but hard-refuses every inventory push.
 	var simulator *syncing.Simulator
 	if cfg.InventorySyncMode != "disabled" || cfg.ReconciliationEnabled {
 		simulator = syncing.NewSimulator(pool)
@@ -201,10 +212,21 @@ func run(logger *slog.Logger) error {
 	}
 	var delivery syncing.Deliverer = simulator
 	var stockReader syncing.StockReader = simulator
+	ebayInventoryAdapter := ebay.NewInventoryAdapter(cfg.Ebay, ebayClient, pool)
+	channelAdapters := make(map[string]syncing.AdapterPair, 2)
 	if cfg.Shopify.Enabled {
-		resolver := syncing.NewAdapterRouter(pool, simulator, simulator, map[string]syncing.AdapterPair{
-			"shopify": {Environment: "sandbox", Deliverer: shopifyAdapter, Reader: shopifyAdapter},
-		})
+		channelAdapters["shopify"] = syncing.AdapterPair{Environment: "sandbox", Deliverer: shopifyAdapter, Reader: shopifyAdapter}
+	}
+	if cfg.Ebay.Enabled {
+		channelAdapters["ebay"] = syncing.AdapterPair{Environment: "sandbox", Deliverer: ebayInventoryAdapter, Reader: ebayInventoryAdapter}
+	}
+	newAdapterRouter := func(activeSimulator *syncing.Simulator) *syncing.AdapterRouter {
+		if len(channelAdapters) == 0 {
+			return nil
+		}
+		return syncing.NewAdapterRouter(pool, activeSimulator, activeSimulator, channelAdapters)
+	}
+	if resolver := newAdapterRouter(simulator); resolver != nil {
 		delivery, stockReader = resolver, resolver
 	}
 	if cfg.InventorySyncMode != "disabled" {
@@ -238,18 +260,14 @@ func run(logger *slog.Logger) error {
 		}
 	}
 
-	// Reconciliation is independent from EDA/polling so experiments can enable or disable it
-	// without changing the benchmark mechanism. The adapter itself still refuses non-simulated
-	// channels, and this worker is not exposed in production.
+	// Reconciliation is independent from EDA/polling. It can read configured Sandbox adapters;
+	// eBay observations never enter the mutation path, and this worker is not exposed in production.
 	if cfg.ReconciliationEnabled && cfg.Env != "production" {
 		if simulator == nil {
 			simulator = syncing.NewSimulator(pool)
 			delivery = simulator
 			stockReader = simulator
-			if cfg.Shopify.Enabled {
-				resolver := syncing.NewAdapterRouter(pool, simulator, simulator, map[string]syncing.AdapterPair{
-					"shopify": {Environment: "sandbox", Deliverer: shopifyAdapter, Reader: shopifyAdapter},
-				})
+			if resolver := newAdapterRouter(simulator); resolver != nil {
 				delivery, stockReader = resolver, resolver
 			}
 		}

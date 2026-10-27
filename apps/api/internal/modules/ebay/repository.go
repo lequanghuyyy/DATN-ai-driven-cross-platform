@@ -4,12 +4,14 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -95,6 +97,22 @@ type ConnectionTokens struct {
 	AccessExpiresAt  time.Time
 	RefreshExpiresAt *time.Time
 	Scopes           []string
+}
+
+type OrderPollTarget struct {
+	ChannelID     string
+	ShopID        string
+	MarketplaceID string
+}
+
+type OrderIngestionSummary struct {
+	Imported    int64      `json:"imported"`
+	Processing  int64      `json:"processing"`
+	Quarantined int64      `json:"quarantined"`
+	Skipped     int64      `json:"skipped"`
+	Failed      int64      `json:"failed"`
+	LastPollAt  *time.Time `json:"last_successful_poll_at,omitempty"`
+	LastError   string     `json:"last_error_code,omitempty"`
 }
 
 func (r *Repository) CreateState(ctx context.Context, rawState, userID string, expiresAt time.Time) error {
@@ -484,6 +502,249 @@ func (r *Repository) VerificationHistory(ctx context.Context, channelID string) 
 	}
 	return out, rows.Err()
 }
+
+func (r *Repository) ListOrderPollTargets(ctx context.Context) ([]OrderPollTarget, error) {
+	if r == nil || r.pool == nil {
+		return nil, ErrUnavailable
+	}
+	rows, err := r.pool.Query(ctx, `SELECT c.channel_id::text,c.shop_id::text,c.marketplace_id
+		FROM ebay_connections c JOIN channels ch ON ch.id=c.channel_id
+		WHERE c.environment='sandbox' AND c.connection_status='connected'
+		AND ch.status='connected'
+		AND EXISTS (SELECT 1 FROM ebay_verification_runs vr WHERE vr.channel_id=c.channel_id
+			AND vr.id=(SELECT vr2.id FROM ebay_verification_runs vr2 WHERE vr2.channel_id=c.channel_id
+				ORDER BY vr2.verified_at DESC,vr2.id DESC LIMIT 1)
+			AND vr.status='VERIFIED' AND vr.seller_registration_completed=true)
+		ORDER BY c.connected_at`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	targets := make([]OrderPollTarget, 0)
+	for rows.Next() {
+		var target OrderPollTarget
+		if err := rows.Scan(&target.ChannelID, &target.ShopID, &target.MarketplaceID); err != nil {
+			return nil, err
+		}
+		targets = append(targets, target)
+	}
+	return targets, rows.Err()
+}
+
+// AcquireOrderPollLock prevents two API replicas from advancing the same seller cursor at once.
+// The connection-scoped advisory lock is always released when the caller finishes the channel.
+func (r *Repository) AcquireOrderPollLock(ctx context.Context, channelID string) (func(), bool, error) {
+	if r == nil || r.pool == nil {
+		return nil, false, ErrUnavailable
+	}
+	conn, err := r.pool.Acquire(ctx)
+	if err != nil {
+		return nil, false, err
+	}
+	var locked bool
+	if err := conn.QueryRow(ctx, `SELECT pg_try_advisory_lock(hashtextextended($1, 7139))`, channelID).Scan(&locked); err != nil {
+		conn.Release()
+		return nil, false, err
+	}
+	if !locked {
+		conn.Release()
+		return func() {}, false, nil
+	}
+	release := func() {
+		_, _ = conn.Exec(context.Background(), `SELECT pg_advisory_unlock(hashtextextended($1, 7139))`, channelID)
+		conn.Release()
+	}
+	return release, true, nil
+}
+
+func (r *Repository) OrderCursor(ctx context.Context, channelID string) (time.Time, bool, error) {
+	if r == nil || r.pool == nil {
+		return time.Time{}, false, ErrUnavailable
+	}
+	var value time.Time
+	var exists bool
+	err := r.pool.QueryRow(ctx, `SELECT last_modified_at, last_modified_at IS NOT NULL
+		FROM ebay_order_poll_cursors WHERE channel_id=$1::uuid`, channelID).Scan(&value, &exists)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return time.Time{}, false, nil
+	}
+	return value, exists, err
+}
+
+func (r *Repository) SaveOrderPollSuccess(ctx context.Context, channelID string, cursor, polledAt time.Time) error {
+	if r == nil || r.pool == nil {
+		return ErrUnavailable
+	}
+	_, err := r.pool.Exec(ctx, `INSERT INTO ebay_order_poll_cursors(channel_id,last_modified_at,last_successful_poll_at,last_error_code,updated_at)
+		VALUES($1::uuid,$2,$3,NULL,clock_timestamp()) ON CONFLICT(channel_id) DO UPDATE SET
+		last_modified_at=GREATEST(COALESCE(ebay_order_poll_cursors.last_modified_at,EXCLUDED.last_modified_at),EXCLUDED.last_modified_at),
+		last_successful_poll_at=EXCLUDED.last_successful_poll_at,last_error_code=NULL,updated_at=clock_timestamp()`, channelID, cursor.UTC(), polledAt.UTC())
+	return err
+}
+
+func (r *Repository) SaveOrderPollError(ctx context.Context, channelID, safeCode string) error {
+	if r == nil || r.pool == nil {
+		return ErrUnavailable
+	}
+	if len(safeCode) > 48 {
+		safeCode = safeCode[:48]
+	}
+	_, err := r.pool.Exec(ctx, `INSERT INTO ebay_order_poll_cursors(channel_id,last_error_code,updated_at)
+		VALUES($1::uuid,$2,clock_timestamp()) ON CONFLICT(channel_id) DO UPDATE SET
+		last_error_code=EXCLUDED.last_error_code,updated_at=clock_timestamp()`, channelID, safeCode)
+	return err
+}
+
+func (r *Repository) ClaimOrderReceipt(ctx context.Context, channelID string, order Order) (bool, error) {
+	if r == nil || r.pool == nil || channelID == "" || order.OrderID == "" || order.LastModifiedDate.IsZero() {
+		return false, ErrUnavailable
+	}
+	lineItems, err := json.Marshal(order.LineItems)
+	if err != nil {
+		return false, err
+	}
+	currency := strings.ToUpper(strings.TrimSpace(order.PricingSummary.Total.Currency))
+	if len(currency) != 3 {
+		currency = "UNK"
+	}
+	var claimed int
+	createdAt := order.CreationDate
+	if createdAt.IsZero() {
+		createdAt = order.LastModifiedDate
+	}
+	err = r.pool.QueryRow(ctx, `INSERT INTO ebay_order_receipts
+		(channel_id,external_order_id,last_modified_at,created_at,payment_status,fulfillment_status,cancel_status,currency,total_value,line_items,ingestion_status,processing_started_at)
+		VALUES($1::uuid,$2,$3,$4,$5,$6,$7,$8,$9,$10::jsonb,'processing',clock_timestamp())
+		ON CONFLICT(channel_id,external_order_id) DO UPDATE SET
+		last_modified_at=EXCLUDED.last_modified_at,created_at=EXCLUDED.created_at,payment_status=EXCLUDED.payment_status,
+		fulfillment_status=EXCLUDED.fulfillment_status,cancel_status=EXCLUDED.cancel_status,currency=EXCLUDED.currency,
+		total_value=EXCLUDED.total_value,line_items=EXCLUDED.line_items,ingestion_status='processing',safe_error_code=NULL,
+		core_order_id=NULL,processing_started_at=clock_timestamp(),last_seen_at=clock_timestamp(),updated_at=clock_timestamp()
+		WHERE ebay_order_receipts.last_modified_at < EXCLUDED.last_modified_at
+		OR (ebay_order_receipts.last_modified_at = EXCLUDED.last_modified_at AND
+			((ebay_order_receipts.ingestion_status='failed' AND ebay_order_receipts.next_retry_at IS NOT NULL AND ebay_order_receipts.next_retry_at<=clock_timestamp()) OR
+			 (ebay_order_receipts.ingestion_status='quarantined' AND ebay_order_receipts.next_retry_at IS NOT NULL AND ebay_order_receipts.next_retry_at<=clock_timestamp()) OR
+			 (ebay_order_receipts.ingestion_status='processing' AND ebay_order_receipts.processing_started_at < clock_timestamp()-interval '5 minutes')))
+		RETURNING 1`, channelID, order.OrderID, order.LastModifiedDate.UTC(), createdAt.UTC(),
+		order.OrderPaymentStatus, order.OrderFulfillmentStatus, order.CancelStatus.CancelState, currency,
+		order.PricingSummary.Total.Value, lineItems).Scan(&claimed)
+	if errors.Is(err, pgx.ErrNoRows) {
+		_, touchErr := r.pool.Exec(ctx, `UPDATE ebay_order_receipts SET last_seen_at=clock_timestamp()
+			WHERE channel_id=$1::uuid AND external_order_id=$2`, channelID, order.OrderID)
+		return false, touchErr
+	}
+	return err == nil && claimed == 1, err
+}
+
+func (r *Repository) FinishOrderReceipt(ctx context.Context, channelID string, order Order, status, safeCode, coreOrderID string) error {
+	if r == nil || r.pool == nil {
+		return ErrUnavailable
+	}
+	if status != "imported" && status != "quarantined" && status != "skipped" && status != "failed" {
+		return fmt.Errorf("invalid eBay order receipt status")
+	}
+	if len(safeCode) > 48 {
+		safeCode = safeCode[:48]
+	}
+	_, err := r.pool.Exec(ctx, `UPDATE ebay_order_receipts SET ingestion_status=$4,safe_error_code=NULLIF($5,''),
+		core_order_id=NULLIF($6,'')::uuid,processing_started_at=NULL,
+		next_retry_at=CASE WHEN $4 IN ('quarantined','failed') AND $5=ANY(ARRAY['MAPPING_MISSING','MAPPING_OR_PRICE_UNAVAILABLE','CORE_PRICE_MISMATCH','CORE_PRICE_UNAVAILABLE','ORDER_PROCESSING_FAILED','REMOTE_TIMEOUT','CANCELLED','CANCEL_BEFORE_CREATE']) THEN clock_timestamp()+interval '5 minutes' ELSE NULL END,
+		last_seen_at=clock_timestamp(),updated_at=clock_timestamp()
+		WHERE channel_id=$1::uuid AND external_order_id=$2 AND last_modified_at=$3`,
+		channelID, order.OrderID, order.LastModifiedDate.UTC(), status, safeCode, coreOrderID)
+	return err
+}
+
+func (r *Repository) ClaimNextRetryableReceipt(ctx context.Context, channelID string) (Order, bool, error) {
+	if r == nil || r.pool == nil {
+		return Order{}, false, ErrUnavailable
+	}
+	var order Order
+	var rawLines []byte
+	err := r.pool.QueryRow(ctx, `WITH candidate AS (
+		SELECT channel_id,external_order_id FROM ebay_order_receipts
+		WHERE channel_id=$1::uuid AND ingestion_status IN ('quarantined','failed')
+		AND safe_error_code=ANY(ARRAY['MAPPING_MISSING','MAPPING_OR_PRICE_UNAVAILABLE','CORE_PRICE_MISMATCH','CORE_PRICE_UNAVAILABLE','ORDER_PROCESSING_FAILED','REMOTE_TIMEOUT','CANCELLED','CANCEL_BEFORE_CREATE'])
+		AND next_retry_at<=clock_timestamp()
+		ORDER BY next_retry_at,last_modified_at
+		FOR UPDATE SKIP LOCKED LIMIT 1
+	)
+	UPDATE ebay_order_receipts r SET ingestion_status='processing',safe_error_code=NULL,next_retry_at=NULL,
+		processing_started_at=clock_timestamp(),retry_count=retry_count+1,last_seen_at=clock_timestamp(),updated_at=clock_timestamp()
+	FROM candidate c WHERE r.channel_id=c.channel_id AND r.external_order_id=c.external_order_id
+	RETURNING r.external_order_id,r.last_modified_at,r.created_at,r.payment_status,r.fulfillment_status,r.cancel_status,
+		r.currency,r.total_value,r.line_items`, channelID).Scan(
+		&order.OrderID, &order.LastModifiedDate, &order.CreationDate, &order.OrderPaymentStatus,
+		&order.OrderFulfillmentStatus, &order.CancelStatus.CancelState, &order.PricingSummary.Total.Currency,
+		&order.PricingSummary.Total.Value, &rawLines)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Order{}, false, nil
+	}
+	if err != nil {
+		return Order{}, false, err
+	}
+	if err := json.Unmarshal(rawLines, &order.LineItems); err != nil {
+		return Order{}, false, err
+	}
+	return order, true, nil
+}
+
+func (r *Repository) AttachOrderIngestion(ctx context.Context, channelID string, page *OrdersPage) error {
+	if r == nil || r.pool == nil || page == nil {
+		return ErrUnavailable
+	}
+	var summary OrderIngestionSummary
+	var lastPoll pgtype.Timestamptz
+	if err := r.pool.QueryRow(ctx, `SELECT
+		count(*) FILTER (WHERE ingestion_status='imported'),
+		count(*) FILTER (WHERE ingestion_status='processing'),
+		count(*) FILTER (WHERE ingestion_status='quarantined'),
+		count(*) FILTER (WHERE ingestion_status='skipped'),
+		count(*) FILTER (WHERE ingestion_status='failed'),
+		(SELECT last_successful_poll_at FROM ebay_order_poll_cursors WHERE channel_id=$1::uuid),
+		COALESCE((SELECT last_error_code FROM ebay_order_poll_cursors WHERE channel_id=$1::uuid),'')
+		FROM ebay_order_receipts WHERE channel_id=$1::uuid`, channelID).
+		Scan(&summary.Imported, &summary.Processing, &summary.Quarantined, &summary.Skipped, &summary.Failed, &lastPoll, &summary.LastError); err != nil {
+		return err
+	}
+	if lastPoll.Valid {
+		value := lastPoll.Time
+		summary.LastPollAt = &value
+	}
+	page.IngestionSummary = &summary
+	if len(page.Orders) == 0 {
+		return nil
+	}
+	ids := make([]string, 0, len(page.Orders))
+	for _, order := range page.Orders {
+		ids = append(ids, order.OrderID)
+	}
+	rows, err := r.pool.Query(ctx, `SELECT external_order_id,ingestion_status,COALESCE(safe_error_code,''),COALESCE(core_order_id::text,'')
+		FROM ebay_order_receipts WHERE channel_id=$1::uuid AND external_order_id=ANY($2::text[])`, channelID, ids)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	byID := make(map[string]Order, len(ids))
+	for rows.Next() {
+		var id string
+		var view Order
+		if err := rows.Scan(&id, &view.CoreImportStatus, &view.CoreImportError, &view.CoreOrderID); err != nil {
+			return err
+		}
+		byID[id] = view
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for i := range page.Orders {
+		if view, ok := byID[page.Orders[i].OrderID]; ok {
+			page.Orders[i].CoreImportStatus, page.Orders[i].CoreImportError, page.Orders[i].CoreOrderID = view.CoreImportStatus, view.CoreImportError, view.CoreOrderID
+		}
+	}
+	return nil
+}
+
 func nullableString(value string) any {
 	if strings.TrimSpace(value) == "" {
 		return nil

@@ -78,10 +78,18 @@ export type EbayOrder = {
   lastModifiedDate?: string;
   orderFulfillmentStatus?: string;
   orderPaymentStatus?: string;
+  cancelStatus?: { cancelState?: string; cancelRequests?: Array<{ cancelRequestState?: string; cancelReason?: string }> };
+  core_import_status?: 'processing' | 'imported' | 'quarantined' | 'skipped' | 'failed';
+  core_import_error?: string;
+  core_order_id?: string;
   pricingSummary?: { total?: { value?: string; currency?: string } };
   lineItems?: Array<{ lineItemId?: string; sku?: string; quantity?: number; lineItemCost?: { value?: string; currency?: string } }>;
 };
-export type EbayOrdersPage = { orders: EbayOrder[]; total: number; limit: number; offset: number; next?: string };
+export type EbayOrderIngestionSummary = {
+  imported: number; processing: number; quarantined: number; skipped: number; failed: number;
+  last_successful_poll_at?: string; last_error_code?: string;
+};
+export type EbayOrdersPage = { orders: EbayOrder[]; total: number; limit: number; offset: number; next?: string; ingestion_summary?: EbayOrderIngestionSummary };
 
 async function fail(response: Response, error: unknown): Promise<never> {
   if (error && typeof error === 'object') throw new ApiRequestError(parseApiError(error), response.status);
