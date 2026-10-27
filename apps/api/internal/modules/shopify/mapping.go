@@ -122,8 +122,8 @@ func ImportMappings(ctx context.Context, pool *pgxpool.Pool, channelID, shopDoma
 		if reason == "" {
 			inserted, insertErr := tx.Exec(ctx, `INSERT INTO channel_listings
 				(channel_id,variant_id,external_sku,external_product_id,external_variant_id,
-				external_inventory_item_id,external_location_id,inventory_tracking_enabled,listed,external_verified_at)
-				VALUES($1::uuid,$2::uuid,$3,$4,$5,$6,$7,true,true,clock_timestamp()) ON CONFLICT DO NOTHING`,
+				external_inventory_item_id,external_location_id,inventory_tracking_enabled,listed,quantity_basis,external_verified_at)
+				VALUES($1::uuid,$2::uuid,$3,$4,$5,$6,$7,true,true,'ats',clock_timestamp()) ON CONFLICT DO NOTHING`,
 				channelID, coreVariantID, variant.SKU, variant.Product.ID, variant.ID,
 				variant.InventoryItem.ID, locationGID)
 			if insertErr != nil {
@@ -141,7 +141,8 @@ func ImportMappings(ctx context.Context, pool *pgxpool.Pool, channelID, shopDoma
 				if !exact {
 					reason = "mapping_conflict"
 				} else {
-					if _, err := tx.Exec(ctx, `UPDATE channel_listings SET external_verified_at=clock_timestamp()
+					if _, err := tx.Exec(ctx, `UPDATE channel_listings SET external_verified_at=clock_timestamp(),
+						quantity_basis=CASE WHEN pushed_quantity IS NULL AND reported_quantity IS NULL THEN 'ats' ELSE quantity_basis END
 						WHERE channel_id=$1::uuid AND variant_id=$2::uuid`, channelID, coreVariantID); err != nil {
 						return MappingImportResult{}, err
 					}

@@ -78,3 +78,7 @@ To complete live mapping acceptance, publish the four Shopify listings as Active
 7. Create one explicitly approved Dev Store test order and verify its receipt, inbound event, order, stock transaction, outbox event, follow-up sync and reconciliation evidence. Do not use a production store.
 
 No credentials or live evidence should be added to this document. Record each completed live step with a timestamp and sanitized response identifiers only.
+
+## Confirmed inventory sync implementation (2026-10-27)
+
+The offline inventory-sync implementation, evidence ledger, cross-process GraphQL rate coordination and mapping-ledger verification UI are documented in [shopify-inventory-sync-acceptance.md](shopify-inventory-sync-acceptance.md). Go unit/integration tests, all 457 Seller tests, TypeScript/OpenAPI checks, secret scan and `docker compose build api migrate web` passed. The Seller bundle has the existing 500 KB chunk-size warning. This implementation does not advance live acceptance: all four real listings remain Draft with tracking off, webhook write scope is not granted, and no inventory mutation was approved or attempted. The task report records the final commit SHA.

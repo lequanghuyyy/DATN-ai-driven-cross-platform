@@ -1,0 +1,97 @@
+//go:build integration
+
+package syncing
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgtype"
+)
+
+func TestShopifyVerificationEvidenceCommitsAtomicallyWithListingState(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+	const channelID = "30000000-0000-4000-8000-0000000000f2"
+	const listingID = "40000000-0000-4000-8000-0000000000f2"
+	mustExec(t, h.db, `INSERT INTO channels(id,shop_id,code,name,type,environment,status)
+		VALUES($1,$2,'shopify','Shopify sandbox','website','sandbox','connected')`, channelID, shopID)
+	mustExec(t, h.db, `INSERT INTO channel_listings(id,channel_id,variant_id,external_sku,external_product_id,
+		external_variant_id,external_inventory_item_id,external_location_id,inventory_tracking_enabled,listed,
+		quantity_basis,target_quantity,target_version,target_at)
+		SELECT $1,$2,$3,'SHOE-001-BLK-41','gid://shopify/Product/71','gid://shopify/ProductVariant/72',
+		'gid://shopify/InventoryItem/73','gid://shopify/Location/74',true,true,'ats',6,b.version,clock_timestamp()
+		FROM inventory_balances b WHERE b.variant_id=$3`, listingID, channelID, v41)
+	var version int64
+	if err := h.pool.QueryRow(ctx, `SELECT version FROM inventory_balances WHERE variant_id=$1::uuid`, v41).Scan(&version); err != nil {
+		t.Fatal(err)
+	}
+	req := PushRequest{ChannelID: channelID, ListingID: listingID, VariantID: v41, SKU: "SHOE-001-BLK-41",
+		ExternalSKU: "SHOE-001-BLK-41", Quantity: 6, OnHand: 12, Version: version,
+		EventID: "evidence-event", AttemptCount: 1, ChannelCode: "shopify"}
+	result := PushResult{Accepted: true, Reported: 6, VerificationStatus: "VERIFIED", EvidenceAvailable: true,
+		RemoteBefore: 4, RemoteBeforeKnown: true, RemoteAfterKnown: true, MutationAcknowledged: true,
+		RemoteStatesBefore: map[string]int64{"available": 4, "committed": 2},
+		RemoteStatesAfter:  map[string]int64{"available": 6, "committed": 2}, VerifiedAt: time.Now().UTC()}
+
+	bad := req
+	bad.CorrelationID = strings.Repeat("x", 129)
+	if err := recordListingPush(ctx, h.pool, listingID, version, bad, result); err == nil {
+		t.Fatal("evidence insert with invalid correlation id unexpectedly committed")
+	}
+	var pushed int64
+	var reported pgtype.Int8
+	var evidenceCount int
+	if err := h.pool.QueryRow(ctx, `SELECT pushed_version,reported_quantity FROM channel_listings WHERE id=$1::uuid`, listingID).Scan(&pushed, &reported); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.pool.QueryRow(ctx, `SELECT count(*) FROM channel_sync_evidence WHERE listing_id=$1::uuid`, listingID).Scan(&evidenceCount); err != nil {
+		t.Fatal(err)
+	}
+	if pushed != 0 || reported.Valid || evidenceCount != 0 {
+		t.Fatalf("failed evidence write left partial listing state: pushed=%d reported=%v evidence=%d", pushed, reported, evidenceCount)
+	}
+
+	if err := recordListingPush(ctx, h.pool, listingID, version, req, result); err != nil {
+		t.Fatal(err)
+	}
+	var status string
+	var remoteBefore, remoteAfter int64
+	var mutationAck bool
+	var verifiedAt time.Time
+	if err := h.pool.QueryRow(ctx, `SELECT verification_status,remote_before,remote_after,mutation_acknowledged,verified_at
+		FROM channel_sync_evidence WHERE listing_id=$1::uuid`, listingID).Scan(&status, &remoteBefore, &remoteAfter, &mutationAck, &verifiedAt); err != nil {
+		t.Fatal(err)
+	}
+	if status != "VERIFIED" || remoteBefore != 4 || remoteAfter != 6 || !mutationAck || verifiedAt.IsZero() {
+		t.Fatalf("stored verification evidence = %s %d->%d ack=%v at=%v", status, remoteBefore, remoteAfter, mutationAck, verifiedAt)
+	}
+	if err := h.pool.QueryRow(ctx, `SELECT pushed_version,reported_quantity FROM channel_listings WHERE id=$1::uuid`, listingID).Scan(&pushed, &reported); err != nil {
+		t.Fatal(err)
+	}
+	if pushed != version || !reported.Valid || reported.Int64 != 6 {
+		t.Fatalf("listing state after verified commit = pushed %d reported %v", pushed, reported)
+	}
+
+	blocked := PushResult{EvidenceAvailable: true, VerificationStatus: "BLOCKED", EvidenceErrorCode: "WRITE_DISABLED"}
+	if err := recordAttemptEvidence(ctx, h.pool, req, blocked, errors.New("write disabled")); err != nil {
+		t.Fatal(err)
+	}
+	var blockedStatus, blockedCode string
+	if err := h.pool.QueryRow(ctx, `SELECT verification_status,error_code FROM channel_sync_evidence
+		WHERE listing_id=$1::uuid ORDER BY id DESC LIMIT 1`, listingID).Scan(&blockedStatus, &blockedCode); err != nil {
+		t.Fatal(err)
+	}
+	if blockedStatus != "BLOCKED" || blockedCode != "WRITE_DISABLED" {
+		t.Fatalf("blocked attempt evidence = %s/%s", blockedStatus, blockedCode)
+	}
+	if err := h.pool.QueryRow(ctx, `SELECT pushed_version FROM channel_listings WHERE id=$1::uuid`, listingID).Scan(&pushed); err != nil {
+		t.Fatal(err)
+	}
+	if pushed != version {
+		t.Fatalf("a blocked attempt changed the verified version: got %d, want %d", pushed, version)
+	}
+}

@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApiRequestError } from '../../core/api-error';
 import { ChannelDetailPage } from './ChannelDetailPage';
 import { ChannelsPage } from './ChannelsPage';
+import { ChannelApiMappingLedger } from './components/ChannelApiMappingLedger';
 
 afterEach(() => {
   cleanup();
@@ -159,6 +160,80 @@ describe('ChannelDetailPage · live API', () => {
     // The drift count lives in the ledger's header, not in a cell: it is a property of the
     // page the operator is reading, not of any one row.
     expect(screen.getByText(/lệch: 1/)).toBeInTheDocument();
+  });
+
+  it('shows Shopify read-back mismatch evidence instead of a synced label', async () => {
+    render(<ChannelApiMappingLedger shopify mappings={[{
+      id: 'm-shopify', channel_id: '30000000-0000-4000-8000-000000000001',
+      variant_id: 'v-shopify', external_sku: 'SKU-SHOP-1', canonical_sku: 'SKU-SHOP-1',
+      listed: true, variant_is_active: true, inventory_tracking_enabled: true,
+      mapping_status: 'verified', pushed_version: 8, target_version: 8, target_quantity: 6,
+      core_version: 8, core_on_hand: 20, core_reserved: 3, core_safety_buffer: 2,
+      pushed_quantity: 6, reported_quantity: 4, drifted: true, push_state: 'current', quantity_basis: 'ats',
+      latest_sync_status: 'MISMATCH', latest_sync_attempt_at: '2026-10-27T05:00:00Z',
+      latest_sync_requested_available: 6, latest_sync_remote_after: 4,
+      latest_sync_core_version: 8, latest_sync_target_version: 8,
+      latest_sync_mutation_acknowledged: true, latest_sync_error_code: 'READBACK_MISMATCH',
+    }]} />);
+
+    const ledger = screen.getByRole('table');
+    expect(ledger).toHaveTextContent('Shopify báo sai số');
+    expect(ledger).not.toHaveTextContent('Đã đồng bộ');
+    expect(ledger).toHaveTextContent('6 / 4');
+    expect(ledger).toHaveTextContent('Lần thử gần nhất');
+    expect(ledger).toHaveTextContent('READBACK_MISMATCH');
+    expect(ledger).toHaveTextContent('Có');
+  });
+
+  it('does not call an old Shopify report verified without evidence', async () => {
+    render(<ChannelApiMappingLedger shopify mappings={[{
+      id: 'm-shopify-old', channel_id: '30000000-0000-4000-8000-000000000001',
+      variant_id: 'v-shopify', external_sku: 'SKU-SHOP-1', canonical_sku: 'SKU-SHOP-1',
+      listed: true, variant_is_active: true, inventory_tracking_enabled: true,
+      mapping_status: 'verified', pushed_version: 7, target_version: 7, target_quantity: 3,
+      core_version: 7, core_on_hand: 3, core_reserved: 0, core_safety_buffer: 0,
+      pushed_quantity: 3, reported_quantity: 3, drifted: false, push_state: 'current', quantity_basis: 'ats',
+    }]} />);
+
+    const ledger = screen.getByRole('table');
+    expect(ledger).toHaveTextContent('Chưa có bằng chứng xác minh');
+    expect(ledger).not.toHaveTextContent('Đã đồng bộ');
+  });
+
+  it('shows a durable write block and its safe reason code', () => {
+    render(<ChannelApiMappingLedger shopify mappings={[{
+      id: 'm-shopify-blocked', channel_id: '30000000-0000-4000-8000-000000000001',
+      variant_id: 'v-shopify', external_sku: 'SKU-SHOP-1', canonical_sku: 'SKU-SHOP-1',
+      listed: true, variant_is_active: true, inventory_tracking_enabled: false,
+      mapping_status: 'needs_attention', pushed_version: 7, target_version: 8, target_quantity: 5,
+      core_version: 8, core_on_hand: 10, core_reserved: 0, core_safety_buffer: 0,
+      drifted: false, push_state: 'superseded', quantity_basis: 'ats',
+      latest_sync_status: 'BLOCKED', latest_sync_attempt_at: '2026-10-27T05:00:00Z',
+      latest_sync_error_code: 'MAPPING_INVALID', latest_sync_core_version: 8, latest_sync_target_version: 8,
+    }]} />);
+
+    const ledger = screen.getByRole('table');
+    expect(ledger).toHaveTextContent('Bị chặn');
+    expect(ledger).toHaveTextContent('MAPPING_INVALID');
+  });
+
+  it('distinguishes an acknowledged mutation from a verified read-back', () => {
+    render(<ChannelApiMappingLedger shopify mappings={[{
+      id: 'm-shopify-awaiting-readback', channel_id: '30000000-0000-4000-8000-000000000001',
+      variant_id: 'v-shopify', external_sku: 'SKU-SHOP-1', canonical_sku: 'SKU-SHOP-1',
+      listed: true, variant_is_active: true, inventory_tracking_enabled: true,
+      mapping_status: 'verified', pushed_version: 7, target_version: 8, target_quantity: 5,
+      core_version: 8, core_on_hand: 10, core_reserved: 0, core_safety_buffer: 0,
+      drifted: false, push_state: 'superseded', quantity_basis: 'ats',
+      latest_sync_status: 'DEFERRED', latest_sync_attempt_at: '2026-10-27T05:00:00Z',
+      latest_sync_error_code: 'READBACK_RATE_LIMITED', latest_sync_requested_available: 5,
+      latest_sync_mutation_acknowledged: true, latest_sync_core_version: 8, latest_sync_target_version: 8,
+    }]} />);
+
+    const ledger = screen.getByRole('table');
+    expect(ledger).toHaveTextContent('Shopify đã nhận, chờ xác minh');
+    expect(ledger).not.toHaveTextContent('Đã xác minh từ Shopify');
+    expect(ledger).toHaveTextContent('read-back đang chờ API capacity');
   });
 
   it('says a channel with no listings is unconfigured, not broken', async () => {

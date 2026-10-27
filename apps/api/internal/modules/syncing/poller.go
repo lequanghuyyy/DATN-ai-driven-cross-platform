@@ -148,7 +148,7 @@ func (p *Poller) pushCandidateUnderLease(ctx context.Context, row dbgen.ListPoll
 		}
 		return cause
 	}
-	if row.Environment != "simulated" {
+	if row.Environment != "simulated" && !(row.ChannelCode == "shopify" && row.Environment == "sandbox") {
 		reason := "polling simulator refuses environment " + row.Environment
 		_, err = p.queries.FinishPollAttempt(ctx, dbgen.FinishPollAttemptParams{
 			ID: attempt.ID, Status: "skipped", Error: pgtype.Text{String: reason, Valid: true},
@@ -177,9 +177,20 @@ func (p *Poller) pushCandidateUnderLease(ctx context.Context, row dbgen.ListPoll
 		ChannelID: row.ChannelID, ListingID: row.ListingID, VariantID: row.VariantID,
 		SKU: row.SKU, ExternalSKU: row.ExternalSKU, Quantity: target, OnHand: row.OnHand,
 		Version: row.Version, EventID: fmt.Sprintf("poll-%d", attempt.ID),
+		AttemptCount: 1, ChannelCode: row.ChannelCode,
 	}
 	result, err := p.deliverer.Push(ctx, req)
 	if err != nil {
+		if evidenceErr := recordAttemptEvidence(ctx, p.pool, req, result, err); evidenceErr != nil {
+			return true, evidenceErr
+		}
+		var deferred *DeferredError
+		if errors.As(err, &deferred) {
+			_, finishErr := p.queries.FinishPollAttempt(ctx, dbgen.FinishPollAttemptParams{
+				ID: attempt.ID, Status: "deferred", Error: pgtype.Text{String: truncate(deferred.Error(), 500), Valid: true},
+			})
+			return true, finishErr
+		}
 		var superseded *SupersededError
 		if errors.As(err, &superseded) {
 			_, finishErr := p.queries.FinishPollAttempt(ctx, dbgen.FinishPollAttemptParams{
@@ -190,6 +201,9 @@ func (p *Poller) pushCandidateUnderLease(ctx context.Context, row dbgen.ListPoll
 		return true, finishFailure(err)
 	}
 	if !result.Accepted {
+		if evidenceErr := recordAttemptEvidence(ctx, p.pool, req, result, errors.New(result.Message)); evidenceErr != nil {
+			return true, evidenceErr
+		}
 		return true, finishFailure(errors.New(result.Message))
 	}
 	if err := verifyLease(ctx); err != nil {

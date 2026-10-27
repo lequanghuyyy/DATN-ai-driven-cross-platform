@@ -100,10 +100,29 @@ SELECT l.id::text AS id, l.channel_id::text AS channel_id,
        l.pushed_quantity, l.reported_quantity, l.quantity_basis, l.legacy_on_hand,
        b.on_hand AS core_on_hand, b.reserved AS core_reserved,
        b.safety_buffer AS core_safety_buffer, b.version AS core_version,
-       v.sku AS canonical_sku, v.is_active
+       v.sku AS canonical_sku, v.is_active,
+       COALESCE(ev.verification_status, '') AS latest_sync_status,
+       ev.verified_at AS latest_sync_verified_at,
+       ev.created_at AS latest_sync_attempt_at,
+       ev.error_code AS latest_sync_error_code,
+       COALESCE(ev.requested_available, 0)::bigint AS latest_sync_requested_available,
+       ev.remote_after AS latest_sync_remote_after,
+       COALESCE(ev.core_version, 0)::bigint AS latest_sync_core_version,
+       COALESCE(ev.target_version, 0)::bigint AS latest_sync_target_version,
+       COALESCE(ev.mutation_acknowledged, false) AS latest_sync_mutation_acknowledged,
+       COALESCE(ev.evidence_id, 0)::bigint AS latest_sync_evidence_id
 FROM channel_listings l
 JOIN product_variants v ON v.id = l.variant_id
 LEFT JOIN inventory_balances b ON b.variant_id = l.variant_id
+LEFT JOIN LATERAL (
+    SELECT e.id AS evidence_id, e.verification_status, e.verified_at, e.created_at, e.error_code,
+           e.requested_available, e.remote_after, e.core_version, e.target_version,
+           e.attempt_count, e.mutation_acknowledged
+    FROM channel_sync_evidence e
+    WHERE e.listing_id = l.id
+    ORDER BY e.created_at DESC, e.id DESC
+    LIMIT 1
+) ev ON true
 WHERE l.channel_id = $1::text::uuid
   AND ($2::text::uuid IS NULL OR (l.external_sku, l.id) > ($3::text, $2::text::uuid))
 ORDER BY l.external_sku, l.id
@@ -118,31 +137,41 @@ type ListChannelMappingsParams struct {
 }
 
 type ListChannelMappingsRow struct {
-	ID                string             `json:"id"`
-	ChannelID         string             `json:"channel_id"`
-	VariantID         string             `json:"variant_id"`
-	ExternalSKU       string             `json:"external_sku"`
-	ExternalProductID pgtype.Text        `json:"external_product_id"`
-	ExternalVariantID pgtype.Text        `json:"external_variant_id"`
-	Listed            bool               `json:"listed"`
-	PushedVersion     int64              `json:"pushed_version"`
-	PushedOnHand      pgtype.Int8        `json:"pushed_on_hand"`
-	PushedAt          pgtype.Timestamptz `json:"pushed_at"`
-	ReportedOnHand    pgtype.Int8        `json:"reported_on_hand"`
-	ReportedAt        pgtype.Timestamptz `json:"reported_at"`
-	TargetQuantity    pgtype.Int8        `json:"target_quantity"`
-	TargetVersion     int64              `json:"target_version"`
-	TargetAt          pgtype.Timestamptz `json:"target_at"`
-	PushedQuantity    pgtype.Int8        `json:"pushed_quantity"`
-	ReportedQuantity  pgtype.Int8        `json:"reported_quantity"`
-	QuantityBasis     string             `json:"quantity_basis"`
-	LegacyOnHand      pgtype.Int8        `json:"legacy_on_hand"`
-	CoreOnHand        pgtype.Int8        `json:"core_on_hand"`
-	CoreReserved      pgtype.Int8        `json:"core_reserved"`
-	CoreSafetyBuffer  pgtype.Int8        `json:"core_safety_buffer"`
-	CoreVersion       pgtype.Int8        `json:"core_version"`
-	CanonicalSKU      string             `json:"canonical_sku"`
-	IsActive          bool               `json:"is_active"`
+	ID                             string             `json:"id"`
+	ChannelID                      string             `json:"channel_id"`
+	VariantID                      string             `json:"variant_id"`
+	ExternalSKU                    string             `json:"external_sku"`
+	ExternalProductID              pgtype.Text        `json:"external_product_id"`
+	ExternalVariantID              pgtype.Text        `json:"external_variant_id"`
+	Listed                         bool               `json:"listed"`
+	PushedVersion                  int64              `json:"pushed_version"`
+	PushedOnHand                   pgtype.Int8        `json:"pushed_on_hand"`
+	PushedAt                       pgtype.Timestamptz `json:"pushed_at"`
+	ReportedOnHand                 pgtype.Int8        `json:"reported_on_hand"`
+	ReportedAt                     pgtype.Timestamptz `json:"reported_at"`
+	TargetQuantity                 pgtype.Int8        `json:"target_quantity"`
+	TargetVersion                  int64              `json:"target_version"`
+	TargetAt                       pgtype.Timestamptz `json:"target_at"`
+	PushedQuantity                 pgtype.Int8        `json:"pushed_quantity"`
+	ReportedQuantity               pgtype.Int8        `json:"reported_quantity"`
+	QuantityBasis                  string             `json:"quantity_basis"`
+	LegacyOnHand                   pgtype.Int8        `json:"legacy_on_hand"`
+	CoreOnHand                     pgtype.Int8        `json:"core_on_hand"`
+	CoreReserved                   pgtype.Int8        `json:"core_reserved"`
+	CoreSafetyBuffer               pgtype.Int8        `json:"core_safety_buffer"`
+	CoreVersion                    pgtype.Int8        `json:"core_version"`
+	CanonicalSKU                   string             `json:"canonical_sku"`
+	IsActive                       bool               `json:"is_active"`
+	LatestSyncStatus               string             `json:"latest_sync_status"`
+	LatestSyncVerifiedAt           pgtype.Timestamptz `json:"latest_sync_verified_at"`
+	LatestSyncAttemptAt            pgtype.Timestamptz `json:"latest_sync_attempt_at"`
+	LatestSyncErrorCode            pgtype.Text        `json:"latest_sync_error_code"`
+	LatestSyncRequestedAvailable   int64              `json:"latest_sync_requested_available"`
+	LatestSyncRemoteAfter          pgtype.Int8        `json:"latest_sync_remote_after"`
+	LatestSyncCoreVersion          int64              `json:"latest_sync_core_version"`
+	LatestSyncTargetVersion        int64              `json:"latest_sync_target_version"`
+	LatestSyncMutationAcknowledged bool               `json:"latest_sync_mutation_acknowledged"`
+	LatestSyncEvidenceID           int64              `json:"latest_sync_evidence_id"`
 }
 
 // The mapping ledger plus BOTH sides of the comparison it exists to make. The core numbers
@@ -196,6 +225,16 @@ func (q *Queries) ListChannelMappings(ctx context.Context, arg ListChannelMappin
 			&i.CoreVersion,
 			&i.CanonicalSKU,
 			&i.IsActive,
+			&i.LatestSyncStatus,
+			&i.LatestSyncVerifiedAt,
+			&i.LatestSyncAttemptAt,
+			&i.LatestSyncErrorCode,
+			&i.LatestSyncRequestedAvailable,
+			&i.LatestSyncRemoteAfter,
+			&i.LatestSyncCoreVersion,
+			&i.LatestSyncTargetVersion,
+			&i.LatestSyncMutationAcknowledged,
+			&i.LatestSyncEvidenceID,
 		); err != nil {
 			return nil, err
 		}

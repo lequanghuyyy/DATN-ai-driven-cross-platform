@@ -124,11 +124,20 @@ type Mapping struct {
 	QuantityBasis string `json:"quantity_basis"`
 	// LegacyOnHand is the frozen pre-migration gross push, kept so a legacy row's basis stays
 	// explainable after pushed_on_hand starts moving under the dual write.
-	LegacyOnHand     *int64 `json:"legacy_on_hand"`
-	CoreOnHand       *int64 `json:"core_on_hand"`
-	CoreReserved     *int64 `json:"core_reserved"`
-	CoreSafetyBuffer *int64 `json:"core_safety_buffer"`
-	CoreVersion      *int64 `json:"core_version"`
+	LegacyOnHand                   *int64 `json:"legacy_on_hand"`
+	CoreOnHand                     *int64 `json:"core_on_hand"`
+	CoreReserved                   *int64 `json:"core_reserved"`
+	CoreSafetyBuffer               *int64 `json:"core_safety_buffer"`
+	CoreVersion                    *int64 `json:"core_version"`
+	LatestSyncStatus               string `json:"latest_sync_status,omitempty"`
+	LatestSyncVerifiedAt           string `json:"latest_sync_verified_at,omitempty"`
+	LatestSyncAttemptAt            string `json:"latest_sync_attempt_at,omitempty"`
+	LatestSyncErrorCode            string `json:"latest_sync_error_code,omitempty"`
+	LatestSyncRequestedAvailable   *int64 `json:"latest_sync_requested_available"`
+	LatestSyncRemoteAfter          *int64 `json:"latest_sync_remote_after"`
+	LatestSyncCoreVersion          *int64 `json:"latest_sync_core_version"`
+	LatestSyncTargetVersion        *int64 `json:"latest_sync_target_version"`
+	LatestSyncMutationAcknowledged *bool  `json:"latest_sync_mutation_acknowledged"`
 	// Drifted says whether the CHANNEL disagrees with the core. It is a separate fact from
 	// PushState on purpose: a listing can be both late and wrong ("superseded" and drifted),
 	// and collapsing the two into one state would force the reader to lose whichever the

@@ -342,11 +342,16 @@ type ListingRecord struct {
 	LocationGID          string
 	InventoryTracked     bool
 	InventoryTrackedOK   bool
+	ListingActive        bool
+	VariantActive        bool
+	ProductStatus        string
+	QuantityBasis        string
 	CoreVersion          int64
 	TargetVersion        int64
 	PushedVersion        int64
 	LastReportedQuantity pgtype.Int8
 	LastReportedAt       pgtype.Timestamptz
+	WebhookStatus        string
 }
 
 func (r *Repository) Listing(ctx context.Context, listingID string) (ListingRecord, error) {
@@ -358,14 +363,17 @@ func (r *Repository) Listing(ctx context.Context, listingID string) (ListingReco
 		l.external_sku,COALESCE(l.external_product_id,''),COALESCE(l.external_variant_id,''),
 		COALESCE(l.external_inventory_item_id,''),COALESCE(l.external_location_id,''),
 		COALESCE(l.inventory_tracking_enabled,false),l.inventory_tracking_enabled IS NOT NULL,
-		b.version,l.target_version,l.pushed_version,l.reported_quantity,l.reported_at
+		l.listed,v.is_active,p.status,l.quantity_basis,b.version,l.target_version,l.pushed_version,l.reported_quantity,l.reported_at,s.webhook_status
 		FROM channel_listings l JOIN channels c ON c.id=l.channel_id
+		JOIN product_variants v ON v.id=l.variant_id JOIN products p ON p.id=v.product_id
 		JOIN shopify_connections s ON s.channel_id=c.id JOIN inventory_balances b ON b.variant_id=l.variant_id
 		WHERE l.id=$1::uuid AND c.code='shopify'`, listingID).Scan(&record.ListingID,
 		&record.ChannelID, &record.ChannelCode, &record.Environment, &record.ChannelStatus,
 		&record.ShopDomain, &record.ExternalSKU, &record.ExternalProductID, &record.ExternalVariantID,
 		&record.InventoryItemGID, &record.LocationGID, &record.InventoryTracked, &record.InventoryTrackedOK,
-		&record.CoreVersion, &record.TargetVersion, &record.PushedVersion, &record.LastReportedQuantity, &record.LastReportedAt)
+		&record.ListingActive, &record.VariantActive, &record.ProductStatus, &record.QuantityBasis,
+		&record.CoreVersion, &record.TargetVersion, &record.PushedVersion, &record.LastReportedQuantity, &record.LastReportedAt,
+		&record.WebhookStatus)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ListingRecord{}, ErrShopifyListing
 	}
@@ -384,15 +392,6 @@ func (r *Repository) DecreaseAccountedByInbound(ctx context.Context, record List
 		AND line->>'external_variant_id'=$3`, record.ChannelID, record.LastReportedAt.Time,
 		record.ExternalVariantID, decrease).Scan(&accounted)
 	return accounted, err
-}
-
-func (r *Repository) TouchSync(ctx context.Context, channelID string) error {
-	if r == nil || r.pool == nil {
-		return ErrShopifyNotConnected
-	}
-	_, err := r.pool.Exec(ctx, `UPDATE channels SET status='connected',last_sync_at=clock_timestamp(),last_error=NULL,updated_at=clock_timestamp()
-		WHERE id=$1::uuid AND code='shopify' AND environment='sandbox'`, channelID)
-	return err
 }
 
 func (r *Repository) MarkVerified(ctx context.Context, domain string) error {
