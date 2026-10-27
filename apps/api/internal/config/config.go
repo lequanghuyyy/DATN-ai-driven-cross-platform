@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/url"
 	"os"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -57,6 +58,20 @@ type Config struct {
 	WebViewOrigins   []string
 	AuthSessionTTL   time.Duration
 	OrderLoadEnabled bool
+	Shopify          ShopifyConfig
+}
+
+// ShopifyConfig contains credentials only in process memory. Callers must never serialize or
+// log it; status APIs use the integration repository's redacted view instead.
+type ShopifyConfig struct {
+	Enabled          bool
+	ShopDomain       string
+	ClientID         string
+	ClientSecret     string
+	APIVersion       string
+	WriteEnabled     bool
+	LocationGID      string
+	WebhookPublicURL string
 }
 
 func Load() (Config, error) { return From(os.Getenv) }
@@ -224,7 +239,100 @@ func From(get func(string) string) (Config, error) {
 	if err != nil || c.AuthSessionTTL < 5*time.Minute || c.AuthSessionTTL > 30*24*time.Hour {
 		return c, fmt.Errorf("AUTH_SESSION_TTL must be between 5m and 720h")
 	}
+	c.Shopify, err = parseShopifyConfig(get, c.Env)
+	if err != nil {
+		return c, err
+	}
 	return c, nil
+}
+
+func parseShopifyConfig(get func(string) string, appEnv string) (ShopifyConfig, error) {
+	value := func(key, fallback string) string {
+		if v := strings.TrimSpace(get(key)); v != "" {
+			return v
+		}
+		return fallback
+	}
+	var c ShopifyConfig
+	var err error
+	c.Enabled, err = parseBool(value("SHOPIFY_ENABLED", "false"))
+	if err != nil {
+		return c, fmt.Errorf("SHOPIFY_ENABLED must be true or false")
+	}
+	c.WriteEnabled, err = parseBool(value("SHOPIFY_WRITE_ENABLED", "false"))
+	if err != nil {
+		return c, fmt.Errorf("SHOPIFY_WRITE_ENABLED must be true or false")
+	}
+	c.ShopDomain = strings.ToLower(value("SHOPIFY_SHOP_DOMAIN", ""))
+	c.ClientID = strings.TrimSpace(get("SHOPIFY_CLIENT_ID"))
+	c.ClientSecret = strings.TrimSpace(get("SHOPIFY_CLIENT_SECRET"))
+	c.APIVersion = value("SHOPIFY_API_VERSION", "2026-10")
+	c.LocationGID = value("SHOPIFY_LOCATION_GID", "")
+	c.WebhookPublicURL = value("SHOPIFY_WEBHOOK_PUBLIC_URL", "")
+
+	if c.ShopDomain != "" && !validShopifyDomain(c.ShopDomain) {
+		return c, fmt.Errorf("SHOPIFY_SHOP_DOMAIN must be a shop subdomain ending in .myshopify.com")
+	}
+	if !shopifyAPIVersion.MatchString(c.APIVersion) {
+		return c, fmt.Errorf("SHOPIFY_API_VERSION must be a supported quarterly version such as 2026-10")
+	}
+	if c.LocationGID != "" && !shopifyLocationGID.MatchString(c.LocationGID) {
+		return c, fmt.Errorf("SHOPIFY_LOCATION_GID must be a Shopify Location GID")
+	}
+	if c.WebhookPublicURL != "" && !validPublicHTTPSURL(c.WebhookPublicURL) {
+		return c, fmt.Errorf("SHOPIFY_WEBHOOK_PUBLIC_URL must be a public HTTPS URL without credentials, query, or fragment")
+	}
+	if c.WriteEnabled && !c.Enabled {
+		return c, fmt.Errorf("SHOPIFY_WRITE_ENABLED requires SHOPIFY_ENABLED=true")
+	}
+	if c.WriteEnabled && c.LocationGID == "" {
+		return c, fmt.Errorf("SHOPIFY_LOCATION_GID is required when Shopify writes are enabled")
+	}
+	if c.Enabled {
+		if appEnv == "production" {
+			return c, fmt.Errorf("the Shopify Dev Store connector is disabled in APP_ENV=production")
+		}
+		if c.ShopDomain == "" || c.ClientID == "" || c.ClientSecret == "" {
+			return c, fmt.Errorf("SHOPIFY_ENABLED requires SHOPIFY_SHOP_DOMAIN, SHOPIFY_CLIENT_ID, and SHOPIFY_CLIENT_SECRET")
+		}
+	}
+	return c, nil
+}
+
+var (
+	shopifyAPIVersion  = regexp.MustCompile(`^20[0-9]{2}-(01|04|07|10)$`)
+	shopifyLocationGID = regexp.MustCompile(`^gid://shopify/Location/[1-9][0-9]*$`)
+)
+
+func validShopifyDomain(domain string) bool {
+	if len(domain) > 253 || !strings.HasSuffix(domain, ".myshopify.com") {
+		return false
+	}
+	subdomain := strings.TrimSuffix(domain, ".myshopify.com")
+	if subdomain == "" || len(subdomain) > 63 || subdomain[0] == '-' || subdomain[len(subdomain)-1] == '-' {
+		return false
+	}
+	for _, r := range subdomain {
+		if !((r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') || r == '-') {
+			return false
+		}
+	}
+	return true
+}
+
+func validPublicHTTPSURL(raw string) bool {
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+		return false
+	}
+	host := strings.ToLower(u.Hostname())
+	if host == "localhost" || strings.HasSuffix(host, ".localhost") {
+		return false
+	}
+	if ip := net.ParseIP(host); ip != nil && ip.IsLoopback() {
+		return false
+	}
+	return true
 }
 
 func parseBool(value string) (bool, error) {

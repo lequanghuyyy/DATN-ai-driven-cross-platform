@@ -1,0 +1,421 @@
+package shopify
+
+import (
+	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"regexp"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/config"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/orders"
+)
+
+const maxWebhookBytes = 256 << 10
+
+var receiptIDPattern = regexp.MustCompile(`^[0-9a-fA-F-]{36}$`)
+
+// VerifyWebhookHMAC validates Shopify's base64 encoded HMAC-SHA256 over the exact raw body.
+func VerifyWebhookHMAC(secret string, raw []byte, signature string) bool {
+	if secret == "" || len(raw) == 0 || signature == "" {
+		return false
+	}
+	provided, err := base64.StdEncoding.DecodeString(signature)
+	if err != nil || len(provided) != sha256.Size {
+		return false
+	}
+	mac := hmac.New(sha256.New, []byte(secret))
+	_, _ = mac.Write(raw)
+	return hmac.Equal(provided, mac.Sum(nil))
+}
+
+type WebhookHandler struct {
+	Config config.ShopifyConfig
+	Repo   *Repository
+	Pool   *pgxpool.Pool
+}
+
+func (h WebhookHandler) Receive(w http.ResponseWriter, r *http.Request) {
+	if !h.Config.Enabled || h.Config.ClientSecret == "" || h.Repo == nil || h.Pool == nil {
+		http.Error(w, "Shopify webhooks unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	if r.ContentLength > maxWebhookBytes {
+		http.Error(w, "payload too large", http.StatusRequestEntityTooLarge)
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, maxWebhookBytes)
+	raw, err := io.ReadAll(r.Body)
+	if err != nil || len(raw) == 0 || len(raw) > maxWebhookBytes {
+		http.Error(w, "invalid webhook payload", http.StatusBadRequest)
+		return
+	}
+	if !VerifyWebhookHMAC(h.Config.ClientSecret, raw, r.Header.Get("X-Shopify-Hmac-Sha256")) {
+		http.Error(w, "invalid webhook signature", http.StatusUnauthorized)
+		return
+	}
+	domain := strings.ToLower(strings.TrimSpace(r.Header.Get("X-Shopify-Shop-Domain")))
+	topic := strings.TrimSpace(r.Header.Get("X-Shopify-Topic"))
+	deliveryID := strings.TrimSpace(r.Header.Get("X-Shopify-Webhook-Id"))
+	eventID := strings.TrimSpace(r.Header.Get("X-Shopify-Event-Id"))
+	if domain == "" || !strings.EqualFold(domain, h.Config.ShopDomain) ||
+		(topic != "orders/create" && topic != "orders/cancelled") ||
+		!validWebhookHeader(deliveryID) || !validWebhookHeader(eventID) {
+		http.Error(w, "unrecognized Shopify webhook", http.StatusBadRequest)
+		return
+	}
+	connection, err := h.Repo.ConnectionByDomain(r.Context(), domain)
+	if err != nil {
+		http.Error(w, "Shopify store is not verified", http.StatusForbidden)
+		return
+	}
+	fingerprint := sha256.Sum256(raw)
+	var receiptID string
+	err = h.Pool.QueryRow(r.Context(), `INSERT INTO shopify_webhook_receipts
+		(webhook_delivery_id,event_id,shop_domain,channel_id,shop_id,topic,payload,payload_sha256)
+		VALUES($1,$2,$3,$4::uuid,$5::uuid,$6,$7,$8)
+		ON CONFLICT(webhook_delivery_id) DO NOTHING RETURNING id::text`,
+		deliveryID, eventID, domain, connection.ChannelID, connection.ShopID, topic, raw, hex.EncodeToString(fingerprint[:])).Scan(&receiptID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		var previous string
+		if readErr := h.Pool.QueryRow(r.Context(), `SELECT payload_sha256 FROM shopify_webhook_receipts WHERE webhook_delivery_id=$1`, deliveryID).Scan(&previous); readErr != nil {
+			http.Error(w, "webhook receipt unavailable", http.StatusServiceUnavailable)
+			return
+		}
+		if !hmac.Equal([]byte(previous), []byte(hex.EncodeToString(fingerprint[:]))) {
+			http.Error(w, "webhook delivery identity conflict", http.StatusConflict)
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+		return
+	}
+	if err != nil {
+		http.Error(w, "webhook receipt unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusAccepted)
+	_, _ = fmt.Fprintf(w, `{"receipt_id":%q,"status":"received"}`, receiptID)
+}
+
+func validWebhookHeader(value string) bool {
+	return len(value) > 0 && len(value) <= 128 && strings.TrimSpace(value) == value && !strings.ContainsAny(value, "\r\n")
+}
+
+type WebhookWorker struct {
+	Pool     *pgxpool.Pool
+	Inbound  orders.InboundCommands
+	Interval time.Duration
+	Lease    time.Duration
+	Batch    int
+}
+
+type webhookReceipt struct {
+	ID           string
+	Domain       string
+	ChannelID    string
+	ShopID       string
+	Topic        string
+	EventID      string
+	Payload      []byte
+	ShopCurrency string
+	CoreCurrency string
+	AttemptCount int
+}
+
+func (w *WebhookWorker) Run(ctx context.Context) error {
+	if w == nil || w.Pool == nil || w.Inbound == nil {
+		return errors.New("Shopify webhook worker is unavailable")
+	}
+	interval := w.Interval
+	if interval <= 0 {
+		interval = time.Second
+	}
+	batch := w.Batch
+	if batch <= 0 || batch > 100 {
+		batch = 20
+	}
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
+		worked := false
+		for i := 0; i < batch; i++ {
+			receipt, err := w.claim(ctx)
+			if err != nil {
+				if errors.Is(err, pgx.ErrNoRows) {
+					break
+				}
+				return err
+			}
+			worked = true
+			w.process(ctx, receipt)
+		}
+		if worked {
+			continue
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-ticker.C:
+		}
+	}
+}
+
+func (w *WebhookWorker) claim(ctx context.Context) (webhookReceipt, error) {
+	lease := w.Lease
+	if lease <= 0 {
+		lease = 2 * time.Minute
+	}
+	tx, err := w.Pool.Begin(ctx)
+	if err != nil {
+		return webhookReceipt{}, err
+	}
+	defer func() { _ = tx.Rollback(context.Background()) }()
+	var receipt webhookReceipt
+	err = tx.QueryRow(ctx, `SELECT r.id::text,r.shop_domain,r.channel_id::text,r.shop_id::text,r.topic,r.event_id,r.payload,
+		s.currency,sh.currency,r.attempt_count
+		FROM shopify_webhook_receipts r JOIN shopify_connections s ON s.shop_domain=r.shop_domain
+		JOIN shops sh ON sh.id=r.shop_id
+		WHERE ((r.state IN ('received','failed') AND r.next_attempt_at<=clock_timestamp())
+			OR (r.state='processing' AND r.lease_until<clock_timestamp()))
+		ORDER BY r.received_at,r.id LIMIT 1 FOR UPDATE OF r SKIP LOCKED`).Scan(&receipt.ID, &receipt.Domain,
+		&receipt.ChannelID, &receipt.ShopID, &receipt.Topic, &receipt.EventID, &receipt.Payload,
+		&receipt.ShopCurrency, &receipt.CoreCurrency, &receipt.AttemptCount)
+	if err != nil {
+		return webhookReceipt{}, err
+	}
+	_, err = tx.Exec(ctx, `UPDATE shopify_webhook_receipts SET state='processing',lease_until=clock_timestamp()+($2 * interval '1 second'),
+		attempt_count=attempt_count+1,last_error=NULL WHERE id=$1::uuid`, receipt.ID, int64(lease/time.Second))
+	if err != nil {
+		return webhookReceipt{}, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return webhookReceipt{}, err
+	}
+	receipt.AttemptCount++
+	return receipt, nil
+}
+
+func (w *WebhookWorker) process(ctx context.Context, receipt webhookReceipt) {
+	if receipt.ShopCurrency != "VND" || strings.TrimSpace(receipt.CoreCurrency) != "VND" {
+		w.finish(ctx, receipt, "quarantined", "Shopify and Core currency must both be VND", false)
+		return
+	}
+	adapter := ShopifyOrderAdapter{ShopID: receipt.ShopID, ChannelID: receipt.ChannelID,
+		Topic: receipt.Topic, EventID: receipt.EventID}
+	result, err := w.Inbound.Receive(ctx, adapter, receipt.Payload)
+	if err != nil {
+		if errors.Is(err, orders.ErrValidation) || errors.Is(err, orders.ErrInboundConflict) || errors.Is(err, orders.ErrInboundSourceNotFound) {
+			w.finish(ctx, receipt, "dead", "Shopify order event was rejected by Core validation", false)
+			return
+		}
+		w.finish(ctx, receipt, "failed", "Core inbound processing failed", true)
+		return
+	}
+	switch result.Status {
+	case orders.InboundProcessed:
+		w.finish(ctx, receipt, "processed", "", false)
+		w.markResolvedQuarantinedReceipts(ctx, receipt.ChannelID)
+	case orders.InboundQuarantined, orders.InboundRejected, orders.InboundConflict:
+		reason := result.Reason
+		if reason == "" {
+			reason = "Core quarantined the Shopify order event"
+		}
+		w.finish(ctx, receipt, "quarantined", truncateMessage(reason, 500), false)
+	default:
+		w.finish(ctx, receipt, "failed", "Core returned an unknown inbound event state", true)
+	}
+}
+
+func (w *WebhookWorker) markResolvedQuarantinedReceipts(ctx context.Context, channelID string) {
+	_, _ = w.Pool.Exec(ctx, `UPDATE shopify_webhook_receipts r SET state='processed',processed_at=clock_timestamp(),
+		lease_until=NULL,last_error=NULL
+		WHERE r.channel_id=$1::uuid AND r.state='quarantined'
+		AND EXISTS (SELECT 1 FROM inbound_order_events e WHERE e.channel_id=r.channel_id
+			AND e.external_event_id=r.event_id AND e.status='processed')`, channelID)
+}
+
+func (w *WebhookWorker) finish(ctx context.Context, receipt webhookReceipt, state, message string, retry bool) {
+	if state == "failed" && receipt.AttemptCount >= 8 {
+		state = "dead"
+		retry = false
+	}
+	var next time.Time
+	if retry {
+		seconds := 1 << min(receipt.AttemptCount, 8)
+		if seconds > 300 {
+			seconds = 300
+		}
+		next = time.Now().Add(time.Duration(seconds) * time.Second)
+	}
+	var processedAt any
+	if state == "processed" {
+		processedAt = time.Now().UTC()
+	}
+	_, _ = w.Pool.Exec(ctx, `UPDATE shopify_webhook_receipts SET state=$2,lease_until=NULL,
+		last_error=NULLIF($3,''),next_attempt_at=CASE WHEN $4::timestamptz IS NULL THEN next_attempt_at ELSE $4 END,
+		processed_at=$5 WHERE id=$1::uuid AND state='processing'`, receipt.ID, state, truncateMessage(message, 500),
+		nullableTime(next), processedAt)
+}
+
+func nullableTime(value time.Time) any {
+	if value.IsZero() {
+		return nil
+	}
+	return value.UTC()
+}
+
+type ShopifyOrderAdapter struct {
+	ShopID    string
+	ChannelID string
+	Topic     string
+	EventID   string
+}
+
+type shopifyOrderPayload struct {
+	ID              json.RawMessage `json:"id"`
+	CreatedAt       string          `json:"created_at"`
+	CancelledAt     string          `json:"cancelled_at"`
+	Currency        string          `json:"currency"`
+	FinancialStatus string          `json:"financial_status"`
+	CancelReason    string          `json:"cancel_reason"`
+	Customer        *struct {
+		FirstName string `json:"first_name"`
+		LastName  string `json:"last_name"`
+		Phone     string `json:"phone"`
+	} `json:"customer"`
+	LineItems []struct {
+		VariantID json.RawMessage `json:"variant_id"`
+		SKU       string          `json:"sku"`
+		Quantity  int64           `json:"quantity"`
+	} `json:"line_items"`
+}
+
+func (a ShopifyOrderAdapter) Normalize(raw []byte) (orders.CanonicalOrderEvent, error) {
+	if len(raw) == 0 || len(raw) > maxWebhookBytes || a.ShopID == "" || a.ChannelID == "" || !validWebhookHeader(a.EventID) {
+		return orders.CanonicalOrderEvent{}, orders.ErrValidation
+	}
+	var payload shopifyOrderPayload
+	decoder := json.NewDecoder(strings.NewReader(string(raw)))
+	decoder.UseNumber()
+	if decoder.Decode(&payload) != nil {
+		return orders.CanonicalOrderEvent{}, orders.ErrValidation
+	}
+	orderID, err := shopifyGID(payload.ID, "Order")
+	if err != nil {
+		return orders.CanonicalOrderEvent{}, orders.ErrValidation
+	}
+	eventType, status, rawTimestamp := orders.InboundCreated, "open", payload.CreatedAt
+	if a.Topic == "orders/cancelled" {
+		eventType, status, rawTimestamp = orders.InboundCancelled, "cancelled", payload.CancelledAt
+	}
+	if a.Topic != "orders/create" && a.Topic != "orders/cancelled" {
+		return orders.CanonicalOrderEvent{}, orders.ErrValidation
+	}
+	timestamp, err := time.Parse(time.RFC3339Nano, rawTimestamp)
+	if err != nil || payload.Currency == "" {
+		return orders.CanonicalOrderEvent{}, orders.ErrValidation
+	}
+	customerName, customerPhone := "", ""
+	if payload.Customer != nil {
+		customerName = strings.TrimSpace(strings.TrimSpace(payload.Customer.FirstName) + " " + strings.TrimSpace(payload.Customer.LastName))
+		customerPhone = payload.Customer.Phone
+	}
+	event := orders.CanonicalOrderEvent{ShopID: a.ShopID, ChannelID: a.ChannelID, ExternalOrderID: orderID,
+		EventID: a.EventID, EventType: eventType, ExternalStatus: status, EventTimestamp: timestamp,
+		Currency: strings.ToUpper(payload.Currency), CustomerName: customerName, CustomerPhone: customerPhone}
+	if eventType == orders.InboundCancelled {
+		event.Reason = strings.TrimSpace(payload.CancelReason)
+		if event.Reason == "" {
+			event.Reason = "cancelled_by_shopify"
+		}
+		if err := orders.ValidateCanonicalOrderEvent(event); err != nil {
+			return orders.CanonicalOrderEvent{}, err
+		}
+		return event, nil
+	}
+	for _, item := range payload.LineItems {
+		if item.Quantity < 1 {
+			return orders.CanonicalOrderEvent{}, orders.ErrValidation
+		}
+		line := orders.CanonicalOrderLine{Quantity: item.Quantity, ExternalListingID: strings.TrimSpace(item.SKU)}
+		if len(item.VariantID) > 0 && string(item.VariantID) != "null" {
+			line.ExternalVariantID, err = shopifyGID(item.VariantID, "ProductVariant")
+			if err != nil {
+				return orders.CanonicalOrderEvent{}, orders.ErrValidation
+			}
+		}
+		if line.ExternalListingID == "" && line.ExternalVariantID == "" {
+			return orders.CanonicalOrderEvent{}, orders.ErrValidation
+		}
+		event.Lines = append(event.Lines, line)
+	}
+	if err := orders.ValidateCanonicalOrderEvent(event); err != nil {
+		return orders.CanonicalOrderEvent{}, err
+	}
+	return event, nil
+}
+
+func shopifyGID(raw json.RawMessage, resource string) (string, error) {
+	value := strings.TrimSpace(string(raw))
+	if value == "" || value == "null" {
+		return "", errors.New("missing Shopify identifier")
+	}
+	if strings.HasPrefix(value, "\"") {
+		var decoded string
+		if err := json.Unmarshal(raw, &decoded); err != nil {
+			return "", err
+		}
+		value = strings.TrimSpace(decoded)
+	}
+	prefix := "gid://shopify/" + resource + "/"
+	if strings.HasPrefix(value, prefix) {
+		suffix := strings.TrimPrefix(value, prefix)
+		if suffix != "" && onlyDigits(suffix) {
+			return value, nil
+		}
+		return "", errors.New("invalid Shopify GID")
+	}
+	if !onlyDigits(value) || strings.Trim(value, "0") == "" {
+		return "", errors.New("invalid Shopify numeric ID")
+	}
+	return prefix + value, nil
+}
+
+func onlyDigits(value string) bool {
+	if value == "" {
+		return false
+	}
+	for _, char := range value {
+		if char < '0' || char > '9' {
+			return false
+		}
+	}
+	return true
+}
+
+func (w *WebhookWorker) Requeue(ctx context.Context, receiptID string) error {
+	if w == nil || w.Pool == nil || !receiptIDPattern.MatchString(receiptID) {
+		return orders.ErrValidation
+	}
+	result, err := w.Pool.Exec(ctx, `UPDATE shopify_webhook_receipts SET state='received',lease_until=NULL,
+		next_attempt_at=clock_timestamp(),last_error=NULL,processed_at=NULL
+		WHERE id=$1::uuid AND state IN ('quarantined','dead','failed')`, receiptID)
+	if err != nil {
+		return err
+	}
+	if result.RowsAffected() == 0 {
+		return pgx.ErrNoRows
+	}
+	return nil
+}

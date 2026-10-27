@@ -34,7 +34,7 @@ export function OrderApiReturns({ orderId, orderStatus }: { orderId: string; ord
   const refresh = async () => { const next = await getOrderReturns(orderId); setSummary(next); };
   const createRequest = async () => {
     if (!summary) return;
-    const items = summary.returnable_items.filter((item) => (quantities[item.order_item_id] ?? 0) > 0).map((item) => ({ order_item_id: item.order_item_id, quantity: quantities[item.order_item_id] }));
+    const items = summary.returnable_items.filter((item) => (quantities[item.order_item_id] ?? 0) > 0).map((item) => ({ order_item_id: item.order_item_id, quantity: quantities[item.order_item_id] ?? 0 }));
     if (items.length === 0 || !reason.trim()) return;
     setBusy(true); setError(null);
     try { await createOrderReturn(orderId, { reason: reason.trim(), items }, await createKey({ orderId, reason: reason.trim(), items })); setReason(''); setQuantities({}); await refresh(); }

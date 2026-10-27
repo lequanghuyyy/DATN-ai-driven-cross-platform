@@ -24,6 +24,7 @@ import (
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/receiving"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/reports"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/reservations"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/shopify"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/syncing"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/database"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/dbgen"
@@ -164,25 +165,52 @@ func run(logger *slog.Logger) error {
 			}
 		}
 	}
+	shopifyRepo := shopify.NewRepository(pool)
+	shopifyAdapter := shopify.NewAdapter(cfg.Shopify, pool)
+	shopifyWebhookWorker := &shopify.WebhookWorker{Pool: pool, Inbound: deps.Inbound, Interval: time.Second, Batch: 20}
+	if cfg.Shopify.Enabled && deps.Inbound != nil {
+		workerCtx, cancelWorker := context.WithCancel(context.Background())
+		workerDone := make(chan struct{})
+		go func() {
+			defer close(workerDone)
+			if err := shopifyWebhookWorker.Run(workerCtx); err != nil && !errors.Is(err, context.Canceled) {
+				logger.Error("Shopify webhook worker stopped", "error", err.Error())
+			}
+		}()
+		defer func() { cancelWorker(); <-workerDone }()
+	}
+	deps.Shopify = &shopify.IntegrationHandler{Config: cfg.Shopify, Repo: shopifyRepo, Adapter: shopifyAdapter,
+		Worker: shopifyWebhookWorker, Webhook: shopify.WebhookHandler{Config: cfg.Shopify, Repo: shopifyRepo, Pool: pool}, Timeout: 15 * time.Second}
+
 	// EDA and polling are mutually exclusive experiment modes. Both use the same simulator and
 	// allocation policy, so changing mode changes timing/transport rather than stock semantics.
 	var simulator *syncing.Simulator
-	if cfg.InventorySyncMode != "disabled" {
+	if cfg.InventorySyncMode != "disabled" || cfg.ReconciliationEnabled {
 		simulator = syncing.NewSimulator(pool)
 		if cfg.Env != "production" {
 			deps.Simulator = simulator
 		}
+	}
+	var delivery syncing.Deliverer = simulator
+	var stockReader syncing.StockReader = simulator
+	if cfg.Shopify.Enabled {
+		resolver := syncing.NewAdapterRouter(pool, simulator, simulator, map[string]syncing.AdapterPair{
+			"shopify": {Environment: "sandbox", Deliverer: shopifyAdapter, Reader: shopifyAdapter},
+		})
+		delivery, stockReader = resolver, resolver
+	}
+	if cfg.InventorySyncMode != "disabled" {
 		var runWorker func(context.Context) error
 		switch cfg.InventorySyncMode {
 		case "eda":
 			if cfg.SyncInterval > 0 {
-				dispatcher := syncing.NewDispatcher(pool, simulator, logger).WithAllocation(allocation).WithHub(syncHub)
+				dispatcher := syncing.NewDispatcher(pool, delivery, logger).WithAllocation(allocation).WithHub(syncHub)
 				dispatcher.Batch = cfg.SyncBatch
 				dispatcher.Interval = cfg.SyncInterval
 				runWorker = dispatcher.Run
 			}
 		case "polling":
-			poller := syncing.NewPoller(pool, simulator, allocation, logger)
+			poller := syncing.NewPoller(pool, delivery, allocation, logger)
 			poller.Interval = cfg.PollInterval
 			runWorker = poller.Run
 		}
@@ -208,11 +236,19 @@ func run(logger *slog.Logger) error {
 	if cfg.ReconciliationEnabled && cfg.Env != "production" {
 		if simulator == nil {
 			simulator = syncing.NewSimulator(pool)
+			delivery = simulator
+			stockReader = simulator
+			if cfg.Shopify.Enabled {
+				resolver := syncing.NewAdapterRouter(pool, simulator, simulator, map[string]syncing.AdapterPair{
+					"shopify": {Environment: "sandbox", Deliverer: shopifyAdapter, Reader: shopifyAdapter},
+				})
+				delivery, stockReader = resolver, resolver
+			}
 		}
 		if deps.Simulator == nil {
 			deps.Simulator = simulator
 		}
-		reconciler := syncing.NewReconciler(pool, simulator, simulator, allocation, logger)
+		reconciler := syncing.NewReconciler(pool, delivery, stockReader, allocation, logger)
 		reconciler.Interval = cfg.ReconciliationInterval
 		reconciler.BatchSize = cfg.ReconciliationBatch
 		reconCtx, cancelReconciliation := context.WithCancel(context.Background())

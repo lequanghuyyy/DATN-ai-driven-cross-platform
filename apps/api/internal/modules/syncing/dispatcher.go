@@ -102,6 +102,20 @@ type RefusedError struct {
 	Reason  string
 }
 
+// SupersededError is a benign stale-write refusal. It is terminal for the old snapshot, but
+// it is not a channel fault and must not be retried against newer remote inventory.
+type SupersededError struct {
+	Channel string
+	Reason  string
+}
+
+func (e *SupersededError) Error() string {
+	if e.Channel == "" {
+		return e.Reason
+	}
+	return e.Channel + ": " + e.Reason
+}
+
 // Error names the channel and repeats the channel's own words. It deliberately does not say
 // "refused": this type also carries transport failures, and an operator reading "shop-a
 // refused" on a timeout would look for a permission problem that is not there.
@@ -348,6 +362,16 @@ func (d *Dispatcher) deliver(ctx context.Context, event dbgen.ClaimSyncEventsRow
 			}
 			result, err := d.deliverer.Push(ctx, req)
 			if err != nil {
+				var superseded *SupersededError
+				if errors.As(err, &superseded) {
+					if err := d.finishJob(ctx, job.ID, "superseded", superseded.Reason, event); err != nil {
+						return err
+					}
+					d.logger.Info("inventory publication superseded by a newer Core snapshot",
+						"event_id", eventID, "listing_id", listing.ID, "sku", event.SKU,
+						"channel", code, "incoming_version", event.Version, "result", "superseded")
+					return nil
+				}
 				var refused *RefusedError
 				if errors.As(err, &refused) {
 					return d.dead(ctx, event, job.ID, (&RefusedError{Channel: code, Reason: refused.Reason}).Error())

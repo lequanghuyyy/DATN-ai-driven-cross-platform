@@ -180,6 +180,13 @@ func (p *Poller) pushCandidateUnderLease(ctx context.Context, row dbgen.ListPoll
 	}
 	result, err := p.deliverer.Push(ctx, req)
 	if err != nil {
+		var superseded *SupersededError
+		if errors.As(err, &superseded) {
+			_, finishErr := p.queries.FinishPollAttempt(ctx, dbgen.FinishPollAttemptParams{
+				ID: attempt.ID, Status: "skipped", Error: pgtype.Text{String: truncate(superseded.Reason, 500), Valid: true},
+			})
+			return false, finishErr
+		}
 		return true, finishFailure(err)
 	}
 	if !result.Accepted {

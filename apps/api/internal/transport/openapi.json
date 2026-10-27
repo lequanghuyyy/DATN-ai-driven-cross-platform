@@ -4805,6 +4805,314 @@
           }
         }
       }
+    },
+    "/api/v1/integrations/shopify/status": {
+      "get": {
+        "operationId": "getShopifyStatus",
+        "summary": "Read Shopify Dev Store integration status",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request"
+          },
+          "401": {
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "503": {
+            "description": "Integration unavailable"
+          }
+        }
+      }
+    },
+    "/api/v1/integrations/shopify/connect": {
+      "post": {
+        "operationId": "connectShopifyStore",
+        "summary": "Verify credentials and register the Shopify Dev Store",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request"
+          },
+          "401": {
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "502": {
+            "description": "Shopify verification failed"
+          },
+          "503": {
+            "description": "Integration unavailable"
+          }
+        }
+      }
+    },
+    "/api/v1/integrations/shopify/verify": {
+      "post": {
+        "operationId": "verifyShopifyStore",
+        "summary": "Recheck Shopify credentials, scopes and webhooks",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request"
+          },
+          "401": {
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "502": {
+            "description": "Shopify verification failed"
+          },
+          "503": {
+            "description": "Integration unavailable"
+          }
+        }
+      }
+    },
+    "/api/v1/integrations/shopify/products": {
+      "get": {
+        "operationId": "listShopifyVariants",
+        "summary": "Read one cursor-paginated page of Shopify product variants",
+        "parameters": [
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 512
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 250
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request"
+          },
+          "401": {
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "502": {
+            "description": "Shopify read failed"
+          },
+          "503": {
+            "description": "Integration unavailable"
+          }
+        }
+      }
+    },
+    "/api/v1/integrations/shopify/mappings/import": {
+      "post": {
+        "operationId": "importShopifyMappings",
+        "summary": "Import exact SKU matches from Shopify into channel listings",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request"
+          },
+          "401": {
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "502": {
+            "description": "Shopify import failed"
+          },
+          "503": {
+            "description": "Integration unavailable"
+          }
+        }
+      }
+    },
+    "/api/v1/integrations/shopify/webhook-receipts/{receiptId}/reprocess": {
+      "post": {
+        "operationId": "reprocessShopifyWebhook",
+        "summary": "Requeue a quarantined or failed Shopify webhook receipt",
+        "parameters": [
+          {
+            "name": "receiptId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Receipt requeued"
+          },
+          "400": {
+            "description": "Invalid request"
+          },
+          "401": {
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Receipt not reprocessable"
+          },
+          "503": {
+            "description": "Integration unavailable"
+          }
+        }
+      }
+    },
+    "/api/v1/webhooks/shopify": {
+      "post": {
+        "operationId": "receiveShopifyWebhook",
+        "summary": "Receive an HMAC-verified Shopify order webhook",
+        "security": [],
+        "parameters": [
+          {
+            "name": "X-Shopify-Hmac-Sha256",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Shopify-Shop-Domain",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Shopify-Topic",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Shopify-Webhook-Id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Shopify-Event-Id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Duplicate receipt already accepted"
+          },
+          "202": {
+            "description": "Durable receipt accepted"
+          },
+          "400": {
+            "description": "Invalid webhook"
+          },
+          "401": {
+            "description": "Invalid HMAC"
+          },
+          "403": {
+            "description": "Store is not verified"
+          },
+          "409": {
+            "description": "Delivery identity conflict"
+          },
+          "503": {
+            "description": "Receipt storage unavailable"
+          }
+        }
+      }
     }
   },
   "components": {

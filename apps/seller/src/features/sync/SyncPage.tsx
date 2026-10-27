@@ -14,6 +14,7 @@ import { SyncApiEventLedger, SyncApiJobLedger, SyncApiMetrics } from './componen
 import { SyncEventLedger } from './components/SyncEventLedger';
 import { SyncFiltersPanel } from './components/SyncFiltersPanel';
 import { SyncHeader } from './components/SyncHeader';
+import { ShopifyIntegrationPanel } from '../channels/components/ShopifyIntegrationPanel';
 import { SyncMetricGrid } from './components/SyncMetricGrid';
 import { SyncNodeStrip } from './components/SyncNodeStrip';
 import type { SyncFilters, SyncSection } from './sync.types';
@@ -352,6 +353,7 @@ export function SyncPage({ mode }: { mode: DemoMode }) {
   return (
     <section className="mx-auto flex w-full max-w-[1240px] flex-col gap-7 py-8">
       <SyncHeader />
+      {isApi ? <ShopifyIntegrationPanel canManage={canRetry} /> : null}
       {isApi
         ? (metrics ? <><SyncApiMetrics metrics={metrics} />{metricsError ? <p role="status" className="font-body text-caption text-amber-800">Một số dữ liệu đang dùng snapshot gần nhất; lần xác minh mới nhất thất bại.</p> : null}</> : metricsError ? <ErrorState error={metricsError} retry={() => refreshSidecars()} /> : <LoadingState label="Đang đo độ trễ đồng bộ…" />)
         : (fixture ? <SyncMetricGrid events={fixture.events} /> : null)}

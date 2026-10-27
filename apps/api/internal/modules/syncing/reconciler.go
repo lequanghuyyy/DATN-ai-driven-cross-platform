@@ -55,9 +55,10 @@ func (r *Reconciler) valid() bool {
 }
 
 type reconciliationCandidate struct {
-	listingID, channelID, channelCode, environment, variantID, sku, externalSKU, basis string
-	onHand, reserved, buffer, coreVersion, pushedVersion, targetVersion                int64
-	target, pushed, reported                                                           pgtype.Int8
+	listingID, channelID, channelCode, environment, variantID, sku, externalSKU, externalVariantID, basis string
+	onHand, reserved, buffer, coreVersion, pushedVersion, targetVersion                                   int64
+	target, pushed, reported                                                                              pgtype.Int8
+	reportedAt                                                                                            pgtype.Timestamptz
 }
 
 func (r *Reconciler) Step(ctx context.Context) (int, error) {
@@ -105,7 +106,7 @@ func (r *Reconciler) Step(ctx context.Context) (int, error) {
 			continue
 		}
 		for _, candidate := range group {
-			if candidate.environment != "simulated" {
+			if candidate.environment != "simulated" && !(candidate.channelCode == "shopify" && candidate.environment == "sandbox") {
 				if err := r.saveAttempt(ctx, runID, candidate, targets[candidate.listingID], "channel_unavailable", "skip", nil, nil, 0, "adapter unavailable for "+candidate.environment); err != nil {
 					status = "partial"
 				}
@@ -136,9 +137,9 @@ func (r *Reconciler) listCandidates(ctx context.Context) ([]reconciliationCandid
 		SELECT DISTINCT l.variant_id,v.sku FROM channel_listings l JOIN product_variants v ON v.id=l.variant_id
 		WHERE l.listed AND v.is_active ORDER BY v.sku,l.variant_id LIMIT $1
 	)
-	SELECT l.id::text,c.id::text,c.code,c.environment,l.variant_id::text,v.sku,l.external_sku,l.quantity_basis,
+	SELECT l.id::text,c.id::text,c.code,c.environment,l.variant_id::text,v.sku,l.external_sku,COALESCE(l.external_variant_id,''),l.quantity_basis,
 		b.on_hand,b.reserved,b.safety_buffer,b.version,l.pushed_version,l.target_version,
-		l.target_quantity,l.pushed_quantity,l.reported_quantity
+		l.target_quantity,l.pushed_quantity,l.reported_quantity,l.reported_at
 	FROM selected s JOIN channel_listings l ON l.variant_id=s.variant_id AND l.listed
 	JOIN channels c ON c.id=l.channel_id JOIN product_variants v ON v.id=l.variant_id
 	JOIN inventory_balances b ON b.variant_id=l.variant_id WHERE v.is_active
@@ -150,7 +151,7 @@ func (r *Reconciler) listCandidates(ctx context.Context) ([]reconciliationCandid
 	out := []reconciliationCandidate{}
 	for rows.Next() {
 		var x reconciliationCandidate
-		if err := rows.Scan(&x.listingID, &x.channelID, &x.channelCode, &x.environment, &x.variantID, &x.sku, &x.externalSKU, &x.basis, &x.onHand, &x.reserved, &x.buffer, &x.coreVersion, &x.pushedVersion, &x.targetVersion, &x.target, &x.pushed, &x.reported); err != nil {
+		if err := rows.Scan(&x.listingID, &x.channelID, &x.channelCode, &x.environment, &x.variantID, &x.sku, &x.externalSKU, &x.externalVariantID, &x.basis, &x.onHand, &x.reserved, &x.buffer, &x.coreVersion, &x.pushedVersion, &x.targetVersion, &x.target, &x.pushed, &x.reported, &x.reportedAt); err != nil {
 			return nil, err
 		}
 		out = append(out, x)
@@ -178,7 +179,7 @@ func (r *Reconciler) reconcileOne(ctx context.Context, runID string, old reconci
 			return err
 		}
 		target = targets[current.listingID]
-		if current.environment != "simulated" {
+		if current.environment != "simulated" && !(current.channelCode == "shopify" && current.environment == "sandbox") {
 			return r.saveAttempt(ctx, runID, current, target, "channel_unavailable", "skip", nil, nil, 0, "adapter unavailable for "+current.environment)
 		}
 		observed, readErr := r.reader.ReadStock(ctx, current.listingID)
@@ -198,6 +199,22 @@ func (r *Reconciler) reconcileOne(ctx context.Context, runID string, old reconci
 			return err
 		} else if pending {
 			return r.saveAttempt(ctx, runID, current, target, "deferred", "defer_inbound", &observed, nil, 0, "channel has an unresolved inbound order event")
+		}
+		// Shopify reduces available inventory when a storefront order is created. A decrease
+		// without a matching processed Core order must not be repaired upward. Once an inbound
+		// order for this exact variant accounts for the decrease, the fresh Core allocation can
+		// safely correct rounding or quota drift.
+		if current.channelCode == "shopify" && current.reported.Valid && observed.Quantity < current.reported.Int64 {
+			accounted, accountErr := r.shopifyDecreaseAccounted(ctx, current, current.reported.Int64-observed.Quantity)
+			if accountErr != nil {
+				return accountErr
+			}
+			if accounted {
+				// Continue through the normal fresh-version and CAS guarded repair path.
+			} else {
+				return r.saveAttempt(ctx, runID, current, target, "deferred", "defer_inbound", &observed, nil, 0,
+					"Shopify available quantity decreased without a matching processed Core order; inventory repair is deferred")
+			}
 		}
 		if err := verify(ctx); err != nil {
 			return err
@@ -275,8 +292,8 @@ func (r *Reconciler) reconcileOne(ctx context.Context, runID string, old reconci
 }
 
 func (r *Reconciler) refreshCandidate(ctx context.Context, listingID string) (reconciliationCandidate, []reconciliationCandidate, error) {
-	rows, err := r.pool.Query(ctx, `SELECT l.id::text,c.id::text,c.code,c.environment,l.variant_id::text,v.sku,l.external_sku,l.quantity_basis,
-		b.on_hand,b.reserved,b.safety_buffer,b.version,l.pushed_version,l.target_version,l.target_quantity,l.pushed_quantity,l.reported_quantity
+	rows, err := r.pool.Query(ctx, `SELECT l.id::text,c.id::text,c.code,c.environment,l.variant_id::text,v.sku,l.external_sku,COALESCE(l.external_variant_id,''),l.quantity_basis,
+		b.on_hand,b.reserved,b.safety_buffer,b.version,l.pushed_version,l.target_version,l.target_quantity,l.pushed_quantity,l.reported_quantity,l.reported_at
 		FROM channel_listings l JOIN channels c ON c.id=l.channel_id JOIN product_variants v ON v.id=l.variant_id
 		JOIN inventory_balances b ON b.variant_id=l.variant_id WHERE l.variant_id=(SELECT variant_id FROM channel_listings WHERE id=$1::uuid)
 		AND l.listed AND v.is_active ORDER BY c.code,l.id`, listingID)
@@ -288,7 +305,7 @@ func (r *Reconciler) refreshCandidate(ctx context.Context, listingID string) (re
 	var selected reconciliationCandidate
 	for rows.Next() {
 		var x reconciliationCandidate
-		if err := rows.Scan(&x.listingID, &x.channelID, &x.channelCode, &x.environment, &x.variantID, &x.sku, &x.externalSKU, &x.basis, &x.onHand, &x.reserved, &x.buffer, &x.coreVersion, &x.pushedVersion, &x.targetVersion, &x.target, &x.pushed, &x.reported); err != nil {
+		if err := rows.Scan(&x.listingID, &x.channelID, &x.channelCode, &x.environment, &x.variantID, &x.sku, &x.externalSKU, &x.externalVariantID, &x.basis, &x.onHand, &x.reserved, &x.buffer, &x.coreVersion, &x.pushedVersion, &x.targetVersion, &x.target, &x.pushed, &x.reported, &x.reportedAt); err != nil {
 			return selected, nil, err
 		}
 		all = append(all, x)
@@ -305,9 +322,25 @@ func (r *Reconciler) refreshCandidate(ctx context.Context, listingID string) (re
 	return selected, all, nil
 }
 
+func (r *Reconciler) shopifyDecreaseAccounted(ctx context.Context, c reconciliationCandidate, decrease int64) (bool, error) {
+	if !c.reportedAt.Valid || c.externalVariantID == "" || decrease < 1 {
+		return false, nil
+	}
+	var accounted bool
+	err := r.pool.QueryRow(ctx, `SELECT COALESCE(sum((line->>'quantity')::bigint),0) >= $4
+		FROM inbound_order_events e
+		CROSS JOIN LATERAL jsonb_array_elements(COALESCE(e.payload->'lines','[]'::jsonb)) line
+		WHERE e.channel_id=$1::uuid AND e.event_type='created' AND e.status='processed' AND e.created_at >= $2
+		AND line->>'external_variant_id'=$3`, c.channelID, c.reportedAt.Time, c.externalVariantID, decrease).Scan(&accounted)
+	return accounted, err
+}
+
 func (r *Reconciler) hasPendingInbound(ctx context.Context, channelID string) (bool, error) {
 	var pending bool
-	err := r.pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM inbound_order_events WHERE channel_id=$1::uuid AND status IN ('received','quarantined'))`, channelID).Scan(&pending)
+	err := r.pool.QueryRow(ctx, `SELECT
+		EXISTS(SELECT 1 FROM inbound_order_events WHERE channel_id=$1::uuid AND status IN ('received','quarantined'))
+		OR EXISTS(SELECT 1 FROM shopify_webhook_receipts WHERE channel_id=$1::uuid
+			AND topic IN ('orders/create','orders/cancelled') AND state <> 'processed')`, channelID).Scan(&pending)
 	return pending, err
 }
 

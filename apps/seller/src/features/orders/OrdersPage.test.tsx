@@ -103,7 +103,31 @@ function apiOrder(overrides: Record<string, unknown> = {}) {
   };
 }
 
-const apiPage = (orders: unknown[], nextCursor: string | null = null) => ({ items: orders, nextCursor, totalCount: orders.length, statusCounts: { placed: orders.length } });
+const apiPage = (orders: unknown[], nextCursor: string | null = null) => {
+  const rows = orders as Array<{ total_minor?: number; item_count?: number; status?: string; payment_status?: string }>;
+  const sum = (predicate: (row: (typeof rows)[number]) => boolean) => rows.filter(predicate).reduce((total, row) => total + (row.total_minor ?? 0), 0);
+  const deliveredUnits = rows.filter((row) => row.status === 'delivered').reduce((total, row) => total + (row.item_count ?? 0), 0);
+  return {
+    items: orders,
+    nextCursor,
+    totalCount: orders.length,
+    statusCounts: { placed: orders.length },
+    metrics: {
+      currency_values: [{
+        currency: 'VND',
+        gross_order_value_minor: sum(() => true),
+        non_cancelled_order_value_minor: sum((row) => row.status !== 'cancelled'),
+        manually_paid_order_value_minor: sum((row) => row.payment_status === 'paid'),
+        cancelled_order_value_minor: sum((row) => row.status === 'cancelled'),
+      }],
+      delivered_units: deliveredUnits,
+      returned_units: 0,
+      net_delivered_units: deliveredUnits,
+      cancelled_orders: rows.filter((row) => row.status === 'cancelled').length,
+      delivered_orders: rows.filter((row) => row.status === 'delivered').length,
+    },
+  };
+};
 const apiOffline = () => listOrders.mockImplementation(() => Promise.reject(new Error('Không kết nối được API (HTTP 0).')));
 const apiResolves = (rows: unknown[], nextCursor: string | null = null) =>
   listOrders.mockImplementation(() => Promise.resolve(apiPage(rows, nextCursor)));
@@ -163,7 +187,8 @@ describe('OrdersPage · live API', () => {
     const metrics = screen.getByLabelText('Chỉ số đơn hàng');
     expect(metrics).not.toHaveTextContent('186 sản phẩm');
     expect(metrics).not.toHaveTextContent('870,3 triệu đ');
-    expect(metrics).toHaveTextContent('Giá trị đơn đang xem');
+    expect(metrics).toHaveTextContent('Tổng giá trị đơn');
+    expect(metrics).toHaveTextContent('1.980.000 ₫');
   });
 
   it('counts metrics from the loaded rows and says the page is not the whole shop', async () => {
@@ -172,12 +197,11 @@ describe('OrdersPage · live API', () => {
     await waitFor(() => expect(screen.getByRole('heading', { name: 'Danh sách đơn hàng' })).toBeInTheDocument());
 
     const metrics = screen.getByLabelText('Chỉ số đơn hàng');
-    // 1980000 + 990000 minor units of VND, formatted by formatMinor and nowhere else.
-    expect(metrics).toHaveTextContent('2.970.000');
-    expect(metrics).toHaveTextContent('3 sản phẩm');
-    // The scope line says how much of the shop this page covers: a page of 50 is not the
-    // whole order book, and the reader has to be told which one they are looking at.
-    expect(metrics).toHaveTextContent('2 đơn phù hợp');
+    // The API provides filter-scoped totals, while only delivered units count as delivered
+    // inventory; these two pending rows therefore contribute value and zero delivered units.
+    expect(metrics).toHaveTextContent('2.970.000 ₫');
+    expect(metrics).toHaveTextContent('0 sản phẩm');
+    expect(metrics).toHaveTextContent('Toàn bộ 2 đơn theo bộ lọc');
   });
 
   it('offers the API lifecycle vocabulary, not the prototype one', async () => {

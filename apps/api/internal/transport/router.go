@@ -23,6 +23,7 @@ import (
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/receiving"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/reports"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/reservations"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/shopify"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/syncing"
 )
 
@@ -91,6 +92,7 @@ type Dependencies struct {
 	SyncHistory syncing.HistoryReader
 	SyncHub     *syncing.Hub
 	Simulator   *syncing.Simulator
+	Shopify     *shopify.IntegrationHandler
 	OrderLoad   *orderload.Service
 	AI          *ai.Service
 	Reports     *reports.Service
@@ -198,6 +200,15 @@ func NewWithConfig(h health.Handler, cfg RouterConfig, logger *slog.Logger, depe
 		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/channels/{channelId}", handler.Read)
 		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/channels/{channelId}/mappings", handler.Mappings)
 	}
+	if deps.Shopify != nil {
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/integrations/shopify/status", deps.Shopify.Status)
+		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/integrations/shopify/connect", deps.Shopify.Connect)
+		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/integrations/shopify/verify", deps.Shopify.Verify)
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/integrations/shopify/products", deps.Shopify.ProductVariants)
+		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/integrations/shopify/mappings/import", deps.Shopify.ImportMappings)
+		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/integrations/shopify/webhook-receipts/{receiptId}/reprocess", deps.Shopify.RequeueWebhook)
+		r.Post("/api/v1/webhooks/shopify", deps.Shopify.Webhook.Receive)
+	}
 	if deps.Sync != nil {
 		handler := syncing.Handler{Reader: deps.Sync, Retryer: deps.SyncRetry, History: deps.SyncHistory, Hub: deps.SyncHub, Timeout: h.Timeout}
 		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/sync-events", handler.List)
@@ -293,12 +304,15 @@ func NewWithConfig(h health.Handler, cfg RouterConfig, logger *slog.Logger, depe
 		// inventory_ready stays false and stage stays "foundation": sync/oversell are not
 		// implemented, and router_test.go asserts this exact shape. The new flags below
 		// report what is genuinely wired rather than claiming a milestone.
+		shopifyEnabled := deps.Shopify != nil && deps.Shopify.Config.Enabled
+		shopifyConnected := deps.Shopify != nil && deps.Shopify.ConnectionVerified(r.Context())
+		shopifyDelivered := deps.Shopify != nil && deps.Shopify.DeliveryAvailable(r.Context())
 		respond(w, 200, map[string]any{
 			"service": "datt-api", "version": h.Version, "stage": "foundation",
 			"inventory_ready": false, "inventory_read_available": deps.Inventory != nil,
 			"inventory_write_available":   deps.Reservations != nil,
 			"reservation_audit_available": deps.ReservationReads != nil,
-			"marketplace_connected":       false,
+			"marketplace_connected":       shopifyConnected,
 			// ai_ready is the one flag that must never be true just because a route exists: it
 			// means a provider answered and a forecast exists. ai_available only says the
 			// endpoint is wired, so the UI can show "no provider configured" instead of a
@@ -324,7 +338,10 @@ func NewWithConfig(h health.Handler, cfg RouterConfig, logger *slog.Logger, depe
 			// credential. Wiring the stream (sync_stream_available) is NOT delivery, and
 			// reporting one as the other is how a simulation gets screenshotted as an
 			// integration. The simulator is a separate flag, named so it cannot be mistaken.
-			"sync_delivery_available":      false,
+			"sync_delivery_available":      shopifyDelivered,
+			"shopify_integration_enabled":  shopifyEnabled,
+			"shopify_connection_verified":  shopifyConnected,
+			"shopify_delivery_available":   shopifyDelivered,
 			"simulator_delivery_available": deps.Simulator != nil,
 			"simulator_available":          deps.Simulator != nil,
 		})
