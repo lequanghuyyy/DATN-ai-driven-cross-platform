@@ -54,8 +54,9 @@ type InventoryLevel struct {
 }
 
 type Location struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	IsActive bool   `json:"isActive"`
 }
 
 type InventoryQuantity struct {
@@ -71,6 +72,10 @@ type ProductVariantPage struct {
 
 const shopQuery = `query OctoFlowShop {
   shop { id name myshopifyDomain currencyCode plan { partnerDevelopment publicDisplayName } }
+}`
+
+const inventoryLocationQuery = `query OctoFlowInventoryLocation($id: ID!) {
+  node(id: $id) { ... on Location { id name isActive } }
 }`
 
 const productVariantsQuery = `query OctoFlowProductVariants($first: Int!, $after: String) {
@@ -103,6 +108,28 @@ func (c *APIClient) Shop(ctx context.Context) (ShopInfo, error) {
 		return ShopInfo{}, &ClientError{Code: "API_REJECTED"}
 	}
 	return result.Shop, nil
+}
+
+// InventoryLocation verifies the configured location through the same authenticated shop
+// connection used for the listing read. A configured GID by itself is not evidence that the
+// location exists in this shop or is active.
+func (c *APIClient) InventoryLocation(ctx context.Context, locationGID string) (Location, error) {
+	if !locationGIDPattern.MatchString(locationGID) {
+		return Location{}, &ClientError{Code: "INVALID_LOCATION"}
+	}
+	if err := c.requireScopes(ctx, "read_locations"); err != nil {
+		return Location{}, err
+	}
+	var result struct {
+		Node *Location `json:"node"`
+	}
+	if err := c.query(ctx, inventoryLocationQuery, map[string]any{"id": locationGID}, &result); err != nil {
+		return Location{}, err
+	}
+	if result.Node == nil || result.Node.ID != locationGID || !result.Node.IsActive {
+		return Location{}, &ClientError{Code: "INVALID_LOCATION"}
+	}
+	return *result.Node, nil
 }
 
 func (c *APIClient) ListProductVariants(ctx context.Context, after string, first int) (ProductVariantPage, error) {
@@ -142,6 +169,7 @@ func (c *APIClient) AllProductVariants(ctx context.Context) ([]ProductVariant, e
 	const maxVariants = 100_000
 	all := make([]ProductVariant, 0, 128)
 	cursor := ""
+	seenCursors := make(map[string]struct{})
 	for {
 		page, err := c.ListProductVariants(ctx, cursor, 100)
 		if err != nil {
@@ -154,6 +182,13 @@ func (c *APIClient) AllProductVariants(ctx context.Context) ([]ProductVariant, e
 		if !page.HasNext {
 			return all, nil
 		}
+		if page.EndCursor == cursor {
+			return nil, &ClientError{Code: "INCOMPLETE_PAGINATION"}
+		}
+		if _, seen := seenCursors[page.EndCursor]; seen {
+			return nil, &ClientError{Code: "INCOMPLETE_PAGINATION"}
+		}
+		seenCursors[page.EndCursor] = struct{}{}
 		cursor = page.EndCursor
 	}
 }

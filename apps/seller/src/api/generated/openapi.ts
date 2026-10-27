@@ -2027,6 +2027,14 @@ export interface components {
             external_sku: string;
             external_product_id?: string;
             external_variant_id?: string;
+            external_inventory_item_id?: string;
+            external_location_id?: string;
+            inventory_tracking_enabled: boolean;
+            /** @enum {string} */
+            mapping_status: "verified" | "unverified" | "needs_attention" | "stale";
+            issue_reason?: string;
+            /** Format: date-time */
+            last_verified_at?: string;
             canonical_sku: string;
             listed: boolean;
             variant_is_active: boolean;
@@ -2099,6 +2107,144 @@ export interface components {
         ChannelMappingList: {
             mappings: components["schemas"]["ChannelMapping"][];
             next_cursor?: string | null;
+            /** Format: int64 */
+            total_count: number;
+            issues: components["schemas"]["ChannelMappingIssue"][];
+            /** Format: int64 */
+            issue_count: number;
+            next_issue_cursor?: string | null;
+        };
+        ChannelMappingIssue: {
+            external_variant_id: string;
+            external_product_id: string;
+            sku?: string;
+            product_title?: string;
+            reason: string;
+            /** Format: date-time */
+            last_seen_at: string;
+        };
+        ShopifyIntegrationStatus: {
+            enabled: boolean;
+            connected: boolean;
+            shop_domain?: string;
+            shop_name?: string;
+            shop_plan_name?: string;
+            partner_development: boolean;
+            api_version?: string;
+            shop_currency?: string;
+            core_currency?: string;
+            currency_compatible: boolean;
+            /** @enum {string} */
+            environment: "unknown" | "sandbox";
+            channel_status: string;
+            /** Format: uuid */
+            channel_id?: string;
+            /** Format: int64 */
+            mapping_count: number;
+            /** Format: int64 */
+            unmapped_count: number;
+            /** Format: int64 */
+            conflict_count: number;
+            /** Format: int64 */
+            stale_mapping_count: number;
+            /** Format: int64 */
+            pushed_quantity: number;
+            /** Format: int64 */
+            reported_quantity: number;
+            /** Format: int64 */
+            drift_count: number;
+            /** Format: date-time */
+            last_verified_at?: string;
+            /** Format: date-time */
+            last_successful_sync?: string;
+            last_error?: string;
+            webhook_status: string;
+            webhook_url_configured: boolean;
+            write_enabled: boolean;
+            product_write_enabled: boolean;
+            location_configured: boolean;
+        };
+        ShopifyMappingImportIssue: {
+            sku?: string;
+            product_title?: string;
+            external_product_id?: string;
+            external_variant_id?: string;
+            reason: string;
+        };
+        ShopifyMappingImportResult: {
+            remote_variants: number;
+            mapped: number;
+            unmapped: number;
+            conflicts: number;
+            stale: number;
+            issues: components["schemas"]["ShopifyMappingImportIssue"][];
+        };
+        ShopifyCapabilityReport: {
+            run: components["schemas"]["ShopifyVerificationRun"];
+            capabilities: components["schemas"]["ShopifyCapabilityEvidence"][];
+            sandbox_skus: components["schemas"]["ShopifySandboxSKU"][];
+        };
+        ShopifyVerificationRun: {
+            /** @description Empty when no API verification run has been recorded yet. */
+            id: string;
+            /** @description Empty when no API verification run has been recorded yet. */
+            channel_id: string;
+            /** @enum {string} */
+            provider: "shopify";
+            shop_domain: string;
+            shop_gid?: string;
+            shop_currency?: string;
+            /** @enum {string} */
+            environment: "unknown" | "sandbox" | "production";
+            api_version: string;
+            shop_plan_name?: string;
+            partner_development?: boolean;
+            requested_scopes: string[];
+            granted_scopes: string[];
+            /** @enum {string} */
+            status: "success" | "partial" | "failed";
+            /** Format: date-time */
+            verified_at: string;
+        };
+        ShopifyCapabilityEvidence: {
+            /** @enum {string} */
+            provider: "shopify";
+            shop_domain: string;
+            /** @enum {string} */
+            environment: "unknown" | "sandbox" | "production";
+            capability_key: string;
+            api_version: string;
+            endpoint: string;
+            operation: string;
+            required_scopes: string[];
+            requested_scopes: string[];
+            granted_scopes: string[];
+            /** @enum {string} */
+            verification_status: "NOT_CONFIGURED" | "NOT_REQUESTED" | "NOT_GRANTED" | "GRANTED_UNTESTED" | "VERIFIED" | "DENIED" | "FAILED" | "NOT_SUPPORTED";
+            http_status?: number;
+            graphql_errors: {
+                code: string;
+                path?: string[];
+            }[];
+            request_id?: string;
+            /** Format: date-time */
+            verified_at?: string;
+            rate_limit: {
+                [key: string]: unknown;
+            };
+            retry_after?: string;
+            evidence_reference: string;
+            reason?: string;
+        };
+        ShopifySandboxSKU: {
+            canonical_sku: string;
+            /** Format: uuid */
+            core_variant_id?: string;
+            external_product_id?: string;
+            external_variant_id?: string;
+            external_inventory_item_id?: string;
+            verification_status: string;
+            reason?: string;
         };
         /** @description One recorded stock change. Written in the SAME transaction as the change itself, so a committed sale and its event commit together or neither does. */
         SyncEvent: {
@@ -4805,6 +4951,8 @@ export interface operations {
                 limit?: number;
                 /** @description Opaque keyset cursor. A cursor this server cannot read is refused with 400 and is NEVER treated as 'start from the beginning': a silently-reset cursor makes page 2 look like page 1 and hides rows with no visible error. */
                 cursor?: string;
+                /** @description Opaque keyset cursor for mapping issues, independent from the mapped-listing cursor. */
+                issue_cursor?: string;
             };
             header?: never;
             path?: never;
@@ -6804,9 +6952,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["ShopifyIntegrationStatus"];
                 };
             };
             /** @description Invalid request */
@@ -6854,9 +7000,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["ShopifyIntegrationStatus"];
                 };
             };
             /** @description Invalid request */
@@ -6911,9 +7055,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["ShopifyIntegrationStatus"];
                 };
             };
             /** @description Invalid request */
@@ -6968,9 +7110,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["ShopifyCapabilityReport"];
                 };
             };
             /** @description Unauthenticated */
@@ -7169,9 +7309,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["ShopifyMappingImportResult"];
                 };
             };
             /** @description Invalid request */
@@ -7195,6 +7333,13 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description Shop identity, development-store, location, or required permission could not be verified */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description Shopify import failed */
             502: {
                 headers: {
@@ -7204,6 +7349,13 @@ export interface operations {
             };
             /** @description Integration unavailable */
             503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Shopify listing snapshot did not finish before the import timeout */
+            504: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -78,6 +78,29 @@ describe('api/channels', () => {
     expect(row?.push_state).toBe('current');
   });
 
+  it('keeps mapping and issue pagination cursors independent', async () => {
+    const fetchMock = vi.fn<typeof fetch>(async () => json({
+      mappings: [mapping],
+      next_cursor: 'mapping-next',
+      total_count: 150,
+      issues: [{ external_variant_id: 'gid://shopify/ProductVariant/7001', external_product_id: 'gid://shopify/Product/8001', sku: 'BAD-SKU', reason: 'mapping_conflict', last_seen_at: '2026-10-27T08:00:00Z' }],
+      issue_count: 31,
+      next_issue_cursor: 'issue-next',
+    }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const page = await listChannelMappings(channel.id, { limit: 100, cursor: 'mapping-cursor', issue_cursor: 'issue-cursor' });
+    expect(page.totalCount).toBe(150);
+    expect(page.nextCursor).toBe('mapping-next');
+    expect(page.issues[0]?.reason).toBe('mapping_conflict');
+    expect(page.issueCount).toBe(31);
+    expect(page.nextIssueCursor).toBe('issue-next');
+    const request = fetchMock.mock.calls[0]?.[0] as Request;
+    const url = new URL(request.url);
+    expect(url.searchParams.get('cursor')).toBe('mapping-cursor');
+    expect(url.searchParams.get('issue_cursor')).toBe('issue-cursor');
+  });
+
   it('carries the ATS quantity pair and the basis telling which pair to read', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => json({ mappings: [mapping], next_cursor: null })));
     const row = (await listChannelMappings(channel.id)).items[0];

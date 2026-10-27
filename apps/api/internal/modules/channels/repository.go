@@ -109,7 +109,7 @@ func (r *Repository) Mappings(ctx context.Context, channelID string, page ListPa
 	if err != nil {
 		return MappingList{}, err
 	}
-	list := MappingList{Mappings: make([]Mapping, 0, len(rows))}
+	list := MappingList{Mappings: make([]Mapping, 0, len(rows)), Issues: make([]MappingIssue, 0)}
 	for _, row := range rows {
 		// The query filters by channel_id in SQL, before LIMIT. It used to be filtered here,
 		// after the page came back, with a `break` on the first foreign row — which is not a
@@ -121,7 +121,130 @@ func (r *Repository) Mappings(ctx context.Context, channelID string, page ListPa
 		last := rows[len(rows)-1]
 		list.NextCursor = cursor.Encode(last.ExternalSKU, last.ID)
 	}
+	list.TotalCount, err = r.mappingCount(ctx, channelID)
+	if err != nil {
+		return MappingList{}, err
+	}
+	if err := r.enrichMappings(ctx, channelID, list.Mappings); err != nil {
+		return MappingList{}, err
+	}
+	list.IssueCount, err = r.mappingIssueCount(ctx, channelID)
+	if err != nil {
+		return MappingList{}, err
+	}
+	issues, nextIssueCursor, err := r.mappingIssues(ctx, channelID, page.IssueCursor, limit)
+	if err != nil {
+		return MappingList{}, err
+	}
+	list.Issues, list.NextIssueCursor = issues, nextIssueCursor
 	return list, nil
+}
+
+func (r *Repository) mappingCount(ctx context.Context, channelID string) (int64, error) {
+	var count int64
+	err := r.db.QueryRow(ctx, `SELECT count(*) FROM channel_listings WHERE channel_id=$1::uuid`, channelID).Scan(&count)
+	return count, err
+}
+
+func (r *Repository) mappingIssueCount(ctx context.Context, channelID string) (int64, error) {
+	var count int64
+	err := r.db.QueryRow(ctx, `SELECT count(*) FROM shopify_mapping_issues WHERE channel_id=$1::uuid`, channelID).Scan(&count)
+	return count, err
+}
+
+func (r *Repository) enrichMappings(ctx context.Context, channelID string, mappings []Mapping) error {
+	if len(mappings) == 0 {
+		return nil
+	}
+	ids := make([]string, 0, len(mappings))
+	byID := make(map[string]*Mapping, len(mappings))
+	for i := range mappings {
+		ids = append(ids, mappings[i].ID)
+		byID[mappings[i].ID] = &mappings[i]
+	}
+	rows, err := r.db.Query(ctx, `SELECT l.id::text,COALESCE(l.external_inventory_item_id,''),
+		COALESCE(l.external_location_id,''),l.inventory_tracking_enabled,l.external_verified_at,
+		COALESCE(i.reason,'')
+		FROM channel_listings l
+		LEFT JOIN shopify_mapping_issues i ON i.channel_id=l.channel_id AND i.external_variant_id=l.external_variant_id
+		WHERE l.channel_id=$1::uuid AND l.id::text=ANY($2::text[])`, channelID, ids)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id, inventoryID, locationID, issueReason string
+		var tracked pgtype.Bool
+		var verified pgtype.Timestamptz
+		if err := rows.Scan(&id, &inventoryID, &locationID, &tracked, &verified, &issueReason); err != nil {
+			return err
+		}
+		mapping := byID[id]
+		if mapping == nil {
+			continue
+		}
+		mapping.ExternalInventoryItem = inventoryID
+		mapping.ExternalLocation = locationID
+		mapping.InventoryTracked = tracked.Valid && tracked.Bool
+		mapping.MappingStatus = "unverified"
+		if verified.Valid {
+			mapping.LastVerifiedAt = verified.Time.UTC().Format(time.RFC3339Nano)
+			mapping.MappingStatus = "verified"
+		}
+		if issueReason != "" {
+			mapping.IssueReason = issueReason
+			mapping.MappingStatus = "needs_attention"
+			if issueReason == "stale_shopify_listing" {
+				mapping.MappingStatus = "stale"
+			}
+		}
+	}
+	return rows.Err()
+}
+
+func (r *Repository) mappingIssues(ctx context.Context, channelID, issueCursor string, limit int) ([]MappingIssue, string, error) {
+	var afterTime any
+	afterID := ""
+	if issueCursor != "" {
+		encodedTime, id, err := cursor.DecodeOpaque(issueCursor)
+		if err != nil {
+			return nil, "", err
+		}
+		parsedTime, err := time.Parse(time.RFC3339Nano, encodedTime)
+		if err != nil {
+			return nil, "", cursor.ErrInvalid
+		}
+		afterTime, afterID = parsedTime.UTC(), id
+	}
+	rows, err := r.db.Query(ctx, `SELECT external_variant_id,external_product_id,COALESCE(sku,''),
+		product_title,reason,last_seen_at
+		FROM shopify_mapping_issues
+		WHERE channel_id=$1::uuid AND ($2::timestamptz IS NULL OR
+			(last_seen_at,external_variant_id)<($2::timestamptz,$3::text))
+		ORDER BY last_seen_at DESC,external_variant_id DESC LIMIT $4`, channelID, afterTime, afterID, limit)
+	if err != nil {
+		return nil, "", err
+	}
+	defer rows.Close()
+	issues := make([]MappingIssue, 0, limit)
+	for rows.Next() {
+		var issue MappingIssue
+		var seen time.Time
+		if err := rows.Scan(&issue.ExternalVariantID, &issue.ExternalProductID, &issue.SKU,
+			&issue.ProductTitle, &issue.Reason, &seen); err != nil {
+			return nil, "", err
+		}
+		issue.LastSeenAt = seen.UTC().Format(time.RFC3339Nano)
+		issues = append(issues, issue)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, "", err
+	}
+	if len(issues) < limit {
+		return issues, "", nil
+	}
+	last := issues[len(issues)-1]
+	return issues, cursor.EncodeOpaque(last.LastSeenAt, last.ExternalVariantID), nil
 }
 
 func toChannel(row dbgen.ListChannelsRow) Channel {

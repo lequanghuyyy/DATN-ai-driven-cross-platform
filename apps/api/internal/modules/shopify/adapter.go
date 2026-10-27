@@ -238,18 +238,47 @@ func (a *ShopifyAdapter) ProductVariants(ctx context.Context, after string, limi
 }
 
 func (a *ShopifyAdapter) ImportMappings(ctx context.Context) (MappingImportResult, error) {
-	if a.config.LocationGID == "" {
+	if a == nil || !a.config.Enabled || a.client == nil || a.repo == nil || a.config.LocationGID == "" {
 		return MappingImportResult{}, &ClientError{Code: "API_REJECTED"}
 	}
 	connection, err := a.repo.ConnectionByDomain(ctx, a.config.ShopDomain)
 	if err != nil {
 		return MappingImportResult{}, err
 	}
-	variants, err := a.client.AllProductVariants(ctx)
+	shop, err := a.client.Shop(ctx)
 	if err != nil {
+		a.recordFailure(ctx, err)
 		return MappingImportResult{}, err
 	}
-	return ImportMappings(ctx, a.repo.pool, connection.ChannelID, a.config.LocationGID, variants)
+	if !strings.EqualFold(shop.MyshopifyDomain, connection.Domain) || shop.ID != connection.ShopGID {
+		err = ErrShopMappingConflict
+		a.recordFailure(ctx, err)
+		return MappingImportResult{}, err
+	}
+	if shop.Plan.PartnerDevelopment == nil || !*shop.Plan.PartnerDevelopment {
+		err = &ClientError{Code: "SHOP_NOT_DEVELOPMENT_STORE"}
+		a.recordFailure(ctx, err)
+		return MappingImportResult{}, err
+	}
+	if err := a.client.requireScopes(ctx, "read_products", "read_inventory", "read_locations"); err != nil {
+		a.recordFailure(ctx, err)
+		return MappingImportResult{}, err
+	}
+	if _, err := a.client.InventoryLocation(ctx, a.config.LocationGID); err != nil {
+		a.recordFailure(ctx, err)
+		return MappingImportResult{}, err
+	}
+	variants, err := a.client.AllProductVariants(ctx)
+	if err != nil {
+		a.recordFailure(ctx, err)
+		return MappingImportResult{}, err
+	}
+	result, err := ImportMappings(ctx, a.repo.pool, connection.ChannelID, connection.Domain, shop.ID, a.config.LocationGID, variants)
+	if err != nil {
+		a.recordFailure(ctx, err)
+		return MappingImportResult{}, err
+	}
+	return result, nil
 }
 
 func (a *ShopifyAdapter) Channel(ctx context.Context, channelID string) (string, error) {

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { getChannelAPICapabilities, getChannelAPIVerifications, type ShopifyCapabilityEvidence, type ShopifyCapabilityReport, type ShopifyVerificationRun } from '../../../api/channels';
 import { verifyShopifyCapabilities } from '../../../api/shopify';
 import { ErrorState, LoadingState } from '../../../components/common/ScreenState';
@@ -10,6 +10,7 @@ const labels: Record<string, string> = {
   shop_identity: 'Nhận diện shop và môi trường',
   product_read: 'Đọc sản phẩm và 4 SKU thử',
   product_write: 'Ghi sản phẩm',
+  location_read: 'Đọc vị trí tồn kho',
   inventory_read: 'Đọc tồn kho',
   inventory_write: 'Ghi tồn kho',
   orders_read: 'Đọc đơn hàng',
@@ -81,32 +82,53 @@ export function ShopifyCapabilityPanel({ channelId, canManage }: { channelId: st
   const [verifying, setVerifying] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [verifyError, setVerifyError] = useState<string | null>(null);
+  const channelIdRef = useRef(channelId);
+  const verifyController = useRef<AbortController | null>(null);
+  channelIdRef.current = channelId;
 
   const refresh = (signal?: AbortSignal) => Promise.all([
     getChannelAPICapabilities(channelId, signal),
     getChannelAPIVerifications(channelId, signal),
-  ]).then(([latest, history]) => { setReport(latest); setRuns(history.verifications); });
+  ]).then(([latest, history]) => {
+    if (signal?.aborted || channelIdRef.current !== channelId) return;
+    setReport(latest);
+    setRuns(history.verifications);
+  });
 
   useEffect(() => {
     const controller = new AbortController();
+    verifyController.current?.abort();
     setLoading(true);
+    setVerifying(false);
+    setReport(null);
+    setRuns([]);
     setError(null);
+    setVerifyError(null);
     void refresh(controller.signal).catch((cause: unknown) => {
       if (!controller.signal.aborted) setError(cause);
     }).finally(() => { if (!controller.signal.aborted) setLoading(false); });
-    return () => controller.abort();
+    return () => {
+      controller.abort();
+      verifyController.current?.abort();
+    };
   }, [channelId]);
 
   const verify = async () => {
+    const requestedChannelId = channelId;
+    verifyController.current?.abort();
+    const controller = new AbortController();
+    verifyController.current = controller;
     setVerifying(true);
     setVerifyError(null);
     try {
-      setReport(await verifyShopifyCapabilities());
-      await refresh();
+      const verified = await verifyShopifyCapabilities(controller.signal);
+      if (controller.signal.aborted || channelIdRef.current !== requestedChannelId) return;
+      setReport(verified);
+      await refresh(controller.signal);
     } catch (cause) {
-      setVerifyError(cause instanceof Error ? cause.message : 'Không xác minh được quyền Shopify.');
+      if (!controller.signal.aborted && channelIdRef.current === requestedChannelId) setVerifyError(cause instanceof Error ? cause.message : 'Không xác minh được quyền Shopify.');
     } finally {
-      setVerifying(false);
+      if (!controller.signal.aborted && channelIdRef.current === requestedChannelId) setVerifying(false);
     }
   };
 

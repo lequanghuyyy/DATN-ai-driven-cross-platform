@@ -163,14 +163,30 @@ func (h IntegrationHandler) ProductVariants(w http.ResponseWriter, r *http.Reque
 
 func (h IntegrationHandler) ImportMappings(w http.ResponseWriter, r *http.Request) {
 	if !h.Config.Enabled || h.Adapter == nil {
-		http.Error(w, "Shopify integration is disabled", http.StatusServiceUnavailable)
+		httpjson.WriteError(w, http.StatusServiceUnavailable, "SHOPIFY_UNAVAILABLE", "Shopify integration is not available")
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), h.timeout())
+	ctx, cancel := context.WithTimeout(r.Context(), h.mappingImportTimeout())
 	defer cancel()
 	result, err := h.Adapter.ImportMappings(ctx)
 	if err != nil {
-		http.Error(w, "Shopify SKU mapping import failed: "+safeShopifyError(err), http.StatusBadGateway)
+		var clientErr *ClientError
+		switch {
+		case errors.As(err, &clientErr) && clientErr.Code == "MISSING_SCOPE":
+			httpjson.WriteError(w, http.StatusConflict, "SHOPIFY_REQUIRED_SCOPE_MISSING", "Shopify is missing a required read permission. No mappings were changed.")
+		case errors.As(err, &clientErr) && clientErr.Code == "SHOP_NOT_DEVELOPMENT_STORE":
+			httpjson.WriteError(w, http.StatusConflict, "SHOPIFY_NOT_DEVELOPMENT_STORE", "Shopify did not verify this as a development store. No mappings were changed.")
+		case errors.As(err, &clientErr) && clientErr.Code == "INVALID_LOCATION":
+			httpjson.WriteError(w, http.StatusConflict, "SHOPIFY_LOCATION_INVALID", "The configured inventory location is missing, inactive, or belongs to another shop. No mappings were changed.")
+		case errors.Is(err, ErrShopMappingConflict), errors.Is(err, ErrShopifyNotConnected):
+			httpjson.WriteError(w, http.StatusConflict, "SHOPIFY_NOT_VERIFIED", "The configured Shopify shop or channel could not be verified. No mappings were changed.")
+		case errors.Is(err, context.DeadlineExceeded), errors.Is(err, context.Canceled):
+			httpjson.WriteError(w, http.StatusGatewayTimeout, "SHOPIFY_IMPORT_TIMEOUT", "Shopify listing verification did not finish. No mappings were changed.")
+		case errors.As(err, &clientErr):
+			httpjson.WriteError(w, http.StatusBadGateway, "SHOPIFY_IMPORT_FAILED", safeShopifyError(err))
+		default:
+			httpjson.WriteError(w, http.StatusServiceUnavailable, "SHOPIFY_IMPORT_UNAVAILABLE", "Shopify listing verification could not be completed. No mappings were changed.")
+		}
 		return
 	}
 	writeJSON(w, http.StatusOK, result)
@@ -256,6 +272,13 @@ func (h IntegrationHandler) timeout() time.Duration {
 		return h.Timeout
 	}
 	return 5 * time.Second
+}
+
+func (h IntegrationHandler) mappingImportTimeout() time.Duration {
+	if h.Timeout > 0 {
+		return h.Timeout
+	}
+	return 2 * time.Minute
 }
 
 func safeShopifyError(err error) string {

@@ -1,49 +1,78 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Card } from '../../../components/ui/Card';
 import { Button } from '../../../components/ui/Button';
-import { connectShopifyStore, getShopifyStatus, importShopifyMappings, verifyShopifyStore, type ShopifyStatus } from '../../../api/shopify';
+import { connectShopifyStore, getShopifyStatus, importShopifyMappings, verifyShopifyStore, type ShopifyMappingImport, type ShopifyStatus } from '../../../api/shopify';
 
-export function ShopifyIntegrationPanel({ canManage, onUpdated }: { canManage: boolean; onUpdated?: () => void }) {
+export function ShopifyIntegrationPanel({ canManage, channelId, onUpdated }: { canManage: boolean; channelId?: string; onUpdated?: () => void }) {
   const [status, setStatus] = useState<ShopifyStatus | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState<'connect' | 'verify' | 'import' | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+  const [importIssues, setImportIssues] = useState<ShopifyMappingImport['issues']>([]);
   const [attempt, setAttempt] = useState(0);
+  const channelIdRef = useRef(channelId);
+  const previousChannelId = useRef(channelId);
+  channelIdRef.current = channelId;
 
   useEffect(() => {
     const controller = new AbortController();
+    const channelChanged = previousChannelId.current !== channelId;
+    previousChannelId.current = channelId;
+    setStatus(null);
     setLoading(true);
+    if (channelChanged) {
+      setBusy(null);
+      setMessage(null);
+      setActionError(null);
+      setImportIssues([]);
+    }
     void getShopifyStatus(controller.signal).then((value) => {
-      setStatus(value);
+      if (controller.signal.aborted || channelIdRef.current !== channelId) return;
+      setStatus(channelId && value.channel_id !== channelId ? null : value);
       setError(null);
     }).catch((cause: unknown) => {
-      if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : 'Không đọc được trạng thái Shopify.');
+      if (!controller.signal.aborted && channelIdRef.current === channelId) setError(cause instanceof Error ? cause.message : 'Không đọc được trạng thái Shopify.');
     }).finally(() => {
-      if (!controller.signal.aborted) setLoading(false);
+      if (!controller.signal.aborted && channelIdRef.current === channelId) setLoading(false);
     });
     return () => controller.abort();
-  }, [attempt]);
+  }, [attempt, channelId]);
 
   const run = async (action: 'connect' | 'verify' | 'import') => {
     if (busy) return;
     setBusy(action);
-    setError(null);
+    setActionError(null);
     setMessage(null);
+    setImportIssues([]);
+    const requestedChannelId = channelId;
     try {
-      if (action === 'connect') setStatus(await connectShopifyStore());
-      if (action === 'verify') setStatus(await verifyShopifyStore());
+      if (action === 'connect') {
+        const value = await connectShopifyStore();
+        if (channelIdRef.current === requestedChannelId && (!requestedChannelId || value.channel_id === requestedChannelId)) setStatus(value);
+      }
+      if (action === 'verify') {
+        const value = await verifyShopifyStore();
+        if (channelIdRef.current === requestedChannelId && (!requestedChannelId || value.channel_id === requestedChannelId)) setStatus(value);
+      }
       if (action === 'import') {
         const result = await importShopifyMappings();
-        setMessage(`Đã ánh xạ ${result.mapped} SKU · ${result.unmapped} chưa ghép · ${result.conflicts} xung đột.`);
+        if (channelIdRef.current !== requestedChannelId) return;
+        setMessage(`Đọc ${result.remote_variants} variant · đã ánh xạ ${result.mapped} · ${result.unmapped} chưa ghép · ${result.conflicts} xung đột · ${result.stale} cần xác minh lại.`);
+        setImportIssues(result.issues);
       }
-      setAttempt((value) => value + 1);
-      onUpdated?.();
+      if (channelIdRef.current === requestedChannelId) {
+        setAttempt((value) => value + 1);
+        onUpdated?.();
+      }
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Shopify từ chối thao tác.');
-      setAttempt((value) => value + 1);
+      if (channelIdRef.current === requestedChannelId) {
+        setActionError(cause instanceof Error ? cause.message : 'Shopify từ chối thao tác.');
+        setAttempt((value) => value + 1);
+      }
     } finally {
-      setBusy(null);
+      if (channelIdRef.current === requestedChannelId) setBusy(null);
     }
   };
 
@@ -61,15 +90,22 @@ export function ShopifyIntegrationPanel({ canManage, onUpdated }: { canManage: b
       </div>
 
       {error ? <p role="alert" className="rounded-control bg-red-50 px-3 py-2 font-body text-caption text-red-800">{error}</p> : null}
+      {actionError ? <p role="alert" className="rounded-control bg-red-50 px-3 py-2 font-body text-caption text-red-800">{actionError}</p> : null}
       {status?.last_error ? <p className="font-body text-caption text-red-800">Lỗi gần nhất: {status.last_error}</p> : null}
       {message ? <p role="status" className="font-body text-caption text-emerald-800">{message}</p> : null}
 
       <dl className="grid gap-x-6 gap-y-3 sm:grid-cols-2 lg:grid-cols-4">
+        <Field label="Shop" value={status?.shop_name ?? 'Chưa xác minh'} />
         <Field label="Shop domain" value={status?.shop_domain ?? 'Chưa cấu hình'} />
-        <Field label="Môi trường" value={status?.environment ?? 'unknown'} />
-        <Field label="Tiền tệ Shopify / Core" value={`${status?.shop_currency ?? '—'} / ${status?.core_currency ?? '—'}`} />
+        <Field label="Danh tính shop" value={status?.partner_development ? 'Development Store đã xác minh' : status?.shop_domain ? 'Chưa xác minh Development Store' : 'Chưa được xác minh'} />
+        <Field label="Môi trường" value={status?.connected && status.environment === 'sandbox' ? 'sandbox · Development Store' : status?.partner_development && status.last_verified_at ? 'sandbox đã xác minh trước đó · cần kiểm tra lại kết nối' : 'Chưa xác minh'} />
+        <Field label="Kênh · API version" value={`${status?.channel_status ?? '—'} · ${status?.api_version ?? '—'}`} />
+        <Field label="Tiền tệ Shopify / Core" value={`${status?.shop_currency ?? '—'} / ${status?.core_currency ?? '—'} · ${status ? (status.currency_compatible ? 'tương thích' : 'không tương thích') : 'chưa kiểm tra'}`} />
+        <Field label="Vị trí tồn kho" value={status?.location_configured ? 'Đã cấu hình · cần xác minh khi import' : 'Chưa cấu hình'} />
         <Field label="Webhook" value={status?.webhook_status ?? '—'} />
-        <Field label="SKU đã ánh xạ / còn thiếu" value={`${status?.mapping_count ?? 0} / ${status?.unmapped_count ?? 0}`} />
+        <Field label="SKU đã ánh xạ / cần xử lý" value={`${status?.mapping_count ?? 0} / ${status?.unmapped_count ?? 0}`} />
+        <Field label="Xung đột / cần xác minh lại" value={`${status?.conflict_count ?? 0} / ${status?.stale_mapping_count ?? 0}`} />
+        <Field label="Lần xác minh gần nhất" value={formatDate(status?.last_verified_at)} />
         <Field label="Lần đồng bộ thành công" value={formatDate(status?.last_successful_sync)} />
         <Field label="Đã đẩy / Shopify báo" value={`${formatQuantity(status?.pushed_quantity)} / ${formatQuantity(status?.reported_quantity)}`} />
         <Field label="Listing lệch" value={formatQuantity(status?.drift_count)} />
@@ -84,8 +120,35 @@ export function ShopifyIntegrationPanel({ canManage, onUpdated }: { canManage: b
         <span className="font-body text-caption text-graphite">Ghi tồn kho: {status?.write_enabled ? 'được bật trong cấu hình' : 'đang tắt'}</span>
         <span className="font-body text-caption text-graphite">Xuất sản phẩm: {status?.product_write_enabled ? 'được bật trong cấu hình' : 'đang tắt'}</span>
       </div>
+      {importIssues.length > 0 ? <div className="grid gap-2 rounded-control border border-outline-variant/60 p-3" aria-label="Kết quả cần xử lý">
+        <h3 className="font-body text-sm font-semibold text-on-surface">Các dòng cần xử lý</h3>
+        <ul className="grid gap-1 text-xs text-graphite">
+          {importIssues.map((issue, index) => <li key={`${issue.sku ?? 'no-sku'}-${issue.reason}-${index}`} className="break-all">
+            <code className="font-mono">{issue.sku || 'SKU trống'}</code> · {issueReasonLabel(issue.reason)}
+          </li>)}
+        </ul>
+      </div> : null}
     </Card>
   );
+}
+
+function issueReasonLabel(reason: string): string {
+  const labels: Record<string, string> = {
+    missing_sku: 'Shopify variant thiếu SKU',
+    duplicate_shopify_sku: 'SKU xuất hiện trên nhiều Shopify variants',
+    duplicate_shopify_variant_id: 'Shopify trả trùng variant ID',
+    core_sku_missing: 'Không tìm thấy SKU chính xác trong Core',
+    core_sku_duplicate: 'SKU trong Core không duy nhất',
+    core_product_not_active: 'Sản phẩm Core chưa hoạt động',
+    product_not_active: 'Sản phẩm Shopify chưa Active',
+    inventory_item_missing: 'Thiếu inventory item',
+    inventory_not_tracked: 'Inventory tracking đang tắt',
+    location_missing: 'Không có tồn tại location đã cấu hình',
+    mapping_conflict: 'Mapping hiện có khác Shopify listing',
+    stale_shopify_listing: 'Listing cũ không còn trong snapshot Shopify',
+    invalid_external_id: 'Shopify trả ID không hợp lệ',
+  };
+  return labels[reason] ?? reason;
 }
 function Field({ label, value }: { label: string; value: string }) {
   return <div className="min-w-0"><dt className="font-body text-[11px] font-semibold uppercase tracking-wide text-graphite">{label}</dt><dd className="mt-1 break-words font-body text-sm font-medium text-on-surface">{value}</dd></div>;

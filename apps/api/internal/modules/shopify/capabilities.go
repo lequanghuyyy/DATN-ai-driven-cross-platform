@@ -377,13 +377,14 @@ func (a *ShopifyAdapter) VerifyCapabilities(ctx context.Context) (VerificationRe
 	run := VerificationRun{ChannelID: channelID, Provider: "shopify", ShopDomain: a.config.ShopDomain,
 		Environment: baseEnv, APIversion: a.config.APIVersion, RequestedScopes: requested, GrantedScopes: granted,
 		Status: "partial", VerifiedAt: time.Now().UTC()}
-	report := VerificationReport{Run: run, Capabilities: make([]CapabilityEvidence, 0, 13), SKUs: make([]SandboxSKUResult, 0, len(SandboxCanonicalSKUs))}
+	report := VerificationReport{Run: run, Capabilities: make([]CapabilityEvidence, 0, 14), SKUs: make([]SandboxSKUResult, 0, len(SandboxCanonicalSKUs))}
 	coreRecords := make(map[string]coreSKURecord, len(SandboxCanonicalSKUs))
 	endpoint := "/admin/api/" + a.config.APIVersion + "/graphql.json"
 	defs := []capabilityDefinition{
 		{key: "shop_identity", operation: shopQuery},
 		{key: "product_read", operation: sandboxSKUQuery, required: []string{"read_products"}},
 		{key: "product_write", operation: "OctoFlowProductIDDefinition query → OctoFlowCreateProductIDDefinition mutation (only if absent) → OctoFlowProductSet mutation → OctoFlowSandboxProductByIdentifier read-back", required: []string{"write_products"}},
+		{key: "location_read", operation: inventoryLocationQuery, required: []string{"read_locations"}},
 		{key: "inventory_read", operation: inventoryCapabilityReadQuery, required: []string{"read_inventory"}},
 		{key: "inventory_write", operation: "OctoFlowInventoryRead query → OctoFlowSetAvailable mutation (inventorySetQuantities with @idempotent) → independent Shopify read-back", required: []string{"read_inventory", "write_inventory"}},
 		{key: "orders_read", operation: "query OctoFlowOrdersRead { orders(first: 1) { nodes { id } } }", required: []string{"read_orders"}},
@@ -409,6 +410,10 @@ func (a *ShopifyAdapter) VerifyCapabilities(ctx context.Context) (VerificationRe
 		}
 		report.Capabilities = append(report.Capabilities, item)
 		evidence[def.key] = &report.Capabilities[len(report.Capabilities)-1]
+	}
+	if strings.TrimSpace(a.config.LocationGID) == "" {
+		evidence["location_read"].VerificationStatus = CapabilityNotConfigured
+		evidence["location_read"].Reason = "SHOPIFY_LOCATION_GID is not configured"
 	}
 	for _, sku := range SandboxCanonicalSKUs {
 		item := SandboxSKUResult{CanonicalSKU: sku, VerificationStatus: evidence["product_read"].VerificationStatus,
@@ -537,6 +542,21 @@ func (a *ShopifyAdapter) VerifyCapabilities(ctx context.Context) (VerificationRe
 			}
 			if allRead {
 				setVerified(evidence["product_read"])
+			}
+		}
+		if identityVerified && evidence["location_read"].VerificationStatus == CapabilityGrantedUntested {
+			var response struct {
+				Node *Location `json:"node"`
+			}
+			obs, queryErr := a.client.queryObserved(ctx, inventoryLocationQuery, map[string]any{"id": a.config.LocationGID}, &response)
+			applyObservation(evidence["location_read"], obs)
+			if queryErr != nil {
+				setFailure(evidence["location_read"], queryErr)
+			} else if response.Node == nil || response.Node.ID != a.config.LocationGID || !response.Node.IsActive {
+				setFailure(evidence["location_read"], &ClientError{Code: "INVALID_LOCATION"})
+				evidence["location_read"].Reason = "Configured Shopify inventory location was not returned as active for this shop"
+			} else {
+				setVerified(evidence["location_read"])
 			}
 		}
 		if identityVerified && evidence["inventory_read"].VerificationStatus == CapabilityGrantedUntested {

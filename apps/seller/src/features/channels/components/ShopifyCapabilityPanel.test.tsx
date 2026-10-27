@@ -21,6 +21,7 @@ const verifiedReport = {
   },
   capabilities: [
     { capability_key: 'shop_identity', operation: 'query OctoFlowShop', shop_domain: 'octoflow-store.myshopify.com', environment: 'sandbox', api_version: '2026-10', required_scopes: [], requested_scopes: ['read_products'], granted_scopes: ['read_products'], verification_status: 'VERIFIED', graphql_errors: [], rate_limit: { source: 'unknown' }, evidence_reference: 'run-1/shop_identity' },
+    { capability_key: 'location_read', operation: 'query OctoFlowInventoryLocation', shop_domain: 'octoflow-store.myshopify.com', environment: 'sandbox', api_version: '2026-10', required_scopes: ['read_locations'], requested_scopes: ['read_locations'], granted_scopes: ['read_locations'], verification_status: 'VERIFIED', graphql_errors: [], rate_limit: { source: 'unknown' }, evidence_reference: 'run-1/location_read' },
     { capability_key: 'product_write', operation: 'mutation productSet', shop_domain: 'octoflow-store.myshopify.com', environment: 'sandbox', api_version: '2026-10', required_scopes: ['write_products'], requested_scopes: ['read_products'], granted_scopes: ['read_products'], verification_status: 'NOT_GRANTED', graphql_errors: [], rate_limit: { source: 'unknown' }, evidence_reference: 'run-1/product_write', reason: 'Scope missing' },
     { capability_key: 'inventory_write', operation: 'mutation inventorySetQuantities', shop_domain: 'octoflow-store.myshopify.com', environment: 'sandbox', api_version: '2026-10', required_scopes: ['write_inventory'], requested_scopes: ['read_products'], granted_scopes: ['read_products'], verification_status: 'GRANTED_UNTESTED', graphql_errors: [], rate_limit: { source: 'unknown' }, evidence_reference: 'run-1/inventory_write', reason: 'Operation not run' },
   ],
@@ -51,6 +52,7 @@ describe('ShopifyCapabilityPanel', () => {
     await waitFor(() => expect(api.getChannelAPICapabilities).toHaveBeenCalledTimes(2));
     expect(screen.getByText('Đã cấp — chưa kiểm chứng')).toBeInTheDocument();
     expect(screen.getByText('Chưa được cấp')).toBeInTheDocument();
+    expect(screen.getByText('Đọc vị trí tồn kho')).toBeInTheDocument();
     expect(screen.getByText('Chưa có kết quả đọc SKU từ Shopify.')).toBeInTheDocument();
     expect(api.verifyShopifyCapabilities).toHaveBeenCalledOnce();
     expect(api.getChannelAPIVerifications).toHaveBeenCalledWith('channel-1', expect.any(AbortSignal));

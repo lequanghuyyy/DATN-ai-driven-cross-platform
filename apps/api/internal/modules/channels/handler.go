@@ -119,7 +119,7 @@ func (h Handler) context(r *http.Request) (ctx context.Context, cancel func()) {
 // asking for 1000 rows and receiving 25 concludes there are 25.
 func pageParams(r *http.Request) (ListParams, error) {
 	query := r.URL.Query()
-	page := ListParams{Cursor: query.Get("cursor")}
+	page := ListParams{Cursor: query.Get("cursor"), IssueCursor: query.Get("issue_cursor")}
 	limit, err := DecodePageLimit(query.Get("limit"))
 	if err != nil {
 		return page, err

@@ -92,21 +92,27 @@ type ChannelList struct {
 // a variant the shop has genuinely sold out of, and the reconciliation that exists to catch
 // exactly that would be the thing that hid it.
 type Mapping struct {
-	ID              string `json:"id"`
-	ChannelID       string `json:"channel_id"`
-	VariantID       string `json:"variant_id"`
-	ExternalSKU     string `json:"external_sku"`
-	ExternalProduct string `json:"external_product_id,omitempty"`
-	ExternalVariant string `json:"external_variant_id,omitempty"`
-	CanonicalSKU    string `json:"canonical_sku"`
-	Listed          bool   `json:"listed"`
-	VariantIsActive bool   `json:"variant_is_active"`
-	PushedVersion   int64  `json:"pushed_version"`
-	TargetQuantity  *int64 `json:"target_quantity"`
-	TargetVersion   int64  `json:"target_version"`
-	TargetAt        string `json:"target_at,omitempty"`
-	PushedOnHand    *int64 `json:"pushed_on_hand"`
-	ReportedOnHand  *int64 `json:"reported_on_hand"`
+	ID                    string `json:"id"`
+	ChannelID             string `json:"channel_id"`
+	VariantID             string `json:"variant_id"`
+	ExternalSKU           string `json:"external_sku"`
+	ExternalProduct       string `json:"external_product_id,omitempty"`
+	ExternalVariant       string `json:"external_variant_id,omitempty"`
+	ExternalInventoryItem string `json:"external_inventory_item_id,omitempty"`
+	ExternalLocation      string `json:"external_location_id,omitempty"`
+	InventoryTracked      bool   `json:"inventory_tracking_enabled"`
+	MappingStatus         string `json:"mapping_status"`
+	IssueReason           string `json:"issue_reason,omitempty"`
+	LastVerifiedAt        string `json:"last_verified_at,omitempty"`
+	CanonicalSKU          string `json:"canonical_sku"`
+	Listed                bool   `json:"listed"`
+	VariantIsActive       bool   `json:"variant_is_active"`
+	PushedVersion         int64  `json:"pushed_version"`
+	TargetQuantity        *int64 `json:"target_quantity"`
+	TargetVersion         int64  `json:"target_version"`
+	TargetAt              string `json:"target_at,omitempty"`
+	PushedOnHand          *int64 `json:"pushed_on_hand"`
+	ReportedOnHand        *int64 `json:"reported_on_hand"`
 	// PushedQuantity and ReportedQuantity are the SAME reconciliation, measured on the
 	// available-to-sell basis the channel was actually told to hold. They exist alongside the
 	// on_hand pair rather than replacing it: an old row is compared on on_hand and a new one on
@@ -142,8 +148,23 @@ type Mapping struct {
 }
 
 type MappingList struct {
-	Mappings   []Mapping `json:"mappings"`
-	NextCursor string    `json:"next_cursor,omitempty"`
+	Mappings        []Mapping      `json:"mappings"`
+	NextCursor      string         `json:"next_cursor,omitempty"`
+	TotalCount      int64          `json:"total_count"`
+	Issues          []MappingIssue `json:"issues"`
+	IssueCount      int64          `json:"issue_count"`
+	NextIssueCursor string         `json:"next_issue_cursor,omitempty"`
+}
+
+// MappingIssue is safe, operator-facing evidence for a listing that could not be mapped or
+// that disappeared from a complete remote snapshot. It intentionally excludes API responses.
+type MappingIssue struct {
+	ExternalVariantID string `json:"external_variant_id"`
+	ExternalProductID string `json:"external_product_id"`
+	SKU               string `json:"sku,omitempty"`
+	ProductTitle      string `json:"product_title,omitempty"`
+	Reason            string `json:"reason"`
+	LastSeenAt        string `json:"last_seen_at"`
 }
 
 // push_state values. A listing is one of these three and the three are genuinely different
@@ -166,6 +187,7 @@ const (
 )
 
 type ListParams struct {
-	Cursor string
-	Limit  int
+	Cursor      string
+	IssueCursor string
+	Limit       int
 }

@@ -8,6 +8,7 @@ export interface ShopifyStatus {
   shop_name?: string;
   shop_plan_name?: string;
   partner_development: boolean;
+  api_version?: string;
   shop_currency?: string;
   core_currency?: string;
   currency_compatible: boolean;
@@ -16,6 +17,8 @@ export interface ShopifyStatus {
   channel_id?: string;
   mapping_count: number;
   unmapped_count: number;
+  conflict_count: number;
+  stale_mapping_count: number;
   pushed_quantity: number;
   reported_quantity: number;
   drift_count: number;
@@ -35,10 +38,18 @@ export interface ShopifyProductPush {
   variant_count: number;
 }
 export interface ShopifyMappingImport {
+  remote_variants: number;
   mapped: number;
   unmapped: number;
   conflicts: number;
-  issues: Array<{ sku?: string; product_title?: string; reason: string }>;
+  stale: number;
+  issues: Array<{
+    sku?: string;
+    product_title?: string;
+    external_product_id?: string;
+    external_variant_id?: string;
+    reason: string;
+  }>;
 }
 
 async function throwRequestError(response: Response, error: unknown): Promise<never> {
@@ -73,9 +84,9 @@ export async function verifyShopifyStore(): Promise<ShopifyStatus> {
   return data as unknown as ShopifyStatus;
 }
 
-export async function verifyShopifyCapabilities(): Promise<import('./channels').ShopifyCapabilityReport> {
+export async function verifyShopifyCapabilities(signal?: AbortSignal): Promise<import('./channels').ShopifyCapabilityReport> {
   const client = createApiClient();
-  const { data, error, response } = await client.POST('/api/v1/integrations/shopify/verify-capabilities');
+  const { data, error, response } = await client.POST('/api/v1/integrations/shopify/verify-capabilities', { signal });
   if (!response.ok || !data) return throwRequestError(response, error);
   return data as unknown as import('./channels').ShopifyCapabilityReport;
 }

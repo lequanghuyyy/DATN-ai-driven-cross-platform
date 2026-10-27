@@ -21,6 +21,12 @@ export type ChannelMapping = {
   external_sku: string;
   external_product_id?: string;
   external_variant_id?: string;
+  external_inventory_item_id?: string;
+  external_location_id?: string;
+  inventory_tracking_enabled: boolean;
+  mapping_status: 'verified' | 'unverified' | 'needs_attention' | 'stale';
+  issue_reason?: string;
+  last_verified_at?: string;
   canonical_sku: string;
   listed: boolean;
   variant_is_active: boolean;
@@ -40,6 +46,21 @@ export type ChannelMapping = {
   core_version?: number | null;
   drifted: boolean;
   push_state: 'never' | 'unknown' | 'superseded' | 'current';
+};
+
+export type ChannelMappingIssue = {
+  external_variant_id: string;
+  external_product_id: string;
+  sku?: string;
+  product_title?: string;
+  reason: string;
+  last_seen_at: string;
+};
+
+export type ChannelMappingPage = Page<ChannelMapping> & {
+  issues: ChannelMappingIssue[];
+  issueCount: number;
+  nextIssueCursor: string | null;
 };
 
 export type CapabilityStatus = 'NOT_CONFIGURED' | 'NOT_REQUESTED' | 'NOT_GRANTED' | 'GRANTED_UNTESTED'
@@ -112,6 +133,10 @@ export interface ChannelQuery {
   cursor?: string;
 }
 
+export interface ChannelMappingQuery extends ChannelQuery {
+  issue_cursor?: string;
+}
+
 export async function listChannels(query: ChannelQuery = {}, signal?: AbortSignal): Promise<Page<Channel>> {
   const client = createApiClient();
   const { data, error, response } = await client.GET('/api/v1/channels', {
@@ -140,9 +165,9 @@ export async function getChannel(channelId: string, signal?: AbortSignal): Promi
 
 export async function listChannelMappings(
   channelId: string,
-  query: ChannelQuery = {},
+  query: ChannelMappingQuery = {},
   signal?: AbortSignal,
-): Promise<Page<ChannelMapping>> {
+): Promise<ChannelMappingPage> {
   const client = createApiClient();
   const { data, error, response } = await client.GET('/api/v1/channels/{channelId}/mappings', {
     params: { path: { channelId }, query }, signal, cache: 'no-store',
@@ -152,7 +177,14 @@ export async function listChannelMappings(
     throw new Error('Không kết nối được máy chủ. Hãy thử lại sau.');
   }
   if (!data) throw new Error('Dữ liệu ánh xạ SKU nhận về không hợp lệ.');
-  return pageOf<ChannelMapping>(data as unknown as Record<string, unknown>, 'mappings');
+  const record = data as unknown as Record<string, unknown>;
+  const page = pageOf<ChannelMapping>(record, 'mappings');
+  return {
+    ...page,
+    issues: Array.isArray(record.issues) ? record.issues as ChannelMappingIssue[] : [],
+    issueCount: typeof record.issue_count === 'number' ? record.issue_count : 0,
+    nextIssueCursor: typeof record.next_issue_cursor === 'string' ? record.next_issue_cursor : null,
+  };
 }
 
 export async function getChannelAPICapabilities(channelId: string, signal?: AbortSignal): Promise<ShopifyCapabilityReport> {

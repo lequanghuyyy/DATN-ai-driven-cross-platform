@@ -1,7 +1,8 @@
+import { Fragment } from 'react';
 import { Card } from '../../../components/ui/Card';
 import { StatusBadge } from '../../../components/common/StatusBadge';
 import { Button } from '../../../components/ui/Button';
-import type { Channel, ChannelMapping } from '../../../api/channels';
+import type { Channel, ChannelMapping, ChannelMappingIssue } from '../../../api/channels';
 
 const pushLabels: Record<string, string> = {
   never: 'Chưa gửi lần nào',
@@ -15,6 +16,29 @@ const pushTone: Record<string, 'neutral' | 'success' | 'warning' | 'danger'> = {
   unknown: 'warning',
   superseded: 'warning',
   current: 'success',
+};
+
+const mappingStatus: Record<ChannelMapping['mapping_status'], { label: string; tone: 'success' | 'neutral' | 'warning' | 'danger' }> = {
+  verified: { label: 'Đã xác minh', tone: 'success' },
+  unverified: { label: 'Chưa xác minh', tone: 'neutral' },
+  needs_attention: { label: 'Cần xử lý', tone: 'danger' },
+  stale: { label: 'Cần xác minh lại', tone: 'warning' },
+};
+
+const issueLabels: Record<string, string> = {
+  missing_sku: 'Shopify variant thiếu SKU',
+  invalid_external_id: 'ID Shopify không hợp lệ',
+  duplicate_shopify_sku: 'SKU xuất hiện ở nhiều Shopify variants',
+  duplicate_shopify_variant_id: 'Shopify trả trùng variant ID',
+  core_sku_missing: 'Không tìm thấy SKU chính xác trong Core',
+  core_sku_duplicate: 'SKU Core không duy nhất',
+  inventory_item_missing: 'Thiếu inventory item',
+  inventory_not_tracked: 'Inventory tracking đang tắt',
+  location_missing: 'Không có tồn tại location đã cấu hình',
+  mapping_conflict: 'Mapping hiện có không khớp listing Shopify',
+  product_not_active: 'Sản phẩm Shopify chưa Active',
+  core_product_not_active: 'Sản phẩm Core chưa hoạt động',
+  stale_shopify_listing: 'Listing cũ không còn trong snapshot Shopify',
 };
 
 function number(value: number | null | undefined): string {
@@ -62,7 +86,25 @@ function reconciliation(mapping: ChannelMapping): { globalATS: number | null; ta
  * is a broken row, and rendering it as sold out would hide the exact thing this screen is
  * built to surface.
  */
-export function ChannelApiMappingLedger({ mappings }: { mappings: ChannelMapping[] }) {
+export function ChannelApiMappingLedger({
+  mappings,
+  totalCount = mappings.length,
+  issues = [],
+  issueCount = issues.length,
+  hasMore = false,
+  loadingMore = false,
+  onLoadMore,
+  shopify = false,
+}: {
+  mappings: ChannelMapping[];
+  totalCount?: number;
+  issues?: ChannelMappingIssue[];
+  issueCount?: number;
+  hasMore?: boolean;
+  loadingMore?: boolean;
+  onLoadMore?: () => void;
+  shopify?: boolean;
+}) {
   const drifted = mappings.filter((mapping) => mapping.drifted).length;
   const ats = mappings.filter((mapping) => mapping.quantity_basis === 'ats').length;
   return (
@@ -72,7 +114,7 @@ export function ChannelApiMappingLedger({ mappings }: { mappings: ChannelMapping
           <div>
             <h2 className="font-display text-lg font-bold text-on-surface">Sổ đối soát SKU</h2>
             <p className="mt-1 font-body text-caption text-graphite">
-              {mappings.length} dòng · lệch: {drifted} · tính theo số có thể bán: {ats}
+              {mappings.length} / {totalCount} dòng đã tải · lệch: {drifted} · tính theo số có thể bán: {ats}
             </p>
           </div>
         </header>
@@ -97,7 +139,8 @@ export function ChannelApiMappingLedger({ mappings }: { mappings: ChannelMapping
                 const { globalATS, target, sent, reported } = reconciliation(mapping);
                 const isATS = mapping.quantity_basis === 'ats';
                 return (
-                  <tr key={mapping.id} className="font-body text-body-sm">
+                  <Fragment key={mapping.id}>
+                  <tr className="font-body text-body-sm">
                     <td className="px-5 py-3">
                       <code className="font-mono text-on-surface">{mapping.external_sku}</code>
                       {!mapping.listed ? <span className="mt-1 block font-body text-[10px] uppercase text-graphite">chưa đăng bán</span> : null}
@@ -105,6 +148,7 @@ export function ChannelApiMappingLedger({ mappings }: { mappings: ChannelMapping
                     <td className="px-3 py-3">
                       <code className="font-mono text-on-surface-variant">{mapping.canonical_sku}</code>
                       {!mapping.variant_is_active ? <span className="mt-1 block font-body text-[10px] uppercase text-graphite">ngừng bán</span> : null}
+                      {shopify ? <span className="mt-1 block"><StatusBadge tone={mappingStatus[mapping.mapping_status]?.tone ?? 'neutral'}>{mappingStatus[mapping.mapping_status]?.label ?? mapping.mapping_status ?? 'Chưa xác minh'}</StatusBadge></span> : null}
                     </td>
                     <td className="px-3 py-3">
                       <StatusBadge tone={isATS ? 'success' : 'neutral'}>
@@ -124,12 +168,51 @@ export function ChannelApiMappingLedger({ mappings }: { mappings: ChannelMapping
                       {mapping.core_version ?? '—'} / {mapping.pushed_version}
                     </td>
                   </tr>
+                  {shopify ? <tr className="border-b border-outline-variant/40 bg-surface-container-low/40">
+                    <td colSpan={9} className="px-5 py-3">
+                      <dl className="grid min-w-0 gap-x-6 gap-y-3 text-xs sm:grid-cols-2 lg:grid-cols-3">
+                        <Identifier label="Core Variant UUID" value={mapping.variant_id} />
+                        <Identifier label="Shopify Product GID" value={mapping.external_product_id} />
+                        <Identifier label="Shopify Variant GID" value={mapping.external_variant_id} />
+                        <Identifier label="Inventory Item GID" value={mapping.external_inventory_item_id} />
+                        <Identifier label="Location GID" value={mapping.external_location_id} />
+                        <div><dt className="text-graphite">SKU · tracking · xác minh</dt><dd className="mt-0.5 break-all font-mono text-on-surface">{mapping.external_sku} · {mapping.inventory_tracking_enabled ? 'tracking bật' : 'tracking chưa xác minh'} · {formatDate(mapping.last_verified_at)}</dd></div>
+                        {mapping.issue_reason ? <div><dt className="text-graphite">Lý do</dt><dd className="mt-0.5 break-words text-on-surface">{issueLabels[mapping.issue_reason] ?? mapping.issue_reason}</dd></div> : null}
+                      </dl>
+                    </td>
+                  </tr> : null}
+                  </Fragment>
                 );
               })}
             </tbody>
           </table>
         </div>
       </Card>
+      {issues.length > 0 ? <Card className="grid gap-3 p-5" aria-label="Mapping chưa ghép hoặc cần xử lý">
+        <header className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="font-display text-base font-bold text-on-surface">Chưa ghép / cần xử lý</h3>
+            <p className="mt-1 text-xs text-graphite">{issues.length} / {issueCount} vấn đề · snapshot Shopify đã đọc đầy đủ trước khi lưu.</p>
+          </div>
+        </header>
+        <ul className="grid gap-2">
+          {issues.map((issue) => <li key={issue.external_variant_id} className="grid min-w-0 gap-2 rounded-control border border-outline-variant/50 p-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,2fr)] sm:items-start">
+            <div className="min-w-0">
+              <code className="break-all font-mono text-sm text-on-surface">{issue.sku || 'SKU trống'}</code>
+              {issue.product_title ? <p className="mt-1 break-words text-xs text-graphite">{issue.product_title}</p> : null}
+              <StatusBadge tone={issue.reason === 'stale_shopify_listing' ? 'warning' : 'danger'}>{issueLabels[issue.reason] ?? issue.reason}</StatusBadge>
+            </div>
+            <dl className="grid min-w-0 gap-2 text-xs">
+              <Identifier label="Shopify Product GID" value={issue.external_product_id} />
+              <Identifier label="Shopify Variant GID" value={issue.external_variant_id} />
+              <div><dt className="text-graphite">{issue.reason === 'stale_shopify_listing' ? 'Lần phát hiện listing cũ' : 'Lần thấy gần nhất'}</dt><dd className="mt-0.5 break-all font-mono text-on-surface">{formatDate(issue.last_seen_at)}</dd></div>
+            </dl>
+          </li>)}
+        </ul>
+      </Card> : null}
+      {hasMore && onLoadMore ? <div className="flex justify-center">
+        <Button variant="secondary" loading={loadingMore} disabled={loadingMore} onClick={onLoadMore}>Tải thêm mapping và lỗi</Button>
+      </div> : null}
       <Card className="grid gap-2 p-5" variant="muted">
         <h3 className="font-display text-base font-bold text-on-surface">Cách đọc bảng đối soát</h3>
         <p className="font-body text-caption leading-5 text-graphite">
@@ -144,6 +227,16 @@ export function ChannelApiMappingLedger({ mappings }: { mappings: ChannelMapping
       </Card>
     </div>
   );
+}
+
+function Identifier({ label, value }: { label: string; value?: string }) {
+  return <div className="min-w-0"><dt className="text-graphite">{label}</dt><dd className="mt-0.5 break-all font-mono text-on-surface">{value || '—'}</dd></div>;
+}
+
+function formatDate(value?: string): string {
+  if (!value) return 'Chưa có';
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? '—' : date.toLocaleString('vi-VN');
 }
 
 export function ChannelApiHeader({ channel, onBack }: { channel: Channel; onBack: () => void }) {

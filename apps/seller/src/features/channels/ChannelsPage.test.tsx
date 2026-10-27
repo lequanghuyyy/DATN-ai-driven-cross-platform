@@ -11,7 +11,7 @@ afterEach(() => {
 });
 
 async function renderChannels() {
-  render(<ChannelsPage mode="default" />);
+  render(<ChannelsPage mode="demo" />);
   await waitFor(() => expect(screen.getByLabelText('Danh sách kênh bán')).toBeInTheDocument());
 }
 
@@ -122,12 +122,13 @@ describe('ChannelsPage · live API', () => {
     expect(screen.getByRole('table')).toHaveTextContent('token rejected by channel');
   });
 
-  it('falls back to the prototype endpoints when the API is unreachable', async () => {
+  it('shows the backend outage without replacing live channels with fixtures', async () => {
     apiOffline();
     render(<ChannelsPage mode="default" />);
-    await waitFor(() => expect(screen.getByLabelText('Danh sách kênh bán')).toBeInTheDocument());
-    // The fixture baseline is identified by its own heading, not by a badge.
-    expect(screen.getByLabelText('Chỉ số kênh mẫu')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Không thể tải dữ liệu'));
+    expect(screen.queryByLabelText('Danh sách kênh bán')).toBeNull();
+    expect(screen.queryByLabelText('Chỉ số kênh mẫu')).toBeNull();
+    expect(screen.queryByText('Shopee')).toBeNull();
   });
 });
 

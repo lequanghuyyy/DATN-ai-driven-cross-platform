@@ -39,6 +39,7 @@ type Status struct {
 	ShopCurrency         string `json:"shop_currency,omitempty"`
 	ShopPlanName         string `json:"shop_plan_name,omitempty"`
 	PartnerDevelopment   bool   `json:"partner_development"`
+	APIVersion           string `json:"api_version,omitempty"`
 	CoreCurrency         string `json:"core_currency,omitempty"`
 	CurrencyCompatible   bool   `json:"currency_compatible"`
 	Environment          string `json:"environment"`
@@ -46,6 +47,8 @@ type Status struct {
 	ChannelID            string `json:"channel_id,omitempty"`
 	MappingCount         int64  `json:"mapping_count"`
 	UnmappedCount        int64  `json:"unmapped_count"`
+	ConflictCount        int64  `json:"conflict_count"`
+	StaleMappingCount    int64  `json:"stale_mapping_count"`
 	PushedQuantity       int64  `json:"pushed_quantity"`
 	ReportedQuantity     int64  `json:"reported_quantity"`
 	DriftCount           int64  `json:"drift_count"`
@@ -264,14 +267,16 @@ func (r *Repository) Status(ctx context.Context, cfg config.ShopifyConfig) (Stat
 	var currency pgtype.Text
 	var connectedAt, lastSync pgtype.Timestamptz
 	var lastErrorText pgtype.Text
-	var channelID, shopName, webhookStatus string
+	var channelID, shopName, webhookStatus, apiVersion string
 	var shopPlanName string
 	var partnerDevelopment bool
 	var mappingCount, unmappedCount, pushed, reported, drift int64
 	err := r.pool.QueryRow(ctx, `SELECT c.id::text,s.shop_name,s.currency,sh.currency,c.status,
-		c.last_sync_at,c.last_error,s.last_verified_at,s.webhook_status,s.shop_plan_name,s.partner_development,
+		c.last_sync_at,c.last_error,s.last_verified_at,s.webhook_status,s.shop_plan_name,s.partner_development,s.api_version,
 		(SELECT count(*) FROM channel_listings l WHERE l.channel_id=c.id),
 		(SELECT count(*) FROM shopify_mapping_issues i WHERE i.channel_id=c.id),
+		(SELECT count(*) FROM shopify_mapping_issues i WHERE i.channel_id=c.id AND i.reason IN ('duplicate_shopify_sku','duplicate_shopify_variant_id','core_sku_duplicate','mapping_conflict')),
+		(SELECT count(*) FROM shopify_mapping_issues i WHERE i.channel_id=c.id AND i.reason='stale_shopify_listing'),
 		COALESCE((SELECT sum(l.pushed_quantity) FROM channel_listings l WHERE l.channel_id=c.id),0),
 		COALESCE((SELECT sum(l.reported_quantity) FROM channel_listings l WHERE l.channel_id=c.id),0),
 		(SELECT count(*) FROM channel_listings l JOIN inventory_balances b ON b.variant_id=l.variant_id
@@ -279,8 +284,8 @@ func (r *Repository) Status(ctx context.Context, cfg config.ShopifyConfig) (Stat
 		 AND l.reported_quantity IS DISTINCT FROM l.target_quantity)
 		FROM shopify_connections s JOIN channels c ON c.id=s.channel_id JOIN shops sh ON sh.id=s.shop_id
 		WHERE s.shop_domain=$1`, cfg.ShopDomain).Scan(&channelID, &shopName, &currency, &coreCurrency,
-		&status.ChannelStatus, &lastSync, &lastErrorText, &connectedAt, &webhookStatus, &shopPlanName, &partnerDevelopment,
-		&mappingCount, &unmappedCount, &pushed, &reported, &drift)
+		&status.ChannelStatus, &lastSync, &lastErrorText, &connectedAt, &webhookStatus, &shopPlanName, &partnerDevelopment, &apiVersion,
+		&mappingCount, &unmappedCount, &status.ConflictCount, &status.StaleMappingCount, &pushed, &reported, &drift)
 	if errors.Is(err, pgx.ErrNoRows) {
 		var state string
 		var lastAttemptError pgtype.Text
@@ -301,11 +306,11 @@ func (r *Repository) Status(ctx context.Context, cfg config.ShopifyConfig) (Stat
 		return status, err
 	}
 	status.PartnerDevelopment, status.ShopPlanName = partnerDevelopment, shopPlanName
-	if partnerDevelopment {
+	if partnerDevelopment && status.ChannelStatus == "connected" && connectedAt.Valid {
 		status.Environment = "sandbox"
 	}
 	status.Connected = status.ChannelStatus == "connected" && partnerDevelopment
-	status.ChannelID, status.ShopName = channelID, shopName
+	status.ChannelID, status.ShopName, status.APIVersion = channelID, shopName, apiVersion
 	status.ShopCurrency, status.CoreCurrency = strings.TrimSpace(currency.String), strings.TrimSpace(coreCurrency)
 	status.CurrencyCompatible = status.ShopCurrency == "VND" && status.CoreCurrency == "VND"
 	status.WebhookStatus = webhookStatus

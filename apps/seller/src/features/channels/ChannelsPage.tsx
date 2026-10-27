@@ -2,6 +2,7 @@ import { useDeferredValue, useMemo, useState } from 'react';
 import { href, navigate } from '../../app/routes';
 import { EmptyState, ErrorState, LoadingState } from '../../components/common/ScreenState';
 import { Button } from '../../components/ui/Button';
+import { Card } from '../../components/ui/Card';
 import { listChannels, type Channel } from '../../api/channels';
 import { getChannels, type DemoMode } from '../../mocks/mock-api';
 import { useApiPage } from '../shared/useApiPage';
@@ -23,13 +24,16 @@ export function ChannelsPage({ mode }: { mode: DemoMode }) {
     },
     loadFixture,
     mode,
+    50,
+    { fallbackOnError: false, pendingUntilResolved: true },
   );
   const [filters, setFilters] = useState<ChannelFilters>(initialChannelFilters);
   const deferredQuery = useDeferredValue(filters.query);
 
   const isApi = page.source === 'api';
+  const isFixture = page.source === 'fixture';
   const apiChannels = isApi ? (page.rows as Channel[]) : [];
-  const fixtureChannels = isApi ? [] : (page.rows as SalesChannel[]);
+  const fixtureChannels = isFixture ? (page.rows as SalesChannel[]) : [];
 
   // The prototype filter vocabulary is a different set of values from the API's two columns,
   // so it is applied only to the fixture. A live filter panel offers the API's own axes below.
@@ -54,7 +58,8 @@ export function ChannelsPage({ mode }: { mode: DemoMode }) {
 
   return <section className="mx-auto flex w-full max-w-[1240px] flex-col gap-7 py-8">
     <ChannelsHeader />
-    {isApi ? null : <ChannelMetricGrid />}
+    {isFixture ? <Card className="border border-apricot/40 p-3 text-sm text-on-surface" variant="muted" role="status">Đang xem dữ liệu demo. Trạng thái này không chứng minh Shopify đã kết nối.</Card> : null}
+    {isFixture ? <ChannelMetricGrid /> : null}
     <ChannelFiltersPanel filters={filters} onChange={setFilters} />
     <div className="flex flex-wrap items-center justify-between gap-3">
       <p className="font-body text-body-sm text-graphite"><strong className="text-on-surface">{shown.length}</strong> kênh phù hợp</p>
@@ -74,7 +79,7 @@ export function ChannelsPage({ mode }: { mode: DemoMode }) {
     {!page.loading && !page.fixtureError && shown.length > 0 && isApi
       ? <ChannelApiGrid channels={filteredApi} onOpen={(id) => navigate(href({ name: 'channel-detail', id }))} />
       : null}
-    {!page.loading && !page.fixtureError && shown.length > 0 && !isApi
+    {!page.loading && !page.fixtureError && shown.length > 0 && isFixture
       ? <ChannelGrid channels={filteredFixture} onOpen={(id) => navigate(href({ name: 'channel-detail', id }))} />
       : null}
   </section>;

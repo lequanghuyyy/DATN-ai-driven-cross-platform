@@ -22,6 +22,26 @@ func Encode(key string, id string) string {
 	return base64.RawURLEncoding.EncodeToString([]byte(key + "|" + id))
 }
 
+// EncodeOpaque is for keysets whose stable tie-breaker is an opaque provider ID rather than
+// a UUID (for example, a Shopify GID). It has the same untrusted input boundary as Encode.
+func EncodeOpaque(key string, id string) string {
+	return base64.RawURLEncoding.EncodeToString([]byte(key + "|" + id))
+}
+
+// DecodeOpaque validates the pair shape and bounds before callers use either value as a
+// parameterized keyset value. Unlike DecodeString, it does not assume the tie-breaker is a UUID.
+func DecodeOpaque(value string) (string, string, error) {
+	raw, err := base64.RawURLEncoding.DecodeString(value)
+	if err != nil || len(raw) > 1024 {
+		return "", "", ErrInvalid
+	}
+	key, id, ok := strings.Cut(string(raw), "|")
+	if !ok || key == "" || id == "" || len(key) > 255 || len(id) > 255 {
+		return "", "", ErrInvalid
+	}
+	return key, id, nil
+}
+
 // DecodeTime parses a cursor whose key is a timestamp.
 func DecodeTime(value string) (time.Time, string, error) {
 	key, id, err := decode(value)

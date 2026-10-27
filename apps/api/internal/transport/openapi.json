@@ -2151,6 +2151,15 @@
               "type": "string"
             },
             "description": "Opaque keyset cursor. A cursor this server cannot read is refused with 400 and is NEVER treated as 'start from the beginning': a silently-reset cursor makes page 2 look like page 1 and hides rows with no visible error."
+          },
+          {
+            "name": "issue_cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Opaque keyset cursor for mapping issues, independent from the mapped-listing cursor."
           }
         ],
         "responses": {
@@ -4864,8 +4873,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "additionalProperties": true
+                  "$ref": "#/components/schemas/ShopifyIntegrationStatus"
                 }
               }
             }
@@ -4895,8 +4903,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "additionalProperties": true
+                  "$ref": "#/components/schemas/ShopifyIntegrationStatus"
                 }
               }
             }
@@ -4929,8 +4936,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "additionalProperties": true
+                  "$ref": "#/components/schemas/ShopifyIntegrationStatus"
                 }
               }
             }
@@ -4960,7 +4966,7 @@
         "responses": {
           "200": {
             "description": "Capability report with operation-level status and evidence",
-            "content": { "application/json": { "schema": { "type": "object", "additionalProperties": true } } }
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ShopifyCapabilityReport" } } }
           },
           "401": { "description": "Unauthenticated" },
           "403": { "description": "Admin role or CSRF token required" },
@@ -5079,8 +5085,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "additionalProperties": true
+                  "$ref": "#/components/schemas/ShopifyMappingImportResult"
                 }
               }
             }
@@ -5094,11 +5099,17 @@
           "403": {
             "description": "Forbidden"
           },
+          "409": {
+            "description": "Shop identity, development-store, location, or required permission could not be verified"
+          },
           "502": {
             "description": "Shopify import failed"
           },
           "503": {
             "description": "Integration unavailable"
+          },
+          "504": {
+            "description": "Shopify listing snapshot did not finish before the import timeout"
           }
         }
       }
@@ -6657,6 +6668,8 @@
           "listed",
           "variant_is_active",
           "pushed_version",
+          "inventory_tracking_enabled",
+          "mapping_status",
           "drifted",
           "push_state"
         ],
@@ -6682,6 +6695,26 @@
           },
           "external_variant_id": {
             "type": "string"
+          },
+          "external_inventory_item_id": {
+            "type": "string"
+          },
+          "external_location_id": {
+            "type": "string"
+          },
+          "inventory_tracking_enabled": {
+            "type": "boolean"
+          },
+          "mapping_status": {
+            "type": "string",
+            "enum": ["verified", "unverified", "needs_attention", "stale"]
+          },
+          "issue_reason": {
+            "type": "string"
+          },
+          "last_verified_at": {
+            "type": "string",
+            "format": "date-time"
           },
           "canonical_sku": {
             "type": "string"
@@ -6794,7 +6827,10 @@
       "ChannelMappingList": {
         "type": "object",
         "required": [
-          "mappings"
+          "mappings",
+          "total_count",
+          "issues",
+          "issue_count"
         ],
         "properties": {
           "mappings": {
@@ -6806,7 +6842,161 @@
           "next_cursor": {
             "type": "string",
             "nullable": true
+          },
+          "total_count": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "issues": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/ChannelMappingIssue" }
+          },
+          "issue_count": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "next_issue_cursor": {
+            "type": "string",
+            "nullable": true
           }
+        }
+      },
+      "ChannelMappingIssue": {
+        "type": "object",
+        "required": ["external_variant_id", "external_product_id", "reason", "last_seen_at"],
+        "properties": {
+          "external_variant_id": { "type": "string" },
+          "external_product_id": { "type": "string" },
+          "sku": { "type": "string" },
+          "product_title": { "type": "string" },
+          "reason": { "type": "string" },
+          "last_seen_at": { "type": "string", "format": "date-time" }
+        }
+      },
+      "ShopifyIntegrationStatus": {
+        "type": "object",
+        "required": ["enabled", "connected", "partner_development", "currency_compatible", "environment", "channel_status", "mapping_count", "unmapped_count", "conflict_count", "stale_mapping_count", "pushed_quantity", "reported_quantity", "drift_count", "webhook_status", "webhook_url_configured", "write_enabled", "product_write_enabled", "location_configured"],
+        "properties": {
+          "enabled": { "type": "boolean" },
+          "connected": { "type": "boolean" },
+          "shop_domain": { "type": "string" },
+          "shop_name": { "type": "string" },
+          "shop_plan_name": { "type": "string" },
+          "partner_development": { "type": "boolean" },
+          "api_version": { "type": "string" },
+          "shop_currency": { "type": "string" },
+          "core_currency": { "type": "string" },
+          "currency_compatible": { "type": "boolean" },
+          "environment": { "type": "string", "enum": ["unknown", "sandbox"] },
+          "channel_status": { "type": "string" },
+          "channel_id": { "type": "string", "format": "uuid" },
+          "mapping_count": { "type": "integer", "format": "int64", "minimum": 0 },
+          "unmapped_count": { "type": "integer", "format": "int64", "minimum": 0 },
+          "conflict_count": { "type": "integer", "format": "int64", "minimum": 0 },
+          "stale_mapping_count": { "type": "integer", "format": "int64", "minimum": 0 },
+          "pushed_quantity": { "type": "integer", "format": "int64" },
+          "reported_quantity": { "type": "integer", "format": "int64" },
+          "drift_count": { "type": "integer", "format": "int64", "minimum": 0 },
+          "last_verified_at": { "type": "string", "format": "date-time" },
+          "last_successful_sync": { "type": "string", "format": "date-time" },
+          "last_error": { "type": "string" },
+          "webhook_status": { "type": "string" },
+          "webhook_url_configured": { "type": "boolean" },
+          "write_enabled": { "type": "boolean" },
+          "product_write_enabled": { "type": "boolean" },
+          "location_configured": { "type": "boolean" }
+        }
+      },
+      "ShopifyMappingImportIssue": {
+        "type": "object",
+        "required": ["reason"],
+        "properties": {
+          "sku": { "type": "string" },
+          "product_title": { "type": "string" },
+          "external_product_id": { "type": "string" },
+          "external_variant_id": { "type": "string" },
+          "reason": { "type": "string" }
+        }
+      },
+      "ShopifyMappingImportResult": {
+        "type": "object",
+        "required": ["remote_variants", "mapped", "unmapped", "conflicts", "stale", "issues"],
+        "properties": {
+          "remote_variants": { "type": "integer", "minimum": 0 },
+          "mapped": { "type": "integer", "minimum": 0 },
+          "unmapped": { "type": "integer", "minimum": 0 },
+          "conflicts": { "type": "integer", "minimum": 0 },
+          "stale": { "type": "integer", "minimum": 0 },
+          "issues": { "type": "array", "items": { "$ref": "#/components/schemas/ShopifyMappingImportIssue" } }
+        }
+      },
+      "ShopifyCapabilityReport": {
+        "type": "object",
+        "required": ["run", "capabilities", "sandbox_skus"],
+        "properties": {
+          "run": { "$ref": "#/components/schemas/ShopifyVerificationRun" },
+          "capabilities": { "type": "array", "items": { "$ref": "#/components/schemas/ShopifyCapabilityEvidence" } },
+          "sandbox_skus": { "type": "array", "items": { "$ref": "#/components/schemas/ShopifySandboxSKU" } }
+        }
+      },
+      "ShopifyVerificationRun": {
+        "type": "object",
+        "required": ["id", "channel_id", "provider", "shop_domain", "environment", "api_version", "requested_scopes", "granted_scopes", "status", "verified_at"],
+        "properties": {
+          "id": { "type": "string", "description": "Empty when no API verification run has been recorded yet." },
+          "channel_id": { "type": "string", "description": "Empty when no API verification run has been recorded yet." },
+          "provider": { "type": "string", "enum": ["shopify"] },
+          "shop_domain": { "type": "string" },
+          "shop_gid": { "type": "string" },
+          "shop_currency": { "type": "string" },
+          "environment": { "type": "string", "enum": ["unknown", "sandbox", "production"] },
+          "api_version": { "type": "string" },
+          "shop_plan_name": { "type": "string" },
+          "partner_development": { "type": "boolean" },
+          "requested_scopes": { "type": "array", "items": { "type": "string" } },
+          "granted_scopes": { "type": "array", "items": { "type": "string" } },
+          "status": { "type": "string", "enum": ["success", "partial", "failed"] },
+          "verified_at": { "type": "string", "format": "date-time" }
+        }
+      },
+      "ShopifyCapabilityEvidence": {
+        "type": "object",
+        "required": ["provider", "shop_domain", "environment", "capability_key", "api_version", "endpoint", "operation", "required_scopes", "requested_scopes", "granted_scopes", "verification_status", "graphql_errors", "rate_limit", "evidence_reference"],
+        "properties": {
+          "provider": { "type": "string", "enum": ["shopify"] },
+          "shop_domain": { "type": "string" },
+          "environment": { "type": "string", "enum": ["unknown", "sandbox", "production"] },
+          "capability_key": { "type": "string" },
+          "api_version": { "type": "string" },
+          "endpoint": { "type": "string" },
+          "operation": { "type": "string" },
+          "required_scopes": { "type": "array", "items": { "type": "string" } },
+          "requested_scopes": { "type": "array", "items": { "type": "string" } },
+          "granted_scopes": { "type": "array", "items": { "type": "string" } },
+          "verification_status": { "type": "string", "enum": ["NOT_CONFIGURED", "NOT_REQUESTED", "NOT_GRANTED", "GRANTED_UNTESTED", "VERIFIED", "DENIED", "FAILED", "NOT_SUPPORTED"] },
+          "http_status": { "type": "integer" },
+          "graphql_errors": { "type": "array", "items": { "type": "object", "required": ["code"], "properties": { "code": { "type": "string" }, "path": { "type": "array", "items": { "type": "string" } } } } },
+          "request_id": { "type": "string" },
+          "verified_at": { "type": "string", "format": "date-time" },
+          "rate_limit": { "type": "object", "additionalProperties": true },
+          "retry_after": { "type": "string" },
+          "evidence_reference": { "type": "string" },
+          "reason": { "type": "string" }
+        }
+      },
+      "ShopifySandboxSKU": {
+        "type": "object",
+        "required": ["canonical_sku", "verification_status"],
+        "properties": {
+          "canonical_sku": { "type": "string" },
+          "core_variant_id": { "type": "string", "format": "uuid" },
+          "external_product_id": { "type": "string" },
+          "external_variant_id": { "type": "string" },
+          "external_inventory_item_id": { "type": "string" },
+          "verification_status": { "type": "string" },
+          "reason": { "type": "string" }
         }
       },
       "SyncEvent": {

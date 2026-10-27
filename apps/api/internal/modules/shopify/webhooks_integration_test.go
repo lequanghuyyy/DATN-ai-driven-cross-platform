@@ -9,6 +9,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -52,8 +53,8 @@ func integrationDatabase(t *testing.T) *testdb.Database {
 		t.Fatal(err)
 	}
 	if _, err := db.Pool.Exec(ctx, `INSERT INTO shopify_connections
-		(shop_domain,shop_gid,shop_id,channel_id,shop_name,currency,api_version,webhook_status)
-		VALUES($1,'gid://shopify/Shop/9001',$2::uuid,$3::uuid,'OctoFlow Hooks','VND','2026-10','configured')`,
+		(shop_domain,shop_gid,shop_id,channel_id,shop_name,currency,api_version,webhook_status,partner_development,shop_plan_name)
+		VALUES($1,'gid://shopify/Shop/9001',$2::uuid,$3::uuid,'OctoFlow Hooks','VND','2026-10','configured',true,'Development')`,
 		integrationDomain, integrationShopID, integrationChannelID); err != nil {
 		t.Fatal(err)
 	}
@@ -221,14 +222,14 @@ func TestShopifyMappingImportUsesExactUniqueSKUsAndIsIdempotent(t *testing.T) {
 	duplicateOne.SKU, duplicateTwo.SKU = "DUP-SKU", "DUP-SKU"
 	variants := []ProductVariant{valid, missingCore, duplicateOne, duplicateTwo}
 
-	first, err := ImportMappings(ctx, db.Pool, integrationChannelID, "gid://shopify/Location/5001", variants)
+	first, err := ImportMappings(ctx, db.Pool, integrationChannelID, integrationDomain, "gid://shopify/Shop/9001", "gid://shopify/Location/5001", variants)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if first.Mapped != 1 || first.Unmapped != 3 || first.Conflicts != 0 {
 		t.Fatalf("first mapping result = mapped %d, unmapped %d, conflicts %d; want 1/3/0", first.Mapped, first.Unmapped, first.Conflicts)
 	}
-	second, err := ImportMappings(ctx, db.Pool, integrationChannelID, "gid://shopify/Location/5001", []ProductVariant{valid})
+	second, err := ImportMappings(ctx, db.Pool, integrationChannelID, integrationDomain, "gid://shopify/Shop/9001", "gid://shopify/Location/5001", []ProductVariant{valid})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -242,9 +243,338 @@ func TestShopifyMappingImportUsesExactUniqueSKUsAndIsIdempotent(t *testing.T) {
 	if err := db.Pool.QueryRow(ctx, `SELECT count(*) FROM shopify_mapping_issues WHERE channel_id=$1::uuid`, integrationChannelID).Scan(&issues); err != nil {
 		t.Fatal(err)
 	}
-	if listings != 1 || issues != 3 {
-		t.Fatalf("mapping rows/issues = %d/%d, want 1/3", listings, issues)
+	if listings != 1 || issues != 0 {
+		t.Fatalf("mapping rows/issues after a complete snapshot without old unmapped variants = %d/%d, want 1/0", listings, issues)
 	}
+}
+
+func TestShopifyMappingImportMapsFourCanonicalSKUsAndPreservesInventory(t *testing.T) {
+	db := integrationDatabase(t)
+	ctx := context.Background()
+	if _, err := db.Pool.Exec(ctx, `DELETE FROM channel_listings WHERE channel_id=$1::uuid`, integrationChannelID); err != nil {
+		t.Fatal(err)
+	}
+	var stockBefore int64
+	if err := db.Pool.QueryRow(ctx, `SELECT sum(on_hand) FROM inventory_balances WHERE variant_id IN (
+		SELECT id FROM product_variants WHERE sku = ANY($1::text[]))`, []string{
+		"SHOE-001-BLK-41", "SHOE-001-BLK-42", "SHOE-001-WHT-41", "SHOE-001-WHT-42",
+	}).Scan(&stockBefore); err != nil {
+		t.Fatal(err)
+	}
+
+	variants := fourCanonicalMappingVariants()
+	first, err := ImportMappings(ctx, db.Pool, integrationChannelID, integrationDomain,
+		"gid://shopify/Shop/9001", "gid://shopify/Location/5001", variants)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first.RemoteVariants != 4 || first.Mapped != 4 || first.Unmapped != 0 || first.Conflicts != 0 || first.Stale != 0 {
+		t.Fatalf("four-SKU import result = %+v", first)
+	}
+	second, err := ImportMappings(ctx, db.Pool, integrationChannelID, integrationDomain,
+		"gid://shopify/Shop/9001", "gid://shopify/Location/5001", variants)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if second.RemoteVariants != 4 || second.Mapped != 4 || second.Unmapped != 0 {
+		t.Fatalf("repeated four-SKU import result = %+v", second)
+	}
+
+	rows, err := db.Pool.Query(ctx, `SELECT v.sku,v.id::text,l.external_product_id,l.external_variant_id,
+		l.external_inventory_item_id,l.external_location_id,l.external_verified_at IS NOT NULL
+		FROM channel_listings l JOIN product_variants v ON v.id=l.variant_id
+		WHERE l.channel_id=$1::uuid ORDER BY v.sku`, integrationChannelID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	type persistedMapping struct {
+		sku, coreID, productID, variantID, inventoryID, locationID string
+		verified                                                   bool
+	}
+	persisted := make([]persistedMapping, 0, 4)
+	for rows.Next() {
+		var mapping persistedMapping
+		if err := rows.Scan(&mapping.sku, &mapping.coreID, &mapping.productID, &mapping.variantID,
+			&mapping.inventoryID, &mapping.locationID, &mapping.verified); err != nil {
+			rows.Close()
+			t.Fatal(err)
+		}
+		persisted = append(persisted, mapping)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		t.Fatal(err)
+	}
+	rows.Close()
+	if len(persisted) != 4 {
+		t.Fatalf("persisted mapping rows = %d, want 4", len(persisted))
+	}
+	for index, mapping := range persisted {
+		want := variants[index]
+		var expectedCoreID string
+		if err := db.Pool.QueryRow(ctx, `SELECT id::text FROM product_variants WHERE sku=$1`, want.SKU).Scan(&expectedCoreID); err != nil {
+			t.Fatal(err)
+		}
+		if mapping.sku != want.SKU || mapping.coreID != expectedCoreID || mapping.productID != want.Product.ID ||
+			mapping.variantID != want.ID || mapping.inventoryID != want.InventoryItem.ID ||
+			mapping.locationID != "gid://shopify/Location/5001" || !mapping.verified {
+			t.Errorf("persisted mapping %d = %+v; expected exact canonical and Shopify IDs", index, mapping)
+		}
+	}
+	var listingCount int
+	if err := db.Pool.QueryRow(ctx, `SELECT count(*) FROM channel_listings WHERE channel_id=$1::uuid`, integrationChannelID).Scan(&listingCount); err != nil {
+		t.Fatal(err)
+	}
+	var stockAfter int64
+	if err := db.Pool.QueryRow(ctx, `SELECT sum(on_hand) FROM inventory_balances WHERE variant_id IN (
+		SELECT id FROM product_variants WHERE sku = ANY($1::text[]))`, []string{
+		"SHOE-001-BLK-41", "SHOE-001-BLK-42", "SHOE-001-WHT-41", "SHOE-001-WHT-42",
+	}).Scan(&stockAfter); err != nil {
+		t.Fatal(err)
+	}
+	if listingCount != 4 || stockAfter != stockBefore {
+		t.Fatalf("mapping rows/stock changed unexpectedly: rows=%d stock=%d->%d", listingCount, stockBefore, stockAfter)
+	}
+}
+
+func TestShopifyMappingImportKeepsConflictsAndMarksDisappearedListingsStale(t *testing.T) {
+	db := integrationDatabase(t)
+	ctx := context.Background()
+	original := validMappingVariant()
+	first, err := ImportMappings(ctx, db.Pool, integrationChannelID, integrationDomain,
+		"gid://shopify/Shop/9001", "gid://shopify/Location/5001", []ProductVariant{original})
+	if err != nil || first.Mapped != 1 {
+		t.Fatalf("initial exact mapping = %+v, %v", first, err)
+	}
+	changed := original
+	changed.ID = "gid://shopify/ProductVariant/7999"
+	changed.Product.ID = "gid://shopify/Product/8999"
+	changed.InventoryItem.ID = "gid://shopify/InventoryItem/6999"
+	conflict, err := ImportMappings(ctx, db.Pool, integrationChannelID, integrationDomain,
+		"gid://shopify/Shop/9001", "gid://shopify/Location/5001", []ProductVariant{changed})
+	if err != nil || conflict.Conflicts != 1 || conflict.Stale != 1 || len(conflict.Issues) != 2 ||
+		conflict.Issues[0].Reason != "mapping_conflict" || conflict.Issues[1].Reason != "stale_shopify_listing" {
+		t.Fatalf("changed remote variant conflict = %+v, %v", conflict, err)
+	}
+	var persistedVariantID string
+	if err := db.Pool.QueryRow(ctx, `SELECT external_variant_id FROM channel_listings WHERE channel_id=$1::uuid AND variant_id=$2::uuid`,
+		integrationChannelID, integrationVariantID).Scan(&persistedVariantID); err != nil {
+		t.Fatal(err)
+	}
+	if persistedVariantID != original.ID {
+		t.Fatalf("conflicting re-map overwrote Shopify Variant GID with %q", persistedVariantID)
+	}
+
+	emptySnapshot, err := ImportMappings(ctx, db.Pool, integrationChannelID, integrationDomain,
+		"gid://shopify/Shop/9001", "gid://shopify/Location/5001", []ProductVariant{})
+	if err != nil || emptySnapshot.RemoteVariants != 0 || emptySnapshot.Stale != 1 || len(emptySnapshot.Issues) != 1 ||
+		emptySnapshot.Issues[0].Reason != "stale_shopify_listing" {
+		t.Fatalf("empty snapshot/stale mapping result = %+v, %v", emptySnapshot, err)
+	}
+	var listings, staleIssues int
+	if err := db.Pool.QueryRow(ctx, `SELECT count(*) FROM channel_listings WHERE channel_id=$1::uuid`, integrationChannelID).Scan(&listings); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Pool.QueryRow(ctx, `SELECT count(*) FROM shopify_mapping_issues WHERE channel_id=$1::uuid AND reason='stale_shopify_listing'`, integrationChannelID).Scan(&staleIssues); err != nil {
+		t.Fatal(err)
+	}
+	if listings != 1 || staleIssues != 1 {
+		t.Fatalf("stale import deleted existing mapping or failed to persist issue: listings=%d stale=%d", listings, staleIssues)
+	}
+}
+
+func TestShopifyMappingImportRejectsWrongShopWithoutChangingMappings(t *testing.T) {
+	db := integrationDatabase(t)
+	ctx := context.Background()
+	var before int
+	if err := db.Pool.QueryRow(ctx, `SELECT count(*) FROM channel_listings WHERE channel_id=$1::uuid`, integrationChannelID).Scan(&before); err != nil {
+		t.Fatal(err)
+	}
+	_, err := ImportMappings(ctx, db.Pool, integrationChannelID, integrationDomain,
+		"gid://shopify/Shop/9002", "gid://shopify/Location/5001", []ProductVariant{validMappingVariant()})
+	if !errors.Is(err, ErrShopifyNotConnected) {
+		t.Fatalf("wrong Shopify Shop GID error = %v, want unverified connection", err)
+	}
+	var after int
+	if err := db.Pool.QueryRow(ctx, `SELECT count(*) FROM channel_listings WHERE channel_id=$1::uuid`, integrationChannelID).Scan(&after); err != nil {
+		t.Fatal(err)
+	}
+	if after != before {
+		t.Fatalf("wrong-shop import changed mapping count %d -> %d", before, after)
+	}
+}
+
+func TestShopifyMappingImportPersistsMalformedIDsAndLongUnmatchedSKUAsIssues(t *testing.T) {
+	db := integrationDatabase(t)
+	ctx := context.Background()
+	malformedID := validMappingVariant()
+	malformedID.Product.ID = ""
+	longUnmatchedSKU := validMappingVariant()
+	longUnmatchedSKU.ID = "gid://shopify/ProductVariant/7002"
+	longUnmatchedSKU.InventoryItem.ID = "gid://shopify/InventoryItem/6002"
+	longUnmatchedSKU.SKU = strings.Repeat("X", 200)
+	result, err := ImportMappings(ctx, db.Pool, integrationChannelID, integrationDomain,
+		"gid://shopify/Shop/9001", "gid://shopify/Location/5001", []ProductVariant{malformedID, longUnmatchedSKU})
+	if err != nil || result.Mapped != 0 || result.Unmapped != 2 || len(result.Issues) != 2 {
+		t.Fatalf("malformed listing issue import = %+v, %v", result, err)
+	}
+	var emptyProductIssues, longSKUIssues int
+	if err := db.Pool.QueryRow(ctx, `SELECT count(*) FROM shopify_mapping_issues WHERE channel_id=$1::uuid
+		AND reason='invalid_external_id' AND external_product_id=''`, integrationChannelID).Scan(&emptyProductIssues); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Pool.QueryRow(ctx, `SELECT count(*) FROM shopify_mapping_issues WHERE channel_id=$1::uuid
+		AND reason='core_sku_missing' AND length(sku)=200`, integrationChannelID).Scan(&longSKUIssues); err != nil {
+		t.Fatal(err)
+	}
+	if emptyProductIssues != 1 || longSKUIssues != 1 {
+		t.Fatalf("review evidence rows for malformed/long remote values = %d/%d, want 1/1", emptyProductIssues, longSKUIssues)
+	}
+}
+
+func TestShopifyConcurrentMappingImportsAreIdempotent(t *testing.T) {
+	db := integrationDatabase(t)
+	ctx := context.Background()
+	variant := validMappingVariant()
+	results := make(chan MappingImportResult, 2)
+	errs := make(chan error, 2)
+	for range 2 {
+		go func() {
+			result, err := ImportMappings(ctx, db.Pool, integrationChannelID, integrationDomain,
+				"gid://shopify/Shop/9001", "gid://shopify/Location/5001", []ProductVariant{variant})
+			results <- result
+			errs <- err
+		}()
+	}
+	for range 2 {
+		if err := <-errs; err != nil {
+			t.Fatal(err)
+		}
+		result := <-results
+		if result.Mapped != 1 || result.Conflicts != 0 {
+			t.Fatalf("concurrent exact import result = %+v", result)
+		}
+	}
+	var rows int
+	if err := db.Pool.QueryRow(ctx, `SELECT count(*) FROM channel_listings WHERE channel_id=$1::uuid AND variant_id=$2::uuid`,
+		integrationChannelID, integrationVariantID).Scan(&rows); err != nil {
+		t.Fatal(err)
+	}
+	if rows != 1 {
+		t.Fatalf("concurrent imports left %d listing rows for one Core variant", rows)
+	}
+}
+
+func TestShopifyImportDoesNotCommitAnIncompletePaginatedSnapshot(t *testing.T) {
+	db := integrationDatabase(t)
+	ctx := context.Background()
+	var beforeVerified bool
+	if err := db.Pool.QueryRow(ctx, `SELECT external_verified_at IS NOT NULL FROM channel_listings WHERE channel_id=$1::uuid`, integrationChannelID).Scan(&beforeVerified); err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Path == "/admin/oauth/access_token" {
+			_, _ = io.WriteString(w, `{"access_token":"safe-test-token","scope":"read_products,read_inventory,read_locations","expires_in":3600}`)
+			return
+		}
+		var request struct {
+			Query     string         `json:"query"`
+			Variables map[string]any `json:"variables"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+			http.Error(w, "bad test query", http.StatusBadRequest)
+			return
+		}
+		switch {
+		case strings.Contains(request.Query, "OctoFlowShop"):
+			_, _ = io.WriteString(w, `{"data":{"shop":{"id":"gid://shopify/Shop/9001","name":"OctoFlow Hooks","myshopifyDomain":"octoflow-hooks.myshopify.com","currencyCode":"VND","plan":{"partnerDevelopment":true,"publicDisplayName":"Development"}}}}`)
+		case strings.Contains(request.Query, "OctoFlowInventoryLocation"):
+			_, _ = io.WriteString(w, `{"data":{"node":{"id":"gid://shopify/Location/5001","name":"Main","isActive":true}}}`)
+		case strings.Contains(request.Query, "OctoFlowProductVariants") && request.Variables["after"] == nil:
+			_, _ = io.WriteString(w, productVariantPageJSONWithInventory())
+		case strings.Contains(request.Query, "OctoFlowProductVariants"):
+			_, _ = io.WriteString(w, `{"errors":[{"message":"private-test-response-secret","extensions":{"code":"INTERNAL_SERVER_ERROR"}}]}`)
+		default:
+			t.Errorf("unexpected GraphQL operation: %s", request.Query)
+			http.Error(w, "unexpected operation", http.StatusInternalServerError)
+		}
+	}))
+	t.Cleanup(server.Close)
+	cfg := config.ShopifyConfig{Enabled: true, ShopDomain: integrationDomain, ClientID: "integration-client",
+		ClientSecret: "integration-secret", APIVersion: "2026-10", LocationGID: "gid://shopify/Location/5001"}
+	client := newAPIClient(cfg, server.URL, server.Client(), time.Now, func(context.Context, time.Duration) error { return nil })
+	adapter := NewAdapterWithClient(cfg, client, NewRepository(db.Pool))
+	_, err := adapter.ImportMappings(ctx)
+	if err == nil || strings.Contains(err.Error(), "private-test-response-secret") || strings.Contains(err.Error(), "integration-secret") {
+		t.Fatalf("incomplete paginated import error was missing or unsafe: %v", err)
+	}
+	var afterVerified bool
+	if err := db.Pool.QueryRow(ctx, `SELECT external_verified_at IS NOT NULL FROM channel_listings WHERE channel_id=$1::uuid`, integrationChannelID).Scan(&afterVerified); err != nil {
+		t.Fatal(err)
+	}
+	var mappedRows int
+	if err := db.Pool.QueryRow(ctx, `SELECT count(*) FROM channel_listings WHERE channel_id=$1::uuid`, integrationChannelID).Scan(&mappedRows); err != nil {
+		t.Fatal(err)
+	}
+	if beforeVerified || afterVerified || mappedRows != 1 {
+		t.Fatalf("incomplete snapshot changed mappings: verified=%v->%v, rows=%d", beforeVerified, afterVerified, mappedRows)
+	}
+}
+
+func TestShopifyImportWithRevokedScopeDoesNotChangeMappings(t *testing.T) {
+	db := integrationDatabase(t)
+	ctx := context.Background()
+	var beforeVerified bool
+	if err := db.Pool.QueryRow(ctx, `SELECT external_verified_at IS NOT NULL FROM channel_listings WHERE channel_id=$1::uuid`, integrationChannelID).Scan(&beforeVerified); err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Path == "/admin/oauth/access_token" {
+			_, _ = io.WriteString(w, `{"access_token":"safe-test-token","scope":"read_products,read_locations","expires_in":3600}`)
+			return
+		}
+		_, _ = io.WriteString(w, `{"data":{"shop":{"id":"gid://shopify/Shop/9001","name":"OctoFlow Hooks","myshopifyDomain":"octoflow-hooks.myshopify.com","currencyCode":"VND","plan":{"partnerDevelopment":true,"publicDisplayName":"Development"}}}}`)
+	}))
+	t.Cleanup(server.Close)
+	cfg := config.ShopifyConfig{Enabled: true, ShopDomain: integrationDomain, ClientID: "integration-client",
+		ClientSecret: "integration-secret", APIVersion: "2026-10", LocationGID: "gid://shopify/Location/5001"}
+	client := newAPIClient(cfg, server.URL, server.Client(), time.Now, func(context.Context, time.Duration) error { return nil })
+	adapter := NewAdapterWithClient(cfg, client, NewRepository(db.Pool))
+	_, err := adapter.ImportMappings(ctx)
+	var clientErr *ClientError
+	if !errors.As(err, &clientErr) || clientErr.Code != "MISSING_SCOPE" {
+		t.Fatalf("revoked required scope error = %v, want MISSING_SCOPE", err)
+	}
+	var afterVerified bool
+	if err := db.Pool.QueryRow(ctx, `SELECT external_verified_at IS NOT NULL FROM channel_listings WHERE channel_id=$1::uuid`, integrationChannelID).Scan(&afterVerified); err != nil {
+		t.Fatal(err)
+	}
+	var mappedRows int
+	if err := db.Pool.QueryRow(ctx, `SELECT count(*) FROM channel_listings WHERE channel_id=$1::uuid`, integrationChannelID).Scan(&mappedRows); err != nil {
+		t.Fatal(err)
+	}
+	if beforeVerified || afterVerified || mappedRows != 1 {
+		t.Fatalf("revoked-scope import changed mappings: verified=%v->%v, rows=%d", beforeVerified, afterVerified, mappedRows)
+	}
+}
+
+func productVariantPageJSONWithInventory() string {
+	return `{"data":{"productVariants":{"pageInfo":{"hasNextPage":true,"endCursor":"cursor-1"},"nodes":[{"id":"gid://shopify/ProductVariant/7001","sku":"SHOE-001-BLK-41","product":{"id":"gid://shopify/Product/8001","title":"Running shoe","status":"ACTIVE"},"inventoryItem":{"id":"gid://shopify/InventoryItem/6001","tracked":true,"inventoryLevels":{"nodes":[{"location":{"id":"gid://shopify/Location/5001","name":"Main"},"quantities":[{"name":"available","quantity":4}]}]}}}]}}}`
+}
+
+func fourCanonicalMappingVariants() []ProductVariant {
+	skUs := []string{"SHOE-001-BLK-41", "SHOE-001-BLK-42", "SHOE-001-WHT-41", "SHOE-001-WHT-42"}
+	variants := make([]ProductVariant, 0, len(skUs))
+	for index, sku := range skUs {
+		variant := validMappingVariant()
+		variant.ID = fmt.Sprintf("gid://shopify/ProductVariant/%d", 7001+index)
+		variant.SKU = sku
+		variant.InventoryItem.ID = fmt.Sprintf("gid://shopify/InventoryItem/%d", 6001+index)
+		variants = append(variants, variant)
+	}
+	return variants
 }
 
 func TestShopifyInventoryPushUsesExactATSAllocationAndReadBack(t *testing.T) {

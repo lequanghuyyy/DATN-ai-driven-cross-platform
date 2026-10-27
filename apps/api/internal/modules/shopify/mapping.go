@@ -25,23 +25,29 @@ type MappingIssue struct {
 }
 
 type MappingImportResult struct {
-	Mapped    int            `json:"mapped"`
-	Unmapped  int            `json:"unmapped"`
-	Conflicts int            `json:"conflicts"`
-	Issues    []MappingIssue `json:"issues"`
+	RemoteVariants int            `json:"remote_variants"`
+	Mapped         int            `json:"mapped"`
+	Unmapped       int            `json:"unmapped"`
+	Conflicts      int            `json:"conflicts"`
+	Stale          int            `json:"stale"`
+	Issues         []MappingIssue `json:"issues"`
 }
 
-func ImportMappings(ctx context.Context, pool *pgxpool.Pool, channelID, locationGID string, variants []ProductVariant) (MappingImportResult, error) {
-	if pool == nil || channelID == "" {
+func ImportMappings(ctx context.Context, pool *pgxpool.Pool, channelID, shopDomain, shopGID, locationGID string, variants []ProductVariant) (MappingImportResult, error) {
+	if pool == nil || channelID == "" || shopDomain == "" || !shopGIDPattern.MatchString(shopGID) {
 		return MappingImportResult{}, ErrShopifyNotConnected
 	}
 	if !locationGIDPattern.MatchString(locationGID) {
 		return MappingImportResult{}, ErrShopifyListing
 	}
 	counts := make(map[string]int)
+	variantIDCounts := make(map[string]int)
 	for _, variant := range variants {
 		if strings.TrimSpace(variant.SKU) != "" {
 			counts[variant.SKU]++
+		}
+		if variant.ID != "" {
+			variantIDCounts[variant.ID]++
 		}
 	}
 	tx, err := pool.Begin(ctx)
@@ -49,21 +55,36 @@ func ImportMappings(ctx context.Context, pool *pgxpool.Pool, channelID, location
 		return MappingImportResult{}, err
 	}
 	defer func() { _ = tx.Rollback(context.Background()) }()
-	var connected bool
-	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM shopify_connections s JOIN channels c ON c.id=s.channel_id
-		WHERE c.id=$1::uuid AND c.code='shopify' AND c.environment='sandbox' AND c.status='connected')`, channelID).Scan(&connected); err != nil {
+	var storedDomain, storedShopGID, channelCode, environment, channelStatus, shopID string
+	var developmentStore bool
+	if err := tx.QueryRow(ctx, `SELECT s.shop_domain,s.shop_gid,s.partner_development,s.shop_id::text,
+		c.code,c.environment,c.status
+		FROM shopify_connections s JOIN channels c ON c.id=s.channel_id
+		WHERE c.id=$1::uuid FOR UPDATE OF s,c`, channelID).Scan(&storedDomain, &storedShopGID,
+		&developmentStore, &shopID, &channelCode, &environment, &channelStatus); err != nil {
 		return MappingImportResult{}, err
 	}
-	if !connected {
+	if !strings.EqualFold(storedDomain, shopDomain) || storedShopGID != shopGID || !developmentStore ||
+		channelCode != "shopify" || environment != "sandbox" || channelStatus != "connected" {
 		return MappingImportResult{}, ErrShopifyNotConnected
 	}
-	result := MappingImportResult{Issues: make([]MappingIssue, 0)}
+	result := MappingImportResult{RemoteVariants: len(variants), Issues: make([]MappingIssue, 0)}
+	seenVariants := make(map[string]struct{}, len(variants))
 	for _, variant := range variants {
+		if variant.ID != "" {
+			seenVariants[variant.ID] = struct{}{}
+		}
 		reason := mappingFailure(variant, counts[variant.SKU], locationGID)
+		if reason == "" && variantIDCounts[variant.ID] > 1 {
+			reason = "duplicate_shopify_variant_id"
+		}
 		var coreVariantID string
 		if reason == "" {
-			rows, queryErr := tx.Query(ctx, `SELECT v.id::text,v.is_active,p.status FROM product_variants v JOIN products p ON p.id=v.product_id
-				WHERE v.sku=$1 ORDER BY v.id LIMIT 2`, variant.SKU)
+			// Inventory Core is still a single global catalogue: products have no shop_id
+			// column. Scope the import to the channel's registered Core shop above, then resolve
+			// the exact globally unique SKU. Do not invent a product-shop relationship here.
+			rows, queryErr := tx.Query(ctx, `SELECT v.id::text,v.is_active,p.status FROM product_variants v
+				JOIN products p ON p.id=v.product_id WHERE v.sku=$1 ORDER BY v.id LIMIT 2`, variant.SKU)
 			if queryErr != nil {
 				return MappingImportResult{}, queryErr
 			}
@@ -101,8 +122,8 @@ func ImportMappings(ctx context.Context, pool *pgxpool.Pool, channelID, location
 		if reason == "" {
 			inserted, insertErr := tx.Exec(ctx, `INSERT INTO channel_listings
 				(channel_id,variant_id,external_sku,external_product_id,external_variant_id,
-				external_inventory_item_id,external_location_id,inventory_tracking_enabled,listed)
-				VALUES($1::uuid,$2::uuid,$3,$4,$5,$6,$7,true,true) ON CONFLICT DO NOTHING`,
+				external_inventory_item_id,external_location_id,inventory_tracking_enabled,listed,external_verified_at)
+				VALUES($1::uuid,$2::uuid,$3,$4,$5,$6,$7,true,true,clock_timestamp()) ON CONFLICT DO NOTHING`,
 				channelID, coreVariantID, variant.SKU, variant.Product.ID, variant.ID,
 				variant.InventoryItem.ID, locationGID)
 			if insertErr != nil {
@@ -120,6 +141,10 @@ func ImportMappings(ctx context.Context, pool *pgxpool.Pool, channelID, location
 				if !exact {
 					reason = "mapping_conflict"
 				} else {
+					if _, err := tx.Exec(ctx, `UPDATE channel_listings SET external_verified_at=clock_timestamp()
+						WHERE channel_id=$1::uuid AND variant_id=$2::uuid`, channelID, coreVariantID); err != nil {
+						return MappingImportResult{}, err
+					}
 					result.Mapped++
 					if _, err := tx.Exec(ctx, `DELETE FROM shopify_mapping_issues WHERE channel_id=$1::uuid AND external_variant_id=$2`, channelID, variant.ID); err != nil {
 						return MappingImportResult{}, err
@@ -148,6 +173,59 @@ func ImportMappings(ctx context.Context, pool *pgxpool.Pool, channelID, location
 			ON CONFLICT(channel_id,external_variant_id) DO UPDATE SET external_product_id=EXCLUDED.external_product_id,
 				sku=EXCLUDED.sku,product_title=EXCLUDED.product_title,reason=EXCLUDED.reason,last_seen_at=clock_timestamp()`,
 			channelID, variant.ID, variant.Product.ID, variant.SKU, variant.Product.Title, reason); err != nil {
+			return MappingImportResult{}, err
+		}
+	}
+	seenIDs := make([]string, 0, len(seenVariants))
+	for variantID := range seenVariants {
+		seenIDs = append(seenIDs, variantID)
+	}
+	// A successfully completed snapshot can clear issues for vanished, unmapped remote rows.
+	// Issues tied to a persisted mapping stay until that mapping is seen again, so disappeared
+	// listings remain visible as stale and their delivery history remains untouched.
+	if _, err := tx.Exec(ctx, `DELETE FROM shopify_mapping_issues i
+		WHERE i.channel_id=$1::uuid AND NOT (i.external_variant_id=ANY($2::text[]))
+		AND NOT EXISTS (SELECT 1 FROM channel_listings l WHERE l.channel_id=i.channel_id
+			AND l.external_variant_id=i.external_variant_id)`, channelID, seenIDs); err != nil {
+		return MappingImportResult{}, err
+	}
+	// A complete, identity-verified snapshot may prove that an old listing disappeared. Keep
+	// the existing row and all delivery evidence intact; attach a stale issue for an operator to
+	// review. This intentionally runs only after pagination has completed in the adapter.
+	rows, err := tx.Query(ctx, `SELECT COALESCE(external_product_id,''),external_variant_id,external_sku
+		FROM channel_listings WHERE channel_id=$1::uuid AND external_variant_id IS NOT NULL`, channelID)
+	if err != nil {
+		return MappingImportResult{}, err
+	}
+	type staleListing struct{ productID, variantID, sku string }
+	staleListings := make([]staleListing, 0)
+	for rows.Next() {
+		var stale staleListing
+		if err := rows.Scan(&stale.productID, &stale.variantID, &stale.sku); err != nil {
+			rows.Close()
+			return MappingImportResult{}, err
+		}
+		if _, exists := seenVariants[stale.variantID]; !exists {
+			staleListings = append(staleListings, stale)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return MappingImportResult{}, err
+	}
+	rows.Close()
+	for _, stale := range staleListings {
+		issue := MappingIssue{SKU: stale.sku, ExternalProductID: stale.productID, ExternalVariantID: stale.variantID, Reason: "stale_shopify_listing"}
+		result.Issues = append(result.Issues, issue)
+		result.Stale++
+		if _, err := tx.Exec(ctx, `INSERT INTO shopify_mapping_issues
+			(channel_id,external_variant_id,external_product_id,sku,product_title,reason)
+			VALUES($1::uuid,$2,$3,NULLIF($4,''),'','stale_shopify_listing')
+			ON CONFLICT(channel_id,external_variant_id) DO UPDATE SET
+				external_product_id=EXCLUDED.external_product_id,sku=EXCLUDED.sku,
+				last_seen_at=CASE WHEN shopify_mapping_issues.reason='stale_shopify_listing'
+					THEN shopify_mapping_issues.last_seen_at ELSE clock_timestamp() END,
+				reason=EXCLUDED.reason`, channelID, stale.variantID, stale.productID, stale.sku); err != nil {
 			return MappingImportResult{}, err
 		}
 	}
