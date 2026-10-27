@@ -169,6 +169,26 @@ func TestRequireScopesAndGraphQLErrors(t *testing.T) {
 	}
 }
 
+func TestWriteScopesImplyReadAccessButDoNotImplyOtherWrites(t *testing.T) {
+	client := testClient(roundTripFunc(func(request *http.Request) (*http.Response, error) {
+		if request.URL.Path != "/admin/oauth/access_token" {
+			t.Fatalf("unexpected request path %q", request.URL.Path)
+		}
+		return response(http.StatusOK, `{"access_token":"token-fixture","scope":"write_products write_inventory read_orders","expires_in":3600}`), nil
+	}), time.Now)
+	if err := client.requireScopes(context.Background(), "read_products", "read_inventory", "read_orders"); err != nil {
+		t.Fatalf("Shopify write scopes should imply matching reads: %v", err)
+	}
+	if err := client.requireScopes(context.Background(), "write_webhooks"); err == nil {
+		t.Fatal("ungranted write_webhooks scope was accepted")
+	} else {
+		var scopeErr *ClientError
+		if !errors.As(err, &scopeErr) || scopeErr.Code != "MISSING_SCOPE" {
+			t.Fatalf("missing write_webhooks error = %v, want MISSING_SCOPE", err)
+		}
+	}
+}
+
 func TestShopifyInventoryMutationRejectsUserErrors(t *testing.T) {
 	client := testClient(roundTripFunc(func(request *http.Request) (*http.Response, error) {
 		if request.URL.Path == "/admin/oauth/access_token" {

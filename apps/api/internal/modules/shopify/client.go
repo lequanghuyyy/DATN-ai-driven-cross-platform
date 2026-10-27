@@ -111,11 +111,25 @@ func (c *APIClient) requireScopes(ctx context.Context, required ...string) error
 		return err
 	}
 	for _, scope := range required {
-		if _, ok := scopes[scope]; !ok {
+		if !scopeGranted(scopes, scope) {
 			return &ClientError{Code: "MISSING_SCOPE"}
 		}
 	}
 	return nil
+}
+
+func scopeGranted(scopes map[string]struct{}, required string) bool {
+	if _, ok := scopes[required]; ok {
+		return true
+	}
+	// Shopify grants read access whenever the corresponding write scope is granted, but the
+	// OAuth response lists only the scope that was requested. Treat that documented implication
+	// as granted so the connector does not reject a valid installation.
+	if strings.HasPrefix(required, "read_") {
+		_, ok := scopes["write_"+strings.TrimPrefix(required, "read_")]
+		return ok
+	}
+	return false
 }
 
 func (c *APIClient) getToken(ctx context.Context) (string, map[string]struct{}, error) {

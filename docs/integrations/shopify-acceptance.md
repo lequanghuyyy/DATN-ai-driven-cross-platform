@@ -2,7 +2,7 @@
 
 Run date for this workspace: 2026-10-27 (Asia/Saigon).
 
-Overall live integration status: `NOT_VERIFIED`. `PASS` means a local automated check completed. `SKIP` means a test command was run but its external test dependency was unavailable. `BLOCKED` means a live acceptance step needs credentials, a verified Dev Store, or an HTTPS webhook endpoint that is not configured in this workspace. No live Shopify request, inventory write, or test order was run for this acceptance record.
+Overall live integration status: `NOT_VERIFIED`. `PASS` means a local automated check completed. `SKIP` means a test command was run but its external test dependency was unavailable. `BLOCKED` means a live acceptance step needs a product, local backend/database, webhook endpoint, or explicit write approval. Read-only Shopify Admin API checks ran on 2026-10-27. No inventory write or test order was run.
 
 | Phase / case | Status | Evidence |
 | --- | --- | --- |
@@ -10,6 +10,7 @@ Overall live integration status: `NOT_VERIFIED`. `PASS` means a local automated 
 | Config defaults, domain/version/URL validation and secret redaction | PASS | `apps/api/internal/config` tests. |
 | Client Credentials form, token caching/early refresh, concurrent exchange and safe retries | PASS | Shopify API client unit tests. |
 | Missing scopes, `shop_not_permitted`, GraphQL error classification and quantity mutation `userErrors` | PASS | Shopify API client unit tests. |
+| Shopify write scopes imply their matching read scopes | PASS | Confirmed by Shopify `currentAppInstallation` and covered by a unit test. |
 | Exact mapping validation, duplicate SKU, invalid IDs, missing inventory, tracking and location | PASS | Shopify mapping unit tests. |
 | Stable idempotency key for one logical quantity write | PASS | Shopify mapping/sync unit tests. |
 | Webhook HMAC, order normalization, cancellation normalization | PASS | Shopify webhook unit tests. |
@@ -23,18 +24,25 @@ Overall live integration status: `NOT_VERIFIED`. `PASS` means a local automated 
 | OpenAPI contract validation and generated TypeScript stability | PASS | `npm run validate:contracts`; repeated `npm run api:generate` produced the same output. |
 | Frontend secret policy | PASS | `npm run check:secrets` completed on 2026-10-27. |
 | Seller unit suite | PASS | `npm test`: 51 files and 445 tests passed on 2026-10-27. |
-| Shopify credential exchange and shop identity | BLOCKED | `SHOPIFY_SHOP_DOMAIN`, `SHOPIFY_CLIENT_ID` and `SHOPIFY_CLIENT_SECRET` are absent from this process environment. |
-| Product read and real SKU mapping | BLOCKED | Requires the verified Dev Store credentials, configured domain and location GID. |
+| Local Shopify configuration | PASS | Ignored root `.env` contains domain, verified active location, API version `2026-10`, and `SHOPIFY_ENABLED=true`; `SHOPIFY_WRITE_ENABLED=false`. |
+| Client Credentials exchange | PASS | Shopify issued a token; token value was not printed or persisted. |
+| Shop identity and currency read | PASS | GraphQL returned `OctoFlow Store`, `octoflow-store.myshopify.com`, currency `USD`. |
+| Granted app permissions | PASS | `currentAppInstallation` confirmed `read_products`, `read_inventory`, `read_locations`, `read_orders`, `write_products`, and `write_inventory`. `write_webhooks` is not granted. |
+| Active location read | PASS | Shopify returned one active location; its GID is stored only in ignored local `.env`. |
+| Product variant page read | PASS | Admin GraphQL query completed successfully and returned zero variants. |
+| Real SKU mapping | BLOCKED | Dev Store currently has no product variants; a tracked test variant with an exact Core SKU is needed. |
+| OctoFlow channel registration through backend | BLOCKED | Docker Desktop is unavailable; no local PostgreSQL or API listener was running for migration/connect. |
 | Remote inventory mutation with independent read-back | BLOCKED | `SHOPIFY_WRITE_ENABLED` remains false by default; a live write has not been authorized or attempted. |
-| Shopify order webhook receipt and Core outbox flow | BLOCKED | No public HTTPS webhook URL is configured and no live order was created. |
+| Shopify order webhook subscription and Core outbox flow | BLOCKED | No public HTTPS webhook URL is configured; app also lacks `write_webhooks`. No live order was created. |
 | Live retry/reconciliation behavior | BLOCKED | Requires a connected Dev Store and recorded live observations. |
 
 ## Required operator steps for live acceptance
 
-1. Provide the local Dev Store domain, app client ID and client secret through process environment or a local secret manager. Confirm the app and Dev Store qualify for Shopify Client Credentials Grant and have the requested scopes.
-2. Configure `SHOPIFY_LOCATION_GID` and set up a publicly reachable HTTPS tunnel or host whose URL ends with `/api/v1/webhooks/shopify`.
-3. Run migrations, connect with writes disabled, confirm the displayed shop name/currency and import a single exact SKU mapping.
-4. Review the mapping and allocation target. Only after explicit approval, enable `SHOPIFY_WRITE_ENABLED` for the Dev Store and run one controlled quantity update with read-back.
-5. Create one explicitly approved Dev Store test order and verify its receipt, inbound event, order, stock transaction, outbox event, follow-up sync and reconciliation evidence. Do not use a production store.
+1. Rotate the client secret in Shopify Dev Dashboard because the previous value was pasted into chat, then update it in the ignored local `.env`.
+2. Add a tracked test product variant in the Dev Store with an exact SKU that exists in Core. No product is currently present, and this connector does not create products.
+3. Start Docker Desktop/PostgreSQL and the API, run migrations, connect with writes disabled, confirm the shop and import the exact SKU mapping.
+4. Add `write_webhooks` to the app's granted scopes and configure a public HTTPS URL ending with `/api/v1/webhooks/shopify` before verifying subscriptions.
+5. Review the mapping and allocation target. Only after explicit approval, enable `SHOPIFY_WRITE_ENABLED` for this Dev Store and run one controlled quantity update with read-back.
+6. Create one explicitly approved Dev Store test order and verify its receipt, inbound event, order, stock transaction, outbox event, follow-up sync and reconciliation evidence. Do not use a production store.
 
 No credentials or live evidence should be added to this document. Record each completed live step with a timestamp and sanitized response identifiers only.
