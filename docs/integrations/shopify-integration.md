@@ -134,4 +134,14 @@ npm run api:check
 
 Integration-tagged tests require `APP_ENV=test` and `DATABASE_URL`; they create a disposable PostgreSQL schema and never migrate the public schema. Unit and frontend tests do not call Shopify.
 
+The opt-in live connection test makes read-only Admin API calls for the shop identity, one product-variant page and locations. It needs `SHOPIFY_SHOP_DOMAIN`, `SHOPIFY_CLIENT_ID`, and `SHOPIFY_CLIENT_SECRET` available in the process environment, and refuses to run if `SHOPIFY_WRITE_ENABLED=true`:
+
+```powershell
+$env:SHOPIFY_LIVE_TESTS = 'true'
+go test -tags=live ./internal/modules/shopify -run '^TestShopifyLiveConnectionReadOnly$' -v
+Remove-Item Env:SHOPIFY_LIVE_TESTS
+```
+
+An empty product page is a successful API connection check, but it does not satisfy SKU mapping acceptance.
+
 Shopify references: [Client Credentials Grant](https://shopify.dev/docs/apps/build/authentication-authorization/client-credentials-grant), [Admin GraphQL API 2026-10](https://shopify.dev/docs/api/admin-graphql/2026-10), [inventorySetQuantities](https://shopify.dev/docs/api/admin-graphql/2026-10/mutations/inventorySetQuantities), [webhook verification](https://shopify.dev/docs/apps/build/webhooks/verify-deliveries), and [webhook subscriptions](https://shopify.dev/docs/apps/build/webhooks/subscribe).

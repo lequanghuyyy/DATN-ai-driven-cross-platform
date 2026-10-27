@@ -31,6 +31,7 @@ Overall live integration status: `NOT_VERIFIED`. `PASS` means a local automated 
 | Granted app permissions | PASS | `currentAppInstallation` confirmed `read_products`, `read_inventory`, `read_locations`, `read_orders`, `write_products`, and `write_inventory`. `write_webhooks` is not granted. |
 | Active location read | PASS | Shopify returned one active location; its GID is stored only in ignored local `.env`. |
 | Product variant page read | PASS | Admin GraphQL query completed successfully and returned zero variants. |
+| Opt-in live connection test | PASS | `go test -tags=live ./internal/modules/shopify -run '^TestShopifyLiveConnectionReadOnly$' -v`; shop identity, product page and one location read; no writes. |
 | Real SKU mapping | BLOCKED | Dev Store currently has no product variants; a tracked test variant with an exact Core SKU is needed. |
 | OctoFlow channel registration through backend | BLOCKED | Docker Desktop is unavailable; no local PostgreSQL or API listener was running for migration/connect. |
 | Remote inventory mutation with independent read-back | BLOCKED | `SHOPIFY_WRITE_ENABLED` remains false by default; a live write has not been authorized or attempted. |
