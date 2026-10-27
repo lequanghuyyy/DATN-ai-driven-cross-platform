@@ -1,21 +1,31 @@
-import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { navigate } from '../../app/routes';
 import { EmptyState, ErrorState, LoadingState } from '../../components/common/ScreenState';
 import { Button } from '../../components/ui/Button';
 import { Card } from '../../components/ui/Card';
 import { getChannel as getChannelFromApi, listChannelMappings, type Channel, type ChannelMapping, type ChannelMappingIssue } from '../../api/channels';
+import { getShopifyStatus, verifyShopifyStore, type ShopifyStatus } from '../../api/shopify';
 import { getChannel, type DemoMode } from '../../mocks/mock-api';
 import { useRealtimeRefresh } from '../realtime/RealtimeProvider';
-import { ChannelApiHeader, ChannelApiMappingLedger } from './components/ChannelApiMappingLedger';
-import { ChannelDetailHeader } from './components/ChannelDetailHeader';
-import { ChannelEvidencePanel } from './components/ChannelEvidencePanel';
 import { ChannelMappingLedger } from './components/ChannelMappingLedger';
-import { ShopifyIntegrationPanel } from './components/ShopifyIntegrationPanel';
-import { ShopifyCapabilityPanel } from './components/ShopifyCapabilityPanel';
+import { ChannelWorkspaceHeader } from './components/ChannelWorkspaceHeader';
+import { ChannelWorkspaceTabs, isChannelWorkspaceTab, type ChannelWorkspaceTab } from './components/ChannelWorkspaceTabs';
+import { ChannelOverviewTab } from './components/ChannelOverviewTab';
+import { ChannelProductsTab } from './components/ChannelProductsTab';
+import { ChannelInventoryTab } from './components/ChannelInventoryTab';
+import { ChannelOrdersTab } from './components/ChannelOrdersTab';
+import { ChannelHistoryTab } from './components/ChannelHistoryTab';
+import { ChannelSettingsTab } from './components/ChannelSettingsTab';
 import type { SalesChannel } from './channel.types';
 import { AuthContext } from '../auth/AuthProvider';
 
 const PAGE_SIZE = 100;
+const tabsNeedingMappings = new Set<ChannelWorkspaceTab>(['overview', 'products', 'inventory']);
+
+function readTab(): ChannelWorkspaceTab {
+  const value = new URLSearchParams(window.location.search).get('tab');
+  return isChannelWorkspaceTab(value) ? value : 'overview';
+}
 
 function mergeBy<T>(current: T[], incoming: T[], keyOf: (item: T) => string): T[] {
   const byKey = new Map(current.map((item) => [keyOf(item), item]));
@@ -25,6 +35,7 @@ function mergeBy<T>(current: T[], incoming: T[], keyOf: (item: T) => string): T[
 
 export function ChannelDetailPage({ id, mode }: { id: string; mode: DemoMode }) {
   const auth = useContext(AuthContext);
+  const [activeTab, setActiveTab] = useState<ChannelWorkspaceTab>(readTab);
   const [channel, setChannel] = useState<Channel | null>(null);
   const [fixtureChannel, setFixtureChannel] = useState<SalesChannel | null>(null);
   const [loadedId, setLoadedId] = useState<string | null>(null);
@@ -34,187 +45,216 @@ export function ChannelDetailPage({ id, mode }: { id: string; mode: DemoMode }) 
   const [issueCursor, setIssueCursor] = useState<string | null>(null);
   const [mappingCount, setMappingCount] = useState(0);
   const [issueCount, setIssueCount] = useState(0);
-  const [loading, setLoading] = useState(true);
-  const [loadingMore, setLoadingMore] = useState(false);
+  const [mappingLoading, setMappingLoading] = useState(false);
+  const [mappingLoadingMore, setMappingLoadingMore] = useState(false);
+  const [mappingError, setMappingError] = useState<unknown>(null);
+  const [loadedMappingKey, setLoadedMappingKey] = useState<string | null>(null);
+  const [channelLoading, setChannelLoading] = useState(true);
   const [channelError, setChannelError] = useState<unknown>(null);
-  const [mappingsError, setMappingsError] = useState<unknown>(null);
   const [attempt, setAttempt] = useState(0);
-  const epoch = useRef(0);
-  const nextPageController = useRef<AbortController | null>(null);
-  const loadedIdRef = useRef(loadedId);
+  const [shopifyStatus, setShopifyStatus] = useState<ShopifyStatus | null>(null);
+  const [shopifyStatusLoading, setShopifyStatusLoading] = useState(false);
+  const [shopifyStatusError, setShopifyStatusError] = useState<string | null>(null);
+  const [verifyingConnection, setVerifyingConnection] = useState(false);
+  const [verifyError, setVerifyError] = useState<string | null>(null);
+  const requestEpoch = useRef(0);
+  const mappingRequest = useRef<AbortController | null>(null);
+  const mappingMoreRequest = useRef<AbortController | null>(null);
   const channelRef = useRef(channel);
-  const fixtureChannelRef = useRef(fixtureChannel);
-  loadedIdRef.current = loadedId;
+  const fixtureRef = useRef(fixtureChannel);
   channelRef.current = channel;
-  fixtureChannelRef.current = fixtureChannel;
-  const loadFixture = useMemo(() => getChannel, []);
+  fixtureRef.current = fixtureChannel;
 
   useEffect(() => {
-    const currentEpoch = ++epoch.current;
+    const update = () => setActiveTab(readTab());
+    window.addEventListener('popstate', update);
+    return () => window.removeEventListener('popstate', update);
+  }, []);
+
+  const selectTab = (tab: ChannelWorkspaceTab) => {
+    setActiveTab(tab);
+    const url = new URL(window.location.href);
+    url.searchParams.set('tab', tab);
+    navigate(`${url.pathname}${url.search}${url.hash}`);
+  };
+
+  useEffect(() => {
+    const epoch = ++requestEpoch.current;
     const controller = new AbortController();
-    const keepingCurrent = loadedIdRef.current === id && (mode === 'default'
-      ? channelRef.current?.id === id
-      : fixtureChannelRef.current?.id === id);
+    mappingRequest.current?.abort();
+    mappingMoreRequest.current?.abort();
+    setMappingLoadingMore(false);
+    const keepingCurrent = loadedId === id && (mode === 'default' ? channelRef.current?.id === id : fixtureRef.current?.id === id);
     if (!keepingCurrent) {
-      setLoading(true);
+      setChannelLoading(true);
       setLoadedId(null);
       setChannel(null);
       setFixtureChannel(null);
-      setMappings([]);
-      setIssues([]);
-      setMappingCursor(null);
-      setIssueCursor(null);
-      setMappingCount(0);
-      setIssueCount(0);
+      setShopifyStatus(null);
+      setMappings([]); setIssues([]); setMappingCursor(null); setIssueCursor(null);
+      setMappingCount(0); setIssueCount(0); setLoadedMappingKey(null);
     }
-    setLoadingMore(false);
     setChannelError(null);
-    setMappingsError(null);
-    nextPageController.current?.abort();
 
     if (mode !== 'default') {
-      void Promise.resolve().then(() => loadFixture(id, mode)).then((value) => {
-        if (controller.signal.aborted || epoch.current !== currentEpoch) return;
+      void Promise.resolve().then(() => getChannel(id, mode)).then((value) => {
+        if (controller.signal.aborted || requestEpoch.current !== epoch) return;
         setFixtureChannel(value ?? null);
         setLoadedId(id);
-      }).catch((reason: unknown) => {
-        if (!controller.signal.aborted && epoch.current === currentEpoch) {
-          setChannelError(reason);
-          setLoadedId(id);
-        }
-      }).finally(() => {
-        if (!controller.signal.aborted && epoch.current === currentEpoch) setLoading(false);
-      });
-      return () => controller.abort();
+      }).catch((cause: unknown) => {
+        if (!controller.signal.aborted && requestEpoch.current === epoch) { setChannelError(cause); setLoadedId(id); }
+      }).finally(() => { if (!controller.signal.aborted && requestEpoch.current === epoch) setChannelLoading(false); });
+      return () => { controller.abort(); requestEpoch.current += 1; };
     }
 
-    void Promise.resolve().then(() => getChannelFromApi(id, controller.signal)).then(async (live) => {
-      if (controller.signal.aborted || epoch.current !== currentEpoch) return;
-      if (live.id !== id) throw new Error('API returned a different channel than requested.');
-      setChannel(live);
+    void Promise.resolve().then(() => getChannelFromApi(id, controller.signal)).then((value) => {
+      if (controller.signal.aborted || requestEpoch.current !== epoch) return;
+      if (value.id !== id) throw new Error('API returned a different channel than requested.');
+      setChannel(value);
       setLoadedId(id);
-      try {
-        const page = await listChannelMappings(id, { limit: PAGE_SIZE }, controller.signal);
-        if (controller.signal.aborted || epoch.current !== currentEpoch) return;
-        setMappings(page.items);
-        setIssues(page.issues ?? []);
-        setMappingCursor(page.nextCursor);
-        setIssueCursor(page.nextIssueCursor);
-        setMappingCount(page.totalCount ?? live.mapping_count);
-        setIssueCount(page.issueCount ?? 0);
-      } catch (reason: unknown) {
-        if (!controller.signal.aborted && epoch.current === currentEpoch) setMappingsError(reason);
-      }
-    }).catch((reason: unknown) => {
-      if (!controller.signal.aborted && epoch.current === currentEpoch) {
-        setChannelError(reason);
-        setLoadedId(id);
-      }
-    }).finally(() => {
-      if (!controller.signal.aborted && epoch.current === currentEpoch) setLoading(false);
-    });
+    }).catch((cause: unknown) => {
+      if (!controller.signal.aborted && requestEpoch.current === epoch) { setChannelError(cause); setLoadedId(id); }
+    }).finally(() => { if (!controller.signal.aborted && requestEpoch.current === epoch) setChannelLoading(false); });
 
-    return () => {
-      controller.abort();
-      nextPageController.current?.abort();
-    };
-  }, [attempt, id, mode, loadFixture]);
+    return () => { controller.abort(); requestEpoch.current += 1; };
+  }, [attempt, id, mode]);
 
-  useRealtimeRefresh(['inventory'], () => {
-    if (loadedId === id && channel?.id === id) setAttempt((value) => value + 1);
-  });
+  const currentChannel = loadedId === id ? channel : null;
+  const currentFixture = loadedId === id ? fixtureChannel : null;
+
+  useEffect(() => {
+    if (mode !== 'default' || !currentChannel || !tabsNeedingMappings.has(activeTab)) return;
+    const key = `${id}:${attempt}`;
+    if (loadedMappingKey === key) return;
+    mappingRequest.current?.abort();
+    const controller = new AbortController();
+    mappingRequest.current = controller;
+    const epoch = requestEpoch.current;
+    setMappingLoading(true);
+    setMappingError(null);
+    void listChannelMappings(id, { limit: PAGE_SIZE }, controller.signal).then((page) => {
+      if (controller.signal.aborted || epoch !== requestEpoch.current) return;
+      setMappings(page.items);
+      setIssues(page.issues ?? []);
+      setMappingCursor(page.nextCursor);
+      setIssueCursor(page.nextIssueCursor);
+      setMappingCount(page.totalCount ?? currentChannel.mapping_count);
+      setIssueCount(page.issueCount ?? 0);
+      setLoadedMappingKey(key);
+    }).catch((cause: unknown) => {
+      if (controller.signal.aborted || epoch !== requestEpoch.current) return;
+      setMappingError(cause);
+      setLoadedMappingKey(key);
+    }).finally(() => { if (!controller.signal.aborted && epoch === requestEpoch.current) setMappingLoading(false); });
+    return () => controller.abort();
+  }, [activeTab, attempt, currentChannel?.id, currentChannel?.mapping_count, id, loadedMappingKey, mode]);
+
+  useEffect(() => {
+    setShopifyStatus(null);
+    setShopifyStatusLoading(mode === 'default' && currentChannel?.code === 'shopify');
+    setShopifyStatusError(null);
+    if (mode !== 'default' || currentChannel?.code !== 'shopify') {
+      setShopifyStatusLoading(false);
+      return;
+    }
+    const controller = new AbortController();
+    void getShopifyStatus(controller.signal).then((status) => {
+      if (controller.signal.aborted || currentChannel.id !== id) return;
+      setShopifyStatus(status.channel_id === id ? status : null);
+    }).catch((cause: unknown) => {
+      if (!controller.signal.aborted) setShopifyStatusError(cause instanceof Error ? cause.message : 'Không đọc được trạng thái Shopify.');
+    }).finally(() => { if (!controller.signal.aborted) setShopifyStatusLoading(false); });
+    return () => controller.abort();
+  }, [attempt, currentChannel?.code, currentChannel?.id, id, mode]);
 
   const refresh = useCallback(() => {
-    nextPageController.current?.abort();
-    const keepingCurrent = loadedId === id && (mode === 'default' ? channel?.id === id : fixtureChannel?.id === id);
-    if (!keepingCurrent) {
-      setLoadedId(null);
-      setLoading(true);
-    }
+    mappingMoreRequest.current?.abort();
     setChannelError(null);
-    setMappingsError(null);
+    setMappingError(null);
     setAttempt((value) => value + 1);
-  }, [channel, fixtureChannel, id, loadedId, mode]);
+  }, []);
 
-  const loadMore = useCallback(() => {
+  useRealtimeRefresh(['inventory'], () => {
+    if (mode === 'default' && loadedId === id && channel?.id === id) refresh();
+  });
+
+  const loadMoreMappings = useCallback(() => {
     const nextMapping = mappingCursor;
     const nextIssue = issueCursor;
-    if ((!nextMapping && !nextIssue) || loadingMore || loadedId !== id) return;
-    const currentEpoch = epoch.current;
+    if ((!nextMapping && !nextIssue) || mappingLoadingMore || !currentChannel) return;
+    const epoch = requestEpoch.current;
     const controller = new AbortController();
-    nextPageController.current?.abort();
-    nextPageController.current = controller;
-    setLoadingMore(true);
-    setMappingsError(null);
+    mappingMoreRequest.current?.abort();
+    mappingMoreRequest.current = controller;
+    setMappingLoadingMore(true);
+    setMappingError(null);
     void listChannelMappings(id, {
       limit: PAGE_SIZE,
       ...(nextMapping ? { cursor: nextMapping } : {}),
       ...(nextIssue ? { issue_cursor: nextIssue } : {}),
     }, controller.signal).then((page) => {
-      if (controller.signal.aborted || epoch.current !== currentEpoch) return;
-      if (nextMapping) {
-        setMappings((current) => mergeBy(current, page.items, (mapping) => mapping.id));
-        setMappingCursor(page.nextCursor);
-      }
-      if (nextIssue) {
-        setIssues((current) => mergeBy(current, page.issues ?? [], (issue) => issue.external_variant_id));
-        setIssueCursor(page.nextIssueCursor);
-      } else {
-        setIssues((current) => mergeBy(current, page.issues ?? [], (issue) => issue.external_variant_id));
-      }
-      setMappingCount(page.totalCount ?? channel?.mapping_count ?? 0);
-      setIssueCount(page.issueCount ?? 0);
-    }).catch((reason: unknown) => {
-      if (!controller.signal.aborted && epoch.current === currentEpoch) setMappingsError(reason);
-    }).finally(() => {
-      if (!controller.signal.aborted && epoch.current === currentEpoch) setLoadingMore(false);
-    });
-  }, [channel?.mapping_count, id, issueCursor, loadedId, loadingMore, mappingCursor]);
+      if (controller.signal.aborted || epoch !== requestEpoch.current) return;
+      if (nextMapping) { setMappings((current) => mergeBy(current, page.items, (row) => row.id)); setMappingCursor(page.nextCursor); }
+      if (nextIssue) { setIssues((current) => mergeBy(current, page.issues ?? [], (issue) => issue.external_variant_id)); setIssueCursor(page.nextIssueCursor); }
+      else setIssues((current) => mergeBy(current, page.issues ?? [], (issue) => issue.external_variant_id));
+      setMappingCount(page.totalCount ?? currentChannel.mapping_count);
+      setIssueCount(page.issueCount ?? issueCount);
+    }).catch((cause: unknown) => {
+      if (!controller.signal.aborted && epoch === requestEpoch.current) setMappingError(cause);
+    }).finally(() => { if (!controller.signal.aborted && epoch === requestEpoch.current) setMappingLoadingMore(false); });
+  }, [currentChannel, id, issueCount, issueCursor, mappingCursor, mappingLoadingMore]);
 
-  const currentChannel = loadedId === id ? channel : null;
-  const currentFixture = loadedId === id ? fixtureChannel : null;
-  if (loading || loadedId !== id) return <section className="mx-auto py-8"><LoadingState label="Đang tải kênh bán…" /></section>;
+  const verifyConnection = async () => {
+    if (!currentChannel || currentChannel.code !== 'shopify' || auth?.user?.role !== 'ADMIN' || verifyingConnection) return;
+    setVerifyingConnection(true); setVerifyError(null);
+    try {
+      const result = await verifyShopifyStore();
+      if (result.channel_id === id) setShopifyStatus(result);
+      refresh();
+    } catch (cause) {
+      setVerifyError(cause instanceof Error ? cause.message : 'Không kiểm tra được kết nối Shopify.');
+    } finally { setVerifyingConnection(false); }
+  };
+
+  if (channelLoading || loadedId !== id) return <section className="mx-auto py-8"><LoadingState label="Đang tải kênh bán…" /></section>;
   if (channelError) return <section className="mx-auto grid max-w-[1200px] gap-4 py-8"><ErrorState error={channelError} retry={refresh} /></section>;
   if (!currentChannel && !currentFixture) return <section className="mx-auto grid max-w-[1200px] gap-4 py-8"><Button variant="ghost" onClick={() => navigate('/channels')} className="justify-self-start">← Kênh bán</Button><EmptyState title="Không tìm thấy kênh" detail="Kênh này không tồn tại trong dữ liệu đang xem." /></section>;
 
-  if (currentChannel) {
-    const hasMore = Boolean(mappingCursor || issueCursor);
-    return (
-      <section className="mx-auto flex w-full max-w-[1200px] flex-col gap-6 py-8">
-        <ChannelApiHeader channel={currentChannel} onBack={() => navigate('/channels')} />
-        {currentChannel.code === 'shopify' ? <><ShopifyIntegrationPanel channelId={currentChannel.id} canManage={auth?.user?.role === 'ADMIN'} onUpdated={refresh} /><ShopifyCapabilityPanel channelId={currentChannel.id} canManage={auth?.user?.role === 'ADMIN'} /></> : null}
-        {mappingsError ? <ErrorState error={mappingsError} retry={refresh} /> : null}
-        {!mappingsError && mappingCount === 0 && issueCount === 0 ? (
-          <EmptyState title="Kênh chưa đăng bán SKU nào" detail="Chưa có SKU nào để đối soát. Đây là chưa thiết lập, không phải lỗi." />
-        ) : null}
-        {mappingCount > 0 || issues.length > 0 ? <ChannelApiMappingLedger
-          mappings={mappings}
-          totalCount={mappingCount}
-          issues={issues}
-          issueCount={issueCount}
-          hasMore={hasMore}
-          loadingMore={loadingMore}
-          onLoadMore={loadMore}
-          shopify={currentChannel.code === 'shopify'}
-        /> : null}
-        <Card variant="muted" className="grid gap-2">
-          <h2 className="font-display text-lg font-bold text-on-surface">Lưu ý</h2>
-          <p className="font-body text-body-sm text-graphite">
-            Bảng trên phản ánh dữ liệu API hiện có. Kênh Shopify Dev Store chỉ được ghi tồn khi cấu hình backend bật rõ
-            `SHOPIFY_WRITE_ENABLED`; các kênh simulator vẫn chạy độc lập.
-          </p>
-        </Card>
-      </section>
-    );
-  }
+  const canManage = auth?.user?.role === 'ADMIN';
+  const fixture = Boolean(currentFixture);
+  const displayChannel: Channel = currentChannel ?? {
+    id: currentFixture!.id,
+    code: currentFixture!.kind === 'simulator' ? 'simulator' : currentFixture!.name.toLocaleLowerCase('vi').replace(/[^a-z0-9]+/g, '-'),
+    name: currentFixture!.name,
+    type: currentFixture!.kind === 'simulator' ? 'simulator' : currentFixture!.kind,
+    environment: currentFixture!.environment === 'simulation' ? 'simulated' : currentFixture!.environment === 'planned' ? 'sandbox' : currentFixture!.environment,
+    status: currentFixture!.connectionStatus === 'connected' ? 'connected' : currentFixture!.connectionStatus === 'error' ? 'error' : 'disconnected',
+    last_sync: currentFixture!.lastSyncAt ?? undefined,
+    last_error: currentFixture!.lastError,
+    mapping_count: currentFixture!.mappings.mapped,
+  };
 
-  return (
-    <section className="mx-auto flex w-full max-w-[1200px] flex-col gap-6 py-8">
-      <Card className="border border-apricot/40 p-3 text-sm text-on-surface" variant="muted" role="status">Đang xem dữ liệu demo. Các mapping này không phải dữ liệu Shopify Dev Store.</Card>
-      <ChannelDetailHeader channel={currentFixture!} />
-      <ChannelEvidencePanel channel={currentFixture!} />
-      <ChannelMappingLedger channel={currentFixture!} />
-      <Card variant="muted" className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center"><div><h2 className="font-display text-lg font-bold text-on-surface">Lịch sử đồng bộ</h2><p className="mt-1 font-body text-body-sm text-graphite">Xem chi tiết ở màn Đồng bộ.</p></div><Button disabled title="Chưa có">Yêu cầu đồng bộ</Button></Card>
-    </section>
-  );
+  return <section className="mx-auto flex w-full max-w-[1240px] min-w-0 flex-col gap-4 py-6">
+    {fixture ? <Card className="border border-apricot/50 p-3 text-sm text-on-surface" variant="muted" role="status">Đang xem dữ liệu demo. Trạng thái này không chứng minh Shopify hoặc nền tảng thật đã kết nối.</Card> : null}
+    <ChannelWorkspaceHeader channel={displayChannel} canManage={!fixture && canManage} shopifyStatus={fixture ? null : shopifyStatus} statusLoading={!fixture && shopifyStatusLoading} statusError={verifyError ?? shopifyStatusError} verifying={verifyingConnection} onVerify={() => void verifyConnection()} />
+    <ChannelWorkspaceTabs value={activeTab} onChange={selectTab} />
+    <div id={`channel-workspace-panel-${activeTab}`} role="tabpanel" tabIndex={0} aria-labelledby={`channel-workspace-tab-${activeTab}`} className="min-w-0 outline-none">
+      {fixture && currentFixture ? <FixtureTab tab={activeTab} channel={currentFixture} /> : null}
+      {!fixture && currentChannel && activeTab === 'overview' ? <ChannelOverviewTab key={currentChannel.id} channel={currentChannel} shopifyStatus={shopifyStatus} mappings={mappings} issues={issues} onNavigate={selectTab} /> : null}
+      {!fixture && currentChannel && activeTab === 'products' ? <ChannelProductsTab channel={currentChannel} mappings={mappings} issues={issues} totalCount={mappingCount} issueCount={issueCount} loading={mappingLoading} error={mappingError} loadingMore={mappingLoadingMore} hasMore={Boolean(mappingCursor || issueCursor)} onLoadMore={loadMoreMappings} onRefresh={refresh} canManage={canManage} /> : null}
+      {!fixture && currentChannel && activeTab === 'inventory' ? <ChannelInventoryTab channel={currentChannel} mappings={mappings} totalCount={mappingCount} issues={issues} issueCount={issueCount} loading={mappingLoading} error={mappingError} loadingMore={mappingLoadingMore} hasMore={Boolean(mappingCursor || issueCursor)} onLoadMore={loadMoreMappings} onRefresh={refresh} /> : null}
+      {!fixture && currentChannel && activeTab === 'orders' ? <ChannelOrdersTab key={currentChannel.id} channel={currentChannel} /> : null}
+      {!fixture && currentChannel && activeTab === 'history' ? <ChannelHistoryTab key={currentChannel.id} channel={currentChannel} /> : null}
+      {!fixture && currentChannel && activeTab === 'settings' ? <ChannelSettingsTab key={currentChannel.id} channel={currentChannel} canManage={canManage} status={shopifyStatus} statusLoading={shopifyStatusLoading} onStatusChange={setShopifyStatus} onUpdated={refresh} /> : null}
+    </div>
+  </section>;
+}
+
+function FixtureTab({ tab, channel }: { tab: ChannelWorkspaceTab; channel: SalesChannel }) {
+  if (tab === 'overview') return <div className="grid min-w-0 gap-4"><Card className="grid gap-2 p-5"><h2 className="font-display text-lg font-bold text-on-surface">Tổng quan dữ liệu demo</h2><p className="text-sm leading-6 text-graphite">{channel.summary} Trạng thái và số liệu ở đây là fixture, không phải Shopify sandbox.</p><dl className="grid gap-3 sm:grid-cols-2"><div><dt className="text-caption text-graphite">Mapping</dt><dd className="mt-1 text-sm font-semibold text-on-surface">{channel.mappings.mapped} đã ghép · {channel.mappings.unmapped} chưa ghép · {channel.mappings.conflicts} xung đột</dd></div><div><dt className="text-caption text-graphite">Đồng bộ mẫu gần nhất</dt><dd className="mt-1 text-sm font-semibold text-on-surface">{channel.lastSyncAt ? new Date(channel.lastSyncAt).toLocaleString('vi-VN') : 'Chưa có'}</dd></div></dl></Card><Card className="grid gap-2 p-5"><h2 className="font-display text-base font-bold text-on-surface">Bằng chứng nền tảng</h2><p className="text-sm text-graphite">Simulator/demo không có capability report Shopify hoặc bằng chứng operation thật để trình bày.</p></Card></div>;
+  if (tab === 'products') return <ChannelMappingLedger channel={channel} />;
+  if (tab === 'inventory') return <div className="grid gap-4"><Card className="grid gap-2 p-5"><h2 className="font-display text-lg font-bold text-on-surface">Đối soát tồn kho</h2><p className="text-sm leading-6 text-graphite">Fixture này không chứa read-back evidence tồn kho. Không thể coi số lượng demo là trạng thái đã xác minh.</p></Card><EmptyState title="Không có bằng chứng tồn kho thật" detail="Chuyển sang kênh backend tương ứng để xem listing reconciliation." /></div>;
+  if (tab === 'orders') return <EmptyState title="Không có đơn hàng theo kênh trong fixture" detail="Order API không được gọi trong chế độ demo và fixture không hỗ trợ lọc theo channel ID." />;
+  if (tab === 'history') return <div className="grid gap-4"><EmptyState title="Fixture không có lịch sử đồng bộ theo kênh" detail="Mở Trung tâm đồng bộ để xem dữ liệu demo hiện có." /><Button variant="secondary" onClick={() => navigate('/sync')} className="justify-self-start">Mở Trung tâm đồng bộ</Button></div>;
+  return <Card className="grid gap-2 p-5"><h2 className="font-display text-lg font-bold text-on-surface">Cấu hình demo</h2><p className="text-sm leading-6 text-graphite">Dữ liệu demo chỉ đọc. Không có credential, quyền API hoặc thao tác Shopify thật trong tab này.</p></Card>;
 }

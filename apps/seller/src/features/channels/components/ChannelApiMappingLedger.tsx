@@ -1,4 +1,4 @@
-import { Fragment } from 'react';
+import { Fragment, useState } from 'react';
 import { Card } from '../../../components/ui/Card';
 import { StatusBadge } from '../../../components/common/StatusBadge';
 import { Button } from '../../../components/ui/Button';
@@ -8,7 +8,7 @@ const pushLabels: Record<string, string> = {
   never: 'Chưa gửi lần nào',
   unknown: 'Đã gửi, chưa có phản hồi',
   superseded: 'Tồn kho đã đổi, chưa gửi lại',
-  current: 'Đã đồng bộ',
+  current: 'Kênh báo khớp số đã gửi',
 };
 
 const pushTone: Record<string, 'neutral' | 'success' | 'warning' | 'danger'> = {
@@ -152,6 +152,7 @@ export function ChannelApiMappingLedger({
   onLoadMore?: () => void;
   shopify?: boolean;
 }) {
+  const [expandedRows, setExpandedRows] = useState<Record<string, boolean>>({});
   const drifted = mappings.filter((mapping) => mapping.drifted).length;
   const ats = mappings.filter((mapping) => mapping.quantity_basis === 'ats').length;
   return (
@@ -185,12 +186,15 @@ export function ChannelApiMappingLedger({
               {mappings.map((mapping) => {
                 const { globalATS, target, sent, reported } = reconciliation(mapping);
                 const isATS = mapping.quantity_basis === 'ats';
+                const expanded = Boolean(expandedRows[mapping.id]);
+                const detailId = `channel-mapping-detail-${mapping.id}`;
                 return (
                   <Fragment key={mapping.id}>
                   <tr className="font-body text-body-sm">
                     <td className="px-5 py-3">
                       <code className="font-mono text-on-surface">{mapping.external_sku}</code>
                       {!mapping.listed ? <span className="mt-1 block font-body text-[10px] uppercase text-graphite">chưa đăng bán</span> : null}
+                      {shopify ? <button type="button" aria-expanded={expanded} aria-controls={expanded ? detailId : undefined} onClick={() => setExpandedRows((current) => ({ ...current, [mapping.id]: !current[mapping.id] }))} className="mt-1 block rounded-sm text-left text-[10px] font-semibold text-on-surface underline decoration-outline-variant underline-offset-2 hover:text-secondary">{expanded ? 'Ẩn chi tiết' : 'Chi tiết mapping'}</button> : null}
                     </td>
                     <td className="px-3 py-3">
                       <code className="font-mono text-on-surface-variant">{mapping.canonical_sku}</code>
@@ -209,13 +213,14 @@ export function ChannelApiMappingLedger({
                       <span className={mapping.drifted ? 'font-semibold text-apricot' : 'text-on-surface-variant'}>{number(reported)}</span>
                     </td>
                     <td className="px-3 py-3">
-                        <StatusBadge tone={shopify ? syncEvidence(mapping).tone : pushTone[mapping.push_state] ?? 'neutral'}>{shopify ? syncEvidence(mapping).label : pushLabels[mapping.push_state] ?? mapping.push_state}</StatusBadge>
+                        <StatusBadge tone={mapping.latest_sync_status || shopify ? syncEvidence(mapping).tone : pushTone[mapping.push_state] ?? 'neutral'}>{mapping.latest_sync_status || shopify ? syncEvidence(mapping).label : pushLabels[mapping.push_state] ?? mapping.push_state}</StatusBadge>
+                        {mapping.latest_sync_status ? <code className="mt-1 block font-mono text-[10px] text-graphite">{mapping.latest_sync_status}</code> : null}
                     </td>
                     <td className="px-5 py-3 text-right font-mono text-caption text-graphite">
                       {mapping.core_version ?? '—'} / {mapping.pushed_version}
                     </td>
                   </tr>
-                  {shopify ? <tr className="border-b border-outline-variant/40 bg-surface-container-low/40">
+                  {shopify && expanded ? <tr id={detailId} className="border-b border-outline-variant/40 bg-surface-container-low/40">
                     <td colSpan={9} className="px-5 py-3">
                       <dl className="grid min-w-0 gap-x-6 gap-y-3 text-xs sm:grid-cols-2 lg:grid-cols-3">
                         <Identifier label="Core Variant UUID" value={mapping.variant_id} />
