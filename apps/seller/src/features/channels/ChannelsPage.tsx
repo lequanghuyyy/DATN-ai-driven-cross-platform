@@ -1,4 +1,4 @@
-import { useDeferredValue, useMemo, useState } from 'react';
+import { useDeferredValue, useEffect, useMemo, useState } from 'react';
 import { href, navigate } from '../../app/routes';
 import { EmptyState, ErrorState, LoadingState } from '../../components/common/ScreenState';
 import { Button } from '../../components/ui/Button';
@@ -19,16 +19,22 @@ export function ChannelsPage({ mode }: { mode: DemoMode }) {
   const loadFixture = useMemo(() => getChannels, []);
   const page = useApiPage<Channel, SalesChannel>(
     async (cursor, signal) => {
-      const response = await listChannels({ limit: 50, ...(cursor === null ? {} : { cursor }) }, signal);
+      const response = await listChannels({ limit: 100, ...(cursor === null ? {} : { cursor }) }, signal);
       return { items: response.items, nextCursor: response.nextCursor };
     },
     loadFixture,
     mode,
-    50,
+    100,
     { fallbackOnError: false, pendingUntilResolved: true },
   );
   const [filters, setFilters] = useState<ChannelFilters>(initialChannelFilters);
   const deferredQuery = useDeferredValue(filters.query);
+
+  // The channel endpoint exposes keyset pagination but no aggregate endpoint. Walk its
+  // bounded pages so the overview metrics describe the whole live channel set.
+  useEffect(() => {
+    if (mode === 'default' && page.hasMore && !page.loadingMore && !page.error) page.loadMore();
+  }, [mode, page.error, page.hasMore, page.loadMore, page.loadingMore]);
 
   const isApi = page.source === 'api';
   const isFixture = page.source === 'fixture';
@@ -56,16 +62,17 @@ export function ChannelsPage({ mode }: { mode: DemoMode }) {
   const filtersActive = filters.query.trim() !== '' || filters.kind !== 'all' || filters.environment !== 'all' || filters.connection !== 'all';
   const resetFilters = () => setFilters(initialChannelFilters);
 
-  return <section className="mx-auto flex w-full max-w-[1240px] flex-col gap-7 py-8">
-    <ChannelsHeader />
+  return <section className="mx-auto flex w-full max-w-[1240px] flex-col gap-6 py-8">
+    <ChannelsHeader onRefresh={page.refresh} refreshing={page.loading || page.loadingMore} />
     {isFixture ? <Card className="border border-apricot/40 p-3 text-sm text-on-surface" variant="muted" role="status">Đang xem dữ liệu demo. Trạng thái này không chứng minh Shopify đã kết nối.</Card> : null}
-    {isFixture ? <ChannelMetricGrid /> : null}
+    {isApi || isFixture ? <ChannelMetricGrid channels={isApi ? apiChannels : fixtureChannels} apiMode={isApi} complete={isFixture || (!page.hasMore && !page.loadingMore && !page.error)} /> : null}
     <ChannelFiltersPanel filters={filters} onChange={setFilters} />
     <div className="flex flex-wrap items-center justify-between gap-3">
-      <p className="font-body text-body-sm text-graphite"><strong className="text-on-surface">{shown.length}</strong> kênh phù hợp</p>
+      <p className="font-body text-body-sm text-graphite"><strong className="text-on-surface">{shown.length}</strong> {isApi && (page.hasMore || page.loadingMore) ? 'kênh đã tải phù hợp' : 'kênh phù hợp'}</p>
       {filtersActive ? <Button variant="ghost" size="sm" onClick={resetFilters}>Đặt lại bộ lọc</Button> : null}
     </div>
     {page.loading ? <LoadingState label={'Đang tải kênh bán…'} /> : null}
+    {!page.loading && page.loadingMore ? <p className="min-h-6 truncate text-sm text-graphite" role="status">Đang tải các kênh còn lại để cập nhật chỉ số…</p> : null}
     {!page.loading && page.fixtureError ? <ErrorState error={page.fixtureError} retry={page.refresh} /> : null}
     {/* Two different empty states on purpose. "There are no channels" and "your filters
         excluded all of them" are different facts, and collapsing them tells an operator their
@@ -82,5 +89,6 @@ export function ChannelsPage({ mode }: { mode: DemoMode }) {
     {!page.loading && !page.fixtureError && shown.length > 0 && isFixture
       ? <ChannelGrid channels={filteredFixture} onOpen={(id) => navigate(href({ name: 'channel-detail', id }))} />
       : null}
+    {isApi && page.error ? <ErrorState error={page.error} retry={page.refresh} /> : null}
   </section>;
 }
