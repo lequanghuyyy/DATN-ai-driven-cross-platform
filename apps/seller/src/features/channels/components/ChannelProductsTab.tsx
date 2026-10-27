@@ -9,11 +9,12 @@ import { StatusBadge } from '../../../components/common/StatusBadge';
 import type { Channel } from '../../../api/channels';
 import { ShopifyCanonicalSkuPanel } from './ShopifyCanonicalSkuPanel';
 import { ShopifyMappingImportAction } from './ShopifyMappingImportAction';
+import { EbayInventoryItemsPanel } from './EbayInventoryItemsPanel';
 
 type MappingFilter = 'all' | 'verified' | 'unverified' | 'conflict' | 'stale' | 'unmapped';
 
-const unmappedIssueReasons = new Set(['missing_sku', 'core_sku_missing', 'core_sku_duplicate']);
-const conflictIssueReasons = new Set(['duplicate_shopify_sku', 'duplicate_shopify_variant_id', 'mapping_conflict', 'inventory_item_missing', 'inventory_not_tracked', 'location_missing', 'product_not_active', 'core_product_not_active', 'invalid_external_id']);
+const unmappedIssueReasons = new Set(['missing_sku', 'core_sku_missing', 'core_sku_duplicate', 'remote_item_missing', 'offer_missing', 'location_missing']);
+const conflictIssueReasons = new Set(['duplicate_shopify_sku', 'duplicate_shopify_variant_id', 'duplicate_ebay_sku', 'mapping_conflict', 'inventory_item_missing', 'inventory_not_tracked', 'location_missing', 'product_not_active', 'core_product_not_active', 'invalid_external_id', 'marketplace_mismatch', 'invalid_sku']);
 
 const mappingStates: Record<string, { label: string; tone: 'success' | 'neutral' | 'warning' | 'danger' }> = {
   verified: { label: 'Đã xác minh', tone: 'success' }, unverified: { label: 'Chưa xác minh', tone: 'neutral' },
@@ -27,6 +28,8 @@ function issueText(reason: string): string {
     inventory_not_tracked: 'Inventory tracking đang tắt', location_missing: 'Chưa có tồn tại location đã cấu hình',
     mapping_conflict: 'Mapping khác listing Shopify', stale_shopify_listing: 'Listing cũ cần xác minh lại',
     product_not_active: 'Sản phẩm Shopify chưa Active', core_product_not_active: 'Sản phẩm Core chưa hoạt động',
+    invalid_sku: 'SKU eBay không hợp lệ', duplicate_ebay_sku: 'SKU bị trùng trên eBay', remote_item_missing: 'Inventory Item eBay không còn tồn tại',
+    offer_missing: 'Không có Offer cho Marketplace đã cấu hình', marketplace_mismatch: 'Offer thuộc Marketplace khác',
   };
   return labels[reason] ?? reason;
 }
@@ -71,6 +74,7 @@ export function ChannelProductsTab({
   return <div className="grid min-w-0 gap-4">
     {channel.code === 'shopify' ? <ShopifyMappingImportAction channelId={channel.id} canManage={canManage} onImported={onRefresh} /> : null}
     {channel.code === 'shopify' ? <ShopifyCanonicalSkuPanel channelId={channel.id} /> : null}
+    {channel.code === 'ebay' ? <EbayInventoryItemsPanel channel={channel} mappings={mappings} onImported={onRefresh} mappingEnabled={canManage} /> : null}
     <Card className="grid min-w-0 gap-3 p-4 sm:grid-cols-[minmax(14rem,1fr)_minmax(12rem,0.55fr)] sm:items-end"><Input label="Tìm theo SKU hoặc listing" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Canonical SKU, SKU nền tảng, ID…" /><Select label="Trạng thái mapping" value={filter} onChange={(event) => setFilter(event.target.value as MappingFilter)}><option value="all">Tất cả trạng thái</option><option value="verified">Đã xác minh</option><option value="unverified">Chưa xác minh</option><option value="conflict">Xung đột / cần xử lý</option><option value="stale">Cần xác minh lại</option><option value="unmapped">Chưa ghép</option></Select><p className="text-caption text-graphite sm:col-span-2">Tìm kiếm áp dụng cho dữ liệu đã tải. Tải thêm để mở rộng phạm vi; API hiện không cung cấp bộ lọc server-side cho mapping.</p></Card>
     {loading ? <LoadingState label="Đang tải mapping sản phẩm…" /> : null}
     {!loading && error ? <ErrorState error={error} retry={onRefresh} /> : null}

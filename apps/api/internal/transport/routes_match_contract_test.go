@@ -11,6 +11,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	aimod "github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/ai"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/channels"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/ebay"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/inventory"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/orderload"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/orders"
@@ -281,6 +282,7 @@ func allModules() *Dependencies {
 		Reports:          reports.NewService(nil),
 		AI:               aimod.NewService(nil, nil, 0),
 		Shopify:          &shopify.IntegrationHandler{Repo: shopify.NewRepository(nil)},
+		Ebay:             &ebay.Integration{Repo: ebay.NewRepository(nil, nil)},
 		SyncHub:          syncHub,
 		// The simulator is wired here because cmd/server attaches it outside production and
 		// these fixtures describe a non-production deployment. Its two routes are

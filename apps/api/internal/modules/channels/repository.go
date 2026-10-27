@@ -148,7 +148,9 @@ func (r *Repository) mappingCount(ctx context.Context, channelID string) (int64,
 
 func (r *Repository) mappingIssueCount(ctx context.Context, channelID string) (int64, error) {
 	var count int64
-	err := r.db.QueryRow(ctx, `SELECT count(*) FROM shopify_mapping_issues WHERE channel_id=$1::uuid`, channelID).Scan(&count)
+	err := r.db.QueryRow(ctx, `SELECT
+		(SELECT count(*) FROM shopify_mapping_issues WHERE channel_id=$1::uuid)+
+		(SELECT count(*) FROM ebay_mapping_issues WHERE channel_id=$1::uuid)`, channelID).Scan(&count)
 	return count, err
 }
 
@@ -216,11 +218,16 @@ func (r *Repository) mappingIssues(ctx context.Context, channelID, issueCursor s
 		}
 		afterTime, afterID = parsedTime.UTC(), id
 	}
-	rows, err := r.db.Query(ctx, `SELECT external_variant_id,external_product_id,COALESCE(sku,''),
-		product_title,reason,last_seen_at
-		FROM shopify_mapping_issues
-		WHERE channel_id=$1::uuid AND ($2::timestamptz IS NULL OR
-			(last_seen_at,external_variant_id)<($2::timestamptz,$3::text))
+	rows, err := r.db.Query(ctx, `WITH issues AS (
+		SELECT external_variant_id,external_product_id,COALESCE(sku,'') AS sku,product_title,reason,last_seen_at
+		FROM shopify_mapping_issues WHERE channel_id=$1::uuid
+		UNION ALL
+		SELECT inventory_item_sku AS external_variant_id,'' AS external_product_id,
+			inventory_item_sku AS sku,'' AS product_title,reason,last_seen_at
+		FROM ebay_mapping_issues WHERE channel_id=$1::uuid
+	)
+	SELECT external_variant_id,external_product_id,sku,product_title,reason,last_seen_at FROM issues
+		WHERE ($2::timestamptz IS NULL OR (last_seen_at,external_variant_id)<($2::timestamptz,$3::text))
 		ORDER BY last_seen_at DESC,external_variant_id DESC LIMIT $4`, channelID, afterTime, afterID, limit)
 	if err != nil {
 		return nil, "", err

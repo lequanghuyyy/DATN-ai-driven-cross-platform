@@ -1,0 +1,651 @@
+package ebay
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/config"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/auth"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/httpjson"
+)
+
+type Integration struct {
+	Config         config.EbayConfig
+	Repo           *Repository
+	Client         *Client
+	Pool           *pgxpool.Pool
+	Timeout        time.Duration
+	FrontendOrigin string
+}
+
+func (h Integration) Status(w http.ResponseWriter, r *http.Request) {
+	if h.Repo == nil {
+		httpjson.WriteError(w, http.StatusServiceUnavailable, "EBAY_UNAVAILABLE", "eBay integration is not available")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), h.timeout())
+	defer cancel()
+	connections, err := h.Repo.ListConnections(ctx)
+	if err != nil {
+		httpjson.WriteError(w, http.StatusServiceUnavailable, "EBAY_STATUS_UNAVAILABLE", "Could not read eBay connection status")
+		return
+	}
+	h.write(w, http.StatusOK, Status{Enabled: h.Config.Enabled, Environment: "sandbox", MarketplaceID: h.Config.MarketplaceID, InventoryWriteEnabled: false, ProductPublishEnabled: false, OrderWriteEnabled: false, Connections: connections})
+}
+
+func (h Integration) OAuthStart(w http.ResponseWriter, r *http.Request) {
+	if !h.Config.Enabled || h.Client == nil || h.Repo == nil {
+		httpjson.WriteError(w, http.StatusServiceUnavailable, "EBAY_NOT_CONFIGURED", "eBay Sandbox is not configured. Configure the backend credentials and RuName first.")
+		return
+	}
+	principal, ok := auth.PrincipalFromContext(r.Context())
+	if !ok || principal.ID == "" {
+		httpjson.WriteError(w, http.StatusUnauthorized, "AUTHENTICATION_REQUIRED", "Sign in as an administrator to connect eBay")
+		return
+	}
+	stateBytes := make([]byte, 32)
+	if _, err := rand.Read(stateBytes); err != nil {
+		httpjson.WriteError(w, http.StatusInternalServerError, "EBAY_OAUTH_UNAVAILABLE", "Could not start eBay authorization")
+		return
+	}
+	state := base64.RawURLEncoding.EncodeToString(stateBytes)
+	ctx, cancel := context.WithTimeout(r.Context(), h.timeout())
+	defer cancel()
+	if err := h.Repo.CreateState(ctx, state, principal.ID, time.Now().Add(10*time.Minute)); err != nil {
+		httpjson.WriteError(w, http.StatusServiceUnavailable, "EBAY_OAUTH_UNAVAILABLE", "Could not start eBay authorization")
+		return
+	}
+	h.write(w, http.StatusOK, map[string]any{"authorization_url": h.Client.AuthorizationURL(state), "expires_in_seconds": 600, "environment": "sandbox"})
+}
+
+// OAuthCallback has no browser session by design: the eBay-issued RuName is the callback.
+// A cryptographically-random, one-time, short-lived state is the CSRF and replay boundary.
+func (h Integration) OAuthCallback(w http.ResponseWriter, r *http.Request) {
+	if !h.Config.Enabled || h.Client == nil || h.Repo == nil {
+		h.callbackError(w, r, "not_configured")
+		return
+	}
+	state := r.URL.Query().Get("state")
+	providerError := r.URL.Query().Get("error")
+	outcome := "failed"
+	if providerError != "" {
+		outcome = "denied"
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), h.timeout())
+	defer cancel()
+	_, err := h.Repo.ConsumeState(ctx, state, outcome)
+	if err != nil {
+		httpjson.WriteError(w, http.StatusBadRequest, "EBAY_OAUTH_STATE_INVALID", "eBay authorization expired or has already been used. Start the connection again.")
+		return
+	}
+	if providerError != "" {
+		_ = h.Repo.SetStateOutcome(ctx, state, "denied")
+		h.redirect(w, r, "denied", "")
+		return
+	}
+	code := r.URL.Query().Get("code")
+	if code == "" || len(code) > 4096 {
+		h.callbackError(w, r, "invalid_response")
+		return
+	}
+	tokens, err := h.Client.ExchangeCode(ctx, code)
+	if err != nil {
+		h.callbackError(w, r, oauthFailureCode(err))
+		return
+	}
+	for _, scope := range requiredReadScopes {
+		if !scopeGranted(grantedScopes(tokens.Scope), scope) {
+			h.callbackError(w, r, "missing_scope")
+			return
+		}
+	}
+	identity, _, err := h.Client.GetUser(ctx, tokens.AccessToken)
+	if err != nil || identity.UserID == "" {
+		h.callbackError(w, r, "identity_verification_failed")
+		return
+	}
+	// This seller check is read-only; a Sandbox account that is authorized but not registered
+	// to sell can connect, then appears as not ready in verification evidence.
+	connection, err := h.Repo.SaveConnection(ctx, identity, h.Config.MarketplaceID, tokens)
+	if err != nil {
+		h.callbackError(w, r, "connection_save_failed")
+		return
+	}
+	_ = h.Repo.SetStateOutcome(ctx, state, "connected")
+	h.redirect(w, r, "connected", connection.ChannelID)
+}
+
+func (h Integration) Verify(w http.ResponseWriter, r *http.Request) {
+	if !h.Config.Enabled || h.Repo == nil || h.Client == nil {
+		httpjson.WriteError(w, http.StatusServiceUnavailable, "EBAY_NOT_CONFIGURED", "eBay Sandbox is not configured")
+		return
+	}
+	channelID := chi.URLParam(r, "channelId")
+	ctx, cancel := context.WithTimeout(r.Context(), h.timeout())
+	defer cancel()
+	run, err := h.verify(ctx, channelID)
+	if err != nil {
+		var apiErr *APIError
+		if errors.As(err, &apiErr) {
+			status := http.StatusBadGateway
+			if apiErr.Code == "AUTHORIZATION_REQUIRED" || apiErr.Code == "REFRESH_TOKEN_INVALID" {
+				status = http.StatusConflict
+			} else if apiErr.Code == "MISSING_SCOPE" {
+				status = http.StatusForbidden
+			}
+			httpjson.WriteError(w, status, "EBAY_"+apiErr.Code, apiErr.Error())
+			return
+		}
+		if errors.Is(err, ErrNotConnected) {
+			httpjson.WriteError(w, http.StatusConflict, "EBAY_NOT_CONNECTED", "This channel has no connected eBay seller account")
+			return
+		}
+		httpjson.WriteError(w, http.StatusServiceUnavailable, "EBAY_VERIFICATION_UNAVAILABLE", "Could not safely save eBay verification evidence")
+		return
+	}
+	h.write(w, http.StatusOK, run)
+}
+
+func (h Integration) verify(ctx context.Context, channelID string) (VerificationRun, error) {
+	token, err := h.Repo.AccessToken(ctx, channelID, h.Client)
+	if err != nil {
+		return VerificationRun{}, err
+	}
+	var sellerID string
+	var scopes []string
+	if err = h.Pool.QueryRow(ctx, `SELECT seller_user_id,granted_scopes FROM ebay_connections WHERE channel_id=$1::uuid`, channelID).Scan(&sellerID, &scopes); err != nil {
+		return VerificationRun{}, err
+	}
+	evidence := make([]VerificationEvidence, 0, 7)
+	status := "VERIFIED"
+	run := VerificationRun{ChannelID: channelID, Status: status}
+	failureCode := ""
+	var sellerReady bool
+	identity, identityObs, identityErr := h.Client.GetUser(ctx, token)
+	identityStatus, identityCode := observeResult(identityObs, identityErr)
+	if identityErr == nil && (identity.UserID == "" || identity.UserID != sellerID) {
+		identityStatus = "FAILED"
+		identityCode = "SELLER_IDENTITY_MISMATCH"
+		identityErr = &APIError{Code: "REMOTE_VALIDATION_ERROR"}
+	}
+	evidence = append(evidence, VerificationEvidence{Key: "account_identity", Operation: "GET /commerce/identity/v1/user/", RequiredScopes: []string{requiredReadScopes[0]}, GrantedScopes: scopes, Status: capabilityStatus(identityStatus, scopes, requiredReadScopes[0]), HTTPStatus: identityObs.HTTPStatus, RequestID: identityObs.RequestID, ErrorCode: identityCode, EvidenceReference: "ebay-verifications/" + channelID + "/account_identity"})
+	if identityErr != nil {
+		status = "FAILED"
+		failureCode = identityCode
+	}
+	privileges, privilegeObs, privilegeErr := h.Client.GetPrivileges(ctx, token)
+	privilegeStatus, privilegeCode := observeResult(privilegeObs, privilegeErr)
+	if privilegeErr == nil {
+		ready := privileges.SellerRegistrationCompleted
+		sellerReady = ready
+		run.SellerRegistrationCompleted = &ready
+		if !ready {
+			privilegeStatus = "FAILED"
+			privilegeCode = "SELLER_NOT_READY"
+		}
+	}
+	evidence = append(evidence, VerificationEvidence{Key: "seller_account", Operation: "GET /sell/account/v1/privilege/", RequiredScopes: []string{requiredReadScopes[1]}, GrantedScopes: scopes, Status: capabilityStatus(privilegeStatus, scopes, requiredReadScopes[1]), HTTPStatus: privilegeObs.HTTPStatus, RequestID: privilegeObs.RequestID, ErrorCode: privilegeCode, EvidenceReference: "ebay-verifications/" + channelID + "/seller_account"})
+	if privilegeErr != nil || !sellerReady {
+		status = "FAILED"
+		if failureCode == "" {
+			failureCode = privilegeCode
+			if failureCode == "" {
+				failureCode = "SELLER_NOT_READY"
+			}
+		}
+	}
+	items, itemsObs, itemsErr := h.Client.GetInventoryItems(ctx, token, 25, 0)
+	itemsStatus, itemsCode := observeResult(itemsObs, itemsErr)
+	evidence = append(evidence, VerificationEvidence{Key: "inventory_items_read", Operation: "GET /sell/inventory/v1/inventory_item", RequiredScopes: []string{requiredReadScopes[2]}, GrantedScopes: scopes, Status: capabilityStatus(itemsStatus, scopes, requiredReadScopes[2]), HTTPStatus: itemsObs.HTTPStatus, RequestID: itemsObs.RequestID, ErrorCode: itemsCode, EvidenceReference: "ebay-verifications/" + channelID + "/inventory_items_read"})
+	if itemsErr != nil {
+		status = "FAILED"
+		if failureCode == "" {
+			failureCode = itemsCode
+		}
+	}
+	offersStatus, offersCode, offersHTTP, offersRequestID := "GRANTED_UNTESTED", "", 0, ""
+	if scopeGranted(scopes, requiredReadScopes[2]) && itemsErr == nil && len(items.InventoryItems) > 0 {
+		offers, obs, callErr := h.Client.GetOffers(ctx, token, items.InventoryItems[0].SKU, 25, 0)
+		_ = offers
+		offersHTTP, offersRequestID = obs.HTTPStatus, obs.RequestID
+		offersStatus, offersCode = observeResult(obs, callErr)
+		if callErr != nil {
+			status = "FAILED"
+			if failureCode == "" {
+				failureCode = offersCode
+			}
+		}
+	} else if !scopeGranted(scopes, requiredReadScopes[2]) {
+		offersStatus = "NOT_GRANTED"
+	} else if itemsErr != nil {
+		offersStatus = "GRANTED_UNTESTED"
+	}
+	evidence = append(evidence, VerificationEvidence{Key: "offers_read", Operation: "GET /sell/inventory/v1/offer?sku=…", RequiredScopes: []string{requiredReadScopes[2]}, GrantedScopes: scopes, Status: offersStatus, HTTPStatus: offersHTTP, RequestID: offersRequestID, ErrorCode: offersCode, EvidenceReference: "ebay-verifications/" + channelID + "/offers_read"})
+	locations, locationsObs, locationsErr := h.Client.GetInventoryLocations(ctx, token, 25, 0)
+	_ = locations
+	locationsStatus, locationsCode := observeResult(locationsObs, locationsErr)
+	evidence = append(evidence, VerificationEvidence{Key: "inventory_locations_read", Operation: "GET /sell/inventory/v1/location", RequiredScopes: []string{requiredReadScopes[2]}, GrantedScopes: scopes, Status: capabilityStatus(locationsStatus, scopes, requiredReadScopes[2]), HTTPStatus: locationsObs.HTTPStatus, RequestID: locationsObs.RequestID, ErrorCode: locationsCode, EvidenceReference: "ebay-verifications/" + channelID + "/inventory_locations_read"})
+	if locationsErr != nil {
+		status = "FAILED"
+		if failureCode == "" {
+			failureCode = locationsCode
+		}
+	}
+	from := time.Now().UTC().Add(-24 * time.Hour)
+	orders, ordersObs, ordersErr := h.Client.GetOrders(ctx, token, from, time.Now().UTC(), 25, 0)
+	_ = orders
+	ordersStatus, ordersCode := observeResult(ordersObs, ordersErr)
+	evidence = append(evidence, VerificationEvidence{Key: "orders_read", Operation: "GET /sell/fulfillment/v1/order", RequiredScopes: []string{requiredReadScopes[3]}, GrantedScopes: scopes, Status: capabilityStatus(ordersStatus, scopes, requiredReadScopes[3]), HTTPStatus: ordersObs.HTTPStatus, RequestID: ordersObs.RequestID, ErrorCode: ordersCode, EvidenceReference: "ebay-verifications/" + channelID + "/orders_read"})
+	if ordersErr != nil {
+		status = "FAILED"
+		if failureCode == "" {
+			failureCode = ordersCode
+		}
+	}
+	evidence = append(evidence,
+		VerificationEvidence{Key: "inventory_write", Operation: "Inventory write operations are disabled", RequiredScopes: []string{"https://api.ebay.com/oauth/api_scope/sell.inventory"}, GrantedScopes: scopes, Status: "NOT_REQUESTED", ErrorCode: "WRITE_DISABLED", EvidenceReference: "ebay-verifications/" + channelID + "/inventory_write"},
+		VerificationEvidence{Key: "product_publish", Operation: "Offer publishing is disabled", RequiredScopes: []string{"https://api.ebay.com/oauth/api_scope/sell.inventory"}, GrantedScopes: scopes, Status: "NOT_REQUESTED", ErrorCode: "WRITE_DISABLED", EvidenceReference: "ebay-verifications/" + channelID + "/product_publish"},
+		VerificationEvidence{Key: "notifications", Operation: "eBay Notification subscription verification", Status: "NOT_SUPPORTED", ErrorCode: "NOT_IMPLEMENTED", EvidenceReference: "ebay-verifications/" + channelID + "/notifications"},
+	)
+	run.Status = status
+	if status != "VERIFIED" {
+		run.SafeErrorCode = firstNonEmpty(failureCode, "REMOTE_VERIFICATION_FAILED")
+	}
+	return h.Repo.SaveVerification(ctx, run, evidence)
+}
+
+func observeResult(obs Observation, err error) (string, string) {
+	if err == nil {
+		return "VERIFIED", ""
+	}
+	var apiErr *APIError
+	if errors.As(err, &apiErr) {
+		if apiErr.Code == "MISSING_SCOPE" {
+			return "NOT_GRANTED", apiErr.Code
+		}
+		return "FAILED", apiErr.Code
+	}
+	return "FAILED", "REMOTE_TIMEOUT"
+}
+func capabilityStatus(status string, granted []string, scope string) string {
+	if status == "FAILED" || status == "DENIED" {
+		return status
+	}
+	if !scopeGranted(granted, scope) {
+		return "NOT_GRANTED"
+	}
+	return status
+}
+func oauthFailureCode(err error) string {
+	var apiErr *APIError
+	if errors.As(err, &apiErr) {
+		return apiErr.Code
+	}
+	return "REMOTE_TIMEOUT"
+}
+
+func (h Integration) InventoryItems(w http.ResponseWriter, r *http.Request) {
+	channelID := chi.URLParam(r, "channelId")
+	limit, offset := pageParams(r, 25, 200)
+	ctx, cancel := context.WithTimeout(r.Context(), h.timeout())
+	defer cancel()
+	token, err := h.Repo.AccessToken(ctx, channelID, h.Client)
+	if err != nil {
+		h.readError(w, err)
+		return
+	}
+	page, obs, err := h.Client.GetInventoryItems(ctx, token, limit, offset)
+	if err != nil {
+		_ = obs
+		h.readError(w, err)
+		return
+	}
+	h.write(w, http.StatusOK, page)
+}
+func (h Integration) Offers(w http.ResponseWriter, r *http.Request) {
+	channelID := chi.URLParam(r, "channelId")
+	sku := strings.TrimSpace(r.URL.Query().Get("sku"))
+	if sku == "" || len(sku) > 50 {
+		httpjson.WriteError(w, http.StatusBadRequest, "EBAY_SKU_REQUIRED", "A valid eBay inventory SKU is required")
+		return
+	}
+	limit, offset := pageParams(r, 25, 200)
+	ctx, cancel := context.WithTimeout(r.Context(), h.timeout())
+	defer cancel()
+	token, err := h.Repo.AccessToken(ctx, channelID, h.Client)
+	if err != nil {
+		h.readError(w, err)
+		return
+	}
+	page, obs, err := h.Client.GetOffers(ctx, token, sku, limit, offset)
+	if err != nil {
+		_ = obs
+		h.readError(w, err)
+		return
+	}
+	h.write(w, http.StatusOK, page)
+}
+
+func (h Integration) OfferDetail(w http.ResponseWriter, r *http.Request) {
+	offerID := strings.TrimSpace(chi.URLParam(r, "offerId"))
+	if offerID == "" || len(offerID) > 128 {
+		httpjson.WriteError(w, http.StatusBadRequest, "EBAY_INVALID_OFFER_ID", "A valid eBay offer ID is required")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), h.timeout())
+	defer cancel()
+	token, err := h.Repo.AccessToken(ctx, chi.URLParam(r, "channelId"), h.Client)
+	if err != nil {
+		h.readError(w, err)
+		return
+	}
+	offer, _, err := h.Client.GetOffer(ctx, token, offerID)
+	if err != nil {
+		h.readError(w, err)
+		return
+	}
+	h.write(w, http.StatusOK, offer)
+}
+
+type mappingRequest struct {
+	SKUs []string `json:"skus"`
+}
+
+func (h Integration) PreviewMappings(w http.ResponseWriter, r *http.Request) {
+	h.mappingOperation(w, r, false)
+}
+
+func (h Integration) ImportMappings(w http.ResponseWriter, r *http.Request) {
+	h.mappingOperation(w, r, true)
+}
+
+func (h Integration) mappingOperation(w http.ResponseWriter, r *http.Request, commit bool) {
+	if !h.Config.Enabled || h.Repo == nil || h.Client == nil {
+		httpjson.WriteError(w, http.StatusServiceUnavailable, "EBAY_NOT_CONFIGURED", "eBay Sandbox is not configured")
+		return
+	}
+	var input mappingRequest
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&input); err != nil || len(input.SKUs) == 0 || len(input.SKUs) > 25 {
+		httpjson.WriteError(w, http.StatusBadRequest, "EBAY_INVALID_MAPPING_REQUEST", "Select between 1 and 25 exact eBay SKUs")
+		return
+	}
+	seen := make(map[string]struct{}, len(input.SKUs))
+	for _, sku := range input.SKUs {
+		if sku == "" || sku != strings.TrimSpace(sku) || len(sku) > 50 {
+			httpjson.WriteError(w, http.StatusBadRequest, "EBAY_INVALID_SKU", "Each eBay SKU must be an exact non-empty value of at most 50 characters")
+			return
+		}
+		if _, ok := seen[sku]; ok {
+			httpjson.WriteError(w, http.StatusBadRequest, "EBAY_DUPLICATE_SKU", "The selected eBay SKU list contains a duplicate")
+			return
+		}
+		seen[sku] = struct{}{}
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), h.timeout()*3)
+	defer cancel()
+	channelID := chi.URLParam(r, "channelId")
+	remote, err := h.resolveMappingCandidates(ctx, channelID, input.SKUs)
+	if err != nil {
+		h.readError(w, err)
+		return
+	}
+	var plan MappingPlan
+	if commit {
+		plan, err = h.Repo.ImportMappings(ctx, channelID, remote)
+	} else {
+		plan, err = h.Repo.PreviewMappings(ctx, channelID, remote)
+	}
+	if err != nil {
+		httpjson.WriteError(w, http.StatusServiceUnavailable, "EBAY_MAPPING_UNAVAILABLE", "Could not safely evaluate or save the exact SKU mapping")
+		return
+	}
+	h.write(w, http.StatusOK, plan)
+}
+
+func (h Integration) resolveMappingCandidates(ctx context.Context, channelID string, skus []string) ([]RemoteMappingCandidate, error) {
+	token, err := h.Repo.AccessToken(ctx, channelID, h.Client)
+	if err != nil {
+		return nil, err
+	}
+	marketplace, err := h.Repo.Marketplace(ctx, channelID)
+	if err != nil {
+		return nil, err
+	}
+	remote := make([]RemoteMappingCandidate, 0, len(skus))
+	for _, sku := range skus {
+		item, _, itemErr := h.Client.GetInventoryItem(ctx, token, sku)
+		candidate := RemoteMappingCandidate{SKU: sku, MarketplaceID: marketplace}
+		if itemErr != nil {
+			var apiErr *APIError
+			if errors.As(itemErr, &apiErr) && apiErr.Status == http.StatusNotFound {
+				candidate.IssueReason = "remote_item_missing"
+				remote = append(remote, candidate)
+				continue
+			}
+			return nil, itemErr
+		}
+		if item.SKU != sku {
+			candidate.IssueReason = "remote_item_missing"
+			remote = append(remote, candidate)
+			continue
+		}
+		candidate.SKU = item.SKU
+		candidate.Title = item.Product.Title
+		page, _, offersErr := h.Client.GetOffers(ctx, token, sku, 200, 0)
+		if offersErr != nil {
+			return nil, offersErr
+		}
+		matching := make([]Offer, 0, 1)
+		matchingTotal := page.Total
+		matching = append(matching, offersForMarketplace(page.Offers, marketplace)...)
+		for offset := 200; offset < matchingTotal && offset < 2000; offset += 200 {
+			nextPage, _, pageErr := h.Client.GetOffers(ctx, token, sku, 200, offset)
+			if pageErr != nil {
+				return nil, pageErr
+			}
+			matching = append(matching, offersForMarketplace(nextPage.Offers, marketplace)...)
+		}
+		if matchingTotal > 2000 {
+			return nil, &APIError{Code: "REMOTE_VALIDATION_ERROR"}
+		}
+		if len(matching) == 0 {
+			candidate.IssueReason = "offer_missing"
+			if matchingTotal > 0 {
+				candidate.IssueReason = "marketplace_mismatch"
+			}
+			remote = append(remote, candidate)
+			continue
+		}
+		if len(matching) > 1 {
+			candidate.IssueReason = "mapping_conflict"
+			remote = append(remote, candidate)
+			continue
+		}
+		offer, _, detailErr := h.Client.GetOffer(ctx, token, matching[0].OfferID)
+		if detailErr != nil {
+			return nil, detailErr
+		}
+		candidate.OfferID = offer.OfferID
+		candidate.MarketplaceID = offer.MarketplaceID
+		candidate.ListingID = offer.Listing.ListingID
+		candidate.OfferStatus = offer.Status
+		candidate.MerchantLocationKey = offer.MerchantLocationKey
+		if candidate.MerchantLocationKey == "" {
+			candidate.IssueReason = "location_missing"
+			remote = append(remote, candidate)
+			continue
+		}
+		_, _, locationErr := h.Client.GetInventoryLocation(ctx, token, candidate.MerchantLocationKey)
+		if locationErr != nil {
+			var apiErr *APIError
+			if errors.As(locationErr, &apiErr) && apiErr.Status == http.StatusNotFound {
+				candidate.IssueReason = "location_missing"
+				remote = append(remote, candidate)
+				continue
+			}
+			return nil, locationErr
+		}
+		candidate.LocationVerified = true
+		remote = append(remote, candidate)
+	}
+	return remote, nil
+}
+
+func offersForMarketplace(offers []Offer, marketplace string) []Offer {
+	filtered := make([]Offer, 0, len(offers))
+	for _, offer := range offers {
+		if offer.MarketplaceID == marketplace {
+			filtered = append(filtered, offer)
+		}
+	}
+	return filtered
+}
+
+func (h Integration) Orders(w http.ResponseWriter, r *http.Request) {
+	channelID := chi.URLParam(r, "channelId")
+	limit, offset := pageParams(r, 25, 200)
+	to := time.Now().UTC()
+	from := to.Add(-30 * 24 * time.Hour)
+	if raw := strings.TrimSpace(r.URL.Query().Get("modified_from")); raw != "" {
+		v, err := time.Parse(time.RFC3339, raw)
+		if err != nil {
+			httpjson.WriteError(w, http.StatusBadRequest, "EBAY_INVALID_DATE", "modified_from must use RFC3339")
+			return
+		}
+		from = v
+	}
+	if raw := strings.TrimSpace(r.URL.Query().Get("modified_to")); raw != "" {
+		v, err := time.Parse(time.RFC3339, raw)
+		if err != nil {
+			httpjson.WriteError(w, http.StatusBadRequest, "EBAY_INVALID_DATE", "modified_to must use RFC3339")
+			return
+		}
+		to = v
+	}
+	if !from.Before(to) || to.Sub(from) > 90*24*time.Hour {
+		httpjson.WriteError(w, http.StatusBadRequest, "EBAY_INVALID_DATE_RANGE", "eBay order reads require a valid interval of at most 90 days")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), h.timeout())
+	defer cancel()
+	token, err := h.Repo.AccessToken(ctx, channelID, h.Client)
+	if err != nil {
+		h.readError(w, err)
+		return
+	}
+	page, obs, err := h.Client.GetOrders(ctx, token, from, to, limit, offset)
+	if err != nil {
+		_ = obs
+		h.readError(w, err)
+		return
+	}
+	h.write(w, http.StatusOK, page)
+}
+func (h Integration) Capabilities(w http.ResponseWriter, r *http.Request) {
+	h.readRepo(w, r, func(ctx context.Context) (any, error) {
+		return h.Repo.LatestCapabilities(ctx, chi.URLParam(r, "channelId"))
+	})
+}
+func (h Integration) Verifications(w http.ResponseWriter, r *http.Request) {
+	h.readRepo(w, r, func(ctx context.Context) (any, error) {
+		items, err := h.Repo.VerificationHistory(ctx, chi.URLParam(r, "channelId"))
+		return map[string]any{"verifications": items}, err
+	})
+}
+func (h Integration) readRepo(w http.ResponseWriter, r *http.Request, fn func(context.Context) (any, error)) {
+	if h.Repo == nil {
+		httpjson.WriteError(w, http.StatusServiceUnavailable, "EBAY_UNAVAILABLE", "eBay integration is not available")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), h.timeout())
+	defer cancel()
+	result, err := fn(ctx)
+	if err != nil {
+		httpjson.WriteError(w, http.StatusServiceUnavailable, "EBAY_EVIDENCE_UNAVAILABLE", "Could not read eBay verification evidence")
+		return
+	}
+	h.write(w, http.StatusOK, result)
+}
+func (h Integration) readError(w http.ResponseWriter, err error) {
+	var apiErr *APIError
+	if errors.As(err, &apiErr) {
+		status := http.StatusBadGateway
+		if apiErr.Code == "AUTHORIZATION_REQUIRED" || apiErr.Code == "REFRESH_TOKEN_INVALID" {
+			status = http.StatusConflict
+		} else if apiErr.Code == "MISSING_SCOPE" {
+			status = http.StatusForbidden
+		}
+		httpjson.WriteError(w, status, "EBAY_"+apiErr.Code, apiErr.Error())
+		return
+	}
+	if errors.Is(err, ErrNotConnected) {
+		httpjson.WriteError(w, http.StatusNotFound, "EBAY_NOT_CONNECTED", "This channel has no connected eBay seller account")
+		return
+	}
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		httpjson.WriteError(w, http.StatusGatewayTimeout, "EBAY_REMOTE_TIMEOUT", "The eBay Sandbox request did not complete in time")
+		return
+	}
+	httpjson.WriteError(w, http.StatusServiceUnavailable, "EBAY_UNAVAILABLE", "Could not safely read eBay connection data")
+}
+func (h Integration) callbackError(w http.ResponseWriter, r *http.Request, reason string) {
+	h.redirect(w, r, reason, "")
+}
+func (h Integration) redirect(w http.ResponseWriter, r *http.Request, status, channelID string) {
+	if h.FrontendOrigin == "" {
+		httpjson.WriteError(w, http.StatusBadGateway, "EBAY_OAUTH_FAILED", "eBay authorization did not complete. Return to OctoFlow and retry.")
+		return
+	}
+	target, err := url.Parse(h.FrontendOrigin)
+	if err != nil {
+		httpjson.WriteError(w, http.StatusBadGateway, "EBAY_OAUTH_FAILED", "eBay authorization did not complete")
+		return
+	}
+	target.Path = "/channels"
+	query := target.Query()
+	query.Set("ebay_oauth", status)
+	if channelID != "" {
+		query.Set("channel_id", channelID)
+	}
+	target.RawQuery = query.Encode()
+	http.Redirect(w, r, target.String(), http.StatusSeeOther)
+}
+func (h Integration) write(w http.ResponseWriter, status int, value any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(status)
+	_ = httpjson.Encode(w, value)
+}
+func (h Integration) timeout() time.Duration {
+	if h.Timeout <= 0 {
+		return 15 * time.Second
+	}
+	return h.Timeout
+}
+func pageParams(r *http.Request, defaultLimit, maxLimit int) (int, int) {
+	limit := defaultLimit
+	offset := 0
+	if raw := r.URL.Query().Get("limit"); raw != "" {
+		if n, err := strconv.Atoi(raw); err == nil && n > 0 && n <= maxLimit {
+			limit = n
+		}
+	}
+	if raw := r.URL.Query().Get("offset"); raw != "" {
+		if n, err := strconv.Atoi(raw); err == nil && n >= 0 && n <= 100000 {
+			offset = n
+		}
+	}
+	return limit, offset
+}

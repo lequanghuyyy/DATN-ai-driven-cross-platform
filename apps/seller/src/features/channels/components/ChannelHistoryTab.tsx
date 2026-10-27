@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { getChannelAPIVerifications, type ShopifyVerificationRun } from '../../../api/channels';
+import { getEbayVerifications, type EbayVerificationRun } from '../../../api/ebay';
 import { listSyncEvents, listSyncJobs, type SyncEvent, type SyncJob } from '../../../api/sync';
 import type { Channel } from '../../../api/channels';
 import { EmptyState, ErrorState, LoadingState } from '../../../components/common/ScreenState';
@@ -15,6 +16,7 @@ export function ChannelHistoryTab({ channel }: { channel: Channel }) {
   const [events, setEvents] = useState<SyncEvent[]>([]);
   const [jobs, setJobs] = useState<SyncJob[]>([]);
   const [verifications, setVerifications] = useState<ShopifyVerificationRun[]>([]);
+  const [ebayVerifications, setEbayVerifications] = useState<EbayVerificationRun[]>([]);
   const [eventCursor, setEventCursor] = useState<string | null>(null);
   const [jobCursor, setJobCursor] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -31,22 +33,27 @@ export function ChannelHistoryTab({ channel }: { channel: Channel }) {
     const controller = new AbortController();
     moreController.current?.abort();
     setLoading(true);
-    setEvents([]); setJobs([]); setVerifications([]);
+    setEvents([]); setJobs([]); setVerifications([]); setEbayVerifications([]);
     setEventError(null); setJobError(null); setVerificationError(null);
     void Promise.allSettled([
       listSyncEvents({ limit: 25, channel_id: channel.id }, controller.signal),
       listSyncJobs({ limit: 25, channel_id: channel.id }, controller.signal),
-      ...(channel.code === 'shopify' ? [getChannelAPIVerifications(channel.id, controller.signal)] : []),
+      channel.code === 'shopify' ? getChannelAPIVerifications(channel.id, controller.signal) : Promise.resolve(null),
+      channel.code === 'ebay' ? getEbayVerifications(channel.id, controller.signal) : Promise.resolve(null),
     ]).then((results) => {
       if (controller.signal.aborted) return;
-      const [eventResult, jobResult, verificationResult] = results;
+      const [eventResult, jobResult, verificationResult, ebayVerificationResult] = results;
       if (eventResult?.status === 'fulfilled') { setEvents(eventResult.value.items); setEventCursor(eventResult.value.nextCursor); }
       else if (eventResult?.status === 'rejected') setEventError(eventResult.reason);
       if (jobResult?.status === 'fulfilled') { setJobs(jobResult.value.items); setJobCursor(jobResult.value.nextCursor); }
       else if (jobResult?.status === 'rejected') setJobError(jobResult.reason);
       if (channel.code === 'shopify') {
-        if (verificationResult?.status === 'fulfilled') setVerifications(verificationResult.value.verifications ?? []);
+        if (verificationResult?.status === 'fulfilled' && verificationResult.value) setVerifications(verificationResult.value.verifications ?? []);
         else if (verificationResult?.status === 'rejected') setVerificationError(verificationResult.reason);
+      }
+      if (channel.code === 'ebay') {
+        if (ebayVerificationResult?.status === 'fulfilled' && ebayVerificationResult.value) setEbayVerifications(ebayVerificationResult.value.verifications ?? []);
+        else if (ebayVerificationResult?.status === 'rejected') setVerificationError(ebayVerificationResult.reason);
       }
     }).finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => { controller.abort(); requestEpoch.current += 1; moreController.current?.abort(); };
@@ -86,6 +93,7 @@ export function ChannelHistoryTab({ channel }: { channel: Channel }) {
       <Card className="grid min-w-0 gap-3 p-5"><header><h3 className="font-display text-base font-bold text-on-surface">Sự kiện xuất phát từ kênh</h3><p className="mt-1 text-caption text-graphite">{events.length} sự kiện mới nhất · event có channel ID; thay đổi từ Core không thuộc ledger lọc này. “Đã xử lý” không đồng nghĩa channel đã xác nhận.</p></header>{eventError ? <ErrorState error={eventError} retry={() => setAttempt((value) => value + 1)} /> : events.length === 0 ? <EmptyState title="Chưa có sự kiện từ kênh" detail="Không có event nào được ghi với channel ID của kênh." /> : <ul className="grid gap-2">{events.map((event) => <li key={event.id} className="grid min-w-0 gap-2 rounded-control border border-outline-variant/50 p-3"><div className="flex min-w-0 flex-wrap items-center justify-between gap-2"><div className="min-w-0"><strong className="break-words text-sm text-on-surface">{event.sku} · {event.operation}</strong><p className="mt-1 text-caption text-graphite">{formatTime(event.occurred_at)} · {event.attempts} lần thử</p></div><StatusBadge tone={event.state === 'delivered' && event.delivered_channels.length === 0 ? 'neutral' : statusTone(event.state)}>{event.state === 'delivered' && event.delivered_channels.length === 0 ? 'Đã xử lý · chưa có xác nhận' : statusLabels[event.state] ?? event.state}</StatusBadge></div>{event.last_error ? <p className="break-words text-xs text-error">{event.last_error}</p> : null}<details><summary className="cursor-pointer text-xs font-semibold text-on-surface underline">Correlation và event ID</summary><dl className="mt-2 grid gap-2 text-xs sm:grid-cols-2"><Fact label="Event ID" value={event.event_id} /><Fact label="Correlation ID" value={event.correlation_id ?? '—'} /><Fact label="Channel code" value={event.channel_code ?? '—'} /><Fact label="Lần xử lý xong" value={formatTime(event.delivered_at)} /><Fact label="Đã xác nhận bởi channel" value={event.delivered_channels.join(', ') || 'Chưa có channel xác nhận'} /></dl></details></li>)}</ul>}{eventCursor ? <Button variant="secondary" size="sm" loading={loadingMore === 'events'} onClick={() => void loadMore('events')}>Tải thêm sự kiện</Button> : null}</Card>
 
       {channel.code === 'shopify' ? <Card className="grid min-w-0 gap-3 p-5"><header><h3 className="font-display text-base font-bold text-on-surface">Lịch sử xác minh Shopify</h3><p className="mt-1 text-caption text-graphite">Các lần chạy capability verification đã lưu.</p></header>{verificationError ? <ErrorState error={verificationError} retry={() => setAttempt((value) => value + 1)} /> : verifications.length === 0 ? <EmptyState title="Chưa có lần xác minh quyền" detail="Chạy xác minh chỉ đọc trong tab Cấu hình để lưu bằng chứng mới." /> : <ul className="grid gap-2">{verifications.map((run) => <li key={run.id} className="grid min-w-0 gap-2 rounded-control bg-surface-container-low p-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center"><div className="min-w-0"><strong className="break-all text-sm text-on-surface">{run.shop_domain} · API {run.api_version}</strong><p className="mt-1 text-caption text-graphite">{run.environment} · {run.partner_development === true ? 'Development Store' : 'Shop chưa xác minh là Development Store'}</p><details className="mt-2"><summary className="cursor-pointer text-xs font-semibold underline">Scope và run ID</summary><dl className="mt-2 grid gap-2 text-xs sm:grid-cols-2"><Fact label="Verification ID" value={run.id} /><Fact label="Shop GID" value={run.shop_gid ?? '—'} /><Fact label="Requested scopes" value={run.requested_scopes.join(', ') || '—'} /><Fact label="Granted scopes" value={run.granted_scopes.join(', ') || '—'} /></dl></details></div><div className="flex flex-wrap items-center gap-2"><StatusBadge tone={statusTone(run.status)}>{run.status}</StatusBadge><time className="text-caption text-graphite">{formatTime(run.verified_at)}</time></div></li>)}</ul>}</Card> : null}
+      {channel.code === 'ebay' ? <Card className="grid min-w-0 gap-3 p-5"><header><h3 className="font-display text-base font-bold text-on-surface">Lịch sử xác minh eBay</h3><p className="mt-1 text-caption text-graphite">Seller readiness và các lần kiểm tra capability chỉ đọc.</p></header>{verificationError ? <ErrorState error={verificationError} retry={() => setAttempt((value) => value + 1)} /> : ebayVerifications.length === 0 ? <EmptyState title="Chưa có lần xác minh Seller" detail="Chạy xác minh chỉ đọc trong tab Cấu hình để lưu operation evidence." /> : <ul className="grid gap-2">{ebayVerifications.map((run) => <li key={run.id} className="grid min-w-0 gap-2 rounded-control bg-surface-container-low p-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center"><div className="min-w-0"><strong className="break-all text-sm text-on-surface">{run.seller_user_id} · {run.marketplace_id}</strong><p className="mt-1 text-caption text-graphite">Sandbox · seller {run.seller_registration_completed === true ? 'đã sẵn sàng bán' : run.seller_registration_completed === false ? 'chưa hoàn tất đăng ký' : 'chưa kiểm chứng'}</p><details className="mt-2"><summary className="cursor-pointer text-xs font-semibold underline">Verification ID và mã lỗi</summary><dl className="mt-2 grid gap-2 text-xs sm:grid-cols-2"><Fact label="Verification ID" value={run.id} /><Fact label="Channel ID" value={run.channel_id} /><Fact label="Marketplace" value={run.marketplace_id} /><Fact label="Mã xử lý" value={run.safe_error_code ?? '—'} /></dl></details></div><div className="flex flex-wrap items-center gap-2"><StatusBadge tone={statusTone(run.status)}>{run.status}</StatusBadge><time className="text-caption text-graphite">{formatTime(run.verified_at)}</time></div></li>)}</ul>}</Card> : null}
     </> : null}
   </div>;
 }

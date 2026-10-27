@@ -1429,10 +1429,291 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/integrations/ebay/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read eBay Sandbox connection status
+         * @description Returns redacted seller connection status. This connector is Sandbox-only; all remote write flags are false.
+         */
+        get: operations["getEbayStatus"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/integrations/ebay/oauth/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start eBay Seller Sandbox authorization
+         * @description Admin-only and CSRF-protected. Creates a short-lived one-use OAuth state and returns the eBay Sandbox Authorization Code URL using the eBay-issued RuName configured on the server.
+         */
+        post: operations["startEbayOAuth"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/integrations/ebay/oauth/callback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Complete eBay Sandbox authorization
+         * @description Unauthenticated eBay RuName callback. A short-lived one-use OAuth state provides CSRF and replay protection. Authorization codes and tokens are never returned to the browser.
+         */
+        get: operations["completeEbayOAuth"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/channels/{channelId}/ebay/verify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Verify eBay Sandbox seller and read capabilities
+         * @description Admin-only, CSRF-protected, read-only verification. No eBay mutation is sent.
+         */
+        post: operations["verifyEbayChannel"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/channels/{channelId}/ebay/capabilities": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read latest eBay capability evidence */
+        get: operations["getEbayCapabilities"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/channels/{channelId}/ebay/verifications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read eBay verification history */
+        get: operations["getEbayVerifications"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/channels/{channelId}/ebay/inventory-items": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read eBay Sandbox inventory items
+         * @description Read-only paginated Inventory API query.
+         */
+        get: operations["getEbayInventoryItems"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/channels/{channelId}/ebay/offers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read eBay Sandbox offers for a SKU
+         * @description Read-only offer lookup scoped to one exact eBay inventory SKU.
+         */
+        get: operations["getEbayOffers"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/channels/{channelId}/ebay/offers/{offerId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read eBay Sandbox offer details
+         * @description Read-only detail for one exact eBay Offer ID. Offer, Listing, SKU, marketplace, and location identifiers remain distinct.
+         */
+        get: operations["getEbayOffer"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/channels/{channelId}/ebay/mappings/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Preview exact eBay SKU mappings
+         * @description Admin-only, CSRF-protected, read-only preview. Re-reads selected Inventory Items, Offers, marketplace, locations, and exact canonical SKU matches. Does not write mappings.
+         */
+        post: operations["previewEbayMappings"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/channels/{channelId}/ebay/mappings/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Import confirmed exact eBay SKU mappings
+         * @description Admin-only, CSRF-protected Core database write. Re-reads and re-evaluates selected remote data inside the operation; never replaces a conflicting mapping and never writes to eBay.
+         */
+        post: operations["importEbayMappings"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/channels/{channelId}/ebay/orders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read eBay Sandbox orders
+         * @description Read-only Fulfillment API view. Searches are limited to a rolling 90-day window and do not ingest orders into Core.
+         */
+        get: operations["getEbayOrders"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        EbayMappingRequest: {
+            skus: string[];
+        };
+        EbayMappingCandidate: {
+            external_sku?: string;
+            title?: string;
+            canonical_sku?: string;
+            /** Format: uuid */
+            core_variant_id?: string;
+            marketplace_id?: string;
+            offer_id?: string;
+            listing_id?: string;
+            offer_status?: string;
+            merchant_location_key?: string;
+            listed?: boolean;
+            /** @enum {string} */
+            status?: "eligible" | "already_mapped" | "imported" | "issue";
+            reason?: string;
+        };
+        EbayMappingPlan: {
+            items?: components["schemas"]["EbayMappingCandidate"][];
+            eligible?: number;
+            already_mapped?: number;
+            conflicts?: number;
+            unmapped?: number;
+            imported?: number;
+        };
+        EbayOffer: {
+            offerId?: string;
+            sku?: string;
+            marketplaceId?: string;
+            format?: string;
+            status?: string;
+            categoryId?: string;
+            merchantLocationKey?: string;
+            listingDescription?: string;
+            availableQuantity?: number;
+            pricingSummary?: {
+                [key: string]: unknown;
+            };
+            listingPolicies?: {
+                [key: string]: unknown;
+            };
+            listing?: {
+                [key: string]: unknown;
+            };
+        };
         LoginRequest: {
             /** Format: email */
             email: string;
@@ -7510,6 +7791,647 @@ export interface operations {
             };
             /** @description Receipt storage unavailable */
             503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getEbayStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        enabled?: boolean;
+                        /** @enum {string} */
+                        environment?: "sandbox";
+                        marketplace_id?: string;
+                        /** @enum {boolean} */
+                        inventory_write_enabled?: false;
+                        /** @enum {boolean} */
+                        product_publish_enabled?: false;
+                        /** @enum {boolean} */
+                        order_write_enabled?: false;
+                        connections?: {
+                            /** Format: uuid */
+                            channel_id?: string;
+                            seller_user_id?: string;
+                            seller_username?: string;
+                            display_name?: string;
+                            registration_marketplace_id?: string;
+                            marketplace_id?: string;
+                            environment?: string;
+                            connection_status?: string;
+                            granted_scopes?: string[];
+                            /** Format: date-time */
+                            last_verified_at?: string;
+                            last_error_code?: string;
+                            /** Format: date-time */
+                            access_token_expires_at?: string;
+                            /** Format: date-time */
+                            refresh_token_expires_at?: string;
+                            mapping_count?: number;
+                        }[];
+                    };
+                };
+            };
+            /** @description Integration storage unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    startEbayOAuth: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description CSRF token for the authenticated session */
+                "X-CSRF-Token": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uri */
+                        authorization_url?: string;
+                        expires_in_seconds?: number;
+                        /** @enum {string} */
+                        environment?: "sandbox";
+                    };
+                };
+            };
+            /** @description Admin role or CSRF token required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description eBay Sandbox is not configured */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    completeEbayOAuth: {
+        parameters: {
+            query: {
+                /** @description One-use OAuth state */
+                state: string;
+                /** @description Authorization code */
+                code?: string;
+                /** @description Provider denial code */
+                error?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Redirect to the OctoFlow channel list with a safe result code */
+            303: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid, expired, or replayed OAuth state */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    verifyEbayChannel: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description CSRF token */
+                "X-CSRF-Token": string;
+            };
+            path: {
+                /** @description Core channel UUID */
+                channelId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id?: string;
+                        /** Format: uuid */
+                        channel_id?: string;
+                        seller_user_id?: string;
+                        marketplace_id?: string;
+                        environment?: string;
+                        seller_registration_completed?: boolean | null;
+                        /** @enum {string} */
+                        status?: "VERIFIED" | "FAILED" | "DENIED";
+                        safe_error_code?: string;
+                        /** Format: date-time */
+                        verified_at?: string;
+                    };
+                };
+            };
+            /** @description Admin role or CSRF token required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Seller is not connected */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Read verification failed */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getEbayCapabilities: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Core channel UUID */
+                channelId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        capability_key?: string;
+                        operation?: string;
+                        required_scopes?: string[];
+                        granted_scopes?: string[];
+                        /** @enum {string} */
+                        verification_status?: "VERIFIED" | "GRANTED_UNTESTED" | "NOT_GRANTED" | "NOT_REQUESTED" | "NOT_CONFIGURED" | "NOT_SUPPORTED" | "FAILED" | "DENIED";
+                        http_status?: number;
+                        request_id?: string;
+                        safe_error_code?: string;
+                        evidence_reference?: string;
+                        /** Format: date-time */
+                        verified_at?: string;
+                    }[];
+                };
+            };
+            /** @description Evidence unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getEbayVerifications: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Core channel UUID */
+                channelId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        verifications?: {
+                            /** Format: uuid */
+                            id?: string;
+                            /** Format: uuid */
+                            channel_id?: string;
+                            seller_user_id?: string;
+                            marketplace_id?: string;
+                            environment?: string;
+                            status?: string;
+                            /** Format: date-time */
+                            verified_at?: string;
+                        }[];
+                    };
+                };
+            };
+            /** @description Evidence unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getEbayInventoryItems: {
+        parameters: {
+            query?: {
+                /** @description Page size */
+                limit?: number;
+                /** @description Page offset */
+                offset?: number;
+            };
+            header?: never;
+            path: {
+                /** @description Core channel UUID */
+                channelId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        inventoryItems?: {
+                            sku?: string;
+                            condition?: string;
+                            availability?: {
+                                [key: string]: unknown;
+                            };
+                            product?: {
+                                [key: string]: unknown;
+                            };
+                        }[];
+                        total?: number;
+                        limit?: number;
+                        offset?: number;
+                        next?: string;
+                    };
+                };
+            };
+            /** @description Seller is not connected */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description eBay read failed */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getEbayOffers: {
+        parameters: {
+            query: {
+                /** @description Exact eBay inventory item SKU */
+                sku: string;
+                /** @description Page size */
+                limit?: number;
+                /** @description Page offset */
+                offset?: number;
+            };
+            header?: never;
+            path: {
+                /** @description Core channel UUID */
+                channelId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        offers?: {
+                            offerId?: string;
+                            sku?: string;
+                            marketplaceId?: string;
+                            format?: string;
+                            availableQuantity?: number;
+                            listing?: {
+                                [key: string]: unknown;
+                            };
+                        }[];
+                        total?: number;
+                        limit?: number;
+                        offset?: number;
+                        next?: string;
+                    };
+                };
+            };
+            /** @description A valid SKU is required */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Seller is not connected */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description eBay read failed */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getEbayOffer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                channelId: string;
+                offerId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Offer details */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EbayOffer"];
+                };
+            };
+            /** @description Invalid offer ID */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Seller or offer not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description eBay read failed */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    previewEbayMappings: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required for unsafe cookie-authenticated requests; ignored for native bearer sessions. */
+                "X-CSRF-Token"?: components["parameters"]["CSRFToken"];
+            };
+            path: {
+                channelId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EbayMappingRequest"];
+            };
+        };
+        responses: {
+            /** @description Exact SKU preview */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EbayMappingPlan"];
+                };
+            };
+            /** @description Invalid SKU selection */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Admin role or CSRF token required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Seller is not connected */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description eBay read failed */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    importEbayMappings: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required for unsafe cookie-authenticated requests; ignored for native bearer sessions. */
+                "X-CSRF-Token"?: components["parameters"]["CSRFToken"];
+            };
+            path: {
+                channelId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EbayMappingRequest"];
+            };
+        };
+        responses: {
+            /** @description Mapping import result */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EbayMappingPlan"];
+                };
+            };
+            /** @description Invalid SKU selection */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Admin role or CSRF token required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Seller is not connected */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description eBay read failed */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Mapping transaction unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getEbayOrders: {
+        parameters: {
+            query?: {
+                /** @description RFC3339 start time */
+                modified_from?: string;
+                /** @description RFC3339 end time */
+                modified_to?: string;
+                /** @description Page size */
+                limit?: number;
+                /** @description Page offset */
+                offset?: number;
+            };
+            header?: never;
+            path: {
+                /** @description Core channel UUID */
+                channelId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        orders?: {
+                            orderId?: string;
+                            /** Format: date-time */
+                            creationDate?: string;
+                            /** Format: date-time */
+                            lastModifiedDate?: string;
+                            orderFulfillmentStatus?: string;
+                            orderPaymentStatus?: string;
+                            pricingSummary?: {
+                                [key: string]: unknown;
+                            };
+                            lineItems?: {
+                                [key: string]: unknown;
+                            }[];
+                        }[];
+                        total?: number;
+                        limit?: number;
+                        offset?: number;
+                        next?: string;
+                    };
+                };
+            };
+            /** @description Invalid or over-90-day date range */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Seller is not connected */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description eBay read failed */
+            502: {
                 headers: {
                     [name: string]: unknown;
                 };

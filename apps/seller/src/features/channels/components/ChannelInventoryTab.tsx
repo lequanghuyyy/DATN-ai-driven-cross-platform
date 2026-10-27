@@ -5,6 +5,7 @@ import { Button } from '../../../components/ui/Button';
 import { Card } from '../../../components/ui/Card';
 import { StatusBadge } from '../../../components/common/StatusBadge';
 import { ChannelApiMappingLedger } from './ChannelApiMappingLedger';
+import { EbayInventoryItemsPanel } from './EbayInventoryItemsPanel';
 
 const evidenceStates = [
   { code: 'VERIFIED', label: 'Shopify read-back khớp số có thể bán được yêu cầu.' , tone: 'success' as const },
@@ -20,6 +21,10 @@ export function ChannelInventoryTab({ channel, mappings, totalCount, issues, iss
   mappings: ChannelMapping[]; totalCount: number; issues: import('../../../api/channels').ChannelMappingIssue[]; issueCount: number;
   loading: boolean; error: unknown; loadingMore: boolean; hasMore: boolean; onLoadMore: () => void; onRefresh: () => void;
 }) {
+  if (channel.code === 'ebay') return <div className="grid min-w-0 gap-4">
+    <Card className="grid gap-3 p-5"><header><p className="font-body text-caption font-semibold uppercase tracking-[0.13em] text-graphite">Tồn kho eBay Sandbox</p><h2 className="mt-1 font-display text-lg font-bold text-on-surface">Số lượng đang được eBay báo cáo</h2><p className="mt-1 max-w-3xl text-sm leading-6 text-graphite">eBay quantity chỉ là trạng thái từ Inventory Item API. Mapping exact SKU có ở tab Sản phẩm; chưa có adapter ghi tồn nên chưa thể đối chiếu với Core ATS hoặc gọi đây là tồn đã xác minh.</p></header><div className="grid gap-2 sm:grid-cols-2">{[['UNVERIFIED','Chưa có read-back sau thao tác ghi.'],['BLOCKED','Backend chưa triển khai adapter ghi eBay; không có lệnh gửi tồn.']].map(([code,description])=><div key={code} className="flex min-w-0 items-start gap-2 rounded-control bg-surface-container-low p-3"><StatusBadge tone={code==='BLOCKED'?'danger':'neutral'}>{code}</StatusBadge><p className="min-w-0 text-xs leading-5 text-graphite">{description}</p></div>)}</div></Card>
+    <EbayInventoryItemsPanel channel={channel} mappings={mappings} onImported={onRefresh} mappingEnabled={false} />
+  </div>;
   return <div className="grid min-w-0 gap-4">
     <Card className="grid gap-3 p-5"><header><p className="font-body text-caption font-semibold uppercase tracking-[0.13em] text-graphite">Đối soát tồn kênh</p><h2 className="mt-1 font-display text-lg font-bold text-on-surface">Số có thể bán và xác nhận từ kênh</h2><p className="mt-1 max-w-3xl text-sm leading-6 text-graphite">ATS được tính theo dữ liệu Core: on-hand trừ reserved và safety buffer. Shopify reserved, committed hoặc on-hand không được xem là cùng nghĩa với số Core.</p></header><div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">{evidenceStates.map((state) => <div key={state.code} className="flex min-w-0 items-start gap-2 rounded-control bg-surface-container-low p-3"><StatusBadge tone={state.tone}>{state.code}</StatusBadge><p className="min-w-0 text-xs leading-5 text-graphite">{state.label}</p></div>)}</div></Card>
     {loading ? <LoadingState label="Đang tải dữ liệu đối soát tồn kho…" /> : null}

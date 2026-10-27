@@ -1,0 +1,492 @@
+package ebay
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+var (
+	ErrUnavailable     = errors.New("eBay integration storage unavailable")
+	ErrNotConnected    = errors.New("eBay seller is not connected")
+	ErrStateInvalid    = errors.New("eBay OAuth state is invalid, expired, or already used")
+	ErrIdentityInvalid = errors.New("eBay seller identity could not be verified")
+)
+
+type Repository struct {
+	pool *pgxpool.Pool
+	key  []byte
+}
+
+func NewRepository(pool *pgxpool.Pool, key []byte) *Repository {
+	return &Repository{pool: pool, key: append([]byte(nil), key...)}
+}
+
+type Connection struct {
+	ChannelID                 string     `json:"channel_id"`
+	SellerUserID              string     `json:"seller_user_id"`
+	SellerUsername            string     `json:"seller_username,omitempty"`
+	DisplayName               string     `json:"display_name,omitempty"`
+	RegistrationMarketplaceID string     `json:"registration_marketplace_id,omitempty"`
+	MarketplaceID             string     `json:"marketplace_id"`
+	Environment               string     `json:"environment"`
+	Status                    string     `json:"connection_status"`
+	GrantedScopes             []string   `json:"granted_scopes"`
+	LastVerifiedAt            *time.Time `json:"last_verified_at,omitempty"`
+	LastErrorCode             string     `json:"last_error_code,omitempty"`
+	AccessTokenExpiresAt      *time.Time `json:"access_token_expires_at,omitempty"`
+	RefreshTokenExpiresAt     *time.Time `json:"refresh_token_expires_at,omitempty"`
+	MappingCount              int64      `json:"mapping_count"`
+}
+type Status struct {
+	Enabled               bool         `json:"enabled"`
+	Environment           string       `json:"environment"`
+	MarketplaceID         string       `json:"marketplace_id"`
+	InventoryWriteEnabled bool         `json:"inventory_write_enabled"`
+	ProductPublishEnabled bool         `json:"product_publish_enabled"`
+	OrderWriteEnabled     bool         `json:"order_write_enabled"`
+	Connections           []Connection `json:"connections"`
+}
+type VerificationRun struct {
+	ID                          string    `json:"id"`
+	ChannelID                   string    `json:"channel_id"`
+	SellerUserID                string    `json:"seller_user_id"`
+	MarketplaceID               string    `json:"marketplace_id"`
+	Environment                 string    `json:"environment"`
+	SellerRegistrationCompleted *bool     `json:"seller_registration_completed,omitempty"`
+	Status                      string    `json:"status"`
+	SafeErrorCode               string    `json:"safe_error_code,omitempty"`
+	VerifiedAt                  time.Time `json:"verified_at"`
+}
+type Capability struct {
+	Key               string    `json:"capability_key"`
+	Operation         string    `json:"operation"`
+	RequiredScopes    []string  `json:"required_scopes"`
+	GrantedScopes     []string  `json:"granted_scopes"`
+	Status            string    `json:"verification_status"`
+	HTTPStatus        int       `json:"http_status,omitempty"`
+	RequestID         string    `json:"request_id,omitempty"`
+	SafeErrorCode     string    `json:"safe_error_code,omitempty"`
+	EvidenceReference string    `json:"evidence_reference"`
+	VerifiedAt        time.Time `json:"verified_at"`
+}
+type VerificationEvidence struct {
+	Key               string
+	Operation         string
+	RequiredScopes    []string
+	GrantedScopes     []string
+	Status            string
+	HTTPStatus        int
+	RequestID         string
+	ErrorCode         string
+	EvidenceReference string
+}
+type ConnectionTokens struct {
+	ChannelID        string
+	AccessToken      string
+	RefreshToken     string
+	AccessExpiresAt  time.Time
+	RefreshExpiresAt *time.Time
+	Scopes           []string
+}
+
+func (r *Repository) CreateState(ctx context.Context, rawState, userID string, expiresAt time.Time) error {
+	if r == nil || r.pool == nil {
+		return ErrUnavailable
+	}
+	if rawState == "" || userID == "" {
+		return ErrStateInvalid
+	}
+	hash := sha256.Sum256([]byte(rawState))
+	_, err := r.pool.Exec(ctx, `DELETE FROM ebay_oauth_states WHERE expires_at < clock_timestamp() OR (consumed_at IS NOT NULL AND created_at < clock_timestamp()-interval '1 day')`)
+	if err != nil {
+		return err
+	}
+	_, err = r.pool.Exec(ctx, `INSERT INTO ebay_oauth_states(state_hash,initiated_by,expires_at) VALUES($1,$2::uuid,$3)`, hex.EncodeToString(hash[:]), userID, expiresAt)
+	return err
+}
+
+// ConsumeState is one-shot even if the provider returns an error. The hash is the only state
+// value persisted, preventing raw OAuth state from appearing in the database.
+func (r *Repository) ConsumeState(ctx context.Context, rawState, outcome string) (string, error) {
+	if r == nil || r.pool == nil {
+		return "", ErrUnavailable
+	}
+	if rawState == "" {
+		return "", ErrStateInvalid
+	}
+	hash := sha256.Sum256([]byte(rawState))
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = tx.Rollback(context.Background()) }()
+	var userID string
+	err = tx.QueryRow(ctx, `SELECT initiated_by::text FROM ebay_oauth_states WHERE state_hash=$1 AND expires_at>clock_timestamp() AND consumed_at IS NULL FOR UPDATE`, hex.EncodeToString(hash[:])).Scan(&userID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", ErrStateInvalid
+	}
+	if err != nil {
+		return "", err
+	}
+	if outcome != "connected" && outcome != "denied" && outcome != "failed" {
+		outcome = "failed"
+	}
+	if _, err = tx.Exec(ctx, `UPDATE ebay_oauth_states SET consumed_at=clock_timestamp(),outcome=$2 WHERE state_hash=$1`, hex.EncodeToString(hash[:]), outcome); err != nil {
+		return "", err
+	}
+	if err = tx.Commit(ctx); err != nil {
+		return "", err
+	}
+	return userID, nil
+}
+func (r *Repository) SetStateOutcome(ctx context.Context, rawState, outcome string) error {
+	if r == nil || r.pool == nil {
+		return ErrUnavailable
+	}
+	hash := sha256.Sum256([]byte(rawState))
+	_, err := r.pool.Exec(ctx, `UPDATE ebay_oauth_states SET outcome=$2 WHERE state_hash=$1 AND consumed_at IS NOT NULL`, hex.EncodeToString(hash[:]), outcome)
+	return err
+}
+
+func (r *Repository) SaveConnection(ctx context.Context, identity Identity, marketplace string, tokens OAuthTokens) (Connection, error) {
+	if r == nil || r.pool == nil || len(r.key) != 32 {
+		return Connection{}, ErrUnavailable
+	}
+	userID := strings.TrimSpace(identity.UserID)
+	if userID == "" || strings.TrimSpace(marketplace) == "" || tokens.AccessToken == "" || tokens.RefreshToken == "" || tokens.ExpiresIn <= 0 {
+		return Connection{}, ErrIdentityInvalid
+	}
+	shopName := strings.TrimSpace(identity.Username)
+	if shopName == "" {
+		shopName = userID
+	}
+	displayName := strings.TrimSpace(identity.BusinessAccount.DoingBusinessAs)
+	if displayName == "" {
+		displayName = strings.TrimSpace(identity.BusinessAccount.Name)
+	}
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return Connection{}, err
+	}
+	defer func() { _ = tx.Rollback(context.Background()) }()
+	lockKey := userID + ":" + marketplace
+	if _, err = tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1,0))`, lockKey); err != nil {
+		return Connection{}, err
+	}
+	var shopID string
+	rows, err := tx.Query(ctx, `SELECT id::text FROM shops ORDER BY id LIMIT 2 FOR UPDATE`)
+	if err != nil {
+		return Connection{}, err
+	}
+	shops := make([]string, 0, 2)
+	for rows.Next() {
+		var id string
+		if err = rows.Scan(&id); err != nil {
+			rows.Close()
+			return Connection{}, err
+		}
+		shops = append(shops, id)
+	}
+	if err = rows.Err(); err != nil {
+		rows.Close()
+		return Connection{}, err
+	}
+	rows.Close()
+	if len(shops) != 1 {
+		return Connection{}, fmt.Errorf("exactly one Core shop must exist before connecting eBay")
+	}
+	shopID = shops[0]
+	var channelID string
+	err = tx.QueryRow(ctx, `SELECT channel_id::text FROM ebay_connections WHERE shop_id=$1::uuid AND seller_user_id=$2 AND marketplace_id=$3 FOR UPDATE`, shopID, userID, marketplace).Scan(&channelID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		var channelCode, channelType, environment string
+		queryErr := tx.QueryRow(ctx, `SELECT id::text,code,type,environment FROM channels WHERE shop_id=$1::uuid AND code='ebay' AND name=$2 FOR UPDATE`, shopID, userID).Scan(&channelID, &channelCode, &channelType, &environment)
+		if queryErr == nil && channelCode != "ebay" {
+			return Connection{}, ErrIdentityInvalid
+		}
+		if queryErr != nil && !errors.Is(queryErr, pgx.ErrNoRows) {
+			return Connection{}, queryErr
+		}
+		if errors.Is(queryErr, pgx.ErrNoRows) {
+			name := strings.TrimSpace(identity.Username)
+			if name == "" {
+				name = userID
+			}
+			if len(name) > 160 {
+				name = name[:160]
+			}
+			if err = tx.QueryRow(ctx, `INSERT INTO channels(shop_id,code,name,type,environment,status) VALUES($1::uuid,'ebay',$2,'marketplace','sandbox','disconnected') RETURNING id::text`, shopID, "eBay · "+name).Scan(&channelID); err != nil {
+				return Connection{}, err
+			}
+		} else if channelType != "marketplace" || environment != "sandbox" {
+			return Connection{}, ErrIdentityInvalid
+		}
+	} else if err != nil {
+		return Connection{}, err
+	}
+	accessCipher, err := sealToken(r.key, []byte(tokens.AccessToken), "access:"+channelID)
+	if err != nil {
+		return Connection{}, err
+	}
+	refreshCipher, err := sealToken(r.key, []byte(tokens.RefreshToken), "refresh:"+channelID)
+	if err != nil {
+		return Connection{}, err
+	}
+	granted := grantedScopes(tokens.Scope)
+	now := time.Now().UTC()
+	accessExpiry := now.Add(time.Duration(tokens.ExpiresIn) * time.Second)
+	var refreshExpiry *time.Time
+	if tokens.RefreshTokenExpiresIn > 0 {
+		v := now.Add(time.Duration(tokens.RefreshTokenExpiresIn) * time.Second)
+		refreshExpiry = &v
+	}
+	_, err = tx.Exec(ctx, `INSERT INTO ebay_connections(shop_id,channel_id,seller_user_id,seller_username,display_name,registration_marketplace_id,marketplace_id,environment,connection_status,access_token_ciphertext,access_token_expires_at,refresh_token_ciphertext,refresh_token_expires_at,granted_scopes,last_error_code,updated_at)
+		VALUES($1::uuid,$2::uuid,$3,$4,$5,$6,$7,'sandbox','connected',$8,$9,$10,$11,$12,NULL,clock_timestamp())
+		ON CONFLICT (shop_id,seller_user_id,marketplace_id) DO UPDATE SET seller_username=excluded.seller_username,display_name=excluded.display_name,registration_marketplace_id=excluded.registration_marketplace_id,connection_status='connected',access_token_ciphertext=excluded.access_token_ciphertext,access_token_expires_at=excluded.access_token_expires_at,refresh_token_ciphertext=excluded.refresh_token_ciphertext,refresh_token_expires_at=excluded.refresh_token_expires_at,granted_scopes=excluded.granted_scopes,last_error_code=NULL,updated_at=clock_timestamp()`, shopID, channelID, userID, identity.Username, displayName, identity.RegistrationMarketplaceID, marketplace, accessCipher, accessExpiry, refreshCipher, refreshExpiry, granted)
+	if err != nil {
+		return Connection{}, err
+	}
+	if _, err = tx.Exec(ctx, `UPDATE channels SET name=$2,status='connected',last_error=NULL,updated_at=clock_timestamp() WHERE id=$1::uuid`, channelID, "eBay · "+firstNonEmpty(identity.Username, userID)); err != nil {
+		return Connection{}, err
+	}
+	if err = tx.Commit(ctx); err != nil {
+		return Connection{}, err
+	}
+	return Connection{ChannelID: channelID, SellerUserID: userID, SellerUsername: identity.Username, DisplayName: displayName, RegistrationMarketplaceID: identity.RegistrationMarketplaceID, MarketplaceID: marketplace, Environment: "sandbox", Status: "connected", GrantedScopes: granted, AccessTokenExpiresAt: &accessExpiry, RefreshTokenExpiresAt: refreshExpiry}, nil
+}
+
+func (r *Repository) ListConnections(ctx context.Context) ([]Connection, error) {
+	if r == nil || r.pool == nil {
+		return nil, ErrUnavailable
+	}
+	rows, err := r.pool.Query(ctx, `SELECT c.channel_id::text,c.seller_user_id,c.seller_username,c.display_name,c.registration_marketplace_id,c.marketplace_id,c.environment,c.connection_status,c.granted_scopes,c.last_verified_at,c.last_error_code,c.access_token_expires_at,c.refresh_token_expires_at,(SELECT count(DISTINCT l.external_sku) FROM channel_listings l WHERE l.channel_id=c.channel_id)
+		FROM ebay_connections c ORDER BY c.connected_at DESC`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]Connection, 0)
+	for rows.Next() {
+		var c Connection
+		var verified, accessExpiry, refreshExpiry *time.Time
+		if err := rows.Scan(&c.ChannelID, &c.SellerUserID, &c.SellerUsername, &c.DisplayName, &c.RegistrationMarketplaceID, &c.MarketplaceID, &c.Environment, &c.Status, &c.GrantedScopes, &verified, &c.LastErrorCode, &accessExpiry, &refreshExpiry, &c.MappingCount); err != nil {
+			return nil, err
+		}
+		c.LastVerifiedAt = verified
+		c.AccessTokenExpiresAt = accessExpiry
+		c.RefreshTokenExpiresAt = refreshExpiry
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
+func (r *Repository) Marketplace(ctx context.Context, channelID string) (string, error) {
+	if r == nil || r.pool == nil {
+		return "", ErrUnavailable
+	}
+	var marketplace string
+	err := r.pool.QueryRow(ctx, `SELECT marketplace_id FROM ebay_connections WHERE channel_id=$1::uuid`, channelID).Scan(&marketplace)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", ErrNotConnected
+	}
+	return marketplace, err
+}
+
+func (r *Repository) connection(ctx context.Context, channelID string) (ConnectionTokens, []byte, []byte, error) {
+	if r == nil || r.pool == nil || len(r.key) != 32 {
+		return ConnectionTokens{}, nil, nil, ErrUnavailable
+	}
+	var data ConnectionTokens
+	var accessCipher, refreshCipher []byte
+	err := r.pool.QueryRow(ctx, `SELECT channel_id::text,access_token_ciphertext,access_token_expires_at,refresh_token_ciphertext,refresh_token_expires_at,granted_scopes FROM ebay_connections WHERE channel_id=$1::uuid AND connection_status='connected'`, channelID).Scan(&data.ChannelID, &accessCipher, &data.AccessExpiresAt, &refreshCipher, &data.RefreshExpiresAt, &data.Scopes)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return data, nil, nil, ErrNotConnected
+	}
+	return data, accessCipher, refreshCipher, err
+}
+
+func (r *Repository) AccessToken(ctx context.Context, channelID string, client *Client) (string, error) {
+	if r == nil || r.pool == nil || client == nil {
+		return "", ErrUnavailable
+	}
+	conn, err := r.pool.Acquire(ctx)
+	if err != nil {
+		return "", err
+	}
+	defer conn.Release()
+	lockName := "ebay-token:" + channelID
+	if _, err = conn.Exec(ctx, `SELECT pg_advisory_lock(hashtextextended($1,0))`, lockName); err != nil {
+		return "", err
+	}
+	defer func() {
+		_, _ = conn.Exec(context.Background(), `SELECT pg_advisory_unlock(hashtextextended($1,0))`, lockName)
+	}()
+	var data ConnectionTokens
+	var accessCipher, refreshCipher []byte
+	err = conn.QueryRow(ctx, `SELECT channel_id::text,access_token_ciphertext,access_token_expires_at,refresh_token_ciphertext,refresh_token_expires_at,granted_scopes FROM ebay_connections WHERE channel_id=$1::uuid AND connection_status='connected'`, channelID).Scan(&data.ChannelID, &accessCipher, &data.AccessExpiresAt, &refreshCipher, &data.RefreshExpiresAt, &data.Scopes)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", ErrNotConnected
+	}
+	if err != nil {
+		return "", err
+	}
+	access, err := openToken(r.key, accessCipher, "access:"+channelID)
+	if err != nil {
+		return "", err
+	}
+	if time.Now().Add(5 * time.Minute).Before(data.AccessExpiresAt) {
+		return string(access), nil
+	}
+	refresh, err := openToken(r.key, refreshCipher, "refresh:"+channelID)
+	if err != nil {
+		return "", err
+	}
+	if data.RefreshExpiresAt != nil && time.Now().After(*data.RefreshExpiresAt) {
+		_ = r.markReauthorizationRequired(ctx, channelID, "REFRESH_TOKEN_INVALID")
+		return "", &APIError{Code: "REFRESH_TOKEN_INVALID"}
+	}
+	tokens, err := client.Refresh(ctx, string(refresh))
+	if err != nil {
+		var apiErr *APIError
+		if errors.As(err, &apiErr) && apiErr.Code == "REFRESH_TOKEN_INVALID" {
+			_ = r.markReauthorizationRequired(ctx, channelID, apiErr.Code)
+		}
+		return "", err
+	}
+	if tokens.RefreshToken == "" {
+		tokens.RefreshToken = string(refresh)
+	}
+	if tokens.RefreshTokenExpiresIn <= 0 && data.RefreshExpiresAt != nil {
+		tokens.RefreshTokenExpiresIn = int64(time.Until(*data.RefreshExpiresAt).Seconds())
+	}
+	if tokens.Scope == "" {
+		tokens.Scope = strings.Join(data.Scopes, " ")
+	}
+	newAccess, err := sealToken(r.key, []byte(tokens.AccessToken), "access:"+channelID)
+	if err != nil {
+		return "", err
+	}
+	newRefresh, err := sealToken(r.key, []byte(tokens.RefreshToken), "refresh:"+channelID)
+	if err != nil {
+		return "", err
+	}
+	accessExpiry := time.Now().UTC().Add(time.Duration(tokens.ExpiresIn) * time.Second)
+	var refreshExpiry any = nil
+	if tokens.RefreshTokenExpiresIn > 0 {
+		refreshExpiry = time.Now().UTC().Add(time.Duration(tokens.RefreshTokenExpiresIn) * time.Second)
+	} else if data.RefreshExpiresAt != nil {
+		refreshExpiry = *data.RefreshExpiresAt
+	}
+	_, err = conn.Exec(ctx, `UPDATE ebay_connections SET access_token_ciphertext=$2,access_token_expires_at=$3,refresh_token_ciphertext=$4,refresh_token_expires_at=$5,granted_scopes=$6,updated_at=clock_timestamp() WHERE channel_id=$1::uuid`, channelID, newAccess, accessExpiry, newRefresh, refreshExpiry, grantedScopes(tokens.Scope))
+	if err != nil {
+		return "", err
+	}
+	return tokens.AccessToken, nil
+}
+func (r *Repository) markReauthorizationRequired(ctx context.Context, channelID, code string) error {
+	if r == nil || r.pool == nil {
+		return ErrUnavailable
+	}
+	_, err := r.pool.Exec(ctx, `UPDATE ebay_connections SET connection_status='reauthorization_required',last_error_code=$2,updated_at=clock_timestamp() WHERE channel_id=$1::uuid`, channelID, code)
+	if err == nil {
+		_, err = r.pool.Exec(ctx, `UPDATE channels SET status='error',last_error='eBay authorization expired; reconnect the seller account',updated_at=clock_timestamp() WHERE id=$1::uuid`, channelID)
+	}
+	return err
+}
+
+func (r *Repository) SaveVerification(ctx context.Context, run VerificationRun, evidence []VerificationEvidence) (VerificationRun, error) {
+	if r == nil || r.pool == nil {
+		return run, ErrUnavailable
+	}
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return run, err
+	}
+	defer func() { _ = tx.Rollback(context.Background()) }()
+	var seller, marketplace string
+	if err = tx.QueryRow(ctx, `SELECT seller_user_id,marketplace_id FROM ebay_connections WHERE channel_id=$1::uuid`, run.ChannelID).Scan(&seller, &marketplace); err != nil {
+		return run, err
+	}
+	run.SellerUserID = seller
+	run.MarketplaceID = marketplace
+	run.Environment = "sandbox"
+	run.VerifiedAt = time.Now().UTC()
+	err = tx.QueryRow(ctx, `INSERT INTO ebay_verification_runs(channel_id,seller_user_id,marketplace_id,environment,seller_registration_completed,status,safe_error_code)
+		VALUES($1::uuid,$2,$3,'sandbox',$4,$5,$6) RETURNING id::text,verified_at`, run.ChannelID, seller, marketplace, run.SellerRegistrationCompleted, run.Status, nullableString(run.SafeErrorCode)).Scan(&run.ID, &run.VerifiedAt)
+	if err != nil {
+		return run, err
+	}
+	for _, item := range evidence {
+		if _, err = tx.Exec(ctx, `INSERT INTO ebay_capability_evidence(run_id,channel_id,capability_key,operation,required_scopes,granted_scopes,verification_status,http_status,request_id,safe_error_code,evidence_reference)
+			VALUES($1::uuid,$2::uuid,$3,$4,$5,$6,$7,NULLIF($8,0),$9,$10,$11)`, run.ID, run.ChannelID, item.Key, item.Operation, item.RequiredScopes, item.GrantedScopes, item.Status, item.HTTPStatus, nullableString(item.RequestID), nullableString(item.ErrorCode), item.EvidenceReference); err != nil {
+			return run, err
+		}
+	}
+	if _, err = tx.Exec(ctx, `UPDATE ebay_connections SET last_verified_at=$2,last_error_code=$3,updated_at=clock_timestamp() WHERE channel_id=$1::uuid`, run.ChannelID, run.VerifiedAt, nullableString(run.SafeErrorCode)); err != nil {
+		return run, err
+	}
+	channelStatus := "connected"
+	if run.Status != "VERIFIED" {
+		channelStatus = "error"
+	}
+	if _, err = tx.Exec(ctx, `UPDATE channels SET status=$2,last_error=$3,updated_at=clock_timestamp() WHERE id=$1::uuid`, run.ChannelID, channelStatus, nullableString(map[bool]string{true: "eBay seller verification failed", false: ""}[run.Status != "VERIFIED"])); err != nil {
+		return run, err
+	}
+	if err = tx.Commit(ctx); err != nil {
+		return run, err
+	}
+	return run, nil
+}
+func (r *Repository) LatestCapabilities(ctx context.Context, channelID string) ([]Capability, error) {
+	if r == nil || r.pool == nil {
+		return nil, ErrUnavailable
+	}
+	rows, err := r.pool.Query(ctx, `SELECT e.capability_key,e.operation,e.required_scopes,e.granted_scopes,e.verification_status,COALESCE(e.http_status,0),COALESCE(e.request_id,''),COALESCE(e.safe_error_code,''),e.evidence_reference,e.verified_at
+		FROM ebay_capability_evidence e JOIN ebay_verification_runs r ON r.id=e.run_id WHERE e.channel_id=$1::uuid AND r.id=(SELECT id FROM ebay_verification_runs WHERE channel_id=$1::uuid ORDER BY verified_at DESC LIMIT 1) ORDER BY e.capability_key`, channelID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]Capability, 0)
+	for rows.Next() {
+		var c Capability
+		if err := rows.Scan(&c.Key, &c.Operation, &c.RequiredScopes, &c.GrantedScopes, &c.Status, &c.HTTPStatus, &c.RequestID, &c.SafeErrorCode, &c.EvidenceReference, &c.VerifiedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+func (r *Repository) VerificationHistory(ctx context.Context, channelID string) ([]VerificationRun, error) {
+	if r == nil || r.pool == nil {
+		return nil, ErrUnavailable
+	}
+	rows, err := r.pool.Query(ctx, `SELECT id::text,channel_id::text,seller_user_id,marketplace_id,environment,seller_registration_completed,status,COALESCE(safe_error_code,''),verified_at FROM ebay_verification_runs WHERE channel_id=$1::uuid ORDER BY verified_at DESC LIMIT 50`, channelID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]VerificationRun, 0)
+	for rows.Next() {
+		var r VerificationRun
+		if err := rows.Scan(&r.ID, &r.ChannelID, &r.SellerUserID, &r.MarketplaceID, &r.Environment, &r.SellerRegistrationCompleted, &r.Status, &r.SafeErrorCode, &r.VerifiedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+func nullableString(value string) any {
+	if strings.TrimSpace(value) == "" {
+		return nil
+	}
+	return value
+}

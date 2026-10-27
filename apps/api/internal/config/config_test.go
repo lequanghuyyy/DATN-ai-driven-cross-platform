@@ -23,8 +23,62 @@ func TestDefaultsAndPasswordEscaping(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, _ := u.User.Password()
-	if got != password || c.DBMaxConns != 10 || c.DBPort != 5432 {
+	if got != password || c.DBMaxConns != 10 || c.DBPort != 5432 || c.Ebay.Enabled || c.Ebay.Environment != "sandbox" || c.Ebay.InventoryWriteEnabled || c.Ebay.ProductPublishEnabled || c.Ebay.OrderWriteEnabled {
 		t.Fatalf("incorrect config or password escaping")
+	}
+}
+
+func TestEbaySandboxConfigRequiresCredentialsRunameAndEncryptionKey(t *testing.T) {
+	valid := map[string]string{
+		"DB_PASSWORD":               "local-password",
+		"EBAY_ENABLED":              "true",
+		"EBAY_ENVIRONMENT":          "sandbox",
+		"EBAY_CLIENT_ID":            "sandbox-client",
+		"EBAY_CLIENT_SECRET":        "sandbox-secret",
+		"EBAY_REDIRECT_URI":         "Issued-RuName-Value",
+		"EBAY_MARKETPLACE_ID":       "EBAY_US",
+		"EBAY_TOKEN_ENCRYPTION_KEY": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+	}
+	configFrom := func(values map[string]string) (Config, error) {
+		return From(func(key string) string { return values[key] })
+	}
+	c, err := configFrom(valid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !c.Ebay.Enabled || c.Ebay.Environment != "sandbox" || c.Ebay.MarketplaceID != "EBAY_US" || len(c.Ebay.TokenEncryptionKey) != 32 {
+		t.Fatalf("unexpected eBay configuration: enabled=%v environment=%q marketplace=%q key_length=%d", c.Ebay.Enabled, c.Ebay.Environment, c.Ebay.MarketplaceID, len(c.Ebay.TokenEncryptionKey))
+	}
+	for _, key := range []string{"EBAY_CLIENT_ID", "EBAY_CLIENT_SECRET", "EBAY_REDIRECT_URI", "EBAY_TOKEN_ENCRYPTION_KEY"} {
+		values := map[string]string{}
+		for k, value := range valid {
+			values[k] = value
+		}
+		values[key] = ""
+		if _, err := configFrom(values); err == nil {
+			t.Errorf("missing %s was accepted", key)
+		}
+	}
+	invalid := []map[string]string{
+		{"APP_ENV": "production"},
+		{"EBAY_ENVIRONMENT": "production"},
+		{"EBAY_INVENTORY_WRITE_ENABLED": "true"},
+		{"EBAY_PRODUCT_PUBLISH_ENABLED": "true"},
+		{"EBAY_ORDER_WRITE_ENABLED": "true"},
+		{"EBAY_TOKEN_ENCRYPTION_KEY": "not-a-key"},
+		{"EBAY_MARKETPLACE_ID": "https://api.ebay.com"},
+	}
+	for _, overrides := range invalid {
+		values := map[string]string{}
+		for k, value := range valid {
+			values[k] = value
+		}
+		for k, value := range overrides {
+			values[k] = value
+		}
+		if _, err := configFrom(values); err == nil {
+			t.Errorf("invalid eBay configuration %v was accepted", overrides)
+		}
 	}
 }
 func TestRejectInvalidConfig(t *testing.T) {

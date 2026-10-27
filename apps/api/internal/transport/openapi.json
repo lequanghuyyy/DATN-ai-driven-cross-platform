@@ -5233,6 +5233,848 @@
           }
         }
       }
+    },
+    "/api/v1/integrations/ebay/status": {
+      "get": {
+        "operationId": "getEbayStatus",
+        "summary": "Read eBay Sandbox connection status",
+        "description": "Returns redacted seller connection status. This connector is Sandbox-only; all remote write flags are false.",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "enabled": {
+                      "type": "boolean"
+                    },
+                    "environment": {
+                      "type": "string",
+                      "enum": [
+                        "sandbox"
+                      ]
+                    },
+                    "marketplace_id": {
+                      "type": "string"
+                    },
+                    "inventory_write_enabled": {
+                      "type": "boolean",
+                      "enum": [
+                        false
+                      ]
+                    },
+                    "product_publish_enabled": {
+                      "type": "boolean",
+                      "enum": [
+                        false
+                      ]
+                    },
+                    "order_write_enabled": {
+                      "type": "boolean",
+                      "enum": [
+                        false
+                      ]
+                    },
+                    "connections": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "channel_id": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "seller_user_id": {
+                            "type": "string"
+                          },
+                          "seller_username": {
+                            "type": "string"
+                          },
+                          "display_name": {
+                            "type": "string"
+                          },
+                          "registration_marketplace_id": {
+                            "type": "string"
+                          },
+                          "marketplace_id": {
+                            "type": "string"
+                          },
+                          "environment": {
+                            "type": "string"
+                          },
+                          "connection_status": {
+                            "type": "string"
+                          },
+                          "granted_scopes": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          },
+                          "last_verified_at": {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          "last_error_code": {
+                            "type": "string"
+                          },
+                          "access_token_expires_at": {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          "refresh_token_expires_at": {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          "mapping_count": {
+                            "type": "integer"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Integration storage unavailable"
+          }
+        }
+      }
+    },
+    "/api/v1/integrations/ebay/oauth/start": {
+      "post": {
+        "operationId": "startEbayOAuth",
+        "summary": "Start eBay Seller Sandbox authorization",
+        "description": "Admin-only and CSRF-protected. Creates a short-lived one-use OAuth state and returns the eBay Sandbox Authorization Code URL using the eBay-issued RuName configured on the server.",
+        "parameters": [
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "CSRF token for the authenticated session"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "authorization_url": {
+                      "type": "string",
+                      "format": "uri"
+                    },
+                    "expires_in_seconds": {
+                      "type": "integer"
+                    },
+                    "environment": {
+                      "type": "string",
+                      "enum": [
+                        "sandbox"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Admin role or CSRF token required"
+          },
+          "503": {
+            "description": "eBay Sandbox is not configured"
+          }
+        }
+      }
+    },
+    "/api/v1/integrations/ebay/oauth/callback": {
+      "get": {
+        "security": [],
+        "operationId": "completeEbayOAuth",
+        "summary": "Complete eBay Sandbox authorization",
+        "description": "Unauthenticated eBay RuName callback. A short-lived one-use OAuth state provides CSRF and replay protection. Authorization codes and tokens are never returned to the browser.",
+        "parameters": [
+          {
+            "name": "state",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "One-use OAuth state"
+          },
+          {
+            "name": "code",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Authorization code"
+          },
+          {
+            "name": "error",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Provider denial code"
+          }
+        ],
+        "responses": {
+          "303": {
+            "description": "Redirect to the OctoFlow channel list with a safe result code"
+          },
+          "400": {
+            "description": "Invalid, expired, or replayed OAuth state"
+          }
+        }
+      }
+    },
+    "/api/v1/channels/{channelId}/ebay/verify": {
+      "post": {
+        "operationId": "verifyEbayChannel",
+        "summary": "Verify eBay Sandbox seller and read capabilities",
+        "description": "Admin-only, CSRF-protected, read-only verification. No eBay mutation is sent.",
+        "parameters": [
+          {
+            "name": "channelId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Core channel UUID"
+          },
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "CSRF token"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "channel_id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "seller_user_id": {
+                      "type": "string"
+                    },
+                    "marketplace_id": {
+                      "type": "string"
+                    },
+                    "environment": {
+                      "type": "string"
+                    },
+                    "seller_registration_completed": {
+                      "type": "boolean",
+                      "nullable": true
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "VERIFIED",
+                        "FAILED",
+                        "DENIED"
+                      ]
+                    },
+                    "safe_error_code": {
+                      "type": "string"
+                    },
+                    "verified_at": {
+                      "type": "string",
+                      "format": "date-time"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Admin role or CSRF token required"
+          },
+          "409": {
+            "description": "Seller is not connected"
+          },
+          "502": {
+            "description": "Read verification failed"
+          }
+        }
+      }
+    },
+    "/api/v1/channels/{channelId}/ebay/capabilities": {
+      "get": {
+        "operationId": "getEbayCapabilities",
+        "summary": "Read latest eBay capability evidence",
+        "parameters": [
+          {
+            "name": "channelId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Core channel UUID"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "capability_key": {
+                        "type": "string"
+                      },
+                      "operation": {
+                        "type": "string"
+                      },
+                      "required_scopes": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "granted_scopes": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "verification_status": {
+                        "type": "string",
+                        "enum": [
+                          "VERIFIED",
+                          "GRANTED_UNTESTED",
+                          "NOT_GRANTED",
+                          "NOT_REQUESTED",
+                          "NOT_CONFIGURED",
+                          "NOT_SUPPORTED",
+                          "FAILED",
+                          "DENIED"
+                        ]
+                      },
+                      "http_status": {
+                        "type": "integer"
+                      },
+                      "request_id": {
+                        "type": "string"
+                      },
+                      "safe_error_code": {
+                        "type": "string"
+                      },
+                      "evidence_reference": {
+                        "type": "string"
+                      },
+                      "verified_at": {
+                        "type": "string",
+                        "format": "date-time"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Evidence unavailable"
+          }
+        }
+      }
+    },
+    "/api/v1/channels/{channelId}/ebay/verifications": {
+      "get": {
+        "operationId": "getEbayVerifications",
+        "summary": "Read eBay verification history",
+        "parameters": [
+          {
+            "name": "channelId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Core channel UUID"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "verifications": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "channel_id": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "seller_user_id": {
+                            "type": "string"
+                          },
+                          "marketplace_id": {
+                            "type": "string"
+                          },
+                          "environment": {
+                            "type": "string"
+                          },
+                          "status": {
+                            "type": "string"
+                          },
+                          "verified_at": {
+                            "type": "string",
+                            "format": "date-time"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Evidence unavailable"
+          }
+        }
+      }
+    },
+    "/api/v1/channels/{channelId}/ebay/inventory-items": {
+      "get": {
+        "operationId": "getEbayInventoryItems",
+        "summary": "Read eBay Sandbox inventory items",
+        "description": "Read-only paginated Inventory API query.",
+        "parameters": [
+          {
+            "name": "channelId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Core channel UUID"
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 25
+            },
+            "description": "Page size"
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100000,
+              "default": 0
+            },
+            "description": "Page offset"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "inventoryItems": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "sku": {
+                            "type": "string"
+                          },
+                          "condition": {
+                            "type": "string"
+                          },
+                          "availability": {
+                            "type": "object",
+                            "additionalProperties": true
+                          },
+                          "product": {
+                            "type": "object",
+                            "additionalProperties": true
+                          }
+                        }
+                      }
+                    },
+                    "total": {
+                      "type": "integer"
+                    },
+                    "limit": {
+                      "type": "integer"
+                    },
+                    "offset": {
+                      "type": "integer"
+                    },
+                    "next": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Seller is not connected"
+          },
+          "502": {
+            "description": "eBay read failed"
+          }
+        }
+      }
+    },
+    "/api/v1/channels/{channelId}/ebay/offers": {
+      "get": {
+        "operationId": "getEbayOffers",
+        "summary": "Read eBay Sandbox offers for a SKU",
+        "description": "Read-only offer lookup scoped to one exact eBay inventory SKU.",
+        "parameters": [
+          {
+            "name": "channelId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Core channel UUID"
+          },
+          {
+            "name": "sku",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 50
+            },
+            "description": "Exact eBay inventory item SKU"
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 25
+            },
+            "description": "Page size"
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100000,
+              "default": 0
+            },
+            "description": "Page offset"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "offers": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "offerId": {
+                            "type": "string"
+                          },
+                          "sku": {
+                            "type": "string"
+                          },
+                          "marketplaceId": {
+                            "type": "string"
+                          },
+                          "format": {
+                            "type": "string"
+                          },
+                          "availableQuantity": {
+                            "type": "integer"
+                          },
+                          "listing": {
+                            "type": "object",
+                            "additionalProperties": true
+                          }
+                        }
+                      }
+                    },
+                    "total": {
+                      "type": "integer"
+                    },
+                    "limit": {
+                      "type": "integer"
+                    },
+                    "offset": {
+                      "type": "integer"
+                    },
+                    "next": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A valid SKU is required"
+          },
+          "409": {
+            "description": "Seller is not connected"
+          },
+          "502": {
+            "description": "eBay read failed"
+          }
+        }
+      }
+    },
+    "/api/v1/channels/{channelId}/ebay/offers/{offerId}": {
+      "get": {
+        "operationId": "getEbayOffer",
+        "summary": "Read eBay Sandbox offer details",
+        "description": "Read-only detail for one exact eBay Offer ID. Offer, Listing, SKU, marketplace, and location identifiers remain distinct.",
+        "parameters": [
+          { "name": "channelId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
+          { "name": "offerId", "in": "path", "required": true, "schema": { "type": "string", "minLength": 1, "maxLength": 128 } }
+        ],
+        "responses": {
+          "200": { "description": "Offer details", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/EbayOffer" } } } },
+          "400": { "description": "Invalid offer ID" },
+          "404": { "description": "Seller or offer not found" },
+          "502": { "description": "eBay read failed" }
+        }
+      }
+    },
+    "/api/v1/channels/{channelId}/ebay/mappings/preview": {
+      "post": {
+        "operationId": "previewEbayMappings",
+        "summary": "Preview exact eBay SKU mappings",
+        "description": "Admin-only, CSRF-protected, read-only preview. Re-reads selected Inventory Items, Offers, marketplace, locations, and exact canonical SKU matches. Does not write mappings.",
+        "parameters": [ { "$ref": "#/components/parameters/CSRFToken" }, { "name": "channelId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } } ],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/EbayMappingRequest" } } } },
+        "responses": {
+          "200": { "description": "Exact SKU preview", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/EbayMappingPlan" } } } },
+          "400": { "description": "Invalid SKU selection" },
+          "403": { "description": "Admin role or CSRF token required" },
+          "409": { "description": "Seller is not connected" },
+          "502": { "description": "eBay read failed" }
+        }
+      }
+    },
+    "/api/v1/channels/{channelId}/ebay/mappings/import": {
+      "post": {
+        "operationId": "importEbayMappings",
+        "summary": "Import confirmed exact eBay SKU mappings",
+        "description": "Admin-only, CSRF-protected Core database write. Re-reads and re-evaluates selected remote data inside the operation; never replaces a conflicting mapping and never writes to eBay.",
+        "parameters": [ { "$ref": "#/components/parameters/CSRFToken" }, { "name": "channelId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } } ],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/EbayMappingRequest" } } } },
+        "responses": {
+          "200": { "description": "Mapping import result", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/EbayMappingPlan" } } } },
+          "400": { "description": "Invalid SKU selection" },
+          "403": { "description": "Admin role or CSRF token required" },
+          "409": { "description": "Seller is not connected" },
+          "502": { "description": "eBay read failed" },
+          "503": { "description": "Mapping transaction unavailable" }
+        }
+      }
+    },
+    "/api/v1/channels/{channelId}/ebay/orders": {
+      "get": {
+        "operationId": "getEbayOrders",
+        "summary": "Read eBay Sandbox orders",
+        "description": "Read-only Fulfillment API view. Searches are limited to a rolling 90-day window and do not ingest orders into Core.",
+        "parameters": [
+          {
+            "name": "channelId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Core channel UUID"
+          },
+          {
+            "name": "modified_from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "description": "RFC3339 start time"
+          },
+          {
+            "name": "modified_to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "description": "RFC3339 end time"
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 25
+            },
+            "description": "Page size"
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100000,
+              "default": 0
+            },
+            "description": "Page offset"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "orders": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "orderId": {
+                            "type": "string"
+                          },
+                          "creationDate": {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          "lastModifiedDate": {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          "orderFulfillmentStatus": {
+                            "type": "string"
+                          },
+                          "orderPaymentStatus": {
+                            "type": "string"
+                          },
+                          "pricingSummary": {
+                            "type": "object",
+                            "additionalProperties": true
+                          },
+                          "lineItems": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "additionalProperties": true
+                            }
+                          }
+                        }
+                      }
+                    },
+                    "total": {
+                      "type": "integer"
+                    },
+                    "limit": {
+                      "type": "integer"
+                    },
+                    "offset": {
+                      "type": "integer"
+                    },
+                    "next": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid or over-90-day date range"
+          },
+          "409": {
+            "description": "Seller is not connected"
+          },
+          "502": {
+            "description": "eBay read failed"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -5264,6 +6106,59 @@
       }
     },
     "schemas": {
+      "EbayMappingRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["skus"],
+        "properties": {
+          "skus": { "type": "array", "minItems": 1, "maxItems": 25, "uniqueItems": true, "items": { "type": "string", "minLength": 1, "maxLength": 50 } }
+        }
+      },
+      "EbayMappingCandidate": {
+        "type": "object",
+        "properties": {
+          "external_sku": { "type": "string" },
+          "title": { "type": "string" },
+          "canonical_sku": { "type": "string" },
+          "core_variant_id": { "type": "string", "format": "uuid" },
+          "marketplace_id": { "type": "string" },
+          "offer_id": { "type": "string" },
+          "listing_id": { "type": "string" },
+          "offer_status": { "type": "string" },
+          "merchant_location_key": { "type": "string" },
+          "listed": { "type": "boolean" },
+          "status": { "type": "string", "enum": ["eligible", "already_mapped", "imported", "issue"] },
+          "reason": { "type": "string" }
+        }
+      },
+      "EbayMappingPlan": {
+        "type": "object",
+        "properties": {
+          "items": { "type": "array", "items": { "$ref": "#/components/schemas/EbayMappingCandidate" } },
+          "eligible": { "type": "integer" },
+          "already_mapped": { "type": "integer" },
+          "conflicts": { "type": "integer" },
+          "unmapped": { "type": "integer" },
+          "imported": { "type": "integer" }
+        }
+      },
+      "EbayOffer": {
+        "type": "object",
+        "properties": {
+          "offerId": { "type": "string" },
+          "sku": { "type": "string" },
+          "marketplaceId": { "type": "string" },
+          "format": { "type": "string" },
+          "status": { "type": "string" },
+          "categoryId": { "type": "string" },
+          "merchantLocationKey": { "type": "string" },
+          "listingDescription": { "type": "string" },
+          "availableQuantity": { "type": "integer" },
+          "pricingSummary": { "type": "object", "additionalProperties": true },
+          "listingPolicies": { "type": "object", "additionalProperties": true },
+          "listing": { "type": "object", "additionalProperties": true }
+        }
+      },
       "LoginRequest": {
         "type": "object",
         "additionalProperties": false,

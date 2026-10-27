@@ -17,6 +17,7 @@ import (
 	aimod "github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/ai"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/auth"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/channels"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/ebay"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/inventory"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/orderload"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/orders"
@@ -181,6 +182,13 @@ func run(logger *slog.Logger) error {
 	}
 	deps.Shopify = &shopify.IntegrationHandler{Config: cfg.Shopify, Repo: shopifyRepo, Adapter: shopifyAdapter,
 		Worker: shopifyWebhookWorker, Webhook: shopify.WebhookHandler{Config: cfg.Shopify, Repo: shopifyRepo, Pool: pool}, Timeout: 15 * time.Second}
+	ebayClient := ebay.NewClient(cfg.Ebay)
+	ebayRepo := ebay.NewRepository(pool, cfg.Ebay.TokenEncryptionKey)
+	frontendOrigin := ""
+	if len(cfg.WebOrigins) > 0 {
+		frontendOrigin = cfg.WebOrigins[0]
+	}
+	deps.Ebay = &ebay.Integration{Config: cfg.Ebay, Repo: ebayRepo, Client: ebayClient, Pool: pool, Timeout: 20 * time.Second, FrontendOrigin: frontendOrigin}
 
 	// EDA and polling are mutually exclusive experiment modes. Both use the same simulator and
 	// allocation policy, so changing mode changes timing/transport rather than stock semantics.

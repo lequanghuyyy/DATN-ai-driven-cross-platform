@@ -1,4 +1,4 @@
-import { useDeferredValue, useEffect, useMemo, useState } from 'react';
+import { useContext, useDeferredValue, useEffect, useMemo, useState } from 'react';
 import { href, navigate } from '../../app/routes';
 import { EmptyState, ErrorState, LoadingState } from '../../components/common/ScreenState';
 import { Button } from '../../components/ui/Button';
@@ -11,11 +11,14 @@ import { ChannelFiltersPanel } from './components/ChannelFiltersPanel';
 import { ChannelGrid } from './components/ChannelGrid';
 import { ChannelMetricGrid } from './components/ChannelMetricGrid';
 import { ChannelsHeader } from './components/ChannelsHeader';
+import { getEbayStatus, startEbayOAuth } from '../../api/ebay';
+import { AuthContext } from '../auth/AuthProvider';
 import type { ChannelFilters } from './channel.types';
 import { filterChannels, initialChannelFilters } from './channel.utils';
 import type { SalesChannel } from './channel.types';
 
 export function ChannelsPage({ mode }: { mode: DemoMode }) {
+  const auth = useContext(AuthContext);
   const loadFixture = useMemo(() => getChannels, []);
   const page = useApiPage<Channel, SalesChannel>(
     async (cursor, signal) => {
@@ -28,7 +31,47 @@ export function ChannelsPage({ mode }: { mode: DemoMode }) {
     { fallbackOnError: false, pendingUntilResolved: true },
   );
   const [filters, setFilters] = useState<ChannelFilters>(initialChannelFilters);
+  const [ebayEnabled, setEbayEnabled] = useState(false);
+  const [ebayConnections, setEbayConnections] = useState(0);
+  const [ebayStatusError, setEbayStatusError] = useState<string | null>(null);
+  const [ebayConnecting, setEbayConnecting] = useState(false);
+  const [ebayConnectError, setEbayConnectError] = useState<string | null>(null);
+  const [oauthResult] = useState(() => new URLSearchParams(window.location.search).get('ebay_oauth'));
   const deferredQuery = useDeferredValue(filters.query);
+
+  useEffect(() => {
+    if (mode !== 'default') return;
+    const controller = new AbortController();
+    void getEbayStatus(controller.signal).then((status) => {
+      if (controller.signal.aborted) return;
+      setEbayEnabled(status.enabled);
+      setEbayConnections(status.connections.length);
+      setEbayStatusError(null);
+    }).catch((cause: unknown) => {
+      if (!controller.signal.aborted) setEbayStatusError(cause instanceof Error ? cause.message : 'Không đọc được trạng thái eBay Sandbox.');
+    });
+    return () => controller.abort();
+  }, [mode]);
+
+  useEffect(() => {
+    if (!oauthResult) return;
+    const params = new URLSearchParams(window.location.search);
+    params.delete('ebay_oauth'); params.delete('channel_id');
+    const next = `${window.location.pathname}${params.size ? `?${params.toString()}` : ''}${window.location.hash}`;
+    window.history.replaceState(window.history.state, '', next);
+  }, [oauthResult]);
+
+  const connectEbay = async () => {
+    if (auth?.user?.role !== 'ADMIN' || !ebayEnabled || ebayConnecting) return;
+    setEbayConnecting(true); setEbayConnectError(null);
+    try {
+      const result = await startEbayOAuth();
+      window.location.assign(result.authorization_url);
+    } catch (cause) {
+      setEbayConnectError(cause instanceof Error ? cause.message : 'Không thể bắt đầu kết nối eBay Sandbox.');
+      setEbayConnecting(false);
+    }
+  };
 
   // The channel endpoint exposes keyset pagination but no aggregate endpoint. Walk its
   // bounded pages so the overview metrics describe the whole live channel set.
@@ -63,7 +106,10 @@ export function ChannelsPage({ mode }: { mode: DemoMode }) {
   const resetFilters = () => setFilters(initialChannelFilters);
 
   return <section className="mx-auto flex w-full max-w-[1240px] flex-col gap-6 py-8">
-    <ChannelsHeader onRefresh={page.refresh} refreshing={page.loading || page.loadingMore} />
+    <ChannelsHeader onRefresh={page.refresh} refreshing={page.loading || page.loadingMore} canManage={auth?.user?.role === 'ADMIN'} ebayEnabled={ebayEnabled} ebayConnections={ebayConnections} ebayConnecting={ebayConnecting} onConnectEbay={() => void connectEbay()} />
+    {oauthResult ? <Card role="status" className={`border p-3 text-sm leading-5 ${oauthResult === 'connected' ? 'border-success/40 bg-success/5 text-on-surface' : 'border-apricot/60 bg-apricot/5 text-on-surface'}`}>{oauthResult === 'connected' ? 'eBay Sandbox đã hoàn tất ủy quyền. Danh sách kênh đang được tải lại.' : oauthResult === 'denied' ? 'Bạn đã từ chối quyền eBay. Có thể bắt đầu kết nối lại bất cứ lúc nào.' : `Kết nối eBay chưa hoàn tất (${oauthResult}). Kiểm tra RuName, quyền ứng dụng và cấu hình Sandbox rồi thử lại.`}</Card> : null}
+    {ebayStatusError && mode === 'default' ? <p role="status" className="text-caption text-graphite">Chưa đọc được trạng thái kết nối eBay: {ebayStatusError}</p> : null}
+    {ebayConnectError ? <p role="alert" className="rounded-control border border-error/40 bg-error/5 p-3 text-sm text-error">{ebayConnectError}</p> : null}
     {isFixture ? <Card className="border border-apricot/40 p-3 text-sm text-on-surface" variant="muted" role="status">Đang xem dữ liệu demo. Trạng thái này không chứng minh Shopify đã kết nối.</Card> : null}
     {isApi || isFixture ? <ChannelMetricGrid channels={isApi ? apiChannels : fixtureChannels} apiMode={isApi} complete={isFixture || (!page.hasMore && !page.loadingMore && !page.error)} /> : null}
     <ChannelFiltersPanel filters={filters} onChange={setFilters} />

@@ -76,7 +76,7 @@ func SeedDemo(ctx context.Context, pool *pgxpool.Pool, environment string) (stri
 		if _, err := tx.Exec(ctx,
 			`INSERT INTO channels (id, shop_id, code, name, type, environment, status)
 			 VALUES ($1,$2::uuid,$3,$4,$5,$6,$7)
-			 ON CONFLICT (shop_id, code) DO UPDATE
+			 ON CONFLICT (shop_id, code) WHERE code <> 'ebay' DO UPDATE
 			   SET name = EXCLUDED.name, type = EXCLUDED.type,
 			       environment = EXCLUDED.environment, status = EXCLUDED.status`,
 			channel.id, demoShopID, channel.code, channel.name, channel.kind,
