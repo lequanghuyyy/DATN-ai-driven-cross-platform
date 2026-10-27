@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -19,7 +20,7 @@ type ShopifyAdapter struct {
 }
 
 func NewAdapter(cfg config.ShopifyConfig, pool *pgxpool.Pool) *ShopifyAdapter {
-	return NewAdapterWithClient(cfg, NewAPIClient(cfg), NewRepository(pool))
+	return NewAdapterWithClient(cfg, NewAPIClientWithCoordinator(cfg, NewPostgresRateCoordinator(pool)), NewRepository(pool))
 }
 
 func NewAdapterWithClient(cfg config.ShopifyConfig, client *APIClient, repo *Repository) *ShopifyAdapter {
@@ -309,119 +310,236 @@ func (a *ShopifyAdapter) Channel(ctx context.Context, channelID string) (string,
 
 func (a *ShopifyAdapter) Push(ctx context.Context, req syncing.PushRequest) (syncing.PushResult, error) {
 	if _, err := a.Channel(ctx, req.ChannelID); err != nil {
-		return syncing.PushResult{}, err
+		return blockedEvidenceResult("CHANNEL_UNAVAILABLE"), err
 	}
 	if !a.config.WriteEnabled {
-		return syncing.PushResult{}, &syncing.RefusedError{Channel: "shopify", Reason: "SHOPIFY_WRITE_ENABLED is false; inventory was not changed"}
+		return blockedEvidenceResult("WRITE_DISABLED"), &syncing.RefusedError{Channel: "shopify", Reason: "SHOPIFY_WRITE_ENABLED is false; inventory was not changed"}
 	}
 	record, err := a.repo.Listing(ctx, req.ListingID)
 	if err != nil {
-		return syncing.PushResult{}, &syncing.RefusedError{Channel: "shopify", Reason: "Shopify listing mapping is unavailable"}
+		return blockedEvidenceResult("MAPPING_UNAVAILABLE"), &syncing.RefusedError{Channel: "shopify", Reason: "Shopify listing mapping is unavailable"}
 	}
 	if record.ChannelID != req.ChannelID || record.ChannelCode != "shopify" || record.Environment != "sandbox" ||
-		record.ShopDomain != a.config.ShopDomain || record.ExternalSKU != req.ExternalSKU ||
+		record.ChannelStatus != "connected" || !record.ListingActive || !record.VariantActive || record.ProductStatus != "active" ||
+		record.QuantityBasis != "ats" || record.ShopDomain != a.config.ShopDomain || record.ExternalSKU != req.ExternalSKU ||
 		record.ExternalVariantID == "" || record.InventoryItemGID == "" ||
 		!record.InventoryTrackedOK || !record.InventoryTracked || record.LocationGID != a.config.LocationGID {
-		return syncing.PushResult{}, &syncing.RefusedError{Channel: "shopify", Reason: "Shopify listing identifiers, tracking, or configured location do not match the verified mapping"}
+		return blockedEvidenceResult("MAPPING_INVALID"), &syncing.RefusedError{Channel: "shopify", Reason: "Shopify listing identifiers, tracking, or configured location do not match the verified mapping"}
 	}
-	if req.Quantity < 0 {
-		return syncing.PushResult{}, &syncing.RefusedError{Channel: "shopify", Reason: "Shopify target quantity is invalid"}
+	if req.Quantity < 0 || req.Version < 1 {
+		return blockedEvidenceResult("TARGET_INVALID"), &syncing.RefusedError{Channel: "shopify", Reason: "Shopify target quantity is invalid"}
 	}
 	core, targetVersion, pushed, ats, targetQuantity, err := a.repo.CoreSnapshot(ctx, req.ListingID)
 	if err != nil {
-		return syncing.PushResult{}, err
+		return evidenceResult("UNVERIFIED", "CORE_SNAPSHOT_UNAVAILABLE"), err
 	}
-	if req.Version < core || req.Version < targetVersion || req.Version < pushed {
-		return syncing.PushResult{}, &syncing.SupersededError{Channel: "shopify", Reason: "a newer Core inventory version already exists"}
+	if core < 1 || targetVersion < 0 || pushed < 0 || req.Version < core || req.Version < targetVersion || req.Version < pushed {
+		return evidenceResult("SUPERSEDED", "VERSION_SUPERSEDED"), &syncing.SupersededError{Channel: "shopify", Reason: "a newer Core inventory version already exists"}
 	}
 	if req.Version != core || targetVersion != core || targetQuantity < 0 || req.Quantity != targetQuantity || req.Quantity > ats {
-		return syncing.PushResult{}, &syncing.RefusedError{Channel: "shopify", Reason: "Shopify target is not a current Core allocation"}
+		return blockedEvidenceResult("ALLOCATION_INVALID"), &syncing.RefusedError{Channel: "shopify", Reason: "Shopify target is not a current Core allocation"}
 	}
 	if pending, err := a.repo.InboundPending(ctx, req.ChannelID); err != nil {
-		return syncing.PushResult{}, err
+		return evidenceResult("UNVERIFIED", "ORDER_STATE_UNAVAILABLE"), err
 	} else if pending {
-		return syncing.PushResult{}, errors.New("Shopify inventory write deferred while an inbound order is unresolved")
+		return evidenceResult("DEFERRED", "ORDER_EVENT_PENDING"), &syncing.DeferredError{Reason: "Shopify inventory write deferred while an inbound order is unresolved", RetryAfter: 15 * time.Second}
 	}
-	before, err := a.readStockRecord(ctx, record)
+	before, err := a.readStockRecordPhase(ctx, record, "preflight")
 	if err != nil {
 		a.recordFailure(ctx, err)
-		return syncing.PushResult{}, err
+		var deferred *syncing.DeferredError
+		if errors.As(err, &deferred) {
+			return evidenceResult("DEFERRED", "RATE_LIMITED"), err
+		}
+		return evidenceResult("UNVERIFIED", "REMOTE_READ_FAILED"), err
+	}
+	if before.Quantity < 0 {
+		return blockedEvidenceResult("REMOTE_QUANTITY_INVALID"), &syncing.RefusedError{Channel: "shopify", Reason: "Shopify returned a negative available quantity"}
 	}
 	if req.Repair && before.Quantity != req.ExpectedRemoteRevision {
-		return syncing.PushResult{Accepted: false, Reported: before.Quantity, Message: "Shopify quantity changed after reconciliation read-back"},
+		return failedReadbackResult(before, "MISMATCH", "Shopify quantity changed after reconciliation read-back"),
 			&syncing.RefusedError{Channel: "shopify", Reason: "Shopify compare-and-swap conflict; reconciliation must read the new quantity"}
 	}
 	if before.Quantity == req.Quantity {
-		if err := a.repo.TouchSync(ctx, req.ChannelID); err != nil {
-			return syncing.PushResult{}, err
+		if err := a.verifyCurrentMappingAndVersion(ctx, record, req); err != nil {
+			return syncing.PushResult{EvidenceAvailable: true, VerificationStatus: "SUPERSEDED", RemoteBefore: before.Quantity,
+				RemoteBeforeKnown: true, RemoteAfterKnown: true, Reported: before.Quantity,
+				RemoteStatesBefore: before.QuantityStates, RemoteStatesAfter: before.QuantityStates}, err
 		}
-		return syncing.PushResult{Accepted: true, Reported: before.Quantity, Message: "Shopify read-back already matches the Core allocation"}, nil
+		return verifiedPushResult(before, before, false, "", "Shopify independent read-back already matches the Core allocation"), nil
+	}
+	if req.Quantity > before.Quantity {
+		// An increase is safe only from a previously verified baseline. Shopify order webhooks
+		// and the remote-decrease check cover orders that arrive after that baseline; without
+		// both, a first write could make an already-ordered unit sellable again.
+		if !record.LastReportedAt.Valid || !record.LastReportedQuantity.Valid {
+			return failedReadbackResultWithCode(before, "BLOCKED", "BASELINE_REQUIRED", "a verified Shopify quantity baseline is required before an upward inventory write"),
+				&syncing.RefusedError{Channel: "shopify", Reason: "Shopify upward inventory write is blocked until a verified remote quantity baseline exists"}
+		}
+		if a.config.WebhookPublicURL == "" || record.WebhookStatus != "configured" {
+			return failedReadbackResultWithCode(before, "BLOCKED", "ORDER_WEBHOOKS_REQUIRED", "verified Shopify order webhooks are required before an upward inventory write"),
+				&syncing.RefusedError{Channel: "shopify", Reason: "Shopify upward inventory write is blocked until orders/create and orders/cancelled webhooks are verified"}
+		}
+		if err := a.client.requireScopes(ctx, "read_orders"); err != nil {
+			return failedReadbackResultWithCode(before, "BLOCKED", "READ_ORDERS_SCOPE_REQUIRED", "read_orders scope is required for upward inventory safety"),
+				&syncing.RefusedError{Channel: "shopify", Reason: "Shopify upward inventory write is blocked because read_orders is unavailable"}
+		}
 	}
 	if record.LastReportedQuantity.Valid && before.Quantity < record.LastReportedQuantity.Int64 && req.Quantity > before.Quantity {
 		accounted, accountErr := a.repo.DecreaseAccountedByInbound(ctx, record, record.LastReportedQuantity.Int64-before.Quantity)
 		if accountErr != nil {
-			return syncing.PushResult{}, accountErr
+			return failedReadbackResultWithCode(before, "UNVERIFIED", "ORDER_ACCOUNTING_UNAVAILABLE", "Shopify order accounting could not be checked"), accountErr
 		}
 		if !accounted {
-			return syncing.PushResult{}, errors.New("Shopify available quantity decreased without a matching processed order; inventory write deferred")
+			return failedReadbackResultWithCode(before, "DEFERRED", "UNPROCESSED_ORDER", "Shopify available quantity decreased without a matching processed order"),
+				&syncing.DeferredError{Reason: "Shopify available quantity decreased without a matching processed Core order; inventory write deferred", RetryAfter: 15 * time.Second}
 		}
 	}
 	if err := a.client.requireScopes(ctx, "write_inventory"); err != nil {
 		a.recordFailure(ctx, err)
-		return syncing.PushResult{}, &syncing.RefusedError{Channel: "shopify", Reason: err.Error()}
+		return blockedEvidenceResult("WRITE_INVENTORY_SCOPE_REQUIRED"), &syncing.RefusedError{Channel: "shopify", Reason: err.Error()}
 	}
 	key := stableIdempotencyKey("octoflow-shopify", req.ChannelID, req.ListingID,
 		fmt.Sprint(req.Version), fmt.Sprint(req.Quantity), fmt.Sprint(req.Repair))
 	reference := "octoflow://sync/" + req.ListingID + "/" + fmt.Sprint(req.Version)
 	mutationErr := a.setQuantity(ctx, record, req.Quantity, before.Quantity, key, reference)
 	if mutationErr != nil {
+		var deferred *syncing.DeferredError
+		if errors.As(mutationErr, &deferred) {
+			return failedReadbackResultWithCode(before, "DEFERRED", "RATE_LIMITED", "Shopify throttled the inventory mutation before it could be applied"), mutationErr
+		}
 		var clientErr *ClientError
 		if errors.As(mutationErr, &clientErr) && clientErr.Code == "CAS_CONFLICT" {
+			observed, readErr := a.readStockRecordPhase(ctx, record, "readback")
 			a.recordFailure(ctx, mutationErr)
-			return syncing.PushResult{}, &syncing.RefusedError{Channel: "shopify", Reason: "Shopify compare-and-swap conflict; remote quantity changed before the write"}
-		}
-		readAfter, readErr := a.readStockRecord(ctx, record)
-		if readErr == nil && readAfter.Quantity == req.Quantity {
-			if err := a.repo.TouchSync(ctx, req.ChannelID); err != nil {
-				return syncing.PushResult{}, err
+			if readErr == nil {
+				return failedReadbackWithAfter(before, observed, "MISMATCH", key, false, "Shopify compare-and-swap conflict"), &syncing.RefusedError{Channel: "shopify", Reason: "Shopify compare-and-swap conflict; remote quantity changed before the write"}
 			}
-			return syncing.PushResult{Accepted: true, Reported: readAfter.Quantity, Message: "Shopify write confirmed by independent read-back after an uncertain response"}, nil
+			return failedReadbackResult(before, "UNVERIFIED", "Shopify compare-and-swap conflict could not be read back"),
+				&syncing.RefusedError{Channel: "shopify", Reason: "Shopify compare-and-swap conflict could not be independently read back"}
+		}
+		readAfter, readErr := a.readStockRecordPhase(ctx, record, "readback")
+		if readErr == nil && readAfter.Quantity == req.Quantity {
+			if err := a.verifyCurrentMappingAndVersion(ctx, record, req); err != nil {
+				return failedReadbackWithAfter(before, readAfter, "SUPERSEDED", key, false, "Core or mapping changed during Shopify write"), err
+			}
+			return verifiedPushResult(before, readAfter, false, key, "Shopify write confirmed by independent read-back after an uncertain response"), nil
 		}
 		if readErr == nil && readAfter.Quantity != before.Quantity {
 			a.recordFailure(ctx, mutationErr)
-			return syncing.PushResult{}, &syncing.RefusedError{Channel: "shopify", Reason: "Shopify compare-and-swap conflict; remote quantity changed before retry"}
+			return failedReadbackWithAfter(before, readAfter, "MISMATCH", key, false, "Shopify quantity changed before retry"),
+				&syncing.RefusedError{Channel: "shopify", Reason: "Shopify compare-and-swap conflict; remote quantity changed before retry"}
 		}
 		if readErr != nil {
-			return syncing.PushResult{}, errors.Join(mutationErr, readErr)
+			return failedReadbackResult(before, "UNVERIFIED", "Shopify write outcome and read-back are unavailable"), errors.Join(mutationErr, readErr)
 		}
 		// The remote value still matches the original CAS operand. Retry the same logical
 		// mutation with the same idempotency key; never invent a new key after uncertainty.
 		if retryErr := a.setQuantity(ctx, record, req.Quantity, before.Quantity, key, reference); retryErr != nil {
-			readAfter, readErr = a.readStockRecord(ctx, record)
+			readAfter, readErr = a.readStockRecordPhase(ctx, record, "readback")
 			if readErr == nil && readAfter.Quantity == req.Quantity {
-				if err := a.repo.TouchSync(ctx, req.ChannelID); err != nil {
-					return syncing.PushResult{}, err
+				if err := a.verifyCurrentMappingAndVersion(ctx, record, req); err != nil {
+					return failedReadbackWithAfter(before, readAfter, "SUPERSEDED", key, false, "Core or mapping changed during Shopify write"), err
 				}
-				return syncing.PushResult{Accepted: true, Reported: readAfter.Quantity, Message: "Shopify write confirmed by independent read-back after retry"}, nil
+				return verifiedPushResult(before, readAfter, false, key, "Shopify write confirmed by independent read-back after retry"), nil
 			}
 			if readErr != nil {
-				return syncing.PushResult{}, errors.Join(retryErr, readErr)
+				return failedReadbackResult(before, "UNVERIFIED", "Shopify retry outcome and read-back are unavailable"), errors.Join(retryErr, readErr)
 			}
-			return syncing.PushResult{}, retryErr
+			return failedReadbackWithAfter(before, readAfter, "MISMATCH", key, false, "Shopify retry did not reach the requested quantity"), retryErr
 		}
 	}
-	after, err := a.readStockRecord(ctx, record)
+	after, err := a.readStockRecordPhase(ctx, record, "readback")
 	if err != nil {
 		a.recordFailure(ctx, err)
-		return syncing.PushResult{}, err
+		var deferred *syncing.DeferredError
+		if errors.As(err, &deferred) {
+			result := failedReadbackResultWithCode(before, "DEFERRED", "READBACK_RATE_LIMITED", "Shopify acknowledged the mutation; independent read-back is waiting for API capacity")
+			result.MutationAcknowledged = true
+			result.IdempotencyReference = key
+			return result, err
+		}
+		return failedReadbackResult(before, "UNVERIFIED", "Shopify response was acknowledged but independent read-back failed"), err
 	}
 	if after.Quantity != req.Quantity {
-		return syncing.PushResult{}, &syncing.RefusedError{Channel: "shopify", Reason: "Shopify acknowledged a write but read-back did not match the Core allocation"}
+		return failedReadbackWithAfter(before, after, "MISMATCH", key, true, "Shopify read-back did not match the requested target"),
+			&syncing.RefusedError{Channel: "shopify", Reason: "Shopify acknowledged a write but read-back did not match the Core allocation"}
 	}
-	if err := a.repo.TouchSync(ctx, req.ChannelID); err != nil {
-		return syncing.PushResult{}, err
+	if err := a.verifyCurrentMappingAndVersion(ctx, record, req); err != nil {
+		return failedReadbackWithAfter(before, after, "SUPERSEDED", key, true, "Core or mapping changed during Shopify write"), err
 	}
-	return syncing.PushResult{Accepted: true, Reported: after.Quantity, Message: "Shopify inventory acknowledged and read back"}, nil
+	return verifiedPushResult(before, after, true, key, "Shopify inventory acknowledged and independently read back"), nil
+}
+
+func (a *ShopifyAdapter) verifyCurrentMappingAndVersion(ctx context.Context, original ListingRecord, req syncing.PushRequest) error {
+	latest, err := a.repo.Listing(ctx, req.ListingID)
+	if err != nil {
+		return err
+	}
+	if latest.ChannelID != original.ChannelID || latest.ShopDomain != original.ShopDomain || latest.ExternalSKU != original.ExternalSKU ||
+		latest.ExternalVariantID != original.ExternalVariantID || latest.InventoryItemGID != original.InventoryItemGID ||
+		latest.LocationGID != original.LocationGID || !latest.InventoryTracked || !latest.InventoryTrackedOK ||
+		!latest.ListingActive || !latest.VariantActive || latest.ProductStatus != "active" || latest.QuantityBasis != "ats" ||
+		latest.ChannelStatus != "connected" || latest.ChannelCode != "shopify" || latest.Environment != "sandbox" {
+		return &syncing.SupersededError{Channel: "shopify", Reason: "Shopify mapping identity changed during delivery"}
+	}
+	core, targetVersion, _, ats, target, err := a.repo.CoreSnapshot(ctx, req.ListingID)
+	if err != nil {
+		return err
+	}
+	if core != req.Version || targetVersion != req.Version || target != req.Quantity || req.Quantity > ats {
+		return &syncing.SupersededError{Channel: "shopify", Reason: "Core inventory version or allocation changed during delivery"}
+	}
+	return nil
+}
+
+func verifiedPushResult(before, after syncing.ChannelStockSnapshot, acknowledged bool, key, message string) syncing.PushResult {
+	return syncing.PushResult{Accepted: true, Reported: after.Quantity, Message: message, VerificationStatus: "VERIFIED",
+		EvidenceAvailable: true, RemoteBefore: before.Quantity, RemoteBeforeKnown: true, RemoteAfterKnown: true,
+		MutationAcknowledged: acknowledged, RemoteStatesBefore: before.QuantityStates, RemoteStatesAfter: after.QuantityStates,
+		IdempotencyReference: key, VerifiedAt: time.Now().UTC()}
+}
+
+func failedReadbackResult(before syncing.ChannelStockSnapshot, status, message string) syncing.PushResult {
+	return failedReadbackResultWithCode(before, status, evidenceCodeForStatus(status), message)
+}
+
+func failedReadbackResultWithCode(before syncing.ChannelStockSnapshot, status, code, message string) syncing.PushResult {
+	return syncing.PushResult{Message: message, VerificationStatus: status, EvidenceAvailable: true, EvidenceErrorCode: code,
+		RemoteBefore: before.Quantity, RemoteBeforeKnown: true, RemoteStatesBefore: before.QuantityStates}
+}
+
+func evidenceResult(status, code string) syncing.PushResult {
+	return syncing.PushResult{EvidenceAvailable: true, VerificationStatus: status, EvidenceErrorCode: code}
+}
+
+func blockedEvidenceResult(code string) syncing.PushResult {
+	return evidenceResult("BLOCKED", code)
+}
+
+func evidenceCodeForStatus(status string) string {
+	switch status {
+	case "MISMATCH":
+		return "READBACK_MISMATCH"
+	case "DEFERRED":
+		return "RETRY_DEFERRED"
+	case "SUPERSEDED":
+		return "VERSION_SUPERSEDED"
+	case "BLOCKED":
+		return "WRITE_BLOCKED"
+	default:
+		return "READBACK_UNVERIFIED"
+	}
+}
+
+func failedReadbackWithAfter(before, after syncing.ChannelStockSnapshot, status, key string, acknowledged bool, message string) syncing.PushResult {
+	result := failedReadbackResult(before, status, message)
+	result.RemoteAfterKnown = true
+	result.Reported = after.Quantity
+	result.RemoteStatesAfter = after.QuantityStates
+	result.IdempotencyReference = key
+	result.MutationAcknowledged = acknowledged
+	return result
 }
 
 func (a *ShopifyAdapter) setQuantity(ctx context.Context, record ListingRecord, quantity, changeFrom int64, key, reference string) error {
@@ -471,10 +589,21 @@ const inventoryReadQuery = `query OctoFlowInventoryRead($id: ID!, $locationID: I
     id tracked
     inventoryLevel(locationId: $locationID) {
       location { id }
-      quantities(names: ["available"]) { name quantity }
+      quantities(names: ["available", "committed", "reserved", "damaged", "quality_control", "safety_stock", "incoming", "on_hand"]) { name quantity }
     }
   }
 }`
+
+type shopifyMetricPhaseKey struct{}
+
+func withShopifyMetricPhase(ctx context.Context, phase string) context.Context {
+	switch phase {
+	case "preflight", "readback", "reconciliation":
+		return context.WithValue(ctx, shopifyMetricPhaseKey{}, phase)
+	default:
+		return ctx
+	}
+}
 
 func (a *ShopifyAdapter) ReadStock(ctx context.Context, listingID string) (syncing.ChannelStockSnapshot, error) {
 	record, err := a.repo.Listing(ctx, listingID)
@@ -488,6 +617,10 @@ func (a *ShopifyAdapter) ReadStock(ctx context.Context, listingID string) (synci
 }
 
 func (a *ShopifyAdapter) readStockRecord(ctx context.Context, record ListingRecord) (syncing.ChannelStockSnapshot, error) {
+	return a.readStockRecordPhase(ctx, record, "reconciliation")
+}
+
+func (a *ShopifyAdapter) readStockRecordPhase(ctx context.Context, record ListingRecord, phase string) (syncing.ChannelStockSnapshot, error) {
 	if !record.InventoryTrackedOK || !record.InventoryTracked || record.InventoryItemGID == "" || record.LocationGID == "" {
 		return syncing.ChannelStockSnapshot{}, &syncing.RefusedError{Channel: "shopify", Reason: "Shopify inventory tracking or location mapping is missing"}
 	}
@@ -507,7 +640,7 @@ func (a *ShopifyAdapter) readStockRecord(ctx context.Context, record ListingReco
 		} `json:"inventoryItem"`
 	}
 	variables := map[string]any{"id": record.InventoryItemGID, "locationID": record.LocationGID}
-	if err := a.client.query(ctx, inventoryReadQuery, variables, &response); err != nil {
+	if err := a.client.query(withShopifyMetricPhase(ctx, phase), inventoryReadQuery, variables, &response); err != nil {
 		a.recordFailure(ctx, err)
 		return syncing.ChannelStockSnapshot{}, err
 	}
@@ -515,11 +648,19 @@ func (a *ShopifyAdapter) readStockRecord(ctx context.Context, record ListingReco
 		response.InventoryItem.InventoryLevel.Location.ID != record.LocationGID {
 		return syncing.ChannelStockSnapshot{}, &syncing.RefusedError{Channel: "shopify", Reason: "Shopify inventory item is not tracked at the configured location"}
 	}
+	states := make(map[string]int64, len(response.InventoryItem.InventoryLevel.Quantities))
 	for _, quantity := range response.InventoryItem.InventoryLevel.Quantities {
-		if quantity.Name == "available" && quantity.Quantity >= 0 {
-			return syncing.ChannelStockSnapshot{ListingID: record.ListingID, Quantity: quantity.Quantity,
-				RemoteRevision: quantity.Quantity}, nil
+		if quantity.Quantity < 0 {
+			return syncing.ChannelStockSnapshot{}, &syncing.RefusedError{Channel: "shopify", Reason: "Shopify returned a negative inventory state"}
 		}
+		if _, duplicate := states[quantity.Name]; duplicate {
+			return syncing.ChannelStockSnapshot{}, &syncing.RefusedError{Channel: "shopify", Reason: "Shopify returned duplicate inventory states"}
+		}
+		states[quantity.Name] = quantity.Quantity
+	}
+	if quantity, ok := states["available"]; ok {
+		return syncing.ChannelStockSnapshot{ListingID: record.ListingID, Quantity: quantity,
+			RemoteRevision: quantity, QuantityStates: states}, nil
 	}
 	return syncing.ChannelStockSnapshot{}, &syncing.RefusedError{Channel: "shopify", Reason: "Shopify location has no available inventory quantity"}
 }

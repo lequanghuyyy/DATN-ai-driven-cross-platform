@@ -184,6 +184,10 @@ func (r *Reconciler) reconcileOne(ctx context.Context, runID string, old reconci
 		}
 		observed, readErr := r.reader.ReadStock(ctx, current.listingID)
 		if readErr != nil {
+			var deferred *DeferredError
+			if errors.As(readErr, &deferred) {
+				return r.saveAttempt(ctx, runID, current, target, "deferred", "defer_rate_limit", nil, nil, 0, deferred.Error())
+			}
 			state := "unverified"
 			if !errors.Is(readErr, ErrNotFound) {
 				state = "channel_unavailable"
@@ -237,14 +241,21 @@ func (r *Reconciler) reconcileOne(ctx context.Context, runID string, old reconci
 		if err != nil {
 			return err
 		}
-		request := PushRequest{ChannelID: current.channelID, ListingID: current.listingID, VariantID: current.variantID, SKU: current.sku, ExternalSKU: current.externalSKU, Quantity: target, OnHand: current.onHand, Version: current.coreVersion, EventID: attemptID, Repair: true, ExpectedRemoteRevision: observed.RemoteRevision}
+		request := PushRequest{ChannelID: current.channelID, ListingID: current.listingID, VariantID: current.variantID, SKU: current.sku, ExternalSKU: current.externalSKU, Quantity: target, OnHand: current.onHand, Version: current.coreVersion, EventID: attemptID, Repair: true, ExpectedRemoteRevision: observed.RemoteRevision, AttemptCount: 1, ChannelCode: current.channelCode}
 		result, pushErr := r.deliverer.Push(ctx, request)
 		if pushErr != nil || !result.Accepted {
+			if evidenceErr := recordAttemptEvidence(ctx, r.pool, request, result, pushErr); evidenceErr != nil {
+				return evidenceErr
+			}
+			var deferred *DeferredError
+			if errors.As(pushErr, &deferred) {
+				return r.finishAttempt(ctx, attemptID, "deferred", &observed, deferred.Error())
+			}
 			// A timeout can follow a successful remote write. Read-back decides the result;
 			// a missing/failed observation remains failed and is never recorded as success.
 			after, readAfterErr := r.reader.ReadStock(ctx, current.listingID)
 			if readAfterErr == nil && after.Quantity == target {
-				if err := recordListingPush(ctx, r.pool, current.listingID, current.coreVersion, request, PushResult{Accepted: true, Reported: after.Quantity}); err != nil {
+				if err := recordListingPush(ctx, r.pool, current.listingID, current.coreVersion, request, verifiedReconciliationResult(observed, after, result.MutationAcknowledged, result.IdempotencyReference)); err != nil {
 					return err
 				}
 				repaired = true
@@ -282,13 +293,23 @@ func (r *Reconciler) reconcileOne(ctx context.Context, runID string, old reconci
 			_ = r.finishAttempt(ctx, attemptID, "delivery_failed", &after, "read-back did not match expected target")
 			return errors.New("corrective read-back did not match target")
 		}
-		if err := recordListingPush(ctx, r.pool, current.listingID, current.coreVersion, request, PushResult{Accepted: true, Reported: after.Quantity}); err != nil {
+		if err := recordListingPush(ctx, r.pool, current.listingID, current.coreVersion, request, verifiedReconciliationResult(observed, after, result.MutationAcknowledged, result.IdempotencyReference)); err != nil {
 			return err
 		}
 		repaired = true
 		return r.finishAttempt(ctx, attemptID, "recovered", &after, "")
 	})
 	return repaired, err
+}
+
+func verifiedReconciliationResult(before, after ChannelStockSnapshot, acknowledged bool, idempotencyReference string) PushResult {
+	return PushResult{
+		Accepted: true, Reported: after.Quantity, VerificationStatus: "VERIFIED", EvidenceAvailable: true,
+		RemoteBefore: before.Quantity, RemoteBeforeKnown: true, RemoteAfterKnown: true,
+		MutationAcknowledged: acknowledged, RemoteStatesBefore: before.QuantityStates,
+		RemoteStatesAfter: after.QuantityStates, IdempotencyReference: idempotencyReference,
+		VerifiedAt: time.Now().UTC(),
+	}
 }
 
 func (r *Reconciler) refreshCandidate(ctx context.Context, listingID string) (reconciliationCandidate, []reconciliationCandidate, error) {

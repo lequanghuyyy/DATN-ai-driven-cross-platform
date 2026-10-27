@@ -44,10 +44,29 @@ SELECT l.id::text AS id, l.channel_id::text AS channel_id,
        l.pushed_quantity, l.reported_quantity, l.quantity_basis, l.legacy_on_hand,
        b.on_hand AS core_on_hand, b.reserved AS core_reserved,
        b.safety_buffer AS core_safety_buffer, b.version AS core_version,
-       v.sku AS canonical_sku, v.is_active
+       v.sku AS canonical_sku, v.is_active,
+       COALESCE(ev.verification_status, '') AS latest_sync_status,
+       ev.verified_at AS latest_sync_verified_at,
+       ev.created_at AS latest_sync_attempt_at,
+       ev.error_code AS latest_sync_error_code,
+       COALESCE(ev.requested_available, 0)::bigint AS latest_sync_requested_available,
+       ev.remote_after AS latest_sync_remote_after,
+       COALESCE(ev.core_version, 0)::bigint AS latest_sync_core_version,
+       COALESCE(ev.target_version, 0)::bigint AS latest_sync_target_version,
+       COALESCE(ev.mutation_acknowledged, false) AS latest_sync_mutation_acknowledged,
+       COALESCE(ev.evidence_id, 0)::bigint AS latest_sync_evidence_id
 FROM channel_listings l
 JOIN product_variants v ON v.id = l.variant_id
 LEFT JOIN inventory_balances b ON b.variant_id = l.variant_id
+LEFT JOIN LATERAL (
+    SELECT e.id AS evidence_id, e.verification_status, e.verified_at, e.created_at, e.error_code,
+           e.requested_available, e.remote_after, e.core_version, e.target_version,
+           e.attempt_count, e.mutation_acknowledged
+    FROM channel_sync_evidence e
+    WHERE e.listing_id = l.id
+    ORDER BY e.created_at DESC, e.id DESC
+    LIMIT 1
+) ev ON true
 WHERE l.channel_id = sqlc.arg(channel_id)::text::uuid
   AND (sqlc.narg(cursor_id)::text::uuid IS NULL OR (l.external_sku, l.id) > (sqlc.narg(cursor_external_sku)::text, sqlc.narg(cursor_id)::text::uuid))
 ORDER BY l.external_sku, l.id

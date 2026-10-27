@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/config"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/syncing"
 )
 
 type roundTripFunc func(*http.Request) (*http.Response, error)
@@ -233,6 +234,22 @@ func TestGraphQLObservationCapturesRequestAndRuntimeCostWithoutMessages(t *testi
 	}
 }
 
+func TestGraphQLOperationNameUsesOnlyStaticOperationLabel(t *testing.T) {
+	tests := []struct {
+		query string
+		want  string
+	}{
+		{`query OctoFlowInventoryRead($id: ID!) { inventoryItem(id: $id) { id } }`, "OctoFlowInventoryRead"},
+		{`mutation OctoFlowSetQuantity($input: InventorySetQuantitiesInput!) { inventorySetQuantities(input: $input) { userErrors { code } } }`, "OctoFlowSetQuantity"},
+		{`query { shop { id } }`, "UNKNOWN"},
+	}
+	for _, test := range tests {
+		if got := graphqlOperationName(test.query); got != test.want {
+			t.Errorf("graphqlOperationName(%q) = %q, want %q", test.query, got, test.want)
+		}
+	}
+}
+
 func TestNotFoundIsExpectedOnlyForOptionalProductIdentifierLookup(t *testing.T) {
 	client := testClient(roundTripFunc(func(request *http.Request) (*http.Response, error) {
 		if request.URL.Path == "/admin/oauth/access_token" {
@@ -271,13 +288,14 @@ func TestGraphQLThrottleUsesBoundedCostBackoff(t *testing.T) {
 		}), time.Now, func(_ context.Context, delay time.Duration) error { waits = append(waits, delay); return nil })
 	var target map[string]any
 	observation, err := client.queryObserved(context.Background(), "query { shop { id } }", map[string]any{}, &target)
-	if err != nil {
-		t.Fatal(err)
+	var deferred *syncing.DeferredError
+	if !errors.As(err, &deferred) || deferred.RetryAfter != 5*time.Second {
+		t.Fatalf("GraphQL throttle was not deferred with its observed budget delay: %v", err)
 	}
-	if apiCalls.Load() != 3 || len(waits) != 2 || waits[0] != 5*time.Second || waits[1] != 5*time.Second {
-		t.Fatalf("throttle retries = %d calls, waits %v", apiCalls.Load(), waits)
+	if apiCalls.Load() != 1 || len(waits) != 0 {
+		t.Fatalf("throttle held the caller while waiting: %d calls, waits %v", apiCalls.Load(), waits)
 	}
-	if len(observation.Errors) != 2 || observation.Errors[0].Code != "THROTTLED" || observation.Errors[1].Code != "THROTTLED" || strings.Contains(observation.Errors[0].Code, "private") {
+	if len(observation.Errors) != 1 || observation.Errors[0].Code != "THROTTLED" || strings.Contains(observation.Errors[0].Code, "private") {
 		t.Fatalf("unsafe or missing GraphQL error evidence: %+v", observation.Errors)
 	}
 }
@@ -298,10 +316,12 @@ func TestRetryAfterSecondsIsHonoredForShopify429(t *testing.T) {
 			return response(http.StatusOK, `{"data":{"shop":{"id":"ok"}}}`), nil
 		}), time.Now, func(_ context.Context, delay time.Duration) error { waits = append(waits, delay); return nil })
 	var target map[string]any
-	if _, err := client.queryObserved(context.Background(), "query { shop { id } }", map[string]any{}, &target); err != nil {
-		t.Fatal(err)
+	_, err := client.queryObserved(context.Background(), "query { shop { id } }", map[string]any{}, &target)
+	var deferred *syncing.DeferredError
+	if !errors.As(err, &deferred) || deferred.RetryAfter != 7*time.Second {
+		t.Fatalf("429 was not durably deferred using Retry-After: %v", err)
 	}
-	if apiCalls.Load() != 2 || len(waits) != 1 || waits[0] != 7*time.Second {
-		t.Fatalf("429 retry did not honor Retry-After: calls=%d waits=%v", apiCalls.Load(), waits)
+	if apiCalls.Load() != 1 || len(waits) != 0 {
+		t.Fatalf("429 held the caller while waiting: calls=%d waits=%v", apiCalls.Load(), waits)
 	}
 }

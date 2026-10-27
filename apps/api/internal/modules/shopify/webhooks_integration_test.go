@@ -60,9 +60,9 @@ func integrationDatabase(t *testing.T) *testdb.Database {
 	}
 	if _, err := db.Pool.Exec(ctx, `INSERT INTO channel_listings
 		(channel_id,variant_id,external_sku,external_product_id,external_variant_id,
-		external_inventory_item_id,external_location_id,inventory_tracking_enabled,listed)
+		external_inventory_item_id,external_location_id,inventory_tracking_enabled,quantity_basis,reported_quantity,reported_at,listed)
 		VALUES($1::uuid,$2::uuid,'SHOE-001-BLK-41','gid://shopify/Product/8001','gid://shopify/ProductVariant/7001',
-		'gid://shopify/InventoryItem/6001','gid://shopify/Location/5001',true,true)`, integrationChannelID, integrationVariantID); err != nil {
+		'gid://shopify/InventoryItem/6001','gid://shopify/Location/5001',true,'ats',3,clock_timestamp(),true)`, integrationChannelID, integrationVariantID); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := db.Pool.Exec(ctx, `UPDATE inventory_balances SET on_hand=20,reserved=0,safety_buffer=0 WHERE variant_id=$1::uuid`, integrationVariantID); err != nil {
@@ -585,7 +585,8 @@ func TestShopifyInventoryPushUsesExactATSAllocationAndReadBack(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(mock.serveHTTP))
 	t.Cleanup(server.Close)
 	cfg := config.ShopifyConfig{Enabled: true, WriteEnabled: true, ShopDomain: integrationDomain,
-		ClientID: "test-client-id", ClientSecret: "test-client-secret", APIVersion: "2026-10", LocationGID: "gid://shopify/Location/5001"}
+		ClientID: "test-client-id", ClientSecret: "test-client-secret", APIVersion: "2026-10", LocationGID: "gid://shopify/Location/5001",
+		WebhookPublicURL: "https://example.test/api/v1/webhooks/shopify"}
 	client := newAPIClient(cfg, server.URL, server.Client(), time.Now, func(context.Context, time.Duration) error { return nil })
 	adapter := NewAdapterWithClient(cfg, client, NewRepository(db.Pool))
 	result, err := adapter.Push(ctx, syncing.PushRequest{ChannelID: integrationChannelID, ListingID: listingID,
@@ -614,7 +615,8 @@ func TestShopifyInventoryPushRefusesQuantityOutsidePublishedAllocation(t *testin
 	server := httptest.NewServer(http.HandlerFunc(mock.serveHTTP))
 	t.Cleanup(server.Close)
 	cfg := config.ShopifyConfig{Enabled: true, WriteEnabled: true, ShopDomain: integrationDomain,
-		ClientID: "test-client-id", ClientSecret: "test-client-secret", APIVersion: "2026-10", LocationGID: "gid://shopify/Location/5001"}
+		ClientID: "test-client-id", ClientSecret: "test-client-secret", APIVersion: "2026-10", LocationGID: "gid://shopify/Location/5001",
+		WebhookPublicURL: "https://example.test/api/v1/webhooks/shopify"}
 	client := newAPIClient(cfg, server.URL, server.Client(), time.Now, func(context.Context, time.Duration) error { return nil })
 	adapter := NewAdapterWithClient(cfg, client, NewRepository(db.Pool))
 	_, err := adapter.Push(ctx, syncing.PushRequest{ChannelID: integrationChannelID, ListingID: listingID,
@@ -657,7 +659,7 @@ type inventoryGraphQLMock struct {
 func (m *inventoryGraphQLMock) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Path == "/admin/oauth/access_token" {
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = io.WriteString(w, `{"access_token":"test-access-token","scope":"read_inventory write_inventory read_products","expires_in":86400}`)
+		_, _ = io.WriteString(w, `{"access_token":"test-access-token","scope":"read_inventory write_inventory read_products read_orders","expires_in":86400}`)
 		return
 	}
 	var request struct {

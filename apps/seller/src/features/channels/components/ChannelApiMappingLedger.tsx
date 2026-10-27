@@ -41,8 +41,55 @@ const issueLabels: Record<string, string> = {
   stale_shopify_listing: 'Listing cũ không còn trong snapshot Shopify',
 };
 
+const syncErrorLabels: Record<string, string> = {
+  CHANNEL_UNAVAILABLE: 'Kênh Shopify chưa được xác minh hoặc kết nối',
+  WRITE_DISABLED: 'Cờ ghi tồn Shopify đang tắt',
+  MAPPING_UNAVAILABLE: 'Không đọc được mapping',
+  MAPPING_INVALID: 'SKU, tracking hoặc location chưa hợp lệ',
+  TARGET_INVALID: 'Số lượng hoặc phiên bản yêu cầu không hợp lệ',
+  CORE_SNAPSHOT_UNAVAILABLE: 'Không đọc được snapshot tồn Core',
+  VERSION_SUPERSEDED: 'Có phiên bản Core mới hơn',
+  ALLOCATION_INVALID: 'Quota listing không còn khớp phân bổ Core',
+  ORDER_STATE_UNAVAILABLE: 'Không xác định được trạng thái đơn Shopify',
+  ORDER_EVENT_PENDING: 'Đang chờ xử lý order event',
+  REMOTE_READ_FAILED: 'Không đọc được tồn tại Shopify',
+  REMOTE_QUANTITY_INVALID: 'Shopify trả về available không hợp lệ',
+  BASELINE_REQUIRED: 'Cần số tồn Shopify đã xác minh trước khi tăng',
+  ORDER_WEBHOOKS_REQUIRED: 'Cần cấu hình webhook orders/create và orders/cancelled',
+  READ_ORDERS_SCOPE_REQUIRED: 'Thiếu quyền read_orders',
+  ORDER_ACCOUNTING_UNAVAILABLE: 'Không kiểm tra được Core order accounting',
+  UNPROCESSED_ORDER: 'Có mức giảm tồn Shopify chưa được ghi nhận trong Core',
+  WRITE_INVENTORY_SCOPE_REQUIRED: 'Thiếu quyền write_inventory',
+  READBACK_MISMATCH: 'Shopify read-back khác số lượng yêu cầu',
+  READBACK_RATE_LIMITED: 'Shopify đã nhận thay đổi; read-back đang chờ API capacity',
+  READBACK_UNVERIFIED: 'Chưa hoàn tất xác minh độc lập',
+  RETRY_DEFERRED: 'Yêu cầu đã được dời sang lần thử tiếp theo',
+};
+
 function number(value: number | null | undefined): string {
   return value === null || value === undefined ? '—' : value.toLocaleString('vi-VN');
+}
+
+function syncEvidence(mapping: ChannelMapping): { label: string; tone: 'success' | 'neutral' | 'warning' | 'danger' } {
+  if (!mapping.latest_sync_status) {
+    if (mapping.push_state === 'current') return { label: 'Chưa có bằng chứng xác minh', tone: 'warning' };
+    return { label: pushLabels[mapping.push_state] ?? mapping.push_state, tone: pushTone[mapping.push_state] ?? 'neutral' };
+  }
+  if (mapping.latest_sync_target_version !== mapping.target_version) {
+    return { label: 'Lần thử thuộc phiên bản cũ', tone: 'warning' };
+  }
+  switch (mapping.latest_sync_status) {
+    case 'VERIFIED': return { label: 'Đã xác minh từ Shopify', tone: 'success' };
+    case 'MISMATCH': return { label: 'Shopify báo sai số', tone: 'danger' };
+    case 'UNVERIFIED': return { label: 'Chưa xác minh', tone: 'warning' };
+    case 'DEFERRED': return {
+      label: mapping.latest_sync_mutation_acknowledged ? 'Shopify đã nhận, chờ xác minh' : 'Đang chờ thử lại',
+      tone: 'warning',
+    };
+    case 'SUPERSEDED': return { label: 'Phiên bản đã cũ', tone: 'warning' };
+    case 'BLOCKED': return { label: 'Bị chặn', tone: 'danger' };
+    default: return { label: 'Chưa xác định', tone: 'neutral' };
+  }
 }
 
 /**
@@ -162,7 +209,7 @@ export function ChannelApiMappingLedger({
                       <span className={mapping.drifted ? 'font-semibold text-apricot' : 'text-on-surface-variant'}>{number(reported)}</span>
                     </td>
                     <td className="px-3 py-3">
-                      <StatusBadge tone={pushTone[mapping.push_state] ?? 'neutral'}>{pushLabels[mapping.push_state] ?? mapping.push_state}</StatusBadge>
+                        <StatusBadge tone={shopify ? syncEvidence(mapping).tone : pushTone[mapping.push_state] ?? 'neutral'}>{shopify ? syncEvidence(mapping).label : pushLabels[mapping.push_state] ?? mapping.push_state}</StatusBadge>
                     </td>
                     <td className="px-5 py-3 text-right font-mono text-caption text-graphite">
                       {mapping.core_version ?? '—'} / {mapping.pushed_version}
@@ -176,6 +223,13 @@ export function ChannelApiMappingLedger({
                         <Identifier label="Shopify Variant GID" value={mapping.external_variant_id} />
                         <Identifier label="Inventory Item GID" value={mapping.external_inventory_item_id} />
                         <Identifier label="Location GID" value={mapping.external_location_id} />
+                        <div><dt className="text-graphite">Bằng chứng đồng bộ tồn kho</dt><dd className="mt-0.5"><StatusBadge tone={syncEvidence(mapping).tone}>{syncEvidence(mapping).label}</StatusBadge></dd></div>
+                        <div><dt className="text-graphite">Lần thử gần nhất</dt><dd className="mt-0.5 font-mono text-on-surface">{formatDate(mapping.latest_sync_attempt_at)}</dd></div>
+                        <div><dt className="text-graphite">Yêu cầu / Shopify đọc lại</dt><dd className="mt-0.5 font-mono tabular-nums text-on-surface">{number(mapping.latest_sync_requested_available)} / {number(mapping.latest_sync_remote_after)}</dd></div>
+                        <div><dt className="text-graphite">Phiên bản Core / listing</dt><dd className="mt-0.5 font-mono tabular-nums text-on-surface">{mapping.latest_sync_core_version ?? '—'} / {mapping.latest_sync_target_version ?? '—'}</dd></div>
+                        <div><dt className="text-graphite">Xác minh thành công gần nhất</dt><dd className="mt-0.5 font-mono text-on-surface">{formatDate(mapping.latest_sync_verified_at)}</dd></div>
+                        <div><dt className="text-graphite">Shopify nhận mutation</dt><dd className="mt-0.5 text-on-surface">{mapping.latest_sync_mutation_acknowledged == null ? '—' : mapping.latest_sync_mutation_acknowledged ? 'Có' : 'Không'}</dd></div>
+                        {mapping.latest_sync_error_code ? <div><dt className="text-graphite">Lý do lần thử gần nhất</dt><dd className="mt-0.5 break-words text-on-surface">{syncErrorLabels[mapping.latest_sync_error_code] ?? 'Shopify chưa xác nhận lần thử này'} <code className="font-mono text-caption text-graphite">({mapping.latest_sync_error_code})</code></dd></div> : null}
                         <div><dt className="text-graphite">SKU · tracking · xác minh</dt><dd className="mt-0.5 break-all font-mono text-on-surface">{mapping.external_sku} · {mapping.inventory_tracking_enabled ? 'tracking bật' : 'tracking chưa xác minh'} · {formatDate(mapping.last_verified_at)}</dd></div>
                         {mapping.issue_reason ? <div><dt className="text-graphite">Lý do</dt><dd className="mt-0.5 break-words text-on-surface">{issueLabels[mapping.issue_reason] ?? mapping.issue_reason}</dd></div> : null}
                       </dl>

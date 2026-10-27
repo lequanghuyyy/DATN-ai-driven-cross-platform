@@ -294,6 +294,27 @@ func toMapping(row dbgen.ListChannelMappingsRow) Mapping {
 	m.CoreReserved = int8Ptr(row.CoreReserved)
 	m.CoreSafetyBuffer = int8Ptr(row.CoreSafetyBuffer)
 	m.CoreVersion = int8Ptr(row.CoreVersion)
+	if row.LatestSyncEvidenceID != 0 {
+		m.LatestSyncStatus = row.LatestSyncStatus
+		requested := row.LatestSyncRequestedAvailable
+		m.LatestSyncRequestedAvailable = &requested
+		coreVersion := row.LatestSyncCoreVersion
+		m.LatestSyncCoreVersion = &coreVersion
+		targetVersion := row.LatestSyncTargetVersion
+		m.LatestSyncTargetVersion = &targetVersion
+		acknowledged := row.LatestSyncMutationAcknowledged
+		m.LatestSyncMutationAcknowledged = &acknowledged
+		if row.LatestSyncVerifiedAt.Valid {
+			m.LatestSyncVerifiedAt = row.LatestSyncVerifiedAt.Time.UTC().Format(time.RFC3339Nano)
+		}
+		if row.LatestSyncAttemptAt.Valid {
+			m.LatestSyncAttemptAt = row.LatestSyncAttemptAt.Time.UTC().Format(time.RFC3339Nano)
+		}
+		if row.LatestSyncErrorCode.Valid {
+			m.LatestSyncErrorCode = row.LatestSyncErrorCode.String
+		}
+		m.LatestSyncRemoteAfter = int8Ptr(row.LatestSyncRemoteAfter)
+	}
 	m.Drifted, m.PushState = classify(m)
 	return m
 }

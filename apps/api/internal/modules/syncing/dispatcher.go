@@ -2,6 +2,7 @@ package syncing
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -37,9 +38,13 @@ type PushRequest struct {
 	// OnHand is the same push's gross on_hand, carried only so channel_listings can be
 	// dual-written with the number its legacy column always held. Nothing derives Quantity
 	// from it, and nothing compares the channel's answer against it.
-	OnHand  int64
-	Version int64
-	EventID string
+	OnHand        int64
+	Version       int64
+	EventID       string
+	JobID         string
+	AttemptCount  int32
+	CorrelationID string
+	ChannelCode   string
 	// Repair permits a conditional same-version correction after an independent read-back
 	// has confirmed drift. Normal outbox/poll pushes never set it.
 	Repair bool
@@ -59,6 +64,34 @@ type PushResult struct {
 	// the reconciliation and the only one the core does not control.
 	Reported int64
 	Message  string
+	// VerificationStatus is populated by adapters that perform independent read-back.
+	// Only VERIFIED outcomes are allowed to advance Shopify's persisted sync state.
+	VerificationStatus   string
+	EvidenceAvailable    bool
+	EvidenceErrorCode    string
+	RemoteBefore         int64
+	RemoteBeforeKnown    bool
+	RemoteAfterKnown     bool
+	MutationAcknowledged bool
+	RemoteStatesBefore   map[string]int64
+	RemoteStatesAfter    map[string]int64
+	IdempotencyReference string
+	VerifiedAt           time.Time
+}
+
+// DeferredError asks a durable worker to release its listing lease and retry after the
+// indicated delay. It is used for rate coordination so no worker sleeps for a long time while
+// holding a listing lock or queue claim.
+type DeferredError struct {
+	Reason     string
+	RetryAfter time.Duration
+}
+
+func (e *DeferredError) Error() string {
+	if e == nil || e.Reason == "" {
+		return "delivery deferred"
+	}
+	return e.Reason
 }
 
 var errPermanentDelivery = errors.New("permanent channel delivery failure")
@@ -84,6 +117,7 @@ type ChannelStockSnapshot struct {
 	RemoteVersion  int64
 	RemoteRevision int64
 	ObservedAt     time.Time
+	QuantityStates map[string]int64
 }
 
 // StockReader is separate from Deliverer so adapters can expose reads independently.
@@ -323,6 +357,10 @@ func (d *Dispatcher) deliver(ctx context.Context, event dbgen.ClaimSyncEventsRow
 			}
 			code, err := d.deliverer.Channel(ctx, listing.ChannelID)
 			if err != nil {
+				var deferred *DeferredError
+				if errors.As(err, &deferred) {
+					return d.deferDelivery(ctx, event, job.ID, deferred)
+				}
 				var refused *RefusedError
 				if errors.As(err, &refused) {
 					return d.dead(ctx, event, job.ID, err.Error())
@@ -355,13 +393,24 @@ func (d *Dispatcher) deliver(ctx context.Context, event dbgen.ClaimSyncEventsRow
 				ChannelID: listing.ChannelID, ListingID: listing.ID, VariantID: event.VariantID,
 				SKU: event.SKU, ExternalSKU: listing.ExternalSKU,
 				Quantity: target, OnHand: after.OnHand,
-				Version: event.Version, EventID: eventID,
+				Version: event.Version, EventID: eventID, JobID: job.ID,
+				AttemptCount: job.Attempts, ChannelCode: code,
+			}
+			if event.CorrelationID.Valid {
+				req.CorrelationID = uuidText(event.CorrelationID.Bytes[:])
 			}
 			if err := verifyLease(ctx); err != nil {
 				return d.retry(ctx, event, job.ID, fmt.Errorf("listing lease lost before channel push: %w", err))
 			}
 			result, err := d.deliverer.Push(ctx, req)
 			if err != nil {
+				if evidenceErr := recordAttemptEvidence(ctx, d.pool, req, result, err); evidenceErr != nil {
+					return evidenceErr
+				}
+				var deferred *DeferredError
+				if errors.As(err, &deferred) {
+					return d.deferDelivery(ctx, event, job.ID, deferred)
+				}
 				var superseded *SupersededError
 				if errors.As(err, &superseded) {
 					if err := d.finishJob(ctx, job.ID, "superseded", superseded.Reason, event); err != nil {
@@ -379,6 +428,9 @@ func (d *Dispatcher) deliver(ctx context.Context, event dbgen.ClaimSyncEventsRow
 				return d.retry(ctx, event, job.ID, &RefusedError{Channel: code, Reason: err.Error()})
 			}
 			if !result.Accepted {
+				if evidenceErr := recordAttemptEvidence(ctx, d.pool, req, result, errors.New(result.Message)); evidenceErr != nil {
+					return evidenceErr
+				}
 				return d.dead(ctx, event, job.ID, result.Message)
 			}
 			if err := verifyLease(ctx); err != nil {
@@ -610,6 +662,9 @@ func (d *Dispatcher) recordPush(ctx context.Context, listingID string, event dbg
 }
 
 func recordListingPush(ctx context.Context, pool *pgxpool.Pool, listingID string, version int64, req PushRequest, result PushResult) error {
+	if req.ChannelCode == "shopify" && (!result.Accepted || result.VerificationStatus != "VERIFIED" || result.Reported != req.Quantity) {
+		return errors.New("Shopify listing push cannot be recorded without matching independent read-back")
+	}
 	tx, err := pool.Begin(ctx)
 	if err != nil {
 		return err
@@ -639,7 +694,142 @@ func recordListingPush(ctx context.Context, pool *pgxpool.Pool, listingID string
 	if err != nil {
 		return err
 	}
+	if req.ChannelCode == "shopify" {
+		beforeJSON, err := json.Marshal(nonNilQuantityMap(result.RemoteStatesBefore))
+		if err != nil {
+			return err
+		}
+		afterJSON, err := json.Marshal(nonNilQuantityMap(result.RemoteStatesAfter))
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO channel_sync_evidence
+			(shop_id,channel_id,listing_id,variant_id,channel_code,canonical_sku,core_version,target_version,requested_available,
+			 remote_before,mutation_acknowledged,remote_after,remote_states_before,remote_states_after,
+			 verification_status,verified_at,attempt_count,event_id,job_id,correlation_id,idempotency_reference)
+			SELECT c.shop_id,$1::uuid,$2::uuid,$3::uuid,'shopify',$4,$5,$5,$6,$7,$8,$9,$10::jsonb,$11::jsonb,
+			 'VERIFIED',$12,$13,NULLIF($14,'')::text,NULLIF($15,'')::uuid,NULLIF($16,''),NULLIF($17,'')
+			FROM channels c WHERE c.id=$1::uuid`,
+			req.ChannelID, listingID, req.VariantID, req.SKU, version, req.Quantity,
+			nullableEvidenceQuantity(result.RemoteBeforeKnown, result.RemoteBefore), result.MutationAcknowledged, result.Reported,
+			beforeJSON, afterJSON, result.VerifiedAt, maxInt32(1, req.AttemptCount), req.EventID, req.JobID,
+			req.CorrelationID, result.IdempotencyReference); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE channels SET status='connected',last_sync_at=clock_timestamp(),last_error=NULL,updated_at=clock_timestamp()
+			WHERE id=$1::uuid AND code='shopify' AND environment='sandbox'`, req.ChannelID); err != nil {
+			return err
+		}
+	}
 	return tx.Commit(ctx)
+}
+
+func recordAttemptEvidence(ctx context.Context, pool *pgxpool.Pool, req PushRequest, result PushResult, cause error) error {
+	if req.ChannelCode != "shopify" || !result.EvidenceAvailable {
+		return nil
+	}
+	status := result.VerificationStatus
+	if status != "MISMATCH" && status != "DEFERRED" && status != "SUPERSEDED" && status != "BLOCKED" {
+		status = "UNVERIFIED"
+	}
+	beforeJSON, err := json.Marshal(nonNilQuantityMap(result.RemoteStatesBefore))
+	if err != nil {
+		return err
+	}
+	afterJSON, err := json.Marshal(nonNilQuantityMap(result.RemoteStatesAfter))
+	if err != nil {
+		return err
+	}
+	var before any
+	if result.RemoteBeforeKnown {
+		before = result.RemoteBefore
+	}
+	errorCode := safeEvidenceErrorCode(result.EvidenceErrorCode)
+	if errorCode == "" {
+		errorCode = status
+	}
+	_, err = pool.Exec(ctx, `INSERT INTO channel_sync_evidence
+		(shop_id,channel_id,listing_id,variant_id,channel_code,canonical_sku,core_version,target_version,requested_available,
+		 remote_before,mutation_acknowledged,remote_after,remote_states_before,remote_states_after,
+		 verification_status,attempt_count,error_code,event_id,job_id,correlation_id,idempotency_reference)
+		SELECT c.shop_id,$1::uuid,$2::uuid,$3::uuid,'shopify',$4,$5,$5,$6,$7,$8,NULLIF($9,-1),$10::jsonb,$11::jsonb,
+		 $12,$13,$14,NULLIF($15,'')::text,NULLIF($16,'')::uuid,NULLIF($17,''),NULLIF($18,'')
+		FROM channels c WHERE c.id=$1::uuid`,
+		req.ChannelID, req.ListingID, req.VariantID, req.SKU, req.Version, req.Quantity, before,
+		result.MutationAcknowledged, optionalEvidenceQuantity(result.RemoteAfterKnown, result.Reported), beforeJSON, afterJSON,
+		status, maxInt32(1, req.AttemptCount), errorCode, req.EventID, req.JobID, req.CorrelationID, result.IdempotencyReference)
+	return err
+}
+
+func safeEvidenceErrorCode(value string) string {
+	if value == "" || len(value) > 64 {
+		return ""
+	}
+	for _, char := range value {
+		if !((char >= 'A' && char <= 'Z') || (char >= '0' && char <= '9') || char == '_') {
+			return ""
+		}
+	}
+	return value
+}
+
+func nullableEvidenceQuantity(known bool, value int64) any {
+	if known {
+		return value
+	}
+	return nil
+}
+func optionalEvidenceQuantity(known bool, value int64) any {
+	if known {
+		return value
+	}
+	return nil
+}
+func maxInt32(a, b int32) int32 {
+	if a > b {
+		return a
+	}
+	return b
+}
+func nonNilQuantityMap(value map[string]int64) map[string]int64 {
+	if value == nil {
+		return map[string]int64{}
+	}
+	return value
+}
+
+func (d *Dispatcher) deferDelivery(ctx context.Context, event dbgen.ClaimSyncEventsRow, jobID string, deferred *DeferredError) error {
+	delay := deferred.RetryAfter
+	if delay < 250*time.Millisecond {
+		delay = 250 * time.Millisecond
+	}
+	if delay > 24*time.Hour {
+		delay = 24 * time.Hour
+	}
+	var state string
+	err := d.pool.QueryRow(ctx, `UPDATE sync_events SET
+		state=CASE WHEN retry_attempts >= $2 THEN 'dead' ELSE 'failed' END,
+		last_error=$3,next_attempt_at=clock_timestamp()+$4::interval,lease_until=NULL
+		WHERE id=$1 AND state IN ('pending','failed') RETURNING state`, event.ID, d.MaxAttempts,
+		truncate(deferred.Error(), 500), delay.String()).Scan(&state)
+	if err != nil {
+		return err
+	}
+	jobStatus := "failed"
+	requestState := "queued"
+	if state == "dead" {
+		jobStatus = "dead"
+		requestState = "dead"
+	}
+	if jobID != "" {
+		if err := d.finishJob(ctx, jobID, jobStatus, deferred.Error(), event); err != nil {
+			return err
+		}
+	}
+	if err := d.finishManualRetry(ctx, event, requestState, deferred.Error()); err != nil {
+		return err
+	}
+	return deferred
 }
 
 func jobStateOf(state string) string {

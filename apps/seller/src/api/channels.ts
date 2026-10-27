@@ -44,6 +44,15 @@ export type ChannelMapping = {
   core_reserved?: number | null;
   core_safety_buffer?: number | null;
   core_version?: number | null;
+  latest_sync_status?: 'VERIFIED' | 'MISMATCH' | 'UNVERIFIED' | 'DEFERRED' | 'SUPERSEDED' | 'BLOCKED';
+  latest_sync_verified_at?: string;
+  latest_sync_attempt_at?: string;
+  latest_sync_error_code?: string;
+  latest_sync_requested_available?: number | null;
+  latest_sync_remote_after?: number | null;
+  latest_sync_core_version?: number | null;
+  latest_sync_target_version?: number | null;
+  latest_sync_mutation_acknowledged?: boolean | null;
   drifted: boolean;
   push_state: 'never' | 'unknown' | 'superseded' | 'current';
 };

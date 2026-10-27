@@ -2096,6 +2096,33 @@ export interface components {
             core_safety_buffer?: number | null;
             /** Format: int64 */
             core_version?: number | null;
+            /**
+             * @description Result of the most recent Shopify inventory attempt. VERIFIED is stored only after independent Shopify read-back and Core version checks pass.
+             * @enum {string}
+             */
+            latest_sync_status?: "VERIFIED" | "MISMATCH" | "UNVERIFIED" | "DEFERRED" | "SUPERSEDED" | "BLOCKED";
+            /**
+             * Format: date-time
+             * @description Time the most recent attempt was independently verified; absent for every non-VERIFIED attempt.
+             */
+            latest_sync_verified_at?: string;
+            /** Format: date-time */
+            latest_sync_attempt_at?: string;
+            /** @description Sanitized status code for the latest failed or deferred attempt. */
+            latest_sync_error_code?: string;
+            /** Format: int64 */
+            latest_sync_requested_available?: number | null;
+            /**
+             * Format: int64
+             * @description Available quantity observed by independent read-back after the latest attempt, when a read-back completed.
+             */
+            latest_sync_remote_after?: number | null;
+            /** Format: int64 */
+            latest_sync_core_version?: number | null;
+            /** Format: int64 */
+            latest_sync_target_version?: number | null;
+            /** @description Whether Shopify acknowledged the mutation request. This does not imply verification; remote read-back is the confirmation. */
+            latest_sync_mutation_acknowledged?: boolean | null;
             /** @description Whether the channel disagrees with the core or with what was pushed to it. Independent of push_state: a listing can be both late and wrong, and the two are fixed by different actions. */
             drifted: boolean;
             /**

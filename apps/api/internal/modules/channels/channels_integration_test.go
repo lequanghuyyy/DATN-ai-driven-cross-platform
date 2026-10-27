@@ -324,6 +324,40 @@ func TestAnATSListingIsComparedOnAvailableToSellNotOnHand(t *testing.T) {
 	}
 }
 
+func TestMappingLedgerShowsLatestShopifyVerificationEvidence(t *testing.T) {
+	d, repo := fixture(t)
+	mapSKU(t, d, channelA, v41, "EXT-SHOPIFY", true)
+	mustExec(t, d, `INSERT INTO channel_sync_evidence
+		(shop_id,channel_id,listing_id,variant_id,channel_code,canonical_sku,core_version,target_version,
+		 requested_available,remote_before,mutation_acknowledged,remote_after,verification_status,attempt_count,error_code)
+		SELECT $1::uuid,$2::uuid,l.id,l.variant_id,'shopify',v.sku,8,9,6,4,true,4,'MISMATCH',1,'READBACK_MISMATCH'
+		FROM channel_listings l JOIN product_variants v ON v.id=l.variant_id
+		WHERE l.channel_id=$2::uuid AND l.variant_id=$3::uuid`, shopID, channelA, v41)
+
+	row := findMapping(t, repo, channelA, sku41)
+	if row.LatestSyncStatus != "MISMATCH" || row.LatestSyncVerifiedAt != "" || row.LatestSyncErrorCode != "READBACK_MISMATCH" {
+		t.Fatalf("latest evidence status/verification/error = %q/%q/%q", row.LatestSyncStatus, row.LatestSyncVerifiedAt, row.LatestSyncErrorCode)
+	}
+	if row.LatestSyncRequestedAvailable == nil || *row.LatestSyncRequestedAvailable != 6 || row.LatestSyncRemoteAfter == nil || *row.LatestSyncRemoteAfter != 4 {
+		t.Fatalf("latest requested/read-back quantities = %v/%v", row.LatestSyncRequestedAvailable, row.LatestSyncRemoteAfter)
+	}
+	if row.LatestSyncCoreVersion == nil || *row.LatestSyncCoreVersion != 8 || row.LatestSyncTargetVersion == nil || *row.LatestSyncTargetVersion != 9 {
+		t.Fatalf("latest Core/target versions = %v/%v", row.LatestSyncCoreVersion, row.LatestSyncTargetVersion)
+	}
+	if row.LatestSyncMutationAcknowledged == nil || !*row.LatestSyncMutationAcknowledged {
+		t.Fatalf("latest mutation acknowledgement = %v", row.LatestSyncMutationAcknowledged)
+	}
+	if row.LatestSyncAttemptAt == "" {
+		t.Fatal("latest attempt timestamp is missing")
+	}
+
+	mapSKU(t, d, channelB, v42, "EXT-NO-EVIDENCE", true)
+	withoutEvidence := findMapping(t, repo, channelB, sku42)
+	if withoutEvidence.LatestSyncStatus != "" || withoutEvidence.LatestSyncAttemptAt != "" || withoutEvidence.LatestSyncRemoteAfter != nil {
+		t.Fatalf("mapping without Shopify evidence returned a false attempt: %+v", withoutEvidence)
+	}
+}
+
 func findMapping(t *testing.T, repo *Repository, channelID, canonicalSKU string) Mapping {
 	t.Helper()
 	list, err := repo.Mappings(context.Background(), channelID, ListParams{Limit: 50})
