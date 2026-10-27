@@ -56,6 +56,11 @@ func (a *ShopifyAdapter) verifyAndRegister(ctx context.Context, allowRegister bo
 		a.recordFailure(ctx, err)
 		return err
 	}
+	if info.Plan.PartnerDevelopment == nil || !*info.Plan.PartnerDevelopment {
+		err := &ClientError{Code: "SHOP_NOT_DEVELOPMENT_STORE"}
+		a.recordFailure(ctx, err)
+		return err
+	}
 	if err := a.client.requireScopes(ctx, "read_products", "read_inventory"); err != nil {
 		a.recordFailure(ctx, err)
 		return err

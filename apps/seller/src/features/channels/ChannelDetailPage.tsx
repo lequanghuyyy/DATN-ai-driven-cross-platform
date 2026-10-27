@@ -11,6 +11,7 @@ import { ChannelDetailHeader } from './components/ChannelDetailHeader';
 import { ChannelEvidencePanel } from './components/ChannelEvidencePanel';
 import { ChannelMappingLedger } from './components/ChannelMappingLedger';
 import { ShopifyIntegrationPanel } from './components/ShopifyIntegrationPanel';
+import { ShopifyCapabilityPanel } from './components/ShopifyCapabilityPanel';
 import type { SalesChannel } from './channel.types';
 import { AuthContext } from '../auth/AuthProvider';
 
@@ -85,7 +86,7 @@ export function ChannelDetailPage({ id, mode }: { id: string; mode: DemoMode }) 
     return (
       <section className="mx-auto flex w-full max-w-[1200px] flex-col gap-6 py-8">
         <ChannelApiHeader channel={channel} onBack={() => navigate('/channels')} />
-        {channel.code === 'shopify' ? <ShopifyIntegrationPanel canManage={auth?.user?.role === 'ADMIN'} onUpdated={refresh} /> : null}
+        {channel.code === 'shopify' ? <><ShopifyIntegrationPanel canManage={auth?.user?.role === 'ADMIN'} onUpdated={refresh} /><ShopifyCapabilityPanel channelId={channel.id} canManage={auth?.user?.role === 'ADMIN'} /></> : null}
         {mappingsError ? <ErrorState error={mappingsError} retry={refresh} /> : null}
         {!mappingsError && mappings.length === 0 ? (
           <EmptyState title="Kênh chưa đăng bán SKU nào" detail="Chưa có SKU nào để đối soát. Đây là chưa thiết lập, không phải lỗi." />

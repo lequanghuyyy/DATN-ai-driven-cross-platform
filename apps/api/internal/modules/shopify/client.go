@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -22,6 +23,7 @@ const (
 	maxShopifyResponse = 4 << 20
 	tokenRefreshLead   = 5 * time.Minute
 	maxHTTPAttempts    = 3
+	maxRetryAfter      = 24 * time.Hour
 )
 
 // ClientError is deliberately classified from status/code only. Shopify response bodies can
@@ -35,6 +37,8 @@ func (e *ClientError) Error() string {
 	switch e.Code {
 	case "SHOP_NOT_PERMITTED":
 		return "Shopify client credentials are not permitted for this store; confirm the app and Dev Store are in the same organization"
+	case "SHOP_NOT_DEVELOPMENT_STORE":
+		return "The configured Shopify store is not confirmed as a partner development store; writes are blocked"
 	case "AUTH_REJECTED":
 		return "Shopify rejected the configured client credentials"
 	case "MISSING_SCOPE":
@@ -254,12 +258,59 @@ type graphQLError struct {
 	} `json:"extensions"`
 }
 
+type graphQLCost struct {
+	RequestedQueryCost *float64 `json:"requestedQueryCost"`
+	ActualQueryCost    *float64 `json:"actualQueryCost"`
+	ThrottleStatus     struct {
+		MaximumAvailable   *float64 `json:"maximumAvailable"`
+		CurrentlyAvailable *float64 `json:"currentlyAvailable"`
+		RestoreRate        *float64 `json:"restoreRate"`
+	} `json:"throttleStatus"`
+}
+
+// APIObservation is safe to persist: Shopify response messages and data are intentionally omitted.
+type APIObservation struct {
+	HTTPStatus int                    `json:"http_status,omitempty"`
+	RequestID  string                 `json:"request_id,omitempty"`
+	Errors     []GraphQLErrorEvidence `json:"errors,omitempty"`
+	RateLimit  RateLimitObservation   `json:"rate_limit"`
+	RetryAfter string                 `json:"retry_after,omitempty"`
+}
+
+type GraphQLErrorEvidence struct {
+	Code string `json:"code,omitempty"`
+}
+
+type RateLimitObservation struct {
+	DocumentedStatus    string   `json:"documented_status"`
+	DocumentedReference string   `json:"documented_reference"`
+	Source              string   `json:"source"`
+	RequestedQueryCost  *float64 `json:"requested_query_cost,omitempty"`
+	ActualQueryCost     *float64 `json:"actual_query_cost,omitempty"`
+	MaximumAvailable    *float64 `json:"maximum_available,omitempty"`
+	CurrentlyAvailable  *float64 `json:"currently_available,omitempty"`
+	RestoreRate         *float64 `json:"restore_rate,omitempty"`
+}
+
 type graphQLResponse struct {
-	Data   json.RawMessage `json:"data"`
-	Errors []graphQLError  `json:"errors"`
+	Data       json.RawMessage `json:"data"`
+	Errors     []graphQLError  `json:"errors"`
+	Extensions struct {
+		Cost graphQLCost `json:"cost"`
+	} `json:"extensions"`
 }
 
 func (c *APIClient) graphql(ctx context.Context, query string, variables any, retrySafe bool) (json.RawMessage, error) {
+	data, _, err := c.graphqlObserved(ctx, query, variables, retrySafe)
+	return data, err
+}
+
+func (c *APIClient) graphqlObserved(ctx context.Context, query string, variables any, retrySafe bool) (json.RawMessage, APIObservation, error) {
+	return c.graphqlObservedWithNotFoundPolicy(ctx, query, variables, retrySafe, false)
+}
+
+func (c *APIClient) graphqlObservedWithNotFoundPolicy(ctx context.Context, query string, variables any, retrySafe, allowNotFound bool) (json.RawMessage, APIObservation, error) {
+	observation := APIObservation{RateLimit: documentedRateLimitObservation()}
 	var lastErr error
 	for attempt := 0; attempt < maxHTTPAttempts; attempt++ {
 		token, _, err := c.getToken(ctx)
@@ -267,23 +318,23 @@ func (c *APIClient) graphql(ctx context.Context, query string, variables any, re
 			var classified *ClientError
 			if errors.As(err, &classified) && classified.Retryable && retrySafe && attempt+1 < maxHTTPAttempts {
 				if waitErr := c.wait(ctx, retryDelay(attempt)); waitErr != nil {
-					return nil, waitErr
+					return nil, observation, waitErr
 				}
 				lastErr = err
 				continue
 			}
-			return nil, err
+			return nil, observation, err
 		}
 		body, err := json.Marshal(struct {
 			Query     string `json:"query"`
 			Variables any    `json:"variables"`
 		}{Query: query, Variables: variables})
 		if err != nil {
-			return nil, &ClientError{Code: "API_REJECTED"}
+			return nil, observation, &ClientError{Code: "API_REJECTED"}
 		}
 		req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.apiURL(), strings.NewReader(string(body)))
 		if err != nil {
-			return nil, &ClientError{Code: "API_REJECTED"}
+			return nil, observation, &ClientError{Code: "API_REJECTED"}
 		}
 		req.Header.Set("Content-Type", "application/json")
 		req.Header.Set("Accept", "application/json")
@@ -291,28 +342,31 @@ func (c *APIClient) graphql(ctx context.Context, query string, variables any, re
 		response, err := c.http.Do(req)
 		if err != nil {
 			if ctx.Err() != nil {
-				return nil, ctx.Err()
+				return nil, observation, ctx.Err()
 			}
 			lastErr = &ClientError{Code: "TEMPORARY", Retryable: true}
 			if !retrySafe || attempt+1 == maxHTTPAttempts {
-				return nil, lastErr
+				return nil, observation, lastErr
 			}
 			if waitErr := c.wait(ctx, retryDelay(attempt)); waitErr != nil {
-				return nil, waitErr
+				return nil, observation, waitErr
 			}
 			continue
 		}
 		responseBody, readErr := io.ReadAll(io.LimitReader(response.Body, maxShopifyResponse+1))
 		response.Body.Close()
+		observation.HTTPStatus = response.StatusCode
+		observation.RequestID = safeRequestID(response.Header.Get("X-Request-ID"))
+		observation.RetryAfter = safeRetryAfter(response.Header.Get("Retry-After"))
 		if readErr != nil || len(responseBody) > maxShopifyResponse {
 			lastErr = &ClientError{Code: "TEMPORARY", Retryable: true}
 			if retrySafe && attempt+1 < maxHTTPAttempts {
 				if waitErr := c.wait(ctx, retryDelay(attempt)); waitErr != nil {
-					return nil, waitErr
+					return nil, observation, waitErr
 				}
 				continue
 			}
-			return nil, lastErr
+			return nil, observation, lastErr
 		}
 		if response.StatusCode == http.StatusUnauthorized && attempt == 0 {
 			c.clearToken(token)
@@ -326,70 +380,157 @@ func (c *APIClient) graphql(ctx context.Context, query string, variables any, re
 					delay = retryAfter(response.Header.Get("Retry-After"), c.now(), delay)
 				}
 				if waitErr := c.wait(ctx, delay); waitErr != nil {
-					return nil, waitErr
+					return nil, observation, waitErr
 				}
 				continue
 			}
-			return nil, lastErr
+			return nil, observation, lastErr
 		}
 		if response.StatusCode < 200 || response.StatusCode >= 300 {
-			return nil, oauthError(response.StatusCode, nil)
+			return nil, observation, oauthError(response.StatusCode, nil)
 		}
 		var envelope graphQLResponse
 		if json.Unmarshal(responseBody, &envelope) != nil {
-			return nil, &ClientError{Code: "API_REJECTED"}
+			return nil, observation, &ClientError{Code: "API_REJECTED"}
+		}
+		observation.RateLimit = rateLimitObservation(envelope.Extensions.Cost)
+		for _, apiErr := range envelope.Errors {
+			observation.Errors = append(observation.Errors, GraphQLErrorEvidence{Code: safeErrorCode(apiErr.Extensions.Code)})
 		}
 		if len(envelope.Errors) > 0 {
+			notFoundOnly := allowNotFound && len(envelope.Data) > 0 && strings.TrimSpace(string(envelope.Data)) != "null"
+			for _, apiErr := range envelope.Errors {
+				if apiErr.Extensions.Code != "NOT_FOUND" {
+					notFoundOnly = false
+					break
+				}
+			}
+			if notFoundOnly {
+				return envelope.Data, observation, nil
+			}
 			code := envelope.Errors[0].Extensions.Code
 			if code == "THROTTLED" {
 				lastErr = &ClientError{Code: "RATE_LIMITED", Retryable: true}
 				if retrySafe && attempt+1 < maxHTTPAttempts {
-					if waitErr := c.wait(ctx, retryDelay(attempt)); waitErr != nil {
-						return nil, waitErr
+					if waitErr := c.wait(ctx, throttleDelay(envelope.Extensions.Cost)); waitErr != nil {
+						return nil, observation, waitErr
 					}
 					continue
 				}
-				return nil, lastErr
+				return nil, observation, lastErr
 			}
 			if code == "ACCESS_DENIED" {
-				return nil, &ClientError{Code: "MISSING_SCOPE"}
+				return nil, observation, &ClientError{Code: "MISSING_SCOPE"}
 			}
 			if code == "CHANGE_FROM_QUANTITY_STALE" {
-				return nil, &ClientError{Code: "CAS_CONFLICT"}
+				return nil, observation, &ClientError{Code: "CAS_CONFLICT"}
 			}
-			return nil, &ClientError{Code: "API_REJECTED"}
+			return nil, observation, &ClientError{Code: "API_REJECTED"}
 		}
 		if len(envelope.Data) == 0 || string(envelope.Data) == "null" {
-			return nil, &ClientError{Code: "API_REJECTED"}
+			return nil, observation, &ClientError{Code: "API_REJECTED"}
 		}
-		return envelope.Data, nil
+		return envelope.Data, observation, nil
 	}
 	if lastErr != nil {
-		return nil, lastErr
+		return nil, observation, lastErr
 	}
-	return nil, &ClientError{Code: "TEMPORARY", Retryable: true}
+	return nil, observation, &ClientError{Code: "TEMPORARY", Retryable: true}
+}
+
+func rateLimitObservation(cost graphQLCost) RateLimitObservation {
+	info := documentedRateLimitObservation()
+	if cost.RequestedQueryCost != nil || cost.ActualQueryCost != nil || cost.ThrottleStatus.MaximumAvailable != nil ||
+		cost.ThrottleStatus.CurrentlyAvailable != nil || cost.ThrottleStatus.RestoreRate != nil {
+		info.Source = "runtime"
+		info.RequestedQueryCost = cost.RequestedQueryCost
+		info.ActualQueryCost = cost.ActualQueryCost
+		info.MaximumAvailable = cost.ThrottleStatus.MaximumAvailable
+		info.CurrentlyAvailable = cost.ThrottleStatus.CurrentlyAvailable
+		info.RestoreRate = cost.ThrottleStatus.RestoreRate
+	}
+	return info
+}
+
+func documentedRateLimitObservation() RateLimitObservation {
+	return RateLimitObservation{DocumentedStatus: "plan_dependent", DocumentedReference: "https://shopify.dev/docs/apps/build/apis/graphql-admin/rate-limits", Source: "unknown"}
+}
+
+func safeRequestID(value string) string {
+	value = strings.TrimSpace(value)
+	if len(value) > 128 || strings.ContainsAny(value, "\r\n") {
+		return ""
+	}
+	return value
+}
+
+func safeRetryAfter(value string) string {
+	value = strings.TrimSpace(value)
+	if len(value) > 64 || strings.ContainsAny(value, "\r\n") {
+		return ""
+	}
+	return value
+}
+
+func safeErrorCode(value string) string {
+	value = strings.TrimSpace(value)
+	if len(value) > 64 {
+		return "UNKNOWN"
+	}
+	for _, char := range value {
+		if !((char >= 'A' && char <= 'Z') || char == '_') {
+			return "UNKNOWN"
+		}
+	}
+	if value == "" {
+		return "UNKNOWN"
+	}
+	return value
 }
 
 func (c *APIClient) query(ctx context.Context, query string, variables any, target any) error {
-	data, err := c.graphql(ctx, query, variables, true)
+	_, err := c.queryObserved(ctx, query, variables, target)
+	return err
+}
+
+func (c *APIClient) queryObserved(ctx context.Context, query string, variables any, target any) (APIObservation, error) {
+	data, observation, err := c.graphqlObserved(ctx, query, variables, true)
 	if err != nil {
-		return err
+		return observation, err
 	}
 	if err := json.Unmarshal(data, target); err != nil {
-		return &ClientError{Code: "API_REJECTED"}
+		return observation, &ClientError{Code: "API_REJECTED"}
 	}
-	return nil
+	return observation, nil
+}
+
+// queryObservedAllowNotFound is limited to idempotent identity lookups where Shopify
+// represents an absent resource as both data:null and a NOT_FOUND GraphQL error.
+func (c *APIClient) queryObservedAllowNotFound(ctx context.Context, query string, variables any, target any) (APIObservation, error) {
+	data, observation, err := c.graphqlObservedWithNotFoundPolicy(ctx, query, variables, true, true)
+	if err != nil {
+		return observation, err
+	}
+	if err := json.Unmarshal(data, target); err != nil {
+		return observation, &ClientError{Code: "API_REJECTED"}
+	}
+	return observation, nil
 }
 
 func (c *APIClient) mutation(ctx context.Context, query string, variables any, idempotent bool, target any) error {
-	data, err := c.graphql(ctx, query, variables, idempotent)
+	_, err := c.mutationObserved(ctx, query, variables, idempotent, target)
+	return err
+}
+
+func (c *APIClient) mutationObserved(ctx context.Context, query string, variables any, idempotent bool, target any) (APIObservation, error) {
+	data, observation, err := c.graphqlObserved(ctx, query, variables, idempotent)
 	if err != nil {
-		return err
+		return observation, err
 	}
 	if err := json.Unmarshal(data, target); err != nil {
-		return &ClientError{Code: "API_REJECTED"}
+		return observation, &ClientError{Code: "API_REJECTED"}
 	}
-	return nil
+	return observation, nil
 }
 
 func (c *APIClient) clearToken(value string) {
@@ -405,21 +546,39 @@ func retryDelay(attempt int) time.Duration {
 }
 
 func retryAfter(raw string, now time.Time, fallback time.Duration) time.Duration {
-	if seconds, err := strconv.Atoi(strings.TrimSpace(raw)); err == nil && seconds > 0 {
-		d := time.Duration(seconds) * time.Second
-		if d > 2*time.Second {
-			return 2 * time.Second
+	if seconds, err := strconv.ParseInt(strings.TrimSpace(raw), 10, 64); err == nil && seconds > 0 {
+		if seconds > int64(maxRetryAfter/time.Second) {
+			return maxRetryAfter
 		}
-		return d
+		return time.Duration(seconds) * time.Second
 	}
 	if at, err := http.ParseTime(raw); err == nil && at.After(now) {
 		d := at.Sub(now)
-		if d > 2*time.Second {
-			return 2 * time.Second
+		if d > maxRetryAfter {
+			return maxRetryAfter
 		}
 		return d
 	}
 	return fallback
+}
+
+func throttleDelay(cost graphQLCost) time.Duration {
+	delay := time.Second
+	available, restore := cost.ThrottleStatus.CurrentlyAvailable, cost.ThrottleStatus.RestoreRate
+	requested := cost.RequestedQueryCost
+	if available == nil || restore == nil || requested == nil || *restore <= 0 || *requested <= *available {
+		return delay
+	}
+	deficit := *requested - *available
+	seconds := math.Ceil(deficit / *restore)
+	if seconds > 30 {
+		seconds = 30
+	}
+	calculated := time.Duration(seconds * float64(time.Second))
+	if calculated > delay {
+		return calculated
+	}
+	return delay
 }
 
 func waitContext(ctx context.Context, delay time.Duration) error {

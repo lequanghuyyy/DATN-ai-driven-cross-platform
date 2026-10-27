@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"os"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -65,12 +66,15 @@ type Config struct {
 // log it; status APIs use the integration repository's redacted view instead.
 type ShopifyConfig struct {
 	Enabled             bool
+	Environment         string
 	ShopDomain          string
 	ClientID            string
 	ClientSecret        string
 	APIVersion          string
+	RequestedScopes     []string
 	WriteEnabled        bool
 	ProductWriteEnabled bool
+	SandboxAllowWrites  bool
 	LocationGID         string
 	WebhookPublicURL    string
 }
@@ -256,6 +260,7 @@ func parseShopifyConfig(get func(string) string, appEnv string) (ShopifyConfig, 
 	}
 	var c ShopifyConfig
 	var err error
+	c.Environment = appEnv
 	c.Enabled, err = parseBool(value("SHOPIFY_ENABLED", "false"))
 	if err != nil {
 		return c, fmt.Errorf("SHOPIFY_ENABLED must be true or false")
@@ -272,6 +277,11 @@ func parseShopifyConfig(get func(string) string, appEnv string) (ShopifyConfig, 
 	c.ClientID = strings.TrimSpace(get("SHOPIFY_CLIENT_ID"))
 	c.ClientSecret = strings.TrimSpace(get("SHOPIFY_CLIENT_SECRET"))
 	c.APIVersion = value("SHOPIFY_API_VERSION", "2026-10")
+	c.RequestedScopes = parseScopeList(value("SHOPIFY_REQUESTED_SCOPES", ""))
+	c.SandboxAllowWrites, err = parseBool(value("SHOPIFY_SANDBOX_ALLOW_WRITES", "false"))
+	if err != nil {
+		return c, fmt.Errorf("SHOPIFY_SANDBOX_ALLOW_WRITES must be true or false")
+	}
 	c.LocationGID = value("SHOPIFY_LOCATION_GID", "")
 	c.WebhookPublicURL = value("SHOPIFY_WEBHOOK_PUBLIC_URL", "")
 
@@ -293,6 +303,9 @@ func parseShopifyConfig(get func(string) string, appEnv string) (ShopifyConfig, 
 	if c.ProductWriteEnabled && !c.Enabled {
 		return c, fmt.Errorf("SHOPIFY_PRODUCT_WRITE_ENABLED requires SHOPIFY_ENABLED=true")
 	}
+	if c.SandboxAllowWrites && (!c.Enabled || (appEnv != "development" && appEnv != "test")) {
+		return c, fmt.Errorf("SHOPIFY_SANDBOX_ALLOW_WRITES requires Shopify enabled in a non-production environment")
+	}
 	if c.WriteEnabled && c.LocationGID == "" {
 		return c, fmt.Errorf("SHOPIFY_LOCATION_GID is required when Shopify writes are enabled")
 	}
@@ -305,6 +318,26 @@ func parseShopifyConfig(get func(string) string, appEnv string) (ShopifyConfig, 
 		}
 	}
 	return c, nil
+}
+
+func parseScopeList(raw string) []string {
+	seen := make(map[string]struct{})
+	scopes := make([]string, 0)
+	for _, item := range strings.FieldsFunc(raw, func(r rune) bool {
+		return r == ',' || r == ' ' || r == '\t' || r == '\n' || r == '\r'
+	}) {
+		scope := strings.TrimSpace(item)
+		if scope == "" {
+			continue
+		}
+		if _, exists := seen[scope]; exists {
+			continue
+		}
+		seen[scope] = struct{}{}
+		scopes = append(scopes, scope)
+	}
+	sort.Strings(scopes)
+	return scopes
 }
 
 var (

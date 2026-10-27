@@ -6,6 +6,8 @@ export interface ShopifyStatus {
   connected: boolean;
   shop_domain?: string;
   shop_name?: string;
+  shop_plan_name?: string;
+  partner_development: boolean;
   shop_currency?: string;
   core_currency?: string;
   currency_compatible: boolean;
@@ -69,6 +71,13 @@ export async function verifyShopifyStore(): Promise<ShopifyStatus> {
   const { data, error, response } = await client.POST('/api/v1/integrations/shopify/verify');
   if (!response.ok || !data) return throwRequestError(response, error);
   return data as unknown as ShopifyStatus;
+}
+
+export async function verifyShopifyCapabilities(): Promise<import('./channels').ShopifyCapabilityReport> {
+  const client = createApiClient();
+  const { data, error, response } = await client.POST('/api/v1/integrations/shopify/verify-capabilities');
+  if (!response.ok || !data) return throwRequestError(response, error);
+  return data as unknown as import('./channels').ShopifyCapabilityReport;
 }
 
 export async function importShopifyMappings(): Promise<ShopifyMappingImport> {

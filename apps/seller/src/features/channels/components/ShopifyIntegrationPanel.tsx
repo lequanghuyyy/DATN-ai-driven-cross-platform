@@ -66,7 +66,7 @@ export function ShopifyIntegrationPanel({ canManage, onUpdated }: { canManage: b
 
       <dl className="grid gap-x-6 gap-y-3 sm:grid-cols-2 lg:grid-cols-4">
         <Field label="Shop domain" value={status?.shop_domain ?? 'Chưa cấu hình'} />
-        <Field label="Môi trường" value={status?.environment ?? 'sandbox'} />
+        <Field label="Môi trường" value={status?.environment ?? 'unknown'} />
         <Field label="Tiền tệ Shopify / Core" value={`${status?.shop_currency ?? '—'} / ${status?.core_currency ?? '—'}`} />
         <Field label="Webhook" value={status?.webhook_status ?? '—'} />
         <Field label="SKU đã ánh xạ / còn thiếu" value={`${status?.mapping_count ?? 0} / ${status?.unmapped_count ?? 0}`} />

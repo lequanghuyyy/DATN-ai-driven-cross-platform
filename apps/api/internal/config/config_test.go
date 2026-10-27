@@ -303,3 +303,45 @@ func TestShopifyConfigIsOptInAndValidated(t *testing.T) {
 		})
 	}
 }
+
+func TestShopifyRequestedScopesAreCanonicalAndSandboxWriteIsEnvironmentGated(t *testing.T) {
+	read := func(overrides map[string]string) func(string) string {
+		return func(key string) string {
+			if value, ok := overrides[key]; ok {
+				return value
+			}
+			if key == "DB_PASSWORD" {
+				return "db-secret-fixture"
+			}
+			return ""
+		}
+	}
+	cfg, err := From(read(map[string]string{
+		"APP_ENV": "test", "SHOPIFY_ENABLED": "true", "SHOPIFY_SHOP_DOMAIN": "octoflow-dev.myshopify.com",
+		"SHOPIFY_CLIENT_ID": "client-fixture", "SHOPIFY_CLIENT_SECRET": "secret-fixture",
+		"SHOPIFY_REQUESTED_SCOPES":     " read_products,write_inventory read_products, read_orders ",
+		"SHOPIFY_SANDBOX_ALLOW_WRITES": "true",
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"read_orders", "read_products", "write_inventory"}
+	if len(cfg.Shopify.RequestedScopes) != len(want) || !cfg.Shopify.SandboxAllowWrites {
+		t.Fatalf("unexpected Shopify config: %+v", cfg.Shopify)
+	}
+	for i := range want {
+		if cfg.Shopify.RequestedScopes[i] != want[i] {
+			t.Fatalf("requested scope %d = %q, want %q", i, cfg.Shopify.RequestedScopes[i], want[i])
+		}
+	}
+	_, err = From(read(map[string]string{
+		"APP_ENV": "production", "SHOPIFY_ENABLED": "true", "SHOPIFY_SHOP_DOMAIN": "octoflow-dev.myshopify.com",
+		"SHOPIFY_CLIENT_ID": "client-fixture", "SHOPIFY_CLIENT_SECRET": "secret-fixture", "SHOPIFY_SANDBOX_ALLOW_WRITES": "true",
+	}))
+	if err == nil {
+		t.Fatal("sandbox writes were enabled in production")
+	}
+	if strings.Contains(err.Error(), "secret-fixture") || strings.Contains(err.Error(), "client-fixture") {
+		t.Fatal("configuration error leaked Shopify credentials")
+	}
+}

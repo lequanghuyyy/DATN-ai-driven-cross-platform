@@ -6,23 +6,36 @@ import (
 )
 
 type ShopInfo struct {
-	ID              string `json:"id"`
-	Name            string `json:"name"`
-	MyshopifyDomain string `json:"myshopifyDomain"`
-	CurrencyCode    string `json:"currencyCode"`
+	ID              string   `json:"id"`
+	Name            string   `json:"name"`
+	MyshopifyDomain string   `json:"myshopifyDomain"`
+	CurrencyCode    string   `json:"currencyCode"`
+	Plan            ShopPlan `json:"plan"`
+}
+
+type ShopPlan struct {
+	PartnerDevelopment *bool  `json:"partnerDevelopment"`
+	PublicDisplayName  string `json:"publicDisplayName"`
 }
 
 type ProductVariant struct {
-	ID            string         `json:"id"`
-	SKU           string         `json:"sku"`
-	Product       Product        `json:"product"`
-	InventoryItem *InventoryItem `json:"inventoryItem"`
+	ID              string           `json:"id"`
+	SKU             string           `json:"sku"`
+	Price           string           `json:"price"`
+	SelectedOptions []selectedOption `json:"selectedOptions"`
+	Product         Product          `json:"product"`
+	InventoryItem   *InventoryItem   `json:"inventoryItem"`
 }
 
 type Product struct {
-	ID     string `json:"id"`
-	Title  string `json:"title"`
-	Status string `json:"status"`
+	ID             string                    `json:"id"`
+	Title          string                    `json:"title"`
+	Status         string                    `json:"status"`
+	OctoflowCoreID *productIdentityMetafield `json:"octoflowCoreID,omitempty"`
+}
+
+type productIdentityMetafield struct {
+	Value string `json:"value"`
 }
 
 type InventoryItem struct {
@@ -57,14 +70,14 @@ type ProductVariantPage struct {
 }
 
 const shopQuery = `query OctoFlowShop {
-  shop { id name myshopifyDomain currencyCode }
+  shop { id name myshopifyDomain currencyCode plan { partnerDevelopment publicDisplayName } }
 }`
 
 const productVariantsQuery = `query OctoFlowProductVariants($first: Int!, $after: String) {
   productVariants(first: $first, after: $after) {
     pageInfo { hasNextPage endCursor }
     nodes {
-      id sku
+      id sku price selectedOptions { name value }
       product { id title status }
       inventoryItem {
         id tracked
@@ -80,9 +93,6 @@ const productVariantsQuery = `query OctoFlowProductVariants($first: Int!, $after
 }`
 
 func (c *APIClient) Shop(ctx context.Context) (ShopInfo, error) {
-	if err := c.requireScopes(ctx, "read_products"); err != nil {
-		return ShopInfo{}, err
-	}
 	var result struct {
 		Shop ShopInfo `json:"shop"`
 	}

@@ -9,6 +9,7 @@ import (
 )
 
 var (
+	shopGIDPattern      = regexp.MustCompile(`^gid://shopify/Shop/[1-9][0-9]*$`)
 	productGIDPattern   = regexp.MustCompile(`^gid://shopify/Product/[1-9][0-9]*$`)
 	variantGIDPattern   = regexp.MustCompile(`^gid://shopify/ProductVariant/[1-9][0-9]*$`)
 	inventoryGIDPattern = regexp.MustCompile(`^gid://shopify/InventoryItem/[1-9][0-9]*$`)
@@ -55,9 +56,6 @@ func ImportMappings(ctx context.Context, pool *pgxpool.Pool, channelID, location
 	}
 	if !connected {
 		return MappingImportResult{}, ErrShopifyNotConnected
-	}
-	if _, err := tx.Exec(ctx, `DELETE FROM shopify_mapping_issues WHERE channel_id=$1::uuid`, channelID); err != nil {
-		return MappingImportResult{}, err
 	}
 	result := MappingImportResult{Issues: make([]MappingIssue, 0)}
 	for _, variant := range variants {

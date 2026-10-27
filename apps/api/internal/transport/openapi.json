@@ -2773,6 +2773,54 @@
         }
       }
     },
+    "/api/v1/channels/{channelId}/api-capabilities": {
+      "get": {
+        "operationId": "getChannelAPICapabilities",
+        "summary": "Read the latest verified API capability matrix for a channel",
+        "parameters": [
+          {
+            "name": "channelId",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Latest verification report or an empty report when none exists",
+            "content": { "application/json": { "schema": { "type": "object", "additionalProperties": true } } }
+          },
+          "401": { "description": "Unauthenticated" },
+          "403": { "description": "Forbidden" },
+          "404": { "description": "Shopify channel not found" },
+          "503": { "description": "Capability evidence unavailable" }
+        }
+      }
+    },
+    "/api/v1/channels/{channelId}/api-verifications": {
+      "get": {
+        "operationId": "getChannelAPIVerifications",
+        "summary": "Read recent Shopify API verification runs for a channel",
+        "parameters": [
+          {
+            "name": "channelId",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Recent verification runs",
+            "content": { "application/json": { "schema": { "type": "object", "additionalProperties": true } } }
+          },
+          "401": { "description": "Unauthenticated" },
+          "403": { "description": "Forbidden" },
+          "404": { "description": "Shopify channel not found" },
+          "503": { "description": "Verification history unavailable" }
+        }
+      }
+    },
     "/api/v1/channels/simulator/fault": {
       "post": {
         "operationId": "injectChannelFault",
@@ -4902,6 +4950,23 @@
           "503": {
             "description": "Integration unavailable"
           }
+        }
+      }
+    },
+    "/api/v1/integrations/shopify/verify-capabilities": {
+      "post": {
+        "operationId": "verifyShopifyCapabilities",
+        "summary": "Run a read-only Shopify permission and API capability check",
+        "responses": {
+          "200": {
+            "description": "Capability report with operation-level status and evidence",
+            "content": { "application/json": { "schema": { "type": "object", "additionalProperties": true } } }
+          },
+          "401": { "description": "Unauthenticated" },
+          "403": { "description": "Admin role or CSRF token required" },
+          "409": { "description": "Shopify channel is not connected" },
+          "502": { "description": "Shopify verification failed" },
+          "503": { "description": "Integration unavailable" }
         }
       }
     },

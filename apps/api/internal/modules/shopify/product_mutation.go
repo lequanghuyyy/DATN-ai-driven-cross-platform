@@ -99,11 +99,16 @@ func (c *APIClient) ensureProductIDDefinition(ctx context.Context) error {
 }
 
 func (c *APIClient) SetProduct(ctx context.Context, product coreProductExport) (ProductPushResult, error) {
+	result, _, err := c.SetProductObserved(ctx, product)
+	return result, err
+}
+
+func (c *APIClient) SetProductObserved(ctx context.Context, product coreProductExport) (ProductPushResult, APIObservation, error) {
 	if c == nil || !productUUIDPattern.MatchString(product.ID) {
-		return ProductPushResult{}, &ClientError{Code: "API_REJECTED"}
+		return ProductPushResult{}, APIObservation{RateLimit: documentedRateLimitObservation()}, &ClientError{Code: "API_REJECTED"}
 	}
 	if err := c.ensureProductIDDefinition(ctx); err != nil {
-		return ProductPushResult{}, err
+		return ProductPushResult{}, APIObservation{RateLimit: documentedRateLimitObservation()}, err
 	}
 	var result struct {
 		ProductSet struct {
@@ -124,13 +129,17 @@ func (c *APIClient) SetProduct(ctx context.Context, product coreProductExport) (
 	variables := map[string]any{"input": productSetInput(product), "identifier": identifier}
 	// productSet is an idempotent upsert under a unique Core UUID. Retrying after a lost
 	// response updates the same product rather than creating a duplicate.
-	if err := c.mutation(ctx, productSetMutation, variables, true, &result); err != nil {
-		return ProductPushResult{}, err
+	observation, err := c.mutationObserved(ctx, productSetMutation, variables, true, &result)
+	if err != nil {
+		return ProductPushResult{}, observation, err
+	}
+	for _, userErr := range result.ProductSet.UserErrors {
+		observation.Errors = append(observation.Errors, GraphQLErrorEvidence{Code: safeErrorCode(userErr.Code)})
 	}
 	created := result.ProductSet.Product
 	if len(result.ProductSet.UserErrors) > 0 || created == nil ||
 		!productGIDPattern.MatchString(created.ID) || created.Title == "" || !strings.EqualFold(created.Status, "DRAFT") {
-		return ProductPushResult{}, &ClientError{Code: "API_REJECTED"}
+		return ProductPushResult{}, observation, &ClientError{Code: "API_REJECTED"}
 	}
-	return ProductPushResult{ProductID: created.ID, Title: created.Title, Status: "DRAFT"}, nil
+	return ProductPushResult{ProductID: created.ID, Title: created.Title, Status: "DRAFT"}, observation, nil
 }

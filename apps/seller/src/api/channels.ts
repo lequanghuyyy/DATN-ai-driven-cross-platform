@@ -42,6 +42,71 @@ export type ChannelMapping = {
   push_state: 'never' | 'unknown' | 'superseded' | 'current';
 };
 
+export type CapabilityStatus = 'NOT_CONFIGURED' | 'NOT_REQUESTED' | 'NOT_GRANTED' | 'GRANTED_UNTESTED'
+  | 'VERIFIED' | 'DENIED' | 'FAILED' | 'NOT_SUPPORTED';
+
+export type ShopifyCapabilityEvidence = {
+  provider: string;
+  shop_domain: string;
+  environment: string;
+  capability_key: string;
+  api_version: string;
+  endpoint: string;
+  operation: string;
+  required_scopes: string[];
+  requested_scopes: string[];
+  granted_scopes: string[];
+  verification_status: CapabilityStatus;
+  http_status?: number;
+  graphql_errors: { code: string }[];
+  request_id?: string;
+  verified_at?: string;
+  rate_limit: {
+    source: 'runtime' | 'unknown';
+    requested_query_cost?: number;
+    actual_query_cost?: number;
+    maximum_available?: number;
+    currently_available?: number;
+    restore_rate?: number;
+  };
+  retry_after?: string;
+  evidence_reference: string;
+  reason?: string;
+};
+
+export type ShopifySandboxSKU = {
+  canonical_sku: string;
+  core_variant_id?: string;
+  external_product_id?: string;
+  external_variant_id?: string;
+  external_inventory_item_id?: string;
+  verification_status: CapabilityStatus | 'MISSING' | 'DUPLICATE' | 'CONFLICT';
+  reason?: string;
+};
+
+export type ShopifyVerificationRun = {
+  id: string;
+  channel_id: string;
+  provider: string;
+  shop_domain: string;
+  shop_gid?: string;
+  shop_currency?: string;
+  environment: string;
+  api_version: string;
+  shop_plan_name?: string;
+  partner_development?: boolean;
+  requested_scopes: string[];
+  granted_scopes: string[];
+  status: 'success' | 'partial' | 'failed';
+  verified_at: string;
+};
+
+export type ShopifyCapabilityReport = {
+  run?: ShopifyVerificationRun;
+  capabilities: ShopifyCapabilityEvidence[];
+  sandbox_skus: ShopifySandboxSKU[];
+};
+
 export interface ChannelQuery {
   limit?: number;
   cursor?: string;
@@ -88,4 +153,30 @@ export async function listChannelMappings(
   }
   if (!data) throw new Error('Dữ liệu ánh xạ SKU nhận về không hợp lệ.');
   return pageOf<ChannelMapping>(data as unknown as Record<string, unknown>, 'mappings');
+}
+
+export async function getChannelAPICapabilities(channelId: string, signal?: AbortSignal): Promise<ShopifyCapabilityReport> {
+  const client = createApiClient();
+  const { data, error, response } = await client.GET('/api/v1/channels/{channelId}/api-capabilities', {
+    params: { path: { channelId } }, signal, cache: 'no-store',
+  });
+  if (!response.ok) {
+    if (error && typeof error === 'object') throw new ApiRequestError(parseApiError(error), response.status);
+    throw new Error('Không đọc được bảng quyền API Shopify.');
+  }
+  if (!data) throw new Error('Bảng quyền API Shopify nhận về không hợp lệ.');
+  return data as unknown as ShopifyCapabilityReport;
+}
+
+export async function getChannelAPIVerifications(channelId: string, signal?: AbortSignal): Promise<{ verifications: ShopifyVerificationRun[] }> {
+  const client = createApiClient();
+  const { data, error, response } = await client.GET('/api/v1/channels/{channelId}/api-verifications', {
+    params: { path: { channelId } }, signal, cache: 'no-store',
+  });
+  if (!response.ok) {
+    if (error && typeof error === 'object') throw new ApiRequestError(parseApiError(error), response.status);
+    throw new Error('Không đọc được lịch sử xác minh Shopify.');
+  }
+  if (!data) throw new Error('Lịch sử xác minh Shopify nhận về không hợp lệ.');
+  return data as unknown as { verifications: ShopifyVerificationRun[] };
 }

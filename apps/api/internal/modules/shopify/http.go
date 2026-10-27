@@ -24,6 +24,67 @@ type IntegrationHandler struct {
 	Timeout time.Duration
 }
 
+func (h IntegrationHandler) APICapabilities(w http.ResponseWriter, r *http.Request) {
+	if h.Repo == nil || h.Repo.pool == nil {
+		http.Error(w, "Shopify integration unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), h.timeout())
+	defer cancel()
+	channelID := chi.URLParam(r, "channelId")
+	if err := h.Repo.validateShopifyChannel(ctx, channelID); err != nil {
+		http.Error(w, "Shopify channel not found", http.StatusNotFound)
+		return
+	}
+	report, err := h.Repo.LatestCapabilityReport(ctx, channelID)
+	if err != nil {
+		http.Error(w, "Shopify capability evidence unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	writeJSON(w, http.StatusOK, report)
+}
+
+func (h IntegrationHandler) APIVerifications(w http.ResponseWriter, r *http.Request) {
+	if h.Repo == nil || h.Repo.pool == nil {
+		http.Error(w, "Shopify integration unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), h.timeout())
+	defer cancel()
+	channelID := chi.URLParam(r, "channelId")
+	if err := h.Repo.validateShopifyChannel(ctx, channelID); err != nil {
+		http.Error(w, "Shopify channel not found", http.StatusNotFound)
+		return
+	}
+	runs, err := h.Repo.VerificationRuns(ctx, channelID)
+	if err != nil {
+		http.Error(w, "Shopify verification history unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"verifications": runs})
+}
+
+// VerifyCapabilities performs read-only Shopify queries. Product and inventory mutations are
+// deliberately excluded; subscription existence is read back, while delivery remains untested.
+func (h IntegrationHandler) VerifyCapabilities(w http.ResponseWriter, r *http.Request) {
+	if !h.Config.Enabled || h.Adapter == nil || h.Repo == nil {
+		http.Error(w, "Shopify integration is disabled", http.StatusServiceUnavailable)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), h.timeout())
+	defer cancel()
+	report, err := h.Adapter.VerifyCapabilities(ctx)
+	if err != nil {
+		status := http.StatusBadGateway
+		if errors.Is(err, ErrShopifyNotConnected) {
+			status = http.StatusConflict
+		}
+		writeJSON(w, status, map[string]any{"error": safeShopifyError(err)})
+		return
+	}
+	writeJSON(w, http.StatusOK, report)
+}
+
 func (h IntegrationHandler) Status(w http.ResponseWriter, r *http.Request) {
 	if h.Repo == nil {
 		http.Error(w, "Shopify integration unavailable", http.StatusServiceUnavailable)

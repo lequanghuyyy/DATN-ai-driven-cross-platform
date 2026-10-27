@@ -203,3 +203,105 @@ func TestShopifyInventoryMutationRejectsUserErrors(t *testing.T) {
 		t.Fatalf("setQuantity() error = %v, want CAS conflict", err)
 	}
 }
+
+func TestGraphQLObservationCapturesRequestAndRuntimeCostWithoutMessages(t *testing.T) {
+	client := testClient(roundTripFunc(func(request *http.Request) (*http.Response, error) {
+		if request.URL.Path == "/admin/oauth/access_token" {
+			return response(http.StatusOK, `{"access_token":"token-fixture","scope":"read_products","expires_in":3600}`), nil
+		}
+		result := response(http.StatusOK, `{"data":{"shop":{"id":"gid://shopify/Shop/1"}},"extensions":{"cost":{"requestedQueryCost":7.5,"actualQueryCost":5.25,"throttleStatus":{"maximumAvailable":1000.5,"currentlyAvailable":995.25,"restoreRate":50.5}}}}`)
+		result.Header.Set("X-Request-ID", "safe-request-id")
+		return result, nil
+	}), time.Now)
+	var target struct {
+		Shop struct {
+			ID string `json:"id"`
+		} `json:"shop"`
+	}
+	observation, err := client.queryObserved(context.Background(), "query { shop { id } }", map[string]any{}, &target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if target.Shop.ID != "gid://shopify/Shop/1" || observation.HTTPStatus != http.StatusOK || observation.RequestID != "safe-request-id" {
+		t.Fatalf("unexpected API observation: target=%+v observation=%+v", target, observation)
+	}
+	if observation.RateLimit.Source != "runtime" || observation.RateLimit.RequestedQueryCost == nil || *observation.RateLimit.RequestedQueryCost != 7.5 ||
+		observation.RateLimit.ActualQueryCost == nil || *observation.RateLimit.ActualQueryCost != 5.25 ||
+		observation.RateLimit.CurrentlyAvailable == nil || *observation.RateLimit.CurrentlyAvailable != 995.25 ||
+		observation.RateLimit.RestoreRate == nil || *observation.RateLimit.RestoreRate != 50.5 {
+		t.Fatalf("runtime rate metadata was not retained: %+v", observation.RateLimit)
+	}
+}
+
+func TestNotFoundIsExpectedOnlyForOptionalProductIdentifierLookup(t *testing.T) {
+	client := testClient(roundTripFunc(func(request *http.Request) (*http.Response, error) {
+		if request.URL.Path == "/admin/oauth/access_token" {
+			return response(http.StatusOK, `{"access_token":"token-fixture","scope":"write_products","expires_in":3600}`), nil
+		}
+		return response(http.StatusOK, `{"data":{"product":null},"errors":[{"message":"private detail","path":["product"],"extensions":{"code":"NOT_FOUND"}}]}`), nil
+	}), time.Now)
+	var target struct {
+		Product *Product `json:"product"`
+	}
+	observation, err := client.queryObservedAllowNotFound(context.Background(), sandboxProductByIdentifierQuery,
+		map[string]any{"identifier": map[string]any{}}, &target)
+	if err != nil || target.Product != nil || len(observation.Errors) != 1 || observation.Errors[0].Code != "NOT_FOUND" {
+		t.Fatalf("optional product identifier miss was not retained as safe evidence: target=%+v observation=%+v err=%v",
+			target, observation, err)
+	}
+	var generic map[string]any
+	if _, err := client.queryObserved(context.Background(), "query { shop { id } }", map[string]any{}, &generic); err == nil {
+		t.Fatal("NOT_FOUND was incorrectly ignored by a general-purpose GraphQL query")
+	}
+}
+
+func TestGraphQLThrottleUsesBoundedCostBackoff(t *testing.T) {
+	var apiCalls atomic.Int32
+	var waits []time.Duration
+	client := newAPIClient(config.ShopifyConfig{Enabled: true, ShopDomain: "sample.myshopify.com", ClientID: "id", ClientSecret: "secret", APIVersion: "2026-10"},
+		"https://sample.myshopify.com", roundTripFunc(func(request *http.Request) (*http.Response, error) {
+			if request.URL.Path == "/admin/oauth/access_token" {
+				return response(http.StatusOK, `{"access_token":"token-fixture","scope":"read_products","expires_in":3600}`), nil
+			}
+			call := apiCalls.Add(1)
+			if call < 3 {
+				return response(http.StatusOK, `{"errors":[{"message":"private detail","extensions":{"code":"THROTTLED"}}],"extensions":{"cost":{"requestedQueryCost":11,"throttleStatus":{"currentlyAvailable":0.5,"restoreRate":2.5}}}}`), nil
+			}
+			return response(http.StatusOK, `{"data":{"shop":{"id":"gid://shopify/Shop/1"}}}`), nil
+		}), time.Now, func(_ context.Context, delay time.Duration) error { waits = append(waits, delay); return nil })
+	var target map[string]any
+	observation, err := client.queryObserved(context.Background(), "query { shop { id } }", map[string]any{}, &target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if apiCalls.Load() != 3 || len(waits) != 2 || waits[0] != 5*time.Second || waits[1] != 5*time.Second {
+		t.Fatalf("throttle retries = %d calls, waits %v", apiCalls.Load(), waits)
+	}
+	if len(observation.Errors) != 2 || observation.Errors[0].Code != "THROTTLED" || observation.Errors[1].Code != "THROTTLED" || strings.Contains(observation.Errors[0].Code, "private") {
+		t.Fatalf("unsafe or missing GraphQL error evidence: %+v", observation.Errors)
+	}
+}
+
+func TestRetryAfterSecondsIsHonoredForShopify429(t *testing.T) {
+	var apiCalls atomic.Int32
+	var waits []time.Duration
+	client := newAPIClient(config.ShopifyConfig{Enabled: true, ShopDomain: "sample.myshopify.com", ClientID: "id", ClientSecret: "secret", APIVersion: "2026-10"},
+		"https://sample.myshopify.com", roundTripFunc(func(request *http.Request) (*http.Response, error) {
+			if request.URL.Path == "/admin/oauth/access_token" {
+				return response(http.StatusOK, `{"access_token":"token-fixture","scope":"read_products","expires_in":3600}`), nil
+			}
+			if apiCalls.Add(1) == 1 {
+				result := response(http.StatusTooManyRequests, `{"message":"private"}`)
+				result.Header.Set("Retry-After", "7")
+				return result, nil
+			}
+			return response(http.StatusOK, `{"data":{"shop":{"id":"ok"}}}`), nil
+		}), time.Now, func(_ context.Context, delay time.Duration) error { waits = append(waits, delay); return nil })
+	var target map[string]any
+	if _, err := client.queryObserved(context.Background(), "query { shop { id } }", map[string]any{}, &target); err != nil {
+		t.Fatal(err)
+	}
+	if apiCalls.Load() != 2 || len(waits) != 1 || waits[0] != 7*time.Second {
+		t.Fatalf("429 retry did not honor Retry-After: calls=%d waits=%v", apiCalls.Load(), waits)
+	}
+}
