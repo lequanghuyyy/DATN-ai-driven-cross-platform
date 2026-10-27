@@ -1,0 +1,149 @@
+# Shopify Dev Store integration
+
+## Scope and architecture
+
+Shopify is a real Admin GraphQL API adapter attached to the existing OctoFlow `shopify` channel (`website`, `sandbox`). It does not replace simulated channels. Dispatch, polling, leases, ATS allocation, retries, version checks and reconciliation continue through the existing sync modules. The router selects an adapter by the persisted channel code and environment and fails closed if no exact adapter is configured.
+
+The integration has four data paths:
+
+1. Client Credentials Grant exchanges the local app credentials for a short lived access token. The token and secret stay in process memory and are never stored in PostgreSQL.
+2. Product variant pages are read from Shopify. Mapping import joins a unique Shopify SKU to one active Core variant and records Shopify product, variant, inventory item and configured location GIDs in `channel_listings`. It never creates products or changes a Core SKU.
+3. Outbound inventory uses the channel's ATS target, `inventorySetQuantities`, `changeFromQuantity`, a stable idempotency key and a remote read-back. Shopify remains restricted to a Dev Store sandbox channel.
+4. Order webhooks are HMAC checked from the raw request body, persisted before acknowledgement, deduplicated by Shopify delivery ID and merchant event ID, then normalized through Core's inbound order service. The normal order transaction records the Core change and transactional outbox event.
+
+## Configuration
+
+Set these values in the API process environment or an approved local secret injector. `.env.example` contains empty placeholders only.
+
+| Variable | Required | Notes |
+| --- | --- | --- |
+| `SHOPIFY_ENABLED` | Yes to enable | Defaults to `false`. |
+| `SHOPIFY_SHOP_DOMAIN` | When enabled | Exact `*.myshopify.com` Dev Store domain. |
+| `SHOPIFY_CLIENT_ID` | When enabled | Shopify Dev Dashboard app client ID. |
+| `SHOPIFY_CLIENT_SECRET` | When enabled | Keep in a local secret store or process environment. Never commit it. |
+| `SHOPIFY_API_VERSION` | No | Defaults to `2026-10`. Must be a quarterly Admin API version. |
+| `SHOPIFY_WRITE_ENABLED` | No | Defaults to `false`. Inventory mutation is refused unless explicitly enabled. |
+| `SHOPIFY_PRODUCT_WRITE_ENABLED` | No | Defaults to `false`; separately enables the admin-only Core catalog export. It does not enable inventory or order writes. |
+| `SHOPIFY_LOCATION_GID` | For mapping and writes | One exact `gid://shopify/Location/...` to map and publish inventory at. |
+| `SHOPIFY_WEBHOOK_PUBLIC_URL` | Optional | Public HTTPS URL ending in `/api/v1/webhooks/shopify`. When omitted, subscriptions remain unconfigured and can be added from the Shopify app configuration. |
+
+The API validates config before enabling the adapter, requires HTTPS for webhook URLs, rejects redirects when calling Shopify, and uses bounded HTTP timeouts and retries. Client Credentials Grant is for eligible Dev Stores where the app and store belong to the same organization; `shop_not_permitted` is reported as a distinct connection error. No alternate OAuth flow is silently substituted.
+
+Shop and Core currencies must both be `VND` for catalog export and inbound order processing. The catalog exporter checks the live Shopify currency immediately before a mutation and refuses a mismatch; it creates products as drafts and sends no inventory quantities. Shopify's `productSet` treats the supplied variant list as authoritative, so variants removed from Core are removed from the matching Shopify product on a later export. The current Core order model rejects other currencies; the connector does not convert money. The status API exposes compatibility, and incompatible webhook events remain quarantined for operator review.
+
+## Local setup on Windows 11
+
+From PowerShell, in the repository root:
+
+```powershell
+$env:APP_ENV = 'development'
+$env:SHOPIFY_ENABLED = 'true'
+$env:SHOPIFY_SHOP_DOMAIN = 'your-dev-store.myshopify.com'
+$env:SHOPIFY_CLIENT_ID = '<client-id-from-shopify-dev-dashboard>'
+# Inject SHOPIFY_CLIENT_SECRET through your local secret store or process environment.
+$env:SHOPIFY_API_VERSION = '2026-10'
+$env:SHOPIFY_WRITE_ENABLED = 'false'
+$env:SHOPIFY_PRODUCT_WRITE_ENABLED = 'false'
+$env:SHOPIFY_LOCATION_GID = 'gid://shopify/Location/<location-id>'
+$env:SHOPIFY_WEBHOOK_PUBLIC_URL = 'https://<your-public-host>/api/v1/webhooks/shopify'
+```
+
+Keep inventory writes off until the product mapping, allocation and webhook behavior have been reviewed. Enable product export separately only when an administrator is ready to send a VND-priced Core product to the Dev Store; the exporter always leaves it as a draft. For a first read-only connection, the location and public webhook URL may be left empty; the status panel will report them as unconfigured.
+
+Run database migrations explicitly; API startup does not migrate the database:
+
+```powershell
+cd apps/api
+go run ./cmd/dbtool up
+go run ./cmd/dbtool seed
+go run ./cmd/dbtool seed-channels
+go run ./cmd/server
+```
+
+Create an admin with the repository's existing `dbtool create-user` flow. In the Seller UI, open **Kênh bán**, then use the Shopify Dev Store panel to connect and verify. Connect performs real read-only authentication and checks shop identity and scopes before registering a sandbox channel. No Client Secret is sent by the browser.
+
+If `INVENTORY_ALLOCATION_WEIGHTS` is set, include a positive `shopify` entry to allocate stock to Shopify, for example `shopee=3,shopify=2,pos=1`. With an empty map, the existing allocator shares ATS equally across mapped listings. Use the existing `INVENTORY_SYNC_MODE=eda` or `polling` and reconciliation settings to select the sync experiment; the Shopify adapter does not create a second inventory pipeline.
+
+## Product reads and SKU mapping
+
+`GET /api/v1/integrations/shopify/products?limit=100&after=...` reads a cursor-paginated page (maximum 250). Each item includes Product, ProductVariant, InventoryItem, tracking state, location IDs and available quantity where Shopify exposes it.
+
+The admin action **Đọc và ghép SKU** reads the catalogue and creates only exact, unique mappings where:
+
+- the Shopify SKU exists exactly once in the Shopify snapshot;
+- the same SKU exists exactly once in Core and its variant and product are active;
+- Shopify Product, ProductVariant and InventoryItem IDs are valid GIDs;
+- inventory tracking is enabled and the configured Location has an available quantity.
+
+Missing or conflicting rows are recorded in `shopify_mapping_issues`. A repeated import is idempotent. An existing mapping that points elsewhere is reported as a conflict and is not overwritten. Resolve conflicts in the existing channel listing data before importing again.
+
+## Inventory synchronization and reconciliation
+
+The adapter writes only the Shopify listing's current allocation target. It checks that the job version matches current Core inventory and the listing's latest target, checks for unresolved inbound receipts, reads the remote available quantity, then uses `changeFromQuantity` as compare-and-swap. Each logical write has a stable idempotency key and an audit `referenceDocumentUri`.
+
+After a write or an uncertain response, it reads Shopify again. It records success only when the independent read-back confirms the expected quantity. A stale version becomes a terminal `superseded` result; a CAS conflict and a transient API failure remain distinct. If Shopify's available quantity fell and there is no matching processed Core order for that variant, the adapter defers upward repair. Reconciliation records the observation and only repairs through the same guarded adapter after it can associate the decrease with a processed order.
+
+The API reports `shopify_integration_enabled`, `shopify_connection_verified`, and `shopify_delivery_available` separately. Delivery availability becomes true only after a Shopify operation is confirmed by read-back; configuration alone is not delivery evidence. `simulator_delivery_available` remains a separate capability.
+
+## Order webhooks
+
+The public endpoint is `POST /api/v1/webhooks/shopify`. Configure Shopify subscriptions for `orders/create` and `orders/cancelled`. If `SHOPIFY_WEBHOOK_PUBLIC_URL` is configured, verification checks existing subscriptions and creates only missing subscriptions when the app has `read_orders` and `write_webhooks` scopes. Without a public URL, the handler remains available for a separately configured HTTPS endpoint and status says `unconfigured`.
+
+The handler checks `X-Shopify-Hmac-Sha256` using the raw bytes and Client Secret with constant-time comparison, checks the configured shop domain and supported topic, and persists a bounded payload before returning `202`. A duplicate delivery with the same payload gets `200`; reusing its delivery ID with different bytes gets `409`. The receipt worker leases records, retries transient Core failures, and uses the existing inbound ledger's business identity for order idempotency. A failed worker can resume after restart. Quarantined/failed receipts block inventory publication until reprocessed or resolved.
+
+Shopify can reduce available quantity before Core receives the order webhook. The receipt and inbound event gates prevent a concurrent stale publication. The worker never writes inventory from webhook data; Core's normal order transaction consumes stock once and records the outbox event. The next sync reads Shopify's current quantity and applies the newly calculated allocation if needed.
+
+Admin-only reprocessing route:
+
+```http
+POST /api/v1/integrations/shopify/webhook-receipts/{receiptId}/reprocess
+```
+
+## API endpoints
+
+| Method and path | Access | Purpose |
+| --- | --- | --- |
+| `GET /api/v1/integrations/shopify/status` | Staff or admin | Connection, currency, mapping, webhook and reconciliation status. |
+| `POST /api/v1/integrations/shopify/connect` | Admin + CSRF | Authenticate with Shopify and register the verified sandbox store. |
+| `POST /api/v1/integrations/shopify/verify` | Admin + CSRF | Recheck credentials, scopes and subscription state. |
+| `GET /api/v1/integrations/shopify/products` | Staff or admin | Read a Shopify product-variant page. |
+| `POST /api/v1/integrations/shopify/mappings/import` | Admin + CSRF | Import exact SKU mappings and mapping issues. |
+| `POST /api/v1/integrations/shopify/webhook-receipts/{receiptId}/reprocess` | Admin + CSRF | Requeue a quarantined or failed receipt. |
+| `POST /api/v1/webhooks/shopify` | Shopify HMAC | Public webhook receiver; no Seller session. |
+
+## Failure handling and limits
+
+- `SHOP_NOT_PERMITTED`, invalid credentials, missing scopes, rate limits, HTTP failures, GraphQL errors and quantity CAS conflicts are classified without returning raw Shopify bodies.
+- Token requests are cached and serialized across goroutines. Tokens refresh before expiry; redirects are rejected and response bodies are size-limited.
+- The configured Dev Store is the only real remote channel. Other unconfigured channels fail closed and never fall back to the simulator.
+- The supported inbound topics are order creation and cancellation. Payments, refunds, fulfillment workflows and `orders/updated` are outside this integration.
+- One Shopify store, one Core shop, one configured inventory location and VND currency are supported in this phase.
+- Shopify's own automatic decrement behavior depends on store settings. Validate it in a Dev Store before enabling writes; the adapter will not silently force a quantity through a CAS conflict.
+- Live mutation and order tests are opt-in operator actions. Do not create test orders or enable writes against a production shop.
+
+## Verification commands
+
+```powershell
+cd apps/api
+go test ./...
+go test -tags=integration ./internal/modules/shopify
+go test -tags=integration ./internal/modules/syncing ./internal/transport
+cd ../../apps/seller
+npm run typecheck
+npm test -- --run
+npm run api:check
+```
+
+Integration-tagged tests require `APP_ENV=test` and `DATABASE_URL`; they create a disposable PostgreSQL schema and never migrate the public schema. Unit and frontend tests do not call Shopify.
+
+The opt-in live connection test makes read-only Admin API calls for the shop identity, one product-variant page and locations. It needs `SHOPIFY_SHOP_DOMAIN`, `SHOPIFY_CLIENT_ID`, and `SHOPIFY_CLIENT_SECRET` available in the process environment, and refuses to run if `SHOPIFY_WRITE_ENABLED=true`:
+
+```powershell
+$env:SHOPIFY_LIVE_TESTS = 'true'
+go test -tags=live ./internal/modules/shopify -run '^TestShopifyLiveConnectionReadOnly$' -v
+Remove-Item Env:SHOPIFY_LIVE_TESTS
+```
+
+An empty product page is a successful API connection check, but it does not satisfy SKU mapping acceptance.
+
+Shopify references: [Client Credentials Grant](https://shopify.dev/docs/apps/build/authentication-authorization/client-credentials-grant), [Admin GraphQL API 2026-10](https://shopify.dev/docs/api/admin-graphql/2026-10), [inventorySetQuantities](https://shopify.dev/docs/api/admin-graphql/2026-10/mutations/inventorySetQuantities), [webhook verification](https://shopify.dev/docs/apps/build/webhooks/verify-deliveries), and [webhook subscriptions](https://shopify.dev/docs/apps/build/webhooks/subscribe).

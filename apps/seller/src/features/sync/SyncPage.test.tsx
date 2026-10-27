@@ -15,6 +15,7 @@ const { getSyncMetrics, listSyncEvents, listSyncJobs, getSyncEvent, getSyncRetry
 }));
 vi.mock('../../api/sync', () => ({ getSyncMetrics, listSyncEvents, listSyncJobs, getSyncEvent, getSyncRetryHistory, retrySyncEvent }));
 vi.mock('../auth/AuthProvider', () => ({ useAuth: () => ({ user: { role: authRole.current } }) }));
+vi.mock('../channels/components/ShopifyIntegrationPanel', () => ({ ShopifyIntegrationPanel: () => null }));
 vi.mock('../realtime/RealtimeProvider', () => ({
   useRealtime: () => ({ available: true, status: 'live' }),
   useRealtimeRefresh: (_domains: string[], refresh: () => void) => { onRealtimeRefresh(refresh); },

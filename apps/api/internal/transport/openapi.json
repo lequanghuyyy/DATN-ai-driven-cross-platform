@@ -3870,6 +3870,81 @@
         }
       }
     },
+    "/api/v1/ai/sync-health": {
+      "get": {
+        "summary": "The Sync Health Monitor's reading of each channel's recent delivery log",
+        "description": "Builds the monitor's ten features for each 60-second window of each channel from sync_jobs, sync_job_attempts and reconciliation_attempts, sends the windows that had activity to the scoring service, and returns the verdicts.\\n\\nWindows with no finished attempt and nothing waiting are counted as idle and not scored: the model was trained on continuous traffic, so an empty window would read as stale and raise a false alarm. The alarm debounce (two consecutive windows over the threshold) therefore runs over the scored windows, not over wall-clock minutes.\\n\\nThe score is a ranking score, not a probability, and the model was trained on simulated logs. This route only reads; an alarm never retries, pauses or rewrites anything. With no monitor configured it returns ready=false, reason='no_sync_monitor_configured' and no channels.",
+        "operationId": "getAiSyncHealth",
+        "tags": [
+          "ai"
+        ],
+        "parameters": [
+          {
+            "name": "minutes",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 5,
+              "maximum": 240,
+              "default": 30
+            },
+            "description": "How many 60-second windows to look back. 5-240; outside that is a 400."
+          },
+          {
+            "name": "channel",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Exact channels.code. Omit for every channel."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The monitor's reading.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AISyncHealth"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "minutes outside 5-240 or not a number.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "The monitor was reached and failed, or answered unusably. Never a quiet success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Storage is unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/products/import": {
       "post": {
         "summary": "Create or extend catalogue rows from a CSV file",
@@ -4727,6 +4802,358 @@
           },
           "503": {
             "$ref": "#/components/responses/WriteUnavailable"
+          }
+        }
+      }
+    },
+    "/api/v1/integrations/shopify/status": {
+      "get": {
+        "operationId": "getShopifyStatus",
+        "summary": "Read Shopify Dev Store integration status",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request"
+          },
+          "401": {
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "503": {
+            "description": "Integration unavailable"
+          }
+        }
+      }
+    },
+    "/api/v1/integrations/shopify/connect": {
+      "post": {
+        "operationId": "connectShopifyStore",
+        "summary": "Verify credentials and register the Shopify Dev Store",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request"
+          },
+          "401": {
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "502": {
+            "description": "Shopify verification failed"
+          },
+          "503": {
+            "description": "Integration unavailable"
+          }
+        }
+      }
+    },
+    "/api/v1/integrations/shopify/verify": {
+      "post": {
+        "operationId": "verifyShopifyStore",
+        "summary": "Recheck Shopify credentials, scopes and webhooks",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request"
+          },
+          "401": {
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "502": {
+            "description": "Shopify verification failed"
+          },
+          "503": {
+            "description": "Integration unavailable"
+          }
+        }
+      }
+    },
+    "/api/v1/integrations/shopify/products": {
+      "get": {
+        "operationId": "listShopifyVariants",
+        "summary": "Read one cursor-paginated page of Shopify product variants",
+        "parameters": [
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 512
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 250
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request"
+          },
+          "401": {
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "502": {
+            "description": "Shopify read failed"
+          },
+          "503": {
+            "description": "Integration unavailable"
+          }
+        }
+      }
+    },
+    "/api/v1/integrations/shopify/products/{productId}/push": {
+      "post": {
+        "operationId": "pushShopifyProduct",
+        "summary": "Create or update one Core product as a Shopify draft",
+        "parameters": [
+          {
+            "name": "productId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Product exported as a Shopify draft",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["product_id", "title", "status", "variant_count"],
+                  "properties": {
+                    "product_id": {"type": "string"},
+                    "title": {"type": "string"},
+                    "status": {"type": "string", "enum": ["DRAFT"]},
+                    "variant_count": {"type": "integer", "minimum": 1}
+                  }
+                }
+              }
+            }
+          },
+          "400": {"description": "Invalid product identifier"},
+          "401": {"description": "Unauthenticated"},
+          "403": {"description": "Forbidden"},
+          "404": {"description": "Core product not found"},
+          "409": {"description": "Product export is disabled or currency and product data are not ready"},
+          "502": {"description": "Shopify rejected the product export"},
+          "503": {"description": "Product export unavailable"},
+          "504": {"description": "Shopify product export timed out"}
+        }
+      }
+    },
+    "/api/v1/integrations/shopify/mappings/import": {
+      "post": {
+        "operationId": "importShopifyMappings",
+        "summary": "Import exact SKU matches from Shopify into channel listings",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request"
+          },
+          "401": {
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "502": {
+            "description": "Shopify import failed"
+          },
+          "503": {
+            "description": "Integration unavailable"
+          }
+        }
+      }
+    },
+    "/api/v1/integrations/shopify/webhook-receipts/{receiptId}/reprocess": {
+      "post": {
+        "operationId": "reprocessShopifyWebhook",
+        "summary": "Requeue a quarantined or failed Shopify webhook receipt",
+        "parameters": [
+          {
+            "name": "receiptId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Receipt requeued"
+          },
+          "400": {
+            "description": "Invalid request"
+          },
+          "401": {
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Receipt not reprocessable"
+          },
+          "503": {
+            "description": "Integration unavailable"
+          }
+        }
+      }
+    },
+    "/api/v1/webhooks/shopify": {
+      "post": {
+        "operationId": "receiveShopifyWebhook",
+        "summary": "Receive an HMAC-verified Shopify order webhook",
+        "security": [],
+        "parameters": [
+          {
+            "name": "X-Shopify-Hmac-Sha256",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Shopify-Shop-Domain",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Shopify-Topic",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Shopify-Webhook-Id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Shopify-Event-Id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Duplicate receipt already accepted"
+          },
+          "202": {
+            "description": "Durable receipt accepted"
+          },
+          "400": {
+            "description": "Invalid webhook"
+          },
+          "401": {
+            "description": "Invalid HMAC"
+          },
+          "403": {
+            "description": "Store is not verified"
+          },
+          "409": {
+            "description": "Delivery identity conflict"
+          },
+          "503": {
+            "description": "Receipt storage unavailable"
           }
         }
       }
@@ -7736,9 +8163,107 @@
           "confidence": {
             "type": "number",
             "minimum": 0,
-            "maximum": 1
+            "maximum": 1,
+            "description": "Hosted models: their stated confidence. The local service: the nominal coverage of [lower_units, upper_units] (0.8 = an 80% band), not a probability that the forecast is right."
           },
           "rationale": {
+            "type": "string"
+          },
+          "method": {
+            "type": "string",
+            "description": "What produced the number (ses, lstm, ensemble, ses_fallback...). Absent for providers that do not say."
+          },
+          "q95_units": {
+            "type": "number",
+            "description": "95th-percentile demand over the horizon; the figure to stock against when a stock-out costs more than an unsold unit. Absent when the provider gives none."
+          },
+          "buffer_suggestion": {
+            "$ref": "#/components/schemas/AIBufferSuggestion"
+          }
+        }
+      },
+      "AIBufferSuggestion": {
+        "type": "object",
+        "description": "Advice for a person, never applied automatically. The default is 0 (EX03: a buffer costs more lost sales than it saves unless sync is slow and an oversell is very expensive).",
+        "required": [
+          "units",
+          "cap_units",
+          "source",
+          "reason",
+          "valid_until"
+        ],
+        "properties": {
+          "units": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "cap_units": {
+            "type": "integer",
+            "format": "int64",
+            "description": "on_hand - reserved; the suggestion never exceeds it."
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "dynamic",
+              "disabled",
+              "no_forecast",
+              "forecast_invalid",
+              "forecast_stale",
+              "no_stock",
+              "bad_input"
+            ]
+          },
+          "reason": {
+            "type": "string"
+          },
+          "valid_until": {
+            "type": "string",
+            "format": "date-time",
+            "description": "After this instant the suggestion no longer applies and must be recomputed."
+          }
+        }
+      },
+      "AIRejection": {
+        "type": "object",
+        "description": "A forecast the output guard refused, with the reason. Reported, never dropped quietly.",
+        "required": [
+          "sku",
+          "reason"
+        ],
+        "properties": {
+          "sku": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "unknown_sku",
+              "duplicate_sku",
+              "not_finite",
+              "negative",
+              "band_inverted",
+              "q95_below_upper",
+              "bad_confidence",
+              "horizon_mismatch",
+              "unknown_method",
+              "implausibly_high"
+            ]
+          }
+        }
+      },
+      "AIOmission": {
+        "type": "object",
+        "description": "A SKU the provider declined to forecast (for example, too little history).",
+        "required": [
+          "sku",
+          "reason"
+        ],
+        "properties": {
+          "sku": {
+            "type": "string"
+          },
+          "reason": {
             "type": "string"
           }
         }
@@ -7755,7 +8280,9 @@
           "source",
           "category_options",
           "observations",
-          "forecasts"
+          "forecasts",
+          "rejected",
+          "omitted"
         ],
         "properties": {
           "horizon_days": {
@@ -7812,6 +8339,206 @@
               "$ref": "#/components/schemas/AIForecast"
             },
             "description": "Empty whenever ready is false."
+          },
+          "model_version": {
+            "type": "string",
+            "description": "The deployed model artifact version the provider reported."
+          },
+          "run_id": {
+            "type": "string",
+            "description": "ai_forecast_runs.id of the audit row for this request. Absent when the audit write failed."
+          },
+          "as_of": {
+            "type": "string",
+            "format": "date",
+            "description": "Last complete UTC day of history the provider was shown."
+          },
+          "fallback_from": {
+            "type": "string",
+            "description": "Set when the primary provider failed and a fallback answered; names the primary."
+          },
+          "simulated_training_data": {
+            "type": "boolean",
+            "description": "True when the served model was trained on simulated data."
+          },
+          "rejected": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AIRejection"
+            },
+            "description": "Forecasts the output guard refused."
+          },
+          "omitted": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AIOmission"
+            },
+            "description": "SKUs the provider declined to forecast."
+          }
+        }
+      },
+      "AIExplanation": {
+        "type": "object",
+        "description": "A feature that pushed a window over the threshold.",
+        "required": [
+          "feature"
+        ],
+        "properties": {
+          "feature": {
+            "type": "string"
+          },
+          "value": {
+            "type": "number"
+          },
+          "robust_z": {
+            "type": "number",
+            "description": "Robust z-score against the learned normal state. Not a SHAP value."
+          },
+          "rule_threshold": {
+            "type": "number"
+          }
+        }
+      },
+      "AIWindowScore": {
+        "type": "object",
+        "required": [
+          "end",
+          "score",
+          "over_threshold",
+          "alarm",
+          "explanation"
+        ],
+        "properties": {
+          "end": {
+            "type": "string",
+            "format": "date-time",
+            "description": "End of the 60-second window."
+          },
+          "score": {
+            "type": "number",
+            "description": "A ranking score, not a probability."
+          },
+          "over_threshold": {
+            "type": "boolean"
+          },
+          "alarm": {
+            "type": "boolean",
+            "description": "True after two consecutive scored windows over the threshold."
+          },
+          "explanation": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AIExplanation"
+            }
+          }
+        }
+      },
+      "AIChannelHealth": {
+        "type": "object",
+        "required": [
+          "code",
+          "name",
+          "type",
+          "environment",
+          "status",
+          "active_windows",
+          "idle_windows",
+          "peak_score",
+          "series"
+        ],
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          },
+          "environment": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "alarm",
+              "watch",
+              "ok",
+              "idle"
+            ],
+            "description": "alarm: the latest scored window raised the alarm; watch: over the threshold, not yet debounced; ok; idle: no activity in the period."
+          },
+          "active_windows": {
+            "type": "integer"
+          },
+          "idle_windows": {
+            "type": "integer"
+          },
+          "peak_score": {
+            "type": "number"
+          },
+          "latest": {
+            "$ref": "#/components/schemas/AIWindowScore"
+          },
+          "series": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AIWindowScore"
+            }
+          }
+        }
+      },
+      "AISyncHealth": {
+        "type": "object",
+        "required": [
+          "ready",
+          "generated_at",
+          "minutes",
+          "window_seconds",
+          "simulated_training_data",
+          "channels"
+        ],
+        "properties": {
+          "ready": {
+            "type": "boolean",
+            "description": "True only when a monitor answered."
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "no_sync_monitor_configured"
+            ],
+            "description": "Present only when ready is false."
+          },
+          "generated_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "minutes": {
+            "type": "integer"
+          },
+          "window_seconds": {
+            "type": "integer"
+          },
+          "model": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          },
+          "threshold": {
+            "type": "number"
+          },
+          "simulated_training_data": {
+            "type": "boolean",
+            "description": "True when the monitor was trained on simulated logs."
+          },
+          "channels": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AIChannelHealth"
+            }
           }
         }
       },

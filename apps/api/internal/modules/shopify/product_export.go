@@ -1,0 +1,210 @@
+package shopify
+
+import (
+	"context"
+	"errors"
+	"html"
+	"regexp"
+	"sort"
+	"strconv"
+	"strings"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
+)
+
+const maxShopifyProductVariants = 2048
+
+var productUUIDPattern = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
+
+type coreProductExport struct {
+	ID          string
+	Title       string
+	Description string
+	Vendor      string
+	ProductType string
+	Currency    string
+	Status      string
+	Variants    []coreVariantExport
+}
+
+type coreVariantExport struct {
+	ID      string
+	SKU     string
+	Color   string
+	Size    string
+	Price   int64
+	Barcode string
+}
+
+type ProductPushResult struct {
+	ProductID    string `json:"product_id"`
+	Title        string `json:"title"`
+	Status       string `json:"status"`
+	VariantCount int    `json:"variant_count"`
+}
+
+// productForExport reads the product and all variants from one read-only snapshot so a price
+// edit cannot split the Shopify payload across two Core catalogue versions.
+func (r *Repository) productForExport(ctx context.Context, productID string) (coreProductExport, error) {
+	if r == nil || r.pool == nil || !productUUIDPattern.MatchString(productID) {
+		return coreProductExport{}, ErrProductInvalid
+	}
+	tx, err := r.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
+	if err != nil {
+		return coreProductExport{}, err
+	}
+	defer func() { _ = tx.Rollback(context.Background()) }()
+
+	product := coreProductExport{ID: strings.ToLower(productID), Variants: make([]coreVariantExport, 0)}
+	var description, vendor pgtype.Text
+	err = tx.QueryRow(ctx, `SELECT id::text,name,description,brand,category,currency,status
+		FROM products WHERE id=$1::uuid`, productID).Scan(&product.ID, &product.Title, &description,
+		&vendor, &product.ProductType, &product.Currency, &product.Status)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return coreProductExport{}, ErrProductNotFound
+	}
+	if err != nil {
+		return coreProductExport{}, err
+	}
+	if description.Valid {
+		product.Description = description.String
+	}
+	if vendor.Valid {
+		product.Vendor = vendor.String
+	}
+
+	rows, err := tx.Query(ctx, `SELECT id::text,sku,color,size,price_minor,barcode
+		FROM product_variants WHERE product_id=$1::uuid ORDER BY sku,id`, productID)
+	if err != nil {
+		return coreProductExport{}, err
+	}
+	for rows.Next() {
+		var variant coreVariantExport
+		var price pgtype.Int8
+		var barcode pgtype.Text
+		if err := rows.Scan(&variant.ID, &variant.SKU, &variant.Color, &variant.Size, &price, &barcode); err != nil {
+			rows.Close()
+			return coreProductExport{}, err
+		}
+		if !price.Valid {
+			rows.Close()
+			return coreProductExport{}, ErrProductInvalid
+		}
+		variant.Price = price.Int64
+		if barcode.Valid {
+			variant.Barcode = barcode.String
+		}
+		product.Variants = append(product.Variants, variant)
+		if len(product.Variants) > maxShopifyProductVariants {
+			rows.Close()
+			return coreProductExport{}, ErrProductInvalid
+		}
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return coreProductExport{}, err
+	}
+	rows.Close()
+	if err := tx.Commit(ctx); err != nil {
+		return coreProductExport{}, err
+	}
+	if product.Title == "" || product.Status == "archived" || len(product.Variants) == 0 {
+		return coreProductExport{}, ErrProductInvalid
+	}
+	for _, variant := range product.Variants {
+		if variant.SKU == "" || variant.Color == "" || variant.Size == "" || variant.Price < 0 {
+			return coreProductExport{}, ErrProductInvalid
+		}
+	}
+	return product, nil
+}
+
+func (a *ShopifyAdapter) PushProduct(ctx context.Context, productID string) (ProductPushResult, error) {
+	if a == nil || !a.config.Enabled || a.client == nil || a.repo == nil {
+		return ProductPushResult{}, ErrShopifyNotConnected
+	}
+	if !a.config.ProductWriteEnabled {
+		return ProductPushResult{}, ErrProductWriteDisabled
+	}
+	connection, err := a.repo.ConnectionByDomain(ctx, a.config.ShopDomain)
+	if err != nil {
+		return ProductPushResult{}, err
+	}
+	if _, err := a.Channel(ctx, connection.ChannelID); err != nil {
+		return ProductPushResult{}, err
+	}
+	product, err := a.repo.productForExport(ctx, productID)
+	if err != nil {
+		return ProductPushResult{}, err
+	}
+	shop, err := a.client.Shop(ctx)
+	if err != nil {
+		a.recordFailure(ctx, err)
+		return ProductPushResult{}, err
+	}
+	if !strings.EqualFold(shop.MyshopifyDomain, a.config.ShopDomain) {
+		return ProductPushResult{}, &ClientError{Code: "API_REJECTED"}
+	}
+	if shop.CurrencyCode != "VND" || connection.Currency != "VND" || product.Currency != "VND" {
+		return ProductPushResult{}, ErrCurrencyMismatch
+	}
+	result, err := a.client.SetProduct(ctx, product)
+	if err != nil {
+		a.recordFailure(ctx, err)
+		return ProductPushResult{}, err
+	}
+	result.VariantCount = len(product.Variants)
+	return result, nil
+}
+
+func productSetInput(product coreProductExport) map[string]any {
+	colors := make(map[string]struct{})
+	sizes := make(map[string]struct{})
+	variants := make([]map[string]any, 0, len(product.Variants))
+	for _, variant := range product.Variants {
+		colors[variant.Color] = struct{}{}
+		sizes[variant.Size] = struct{}{}
+		value := map[string]any{
+			"sku": variant.SKU,
+			// Shopify's decimal price uses the currency's major-unit scale. VND has zero
+			// fractional digits, so each stored dong is sent unchanged as a decimal string.
+			"price":        strconv.FormatInt(variant.Price, 10),
+			"optionValues": []map[string]string{{"optionName": "Color", "name": variant.Color}, {"optionName": "Size", "name": variant.Size}},
+		}
+		if variant.Barcode != "" {
+			value["barcode"] = variant.Barcode
+		}
+		variants = append(variants, value)
+	}
+
+	input := map[string]any{
+		"title":          product.Title,
+		"productType":    product.ProductType,
+		"status":         "DRAFT",
+		"productOptions": []map[string]any{{"name": "Color", "position": 1, "values": optionValues(colors)}, {"name": "Size", "position": 2, "values": optionValues(sizes)}},
+		"variants":       variants,
+	}
+	if product.Vendor != "" {
+		input["vendor"] = product.Vendor
+	}
+	if product.Description != "" {
+		// Core descriptions are plain text. Escape HTML before sending it to Shopify's
+		// descriptionHtml field so catalogue text cannot become executable markup.
+		input["descriptionHtml"] = "<p>" + strings.ReplaceAll(html.EscapeString(product.Description), "\n", "<br>") + "</p>"
+	}
+	return input
+}
+
+func optionValues(values map[string]struct{}) []map[string]string {
+	ordered := make([]string, 0, len(values))
+	for value := range values {
+		ordered = append(ordered, value)
+	}
+	sort.Strings(ordered)
+	out := make([]map[string]string, 0, len(ordered))
+	for _, value := range ordered {
+		out = append(out, map[string]string{"name": value})
+	}
+	return out
+}

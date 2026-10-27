@@ -1,0 +1,47 @@
+{
+  "model_id": "octoflow-shop-forecast",
+  "horizon_days": 7,
+  "final": "ses",
+  "members": [],
+  "c": 1.0006256137261744,
+  "resid_quantiles": {
+    "0.1": -1.1648988053662985,
+    "0.9": 1.3953978251470303,
+    "0.95": 2.4614561370559565
+  },
+  "interval_level": 0.8,
+  "ses_alpha": 0.2,
+  "tsb": [
+    0.2,
+    0.1
+  ],
+  "cat_levels": [
+    "ACCESSORIES",
+    "APPAREL",
+    "FOOTWEAR"
+  ],
+  "glm_alpha": 10.0,
+  "gate": {
+    "threshold": 0.98,
+    "best_candidate": "tsb",
+    "best_score": 1.0207427865773184,
+    "passed": false
+  },
+  "demand": "gross",
+  "data_hash": "5dab6d3a79d6d953a02b810a166ad005440aaddec4c39da64a0c9fcef75fb0c0",
+  "simulated_data": false,
+  "history_days": 734,
+  "history_range": [
+    "2018-09-20",
+    "2020-09-22"
+  ],
+  "skus": 183,
+  "min_history_days_per_sku": 56,
+  "calendar": "vn-cal/1",
+  "fallback_only": false,
+  "uses_chronos": false,
+  "uses_prior": false,
+  "uses_lstm": false,
+  "created_at": "2026-10-26T14:40:23+00:00",
+  "version": "shop-3399a44d"
+}

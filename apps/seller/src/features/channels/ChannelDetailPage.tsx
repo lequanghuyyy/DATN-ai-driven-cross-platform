@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useContext, useEffect, useMemo, useState } from 'react';
 import { navigate } from '../../app/routes';
 import { EmptyState, ErrorState, LoadingState } from '../../components/common/ScreenState';
 import { Button } from '../../components/ui/Button';
@@ -10,9 +10,12 @@ import { ChannelApiHeader, ChannelApiMappingLedger } from './components/ChannelA
 import { ChannelDetailHeader } from './components/ChannelDetailHeader';
 import { ChannelEvidencePanel } from './components/ChannelEvidencePanel';
 import { ChannelMappingLedger } from './components/ChannelMappingLedger';
+import { ShopifyIntegrationPanel } from './components/ShopifyIntegrationPanel';
 import type { SalesChannel } from './channel.types';
+import { AuthContext } from '../auth/AuthProvider';
 
 export function ChannelDetailPage({ id, mode }: { id: string; mode: DemoMode }) {
+  const auth = useContext(AuthContext);
   // Two reads, not one: the channel row and its mapping ledger are separate endpoints, and a
   // screen that pretended they were one would have to either drop the ledger or fetch a
   // channel per row. They are fetched together because the reconciliation is useless without
@@ -82,6 +85,7 @@ export function ChannelDetailPage({ id, mode }: { id: string; mode: DemoMode }) 
     return (
       <section className="mx-auto flex w-full max-w-[1200px] flex-col gap-6 py-8">
         <ChannelApiHeader channel={channel} onBack={() => navigate('/channels')} />
+        {channel.code === 'shopify' ? <ShopifyIntegrationPanel canManage={auth?.user?.role === 'ADMIN'} onUpdated={refresh} /> : null}
         {mappingsError ? <ErrorState error={mappingsError} retry={refresh} /> : null}
         {!mappingsError && mappings.length === 0 ? (
           <EmptyState title="Kênh chưa đăng bán SKU nào" detail="Chưa có SKU nào để đối soát. Đây là chưa thiết lập, không phải lỗi." />
@@ -90,8 +94,8 @@ export function ChannelDetailPage({ id, mode }: { id: string; mode: DemoMode }) 
         <Card variant="muted" className="grid gap-2">
           <h2 className="font-display text-lg font-bold text-on-surface">Lưu ý</h2>
           <p className="font-body text-body-sm text-graphite">
-            Màn hình này chỉ để xem. Việc cập nhật tồn kho lên kênh bán được hệ thống tự thực hiện, và hiện
-            mới chạy với kênh giả lập. Chưa có sàn thương mại điện tử thật nào được cập nhật.
+            Bảng trên phản ánh dữ liệu API hiện có. Kênh Shopify Dev Store chỉ được ghi tồn khi cấu hình backend bật rõ
+            `SHOPIFY_WRITE_ENABLED`; các kênh simulator vẫn chạy độc lập.
           </p>
         </Card>
       </section>

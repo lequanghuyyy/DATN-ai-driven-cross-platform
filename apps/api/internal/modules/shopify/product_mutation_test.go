@@ -1,0 +1,124 @@
+package shopify
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"strings"
+	"testing"
+	"time"
+)
+
+type productRoundTripper struct {
+	respond func(*http.Request) *http.Response
+}
+
+func (d productRoundTripper) Do(request *http.Request) (*http.Response, error) {
+	return d.respond(request), nil
+}
+
+func TestSetProductUpsertsSafeDraftFromCoreSnapshot(t *testing.T) {
+	var graphqlCalls int
+	client := testClient(productRoundTripper{respond: func(request *http.Request) *http.Response {
+		if request.URL.Path == "/admin/oauth/access_token" {
+			return response(http.StatusOK, `{"access_token":"token-fixture","scope":"write_products","expires_in":3600}`)
+		}
+		var body struct {
+			Query     string         `json:"query"`
+			Variables map[string]any `json:"variables"`
+		}
+		if err := json.NewDecoder(request.Body).Decode(&body); err != nil {
+			t.Fatal(err)
+		}
+		graphqlCalls++
+		switch {
+		case strings.Contains(body.Query, "metafieldDefinitions"):
+			return response(http.StatusOK, `{"data":{"metafieldDefinitions":{"nodes":[]}}}`)
+		case strings.Contains(body.Query, "metafieldDefinitionCreate"):
+			definition := body.Variables["definition"].(map[string]any)
+			if definition["namespace"] != shopifyProductIDNamespace || definition["key"] != shopifyProductIDKey || definition["type"] != "id" {
+				t.Fatalf("unexpected external ID definition: %#v", definition)
+			}
+			return response(http.StatusOK, `{"data":{"metafieldDefinitionCreate":{"createdDefinition":{"namespace":"octoflow","key":"core_product_id","type":{"name":"id"}},"userErrors":[]}}}`)
+		case strings.Contains(body.Query, "productSet"):
+			identifier := body.Variables["identifier"].(map[string]any)["customId"].(map[string]any)
+			if identifier["value"] != "10000000-0000-4000-8000-000000000001" {
+				t.Fatalf("productSet identifier = %#v", identifier)
+			}
+			input := body.Variables["input"].(map[string]any)
+			if input["status"] != "DRAFT" || input["productType"] != "FOOTWEAR" {
+				t.Fatalf("productSet input = %#v", input)
+			}
+			variants := input["variants"].([]any)
+			if len(variants) != 2 {
+				t.Fatalf("variant count = %d, want 2", len(variants))
+			}
+			first := variants[0].(map[string]any)
+			if first["sku"] != "SHOE-001-BLK-41" || first["price"] != "990000" {
+				t.Fatalf("variant payload = %#v", first)
+			}
+			if _, hasInventory := first["inventoryQuantities"]; hasInventory {
+				t.Fatal("product export must not send inventory quantities")
+			}
+			if strings.Contains(input["descriptionHtml"].(string), "<script>") {
+				t.Fatal("plain text Core description was not HTML-escaped")
+			}
+			return response(http.StatusOK, `{"data":{"productSet":{"product":{"id":"gid://shopify/Product/9001","title":"Running Shoe 001","status":"DRAFT"},"userErrors":[]}}}`)
+		default:
+			t.Fatalf("unexpected Shopify GraphQL query: %s", body.Query)
+			return response(http.StatusBadRequest, `{}`)
+		}
+	}}, time.Now)
+
+	result, err := client.SetProduct(context.Background(), coreProductExport{
+		ID: "10000000-0000-4000-8000-000000000001", Title: "Running Shoe 001", Description: "Safe <script>alert(1)</script>",
+		ProductType: "FOOTWEAR", Currency: "VND", Status: "active",
+		Variants: []coreVariantExport{
+			{SKU: "SHOE-001-BLK-41", Color: "BLACK", Size: "41", Price: 990000},
+			{SKU: "SHOE-001-WHT-42", Color: "WHITE", Size: "42", Price: 990000, Barcode: "89300001"},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.ProductID != "gid://shopify/Product/9001" || result.Title != "Running Shoe 001" || result.Status != "DRAFT" {
+		t.Fatalf("SetProduct() = %+v", result)
+	}
+	if graphqlCalls != 3 {
+		t.Fatalf("GraphQL requests = %d, want definition read, definition create, and product upsert", graphqlCalls)
+	}
+}
+
+func TestSetProductRequiresWriteProductsScopeBeforeMutating(t *testing.T) {
+	var graphqlCalls int
+	client := testClient(productRoundTripper{respond: func(request *http.Request) *http.Response {
+		if request.URL.Path == "/admin/oauth/access_token" {
+			return response(http.StatusOK, `{"access_token":"token-fixture","scope":"read_products","expires_in":3600}`)
+		}
+		graphqlCalls++
+		return response(http.StatusOK, `{"data":{}}`)
+	}}, time.Now)
+
+	_, err := client.SetProduct(context.Background(), coreProductExport{ID: "10000000-0000-4000-8000-000000000001"})
+	if err == nil || errorCode(err) != "MISSING_SCOPE" {
+		t.Fatalf("SetProduct error = %v, want MISSING_SCOPE", err)
+	}
+	if graphqlCalls != 0 {
+		t.Fatalf("GraphQL requests = %d, want no mutation without write_products", graphqlCalls)
+	}
+}
+
+func TestProductSetInputKeepsOptionValuesDeterministic(t *testing.T) {
+	input := productSetInput(coreProductExport{
+		ID: "10000000-0000-4000-8000-000000000001", Title: "Demo", ProductType: "FOOTWEAR",
+		Variants: []coreVariantExport{
+			{SKU: "DEMO-2", Color: "WHITE", Size: "42", Price: 100},
+			{SKU: "DEMO-1", Color: "BLACK", Size: "41", Price: 100},
+		},
+	})
+	options := input["productOptions"].([]map[string]any)
+	colors := options[0]["values"].([]map[string]string)
+	if colors[0]["name"] != "BLACK" || colors[1]["name"] != "WHITE" {
+		t.Fatalf("color options are not stable: %#v", colors)
+	}
+}

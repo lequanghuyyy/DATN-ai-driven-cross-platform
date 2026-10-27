@@ -246,3 +246,60 @@ func TestInvalidInventorySyncConfigIsRejected(t *testing.T) {
 		t.Fatal("polling mode accepted a disabled interval")
 	}
 }
+
+func TestShopifyConfigIsOptInAndValidated(t *testing.T) {
+	base := map[string]string{"DB_PASSWORD": "db-secret"}
+	read := func(overrides map[string]string) func(string) string {
+		return func(k string) string {
+			if value, ok := overrides[k]; ok {
+				return value
+			}
+			return base[k]
+		}
+	}
+	defaults, err := From(read(nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if defaults.Shopify.Enabled || defaults.Shopify.WriteEnabled || defaults.Shopify.ProductWriteEnabled || defaults.Shopify.APIVersion != "2026-10" {
+		t.Fatalf("unexpected Shopify defaults: %+v", defaults.Shopify)
+	}
+	valid, err := From(read(map[string]string{
+		"SHOPIFY_ENABLED": "true", "SHOPIFY_SHOP_DOMAIN": "octoflow-dev.myshopify.com",
+		"SHOPIFY_CLIENT_ID": "app-id", "SHOPIFY_CLIENT_SECRET": "app-secret",
+		"SHOPIFY_WRITE_ENABLED": "true", "SHOPIFY_PRODUCT_WRITE_ENABLED": "true", "SHOPIFY_LOCATION_GID": "gid://shopify/Location/123",
+		"SHOPIFY_WEBHOOK_PUBLIC_URL": "https://example-tunnel.trycloudflare.com/api/v1/webhooks/shopify",
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !valid.Shopify.Enabled || !valid.Shopify.WriteEnabled || !valid.Shopify.ProductWriteEnabled || valid.Shopify.ShopDomain != "octoflow-dev.myshopify.com" {
+		t.Fatalf("Shopify configuration was not loaded: %+v", valid.Shopify)
+	}
+
+	for _, tc := range []struct {
+		name string
+		env  map[string]string
+	}{
+		{"missing credentials", map[string]string{"SHOPIFY_ENABLED": "true", "SHOPIFY_SHOP_DOMAIN": "octoflow-dev.myshopify.com"}},
+		{"invalid domain", map[string]string{"SHOPIFY_SHOP_DOMAIN": "https://octoflow-dev.myshopify.com/path"}},
+		{"non-shop domain", map[string]string{"SHOPIFY_SHOP_DOMAIN": "shop.example.com"}},
+		{"invalid api version", map[string]string{"SHOPIFY_API_VERSION": "latest"}},
+		{"write needs connector", map[string]string{"SHOPIFY_WRITE_ENABLED": "true"}},
+		{"product write needs connector", map[string]string{"SHOPIFY_PRODUCT_WRITE_ENABLED": "true"}},
+		{"write needs location", map[string]string{"SHOPIFY_ENABLED": "true", "SHOPIFY_SHOP_DOMAIN": "octoflow-dev.myshopify.com", "SHOPIFY_CLIENT_ID": "id", "SHOPIFY_CLIENT_SECRET": "secret", "SHOPIFY_WRITE_ENABLED": "true"}},
+		{"insecure webhook", map[string]string{"SHOPIFY_WEBHOOK_PUBLIC_URL": "http://example.com/hooks"}},
+		{"private webhook", map[string]string{"SHOPIFY_WEBHOOK_PUBLIC_URL": "https://localhost/hooks"}},
+		{"production dev store", map[string]string{"APP_ENV": "production", "DB_SSLMODE": "verify-full", "WEB_ORIGINS": "https://seller.example.com", "WEBVIEW_ORIGINS": "capacitor://localhost", "SHOPIFY_ENABLED": "true", "SHOPIFY_SHOP_DOMAIN": "octoflow-dev.myshopify.com", "SHOPIFY_CLIENT_ID": "id", "SHOPIFY_CLIENT_SECRET": "secret"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := From(read(tc.env))
+			if err == nil {
+				t.Fatal("invalid Shopify configuration was accepted")
+			}
+			if strings.Contains(err.Error(), "secret") || strings.Contains(err.Error(), "app-id") {
+				t.Fatal("Shopify credentials leaked in configuration error")
+			}
+		})
+	}
+}

@@ -151,6 +151,13 @@ func validateInboundEvent(event CanonicalOrderEvent) error {
 	return nil
 }
 
+// ValidateCanonicalOrderEvent is the shared validation boundary for marketplace adapters.
+// InboundService calls each adapter's Normalize method before persistence, so concrete
+// adapters must be able to apply the exact same Core contract as the simulator.
+func ValidateCanonicalOrderEvent(event CanonicalOrderEvent) error {
+	return validateInboundEvent(event)
+}
+
 func (s *InboundService) Receive(ctx context.Context, adapter ChannelAdapter, raw []byte) (InboundResult, error) {
 	if s == nil || s.pool == nil {
 		return InboundResult{}, ErrUnavailable

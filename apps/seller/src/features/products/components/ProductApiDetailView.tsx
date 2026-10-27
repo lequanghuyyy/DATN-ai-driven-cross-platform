@@ -6,6 +6,7 @@ import { href, navigate } from '../../../app/routes';
 import { useState } from 'react';
 import type { Metric } from '../../../types/metric';
 import { priceLabel, type ProductApiDetail, type ProductApiVariant, variantLabel } from '../product.detail.api';
+import { ShopifyProductExportPanel } from './ShopifyProductExportPanel';
 
 const statusTone: Record<string, 'neutral' | 'success' | 'warning' | 'danger'> = {
   active: 'success',
@@ -21,7 +22,7 @@ const statusLabels: Record<string, string> = {
   out_of_stock: 'Hết hàng',
 };
 
-export function ProductApiDetailView({ product }: { product: ProductApiDetail }) {
+export function ProductApiDetailView({ product, canManageCatalog }: { product: ProductApiDetail; canManageCatalog: boolean }) {
   const metrics: Metric[] = [
     { id: 'onhand', label: 'Tồn kho', value: product.onHand.toLocaleString('vi-VN'), detail: 'Tổng của mọi biến thể', icon: 'inventory_2', tone: 'neutral' },
     { id: 'reserved', label: 'Đang giữ', value: product.reserved.toLocaleString('vi-VN'), detail: 'Tổng reservation ACTIVE', icon: 'lock_clock', tone: 'warning' },
@@ -88,6 +89,8 @@ export function ProductApiDetailView({ product }: { product: ProductApiDetail })
           </button>
         </div>
       </Card>
+
+      {canManageCatalog ? <ShopifyProductExportPanel product={product} /> : null}
     </div>
   );
 }
