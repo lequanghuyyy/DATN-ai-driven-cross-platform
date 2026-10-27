@@ -27,6 +27,7 @@ Overall live integration status: `NOT_VERIFIED`. `PASS` means a local automated 
 | Local Shopify configuration | PASS | Ignored root `.env` contains domain, verified active location, API version `2026-10`, and `SHOPIFY_ENABLED=true`; `SHOPIFY_WRITE_ENABLED=false`. |
 | Client Credentials exchange | PASS | Shopify issued a token; token value was not printed or persisted. |
 | Shop identity and currency read | PASS | GraphQL returned `OctoFlow Store`, `octoflow-store.myshopify.com`, currency `USD`. |
+| Shop/Core currency compatibility for inbound orders | BLOCKED | Shopify is `USD`; Core order intake accepts `VND` only. The connector does not convert currency, so order receipts will be quarantined until the Dev Store uses VND or the Core money model is formally expanded. |
 | Granted app permissions | PASS | `currentAppInstallation` confirmed `read_products`, `read_inventory`, `read_locations`, `read_orders`, `write_products`, and `write_inventory`. `write_webhooks` is not granted. |
 | Active location read | PASS | Shopify returned one active location; its GID is stored only in ignored local `.env`. |
 | Product variant page read | PASS | Admin GraphQL query completed successfully and returned zero variants. |
@@ -39,10 +40,11 @@ Overall live integration status: `NOT_VERIFIED`. `PASS` means a local automated 
 ## Required operator steps for live acceptance
 
 1. Rotate the client secret in Shopify Dev Dashboard because the previous value was pasted into chat, then update it in the ignored local `.env`.
-2. Add a tracked test product variant in the Dev Store with an exact SKU that exists in Core. No product is currently present, and this connector does not create products.
-3. Start Docker Desktop/PostgreSQL and the API, run migrations, connect with writes disabled, confirm the shop and import the exact SKU mapping.
-4. Add `write_webhooks` to the app's granted scopes and configure a public HTTPS URL ending with `/api/v1/webhooks/shopify` before verifying subscriptions.
-5. Review the mapping and allocation target. Only after explicit approval, enable `SHOPIFY_WRITE_ENABLED` for this Dev Store and run one controlled quantity update with read-back.
-6. Create one explicitly approved Dev Store test order and verify its receipt, inbound event, order, stock transaction, outbox event, follow-up sync and reconciliation evidence. Do not use a production store.
+2. Set the Dev Store currency to VND if Shopify permits it, or formally expand the Core currency model before accepting orders. No conversion is implemented.
+3. Add a tracked test product variant in the Dev Store with an exact SKU that exists in Core. No product is currently present, and this connector does not create products.
+4. Start Docker Desktop/PostgreSQL and the API, run migrations, connect with writes disabled, confirm the shop and import the exact SKU mapping.
+5. Add `write_webhooks` to the app's granted scopes and configure a public HTTPS URL ending with `/api/v1/webhooks/shopify` before verifying subscriptions.
+6. Review the mapping and allocation target. Only after explicit approval, enable `SHOPIFY_WRITE_ENABLED` for this Dev Store and run one controlled quantity update with read-back.
+7. Create one explicitly approved Dev Store test order and verify its receipt, inbound event, order, stock transaction, outbox event, follow-up sync and reconciliation evidence. Do not use a production store.
 
 No credentials or live evidence should be added to this document. Record each completed live step with a timestamp and sanitized response identifiers only.
