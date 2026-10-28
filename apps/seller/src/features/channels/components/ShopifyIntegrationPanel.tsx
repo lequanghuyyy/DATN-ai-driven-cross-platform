@@ -3,7 +3,10 @@ import { Card } from '../../../components/ui/Card';
 import { Button } from '../../../components/ui/Button';
 import { connectShopifyStore, getShopifyStatus, importShopifyMappings, verifyShopifyStore, type ShopifyMappingImport, type ShopifyStatus } from '../../../api/shopify';
 
-export function ShopifyIntegrationPanel({ canManage, channelId, onUpdated }: { canManage: boolean; channelId?: string; onUpdated?: () => void }) {
+export function ShopifyIntegrationPanel({ canManage, channelId, onUpdated, statusValue, statusLoading, onStatusChange, showMappingImport = true }: {
+  canManage: boolean; channelId?: string; onUpdated?: () => void; statusValue?: ShopifyStatus | null; statusLoading?: boolean;
+  onStatusChange?: (status: ShopifyStatus) => void; showMappingImport?: boolean;
+}) {
   const [status, setStatus] = useState<ShopifyStatus | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState<'connect' | 'verify' | 'import' | null>(null);
@@ -21,7 +24,12 @@ export function ShopifyIntegrationPanel({ canManage, channelId, onUpdated }: { c
     const channelChanged = previousChannelId.current !== channelId;
     previousChannelId.current = channelId;
     setStatus(null);
-    setLoading(true);
+    setLoading(statusValue === undefined ? true : statusLoading ?? false);
+    if (statusValue !== undefined) {
+      setStatus(statusValue?.channel_id === channelId ? statusValue : null);
+      setError(null);
+      return () => controller.abort();
+    }
     if (channelChanged) {
       setBusy(null);
       setMessage(null);
@@ -38,7 +46,7 @@ export function ShopifyIntegrationPanel({ canManage, channelId, onUpdated }: { c
       if (!controller.signal.aborted && channelIdRef.current === channelId) setLoading(false);
     });
     return () => controller.abort();
-  }, [attempt, channelId]);
+  }, [attempt, channelId, statusLoading, statusValue]);
 
   const run = async (action: 'connect' | 'verify' | 'import') => {
     if (busy) return;
@@ -50,11 +58,11 @@ export function ShopifyIntegrationPanel({ canManage, channelId, onUpdated }: { c
     try {
       if (action === 'connect') {
         const value = await connectShopifyStore();
-        if (channelIdRef.current === requestedChannelId && (!requestedChannelId || value.channel_id === requestedChannelId)) setStatus(value);
+        if (channelIdRef.current === requestedChannelId && (!requestedChannelId || value.channel_id === requestedChannelId)) { setStatus(value); onStatusChange?.(value); }
       }
       if (action === 'verify') {
         const value = await verifyShopifyStore();
-        if (channelIdRef.current === requestedChannelId && (!requestedChannelId || value.channel_id === requestedChannelId)) setStatus(value);
+        if (channelIdRef.current === requestedChannelId && (!requestedChannelId || value.channel_id === requestedChannelId)) { setStatus(value); onStatusChange?.(value); }
       }
       if (action === 'import') {
         const result = await importShopifyMappings();
@@ -94,31 +102,22 @@ export function ShopifyIntegrationPanel({ canManage, channelId, onUpdated }: { c
       {status?.last_error ? <p className="font-body text-caption text-red-800">Lỗi gần nhất: {status.last_error}</p> : null}
       {message ? <p role="status" className="font-body text-caption text-emerald-800">{message}</p> : null}
 
-      <dl className="grid gap-x-6 gap-y-3 sm:grid-cols-2 lg:grid-cols-4">
-        <Field label="Shop" value={status?.shop_name ?? 'Chưa xác minh'} />
-        <Field label="Shop domain" value={status?.shop_domain ?? 'Chưa cấu hình'} />
-        <Field label="Danh tính shop" value={status?.partner_development ? 'Development Store đã xác minh' : status?.shop_domain ? 'Chưa xác minh Development Store' : 'Chưa được xác minh'} />
-        <Field label="Môi trường" value={status?.connected && status.environment === 'sandbox' ? 'sandbox · Development Store' : status?.partner_development && status.last_verified_at ? 'sandbox đã xác minh trước đó · cần kiểm tra lại kết nối' : 'Chưa xác minh'} />
-        <Field label="Kênh · API version" value={`${status?.channel_status ?? '—'} · ${status?.api_version ?? '—'}`} />
-        <Field label="Tiền tệ Shopify / Core" value={`${status?.shop_currency ?? '—'} / ${status?.core_currency ?? '—'} · ${status ? (status.currency_compatible ? 'tương thích' : 'không tương thích') : 'chưa kiểm tra'}`} />
-        <Field label="Vị trí tồn kho" value={status?.location_configured ? 'Đã cấu hình · cần xác minh khi import' : 'Chưa cấu hình'} />
-        <Field label="Webhook" value={status?.webhook_status ?? '—'} />
-        <Field label="SKU đã ánh xạ / cần xử lý" value={`${status?.mapping_count ?? 0} / ${status?.unmapped_count ?? 0}`} />
-        <Field label="Xung đột / cần xác minh lại" value={`${status?.conflict_count ?? 0} / ${status?.stale_mapping_count ?? 0}`} />
-        <Field label="Lần xác minh gần nhất" value={formatDate(status?.last_verified_at)} />
-        <Field label="Lần đồng bộ thành công" value={formatDate(status?.last_successful_sync)} />
-        <Field label="Đã đẩy / Shopify báo" value={`${formatQuantity(status?.pushed_quantity)} / ${formatQuantity(status?.reported_quantity)}`} />
-        <Field label="Listing lệch" value={formatQuantity(status?.drift_count)} />
-      </dl>
+      <div className="grid min-w-0 gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+        <section className="grid min-w-0 content-start gap-3 rounded-control border border-outline-variant/50 p-4"><h3 className="font-body text-sm font-semibold text-on-surface">Thông tin kết nối</h3><dl className="grid min-w-0 gap-3 sm:grid-cols-2"><Field label="Shop" value={status?.shop_name ?? 'Chưa xác minh'} /><Field label="Shop domain" value={status?.shop_domain ?? 'Chưa cấu hình'} /><Field label="Danh tính shop" value={status?.partner_development ? 'Development Store đã xác minh' : status?.shop_domain ? 'Chưa xác minh Development Store' : 'Chưa được xác minh'} /><Field label="Môi trường" value={status?.connected && status.environment === 'sandbox' ? 'sandbox · Development Store' : status?.partner_development && status.last_verified_at ? 'sandbox đã xác minh trước đó · cần kiểm tra lại kết nối' : 'Chưa xác minh'} /><Field label="Kênh · API version" value={`${status?.channel_status ?? '—'} · ${status?.api_version ?? '—'}`} /><Field label="Lần xác minh gần nhất" value={formatDate(status?.last_verified_at)} /></dl></section>
+        <div className="grid min-w-0 gap-4">
+          <section className="grid min-w-0 content-start gap-3 rounded-control border border-outline-variant/50 p-4"><h3 className="font-body text-sm font-semibold text-on-surface">Cấu hình và trạng thái đồng bộ</h3><dl className="grid min-w-0 gap-3 sm:grid-cols-2"><Field label="Tiền tệ Shopify / Core" value={`${status?.shop_currency ?? '—'} / ${status?.core_currency ?? '—'} · ${status ? (status.currency_compatible ? 'tương thích' : 'không tương thích') : 'chưa kiểm tra'}`} /><Field label="Vị trí tồn kho" value={status?.location_configured ? 'Đã cấu hình · cần xác minh khi import' : 'Chưa cấu hình'} /><Field label="SKU đã ánh xạ / chưa ghép" value={`${status?.mapping_count ?? 0} / ${status?.unmapped_count ?? 0}`} /><Field label="Xung đột / cần xác minh lại" value={`${status?.conflict_count ?? 0} / ${status?.stale_mapping_count ?? 0}`} /><Field label="Lần đồng bộ xác nhận gần nhất" value={formatDate(status?.last_successful_sync)} /><Field label="Listing lệch" value={formatQuantity(status?.drift_count)} /></dl></section>
+          <section className="grid min-w-0 content-start gap-3 rounded-control border border-outline-variant/50 p-4"><div className="flex flex-wrap items-center gap-2"><h3 className="font-body text-sm font-semibold text-on-surface">Webhook</h3><span className="rounded-full bg-surface-container-low px-2 py-1 text-caption text-on-surface">{status?.webhook_status ?? 'Chưa xác minh'}</span></div><p className="text-xs leading-5 text-graphite">Endpoint {status?.webhook_url_configured ? 'đã được cấu hình ở backend' : 'chưa được cấu hình ở backend'}. Delivery và từng topic được xác minh riêng trong báo cáo capability.</p></section>
+        </div>
+      </div>
 
       <div className="flex flex-wrap items-center gap-2 border-t border-outline-variant/50 pt-4">
         {canManage ? <>
           {!status?.connected ? <Button size="sm" loading={busy === 'connect'} disabled={loading || busy !== null || !status?.enabled} onClick={() => void run('connect')}>Kết nối Dev Store</Button> : null}
           {status?.connected ? <Button size="sm" variant="secondary" loading={busy === 'verify'} disabled={busy !== null} onClick={() => void run('verify')}>Kiểm tra kết nối</Button> : null}
-          <Button size="sm" variant="secondary" loading={busy === 'import'} disabled={busy !== null || !status?.connected || !status.location_configured} onClick={() => void run('import')}>Đọc và ghép SKU</Button>
+          {showMappingImport ? <Button size="sm" variant="secondary" loading={busy === 'import'} disabled={busy !== null || !status?.connected || !status.location_configured} onClick={() => void run('import')}>Đọc và ghép SKU</Button> : null}
         </> : <p className="font-body text-caption text-graphite">Thao tác kết nối và ghép SKU dành cho quản trị viên.</p>}
-        <span className="font-body text-caption text-graphite">Ghi tồn kho: {status?.write_enabled ? 'được bật trong cấu hình' : 'đang tắt'}</span>
-        <span className="font-body text-caption text-graphite">Xuất sản phẩm: {status?.product_write_enabled ? 'được bật trong cấu hình' : 'đang tắt'}</span>
+        <span className="font-body text-caption text-graphite">Cờ ghi tồn kho backend: {status?.write_enabled ? 'được bật' : 'đang tắt'}</span>
+        <span className="font-body text-caption text-graphite">Cờ ghi sản phẩm backend: {status?.product_write_enabled ? 'được bật' : 'đang tắt'}</span>
       </div>
       {importIssues.length > 0 ? <div className="grid gap-2 rounded-control border border-outline-variant/60 p-3" aria-label="Kết quả cần xử lý">
         <h3 className="font-body text-sm font-semibold text-on-surface">Các dòng cần xử lý</h3>

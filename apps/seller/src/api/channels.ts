@@ -36,6 +36,7 @@ export type ChannelMapping = {
   target_at?: string;
   pushed_on_hand?: number | null;
   reported_on_hand?: number | null;
+  reported_at?: string;
   pushed_quantity?: number | null;
   reported_quantity?: number | null;
   quantity_basis: 'legacy' | 'ats';

@@ -106,7 +106,7 @@ func (r *Reconciler) Step(ctx context.Context) (int, error) {
 			continue
 		}
 		for _, candidate := range group {
-			if candidate.environment != "simulated" && !(candidate.channelCode == "shopify" && candidate.environment == "sandbox") {
+			if candidate.environment != "simulated" && !((candidate.channelCode == "shopify" || candidate.channelCode == "ebay") && candidate.environment == "sandbox") {
 				if err := r.saveAttempt(ctx, runID, candidate, targets[candidate.listingID], "channel_unavailable", "skip", nil, nil, 0, "adapter unavailable for "+candidate.environment); err != nil {
 					status = "partial"
 				}
@@ -179,7 +179,19 @@ func (r *Reconciler) reconcileOne(ctx context.Context, runID string, old reconci
 			return err
 		}
 		target = targets[current.listingID]
-		if current.environment != "simulated" && !(current.channelCode == "shopify" && current.environment == "sandbox") {
+		if current.channelCode == "ebay" && current.environment == "sandbox" {
+			// Persist the Core ATS allocation for display and comparison only. This does not
+			// enqueue or perform an eBay mutation; the adapter's Push remains hard-blocked.
+			if err := verify(ctx); err != nil {
+				return err
+			}
+			if err := recordEbayAllocation(ctx, r.pool, current.listingID, current.coreVersion, target); errors.Is(err, errListingVersionSuperseded) {
+				return r.saveAttempt(ctx, runID, current, target, "stale_snapshot", "skip", nil, nil, 0, "Core snapshot changed before allocation was recorded")
+			} else if err != nil {
+				return err
+			}
+		}
+		if current.environment != "simulated" && !((current.channelCode == "shopify" || current.channelCode == "ebay") && current.environment == "sandbox") {
 			return r.saveAttempt(ctx, runID, current, target, "channel_unavailable", "skip", nil, nil, 0, "adapter unavailable for "+current.environment)
 		}
 		observed, readErr := r.reader.ReadStock(ctx, current.listingID)
@@ -198,6 +210,12 @@ func (r *Reconciler) reconcileOne(ctx context.Context, runID string, old reconci
 		if observed.ListingID != current.listingID || observed.Quantity < 0 {
 			_ = r.saveAttempt(ctx, runID, current, target, "unverified", "read", &observed, nil, 0, "adapter returned an invalid snapshot")
 			return ErrInconsistent
+		}
+		if current.channelCode == "ebay" && current.environment == "sandbox" {
+			// This is an independent Offer read, not evidence that OctoFlow wrote inventory.
+			if err := recordEbayObservation(ctx, r.pool, current.listingID, current.externalSKU, observed.Quantity); err != nil {
+				return err
+			}
 		}
 		if pending, err := r.hasPendingInbound(ctx, current.channelID); err != nil {
 			return err
@@ -229,6 +247,15 @@ func (r *Reconciler) reconcileOne(ctx context.Context, runID string, old reconci
 		}
 		if fresh.coreVersion != current.coreVersion || fresh.targetVersion > current.coreVersion {
 			return r.saveAttempt(ctx, runID, current, target, "stale_snapshot", "skip", &observed, nil, 0, "Core snapshot changed during read-back")
+		}
+		if current.channelCode == "ebay" && current.environment == "sandbox" {
+			// eBay Sandbox is read-only here. Record drift as an observation and never enter
+			// the shared mutation/retry path, even when the Offer differs from the allocation.
+			state := "channel_drift"
+			if observed.Quantity == target {
+				state = "in_sync"
+			}
+			return r.saveAttempt(ctx, runID, current, target, state, "read", &observed, &observed, 0, "")
 		}
 		if observed.Quantity == target {
 			state := "in_sync"
@@ -300,6 +327,37 @@ func (r *Reconciler) reconcileOne(ctx context.Context, runID string, old reconci
 		return r.finishAttempt(ctx, attemptID, "recovered", &after, "")
 	})
 	return repaired, err
+}
+
+func recordEbayAllocation(ctx context.Context, pool *pgxpool.Pool, listingID string, version, target int64) error {
+	result, err := pool.Exec(ctx, `UPDATE channel_listings l
+		SET target_quantity=$3,target_version=$2,target_at=clock_timestamp(),updated_at=clock_timestamp()
+		FROM channels c,inventory_balances b
+		WHERE l.id=$1::uuid AND c.id=l.channel_id AND c.code='ebay' AND c.environment='sandbox'
+		AND l.listed AND l.quantity_basis='ats' AND l.target_version <= $2
+		AND b.variant_id=l.variant_id AND b.version=$2`, listingID, version, target)
+	if err != nil {
+		return err
+	}
+	if result.RowsAffected() != 1 {
+		return errListingVersionSuperseded
+	}
+	return nil
+}
+
+func recordEbayObservation(ctx context.Context, pool *pgxpool.Pool, listingID, externalSKU string, quantity int64) error {
+	result, err := pool.Exec(ctx, `UPDATE channel_listings l
+		SET reported_quantity=$3,reported_at=clock_timestamp(),updated_at=clock_timestamp()
+		FROM channels c
+		WHERE l.id=$1::uuid AND c.id=l.channel_id AND c.code='ebay' AND c.environment='sandbox'
+		AND l.listed AND l.quantity_basis='ats' AND l.external_sku=$2`, listingID, externalSKU, quantity)
+	if err != nil {
+		return err
+	}
+	if result.RowsAffected() != 1 {
+		return ErrInconsistent
+	}
+	return nil
 }
 
 func verifiedReconciliationResult(before, after ChannelStockSnapshot, acknowledged bool, idempotencyReference string) PushResult {

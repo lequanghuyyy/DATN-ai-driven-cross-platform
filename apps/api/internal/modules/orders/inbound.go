@@ -36,7 +36,9 @@ const (
 	reasonCancellationReplay         = "cancellation_replay"
 )
 
-var inboundIdentifier = regexp.MustCompile(`^[A-Za-z0-9._:/-]{1,128}$`)
+// eBay Fulfillment order IDs can contain "!" (for example legacy listing/order segments).
+// Keep the allowlist narrow while accepting that documented external identifier character.
+var inboundIdentifier = regexp.MustCompile(`^[A-Za-z0-9._:/!-]{1,128}$`)
 
 // CanonicalOrderEvent is independent of any marketplace payload. External identifiers stay
 // external until ResolveInboundListing returns the canonical variant and SKU.
