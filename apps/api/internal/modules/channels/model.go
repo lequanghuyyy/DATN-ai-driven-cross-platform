@@ -113,6 +113,7 @@ type Mapping struct {
 	TargetAt              string `json:"target_at,omitempty"`
 	PushedOnHand          *int64 `json:"pushed_on_hand"`
 	ReportedOnHand        *int64 `json:"reported_on_hand"`
+	ReportedAt            string `json:"reported_at,omitempty"`
 	// PushedQuantity and ReportedQuantity are the SAME reconciliation, measured on the
 	// available-to-sell basis the channel was actually told to hold. They exist alongside the
 	// on_hand pair rather than replacing it: an old row is compared on on_hand and a new one on

@@ -39,6 +39,11 @@ const issueLabels: Record<string, string> = {
   product_not_active: 'Sản phẩm Shopify chưa Active',
   core_product_not_active: 'Sản phẩm Core chưa hoạt động',
   stale_shopify_listing: 'Listing cũ không còn trong snapshot Shopify',
+  invalid_sku: 'SKU eBay không hợp lệ',
+  duplicate_ebay_sku: 'SKU bị trùng trên eBay',
+  remote_item_missing: 'Inventory Item eBay không còn tồn tại',
+  offer_missing: 'Không có Offer cho Marketplace đã cấu hình',
+  marketplace_mismatch: 'Offer thuộc Marketplace khác',
 };
 
 const syncErrorLabels: Record<string, string> = {
@@ -92,6 +97,21 @@ function syncEvidence(mapping: ChannelMapping): { label: string; tone: 'success'
   }
 }
 
+function ebayEvidence(mapping: ChannelMapping): { label: string; tone: 'success' | 'neutral' | 'warning' | 'danger' } {
+  if (mapping.quantity_basis !== 'ats') return { label: 'UNVERIFIED · Listing chưa có cơ sở ATS', tone: 'warning' };
+  if (mapping.core_version == null) return { label: 'UNVERIFIED · Chưa có snapshot ATS Core', tone: 'warning' };
+  if (mapping.target_version !== mapping.core_version) return { label: 'Phân bổ đã cũ, đang chờ đối soát lại', tone: 'warning' };
+  if (mapping.reported_quantity == null || !mapping.reported_at) return { label: 'Chưa đọc được số lượng từ eBay Offer', tone: 'neutral' };
+
+  const observedAt = new Date(mapping.reported_at).getTime();
+  if (!Number.isFinite(observedAt) || Date.now() - observedAt > 15 * 60 * 1000) {
+    return { label: 'UNVERIFIED · Lần đọc Offer đã cũ', tone: 'warning' };
+  }
+  if (mapping.target_quantity == null) return { label: 'Đã đọc Offer, chưa có mục tiêu phân bổ', tone: 'warning' };
+  if (mapping.reported_quantity !== mapping.target_quantity) return { label: 'MISMATCH · Offer khác mục tiêu phân bổ', tone: 'danger' };
+  return { label: 'VERIFIED · Offer khớp mục tiêu (chỉ đọc)', tone: 'success' };
+}
+
 /**
  * The three reconciliation numbers, on the basis the row was written with.
  *
@@ -101,14 +121,15 @@ function syncEvidence(mapping: ChannelMapping): { label: string; tone: 'success'
  * flag every historical row as drift. "Core" stays NULL when the balance is missing, so a
  * broken row renders as "—" rather than a sold-out zero.
  */
-function reconciliation(mapping: ChannelMapping): { globalATS: number | null; target: number | null; sent: number | null; reported: number | null } {
+function reconciliation(mapping: ChannelMapping, ebay: boolean): { globalATS: number | null; target: number | null; sent: number | null; reported: number | null } {
+  if (ebay && mapping.quantity_basis !== 'ats') return { globalATS: null, target: null, sent: null, reported: null };
   if (mapping.quantity_basis === 'ats') {
     const globalATS = mapping.core_on_hand == null || mapping.core_reserved == null || mapping.core_safety_buffer == null
       ? null
       : Math.max(0, mapping.core_on_hand - mapping.core_reserved - mapping.core_safety_buffer);
     return {
       globalATS,
-      target: mapping.target_quantity ?? globalATS,
+      target: mapping.target_quantity ?? (ebay ? null : globalATS),
       sent: mapping.pushed_quantity ?? null,
       reported: mapping.reported_quantity ?? null,
     };
@@ -142,6 +163,7 @@ export function ChannelApiMappingLedger({
   loadingMore = false,
   onLoadMore,
   shopify = false,
+  ebay = false,
 }: {
   mappings: ChannelMapping[];
   totalCount?: number;
@@ -151,6 +173,7 @@ export function ChannelApiMappingLedger({
   loadingMore?: boolean;
   onLoadMore?: () => void;
   shopify?: boolean;
+  ebay?: boolean;
 }) {
   const [expandedRows, setExpandedRows] = useState<Record<string, boolean>>({});
   const drifted = mappings.filter((mapping) => mapping.drifted).length;
@@ -176,15 +199,16 @@ export function ChannelApiMappingLedger({
                 <th className="px-3">Cơ sở</th>
                 <th className="px-3 text-right">Hệ thống</th>
                 <th className="px-3 text-right">Giới hạn listing</th>
-                <th className="px-3 text-right">Đã gửi</th>
-                <th className="px-3 text-right">Kênh báo</th>
-                <th className="px-3">Gửi</th>
-                <th className="px-5 text-right">Phiên bản</th>
+                <th className="px-3 text-right">{ebay ? 'Đã ghi kênh' : 'Đã gửi'}</th>
+                <th className="px-3 text-right">{ebay ? 'Offer báo' : 'Kênh báo'}</th>
+                <th className="px-3">{ebay ? 'Đối chiếu' : 'Gửi'}</th>
+                <th className="px-5 text-right">{ebay ? 'Core / ghi kênh' : 'Phiên bản'}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-surface-container">
               {mappings.map((mapping) => {
-                const { globalATS, target, sent, reported } = reconciliation(mapping);
+                const { globalATS, target, sent, reported } = reconciliation(mapping, ebay);
+                const evidence = ebay ? ebayEvidence(mapping) : syncEvidence(mapping);
                 const isATS = mapping.quantity_basis === 'ats';
                 const expanded = Boolean(expandedRows[mapping.id]);
                 const detailId = `channel-mapping-detail-${mapping.id}`;
@@ -213,8 +237,9 @@ export function ChannelApiMappingLedger({
                       <span className={mapping.drifted ? 'font-semibold text-apricot' : 'text-on-surface-variant'}>{number(reported)}</span>
                     </td>
                     <td className="px-3 py-3">
-                        <StatusBadge tone={mapping.latest_sync_status || shopify ? syncEvidence(mapping).tone : pushTone[mapping.push_state] ?? 'neutral'}>{mapping.latest_sync_status || shopify ? syncEvidence(mapping).label : pushLabels[mapping.push_state] ?? mapping.push_state}</StatusBadge>
+                        <StatusBadge tone={ebay ? evidence.tone : mapping.latest_sync_status || shopify ? syncEvidence(mapping).tone : pushTone[mapping.push_state] ?? 'neutral'}>{ebay ? evidence.label : mapping.latest_sync_status || shopify ? syncEvidence(mapping).label : pushLabels[mapping.push_state] ?? mapping.push_state}</StatusBadge>
                         {mapping.latest_sync_status ? <code className="mt-1 block font-mono text-[10px] text-graphite">{mapping.latest_sync_status}</code> : null}
+                        {ebay && mapping.reported_at ? <span className="mt-1 block text-[10px] text-graphite">Đọc lúc {formatDate(mapping.reported_at)}</span> : null}
                     </td>
                     <td className="px-5 py-3 text-right font-mono text-caption text-graphite">
                       {mapping.core_version ?? '—'} / {mapping.pushed_version}
@@ -251,7 +276,7 @@ export function ChannelApiMappingLedger({
         <header className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h3 className="font-display text-base font-bold text-on-surface">Chưa ghép / cần xử lý</h3>
-            <p className="mt-1 text-xs text-graphite">{issues.length} / {issueCount} vấn đề · snapshot Shopify đã đọc đầy đủ trước khi lưu.</p>
+            <p className="mt-1 text-xs text-graphite">{issues.length} / {issueCount} vấn đề · {ebay ? 'SKU, Inventory Item và Offer được đối chiếu từ dữ liệu eBay đã đọc.' : 'snapshot Shopify đã đọc đầy đủ trước khi lưu.'}</p>
           </div>
         </header>
         <ul className="grid gap-2">
@@ -262,8 +287,9 @@ export function ChannelApiMappingLedger({
               <StatusBadge tone={issue.reason === 'stale_shopify_listing' ? 'warning' : 'danger'}>{issueLabels[issue.reason] ?? issue.reason}</StatusBadge>
             </div>
             <dl className="grid min-w-0 gap-2 text-xs">
-              <Identifier label="Shopify Product GID" value={issue.external_product_id} />
-              <Identifier label="Shopify Variant GID" value={issue.external_variant_id} />
+              {ebay
+                ? <Identifier label="SKU / Inventory Item eBay" value={issue.external_variant_id || issue.sku} />
+                : <><Identifier label="Shopify Product GID" value={issue.external_product_id} /><Identifier label="Shopify Variant GID" value={issue.external_variant_id} /></>}
               <div><dt className="text-graphite">{issue.reason === 'stale_shopify_listing' ? 'Lần phát hiện listing cũ' : 'Lần thấy gần nhất'}</dt><dd className="mt-0.5 break-all font-mono text-on-surface">{formatDate(issue.last_seen_at)}</dd></div>
             </dl>
           </li>)}

@@ -1,0 +1,169 @@
+import { createApiClient } from './client';
+import { ApiRequestError, parseApiError } from '../core/api-error';
+import { runtimeCSRF } from '../features/auth/auth-runtime';
+
+export type EbayConnection = {
+  channel_id: string;
+  seller_user_id: string;
+  seller_username?: string;
+  display_name?: string;
+  registration_marketplace_id?: string;
+  marketplace_id: string;
+  environment: 'sandbox';
+  connection_status: 'connected' | 'reauthorization_required' | 'error';
+  granted_scopes: string[];
+  last_verified_at?: string;
+  last_error_code?: string;
+  access_token_expires_at?: string;
+  refresh_token_expires_at?: string;
+  mapping_count: number;
+};
+
+export type EbayStatus = {
+  enabled: boolean;
+  environment: 'sandbox';
+  marketplace_id: string;
+  inventory_write_enabled: false;
+  product_publish_enabled: false;
+  order_write_enabled: false;
+  connections: EbayConnection[];
+};
+
+export type EbayCapabilityStatus = 'VERIFIED' | 'GRANTED_UNTESTED' | 'NOT_GRANTED' | 'NOT_REQUESTED'
+  | 'NOT_CONFIGURED' | 'NOT_SUPPORTED' | 'FAILED' | 'DENIED';
+
+export type EbayCapability = {
+  capability_key: string;
+  operation: string;
+  required_scopes: string[];
+  granted_scopes: string[];
+  verification_status: EbayCapabilityStatus;
+  http_status?: number;
+  request_id?: string;
+  safe_error_code?: string;
+  evidence_reference: string;
+  verified_at: string;
+};
+
+export type EbayVerificationRun = {
+  id: string;
+  channel_id: string;
+  seller_user_id: string;
+  marketplace_id: string;
+  environment: 'sandbox';
+  seller_registration_completed?: boolean;
+  status: 'VERIFIED' | 'FAILED' | 'DENIED';
+  safe_error_code?: string;
+  verified_at: string;
+};
+
+export type EbayInventoryItem = {
+  sku: string;
+  condition?: string;
+  availability?: { shipToLocationAvailability?: { quantity?: number } };
+  product?: { title?: string; description?: string; imageUrls?: string[] };
+};
+export type EbayInventoryItemsPage = { inventoryItems: EbayInventoryItem[]; total: number; limit: number; offset: number; next?: string };
+export type EbayOffer = { offerId: string; sku: string; marketplaceId: string; format?: string; status?: string; categoryId?: string; merchantLocationKey?: string; listingDescription?: string; availableQuantity?: number; pricingSummary?: { price?: { value?: string; currency?: string } }; listingPolicies?: { fulfillmentPolicyId?: string; paymentPolicyId?: string; returnPolicyId?: string }; listing?: { listingId?: string; listingStatus?: string } };
+export type EbayOffersPage = { offers: EbayOffer[]; total: number; limit: number; offset: number; next?: string };
+export type EbayMappingCandidate = {
+  external_sku: string; title?: string; canonical_sku?: string; core_variant_id?: string; marketplace_id?: string;
+  offer_id?: string; listing_id?: string; offer_status?: string; merchant_location_key?: string;
+  listed: boolean; status: 'eligible' | 'already_mapped' | 'imported' | 'issue'; reason?: string;
+};
+export type EbayMappingPlan = { items: EbayMappingCandidate[]; eligible: number; already_mapped: number; conflicts: number; unmapped: number; imported?: number };
+export type EbayOrder = {
+  orderId: string;
+  creationDate?: string;
+  lastModifiedDate?: string;
+  orderFulfillmentStatus?: string;
+  orderPaymentStatus?: string;
+  cancelStatus?: { cancelState?: string; cancelRequests?: Array<{ cancelRequestState?: string; cancelReason?: string }> };
+  core_import_status?: 'processing' | 'imported' | 'quarantined' | 'skipped' | 'failed';
+  core_import_error?: string;
+  core_order_id?: string;
+  pricingSummary?: { total?: { value?: string; currency?: string } };
+  lineItems?: Array<{ lineItemId?: string; sku?: string; quantity?: number; lineItemCost?: { value?: string; currency?: string } }>;
+};
+export type EbayOrderIngestionSummary = {
+  imported: number; processing: number; quarantined: number; skipped: number; failed: number;
+  last_successful_poll_at?: string; last_error_code?: string;
+};
+export type EbayOrdersPage = { orders: EbayOrder[]; total: number; limit: number; offset: number; next?: string; ingestion_summary?: EbayOrderIngestionSummary };
+
+async function fail(response: Response, error: unknown): Promise<never> {
+  if (error && typeof error === 'object') throw new ApiRequestError(parseApiError(error), response.status);
+  throw new Error('Không thể đọc dữ liệu eBay Sandbox. Hãy kiểm tra kết nối và thử lại.');
+}
+
+export async function getEbayStatus(signal?: AbortSignal): Promise<EbayStatus> {
+  const { data, error, response } = await createApiClient().GET('/api/v1/integrations/ebay/status', { signal, cache: 'no-store' });
+  if (!response.ok || !data) return fail(response, error);
+  return data as unknown as EbayStatus;
+}
+
+export async function startEbayOAuth(): Promise<{ authorization_url: string; expires_in_seconds: number; environment: 'sandbox' }> {
+  const { data, error, response } = await createApiClient().POST('/api/v1/integrations/ebay/oauth/start', { params: { header: { 'X-CSRF-Token': runtimeCSRF() } } });
+  if (!response.ok || !data?.authorization_url) return fail(response, error);
+  const url = new URL(data.authorization_url);
+  if (url.protocol !== 'https:' || url.hostname !== 'auth.sandbox.ebay.com') throw new Error('Máy chủ trả về địa chỉ ủy quyền eBay không hợp lệ.');
+  return data as unknown as { authorization_url: string; expires_in_seconds: number; environment: 'sandbox' };
+}
+
+export async function verifyEbayChannel(channelId: string): Promise<EbayVerificationRun> {
+  const { data, error, response } = await createApiClient().POST('/api/v1/channels/{channelId}/ebay/verify', { params: { path: { channelId }, header: { 'X-CSRF-Token': runtimeCSRF() } } });
+  if (!response.ok || !data) return fail(response, error);
+  return data as unknown as EbayVerificationRun;
+}
+
+export async function getEbayCapabilities(channelId: string, signal?: AbortSignal): Promise<EbayCapability[]> {
+  const { data, error, response } = await createApiClient().GET('/api/v1/channels/{channelId}/ebay/capabilities', { params: { path: { channelId } }, signal, cache: 'no-store' });
+  if (!response.ok || !data) return fail(response, error);
+  return data as unknown as EbayCapability[];
+}
+
+export async function getEbayVerifications(channelId: string, signal?: AbortSignal): Promise<{ verifications: EbayVerificationRun[] }> {
+  const { data, error, response } = await createApiClient().GET('/api/v1/channels/{channelId}/ebay/verifications', { params: { path: { channelId } }, signal, cache: 'no-store' });
+  if (!response.ok || !data) return fail(response, error);
+  return data as unknown as { verifications: EbayVerificationRun[] };
+}
+
+export async function getEbayInventoryItems(channelId: string, query: { limit?: number; offset?: number } = {}, signal?: AbortSignal): Promise<EbayInventoryItemsPage> {
+  const { data, error, response } = await createApiClient().GET('/api/v1/channels/{channelId}/ebay/inventory-items', { params: { path: { channelId }, query }, signal, cache: 'no-store' });
+  if (!response.ok || !data) return fail(response, error);
+  return data as unknown as EbayInventoryItemsPage;
+}
+
+export async function getEbayOffers(channelId: string, sku: string, query: { limit?: number; offset?: number } = {}, signal?: AbortSignal): Promise<EbayOffersPage> {
+  const { data, error, response } = await createApiClient().GET('/api/v1/channels/{channelId}/ebay/offers', { params: { path: { channelId }, query: { sku, ...query } }, signal, cache: 'no-store' });
+  if (!response.ok || !data) return fail(response, error);
+  return data as unknown as EbayOffersPage;
+}
+
+export async function getEbayOffer(channelId: string, offerId: string, signal?: AbortSignal): Promise<EbayOffer> {
+  const { data, error, response } = await createApiClient().GET('/api/v1/channels/{channelId}/ebay/offers/{offerId}', { params: { path: { channelId, offerId } }, signal, cache: 'no-store' });
+  if (!response.ok || !data) return fail(response, error);
+  return data as unknown as EbayOffer;
+}
+
+export async function previewEbayMappings(channelId: string, skus: string[], signal?: AbortSignal): Promise<EbayMappingPlan> {
+  const { data, error, response } = await createApiClient().POST('/api/v1/channels/{channelId}/ebay/mappings/preview', {
+    params: { path: { channelId }, header: { 'X-CSRF-Token': runtimeCSRF() } }, body: { skus }, signal, cache: 'no-store',
+  });
+  if (!response.ok || !data) return fail(response, error);
+  return data as unknown as EbayMappingPlan;
+}
+
+export async function importEbayMappings(channelId: string, skus: string[], signal?: AbortSignal): Promise<EbayMappingPlan> {
+  const { data, error, response } = await createApiClient().POST('/api/v1/channels/{channelId}/ebay/mappings/import', {
+    params: { path: { channelId }, header: { 'X-CSRF-Token': runtimeCSRF() } }, body: { skus }, signal, cache: 'no-store',
+  });
+  if (!response.ok || !data) return fail(response, error);
+  return data as unknown as EbayMappingPlan;
+}
+
+export async function getEbayOrders(channelId: string, query: { modified_from?: string; modified_to?: string; limit?: number; offset?: number } = {}, signal?: AbortSignal): Promise<EbayOrdersPage> {
+  const { data, error, response } = await createApiClient().GET('/api/v1/channels/{channelId}/ebay/orders', { params: { path: { channelId }, query }, signal, cache: 'no-store' });
+  if (!response.ok || !data) return fail(response, error);
+  return data as unknown as EbayOrdersPage;
+}

@@ -89,7 +89,9 @@ func (r *AdapterRouter) Push(ctx context.Context, request PushRequest) (PushResu
 	}
 	result, err := pair.Deliverer.Push(ctx, request)
 	if err != nil {
-		return PushResult{}, err
+		// Preserve adapter evidence (for example a deliberate BLOCKED status) so the caller
+		// can persist why a delivery was refused instead of reducing it to a generic error.
+		return result, err
 	}
 	if !result.Accepted {
 		return result, nil

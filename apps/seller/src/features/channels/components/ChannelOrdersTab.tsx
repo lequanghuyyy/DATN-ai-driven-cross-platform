@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { navigate } from '../../../app/routes';
 import { listOrders, type Order } from '../../../api/orders';
+import { getEbayOrders, type EbayOrder, type EbayOrderIngestionSummary } from '../../../api/ebay';
 import type { Channel } from '../../../api/channels';
 import { EmptyState, ErrorState, LoadingState } from '../../../components/common/ScreenState';
 import { StatusBadge } from '../../../components/common/StatusBadge';
@@ -14,6 +15,10 @@ const statusView: Record<string, { label: string; tone: 'neutral' | 'success' | 
 };
 
 export function ChannelOrdersTab({ channel }: { channel: Channel }) {
+  return channel.code === 'ebay' ? <EbayOrdersView channel={channel} /> : <CoreChannelOrders channel={channel} />;
+}
+
+function CoreChannelOrders({ channel }: { channel: Channel }) {
   const [orders, setOrders] = useState<Order[]>([]);
   const [totalCount, setTotalCount] = useState(0);
   const [statusCounts, setStatusCounts] = useState<Record<string, number>>({});
@@ -93,7 +98,71 @@ export function ChannelOrdersTab({ channel }: { channel: Channel }) {
   </div>;
 }
 
-function formatTime(value: string): string {
+function EbayOrdersView({ channel }: { channel: Channel }) {
+  const [orders, setOrders] = useState<EbayOrder[]>([]);
+  const [total, setTotal] = useState(0);
+  const [offset, setOffset] = useState(0);
+  const [ingestion, setIngestion] = useState<EbayOrderIngestionSummary | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+  const active = useRef(0);
+  const controllerRef = useRef<AbortController | null>(null);
+
+  const refresh = useCallback(() => {
+    const epoch = ++active.current;
+    controllerRef.current?.abort();
+    const controller = new AbortController(); controllerRef.current = controller;
+    const end = new Date(); const start = new Date(end.getTime() - 30 * 24 * 60 * 60 * 1000);
+    setLoading(true); setLoadingMore(false); setError(null); setOrders([]); setOffset(0); setTotal(0); setIngestion(null);
+    void getEbayOrders(channel.id, { modified_from: start.toISOString(), modified_to: end.toISOString(), limit: 25, offset: 0 }, controller.signal)
+      .then((page) => { if (!controller.signal.aborted && epoch === active.current) { setOrders(page.orders); setTotal(page.total); setOffset(page.offset + page.orders.length); setIngestion(page.ingestion_summary ?? null); } })
+      .catch((cause: unknown) => { if (!controller.signal.aborted && epoch === active.current) setError(cause); })
+      .finally(() => { if (!controller.signal.aborted && epoch === active.current) setLoading(false); });
+  }, [channel.id]);
+
+  useEffect(() => { refresh(); return () => { active.current += 1; controllerRef.current?.abort(); }; }, [refresh]);
+
+  const loadMore = () => {
+    if (loadingMore || offset >= total) return;
+    const epoch = active.current; controllerRef.current?.abort();
+    const controller = new AbortController(); controllerRef.current = controller; setLoadingMore(true);
+    const end = new Date(); const start = new Date(end.getTime() - 30 * 24 * 60 * 60 * 1000);
+    void getEbayOrders(channel.id, { modified_from: start.toISOString(), modified_to: end.toISOString(), limit: 25, offset }, controller.signal)
+      .then((page) => { if (controller.signal.aborted || epoch !== active.current) return; setOrders((current) => [...current, ...page.orders.filter((item) => !current.some((old) => old.orderId === item.orderId))]); setOffset(page.offset + page.orders.length); setTotal(page.total); setIngestion(page.ingestion_summary ?? null); })
+      .catch((cause: unknown) => { if (!controller.signal.aborted && epoch === active.current) setError(cause); })
+      .finally(() => { if (!controller.signal.aborted && epoch === active.current) setLoadingMore(false); });
+  };
+
+  return <div className="grid min-w-0 gap-4">
+    <Card className="grid min-w-0 gap-3 p-4 sm:p-5"><header className="flex flex-wrap items-start justify-between gap-3"><div><h2 className="font-display text-lg font-bold text-on-surface">Đơn hàng trên eBay Sandbox</h2><p className="mt-1 max-w-2xl text-sm leading-5 text-graphite">Đọc qua Fulfillment API trong 30 ngày gần nhất · {orders.length.toLocaleString('vi-VN')} / {total.toLocaleString('vi-VN')} đơn đã tải. Tác vụ polling chỉ nhập đơn có currency và giá khớp Core; trường hợp khác được giữ trong quarantine.</p></div><Button variant="secondary" size="sm" onClick={refresh} loading={loading}>Làm mới</Button></header>
+      {ingestion ? <section className="grid gap-3 rounded-control border border-outline-variant/50 bg-surface-container-low p-3 sm:grid-cols-2 xl:grid-cols-5" aria-label="Tình trạng tiếp nhận đơn eBay vào Core">
+        <IngestionMetric label="Đã nhập Core" value={ingestion.imported} />
+        <IngestionMetric label="Đang xử lý" value={ingestion.processing} />
+        <IngestionMetric label="Cần xử lý" value={ingestion.quarantined} />
+        <IngestionMetric label="Bỏ qua / lỗi" value={ingestion.skipped + ingestion.failed} />
+        <div className="text-xs text-graphite">Polling gần nhất<strong className="mt-1 block text-sm text-on-surface">{formatTime(ingestion.last_successful_poll_at)}</strong>{ingestion.last_error_code ? <span className="mt-1 block">Lỗi: {ingestion.last_error_code}</span> : null}</div>
+      </section> : null}
+      {loading ? <LoadingState label="Đang tải đơn hàng eBay…" /> : null}
+      {!loading && error ? <ErrorState error={error} retry={refresh} /> : null}
+      {!loading && !error && total === 0 ? <EmptyState title="Không có đơn eBay trong khoảng thời gian này" detail="Fulfillment API không trả về đơn nào trong cửa sổ 30 ngày. Đơn pending-payment có thể chưa xuất hiện trong API này." /> : null}
+      {!loading && !error && orders.length ? <ul className="grid gap-2">{orders.map((order) => {
+        const importTone = order.core_import_status === 'imported' ? 'success' : order.core_import_status === 'quarantined' || order.core_import_status === 'failed' ? 'danger' : order.core_import_status === 'processing' ? 'warning' : 'neutral';
+        const importLabel = order.core_import_status === 'imported' ? 'Đã nhập Core' : order.core_import_status === 'quarantined' ? 'Cần xử lý' : order.core_import_status === 'failed' ? 'Nhập lỗi' : order.core_import_status === 'processing' ? 'Đang xử lý' : order.core_import_status === 'skipped' ? 'Đã bỏ qua' : 'Chưa tiếp nhận';
+        return <li key={order.orderId} className="grid min-w-0 gap-3 rounded-control border border-outline-variant/50 p-3 xl:grid-cols-[minmax(0,1fr)_auto_auto_auto] xl:items-start"><div className="min-w-0"><strong className="block break-all font-mono text-sm text-on-surface">{order.orderId}</strong><span className="mt-1 block text-caption text-graphite">Cập nhật {formatTime(order.lastModifiedDate || order.creationDate)} · {order.lineItems?.length ?? 0} dòng hàng</span><div className="mt-2 grid gap-1 text-xs text-on-surface-variant">{(order.lineItems ?? []).slice(0, 5).map((line) => <span key={line.lineItemId || `${line.sku}-${line.quantity}`} className="break-all">{line.sku || 'SKU không có'} · SL {line.quantity ?? '—'}</span>)}</div></div><div className="flex flex-wrap gap-2"><StatusBadge tone={order.orderPaymentStatus === 'PAID' ? 'success' : 'warning'}>{order.orderPaymentStatus || 'Chưa có trạng thái thanh toán'}</StatusBadge><StatusBadge>{order.orderFulfillmentStatus || 'Chưa có trạng thái giao hàng'}</StatusBadge>{order.cancelStatus?.cancelState ? <StatusBadge>Hủy: {order.cancelStatus.cancelState}</StatusBadge> : null}</div><div className="grid justify-items-start gap-1 xl:justify-items-end"><StatusBadge tone={importTone}>{importLabel}</StatusBadge>{order.core_import_error ? <span className="text-caption text-danger">{order.core_import_error}</span> : null}{order.core_order_id ? <Button variant="ghost" size="sm" onClick={() => navigate(`/orders/${encodeURIComponent(order.core_order_id!)}`)}>Mở đơn Core</Button> : null}</div><div className="text-left xl:text-right"><strong className="tabular-nums text-sm text-on-surface">{order.pricingSummary?.total?.value ?? '—'} {order.pricingSummary?.total?.currency ?? ''}</strong><span className="mt-1 block text-caption text-graphite">Giữ nguyên currency từ eBay</span></div></li>;
+      })}</ul> : null}
+      {offset < total && !loading && !error ? <div className="flex justify-center"><Button variant="secondary" loading={loadingMore} onClick={loadMore}>Tải thêm đơn eBay</Button></div> : null}
+      <p className="border-t border-outline-variant/50 pt-3 text-xs leading-5 text-graphite">Đơn không phải VND, giá dòng lệch giá Core, thiếu mapping hoặc trạng thái chưa hỗ trợ được giữ trong ledger để xử lý; hệ thống không quy đổi tiền và không thay đổi đơn trên eBay.</p>
+    </Card>
+  </div>;
+}
+
+function IngestionMetric({ label, value }: { label: string; value: number }) {
+  return <div className="text-xs text-graphite">{label}<strong className="mt-1 block font-display text-lg tabular-nums text-on-surface">{value.toLocaleString('vi-VN')}</strong></div>;
+}
+
+function formatTime(value?: string): string {
+  if (!value) return '—';
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? '—' : date.toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', dateStyle: 'medium', timeStyle: 'short' });
 }

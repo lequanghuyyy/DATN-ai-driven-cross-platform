@@ -16,6 +16,7 @@ import (
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/ai"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/auth"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/channels"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/ebay"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/inventory"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/orderload"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/orders"
@@ -93,6 +94,7 @@ type Dependencies struct {
 	SyncHub     *syncing.Hub
 	Simulator   *syncing.Simulator
 	Shopify     *shopify.IntegrationHandler
+	Ebay        *ebay.Integration
 	OrderLoad   *orderload.Service
 	AI          *ai.Service
 	Reports     *reports.Service
@@ -212,6 +214,22 @@ func NewWithConfig(h health.Handler, cfg RouterConfig, logger *slog.Logger, depe
 		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/integrations/shopify/mappings/import", deps.Shopify.ImportMappings)
 		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/integrations/shopify/webhook-receipts/{receiptId}/reprocess", deps.Shopify.RequeueWebhook)
 		r.Post("/api/v1/webhooks/shopify", deps.Shopify.Webhook.Receive)
+	}
+	if deps.Ebay != nil {
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/integrations/ebay/status", deps.Ebay.Status)
+		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/integrations/ebay/oauth/start", deps.Ebay.OAuthStart)
+		// eBay's RuName callback is state-protected and deliberately does not require the
+		// browser's OctoFlow session cookie, which is not sent by the provider redirect.
+		r.Get("/api/v1/integrations/ebay/oauth/callback", deps.Ebay.OAuthCallback)
+		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/channels/{channelId}/ebay/verify", deps.Ebay.Verify)
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/channels/{channelId}/ebay/capabilities", deps.Ebay.Capabilities)
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/channels/{channelId}/ebay/verifications", deps.Ebay.Verifications)
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/channels/{channelId}/ebay/inventory-items", deps.Ebay.InventoryItems)
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/channels/{channelId}/ebay/offers", deps.Ebay.Offers)
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/channels/{channelId}/ebay/offers/{offerId}", deps.Ebay.OfferDetail)
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/channels/{channelId}/ebay/orders", deps.Ebay.Orders)
+		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/channels/{channelId}/ebay/mappings/preview", deps.Ebay.PreviewMappings)
+		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/channels/{channelId}/ebay/mappings/import", deps.Ebay.ImportMappings)
 	}
 	if deps.Sync != nil {
 		handler := syncing.Handler{Reader: deps.Sync, Retryer: deps.SyncRetry, History: deps.SyncHistory, Hub: deps.SyncHub, Timeout: h.Timeout}

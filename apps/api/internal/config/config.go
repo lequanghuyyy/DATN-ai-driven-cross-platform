@@ -2,6 +2,7 @@
 package config
 
 import (
+	"encoding/base64"
 	"fmt"
 	"net"
 	"net/url"
@@ -60,6 +61,7 @@ type Config struct {
 	AuthSessionTTL   time.Duration
 	OrderLoadEnabled bool
 	Shopify          ShopifyConfig
+	Ebay             EbayConfig
 }
 
 // ShopifyConfig contains credentials only in process memory. Callers must never serialize or
@@ -77,6 +79,21 @@ type ShopifyConfig struct {
 	SandboxAllowWrites  bool
 	LocationGID         string
 	WebhookPublicURL    string
+}
+
+// EbayConfig is Sandbox-only until an explicitly reviewed Production connector is built.
+// OAuth tokens are encrypted before persistence and must never be logged or serialized.
+type EbayConfig struct {
+	Enabled               bool
+	Environment           string
+	ClientID              string
+	ClientSecret          string
+	RedirectURI           string // eBay-issued RuName, not an arbitrary callback URL
+	MarketplaceID         string
+	TokenEncryptionKey    []byte
+	InventoryWriteEnabled bool
+	ProductPublishEnabled bool
+	OrderWriteEnabled     bool
 }
 
 func Load() (Config, error) { return From(os.Getenv) }
@@ -247,6 +264,66 @@ func From(get func(string) string) (Config, error) {
 	c.Shopify, err = parseShopifyConfig(get, c.Env)
 	if err != nil {
 		return c, err
+	}
+	c.Ebay, err = parseEbayConfig(get, c.Env)
+	if err != nil {
+		return c, err
+	}
+	return c, nil
+}
+
+func parseEbayConfig(get func(string) string, appEnv string) (EbayConfig, error) {
+	value := func(key, fallback string) string {
+		if v := strings.TrimSpace(get(key)); v != "" {
+			return v
+		}
+		return fallback
+	}
+	var c EbayConfig
+	c.Environment = strings.ToLower(value("EBAY_ENVIRONMENT", "sandbox"))
+	if c.Environment != "sandbox" {
+		return c, fmt.Errorf("EBAY_ENVIRONMENT must be sandbox; Production is not supported by this connector")
+	}
+	var err error
+	if c.Enabled, err = parseBool(value("EBAY_ENABLED", "false")); err != nil {
+		return c, fmt.Errorf("EBAY_ENABLED must be true or false")
+	}
+	if c.InventoryWriteEnabled, err = parseBool(value("EBAY_INVENTORY_WRITE_ENABLED", "false")); err != nil {
+		return c, fmt.Errorf("EBAY_INVENTORY_WRITE_ENABLED must be true or false")
+	}
+	if c.ProductPublishEnabled, err = parseBool(value("EBAY_PRODUCT_PUBLISH_ENABLED", "false")); err != nil {
+		return c, fmt.Errorf("EBAY_PRODUCT_PUBLISH_ENABLED must be true or false")
+	}
+	if c.OrderWriteEnabled, err = parseBool(value("EBAY_ORDER_WRITE_ENABLED", "false")); err != nil {
+		return c, fmt.Errorf("EBAY_ORDER_WRITE_ENABLED must be true or false")
+	}
+	c.ClientID = strings.TrimSpace(get("EBAY_CLIENT_ID"))
+	c.ClientSecret = strings.TrimSpace(get("EBAY_CLIENT_SECRET"))
+	c.RedirectURI = strings.TrimSpace(get("EBAY_REDIRECT_URI"))
+	c.MarketplaceID = strings.ToUpper(value("EBAY_MARKETPLACE_ID", "EBAY_US"))
+	if !regexp.MustCompile(`^EBAY_[A-Z0-9_]{2,24}$`).MatchString(c.MarketplaceID) {
+		return c, fmt.Errorf("EBAY_MARKETPLACE_ID must be an eBay marketplace identifier such as EBAY_US")
+	}
+	key := strings.TrimSpace(get("EBAY_TOKEN_ENCRYPTION_KEY"))
+	if key != "" {
+		decoded, decodeErr := base64.RawURLEncoding.DecodeString(key)
+		if decodeErr != nil || len(decoded) != 32 {
+			return c, fmt.Errorf("EBAY_TOKEN_ENCRYPTION_KEY must be a base64url encoded 32-byte key")
+		}
+		c.TokenEncryptionKey = decoded
+	}
+	if c.Enabled {
+		if appEnv == "production" {
+			return c, fmt.Errorf("the eBay Sandbox connector is disabled in APP_ENV=production")
+		}
+		if c.ClientID == "" || c.ClientSecret == "" || c.RedirectURI == "" || len(c.TokenEncryptionKey) != 32 {
+			return c, fmt.Errorf("EBAY_ENABLED requires EBAY_CLIENT_ID, EBAY_CLIENT_SECRET, an eBay-issued EBAY_REDIRECT_URI RuName, and EBAY_TOKEN_ENCRYPTION_KEY")
+		}
+	}
+	// Remote writes are compiled into no handler in this checkpoint. Rejecting them here
+	// makes accidental future wiring fail closed until dedicated guarded implementations exist.
+	if c.InventoryWriteEnabled || c.ProductPublishEnabled || c.OrderWriteEnabled {
+		return c, fmt.Errorf("eBay remote writes are not implemented and all EBAY_*_WRITE_ENABLED flags must remain false")
 	}
 	return c, nil
 }

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { getChannelAPICapabilities, type Channel, type ChannelMapping, type ChannelMappingIssue, type ShopifyCapabilityEvidence, type ShopifyCapabilityReport } from '../../../api/channels';
 import type { ShopifyStatus } from '../../../api/shopify';
+import { getEbayCapabilities, getEbayStatus, type EbayCapability, type EbayStatus } from '../../../api/ebay';
 import { Card } from '../../../components/ui/Card';
 import { StatusBadge } from '../../../components/common/StatusBadge';
 import { Button } from '../../../components/ui/Button';
@@ -38,13 +39,21 @@ function issueLabel(issue: ChannelMappingIssue): string {
   return labels[issue.reason] ?? issue.reason;
 }
 
-export function ChannelOverviewTab({ channel, shopifyStatus, mappings, issues, onNavigate }: {
+type ChannelOverviewTabProps = {
   channel: Channel;
   shopifyStatus: ShopifyStatus | null;
   mappings: ChannelMapping[];
   issues: ChannelMappingIssue[];
   onNavigate: (tab: ChannelWorkspaceTab) => void;
-}) {
+};
+
+export function ChannelOverviewTab(props: ChannelOverviewTabProps) {
+  return props.channel.code === 'ebay'
+    ? <EbayChannelOverview channel={props.channel} issues={props.issues} onNavigate={props.onNavigate} />
+    : <ShopifyChannelOverview {...props} />;
+}
+
+function ShopifyChannelOverview({ channel, shopifyStatus, mappings, issues, onNavigate }: ChannelOverviewTabProps) {
   const isShopify = channel.code === 'shopify';
   const [capabilities, setCapabilities] = useState<ShopifyCapabilityReport | null>(null);
   const [capabilityError, setCapabilityError] = useState<string | null>(null);
@@ -109,6 +118,57 @@ export function ChannelOverviewTab({ channel, shopifyStatus, mappings, issues, o
     </Card>
   </div>;
 }
+
+function EbayChannelOverview({ channel, issues, onNavigate }: {
+  channel: Channel; issues: ChannelMappingIssue[]; onNavigate: (tab: ChannelWorkspaceTab) => void;
+}) {
+  const [status, setStatus] = useState<EbayStatus | null>(null);
+  const [capabilities, setCapabilities] = useState<EbayCapability[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    const controller = new AbortController();
+    setLoading(true); setError(null);
+    void Promise.all([getEbayStatus(controller.signal), getEbayCapabilities(channel.id, controller.signal)]).then(([nextStatus, nextCapabilities]) => {
+      if (controller.signal.aborted) return;
+      setStatus(nextStatus); setCapabilities(nextCapabilities);
+    }).catch((cause: unknown) => { if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : 'Không đọc được trạng thái eBay.'); })
+      .finally(() => { if (!controller.signal.aborted) setLoading(false); });
+    return () => controller.abort();
+  }, [channel.id]);
+  const connection = status?.connections.find((item) => item.channel_id === channel.id);
+  const verified = (key: string) => capabilities.find((item) => item.capability_key === key)?.verification_status;
+  const sellerReady = verified('seller_account') === 'VERIFIED';
+  const actionItems = [
+    ...(channel.last_error ? [{ label: channel.last_error, tab: 'history' as const }] : []),
+    ...(issues.length ? [{ label: `${issues.length} mapping issue đang có trong dữ liệu đã tải.`, tab: 'products' as const }] : []),
+    ...(verified('inventory_write') === 'NOT_REQUESTED' ? [{ label: 'eBay inventory write đang tắt; chưa có tồn được gửi từ Core.', tab: 'settings' as const }] : []),
+    ...(verified('orders_read') === 'VERIFIED' ? [{ label: 'Đọc được đơn eBay Sandbox, nhưng chưa có bước nhập đơn vào Core.', tab: 'orders' as const }] : []),
+  ];
+
+  return <div className="grid min-w-0 gap-4">
+    <div className="grid min-w-0 gap-4 xl:grid-cols-[minmax(0,1.2fr)_minmax(19rem,0.8fr)]">
+      <Card className="grid min-w-0 gap-4 p-5"><header className="flex flex-wrap items-start justify-between gap-3"><div><p className="font-body text-caption font-semibold uppercase tracking-[0.13em] text-graphite">Kết nối eBay</p><h2 className="mt-1 font-display text-lg font-bold text-on-surface">{connection?.seller_username || channel.name}</h2></div><StatusBadge tone={connection?.connection_status === 'connected' ? 'success' : 'danger'}>{connection?.connection_status === 'connected' ? sellerReady ? 'Seller đã xác minh' : 'OAuth đã kết nối' : 'Cần kết nối lại'}</StatusBadge></header>
+        {loading ? <LoadingState label="Đang đọc trạng thái eBay…" /> : null}{error ? <p role="status" className="text-sm text-graphite">{error}</p> : null}
+        <dl className="grid gap-3 border-t border-outline-variant/50 pt-4 sm:grid-cols-2"><Fact label="Platform" value="eBay" /><Fact label="Seller" value={connection?.seller_user_id ?? 'Chưa xác minh'} /><Fact label="Marketplace quản lý" value={connection?.marketplace_id ?? status?.marketplace_id ?? '—'} /><Fact label="Marketplace đăng ký seller" value={connection?.registration_marketplace_id ?? 'eBay không trả về'} /><Fact label="Environment" value="Sandbox · không phải Production" /><Fact label="Xác thực OAuth" value={connection?.connection_status === 'connected' ? 'Đã kết nối' : 'Cần kết nối lại'} /><Fact label="Lần kiểm tra gần nhất" value={formatTime(connection?.last_verified_at)} /></dl>
+      </Card>
+      <Card className="grid content-start gap-4 p-5"><header><p className="font-body text-caption font-semibold uppercase tracking-[0.13em] text-graphite">Hoạt động kênh</p><h2 className="mt-1 font-display text-lg font-bold text-on-surface">Sản phẩm và đồng bộ</h2></header>
+        <div className="grid grid-cols-2 gap-3"><Metric label="SKU đã mapping" value={(connection?.mapping_count ?? channel.mapping_count).toLocaleString('vi-VN')} /><Metric label="Mapping issue đã tải" value={issues.length.toLocaleString('vi-VN')} /><Metric label="eBay Inventory Item" value={verified('inventory_items_read') === 'VERIFIED' ? 'Đọc được' : verified('inventory_items_read') === 'FAILED' ? 'Có lỗi' : 'Chưa kiểm chứng'} /><Metric label="Đồng bộ tồn đã xác nhận" value="Chưa hỗ trợ ghi eBay" /></div>
+        <p className="text-xs leading-5 text-graphite">Kết quả đọc Offer hoặc order không chứng minh inventory đã được ghi và đọc lại. Không có đồng bộ tồn thành công nào được suy diễn.</p><Button variant="secondary" size="sm" onClick={() => onNavigate('products')} className="justify-self-start">Mở sản phẩm</Button>
+      </Card>
+    </div>
+    <Card className="grid gap-3 p-5"><header><p className="font-body text-caption font-semibold uppercase tracking-[0.13em] text-graphite">Capability eBay</p><h2 className="mt-1 font-display text-lg font-bold text-on-surface">Trạng thái theo nghiệp vụ</h2><p className="mt-1 text-xs leading-5 text-graphite">Từng operation được xem là đã hoạt động khi có evidence riêng.</p></header>
+      <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-5">{[
+        ['Tài khoản', 'account_identity', 'seller_account'], ['Sản phẩm', 'inventory_items_read', 'offers_read'], ['Tồn kho', 'inventory_locations_read', 'inventory_write'], ['Đơn hàng', 'orders_read'], ['Thông báo', 'notifications'],
+      ].map(([label, ...keys]) => { const states=keys.map((key)=>verified(key!)).filter(Boolean);const allVerified=states.length>0&&states.every((item)=>item==='VERIFIED');const problem=states.some((item)=>['FAILED','DENIED','NOT_GRANTED'].includes(item!));const groupStatus=problem?'Cần xử lý':allVerified?'Đã kiểm chứng':states.length?'Chưa kiểm chứng':'Chưa cấu hình';return <article key={label} className="grid gap-2 rounded-control border border-outline-variant/50 p-3"><h3 className="text-sm font-semibold text-on-surface">{label}</h3><StatusBadge tone={problem?'danger':allVerified?'success':'neutral'}>{groupStatus}</StatusBadge><p className="text-xs text-graphite">{states.length} capability có bằng chứng</p></article>;})}</div>
+    </Card>
+    <Card className="grid min-w-0 gap-3 p-5"><header className="flex flex-wrap items-center justify-between gap-2"><div><p className="font-body text-caption font-semibold uppercase tracking-[0.13em] text-graphite">Tiếp theo</p><h2 className="mt-1 font-display text-lg font-bold text-on-surface">Vấn đề và hành động an toàn</h2></div><StatusBadge tone={actionItems.length?'warning':'neutral'}>{actionItems.length?`${actionItems.length} mục`:'Chưa có cảnh báo đã ghi nhận'}</StatusBadge></header>
+      {!actionItems.length ? <p className="text-sm text-graphite">Backend chưa ghi nhận vấn đề hành động nào cho channel này.</p> : <ul className="grid gap-2">{actionItems.map((item,index)=><li key={`${item.tab}-${index}`} className="flex min-w-0 flex-col justify-between gap-2 rounded-control bg-surface-container-low p-3 sm:flex-row sm:items-center"><p className="break-words text-sm text-on-surface">{item.label}</p><Button variant="ghost" size="sm" onClick={()=>onNavigate(item.tab)} className="self-start sm:self-auto">Mở mục</Button></li>)}</ul>}
+    </Card>
+  </div>;
+}
+
+function Metric({ label, value }: { label: string; value: string }) { return <div className="grid min-w-0 gap-2 rounded-control bg-surface-container-low p-3"><span className="text-caption text-graphite">{label}</span><strong className="break-words font-display text-base text-on-surface">{value}</strong></div>; }
 
 function Fact({ label, value }: { label: string; value: string }) {
   return <div className="min-w-0"><dt className="text-caption text-graphite">{label}</dt><dd className="mt-1 break-words text-sm font-medium text-on-surface">{value}</dd></div>;
