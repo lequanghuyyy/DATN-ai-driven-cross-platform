@@ -132,6 +132,15 @@ export type ShopifyVerificationRun = {
   verified_at: string;
 };
 
+export type ShopifyVerificationHistoryRun = {
+  id: string;
+  shop_domain: string;
+  environment: string;
+  api_version: string;
+  status: 'success' | 'partial' | 'failed';
+  verified_at: string;
+};
+
 export type ShopifyCapabilityReport = {
   run?: ShopifyVerificationRun;
   capabilities: ShopifyCapabilityEvidence[];
@@ -210,7 +219,7 @@ export async function getChannelAPICapabilities(channelId: string, signal?: Abor
   return data as unknown as ShopifyCapabilityReport;
 }
 
-export async function getChannelAPIVerifications(channelId: string, signal?: AbortSignal): Promise<{ verifications: ShopifyVerificationRun[] }> {
+export async function getChannelAPIVerifications(channelId: string, signal?: AbortSignal): Promise<{ verifications: ShopifyVerificationHistoryRun[] }> {
   const client = createApiClient();
   const { data, error, response } = await client.GET('/api/v1/channels/{channelId}/api-verifications', {
     params: { path: { channelId } }, signal, cache: 'no-store',
@@ -220,5 +229,5 @@ export async function getChannelAPIVerifications(channelId: string, signal?: Abo
     throw new Error('Không đọc được lịch sử xác minh Shopify.');
   }
   if (!data) throw new Error('Lịch sử xác minh Shopify nhận về không hợp lệ.');
-  return data as unknown as { verifications: ShopifyVerificationRun[] };
+  return data as unknown as { verifications: ShopifyVerificationHistoryRun[] };
 }

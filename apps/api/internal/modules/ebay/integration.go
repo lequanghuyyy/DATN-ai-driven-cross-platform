@@ -103,12 +103,22 @@ func (h Integration) OAuthCallback(w http.ResponseWriter, r *http.Request) {
 		h.callbackError(w, r, oauthFailureCode(err))
 		return
 	}
+	granted := grantedScopes(tokens.Scope)
+	if len(granted) == 0 {
+		// eBay's authorization-code token response can omit `scope` when the grant
+		// matches the scopes requested on the consent URL. In that case, the successful
+		// code grant represents the exact fixed read-only scope set requested above.
+		granted = append([]string(nil), requiredReadScopes...)
+	}
 	for _, scope := range requiredReadScopes {
-		if !scopeGranted(grantedScopes(tokens.Scope), scope) {
+		if !scopeGranted(granted, scope) {
 			h.callbackError(w, r, "missing_scope")
 			return
 		}
 	}
+	// Persist the scopes established by the consent request when eBay omitted the
+	// optional scope field, so later status and refresh flows retain the same grant.
+	tokens.Scope = strings.Join(granted, " ")
 	identity, _, err := h.Client.GetUser(ctx, tokens.AccessToken)
 	if err != nil || identity.UserID == "" {
 		h.callbackError(w, r, "identity_verification_failed")

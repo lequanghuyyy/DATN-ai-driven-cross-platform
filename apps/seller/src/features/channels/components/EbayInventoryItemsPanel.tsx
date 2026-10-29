@@ -61,9 +61,10 @@ export function EbayInventoryItemsPanel({ channel, mappings, onImported, mapping
     void getEbayInventoryItems(channel.id, { limit: PAGE_SIZE, offset: nextOffset }, controller.signal)
       .then((page) => {
         if (controller.signal.aborted || requestEpoch !== epoch.current) return;
-        setItems((current) => append ? [...current, ...page.inventoryItems] : page.inventoryItems);
-        setTotal(page.total);
-        setOffset(page.offset + page.inventoryItems.length);
+        const inventoryItems = Array.isArray(page.inventoryItems) ? page.inventoryItems : [];
+        setItems((current) => append ? [...current, ...inventoryItems] : inventoryItems);
+        setTotal(page.total ?? inventoryItems.length);
+        setOffset((page.offset ?? nextOffset) + inventoryItems.length);
       })
       .catch((cause: unknown) => {
         if (!controller.signal.aborted && requestEpoch === epoch.current) setError(cause);

@@ -285,7 +285,7 @@ func (r *Repository) ListConnections(ctx context.Context) ([]Connection, error) 
 	if r == nil || r.pool == nil {
 		return nil, ErrUnavailable
 	}
-	rows, err := r.pool.Query(ctx, `SELECT c.channel_id::text,c.seller_user_id,c.seller_username,c.display_name,c.registration_marketplace_id,c.marketplace_id,c.environment,c.connection_status,c.granted_scopes,c.last_verified_at,c.last_error_code,c.access_token_expires_at,c.refresh_token_expires_at,(SELECT count(DISTINCT l.external_sku) FROM channel_listings l WHERE l.channel_id=c.channel_id)
+	rows, err := r.pool.Query(ctx, `SELECT c.channel_id::text,c.seller_user_id,c.seller_username,c.display_name,c.registration_marketplace_id,c.marketplace_id,c.environment,c.connection_status,c.granted_scopes,c.last_verified_at,COALESCE(c.last_error_code,''),c.access_token_expires_at,c.refresh_token_expires_at,(SELECT count(DISTINCT l.external_sku) FROM channel_listings l WHERE l.channel_id=c.channel_id)
 		FROM ebay_connections c ORDER BY c.connected_at DESC`)
 	if err != nil {
 		return nil, err
@@ -443,8 +443,16 @@ func (r *Repository) SaveVerification(ctx context.Context, run VerificationRun, 
 		return run, err
 	}
 	for _, item := range evidence {
+		requiredScopes := item.RequiredScopes
+		if requiredScopes == nil {
+			requiredScopes = []string{}
+		}
+		granted := item.GrantedScopes
+		if granted == nil {
+			granted = []string{}
+		}
 		if _, err = tx.Exec(ctx, `INSERT INTO ebay_capability_evidence(run_id,channel_id,capability_key,operation,required_scopes,granted_scopes,verification_status,http_status,request_id,safe_error_code,evidence_reference)
-			VALUES($1::uuid,$2::uuid,$3,$4,$5,$6,$7,NULLIF($8,0),$9,$10,$11)`, run.ID, run.ChannelID, item.Key, item.Operation, item.RequiredScopes, item.GrantedScopes, item.Status, item.HTTPStatus, nullableString(item.RequestID), nullableString(item.ErrorCode), item.EvidenceReference); err != nil {
+			VALUES($1::uuid,$2::uuid,$3,$4,$5,$6,$7,NULLIF($8,0),$9,$10,$11)`, run.ID, run.ChannelID, item.Key, item.Operation, requiredScopes, granted, item.Status, item.HTTPStatus, nullableString(item.RequestID), nullableString(item.ErrorCode), item.EvidenceReference); err != nil {
 			return run, err
 		}
 	}

@@ -198,17 +198,17 @@ export function SyncApiEventLedger({
                   </span>
                 </td>
                 <td className="px-3 py-3">
-                  {event.delivered_channels.length === 0 ? (
+                  {(event.delivered_channels ?? []).length === 0 ? (
                     <span className="text-caption text-graphite">
                       {event.state === 'delivered' ? 'Không có kênh nào xác nhận lần cập nhật này' : 'Chưa kênh nào đăng bán SKU này'}
                     </span>
                   ) : (
-                    <span className="text-caption text-on-surface-variant">{event.delivered_channels.join(', ')}</span>
+                    <span className="text-caption text-on-surface-variant">{(event.delivered_channels ?? []).join(', ')}</span>
                   )}
                 </td>
                 <td className="px-5 py-3">
-                  <StatusBadge tone={event.state === 'delivered' && event.delivered_channels.length === 0 ? 'neutral' : stateTone[event.state] ?? 'neutral'}>
-                    {event.state === 'delivered' && event.delivered_channels.length === 0 ? 'Đã xử lý, chưa có xác nhận' : stateLabels[event.state] ?? event.state}
+                  <StatusBadge tone={event.state === 'delivered' && (event.delivered_channels ?? []).length === 0 ? 'neutral' : stateTone[event.state] ?? 'neutral'}>
+                    {event.state === 'delivered' && (event.delivered_channels ?? []).length === 0 ? 'Đã xử lý, chưa có xác nhận' : stateLabels[event.state] ?? event.state}
                   </StatusBadge>
                   <span className="mt-1 block text-[10px] text-graphite">{event.attempts} lần thử giao</span>
                   {event.last_error ? <span className="mt-1 block max-w-56 text-[10px] text-graphite">{event.last_error}</span> : null}

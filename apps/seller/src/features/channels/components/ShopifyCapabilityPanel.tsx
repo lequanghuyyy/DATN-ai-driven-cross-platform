@@ -59,19 +59,23 @@ function matchesFilter(item: ShopifyCapabilityEvidence, filter: Filter): boolean
 
 function CapabilityDetail({ item }: { item: ShopifyCapabilityEvidence }) {
   const rate = item.rate_limit;
+  const requiredScopes = item.required_scopes ?? [];
+  const requestedScopes = item.requested_scopes ?? [];
+  const grantedScopes = item.granted_scopes ?? [];
+  const graphqlErrors = item.graphql_errors ?? [];
   return <details className="group grid gap-2 rounded-control border border-outline-variant/50 p-3">
-    <summary className="flex cursor-pointer list-none flex-wrap items-start justify-between gap-2"><div className="min-w-0"><strong className="block break-words text-sm text-on-surface">{labels[item.capability_key] ?? item.capability_key}</strong><span className="mt-1 block break-words text-xs text-graphite">Scope cần: <code className="break-all font-mono">{item.required_scopes.join(', ') || 'Không yêu cầu'}</code></span>{item.reason ? <span className="mt-1 block break-words text-xs text-error">{item.reason}</span> : null}</div><StatusBadge tone={tone(item.verification_status)}>{statusText[item.verification_status] ?? item.verification_status}</StatusBadge></summary>
+    <summary className="flex cursor-pointer list-none flex-wrap items-start justify-between gap-2"><div className="min-w-0"><strong className="block break-words text-sm text-on-surface">{labels[item.capability_key] ?? item.capability_key}</strong><span className="mt-1 block break-words text-xs text-graphite">Scope cần: <code className="break-all font-mono">{requiredScopes.join(', ') || 'Không yêu cầu'}</code></span>{item.reason ? <span className="mt-1 block break-words text-xs text-error">{item.reason}</span> : null}</div><StatusBadge tone={tone(item.verification_status)}>{statusText[item.verification_status] ?? item.verification_status}</StatusBadge></summary>
     <dl className="grid min-w-0 gap-x-4 gap-y-3 border-t border-outline-variant/50 pt-3 text-xs sm:grid-cols-2 xl:grid-cols-3">
       <Detail label="GraphQL operation" value={item.operation} />
       <Detail label="Endpoint" value={item.endpoint} />
       <Detail label="Shop · môi trường · API" value={`${item.shop_domain} · ${item.environment} · ${item.api_version}`} />
-      <Detail label="Required scopes" value={item.required_scopes.join(', ') || 'Không yêu cầu'} />
-      <Detail label="Requested scopes" value={item.requested_scopes.join(', ') || 'Chưa khai báo'} />
-      <Detail label="Granted scopes" value={item.granted_scopes.join(', ') || 'Không có'} />
+      <Detail label="Required scopes" value={requiredScopes.join(', ') || 'Không yêu cầu'} />
+      <Detail label="Requested scopes" value={requestedScopes.join(', ') || 'Chưa khai báo'} />
+      <Detail label="Granted scopes" value={grantedScopes.join(', ') || 'Không có'} />
       <Detail label="HTTP status" value={item.http_status == null ? '—' : String(item.http_status)} />
       <Detail label="Request ID" value={item.request_id ?? '—'} />
       <Detail label="Rate limit metadata" value={rate?.source === 'runtime' ? `Chi phí ${rate.requested_query_cost ?? '—'} / ${rate.actual_query_cost ?? '—'} · còn ${rate.currently_available ?? '—'} / ${rate.maximum_available ?? '—'} · hồi ${rate.restore_rate ?? '—'} điểm/giây` : 'Không có runtime metadata'} />
-      <Detail label="GraphQL errors" value={item.graphql_errors?.map((error) => error.code).join(', ') || 'Không có'} />
+      <Detail label="GraphQL errors" value={graphqlErrors.map((error) => error.code).join(', ') || 'Không có'} />
       <Detail label="Evidence reference" value={item.evidence_reference} />
       <Detail label="Verification time" value={formatTime(item.verified_at)} />
       {item.retry_after ? <Detail label="Retry after" value={item.retry_after} /> : null}
@@ -148,7 +152,7 @@ export function ShopifyCapabilityPanel({ channelId, canManage }: { channelId: st
   const filteredByStatus = useMemo(() => evidence.filter((item) => {
     if (!matchesFilter(item, filter)) return false;
     const needle = query.trim().toLocaleLowerCase('vi');
-    return !needle || [item.capability_key, labels[item.capability_key] ?? '', item.operation, ...item.required_scopes, ...item.requested_scopes, ...item.granted_scopes]
+    return !needle || [item.capability_key, labels[item.capability_key] ?? '', item.operation, ...(item.required_scopes ?? []), ...(item.requested_scopes ?? []), ...(item.granted_scopes ?? [])]
       .some((value) => value.toLocaleLowerCase('vi').includes(needle));
   }), [evidence, filter, query]);
   const tabs: { id: Filter; label: string; count?: number }[] = [

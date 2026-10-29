@@ -96,6 +96,10 @@ async function fail(response: Response, error: unknown): Promise<never> {
   throw new Error('Không thể đọc dữ liệu eBay Sandbox. Hãy kiểm tra kết nối và thử lại.');
 }
 
+function arrayOrEmpty<T>(value: unknown): T[] {
+  return Array.isArray(value) ? value as T[] : [];
+}
+
 export async function getEbayStatus(signal?: AbortSignal): Promise<EbayStatus> {
   const { data, error, response } = await createApiClient().GET('/api/v1/integrations/ebay/status', { signal, cache: 'no-store' });
   if (!response.ok || !data) return fail(response, error);
@@ -118,26 +122,41 @@ export async function verifyEbayChannel(channelId: string): Promise<EbayVerifica
 
 export async function getEbayCapabilities(channelId: string, signal?: AbortSignal): Promise<EbayCapability[]> {
   const { data, error, response } = await createApiClient().GET('/api/v1/channels/{channelId}/ebay/capabilities', { params: { path: { channelId } }, signal, cache: 'no-store' });
-  if (!response.ok || !data) return fail(response, error);
-  return data as unknown as EbayCapability[];
+  if (!response.ok) return fail(response, error);
+  return arrayOrEmpty<EbayCapability>(data);
 }
 
 export async function getEbayVerifications(channelId: string, signal?: AbortSignal): Promise<{ verifications: EbayVerificationRun[] }> {
   const { data, error, response } = await createApiClient().GET('/api/v1/channels/{channelId}/ebay/verifications', { params: { path: { channelId } }, signal, cache: 'no-store' });
-  if (!response.ok || !data) return fail(response, error);
-  return data as unknown as { verifications: EbayVerificationRun[] };
+  if (!response.ok) return fail(response, error);
+  const payload = (data ?? {}) as unknown as { verifications?: unknown };
+  return { verifications: arrayOrEmpty<EbayVerificationRun>(payload.verifications) };
 }
 
 export async function getEbayInventoryItems(channelId: string, query: { limit?: number; offset?: number } = {}, signal?: AbortSignal): Promise<EbayInventoryItemsPage> {
   const { data, error, response } = await createApiClient().GET('/api/v1/channels/{channelId}/ebay/inventory-items', { params: { path: { channelId }, query }, signal, cache: 'no-store' });
-  if (!response.ok || !data) return fail(response, error);
-  return data as unknown as EbayInventoryItemsPage;
+  if (!response.ok) return fail(response, error);
+  const page = (data ?? {}) as unknown as Partial<EbayInventoryItemsPage>;
+  return {
+    inventoryItems: arrayOrEmpty<EbayInventoryItem>(page.inventoryItems),
+    total: typeof page.total === 'number' ? page.total : 0,
+    limit: typeof page.limit === 'number' ? page.limit : query.limit ?? 25,
+    offset: typeof page.offset === 'number' ? page.offset : query.offset ?? 0,
+    ...(typeof page.next === 'string' && page.next ? { next: page.next } : {}),
+  };
 }
 
 export async function getEbayOffers(channelId: string, sku: string, query: { limit?: number; offset?: number } = {}, signal?: AbortSignal): Promise<EbayOffersPage> {
   const { data, error, response } = await createApiClient().GET('/api/v1/channels/{channelId}/ebay/offers', { params: { path: { channelId }, query: { sku, ...query } }, signal, cache: 'no-store' });
-  if (!response.ok || !data) return fail(response, error);
-  return data as unknown as EbayOffersPage;
+  if (!response.ok) return fail(response, error);
+  const page = (data ?? {}) as unknown as Partial<EbayOffersPage>;
+  return {
+    offers: arrayOrEmpty<EbayOffer>(page.offers),
+    total: typeof page.total === 'number' ? page.total : 0,
+    limit: typeof page.limit === 'number' ? page.limit : query.limit ?? 25,
+    offset: typeof page.offset === 'number' ? page.offset : query.offset ?? 0,
+    ...(typeof page.next === 'string' && page.next ? { next: page.next } : {}),
+  };
 }
 
 export async function getEbayOffer(channelId: string, offerId: string, signal?: AbortSignal): Promise<EbayOffer> {
@@ -150,20 +169,23 @@ export async function previewEbayMappings(channelId: string, skus: string[], sig
   const { data, error, response } = await createApiClient().POST('/api/v1/channels/{channelId}/ebay/mappings/preview', {
     params: { path: { channelId }, header: { 'X-CSRF-Token': runtimeCSRF() } }, body: { skus }, signal, cache: 'no-store',
   });
-  if (!response.ok || !data) return fail(response, error);
-  return data as unknown as EbayMappingPlan;
+  if (!response.ok) return fail(response, error);
+  const plan = (data ?? {}) as unknown as Partial<EbayMappingPlan>;
+  return { ...plan, items: arrayOrEmpty<EbayMappingCandidate>(plan.items), eligible: plan.eligible ?? 0, already_mapped: plan.already_mapped ?? 0, conflicts: plan.conflicts ?? 0, unmapped: plan.unmapped ?? 0 };
 }
 
 export async function importEbayMappings(channelId: string, skus: string[], signal?: AbortSignal): Promise<EbayMappingPlan> {
   const { data, error, response } = await createApiClient().POST('/api/v1/channels/{channelId}/ebay/mappings/import', {
     params: { path: { channelId }, header: { 'X-CSRF-Token': runtimeCSRF() } }, body: { skus }, signal, cache: 'no-store',
   });
-  if (!response.ok || !data) return fail(response, error);
-  return data as unknown as EbayMappingPlan;
+  if (!response.ok) return fail(response, error);
+  const plan = (data ?? {}) as unknown as Partial<EbayMappingPlan>;
+  return { ...plan, items: arrayOrEmpty<EbayMappingCandidate>(plan.items), eligible: plan.eligible ?? 0, already_mapped: plan.already_mapped ?? 0, conflicts: plan.conflicts ?? 0, unmapped: plan.unmapped ?? 0 };
 }
 
 export async function getEbayOrders(channelId: string, query: { modified_from?: string; modified_to?: string; limit?: number; offset?: number } = {}, signal?: AbortSignal): Promise<EbayOrdersPage> {
   const { data, error, response } = await createApiClient().GET('/api/v1/channels/{channelId}/ebay/orders', { params: { path: { channelId }, query }, signal, cache: 'no-store' });
-  if (!response.ok || !data) return fail(response, error);
-  return data as unknown as EbayOrdersPage;
+  if (!response.ok) return fail(response, error);
+  const page = (data ?? {}) as unknown as Partial<EbayOrdersPage>;
+  return { ...page, orders: arrayOrEmpty<EbayOrder>(page.orders), total: page.total ?? 0, limit: page.limit ?? query.limit ?? 25, offset: page.offset ?? query.offset ?? 0 };
 }
