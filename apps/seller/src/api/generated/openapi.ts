@@ -1558,7 +1558,7 @@ export interface paths {
         };
         /**
          * Read eBay Sandbox connection status
-         * @description Returns redacted seller connection status. This connector is Sandbox-only; all remote write flags are false.
+         * @description Returns redacted seller connection status and configured Sandbox capability flags. Inventory quantity writes are guarded by additional seller, scope, mapping, version, and read-back checks. Product publishing and shipment fulfillment writes are not implemented.
          */
         get: operations["getEbayStatus"];
         put?: never;
@@ -8571,12 +8571,9 @@ export interface operations {
                         /** @enum {string} */
                         environment?: "sandbox";
                         marketplace_id?: string;
-                        /** @enum {boolean} */
-                        inventory_write_enabled?: false;
-                        /** @enum {boolean} */
-                        product_publish_enabled?: false;
-                        /** @enum {boolean} */
-                        order_write_enabled?: false;
+                        inventory_write_enabled?: boolean;
+                        product_publish_enabled?: boolean;
+                        order_write_enabled?: boolean;
                         connections?: {
                             /** Format: uuid */
                             channel_id?: string;

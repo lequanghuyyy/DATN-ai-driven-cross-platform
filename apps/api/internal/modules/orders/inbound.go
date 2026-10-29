@@ -89,6 +89,9 @@ func (SimulatorAdapter) Normalize(raw []byte) (CanonicalOrderEvent, error) {
 		return CanonicalOrderEvent{}, ErrValidation
 	}
 	event.Source = "simulator"
+	if event.Currency != "VND" {
+		return CanonicalOrderEvent{}, ErrValidation
+	}
 	if err := validateInboundEvent(event); err != nil {
 		return CanonicalOrderEvent{}, err
 	}
@@ -121,7 +124,7 @@ func validateInboundEvent(event CanonicalOrderEvent) error {
 		!inboundIdentifier.MatchString(event.EventID) ||
 		event.EventType != InboundCreated && event.EventType != InboundCancelled ||
 		event.ExternalStatus == "" || len(event.ExternalStatus) > 64 ||
-		event.Currency != "VND" || event.EventTimestamp.IsZero() ||
+		!inboundCurrency.MatchString(event.Currency) || event.Currency != strings.ToUpper(event.Currency) || event.EventTimestamp.IsZero() ||
 		event.EventTimestamp.After(time.Now().Add(24*time.Hour)) {
 		return ErrValidation
 	}
@@ -157,6 +160,8 @@ func validateInboundEvent(event CanonicalOrderEvent) error {
 	}
 	return nil
 }
+
+var inboundCurrency = regexp.MustCompile(`^[A-Z]{3}$`)
 
 // ValidateCanonicalOrderEvent is the shared validation boundary for marketplace adapters.
 // InboundService calls each adapter's Normalize method before persistence, so concrete

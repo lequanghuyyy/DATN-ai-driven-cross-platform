@@ -84,6 +84,7 @@ const { getProductFromApi, transitionProductMock, updateVariantMock, importProdu
 }));
 const shopifyAPI = vi.hoisted(() => ({
   getShopifyStatus: vi.fn().mockResolvedValue({ enabled: false, connected: false, currency_compatible: false, product_write_enabled: false }),
+  getShopifyProductSyncJobs: vi.fn().mockResolvedValue([]),
   pushShopifyProduct: vi.fn(),
 }));
 vi.mock('../../api/shopify', () => shopifyAPI);

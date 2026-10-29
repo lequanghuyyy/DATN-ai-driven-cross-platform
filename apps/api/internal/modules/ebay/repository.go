@@ -569,14 +569,40 @@ func (r *Repository) OrderCursor(ctx context.Context, channelID string) (time.Ti
 	if r == nil || r.pool == nil {
 		return time.Time{}, false, ErrUnavailable
 	}
-	var value time.Time
-	var exists bool
-	err := r.pool.QueryRow(ctx, `SELECT last_modified_at, last_modified_at IS NOT NULL
-		FROM ebay_order_poll_cursors WHERE channel_id=$1::uuid`, channelID).Scan(&value, &exists)
+	var value pgtype.Timestamptz
+	err := r.pool.QueryRow(ctx, `SELECT last_modified_at
+		FROM ebay_order_poll_cursors WHERE channel_id=$1::uuid`, channelID).Scan(&value)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return time.Time{}, false, nil
 	}
-	return value, exists, err
+	if err != nil || !value.Valid {
+		return time.Time{}, false, err
+	}
+	return value.Time, true, nil
+}
+
+func (r *Repository) SaveMalformedOrder(ctx context.Context, channelID string, order Order, safeCode string) error {
+	if r == nil || r.pool == nil || channelID == "" {
+		return ErrUnavailable
+	}
+	metadata, err := json.Marshal(order)
+	if err != nil {
+		return err
+	}
+	fingerprint := sha256.Sum256(metadata)
+	var externalID any
+	if order.OrderID != "" && len(order.OrderID) <= 128 {
+		externalID = order.OrderID
+	}
+	if len(safeCode) > 48 {
+		safeCode = safeCode[:48]
+	}
+	_, err = r.pool.Exec(ctx, `INSERT INTO ebay_order_poll_failures
+		(channel_id,external_order_id,payload_fingerprint,order_metadata,safe_error_code)
+		VALUES($1::uuid,$2,$3,$4::jsonb,$5)
+		ON CONFLICT(channel_id,payload_fingerprint) DO UPDATE SET last_seen_at=clock_timestamp()`,
+		channelID, externalID, hex.EncodeToString(fingerprint[:]), metadata, safeCode)
+	return err
 }
 
 func (r *Repository) SaveOrderPollSuccess(ctx context.Context, channelID string, cursor, polledAt time.Time) error {
@@ -654,13 +680,19 @@ func (r *Repository) FinishOrderReceipt(ctx context.Context, channelID string, o
 	if len(safeCode) > 48 {
 		safeCode = safeCode[:48]
 	}
-	_, err := r.pool.Exec(ctx, `UPDATE ebay_order_receipts SET ingestion_status=$4,safe_error_code=NULLIF($5,''),
+	result, err := r.pool.Exec(ctx, `UPDATE ebay_order_receipts SET ingestion_status=$4,safe_error_code=NULLIF($5,''),
 		core_order_id=NULLIF($6,'')::uuid,processing_started_at=NULL,
-		next_retry_at=CASE WHEN $4 IN ('quarantined','failed') AND $5=ANY(ARRAY['MAPPING_MISSING','MAPPING_OR_PRICE_UNAVAILABLE','CORE_PRICE_MISMATCH','CORE_PRICE_UNAVAILABLE','ORDER_PROCESSING_FAILED','REMOTE_TIMEOUT','CANCELLED','CANCEL_BEFORE_CREATE']) THEN clock_timestamp()+interval '5 minutes' ELSE NULL END,
+		next_retry_at=CASE WHEN $4 IN ('quarantined','failed') AND $5=ANY(ARRAY['MAPPING_MISSING','MAPPING_UNAVAILABLE','ORDER_PROCESSING_FAILED','REMOTE_TIMEOUT','CANCELLED','CANCEL_BEFORE_CREATE']) THEN clock_timestamp()+interval '5 minutes' ELSE NULL END,
 		last_seen_at=clock_timestamp(),updated_at=clock_timestamp()
 		WHERE channel_id=$1::uuid AND external_order_id=$2 AND last_modified_at=$3`,
 		channelID, order.OrderID, order.LastModifiedDate.UTC(), status, safeCode, coreOrderID)
-	return err
+	if err != nil {
+		return err
+	}
+	if result.RowsAffected() != 1 {
+		return errors.New("eBay order receipt version changed before processing completed")
+	}
+	return nil
 }
 
 func (r *Repository) ClaimNextRetryableReceipt(ctx context.Context, channelID string) (Order, bool, error) {
@@ -672,7 +704,7 @@ func (r *Repository) ClaimNextRetryableReceipt(ctx context.Context, channelID st
 	err := r.pool.QueryRow(ctx, `WITH candidate AS (
 		SELECT channel_id,external_order_id FROM ebay_order_receipts
 		WHERE channel_id=$1::uuid AND ingestion_status IN ('quarantined','failed')
-		AND safe_error_code=ANY(ARRAY['MAPPING_MISSING','MAPPING_OR_PRICE_UNAVAILABLE','CORE_PRICE_MISMATCH','CORE_PRICE_UNAVAILABLE','ORDER_PROCESSING_FAILED','REMOTE_TIMEOUT','CANCELLED','CANCEL_BEFORE_CREATE'])
+		AND safe_error_code=ANY(ARRAY['MAPPING_MISSING','MAPPING_UNAVAILABLE','ORDER_PROCESSING_FAILED','REMOTE_TIMEOUT','CANCELLED','CANCEL_BEFORE_CREATE'])
 		AND next_retry_at<=clock_timestamp()
 		ORDER BY next_retry_at,last_modified_at
 		FOR UPDATE SKIP LOCKED LIMIT 1

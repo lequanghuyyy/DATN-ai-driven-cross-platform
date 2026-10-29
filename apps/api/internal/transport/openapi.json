@@ -5384,7 +5384,7 @@
       "get": {
         "operationId": "getEbayStatus",
         "summary": "Read eBay Sandbox connection status",
-        "description": "Returns redacted seller connection status. This connector is Sandbox-only; all remote write flags are false.",
+        "description": "Returns redacted seller connection status and configured Sandbox capability flags. Inventory quantity writes are guarded by additional seller, scope, mapping, version, and read-back checks. Product publishing and shipment fulfillment writes are not implemented.",
         "responses": {
           "200": {
             "description": "Success",
@@ -5406,22 +5406,13 @@
                       "type": "string"
                     },
                     "inventory_write_enabled": {
-                      "type": "boolean",
-                      "enum": [
-                        false
-                      ]
+                      "type": "boolean"
                     },
                     "product_publish_enabled": {
-                      "type": "boolean",
-                      "enum": [
-                        false
-                      ]
+                      "type": "boolean"
                     },
                     "order_write_enabled": {
-                      "type": "boolean",
-                      "enum": [
-                        false
-                      ]
+                      "type": "boolean"
                     },
                     "connections": {
                       "type": "array",

@@ -2,13 +2,13 @@
 
 ## Scope currently implemented
 
-The connector is opt-in and Sandbox-only. It supports eBay Seller authorization-code OAuth through an eBay-issued RuName, one-time short-lived state validation, encrypted access/refresh token storage, serialized refresh, and redacted connection status. OAuth is initiated by an ADMIN; the provider callback is unauthenticated by design and protected by the stored state.
+The connector is opt-in and Sandbox-only. It supports eBay Seller authorization-code OAuth through an eBay-issued RuName, one-time short-lived state validation, encrypted access/refresh token storage, serialized refresh, and redacted connection status. OAuth is initiated by an ADMIN; the provider callback is unauthenticated by design and protected by the stored state. The app requests read scopes by default and requests `sell.inventory` only when the Sandbox inventory writer is explicitly enabled.
 
 Read operations currently supported are Seller identity and privilege verification, Inventory Item and Inventory Location reads, Offer list/detail reads, and Fulfillment order reads. Verification runs save operation, scope, HTTP status, request ID, safe error code, and evidence reference. The Seller UI exposes the connection in the Sales Channel workspace and provides Overview, Products, Inventory, Orders, History, and Settings views. Product mapping uses exact SKU only: preview re-reads the selected remote item, Offer, marketplace, location, and Core candidates; an ADMIN can then explicitly import eligible Core mappings. Mapping conflicts remain visible through the existing mapping-issue ledger.
 
-The shared inventory dispatcher and reconciler can route eBay Sandbox listings through a read-only adapter. Reconciliation reads the exact mapped Offer's `availableQuantity`; the Inventory Item quantity is stored separately as evidence and is never treated as the Offer quantity. The adapter records a `BLOCKED / WRITE_DISABLED` outcome for any push and makes no eBay mutation.
+The shared inventory dispatcher and reconciler can route eBay Sandbox listings through an eBay adapter. Reconciliation reads the exact mapped Offer and Inventory Item independently; effective published availability is their minimum. Quantity writes are opt-in with `EBAY_INVENTORY_WRITE_ENABLED=false` by default. When enabled, the writer still refuses outside a non-production Sandbox app environment, without a connected seller and granted `sell.inventory` scope, with stale Core inventory/version data, an inexact seller/SKU/Offer/marketplace/location mapping, multiple published offers for the SKU, or missing readiness evidence. It serializes updates by seller and SKU, uses eBay's bulk quantity endpoint for both Inventory Item and Offer quantities, does not retry an ambiguous write blindly, and reports success only after independently reading both values back and confirming they match. Raising remote stock is deferred unless order polling is current and there are no unresolved order receipts. No live Sandbox write was exercised during implementation.
 
-When eBay is enabled and the existing inbound-order service is available (currently non-production server environments), a two-minute polling worker reads Fulfillment orders only for connected channels whose latest Seller verification passed. It uses an overlap window and per-channel PostgreSQL advisory lock, persists a minimized receipt ledger, and calls Core's inbound-order service only after currency and line-price checks. Core's existing idempotency and reservation rules remain the write boundary. Orders in non-VND currency, with mismatched Core prices, unsupported fulfillment state, or unresolved mappings remain quarantined/skipped with safe reason codes. Quarantined mapping/price issues are re-evaluated from the minimized receipt snapshot. There is no FX conversion or eBay order mutation.
+When eBay is enabled and the existing inbound-order service is available (currently non-production server environments), a two-minute polling worker reads Fulfillment orders only for connected channels whose latest Seller verification passed. It uses a bounded overlap window, validates pagination, holds a per-channel PostgreSQL advisory lock, and persists an idempotent receipt ledger. `EBAY_US` USD orders (and supported GBP, AUD, CAD, and EUR marketplaces) preserve the marketplace amount and currency in the eBay receipt and inbound event. Core order prices still come from the Core catalog and stay in the shop currency (currently VND); there is no FX conversion and marketplace amounts are never compared directly to VND prices. Unsupported marketplace currency, invalid money, unmapped SKU, or unsupported fulfillment state is quarantined with a safe reason code. Retryable mapping and ingestion issues are re-evaluated from the receipt snapshot. Malformed remote rows are recorded in a minimized failure ledger and stop cursor advancement. There is no eBay order mutation.
 
 ## Backend configuration
 
@@ -27,9 +27,9 @@ EBAY_PRODUCT_PUBLISH_ENABLED=false
 EBAY_ORDER_WRITE_ENABLED=false
 ```
 
-When generating the token encryption key, use a cryptographically secure random source. The API refuses to start an enabled connector without credentials, a RuName, and a valid 32-byte key. It rejects every eBay write flag set to `true`; there is no supported way to enable remote writes in this implementation. Do not use Production credentials or a Production redirect.
+When generating the token encryption key, use a cryptographically secure random source. The API refuses to start an enabled connector without credentials, a RuName, and a valid 32-byte key. `EBAY_INVENTORY_WRITE_ENABLED` can opt into the guarded Sandbox quantity writer. Product publishing and shipment fulfillment writes are not implemented; setting `EBAY_PRODUCT_PUBLISH_ENABLED` or `EBAY_ORDER_WRITE_ENABLED` to `true` fails closed. The eBay connector itself is unavailable in `APP_ENV=production`, and Sandbox writes are rejected there as well. Do not use Production credentials or a Production redirect.
 
-The database migration is `apps/api/db/migrations/00043_ebay_sandbox_integration.sql`. Apply it through the project's normal migration procedure after reviewing the environment. It is not run automatically by the application.
+Apply migrations `apps/api/db/migrations/00043_ebay_sandbox_integration.sql` through `apps/api/db/migrations/00048_ebay_order_recovery.sql` with the project's normal migration procedure after reviewing the environment. They are not run automatically by the application. Migration 00048 adds malformed-order recovery evidence and request metadata to shared channel sync evidence.
 
 ## API surface
 
@@ -52,18 +52,20 @@ Read endpoints require an authenticated Seller staff/admin session. OAuth start,
 
 ## Not implemented / not verified
 
-- No eBay inventory write adapter is implemented. The registered adapter only reads Offer/Inventory Item state; outbox pushes are terminally blocked with evidence, and no remote inventory update is possible.
-- Polling and Core inbound ingestion are implemented for orders that pass the currency, mapping, price, and fulfillment checks. Actual Sandbox order ingestion has not been exercised. The connector intentionally quarantines non-VND orders because Core orders are VND-only.
-- No eBay Notification subscription or delivery endpoint is implemented.
-- Product creation or publishing is not implemented.
-- The migration has not been applied to a database as part of this change, and no eBay Sandbox account was connected during implementation. OAuth exchange and remote API behavior still require environment-level Sandbox acceptance.
+- Product creation/publishing and shipment fulfillment/tracking writes are not implemented. The current Core model lacks the product media/attributes and shipping tracking data needed to do these safely. Their capability evidence is always `NOT_SUPPORTED / NOT_IMPLEMENTED`, and config flags fail closed.
+- eBay Notification topic discovery, subscription management, HTTPS delivery, and signature/public-key verification are not implemented. They require a configured public HTTPS endpoint and separately tested verification flow.
+- No eBay Sandbox account was connected during implementation. OAuth exchange and remote API behavior—including quantity read-back—still require environment-level Sandbox acceptance. No remote mutation was sent.
+- The migration has not been applied to the user's database as part of this change. Run the full migration sequence before enabling the connector.
 
-Remote inventory writes, product publishing, automated eBay cancellation/refund management, and Notifications remain unimplemented. Any future inventory writer must use the existing allocation/version lease, respect the eBay Offer versus Inventory Item quantity distinction, and verify by remote read-back before it can be enabled.
+Automated eBay cancellation/refund mutation is not implemented. Inbound cancellation states are observed by polling and handed to the existing Core inbound-order cancellation flow; eBay itself is never mutated.
 
 ## eBay references checked
 
 - [Authorization code flow](https://developer.ebay.com/develop/guides/sell/authorization)
 - [Inventory API overview](https://developer.ebay.com/api-docs/sell/inventory/overview.html)
+- [Bulk quantity and price updates](https://www.developer.ebay.com/api-docs/sell/static/inventory/bulk-updates.html)
+- [Seller Account Management and business policies](https://developer.ebay.com/develop/guides/sell/account-management-guide)
 - [Fulfillment API](https://developer.ebay.com/develop/api/sell/fulfillment_api)
 - [Discover unfulfilled orders and query limits](https://developer.ebay.com/api-docs/sell/static/orders/discovering-unfulfilled-orders.html)
+- [Notification API](https://developer.ebay.com/develop/api/buy/notification_api)
 - [Identity API](https://www.developer.ebay.com/develop/api/buy/identity_api)

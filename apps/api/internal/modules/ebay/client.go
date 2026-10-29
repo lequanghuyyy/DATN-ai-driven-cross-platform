@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"math"
 	"math/big"
 	"net/http"
 	"net/url"
@@ -31,6 +32,12 @@ var requiredReadScopes = []string{
 	"https://api.ebay.com/oauth/api_scope/sell.inventory.readonly",
 	"https://api.ebay.com/oauth/api_scope/sell.fulfillment.readonly",
 }
+
+const (
+	scopeInventoryWrite   = "https://api.ebay.com/oauth/api_scope/sell.inventory"
+	scopeAccountWrite     = "https://api.ebay.com/oauth/api_scope/sell.account"
+	scopeFulfillmentWrite = "https://api.ebay.com/oauth/api_scope/sell.fulfillment"
+)
 
 type APIError struct {
 	Code      string
@@ -144,6 +151,18 @@ type OffersPage struct {
 	Offset int     `json:"offset"`
 	Next   string  `json:"next"`
 }
+type BulkPriceQuantityOfferResult struct {
+	OfferID    string `json:"offerId"`
+	StatusCode int    `json:"statusCode"`
+}
+type BulkPriceQuantityResult struct {
+	SKU        string                         `json:"sku"`
+	StatusCode int                            `json:"statusCode"`
+	Offers     []BulkPriceQuantityOfferResult `json:"offers"`
+}
+type BulkPriceQuantityResponse struct {
+	Responses []BulkPriceQuantityResult `json:"responses"`
+}
 type InventoryLocation struct {
 	MerchantLocationKey string `json:"merchantLocationKey"`
 	Name                string `json:"name"`
@@ -161,6 +180,24 @@ type InventoryLocationsPage struct {
 	Limit     int                 `json:"limit"`
 	Offset    int                 `json:"offset"`
 	Next      string              `json:"next"`
+}
+type BusinessPolicy struct {
+	PaymentPolicyID     string `json:"paymentPolicyId,omitempty"`
+	FulfillmentPolicyID string `json:"fulfillmentPolicyId,omitempty"`
+	ReturnPolicyID      string `json:"returnPolicyId,omitempty"`
+	Name                string `json:"name"`
+}
+type BusinessPoliciesPage struct {
+	PaymentPolicies     []BusinessPolicy `json:"paymentPolicies"`
+	FulfillmentPolicies []BusinessPolicy `json:"fulfillmentPolicies"`
+	ReturnPolicies      []BusinessPolicy `json:"returnPolicies"`
+}
+type OptedInProgram struct {
+	ProgramType   string `json:"programType"`
+	MarketplaceID string `json:"marketplaceId"`
+}
+type OptedInPrograms struct {
+	Programs []OptedInProgram `json:"programs"`
 }
 type OrderLineItem struct {
 	LineItemID   string `json:"lineItemId"`
@@ -229,9 +266,19 @@ func (c *Client) AuthorizationURL(state string) string {
 	values.Set("client_id", c.cfg.ClientID)
 	values.Set("response_type", "code")
 	values.Set("redirect_uri", c.cfg.RedirectURI)
-	values.Set("scope", strings.Join(requiredReadScopes, " "))
+	values.Set("scope", strings.Join(c.RequestedScopes(), " "))
 	values.Set("state", state)
 	return sandboxAuthBase + "/oauth2/authorize?" + values.Encode()
+}
+
+// RequestedScopes returns the readonly grant plus only the explicitly enabled Sandbox
+// capabilities. Reauthorization uses the same list so a legacy consent can request new scopes.
+func (c *Client) RequestedScopes() []string {
+	result := append([]string(nil), requiredReadScopes...)
+	if c != nil && c.cfg.InventoryWriteEnabled {
+		result = append(result, scopeInventoryWrite)
+	}
+	return result
 }
 
 func (c *Client) ExchangeCode(ctx context.Context, code string) (OAuthTokens, error) {
@@ -239,7 +286,9 @@ func (c *Client) ExchangeCode(ctx context.Context, code string) (OAuthTokens, er
 	return c.oauth(ctx, form)
 }
 func (c *Client) Refresh(ctx context.Context, refreshToken string) (OAuthTokens, error) {
-	form := url.Values{"grant_type": {"refresh_token"}, "refresh_token": {refreshToken}, "scope": {strings.Join(requiredReadScopes, " ")}}
+	// A refresh token cannot grant new permissions. Omitting scope preserves the original
+	// consent; sending the readonly base list here could silently drop enabled write scopes.
+	form := url.Values{"grant_type": {"refresh_token"}, "refresh_token": {refreshToken}}
 	return c.oauth(ctx, form)
 }
 func (c *Client) oauth(ctx context.Context, form url.Values) (OAuthTokens, error) {
@@ -321,6 +370,32 @@ func (c *Client) GetInventoryLocation(ctx context.Context, accessToken, merchant
 	obs, err := c.getJSON(ctx, accessToken, "/sell/inventory/v1/location/"+url.PathEscape(merchantLocationKey), nil, &result)
 	return result, obs, err
 }
+func (c *Client) GetPaymentPolicies(ctx context.Context, accessToken, marketplaceID string) ([]BusinessPolicy, Observation, error) {
+	var result struct {
+		Policies []BusinessPolicy `json:"paymentPolicies"`
+	}
+	obs, err := c.getJSON(ctx, accessToken, "/sell/account/v1/payment_policy", url.Values{"marketplace_id": {marketplaceID}}, &result)
+	return result.Policies, obs, err
+}
+func (c *Client) GetFulfillmentPolicies(ctx context.Context, accessToken, marketplaceID string) ([]BusinessPolicy, Observation, error) {
+	var result struct {
+		Policies []BusinessPolicy `json:"fulfillmentPolicies"`
+	}
+	obs, err := c.getJSON(ctx, accessToken, "/sell/account/v1/fulfillment_policy", url.Values{"marketplace_id": {marketplaceID}}, &result)
+	return result.Policies, obs, err
+}
+func (c *Client) GetReturnPolicies(ctx context.Context, accessToken, marketplaceID string) ([]BusinessPolicy, Observation, error) {
+	var result struct {
+		Policies []BusinessPolicy `json:"returnPolicies"`
+	}
+	obs, err := c.getJSON(ctx, accessToken, "/sell/account/v1/return_policy", url.Values{"marketplace_id": {marketplaceID}}, &result)
+	return result.Policies, obs, err
+}
+func (c *Client) GetOptedInPrograms(ctx context.Context, accessToken string) (OptedInPrograms, Observation, error) {
+	var result OptedInPrograms
+	obs, err := c.getJSON(ctx, accessToken, "/sell/account/v1/program/get_opted_in_programs", nil, &result)
+	return result, obs, err
+}
 func (c *Client) GetOrders(ctx context.Context, accessToken string, modifiedFrom, modifiedTo time.Time, limit, offset int) (OrdersPage, Observation, error) {
 	if modifiedFrom.Before(c.now().AddDate(0, 0, -90)) {
 		modifiedFrom = c.now().AddDate(0, 0, -90)
@@ -329,6 +404,47 @@ func (c *Client) GetOrders(ctx context.Context, accessToken string, modifiedFrom
 	var result OrdersPage
 	query := url.Values{"filter": {filter}, "limit": {strconv.Itoa(limit)}, "offset": {strconv.Itoa(offset)}}
 	obs, err := c.getJSON(ctx, accessToken, "/sell/fulfillment/v1/order", query, &result)
+	return result, obs, err
+}
+
+// BulkUpdatePriceQuantity sends one non-retried quantity mutation. Callers must read back
+// after both success and uncertain transport outcomes before recording anything as synced.
+func (c *Client) BulkUpdatePriceQuantity(ctx context.Context, accessToken, sku, offerID string, quantity int) (BulkPriceQuantityResponse, Observation, error) {
+	var result BulkPriceQuantityResponse
+	if quantity < 0 || quantity > math.MaxInt32 || sku == "" || offerID == "" {
+		return result, Observation{}, &APIError{Code: "REMOTE_VALIDATION_ERROR"}
+	}
+	payload := struct {
+		Requests []struct {
+			SKU                        string `json:"sku"`
+			ShipToLocationAvailability struct {
+				Quantity int `json:"quantity"`
+			} `json:"shipToLocationAvailability"`
+			Offers []struct {
+				OfferID           string `json:"offerId"`
+				AvailableQuantity int    `json:"availableQuantity"`
+			} `json:"offers"`
+		} `json:"requests"`
+	}{Requests: []struct {
+		SKU                        string `json:"sku"`
+		ShipToLocationAvailability struct {
+			Quantity int `json:"quantity"`
+		} `json:"shipToLocationAvailability"`
+		Offers []struct {
+			OfferID           string `json:"offerId"`
+			AvailableQuantity int    `json:"availableQuantity"`
+		} `json:"offers"`
+	}{{SKU: sku, ShipToLocationAvailability: struct {
+		Quantity int `json:"quantity"`
+	}{Quantity: quantity}, Offers: []struct {
+		OfferID           string `json:"offerId"`
+		AvailableQuantity int    `json:"availableQuantity"`
+	}{{OfferID: offerID, AvailableQuantity: quantity}}}}}
+	body, err := json.Marshal(payload)
+	if err != nil {
+		return result, Observation{}, err
+	}
+	obs, err := c.mutateJSONOnce(ctx, accessToken, http.MethodPost, "/sell/inventory/v1/bulk_update_price_quantity", body, &result)
 	return result, obs, err
 }
 
@@ -398,6 +514,46 @@ func (c *Client) getJSONAt(ctx context.Context, token, endpoint string, query ur
 		}
 	}
 	return Observation{}, last
+}
+
+func (c *Client) mutateJSONOnce(ctx context.Context, token, method, path string, body []byte, out any) (Observation, error) {
+	if c == nil || c.http == nil || token == "" {
+		return Observation{}, &APIError{Code: "AUTHORIZATION_REQUIRED"}
+	}
+	request, err := http.NewRequestWithContext(ctx, method, sandboxAPIBase+path, strings.NewReader(string(body)))
+	if err != nil {
+		return Observation{}, err
+	}
+	request.Header.Set("Authorization", "Bearer "+token)
+	request.Header.Set("Accept", "application/json")
+	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("X-EBAY-C-MARKETPLACE-ID", c.cfg.MarketplaceID)
+	response, err := c.http.Do(request)
+	if err != nil {
+		if ctx.Err() != nil {
+			return Observation{}, ctx.Err()
+		}
+		return Observation{}, &APIError{Code: "REMOTE_TIMEOUT", Retryable: true}
+	}
+	defer response.Body.Close()
+	obs := Observation{HTTPStatus: response.StatusCode, RequestID: firstNonEmpty(response.Header.Get("x-ebay-c-request-id"), response.Header.Get("x-ebay-c-*-request-id"))}
+	if value := response.Header.Get("Retry-After"); value != "" {
+		obs.RetryAfter = value
+	}
+	responseBody, readErr := io.ReadAll(io.LimitReader(response.Body, maxResponseBytes))
+	if readErr != nil {
+		return obs, &APIError{Code: "REMOTE_TIMEOUT", Retryable: true}
+	}
+	if response.StatusCode < 200 || response.StatusCode >= 300 {
+		return obs, apiStatusError(response.StatusCode, responseBody)
+	}
+	if len(responseBody) == 0 {
+		return obs, &APIError{Code: "REMOTE_VALIDATION_ERROR", Status: response.StatusCode}
+	}
+	if json.Unmarshal(responseBody, out) != nil {
+		return obs, &APIError{Code: "REMOTE_VALIDATION_ERROR", Status: response.StatusCode}
+	}
+	return obs, nil
 }
 
 func retryDelay(attempt int) time.Duration {

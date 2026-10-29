@@ -3,6 +3,8 @@ package ebay
 import (
 	"context"
 	"encoding/base64"
+	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/url"
@@ -39,6 +41,88 @@ func TestAuthorizationURLUsesSandboxRuNameAndReadOnlyScopes(t *testing.T) {
 		if (strings.Contains(scope, "sell.inventory") || strings.Contains(scope, "sell.account") || strings.Contains(scope, "sell.fulfillment")) && !strings.HasSuffix(scope, ".readonly") {
 			t.Fatalf("unexpected write scope %q", scope)
 		}
+	}
+}
+
+func TestAuthorizationURLAddsOnlyImplementedSandboxWriteScopes(t *testing.T) {
+	client := newClient(config.EbayConfig{ClientID: "sandbox-app", RedirectURI: "Seller-RuName", InventoryWriteEnabled: true},
+		roundTripFunc(func(*http.Request) (*http.Response, error) { t.Fatal("unexpected network call"); return nil, nil }), time.Now, waitContext)
+	parsed, err := url.Parse(client.AuthorizationURL("state"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	scopes := strings.Fields(parsed.Query().Get("scope"))
+	if !scopeGranted(scopes, scopeInventoryWrite) || scopeGranted(scopes, scopeFulfillmentWrite) {
+		t.Fatalf("authorization must request only the implemented inventory write scope: %v", scopes)
+	}
+	if scopeGranted(scopes, scopeAccountWrite) {
+		t.Fatalf("unconfigured account write scope was requested: %v", scopes)
+	}
+}
+
+func TestRefreshDoesNotNarrowExistingConsent(t *testing.T) {
+	client := newClient(config.EbayConfig{ClientID: "public", ClientSecret: "private"}, roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		if err := r.ParseForm(); err != nil {
+			t.Fatal(err)
+		}
+		if r.PostForm.Get("grant_type") != "refresh_token" || r.PostForm.Get("refresh_token") != "refresh" || r.PostForm.Has("scope") {
+			t.Fatalf("refresh request must preserve consent without requesting a narrower scope set: %v", r.PostForm)
+		}
+		return jsonResponse(http.StatusOK, `{"access_token":"access","expires_in":7200}`), nil
+	}), time.Now, waitContext)
+	if _, err := client.Refresh(context.Background(), "refresh"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestBulkQuantityMutationUsesSingleSandboxRequestAndChecksPerItemResult(t *testing.T) {
+	requests := 0
+	client := newClient(config.EbayConfig{MarketplaceID: "EBAY_US"}, roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		requests++
+		if r.Method != http.MethodPost || r.URL.Host != "api.sandbox.ebay.com" || r.URL.Path != "/sell/inventory/v1/bulk_update_price_quantity" {
+			t.Fatalf("unexpected inventory mutation request: %s %s", r.Method, r.URL)
+		}
+		if r.Header.Get("X-EBAY-C-MARKETPLACE-ID") != "EBAY_US" || r.Header.Get("Authorization") != "Bearer seller-token" {
+			t.Fatal("Sandbox marketplace or seller authorization header missing")
+		}
+		var payload struct {
+			Requests []struct {
+				SKU          string `json:"sku"`
+				Availability struct {
+					Quantity int `json:"quantity"`
+				} `json:"shipToLocationAvailability"`
+				Offers []struct {
+					OfferID  string `json:"offerId"`
+					Quantity int    `json:"availableQuantity"`
+				} `json:"offers"`
+			} `json:"requests"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+			t.Fatal(err)
+		}
+		if len(payload.Requests) != 1 || payload.Requests[0].SKU != "SKU-1" || payload.Requests[0].Availability.Quantity != 4 ||
+			len(payload.Requests[0].Offers) != 1 || payload.Requests[0].Offers[0].OfferID != "OFFER-1" || payload.Requests[0].Offers[0].Quantity != 4 {
+			t.Fatalf("unexpected bulk quantity payload: %+v", payload)
+		}
+		response := jsonResponse(http.StatusOK, `{"responses":[{"sku":"SKU-1","statusCode":200,"offers":[{"offerId":"OFFER-1","statusCode":200}]}]}`)
+		response.Header.Set("x-ebay-c-request-id", "request-1")
+		return response, nil
+	}), time.Now, waitContext)
+	response, obs, err := client.BulkUpdatePriceQuantity(context.Background(), "seller-token", "SKU-1", "OFFER-1", 4)
+	if err != nil || requests != 1 || obs.RequestID != "request-1" || !successfulBulkResult(response, "SKU-1", "OFFER-1") {
+		t.Fatalf("response=%+v observation=%+v requests=%d error=%v", response, obs, requests, err)
+	}
+}
+
+func TestBulkQuantityMutationDoesNotRetryUnknownTransportOutcome(t *testing.T) {
+	requests := 0
+	client := newClient(config.EbayConfig{MarketplaceID: "EBAY_US"}, roundTripFunc(func(*http.Request) (*http.Response, error) {
+		requests++
+		return nil, errors.New("connection reset")
+	}), time.Now, waitContext)
+	_, _, err := client.BulkUpdatePriceQuantity(context.Background(), "seller-token", "SKU-1", "OFFER-1", 1)
+	if err == nil || requests != 1 {
+		t.Fatalf("uncertain write must not retry: requests=%d error=%v", requests, err)
 	}
 }
 

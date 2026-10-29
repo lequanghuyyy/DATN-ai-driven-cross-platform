@@ -85,6 +85,7 @@ type ShopifyConfig struct {
 // OAuth tokens are encrypted before persistence and must never be logged or serialized.
 type EbayConfig struct {
 	Enabled               bool
+	AppEnvironment        string
 	Environment           string
 	ClientID              string
 	ClientSecret          string
@@ -280,6 +281,7 @@ func parseEbayConfig(get func(string) string, appEnv string) (EbayConfig, error)
 		return fallback
 	}
 	var c EbayConfig
+	c.AppEnvironment = appEnv
 	c.Environment = strings.ToLower(value("EBAY_ENVIRONMENT", "sandbox"))
 	if c.Environment != "sandbox" {
 		return c, fmt.Errorf("EBAY_ENVIRONMENT must be sandbox; Production is not supported by this connector")
@@ -296,6 +298,12 @@ func parseEbayConfig(get func(string) string, appEnv string) (EbayConfig, error)
 	}
 	if c.OrderWriteEnabled, err = parseBool(value("EBAY_ORDER_WRITE_ENABLED", "false")); err != nil {
 		return c, fmt.Errorf("EBAY_ORDER_WRITE_ENABLED must be true or false")
+	}
+	if c.ProductPublishEnabled {
+		return c, fmt.Errorf("EBAY_PRODUCT_PUBLISH_ENABLED is not supported; eBay product creation and publishing are not implemented")
+	}
+	if c.OrderWriteEnabled {
+		return c, fmt.Errorf("EBAY_ORDER_WRITE_ENABLED is not supported; eBay shipment fulfillment writes are not implemented")
 	}
 	c.ClientID = strings.TrimSpace(get("EBAY_CLIENT_ID"))
 	c.ClientSecret = strings.TrimSpace(get("EBAY_CLIENT_SECRET"))
@@ -320,10 +328,11 @@ func parseEbayConfig(get func(string) string, appEnv string) (EbayConfig, error)
 			return c, fmt.Errorf("EBAY_ENABLED requires EBAY_CLIENT_ID, EBAY_CLIENT_SECRET, an eBay-issued EBAY_REDIRECT_URI RuName, and EBAY_TOKEN_ENCRYPTION_KEY")
 		}
 	}
-	// Remote writes are compiled into no handler in this checkpoint. Rejecting them here
-	// makes accidental future wiring fail closed until dedicated guarded implementations exist.
-	if c.InventoryWriteEnabled || c.ProductPublishEnabled || c.OrderWriteEnabled {
-		return c, fmt.Errorf("eBay remote writes are not implemented and all EBAY_*_WRITE_ENABLED flags must remain false")
+	// Sandbox write capabilities are opt-in and remain guarded by the adapter as well as by
+	// environment, seller verification, and OAuth scope checks. Never allow a misconfigured
+	// production process to enable the Sandbox writer.
+	if appEnv == "production" && c.InventoryWriteEnabled {
+		return c, fmt.Errorf("eBay Sandbox write flags cannot be enabled in APP_ENV=production")
 	}
 	return c, nil
 }

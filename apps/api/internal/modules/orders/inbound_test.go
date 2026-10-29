@@ -25,6 +25,10 @@ func TestSimulatorAdapterRejectsUnknownFieldsAndOversizedPayload(t *testing.T) {
 	if _, err := adapter.Normalize([]byte(strings.Repeat("x", maxInboundPayload+1))); err == nil {
 		t.Fatal("oversized simulator payload was accepted")
 	}
+	usd := []byte(`{"shop_id":"10000000-0000-4000-8000-0000000000f1","channel_id":"30000000-0000-4000-8000-000000000001","external_order_id":"EXT-USD","event_id":"EV-USD","event_type":"created","external_status":"placed","event_timestamp":"2026-10-19T10:00:00Z","currency":"USD","lines":[{"external_listing_id":"LIST-1","quantity":1}]}`)
+	if _, err := adapter.Normalize(usd); err == nil {
+		t.Fatal("simulator must keep its existing VND-only contract")
+	}
 }
 
 func TestInboundValidationRequiresCancellationReasonAndExternalMappingIdentifier(t *testing.T) {
@@ -40,6 +44,22 @@ func TestInboundValidationRequiresCancellationReasonAndExternalMappingIdentifier
 	event.Lines = []CanonicalOrderLine{{Quantity: 1}}
 	if err := validateInboundEvent(event); err == nil {
 		t.Fatal("line without an external listing or variant identifier was accepted")
+	}
+}
+
+func TestInboundValidationRetainsExternalMarketplaceCurrency(t *testing.T) {
+	event := CanonicalOrderEvent{
+		ShopID: "10000000-0000-4000-8000-0000000000f1", ChannelID: "30000000-0000-4000-8000-000000000001",
+		ExternalOrderID: "EXT-USD", EventID: "EV-USD", EventType: InboundCreated,
+		ExternalStatus: "PAID/NOT_STARTED", EventTimestamp: nowForInboundTest(), Currency: "USD",
+		Lines: []CanonicalOrderLine{{ExternalListingID: "SKU-1", Quantity: 1}},
+	}
+	if err := validateInboundEvent(event); err != nil {
+		t.Fatalf("external marketplace currency should be retained without changing Core accounting: %v", err)
+	}
+	event.Currency = "usd"
+	if err := validateInboundEvent(event); err == nil {
+		t.Fatal("noncanonical lowercase currency was accepted")
 	}
 }
 

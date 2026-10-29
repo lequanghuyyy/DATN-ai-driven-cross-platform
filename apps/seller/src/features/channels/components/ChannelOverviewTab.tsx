@@ -143,7 +143,7 @@ function EbayChannelOverview({ channel, issues, onNavigate }: {
     ...(channel.last_error ? [{ label: channel.last_error, tab: 'history' as const }] : []),
     ...(issues.length ? [{ label: `${issues.length} mapping issue đang có trong dữ liệu đã tải.`, tab: 'products' as const }] : []),
     ...(verified('inventory_write') === 'NOT_REQUESTED' ? [{ label: 'eBay inventory write đang tắt; chưa có tồn được gửi từ Core.', tab: 'settings' as const }] : []),
-    ...(verified('orders_read') === 'VERIFIED' ? [{ label: 'Đọc được đơn eBay Sandbox, nhưng chưa có bước nhập đơn vào Core.', tab: 'orders' as const }] : []),
+    ...(verified('product_publish') === 'NOT_SUPPORTED' ? [{ label: 'Đăng sản phẩm eBay chưa được hỗ trợ; hãy tiếp tục quản lý mapping trong Core.', tab: 'products' as const }] : []),
   ];
 
   return <div className="grid min-w-0 gap-4">
@@ -153,8 +153,8 @@ function EbayChannelOverview({ channel, issues, onNavigate }: {
         <dl className="grid gap-3 border-t border-outline-variant/50 pt-4 sm:grid-cols-2"><Fact label="Platform" value="eBay" /><Fact label="Seller" value={connection?.seller_user_id ?? 'Chưa xác minh'} /><Fact label="Marketplace quản lý" value={connection?.marketplace_id ?? status?.marketplace_id ?? '—'} /><Fact label="Marketplace đăng ký seller" value={connection?.registration_marketplace_id ?? 'eBay không trả về'} /><Fact label="Environment" value="Sandbox · không phải Production" /><Fact label="Xác thực OAuth" value={connection?.connection_status === 'connected' ? 'Đã kết nối' : 'Cần kết nối lại'} /><Fact label="Lần kiểm tra gần nhất" value={formatTime(connection?.last_verified_at)} /></dl>
       </Card>
       <Card className="grid content-start gap-4 p-5"><header><p className="font-body text-caption font-semibold uppercase tracking-[0.13em] text-graphite">Hoạt động kênh</p><h2 className="mt-1 font-display text-lg font-bold text-on-surface">Sản phẩm và đồng bộ</h2></header>
-        <div className="grid grid-cols-2 gap-3"><Metric label="SKU đã mapping" value={(connection?.mapping_count ?? channel.mapping_count).toLocaleString('vi-VN')} /><Metric label="Mapping issue đã tải" value={issues.length.toLocaleString('vi-VN')} /><Metric label="eBay Inventory Item" value={verified('inventory_items_read') === 'VERIFIED' ? 'Đọc được' : verified('inventory_items_read') === 'FAILED' ? 'Có lỗi' : 'Chưa kiểm chứng'} /><Metric label="Đồng bộ tồn đã xác nhận" value="Chưa hỗ trợ ghi eBay" /></div>
-        <p className="text-xs leading-5 text-graphite">Kết quả đọc Offer hoặc order không chứng minh inventory đã được ghi và đọc lại. Không có đồng bộ tồn thành công nào được suy diễn.</p><Button variant="secondary" size="sm" onClick={() => onNavigate('products')} className="justify-self-start">Mở sản phẩm</Button>
+        <div className="grid grid-cols-2 gap-3"><Metric label="SKU đã mapping" value={(connection?.mapping_count ?? channel.mapping_count).toLocaleString('vi-VN')} /><Metric label="Mapping issue đã tải" value={issues.length.toLocaleString('vi-VN')} /><Metric label="eBay Inventory Item" value={verified('inventory_items_read') === 'VERIFIED' ? 'Đọc được' : verified('inventory_items_read') === 'FAILED' ? 'Có lỗi' : 'Chưa kiểm chứng'} /><Metric label="Đồng bộ tồn đã xác nhận" value={inventoryWriteLabel(verified('inventory_write'))} /></div>
+        <p className="text-xs leading-5 text-graphite">Ghi tồn Sandbox chỉ được xác nhận sau khi đọc lại khớp cả Inventory Item và Offer. Đăng sản phẩm và gửi tracking chưa được triển khai.</p><Button variant="secondary" size="sm" onClick={() => onNavigate('products')} className="justify-self-start">Mở sản phẩm</Button>
       </Card>
     </div>
     <Card className="grid gap-3 p-5"><header><p className="font-body text-caption font-semibold uppercase tracking-[0.13em] text-graphite">Capability eBay</p><h2 className="mt-1 font-display text-lg font-bold text-on-surface">Trạng thái theo nghiệp vụ</h2><p className="mt-1 text-xs leading-5 text-graphite">Từng operation được xem là đã hoạt động khi có evidence riêng.</p></header>
@@ -169,6 +169,14 @@ function EbayChannelOverview({ channel, issues, onNavigate }: {
 }
 
 function Metric({ label, value }: { label: string; value: string }) { return <div className="grid min-w-0 gap-2 rounded-control bg-surface-container-low p-3"><span className="text-caption text-graphite">{label}</span><strong className="break-words font-display text-base text-on-surface">{value}</strong></div>; }
+
+function inventoryWriteLabel(status?: string): string {
+  if (status === 'VERIFIED') return 'Đã ghi và đọc lại';
+  if (status === 'GRANTED_UNTESTED') return 'Được cấp, chưa kiểm chứng';
+  if (status === 'NOT_REQUESTED') return 'Đang tắt';
+  if (status === 'NOT_GRANTED') return 'Thiếu quyền';
+  return 'Chưa sẵn sàng';
+}
 
 function Fact({ label, value }: { label: string; value: string }) {
   return <div className="min-w-0"><dt className="text-caption text-graphite">{label}</dt><dd className="mt-1 break-words text-sm font-medium text-on-surface">{value}</dd></div>;

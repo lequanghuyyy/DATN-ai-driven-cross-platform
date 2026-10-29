@@ -225,7 +225,8 @@ func run(logger *slog.Logger) error {
 	}
 
 	// EDA and polling are mutually exclusive transport modes. Channel adapters share the same
-	// allocation policy; eBay's adapter reads remote stock but hard-refuses every inventory push.
+	// allocation policy; eBay writes remain disabled unless the Sandbox feature flag and all
+	// seller, scope, mapping, freshness, and read-back gates pass.
 	var simulator *syncing.Simulator
 	if cfg.InventorySyncMode != "disabled" || cfg.ReconciliationEnabled {
 		simulator = syncing.NewSimulator(pool)

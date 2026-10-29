@@ -23,9 +23,9 @@ export type EbayStatus = {
   enabled: boolean;
   environment: 'sandbox';
   marketplace_id: string;
-  inventory_write_enabled: false;
-  product_publish_enabled: false;
-  order_write_enabled: false;
+  inventory_write_enabled: boolean;
+  product_publish_enabled: boolean;
+  order_write_enabled: boolean;
   connections: EbayConnection[];
 };
 

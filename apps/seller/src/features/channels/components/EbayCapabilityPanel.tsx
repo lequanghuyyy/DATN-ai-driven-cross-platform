@@ -7,9 +7,10 @@ import { getEbayCapabilities, verifyEbayChannel, type EbayCapability, type EbayC
 
 const groups = [
   { id: 'account', title: 'Tài khoản', description: 'Danh tính seller và trạng thái đăng ký bán.', keys: ['account_identity', 'seller_account'], icon: 'person' },
-  { id: 'products', title: 'Sản phẩm', description: 'Inventory Item và Offer được đọc từ eBay.', keys: ['inventory_items_read', 'offers_read'], icon: 'sell' },
-  { id: 'inventory', title: 'Tồn kho', description: 'Vị trí hàng và quyền ghi được yêu cầu.', keys: ['inventory_locations_read', 'inventory_write'], icon: 'inventory_2' },
-  { id: 'orders', title: 'Đơn hàng', description: 'Quyền đọc đơn bằng Fulfillment API.', keys: ['orders_read'], icon: 'receipt_long' },
+  { id: 'readiness', title: 'Điều kiện đăng bán', description: 'Location, ba business policies và seller opt-in theo marketplace.', keys: ['inventory_locations_read', 'payment_policies', 'fulfillment_policies', 'return_policies', 'selling_policy_opt_in'], icon: 'checklist' },
+  { id: 'products', title: 'Sản phẩm', description: 'Inventory Item và Offer được đọc từ eBay.', keys: ['inventory_items_read', 'offers_read', 'product_publish'], icon: 'sell' },
+  { id: 'inventory', title: 'Tồn kho', description: 'Quyền đọc và ghi số lượng trong Sandbox.', keys: ['inventory_write'], icon: 'inventory_2' },
+  { id: 'orders', title: 'Đơn hàng', description: 'Đọc đơn và quyền tạo shipping fulfillment.', keys: ['orders_read', 'fulfillment_write'], icon: 'receipt_long' },
   { id: 'notifications', title: 'Thông báo', description: 'Subscription và khả năng nhận thông báo.', keys: ['notifications'], icon: 'notifications' },
 ] as const;
 
@@ -70,7 +71,7 @@ export function EbayCapabilityPanel({ channelId, canManage }: { channelId: strin
 
   return <Card className="grid min-w-0 gap-4 p-4 sm:p-5">
     <header className="flex flex-wrap items-start justify-between gap-3">
-      <div><p className="font-body text-caption font-semibold uppercase tracking-[0.13em] text-graphite">Quyền API eBay Sandbox</p><h2 className="mt-1 font-display text-lg font-bold text-on-surface">Bằng chứng capability</h2><p className="mt-1 max-w-2xl text-sm leading-6 text-graphite">Quyền được cấp chỉ được coi là đã kiểm chứng sau khi operation đọc tương ứng chạy thành công.</p></div>
+      <div><p className="font-body text-caption font-semibold uppercase tracking-[0.13em] text-graphite">Quyền API eBay Sandbox</p><h2 className="mt-1 font-display text-lg font-bold text-on-surface">Bằng chứng capability</h2><p className="mt-1 max-w-2xl text-sm leading-6 text-graphite">Xác minh seller dùng các phép đọc an toàn; đồng bộ tồn chỉ thành công sau khi đọc lại khớp cả Inventory Item và Offer.</p></div>
       {canManage ? <Button variant="secondary" size="sm" loading={refreshing} loadingLabel="Đang xác minh…" onClick={() => void verify()} leadingIcon={<span className="material-symbols-outlined text-base" aria-hidden="true">verified_user</span>}>Xác minh quyền</Button> : null}
     </header>
     <div className="grid grid-cols-2 gap-2 xl:grid-cols-4" aria-label="Tổng quan quyền API eBay">
@@ -106,6 +107,6 @@ export function EbayCapabilityPanel({ channelId, canManage }: { channelId: strin
 
 function Metric({ label, value }: { label: string; value: number | string }) { return <div className="grid min-w-0 gap-2 rounded-control border border-outline-variant/50 bg-surface-container-low p-3"><span className="text-xs leading-4 text-graphite">{label}</span><strong className="truncate font-display text-xl tabular-nums text-on-surface" title={typeof value === 'string' ? value : undefined}>{value}</strong></div>; }
 function Fact({ label, value }: { label: string; value: string }) { return <div className="min-w-0"><dt className="text-graphite">{label}</dt><dd className="mt-1 break-all font-mono text-on-surface">{value}</dd></div>; }
-function friendlyName(value: string): string { const names: Record<string,string>={account_identity:'Danh tính tài khoản',seller_account:'Trạng thái đăng ký seller',inventory_items_read:'Đọc Inventory Item',offers_read:'Đọc Offer',inventory_locations_read:'Đọc inventory location',inventory_write:'Ghi tồn kho',product_publish:'Đăng bán Offer',orders_read:'Đọc đơn hàng',notifications:'Webhook / Notification'};return names[value]??value; }
-function friendlyError(value: string): string { const labels:Record<string,string>={SELLER_NOT_READY:'Tài khoản Seller chưa hoàn tất đăng ký bán.',MISSING_SCOPE:'Ứng dụng chưa được cấp scope cần thiết.',WRITE_DISABLED:'Thao tác ghi đang bị khóa an toàn.',NOT_IMPLEMENTED:'Backend chưa xác minh Notification API.'};return labels[value]??`Mã xử lý: ${value}`; }
+function friendlyName(value: string): string { const names: Record<string,string>={account_identity:'Danh tính tài khoản',seller_account:'Trạng thái đăng ký seller',inventory_items_read:'Đọc Inventory Item',offers_read:'Đọc Offer',inventory_locations_read:'Đọc inventory location',payment_policies:'Payment policy',fulfillment_policies:'Fulfillment policy',return_policies:'Return policy',selling_policy_opt_in:'Seller opt-in Business Policies',inventory_write:'Ghi tồn kho',product_publish:'Đăng bán Offer',orders_read:'Đọc đơn hàng',fulfillment_write:'Gửi tracking shipment',notifications:'Webhook / Notification'};return names[value]??value; }
+function friendlyError(value: string): string { const labels:Record<string,string>={SELLER_NOT_READY:'Tài khoản Seller chưa hoàn tất đăng ký bán.',MISSING_SCOPE:'Ứng dụng chưa được cấp scope cần thiết.',WRITE_DISABLED:'Thao tác ghi đang bị khóa an toàn.',NOT_IMPLEMENTED:'Capability này chưa được triển khai.',INVENTORY_LOCATION_MISSING:'Seller chưa tạo inventory location cho listing.',BUSINESS_POLICY_MISSING:'Seller cần tạo policy này trên eBay trước khi đăng bán.',SELLING_POLICY_OPT_IN_REQUIRED:'Seller cần bật Business Policies trong cài đặt eBay.'};return labels[value]??`Mã xử lý: ${value}`; }
 function formatTime(value?: string): string { if(!value)return 'Chưa có';const date=new Date(value);return Number.isNaN(date.getTime())?'—':date.toLocaleString('vi-VN',{timeZone:'Asia/Ho_Chi_Minh',dateStyle:'medium',timeStyle:'short'}); }

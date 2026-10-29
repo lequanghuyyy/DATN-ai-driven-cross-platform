@@ -76,6 +76,8 @@ type PushResult struct {
 	RemoteStatesBefore   map[string]int64
 	RemoteStatesAfter    map[string]int64
 	IdempotencyReference string
+	RemoteRequestID      string
+	RemoteHTTPStatus     int
 	VerifiedAt           time.Time
 }
 
@@ -665,6 +667,9 @@ func recordListingPush(ctx context.Context, pool *pgxpool.Pool, listingID string
 	if req.ChannelCode == "shopify" && (!result.Accepted || result.VerificationStatus != "VERIFIED" || result.Reported != req.Quantity) {
 		return errors.New("Shopify listing push cannot be recorded without matching independent read-back")
 	}
+	if req.ChannelCode == "ebay" && (!result.Accepted || result.VerificationStatus != "VERIFIED" || result.Reported != req.Quantity) {
+		return errors.New("eBay listing push cannot be recorded without matching independent read-back")
+	}
 	tx, err := pool.Begin(ctx)
 	if err != nil {
 		return err
@@ -694,7 +699,7 @@ func recordListingPush(ctx context.Context, pool *pgxpool.Pool, listingID string
 	if err != nil {
 		return err
 	}
-	if req.ChannelCode == "shopify" {
+	if req.ChannelCode == "shopify" || req.ChannelCode == "ebay" {
 		beforeJSON, err := json.Marshal(nonNilQuantityMap(result.RemoteStatesBefore))
 		if err != nil {
 			return err
@@ -706,18 +711,19 @@ func recordListingPush(ctx context.Context, pool *pgxpool.Pool, listingID string
 		if _, err := tx.Exec(ctx, `INSERT INTO channel_sync_evidence
 			(shop_id,channel_id,listing_id,variant_id,channel_code,canonical_sku,core_version,target_version,requested_available,
 			 remote_before,mutation_acknowledged,remote_after,remote_states_before,remote_states_after,
-			 verification_status,verified_at,attempt_count,event_id,job_id,correlation_id,idempotency_reference)
-			SELECT c.shop_id,$1::uuid,$2::uuid,$3::uuid,'shopify',$4,$5,$5,$6,$7,$8,$9,$10::jsonb,$11::jsonb,
+			 verification_status,verified_at,attempt_count,event_id,job_id,correlation_id,idempotency_reference,remote_request_id,remote_http_status)
+		SELECT c.shop_id,$1::uuid,$2::uuid,$3::uuid,$18,$4,$5,$5,$6,$7,$8,$9,$10::jsonb,$11::jsonb,
 			 'VERIFIED',$12,$13,NULLIF($14,'')::text,NULLIF($15,'')::uuid,NULLIF($16,''),NULLIF($17,'')
+			 ,NULLIF($19,''),NULLIF($20,0)
 			FROM channels c WHERE c.id=$1::uuid`,
 			req.ChannelID, listingID, req.VariantID, req.SKU, version, req.Quantity,
 			nullableEvidenceQuantity(result.RemoteBeforeKnown, result.RemoteBefore), result.MutationAcknowledged, result.Reported,
 			beforeJSON, afterJSON, result.VerifiedAt, maxInt32(1, req.AttemptCount), req.EventID, req.JobID,
-			req.CorrelationID, result.IdempotencyReference); err != nil {
+			req.CorrelationID, result.IdempotencyReference, req.ChannelCode, result.RemoteRequestID, result.RemoteHTTPStatus); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `UPDATE channels SET status='connected',last_sync_at=clock_timestamp(),last_error=NULL,updated_at=clock_timestamp()
-			WHERE id=$1::uuid AND code='shopify' AND environment='sandbox'`, req.ChannelID); err != nil {
+			WHERE id=$1::uuid AND code=$2 AND environment='sandbox'`, req.ChannelID, req.ChannelCode); err != nil {
 			return err
 		}
 	}
@@ -725,7 +731,7 @@ func recordListingPush(ctx context.Context, pool *pgxpool.Pool, listingID string
 }
 
 func recordAttemptEvidence(ctx context.Context, pool *pgxpool.Pool, req PushRequest, result PushResult, cause error) error {
-	if req.ChannelCode != "shopify" || !result.EvidenceAvailable {
+	if (req.ChannelCode != "shopify" && req.ChannelCode != "ebay") || !result.EvidenceAvailable {
 		return nil
 	}
 	status := result.VerificationStatus
@@ -751,13 +757,15 @@ func recordAttemptEvidence(ctx context.Context, pool *pgxpool.Pool, req PushRequ
 	_, err = pool.Exec(ctx, `INSERT INTO channel_sync_evidence
 		(shop_id,channel_id,listing_id,variant_id,channel_code,canonical_sku,core_version,target_version,requested_available,
 		 remote_before,mutation_acknowledged,remote_after,remote_states_before,remote_states_after,
-		 verification_status,attempt_count,error_code,event_id,job_id,correlation_id,idempotency_reference)
-		SELECT c.shop_id,$1::uuid,$2::uuid,$3::uuid,'shopify',$4,$5,$5,$6,$7,$8,NULLIF($9,-1),$10::jsonb,$11::jsonb,
+		 verification_status,attempt_count,error_code,event_id,job_id,correlation_id,idempotency_reference,remote_request_id,remote_http_status)
+	SELECT c.shop_id,$1::uuid,$2::uuid,$3::uuid,$19,$4,$5,$5,$6,$7,$8,NULLIF($9,-1),$10::jsonb,$11::jsonb,
 		 $12,$13,$14,NULLIF($15,'')::text,NULLIF($16,'')::uuid,NULLIF($17,''),NULLIF($18,'')
+		 ,NULLIF($20,''),NULLIF($21,0)
 		FROM channels c WHERE c.id=$1::uuid`,
 		req.ChannelID, req.ListingID, req.VariantID, req.SKU, req.Version, req.Quantity, before,
 		result.MutationAcknowledged, optionalEvidenceQuantity(result.RemoteAfterKnown, result.Reported), beforeJSON, afterJSON,
-		status, maxInt32(1, req.AttemptCount), errorCode, req.EventID, req.JobID, req.CorrelationID, result.IdempotencyReference)
+		status, maxInt32(1, req.AttemptCount), errorCode, req.EventID, req.JobID, req.CorrelationID, result.IdempotencyReference,
+		req.ChannelCode, result.RemoteRequestID, result.RemoteHTTPStatus)
 	return err
 }
 
