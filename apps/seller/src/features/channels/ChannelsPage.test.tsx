@@ -54,15 +54,18 @@ describe('ChannelsPage', () => {
 // Live API mode.
 // ---------------------------------------------------------------------------
 
-const { getChannel, listChannels, listChannelMappings } = vi.hoisted(() => ({
+const { getChannel, getChannelAPICapabilities, listChannels, listChannelMappings } = vi.hoisted(() => ({
   getChannel: vi.fn(),
+  getChannelAPICapabilities: vi.fn(),
   listChannels: vi.fn(),
   listChannelMappings: vi.fn(),
 }));
 // `getChannel` is in the same module and the detail page needs it. Leaving it out of the
 // factory makes it undefined and the failure reads as a rendering bug rather than a missing
 // mock, which is the kind of thing that costs an afternoon.
-vi.mock('../../api/channels', () => ({ getChannel, listChannels, listChannelMappings }));
+vi.mock('../../api/channels', () => ({ getChannel, getChannelAPICapabilities, listChannels, listChannelMappings }));
+
+getChannelAPICapabilities.mockResolvedValue({ capabilities: [], sandbox_skus: [] });
 
 const liveChannel = (overrides: Record<string, unknown> = {}) => ({
   id: '30000000-0000-4000-8000-000000000001',

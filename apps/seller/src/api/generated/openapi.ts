@@ -1395,6 +1395,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/integrations/shopify/orders/reconcile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Recover Shopify orders using the durable updated_at checkpoint */
+        post: operations["reconcileShopifyOrders"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/integrations/shopify/webhook-receipts/{receiptId}/reprocess": {
         parameters: {
             query?: never;
@@ -2476,6 +2493,16 @@ export interface components {
             write_enabled: boolean;
             product_write_enabled: boolean;
             location_configured: boolean;
+            order_polling_enabled: boolean;
+            /** Format: date-time */
+            order_polling_last_success?: string;
+            order_polling_last_error?: string;
+            /** Format: int64 */
+            order_polling_imported: number;
+            /** Format: int64 */
+            order_polling_quarantined: number;
+            /** Format: int64 */
+            order_polling_failed: number;
         };
         ShopifyMappingImportIssue: {
             sku?: string;
@@ -7544,7 +7571,7 @@ export interface operations {
                         product_id: string;
                         title: string;
                         /** @enum {string} */
-                        status: "DRAFT";
+                        status: "DRAFT" | "ACTIVE" | "ARCHIVED";
                         variant_count: number;
                     };
                 };
@@ -7668,6 +7695,65 @@ export interface operations {
                 content?: never;
             };
             /** @description Shopify listing snapshot did not finish before the import timeout */
+            504: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    reconcileShopifyOrders: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Recovery poll completed */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        scanned: number;
+                        /** @enum {string} */
+                        status: "completed";
+                    };
+                };
+            };
+            /** @description Unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Shopify order recovery failed */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Order recovery is unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Shopify order recovery timed out */
             504: {
                 headers: {
                     [name: string]: unknown;

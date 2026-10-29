@@ -69,7 +69,7 @@ func (h WebhookHandler) Receive(w http.ResponseWriter, r *http.Request) {
 	deliveryID := strings.TrimSpace(r.Header.Get("X-Shopify-Webhook-Id"))
 	eventID := strings.TrimSpace(r.Header.Get("X-Shopify-Event-Id"))
 	if domain == "" || !strings.EqualFold(domain, h.Config.ShopDomain) ||
-		(topic != "orders/create" && topic != "orders/cancelled") ||
+		(topic != "orders/create" && topic != "orders/cancelled" && topic != "orders/updated" && topic != "app/uninstalled") ||
 		!validWebhookHeader(deliveryID) || !validWebhookHeader(eventID) {
 		http.Error(w, "unrecognized Shopify webhook", http.StatusBadRequest)
 		return
@@ -78,6 +78,20 @@ func (h WebhookHandler) Receive(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		http.Error(w, "Shopify store is not verified", http.StatusForbidden)
 		return
+	}
+	if topic == "app/uninstalled" {
+		var payload struct {
+			ID json.RawMessage `json:"id"`
+		}
+		if json.Unmarshal(raw, &payload) != nil {
+			http.Error(w, "invalid uninstall event", http.StatusBadRequest)
+			return
+		}
+		shopGID, idErr := shopifyGID(payload.ID, "Shop")
+		if idErr != nil || shopGID != connection.ShopGID {
+			http.Error(w, "uninstall event does not match the verified store", http.StatusForbidden)
+			return
+		}
 	}
 	fingerprint := sha256.Sum256(raw)
 	var receiptID string
@@ -207,6 +221,30 @@ func (w *WebhookWorker) claim(ctx context.Context) (webhookReceipt, error) {
 }
 
 func (w *WebhookWorker) process(ctx context.Context, receipt webhookReceipt) {
+	if receipt.Topic == "app/uninstalled" {
+		w.processUninstall(ctx, receipt)
+		return
+	}
+	if receipt.Topic == "orders/updated" {
+		var update struct {
+			ID          json.RawMessage `json:"id"`
+			CancelledAt string          `json:"cancelled_at"`
+		}
+		if err := json.Unmarshal(receipt.Payload, &update); err != nil {
+			w.finish(ctx, receipt, "dead", "Shopify order update failed validation", false)
+			return
+		}
+		if _, err := shopifyGID(update.ID, "Order"); err != nil {
+			w.finish(ctx, receipt, "dead", "Shopify order update failed validation", false)
+			return
+		}
+		if strings.TrimSpace(update.CancelledAt) == "" {
+			// Keep the verified webhook and its payload for audit, but do not turn an
+			// update into a second Core order creation or inventory deduction.
+			w.finish(ctx, receipt, "processed", "Order update captured; no supported Core transition was applied", false)
+			return
+		}
+	}
 	if receipt.ShopCurrency != "VND" || strings.TrimSpace(receipt.CoreCurrency) != "VND" {
 		w.finish(ctx, receipt, "quarantined", "Shopify and Core currency must both be VND", false)
 		return
@@ -235,6 +273,35 @@ func (w *WebhookWorker) process(ctx context.Context, receipt webhookReceipt) {
 	default:
 		w.finish(ctx, receipt, "failed", "Core returned an unknown inbound event state", true)
 	}
+}
+
+func (w *WebhookWorker) processUninstall(ctx context.Context, receipt webhookReceipt) {
+	tx, err := w.Pool.Begin(ctx)
+	if err != nil {
+		w.finish(ctx, receipt, "failed", "Shopify uninstall state could not be saved", true)
+		return
+	}
+	if _, err := tx.Exec(ctx, `UPDATE shopify_connections SET uninstalled_at=COALESCE(uninstalled_at,clock_timestamp()),
+		updated_at=clock_timestamp() WHERE shop_domain=$1 AND channel_id=$2::uuid`, receipt.Domain, receipt.ChannelID); err != nil {
+		_ = tx.Rollback(ctx)
+		w.finish(ctx, receipt, "failed", "Shopify uninstall state could not be saved", true)
+		return
+	}
+	if _, err := tx.Exec(ctx, `UPDATE channels SET status='disconnected',last_error='SHOPIFY_APP_UNINSTALLED',updated_at=clock_timestamp()
+		WHERE id=$1::uuid AND code='shopify'`, receipt.ChannelID); err != nil {
+		_ = tx.Rollback(ctx)
+		w.finish(ctx, receipt, "failed", "Shopify uninstall state could not be saved", true)
+		return
+	}
+	if _, err := tx.Exec(ctx, `UPDATE shopify_webhook_receipts SET state='processed',lease_until=NULL,
+		last_error=NULL,processed_at=clock_timestamp() WHERE id=$1::uuid AND state='processing'`, receipt.ID); err != nil {
+		_ = tx.Rollback(ctx)
+		w.finish(ctx, receipt, "failed", "Shopify uninstall state could not be saved", true)
+		return
+	}
+	// A commit error is ambiguous. The receipt lease will expire and the idempotent
+	// uninstall transaction will be attempted again without calling Shopify.
+	_ = tx.Commit(ctx)
 }
 
 func (w *WebhookWorker) markResolvedQuarantinedReceipts(ctx context.Context, channelID string) {
@@ -280,16 +347,18 @@ type ShopifyOrderAdapter struct {
 	ChannelID string
 	Topic     string
 	EventID   string
+	Source    string
 }
 
 type shopifyOrderPayload struct {
-	ID              json.RawMessage `json:"id"`
-	CreatedAt       string          `json:"created_at"`
-	CancelledAt     string          `json:"cancelled_at"`
-	Currency        string          `json:"currency"`
-	FinancialStatus string          `json:"financial_status"`
-	CancelReason    string          `json:"cancel_reason"`
-	Customer        *struct {
+	ID                json.RawMessage `json:"id"`
+	CreatedAt         string          `json:"created_at"`
+	CancelledAt       string          `json:"cancelled_at"`
+	Currency          string          `json:"currency"`
+	FinancialStatus   string          `json:"financial_status"`
+	FulfillmentStatus string          `json:"fulfillment_status"`
+	CancelReason      string          `json:"cancel_reason"`
+	Customer          *struct {
 		FirstName string `json:"first_name"`
 		LastName  string `json:"last_name"`
 		Phone     string `json:"phone"`
@@ -315,11 +384,11 @@ func (a ShopifyOrderAdapter) Normalize(raw []byte) (orders.CanonicalOrderEvent, 
 	if err != nil {
 		return orders.CanonicalOrderEvent{}, orders.ErrValidation
 	}
-	eventType, status, rawTimestamp := orders.InboundCreated, "open", payload.CreatedAt
-	if a.Topic == "orders/cancelled" {
-		eventType, status, rawTimestamp = orders.InboundCancelled, "cancelled", payload.CancelledAt
+	eventType, rawTimestamp := orders.InboundCreated, payload.CreatedAt
+	if a.Topic == "orders/cancelled" || payload.CancelledAt != "" {
+		eventType, rawTimestamp = orders.InboundCancelled, payload.CancelledAt
 	}
-	if a.Topic != "orders/create" && a.Topic != "orders/cancelled" {
+	if a.Topic != "orders/create" && a.Topic != "orders/cancelled" && a.Topic != "orders/updated" {
 		return orders.CanonicalOrderEvent{}, orders.ErrValidation
 	}
 	timestamp, err := time.Parse(time.RFC3339Nano, rawTimestamp)
@@ -331,9 +400,21 @@ func (a ShopifyOrderAdapter) Normalize(raw []byte) (orders.CanonicalOrderEvent, 
 		customerName = strings.TrimSpace(strings.TrimSpace(payload.Customer.FirstName) + " " + strings.TrimSpace(payload.Customer.LastName))
 		customerPhone = payload.Customer.Phone
 	}
+	financialStatus := strings.ToUpper(strings.TrimSpace(payload.FinancialStatus))
+	if financialStatus == "" {
+		financialStatus = "UNKNOWN"
+	}
+	fulfillmentStatus := strings.ToUpper(strings.TrimSpace(payload.FulfillmentStatus))
+	if fulfillmentStatus == "" {
+		fulfillmentStatus = "UNKNOWN"
+	}
+	if a.Source == "" {
+		a.Source = "webhook"
+	}
 	event := orders.CanonicalOrderEvent{ShopID: a.ShopID, ChannelID: a.ChannelID, ExternalOrderID: orderID,
-		EventID: a.EventID, EventType: eventType, ExternalStatus: status, EventTimestamp: timestamp,
+		EventID: a.EventID, EventType: eventType, ExternalStatus: financialStatus + "/" + fulfillmentStatus, EventTimestamp: timestamp,
 		Currency: strings.ToUpper(payload.Currency), CustomerName: customerName, CustomerPhone: customerPhone}
+	event.Source = a.Source
 	if eventType == orders.InboundCancelled {
 		event.Reason = strings.TrimSpace(payload.CancelReason)
 		if event.Reason == "" {

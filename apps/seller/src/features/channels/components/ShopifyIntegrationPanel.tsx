@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Card } from '../../../components/ui/Card';
 import { Button } from '../../../components/ui/Button';
-import { connectShopifyStore, getShopifyStatus, importShopifyMappings, verifyShopifyStore, type ShopifyMappingImport, type ShopifyStatus } from '../../../api/shopify';
+import { connectShopifyStore, getShopifyStatus, importShopifyMappings, reconcileShopifyOrders, verifyShopifyStore, type ShopifyMappingImport, type ShopifyStatus } from '../../../api/shopify';
 
 export function ShopifyIntegrationPanel({ canManage, channelId, onUpdated, statusValue, statusLoading, onStatusChange, showMappingImport = true }: {
   canManage: boolean; channelId?: string; onUpdated?: () => void; statusValue?: ShopifyStatus | null; statusLoading?: boolean;
@@ -9,7 +9,7 @@ export function ShopifyIntegrationPanel({ canManage, channelId, onUpdated, statu
 }) {
   const [status, setStatus] = useState<ShopifyStatus | null>(null);
   const [loading, setLoading] = useState(true);
-  const [busy, setBusy] = useState<'connect' | 'verify' | 'import' | null>(null);
+  const [busy, setBusy] = useState<'connect' | 'verify' | 'import' | 'orders' | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
@@ -48,7 +48,7 @@ export function ShopifyIntegrationPanel({ canManage, channelId, onUpdated, statu
     return () => controller.abort();
   }, [attempt, channelId, statusLoading, statusValue]);
 
-  const run = async (action: 'connect' | 'verify' | 'import') => {
+  const run = async (action: 'connect' | 'verify' | 'import' | 'orders') => {
     if (busy) return;
     setBusy(action);
     setActionError(null);
@@ -69,6 +69,11 @@ export function ShopifyIntegrationPanel({ canManage, channelId, onUpdated, statu
         if (channelIdRef.current !== requestedChannelId) return;
         setMessage(`Đọc ${result.remote_variants} variant · đã ánh xạ ${result.mapped} · ${result.unmapped} chưa ghép · ${result.conflicts} xung đột · ${result.stale} cần xác minh lại.`);
         setImportIssues(result.issues);
+      }
+      if (action === 'orders') {
+        const result = await reconcileShopifyOrders();
+        if (channelIdRef.current !== requestedChannelId) return;
+        setMessage(`Đối soát đơn Shopify hoàn tất · đã kiểm tra ${result.scanned} đơn. Kiểm tra trạng thái nhập và tồn kho trong Core.`);
       }
       if (channelIdRef.current === requestedChannelId) {
         setAttempt((value) => value + 1);
@@ -105,7 +110,7 @@ export function ShopifyIntegrationPanel({ canManage, channelId, onUpdated, statu
       <div className="grid min-w-0 gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
         <section className="grid min-w-0 content-start gap-3 rounded-control border border-outline-variant/50 p-4"><h3 className="font-body text-sm font-semibold text-on-surface">Thông tin kết nối</h3><dl className="grid min-w-0 gap-3 sm:grid-cols-2"><Field label="Shop" value={status?.shop_name ?? 'Chưa xác minh'} /><Field label="Shop domain" value={status?.shop_domain ?? 'Chưa cấu hình'} /><Field label="Danh tính shop" value={status?.partner_development ? 'Development Store đã xác minh' : status?.shop_domain ? 'Chưa xác minh Development Store' : 'Chưa được xác minh'} /><Field label="Môi trường" value={status?.connected && status.environment === 'sandbox' ? 'sandbox · Development Store' : status?.partner_development && status.last_verified_at ? 'sandbox đã xác minh trước đó · cần kiểm tra lại kết nối' : 'Chưa xác minh'} /><Field label="Kênh · API version" value={`${status?.channel_status ?? '—'} · ${status?.api_version ?? '—'}`} /><Field label="Lần xác minh gần nhất" value={formatDate(status?.last_verified_at)} /></dl></section>
         <div className="grid min-w-0 gap-4">
-          <section className="grid min-w-0 content-start gap-3 rounded-control border border-outline-variant/50 p-4"><h3 className="font-body text-sm font-semibold text-on-surface">Cấu hình và trạng thái đồng bộ</h3><dl className="grid min-w-0 gap-3 sm:grid-cols-2"><Field label="Tiền tệ Shopify / Core" value={`${status?.shop_currency ?? '—'} / ${status?.core_currency ?? '—'} · ${status ? (status.currency_compatible ? 'tương thích' : 'không tương thích') : 'chưa kiểm tra'}`} /><Field label="Vị trí tồn kho" value={status?.location_configured ? 'Đã cấu hình · cần xác minh khi import' : 'Chưa cấu hình'} /><Field label="SKU đã ánh xạ / chưa ghép" value={`${status?.mapping_count ?? 0} / ${status?.unmapped_count ?? 0}`} /><Field label="Xung đột / cần xác minh lại" value={`${status?.conflict_count ?? 0} / ${status?.stale_mapping_count ?? 0}`} /><Field label="Lần đồng bộ xác nhận gần nhất" value={formatDate(status?.last_successful_sync)} /><Field label="Listing lệch" value={formatQuantity(status?.drift_count)} /></dl></section>
+          <section className="grid min-w-0 content-start gap-3 rounded-control border border-outline-variant/50 p-4"><h3 className="font-body text-sm font-semibold text-on-surface">Cấu hình và trạng thái đồng bộ</h3><dl className="grid min-w-0 gap-3 sm:grid-cols-2"><Field label="Tiền tệ Shopify / Core" value={`${status?.shop_currency ?? '—'} / ${status?.core_currency ?? '—'} · ${status ? (status.currency_compatible ? 'tương thích' : 'không tương thích') : 'chưa kiểm tra'}`} /><Field label="Vị trí tồn kho" value={status?.location_configured ? 'Đã cấu hình · cần xác minh khi import' : 'Chưa cấu hình'} /><Field label="SKU đã ánh xạ / chưa ghép" value={`${status?.mapping_count ?? 0} / ${status?.unmapped_count ?? 0}`} /><Field label="Xung đột / cần xác minh lại" value={`${status?.conflict_count ?? 0} / ${status?.stale_mapping_count ?? 0}`} /><Field label="Tồn Shopify đã đẩy / đã báo" value={`${formatQuantity(status?.pushed_quantity)} / ${formatQuantity(status?.reported_quantity)}`} /><Field label="Lần đồng bộ xác nhận gần nhất" value={formatDate(status?.last_successful_sync)} /><Field label="Listing lệch" value={formatQuantity(status?.drift_count)} /><Field label="Order recovery gần nhất" value={formatDate(status?.order_polling_last_success)} /><Field label="Đơn nhập / cách ly / lỗi" value={`${formatQuantity(status?.order_polling_imported)} / ${formatQuantity(status?.order_polling_quarantined)} / ${formatQuantity(status?.order_polling_failed)}`} /></dl>{status?.order_polling_last_error ? <p className="text-xs text-red-800">Lỗi recovery gần nhất: {status.order_polling_last_error}</p> : null}</section>
           <section className="grid min-w-0 content-start gap-3 rounded-control border border-outline-variant/50 p-4"><div className="flex flex-wrap items-center gap-2"><h3 className="font-body text-sm font-semibold text-on-surface">Webhook</h3><span className="rounded-full bg-surface-container-low px-2 py-1 text-caption text-on-surface">{status?.webhook_status ?? 'Chưa xác minh'}</span></div><p className="text-xs leading-5 text-graphite">Endpoint {status?.webhook_url_configured ? 'đã được cấu hình ở backend' : 'chưa được cấu hình ở backend'}. Delivery và từng topic được xác minh riêng trong báo cáo capability.</p></section>
         </div>
       </div>
@@ -115,6 +120,7 @@ export function ShopifyIntegrationPanel({ canManage, channelId, onUpdated, statu
           {!status?.connected ? <Button size="sm" loading={busy === 'connect'} disabled={loading || busy !== null || !status?.enabled} onClick={() => void run('connect')}>Kết nối Dev Store</Button> : null}
           {status?.connected ? <Button size="sm" variant="secondary" loading={busy === 'verify'} disabled={busy !== null} onClick={() => void run('verify')}>Kiểm tra kết nối</Button> : null}
           {showMappingImport ? <Button size="sm" variant="secondary" loading={busy === 'import'} disabled={busy !== null || !status?.connected || !status.location_configured} onClick={() => void run('import')}>Đọc và ghép SKU</Button> : null}
+          <Button size="sm" variant="secondary" loading={busy === 'orders'} disabled={busy !== null || !status?.connected || !status.order_polling_enabled} onClick={() => void run('orders')}>Đối soát đơn Shopify</Button>
         </> : <p className="font-body text-caption text-graphite">Thao tác kết nối và ghép SKU dành cho quản trị viên.</p>}
         <span className="font-body text-caption text-graphite">Cờ ghi tồn kho backend: {status?.write_enabled ? 'được bật' : 'đang tắt'}</span>
         <span className="font-body text-caption text-graphite">Cờ ghi sản phẩm backend: {status?.product_write_enabled ? 'được bật' : 'đang tắt'}</span>

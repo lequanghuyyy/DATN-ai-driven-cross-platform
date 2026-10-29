@@ -159,6 +159,10 @@ func (a *ShopifyAdapter) PushProduct(ctx context.Context, productID string) (Pro
 }
 
 func productSetInput(product coreProductExport) map[string]any {
+	return productSetInputWithStatus(product, "DRAFT")
+}
+
+func productSetInputWithStatus(product coreProductExport, shopifyStatus string) map[string]any {
 	colors := make(map[string]struct{})
 	sizes := make(map[string]struct{})
 	variants := make([]map[string]any, 0, len(product.Variants))
@@ -170,10 +174,8 @@ func productSetInput(product coreProductExport) map[string]any {
 			// Shopify's decimal price uses the currency's major-unit scale. VND has zero
 			// fractional digits, so each stored dong is sent unchanged as a decimal string.
 			"price":        strconv.FormatInt(variant.Price, 10),
+			"barcode":      variant.Barcode,
 			"optionValues": []map[string]string{{"optionName": "Color", "name": variant.Color}, {"optionName": "Size", "name": variant.Size}},
-		}
-		if variant.Barcode != "" {
-			value["barcode"] = variant.Barcode
 		}
 		variants = append(variants, value)
 	}
@@ -181,16 +183,17 @@ func productSetInput(product coreProductExport) map[string]any {
 	input := map[string]any{
 		"title":          product.Title,
 		"productType":    product.ProductType,
-		"status":         "DRAFT",
+		"status":         shopifyStatus,
 		"productOptions": []map[string]any{{"name": "Color", "position": 1, "values": optionValues(colors)}, {"name": "Size", "position": 2, "values": optionValues(sizes)}},
 		"variants":       variants,
 	}
-	if product.Vendor != "" {
-		input["vendor"] = product.Vendor
-	}
-	if product.Description != "" {
-		// Core descriptions are plain text. Escape HTML before sending it to Shopify's
-		// descriptionHtml field so catalogue text cannot become executable markup.
+	input["vendor"] = product.Vendor
+	// Core descriptions are plain text. Escape HTML before sending it to Shopify's
+	// descriptionHtml field so catalogue text cannot become executable markup. Sending
+	// an empty value also clears a description that an administrator removed in Core.
+	if product.Description == "" {
+		input["descriptionHtml"] = ""
+	} else {
 		input["descriptionHtml"] = "<p>" + strings.ReplaceAll(html.EscapeString(product.Description), "\n", "<br>") + "</p>"
 	}
 	return input

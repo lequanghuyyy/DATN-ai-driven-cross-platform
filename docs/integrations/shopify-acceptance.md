@@ -82,3 +82,26 @@ No credentials or live evidence should be added to this document. Record each co
 ## Confirmed inventory sync implementation (2026-10-27)
 
 The offline inventory-sync implementation, evidence ledger, cross-process GraphQL rate coordination and mapping-ledger verification UI are documented in [shopify-inventory-sync-acceptance.md](shopify-inventory-sync-acceptance.md). Go unit/integration tests, all 457 Seller tests, TypeScript/OpenAPI checks, secret scan and `docker compose build api migrate web` passed. The Seller bundle has the existing 500 KB chunk-size warning. This implementation does not advance live acceptance: all four real listings remain Draft with tracking off, webhook write scope is not granted, and no inventory mutation was approved or attempted. The task report records the final commit SHA.
+
+## Shopify completion branch status (2026-10-29)
+
+This implementation run started from fetched `origin/main` at `9185fca9c15b3929e5e93f8aa073038a2f13f62b` on branch `feat/shopify-integration-completion`. No Shopify credentials were read, no live Shopify request was sent, and no remote mutation or test order was attempted in this run. Status below distinguishes code and local test evidence from live acceptance.
+
+| Acceptance item | Status | Evidence |
+| --- | --- | --- |
+| Product export preflight, variant-preservation guard, stable Core product identity and independent read-back | CODE_IMPLEMENTED / UNIT_TEST_PASS | `productSet` lookup by Core UUID; blocks incomplete or Shopify-only variant sets and preserves existing Shopify status; validates product/variant fields after a separate read. `go test ./internal/modules/shopify` passed. |
+| Automatic Core product-change queue and versioned product sync history | NOT_IMPLEMENTED | Product export remains an admin-triggered push; no product-specific revision/outbox worker was added. Inventory version is not reused as a product revision. |
+| Shopify order recovery polling | CODE_IMPLEMENTED / UNIT_TEST_PASS | Bounded `updated_at` query, 30-day initial lookback, 10-minute overlap, durable PostgreSQL checkpoint/receipts, page cap, retry path, admin reconciliation action and source marker. Mocked API unit tests pass. |
+| Durable `orders/updated` and `app/uninstalled` lifecycle | CODE_IMPLEMENTED / UNIT_TEST_PASS | Updated-order events are receipted without creating a second Core order; explicit cancellation remains supported. Verified uninstall receipt disconnects the channel and retains connection/audit data. Handler/worker DB integration tests were added. |
+| Per-order Shopify ingestion details in Seller Orders/History tabs | NOT_IMPLEMENTED | Current Seller panel exposes aggregate poll counts and a recovery action. There is no new API/UI for per-order webhook/polling source, receipt state, payment status or safe error code. |
+| Product/inventory update webhooks | NOT_SUPPORTED | Not subscribed while there is no bounded remote read-back and reconciliation handler. The capability report says so; no Shopify stock is written into Core. |
+| Shopify fulfillment read/write mapping | NOT_SUPPORTED | Capability report exposes read/write as unsupported. No `fulfillmentCreate` or refund mutation is implemented. |
+| Inventory source of truth and existing CAS inventory pipeline | CODE_IMPLEMENTED | Existing dispatcher, listing lease, quota allocation, `inventorySetQuantities` CAS, idempotency and independent read-back path remain in use; this run did not change the inventory formula or enable writes. |
+| Full Go unit suite | UNIT_TEST_PASS | `go test ./...` passed on 2026-10-29. |
+| PostgreSQL integration tests | SKIP | New webhook/polling integration cases compile with `go test -tags=integration -run '^$' ./internal/modules/shopify`; execution is guarded by `APP_ENV=test` and `DATABASE_URL`, neither is configured in this workspace. |
+| Seller TypeScript and API contracts | PASS | `npm run typecheck`, `npm run api:generate`, `npm run validate:contracts`, and `npm run check:secrets` passed. |
+| Focused Shopify Seller panel tests | PASS | `ShopifyIntegrationPanel.test.tsx`: 6 tests passed. |
+| Full Seller test suite | PARTIAL / UNRESOLVED | An initial full run passed 50 of 53 files and 443 of 458 tests. It exposed stale Shopify capability assertions and missing capability API mocks; the relevant expectations/mocks were updated. The focused Shopify Integration and Capability panels pass 9/9 tests. A follow-up full run was stopped after `ChannelsPage` reported 8 failures and `ChannelDetailPage` 5 failures; no final full-suite count is claimed. |
+| Shopify sandbox read/write and end-to-end order recovery | BLOCKED | No live connection or sandbox acceptance was performed during this run. Previously dated read-only observations above have not been revalidated. Inventory/product write flags were not changed. |
+
+Live acceptance therefore remains `BLOCKED`; do not report this branch as Shopify end-to-end verified. Before a controlled live test, run the guarded PostgreSQL integration suite, resolve the existing Seller Channels test failures, connect the verified Dev Store, and obtain explicit approval for any product or inventory mutation. The app-uninstall path requires a reconnect after reinstallation. Refunds remain out of scope.

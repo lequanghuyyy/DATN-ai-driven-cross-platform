@@ -5057,7 +5057,7 @@
                   "properties": {
                     "product_id": {"type": "string"},
                     "title": {"type": "string"},
-                    "status": {"type": "string", "enum": ["DRAFT"]},
+                    "status": {"type": "string", "enum": ["DRAFT", "ACTIVE", "ARCHIVED"]},
                     "variant_count": {"type": "integer", "minimum": 1}
                   }
                 }
@@ -5111,6 +5111,34 @@
           "504": {
             "description": "Shopify listing snapshot did not finish before the import timeout"
           }
+        }
+      }
+    },
+    "/api/v1/integrations/shopify/orders/reconcile": {
+      "post": {
+        "operationId": "reconcileShopifyOrders",
+        "summary": "Recover Shopify orders using the durable updated_at checkpoint",
+        "responses": {
+          "202": {
+            "description": "Recovery poll completed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["scanned", "status"],
+                  "properties": {
+                    "scanned": { "type": "integer", "minimum": 0 },
+                    "status": { "type": "string", "enum": ["completed"] }
+                  }
+                }
+              }
+            }
+          },
+          "401": { "description": "Unauthenticated" },
+          "403": { "description": "Forbidden" },
+          "502": { "description": "Shopify order recovery failed" },
+          "503": { "description": "Order recovery is unavailable" },
+          "504": { "description": "Shopify order recovery timed out" }
         }
       }
     },
@@ -7856,7 +7884,7 @@
       },
       "ShopifyIntegrationStatus": {
         "type": "object",
-        "required": ["enabled", "connected", "partner_development", "currency_compatible", "environment", "channel_status", "mapping_count", "unmapped_count", "conflict_count", "stale_mapping_count", "pushed_quantity", "reported_quantity", "drift_count", "webhook_status", "webhook_url_configured", "write_enabled", "product_write_enabled", "location_configured"],
+        "required": ["enabled", "connected", "partner_development", "currency_compatible", "environment", "channel_status", "mapping_count", "unmapped_count", "conflict_count", "stale_mapping_count", "pushed_quantity", "reported_quantity", "drift_count", "webhook_status", "webhook_url_configured", "write_enabled", "product_write_enabled", "location_configured", "order_polling_enabled", "order_polling_imported", "order_polling_quarantined", "order_polling_failed"],
         "properties": {
           "enabled": { "type": "boolean" },
           "connected": { "type": "boolean" },
@@ -7885,7 +7913,13 @@
           "webhook_url_configured": { "type": "boolean" },
           "write_enabled": { "type": "boolean" },
           "product_write_enabled": { "type": "boolean" },
-          "location_configured": { "type": "boolean" }
+          "location_configured": { "type": "boolean" },
+          "order_polling_enabled": { "type": "boolean" },
+          "order_polling_last_success": { "type": "string", "format": "date-time" },
+          "order_polling_last_error": { "type": "string" },
+          "order_polling_imported": { "type": "integer", "format": "int64", "minimum": 0 },
+          "order_polling_quarantined": { "type": "integer", "format": "int64", "minimum": 0 },
+          "order_polling_failed": { "type": "integer", "format": "int64", "minimum": 0 }
         }
       },
       "ShopifyMappingImportIssue": {

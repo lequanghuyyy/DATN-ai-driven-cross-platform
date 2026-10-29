@@ -212,6 +212,7 @@ func NewWithConfig(h health.Handler, cfg RouterConfig, logger *slog.Logger, depe
 		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/integrations/shopify/products", deps.Shopify.ProductVariants)
 		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/integrations/shopify/products/{productId}/push", deps.Shopify.PushProduct)
 		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/integrations/shopify/mappings/import", deps.Shopify.ImportMappings)
+		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/integrations/shopify/orders/reconcile", deps.Shopify.ReconcileOrders)
 		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/integrations/shopify/webhook-receipts/{receiptId}/reprocess", deps.Shopify.RequeueWebhook)
 		r.Post("/api/v1/webhooks/shopify", deps.Shopify.Webhook.Receive)
 	}

@@ -49,6 +49,7 @@ type CanonicalOrderEvent struct {
 	EventID         string               `json:"event_id"`
 	EventType       string               `json:"event_type"`
 	ExternalStatus  string               `json:"external_status"`
+	Source          string               `json:"source,omitempty"`
 	EventTimestamp  time.Time            `json:"event_timestamp"`
 	Currency        string               `json:"currency"`
 	CustomerName    string               `json:"customer_name,omitempty"`
@@ -87,6 +88,7 @@ func (SimulatorAdapter) Normalize(raw []byte) (CanonicalOrderEvent, error) {
 	if err := decoder.Decode(&extra); err != io.EOF {
 		return CanonicalOrderEvent{}, ErrValidation
 	}
+	event.Source = "simulator"
 	if err := validateInboundEvent(event); err != nil {
 		return CanonicalOrderEvent{}, err
 	}
@@ -121,6 +123,9 @@ func validateInboundEvent(event CanonicalOrderEvent) error {
 		event.ExternalStatus == "" || len(event.ExternalStatus) > 64 ||
 		event.Currency != "VND" || event.EventTimestamp.IsZero() ||
 		event.EventTimestamp.After(time.Now().Add(24*time.Hour)) {
+		return ErrValidation
+	}
+	if event.Source != "" && event.Source != "webhook" && event.Source != "polling" && event.Source != "simulator" {
 		return ErrValidation
 	}
 	if len(event.CustomerName) > 200 || len(event.CustomerPhone) > 64 || len(event.Reason) > maxReasonLength {

@@ -4,12 +4,13 @@
 
 Shopify is a real Admin GraphQL API adapter attached to the existing OctoFlow `shopify` channel (`website`, `sandbox`). It does not replace simulated channels. Dispatch, polling, leases, ATS allocation, retries, version checks and reconciliation continue through the existing sync modules. The router selects an adapter by the persisted channel code and environment and fails closed if no exact adapter is configured.
 
-The integration has four data paths:
+The integration has five data paths:
 
 1. Client Credentials Grant exchanges the local app credentials for a short lived access token. The token and secret stay in process memory and are never stored in PostgreSQL.
 2. Product variant pages are read from Shopify. Mapping import joins a unique Shopify SKU to one active Core variant and records Shopify product, variant, inventory item and configured location GIDs in `channel_listings`. It never creates products or changes a Core SKU.
 3. Outbound inventory uses the channel's ATS target, `inventorySetQuantities`, `changeFromQuantity`, a stable idempotency key and a remote read-back. Shopify remains restricted to a Dev Store sandbox channel.
 4. Order webhooks are HMAC checked from the raw request body, persisted before acknowledgement, deduplicated by Shopify delivery ID and merchant event ID, then normalized through Core's inbound order service. The normal order transaction records the Core change and transactional outbox event.
+5. A bounded PostgreSQL-checkpointed order recovery poller reads `updated_at` pages with an overlap window and sends each order through that same Core inbound service. Webhook and polling sources share Shopify Order GID idempotency; recovery does not create a second order pipeline.
 
 ## Configuration
 
@@ -29,7 +30,7 @@ Set these values in the API process environment or an approved local secret inje
 
 The API validates config before enabling the adapter, requires HTTPS for webhook URLs, rejects redirects when calling Shopify, and uses bounded HTTP timeouts and retries. Client Credentials Grant is for eligible Dev Stores where the app and store belong to the same organization; `shop_not_permitted` is reported as a distinct connection error. No alternate OAuth flow is silently substituted.
 
-Shop and Core currencies must both be `VND` for catalog export and inbound order processing. The catalog exporter checks the live Shopify currency immediately before a mutation and refuses a mismatch; it creates products as drafts and sends no inventory quantities. Shopify's `productSet` treats the supplied variant list as authoritative, so variants removed from Core are removed from the matching Shopify product on a later export. The current Core order model rejects other currencies; the connector does not convert money. The status API exposes compatibility, and incompatible webhook events remain quarantined for operator review.
+Shop and Core currencies must both be `VND` for catalog export and inbound order processing. The catalog exporter checks the live Shopify currency immediately before a mutation, preserves the existing Shopify product status, creates new products as drafts, and sends no inventory quantities. Before `productSet`, it reads the product by its stable Core UUID metafield and blocks incomplete, oversized, duplicated, blank-SKU, or Shopify-only variant sets. The supplied variants are still authoritative to Shopify, so the export only proceeds after the complete current set is verified. A separate Shopify read-back must match the product identity, title, status, SKU set, options, prices and barcodes before export is reported successful. Shopify-only fields are not sent. Core product edits are not yet automatically queued for export; an administrator must request a product push while the separately controlled product-write flag is enabled. The current Core order model rejects other currencies; the connector does not convert money. The status API exposes compatibility, and incompatible webhook events remain quarantined for operator review.
 
 ## Local setup on Windows 11
 
@@ -101,9 +102,11 @@ The API reports `shopify_integration_enabled`, `shopify_connection_verified`, an
 
 ## Order webhooks
 
-The public endpoint is `POST /api/v1/webhooks/shopify`. Configure Shopify subscriptions for `orders/create` and `orders/cancelled`. If `SHOPIFY_WEBHOOK_PUBLIC_URL` is configured, verification checks existing subscriptions and creates only missing subscriptions when the app has `read_orders` and `write_webhooks` scopes. Without a public URL, the handler remains available for a separately configured HTTPS endpoint and status says `unconfigured`.
+The public endpoint is `POST /api/v1/webhooks/shopify`. Configure Shopify subscriptions for `orders/create`, `orders/cancelled`, `orders/updated` and `app/uninstalled`. If `SHOPIFY_WEBHOOK_PUBLIC_URL` is configured, verification checks existing app-specific subscriptions and creates only missing subscriptions when the app has `read_orders` and `write_webhooks` scopes. Product and inventory update topics are not subscribed until their safe reconciliation handlers exist. Without a public URL, the handler remains available for a separately configured HTTPS endpoint and status says `unconfigured`.
 
-The handler checks `X-Shopify-Hmac-Sha256` using the raw bytes and Client Secret with constant-time comparison, checks the configured shop domain and supported topic, and persists a bounded payload before returning `202`. A duplicate delivery with the same payload gets `200`; reusing its delivery ID with different bytes gets `409`. The receipt worker leases records, retries transient Core failures, and uses the existing inbound ledger's business identity for order idempotency. A failed worker can resume after restart. Quarantined/failed receipts block inventory publication until reprocessed or resolved.
+The handler checks `X-Shopify-Hmac-Sha256` using the raw bytes and Client Secret with constant-time comparison, checks the configured shop domain and supported topic, and persists a bounded payload before returning `202`. A duplicate delivery with the same payload gets `200`; reusing its delivery ID with different bytes gets `409`. The receipt worker leases records, retries transient Core failures, and uses the existing inbound ledger's business identity for order idempotency. `orders/updated` is retained for audit but does not create another Core order; an explicit cancellation remains a supported Core transition. `app/uninstalled` is durably recorded and atomically disconnects the Shopify channel. New outbound work is refused until an administrator reconnects the Dev Store. A failed worker can resume after restart. Quarantined/failed order receipts block inventory publication until reprocessed or resolved.
+
+The order recovery poller runs every two minutes, starts with a 30-day bounded lookback, uses a ten-minute overlap and a PostgreSQL cursor, and caps each channel step at 1,000 orders. It requires `read_orders`, limits pagination, records per-order statuses, retries transient/quarantined receipts with a bounded backoff, and never advances the checkpoint after incomplete pagination or a failed page walk. The admin endpoint `POST /api/v1/integrations/shopify/orders/reconcile` runs one bounded step. Its response count is the number of remote order records scanned, including already-seen orders.
 
 Shopify can reduce available quantity before Core receives the order webhook. The receipt and inbound event gates prevent a concurrent stale publication. The worker never writes inventory from webhook data; Core's normal order transaction consumes stock once and records the outbox event. The next sync reads Shopify's current quantity and applies the newly calculated allocation if needed.
 
@@ -122,6 +125,7 @@ POST /api/v1/integrations/shopify/webhook-receipts/{receiptId}/reprocess
 | `POST /api/v1/integrations/shopify/verify` | Admin + CSRF | Recheck credentials, scopes and subscription state. |
 | `GET /api/v1/integrations/shopify/products` | Staff or admin | Read a Shopify product-variant page. |
 | `POST /api/v1/integrations/shopify/mappings/import` | Admin + CSRF | Import exact SKU mappings and mapping issues. |
+| `POST /api/v1/integrations/shopify/orders/reconcile` | Admin + CSRF | Run one bounded order recovery poll. |
 | `POST /api/v1/integrations/shopify/webhook-receipts/{receiptId}/reprocess` | Admin + CSRF | Requeue a quarantined or failed receipt. |
 | `POST /api/v1/webhooks/shopify` | Shopify HMAC | Public webhook receiver; no Seller session. |
 
@@ -130,7 +134,8 @@ POST /api/v1/integrations/shopify/webhook-receipts/{receiptId}/reprocess
 - `SHOP_NOT_PERMITTED`, invalid credentials, missing scopes, rate limits, HTTP failures, GraphQL errors and quantity CAS conflicts are classified without returning raw Shopify bodies.
 - Token requests are cached and serialized across goroutines. Tokens refresh before expiry; redirects are rejected and response bodies are size-limited.
 - The configured Dev Store is the only real remote channel. Other unconfigured channels fail closed and never fall back to the simulator.
-- The supported inbound topics are order creation and cancellation. Payments, refunds, fulfillment workflows and `orders/updated` are outside this integration.
+- Supported order transitions are order creation and cancellation. Other payment and fulfillment transitions are retained as remote status/audit data but are not applied to Core. Shopify fulfillment read/write capabilities are explicitly reported as unsupported until a deduplicated, authorized Core fulfillment command and verified remote evidence path exist. Refund APIs and money-moving return workflows are not implemented.
+- Product and inventory update webhooks are not subscribed to: their current read-back/reconciliation handlers are not implemented. This avoids accepting remote product or stock changes as Core writes and avoids a bidirectional sync loop. The capabilities panel reports them as unsupported.
 - One Shopify store, one Core shop, one configured inventory location and VND currency are supported in this phase.
 - Shopify's own automatic decrement behavior depends on store settings. Validate it in a Dev Store before enabling writes; the adapter will not silently force a quantity through a CAS conflict.
 - Live mutation and order tests are opt-in operator actions. Do not create test orders or enable writes against a production shop.

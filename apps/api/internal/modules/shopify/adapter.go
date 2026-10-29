@@ -105,7 +105,10 @@ func (a *ShopifyAdapter) ensureWebhooks(ctx context.Context) (string, error) {
 	if a.config.WebhookPublicURL == "" {
 		return "unconfigured", nil
 	}
-	needed := map[string]bool{"ORDERS_CREATE": false, "ORDERS_CANCELLED": false}
+	// Updates are recorded, while only cancellation changes Core order state. The
+	// uninstall topic stops channel work as soon as Shopify removes the app.
+	needed := map[string]bool{"ORDERS_CREATE": false, "ORDERS_CANCELLED": false,
+		"ORDERS_UPDATED": false, "APP_UNINSTALLED": false}
 	existing, err := a.listWebhookSubscriptions(ctx)
 	if err != nil {
 		var apiErr *ClientError
@@ -232,7 +235,11 @@ func webhookFound(subscriptions []webhookSubscription, topic, uri string) bool {
 }
 
 func (a *ShopifyAdapter) ProductVariants(ctx context.Context, after string, limit int) (ProductVariantPage, error) {
-	if _, err := a.repo.ConnectionByDomain(ctx, a.config.ShopDomain); err != nil {
+	connection, err := a.repo.ConnectionByDomain(ctx, a.config.ShopDomain)
+	if err != nil {
+		return ProductVariantPage{}, err
+	}
+	if _, err := a.Channel(ctx, connection.ChannelID); err != nil {
 		return ProductVariantPage{}, err
 	}
 	return a.client.ListProductVariants(ctx, after, limit)
@@ -244,6 +251,9 @@ func (a *ShopifyAdapter) ImportMappings(ctx context.Context) (MappingImportResul
 	}
 	connection, err := a.repo.ConnectionByDomain(ctx, a.config.ShopDomain)
 	if err != nil {
+		return MappingImportResult{}, err
+	}
+	if _, err := a.Channel(ctx, connection.ChannelID); err != nil {
 		return MappingImportResult{}, err
 	}
 	shop, err := a.client.Shop(ctx)
@@ -298,7 +308,7 @@ func (a *ShopifyAdapter) Channel(ctx context.Context, channelID string) (string,
 		Scan(&status, &environment); err != nil {
 		return "", err
 	}
-	if environment != "sandbox" || status == "disconnected" {
+	if environment != "sandbox" || status != "connected" {
 		return "", &syncing.RefusedError{Channel: "shopify", Reason: "Shopify channel is not connected to its Dev Store"}
 	}
 	if _, _, err := a.client.getToken(ctx); err != nil {

@@ -59,3 +59,24 @@ func TestShopifyOrderAdapterPreservesCancellationEvent(t *testing.T) {
 		t.Fatalf("cancellation timestamp = %s", event.EventTimestamp)
 	}
 }
+
+func TestShopifyOrderUpdateIsMarkedWithoutInventingSupportedStatus(t *testing.T) {
+	adapter := ShopifyOrderAdapter{ShopID: "00000000-0000-4000-8000-000000000001",
+		ChannelID: "00000000-0000-4000-8000-000000000002", Topic: "orders/updated", EventID: "update-event"}
+	raw := []byte(`{"id":123456,"created_at":"2026-10-27T08:30:00Z","currency":"VND","financial_status":"pending","fulfillment_status":"partial","line_items":[{"variant_id":987,"sku":"AO-001","quantity":1}]}`)
+	event, err := adapter.Normalize(raw)
+	if err != nil {
+		t.Fatalf("Normalize() error = %v", err)
+	}
+	if event.Source != "webhook" || event.EventType != orders.InboundCreated || event.ExternalStatus != "PENDING/PARTIAL" {
+		t.Fatalf("order update normalization = %#v", event)
+	}
+
+	// Only an explicit cancellation carries a supported Core transition.
+	cancel := []byte(`{"id":123456,"created_at":"2026-10-27T08:30:00Z","cancelled_at":"2026-10-27T08:31:00Z","currency":"VND"}`)
+	adapter.EventID = "update-cancel-event"
+	event, err = adapter.Normalize(cancel)
+	if err != nil || event.EventType != orders.InboundCancelled {
+		t.Fatalf("cancelled order update = %#v, %v", event, err)
+	}
+}

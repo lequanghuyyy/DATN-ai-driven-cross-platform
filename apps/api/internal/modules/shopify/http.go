@@ -16,12 +16,13 @@ import (
 )
 
 type IntegrationHandler struct {
-	Config  config.ShopifyConfig
-	Repo    *Repository
-	Adapter *ShopifyAdapter
-	Worker  *WebhookWorker
-	Webhook WebhookHandler
-	Timeout time.Duration
+	Config      config.ShopifyConfig
+	Repo        *Repository
+	Adapter     *ShopifyAdapter
+	Worker      *WebhookWorker
+	OrderPoller *ShopifyOrderPoller
+	Webhook     WebhookHandler
+	Timeout     time.Duration
 }
 
 func (h IntegrationHandler) APICapabilities(w http.ResponseWriter, r *http.Request) {
@@ -247,6 +248,25 @@ func (h IntegrationHandler) RequeueWebhook(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	writeJSON(w, http.StatusAccepted, map[string]string{"status": "received"})
+}
+
+func (h IntegrationHandler) ReconcileOrders(w http.ResponseWriter, r *http.Request) {
+	if !h.Config.Enabled || h.OrderPoller == nil {
+		httpjson.WriteError(w, http.StatusServiceUnavailable, "SHOPIFY_ORDER_RECOVERY_UNAVAILABLE", "Shopify order recovery is not available")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), h.timeout())
+	defer cancel()
+	scanned, err := h.OrderPoller.Step(ctx)
+	if err != nil {
+		status := http.StatusBadGateway
+		if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+			status = http.StatusGatewayTimeout
+		}
+		writeJSON(w, status, map[string]any{"scanned": scanned, "error": safeShopifyError(err)})
+		return
+	}
+	writeJSON(w, http.StatusAccepted, map[string]any{"scanned": scanned, "status": "completed"})
 }
 
 func (h IntegrationHandler) DeliveryAvailable(ctx context.Context) bool {

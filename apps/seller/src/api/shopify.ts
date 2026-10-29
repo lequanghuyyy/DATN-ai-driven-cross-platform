@@ -30,11 +30,17 @@ export interface ShopifyStatus {
   write_enabled: boolean;
   product_write_enabled: boolean;
   location_configured: boolean;
+  order_polling_enabled: boolean;
+  order_polling_last_success?: string;
+  order_polling_last_error?: string;
+  order_polling_imported: number;
+  order_polling_quarantined: number;
+  order_polling_failed: number;
 }
 export interface ShopifyProductPush {
   product_id: string;
   title: string;
-  status: 'DRAFT';
+  status: 'DRAFT' | 'ACTIVE' | 'ARCHIVED';
   variant_count: number;
 }
 export interface ShopifyMappingImport {
@@ -105,4 +111,11 @@ export async function pushShopifyProduct(productId: string): Promise<ShopifyProd
   });
   if (!response.ok || !data) return throwRequestError(response, error);
   return data as ShopifyProductPush;
+}
+
+export async function reconcileShopifyOrders(): Promise<{ scanned: number; status: string }> {
+  const client = createApiClient();
+  const { data, error, response } = await client.POST('/api/v1/integrations/shopify/orders/reconcile');
+  if (!response.ok || !data) return throwRequestError(response, error);
+  return data as { scanned: number; status: string };
 }

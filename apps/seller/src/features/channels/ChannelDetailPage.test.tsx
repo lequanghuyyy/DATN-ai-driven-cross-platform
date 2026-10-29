@@ -2,11 +2,12 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ChannelDetailPage } from './ChannelDetailPage';
 
-const { getChannel, listChannelMappings } = vi.hoisted(() => ({
+const { getChannel, getChannelAPICapabilities, listChannelMappings } = vi.hoisted(() => ({
   getChannel: vi.fn(),
+  getChannelAPICapabilities: vi.fn(),
   listChannelMappings: vi.fn(),
 }));
-vi.mock('../../api/channels', () => ({ getChannel, listChannelMappings }));
+vi.mock('../../api/channels', () => ({ getChannel, getChannelAPICapabilities, listChannelMappings }));
 vi.mock('./components/ShopifyIntegrationPanel', () => ({
   ShopifyIntegrationPanel: ({ onUpdated }: { onUpdated?: () => void }) => <button onClick={onUpdated}>Refresh Shopify mapping</button>,
 }));
@@ -15,6 +16,7 @@ vi.mock('./components/ShopifyCapabilityPanel', () => ({ ShopifyCapabilityPanel: 
 // The fixtures are rendered only in explicit demo mode. Live mode must show the backend error.
 beforeEach(() => {
   getChannel.mockRejectedValue(new Error('Không kết nối được máy chủ. Hãy thử lại sau.'));
+  getChannelAPICapabilities.mockResolvedValue({ capabilities: [], sandbox_skus: [] });
   listChannelMappings.mockRejectedValue(new Error('Không kết nối được máy chủ. Hãy thử lại sau.'));
 });
 

@@ -9,11 +9,12 @@ import (
 )
 
 var (
-	shopGIDPattern      = regexp.MustCompile(`^gid://shopify/Shop/[1-9][0-9]*$`)
-	productGIDPattern   = regexp.MustCompile(`^gid://shopify/Product/[1-9][0-9]*$`)
-	variantGIDPattern   = regexp.MustCompile(`^gid://shopify/ProductVariant/[1-9][0-9]*$`)
-	inventoryGIDPattern = regexp.MustCompile(`^gid://shopify/InventoryItem/[1-9][0-9]*$`)
-	locationGIDPattern  = regexp.MustCompile(`^gid://shopify/Location/[1-9][0-9]*$`)
+	shopGIDPattern         = regexp.MustCompile(`^gid://shopify/Shop/[1-9][0-9]*$`)
+	productGIDPattern      = regexp.MustCompile(`^gid://shopify/Product/[1-9][0-9]*$`)
+	variantGIDPattern      = regexp.MustCompile(`^gid://shopify/ProductVariant/[1-9][0-9]*$`)
+	shopifyOrderGIDPattern = regexp.MustCompile(`^gid://shopify/Order/[1-9][0-9]*$`)
+	inventoryGIDPattern    = regexp.MustCompile(`^gid://shopify/InventoryItem/[1-9][0-9]*$`)
+	locationGIDPattern     = regexp.MustCompile(`^gid://shopify/Location/[1-9][0-9]*$`)
 )
 
 type MappingIssue struct {
