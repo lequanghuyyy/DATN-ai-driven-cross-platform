@@ -62,9 +62,7 @@ func TestEbaySandboxConfigRequiresCredentialsRunameAndEncryptionKey(t *testing.T
 	invalid := []map[string]string{
 		{"APP_ENV": "production"},
 		{"EBAY_ENVIRONMENT": "production"},
-		{"EBAY_INVENTORY_WRITE_ENABLED": "true"},
-		{"EBAY_PRODUCT_PUBLISH_ENABLED": "true"},
-		{"EBAY_ORDER_WRITE_ENABLED": "true"},
+		{"APP_ENV": "production", "EBAY_INVENTORY_WRITE_ENABLED": "true"},
 		{"EBAY_TOKEN_ENCRYPTION_KEY": "not-a-key"},
 		{"EBAY_MARKETPLACE_ID": "https://api.ebay.com"},
 	}
@@ -78,6 +76,25 @@ func TestEbaySandboxConfigRequiresCredentialsRunameAndEncryptionKey(t *testing.T
 		}
 		if _, err := configFrom(values); err == nil {
 			t.Errorf("invalid eBay configuration %v was accepted", overrides)
+		}
+	}
+	writeEnabled := map[string]string{}
+	for key, value := range valid {
+		writeEnabled[key] = value
+	}
+	writeEnabled["EBAY_INVENTORY_WRITE_ENABLED"] = "true"
+	writeConfig, err := configFrom(writeEnabled)
+	if err != nil || !writeConfig.Ebay.InventoryWriteEnabled || writeConfig.Ebay.ProductPublishEnabled || writeConfig.Ebay.OrderWriteEnabled {
+		t.Fatalf("Sandbox inventory writes should be opt-in while unsupported writes stay off: config=%+v err=%v", writeConfig.Ebay, err)
+	}
+	for _, key := range []string{"EBAY_PRODUCT_PUBLISH_ENABLED", "EBAY_ORDER_WRITE_ENABLED"} {
+		unsupported := map[string]string{}
+		for k, value := range valid {
+			unsupported[k] = value
+		}
+		unsupported[key] = "true"
+		if _, err := configFrom(unsupported); err == nil {
+			t.Errorf("unsupported capability %s must fail closed", key)
 		}
 	}
 }

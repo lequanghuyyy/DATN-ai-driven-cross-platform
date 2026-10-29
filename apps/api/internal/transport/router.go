@@ -236,6 +236,10 @@ func NewWithConfig(h health.Handler, cfg RouterConfig, logger *slog.Logger, depe
 		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/channels/{channelId}/ebay/offers", deps.Ebay.Offers)
 		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/channels/{channelId}/ebay/offers/{offerId}", deps.Ebay.OfferDetail)
 		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/channels/{channelId}/ebay/orders", deps.Ebay.Orders)
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/channels/{channelId}/ebay/operational-status", deps.Ebay.OperationalStatus)
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/channels/{channelId}/ebay/order-failures", deps.Ebay.OrderFailures)
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/channels/{channelId}/ebay/order-failures/{failureId}", deps.Ebay.OrderFailureDetail)
+		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/channels/{channelId}/ebay/order-failures/{failureId}/retry", deps.Ebay.RetryOrderFailure)
 		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/channels/{channelId}/ebay/mappings/preview", deps.Ebay.PreviewMappings)
 		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/channels/{channelId}/ebay/mappings/import", deps.Ebay.ImportMappings)
 	}

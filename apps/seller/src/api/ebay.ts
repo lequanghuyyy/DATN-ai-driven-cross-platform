@@ -23,9 +23,9 @@ export type EbayStatus = {
   enabled: boolean;
   environment: 'sandbox';
   marketplace_id: string;
-  inventory_write_enabled: false;
-  product_publish_enabled: false;
-  order_write_enabled: false;
+  inventory_write_enabled: boolean;
+  product_publish_enabled: boolean;
+  order_write_enabled: boolean;
   connections: EbayConnection[];
 };
 
@@ -90,6 +90,18 @@ export type EbayOrderIngestionSummary = {
   last_successful_poll_at?: string; last_error_code?: string;
 };
 export type EbayOrdersPage = { orders: EbayOrder[]; total: number; limit: number; offset: number; next?: string; ingestion_summary?: EbayOrderIngestionSummary };
+export type EbayOrderFailure = {
+  id: string; channel_id: string; external_order_id?: string; fingerprint: string; safe_error_code: string;
+  first_seen_at: string; last_seen_at: string; recovery_status: 'open' | 'retrying' | 'resolved' | 'blocked';
+  retry_count: number; latest_result_code?: string; latest_attempt_state?: 'retrying' | 'recovered' | 'retryable' | 'blocked';
+  latest_attempt_at?: string; resolved_at?: string; metadata?: Record<string, unknown>;
+};
+export type EbayOrderFailurePage = { failures: EbayOrderFailure[]; limit: number; offset: number };
+export type EbayOperationalStatus = {
+  orders_imported: number; orders_processing: number; orders_quarantined: number; orders_failed: number;
+  malformed_failures_open: number; last_successful_order_poll?: string; last_order_poll_error?: string;
+  pending_sync_jobs: number; blocked_sync_jobs: number; last_verified_readback?: string;
+};
 
 async function fail(response: Response, error: unknown): Promise<never> {
   if (error && typeof error === 'object') throw new ApiRequestError(parseApiError(error), response.status);
@@ -188,4 +200,25 @@ export async function getEbayOrders(channelId: string, query: { modified_from?: 
   if (!response.ok) return fail(response, error);
   const page = (data ?? {}) as unknown as Partial<EbayOrdersPage>;
   return { ...page, orders: arrayOrEmpty<EbayOrder>(page.orders), total: page.total ?? 0, limit: page.limit ?? query.limit ?? 25, offset: page.offset ?? query.offset ?? 0 };
+}
+
+export async function getEbayOrderFailures(channelId: string, query: { status?: EbayOrderFailure['recovery_status']; limit?: number; offset?: number } = {}, signal?: AbortSignal): Promise<EbayOrderFailurePage> {
+  const { data, error, response } = await createApiClient().GET('/api/v1/channels/{channelId}/ebay/order-failures', { params: { path: { channelId }, query }, signal, cache: 'no-store' });
+  if (!response.ok) return fail(response, error);
+  const page = (data ?? {}) as unknown as Partial<EbayOrderFailurePage>;
+  return { failures: arrayOrEmpty<EbayOrderFailure>(page.failures), limit: page.limit ?? query.limit ?? 50, offset: page.offset ?? query.offset ?? 0 };
+}
+
+export async function getEbayOperationalStatus(channelId: string, signal?: AbortSignal): Promise<EbayOperationalStatus> {
+  const { data, error, response } = await createApiClient().GET('/api/v1/channels/{channelId}/ebay/operational-status', { params: { path: { channelId } }, signal, cache: 'no-store' });
+  if (!response.ok || !data) return fail(response, error);
+  return data as unknown as EbayOperationalStatus;
+}
+
+export async function retryEbayOrderFailure(channelId: string, failureId: string): Promise<{ failure: EbayOrderFailure; recovered: boolean }> {
+  const { data, error, response } = await createApiClient().POST('/api/v1/channels/{channelId}/ebay/order-failures/{failureId}/retry', {
+    params: { path: { channelId, failureId }, header: { 'X-CSRF-Token': runtimeCSRF() } }, cache: 'no-store',
+  });
+  if (!response.ok || !data) return fail(response, error);
+  return data as unknown as { failure: EbayOrderFailure; recovered: boolean };
 }

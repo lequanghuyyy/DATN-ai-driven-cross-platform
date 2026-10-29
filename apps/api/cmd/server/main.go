@@ -211,7 +211,7 @@ func run(logger *slog.Logger) error {
 	if len(cfg.WebOrigins) > 0 {
 		frontendOrigin = cfg.WebOrigins[0]
 	}
-	deps.Ebay = &ebay.Integration{Config: cfg.Ebay, Repo: ebayRepo, Client: ebayClient, Pool: pool, Timeout: 20 * time.Second, FrontendOrigin: frontendOrigin}
+	deps.Ebay = &ebay.Integration{Config: cfg.Ebay, Repo: ebayRepo, Client: ebayClient, Pool: pool, Inbound: deps.Inbound, Timeout: 20 * time.Second, FrontendOrigin: frontendOrigin}
 	if cfg.Ebay.Enabled && deps.Inbound != nil {
 		orderPoller := &ebay.OrderPoller{Repo: ebayRepo, Client: ebayClient, Inbound: deps.Inbound, Pool: pool, Interval: 2 * time.Minute, Logger: logger}
 		orderPollerDone := make(chan struct{})
@@ -225,7 +225,8 @@ func run(logger *slog.Logger) error {
 	}
 
 	// EDA and polling are mutually exclusive transport modes. Channel adapters share the same
-	// allocation policy; eBay's adapter reads remote stock but hard-refuses every inventory push.
+	// allocation policy; eBay writes remain disabled unless the Sandbox feature flag and all
+	// seller, scope, mapping, freshness, and read-back gates pass.
 	var simulator *syncing.Simulator
 	if cfg.InventorySyncMode != "disabled" || cfg.ReconciliationEnabled {
 		simulator = syncing.NewSimulator(pool)

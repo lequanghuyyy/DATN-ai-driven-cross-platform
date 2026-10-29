@@ -24,6 +24,7 @@ type Integration struct {
 	Repo           *Repository
 	Client         *Client
 	Pool           *pgxpool.Pool
+	Inbound        InboundReceiver
 	Timeout        time.Duration
 	FrontendOrigin string
 }
@@ -40,7 +41,7 @@ func (h Integration) Status(w http.ResponseWriter, r *http.Request) {
 		httpjson.WriteError(w, http.StatusServiceUnavailable, "EBAY_STATUS_UNAVAILABLE", "Could not read eBay connection status")
 		return
 	}
-	h.write(w, http.StatusOK, Status{Enabled: h.Config.Enabled, Environment: "sandbox", MarketplaceID: h.Config.MarketplaceID, InventoryWriteEnabled: false, ProductPublishEnabled: false, OrderWriteEnabled: false, Connections: connections})
+	h.write(w, http.StatusOK, Status{Enabled: h.Config.Enabled, Environment: "sandbox", MarketplaceID: h.Config.MarketplaceID, InventoryWriteEnabled: h.Config.InventoryWriteEnabled, ProductPublishEnabled: h.Config.ProductPublishEnabled, OrderWriteEnabled: h.Config.OrderWriteEnabled, Connections: connections})
 }
 
 func (h Integration) OAuthStart(w http.ResponseWriter, r *http.Request) {
@@ -105,12 +106,10 @@ func (h Integration) OAuthCallback(w http.ResponseWriter, r *http.Request) {
 	}
 	granted := grantedScopes(tokens.Scope)
 	if len(granted) == 0 {
-		// eBay's authorization-code token response can omit `scope` when the grant
-		// matches the scopes requested on the consent URL. In that case, the successful
-		// code grant represents the exact fixed read-only scope set requested above.
-		granted = append([]string(nil), requiredReadScopes...)
+		// eBay may omit scope when the grant matches the consent request.
+		granted = append([]string(nil), h.Client.RequestedScopes()...)
 	}
-	for _, scope := range requiredReadScopes {
+	for _, scope := range h.Client.RequestedScopes() {
 		if !scopeGranted(granted, scope) {
 			h.callbackError(w, r, "missing_scope")
 			return
@@ -176,7 +175,7 @@ func (h Integration) verify(ctx context.Context, channelID string) (Verification
 	if err = h.Pool.QueryRow(ctx, `SELECT seller_user_id,granted_scopes FROM ebay_connections WHERE channel_id=$1::uuid`, channelID).Scan(&sellerID, &scopes); err != nil {
 		return VerificationRun{}, err
 	}
-	evidence := make([]VerificationEvidence, 0, 7)
+	evidence := make([]VerificationEvidence, 0, 12)
 	status := "VERIFIED"
 	run := VerificationRun{ChannelID: channelID, Status: status}
 	failureCode := ""
@@ -251,6 +250,55 @@ func (h Integration) verify(ctx context.Context, channelID string) (Verification
 			failureCode = locationsCode
 		}
 	}
+	if locationsErr == nil && len(locations.Locations) == 0 {
+		locationsStatus, locationsCode = "FAILED", "INVENTORY_LOCATION_MISSING"
+	}
+	evidence[len(evidence)-1].Status = locationsStatus
+	evidence[len(evidence)-1].ErrorCode = locationsCode
+	policyEvidence := []struct {
+		key, operation string
+		count          int
+		obs            Observation
+		err            error
+	}{
+		{key: "payment_policies", operation: "GET /sell/account/v1/payment_policy", count: -1},
+		{key: "fulfillment_policies", operation: "GET /sell/account/v1/fulfillment_policy", count: -1},
+		{key: "return_policies", operation: "GET /sell/account/v1/return_policy", count: -1},
+	}
+	paymentPolicies, paymentObs, paymentErr := h.Client.GetPaymentPolicies(ctx, token, h.Config.MarketplaceID)
+	policyEvidence[0].count, policyEvidence[0].obs, policyEvidence[0].err = len(paymentPolicies), paymentObs, paymentErr
+	fulfillmentPolicies, fulfillmentObs, fulfillmentErr := h.Client.GetFulfillmentPolicies(ctx, token, h.Config.MarketplaceID)
+	policyEvidence[1].count, policyEvidence[1].obs, policyEvidence[1].err = len(fulfillmentPolicies), fulfillmentObs, fulfillmentErr
+	returnPolicies, returnObs, returnErr := h.Client.GetReturnPolicies(ctx, token, h.Config.MarketplaceID)
+	policyEvidence[2].count, policyEvidence[2].obs, policyEvidence[2].err = len(returnPolicies), returnObs, returnErr
+	for _, check := range policyEvidence {
+		checkStatus, checkCode := observeResult(check.obs, check.err)
+		if check.err == nil && check.count == 0 {
+			checkStatus, checkCode = "FAILED", "BUSINESS_POLICY_MISSING"
+		}
+		evidence = append(evidence, VerificationEvidence{Key: check.key, Operation: check.operation,
+			RequiredScopes: []string{requiredReadScopes[1]}, GrantedScopes: scopes,
+			Status: capabilityStatus(checkStatus, scopes, requiredReadScopes[1]), HTTPStatus: check.obs.HTTPStatus,
+			RequestID: check.obs.RequestID, ErrorCode: checkCode, EvidenceReference: "ebay-verifications/" + channelID + "/" + check.key})
+	}
+	programs, programsObs, programsErr := h.Client.GetOptedInPrograms(ctx, token)
+	programStatus, programCode := observeResult(programsObs, programsErr)
+	if programsErr == nil {
+		optedIn := false
+		for _, program := range programs.Programs {
+			if program.ProgramType == "SELLING_POLICY_MANAGEMENT" && (program.MarketplaceID == "" || program.MarketplaceID == h.Config.MarketplaceID) {
+				optedIn = true
+				break
+			}
+		}
+		if !optedIn {
+			programStatus, programCode = "FAILED", "SELLING_POLICY_OPT_IN_REQUIRED"
+		}
+	}
+	evidence = append(evidence, VerificationEvidence{Key: "selling_policy_opt_in", Operation: "GET /sell/account/v1/program/get_opted_in_programs",
+		RequiredScopes: []string{requiredReadScopes[1]}, GrantedScopes: scopes, Status: capabilityStatus(programStatus, scopes, requiredReadScopes[1]),
+		HTTPStatus: programsObs.HTTPStatus, RequestID: programsObs.RequestID, ErrorCode: programCode,
+		EvidenceReference: "ebay-verifications/" + channelID + "/selling_policy_opt_in"})
 	from := time.Now().UTC().Add(-24 * time.Hour)
 	orders, ordersObs, ordersErr := h.Client.GetOrders(ctx, token, from, time.Now().UTC(), 25, 0)
 	_ = orders
@@ -262,10 +310,21 @@ func (h Integration) verify(ctx context.Context, channelID string) (Verification
 			failureCode = ordersCode
 		}
 	}
+	writeStatus := func(enabled bool, scope string) (string, string) {
+		if !enabled {
+			return "NOT_REQUESTED", "WRITE_DISABLED"
+		}
+		if !scopeGranted(scopes, scope) {
+			return "NOT_GRANTED", "MISSING_SCOPE"
+		}
+		return "GRANTED_UNTESTED", "REMOTE_WRITE_NOT_VERIFIED"
+	}
+	inventoryWriteStatus, inventoryWriteCode := writeStatus(h.Config.InventoryWriteEnabled, scopeInventoryWrite)
 	evidence = append(evidence,
-		VerificationEvidence{Key: "inventory_write", Operation: "Inventory write operations are disabled", RequiredScopes: []string{"https://api.ebay.com/oauth/api_scope/sell.inventory"}, GrantedScopes: scopes, Status: "NOT_REQUESTED", ErrorCode: "WRITE_DISABLED", EvidenceReference: "ebay-verifications/" + channelID + "/inventory_write"},
-		VerificationEvidence{Key: "product_publish", Operation: "Offer publishing is disabled", RequiredScopes: []string{"https://api.ebay.com/oauth/api_scope/sell.inventory"}, GrantedScopes: scopes, Status: "NOT_REQUESTED", ErrorCode: "WRITE_DISABLED", EvidenceReference: "ebay-verifications/" + channelID + "/product_publish"},
-		VerificationEvidence{Key: "notifications", Operation: "eBay Notification subscription verification", Status: "NOT_SUPPORTED", ErrorCode: "NOT_IMPLEMENTED", EvidenceReference: "ebay-verifications/" + channelID + "/notifications"},
+		VerificationEvidence{Key: "inventory_write", Operation: "POST /sell/inventory/v1/bulk_update_price_quantity", RequiredScopes: []string{scopeInventoryWrite}, GrantedScopes: scopes, Status: inventoryWriteStatus, ErrorCode: inventoryWriteCode, EvidenceReference: "ebay-verifications/" + channelID + "/inventory_write"},
+		VerificationEvidence{Key: "product_publish", Operation: "Inventory Item and Offer publishing operations", RequiredScopes: []string{scopeInventoryWrite}, GrantedScopes: scopes, Status: "NOT_SUPPORTED", ErrorCode: "NOT_IMPLEMENTED", EvidenceReference: "ebay-verifications/" + channelID + "/product_publish"},
+		VerificationEvidence{Key: "fulfillment_write", Operation: "POST /sell/fulfillment/v1/order/{orderId}/shipping_fulfillment", RequiredScopes: []string{scopeFulfillmentWrite}, GrantedScopes: scopes, Status: "NOT_SUPPORTED", ErrorCode: "NOT_IMPLEMENTED", EvidenceReference: "ebay-verifications/" + channelID + "/fulfillment_write"},
+		VerificationEvidence{Key: "notifications", Operation: "eBay Commerce Notification API topic discovery and subscription", Status: "NOT_SUPPORTED", ErrorCode: "NOT_IMPLEMENTED", EvidenceReference: "ebay-verifications/" + channelID + "/notifications"},
 	)
 	run.Status = status
 	if status != "VERIFIED" {
@@ -567,6 +626,96 @@ func (h Integration) Orders(w http.ResponseWriter, r *http.Request) {
 	}
 	h.write(w, http.StatusOK, page)
 }
+
+func (h Integration) OrderFailures(w http.ResponseWriter, r *http.Request) {
+	if h.Repo == nil {
+		h.readUnavailable(w)
+		return
+	}
+	status := strings.TrimSpace(r.URL.Query().Get("status"))
+	if status != "" && status != "open" && status != "retrying" && status != "resolved" && status != "blocked" {
+		httpjson.WriteError(w, http.StatusBadRequest, "EBAY_INVALID_FAILURE_STATUS", "status must be open, retrying, resolved, or blocked")
+		return
+	}
+	limit, offset := pageParams(r, 50, 200)
+	ctx, cancel := context.WithTimeout(r.Context(), h.timeout())
+	defer cancel()
+	failures, err := h.Repo.ListOrderFailures(ctx, chi.URLParam(r, "channelId"), status, limit, offset)
+	if err != nil {
+		httpjson.WriteError(w, http.StatusServiceUnavailable, "EBAY_ORDER_FAILURES_UNAVAILABLE", "Could not read eBay order failure evidence")
+		return
+	}
+	h.write(w, http.StatusOK, map[string]any{"failures": failures, "limit": limit, "offset": offset})
+}
+
+func (h Integration) OperationalStatus(w http.ResponseWriter, r *http.Request) {
+	if h.Repo == nil {
+		h.readUnavailable(w)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), h.timeout())
+	defer cancel()
+	status, err := h.Repo.OperationalStatus(ctx, chi.URLParam(r, "channelId"))
+	if err != nil {
+		httpjson.WriteError(w, http.StatusServiceUnavailable, "EBAY_OPERATIONAL_STATUS_UNAVAILABLE", "Could not read eBay polling and sync evidence")
+		return
+	}
+	h.write(w, http.StatusOK, status)
+}
+
+func (h Integration) OrderFailureDetail(w http.ResponseWriter, r *http.Request) {
+	if h.Repo == nil {
+		h.readUnavailable(w)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), h.timeout())
+	defer cancel()
+	failure, err := h.Repo.GetOrderFailure(ctx, chi.URLParam(r, "channelId"), chi.URLParam(r, "failureId"))
+	if errors.Is(err, ErrNotFound) {
+		httpjson.WriteError(w, http.StatusNotFound, "EBAY_ORDER_FAILURE_NOT_FOUND", "The eBay order failure was not found")
+		return
+	}
+	if err != nil {
+		httpjson.WriteError(w, http.StatusServiceUnavailable, "EBAY_ORDER_FAILURES_UNAVAILABLE", "Could not read eBay order failure evidence")
+		return
+	}
+	h.write(w, http.StatusOK, failure)
+}
+
+func (h Integration) RetryOrderFailure(w http.ResponseWriter, r *http.Request) {
+	if h.Repo == nil || h.Client == nil || h.Inbound == nil || h.Pool == nil {
+		httpjson.WriteError(w, http.StatusServiceUnavailable, "EBAY_RECOVERY_UNAVAILABLE", "eBay order recovery is not available")
+		return
+	}
+	principal, ok := auth.PrincipalFromContext(r.Context())
+	if !ok || principal.ID == "" {
+		httpjson.WriteError(w, http.StatusUnauthorized, "AUTHENTICATION_REQUIRED", "Sign in as an administrator to retry this eBay order")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), h.timeout()*3)
+	defer cancel()
+	poller := &OrderPoller{Repo: h.Repo, Client: h.Client, Inbound: h.Inbound, Pool: h.Pool}
+	err := poller.RecoverMalformed(ctx, chi.URLParam(r, "channelId"), chi.URLParam(r, "failureId"), principal.ID)
+	failure, readErr := h.Repo.GetOrderFailure(ctx, chi.URLParam(r, "channelId"), chi.URLParam(r, "failureId"))
+	if readErr != nil {
+		httpjson.WriteError(w, http.StatusServiceUnavailable, "EBAY_RECOVERY_EVIDENCE_UNAVAILABLE", "Could not read eBay recovery result")
+		return
+	}
+	if err != nil {
+		if errors.Is(err, ErrNotFound) {
+			httpjson.WriteError(w, http.StatusConflict, "EBAY_RECOVERY_BUSY", "This order failure is already being retried or is unavailable")
+			return
+		}
+		h.write(w, http.StatusConflict, map[string]any{"failure": failure, "recovered": false})
+		return
+	}
+	h.write(w, http.StatusOK, map[string]any{"failure": failure, "recovered": true})
+}
+
+func (h Integration) readUnavailable(w http.ResponseWriter) {
+	httpjson.WriteError(w, http.StatusServiceUnavailable, "EBAY_UNAVAILABLE", "eBay integration is not available")
+}
+
 func (h Integration) Capabilities(w http.ResponseWriter, r *http.Request) {
 	h.readRepo(w, r, func(ctx context.Context) (any, error) {
 		return h.Repo.LatestCapabilities(ctx, chi.URLParam(r, "channelId"))

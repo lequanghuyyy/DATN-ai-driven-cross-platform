@@ -455,6 +455,11 @@ func (a ShopifyOrderAdapter) Normalize(raw []byte) (orders.CanonicalOrderEvent, 
 		EventID: a.EventID, EventType: eventType, ExternalStatus: financialStatus + "/" + fulfillmentStatus, EventTimestamp: timestamp,
 		Currency: strings.ToUpper(payload.Currency), CustomerName: customerName, CustomerPhone: customerPhone}
 	event.Source = a.Source
+	// Core order accounting is VND-only today. Keep the established Shopify contract strict;
+	// eBay preserves a separate original-amount ledger in its own receipts.
+	if event.Currency != "VND" {
+		return orders.CanonicalOrderEvent{}, orders.ErrValidation
+	}
 	if eventType == orders.InboundCancelled {
 		event.Reason = strings.TrimSpace(payload.CancelReason)
 		if event.Reason == "" {

@@ -21,6 +21,10 @@ type AdapterIdentityLookup interface {
 	LookupListing(context.Context, string) (string, string, string, error)
 }
 
+type RepairCapability interface {
+	RepairEnabled(context.Context, string) bool
+}
+
 type AdapterRouter struct {
 	lookup    AdapterIdentityLookup
 	simulator AdapterPair
@@ -117,6 +121,15 @@ func (r *AdapterRouter) ReadStock(ctx context.Context, listingID string) (Channe
 		return ChannelStockSnapshot{}, &RefusedError{Channel: code, Reason: "no stock reader is configured for environment " + environment}
 	}
 	return pair.Reader.ReadStock(ctx, listingID)
+}
+
+func (r *AdapterRouter) RepairEnabled(ctx context.Context, channelID string) bool {
+	pair, _, err := r.pair(ctx, channelID)
+	if err != nil {
+		return false
+	}
+	capability, ok := pair.Deliverer.(RepairCapability)
+	return ok && capability.RepairEnabled(ctx, channelID)
 }
 
 type databaseAdapterLookup struct{ pool *pgxpool.Pool }

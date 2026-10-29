@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"reflect"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -53,6 +54,50 @@ type selectiveFailureDeliverer struct {
 	pushCounts map[string]int
 }
 
+type channelOutcomeDeliverer struct {
+	base     *Simulator
+	blocked  string
+	verified string
+}
+
+type rateLimitOnceDeliverer struct {
+	base       *Simulator
+	failID     string
+	mu         sync.Mutex
+	pushCounts map[string]int
+}
+
+type blockingFirstPushDeliverer struct {
+	base    *Simulator
+	once    sync.Once
+	entered chan struct{}
+	release chan struct{}
+	mu      sync.Mutex
+	calls   map[string]int
+}
+
+func (d *channelOutcomeDeliverer) Channel(ctx context.Context, id string) (string, error) {
+	return d.base.Channel(ctx, id)
+}
+
+func (d *channelOutcomeDeliverer) Push(ctx context.Context, req PushRequest) (PushResult, error) {
+	if req.ChannelID == d.blocked {
+		return PushResult{EvidenceAvailable: true, VerificationStatus: "BLOCKED", EvidenceErrorCode: "WRITE_DISABLED"},
+			&RefusedError{Channel: req.ChannelCode, Reason: "channel inventory writer is disabled"}
+	}
+	result, err := d.base.Push(ctx, req)
+	if err == nil && req.ChannelID == d.verified {
+		result.VerificationStatus = "VERIFIED"
+		result.EvidenceAvailable = true
+		result.RemoteAfterKnown = true
+		result.RemoteBeforeKnown = true
+		result.RemoteBefore = result.Reported
+		result.MutationAcknowledged = true
+		result.VerifiedAt = time.Now().UTC()
+	}
+	return result, err
+}
+
 func (d *selectiveFailureDeliverer) Channel(ctx context.Context, id string) (string, error) {
 	return d.base.Channel(ctx, id)
 }
@@ -61,6 +106,55 @@ func (d *selectiveFailureDeliverer) Push(ctx context.Context, req PushRequest) (
 	d.pushCounts[req.ChannelID]++
 	if d.fail && req.ChannelID == d.failID {
 		return PushResult{}, errors.New("selective transport failure")
+	}
+	return d.base.Push(ctx, req)
+}
+
+func (d *rateLimitOnceDeliverer) Channel(ctx context.Context, id string) (string, error) {
+	return d.base.Channel(ctx, id)
+}
+
+func (d *rateLimitOnceDeliverer) Push(ctx context.Context, req PushRequest) (PushResult, error) {
+	d.mu.Lock()
+	d.pushCounts[req.ChannelID]++
+	count := d.pushCounts[req.ChannelID]
+	d.mu.Unlock()
+	if req.ChannelID == d.failID && count == 1 {
+		return PushResult{EvidenceAvailable: true, VerificationStatus: "DEFERRED", EvidenceErrorCode: "RATE_LIMITED"},
+			&DeferredError{Reason: "eBay rate limit", RetryAfter: time.Millisecond}
+	}
+	result, err := d.base.Push(ctx, req)
+	if err == nil {
+		result.EvidenceAvailable = true
+		result.VerificationStatus = "VERIFIED"
+		result.RemoteBeforeKnown = true
+		result.RemoteAfterKnown = true
+		result.MutationAcknowledged = true
+		result.VerifiedAt = time.Now().UTC()
+	}
+	return result, err
+}
+
+func (d *blockingFirstPushDeliverer) Channel(ctx context.Context, id string) (string, error) {
+	return d.base.Channel(ctx, id)
+}
+
+func (d *blockingFirstPushDeliverer) Push(ctx context.Context, req PushRequest) (PushResult, error) {
+	d.mu.Lock()
+	d.calls[req.ChannelID]++
+	d.mu.Unlock()
+	first := false
+	d.once.Do(func() {
+		first = true
+		close(d.entered)
+	})
+	if first {
+		select {
+		case <-d.release:
+			return PushResult{}, errors.New("first channel delivery timed out")
+		case <-ctx.Done():
+			return PushResult{}, ctx.Err()
+		}
 	}
 	return d.base.Push(ctx, req)
 }
@@ -178,8 +272,8 @@ func TestAnAdjustmentIsRecordedInTheSameTransactionAsTheChange(t *testing.T) {
 
 func TestManualRetryReopensDeadDeliveryWithoutRepeatingInventoryBusinessWork(t *testing.T) {
 	h := newHarness(t)
-	// The first refusal stops fan-out, leaving one dead delivery job. Manual retry must
-	// reopen that committed job and let normal fan-out discover the second channel later.
+	// The first channel is refused, but fan-out must still finish the second channel. Manual
+	// retry reopens only the blocked channel and must not repeat the successful mutation.
 	h.simulator.RefuseNext(1, "channel refused")
 	if _, err := h.adjust.Adjust(context.Background(), "manual-retry-adjust", inventory.AdjustRequest{SKU: sku41, Delta: 3, Reason: "receipt"}); err != nil {
 		t.Fatal(err)
@@ -188,6 +282,15 @@ func TestManualRetryReopensDeadDeliveryWithoutRepeatingInventoryBusinessWork(t *
 	event := h.latest(t, sku41)
 	if event.State != StateDead {
 		t.Fatalf("setup event ended %s, want dead after simulated channel refusal", event.State)
+	}
+	var deadJobs, succeededJobs, succeededAttempts int
+	if err := h.pool.QueryRow(context.Background(), `SELECT count(*) FILTER (WHERE status='dead'),
+		count(*) FILTER (WHERE status='succeeded'),COALESCE(sum(attempts) FILTER (WHERE status='succeeded'),0)
+		FROM sync_jobs WHERE event_id=$1::uuid`, event.EventID).Scan(&deadJobs, &succeededJobs, &succeededAttempts); err != nil {
+		t.Fatal(err)
+	}
+	if deadJobs != 1 || succeededJobs != 1 || succeededAttempts != 1 {
+		t.Fatalf("initial fan-out jobs dead=%d succeeded=%d successful attempts=%d, want 1/1/1", deadJobs, succeededJobs, succeededAttempts)
 	}
 	var beforeOnHand, beforeReserved, beforeBuffer, beforeVersion int64
 	if err := h.pool.QueryRow(context.Background(), `SELECT on_hand, reserved, safety_buffer, version FROM inventory_balances WHERE variant_id = $1::uuid`, v41).
@@ -271,8 +374,8 @@ func TestManualRetryReopensDeadDeliveryWithoutRepeatingInventoryBusinessWork(t *
 			t.Fatalf("manual retry attempt lost result or operator audit: %+v", item)
 		}
 	}
-	if manualAttempts != 2 {
-		t.Fatalf("manual retry attempts = %d, want 2 channel audit rows", manualAttempts)
+	if manualAttempts != 1 {
+		t.Fatalf("manual retry attempts = %d, want only the blocked channel to be retried", manualAttempts)
 	}
 	if manualRequests != 1 {
 		t.Fatalf("manual retry request history rows = %d, want the persisted terminal receipt", manualRequests)
@@ -284,6 +387,47 @@ func TestManualRetryReopensDeadDeliveryWithoutRepeatingInventoryBusinessWork(t *
 	}
 	if finalOnHand != beforeOnHand || finalReserved != beforeReserved || finalBuffer != beforeBuffer || finalVersion != beforeVersion {
 		t.Fatalf("delivery retry changed inventory: before=(%d,%d,%d,v%d) after=(%d,%d,%d,v%d)", beforeOnHand, beforeReserved, beforeBuffer, beforeVersion, finalOnHand, finalReserved, finalBuffer, finalVersion)
+	}
+	var successfulAttemptsAfter int
+	if err := h.pool.QueryRow(context.Background(), `SELECT COALESCE(sum(attempts),0) FROM sync_jobs WHERE event_id=$1::uuid AND channel_id=$2::uuid`, event.EventID, channelB).Scan(&successfulAttemptsAfter); err != nil {
+		t.Fatal(err)
+	}
+	if successfulAttemptsAfter != 1 {
+		t.Fatalf("already-successful channel attempts after retry = %d, want 1 (no duplicate mutation)", successfulAttemptsAfter)
+	}
+}
+
+func TestEbayWriteDisabledDoesNotBlockShopifyFanout(t *testing.T) {
+	h := newHarness(t)
+	// Put Shopify first in the listing order. The result must be the same when eBay is
+	// encountered after another channel has already completed its delivery.
+	mustExec(t, h.db, `UPDATE channels SET code='shopify' WHERE id=$1::uuid`, channelA)
+	mustExec(t, h.db, `UPDATE channels SET code='ebay' WHERE id=$1::uuid`, channelB)
+	// This test double represents an adapter whose independent read-back matched. It does not
+	// contact either marketplace and is not Sandbox acceptance evidence.
+	h.dispatch.deliverer = &channelOutcomeDeliverer{base: h.simulator, blocked: channelB, verified: channelA}
+	if _, err := h.adjust.Adjust(context.Background(), "sync-ebay-disabled-shopify", inventory.AdjustRequest{
+		SKU: sku41, Delta: 1, Reason: "cross-channel regression",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	h.drain(t, 10)
+	event := h.latest(t, sku41)
+	if event.State != StateDead || len(event.DeliveredChannels) != 1 || event.DeliveredChannels[0] != "shopify" {
+		t.Fatalf("event state/channels = %s/%v, want blocked aggregate and Shopify delivery", event.State, event.DeliveredChannels)
+	}
+	var ebayStatus, shopifyStatus, shopifyEvidence string
+	if err := h.pool.QueryRow(context.Background(), `SELECT status FROM sync_jobs WHERE event_id=$1::uuid AND channel_id=$2::uuid`, event.EventID, channelB).Scan(&ebayStatus); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.pool.QueryRow(context.Background(), `SELECT status FROM sync_jobs WHERE event_id=$1::uuid AND channel_id=$2::uuid`, event.EventID, channelA).Scan(&shopifyStatus); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.pool.QueryRow(context.Background(), `SELECT verification_status FROM channel_sync_evidence WHERE event_id=$1::text AND channel_id=$2::uuid ORDER BY created_at DESC LIMIT 1`, event.EventID, channelA).Scan(&shopifyEvidence); err != nil {
+		t.Fatal(err)
+	}
+	if ebayStatus != "dead" || shopifyStatus != "succeeded" || shopifyEvidence != "VERIFIED" {
+		t.Fatalf("eBay/Shopify/evidence = %s/%s/%s, want dead/succeeded/VERIFIED", ebayStatus, shopifyStatus, shopifyEvidence)
 	}
 }
 
@@ -488,6 +632,8 @@ func TestScopedSimulatorFaultAffectsOnlySelectedChannelAndSKU(t *testing.T) {
 
 func TestRetryDoesNotRepeatPreviouslyAcknowledgedChannel(t *testing.T) {
 	h := newHarness(t)
+	mustExec(t, h.db, `UPDATE channels SET code='ebay' WHERE id=$1::uuid`, channelA)
+	mustExec(t, h.db, `UPDATE channels SET code='shopify' WHERE id=$1::uuid`, channelB)
 	deliverer := &selectiveFailureDeliverer{
 		base: h.simulator, failID: channelB, fail: true,
 		pushCounts: make(map[string]int),
@@ -514,6 +660,98 @@ func TestRetryDoesNotRepeatPreviouslyAcknowledgedChannel(t *testing.T) {
 	event := h.latest(t, sku41)
 	if event.State != StateDelivered || len(event.DeliveredChannels) != 2 {
 		t.Fatalf("partial fanout recovery state/channels = %s/%v, want delivered to both", event.State, event.DeliveredChannels)
+	}
+}
+
+func TestEbayRateLimitDoesNotBlockOrRepeatShopifyDelivery(t *testing.T) {
+	h := newHarness(t)
+	mustExec(t, h.db, `UPDATE channels SET code='ebay' WHERE id=$1::uuid`, channelA)
+	mustExec(t, h.db, `UPDATE channels SET code='shopify' WHERE id=$1::uuid`, channelB)
+	deliverer := &rateLimitOnceDeliverer{base: h.simulator, failID: channelA, pushCounts: make(map[string]int)}
+	h.dispatch.deliverer = deliverer
+	if _, err := h.adjust.Adjust(context.Background(), "sync-ebay-rate-limit-shopify", inventory.AdjustRequest{
+		SKU: sku41, Delta: 1, Reason: "eBay rate limit fanout regression",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.dispatch.Step(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if deliverer.pushCounts[channelA] != 1 || deliverer.pushCounts[channelB] != 1 {
+		t.Fatalf("first delivery attempts eBay/Shopify=%d/%d, want 1/1", deliverer.pushCounts[channelA], deliverer.pushCounts[channelB])
+	}
+	var eventID string
+	if err := h.pool.QueryRow(context.Background(), `SELECT event_id::text FROM sync_events WHERE sku=$1 ORDER BY id DESC LIMIT 1`, sku41).Scan(&eventID); err != nil {
+		t.Fatal(err)
+	}
+	var ebayStatus, shopifyStatus string
+	if err := h.pool.QueryRow(context.Background(), `SELECT status FROM sync_jobs WHERE event_id=$1::uuid AND channel_id=$2::uuid`, eventID, channelA).Scan(&ebayStatus); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.pool.QueryRow(context.Background(), `SELECT status FROM sync_jobs WHERE event_id=$1::uuid AND channel_id=$2::uuid`, eventID, channelB).Scan(&shopifyStatus); err != nil {
+		t.Fatal(err)
+	}
+	if ebayStatus != "failed" || shopifyStatus != "succeeded" {
+		t.Fatalf("first delivery job states eBay/Shopify=%s/%s, want failed/succeeded", ebayStatus, shopifyStatus)
+	}
+	mustExec(t, h.db, `UPDATE sync_events SET next_attempt_at=clock_timestamp() WHERE event_id=$1::uuid`, eventID)
+	if _, err := h.dispatch.Step(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if deliverer.pushCounts[channelA] != 2 || deliverer.pushCounts[channelB] != 1 {
+		t.Fatalf("retry attempts eBay/Shopify=%d/%d, want retry eBay once and no duplicate Shopify write", deliverer.pushCounts[channelA], deliverer.pushCounts[channelB])
+	}
+	if event := h.latest(t, sku41); event.State != StateDelivered || len(event.DeliveredChannels) != 2 {
+		t.Fatalf("retried event state/channels=%s/%v, want delivered to both", event.State, event.DeliveredChannels)
+	}
+}
+
+func TestConcurrentDispatchersKeepRetryableChannelClaimedOnce(t *testing.T) {
+	h := newHarness(t)
+	deliverer := &blockingFirstPushDeliverer{base: h.simulator, entered: make(chan struct{}), release: make(chan struct{}), calls: make(map[string]int)}
+	h.dispatch.deliverer = deliverer
+	if _, err := h.adjust.Adjust(context.Background(), "sync-concurrent-dispatchers", inventory.AdjustRequest{
+		SKU: sku41, Delta: 1, Reason: "concurrent dispatcher regression",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	firstDone := make(chan error, 1)
+	go func() {
+		_, err := h.dispatch.Step(context.Background())
+		firstDone <- err
+	}()
+	select {
+	case <-deliverer.entered:
+	case <-time.After(5 * time.Second):
+		close(deliverer.release)
+		t.Fatal("first dispatcher did not reach the channel adapter")
+	}
+	second := NewDispatcher(h.pool, deliverer, nil)
+	claimed, err := second.Step(context.Background())
+	if err != nil || claimed != 0 {
+		close(deliverer.release)
+		t.Fatalf("second dispatcher claimed=%d err=%v while first held the event lease; want no claim", claimed, err)
+	}
+	close(deliverer.release)
+	if err := <-firstDone; err != nil {
+		t.Fatal(err)
+	}
+	var eventID string
+	if err := h.pool.QueryRow(context.Background(), `SELECT event_id::text FROM sync_events WHERE sku=$1 ORDER BY id DESC LIMIT 1`, sku41).Scan(&eventID); err != nil {
+		t.Fatal(err)
+	}
+	mustExec(t, h.db, `UPDATE sync_events SET next_attempt_at=clock_timestamp() WHERE event_id=$1::uuid`, eventID)
+	if _, err := second.Step(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	deliverer.mu.Lock()
+	callsA, callsB := deliverer.calls[channelA], deliverer.calls[channelB]
+	deliverer.mu.Unlock()
+	if callsA != 2 || callsB != 1 {
+		t.Fatalf("dispatcher calls A/B=%d/%d, want failed listing retried once and successful listing not repeated", callsA, callsB)
+	}
+	if event := h.latest(t, sku41); event.State != StateDelivered || len(event.DeliveredChannels) != 2 {
+		t.Fatalf("concurrent dispatch recovery state/channels=%s/%v, want delivered to both", event.State, event.DeliveredChannels)
 	}
 }
 

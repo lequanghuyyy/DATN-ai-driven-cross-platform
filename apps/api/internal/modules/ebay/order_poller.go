@@ -6,8 +6,10 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"math"
+	"net/http"
 	"strconv"
 	"strings"
 	"time"
@@ -29,6 +31,9 @@ type OrderPoller struct {
 	Now      func() time.Time
 	Logger   *slog.Logger
 }
+
+var errMalformedRemoteOrder = errors.New("malformed eBay order row")
+var errOrderPollCoverageGap = errors.New("eBay order polling coverage gap exceeds the 90-day API window")
 
 func (p *OrderPoller) Run(ctx context.Context) error {
 	if p == nil || p.Repo == nil || p.Client == nil || p.Inbound == nil || p.Pool == nil {
@@ -89,6 +94,70 @@ func (p *OrderPoller) Step(ctx context.Context) (int, error) {
 	return processed, firstErr
 }
 
+// RecoverMalformed fetches one known remote order again and only resolves its failure ledger
+// after the normal receipt and Core inbound path proves that the order was imported.
+func (p *OrderPoller) RecoverMalformed(ctx context.Context, channelID, failureID, actorID string) error {
+	if p == nil || p.Repo == nil || p.Client == nil || p.Inbound == nil || p.Pool == nil {
+		return ErrUnavailable
+	}
+	failure, err := p.Repo.BeginOrderFailureRetry(ctx, channelID, failureID, actorID)
+	if err != nil {
+		return err
+	}
+	finish := func(status, code, coreOrderID string, cause error) error {
+		if code == "" {
+			code = "RECOVERY_FAILED"
+		}
+		if err := p.Repo.FinishOrderFailureRetry(ctx, channelID, failureID, failure.ActiveAttemptID, actorID, code, status, coreOrderID); err != nil {
+			return err
+		}
+		return cause
+	}
+	if failure.ExternalOrderID == "" {
+		return finish("blocked", "EXTERNAL_ORDER_ID_UNAVAILABLE", "", errors.New("malformed order has no safe external order ID to fetch"))
+	}
+	target, err := p.Repo.OrderPollTargetForChannel(ctx, channelID)
+	if err != nil {
+		return finish("blocked", "CHANNEL_NOT_CONNECTED", "", err)
+	}
+	token, err := p.Repo.AccessToken(ctx, channelID, p.Client)
+	if err != nil {
+		return finish("retryable", orderErrorCode(err), "", err)
+	}
+	order, _, err := p.Client.GetOrder(ctx, token, failure.ExternalOrderID)
+	if err != nil {
+		var apiErr *APIError
+		state := "retryable"
+		if errors.As(err, &apiErr) && apiErr.Status >= 400 && apiErr.Status < 500 && apiErr.Status != http.StatusTooManyRequests {
+			state = "blocked"
+		}
+		return finish(state, orderErrorCode(err), "", err)
+	}
+	if order.OrderID != failure.ExternalOrderID {
+		return finish("blocked", "REMOTE_ORDER_ID_MISMATCH", "", errors.New("eBay returned a different order ID during recovery"))
+	}
+	if err := p.ingestOrder(ctx, target, order); err != nil {
+		state := "retryable"
+		if errors.Is(err, errMalformedRemoteOrder) {
+			state = "blocked"
+		}
+		return finish(state, orderErrorCode(err), "", err)
+	}
+	var receiptStatus, receiptCode, coreOrderID string
+	if err := p.Pool.QueryRow(ctx, `SELECT ingestion_status,COALESCE(safe_error_code,''),COALESCE(core_order_id::text,'')
+		FROM ebay_order_receipts WHERE channel_id=$1::uuid AND external_order_id=$2`, channelID, failure.ExternalOrderID).
+		Scan(&receiptStatus, &receiptCode, &coreOrderID); err != nil {
+		return finish("retryable", "RECEIPT_EVIDENCE_UNAVAILABLE", "", err)
+	}
+	if receiptStatus != "imported" {
+		if receiptCode == "" {
+			receiptCode = "ORDER_NOT_IMPORTED"
+		}
+		return finish("blocked", receiptCode, coreOrderID, errors.New("eBay order was fetched but the Core receipt is not imported"))
+	}
+	return finish("recovered", "CORE_ORDER_IMPORTED", coreOrderID, nil)
+}
+
 func (p *OrderPoller) pollChannel(ctx context.Context, target OrderPollTarget) (int, error) {
 	now := p.now().UTC()
 	to := now.Add(-30 * time.Second) // avoid querying a range that is still being written remotely
@@ -96,28 +165,31 @@ func (p *OrderPoller) pollChannel(ctx context.Context, target OrderPollTarget) (
 	if err != nil {
 		return 0, err
 	}
-	if !hasCursor {
-		from = to.Add(-30 * 24 * time.Hour)
-	} else {
-		from = from.Add(-5 * time.Minute) // overlap closes timestamp-boundary and delayed-index gaps
-	}
-	minimum := to.Add(-90 * 24 * time.Hour)
-	if from.Before(minimum) {
-		from = minimum
-	}
-	if !from.Before(to) {
-		from = to.Add(-5 * time.Minute)
+	from, err = orderPollWindow(to, from, hasCursor)
+	if err != nil {
+		return 0, err
 	}
 	token, err := p.Repo.AccessToken(ctx, target.ChannelID, p.Client)
 	if err != nil {
 		return 0, err
 	}
 	count := 0
-	const pageSize = 200
-	for offset := 0; ; {
+	const pageSize, maxPages = 200, 20
+	offset := 0
+	for pageNumber := 0; pageNumber < maxPages; pageNumber++ {
 		page, _, readErr := p.Client.GetOrders(ctx, token, from, to, pageSize, offset)
 		if readErr != nil {
 			return count, readErr
+		}
+		if len(page.Orders) > pageSize || page.Total < 0 || (page.Offset != 0 && page.Offset != offset) ||
+			(page.Limit > 0 && page.Limit < len(page.Orders)) || (page.Total > 0 && offset+len(page.Orders) > page.Total) {
+			return count, fmt.Errorf("invalid eBay order pagination metadata")
+		}
+		if len(page.Orders) == 0 {
+			if page.Total > offset {
+				return count, fmt.Errorf("eBay order page was empty before the reported end")
+			}
+			break
 		}
 		for _, order := range page.Orders {
 			if err := p.ingestOrder(ctx, target, order); err != nil {
@@ -125,10 +197,13 @@ func (p *OrderPoller) pollChannel(ctx context.Context, target OrderPollTarget) (
 			}
 			count++
 		}
-		if len(page.Orders) == 0 || len(page.Orders) < pageSize || offset+len(page.Orders) >= page.Total {
+		offset += len(page.Orders)
+		if (page.Total > 0 && offset >= page.Total) || (page.Total == 0 && len(page.Orders) < pageSize) {
 			break
 		}
-		offset += len(page.Orders)
+		if pageNumber+1 == maxPages {
+			return count, fmt.Errorf("eBay order page limit reached before pagination completed")
+		}
 	}
 	if err := p.retryQuarantined(ctx, target); err != nil {
 		return count, err
@@ -139,9 +214,33 @@ func (p *OrderPoller) pollChannel(ctx context.Context, target OrderPollTarget) (
 	return count, nil
 }
 
+func orderPollWindow(to, cursor time.Time, hasCursor bool) (time.Time, error) {
+	minimum := to.Add(-90 * 24 * time.Hour)
+	if !hasCursor {
+		return minimum, nil
+	}
+	if cursor.Before(minimum) {
+		return time.Time{}, errOrderPollCoverageGap
+	}
+	from := cursor.Add(-5 * time.Minute) // overlap closes timestamp-boundary and delayed-index gaps
+	if from.Before(minimum) {
+		from = minimum
+	}
+	if !from.Before(to) {
+		from = to.Add(-5 * time.Minute)
+	}
+	return from, nil
+}
+
 func (p *OrderPoller) ingestOrder(ctx context.Context, target OrderPollTarget, order Order) error {
+	if order.LastModifiedDate.IsZero() && !order.CreationDate.IsZero() {
+		order.LastModifiedDate = order.CreationDate
+	}
 	if order.OrderID == "" || len(order.OrderID) > 128 || order.LastModifiedDate.IsZero() {
-		return nil // malformed remote rows are not allowed to poison the cursor for other orders
+		if err := p.Repo.SaveMalformedOrder(ctx, target.ChannelID, order, "REMOTE_ORDER_INVALID"); err != nil {
+			return err
+		}
+		return errMalformedRemoteOrder
 	}
 	order.CancelStatus.CancelState = effectiveCancellationState(order.CancelStatus)
 	claimed, err := p.Repo.ClaimOrderReceipt(ctx, target.ChannelID, order)
@@ -154,10 +253,14 @@ func (p *OrderPoller) ingestOrder(ctx context.Context, target OrderPollTarget, o
 
 func (p *OrderPoller) processOrder(ctx context.Context, target OrderPollTarget, order Order) (status, code, coreID string) {
 	currency := strings.ToUpper(strings.TrimSpace(order.PricingSummary.Total.Currency))
-	if currency != "VND" {
+	expectedCurrency := currencyForMarketplace(target.MarketplaceID)
+	if expectedCurrency == "" {
+		return "quarantined", "MARKETPLACE_CURRENCY_UNSUPPORTED", ""
+	}
+	if currency != expectedCurrency {
 		return "quarantined", "CURRENCY_MISMATCH", ""
 	}
-	if !validOrderMoney(order.PricingSummary.Total.Value) {
+	if _, ok := parseMinorUnits(order.PricingSummary.Total.Value, currency); !ok {
 		return "quarantined", "REMOTE_AMOUNT_INVALID", ""
 	}
 	if !lineCurrenciesMatch(order, currency) {
@@ -179,7 +282,7 @@ func (p *OrderPoller) processOrder(ctx context.Context, target OrderPollTarget, 
 	if !strings.EqualFold(order.OrderFulfillmentStatus, "NOT_STARTED") && !strings.EqualFold(order.OrderFulfillmentStatus, "IN_PROGRESS") {
 		return "quarantined", "FULFILLMENT_STATE_UNMAPPED", ""
 	}
-	if code = p.verifyOrderPrices(ctx, target.ChannelID, order); code != "" {
+	if code = p.verifyOrderPrices(ctx, target, order); code != "" {
 		return "quarantined", code, ""
 	}
 	result, err := p.receive(ctx, target, order)
@@ -197,40 +300,32 @@ func (p *OrderPoller) receive(ctx context.Context, target OrderPollTarget, order
 	return p.Inbound.Receive(ctx, EbayOrderAdapter{ShopID: target.ShopID, ChannelID: target.ChannelID, MarketplaceID: target.MarketplaceID}, raw)
 }
 
-func (p *OrderPoller) verifyOrderPrices(ctx context.Context, channelID string, order Order) string {
+func (p *OrderPoller) verifyOrderPrices(ctx context.Context, target OrderPollTarget, order Order) string {
 	if len(order.LineItems) == 0 || len(order.LineItems) > 100 {
 		return "REMOTE_LINE_ITEMS_INVALID"
 	}
+	currency := strings.ToUpper(strings.TrimSpace(order.PricingSummary.Total.Currency))
 	for _, line := range order.LineItems {
-		if line.SKU == "" || line.Quantity <= 0 || line.Quantity > math.MaxInt32 {
+		if line.LineItemID == "" || len(line.LineItemID) > 128 || line.SKU == "" || len(line.SKU) > 128 || line.Quantity <= 0 || line.Quantity > math.MaxInt32 {
 			return "REMOTE_LINE_ITEMS_INVALID"
 		}
-		remoteTotal, ok := parseVNDMinor(line.LineItemCost.Value)
-		if !strings.EqualFold(line.LineItemCost.Currency, "VND") {
+		if !strings.EqualFold(line.LineItemCost.Currency, currency) {
 			return "CURRENCY_MISMATCH"
 		}
-		if !ok {
+		if _, ok := parseMinorUnits(line.LineItemCost.Value, currency); !ok {
 			return "REMOTE_AMOUNT_INVALID"
 		}
 		var mappingCount int64
-		var priceMinor int64
-		var coreCurrency string
-		err := p.Pool.QueryRow(ctx, `SELECT count(*),COALESCE(min(v.price_minor),-1),COALESCE(min(prod.currency)::text,'')
+		err := p.Pool.QueryRow(ctx, `SELECT count(*)
 			FROM channel_listings l JOIN product_variants v ON v.id=l.variant_id
 			JOIN products prod ON prod.id=v.product_id
 			WHERE l.channel_id=$1::uuid AND l.external_sku=$2 AND l.listed=true AND v.is_active=true AND prod.is_active=true`,
-			channelID, line.SKU).Scan(&mappingCount, &priceMinor, &coreCurrency)
+			target.ChannelID, line.SKU).Scan(&mappingCount)
 		if err != nil {
-			return "CORE_PRICE_UNAVAILABLE"
+			return "MAPPING_UNAVAILABLE"
 		}
-		if mappingCount != 1 || priceMinor < 0 || !strings.EqualFold(coreCurrency, "VND") {
-			return "MAPPING_OR_PRICE_UNAVAILABLE"
-		}
-		if int64(line.Quantity) > 0 && priceMinor > math.MaxInt64/int64(line.Quantity) {
-			return "CORE_PRICE_INVALID"
-		}
-		if remoteTotal != priceMinor*int64(line.Quantity) {
-			return "CORE_PRICE_MISMATCH"
+		if mappingCount != 1 {
+			return "MAPPING_MISSING"
 		}
 	}
 	return ""
@@ -342,27 +437,88 @@ func lineCurrenciesMatch(order Order, currency string) bool {
 }
 
 func validOrderMoney(raw string) bool {
-	_, ok := parseVNDMinor(raw)
+	_, ok := parseMinorUnits(raw, "VND")
 	return ok
 }
 
 func parseVNDMinor(raw string) (int64, bool) {
+	return parseMinorUnits(raw, "VND")
+}
+
+func currencyForMarketplace(marketplace string) string {
+	switch strings.ToUpper(strings.TrimSpace(marketplace)) {
+	case "EBAY_US":
+		return "USD"
+	case "EBAY_GB":
+		return "GBP"
+	case "EBAY_AU":
+		return "AUD"
+	case "EBAY_CA":
+		return "CAD"
+	case "EBAY_DE", "EBAY_FR", "EBAY_IT", "EBAY_ES", "EBAY_IE", "EBAY_NL", "EBAY_BE", "EBAY_AT":
+		return "EUR"
+	default:
+		return ""
+	}
+}
+
+func parseMinorUnits(raw, currency string) (int64, bool) {
 	raw = strings.TrimSpace(raw)
 	if raw == "" || strings.HasPrefix(raw, "-") || strings.HasPrefix(raw, "+") {
 		return 0, false
+	}
+	scale := 2
+	if currency == "VND" || currency == "JPY" {
+		scale = 0
 	}
 	parts := strings.Split(raw, ".")
 	if len(parts) > 2 || parts[0] == "" {
 		return 0, false
 	}
-	if len(parts) == 2 && strings.Trim(parts[1], "0") != "" {
-		return 0, false // VND has no fractional minor unit; never round a remote amount.
+	fraction := ""
+	if len(parts) == 2 {
+		fraction = parts[1]
+		if fraction == "" {
+			return 0, false
+		}
+		for _, digit := range fraction {
+			if digit < '0' || digit > '9' {
+				return 0, false
+			}
+		}
+		if len(fraction) > scale {
+			if strings.Trim(fraction[scale:], "0") != "" {
+				return 0, false
+			}
+			fraction = fraction[:scale]
+		}
 	}
 	if _, err := strconv.ParseUint(parts[0], 10, 63); err != nil {
 		return 0, false
 	}
-	value, err := strconv.ParseInt(parts[0], 10, 64)
-	return value, err == nil
+	whole, err := strconv.ParseInt(parts[0], 10, 64)
+	if err != nil || whole > math.MaxInt64/int64(pow10(scale)) {
+		return 0, false
+	}
+	minor := whole * int64(pow10(scale))
+	for len(fraction) < scale {
+		fraction += "0"
+	}
+	if fraction != "" {
+		fractional, parseErr := strconv.ParseInt(fraction, 10, 64)
+		if parseErr != nil || minor > math.MaxInt64-fractional {
+			return 0, false
+		}
+		minor += fractional
+	}
+	return minor, true
+}
+
+func pow10(scale int) int {
+	if scale == 0 {
+		return 1
+	}
+	return 100
 }
 
 func statusFromInbound(result orders.InboundResult) string {
@@ -410,6 +566,10 @@ func orderErrorCode(err error) string {
 		return "REMOTE_TIMEOUT"
 	case errors.Is(err, orders.ErrValidation):
 		return "REMOTE_ORDER_INVALID"
+	case errors.Is(err, errMalformedRemoteOrder):
+		return "REMOTE_ORDER_INVALID"
+	case errors.Is(err, errOrderPollCoverageGap):
+		return "POLL_COVERAGE_GAP"
 	default:
 		return "ORDER_PROCESSING_FAILED"
 	}
