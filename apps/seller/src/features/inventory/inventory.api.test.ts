@@ -49,14 +49,14 @@ describe('toInventoryLedgerRow', () => {
     expect(row.availableToSell).toBe(10);
   });
 
-  it('does take the fixture channels, barcode and reserved note for a known SKU', () => {
-    // The API has no channel list, no barcode and no reservation narrative. Those three are
-    // facts only the prototype holds, so borrowing them for the same SKU is enrichment —
-    // the difference from borrowing a stock count is that the API is authoritative for it.
+  it('does not attach fixture channels or synchronization state to a live inventory row', () => {
+    // The API has no channel listing or read-back evidence. An operator must not see fixture
+    // channels as real mappings or mistake the fixture's synced flag for remote proof.
     const row = toInventoryLedgerRow(apiRow(), 'api');
 
     expect(row.barcode).toBe('893521400142');
-    expect(row.channels.map((channel) => channel.id)).toEqual(['shopee', 'tiktok', 'lazada', 'web']);
+    expect(row.channels).toEqual([]);
+    expect(row.syncState).toBe('unavailable');
   });
 
   it('leaves the barcode empty and the channels empty for a SKU the fixture never had', () => {
@@ -128,12 +128,8 @@ describe('inventory status derived from the API row', () => {
     expect(row.onHand).toBe(0);
   });
 
-  it('does not claim a live row is synced across five channels', () => {
-    // GET /api/v1/inventory has no sync field. For a SKU the fixture knows, the fixture's
-    // state is shown — it is the only source. For one it does not, "Chưa đồng bộ" says the
-    // API did not tell us, which is true, where "Đã đồng bộ" would be a claim about five
-    // marketplaces the backend cannot confirm.
-    expect(toInventoryLedgerRow(apiRow(), 'api').syncState).toBe('synced');
+  it('does not claim a live row is synced when the API has no remote inventory evidence', () => {
+    expect(toInventoryLedgerRow(apiRow(), 'api').syncState).toBe('unavailable');
     expect(toInventoryLedgerRow(apiRow({ sku: 'SCK-GRIP-OSZ-M-BLK', variant_id: 'v-new' }), 'api').syncState).toBe('unavailable');
   });
 });

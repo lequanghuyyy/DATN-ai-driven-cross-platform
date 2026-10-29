@@ -68,8 +68,7 @@ func (h WebhookHandler) Receive(w http.ResponseWriter, r *http.Request) {
 	topic := strings.TrimSpace(r.Header.Get("X-Shopify-Topic"))
 	deliveryID := strings.TrimSpace(r.Header.Get("X-Shopify-Webhook-Id"))
 	eventID := strings.TrimSpace(r.Header.Get("X-Shopify-Event-Id"))
-	if domain == "" || !strings.EqualFold(domain, h.Config.ShopDomain) ||
-		(topic != "orders/create" && topic != "orders/cancelled" && topic != "orders/updated" && topic != "app/uninstalled") ||
+	if domain == "" || !strings.EqualFold(domain, h.Config.ShopDomain) || !supportedWebhookTopic(topic) ||
 		!validWebhookHeader(deliveryID) || !validWebhookHeader(eventID) {
 		http.Error(w, "unrecognized Shopify webhook", http.StatusBadRequest)
 		return
@@ -93,21 +92,34 @@ func (h WebhookHandler) Receive(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	var externalOrderID, paymentStatus, fulfillmentStatus any
+	if strings.HasPrefix(topic, "orders/") {
+		metadata, metaErr := parseShopifyOrderWebhookMetadata(raw)
+		if metaErr != nil {
+			http.Error(w, "invalid order webhook", http.StatusBadRequest)
+			return
+		}
+		externalOrderID, paymentStatus, fulfillmentStatus = metadata.ID, metadata.PaymentStatus, metadata.FulfillmentStatus
+	}
 	fingerprint := sha256.Sum256(raw)
 	var receiptID string
 	err = h.Pool.QueryRow(r.Context(), `INSERT INTO shopify_webhook_receipts
-		(webhook_delivery_id,event_id,shop_domain,channel_id,shop_id,topic,payload,payload_sha256)
-		VALUES($1,$2,$3,$4::uuid,$5::uuid,$6,$7,$8)
-		ON CONFLICT(webhook_delivery_id) DO NOTHING RETURNING id::text`,
-		deliveryID, eventID, domain, connection.ChannelID, connection.ShopID, topic, raw, hex.EncodeToString(fingerprint[:])).Scan(&receiptID)
+		(webhook_delivery_id,event_id,shop_domain,channel_id,shop_id,topic,payload,payload_sha256,
+		external_order_id,payment_status,fulfillment_status)
+		VALUES($1,$2,$3,$4::uuid,$5::uuid,$6,$7,$8,$9,$10,$11)
+		ON CONFLICT DO NOTHING RETURNING id::text`,
+		deliveryID, eventID, domain, connection.ChannelID, connection.ShopID, topic, raw, hex.EncodeToString(fingerprint[:]),
+		externalOrderID, paymentStatus, fulfillmentStatus).Scan(&receiptID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		var previous string
-		if readErr := h.Pool.QueryRow(r.Context(), `SELECT payload_sha256 FROM shopify_webhook_receipts WHERE webhook_delivery_id=$1`, deliveryID).Scan(&previous); readErr != nil {
+		readErr := h.Pool.QueryRow(r.Context(), `SELECT payload_sha256 FROM shopify_webhook_receipts WHERE webhook_delivery_id=$1`, deliveryID).Scan(&previous)
+		if readErr == nil {
+			if !hmac.Equal([]byte(previous), []byte(hex.EncodeToString(fingerprint[:]))) {
+				http.Error(w, "webhook delivery identity conflict", http.StatusConflict)
+				return
+			}
+		} else if !errors.Is(readErr, pgx.ErrNoRows) {
 			http.Error(w, "webhook receipt unavailable", http.StatusServiceUnavailable)
-			return
-		}
-		if !hmac.Equal([]byte(previous), []byte(hex.EncodeToString(fingerprint[:]))) {
-			http.Error(w, "webhook delivery identity conflict", http.StatusConflict)
 			return
 		}
 		w.WriteHeader(http.StatusOK)
@@ -122,6 +134,17 @@ func (h WebhookHandler) Receive(w http.ResponseWriter, r *http.Request) {
 	_, _ = fmt.Fprintf(w, `{"receipt_id":%q,"status":"received"}`, receiptID)
 }
 
+func supportedWebhookTopic(topic string) bool {
+	switch topic {
+	case "orders/create", "orders/cancelled", "orders/updated", "app/uninstalled",
+		"products/create", "products/update", "products/delete",
+		"inventory_levels/update", "inventory_items/update":
+		return true
+	default:
+		return false
+	}
+}
+
 func validWebhookHeader(value string) bool {
 	return len(value) > 0 && len(value) <= 128 && strings.TrimSpace(value) == value && !strings.ContainsAny(value, "\r\n")
 }
@@ -129,6 +152,7 @@ func validWebhookHeader(value string) bool {
 type WebhookWorker struct {
 	Pool     *pgxpool.Pool
 	Inbound  orders.InboundCommands
+	Client   *APIClient
 	Interval time.Duration
 	Lease    time.Duration
 	Batch    int
@@ -209,7 +233,7 @@ func (w *WebhookWorker) claim(ctx context.Context) (webhookReceipt, error) {
 		return webhookReceipt{}, err
 	}
 	_, err = tx.Exec(ctx, `UPDATE shopify_webhook_receipts SET state='processing',lease_until=clock_timestamp()+($2 * interval '1 second'),
-		attempt_count=attempt_count+1,last_error=NULL WHERE id=$1::uuid`, receipt.ID, int64(lease/time.Second))
+		attempt_count=attempt_count+1,processing_started_at=clock_timestamp(),last_error=NULL,safe_error_code=NULL WHERE id=$1::uuid`, receipt.ID, int64(lease/time.Second))
 	if err != nil {
 		return webhookReceipt{}, err
 	}
@@ -224,6 +248,16 @@ func (w *WebhookWorker) process(ctx context.Context, receipt webhookReceipt) {
 	if receipt.Topic == "app/uninstalled" {
 		w.processUninstall(ctx, receipt)
 		return
+	}
+	if strings.HasPrefix(receipt.Topic, "products/") || strings.HasPrefix(receipt.Topic, "inventory_") {
+		w.processReconciliation(ctx, receipt)
+		return
+	}
+	if strings.HasPrefix(receipt.Topic, "orders/") {
+		if err := w.saveOrderExternalStatus(ctx, receipt); err != nil {
+			w.finish(ctx, receipt, "failed", "Shopify order status could not be saved", true)
+			return
+		}
 	}
 	if receipt.Topic == "orders/updated" {
 		var update struct {
@@ -293,8 +327,10 @@ func (w *WebhookWorker) processUninstall(ctx context.Context, receipt webhookRec
 		w.finish(ctx, receipt, "failed", "Shopify uninstall state could not be saved", true)
 		return
 	}
-	if _, err := tx.Exec(ctx, `UPDATE shopify_webhook_receipts SET state='processed',lease_until=NULL,
-		last_error=NULL,processed_at=clock_timestamp() WHERE id=$1::uuid AND state='processing'`, receipt.ID); err != nil {
+	if _, err := tx.Exec(ctx, `UPDATE shopify_webhook_receipts SET state='processed',lease_until=NULL,processing_started_at=NULL,
+		processing_duration_ms=CASE WHEN processing_started_at IS NULL THEN processing_duration_ms
+			ELSE GREATEST(0,(extract(epoch FROM (clock_timestamp()-processing_started_at))*1000)::bigint) END,
+		last_error=NULL,safe_error_code=NULL,processed_at=clock_timestamp() WHERE id=$1::uuid AND state='processing'`, receipt.ID); err != nil {
 		_ = tx.Rollback(ctx)
 		w.finish(ctx, receipt, "failed", "Shopify uninstall state could not be saved", true)
 		return
@@ -329,10 +365,14 @@ func (w *WebhookWorker) finish(ctx context.Context, receipt webhookReceipt, stat
 	if state == "processed" {
 		processedAt = time.Now().UTC()
 	}
+	code := webhookReceiptErrorCode(state, message)
 	_, _ = w.Pool.Exec(ctx, `UPDATE shopify_webhook_receipts SET state=$2,lease_until=NULL,
-		last_error=NULLIF($3,''),next_attempt_at=CASE WHEN $4::timestamptz IS NULL THEN next_attempt_at ELSE $4 END,
+		processing_duration_ms=CASE WHEN processing_started_at IS NULL THEN processing_duration_ms
+			ELSE GREATEST(0,(extract(epoch FROM (clock_timestamp()-processing_started_at))*1000)::bigint) END,
+		processing_started_at=NULL,
+		last_error=NULLIF($3,''),safe_error_code=NULLIF($6,''),next_attempt_at=CASE WHEN $4::timestamptz IS NULL THEN next_attempt_at ELSE $4 END,
 		processed_at=$5 WHERE id=$1::uuid AND state='processing'`, receipt.ID, state, truncateMessage(message, 500),
-		nullableTime(next), processedAt)
+		nullableTime(next), processedAt, code)
 }
 
 func nullableTime(value time.Time) any {
@@ -489,9 +529,19 @@ func (w *WebhookWorker) Requeue(ctx context.Context, receiptID string) error {
 	if w == nil || w.Pool == nil || !receiptIDPattern.MatchString(receiptID) {
 		return orders.ErrValidation
 	}
-	result, err := w.Pool.Exec(ctx, `UPDATE shopify_webhook_receipts SET state='received',lease_until=NULL,
-		next_attempt_at=clock_timestamp(),last_error=NULL,processed_at=NULL
+	result, err := w.Pool.Exec(ctx, `UPDATE shopify_webhook_receipts SET state='received',lease_until=NULL,processing_started_at=NULL,
+		next_attempt_at=clock_timestamp(),last_error=NULL,safe_error_code=NULL,processed_at=NULL,processing_duration_ms=NULL
 		WHERE id=$1::uuid AND state IN ('quarantined','dead','failed')`, receiptID)
+	if err != nil {
+		return err
+	}
+	if result.RowsAffected() > 0 {
+		return nil
+	}
+	result, err = w.Pool.Exec(ctx, `UPDATE shopify_order_poll_receipts SET ingestion_status='failed',
+		next_retry_at=clock_timestamp(),safe_error_code=NULL,processing_started_at=NULL,processed_at=NULL,processing_duration_ms=NULL,
+		updated_at=clock_timestamp()
+		WHERE id=$1::uuid AND ingestion_status IN ('quarantined','dead','failed')`, receiptID)
 	if err != nil {
 		return err
 	}

@@ -110,7 +110,10 @@ SELECT l.id::text AS id, l.channel_id::text AS channel_id,
        COALESCE(ev.core_version, 0)::bigint AS latest_sync_core_version,
        COALESCE(ev.target_version, 0)::bigint AS latest_sync_target_version,
        COALESCE(ev.mutation_acknowledged, false) AS latest_sync_mutation_acknowledged,
-       COALESCE(ev.evidence_id, 0)::bigint AS latest_sync_evidence_id
+       COALESCE(ev.evidence_id, 0)::bigint AS latest_sync_evidence_id,
+       EXISTS (SELECT 1 FROM sync_events pending
+               WHERE pending.channel_id=l.channel_id AND pending.variant_id=l.variant_id
+                 AND pending.state IN ('pending','failed')) AS sync_pending
 FROM channel_listings l
 JOIN product_variants v ON v.id = l.variant_id
 LEFT JOIN inventory_balances b ON b.variant_id = l.variant_id
@@ -172,6 +175,7 @@ type ListChannelMappingsRow struct {
 	LatestSyncTargetVersion        int64              `json:"latest_sync_target_version"`
 	LatestSyncMutationAcknowledged bool               `json:"latest_sync_mutation_acknowledged"`
 	LatestSyncEvidenceID           int64              `json:"latest_sync_evidence_id"`
+	SyncPending                    bool               `json:"sync_pending"`
 }
 
 // The mapping ledger plus BOTH sides of the comparison it exists to make. The core numbers
@@ -235,6 +239,7 @@ func (q *Queries) ListChannelMappings(ctx context.Context, arg ListChannelMappin
 			&i.LatestSyncTargetVersion,
 			&i.LatestSyncMutationAcknowledged,
 			&i.LatestSyncEvidenceID,
+			&i.SyncPending,
 		); err != nil {
 			return nil, err
 		}

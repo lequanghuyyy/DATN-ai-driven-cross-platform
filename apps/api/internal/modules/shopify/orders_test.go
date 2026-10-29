@@ -31,10 +31,10 @@ func TestListChangedOrdersUsesBoundedUpdatedAtQueryAndParsesVariants(t *testing.
 			t.Fatalf("orders query is not sorted by updated_at: %s", body.Query)
 		}
 		if body.Variables.First != 5 || body.Variables.After != nil ||
-			body.Variables.Query != "created_at:>='2026-09-27T08:10:00Z' updated_at:>='2026-10-27T08:00:00Z' updated_at:<='2026-10-27T08:10:00Z'" {
+			body.Variables.Query != "created_at:>='2026-08-28T08:10:00Z' updated_at:>='2026-10-27T08:00:00Z' updated_at:<='2026-10-27T08:10:00Z'" {
 			t.Fatalf("orders request variables = %+v", body.Variables)
 		}
-		return response(http.StatusOK, `{"data":{"orders":{"pageInfo":{"hasNextPage":false,"endCursor":null},"nodes":[{"id":"gid://shopify/Order/123","createdAt":"2026-10-27T08:01:00Z","updatedAt":"2026-10-27T08:05:00Z","cancelledAt":null,"currencyCode":"VND","displayFinancialStatus":"PAID","displayFulfillmentStatus":"UNFULFILLED","lineItems":{"pageInfo":{"hasNextPage":false},"nodes":[{"sku":"SKU-1","quantity":2,"variant":{"id":"gid://shopify/ProductVariant/456"}}]}}]}}}`), nil
+		return response(http.StatusOK, `{"data":{"orders":{"pageInfo":{"hasNextPage":false,"endCursor":null},"nodes":[{"id":"gid://shopify/Order/123","createdAt":"2026-09-20T08:01:00Z","updatedAt":"2026-10-27T08:05:00Z","cancelledAt":null,"currencyCode":"VND","displayFinancialStatus":"PAID","displayFulfillmentStatus":"UNFULFILLED","lineItems":{"pageInfo":{"hasNextPage":false},"nodes":[{"sku":"SKU-1","quantity":2,"variant":{"id":"gid://shopify/ProductVariant/456"}}]}}]}}}`), nil
 	}), time.Now)
 
 	page, err := client.ListChangedOrders(context.Background(), from, to, "", 5)
@@ -42,6 +42,7 @@ func TestListChangedOrdersUsesBoundedUpdatedAtQueryAndParsesVariants(t *testing.
 		t.Fatal(err)
 	}
 	if page.HasNext || len(page.Orders) != 1 || page.Orders[0].ID != "gid://shopify/Order/123" ||
+		!page.Orders[0].CreatedAt.Before(from.Add(-30*24*time.Hour)) ||
 		page.Orders[0].FinancialStatus != "PAID" || page.Orders[0].FulfillmentStatus != "UNFULFILLED" ||
 		len(page.Orders[0].LineItems) != 1 || page.Orders[0].LineItems[0].VariantID != "gid://shopify/ProductVariant/456" {
 		t.Fatalf("parsed changed orders page = %+v", page)

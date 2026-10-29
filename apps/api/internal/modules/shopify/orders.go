@@ -32,6 +32,12 @@ type ShopifyOrderLine struct {
 	VariantID string
 }
 
+// Shopify makes orders created in the last 60 days available with read_orders. The
+// recovery horizon is intentionally shorter (30 days), but the create-time filter must
+// include the full permission window so an older order updated inside that horizon is not
+// silently missed. No read_all_orders scope is requested or assumed.
+const shopifyOrderReadWindow = 60 * 24 * time.Hour
+
 type shopifyOrderConnection struct {
 	PageInfo struct {
 		HasNextPage bool   `json:"hasNextPage"`
@@ -97,10 +103,10 @@ func (c *APIClient) ListChangedOrders(ctx context.Context, from, to time.Time, a
 	if err := c.requireScopes(ctx, "read_orders"); err != nil {
 		return ShopifyOrderPage{}, err
 	}
-	// Keep the creation-time range inside the poller's 30-day recovery window as
-	// well as filtering by update time; this avoids reading older order history
-	// that may require Shopify's separate read_all_orders scope.
-	createdSince := to.Add(-shopifyOrderPollLookback)
+	// updated_at is bounded by the recovery cursor (30 days initially). created_at
+	// uses Shopify's read_orders access window so an older order updated recently
+	// remains visible without requiring read_all_orders.
+	createdSince := to.Add(-shopifyOrderReadWindow)
 	query := fmt.Sprintf("created_at:>='%s' updated_at:>='%s' updated_at:<='%s'",
 		createdSince.UTC().Format(time.RFC3339), from.UTC().Format(time.RFC3339), to.UTC().Format(time.RFC3339))
 	variables := map[string]any{"first": first, "after": nil, "query": query}

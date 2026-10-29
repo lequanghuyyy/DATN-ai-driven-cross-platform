@@ -17,11 +17,13 @@ async function renderChannels() {
 }
 
 describe('ChannelsPage', () => {
-  it('renders endpoint topology metrics and guarded actions', async () => {
+  it('renders channel metrics and guarded actions', async () => {
     await renderChannels();
-    expect(screen.getByLabelText('Chỉ số kênh mẫu')).toHaveTextContent('384 / 386');
+    const metrics = screen.getByLabelText('Chỉ số kênh bán');
+    expect(metrics).toHaveTextContent('Tổng số kênh');
+    expect(metrics).toHaveTextContent('5');
     expect(screen.getByText('Shopee')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Kết nối kênh' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Thêm kênh bán' })).toBeDisabled();
   });
 
   it('combines environment and connection filters', async () => {
@@ -93,10 +95,10 @@ describe('ChannelsPage · live API', () => {
     await waitFor(() => expect(screen.getByRole('table')).toBeInTheDocument());
 
     const table = screen.getByRole('table');
-    // The single field the prototype had cannot say "a marketplace endpoint that is
-    // simulated", which is exactly what a demo produces.
-    expect(table).toHaveTextContent('Giả lập');
-    expect(table).toHaveTextContent('Thử nghiệm');
+    // Keep the channel kind separate from its environment: the first is a simulator,
+    // and the second is a sandbox website.
+    expect(table).toHaveTextContent('Simulator');
+    expect(table).toHaveTextContent('Sandbox');
     expect(table).toHaveTextContent('Sàn thương mại điện tử');
     expect(table).toHaveTextContent('Website');
   });
@@ -111,7 +113,7 @@ describe('ChannelsPage · live API', () => {
 
     const metrics = screen.getByLabelText('Chỉ số kênh bán');
     expect(metrics).toHaveTextContent('7');
-    expect(metrics).toHaveTextContent('Chưa phải sàn thật');
+    expect(metrics).toHaveTextContent('1 kênh chưa kết nối hoặc Simulator');
     // The prototype's hardcoded parity numbers must be gone.
     expect(screen.queryByLabelText('Chỉ số kênh mẫu')).toBeNull();
     expect(screen.queryByText(/384 \/ 386/)).toBeNull();
@@ -138,6 +140,7 @@ describe('ChannelsPage · live API', () => {
 
 describe('ChannelDetailPage · live API', () => {
   it('renders the reconciliation ledger with all three numbers', async () => {
+    window.history.replaceState({}, '', '/channels?tab=inventory');
     channelResolves();
     listChannelMappings.mockImplementation(() => Promise.resolve(apiPage([
       {
@@ -155,10 +158,9 @@ describe('ChannelDetailPage · live API', () => {
     expect(ledger).toHaveTextContent('SKU-A-001');
     expect(ledger).toHaveTextContent('SHOE-001-BLK-41');
     // 12 core, 12 pushed, 3 reported — the three numbers a drift decision rests on.
-    // push_state describes the DELIVERY and is 'current' here: the push landed and the
-    // channel is the thing holding a wrong number. Reporting it as 'drifted' would send an
-    // operator to re-push something that was pushed.
-    expect(ledger).toHaveTextContent('Đã đồng bộ');
+    // push_state describes DELIVERY. The push landed, while the reported number remains
+    // separately visible as a drift; the label must not imply the two quantities match.
+    expect(ledger).toHaveTextContent('Đã gửi phiên bản hiện tại');
     expect(ledger).toHaveTextContent('7 / 7');
     // The drift count lives in the ledger's header, not in a cell: it is a property of the
     // page the operator is reading, not of any one row.
@@ -179,6 +181,7 @@ describe('ChannelDetailPage · live API', () => {
       latest_sync_mutation_acknowledged: true, latest_sync_error_code: 'READBACK_MISMATCH',
     }]} />);
 
+    fireEvent.click(screen.getByRole('button', { name: 'Chi tiết mapping' }));
     const ledger = screen.getByRole('table');
     expect(ledger).toHaveTextContent('Shopify báo sai số');
     expect(ledger).not.toHaveTextContent('Đã đồng bộ');
@@ -198,6 +201,7 @@ describe('ChannelDetailPage · live API', () => {
       pushed_quantity: 3, reported_quantity: 3, drifted: false, push_state: 'current', quantity_basis: 'ats',
     }]} />);
 
+    fireEvent.click(screen.getByRole('button', { name: 'Chi tiết mapping' }));
     const ledger = screen.getByRole('table');
     expect(ledger).toHaveTextContent('Chưa có bằng chứng xác minh');
     expect(ledger).not.toHaveTextContent('Đã đồng bộ');
@@ -215,6 +219,7 @@ describe('ChannelDetailPage · live API', () => {
       latest_sync_error_code: 'MAPPING_INVALID', latest_sync_core_version: 8, latest_sync_target_version: 8,
     }]} />);
 
+    fireEvent.click(screen.getByRole('button', { name: 'Chi tiết mapping' }));
     const ledger = screen.getByRole('table');
     expect(ledger).toHaveTextContent('Bị chặn');
     expect(ledger).toHaveTextContent('MAPPING_INVALID');
@@ -233,6 +238,7 @@ describe('ChannelDetailPage · live API', () => {
       latest_sync_mutation_acknowledged: true, latest_sync_core_version: 8, latest_sync_target_version: 8,
     }]} />);
 
+    fireEvent.click(screen.getByRole('button', { name: 'Chi tiết mapping' }));
     const ledger = screen.getByRole('table');
     expect(ledger).toHaveTextContent('Shopify đã nhận, chờ xác minh');
     expect(ledger).not.toHaveTextContent('Đã xác minh từ Shopify');
@@ -240,10 +246,11 @@ describe('ChannelDetailPage · live API', () => {
   });
 
   it('says a channel with no listings is unconfigured, not broken', async () => {
+    window.history.replaceState({}, '', '/channels?tab=inventory');
     channelResolves({ id: '30000000-0000-4000-8000-000000000003', code: 'web', name: 'Seller Web Storefront', environment: 'sandbox', mapping_count: 0 });
     listChannelMappings.mockImplementation(() => Promise.resolve(apiPage([])));
     render(<ChannelDetailPage id="30000000-0000-4000-8000-000000000003" mode="default" />);
-    await waitFor(() => expect(screen.getByRole('heading', { name: 'Kênh chưa đăng bán SKU nào' })).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Chưa có listing để đối soát' })).toBeInTheDocument());
   });
 
   it('does not fall back to another channel when the id does not exist', async () => {

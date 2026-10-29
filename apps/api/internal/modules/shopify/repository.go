@@ -15,14 +15,15 @@ import (
 )
 
 var (
-	ErrShopMappingConflict  = errors.New("Shopify store is already mapped to a different internal shop or channel")
-	ErrCoreShopUnavailable  = errors.New("exactly one internal shop is required before connecting Shopify")
-	ErrShopifyNotConnected  = errors.New("Shopify store is not connected")
-	ErrShopifyListing       = errors.New("Shopify listing is missing a valid inventory mapping")
-	ErrProductWriteDisabled = errors.New("Shopify product writes are disabled")
-	ErrProductNotFound      = errors.New("Core product was not found")
-	ErrProductInvalid       = errors.New("Core product is not ready for Shopify export")
-	ErrCurrencyMismatch     = errors.New("Core and Shopify product currencies must both be VND")
+	ErrShopMappingConflict   = errors.New("Shopify store is already mapped to a different internal shop or channel")
+	ErrCoreShopUnavailable   = errors.New("exactly one internal shop is required before connecting Shopify")
+	ErrShopifyNotConnected   = errors.New("Shopify store is not connected")
+	ErrShopifyListing        = errors.New("Shopify listing is missing a valid inventory mapping")
+	ErrProductWriteDisabled  = errors.New("Shopify product writes are disabled")
+	ErrProductNotFound       = errors.New("Core product was not found")
+	ErrProductInvalid        = errors.New("Core product is not ready for Shopify export")
+	ErrCurrencyMismatch      = errors.New("Core and Shopify product currencies must both be VND")
+	ErrProductSyncSuperseded = errors.New("Shopify product sync job was superseded by a newer Core revision")
 )
 
 type Repository struct {
@@ -32,40 +33,50 @@ type Repository struct {
 func NewRepository(pool *pgxpool.Pool) *Repository { return &Repository{pool: pool} }
 
 type Status struct {
-	Enabled                 bool   `json:"enabled"`
-	Connected               bool   `json:"connected"`
-	ShopDomain              string `json:"shop_domain,omitempty"`
-	ShopName                string `json:"shop_name,omitempty"`
-	ShopCurrency            string `json:"shop_currency,omitempty"`
-	ShopPlanName            string `json:"shop_plan_name,omitempty"`
-	PartnerDevelopment      bool   `json:"partner_development"`
-	APIVersion              string `json:"api_version,omitempty"`
-	CoreCurrency            string `json:"core_currency,omitempty"`
-	CurrencyCompatible      bool   `json:"currency_compatible"`
-	Environment             string `json:"environment"`
-	ChannelStatus           string `json:"channel_status"`
-	ChannelID               string `json:"channel_id,omitempty"`
-	MappingCount            int64  `json:"mapping_count"`
-	UnmappedCount           int64  `json:"unmapped_count"`
-	ConflictCount           int64  `json:"conflict_count"`
-	StaleMappingCount       int64  `json:"stale_mapping_count"`
-	PushedQuantity          int64  `json:"pushed_quantity"`
-	ReportedQuantity        int64  `json:"reported_quantity"`
-	DriftCount              int64  `json:"drift_count"`
-	LastVerifiedAt          string `json:"last_verified_at,omitempty"`
-	LastSuccessfulSync      string `json:"last_successful_sync,omitempty"`
-	LastError               string `json:"last_error,omitempty"`
-	WebhookStatus           string `json:"webhook_status"`
-	WebhookURLConfigured    bool   `json:"webhook_url_configured"`
-	WriteEnabled            bool   `json:"write_enabled"`
-	ProductWriteEnabled     bool   `json:"product_write_enabled"`
-	LocationConfigured      bool   `json:"location_configured"`
-	OrderPollingEnabled     bool   `json:"order_polling_enabled"`
-	OrderPollingLastSuccess string `json:"order_polling_last_success,omitempty"`
-	OrderPollingLastError   string `json:"order_polling_last_error,omitempty"`
-	OrderPollingImported    int64  `json:"order_polling_imported"`
-	OrderPollingQuarantined int64  `json:"order_polling_quarantined"`
-	OrderPollingFailed      int64  `json:"order_polling_failed"`
+	Enabled                       bool   `json:"enabled"`
+	Connected                     bool   `json:"connected"`
+	ConnectorConfigured           bool   `json:"connector_configured"`
+	ConnectorConnected            bool   `json:"connector_connected"`
+	ShopDomain                    string `json:"shop_domain,omitempty"`
+	ShopName                      string `json:"shop_name,omitempty"`
+	ShopCurrency                  string `json:"shop_currency,omitempty"`
+	ShopPlanName                  string `json:"shop_plan_name,omitempty"`
+	PartnerDevelopment            bool   `json:"partner_development"`
+	APIVersion                    string `json:"api_version,omitempty"`
+	CoreCurrency                  string `json:"core_currency,omitempty"`
+	CurrencyCompatible            bool   `json:"currency_compatible"`
+	Environment                   string `json:"environment"`
+	ChannelStatus                 string `json:"channel_status"`
+	ChannelID                     string `json:"channel_id,omitempty"`
+	MappingCount                  int64  `json:"mapping_count"`
+	UnmappedCount                 int64  `json:"unmapped_count"`
+	ConflictCount                 int64  `json:"conflict_count"`
+	StaleMappingCount             int64  `json:"stale_mapping_count"`
+	PushedQuantity                int64  `json:"pushed_quantity"`
+	ReportedQuantity              int64  `json:"reported_quantity"`
+	DriftCount                    int64  `json:"drift_count"`
+	LastVerifiedAt                string `json:"last_verified_at,omitempty"`
+	LastSuccessfulSync            string `json:"last_successful_sync,omitempty"`
+	LastError                     string `json:"last_error,omitempty"`
+	WebhookStatus                 string `json:"webhook_status"`
+	WebhookURLConfigured          bool   `json:"webhook_url_configured"`
+	WriteEnabled                  bool   `json:"write_enabled"`
+	ProductWriteEnabled           bool   `json:"product_write_enabled"`
+	ProductSyncConfigured         bool   `json:"product_sync_configured"`
+	ProductSyncAvailable          bool   `json:"product_sync_available"`
+	LocationConfigured            bool   `json:"location_configured"`
+	OrderPollingEnabled           bool   `json:"order_polling_enabled"`
+	OrderPollingConfigured        bool   `json:"order_polling_configured"`
+	OrderPollingAvailable         bool   `json:"order_polling_runtime_available"`
+	InventoryWriteConfigured      bool   `json:"inventory_write_configured"`
+	InventoryDeliveryVerified     bool   `json:"inventory_delivery_verified"`
+	FulfillmentSupported          bool   `json:"fulfillment_supported"`
+	FulfillmentPermissionVerified bool   `json:"fulfillment_permission_verified"`
+	OrderPollingLastSuccess       string `json:"order_polling_last_success,omitempty"`
+	OrderPollingLastError         string `json:"order_polling_last_error,omitempty"`
+	OrderPollingImported          int64  `json:"order_polling_imported"`
+	OrderPollingQuarantined       int64  `json:"order_polling_quarantined"`
+	OrderPollingFailed            int64  `json:"order_polling_failed"`
 }
 
 type connectionRecord struct {
@@ -260,8 +271,12 @@ func (r *Repository) Status(ctx context.Context, cfg config.ShopifyConfig) (Stat
 		Enabled: cfg.Enabled, ShopDomain: cfg.ShopDomain, Environment: "unknown",
 		ChannelStatus: "disconnected", WebhookStatus: "unconfigured",
 		WebhookURLConfigured: cfg.WebhookPublicURL != "", WriteEnabled: cfg.WriteEnabled,
-		ProductWriteEnabled: cfg.ProductWriteEnabled,
-		LocationConfigured:  cfg.LocationGID != "",
+		ConnectorConfigured:      cfg.Enabled && strings.TrimSpace(cfg.ShopDomain) != "" && cfg.ClientID != "" && cfg.ClientSecret != "",
+		ProductWriteEnabled:      cfg.ProductWriteEnabled,
+		ProductSyncConfigured:    cfg.Enabled && cfg.ProductWriteEnabled && strings.TrimSpace(cfg.ShopDomain) != "" && cfg.ClientID != "" && cfg.ClientSecret != "",
+		InventoryWriteConfigured: cfg.Enabled && cfg.WriteEnabled && cfg.LocationGID != "",
+		OrderPollingConfigured:   cfg.Enabled && strings.TrimSpace(cfg.ShopDomain) != "" && cfg.ClientID != "" && cfg.ClientSecret != "",
+		LocationConfigured:       cfg.LocationGID != "",
 	}
 	if !cfg.Enabled {
 		status.ChannelStatus = "disabled"
@@ -317,11 +332,12 @@ func (r *Repository) Status(ctx context.Context, cfg config.ShopifyConfig) (Stat
 		status.Environment = "sandbox"
 	}
 	status.Connected = status.ChannelStatus == "connected" && partnerDevelopment
+	status.ConnectorConnected = status.Connected
 	status.ChannelID, status.ShopName, status.APIVersion = channelID, shopName, apiVersion
 	status.ShopCurrency, status.CoreCurrency = strings.TrimSpace(currency.String), strings.TrimSpace(coreCurrency)
 	status.CurrencyCompatible = status.ShopCurrency == "VND" && status.CoreCurrency == "VND"
 	status.WebhookStatus = webhookStatus
-	status.OrderPollingEnabled = cfg.Enabled
+	status.InventoryDeliveryVerified = lastSync.Valid
 	status.MappingCount, status.UnmappedCount = mappingCount, unmappedCount
 	status.PushedQuantity, status.ReportedQuantity, status.DriftCount = pushed, reported, drift
 	if connectedAt.Valid {
@@ -479,7 +495,8 @@ func (r *Repository) InboundPending(ctx context.Context, channelID string) (bool
 	err := r.pool.QueryRow(ctx, `SELECT
 		EXISTS(SELECT 1 FROM inbound_order_events WHERE channel_id=$1::uuid AND status IN ('received','quarantined'))
 		OR EXISTS(SELECT 1 FROM shopify_webhook_receipts WHERE channel_id=$1::uuid AND topic IN ('orders/create','orders/cancelled','orders/updated')
-			AND state <> 'processed')`, channelID).Scan(&pending)
+			AND state <> 'processed')
+		OR EXISTS(SELECT 1 FROM shopify_order_poll_receipts WHERE channel_id=$1::uuid AND ingestion_status <> 'imported')`, channelID).Scan(&pending)
 	return pending, err
 }
 

@@ -1370,8 +1370,42 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Create or update one Core product as a Shopify draft */
+        /** Queue one Core product revision for a Shopify sync with read-back */
         post: operations["pushShopifyProduct"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/integrations/shopify/product-sync": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read Shopify product sync status and verified history */
+        get: operations["listShopifyProductSyncJobs"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/integrations/shopify/product-sync/{jobId}/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Retry an administrator-approved failed or conflicted product sync job */
+        post: operations["retryShopifyProductSync"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1412,6 +1446,75 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/integrations/shopify/orders/receipts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List safe Shopify webhook and polling order receipts */
+        get: operations["listShopifyOrderReceipts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/integrations/shopify/reconciliation-evidence": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List safe product and inventory webhook reconciliation evidence */
+        get: operations["listShopifyReconciliationEvidence"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/integrations/shopify/orders/receipts/{receiptId}/reprocess": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Reprocess an eligible Shopify webhook or polling receipt as administrator */
+        post: operations["reprocessShopifyOrderReceipt"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/integrations/shopify/orders/{orderId}/fulfillment": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read Shopify fulfillment eligibility and verified state for a Core order */
+        get: operations["getShopifyOrderFulfillment"];
+        put?: never;
+        /** Create a Shopify fulfillment for an eligible shipped Core order as administrator */
+        post: operations["createShopifyOrderFulfillment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/integrations/shopify/webhook-receipts/{receiptId}/reprocess": {
         parameters: {
             query?: never;
@@ -1438,7 +1541,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Receive an HMAC-verified Shopify order webhook */
+        /** Receive HMAC-verified Shopify order, product, inventory and uninstall webhooks */
         post: operations["receiveShopifyWebhook"];
         delete?: never;
         options?: never;
@@ -2426,6 +2529,8 @@ export interface components {
             latest_sync_target_version?: number | null;
             /** @description Whether Shopify acknowledged the mutation request. This does not imply verification; remote read-back is the confirmation. */
             latest_sync_mutation_acknowledged?: boolean | null;
+            /** @description True while this channel and variant still have a pending or retryable inventory outbox event. A prior verified read-back is stale while this is true. */
+            sync_pending: boolean;
             /** @description Whether the channel disagrees with the core or with what was pushed to it. Independent of push_state: a listing can be both late and wrong, and the two are fixed by different actions. */
             drifted: boolean;
             /**
@@ -2456,6 +2561,8 @@ export interface components {
         ShopifyIntegrationStatus: {
             enabled: boolean;
             connected: boolean;
+            connector_configured: boolean;
+            connector_connected: boolean;
             shop_domain?: string;
             shop_name?: string;
             shop_plan_name?: string;
@@ -2492,8 +2599,16 @@ export interface components {
             webhook_url_configured: boolean;
             write_enabled: boolean;
             product_write_enabled: boolean;
+            product_sync_configured: boolean;
+            product_sync_available: boolean;
+            inventory_write_configured: boolean;
+            inventory_delivery_verified: boolean;
+            fulfillment_supported: boolean;
+            fulfillment_permission_verified: boolean;
             location_configured: boolean;
             order_polling_enabled: boolean;
+            order_polling_configured: boolean;
+            order_polling_runtime_available: boolean;
             /** Format: date-time */
             order_polling_last_success?: string;
             order_polling_last_error?: string;
@@ -2503,6 +2618,139 @@ export interface components {
             order_polling_quarantined: number;
             /** Format: int64 */
             order_polling_failed: number;
+        };
+        ShopifyProductSyncRequest: {
+            /** Format: uuid */
+            job_id: string;
+            /** Format: uuid */
+            product_id: string;
+            /** Format: int64 */
+            product_version: number;
+            /** @enum {string} */
+            state: "pending" | "processing" | "retrying" | "succeeded" | "failed" | "conflict" | "blocked" | "superseded";
+        };
+        ShopifyProductSyncJob: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            product_id: string;
+            /** Format: int64 */
+            product_version: number;
+            /** @enum {string} */
+            state: "pending" | "processing" | "retrying" | "succeeded" | "failed" | "conflict" | "blocked" | "superseded";
+            attempt_count: number;
+            safe_error_code?: string;
+            remote_product_id?: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            started_at?: string;
+            /** Format: date-time */
+            finished_at?: string;
+            /** Format: date-time */
+            verified_at?: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        ShopifyProductSyncList: {
+            jobs: components["schemas"]["ShopifyProductSyncJob"][];
+        };
+        ShopifyOrderReceipt: {
+            /** Format: uuid */
+            id: string;
+            shopify_order_id: string;
+            /** Format: uuid */
+            core_order_id?: string;
+            /** Format: uuid */
+            channel_id: string;
+            /** @enum {string} */
+            source: "webhook" | "polling";
+            status: string;
+            safe_error_code?: string;
+            payment_status: string;
+            fulfillment_status: string;
+            /** Format: int32 */
+            attempt_count: number;
+            /** Format: int64 */
+            processing_time_ms?: number | null;
+            /** Format: date-time */
+            last_seen_at: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            processed_at?: string | null;
+            reprocessable: boolean;
+        };
+        ShopifyOrderReceiptPage: {
+            items: components["schemas"]["ShopifyOrderReceipt"][];
+            page: number;
+            limit: number;
+            /** Format: int64 */
+            total: number;
+        };
+        ShopifyWebhookReconciliationEvidence: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            channel_id: string;
+            /** @enum {string} */
+            topic: "products/create" | "products/update" | "products/delete" | "inventory_levels/update" | "inventory_items/update";
+            event_id: string;
+            external_resource_id: string;
+            /** @enum {string} */
+            state: "observed" | "verified" | "conflict" | "unmapped" | "failed";
+            safe_error_code?: string;
+            evidence: {
+                state?: string;
+                safe_error_code?: string;
+                /** Format: date-time */
+                observed_at?: string;
+                /** Format: int64 */
+                core_version?: number;
+                remote?: {
+                    [key: string]: unknown;
+                };
+                expected?: {
+                    [key: string]: unknown;
+                };
+            };
+            /** Format: date-time */
+            checked_at: string;
+        };
+        ShopifyWebhookReconciliationEvidencePage: {
+            items: components["schemas"]["ShopifyWebhookReconciliationEvidence"][];
+            page: number;
+            limit: number;
+            /** Format: int64 */
+            total: number;
+        };
+        ShopifyFulfillmentRequest: {
+            tracking_company: string;
+            tracking_number: string;
+            /** Format: uri */
+            tracking_url?: string;
+        };
+        ShopifyFulfillmentView: {
+            /** Format: uuid */
+            order_id: string;
+            shopify_order_id: string;
+            core_status: string;
+            core_fulfillment_status: string;
+            shopify_fulfillment_status: string;
+            eligible: boolean;
+            blocked_reason?: string;
+            tracking_company?: string;
+            tracking_number?: string;
+            /** Format: uri */
+            tracking_url?: string;
+            /** @enum {string} */
+            record_state?: "processing" | "succeeded" | "failed" | "blocked" | "conflict";
+            remote_fulfillment_id?: string;
+            remote_fulfillment_status?: string;
+            safe_error_code?: string;
+            permission_verified: boolean;
+            /** Format: date-time */
+            verified_at?: string;
         };
         ShopifyMappingImportIssue: {
             sku?: string;
@@ -7561,19 +7809,13 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Product exported as a Shopify draft */
-            200: {
+            /** @description Product sync job queued */
+            202: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        product_id: string;
-                        title: string;
-                        /** @enum {string} */
-                        status: "DRAFT" | "ACTIVE" | "ARCHIVED";
-                        variant_count: number;
-                    };
+                    "application/json": components["schemas"]["ShopifyProductSyncRequest"];
                 };
             };
             /** @description Invalid product identifier */
@@ -7611,22 +7853,128 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Shopify rejected the product export */
+            /** @description Product sync request failed */
             502: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
             };
-            /** @description Product export unavailable */
+            /** @description Product sync is unavailable */
             503: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
             };
-            /** @description Shopify product export timed out */
+            /** @description Product sync request timed out */
             504: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    listShopifyProductSyncJobs: {
+        parameters: {
+            query?: {
+                product_id?: string;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Product sync jobs */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShopifyProductSyncList"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Product sync history unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    retryShopifyProductSync: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                jobId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Product sync job queued */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Job is not retryable */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Admin role or CSRF token required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Product sync job not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Product sync unavailable */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -7754,6 +8102,320 @@ export interface operations {
                 content?: never;
             };
             /** @description Shopify order recovery timed out */
+            504: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    listShopifyOrderReceipts: {
+        parameters: {
+            query?: {
+                shopify_order_id?: string;
+                core_order_id?: string;
+                channel_id?: string;
+                status?: string;
+                source?: "webhook" | "polling";
+                payment_status?: string;
+                fulfillment_status?: string;
+                safe_error_code?: string;
+                page?: number;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Safe order receipt page */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShopifyOrderReceiptPage"];
+                };
+            };
+            /** @description Invalid filter or pagination request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Shopify order receipts unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    listShopifyReconciliationEvidence: {
+        parameters: {
+            query: {
+                channel_id: string;
+                topic?: "products/create" | "products/update" | "products/delete" | "inventory_levels/update" | "inventory_items/update";
+                state?: "observed" | "verified" | "conflict" | "unmapped" | "failed";
+                page?: number;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Safe, paginated reconciliation evidence without webhook payloads */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShopifyWebhookReconciliationEvidencePage"];
+                };
+            };
+            /** @description Invalid filter or pagination request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Shopify reconciliation evidence unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    reprocessShopifyOrderReceipt: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                receiptId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Receipt requeued */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid receipt */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Admin role or CSRF token required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Receipt not reprocessable */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Integration unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getShopifyOrderFulfillment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orderId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Core and Shopify fulfillment evidence */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShopifyFulfillmentView"];
+                };
+            };
+            /** @description Unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Core or Shopify order not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Shopify fulfillment read failed */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Shopify fulfillment unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Shopify fulfillment read timed out */
+            504: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    createShopifyOrderFulfillment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orderId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ShopifyFulfillmentRequest"];
+            };
+        };
+        responses: {
+            /** @description Shopify mutation independently read back and verified */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShopifyFulfillmentView"];
+                };
+            };
+            /** @description Invalid tracking information */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Admin role or CSRF token required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Core or Shopify order not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Order is not eligible or a fulfillment is already processing */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Shopify fulfillment mutation or read-back failed */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Shopify fulfillment unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Shopify fulfillment timed out */
             504: {
                 headers: {
                     [name: string]: unknown;

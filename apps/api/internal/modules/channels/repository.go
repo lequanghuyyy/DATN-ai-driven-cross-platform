@@ -325,6 +325,7 @@ func toMapping(row dbgen.ListChannelMappingsRow) Mapping {
 		}
 		m.LatestSyncRemoteAfter = int8Ptr(row.LatestSyncRemoteAfter)
 	}
+	m.SyncPending = row.SyncPending
 	m.Drifted, m.PushState = classify(m)
 	return m
 }

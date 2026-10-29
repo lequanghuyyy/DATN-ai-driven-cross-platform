@@ -8,7 +8,7 @@ const pushLabels: Record<string, string> = {
   never: 'Chưa gửi lần nào',
   unknown: 'Đã gửi, chưa có phản hồi',
   superseded: 'Tồn kho đã đổi, chưa gửi lại',
-  current: 'Kênh báo khớp số đã gửi',
+  current: 'Đã gửi phiên bản hiện tại',
 };
 
 const pushTone: Record<string, 'neutral' | 'success' | 'warning' | 'danger'> = {
@@ -76,15 +76,26 @@ function number(value: number | null | undefined): string {
 }
 
 function syncEvidence(mapping: ChannelMapping): { label: string; tone: 'success' | 'neutral' | 'warning' | 'danger' } {
+  if (mapping.sync_pending) return { label: 'PENDING · Đang chờ đồng bộ tồn kho', tone: 'warning' };
+  if (mapping.latest_sync_status === 'BLOCKED') return { label: 'BLOCKED · Bị chặn', tone: 'danger' };
   if (!mapping.latest_sync_status) {
-    if (mapping.push_state === 'current') return { label: 'Chưa có bằng chứng xác minh', tone: 'warning' };
-    return { label: pushLabels[mapping.push_state] ?? mapping.push_state, tone: pushTone[mapping.push_state] ?? 'neutral' };
+    return { label: 'UNVERIFIED · Chưa có bằng chứng xác minh', tone: 'warning' };
   }
-  if (mapping.latest_sync_target_version !== mapping.target_version) {
-    return { label: 'Lần thử thuộc phiên bản cũ', tone: 'warning' };
+  if (mapping.mapping_status !== 'verified' || mapping.quantity_basis !== 'ats') {
+    return { label: 'UNVERIFIED · Mapping tồn kho chưa được xác minh', tone: 'warning' };
+  }
+  if (mapping.core_version == null || mapping.target_version !== mapping.core_version || mapping.target_quantity == null) {
+    return { label: 'PENDING · Phân bổ tồn kho đã cũ', tone: 'warning' };
+  }
+  if (mapping.latest_sync_target_version !== mapping.target_version || mapping.latest_sync_core_version !== mapping.core_version ||
+      mapping.latest_sync_requested_available !== mapping.target_quantity) {
+    return { label: 'SUPERSEDED · Lần thử thuộc phiên bản cũ', tone: 'warning' };
   }
   switch (mapping.latest_sync_status) {
-    case 'VERIFIED': return { label: 'Đã xác minh từ Shopify', tone: 'success' };
+    case 'VERIFIED':
+      if (!mapping.latest_sync_verified_at || mapping.latest_sync_remote_after == null) return { label: 'UNVERIFIED · Thiếu read-back', tone: 'warning' };
+      if (mapping.latest_sync_remote_after !== mapping.latest_sync_requested_available) return { label: 'MISMATCH · Shopify khác mục tiêu', tone: 'danger' };
+      return { label: 'VERIFIED · Đã xác minh từ Shopify', tone: 'success' };
     case 'MISMATCH': return { label: 'Shopify báo sai số', tone: 'danger' };
     case 'UNVERIFIED': return { label: 'Chưa xác minh', tone: 'warning' };
     case 'DEFERRED': return {
@@ -92,7 +103,6 @@ function syncEvidence(mapping: ChannelMapping): { label: string; tone: 'success'
       tone: 'warning',
     };
     case 'SUPERSEDED': return { label: 'Phiên bản đã cũ', tone: 'warning' };
-    case 'BLOCKED': return { label: 'Bị chặn', tone: 'danger' };
     default: return { label: 'Chưa xác định', tone: 'neutral' };
   }
 }

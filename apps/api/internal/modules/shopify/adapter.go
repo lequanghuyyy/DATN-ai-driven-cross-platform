@@ -105,10 +105,12 @@ func (a *ShopifyAdapter) ensureWebhooks(ctx context.Context) (string, error) {
 	if a.config.WebhookPublicURL == "" {
 		return "unconfigured", nil
 	}
-	// Updates are recorded, while only cancellation changes Core order state. The
-	// uninstall topic stops channel work as soon as Shopify removes the app.
+	// Order, product and inventory events are received durably and then reconciled
+	// against bounded read-backs. External catalog/inventory edits never write Core.
 	needed := map[string]bool{"ORDERS_CREATE": false, "ORDERS_CANCELLED": false,
-		"ORDERS_UPDATED": false, "APP_UNINSTALLED": false}
+		"ORDERS_UPDATED": false, "APP_UNINSTALLED": false,
+		"PRODUCTS_CREATE": false, "PRODUCTS_UPDATE": false, "PRODUCTS_DELETE": false,
+		"INVENTORY_LEVELS_UPDATE": false, "INVENTORY_ITEMS_UPDATE": false}
 	existing, err := a.listWebhookSubscriptions(ctx)
 	if err != nil {
 		var apiErr *ClientError
@@ -129,7 +131,7 @@ func (a *ShopifyAdapter) ensureWebhooks(ctx context.Context) (string, error) {
 	if !missing {
 		return "configured", nil
 	}
-	if err := a.client.requireScopes(ctx, "read_orders", "write_webhooks"); err != nil {
+	if err := a.client.requireScopes(ctx, "read_orders", "read_products", "read_inventory", "write_webhooks"); err != nil {
 		return "scope_missing", nil
 	}
 	for topic, found := range needed {

@@ -25,6 +25,7 @@ type coreProductExport struct {
 	ProductType string
 	Currency    string
 	Status      string
+	SyncVersion int64
 	Variants    []coreVariantExport
 }
 
@@ -38,10 +39,11 @@ type coreVariantExport struct {
 }
 
 type ProductPushResult struct {
-	ProductID    string `json:"product_id"`
-	Title        string `json:"title"`
-	Status       string `json:"status"`
-	VariantCount int    `json:"variant_count"`
+	ProductID      string `json:"product_id"`
+	Title          string `json:"title"`
+	Status         string `json:"status"`
+	VariantCount   int    `json:"variant_count"`
+	ProductVersion int64  `json:"product_version,omitempty"`
 }
 
 // productForExport reads the product and all variants from one read-only snapshot so a price
@@ -58,9 +60,9 @@ func (r *Repository) productForExport(ctx context.Context, productID string) (co
 
 	product := coreProductExport{ID: strings.ToLower(productID), Variants: make([]coreVariantExport, 0)}
 	var description, vendor pgtype.Text
-	err = tx.QueryRow(ctx, `SELECT id::text,name,description,brand,category,currency,status
+	err = tx.QueryRow(ctx, `SELECT id::text,name,description,brand,category,currency,status,shopify_sync_version
 		FROM products WHERE id=$1::uuid`, productID).Scan(&product.ID, &product.Title, &description,
-		&vendor, &product.ProductType, &product.Currency, &product.Status)
+		&vendor, &product.ProductType, &product.Currency, &product.Status, &product.SyncVersion)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return coreProductExport{}, ErrProductNotFound
 	}
@@ -121,6 +123,12 @@ func (r *Repository) productForExport(ctx context.Context, productID string) (co
 }
 
 func (a *ShopifyAdapter) PushProduct(ctx context.Context, productID string) (ProductPushResult, error) {
+	return a.PushProductVersion(ctx, productID, 0)
+}
+
+// PushProductVersion refuses an outdated durable job before contacting Shopify and verifies
+// that Core did not advance while the remote mutation was in flight.
+func (a *ShopifyAdapter) PushProductVersion(ctx context.Context, productID string, expectedVersion int64) (ProductPushResult, error) {
 	if a == nil || !a.config.Enabled || a.client == nil || a.repo == nil {
 		return ProductPushResult{}, ErrShopifyNotConnected
 	}
@@ -138,6 +146,9 @@ func (a *ShopifyAdapter) PushProduct(ctx context.Context, productID string) (Pro
 	if err != nil {
 		return ProductPushResult{}, err
 	}
+	if expectedVersion > 0 && product.SyncVersion != expectedVersion {
+		return ProductPushResult{}, ErrProductSyncSuperseded
+	}
 	shop, err := a.client.Shop(ctx)
 	if err != nil {
 		a.recordFailure(ctx, err)
@@ -154,7 +165,15 @@ func (a *ShopifyAdapter) PushProduct(ctx context.Context, productID string) (Pro
 		a.recordFailure(ctx, err)
 		return ProductPushResult{}, err
 	}
+	var currentVersion int64
+	if err := a.repo.pool.QueryRow(ctx, `SELECT shopify_sync_version FROM products WHERE id=$1::uuid`, product.ID).Scan(&currentVersion); err != nil {
+		return ProductPushResult{}, err
+	}
+	if currentVersion != product.SyncVersion {
+		return ProductPushResult{}, ErrProductSyncSuperseded
+	}
 	result.VariantCount = len(product.Variants)
+	result.ProductVersion = product.SyncVersion
 	return result, nil
 }
 

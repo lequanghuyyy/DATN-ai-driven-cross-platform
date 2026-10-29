@@ -5,10 +5,15 @@ import { OrderDetailPage } from './OrderDetailPage';
 
 const { getOrder, getOrderHistory, getOrderReturns, transitionOrder, confirmOrderPayment } = vi.hoisted(() => ({ getOrder: vi.fn(), getOrderHistory: vi.fn(), getOrderReturns: vi.fn(), transitionOrder: vi.fn(), confirmOrderPayment: vi.fn() }));
 vi.mock('../../api/orders', () => ({ getOrder, getOrderHistory, getOrderReturns, transitionOrder, confirmOrderPayment }));
+const { getShopifyFulfillmentStatus, getShopifyStatus, createShopifyFulfillment } = vi.hoisted(() => ({ getShopifyFulfillmentStatus: vi.fn(), getShopifyStatus: vi.fn(), createShopifyFulfillment: vi.fn() }));
+vi.mock('../../api/shopify', () => ({ getShopifyFulfillmentStatus, getShopifyStatus, createShopifyFulfillment }));
+const { useAuth } = vi.hoisted(() => ({ useAuth: vi.fn(() => ({ user: { role: 'STAFF' } })) }));
+vi.mock('../auth/AuthProvider', () => ({ useAuth }));
 
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+  useAuth.mockReturnValue({ user: { role: 'STAFF' } });
   window.history.replaceState({}, '', '/orders');
 });
 
@@ -59,6 +64,45 @@ describe('OrderDetailPage · live API', () => {
     // The live panel says plainly that the server has no history for this order, instead of
     // drawing a journey it never recorded.
     expect(screen.getByLabelText('Chi tiết ORD-LIVE-001')).toHaveTextContent('Chưa có lịch sử thay đổi trạng thái của đơn này.');
+  });
+
+  it('shows Shopify fulfillment evidence on a Shopify order detail', async () => {
+    getShopifyFulfillmentStatus.mockResolvedValue({
+      order_id: '00000000-0000-4000-8000-00000000000a',
+      shopify_order_id: 'gid://shopify/Order/123',
+      core_status: 'packed',
+      core_fulfillment_status: 'picking',
+      shopify_fulfillment_status: 'UNFULFILLED',
+      eligible: false,
+      blocked_reason: 'CORE_ORDER_NOT_SHIPPED',
+      permission_verified: false,
+    });
+    getShopifyStatus.mockResolvedValue({ shop_domain: 'octoflow-dev.myshopify.com' });
+
+    await renderLive(apiOrder({ channel_code: 'shopify' }));
+
+    expect(await screen.findByText('UNFULFILLED')).toBeInTheDocument();
+    expect(screen.getByText('CORE_ORDER_NOT_SHIPPED')).toBeInTheDocument();
+    expect(screen.getByLabelText('Shopify fulfillment')).toBeInTheDocument();
+  });
+
+  it('only offers Shopify fulfillment to an administrator when eligibility is confirmed', async () => {
+    useAuth.mockReturnValue({ user: { role: 'ADMIN' } });
+    getShopifyFulfillmentStatus.mockResolvedValue({
+      order_id: '00000000-0000-4000-8000-00000000000a',
+      shopify_order_id: 'gid://shopify/Order/123',
+      core_status: 'shipped',
+      core_fulfillment_status: 'shipped',
+      shopify_fulfillment_status: 'UNFULFILLED',
+      eligible: true,
+      permission_verified: false,
+    });
+    getShopifyStatus.mockResolvedValue({ shop_domain: 'octoflow-dev.myshopify.com' });
+
+    await renderLive(apiOrder({ channel_code: 'shopify' }));
+
+    expect(await screen.findByRole('button', { name: 'Tạo fulfillment Shopify' })).toBeInTheDocument();
+    expect(createShopifyFulfillment).not.toHaveBeenCalled();
   });
 
   it('requires an explicit confirmation and records manual payment with a stable key', async () => {

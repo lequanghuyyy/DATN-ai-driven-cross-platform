@@ -391,12 +391,12 @@ func (a *ShopifyAdapter) VerifyCapabilities(ctx context.Context) (VerificationRe
 		{key: "webhook_subscription_read", operation: webhookSubscriptionReadQuery, required: []string{"write_webhooks"}},
 		{key: "webhook_subscription_write", operation: "OctoFlowWebhookSubscription mutation (webhookSubscriptionCreate) → OctoFlowWebhookSubscriptions read-back", required: []string{"read_orders", "write_webhooks"}},
 		{key: "webhook_delivery", operation: "POST configured HTTPS receiver /api/v1/webhooks/shopify (real Shopify delivery proof)", required: []string{"read_orders", "write_webhooks"}},
-		{key: "webhook_product_update", operation: "PRODUCTS_UPDATE → Shopify webhook receiver", required: []string{"read_products"}, unsupportedReason: "Product change receipts are not handled; product changes remain Core-managed."},
-		{key: "webhook_inventory_update", operation: "INVENTORY_LEVELS_UPDATE / INVENTORY_ITEMS_UPDATE → Shopify webhook receiver", required: []string{"read_inventory"}, unsupportedReason: "Inventory update webhook topics are not handled by the current receiver."},
+		{key: "webhook_product_update", operation: "PRODUCTS_CREATE / PRODUCTS_UPDATE / PRODUCTS_DELETE → durable receipt, HMAC validation and bounded read-back drift evidence; Core remains authoritative", required: []string{"read_products"}},
+		{key: "webhook_inventory_update", operation: "INVENTORY_LEVELS_UPDATE / INVENTORY_ITEMS_UPDATE → durable receipt, HMAC validation and allocation comparison; Core stock is never overwritten", required: []string{"read_inventory"}},
 		{key: "webhook_orders_update", operation: "ORDERS_UPDATED → durable Shopify webhook receipt; cancellation only is applied to Core", required: []string{"read_orders"}},
 		{key: "webhook_app_uninstalled", operation: "APP_UNINSTALLED → durable receipt and disconnected channel state"},
-		{key: "fulfillment_read", operation: "Shopify FulfillmentOrder and fulfillment status read", required: []string{"read_merchant_managed_fulfillment_orders"}, unsupportedReason: "Core order fulfillment transitions are not yet mapped to Shopify FulfillmentOrder records."},
-		{key: "fulfillment_write", operation: "fulfillmentCreate → Shopify fulfillment read-back", required: []string{"write_merchant_managed_fulfillment_orders"}, unsupportedReason: "No authorized Core-to-Shopify fulfillment command or retry evidence is implemented; fulfillment writes are blocked."},
+		{key: "fulfillment_read", operation: "Order.fulfillmentOrders and Order.fulfillments bounded read-back with Core line-item and location validation", required: []string{"read_merchant_managed_fulfillment_orders"}},
+		{key: "fulfillment_write", operation: "Administrator-approved fulfillmentCreate with operator-provided tracking → independent fulfillment read-back; also requires fulfill_and_ship_orders user permission", required: []string{"write_merchant_managed_fulfillment_orders"}},
 	}
 	evidence := make(map[string]*CapabilityEvidence, len(defs))
 	for _, def := range defs {

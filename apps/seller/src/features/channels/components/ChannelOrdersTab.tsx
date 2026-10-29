@@ -7,6 +7,7 @@ import { EmptyState, ErrorState, LoadingState } from '../../../components/common
 import { StatusBadge } from '../../../components/common/StatusBadge';
 import { Button } from '../../../components/ui/Button';
 import { Card } from '../../../components/ui/Card';
+import { ShopifyOrderReceiptsPanel } from './ShopifyOrderReceiptsPanel';
 
 const statusView: Record<string, { label: string; tone: 'neutral' | 'success' | 'warning' | 'danger' }> = {
   placed: { label: 'Mới đặt', tone: 'warning' }, confirmed: { label: 'Đã xác nhận', tone: 'success' },
@@ -15,7 +16,9 @@ const statusView: Record<string, { label: string; tone: 'neutral' | 'success' | 
 };
 
 export function ChannelOrdersTab({ channel }: { channel: Channel }) {
-  return channel.code === 'ebay' ? <EbayOrdersView channel={channel} /> : <CoreChannelOrders channel={channel} />;
+  if (channel.code === 'ebay') return <EbayOrdersView channel={channel} />;
+  if (channel.code === 'shopify') return <ShopifyOrderReceiptsPanel channelId={channel.id} />;
+  return <CoreChannelOrders channel={channel} />;
 }
 
 function CoreChannelOrders({ channel }: { channel: Channel }) {

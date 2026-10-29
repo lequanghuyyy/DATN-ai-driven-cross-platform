@@ -419,7 +419,8 @@ func (r *Reconciler) hasPendingInbound(ctx context.Context, channelID string) (b
 	err := r.pool.QueryRow(ctx, `SELECT
 		EXISTS(SELECT 1 FROM inbound_order_events WHERE channel_id=$1::uuid AND status IN ('received','quarantined'))
 		OR EXISTS(SELECT 1 FROM shopify_webhook_receipts WHERE channel_id=$1::uuid
-			AND topic IN ('orders/create','orders/cancelled') AND state <> 'processed')`, channelID).Scan(&pending)
+			AND topic IN ('orders/create','orders/cancelled') AND state <> 'processed')
+		OR EXISTS(SELECT 1 FROM shopify_order_poll_receipts WHERE channel_id=$1::uuid AND ingestion_status <> 'imported')`, channelID).Scan(&pending)
 	return pending, err
 }
 

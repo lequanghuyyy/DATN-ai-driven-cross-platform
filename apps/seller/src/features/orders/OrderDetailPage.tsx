@@ -12,6 +12,7 @@ import { OrderApiLifecycleActions } from './components/OrderApiLifecycleActions'
 import { OrderApiHistory } from './components/OrderApiHistory';
 import { OrderApiPaymentAction } from './components/OrderApiPaymentAction';
 import { OrderApiReturns } from './components/OrderApiReturns';
+import { ShopifyFulfillmentPanel } from './components/ShopifyFulfillmentPanel';
 import { toOrderApiRow } from './order.api';
 import type { Order } from './order.types';
 
@@ -56,6 +57,7 @@ export function OrderDetailPage({ id, mode }: { id: string; mode: DemoMode }) {
     {row ? (
       <>
         <OrderApiDetailPanel order={row} />
+        {row.channelCode === 'shopify' ? <ShopifyFulfillmentPanel orderId={row.id} /> : null}
         <OrderApiPaymentAction order={row} onApplied={() => { void page.revalidate(); setRefreshed((value) => value + 1); }} onError={setTransitionError} />
         <OrderApiLifecycleActions
           order={row}
