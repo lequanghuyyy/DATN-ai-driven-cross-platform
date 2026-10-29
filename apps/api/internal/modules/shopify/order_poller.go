@@ -1,0 +1,530 @@
+package shopify
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"log/slog"
+	"strings"
+	"sync/atomic"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/orders"
+)
+
+const (
+	shopifyOrderPollInterval = 2 * time.Minute
+	shopifyOrderPollOverlap  = 10 * time.Minute
+	shopifyOrderPollLookback = 30 * 24 * time.Hour
+	shopifyOrderPollPageSize = 5
+	shopifyOrderPollMaxPages = 200
+	shopifyOrderPollMaxItems = shopifyOrderPollPageSize * shopifyOrderPollMaxPages
+	shopifyOrderReceiptLease = 5 * time.Minute
+)
+
+type ShopifyOrderPoller struct {
+	Pool     *pgxpool.Pool
+	Client   *APIClient
+	Inbound  orders.InboundCommands
+	Interval time.Duration
+	Now      func() time.Time
+	Logger   *slog.Logger
+	running  atomic.Bool
+}
+
+type shopifyOrderPollTarget struct {
+	ChannelID    string
+	ShopID       string
+	Domain       string
+	ShopCurrency string
+	CoreCurrency string
+}
+
+func (p *ShopifyOrderPoller) Run(ctx context.Context) error {
+	if p == nil || p.Pool == nil || p.Client == nil || p.Inbound == nil {
+		return ErrShopifyNotConnected
+	}
+	p.running.Store(true)
+	defer p.running.Store(false)
+	interval := p.Interval
+	if interval <= 0 {
+		interval = shopifyOrderPollInterval
+	}
+	if _, err := p.Step(ctx); err != nil && !errors.Is(err, context.Canceled) {
+		p.logError(err)
+	}
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-ticker.C:
+			if _, err := p.Step(ctx); err != nil && !errors.Is(err, context.Canceled) {
+				p.logError(err)
+			}
+		}
+	}
+}
+
+func (p *ShopifyOrderPoller) RuntimeAvailable() bool {
+	return p != nil && p.Pool != nil && p.Client != nil && p.Inbound != nil && p.running.Load()
+}
+
+func (p *ShopifyOrderPoller) Step(ctx context.Context) (int, error) {
+	if p == nil || p.Pool == nil || p.Client == nil || p.Inbound == nil {
+		return 0, ErrShopifyNotConnected
+	}
+	targets, err := p.pollTargets(ctx)
+	if err != nil {
+		return 0, err
+	}
+	processed := 0
+	var firstErr error
+	for _, target := range targets {
+		if !strings.EqualFold(target.Domain, p.Client.config.ShopDomain) {
+			continue
+		}
+		release, locked, lockErr := p.acquirePollLock(ctx, target.ChannelID)
+		if lockErr != nil {
+			if firstErr == nil {
+				firstErr = lockErr
+			}
+			continue
+		}
+		if !locked {
+			continue
+		}
+		count, pollErr := p.pollChannel(ctx, target)
+		release()
+		processed += count
+		if pollErr != nil {
+			_ = p.savePollError(ctx, target.ChannelID, shopifyOrderPollErrorCode(pollErr))
+			if firstErr == nil {
+				firstErr = pollErr
+			}
+		}
+	}
+	return processed, firstErr
+}
+
+func (p *ShopifyOrderPoller) pollTargets(ctx context.Context) ([]shopifyOrderPollTarget, error) {
+	rows, err := p.Pool.Query(ctx, `SELECT c.id::text,c.shop_id::text,s.shop_domain,s.currency,sh.currency
+		FROM shopify_connections s JOIN channels c ON c.id=s.channel_id JOIN shops sh ON sh.id=s.shop_id
+		WHERE c.code='shopify' AND c.environment='sandbox' AND c.status='connected'
+		AND s.partner_development=true ORDER BY s.connected_at`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	targets := make([]shopifyOrderPollTarget, 0, 1)
+	for rows.Next() {
+		var target shopifyOrderPollTarget
+		if err := rows.Scan(&target.ChannelID, &target.ShopID, &target.Domain, &target.ShopCurrency, &target.CoreCurrency); err != nil {
+			return nil, err
+		}
+		target.ShopCurrency, target.CoreCurrency = strings.TrimSpace(target.ShopCurrency), strings.TrimSpace(target.CoreCurrency)
+		targets = append(targets, target)
+	}
+	return targets, rows.Err()
+}
+
+func (p *ShopifyOrderPoller) acquirePollLock(ctx context.Context, channelID string) (func(), bool, error) {
+	conn, err := p.Pool.Acquire(ctx)
+	if err != nil {
+		return nil, false, err
+	}
+	key := "shopify-order-recovery:" + channelID
+	var locked bool
+	if err := conn.QueryRow(ctx, `SELECT pg_try_advisory_lock(hashtextextended($1, 202610))`, key).Scan(&locked); err != nil {
+		conn.Release()
+		return nil, false, err
+	}
+	if !locked {
+		conn.Release()
+		return func() {}, false, nil
+	}
+	release := func() {
+		_, _ = conn.Exec(context.Background(), `SELECT pg_advisory_unlock(hashtextextended($1, 202610))`, key)
+		conn.Release()
+	}
+	return release, true, nil
+}
+
+func (p *ShopifyOrderPoller) pollChannel(ctx context.Context, target shopifyOrderPollTarget) (int, error) {
+	now := p.now().UTC()
+	to := now.Add(-30 * time.Second)
+	checkpoint, exists, err := p.orderCursor(ctx, target.ChannelID)
+	if err != nil {
+		return 0, err
+	}
+	from := to.Add(-shopifyOrderPollLookback)
+	if exists {
+		from = checkpoint.Add(-shopifyOrderPollOverlap)
+		minimum := to.Add(-shopifyOrderPollLookback)
+		if from.Before(minimum) {
+			from = minimum
+		}
+	}
+	if !from.Before(to) {
+		from = to.Add(-shopifyOrderPollOverlap)
+	}
+	if target.ShopCurrency != "VND" || target.CoreCurrency != "VND" {
+		return 0, &ClientError{Code: "CURRENCY_MISMATCH"}
+	}
+	if err := p.Client.requireScopes(ctx, "read_orders"); err != nil {
+		return 0, err
+	}
+	count := 0
+	cursor := ""
+	seenCursors := make(map[string]struct{})
+	for pageNumber := 0; ; pageNumber++ {
+		if pageNumber >= shopifyOrderPollMaxPages {
+			return count, &ClientError{Code: "ORDER_POLL_PAGE_LIMIT"}
+		}
+		page, err := p.Client.ListChangedOrders(ctx, from, to, cursor, shopifyOrderPollPageSize)
+		if err != nil {
+			return count, err
+		}
+		for _, order := range page.Orders {
+			if err := p.ingestOrder(ctx, target, order); err != nil {
+				return count, err
+			}
+			count++
+			if count >= shopifyOrderPollMaxItems && page.HasNext {
+				return count, &ClientError{Code: "ORDER_POLL_PAGE_LIMIT"}
+			}
+		}
+		if !page.HasNext {
+			break
+		}
+		if _, seen := seenCursors[page.EndCursor]; seen || page.EndCursor == cursor {
+			return count, &ClientError{Code: "INCOMPLETE_PAGINATION"}
+		}
+		seenCursors[page.EndCursor] = struct{}{}
+		cursor = page.EndCursor
+	}
+	if err := p.retryQuarantined(ctx, target); err != nil {
+		return count, err
+	}
+	if err := p.savePollSuccess(ctx, target.ChannelID, to, now); err != nil {
+		return count, err
+	}
+	return count, nil
+}
+
+func (p *ShopifyOrderPoller) ingestOrder(ctx context.Context, target shopifyOrderPollTarget, order ShopifyOrderRecord) error {
+	claimed, err := p.claimOrderReceipt(ctx, target.ChannelID, order)
+	if err != nil || !claimed {
+		return err
+	}
+	if err := p.savePolledExternalOrderStatus(ctx, target.ChannelID, order); err != nil {
+		finishErr := p.finishOrderReceipt(ctx, target.ChannelID, order, "failed", "EXTERNAL_STATUS_SAVE_FAILED", "")
+		return errors.Join(err, finishErr)
+	}
+	status, code, coreID := p.processOrder(ctx, target, order)
+	if err := p.finishOrderReceipt(ctx, target.ChannelID, order, status, code, coreID); err != nil {
+		return err
+	}
+	if status == "failed" {
+		return &ClientError{Code: code}
+	}
+	return nil
+}
+
+func (p *ShopifyOrderPoller) savePolledExternalOrderStatus(ctx context.Context, channelID string, order ShopifyOrderRecord) error {
+	var cancelled any
+	if order.CancelledAt != nil {
+		cancelled = order.CancelledAt.UTC()
+	}
+	eventID := shopifyOrderEventID(channelID, order, "updated")
+	_, err := p.Pool.Exec(ctx, `INSERT INTO shopify_order_external_status
+		(channel_id,external_order_id,payment_status,fulfillment_status,cancelled_at,source,topic,event_id,event_timestamp)
+		VALUES($1::uuid,$2,$3,$4,$5,'polling','orders/updated',$6,$7)
+		ON CONFLICT(channel_id,external_order_id) DO UPDATE SET payment_status=EXCLUDED.payment_status,
+		fulfillment_status=EXCLUDED.fulfillment_status,cancelled_at=EXCLUDED.cancelled_at,
+		source=EXCLUDED.source,topic=EXCLUDED.topic,event_id=EXCLUDED.event_id,
+		event_timestamp=EXCLUDED.event_timestamp,observed_at=clock_timestamp()
+		WHERE shopify_order_external_status.event_timestamp<=EXCLUDED.event_timestamp`,
+		channelID, order.ID, order.FinancialStatus, order.FulfillmentStatus, cancelled, eventID, order.UpdatedAt.UTC())
+	return err
+}
+
+func (p *ShopifyOrderPoller) processOrder(ctx context.Context, target shopifyOrderPollTarget, order ShopifyOrderRecord) (status, code, coreID string) {
+	if order.HasMoreLineItems || len(order.LineItems) == 0 || len(order.LineItems) > 100 {
+		if order.CancelledAt != nil {
+			return "dead", "ORDER_LINE_ITEMS_INCOMPLETE", ""
+		}
+		return "dead", "ORDER_LINE_ITEMS_INCOMPLETE", ""
+	}
+	if target.ShopCurrency != "VND" || target.CoreCurrency != "VND" || order.CurrencyCode != "VND" {
+		return "quarantined", "CURRENCY_MISMATCH", ""
+	}
+	create := order
+	create.CancelledAt = nil
+	createdResult, err := p.receiveOrder(ctx, target, create, "orders/create", "created")
+	if err != nil {
+		return classifyPollInboundError(err)
+	}
+	status, code, coreID = statusFromShopifyInbound(createdResult)
+	if status != "imported" || order.CancelledAt == nil {
+		return status, code, coreID
+	}
+	cancelledResult, err := p.receiveOrder(ctx, target, order, "orders/cancelled", "cancelled")
+	if err != nil {
+		return classifyPollInboundError(err)
+	}
+	return statusFromShopifyInbound(cancelledResult)
+}
+
+func (p *ShopifyOrderPoller) receiveOrder(ctx context.Context, target shopifyOrderPollTarget, order ShopifyOrderRecord, topic, kind string) (orders.InboundResult, error) {
+	raw, err := order.webhookPayload()
+	if err != nil {
+		return orders.InboundResult{}, err
+	}
+	return p.Inbound.Receive(ctx, ShopifyOrderAdapter{ShopID: target.ShopID, ChannelID: target.ChannelID,
+		Topic: topic, EventID: shopifyOrderEventID(target.ChannelID, order, kind), Source: "polling"}, raw)
+}
+
+func shopifyOrderEventID(channelID string, order ShopifyOrderRecord, kind string) string {
+	value := channelID + "\x00" + order.ID + "\x00" + order.UpdatedAt.UTC().Format(time.RFC3339Nano) + "\x00" + kind
+	hash := sha256.Sum256([]byte(value))
+	return "shopify_poll_" + hex.EncodeToString(hash[:24])
+}
+
+func statusFromShopifyInbound(result orders.InboundResult) (status, code, coreID string) {
+	switch result.Status {
+	case orders.InboundProcessed:
+		return "imported", "", result.OrderID
+	case orders.InboundQuarantined:
+		return "quarantined", shopifyInboundReasonCode(result.Reason), result.OrderID
+	case orders.InboundConflict, orders.InboundRejected:
+		return "dead", shopifyInboundReasonCode(result.Reason), result.OrderID
+	default:
+		return "failed", "ORDER_PROCESSING_FAILED", result.OrderID
+	}
+}
+
+func shopifyInboundReasonCode(reason string) string {
+	switch reason {
+	case "mapping_missing":
+		return "MAPPING_MISSING"
+	case "channel_unavailable", "channel_ownership":
+		return "CHANNEL_UNAVAILABLE"
+	case "cancellation_before_creation":
+		return "CANCEL_BEFORE_CREATE"
+	case "cancellation_state_conflict":
+		return "CORE_CANCELLATION_CONFLICT"
+	case "external_order_conflict":
+		return "CORE_ORDER_CONFLICT"
+	default:
+		if reason == "" {
+			return ""
+		}
+		return "CORE_ORDER_QUARANTINED"
+	}
+}
+
+func classifyPollInboundError(err error) (status, code, coreID string) {
+	if errors.Is(err, orders.ErrValidation) || errors.Is(err, orders.ErrInboundConflict) || errors.Is(err, orders.ErrInboundSourceNotFound) {
+		return "dead", "REMOTE_ORDER_INVALID", ""
+	}
+	return "failed", shopifyOrderPollErrorCode(err), ""
+}
+
+func (p *ShopifyOrderPoller) orderCursor(ctx context.Context, channelID string) (time.Time, bool, error) {
+	var value pgtype.Timestamptz
+	err := p.Pool.QueryRow(ctx, `SELECT last_updated_at
+		FROM shopify_order_poll_cursors WHERE channel_id=$1::uuid`, channelID).Scan(&value)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return time.Time{}, false, nil
+	}
+	if err != nil || !value.Valid {
+		return time.Time{}, false, err
+	}
+	return value.Time.UTC(), true, nil
+}
+
+func (p *ShopifyOrderPoller) savePollSuccess(ctx context.Context, channelID string, cursor, polledAt time.Time) error {
+	_, err := p.Pool.Exec(ctx, `INSERT INTO shopify_order_poll_cursors(channel_id,last_updated_at,last_successful_poll_at,last_error_code,updated_at)
+		VALUES($1::uuid,$2,$3,NULL,clock_timestamp()) ON CONFLICT(channel_id) DO UPDATE SET
+		last_updated_at=GREATEST(COALESCE(shopify_order_poll_cursors.last_updated_at,EXCLUDED.last_updated_at),EXCLUDED.last_updated_at),
+		last_successful_poll_at=EXCLUDED.last_successful_poll_at,last_error_code=NULL,updated_at=clock_timestamp()`,
+		channelID, cursor.UTC(), polledAt.UTC())
+	return err
+}
+
+func (p *ShopifyOrderPoller) savePollError(ctx context.Context, channelID, safeCode string) error {
+	if len(safeCode) > 48 {
+		safeCode = safeCode[:48]
+	}
+	_, err := p.Pool.Exec(ctx, `INSERT INTO shopify_order_poll_cursors(channel_id,last_error_code,updated_at)
+		VALUES($1::uuid,$2,clock_timestamp()) ON CONFLICT(channel_id) DO UPDATE SET
+		last_error_code=EXCLUDED.last_error_code,updated_at=clock_timestamp()`, channelID, safeCode)
+	return err
+}
+
+func (p *ShopifyOrderPoller) claimOrderReceipt(ctx context.Context, channelID string, order ShopifyOrderRecord) (bool, error) {
+	if !shopifyOrderGIDPattern.MatchString(order.ID) || order.UpdatedAt.IsZero() {
+		return false, &ClientError{Code: "ORDER_DATA_INVALID"}
+	}
+	var cancelled any
+	if order.CancelledAt != nil {
+		cancelled = order.CancelledAt.UTC()
+	}
+	var claimed int
+	err := p.Pool.QueryRow(ctx, `INSERT INTO shopify_order_poll_receipts
+		(channel_id,external_order_id,last_modified_at,payment_status,fulfillment_status,cancelled_at,
+		ingestion_status,attempt_count,processing_started_at,last_seen_at,updated_at)
+		VALUES($1::uuid,$2,$3,$4,$5,$6,'processing',1,clock_timestamp(),clock_timestamp(),clock_timestamp())
+		ON CONFLICT(channel_id,external_order_id) DO UPDATE SET last_modified_at=EXCLUDED.last_modified_at,
+		payment_status=EXCLUDED.payment_status,fulfillment_status=EXCLUDED.fulfillment_status,cancelled_at=EXCLUDED.cancelled_at,
+		ingestion_status='processing',safe_error_code=NULL,core_order_id=NULL,processing_started_at=clock_timestamp(),
+		next_retry_at=NULL,attempt_count=shopify_order_poll_receipts.attempt_count+1,processed_at=NULL,processing_duration_ms=NULL,
+		last_seen_at=clock_timestamp(),updated_at=clock_timestamp()
+		WHERE shopify_order_poll_receipts.last_modified_at<EXCLUDED.last_modified_at
+			OR (shopify_order_poll_receipts.last_modified_at=EXCLUDED.last_modified_at AND
+			((shopify_order_poll_receipts.ingestion_status IN ('failed','quarantined') AND shopify_order_poll_receipts.next_retry_at<=clock_timestamp())
+			OR (shopify_order_poll_receipts.ingestion_status='processing' AND shopify_order_poll_receipts.processing_started_at<clock_timestamp()-($7 * interval '1 second'))))
+		RETURNING 1`, channelID, order.ID, order.UpdatedAt.UTC(), order.FinancialStatus,
+		order.FulfillmentStatus, cancelled, int64(shopifyOrderReceiptLease/time.Second)).Scan(&claimed)
+	if errors.Is(err, pgx.ErrNoRows) {
+		_, touchErr := p.Pool.Exec(ctx, `UPDATE shopify_order_poll_receipts SET last_seen_at=clock_timestamp()
+			WHERE channel_id=$1::uuid AND external_order_id=$2`, channelID, order.ID)
+		return false, touchErr
+	}
+	return err == nil && claimed == 1, err
+}
+
+func (p *ShopifyOrderPoller) finishOrderReceipt(ctx context.Context, channelID string, order ShopifyOrderRecord, status, safeCode, coreOrderID string) error {
+	if status != "imported" && status != "quarantined" && status != "failed" && status != "dead" {
+		return fmt.Errorf("invalid Shopify order receipt status")
+	}
+	if len(safeCode) > 48 {
+		safeCode = safeCode[:48]
+	}
+	result, err := p.Pool.Exec(ctx, `UPDATE shopify_order_poll_receipts SET ingestion_status=$4,safe_error_code=NULLIF($5,''),
+		core_order_id=NULLIF($6,'')::uuid,
+		processing_duration_ms=CASE WHEN processing_started_at IS NULL THEN processing_duration_ms
+			ELSE GREATEST(0,(extract(epoch FROM (clock_timestamp()-processing_started_at))*1000)::bigint) END,
+		processing_started_at=NULL,
+		processed_at=clock_timestamp(),
+			next_retry_at=CASE WHEN $4 IN ('quarantined','failed') AND $5=ANY(ARRAY['MAPPING_MISSING','CHANNEL_UNAVAILABLE','CANCEL_BEFORE_CREATE','CORE_ORDER_QUARANTINED','ORDER_PROCESSING_FAILED','REMOTE_TIMEOUT','RATE_LIMITED','MISSING_SCOPE','STALE_REMOTE_READ']) THEN clock_timestamp()+interval '5 minutes' ELSE NULL END,
+		last_seen_at=clock_timestamp(),updated_at=clock_timestamp()
+		WHERE channel_id=$1::uuid AND external_order_id=$2 AND last_modified_at=$3`,
+		channelID, order.ID, order.UpdatedAt.UTC(), status, safeCode, coreOrderID)
+	if err != nil {
+		return err
+	}
+	if result.RowsAffected() != 1 {
+		return errors.New("Shopify order receipt changed while it was being processed")
+	}
+	return nil
+}
+
+func (p *ShopifyOrderPoller) retryQuarantined(ctx context.Context, target shopifyOrderPollTarget) error {
+	for attempts := 0; attempts < 20; attempts++ {
+		orderID, modified, found, err := p.claimNextRetryableOrder(ctx, target.ChannelID)
+		if err != nil || !found {
+			return err
+		}
+		order, readErr := p.Client.OrderByID(ctx, orderID)
+		if readErr != nil {
+			placeholder := ShopifyOrderRecord{ID: orderID, UpdatedAt: modified}
+			if finishErr := p.finishOrderReceipt(ctx, target.ChannelID, placeholder, "failed", shopifyOrderPollErrorCode(readErr), ""); finishErr != nil {
+				return errors.Join(readErr, finishErr)
+			}
+			return readErr
+		}
+		if order.UpdatedAt.Before(modified) {
+			placeholder := ShopifyOrderRecord{ID: orderID, UpdatedAt: modified}
+			if finishErr := p.finishOrderReceipt(ctx, target.ChannelID, placeholder, "failed", "STALE_REMOTE_READ", ""); finishErr != nil {
+				return finishErr
+			}
+			return &ClientError{Code: "STALE_REMOTE_READ"}
+		}
+		if order.UpdatedAt.After(modified) {
+			claimed, claimErr := p.claimOrderReceipt(ctx, target.ChannelID, order)
+			if claimErr != nil {
+				return claimErr
+			}
+			if !claimed {
+				continue
+			}
+		}
+		if err := p.savePolledExternalOrderStatus(ctx, target.ChannelID, order); err != nil {
+			finishErr := p.finishOrderReceipt(ctx, target.ChannelID, order, "failed", "EXTERNAL_STATUS_SAVE_FAILED", "")
+			return errors.Join(err, finishErr)
+		}
+		status, code, coreID := p.processOrder(ctx, target, order)
+		if err := p.finishOrderReceipt(ctx, target.ChannelID, order, status, code, coreID); err != nil {
+			return err
+		}
+		if status == "failed" {
+			return &ClientError{Code: code}
+		}
+	}
+	return nil
+}
+
+func (p *ShopifyOrderPoller) claimNextRetryableOrder(ctx context.Context, channelID string) (string, time.Time, bool, error) {
+	var id string
+	var modified time.Time
+	leaseSeconds := int64(shopifyOrderReceiptLease / time.Second)
+	err := p.Pool.QueryRow(ctx, `WITH candidate AS (
+		SELECT channel_id,external_order_id FROM shopify_order_poll_receipts
+		WHERE channel_id=$1::uuid AND (
+			(ingestion_status IN ('quarantined','failed') AND next_retry_at<=clock_timestamp())
+			OR (ingestion_status='processing' AND processing_started_at<clock_timestamp()-($2 * interval '1 second'))
+		)
+		ORDER BY COALESCE(next_retry_at,processing_started_at),last_modified_at FOR UPDATE SKIP LOCKED LIMIT 1
+		)
+		UPDATE shopify_order_poll_receipts r SET ingestion_status='processing',safe_error_code=NULL,next_retry_at=NULL,
+			attempt_count=attempt_count+1,processed_at=NULL,processing_duration_ms=NULL,processing_started_at=clock_timestamp(),last_seen_at=clock_timestamp(),updated_at=clock_timestamp()
+		FROM candidate c WHERE r.channel_id=c.channel_id AND r.external_order_id=c.external_order_id
+		RETURNING r.external_order_id,r.last_modified_at`, channelID, leaseSeconds).Scan(&id, &modified)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", time.Time{}, false, nil
+	}
+	return id, modified, err == nil, err
+}
+
+func (p *ShopifyOrderPoller) now() time.Time {
+	if p.Now != nil {
+		return p.Now()
+	}
+	return time.Now()
+}
+
+func (p *ShopifyOrderPoller) logError(err error) {
+	if p.Logger != nil && err != nil {
+		p.Logger.Warn("Shopify order recovery poll failed", "error_code", shopifyOrderPollErrorCode(err))
+	}
+}
+
+func shopifyOrderPollErrorCode(err error) string {
+	if err == nil {
+		return ""
+	}
+	var apiErr *ClientError
+	if errors.As(err, &apiErr) {
+		return apiErr.Code
+	}
+	if errors.Is(err, context.Canceled) {
+		return "CANCELLED"
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		return "REMOTE_TIMEOUT"
+	}
+	if errors.Is(err, orders.ErrValidation) {
+		return "REMOTE_ORDER_INVALID"
+	}
+	return "ORDER_PROCESSING_FAILED"
+}
+
+func ShopifyOrderPollErrorCode(err error) string { return shopifyOrderPollErrorCode(err) }

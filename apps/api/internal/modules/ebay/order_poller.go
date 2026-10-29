@@ -283,6 +283,7 @@ func (a EbayOrderAdapter) Normalize(raw []byte) (orders.CanonicalOrderEvent, err
 		ShopID: a.ShopID, ChannelID: a.ChannelID, ExternalOrderID: remote.OrderID,
 		EventID: ebayOrderEventID(a.ChannelID, remote), EventType: orders.InboundCreated,
 		ExternalStatus: strings.ToUpper(remote.OrderPaymentStatus) + "/" + strings.ToUpper(remote.OrderFulfillmentStatus),
+		Source:         "polling",
 		EventTimestamp: timestamp, Currency: strings.ToUpper(strings.TrimSpace(remote.PricingSummary.Total.Currency)),
 	}
 	if isCompletedCancellation(remote.CancelStatus.CancelState) {

@@ -168,7 +168,11 @@ func run(logger *slog.Logger) error {
 	}
 	shopifyRepo := shopify.NewRepository(pool)
 	shopifyAdapter := shopify.NewAdapter(cfg.Shopify, pool)
-	shopifyWebhookWorker := &shopify.WebhookWorker{Pool: pool, Inbound: deps.Inbound, Interval: time.Second, Batch: 20}
+	shopifyWebhookWorker := &shopify.WebhookWorker{Pool: pool, Inbound: deps.Inbound, Client: shopifyAdapter.Client(), Interval: time.Second, Batch: 20}
+	shopifyOrderPoller := &shopify.ShopifyOrderPoller{Pool: pool, Client: shopifyAdapter.Client(), Inbound: deps.Inbound,
+		Interval: 2 * time.Minute, Logger: logger}
+	shopifyProductSyncWorker := &shopify.ShopifyProductSyncWorker{Pool: pool, Adapter: shopifyAdapter,
+		Interval: 5 * time.Second, Batch: 20, Logger: logger}
 	if cfg.Shopify.Enabled && deps.Inbound != nil {
 		workerCtx, cancelWorker := context.WithCancel(context.Background())
 		workerDone := make(chan struct{})
@@ -179,9 +183,28 @@ func run(logger *slog.Logger) error {
 			}
 		}()
 		defer func() { cancelWorker(); <-workerDone }()
+		orderPollerDone := make(chan struct{})
+		go func() {
+			defer close(orderPollerDone)
+			if err := shopifyOrderPoller.Run(signals); err != nil && !errors.Is(err, context.Canceled) {
+				logger.Warn("Shopify order recovery poller stopped", "error_code", shopify.ShopifyOrderPollErrorCode(err))
+			}
+		}()
+		defer func() { <-orderPollerDone }()
+	}
+	if cfg.Shopify.Enabled && cfg.Shopify.ProductWriteEnabled {
+		productSyncDone := make(chan struct{})
+		go func() {
+			defer close(productSyncDone)
+			if err := shopifyProductSyncWorker.Run(signals); err != nil && !errors.Is(err, context.Canceled) {
+				logger.Warn("Shopify product sync worker stopped", "error_code", shopify.ShopifyProductSyncErrorCode(err))
+			}
+		}()
+		defer func() { <-productSyncDone }()
 	}
 	deps.Shopify = &shopify.IntegrationHandler{Config: cfg.Shopify, Repo: shopifyRepo, Adapter: shopifyAdapter,
-		Worker: shopifyWebhookWorker, Webhook: shopify.WebhookHandler{Config: cfg.Shopify, Repo: shopifyRepo, Pool: pool}, Timeout: 15 * time.Second}
+		Worker: shopifyWebhookWorker, OrderPoller: shopifyOrderPoller, ProductWorker: shopifyProductSyncWorker,
+		Webhook: shopify.WebhookHandler{Config: cfg.Shopify, Repo: shopifyRepo, Pool: pool}, Timeout: 15 * time.Second}
 	ebayClient := ebay.NewClient(cfg.Ebay)
 	ebayRepo := ebay.NewRepository(pool, cfg.Ebay.TokenEncryptionKey)
 	frontendOrigin := ""

@@ -14,6 +14,7 @@ type sandboxProductVariant struct {
 	ID              string           `json:"id"`
 	SKU             string           `json:"sku"`
 	Price           string           `json:"price"`
+	Barcode         string           `json:"barcode"`
 	SelectedOptions []selectedOption `json:"selectedOptions"`
 	InventoryItem   struct {
 		ID string `json:"id"`
@@ -30,6 +31,10 @@ type sandboxShopProduct struct {
 	Title    string `json:"title"`
 	Status   string `json:"status"`
 	Variants struct {
+		PageInfo struct {
+			HasNextPage bool   `json:"hasNextPage"`
+			EndCursor   string `json:"endCursor"`
+		} `json:"pageInfo"`
 		Nodes []sandboxProductVariant `json:"nodes"`
 	} `json:"variants"`
 }
@@ -37,7 +42,7 @@ type sandboxShopProduct struct {
 const sandboxProductByIdentifierQuery = `query OctoFlowSandboxProductByIdentifier($identifier: ProductIdentifierInput!) {
   product: productByIdentifier(identifier: $identifier) {
     id title status
-    variants(first: 250) { nodes { id sku price selectedOptions { name value } } }
+    variants(first: 250) { pageInfo { hasNextPage endCursor } nodes { id sku price barcode selectedOptions { name value } } }
   }
 }`
 

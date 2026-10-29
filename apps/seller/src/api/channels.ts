@@ -54,6 +54,7 @@ export type ChannelMapping = {
   latest_sync_core_version?: number | null;
   latest_sync_target_version?: number | null;
   latest_sync_mutation_acknowledged?: boolean | null;
+  sync_pending?: boolean;
   drifted: boolean;
   push_state: 'never' | 'unknown' | 'superseded' | 'current';
 };

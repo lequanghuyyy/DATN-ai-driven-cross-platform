@@ -1,0 +1,415 @@
+package shopify
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"sync/atomic"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+const (
+	shopifyProductSyncLease       = 2 * time.Minute
+	shopifyProductSyncBatch       = 20
+	shopifyProductSyncMaxAttempts = 8
+)
+
+type ShopifyProductSyncWorker struct {
+	Pool     *pgxpool.Pool
+	Adapter  *ShopifyAdapter
+	Interval time.Duration
+	Batch    int
+	Logger   *slog.Logger
+	running  atomic.Bool
+}
+
+type shopifyProductSyncJob struct {
+	ID        string
+	ChannelID string
+	ProductID string
+	Version   int64
+	Attempt   int
+}
+
+type ShopifyProductSyncJobView struct {
+	ID              string `json:"id"`
+	ProductID       string `json:"product_id"`
+	ProductVersion  int64  `json:"product_version"`
+	State           string `json:"state"`
+	AttemptCount    int32  `json:"attempt_count"`
+	SafeErrorCode   string `json:"safe_error_code,omitempty"`
+	RemoteProductID string `json:"remote_product_id,omitempty"`
+	CreatedAt       string `json:"created_at"`
+	StartedAt       string `json:"started_at,omitempty"`
+	FinishedAt      string `json:"finished_at,omitempty"`
+	VerifiedAt      string `json:"verified_at,omitempty"`
+	UpdatedAt       string `json:"updated_at"`
+}
+
+type ShopifyProductSyncRequest struct {
+	JobID          string `json:"job_id"`
+	ProductID      string `json:"product_id"`
+	ProductVersion int64  `json:"product_version"`
+	State          string `json:"state"`
+}
+
+func (w *ShopifyProductSyncWorker) RuntimeAvailable() bool {
+	return w != nil && w.Pool != nil && w.Adapter != nil && w.running.Load()
+}
+
+func (w *ShopifyProductSyncWorker) Run(ctx context.Context) error {
+	if w == nil || w.Pool == nil || w.Adapter == nil || !w.Adapter.config.Enabled || !w.Adapter.config.ProductWriteEnabled {
+		return ErrProductWriteDisabled
+	}
+	w.running.Store(true)
+	defer w.running.Store(false)
+	interval := w.Interval
+	if interval <= 0 {
+		interval = 5 * time.Second
+	}
+	batch := w.Batch
+	if batch <= 0 || batch > 100 {
+		batch = shopifyProductSyncBatch
+	}
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
+		worked := false
+		for i := 0; i < batch; i++ {
+			job, err := w.claim(ctx)
+			if errors.Is(err, pgx.ErrNoRows) {
+				break
+			}
+			if err != nil {
+				return err
+			}
+			worked = true
+			if err := w.process(ctx, job); err != nil && w.Logger != nil {
+				w.Logger.Warn("Shopify product sync failed", "error_code", shopifyProductSyncErrorCode(err))
+			}
+		}
+		if worked {
+			continue
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-ticker.C:
+		}
+	}
+}
+
+func (w *ShopifyProductSyncWorker) Step(ctx context.Context) (int, error) {
+	if w == nil || w.Pool == nil || w.Adapter == nil || !w.Adapter.config.Enabled || !w.Adapter.config.ProductWriteEnabled {
+		return 0, ErrProductWriteDisabled
+	}
+	batch := w.Batch
+	if batch <= 0 || batch > 100 {
+		batch = shopifyProductSyncBatch
+	}
+	processed := 0
+	var firstErr error
+	for i := 0; i < batch; i++ {
+		job, err := w.claim(ctx)
+		if errors.Is(err, pgx.ErrNoRows) {
+			break
+		}
+		if err != nil {
+			return processed, err
+		}
+		processed++
+		if err := w.process(ctx, job); err != nil && firstErr == nil {
+			firstErr = err
+		}
+	}
+	return processed, firstErr
+}
+
+func (w *ShopifyProductSyncWorker) claim(ctx context.Context) (shopifyProductSyncJob, error) {
+	tx, err := w.Pool.Begin(ctx)
+	if err != nil {
+		return shopifyProductSyncJob{}, err
+	}
+	defer func() { _ = tx.Rollback(context.Background()) }()
+	var job shopifyProductSyncJob
+	err = tx.QueryRow(ctx, `SELECT j.id::text,j.channel_id::text,j.product_id::text,j.product_version,j.attempt_count
+		FROM shopify_product_sync_jobs j
+		WHERE ((j.state IN ('pending','retrying') AND j.next_attempt_at<=clock_timestamp())
+			OR (j.state='processing' AND j.lease_until<clock_timestamp()))
+		AND NOT EXISTS (
+			SELECT 1 FROM shopify_product_sync_jobs newer
+			WHERE newer.channel_id=j.channel_id AND newer.product_id=j.product_id
+				AND newer.product_version>j.product_version AND newer.state<>'superseded'
+		)
+		AND NOT EXISTS (
+			SELECT 1 FROM shopify_product_sync_jobs active
+			WHERE active.product_id=j.product_id
+				AND active.state='processing' AND active.lease_until>clock_timestamp() AND active.id<>j.id
+		)
+		AND pg_try_advisory_xact_lock(hashtextextended('shopify-product-sync:'||j.product_id::text, 202610))
+		ORDER BY j.created_at,j.product_id
+		FOR UPDATE OF j SKIP LOCKED LIMIT 1`).Scan(&job.ID, &job.ChannelID, &job.ProductID, &job.Version, &job.Attempt)
+	if err != nil {
+		return shopifyProductSyncJob{}, err
+	}
+	if _, err := tx.Exec(ctx, `UPDATE shopify_product_sync_jobs SET state='superseded',safe_error_code='NEWER_CORE_REVISION',
+		lease_until=NULL,finished_at=clock_timestamp(),updated_at=clock_timestamp()
+		WHERE channel_id=$1::uuid AND product_id=$2::uuid AND product_version<$3
+		AND state IN ('pending','retrying')`, job.ChannelID, job.ProductID, job.Version); err != nil {
+		return shopifyProductSyncJob{}, err
+	}
+	if _, err := tx.Exec(ctx, `UPDATE shopify_product_sync_jobs SET state='processing',attempt_count=attempt_count+1,
+		lease_until=clock_timestamp()+($2 * interval '1 second'),next_attempt_at=clock_timestamp(),
+		started_at=COALESCE(started_at,clock_timestamp()),safe_error_code=NULL,updated_at=clock_timestamp()
+		WHERE id=$1::uuid`, job.ID, int64(shopifyProductSyncLease/time.Second)); err != nil {
+		return shopifyProductSyncJob{}, err
+	}
+	job.Attempt++
+	if err := tx.Commit(ctx); err != nil {
+		return shopifyProductSyncJob{}, err
+	}
+	return job, nil
+}
+
+func (w *ShopifyProductSyncWorker) process(ctx context.Context, job shopifyProductSyncJob) error {
+	lockConn, err := w.Pool.Acquire(ctx)
+	if err != nil {
+		return err
+	}
+	lockKey := "shopify-product-sync:" + job.ProductID
+	var locked bool
+	if err := lockConn.QueryRow(ctx, `SELECT pg_try_advisory_lock(hashtextextended($1, 202610))`, lockKey).Scan(&locked); err != nil {
+		lockConn.Release()
+		return err
+	}
+	if !locked {
+		lockConn.Release()
+		_, _ = w.Pool.Exec(ctx, `UPDATE shopify_product_sync_jobs SET state='retrying',safe_error_code='PRODUCT_SYNC_LOCK_BUSY',
+			lease_until=NULL,next_attempt_at=clock_timestamp()+interval '5 seconds',updated_at=clock_timestamp()
+			WHERE id=$1::uuid AND state='processing'`, job.ID)
+		return &ClientError{Code: "PRODUCT_SYNC_LOCK_BUSY"}
+	}
+	defer func() {
+		_, _ = lockConn.Exec(context.Background(), `SELECT pg_advisory_unlock(hashtextextended($1, 202610))`, lockKey)
+		lockConn.Release()
+	}()
+	connection, err := w.Adapter.repo.ConnectionByDomain(ctx, w.Adapter.config.ShopDomain)
+	if err == nil && connection.ChannelID != job.ChannelID {
+		err = &ClientError{Code: "CHANNEL_MAPPING_CONFLICT"}
+	}
+	var result ProductPushResult
+	if err == nil {
+		result, err = w.Adapter.PushProductVersion(ctx, job.ProductID, job.Version)
+	}
+	state, code, retryDelay := productSyncOutcome(err, job.Attempt)
+	var currentVersion int64
+	readErr := w.Pool.QueryRow(ctx, `SELECT shopify_sync_version FROM products WHERE id=$1::uuid`, job.ProductID).Scan(&currentVersion)
+	if errors.Is(readErr, pgx.ErrNoRows) {
+		state, code, retryDelay = "conflict", "CORE_PRODUCT_REMOVED", 0
+	} else if readErr != nil {
+		return errors.Join(err, readErr)
+	} else if currentVersion != job.Version || errors.Is(err, ErrProductSyncSuperseded) {
+		state, code, retryDelay = "superseded", "NEWER_CORE_REVISION", 0
+	}
+	var remoteID any
+	var verifiedAt any
+	var finishedAt any
+	if err == nil && state == "succeeded" {
+		remoteID = result.ProductID
+		verifiedAt = time.Now().UTC()
+	}
+	if state != "retrying" {
+		finishedAt = time.Now().UTC()
+	}
+	var retrySeconds int64
+	if retryDelay > 0 {
+		retrySeconds = int64(retryDelay / time.Second)
+	}
+	updated, updateErr := w.Pool.Exec(ctx, `UPDATE shopify_product_sync_jobs SET state=$2,safe_error_code=NULLIF($3,''),
+		remote_product_id=COALESCE($4,remote_product_id),verified_at=COALESCE($5,verified_at),
+		finished_at=COALESCE($6,finished_at),lease_until=NULL,
+		next_attempt_at=CASE WHEN $7::bigint>0 THEN clock_timestamp()+($7 * interval '1 second') ELSE next_attempt_at END,
+		updated_at=clock_timestamp() WHERE id=$1::uuid AND state='processing'`,
+		job.ID, state, code, remoteID, verifiedAt, finishedAt, retrySeconds)
+	if updateErr != nil {
+		return errors.Join(err, updateErr)
+	}
+	if updated.RowsAffected() != 1 {
+		return errors.Join(err, errors.New("Shopify product sync job lease was lost"))
+	}
+	return err
+}
+
+func productSyncOutcome(err error, attempt int) (state, code string, retryAfter time.Duration) {
+	if err == nil {
+		return "succeeded", "", 0
+	}
+	if errors.Is(err, ErrProductSyncSuperseded) {
+		return "superseded", "NEWER_CORE_REVISION", 0
+	}
+	if errors.Is(err, ErrProductInvalid) || errors.Is(err, ErrProductWriteDisabled) ||
+		errors.Is(err, ErrCurrencyMismatch) || errors.Is(err, ErrShopifyNotConnected) ||
+		errors.Is(err, ErrShopMappingConflict) || errors.Is(err, ErrCoreShopUnavailable) {
+		return "blocked", shopifyProductSyncErrorCode(err), 0
+	}
+	var clientErr *ClientError
+	if errors.As(err, &clientErr) {
+		if clientErr.Code == "PRODUCT_VARIANT_DELETE_BLOCKED" || clientErr.Code == "PRODUCT_VARIANTS_UNVERIFIED" ||
+			clientErr.Code == "PRODUCT_READBACK_MISMATCH" || clientErr.Code == "PRODUCT_VARIANT_CONFLICT" {
+			return "conflict", clientErr.Code, 0
+		}
+		if clientErr.Code == "MISSING_SCOPE" || clientErr.Code == "AUTH_REJECTED" || clientErr.Code == "SHOP_NOT_PERMITTED" {
+			return "blocked", clientErr.Code, 0
+		}
+	}
+	if attempt >= shopifyProductSyncMaxAttempts {
+		return "failed", shopifyProductSyncErrorCode(err), 0
+	}
+	seconds := 1 << min(attempt, 10)
+	if seconds > 1800 {
+		seconds = 1800
+	}
+	return "retrying", shopifyProductSyncErrorCode(err), time.Duration(seconds) * time.Second
+}
+
+func shopifyProductSyncErrorCode(err error) string {
+	if err == nil {
+		return ""
+	}
+	if errors.Is(err, ErrProductNotFound) {
+		return "CORE_PRODUCT_NOT_FOUND"
+	}
+	if errors.Is(err, ErrProductInvalid) {
+		return "CORE_PRODUCT_NOT_READY"
+	}
+	if errors.Is(err, ErrProductWriteDisabled) {
+		return "PRODUCT_SYNC_DISABLED"
+	}
+	if errors.Is(err, ErrCurrencyMismatch) {
+		return "CURRENCY_MISMATCH"
+	}
+	var clientErr *ClientError
+	if errors.As(err, &clientErr) {
+		if clientErr.Code != "" {
+			return truncateShopifyCode(clientErr.Code)
+		}
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		return "REMOTE_TIMEOUT"
+	}
+	return "PRODUCT_SYNC_FAILED"
+}
+
+func ShopifyProductSyncErrorCode(err error) string { return shopifyProductSyncErrorCode(err) }
+
+func truncateShopifyCode(code string) string {
+	if len(code) > 48 {
+		return code[:48]
+	}
+	return code
+}
+
+func (w *ShopifyProductSyncWorker) Retry(ctx context.Context, jobID string) error {
+	if w == nil || w.Pool == nil || !receiptIDPattern.MatchString(jobID) {
+		return errors.New("invalid Shopify product sync job id")
+	}
+	result, err := w.Pool.Exec(ctx, `UPDATE shopify_product_sync_jobs SET state='pending',safe_error_code=NULL,
+		attempt_count=0,next_attempt_at=clock_timestamp(),finished_at=NULL,verified_at=NULL,lease_until=NULL,updated_at=clock_timestamp()
+		WHERE id=$1::uuid AND state IN ('failed','conflict','blocked')`, jobID)
+	if err != nil {
+		return err
+	}
+	if result.RowsAffected() == 0 {
+		return pgx.ErrNoRows
+	}
+	return nil
+}
+
+func (w *ShopifyProductSyncWorker) Request(ctx context.Context, productID string) (ShopifyProductSyncRequest, error) {
+	if w == nil || w.Pool == nil || w.Adapter == nil || w.Adapter.repo == nil || !w.Adapter.config.Enabled || !w.Adapter.config.ProductWriteEnabled {
+		return ShopifyProductSyncRequest{}, ErrProductWriteDisabled
+	}
+	if !productUUIDPattern.MatchString(productID) {
+		return ShopifyProductSyncRequest{}, ErrProductInvalid
+	}
+	connection, err := w.Adapter.repo.ConnectionByDomain(ctx, w.Adapter.config.ShopDomain)
+	if err != nil {
+		return ShopifyProductSyncRequest{}, err
+	}
+	if _, err := w.Adapter.Channel(ctx, connection.ChannelID); err != nil {
+		return ShopifyProductSyncRequest{}, err
+	}
+	var version int64
+	err = w.Pool.QueryRow(ctx, `SELECT shopify_sync_version FROM products WHERE id=$1::uuid`, productID).Scan(&version)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ShopifyProductSyncRequest{}, ErrProductNotFound
+	}
+	if err != nil {
+		return ShopifyProductSyncRequest{}, err
+	}
+	var request ShopifyProductSyncRequest
+	err = w.Pool.QueryRow(ctx, `INSERT INTO shopify_product_sync_jobs(channel_id,product_id,product_version)
+		VALUES($1::uuid,$2::uuid,$3)
+		ON CONFLICT(channel_id,product_id,product_version) DO UPDATE SET
+			state=CASE WHEN shopify_product_sync_jobs.state IN ('succeeded','failed','conflict','blocked','superseded') THEN 'pending'
+				ELSE shopify_product_sync_jobs.state END,
+			attempt_count=CASE WHEN shopify_product_sync_jobs.state IN ('succeeded','failed','conflict','blocked','superseded') THEN 0
+				ELSE shopify_product_sync_jobs.attempt_count END,
+			safe_error_code=CASE WHEN shopify_product_sync_jobs.state IN ('succeeded','failed','conflict','blocked','superseded') THEN NULL
+				ELSE shopify_product_sync_jobs.safe_error_code END,
+			finished_at=CASE WHEN shopify_product_sync_jobs.state IN ('succeeded','failed','conflict','blocked','superseded') THEN NULL
+				ELSE shopify_product_sync_jobs.finished_at END,
+			verified_at=CASE WHEN shopify_product_sync_jobs.state IN ('succeeded','failed','conflict','blocked','superseded') THEN NULL
+				ELSE shopify_product_sync_jobs.verified_at END,
+			next_attempt_at=CASE WHEN shopify_product_sync_jobs.state IN ('succeeded','failed','conflict','blocked','superseded') THEN clock_timestamp()
+				ELSE shopify_product_sync_jobs.next_attempt_at END,
+			updated_at=clock_timestamp()
+		RETURNING id::text,product_id::text,product_version,state`, connection.ChannelID, productID, version).
+		Scan(&request.JobID, &request.ProductID, &request.ProductVersion, &request.State)
+	return request, err
+}
+
+func (w *ShopifyProductSyncWorker) List(ctx context.Context, channelID, productID string, limit int) ([]ShopifyProductSyncJobView, error) {
+	if w == nil || w.Pool == nil || !productUUIDPattern.MatchString(channelID) {
+		return nil, ErrShopifyNotConnected
+	}
+	if limit < 1 || limit > 100 {
+		limit = 50
+	}
+	if productID != "" && !productUUIDPattern.MatchString(productID) {
+		return nil, ErrProductInvalid
+	}
+	rows, err := w.Pool.Query(ctx, `SELECT id::text,product_id::text,product_version,state,attempt_count,
+		COALESCE(safe_error_code,''),COALESCE(remote_product_id,''),created_at,started_at,finished_at,verified_at,updated_at
+		FROM shopify_product_sync_jobs WHERE channel_id=$1::uuid AND ($2::uuid IS NULL OR product_id=$2::uuid)
+		ORDER BY created_at DESC,id DESC LIMIT $3`, channelID, nullableUUID(productID), limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := make([]ShopifyProductSyncJobView, 0)
+	for rows.Next() {
+		var item ShopifyProductSyncJobView
+		var startedAt, finishedAt, verifiedAt pgtype.Timestamptz
+		var createdAt, updatedAt time.Time
+		if err := rows.Scan(&item.ID, &item.ProductID, &item.ProductVersion, &item.State, &item.AttemptCount,
+			&item.SafeErrorCode, &item.RemoteProductID, &createdAt, &startedAt, &finishedAt, &verifiedAt, &updatedAt); err != nil {
+			return nil, err
+		}
+		item.CreatedAt, item.UpdatedAt = createdAt.UTC().Format(time.RFC3339Nano), updatedAt.UTC().Format(time.RFC3339Nano)
+		item.StartedAt, item.FinishedAt, item.VerifiedAt = formatTime(startedAt), formatTime(finishedAt), formatTime(verifiedAt)
+		items = append(items, item)
+	}
+	return items, rows.Err()
+}
+
+func nullableUUID(value string) any {
+	if value == "" {
+		return nil
+	}
+	return value
+}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"strconv"
 	"strings"
@@ -16,12 +17,14 @@ import (
 )
 
 type IntegrationHandler struct {
-	Config  config.ShopifyConfig
-	Repo    *Repository
-	Adapter *ShopifyAdapter
-	Worker  *WebhookWorker
-	Webhook WebhookHandler
-	Timeout time.Duration
+	Config        config.ShopifyConfig
+	Repo          *Repository
+	Adapter       *ShopifyAdapter
+	Worker        *WebhookWorker
+	OrderPoller   *ShopifyOrderPoller
+	ProductWorker *ShopifyProductSyncWorker
+	Webhook       WebhookHandler
+	Timeout       time.Duration
 }
 
 func (h IntegrationHandler) APICapabilities(w http.ResponseWriter, r *http.Request) {
@@ -96,6 +99,19 @@ func (h IntegrationHandler) Status(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		http.Error(w, "Shopify status unavailable", http.StatusServiceUnavailable)
 		return
+	}
+	status.OrderPollingAvailable = h.OrderPoller != nil && h.OrderPoller.RuntimeAvailable()
+	// Keep the legacy field operational: a configured connector without a running worker
+	// must not be presented as active order recovery.
+	status.OrderPollingEnabled = status.OrderPollingAvailable
+	status.ProductSyncAvailable = h.ProductWorker != nil && h.ProductWorker.RuntimeAvailable()
+	status.FulfillmentSupported = h.Config.Enabled && h.Adapter != nil
+	if h.Repo.pool != nil {
+		if err := h.Repo.pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM shopify_fulfillment_records
+			WHERE channel_id=NULLIF($1,'')::uuid AND state='succeeded')`, status.ChannelID).Scan(&status.FulfillmentPermissionVerified); err != nil {
+			http.Error(w, "Shopify fulfillment readiness unavailable", http.StatusServiceUnavailable)
+			return
+		}
 	}
 	writeJSON(w, http.StatusOK, status)
 }
@@ -194,7 +210,7 @@ func (h IntegrationHandler) ImportMappings(w http.ResponseWriter, r *http.Reques
 
 func (h IntegrationHandler) PushProduct(w http.ResponseWriter, r *http.Request) {
 	fail := func(status int, code, message string) { httpjson.WriteError(w, status, code, message) }
-	if !h.Config.Enabled || h.Adapter == nil {
+	if !h.Config.Enabled || h.Adapter == nil || h.ProductWorker == nil {
 		fail(http.StatusServiceUnavailable, "SHOPIFY_UNAVAILABLE", "Shopify integration is not available")
 		return
 	}
@@ -204,30 +220,219 @@ func (h IntegrationHandler) PushProduct(w http.ResponseWriter, r *http.Request) 
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), h.timeout())
 	defer cancel()
-	result, err := h.Adapter.PushProduct(ctx, chi.URLParam(r, "productId"))
+	result, err := h.ProductWorker.Request(ctx, chi.URLParam(r, "productId"))
 	switch {
 	case errors.Is(err, ErrProductWriteDisabled):
 		fail(http.StatusConflict, "SHOPIFY_PRODUCT_WRITE_DISABLED", "Shopify product export is disabled in the backend")
 	case errors.Is(err, ErrProductNotFound):
 		fail(http.StatusNotFound, "PRODUCT_NOT_FOUND", "Core product was not found")
-	case errors.Is(err, ErrProductInvalid):
-		fail(http.StatusConflict, "SHOPIFY_PRODUCT_NOT_READY", "Product needs at least one variant and a price for every variant; archived products cannot be exported")
-	case errors.Is(err, ErrCurrencyMismatch):
-		fail(http.StatusConflict, "SHOPIFY_CURRENCY_MISMATCH", "Core and Shopify store currencies must both be VND; no product data was sent")
 	case errors.Is(err, ErrShopifyNotConnected), errors.Is(err, ErrShopMappingConflict), errors.Is(err, ErrCoreShopUnavailable):
 		fail(http.StatusConflict, "SHOPIFY_NOT_VERIFIED", "Verify the connected Shopify Dev Store before exporting a product")
 	case err != nil:
 		var clientErr *ClientError
 		if errors.As(err, &clientErr) {
-			fail(http.StatusBadGateway, "SHOPIFY_PRODUCT_EXPORT_FAILED", safeShopifyError(err))
+			fail(http.StatusBadGateway, "SHOPIFY_PRODUCT_SYNC_REQUEST_FAILED", safeShopifyError(err))
 		} else if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
-			fail(http.StatusGatewayTimeout, "SHOPIFY_PRODUCT_EXPORT_TIMEOUT", "Shopify did not finish the product export in time; retrying is safe")
+			fail(http.StatusGatewayTimeout, "SHOPIFY_PRODUCT_SYNC_REQUEST_TIMEOUT", "Shopify sync request could not be saved in time; try again")
 		} else {
-			fail(http.StatusServiceUnavailable, "SHOPIFY_PRODUCT_EXPORT_UNAVAILABLE", "Product export could not be completed; no stock or order data was changed")
+			fail(http.StatusServiceUnavailable, "SHOPIFY_PRODUCT_SYNC_REQUEST_UNAVAILABLE", "Product sync request could not be saved")
 		}
 	default:
-		_ = httpjson.Encode(w, result)
+		writeJSON(w, http.StatusAccepted, result)
 	}
+}
+
+func (h IntegrationHandler) ProductSyncJobs(w http.ResponseWriter, r *http.Request) {
+	if h.ProductWorker == nil || h.Repo == nil {
+		http.Error(w, "Shopify product sync is unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), h.timeout())
+	defer cancel()
+	connection, err := h.Repo.ConnectionByDomain(ctx, h.Config.ShopDomain)
+	if err != nil {
+		http.Error(w, "Shopify store is not verified", http.StatusConflict)
+		return
+	}
+	limit := 50
+	if raw := r.URL.Query().Get("limit"); raw != "" {
+		parsed, parseErr := strconv.Atoi(raw)
+		if parseErr != nil || parsed < 1 || parsed > 100 {
+			http.Error(w, "limit must be between 1 and 100", http.StatusBadRequest)
+			return
+		}
+		limit = parsed
+	}
+	jobs, err := h.ProductWorker.List(ctx, connection.ChannelID, r.URL.Query().Get("product_id"), limit)
+	if err != nil {
+		http.Error(w, "Shopify product sync history is unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"jobs": jobs})
+}
+
+func (h IntegrationHandler) RetryProductSync(w http.ResponseWriter, r *http.Request) {
+	if h.ProductWorker == nil {
+		http.Error(w, "Shopify product sync is unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), h.timeout())
+	defer cancel()
+	err := h.ProductWorker.Retry(ctx, chi.URLParam(r, "jobId"))
+	if errors.Is(err, pgx.ErrNoRows) {
+		http.Error(w, "Shopify product sync job not found or not retryable", http.StatusNotFound)
+		return
+	}
+	if err != nil {
+		http.Error(w, "Shopify product sync job could not be queued", http.StatusBadRequest)
+		return
+	}
+	writeJSON(w, http.StatusAccepted, map[string]string{"status": "pending"})
+}
+
+func (h IntegrationHandler) OrderReceipts(w http.ResponseWriter, r *http.Request) {
+	if h.Repo == nil || h.Repo.pool == nil {
+		http.Error(w, "Shopify order receipts are unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	query := r.URL.Query()
+	page, limit := 1, 25
+	var err error
+	if raw := query.Get("page"); raw != "" {
+		page, err = strconv.Atoi(raw)
+		if err != nil {
+			http.Error(w, "page must be an integer", http.StatusBadRequest)
+			return
+		}
+	}
+	if raw := query.Get("limit"); raw != "" {
+		limit, err = strconv.Atoi(raw)
+		if err != nil {
+			http.Error(w, "limit must be an integer", http.StatusBadRequest)
+			return
+		}
+	}
+	filter := ShopifyOrderReceiptFilter{ShopifyOrderID: query.Get("shopify_order_id"), CoreOrderID: query.Get("core_order_id"),
+		ChannelID: query.Get("channel_id"), Status: query.Get("status"), Source: query.Get("source"),
+		PaymentStatus: query.Get("payment_status"), Fulfillment: query.Get("fulfillment_status"),
+		SafeErrorCode: query.Get("safe_error_code"), Page: page, Limit: limit}
+	ctx, cancel := context.WithTimeout(r.Context(), h.timeout())
+	defer cancel()
+	items, total, err := h.Repo.ListOrderReceipts(ctx, filter)
+	if err != nil {
+		http.Error(w, "Shopify order receipts could not be listed", http.StatusBadRequest)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": items, "page": page, "limit": limit, "total": total})
+}
+
+func (h IntegrationHandler) ShopifyReconciliationEvidence(w http.ResponseWriter, r *http.Request) {
+	if h.Repo == nil || h.Repo.pool == nil {
+		http.Error(w, "Shopify reconciliation evidence is unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	query := r.URL.Query()
+	page, limit := 1, 25
+	var err error
+	if raw := query.Get("page"); raw != "" {
+		page, err = strconv.Atoi(raw)
+		if err != nil {
+			http.Error(w, "page must be an integer", http.StatusBadRequest)
+			return
+		}
+	}
+	if raw := query.Get("limit"); raw != "" {
+		limit, err = strconv.Atoi(raw)
+		if err != nil {
+			http.Error(w, "limit must be an integer", http.StatusBadRequest)
+			return
+		}
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), h.timeout())
+	defer cancel()
+	items, total, err := h.Repo.ListWebhookReconciliationEvidence(ctx, query.Get("channel_id"),
+		query.Get("topic"), query.Get("state"), page, limit)
+	if err != nil {
+		http.Error(w, "Shopify reconciliation evidence could not be listed", http.StatusBadRequest)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": items, "page": page, "limit": limit, "total": total})
+}
+
+func (h IntegrationHandler) ShopifyFulfillmentStatus(w http.ResponseWriter, r *http.Request) {
+	if h.Adapter == nil || h.Repo == nil || h.Repo.pool == nil || !h.Config.Enabled {
+		httpjson.WriteError(w, http.StatusServiceUnavailable, "SHOPIFY_FULFILLMENT_UNAVAILABLE", "Shopify fulfillment is unavailable")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), h.timeout())
+	defer cancel()
+	service := shopifyFulfillmentService{Pool: h.Repo.pool, Adapter: h.Adapter, Location: h.Config.LocationGID}
+	view, err := service.Read(ctx, chi.URLParam(r, "orderId"))
+	if err != nil {
+		h.writeFulfillmentError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, view)
+}
+
+func (h IntegrationHandler) CreateShopifyFulfillment(w http.ResponseWriter, r *http.Request) {
+	if h.Adapter == nil || h.Repo == nil || h.Repo.pool == nil || !h.Config.Enabled {
+		httpjson.WriteError(w, http.StatusServiceUnavailable, "SHOPIFY_FULFILLMENT_UNAVAILABLE", "Shopify fulfillment is unavailable")
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 4096)
+	decoder := json.NewDecoder(r.Body)
+	decoder.DisallowUnknownFields()
+	var input ShopifyFulfillmentRequest
+	if err := decoder.Decode(&input); err != nil {
+		httpjson.WriteError(w, http.StatusBadRequest, "FULFILLMENT_INPUT_INVALID", "Tracking information is invalid")
+		return
+	}
+	var trailing any
+	if err := decoder.Decode(&trailing); !errors.Is(err, io.EOF) {
+		httpjson.WriteError(w, http.StatusBadRequest, "FULFILLMENT_INPUT_INVALID", "Tracking information is invalid")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), h.timeout())
+	defer cancel()
+	service := shopifyFulfillmentService{Pool: h.Repo.pool, Adapter: h.Adapter, Location: h.Config.LocationGID}
+	view, err := service.Create(ctx, chi.URLParam(r, "orderId"), input)
+	if err != nil {
+		h.writeFulfillmentError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, view)
+}
+
+func (h IntegrationHandler) writeFulfillmentError(w http.ResponseWriter, err error) {
+	status, code := http.StatusBadGateway, shopifyFulfillmentErrorCode(err)
+	if errors.Is(err, pgx.ErrNoRows) {
+		httpjson.WriteError(w, http.StatusNotFound, "SHOPIFY_ORDER_NOT_FOUND", "Shopify order was not found")
+		return
+	}
+	var clientErr *ClientError
+	if errors.As(err, &clientErr) {
+		switch clientErr.Code {
+		case "ORDER_ID_INVALID", "TRACKING_REQUIRED", "TRACKING_URL_INVALID":
+			status = http.StatusBadRequest
+		case "SHOPIFY_ORDER_MAPPING_MISSING", "FULFILLMENT_MAPPING_INCOMPLETE", "FULFILLMENT_LINES_MISSING":
+			status = http.StatusConflict
+		case "SHOPIFY_ORDER_NOT_FOUND":
+			status = http.StatusNotFound
+		case "FULFILLMENT_ALREADY_PROCESSING", "ORDER_CANCELLED", "CORE_ORDER_NOT_SHIPPED", "FULFILLMENT_LOCATION_UNCONFIGURED",
+			"SHOPIFY_ORDER_ALREADY_FULFILLED", "FULFILLMENT_ORDER_MISSING", "FULFILLMENT_LOCATION_MISMATCH",
+			"FULFILLMENT_REMOTE_LINE_INVALID", "FULFILLMENT_LINE_MAPPING_CONFLICT", "FULFILLMENT_QUANTITY_MISMATCH",
+			"FULFILLMENT_NO_REMAINING_ITEMS", "FULFILLMENT_REMOTE_STATE_NOT_SUCCESS", "FULFILLMENT_REMOTE_ORDER_INCOMPLETE",
+			"FULFILLMENT_CREATE_REJECTED":
+			status = http.StatusConflict
+		case "MISSING_SCOPE", "AUTH_REJECTED", "SHOP_NOT_PERMITTED":
+			status = http.StatusForbidden
+		}
+	}
+	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+		status = http.StatusGatewayTimeout
+	}
+	httpjson.WriteError(w, status, code, "Shopify fulfillment could not be completed")
 }
 
 func (h IntegrationHandler) RequeueWebhook(w http.ResponseWriter, r *http.Request) {
@@ -247,6 +452,25 @@ func (h IntegrationHandler) RequeueWebhook(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	writeJSON(w, http.StatusAccepted, map[string]string{"status": "received"})
+}
+
+func (h IntegrationHandler) ReconcileOrders(w http.ResponseWriter, r *http.Request) {
+	if !h.Config.Enabled || h.OrderPoller == nil {
+		httpjson.WriteError(w, http.StatusServiceUnavailable, "SHOPIFY_ORDER_RECOVERY_UNAVAILABLE", "Shopify order recovery is not available")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), h.timeout())
+	defer cancel()
+	scanned, err := h.OrderPoller.Step(ctx)
+	if err != nil {
+		status := http.StatusBadGateway
+		if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+			status = http.StatusGatewayTimeout
+		}
+		writeJSON(w, status, map[string]any{"scanned": scanned, "error": safeShopifyError(err)})
+		return
+	}
+	writeJSON(w, http.StatusAccepted, map[string]any{"scanned": scanned, "status": "completed"})
 }
 
 func (h IntegrationHandler) DeliveryAvailable(ctx context.Context) bool {

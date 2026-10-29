@@ -48,6 +48,26 @@ func (e *ClientError) Error() string {
 		return "Shopify rate limit was reached"
 	case "CAS_CONFLICT":
 		return "Shopify inventory changed after the compare-and-swap read"
+	case "PRODUCT_VARIANT_DELETE_BLOCKED":
+		return "Shopify product export was blocked because it would remove or ambiguously replace a variant; reconcile the Core and Shopify SKU sets first"
+	case "PRODUCT_VARIANTS_UNVERIFIED":
+		return "Shopify product export was blocked because the complete variant set could not be verified"
+	case "PRODUCT_READBACK_INVALID":
+		return "Shopify product export was blocked because the existing Core product mapping is invalid"
+	case "PRODUCT_READBACK_MISMATCH":
+		return "Shopify did not confirm the exported product and variant data on independent read-back"
+	case "ORDER_NOT_FOUND":
+		return "Shopify order was not found during recovery polling"
+	case "ORDER_DATA_INVALID":
+		return "Shopify returned incomplete order data; the recovery checkpoint was not advanced"
+	case "ORDER_LINE_ITEMS_INCOMPLETE":
+		return "Shopify order has more line items than the supported Core inbound limit"
+	case "CURRENCY_MISMATCH":
+		return "Shopify and Core currencies must both be VND before order recovery can continue"
+	case "ORDER_POLL_PAGE_LIMIT":
+		return "Shopify order recovery reached its bounded page limit; the durable checkpoint was not advanced"
+	case "INCOMPLETE_PAGINATION":
+		return "Shopify order recovery returned an incomplete cursor; the durable checkpoint was not advanced"
 	case "API_REJECTED":
 		return "Shopify rejected the API request"
 	case "TEMPORARY":

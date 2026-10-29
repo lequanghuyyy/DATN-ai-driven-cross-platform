@@ -40,6 +40,11 @@ func TestSetProductUpsertsSafeDraftFromCoreSnapshot(t *testing.T) {
 				t.Fatalf("unexpected external ID definition: %#v", definition)
 			}
 			return response(http.StatusOK, `{"data":{"metafieldDefinitionCreate":{"createdDefinition":{"namespace":"octoflow","key":"core_product_id","type":{"name":"id"}},"userErrors":[]}}}`)
+		case strings.Contains(body.Query, "productByIdentifier"):
+			if graphqlCalls < 4 {
+				return response(http.StatusOK, `{"data":{"product":null}}`)
+			}
+			return response(http.StatusOK, `{"data":{"product":{"id":"gid://shopify/Product/9001","title":"Running Shoe 001","status":"DRAFT","variants":{"pageInfo":{"hasNextPage":false,"endCursor":"cursor-2"},"nodes":[{"id":"gid://shopify/ProductVariant/9101","sku":"SHOE-001-BLK-41","price":"990000.0","barcode":"","selectedOptions":[{"name":"Color","value":"BLACK"},{"name":"Size","value":"41"}]},{"id":"gid://shopify/ProductVariant/9102","sku":"SHOE-001-WHT-42","price":"990000.0","barcode":"89300001","selectedOptions":[{"name":"Color","value":"WHITE"},{"name":"Size","value":"42"}]}]}}}}`)
 		case strings.Contains(body.Query, "productSet"):
 			identifier := body.Variables["identifier"].(map[string]any)["customId"].(map[string]any)
 			if identifier["value"] != "10000000-0000-4000-8000-000000000001" {
@@ -84,8 +89,66 @@ func TestSetProductUpsertsSafeDraftFromCoreSnapshot(t *testing.T) {
 	if result.ProductID != "gid://shopify/Product/9001" || result.Title != "Running Shoe 001" || result.Status != "DRAFT" {
 		t.Fatalf("SetProduct() = %+v", result)
 	}
-	if graphqlCalls != 3 {
-		t.Fatalf("GraphQL requests = %d, want definition read, definition create, and product upsert", graphqlCalls)
+	if graphqlCalls != 5 {
+		t.Fatalf("GraphQL requests = %d, want definition read/create, safe preflight, product upsert, and independent read-back", graphqlCalls)
+	}
+}
+
+func TestSetProductBlocksVariantsThatWouldBeDeleted(t *testing.T) {
+	var setCalls int
+	client := testClient(productRoundTripper{respond: func(request *http.Request) *http.Response {
+		if request.URL.Path == "/admin/oauth/access_token" {
+			return response(http.StatusOK, `{"access_token":"token-fixture","scope":"write_products","expires_in":3600}`)
+		}
+		var body struct {
+			Query string `json:"query"`
+		}
+		if err := json.NewDecoder(request.Body).Decode(&body); err != nil {
+			t.Fatal(err)
+		}
+		switch {
+		case strings.Contains(body.Query, "metafieldDefinitions"):
+			return response(http.StatusOK, `{"data":{"metafieldDefinitions":{"nodes":[{"namespace":"octoflow","key":"core_product_id","type":{"name":"id"}}]}}}`)
+		case strings.Contains(body.Query, "productByIdentifier"):
+			return response(http.StatusOK, `{"data":{"product":{"id":"gid://shopify/Product/9001","title":"Running Shoe 001","status":"ACTIVE","variants":{"pageInfo":{"hasNextPage":false,"endCursor":"cursor-3"},"nodes":[{"id":"gid://shopify/ProductVariant/9101","sku":"SHOE-001-BLK-41","price":"990000.0","barcode":"","selectedOptions":[{"name":"Color","value":"BLACK"},{"name":"Size","value":"41"}]},{"id":"gid://shopify/ProductVariant/9103","sku":"SHOPIFY-ONLY-SKU","price":"100","barcode":"","selectedOptions":[]}]}}}}`)
+		case strings.Contains(body.Query, "productSet"):
+			setCalls++
+			return response(http.StatusOK, `{"data":{}}`)
+		default:
+			t.Fatalf("unexpected Shopify GraphQL query: %s", body.Query)
+			return response(http.StatusBadRequest, `{}`)
+		}
+	}}, time.Now)
+
+	_, err := client.SetProduct(context.Background(), coreProductExport{
+		ID: "10000000-0000-4000-8000-000000000001", Title: "Running Shoe 001", Currency: "VND",
+		Variants: []coreVariantExport{{SKU: "SHOE-001-BLK-41", Color: "BLACK", Size: "41", Price: 990000}},
+	})
+	if err == nil || errorCode(err) != "PRODUCT_VARIANT_DELETE_BLOCKED" {
+		t.Fatalf("SetProduct error = %v, want PRODUCT_VARIANT_DELETE_BLOCKED", err)
+	}
+	if setCalls != 0 {
+		t.Fatalf("productSet calls = %d, want no mutation after detecting a Shopify-only variant", setCalls)
+	}
+}
+
+func TestSetProductPreservesExistingPublicationStatus(t *testing.T) {
+	input := productSetInputWithStatus(coreProductExport{Title: "Demo"}, "ACTIVE")
+	if input["status"] != "ACTIVE" {
+		t.Fatalf("existing Shopify status was not preserved: %#v", input["status"])
+	}
+}
+
+func TestProductSetBlocksShopifyOnlyVariantOptions(t *testing.T) {
+	product := coreProductExport{Variants: []coreVariantExport{{SKU: "CORE-SKU", Color: "BLACK", Size: "41"}}}
+	existing := []sandboxProductVariant{{SKU: "CORE-SKU", SelectedOptions: []selectedOption{
+		{Name: "Color", Value: "BLACK"}, {Name: "Size", Value: "41"}, {Name: "Material", Value: "Leather"},
+	}}}
+	if err := validateProductSetPreservesVariants(product, existing); err == nil || errorCode(err) != "PRODUCT_VARIANT_DELETE_BLOCKED" {
+		t.Fatalf("productSet preflight error = %v, want block for Shopify-only option", err)
+	}
+	if sameOptions(existing[0].SelectedOptions, "BLACK", "41") {
+		t.Fatal("read-back accepted a Shopify-only option that Core does not manage")
 	}
 }
 

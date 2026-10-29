@@ -4,7 +4,6 @@ import { ShopifyCapabilityPanel } from './ShopifyCapabilityPanel';
 
 const api = vi.hoisted(() => ({
   getChannelAPICapabilities: vi.fn(),
-  getChannelAPIVerifications: vi.fn(),
   verifyShopifyCapabilities: vi.fn(),
 }));
 
@@ -30,15 +29,14 @@ const verifiedReport = {
 
 beforeEach(() => {
   api.getChannelAPICapabilities.mockResolvedValue(noEvidence);
-  api.getChannelAPIVerifications.mockResolvedValue({ verifications: [] });
 });
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
 
 describe('ShopifyCapabilityPanel', () => {
   it('does not show mock permissions as real before an API verification run', async () => {
     render(<ShopifyCapabilityPanel channelId="channel-1" canManage />);
-    expect(await screen.findByText('Chưa được xác minh quyền API.')).toBeInTheDocument();
-    expect(screen.queryByText('Đã kiểm chứng')).not.toBeInTheDocument();
+    expect(await screen.findByText('Chưa có báo cáo capability run cho channel này. Trạng thái được giữ là chưa kiểm chứng.')).toBeInTheDocument();
+    expect(screen.getByLabelText('Tổng quan quyền API')).toHaveTextContent('Đã kiểm chứng0');
     expect(screen.getByRole('button', { name: 'Xác minh quyền (chỉ đọc)' })).toBeInTheDocument();
   });
 
@@ -50,12 +48,11 @@ describe('ShopifyCapabilityPanel', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Xác minh quyền (chỉ đọc)' }));
     expect(await screen.findByText('octoflow-store.myshopify.com')).toBeInTheDocument();
     await waitFor(() => expect(api.getChannelAPICapabilities).toHaveBeenCalledTimes(2));
-    expect(screen.getByText('Đã cấp — chưa kiểm chứng')).toBeInTheDocument();
+    expect(screen.getByLabelText('Tổng quan quyền API')).toHaveTextContent('Được cấp · chưa kiểm chứng1');
     expect(screen.getByText('Chưa được cấp')).toBeInTheDocument();
     expect(screen.getByText('Đọc vị trí tồn kho')).toBeInTheDocument();
-    expect(screen.getByText('Chưa có kết quả đọc SKU từ Shopify.')).toBeInTheDocument();
+    expect(screen.queryByText('Chưa có kết quả đọc SKU từ Shopify.')).not.toBeInTheDocument();
     expect(api.verifyShopifyCapabilities).toHaveBeenCalledOnce();
-    expect(api.getChannelAPIVerifications).toHaveBeenCalledWith('channel-1', expect.any(AbortSignal));
   });
 
   it('surfaces API read failures instead of falling back to fixture evidence', async () => {

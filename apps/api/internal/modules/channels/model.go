@@ -139,6 +139,7 @@ type Mapping struct {
 	LatestSyncCoreVersion          *int64 `json:"latest_sync_core_version"`
 	LatestSyncTargetVersion        *int64 `json:"latest_sync_target_version"`
 	LatestSyncMutationAcknowledged *bool  `json:"latest_sync_mutation_acknowledged"`
+	SyncPending                    bool   `json:"sync_pending"`
 	// Drifted says whether the CHANNEL disagrees with the core. It is a separate fact from
 	// PushState on purpose: a listing can be both late and wrong ("superseded" and drifted),
 	// and collapsing the two into one state would force the reader to lose whichever the
@@ -181,7 +182,7 @@ type MappingIssue struct {
 // states an operator acts on differently.
 const (
 	PushNever      = "never"      // listed but nothing has ever been sent
-	PushCurrent    = "current"    // what the channel reports is what the core holds
+	PushCurrent    = "current"    // delivery for the current Core version has landed
 	PushSuperseded = "superseded" // the core has moved since the last successful push
 	PushDrifted    = "drifted"    // the channel says something the core does not
 	PushUnknown    = "unknown"    // the channel has not answered yet

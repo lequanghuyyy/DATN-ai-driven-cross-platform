@@ -7,6 +7,7 @@ const api = vi.hoisted(() => ({
   connectShopifyStore: vi.fn(),
   verifyShopifyStore: vi.fn(),
   importShopifyMappings: vi.fn(),
+  reconcileShopifyOrders: vi.fn(),
 }));
 
 vi.mock('../../../api/shopify', () => api);
@@ -38,11 +39,16 @@ const connected = {
   write_enabled: false,
   product_write_enabled: false,
   location_configured: true,
+  order_polling_enabled: true,
+  order_polling_imported: 2,
+  order_polling_quarantined: 1,
+  order_polling_failed: 0,
 };
 
 beforeEach(() => {
   api.getShopifyStatus.mockResolvedValue(connected);
   api.importShopifyMappings.mockResolvedValue({ remote_variants: 10, mapped: 8, unmapped: 2, conflicts: 0, stale: 0, issues: [] });
+  api.reconcileShopifyOrders.mockResolvedValue({ scanned: 3, status: 'completed' });
 });
 afterEach(() => {
   cleanup();
@@ -73,6 +79,14 @@ describe('ShopifyIntegrationPanel', () => {
     await waitFor(() => expect(api.getShopifyStatus).toHaveBeenCalledTimes(3));
     expect(screen.getByRole('status')).toHaveTextContent('Đọc 10 variant · đã ánh xạ 8');
     expect(screen.queryByText(/secret|access token/i)).not.toBeInTheDocument();
+  });
+
+  it('lets administrators reconcile Shopify orders and reports the scanned count', async () => {
+    render(<ShopifyIntegrationPanel canManage />);
+    await screen.findByText('octoflow-dev.myshopify.com');
+    fireEvent.click(screen.getByRole('button', { name: 'Đối soát đơn Shopify' }));
+    await waitFor(() => expect(api.reconcileShopifyOrders).toHaveBeenCalledOnce());
+    expect(await screen.findByRole('status')).toHaveTextContent('đã kiểm tra 3 đơn');
   });
 
   it('reports a real empty Shopify snapshot without substituting demo mappings', async () => {

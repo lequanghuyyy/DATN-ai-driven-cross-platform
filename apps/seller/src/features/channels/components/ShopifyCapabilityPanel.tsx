@@ -13,6 +13,7 @@ const labels: Record<string, string> = {
   webhook_subscription_read: 'Đọc đăng ký webhook', webhook_subscription_write: 'Tạo đăng ký webhook', webhook_delivery: 'Shopify gửi webhook đến OctoFlow',
   webhook_product_update: 'Webhook cập nhật sản phẩm', webhook_inventory_update: 'Webhook cập nhật tồn kho',
   webhook_orders_update: 'Webhook cập nhật đơn hàng', webhook_app_uninstalled: 'Webhook gỡ ứng dụng',
+  fulfillment_read: 'Đọc trạng thái fulfillment', fulfillment_write: 'Ghi fulfillment có xác minh',
 };
 
 const statusText: Record<CapabilityStatus, string> = {
@@ -25,7 +26,7 @@ const groups = [
   { id: 'shop', label: 'Thông tin shop', description: 'Danh tính shop, môi trường và vị trí', icon: 'storefront', keys: ['shop_identity'] },
   { id: 'products', label: 'Sản phẩm', description: 'Đọc listing và ghi sản phẩm', icon: 'sell', keys: ['product_read', 'product_write'] },
   { id: 'inventory', label: 'Tồn kho', description: 'Vị trí, đọc tồn và ghi tồn', icon: 'inventory_2', keys: ['location_read', 'inventory_read', 'inventory_write'] },
-  { id: 'orders', label: 'Đơn hàng', description: 'Đọc đơn hàng từ Shopify', icon: 'receipt_long', keys: ['orders_read'] },
+  { id: 'orders', label: 'Đơn hàng và giao hàng', description: 'Đọc đơn hàng và trạng thái fulfillment', icon: 'receipt_long', keys: ['orders_read', 'fulfillment_read', 'fulfillment_write'] },
   { id: 'webhooks', label: 'Webhook', description: 'Subscription, delivery và sự kiện', icon: 'webhook', keys: ['webhook_subscription_read', 'webhook_subscription_write', 'webhook_delivery', 'webhook_product_update', 'webhook_inventory_update', 'webhook_orders_update', 'webhook_app_uninstalled'] },
 ] as const;
 

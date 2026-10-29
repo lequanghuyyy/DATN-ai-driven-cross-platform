@@ -166,6 +166,164 @@ func TestShopifyCancellationBeforeCreationIsAppliedOnceOrderArrives(t *testing.T
 	}
 }
 
+func TestShopifyOrderUpdatedReceiptDoesNotCreateOrDeductAgain(t *testing.T) {
+	db := integrationDatabase(t)
+	ctx := context.Background()
+	worker := &WebhookWorker{Pool: db.Pool, Inbound: orders.NewInboundService(db.Pool)}
+	handler := WebhookHandler{Config: testWebhookConfig(), Repo: NewRepository(db.Pool), Pool: db.Pool}
+	created := shopifyCreatePayload(t, 90003, 7001, 2)
+	if response := postSignedWebhook(handler, created, "orders/create", "created-before-update", "created-event"); response.Code != http.StatusAccepted {
+		t.Fatalf("create receipt status=%d body=%s", response.Code, response.Body.String())
+	}
+	processNextShopifyReceipt(t, ctx, worker)
+
+	var update map[string]any
+	if err := json.Unmarshal(created, &update); err != nil {
+		t.Fatal(err)
+	}
+	update["financial_status"] = "paid"
+	update["fulfillment_status"] = "partial"
+	updated, err := json.Marshal(update)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if response := postSignedWebhook(handler, updated, "orders/updated", "update-after-create", "update-event"); response.Code != http.StatusAccepted {
+		t.Fatalf("update receipt status=%d body=%s", response.Code, response.Body.String())
+	}
+	processNextShopifyReceipt(t, ctx, worker)
+
+	var onHand, orderCount, inboundEvents int64
+	if err := db.Pool.QueryRow(ctx, `SELECT on_hand FROM inventory_balances WHERE variant_id=$1::uuid`, integrationVariantID).Scan(&onHand); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Pool.QueryRow(ctx, `SELECT count(*) FROM orders WHERE external_id='gid://shopify/Order/90003'`).Scan(&orderCount); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Pool.QueryRow(ctx, `SELECT count(*) FROM inbound_order_events WHERE external_order_id='gid://shopify/Order/90003'`).Scan(&inboundEvents); err != nil {
+		t.Fatal(err)
+	}
+	if onHand != 18 || orderCount != 1 || inboundEvents != 1 {
+		t.Fatalf("order update changed Core more than once: on_hand/orders/events=%d/%d/%d", onHand, orderCount, inboundEvents)
+	}
+	var receiptState, receiptNote string
+	if err := db.Pool.QueryRow(ctx, `SELECT state,last_error FROM shopify_webhook_receipts WHERE webhook_delivery_id='update-after-create'`).Scan(&receiptState, &receiptNote); err != nil {
+		t.Fatal(err)
+	}
+	if receiptState != "processed" || !strings.Contains(receiptNote, "no supported Core transition") {
+		t.Fatalf("order update receipt state/note=%q/%q", receiptState, receiptNote)
+	}
+}
+
+func TestShopifyAppUninstalledDisconnectsChannelAndRetainsConnection(t *testing.T) {
+	db := integrationDatabase(t)
+	ctx := context.Background()
+	worker := &WebhookWorker{Pool: db.Pool, Inbound: orders.NewInboundService(db.Pool)}
+	handler := WebhookHandler{Config: testWebhookConfig(), Repo: NewRepository(db.Pool), Pool: db.Pool}
+	response := postSignedWebhook(handler, []byte(`{"id":9001,"domain":"octoflow-hooks.myshopify.com"}`),
+		"app/uninstalled", "uninstall-delivery", "uninstall-event")
+	if response.Code != http.StatusAccepted {
+		t.Fatalf("uninstall receipt status=%d body=%s", response.Code, response.Body.String())
+	}
+	processNextShopifyReceipt(t, ctx, worker)
+
+	var channelStatus, lastError, receiptState string
+	var uninstalledAt time.Time
+	if err := db.Pool.QueryRow(ctx, `SELECT c.status,c.last_error,s.uninstalled_at,r.state
+		FROM channels c JOIN shopify_connections s ON s.channel_id=c.id
+		JOIN shopify_webhook_receipts r ON r.channel_id=c.id WHERE c.id=$1::uuid`, integrationChannelID).
+		Scan(&channelStatus, &lastError, &uninstalledAt, &receiptState); err != nil {
+		t.Fatal(err)
+	}
+	if channelStatus != "disconnected" || lastError != "SHOPIFY_APP_UNINSTALLED" || uninstalledAt.IsZero() || receiptState != "processed" {
+		t.Fatalf("uninstall state=%q/%q/%s/%q", channelStatus, lastError, uninstalledAt, receiptState)
+	}
+	var retained int
+	if err := db.Pool.QueryRow(ctx, `SELECT count(*) FROM shopify_connections WHERE channel_id=$1::uuid`, integrationChannelID).Scan(&retained); err != nil || retained != 1 {
+		t.Fatalf("uninstalled connection was not retained: count=%d err=%v", retained, err)
+	}
+}
+
+func TestShopifyOrderRecoveryPollerSharesCoreIdempotencyWithWebhookAndSavesCheckpoint(t *testing.T) {
+	db := integrationDatabase(t)
+	ctx := context.Background()
+	updatedAt := time.Date(2026, 10, 29, 11, 50, 0, 0, time.UTC)
+	createdAt := updatedAt.Add(-time.Hour)
+	orderJSON := fmt.Sprintf(`{"id":"gid://shopify/Order/90004","createdAt":%q,"updatedAt":%q,"cancelledAt":null,"currencyCode":"VND","displayFinancialStatus":"PAID","displayFulfillmentStatus":"UNFULFILLED","lineItems":{"pageInfo":{"hasNextPage":false},"nodes":[{"sku":"SHOE-001-BLK-41","quantity":2,"variant":{"id":"gid://shopify/ProductVariant/7001"}}]}}`,
+		createdAt.Format(time.RFC3339Nano), updatedAt.Format(time.RFC3339Nano))
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Path == "/admin/oauth/access_token" {
+			_, _ = io.WriteString(w, `{"access_token":"safe-test-token","scope":"read_orders","expires_in":3600}`)
+			return
+		}
+		var request struct {
+			Query string `json:"query"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+			http.Error(w, "bad test query", http.StatusBadRequest)
+			return
+		}
+		if !strings.Contains(request.Query, "OctoFlowChangedOrders") {
+			t.Errorf("unexpected GraphQL operation: %s", request.Query)
+			http.Error(w, "unexpected operation", http.StatusInternalServerError)
+			return
+		}
+		_, _ = fmt.Fprintf(w, `{"data":{"orders":{"pageInfo":{"hasNextPage":false,"endCursor":null},"nodes":[%s]}}}`, orderJSON)
+	}))
+	t.Cleanup(server.Close)
+	config := config.ShopifyConfig{Enabled: true, ShopDomain: integrationDomain, ClientID: "integration-client",
+		ClientSecret: "integration-secret", APIVersion: "2026-10"}
+	client := newAPIClient(config, server.URL, server.Client(), time.Now, func(context.Context, time.Duration) error { return nil })
+	inbound := orders.NewInboundService(db.Pool)
+	webhookWorker := &WebhookWorker{Pool: db.Pool, Inbound: inbound}
+	webhookHandler := WebhookHandler{Config: testWebhookConfig(), Repo: NewRepository(db.Pool), Pool: db.Pool}
+	webhookPayload := shopifyCreatePayload(t, 90004, 7001, 2)
+	if response := postSignedWebhook(webhookHandler, webhookPayload, "orders/create", "poll-overlap-delivery", "poll-overlap-webhook-event"); response.Code != http.StatusAccepted {
+		t.Fatalf("webhook receipt status=%d body=%s", response.Code, response.Body.String())
+	}
+	processNextShopifyReceipt(t, ctx, webhookWorker)
+
+	poller := &ShopifyOrderPoller{Pool: db.Pool, Client: client, Inbound: inbound,
+		Now: func() time.Time { return updatedAt.Add(5 * time.Minute) }}
+	scanned, err := poller.Step(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if scanned != 1 {
+		t.Fatalf("poller scanned %d orders, want 1", scanned)
+	}
+	var ordersCount, eventsCount int64
+	var onHand int64
+	if err := db.Pool.QueryRow(ctx, `SELECT count(*) FROM orders WHERE external_id='gid://shopify/Order/90004'`).Scan(&ordersCount); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Pool.QueryRow(ctx, `SELECT on_hand FROM inventory_balances WHERE variant_id=$1::uuid`, integrationVariantID).Scan(&onHand); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Pool.QueryRow(ctx, `SELECT count(*) FROM inbound_order_events WHERE external_order_id='gid://shopify/Order/90004'`).Scan(&eventsCount); err != nil {
+		t.Fatal(err)
+	}
+	if ordersCount != 1 || onHand != 18 || eventsCount != 2 {
+		t.Fatalf("webhook + polling duplicated order work: orders/on_hand/inbound-events=%d/%d/%d", ordersCount, onHand, eventsCount)
+	}
+	var pollingSources int64
+	if err := db.Pool.QueryRow(ctx, `SELECT count(*) FROM inbound_order_events
+		WHERE external_order_id='gid://shopify/Order/90004' AND payload->>'source'='polling'`).Scan(&pollingSources); err != nil {
+		t.Fatal(err)
+	}
+	if pollingSources != 1 {
+		t.Fatalf("polling source was not recorded, count=%d", pollingSources)
+	}
+	var checkpoint, lastSuccess time.Time
+	if err := db.Pool.QueryRow(ctx, `SELECT last_updated_at,last_successful_poll_at FROM shopify_order_poll_cursors WHERE channel_id=$1::uuid`, integrationChannelID).Scan(&checkpoint, &lastSuccess); err != nil {
+		t.Fatal(err)
+	}
+	wantCheckpoint := updatedAt.Add(4*time.Minute + 30*time.Second)
+	if !checkpoint.Equal(wantCheckpoint) || lastSuccess.IsZero() {
+		t.Fatalf("durable poll cursor=%s, successful poll=%s; want cursor %s and success stamp", checkpoint, lastSuccess, wantCheckpoint)
+	}
+}
+
 func testWebhookConfig() config.ShopifyConfig {
 	return config.ShopifyConfig{Enabled: true, ShopDomain: integrationDomain, ClientSecret: "integration-webhook-secret"}
 }

@@ -110,6 +110,36 @@ func (c *APIClient) SetProductObserved(ctx context.Context, product coreProductE
 	if err := c.ensureProductIDDefinition(ctx); err != nil {
 		return ProductPushResult{}, APIObservation{RateLimit: documentedRateLimitObservation()}, err
 	}
+
+	// productSet treats list fields as authoritative. Read the product owned by this Core UUID
+	// first and refuse to mutate if the input would remove a Shopify variant. This check is
+	// deliberately conservative: deleting a Shopify-only variant requires an explicit, separate
+	// administrative workflow that this integration does not expose.
+	identifier := map[string]any{"customId": map[string]string{
+		"namespace": shopifyProductIDNamespace, "key": shopifyProductIDKey, "value": product.ID,
+	}}
+	var existingResponse struct {
+		Product *sandboxShopProduct `json:"product"`
+	}
+	preflight, err := c.queryObservedAllowNotFound(ctx, sandboxProductByIdentifierQuery,
+		map[string]any{"identifier": identifier}, &existingResponse)
+	if err != nil {
+		return ProductPushResult{}, preflight, err
+	}
+	shopifyStatus := "DRAFT"
+	if existing := existingResponse.Product; existing != nil {
+		if !productGIDPattern.MatchString(existing.ID) || !validShopifyProductStatus(existing.Status) {
+			return ProductPushResult{}, preflight, &ClientError{Code: "PRODUCT_READBACK_INVALID"}
+		}
+		if existing.Variants.PageInfo.HasNextPage {
+			return ProductPushResult{}, preflight, &ClientError{Code: "PRODUCT_VARIANTS_UNVERIFIED"}
+		}
+		if err := validateProductSetPreservesVariants(product, existing.Variants.Nodes); err != nil {
+			return ProductPushResult{}, preflight, err
+		}
+		shopifyStatus = strings.ToUpper(existing.Status)
+	}
+
 	var result struct {
 		ProductSet struct {
 			Product *struct {
@@ -123,10 +153,7 @@ func (c *APIClient) SetProductObserved(ctx context.Context, product coreProductE
 			} `json:"userErrors"`
 		} `json:"productSet"`
 	}
-	identifier := map[string]any{"customId": map[string]string{
-		"namespace": shopifyProductIDNamespace, "key": shopifyProductIDKey, "value": product.ID,
-	}}
-	variables := map[string]any{"input": productSetInput(product), "identifier": identifier}
+	variables := map[string]any{"input": productSetInputWithStatus(product, shopifyStatus), "identifier": identifier}
 	// productSet is an idempotent upsert under a unique Core UUID. Retrying after a lost
 	// response updates the same product rather than creating a duplicate.
 	observation, err := c.mutationObserved(ctx, productSetMutation, variables, true, &result)
@@ -138,8 +165,121 @@ func (c *APIClient) SetProductObserved(ctx context.Context, product coreProductE
 	}
 	created := result.ProductSet.Product
 	if len(result.ProductSet.UserErrors) > 0 || created == nil ||
-		!productGIDPattern.MatchString(created.ID) || created.Title == "" || !strings.EqualFold(created.Status, "DRAFT") {
+		!productGIDPattern.MatchString(created.ID) || created.Title != product.Title || !strings.EqualFold(created.Status, shopifyStatus) ||
+		(existingResponse.Product != nil && created.ID != existingResponse.Product.ID) {
 		return ProductPushResult{}, observation, &ClientError{Code: "API_REJECTED"}
 	}
-	return ProductPushResult{ProductID: created.ID, Title: created.Title, Status: "DRAFT"}, observation, nil
+
+	// A mutation acknowledgement is not evidence that Shopify persisted every managed field.
+	// Re-read the product and its variants independently before returning success.
+	var readback struct {
+		Product *sandboxShopProduct `json:"product"`
+	}
+	readObservation, readErr := c.queryObserved(ctx, sandboxProductByIdentifierQuery,
+		map[string]any{"identifier": identifier}, &readback)
+	observation = mergeAPIObservations(observation, readObservation)
+	if readErr != nil {
+		return ProductPushResult{}, observation, readErr
+	}
+	if readback.Product == nil || readback.Product.Variants.PageInfo.HasNextPage ||
+		readback.Product.ID != created.ID || !sameExportedProduct(product, shopifyStatus, *readback.Product) {
+		return ProductPushResult{}, observation, &ClientError{Code: "PRODUCT_READBACK_MISMATCH"}
+	}
+	return ProductPushResult{ProductID: readback.Product.ID, Title: readback.Product.Title,
+		Status: strings.ToUpper(readback.Product.Status)}, observation, nil
+}
+
+func validShopifyProductStatus(status string) bool {
+	switch strings.ToUpper(strings.TrimSpace(status)) {
+	case "ACTIVE", "DRAFT", "ARCHIVED":
+		return true
+	default:
+		return false
+	}
+}
+
+func validateProductSetPreservesVariants(product coreProductExport, existing []sandboxProductVariant) error {
+	want := make(map[string]struct{}, len(product.Variants))
+	for _, variant := range product.Variants {
+		want[variant.SKU] = struct{}{}
+	}
+	seen := make(map[string]struct{}, len(existing))
+	for _, variant := range existing {
+		if strings.TrimSpace(variant.SKU) == "" {
+			return &ClientError{Code: "PRODUCT_VARIANT_DELETE_BLOCKED"}
+		}
+		if _, duplicate := seen[variant.SKU]; duplicate {
+			return &ClientError{Code: "PRODUCT_VARIANT_DELETE_BLOCKED"}
+		}
+		for _, option := range variant.SelectedOptions {
+			if option.Name != "Color" && option.Name != "Size" {
+				return &ClientError{Code: "PRODUCT_VARIANT_DELETE_BLOCKED"}
+			}
+		}
+		seen[variant.SKU] = struct{}{}
+		if _, stillOwned := want[variant.SKU]; !stillOwned {
+			return &ClientError{Code: "PRODUCT_VARIANT_DELETE_BLOCKED"}
+		}
+	}
+	return nil
+}
+
+func sameExportedProduct(expected coreProductExport, expectedStatus string, actual sandboxShopProduct) bool {
+	if !productGIDPattern.MatchString(actual.ID) || actual.Title != expected.Title ||
+		!strings.EqualFold(actual.Status, expectedStatus) || len(actual.Variants.Nodes) != len(expected.Variants) {
+		return false
+	}
+	want := make(map[string]coreVariantExport, len(expected.Variants))
+	for _, variant := range expected.Variants {
+		want[variant.SKU] = variant
+	}
+	seen := make(map[string]struct{}, len(actual.Variants.Nodes))
+	for _, variant := range actual.Variants.Nodes {
+		core, ok := want[variant.SKU]
+		if !ok || !variantGIDPattern.MatchString(variant.ID) {
+			return false
+		}
+		if _, duplicate := seen[variant.SKU]; duplicate {
+			return false
+		}
+		seen[variant.SKU] = struct{}{}
+		if !equalVNDPrice(variant.Price, core.Price) || variant.Barcode != core.Barcode ||
+			!sameOptions(variant.SelectedOptions, core.Color, core.Size) {
+			return false
+		}
+	}
+	return len(seen) == len(want)
+}
+
+func sameOptions(options []selectedOption, color, size string) bool {
+	if len(options) != 2 {
+		return false
+	}
+	values := make(map[string]string, len(options))
+	for _, option := range options {
+		if option.Name != "Color" && option.Name != "Size" {
+			return false
+		}
+		if _, duplicate := values[option.Name]; duplicate {
+			return false
+		}
+		values[option.Name] = option.Value
+	}
+	return values["Color"] == color && values["Size"] == size
+}
+
+func mergeAPIObservations(first, second APIObservation) APIObservation {
+	if second.HTTPStatus != 0 {
+		first.HTTPStatus = second.HTTPStatus
+	}
+	if second.RequestID != "" {
+		first.RequestID = second.RequestID
+	}
+	if len(second.Errors) > 0 {
+		first.Errors = append(first.Errors, second.Errors...)
+	}
+	if second.RateLimit.Source != "unknown" {
+		first.RateLimit = second.RateLimit
+	}
+	return first
 }
