@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { getChannelAPICapabilities, type Channel, type ChannelMapping, type ChannelMappingIssue, type ShopifyCapabilityEvidence, type ShopifyCapabilityReport } from '../../../api/channels';
 import type { ShopifyStatus } from '../../../api/shopify';
-import { getEbayCapabilities, getEbayStatus, type EbayCapability, type EbayStatus } from '../../../api/ebay';
+import { getEbayCapabilities, getEbayOperationalStatus, getEbayStatus, type EbayCapability, type EbayOperationalStatus, type EbayStatus } from '../../../api/ebay';
 import { Card } from '../../../components/ui/Card';
 import { StatusBadge } from '../../../components/common/StatusBadge';
 import { Button } from '../../../components/ui/Button';
@@ -123,15 +123,16 @@ function EbayChannelOverview({ channel, issues, onNavigate }: {
   channel: Channel; issues: ChannelMappingIssue[]; onNavigate: (tab: ChannelWorkspaceTab) => void;
 }) {
   const [status, setStatus] = useState<EbayStatus | null>(null);
+  const [operations, setOperations] = useState<EbayOperationalStatus | null>(null);
   const [capabilities, setCapabilities] = useState<EbayCapability[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
     const controller = new AbortController();
     setLoading(true); setError(null);
-    void Promise.all([getEbayStatus(controller.signal), getEbayCapabilities(channel.id, controller.signal)]).then(([nextStatus, nextCapabilities]) => {
+    void Promise.all([getEbayStatus(controller.signal), getEbayCapabilities(channel.id, controller.signal), getEbayOperationalStatus(channel.id, controller.signal)]).then(([nextStatus, nextCapabilities, nextOperations]) => {
       if (controller.signal.aborted) return;
-      setStatus(nextStatus); setCapabilities(nextCapabilities);
+      setStatus(nextStatus); setCapabilities(nextCapabilities); setOperations(nextOperations);
     }).catch((cause: unknown) => { if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : 'Không đọc được trạng thái eBay.'); })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
@@ -143,6 +144,9 @@ function EbayChannelOverview({ channel, issues, onNavigate }: {
     ...(channel.last_error ? [{ label: channel.last_error, tab: 'history' as const }] : []),
     ...(issues.length ? [{ label: `${issues.length} mapping issue đang có trong dữ liệu đã tải.`, tab: 'products' as const }] : []),
     ...(verified('inventory_write') === 'NOT_REQUESTED' ? [{ label: 'eBay inventory write đang tắt; chưa có tồn được gửi từ Core.', tab: 'settings' as const }] : []),
+    ...(operations?.last_order_poll_error ? [{ label: `Polling đơn hàng lỗi: ${operations.last_order_poll_error}.`, tab: 'orders' as const }] : []),
+    ...(operations && operations.malformed_failures_open > 0 ? [{ label: `${operations.malformed_failures_open} malformed order chưa phục hồi; tăng tồn eBay đang bị chặn.`, tab: 'orders' as const }] : []),
+    ...(operations && operations.blocked_sync_jobs > 0 ? [{ label: `${operations.blocked_sync_jobs} job tồn kho eBay đang bị chặn.`, tab: 'history' as const }] : []),
     ...(verified('product_publish') === 'NOT_SUPPORTED' ? [{ label: 'Đăng sản phẩm eBay chưa được hỗ trợ; hãy tiếp tục quản lý mapping trong Core.', tab: 'products' as const }] : []),
   ];
 
@@ -153,7 +157,7 @@ function EbayChannelOverview({ channel, issues, onNavigate }: {
         <dl className="grid gap-3 border-t border-outline-variant/50 pt-4 sm:grid-cols-2"><Fact label="Platform" value="eBay" /><Fact label="Seller" value={connection?.seller_user_id ?? 'Chưa xác minh'} /><Fact label="Marketplace quản lý" value={connection?.marketplace_id ?? status?.marketplace_id ?? '—'} /><Fact label="Marketplace đăng ký seller" value={connection?.registration_marketplace_id ?? 'eBay không trả về'} /><Fact label="Environment" value="Sandbox · không phải Production" /><Fact label="Xác thực OAuth" value={connection?.connection_status === 'connected' ? 'Đã kết nối' : 'Cần kết nối lại'} /><Fact label="Lần kiểm tra gần nhất" value={formatTime(connection?.last_verified_at)} /></dl>
       </Card>
       <Card className="grid content-start gap-4 p-5"><header><p className="font-body text-caption font-semibold uppercase tracking-[0.13em] text-graphite">Hoạt động kênh</p><h2 className="mt-1 font-display text-lg font-bold text-on-surface">Sản phẩm và đồng bộ</h2></header>
-        <div className="grid grid-cols-2 gap-3"><Metric label="SKU đã mapping" value={(connection?.mapping_count ?? channel.mapping_count).toLocaleString('vi-VN')} /><Metric label="Mapping issue đã tải" value={issues.length.toLocaleString('vi-VN')} /><Metric label="eBay Inventory Item" value={verified('inventory_items_read') === 'VERIFIED' ? 'Đọc được' : verified('inventory_items_read') === 'FAILED' ? 'Có lỗi' : 'Chưa kiểm chứng'} /><Metric label="Đồng bộ tồn đã xác nhận" value={inventoryWriteLabel(verified('inventory_write'))} /></div>
+        <div className="grid grid-cols-2 gap-3"><Metric label="SKU đã mapping" value={(connection?.mapping_count ?? channel.mapping_count).toLocaleString('vi-VN')} /><Metric label="Mapping issue đã tải" value={issues.length.toLocaleString('vi-VN')} /><Metric label="eBay Inventory Item" value={verified('inventory_items_read') === 'VERIFIED' ? 'Đọc được' : verified('inventory_items_read') === 'FAILED' ? 'Có lỗi' : 'Chưa kiểm chứng'} /><Metric label="Đồng bộ tồn đã xác nhận" value={inventoryWriteLabel(verified('inventory_write'))} /><Metric label="Order polling gần nhất" value={formatTime(operations?.last_successful_order_poll)} /><Metric label="Đơn đã nhập / quarantine / lỗi" value={`${operations?.orders_imported ?? '—'} / ${operations?.orders_quarantined ?? '—'} / ${operations?.orders_failed ?? '—'}`} /><Metric label="Malformed chưa phục hồi" value={(operations?.malformed_failures_open ?? 0).toLocaleString('vi-VN')} /><Metric label="Job đang chờ / bị chặn" value={`${operations?.pending_sync_jobs ?? '—'} / ${operations?.blocked_sync_jobs ?? '—'}`} /><Metric label="Read-back xác minh gần nhất" value={formatTime(operations?.last_verified_readback)} /></div>
         <p className="text-xs leading-5 text-graphite">Ghi tồn Sandbox chỉ được xác nhận sau khi đọc lại khớp cả Inventory Item và Offer. Đăng sản phẩm và gửi tracking chưa được triển khai.</p><Button variant="secondary" size="sm" onClick={() => onNavigate('products')} className="justify-self-start">Mở sản phẩm</Button>
       </Card>
     </div>

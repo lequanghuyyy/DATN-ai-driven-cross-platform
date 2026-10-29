@@ -8,7 +8,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/config"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/orders"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/syncing"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/seed"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/testdb"
 )
@@ -50,6 +52,154 @@ func ebayIntegrationDatabase(t *testing.T) *testdb.Database {
 		t.Fatal(err)
 	}
 	return db
+}
+
+func TestEbayUpwardSafetyRequiresLatestCleanPollAndResolvedMalformedOrders(t *testing.T) {
+	db := ebayIntegrationDatabase(t)
+	ctx := context.Background()
+	repo := NewRepository(db.Pool, nil)
+	adapter := &InventoryAdapter{repo: repo}
+	var listingID string
+	if err := db.Pool.QueryRow(ctx, `SELECT id::text FROM channel_listings WHERE channel_id=$1::uuid`, ebayIntegrationChannelID).Scan(&listingID); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC()
+	if err := repo.SaveOrderPollSuccess(ctx, ebayIntegrationChannelID, now, now); err != nil {
+		t.Fatal(err)
+	}
+	if safe, err := adapter.safeToIncrease(ctx, ebayIntegrationChannelID, listingID, 5); err != nil || !safe {
+		t.Fatalf("fresh successful poll safe=%v err=%v; want safe", safe, err)
+	}
+	if err := repo.SaveOrderPollError(ctx, ebayIntegrationChannelID, "REMOTE_TIMEOUT"); err != nil {
+		t.Fatal(err)
+	}
+	if safe, err := adapter.safeToIncrease(ctx, ebayIntegrationChannelID, listingID, 5); err != nil || safe {
+		t.Fatalf("poll error safety=%v err=%v; want blocked", safe, err)
+	}
+	if err := repo.SaveOrderPollSuccess(ctx, ebayIntegrationChannelID, now.Add(time.Minute), now.Add(time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if safe, err := adapter.safeToIncrease(ctx, ebayIntegrationChannelID, listingID, 5); err != nil || !safe {
+		t.Fatalf("clean covering poll safety=%v err=%v; want safe", safe, err)
+	}
+	if _, err := db.Pool.Exec(ctx, `UPDATE channel_listings SET reported_quantity=5,reported_at=$2 WHERE channel_id=$1::uuid`, ebayIntegrationChannelID, now); err != nil {
+		t.Fatal(err)
+	}
+	if safe, err := adapter.safeToIncrease(ctx, ebayIntegrationChannelID, listingID, 4); err != nil || safe {
+		t.Fatalf("unexplained remote decrease safety=%v err=%v; want blocked", safe, err)
+	}
+	order := Order{OrderID: "EBAY-REMOTE-DECREASE-1", LastModifiedDate: now.Add(30 * time.Second)}
+	order.LineItems = []OrderLineItem{{LineItemID: "LINE-DECREASE-1", SKU: "SHOE-001-BLK-41", Quantity: 1}}
+	claimed, err := repo.ClaimOrderReceipt(ctx, ebayIntegrationChannelID, order)
+	if err != nil || !claimed {
+		t.Fatalf("remote sale receipt claim=%v err=%v", claimed, err)
+	}
+	if err := repo.FinishOrderReceipt(ctx, ebayIntegrationChannelID, order, "imported", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	if safe, err := adapter.safeToIncrease(ctx, ebayIntegrationChannelID, listingID, 4); err != nil || !safe {
+		t.Fatalf("Core-accounted remote decrease safety=%v err=%v; want safe", safe, err)
+	}
+	malformed := Order{OrderID: "MALFORMED-1"}
+	if err := repo.SaveMalformedOrder(ctx, ebayIntegrationChannelID, malformed, "REMOTE_ORDER_INVALID"); err != nil {
+		t.Fatal(err)
+	}
+	if safe, err := adapter.safeToIncrease(ctx, ebayIntegrationChannelID, listingID, 4); err != nil || safe {
+		t.Fatalf("unresolved malformed order safety=%v err=%v; want blocked", safe, err)
+	}
+	if _, err := db.Pool.Exec(ctx, `UPDATE ebay_order_poll_failures SET recovery_status='resolved',resolved_at=clock_timestamp()
+		WHERE channel_id=$1::uuid AND external_order_id=$2`, ebayIntegrationChannelID, malformed.OrderID); err != nil {
+		t.Fatal(err)
+	}
+	if safe, err := adapter.safeToIncrease(ctx, ebayIntegrationChannelID, listingID, 4); err != nil || !safe {
+		t.Fatalf("resolved failure safety=%v err=%v; want safe", safe, err)
+	}
+}
+
+func TestEbayPushStateRejectsListingTargetAndMappingChangesAtSameCoreVersion(t *testing.T) {
+	db := ebayIntegrationDatabase(t)
+	ctx := context.Background()
+	var listingID string
+	var version int64
+	if err := db.Pool.QueryRow(ctx, `SELECT l.id::text,b.version FROM channel_listings l JOIN inventory_balances b ON b.variant_id=l.variant_id
+		WHERE l.channel_id=$1::uuid AND l.variant_id=$2::uuid`, ebayIntegrationChannelID, ebayIntegrationVariantID).Scan(&listingID, &version); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Pool.Exec(ctx, `UPDATE channel_listings SET target_quantity=5,target_version=$2,target_at=clock_timestamp() WHERE id=$1::uuid`, listingID, version); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Pool.Exec(ctx, `UPDATE ebay_connections SET granted_scopes=$2::text[] WHERE channel_id=$1::uuid`, ebayIntegrationChannelID, []string{scopeInventoryWrite}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Pool.Exec(ctx, `INSERT INTO ebay_verification_runs(channel_id,seller_user_id,marketplace_id,seller_registration_completed,status)
+		VALUES($1::uuid,'sandbox-seller','EBAY_US',true,'VERIFIED')`, ebayIntegrationChannelID); err != nil {
+		t.Fatal(err)
+	}
+	adapter := NewInventoryAdapter(config.EbayConfig{MarketplaceID: "EBAY_US"}, nil, db.Pool)
+	request := syncing.PushRequest{ChannelID: ebayIntegrationChannelID, ListingID: listingID, VariantID: ebayIntegrationVariantID,
+		SKU: "SHOE-001-BLK-41", ExternalSKU: "SHOE-001-BLK-41", Quantity: 5, OnHand: 5, Version: version}
+	state, err := adapter.loadPushState(ctx, request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := adapter.assertCurrentState(ctx, request, state); err != nil {
+		t.Fatalf("matching target was rejected: %v", err)
+	}
+	if _, err := db.Pool.Exec(ctx, `UPDATE channel_listings SET target_quantity=4 WHERE id=$1::uuid`, listingID); err != nil {
+		t.Fatal(err)
+	}
+	if err := adapter.assertCurrentState(ctx, request, state); err == nil {
+		t.Fatal("same-version target quantity change was not rejected")
+	}
+	if _, err := db.Pool.Exec(ctx, `UPDATE channel_listings SET target_quantity=5,external_offer_id='OFFER-2' WHERE id=$1::uuid`, listingID); err != nil {
+		t.Fatal(err)
+	}
+	if err := adapter.assertCurrentState(ctx, request, state); err == nil {
+		t.Fatal("offer mapping change was not rejected")
+	}
+	if _, err := db.Pool.Exec(ctx, `UPDATE channel_listings SET listed=false,target_quantity=NULL,target_at=NULL WHERE id=$1::uuid`, listingID); err != nil {
+		t.Fatal(err)
+	}
+	if err := adapter.assertCurrentState(ctx, request, state); err == nil {
+		t.Fatal("unpublished listing was not rejected")
+	}
+}
+
+func TestMalformedOrderFailureKeepsLedgerAndAuditsEveryRetry(t *testing.T) {
+	db := ebayIntegrationDatabase(t)
+	ctx := context.Background()
+	repo := NewRepository(db.Pool, nil)
+	order := Order{OrderID: "EBAY-MALFORMED-RECOVERY-1"}
+	if err := repo.SaveMalformedOrder(ctx, ebayIntegrationChannelID, order, "REMOTE_ORDER_INVALID"); err != nil {
+		t.Fatal(err)
+	}
+	failures, err := repo.ListOrderFailures(ctx, ebayIntegrationChannelID, "open", 25, 0)
+	if err != nil || len(failures) != 1 || failures[0].ExternalOrderID != order.OrderID || failures[0].RetryCount != 0 {
+		t.Fatalf("failure list=%+v err=%v", failures, err)
+	}
+	failure, err := repo.GetOrderFailure(ctx, ebayIntegrationChannelID, failures[0].ID)
+	if err != nil || len(failure.Metadata) == 0 || failure.SafeErrorCode != "REMOTE_ORDER_INVALID" {
+		t.Fatalf("failure detail=%+v err=%v", failure, err)
+	}
+	claimed, err := repo.BeginOrderFailureRetry(ctx, ebayIntegrationChannelID, failure.ID, "")
+	if err != nil || claimed.RecoveryStatus != "retrying" || claimed.RetryCount != 1 {
+		t.Fatalf("retry claim=%+v err=%v", claimed, err)
+	}
+	failure, err = repo.GetOrderFailure(ctx, ebayIntegrationChannelID, failure.ID)
+	if err != nil || failure.LatestAttemptState != "retrying" {
+		t.Fatalf("started retry audit=%+v err=%v", failure, err)
+	}
+	if err := repo.FinishOrderFailureRetry(ctx, ebayIntegrationChannelID, failure.ID, claimed.ActiveAttemptID, "", "EXTERNAL_ORDER_ID_UNAVAILABLE", "blocked", ""); err != nil {
+		t.Fatal(err)
+	}
+	failure, err = repo.GetOrderFailure(ctx, ebayIntegrationChannelID, failure.ID)
+	if err != nil || failure.RecoveryStatus != "blocked" || failure.RetryCount != 1 || failure.LatestResultCode != "EXTERNAL_ORDER_ID_UNAVAILABLE" || failure.LatestAttemptState != "blocked" {
+		t.Fatalf("blocked recovery=%+v err=%v", failure, err)
+	}
+	var attempts int
+	if err := db.Pool.QueryRow(ctx, `SELECT count(*) FROM ebay_order_failure_attempts WHERE failure_id=$1::uuid`, failure.ID).Scan(&attempts); err != nil || attempts != 1 {
+		t.Fatalf("audit attempts=%d err=%v", attempts, err)
+	}
 }
 
 func TestEbayOrderCursorTreatsMissingAndNullAsUncheckpointedAndUSDImportsOnce(t *testing.T) {
@@ -106,5 +256,54 @@ func TestEbayOrderCursorTreatsMissingAndNullAsUncheckpointedAndUSDImportsOnce(t 
 	}
 	if receiptCurrency != "USD" || receiptAmount != "100.25" || inboundCurrency != "USD" || coreCurrency != "VND" || coreTotal <= 0 || stock != 4 {
 		t.Fatalf("marketplace/core currency boundary wrong: receipt=%s %s inbound=%s core=%s/%d stock=%d", receiptCurrency, receiptAmount, inboundCurrency, coreCurrency, coreTotal, stock)
+	}
+	updated := order
+	updated.LastModifiedDate = now.Add(time.Minute)
+	claimed, err = repo.ClaimOrderReceipt(ctx, target.ChannelID, updated)
+	if err != nil || !claimed {
+		t.Fatalf("updated order claim=%v err=%v", claimed, err)
+	}
+	status, code, updatedCoreID := poller.processOrder(ctx, target, updated)
+	if status != "imported" || updatedCoreID != coreID {
+		t.Fatalf("updated USD order status=%q code=%q core=%q, original=%q", status, code, updatedCoreID, coreID)
+	}
+	if err := repo.FinishOrderReceipt(ctx, target.ChannelID, updated, status, code, updatedCoreID); err != nil {
+		t.Fatal(err)
+	}
+	canceled := updated
+	canceled.LastModifiedDate = now.Add(2 * time.Minute)
+	canceled.CancelStatus.CancelState = "CANCELED"
+	claimed, err = repo.ClaimOrderReceipt(ctx, target.ChannelID, canceled)
+	if err != nil || !claimed {
+		t.Fatalf("cancellation claim=%v err=%v", claimed, err)
+	}
+	status, code, canceledCoreID := poller.processOrder(ctx, target, canceled)
+	if status != "imported" || canceledCoreID != coreID {
+		t.Fatalf("USD cancellation status=%q code=%q core=%q", status, code, canceledCoreID)
+	}
+	if err := repo.FinishOrderReceipt(ctx, target.ChannelID, canceled, status, code, canceledCoreID); err != nil {
+		t.Fatal(err)
+	}
+	canceled.LastModifiedDate = now.Add(3 * time.Minute)
+	claimed, err = repo.ClaimOrderReceipt(ctx, target.ChannelID, canceled)
+	if err != nil || !claimed {
+		t.Fatalf("duplicate cancellation claim=%v err=%v", claimed, err)
+	}
+	status, code, replayCoreID := poller.processOrder(ctx, target, canceled)
+	if status != "imported" || replayCoreID != coreID {
+		t.Fatalf("duplicate USD cancellation status=%q code=%q core=%q", status, code, replayCoreID)
+	}
+	if err := repo.FinishOrderReceipt(ctx, target.ChannelID, canceled, status, code, replayCoreID); err != nil {
+		t.Fatal(err)
+	}
+	var orderCount int
+	if err := db.Pool.QueryRow(ctx, `SELECT count(*) FROM orders WHERE external_id=$1 AND channel_id=$2::uuid`, order.OrderID, target.ChannelID).Scan(&orderCount); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Pool.QueryRow(ctx, `SELECT on_hand FROM inventory_balances WHERE variant_id=$1::uuid`, ebayIntegrationVariantID).Scan(&stock); err != nil {
+		t.Fatal(err)
+	}
+	if orderCount != 1 || stock != 5 {
+		t.Fatalf("USD update/cancellation duplicated order or restored twice: order_count=%d stock=%d", orderCount, stock)
 	}
 }

@@ -407,6 +407,15 @@ func (c *Client) GetOrders(ctx context.Context, accessToken string, modifiedFrom
 	return result, obs, err
 }
 
+func (c *Client) GetOrder(ctx context.Context, accessToken, orderID string) (Order, Observation, error) {
+	var result Order
+	if strings.TrimSpace(orderID) == "" || len(orderID) > 128 {
+		return result, Observation{}, &APIError{Code: "REMOTE_VALIDATION_ERROR"}
+	}
+	obs, err := c.getJSON(ctx, accessToken, "/sell/fulfillment/v1/order/"+url.PathEscape(orderID), nil, &result)
+	return result, obs, err
+}
+
 // BulkUpdatePriceQuantity sends one non-retried quantity mutation. Callers must read back
 // after both success and uncertain transport outcomes before recording anything as synced.
 func (c *Client) BulkUpdatePriceQuantity(ctx context.Context, accessToken, sku, offerID string, quantity int) (BulkPriceQuantityResponse, Observation, error) {

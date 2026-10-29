@@ -24,6 +24,7 @@ type Integration struct {
 	Repo           *Repository
 	Client         *Client
 	Pool           *pgxpool.Pool
+	Inbound        InboundReceiver
 	Timeout        time.Duration
 	FrontendOrigin string
 }
@@ -625,6 +626,96 @@ func (h Integration) Orders(w http.ResponseWriter, r *http.Request) {
 	}
 	h.write(w, http.StatusOK, page)
 }
+
+func (h Integration) OrderFailures(w http.ResponseWriter, r *http.Request) {
+	if h.Repo == nil {
+		h.readUnavailable(w)
+		return
+	}
+	status := strings.TrimSpace(r.URL.Query().Get("status"))
+	if status != "" && status != "open" && status != "retrying" && status != "resolved" && status != "blocked" {
+		httpjson.WriteError(w, http.StatusBadRequest, "EBAY_INVALID_FAILURE_STATUS", "status must be open, retrying, resolved, or blocked")
+		return
+	}
+	limit, offset := pageParams(r, 50, 200)
+	ctx, cancel := context.WithTimeout(r.Context(), h.timeout())
+	defer cancel()
+	failures, err := h.Repo.ListOrderFailures(ctx, chi.URLParam(r, "channelId"), status, limit, offset)
+	if err != nil {
+		httpjson.WriteError(w, http.StatusServiceUnavailable, "EBAY_ORDER_FAILURES_UNAVAILABLE", "Could not read eBay order failure evidence")
+		return
+	}
+	h.write(w, http.StatusOK, map[string]any{"failures": failures, "limit": limit, "offset": offset})
+}
+
+func (h Integration) OperationalStatus(w http.ResponseWriter, r *http.Request) {
+	if h.Repo == nil {
+		h.readUnavailable(w)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), h.timeout())
+	defer cancel()
+	status, err := h.Repo.OperationalStatus(ctx, chi.URLParam(r, "channelId"))
+	if err != nil {
+		httpjson.WriteError(w, http.StatusServiceUnavailable, "EBAY_OPERATIONAL_STATUS_UNAVAILABLE", "Could not read eBay polling and sync evidence")
+		return
+	}
+	h.write(w, http.StatusOK, status)
+}
+
+func (h Integration) OrderFailureDetail(w http.ResponseWriter, r *http.Request) {
+	if h.Repo == nil {
+		h.readUnavailable(w)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), h.timeout())
+	defer cancel()
+	failure, err := h.Repo.GetOrderFailure(ctx, chi.URLParam(r, "channelId"), chi.URLParam(r, "failureId"))
+	if errors.Is(err, ErrNotFound) {
+		httpjson.WriteError(w, http.StatusNotFound, "EBAY_ORDER_FAILURE_NOT_FOUND", "The eBay order failure was not found")
+		return
+	}
+	if err != nil {
+		httpjson.WriteError(w, http.StatusServiceUnavailable, "EBAY_ORDER_FAILURES_UNAVAILABLE", "Could not read eBay order failure evidence")
+		return
+	}
+	h.write(w, http.StatusOK, failure)
+}
+
+func (h Integration) RetryOrderFailure(w http.ResponseWriter, r *http.Request) {
+	if h.Repo == nil || h.Client == nil || h.Inbound == nil || h.Pool == nil {
+		httpjson.WriteError(w, http.StatusServiceUnavailable, "EBAY_RECOVERY_UNAVAILABLE", "eBay order recovery is not available")
+		return
+	}
+	principal, ok := auth.PrincipalFromContext(r.Context())
+	if !ok || principal.ID == "" {
+		httpjson.WriteError(w, http.StatusUnauthorized, "AUTHENTICATION_REQUIRED", "Sign in as an administrator to retry this eBay order")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), h.timeout()*3)
+	defer cancel()
+	poller := &OrderPoller{Repo: h.Repo, Client: h.Client, Inbound: h.Inbound, Pool: h.Pool}
+	err := poller.RecoverMalformed(ctx, chi.URLParam(r, "channelId"), chi.URLParam(r, "failureId"), principal.ID)
+	failure, readErr := h.Repo.GetOrderFailure(ctx, chi.URLParam(r, "channelId"), chi.URLParam(r, "failureId"))
+	if readErr != nil {
+		httpjson.WriteError(w, http.StatusServiceUnavailable, "EBAY_RECOVERY_EVIDENCE_UNAVAILABLE", "Could not read eBay recovery result")
+		return
+	}
+	if err != nil {
+		if errors.Is(err, ErrNotFound) {
+			httpjson.WriteError(w, http.StatusConflict, "EBAY_RECOVERY_BUSY", "This order failure is already being retried or is unavailable")
+			return
+		}
+		h.write(w, http.StatusConflict, map[string]any{"failure": failure, "recovered": false})
+		return
+	}
+	h.write(w, http.StatusOK, map[string]any{"failure": failure, "recovered": true})
+}
+
+func (h Integration) readUnavailable(w http.ResponseWriter) {
+	httpjson.WriteError(w, http.StatusServiceUnavailable, "EBAY_UNAVAILABLE", "eBay integration is not available")
+}
+
 func (h Integration) Capabilities(w http.ResponseWriter, r *http.Request) {
 	h.readRepo(w, r, func(ctx context.Context) (any, error) {
 		return h.Repo.LatestCapabilities(ctx, chi.URLParam(r, "channelId"))

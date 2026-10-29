@@ -10,6 +10,28 @@ The shared inventory dispatcher and reconciler can route eBay Sandbox listings t
 
 When eBay is enabled and the existing inbound-order service is available (currently non-production server environments), a two-minute polling worker reads Fulfillment orders only for connected channels whose latest Seller verification passed. It uses a bounded overlap window, validates pagination, holds a per-channel PostgreSQL advisory lock, and persists an idempotent receipt ledger. `EBAY_US` USD orders (and supported GBP, AUD, CAD, and EUR marketplaces) preserve the marketplace amount and currency in the eBay receipt and inbound event. Core order prices still come from the Core catalog and stay in the shop currency (currently VND); there is no FX conversion and marketplace amounts are never compared directly to VND prices. Unsupported marketplace currency, invalid money, unmapped SKU, or unsupported fulfillment state is quarantined with a safe reason code. Retryable mapping and ingestion issues are re-evaluated from the receipt snapshot. Malformed remote rows are recorded in a minimized failure ledger and stop cursor advancement. There is no eBay order mutation.
 
+## Cross-channel and recovery safeguards
+
+- Inventory fan-out records a separate `sync_jobs` row and attempt for every listing. A blocked eBay writer does not stop Shopify or another channel. Failed/deferred work retries only its own nonterminal channel job; a prior success or superseded job is not sent again. The shared event remains failed/dead while any channel is unresolved, and delivered-channel evidence is derived from successful jobs.
+- eBay upward inventory changes require a recent successful order poll and checkpoint, no polling error newer than the successful poll, no open malformed-order failure, no processing/failed/quarantined receipt, no pending inbound event, and no unexplained decrease from the last recorded remote quantity. An unexplained decrease is deferred until imported eBay order receipts account for it. A cursor older than the 90-day API coverage window raises `POLL_COVERAGE_GAP` and remains blocked for operator recovery.
+- Before and after a write, the adapter checks Core version, exact listing `target_version` and `target_quantity`, current ATS allocation, on-hand/reserved/buffer, pushed version, listed state, seller readiness and scope, plus SKU/Offer/Listing/Marketplace/Location identity. A same-version quota or mapping change invalidates the old request.
+- Bulk mutation acknowledgement is stored separately from remote observations. eBay returns per-SKU and per-Offer status codes (including partial bulk outcomes), so HTTP success alone is insufficient. The adapter validates the single requested SKU and Offer response, never retries an uncertain mutation blindly, reads both Inventory Item and Offer afterward, and records `VERIFIED` only when both match the target and the Core/listing state is still current. The effective available quantity is the lower of the Inventory Item and Offer quantities, per the [eBay bulk update guide](https://developer.ebay.com/api-docs/sell/static/inventory/bulk-updates.html).
+- eBay reconciliation stays read-only when the Sandbox inventory writer is disabled. When explicitly enabled, reconciliation uses the same listing lease, adapter, inbound/order safety gates, independent remote reads, and evidence path as normal delivery; it does not contain a second mutation implementation. Shopify continues through its existing reconciliation path.
+- Malformed order failures have open/retrying/blocked/resolved states and an audit row created before each retry, then completed with its result. `POST .../order-failures/{failureId}/retry` fetches the identified Sandbox order again and uses the normal receipt and Core inbound path. It resolves the failure only after the receipt proves Core imported the order. An invalid or missing external order ID remains blocked; there is no “skip order” action. Failure ledger entries are retained after recovery.
+- The Seller overview reads polling counts/errors, pending and blocked channel jobs, and the last verified read-back from PostgreSQL. The Orders view lists malformed-order failures and exposes the retry action. Inventory mapping and History views continue to distinguish remote observations from verified writes.
+
+### Evidence status for this bugfix branch
+
+| Evidence label | Status | Evidence / limitation |
+|---|---|---|
+| CODE_COMPLETE | Implemented | Fan-out, upward safety, target checks, shared eBay repair gate, recovery ledger/API, operational UI, and migration 00049 are in source. |
+| UNIT_TEST_PASS | PASS | Go syncing/eBay/orders/Shopify/transport tests, all 463 Seller Vitest tests, TypeScript typecheck, Seller build, OpenAPI generation and contract validation, and the frontend secret scan pass locally. |
+| INTEGRATION_TEST_PASS | BLOCKED | Integration-tagged Go tests compile. Their PostgreSQL fixtures stop before connecting because `DB_PASSWORD` is unavailable; the database-backed assertions have not run. |
+| SANDBOX_READ_VERIFIED | BLOCKED | No connected eBay Sandbox seller account was available for a live read. |
+| SANDBOX_WRITE_VERIFIED | BLOCKED | Remote writes remain opt-in and were not enabled or sent. |
+| END_TO_END_VERIFIED | BLOCKED | Requires the database integration suite and a connected Sandbox seller; this status is not inferred from mocked tests. |
+| NOT_IMPLEMENTED | Still applies | Product creation/publishing, Offer creation/publishing, automatic product/price sync, fulfillment/tracking writes, and notifications remain out of scope. |
+
 ## Backend configuration
 
 Add these values to the backend's local secret store or environment. Do not commit credentials or the encryption key.
@@ -29,7 +51,7 @@ EBAY_ORDER_WRITE_ENABLED=false
 
 When generating the token encryption key, use a cryptographically secure random source. The API refuses to start an enabled connector without credentials, a RuName, and a valid 32-byte key. `EBAY_INVENTORY_WRITE_ENABLED` can opt into the guarded Sandbox quantity writer. Product publishing and shipment fulfillment writes are not implemented; setting `EBAY_PRODUCT_PUBLISH_ENABLED` or `EBAY_ORDER_WRITE_ENABLED` to `true` fails closed. The eBay connector itself is unavailable in `APP_ENV=production`, and Sandbox writes are rejected there as well. Do not use Production credentials or a Production redirect.
 
-Apply migrations `apps/api/db/migrations/00043_ebay_sandbox_integration.sql` through `apps/api/db/migrations/00048_ebay_order_recovery.sql` with the project's normal migration procedure after reviewing the environment. They are not run automatically by the application. Migration 00048 adds malformed-order recovery evidence and request metadata to shared channel sync evidence.
+Apply migrations `apps/api/db/migrations/00043_ebay_sandbox_integration.sql` through `apps/api/db/migrations/00049_ebay_order_failure_recovery_audit.sql` with the project's normal migration procedure after reviewing the environment. They are not run automatically by the application. Migration 00048 creates the malformed-order ledger; migration 00049 adds resolution state, retry audit, and polling-error timestamps.
 
 ## API surface
 
@@ -45,10 +67,14 @@ The contract is recorded in `apps/api/internal/transport/openapi.json` and gener
 - `GET /api/v1/channels/{channelId}/ebay/offers`
 - `GET /api/v1/channels/{channelId}/ebay/offers/{offerId}`
 - `GET /api/v1/channels/{channelId}/ebay/orders`
+- `GET /api/v1/channels/{channelId}/ebay/operational-status`
+- `GET /api/v1/channels/{channelId}/ebay/order-failures`
+- `GET /api/v1/channels/{channelId}/ebay/order-failures/{failureId}`
+- `POST /api/v1/channels/{channelId}/ebay/order-failures/{failureId}/retry`
 - `POST /api/v1/channels/{channelId}/ebay/mappings/preview`
 - `POST /api/v1/channels/{channelId}/ebay/mappings/import`
 
-Read endpoints require an authenticated Seller staff/admin session. OAuth start, verification, and mapping mutations require ADMIN plus CSRF protection. Mapping import writes only the Core channel mapping tables; it does not publish or mutate eBay resources.
+Read endpoints require an authenticated Seller staff/admin session. OAuth start, verification, mapping mutations, and malformed-order retries require ADMIN plus CSRF protection. Mapping import writes only the Core channel mapping tables; it does not publish or mutate eBay resources.
 
 ## Not implemented / not verified
 

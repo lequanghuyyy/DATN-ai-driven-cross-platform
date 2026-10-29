@@ -211,12 +211,6 @@ func (r *Reconciler) reconcileOne(ctx context.Context, runID string, old reconci
 			_ = r.saveAttempt(ctx, runID, current, target, "unverified", "read", &observed, nil, 0, "adapter returned an invalid snapshot")
 			return ErrInconsistent
 		}
-		if current.channelCode == "ebay" && current.environment == "sandbox" {
-			// This is an independent Offer read, not evidence that OctoFlow wrote inventory.
-			if err := recordEbayObservation(ctx, r.pool, current.listingID, current.externalSKU, observed.Quantity); err != nil {
-				return err
-			}
-		}
 		if pending, err := r.hasPendingInbound(ctx, current.channelID); err != nil {
 			return err
 		} else if pending {
@@ -238,6 +232,23 @@ func (r *Reconciler) reconcileOne(ctx context.Context, runID string, old reconci
 					"Shopify available quantity decreased without a matching processed Core order; inventory repair is deferred")
 			}
 		}
+		if current.channelCode == "ebay" && current.environment == "sandbox" && current.reported.Valid && observed.Quantity < current.reported.Int64 {
+			accounted, accountErr := r.ebayDecreaseAccounted(ctx, current, current.reported.Int64-observed.Quantity)
+			if accountErr != nil {
+				return accountErr
+			}
+			if !accounted {
+				return r.saveAttempt(ctx, runID, current, target, "deferred", "defer_inbound", &observed, nil, 0,
+					"eBay remote quantity decreased without a matching imported Core order; inventory repair is deferred")
+			}
+		}
+		if current.channelCode == "ebay" && current.environment == "sandbox" {
+			// Save the independent observation only after using the previous value to check for
+			// an unaccounted remote sale.
+			if err := recordEbayObservation(ctx, r.pool, current.listingID, current.externalSKU, observed.Quantity); err != nil {
+				return err
+			}
+		}
 		if err := verify(ctx); err != nil {
 			return err
 		}
@@ -248,9 +259,8 @@ func (r *Reconciler) reconcileOne(ctx context.Context, runID string, old reconci
 		if fresh.coreVersion != current.coreVersion || fresh.targetVersion > current.coreVersion {
 			return r.saveAttempt(ctx, runID, current, target, "stale_snapshot", "skip", &observed, nil, 0, "Core snapshot changed during read-back")
 		}
-		if current.channelCode == "ebay" && current.environment == "sandbox" {
-			// eBay Sandbox is read-only here. Record drift as an observation and never enter
-			// the shared mutation/retry path, even when the Offer differs from the allocation.
+		if current.channelCode == "ebay" && current.environment == "sandbox" && !r.repairEnabled(ctx, current.channelID) {
+			// Read-only Sandbox mode records drift but never enters the shared writer path.
 			state := "channel_drift"
 			if observed.Quantity == target {
 				state = "in_sync"
@@ -420,8 +430,29 @@ func (r *Reconciler) hasPendingInbound(ctx context.Context, channelID string) (b
 		EXISTS(SELECT 1 FROM inbound_order_events WHERE channel_id=$1::uuid AND status IN ('received','quarantined'))
 		OR EXISTS(SELECT 1 FROM shopify_webhook_receipts WHERE channel_id=$1::uuid
 			AND topic IN ('orders/create','orders/cancelled') AND state <> 'processed')
-		OR EXISTS(SELECT 1 FROM shopify_order_poll_receipts WHERE channel_id=$1::uuid AND ingestion_status <> 'imported')`, channelID).Scan(&pending)
+		OR EXISTS(SELECT 1 FROM shopify_order_poll_receipts WHERE channel_id=$1::uuid AND ingestion_status <> 'imported')
+		OR EXISTS(SELECT 1 FROM ebay_order_poll_cursors WHERE channel_id=$1::uuid AND last_error_code IS NOT NULL)
+		OR EXISTS(SELECT 1 FROM ebay_order_receipts WHERE channel_id=$1::uuid AND ingestion_status IN ('processing','failed','quarantined'))
+		OR EXISTS(SELECT 1 FROM ebay_order_poll_failures WHERE channel_id=$1::uuid AND recovery_status <> 'resolved')`, channelID).Scan(&pending)
 	return pending, err
+}
+
+func (r *Reconciler) ebayDecreaseAccounted(ctx context.Context, c reconciliationCandidate, decrease int64) (bool, error) {
+	if !c.reportedAt.Valid || decrease < 1 {
+		return false, nil
+	}
+	var accounted bool
+	err := r.pool.QueryRow(ctx, `SELECT COALESCE(sum((line->>'quantity')::bigint),0) = $4
+		FROM ebay_order_receipts r
+		CROSS JOIN LATERAL jsonb_array_elements(COALESCE(r.line_items,'[]'::jsonb)) line
+		WHERE r.channel_id=$1::uuid AND r.ingestion_status='imported' AND r.last_modified_at >= $2
+		AND line->>'sku'=$3`, c.channelID, c.reportedAt.Time, c.externalSKU, decrease).Scan(&accounted)
+	return accounted, err
+}
+
+func (r *Reconciler) repairEnabled(ctx context.Context, channelID string) bool {
+	capability, ok := r.deliverer.(RepairCapability)
+	return ok && capability.RepairEnabled(ctx, channelID)
 }
 
 func (r *Reconciler) startAttempt(ctx context.Context, runID string, c reconciliationCandidate, target int64, before *ChannelStockSnapshot) (string, error) {

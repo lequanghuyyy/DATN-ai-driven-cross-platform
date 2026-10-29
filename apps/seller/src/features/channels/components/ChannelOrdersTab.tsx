@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { navigate } from '../../../app/routes';
 import { listOrders, type Order } from '../../../api/orders';
-import { getEbayOrders, type EbayOrder, type EbayOrderIngestionSummary } from '../../../api/ebay';
+import { getEbayOrderFailures, getEbayOrders, retryEbayOrderFailure, type EbayOrder, type EbayOrderFailure, type EbayOrderIngestionSummary } from '../../../api/ebay';
 import type { Channel } from '../../../api/channels';
 import { EmptyState, ErrorState, LoadingState } from '../../../components/common/ScreenState';
 import { StatusBadge } from '../../../components/common/StatusBadge';
@@ -103,6 +103,10 @@ function CoreChannelOrders({ channel }: { channel: Channel }) {
 
 function EbayOrdersView({ channel }: { channel: Channel }) {
   const [orders, setOrders] = useState<EbayOrder[]>([]);
+  const [failures, setFailures] = useState<EbayOrderFailure[]>([]);
+  const [failureError, setFailureError] = useState<unknown>(null);
+  const [retryError, setRetryError] = useState<string | null>(null);
+  const [retryingFailure, setRetryingFailure] = useState<string | null>(null);
   const [total, setTotal] = useState(0);
   const [offset, setOffset] = useState(0);
   const [ingestion, setIngestion] = useState<EbayOrderIngestionSummary | null>(null);
@@ -117,7 +121,10 @@ function EbayOrdersView({ channel }: { channel: Channel }) {
     controllerRef.current?.abort();
     const controller = new AbortController(); controllerRef.current = controller;
     const end = new Date(); const start = new Date(end.getTime() - 30 * 24 * 60 * 60 * 1000);
-    setLoading(true); setLoadingMore(false); setError(null); setOrders([]); setOffset(0); setTotal(0); setIngestion(null);
+    setLoading(true); setLoadingMore(false); setError(null); setOrders([]); setFailures([]); setFailureError(null); setRetryError(null); setOffset(0); setTotal(0); setIngestion(null);
+    void getEbayOrderFailures(channel.id, { limit: 100 }, controller.signal)
+      .then((page) => { if (!controller.signal.aborted && epoch === active.current) setFailures(page.failures); })
+      .catch((cause: unknown) => { if (!controller.signal.aborted && epoch === active.current) setFailureError(cause); });
     void getEbayOrders(channel.id, { modified_from: start.toISOString(), modified_to: end.toISOString(), limit: 25, offset: 0 }, controller.signal)
       .then((page) => { if (!controller.signal.aborted && epoch === active.current) { setOrders(page.orders); setTotal(page.total); setOffset(page.offset + page.orders.length); setIngestion(page.ingestion_summary ?? null); } })
       .catch((cause: unknown) => { if (!controller.signal.aborted && epoch === active.current) setError(cause); })
@@ -137,6 +144,24 @@ function EbayOrdersView({ channel }: { channel: Channel }) {
       .finally(() => { if (!controller.signal.aborted && epoch === active.current) setLoadingMore(false); });
   };
 
+  const retryFailure = async (failureId: string) => {
+    setRetryingFailure(failureId); setRetryError(null);
+    try {
+      await retryEbayOrderFailure(channel.id, failureId);
+    } catch (cause) {
+      setRetryError(cause instanceof Error ? cause.message : 'Không thể phục hồi đơn eBay. Hãy kiểm tra lại trạng thái trong sổ theo dõi.');
+    } finally {
+      setRetryingFailure(null);
+      try {
+        const page = await getEbayOrderFailures(channel.id, { limit: 100 });
+        setFailures(page.failures);
+        setFailureError(null);
+      } catch (cause) {
+        setFailureError(cause);
+      }
+    }
+  };
+
   return <div className="grid min-w-0 gap-4">
     <Card className="grid min-w-0 gap-3 p-4 sm:p-5"><header className="flex flex-wrap items-start justify-between gap-3"><div><h2 className="font-display text-lg font-bold text-on-surface">Đơn hàng trên eBay Sandbox</h2><p className="mt-1 max-w-2xl text-sm leading-5 text-graphite">Đọc qua Fulfillment API trong 30 ngày gần nhất · {orders.length.toLocaleString('vi-VN')} / {total.toLocaleString('vi-VN')} đơn đã tải. Tác vụ polling chỉ nhập đơn có currency và giá khớp Core; trường hợp khác được giữ trong quarantine.</p></div><Button variant="secondary" size="sm" onClick={refresh} loading={loading}>Làm mới</Button></header>
       {ingestion ? <section className="grid gap-3 rounded-control border border-outline-variant/50 bg-surface-container-low p-3 sm:grid-cols-2 xl:grid-cols-5" aria-label="Tình trạng tiếp nhận đơn eBay vào Core">
@@ -146,6 +171,21 @@ function EbayOrdersView({ channel }: { channel: Channel }) {
         <IngestionMetric label="Bỏ qua / lỗi" value={ingestion.skipped + ingestion.failed} />
         <div className="text-xs text-graphite">Polling gần nhất<strong className="mt-1 block text-sm text-on-surface">{formatTime(ingestion.last_successful_poll_at)}</strong>{ingestion.last_error_code ? <span className="mt-1 block">Lỗi: {ingestion.last_error_code}</span> : null}</div>
       </section> : null}
+      <section className="grid min-w-0 gap-3 rounded-control border border-outline-variant/50 p-3 sm:p-4" aria-label="Sổ theo dõi đơn eBay lỗi">
+        <header><h3 className="font-display font-bold text-on-surface">Đơn lỗi cần phục hồi</h3><p className="mt-1 text-caption text-graphite">Lỗi chỉ được gỡ khỏi hàng chặn sau khi đơn được tải lại và receipt xác nhận đã nhập vào Core.</p></header>
+        {failureError ? <p role="alert" className="text-sm text-danger">Không đọc được kết quả phục hồi. Lịch sử lỗi vẫn được giữ; hãy làm mới để kiểm tra trạng thái.</p> : null}
+        {retryError ? <p role="alert" className="text-sm text-danger">{retryError}</p> : null}
+        {!failureError && failures.length === 0 ? <p className="text-sm text-graphite">Không có malformed order nào trong sổ theo dõi.</p> : null}
+        {failures.length ? <ul className="grid gap-2">{failures.map((failure) => {
+          const tone = failure.recovery_status === 'resolved' ? 'success' : failure.recovery_status === 'retrying' ? 'warning' : 'danger';
+          const label = failure.recovery_status === 'resolved' ? 'Đã phục hồi' : failure.recovery_status === 'retrying' ? 'Đang thử lại' : failure.recovery_status === 'blocked' ? 'Đang chặn' : 'Chưa xử lý';
+          return <li key={failure.id} className="grid min-w-0 gap-3 rounded-control bg-surface-container-low p-3 sm:grid-cols-[minmax(0,1fr)_auto_auto] sm:items-center">
+            <div className="min-w-0"><strong className="block break-all font-mono text-sm text-on-surface">{failure.external_order_id || 'Không có mã đơn từ eBay'}</strong><span className="mt-1 block break-all text-caption text-danger">{failure.safe_error_code}{failure.latest_result_code ? ` · Kết quả mới nhất: ${failure.latest_result_code}` : ''}</span><span className="mt-1 block text-caption text-graphite">Lần đầu {formatTime(failure.first_seen_at)} · Gặp gần nhất {formatTime(failure.last_seen_at)} · Đã thử {failure.retry_count} lần</span></div>
+            <StatusBadge tone={tone}>{label}</StatusBadge>
+            {failure.recovery_status !== 'resolved' ? <Button variant="secondary" size="sm" loading={retryingFailure === failure.id} disabled={!failure.external_order_id || retryingFailure !== null} onClick={() => void retryFailure(failure.id)}>Tải lại và thử nhập</Button> : <span className="text-caption text-graphite">Đã lưu bằng chứng phục hồi</span>}
+          </li>;
+        })}</ul> : null}
+      </section>
       {loading ? <LoadingState label="Đang tải đơn hàng eBay…" /> : null}
       {!loading && error ? <ErrorState error={error} retry={refresh} /> : null}
       {!loading && !error && total === 0 ? <EmptyState title="Không có đơn eBay trong khoảng thời gian này" detail="Fulfillment API không trả về đơn nào trong cửa sổ 30 ngày. Đơn pending-payment có thể chưa xuất hiện trong API này." /> : null}

@@ -6246,6 +6246,66 @@
           }
         }
       }
+    },
+    "/api/v1/channels/{channelId}/ebay/operational-status": {
+      "get": {
+        "operationId": "getEbayOperationalStatus",
+        "summary": "Read eBay polling and inventory sync evidence",
+        "parameters": [{ "name": "channelId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }],
+        "responses": {
+          "200": { "description": "Current database-backed operational evidence", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/EbayOperationalStatus" } } } },
+          "503": { "description": "Evidence unavailable" }
+        }
+      }
+    },
+    "/api/v1/channels/{channelId}/ebay/order-failures": {
+      "get": {
+        "operationId": "listEbayOrderFailures",
+        "summary": "List eBay malformed order failures",
+        "parameters": [
+          { "name": "channelId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
+          { "name": "status", "in": "query", "schema": { "type": "string", "enum": ["open", "retrying", "resolved", "blocked"] } },
+          { "name": "limit", "in": "query", "schema": { "type": "integer", "minimum": 1, "maximum": 200, "default": 50 } },
+          { "name": "offset", "in": "query", "schema": { "type": "integer", "minimum": 0, "default": 0 } }
+        ],
+        "responses": {
+          "200": { "description": "Failure ledger", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/EbayOrderFailurePage" } } } },
+          "400": { "description": "Invalid filter" },
+          "503": { "description": "Failure ledger unavailable" }
+        }
+      }
+    },
+    "/api/v1/channels/{channelId}/ebay/order-failures/{failureId}": {
+      "get": {
+        "operationId": "getEbayOrderFailure",
+        "summary": "Read eBay malformed order evidence",
+        "parameters": [
+          { "name": "channelId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
+          { "name": "failureId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }
+        ],
+        "responses": {
+          "200": { "description": "Failure evidence", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/EbayOrderFailure" } } } },
+          "404": { "description": "Failure not found" },
+          "503": { "description": "Failure evidence unavailable" }
+        }
+      }
+    },
+    "/api/v1/channels/{channelId}/ebay/order-failures/{failureId}/retry": {
+      "post": {
+        "operationId": "retryEbayOrderFailure",
+        "summary": "Fetch and safely reprocess one malformed eBay order",
+        "parameters": [
+          { "name": "channelId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
+          { "name": "failureId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
+          { "$ref": "#/components/parameters/CSRFToken" }
+        ],
+        "responses": {
+          "200": { "description": "Order recovered and imported", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/EbayOrderFailureRetryResult" } } } },
+          "403": { "description": "Admin role or CSRF token required" },
+          "409": { "description": "Recovery blocked, busy, or order not imported" },
+          "503": { "description": "Recovery unavailable" }
+        }
+      }
     }
   },
   "components": {
@@ -6277,6 +6337,58 @@
       }
     },
     "schemas": {
+      "EbayOrderFailure": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "channel_id": { "type": "string", "format": "uuid" },
+          "external_order_id": { "type": "string" },
+          "fingerprint": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+          "safe_error_code": { "type": "string" },
+          "first_seen_at": { "type": "string", "format": "date-time" },
+          "last_seen_at": { "type": "string", "format": "date-time" },
+          "recovery_status": { "type": "string", "enum": ["open", "retrying", "resolved", "blocked"] },
+          "retry_count": { "type": "integer", "minimum": 0 },
+          "latest_result_code": { "type": "string" },
+          "latest_attempt_state": { "type": "string", "enum": ["retrying", "recovered", "retryable", "blocked"] },
+          "latest_attempt_at": { "type": "string", "format": "date-time" },
+          "resolved_at": { "type": "string", "format": "date-time" },
+          "metadata": { "type": "object", "additionalProperties": true }
+        }
+      },
+      "EbayOrderFailurePage": {
+        "type": "object",
+        "required": ["failures", "limit", "offset"],
+        "properties": {
+          "failures": { "type": "array", "items": { "$ref": "#/components/schemas/EbayOrderFailure" } },
+          "limit": { "type": "integer" },
+          "offset": { "type": "integer" }
+        }
+      },
+      "EbayOrderFailureRetryResult": {
+        "type": "object",
+        "required": ["failure", "recovered"],
+        "properties": {
+          "failure": { "$ref": "#/components/schemas/EbayOrderFailure" },
+          "recovered": { "type": "boolean" }
+        }
+      },
+      "EbayOperationalStatus": {
+        "type": "object",
+        "required": ["orders_imported", "orders_processing", "orders_quarantined", "orders_failed", "malformed_failures_open", "pending_sync_jobs", "blocked_sync_jobs"],
+        "properties": {
+          "orders_imported": { "type": "integer" },
+          "orders_processing": { "type": "integer" },
+          "orders_quarantined": { "type": "integer" },
+          "orders_failed": { "type": "integer" },
+          "malformed_failures_open": { "type": "integer" },
+          "last_successful_order_poll": { "type": "string", "format": "date-time" },
+          "last_order_poll_error": { "type": "string" },
+          "pending_sync_jobs": { "type": "integer" },
+          "blocked_sync_jobs": { "type": "integer" },
+          "last_verified_readback": { "type": "string", "format": "date-time" }
+        }
+      },
       "EbayMappingRequest": {
         "type": "object",
         "additionalProperties": false,

@@ -1783,10 +1783,127 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/channels/{channelId}/ebay/operational-status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read eBay polling and inventory sync evidence */
+        get: operations["getEbayOperationalStatus"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/channels/{channelId}/ebay/order-failures": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List eBay malformed order failures */
+        get: operations["listEbayOrderFailures"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/channels/{channelId}/ebay/order-failures/{failureId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read eBay malformed order evidence */
+        get: operations["getEbayOrderFailure"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/channels/{channelId}/ebay/order-failures/{failureId}/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Fetch and safely reprocess one malformed eBay order */
+        post: operations["retryEbayOrderFailure"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        EbayOrderFailure: {
+            /** Format: uuid */
+            id?: string;
+            /** Format: uuid */
+            channel_id?: string;
+            external_order_id?: string;
+            fingerprint?: string;
+            safe_error_code?: string;
+            /** Format: date-time */
+            first_seen_at?: string;
+            /** Format: date-time */
+            last_seen_at?: string;
+            /** @enum {string} */
+            recovery_status?: "open" | "retrying" | "resolved" | "blocked";
+            retry_count?: number;
+            latest_result_code?: string;
+            /** @enum {string} */
+            latest_attempt_state?: "retrying" | "recovered" | "retryable" | "blocked";
+            /** Format: date-time */
+            latest_attempt_at?: string;
+            /** Format: date-time */
+            resolved_at?: string;
+            metadata?: {
+                [key: string]: unknown;
+            };
+        };
+        EbayOrderFailurePage: {
+            failures: components["schemas"]["EbayOrderFailure"][];
+            limit: number;
+            offset: number;
+        };
+        EbayOrderFailureRetryResult: {
+            failure: components["schemas"]["EbayOrderFailure"];
+            recovered: boolean;
+        };
+        EbayOperationalStatus: {
+            orders_imported: number;
+            orders_processing: number;
+            orders_quarantined: number;
+            orders_failed: number;
+            malformed_failures_open: number;
+            /** Format: date-time */
+            last_successful_order_poll?: string;
+            last_order_poll_error?: string;
+            pending_sync_jobs: number;
+            blocked_sync_jobs: number;
+            /** Format: date-time */
+            last_verified_readback?: string;
+        };
         EbayMappingRequest: {
             skus: string[];
         };
@@ -9210,6 +9327,159 @@ export interface operations {
                 content?: never;
             };
             /** @description Order ingestion evidence unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getEbayOperationalStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                channelId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Current database-backed operational evidence */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EbayOperationalStatus"];
+                };
+            };
+            /** @description Evidence unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    listEbayOrderFailures: {
+        parameters: {
+            query?: {
+                status?: "open" | "retrying" | "resolved" | "blocked";
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path: {
+                channelId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Failure ledger */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EbayOrderFailurePage"];
+                };
+            };
+            /** @description Invalid filter */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Failure ledger unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getEbayOrderFailure: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                channelId: string;
+                failureId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Failure evidence */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EbayOrderFailure"];
+                };
+            };
+            /** @description Failure not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Failure evidence unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    retryEbayOrderFailure: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required for unsafe cookie-authenticated requests; ignored for native bearer sessions. */
+                "X-CSRF-Token"?: components["parameters"]["CSRFToken"];
+            };
+            path: {
+                channelId: string;
+                failureId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Order recovered and imported */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EbayOrderFailureRetryResult"];
+                };
+            };
+            /** @description Admin role or CSRF token required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Recovery blocked, busy, or order not imported */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Recovery unavailable */
             503: {
                 headers: {
                     [name: string]: unknown;

@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log/slog"
 	"math"
+	"net/http"
 	"strconv"
 	"strings"
 	"time"
@@ -32,6 +33,7 @@ type OrderPoller struct {
 }
 
 var errMalformedRemoteOrder = errors.New("malformed eBay order row")
+var errOrderPollCoverageGap = errors.New("eBay order polling coverage gap exceeds the 90-day API window")
 
 func (p *OrderPoller) Run(ctx context.Context) error {
 	if p == nil || p.Repo == nil || p.Client == nil || p.Inbound == nil || p.Pool == nil {
@@ -92,6 +94,70 @@ func (p *OrderPoller) Step(ctx context.Context) (int, error) {
 	return processed, firstErr
 }
 
+// RecoverMalformed fetches one known remote order again and only resolves its failure ledger
+// after the normal receipt and Core inbound path proves that the order was imported.
+func (p *OrderPoller) RecoverMalformed(ctx context.Context, channelID, failureID, actorID string) error {
+	if p == nil || p.Repo == nil || p.Client == nil || p.Inbound == nil || p.Pool == nil {
+		return ErrUnavailable
+	}
+	failure, err := p.Repo.BeginOrderFailureRetry(ctx, channelID, failureID, actorID)
+	if err != nil {
+		return err
+	}
+	finish := func(status, code, coreOrderID string, cause error) error {
+		if code == "" {
+			code = "RECOVERY_FAILED"
+		}
+		if err := p.Repo.FinishOrderFailureRetry(ctx, channelID, failureID, failure.ActiveAttemptID, actorID, code, status, coreOrderID); err != nil {
+			return err
+		}
+		return cause
+	}
+	if failure.ExternalOrderID == "" {
+		return finish("blocked", "EXTERNAL_ORDER_ID_UNAVAILABLE", "", errors.New("malformed order has no safe external order ID to fetch"))
+	}
+	target, err := p.Repo.OrderPollTargetForChannel(ctx, channelID)
+	if err != nil {
+		return finish("blocked", "CHANNEL_NOT_CONNECTED", "", err)
+	}
+	token, err := p.Repo.AccessToken(ctx, channelID, p.Client)
+	if err != nil {
+		return finish("retryable", orderErrorCode(err), "", err)
+	}
+	order, _, err := p.Client.GetOrder(ctx, token, failure.ExternalOrderID)
+	if err != nil {
+		var apiErr *APIError
+		state := "retryable"
+		if errors.As(err, &apiErr) && apiErr.Status >= 400 && apiErr.Status < 500 && apiErr.Status != http.StatusTooManyRequests {
+			state = "blocked"
+		}
+		return finish(state, orderErrorCode(err), "", err)
+	}
+	if order.OrderID != failure.ExternalOrderID {
+		return finish("blocked", "REMOTE_ORDER_ID_MISMATCH", "", errors.New("eBay returned a different order ID during recovery"))
+	}
+	if err := p.ingestOrder(ctx, target, order); err != nil {
+		state := "retryable"
+		if errors.Is(err, errMalformedRemoteOrder) {
+			state = "blocked"
+		}
+		return finish(state, orderErrorCode(err), "", err)
+	}
+	var receiptStatus, receiptCode, coreOrderID string
+	if err := p.Pool.QueryRow(ctx, `SELECT ingestion_status,COALESCE(safe_error_code,''),COALESCE(core_order_id::text,'')
+		FROM ebay_order_receipts WHERE channel_id=$1::uuid AND external_order_id=$2`, channelID, failure.ExternalOrderID).
+		Scan(&receiptStatus, &receiptCode, &coreOrderID); err != nil {
+		return finish("retryable", "RECEIPT_EVIDENCE_UNAVAILABLE", "", err)
+	}
+	if receiptStatus != "imported" {
+		if receiptCode == "" {
+			receiptCode = "ORDER_NOT_IMPORTED"
+		}
+		return finish("blocked", receiptCode, coreOrderID, errors.New("eBay order was fetched but the Core receipt is not imported"))
+	}
+	return finish("recovered", "CORE_ORDER_IMPORTED", coreOrderID, nil)
+}
+
 func (p *OrderPoller) pollChannel(ctx context.Context, target OrderPollTarget) (int, error) {
 	now := p.now().UTC()
 	to := now.Add(-30 * time.Second) // avoid querying a range that is still being written remotely
@@ -99,17 +165,9 @@ func (p *OrderPoller) pollChannel(ctx context.Context, target OrderPollTarget) (
 	if err != nil {
 		return 0, err
 	}
-	if !hasCursor {
-		from = to.Add(-30 * 24 * time.Hour)
-	} else {
-		from = from.Add(-5 * time.Minute) // overlap closes timestamp-boundary and delayed-index gaps
-	}
-	minimum := to.Add(-90 * 24 * time.Hour)
-	if from.Before(minimum) {
-		from = minimum
-	}
-	if !from.Before(to) {
-		from = to.Add(-5 * time.Minute)
+	from, err = orderPollWindow(to, from, hasCursor)
+	if err != nil {
+		return 0, err
 	}
 	token, err := p.Repo.AccessToken(ctx, target.ChannelID, p.Client)
 	if err != nil {
@@ -154,6 +212,24 @@ func (p *OrderPoller) pollChannel(ctx context.Context, target OrderPollTarget) (
 		return count, err
 	}
 	return count, nil
+}
+
+func orderPollWindow(to, cursor time.Time, hasCursor bool) (time.Time, error) {
+	minimum := to.Add(-90 * 24 * time.Hour)
+	if !hasCursor {
+		return minimum, nil
+	}
+	if cursor.Before(minimum) {
+		return time.Time{}, errOrderPollCoverageGap
+	}
+	from := cursor.Add(-5 * time.Minute) // overlap closes timestamp-boundary and delayed-index gaps
+	if from.Before(minimum) {
+		from = minimum
+	}
+	if !from.Before(to) {
+		from = to.Add(-5 * time.Minute)
+	}
+	return from, nil
 }
 
 func (p *OrderPoller) ingestOrder(ctx context.Context, target OrderPollTarget, order Order) error {
@@ -492,6 +568,8 @@ func orderErrorCode(err error) string {
 		return "REMOTE_ORDER_INVALID"
 	case errors.Is(err, errMalformedRemoteOrder):
 		return "REMOTE_ORDER_INVALID"
+	case errors.Is(err, errOrderPollCoverageGap):
+		return "POLL_COVERAGE_GAP"
 	default:
 		return "ORDER_PROCESSING_FAILED"
 	}

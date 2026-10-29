@@ -226,3 +226,19 @@ func TestGetOrdersClampsReadsToNinetyDays(t *testing.T) {
 		t.Fatalf("filter does not clamp to the 90-day read window: %q", filter)
 	}
 }
+
+func TestGetOrderReadsOneEncodedFulfillmentOrder(t *testing.T) {
+	client := newClient(config.EbayConfig{MarketplaceID: "EBAY_US"}, roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		if r.Method != http.MethodGet || r.URL.Host != "api.sandbox.ebay.com" || r.URL.EscapedPath() != "/sell/fulfillment/v1/order/order%2Fone" {
+			t.Fatalf("request=%s %s", r.Method, r.URL)
+		}
+		if r.Header.Get("Authorization") != "Bearer seller-token" {
+			t.Fatal("seller token missing")
+		}
+		return jsonResponse(http.StatusOK, `{"orderId":"order/one","orderPaymentStatus":"PAID"}`), nil
+	}), time.Now, waitContext)
+	order, obs, err := client.GetOrder(context.Background(), "seller-token", "order/one")
+	if err != nil || order.OrderID != "order/one" || obs.HTTPStatus != http.StatusOK {
+		t.Fatalf("order=%+v observation=%+v err=%v", order, obs, err)
+	}
+}
