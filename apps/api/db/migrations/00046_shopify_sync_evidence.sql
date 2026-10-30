@@ -31,6 +31,7 @@ CREATE INDEX shopify_product_sync_jobs_work
 CREATE INDEX shopify_product_sync_jobs_product_history
     ON shopify_product_sync_jobs(channel_id, product_id, product_version DESC);
 
+-- +goose StatementBegin
 CREATE FUNCTION shopify_bump_product_sync_version() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
     IF ROW(NEW.name, NEW.category, NEW.brand, NEW.description, NEW.master_sku, NEW.currency, NEW.status, NEW.is_active)
@@ -41,7 +42,9 @@ BEGIN
     RETURN NEW;
 END;
 $$;
+-- +goose StatementEnd
 
+-- +goose StatementBegin
 CREATE FUNCTION shopify_enqueue_product_sync_job() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
     -- UPDATE OF observes only columns named in the original SET list. The version is
@@ -63,7 +66,9 @@ BEGIN
     RETURN NEW;
 END;
 $$;
+-- +goose StatementEnd
 
+-- +goose StatementBegin
 CREATE FUNCTION shopify_bump_product_version_from_variant() RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE
     old_product_id uuid;
@@ -96,6 +101,7 @@ BEGIN
     RETURN NEW;
 END;
 $$;
+-- +goose StatementEnd
 
 CREATE TRIGGER products_shopify_sync_version
     BEFORE UPDATE OF name, category, brand, description, master_sku, currency, status, is_active ON products
@@ -132,7 +138,6 @@ ALTER TABLE shopify_order_poll_receipts
     ADD COLUMN id uuid NOT NULL DEFAULT gen_random_uuid(),
     ADD COLUMN attempt_count integer NOT NULL DEFAULT 0 CHECK (attempt_count >= 0),
     ADD COLUMN created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
-    ADD COLUMN processing_started_at timestamptz,
     ADD COLUMN processed_at timestamptz,
     ADD COLUMN processing_duration_ms bigint CHECK (processing_duration_ms IS NULL OR processing_duration_ms >= 0);
 CREATE UNIQUE INDEX shopify_order_poll_receipts_id_unique ON shopify_order_poll_receipts(id);
@@ -174,7 +179,6 @@ DROP INDEX shopify_order_poll_receipts_id_unique;
 ALTER TABLE shopify_order_poll_receipts
     DROP COLUMN processed_at,
     DROP COLUMN processing_duration_ms,
-    DROP COLUMN processing_started_at,
     DROP COLUMN created_at,
     DROP COLUMN attempt_count,
     DROP COLUMN id;
