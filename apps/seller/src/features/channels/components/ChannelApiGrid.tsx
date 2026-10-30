@@ -6,7 +6,7 @@ import type { Channel } from '../../../api/channels';
 const statusLabels: Record<string, string> = { connected: 'Đang kết nối', disconnected: 'Chưa kết nối', syncing: 'Đang đồng bộ', error: 'Cần xử lý' };
 const statusTone: Record<string, 'neutral' | 'success' | 'warning' | 'danger'> = { connected: 'success', disconnected: 'neutral', syncing: 'warning', error: 'danger' };
 const typeLabels: Record<string, string> = { marketplace: 'Sàn thương mại điện tử', pos: 'Bán tại quầy', website: 'Website', simulator: 'Kênh giả lập' };
-const environmentLabels: Record<string, string> = { simulated: 'Simulator', sandbox: 'Sandbox', production: 'Production' };
+const environmentLabels: Record<string, string> = { simulated: 'Simulator', sandbox: 'Sandbox', production: 'Production', development: 'Development Store' };
 
 function channelStatusLabel(channel: Channel): string {
   const label = statusLabels[channel.status] ?? channel.status;

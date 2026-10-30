@@ -1,5 +1,5 @@
 export type ChannelKind = 'marketplace' | 'pos' | 'simulator' | 'future';
-export type ChannelEnvironment = 'production' | 'sandbox' | 'simulation' | 'planned';
+export type ChannelEnvironment = 'production' | 'sandbox' | 'simulation' | 'development' | 'planned';
 export type ChannelConnectionStatus = 'connected' | 'disconnected' | 'pending_authorization' | 'error';
 export type ChannelHealthStatus = 'healthy' | 'degraded' | 'unknown';
 export type ChannelMappingStatus = 'mapped' | 'unmapped' | 'conflict';

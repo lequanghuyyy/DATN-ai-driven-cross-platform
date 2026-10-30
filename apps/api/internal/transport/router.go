@@ -26,6 +26,7 @@ import (
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/reservations"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/shopify"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/syncing"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/woocommerce"
 )
 
 //go:embed openapi.json
@@ -95,6 +96,7 @@ type Dependencies struct {
 	Simulator   *syncing.Simulator
 	Shopify     *shopify.IntegrationHandler
 	Ebay        *ebay.Integration
+	WooCommerce *woocommerce.Handler
 	OrderLoad   *orderload.Service
 	AI          *ai.Service
 	Reports     *reports.Service
@@ -242,6 +244,18 @@ func NewWithConfig(h health.Handler, cfg RouterConfig, logger *slog.Logger, depe
 		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/channels/{channelId}/ebay/order-failures/{failureId}/retry", deps.Ebay.RetryOrderFailure)
 		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/channels/{channelId}/ebay/mappings/preview", deps.Ebay.PreviewMappings)
 		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/channels/{channelId}/ebay/mappings/import", deps.Ebay.ImportMappings)
+	}
+	if deps.WooCommerce != nil {
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/integrations/woocommerce/status", deps.WooCommerce.Status)
+		r.With(security.Authenticate, adminOnly).Get("/api/v1/integrations/woocommerce/diagnostics", deps.WooCommerce.Diagnostics)
+		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/integrations/woocommerce/connect", deps.WooCommerce.Connect)
+		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/integrations/woocommerce/verify", deps.WooCommerce.Verify)
+		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/integrations/woocommerce/disconnect", deps.WooCommerce.Disconnect)
+		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/integrations/woocommerce/mappings/preview", deps.WooCommerce.PreviewMappings)
+		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/integrations/woocommerce/mappings/import", deps.WooCommerce.ImportMappings)
+		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/integrations/woocommerce/mappings/refresh", deps.WooCommerce.RefreshMappings)
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/integrations/woocommerce/mappings/issues", deps.WooCommerce.MappingIssues)
+		r.Post("/api/v1/webhooks/woocommerce/{channelId}", deps.WooCommerce.Webhook)
 	}
 	if deps.Sync != nil {
 		handler := syncing.Handler{Reader: deps.Sync, Retryer: deps.SyncRetry, History: deps.SyncHistory, Hub: deps.SyncHub, Timeout: h.Timeout}

@@ -32,6 +32,20 @@ type Database struct {
 }
 
 func New(t *testing.T) *Database {
+	return newDatabase(t, nil)
+}
+
+// NewWithMigrationVersions creates the same disposable isolated schema as New, but applies
+// only the explicitly requested migration files. This is useful for testing an independent
+// module when an unrelated historical migration is broken on a clean database.
+func NewWithMigrationVersions(t *testing.T, versions ...int64) *Database {
+	if len(versions) == 0 {
+		t.Fatal("at least one migration version is required")
+	}
+	return newDatabase(t, versions)
+}
+
+func newDatabase(t *testing.T, versions []int64) *Database {
 	t.Helper()
 	cfg, err := config.Load()
 	if err != nil {
@@ -67,7 +81,30 @@ func New(t *testing.T) *Database {
 		t.Fatal(err)
 	}
 	_, file, _, _ := runtime.Caller(0)
-	d := &Database{Pool: pool, URL: u.String(), Schema: schema, MigrationDir: filepath.Join(filepath.Dir(file), "..", "..", "db", "migrations")}
+	migrationDir := filepath.Join(filepath.Dir(file), "..", "..", "db", "migrations")
+	if versions != nil {
+		selectedDir, tempErr := os.MkdirTemp("", "datt-test-migrations-")
+		if tempErr != nil {
+			pool.Close()
+			_, _ = admin.Exec(ctx, "DROP SCHEMA "+pgx.Identifier{schema}.Sanitize()+" CASCADE")
+			admin.Close()
+			t.Fatal("cannot create temporary migration directory")
+		}
+		t.Cleanup(func() { _ = os.RemoveAll(selectedDir) })
+		for _, version := range versions {
+			matches, globErr := filepath.Glob(filepath.Join(migrationDir, fmt.Sprintf("%05d_*.sql", version)))
+			if globErr != nil || len(matches) != 1 {
+				t.Fatalf("expected exactly one migration for version %d", version)
+			}
+			destination := filepath.Join(selectedDir, filepath.Base(matches[0]))
+			content, readErr := os.ReadFile(matches[0])
+			if readErr != nil || os.WriteFile(destination, content, 0o600) != nil {
+				t.Fatalf("cannot prepare migration %d", version)
+			}
+		}
+		migrationDir = selectedDir
+	}
+	d := &Database{Pool: pool, URL: u.String(), Schema: schema, MigrationDir: migrationDir}
 	t.Cleanup(func() {
 		pool.Close()
 		cleanup, cancel := context.WithTimeout(context.Background(), 10*time.Second)

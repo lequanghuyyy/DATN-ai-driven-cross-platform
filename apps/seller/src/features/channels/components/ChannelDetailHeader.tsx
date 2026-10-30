@@ -6,7 +6,7 @@ import { cn } from '../../../lib/cn';
 import type { SalesChannel } from '../channel.types';
 import { connectionPresentation } from '../channel.utils';
 
-const environmentNames = { production: 'Thật', sandbox: 'Thử nghiệm', simulation: 'Giả lập', planned: 'Dự kiến' } as const;
+const environmentNames = { production: 'Thật', sandbox: 'Thử nghiệm', simulation: 'Giả lập', development: 'Development Store', planned: 'Dự kiến' } as const;
 
 export function ChannelDetailHeader({ channel }: { channel: SalesChannel }) {
   const connection = connectionPresentation[channel.connectionStatus];

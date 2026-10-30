@@ -20,11 +20,20 @@ const (
 	channelA    = "30000000-0000-4000-8000-000000000001"
 	channelB    = "30000000-0000-4000-8000-000000000002"
 	channelReal = "30000000-0000-4000-8000-000000000003"
+	channelWoo  = "30000000-0000-4000-8000-000000000004"
 )
 
 func fixture(t *testing.T) (*testdb.Database, *Repository) {
 	t.Helper()
-	d := testdb.New(t)
+	// Migration 00046 has an existing Goose SQL-splitting defect on a fresh database. The
+	// channel repository fixtures need the schema through 00045 plus WooCommerce's 00050;
+	// selecting those versions keeps this test independent of that unrelated migration.
+	versions := make([]int64, 0, 46)
+	for version := int64(1); version <= 45; version++ {
+		versions = append(versions, version)
+	}
+	versions = append(versions, 50)
+	d := testdb.NewWithMigrationVersions(t, versions...)
 	if err := seed.Apply(context.Background(), d.Pool, "test"); err != nil {
 		t.Fatal(err)
 	}
@@ -32,8 +41,9 @@ func fixture(t *testing.T) (*testdb.Database, *Repository) {
 	mustExec(t, d, `INSERT INTO channels (id,shop_id,code,name,type,environment,status) VALUES
 		($1,$4,'shop-a','Simulator A','marketplace','simulated','connected'),
 		($2,$4,'shop-b','Simulator B','marketplace','simulated','connected'),
-		($3,$4,'web','Seller Web Storefront','website','sandbox','disconnected')`,
-		channelA, channelB, channelReal, shopID)
+		($3,$4,'web','Seller Web Storefront','website','sandbox','disconnected'),
+		($5,$4,'woocommerce','WooCommerce Development Store','website','development','disconnected')`,
+		channelA, channelB, channelReal, shopID, channelWoo)
 	mustExec(t, d, `UPDATE inventory_balances SET on_hand = 12 WHERE variant_id IN ($1::uuid,$2::uuid)`, v41, v42)
 	return d, NewRepository(d.Pool)
 }
@@ -60,8 +70,8 @@ func TestEveryChannelStatesWhatItIsAndWhatItIsConnectedTo(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(list.Channels) != 3 {
-		t.Fatalf("got %d channels, want 3", len(list.Channels))
+	if len(list.Channels) != 4 {
+		t.Fatalf("got %d channels, want 4", len(list.Channels))
 	}
 	environments := map[string]string{}
 	for _, channel := range list.Channels {
@@ -70,7 +80,7 @@ func TestEveryChannelStatesWhatItIsAndWhatItIsConnectedTo(t *testing.T) {
 			t.Fatalf("%s has no type", channel.Code)
 		}
 		switch channel.Environment {
-		case "sandbox", "production", "simulated":
+		case "sandbox", "production", "simulated", "development":
 		default:
 			t.Fatalf("%s claims environment %q", channel.Code, channel.Environment)
 		}
@@ -80,6 +90,9 @@ func TestEveryChannelStatesWhatItIsAndWhatItIsConnectedTo(t *testing.T) {
 	}
 	if environments["web"] != "sandbox" {
 		t.Fatalf("web is %q; a sandbox channel must not claim to be simulated", environments["web"])
+	}
+	if environments["woocommerce"] != "development" {
+		t.Fatalf("woocommerce is %q; a self-hosted development store must remain distinct from sandbox and simulated", environments["woocommerce"])
 	}
 }
 

@@ -63,6 +63,13 @@ describe('api/channels', () => {
     expect(requested.method).toBe('GET');
   });
 
+  it('preserves a self-hosted WooCommerce development environment on the channel wire contract', async () => {
+    const woocommerce = { ...channel, id: '30000000-0000-4000-8000-000000000004', code: 'woocommerce', name: 'WooCommerce Development Store', type: 'website', environment: 'development', status: 'connected' };
+    vi.stubGlobal('fetch', vi.fn<typeof fetch>(async () => json({ channels: [woocommerce] })));
+    const page = await listChannels();
+    expect(page.items[0]).toMatchObject({ code: 'woocommerce', type: 'website', environment: 'development', status: 'connected' });
+  });
+
   it('reads one channel', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => json(channel)));
     expect((await getChannel(channel.id)).code).toBe('shop-a');

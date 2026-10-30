@@ -49,9 +49,10 @@ const (
 	TypeWebsite     = "website"
 	TypeSimulator   = "simulator"
 
-	EnvironmentSandbox    = "sandbox"
-	EnvironmentProduction = "production"
-	EnvironmentSimulated  = "simulated"
+	EnvironmentSandbox     = "sandbox"
+	EnvironmentProduction  = "production"
+	EnvironmentSimulated   = "simulated"
+	EnvironmentDevelopment = "development"
 )
 
 var statusValues = map[string]bool{

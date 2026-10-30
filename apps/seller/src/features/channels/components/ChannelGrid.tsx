@@ -5,7 +5,7 @@ import { cn } from '../../../lib/cn';
 import type { SalesChannel } from '../channel.types';
 import { connectionPresentation, formatChannelTime } from '../channel.utils';
 
-const environmentNames = { production: 'Thật', sandbox: 'Thử nghiệm', simulation: 'Giả lập', planned: 'Dự kiến' } as const;
+const environmentNames = { production: 'Thật', sandbox: 'Thử nghiệm', simulation: 'Giả lập', development: 'Development Store', planned: 'Dự kiến' } as const;
 const kindNames = { marketplace: 'Sàn thương mại điện tử', pos: 'Bán tại quầy', simulator: 'Giả lập', future: 'Dự kiến' } as const;
 
 function ChannelCard({ channel, onOpen }: { channel: SalesChannel; onOpen: () => void }) {

@@ -62,6 +62,7 @@ type Config struct {
 	OrderLoadEnabled bool
 	Shopify          ShopifyConfig
 	Ebay             EbayConfig
+	WooCommerce      WooCommerceConfig
 }
 
 // ShopifyConfig contains credentials only in process memory. Callers must never serialize or
@@ -95,6 +96,25 @@ type EbayConfig struct {
 	InventoryWriteEnabled bool
 	ProductPublishEnabled bool
 	OrderWriteEnabled     bool
+}
+
+// WooCommerceConfig contains a single self-hosted development store's credentials in
+// process memory only. Never serialize or log this value; API responses use the repository's
+// redacted connection view.
+type WooCommerceConfig struct {
+	Enabled                  bool
+	AppEnvironment           string
+	BaseURL                  string
+	DevelopmentInternalURL   string
+	ConsumerKey              string
+	ConsumerSecret           string
+	WebhookSecret            string
+	CallbackURL              string
+	DevelopmentHostAllowlist []string
+	ProductWriteEnabled      bool
+	InventoryWriteEnabled    bool
+	OrderWriteEnabled        bool
+	OrderImportEnabled       bool
 }
 
 func Load() (Config, error) { return From(os.Getenv) }
@@ -270,7 +290,109 @@ func From(get func(string) string) (Config, error) {
 	if err != nil {
 		return c, err
 	}
+	c.WooCommerce, err = parseWooCommerceConfig(get, c.Env)
+	if err != nil {
+		return c, err
+	}
 	return c, nil
+}
+
+func parseWooCommerceConfig(get func(string) string, appEnv string) (WooCommerceConfig, error) {
+	value := func(key, fallback string) string {
+		if v := strings.TrimSpace(get(key)); v != "" {
+			return v
+		}
+		return fallback
+	}
+	c := WooCommerceConfig{AppEnvironment: appEnv}
+	var err error
+	if c.Enabled, err = parseBool(value("WOOCOMMERCE_ENABLED", "false")); err != nil {
+		return c, fmt.Errorf("WOOCOMMERCE_ENABLED must be true or false")
+	}
+	if c.ProductWriteEnabled, err = parseBool(value("WOOCOMMERCE_PRODUCT_WRITE_ENABLED", "false")); err != nil {
+		return c, fmt.Errorf("WOOCOMMERCE_PRODUCT_WRITE_ENABLED must be true or false")
+	}
+	if c.InventoryWriteEnabled, err = parseBool(value("WOOCOMMERCE_INVENTORY_WRITE_ENABLED", "false")); err != nil {
+		return c, fmt.Errorf("WOOCOMMERCE_INVENTORY_WRITE_ENABLED must be true or false")
+	}
+	if c.OrderWriteEnabled, err = parseBool(value("WOOCOMMERCE_ORDER_WRITE_ENABLED", "false")); err != nil {
+		return c, fmt.Errorf("WOOCOMMERCE_ORDER_WRITE_ENABLED must be true or false")
+	}
+	if c.OrderImportEnabled, err = parseBool(value("WOOCOMMERCE_ORDER_IMPORT_ENABLED", "false")); err != nil {
+		return c, fmt.Errorf("WOOCOMMERCE_ORDER_IMPORT_ENABLED must be true or false")
+	}
+	if c.ProductWriteEnabled || c.OrderWriteEnabled {
+		return c, fmt.Errorf("WooCommerce product and order writes are not supported and must remain false")
+	}
+	c.BaseURL = strings.TrimRight(strings.TrimSpace(get("WOOCOMMERCE_BASE_URL")), "/")
+	c.DevelopmentInternalURL = strings.TrimRight(strings.TrimSpace(get("WOOCOMMERCE_DEVELOPMENT_INTERNAL_URL")), "/")
+	c.ConsumerKey = strings.TrimSpace(get("WOOCOMMERCE_CONSUMER_KEY"))
+	c.ConsumerSecret = strings.TrimSpace(get("WOOCOMMERCE_CONSUMER_SECRET"))
+	c.WebhookSecret = strings.TrimSpace(get("WOOCOMMERCE_WEBHOOK_SECRET"))
+	c.CallbackURL = strings.TrimSpace(get("WOOCOMMERCE_CALLBACK_URL"))
+	allowlist := value("WOOCOMMERCE_DEVELOPMENT_HOST_ALLOWLIST", "wordpress")
+	for _, host := range strings.Split(allowlist, ",") {
+		host = strings.ToLower(strings.TrimSpace(host))
+		if host == "" || strings.ContainsAny(host, "/:@?#") {
+			return c, fmt.Errorf("WOOCOMMERCE_DEVELOPMENT_HOST_ALLOWLIST must contain hostnames only")
+		}
+		c.DevelopmentHostAllowlist = append(c.DevelopmentHostAllowlist, host)
+	}
+	if c.Enabled {
+		if appEnv == "production" {
+			return c, fmt.Errorf("the WooCommerce development-store connector is disabled in APP_ENV=production")
+		}
+		if c.BaseURL == "" || c.ConsumerKey == "" || c.ConsumerSecret == "" || c.WebhookSecret == "" || c.CallbackURL == "" {
+			return c, fmt.Errorf("WOOCOMMERCE_ENABLED requires WOOCOMMERCE_BASE_URL, WOOCOMMERCE_CONSUMER_KEY, WOOCOMMERCE_CONSUMER_SECRET, WOOCOMMERCE_WEBHOOK_SECRET, and WOOCOMMERCE_CALLBACK_URL")
+		}
+		u, parseErr := url.Parse(c.BaseURL)
+		if parseErr != nil || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || (u.Path != "" && u.Path != "/") || (u.Scheme != "http" && u.Scheme != "https") {
+			return c, fmt.Errorf("WOOCOMMERCE_BASE_URL must be an HTTP(S) store origin without credentials, path, query, or fragment")
+		}
+		if u.Scheme == "http" && appEnv == "production" {
+			return c, fmt.Errorf("HTTP WooCommerce URLs are not allowed in production")
+		}
+		if c.DevelopmentInternalURL != "" {
+			internal, internalErr := url.Parse(c.DevelopmentInternalURL)
+			if appEnv == "production" || u.Scheme != "http" || internalErr != nil || internal == nil || internal.Scheme != "http" || internal.Hostname() == "" || internal.User != nil || internal.RawQuery != "" || internal.Fragment != "" || (internal.Path != "" && internal.Path != "/") || !containsString(c.DevelopmentHostAllowlist, strings.ToLower(internal.Hostname())) {
+				return c, fmt.Errorf("WOOCOMMERCE_DEVELOPMENT_INTERNAL_URL must be an allowlisted HTTP origin in non-production when the public store URL is HTTP")
+			}
+		} else if u.Scheme == "http" && !containsString(c.DevelopmentHostAllowlist, strings.ToLower(u.Hostname())) {
+			return c, fmt.Errorf("HTTP WooCommerce URLs are allowed only for an explicitly allowlisted development host or with an allowlisted development internal URL")
+		}
+		callback, callbackErr := url.Parse(c.CallbackURL)
+		internalCallback := callbackErr == nil && callback != nil && appEnv != "production" && callback.Scheme == "http" && strings.EqualFold(callback.Hostname(), "api") && callback.Port() == "8080" && callback.EscapedPath() == "/api/v1/webhooks/woocommerce" && callback.User == nil && callback.RawQuery == "" && callback.Fragment == ""
+		if !internalCallback && !validWooCallbackURL(c.CallbackURL) {
+			return c, fmt.Errorf("WOOCOMMERCE_CALLBACK_URL must be HTTPS, or the internal http://api callback in non-production")
+		}
+	}
+	if c.InventoryWriteEnabled && !c.Enabled {
+		return c, fmt.Errorf("WOOCOMMERCE_INVENTORY_WRITE_ENABLED requires WOOCOMMERCE_ENABLED=true")
+	}
+	if c.OrderImportEnabled && !c.Enabled {
+		return c, fmt.Errorf("WOOCOMMERCE_ORDER_IMPORT_ENABLED requires WOOCOMMERCE_ENABLED=true")
+	}
+	return c, nil
+}
+
+func validWooCallbackURL(raw string) bool {
+	u, err := url.Parse(raw)
+	if err != nil || u == nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || !validPublicHTTPSURL(raw) {
+		return false
+	}
+	if ip := net.ParseIP(u.Hostname()); ip != nil && (ip.IsPrivate() || ip.IsLoopback() || ip.IsLinkLocalUnicast() || ip.IsMulticast() || ip.IsUnspecified()) {
+		return false
+	}
+	return true
+}
+
+func containsString(values []string, want string) bool {
+	for _, value := range values {
+		if value == want {
+			return true
+		}
+	}
+	return false
 }
 
 func parseEbayConfig(get func(string) string, appEnv string) (EbayConfig, error) {

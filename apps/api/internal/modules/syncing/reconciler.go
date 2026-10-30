@@ -106,7 +106,7 @@ func (r *Reconciler) Step(ctx context.Context) (int, error) {
 			continue
 		}
 		for _, candidate := range group {
-			if candidate.environment != "simulated" && !((candidate.channelCode == "shopify" || candidate.channelCode == "ebay") && candidate.environment == "sandbox") {
+			if !supportedReconciliationChannel(candidate.channelCode, candidate.environment) {
 				if err := r.saveAttempt(ctx, runID, candidate, targets[candidate.listingID], "channel_unavailable", "skip", nil, nil, 0, "adapter unavailable for "+candidate.environment); err != nil {
 					status = "partial"
 				}
@@ -191,7 +191,17 @@ func (r *Reconciler) reconcileOne(ctx context.Context, runID string, old reconci
 				return err
 			}
 		}
-		if current.environment != "simulated" && !((current.channelCode == "shopify" || current.channelCode == "ebay") && current.environment == "sandbox") {
+		if current.channelCode == "woocommerce" && current.environment == "development" {
+			if err := verify(ctx); err != nil {
+				return err
+			}
+			if err := recordWooAllocation(ctx, r.pool, current.listingID, current.channelID, current.coreVersion, target); errors.Is(err, errListingVersionSuperseded) {
+				return r.saveAttempt(ctx, runID, current, target, "stale_snapshot", "skip", nil, nil, 0, "Core snapshot changed before allocation was recorded")
+			} else if err != nil {
+				return err
+			}
+		}
+		if !supportedReconciliationChannel(current.channelCode, current.environment) {
 			return r.saveAttempt(ctx, runID, current, target, "channel_unavailable", "skip", nil, nil, 0, "adapter unavailable for "+current.environment)
 		}
 		observed, readErr := r.reader.ReadStock(ctx, current.listingID)
@@ -242,10 +252,25 @@ func (r *Reconciler) reconcileOne(ctx context.Context, runID string, old reconci
 					"eBay remote quantity decreased without a matching imported Core order; inventory repair is deferred")
 			}
 		}
+		if current.channelCode == "woocommerce" && current.environment == "development" && current.reported.Valid && observed.Quantity < current.reported.Int64 {
+			accounted, accountErr := r.woocommerceDecreaseAccounted(ctx, current, current.reported.Int64-observed.Quantity)
+			if accountErr != nil {
+				return accountErr
+			}
+			if !accounted {
+				return r.saveAttempt(ctx, runID, current, target, "deferred", "defer_inbound", &observed, nil, 0,
+					"WooCommerce stock decreased without a matching imported Core order; inventory repair is deferred")
+			}
+		}
 		if current.channelCode == "ebay" && current.environment == "sandbox" {
 			// Save the independent observation only after using the previous value to check for
 			// an unaccounted remote sale.
 			if err := recordEbayObservation(ctx, r.pool, current.listingID, current.externalSKU, observed.Quantity); err != nil {
+				return err
+			}
+		}
+		if current.channelCode == "woocommerce" && current.environment == "development" {
+			if err := recordWooObservation(ctx, r.pool, current.listingID, current.externalSKU, observed.Quantity); err != nil {
 				return err
 			}
 		}
@@ -261,6 +286,13 @@ func (r *Reconciler) reconcileOne(ctx context.Context, runID string, old reconci
 		}
 		if current.channelCode == "ebay" && current.environment == "sandbox" && !r.repairEnabled(ctx, current.channelID) {
 			// Read-only Sandbox mode records drift but never enters the shared writer path.
+			state := "channel_drift"
+			if observed.Quantity == target {
+				state = "in_sync"
+			}
+			return r.saveAttempt(ctx, runID, current, target, state, "read", &observed, &observed, 0, "")
+		}
+		if current.channelCode == "woocommerce" && current.environment == "development" && !r.repairEnabled(ctx, current.channelID) {
 			state := "channel_drift"
 			if observed.Quantity == target {
 				state = "in_sync"
@@ -433,8 +465,60 @@ func (r *Reconciler) hasPendingInbound(ctx context.Context, channelID string) (b
 		OR EXISTS(SELECT 1 FROM shopify_order_poll_receipts WHERE channel_id=$1::uuid AND ingestion_status <> 'imported')
 		OR EXISTS(SELECT 1 FROM ebay_order_poll_cursors WHERE channel_id=$1::uuid AND last_error_code IS NOT NULL)
 		OR EXISTS(SELECT 1 FROM ebay_order_receipts WHERE channel_id=$1::uuid AND ingestion_status IN ('processing','failed','quarantined'))
-		OR EXISTS(SELECT 1 FROM ebay_order_poll_failures WHERE channel_id=$1::uuid AND recovery_status <> 'resolved')`, channelID).Scan(&pending)
+		OR EXISTS(SELECT 1 FROM ebay_order_poll_failures WHERE channel_id=$1::uuid AND recovery_status <> 'resolved')
+		OR EXISTS(SELECT 1 FROM woocommerce_webhook_receipts WHERE channel_id=$1::uuid AND state IN ('received','processing','failed','quarantined'))
+		OR EXISTS(SELECT 1 FROM woocommerce_order_poll_receipts WHERE channel_id=$1::uuid AND ingestion_status IN ('processing','failed','quarantined'))
+		OR EXISTS(SELECT 1 FROM woocommerce_order_poll_cursors WHERE channel_id=$1::uuid AND last_error_code IS NOT NULL)`, channelID).Scan(&pending)
 	return pending, err
+}
+
+func supportedReconciliationChannel(code, environment string) bool {
+	return environment == "simulated" || (code == "shopify" || code == "ebay") && environment == "sandbox" || code == "woocommerce" && environment == "development"
+}
+
+func (r *Reconciler) woocommerceDecreaseAccounted(ctx context.Context, c reconciliationCandidate, decrease int64) (bool, error) {
+	if !c.reportedAt.Valid || c.externalVariantID == "" || decrease < 1 {
+		return false, nil
+	}
+	var accounted bool
+	// Count current Core orders by their canonical order identity. Counting every inbound
+	// "created" event would overstate sales when WooCommerce emits several status updates;
+	// cancelled orders no longer explain a remote decrease because their stock was returned.
+	err := r.pool.QueryRow(ctx, `SELECT COALESCE(sum(oi.quantity),0)::bigint >= $4
+		FROM orders o JOIN order_items oi ON oi.order_id=o.id
+		JOIN channel_listings l ON l.variant_id=oi.variant_id AND l.channel_id=o.channel_id
+		WHERE o.channel_id=$1::uuid AND o.status<>'cancelled' AND o.placed_at >= $2
+		AND l.external_variant_id=$3`, c.channelID, c.reportedAt.Time, c.externalVariantID, decrease).Scan(&accounted)
+	return accounted, err
+}
+
+func recordWooAllocation(ctx context.Context, pool *pgxpool.Pool, listingID, channelID string, version, target int64) error {
+	result, err := pool.Exec(ctx, `UPDATE channel_listings l SET target_quantity=$4,target_version=$3,target_at=clock_timestamp(),updated_at=clock_timestamp()
+		FROM channels c,inventory_balances b,woocommerce_connections w
+		WHERE l.id=$1::uuid AND l.channel_id=$2::uuid AND c.id=l.channel_id AND c.code='woocommerce' AND c.type='website' AND c.environment='development'
+		AND c.status='connected' AND w.channel_id=c.id AND w.connection_status='connected' AND l.listed AND l.quantity_basis='ats'
+		AND l.woocommerce_stock_managed=true AND l.external_verified_at IS NOT NULL AND l.target_version <= $3
+		AND b.variant_id=l.variant_id AND b.version=$3 AND b.on_hand::bigint-b.reserved::bigint-b.safety_buffer::bigint >= $4`, listingID, channelID, version, target)
+	if err != nil {
+		return err
+	}
+	if result.RowsAffected() != 1 {
+		return errListingVersionSuperseded
+	}
+	return nil
+}
+
+func recordWooObservation(ctx context.Context, pool *pgxpool.Pool, listingID, externalSKU string, quantity int64) error {
+	result, err := pool.Exec(ctx, `UPDATE channel_listings l SET reported_quantity=$3,reported_on_hand=$3,reported_at=clock_timestamp(),updated_at=clock_timestamp()
+		FROM channels c WHERE l.id=$1::uuid AND c.id=l.channel_id AND c.code='woocommerce' AND c.environment='development'
+		AND l.listed AND l.quantity_basis='ats' AND l.external_sku=$2 AND l.external_verified_at IS NOT NULL`, listingID, externalSKU, quantity)
+	if err != nil {
+		return err
+	}
+	if result.RowsAffected() != 1 {
+		return ErrInconsistent
+	}
+	return nil
 }
 
 func (r *Reconciler) ebayDecreaseAccounted(ctx context.Context, c reconciliationCandidate, decrease int64) (bool, error) {

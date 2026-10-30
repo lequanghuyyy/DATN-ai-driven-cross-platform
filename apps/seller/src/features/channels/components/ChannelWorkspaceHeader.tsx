@@ -5,7 +5,7 @@ import { navigate } from '../../../app/routes';
 import type { Channel } from '../../../api/channels';
 import type { ShopifyStatus } from '../../../api/shopify';
 
-const environmentLabels: Record<string, string> = { sandbox: 'Sandbox', production: 'Production', simulated: 'Simulator' };
+const environmentLabels: Record<string, string> = { sandbox: 'Sandbox', production: 'Production', simulated: 'Simulator', development: 'Development Store' };
 const platformLabels: Record<string, string> = { marketplace: 'Marketplace', pos: 'Bán tại quầy', website: 'Website', simulator: 'Simulator' };
 const connectionText: Record<string, string> = { connected: 'Đã kết nối', disconnected: 'Chưa kết nối', syncing: 'Đang đồng bộ', error: 'Cần xử lý' };
 
