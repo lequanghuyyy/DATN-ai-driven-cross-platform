@@ -255,6 +255,12 @@ func NewWithConfig(h health.Handler, cfg RouterConfig, logger *slog.Logger, depe
 		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/integrations/woocommerce/mappings/import", deps.WooCommerce.ImportMappings)
 		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/integrations/woocommerce/mappings/refresh", deps.WooCommerce.RefreshMappings)
 		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/integrations/woocommerce/mappings/issues", deps.WooCommerce.MappingIssues)
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/channels/{channelId}/woocommerce/orders", deps.WooCommerce.Orders)
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/channels/{channelId}/woocommerce/webhook-receipts", deps.WooCommerce.WebhookReceipts)
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/channels/{channelId}/woocommerce/retry-audit", deps.WooCommerce.RetryAudit)
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/channels/{channelId}/woocommerce/webhook-health", deps.WooCommerce.WebhookHealth)
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/channels/{channelId}/woocommerce/reconciliation", deps.WooCommerce.ReconciliationEvidence)
+		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/channels/{channelId}/woocommerce/orders/{externalOrderId}/retry", deps.WooCommerce.RetryOrder)
 		r.Post("/api/v1/webhooks/woocommerce/{channelId}", deps.WooCommerce.Webhook)
 	}
 	if deps.Sync != nil {

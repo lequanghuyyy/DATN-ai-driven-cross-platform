@@ -20,7 +20,7 @@ import (
 func TestWooInventoryWriteUsesATSAndRequiresIndependentReadback(t *testing.T) {
 	db := testdb.NewWithMigrationVersions(t,
 		1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17,
-		22, 23, 24, 25, 28, 33, 36, 39, 41, 42, 50, 51,
+		22, 23, 24, 25, 28, 33, 36, 39, 41, 42, 50, 51, 52,
 	)
 	ctx := context.Background()
 	shopID := "10000000-0000-4000-8000-0000000000f4"
@@ -190,6 +190,85 @@ func TestWooInventoryWriteUsesATSAndRequiresIndependentReadback(t *testing.T) {
 	var cancelledDeferred *syncing.DeferredError
 	if !errors.As(cancelledErr, &cancelledDeferred) || cancelledDecrease.EvidenceErrorCode != "UNIMPORTED_REMOTE_DECREASE" || putCount != 4 {
 		t.Fatalf("cancelled order incorrectly explained a Woo stock decrease: result=%+v PUTs=%d err=%v", cancelledDecrease, putCount, cancelledErr)
+	}
+}
+
+func TestWooReconciliationDefersWithoutWebhooksAndOnRecoveryReceipts(t *testing.T) {
+	db := testdb.NewWithMigrationVersions(t,
+		1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17,
+		22, 23, 24, 25, 28, 33, 36, 39, 41, 42, 50, 51, 52,
+	)
+	ctx := context.Background()
+	shopID := "10000000-0000-4000-8000-0000000000f6"
+	if _, err := db.Pool.Exec(ctx, `INSERT INTO shops(id,name,currency) VALUES($1::uuid,'Woo Reconciliation Test','VND')`, shopID); err != nil {
+		t.Fatal(err)
+	}
+	var productID, variantID string
+	if err := db.Pool.QueryRow(ctx, `INSERT INTO products(name,brand,currency,status,is_active) VALUES('Basic Tee','Demo','VND','active',true) RETURNING id::text`).Scan(&productID); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Pool.QueryRow(ctx, `INSERT INTO product_variants(product_id,sku,color,size,is_active,price_minor) VALUES($1::uuid,'TEE-REC-001','BLACK','M',true,100000) RETURNING id::text`, productID).Scan(&variantID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Pool.Exec(ctx, `INSERT INTO inventory_balances(variant_id,on_hand) VALUES($1::uuid,5)`, variantID); err != nil {
+		t.Fatal(err)
+	}
+	connection, err := NewRepository(db.Pool).Register(ctx, testEvidence("http://wordpress"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var version int64
+	if err := db.Pool.QueryRow(ctx, `SELECT version FROM inventory_balances WHERE variant_id=$1::uuid`, variantID).Scan(&version); err != nil {
+		t.Fatal(err)
+	}
+	var listingID string
+	if err := db.Pool.QueryRow(ctx, `INSERT INTO channel_listings(channel_id,variant_id,external_sku,external_product_id,external_variant_id,
+		woocommerce_stock_managed,listed,quantity_basis,target_quantity,target_version,target_at,external_verified_at)
+		VALUES($1::uuid,$2::uuid,'TEE-REC-001','501','wc:p:501',true,true,'ats',5,$3,clock_timestamp(),clock_timestamp()) RETURNING id::text`, connection.ChannelID, variantID, version).Scan(&listingID); err != nil {
+		t.Fatal(err)
+	}
+	webhooksActive := false
+	cfg := config.WooCommerceConfig{Enabled: true, InventoryWriteEnabled: true, AppEnvironment: "development", BaseURL: "http://wordpress",
+		CallbackURL: "http://api:8080/api/v1/webhooks/woocommerce", DevelopmentHostAllowlist: []string{"wordpress"}}
+	client := newTestClient(t, func(request *http.Request) (*http.Response, error) {
+		if request.Method != http.MethodGet || request.URL.Path != "/wp-json/wc/v3/webhooks" {
+			return jsonResponse(http.StatusNotFound, `{}`, nil), nil
+		}
+		if !webhooksActive {
+			return jsonResponse(http.StatusOK, `[]`, nil), nil
+		}
+		body, _ := json.Marshal([]wooWebhook{
+			{ID: 11, Topic: "order.created", Status: "active", DeliveryURL: expectedCallbackURL(cfg.CallbackURL, connection.ChannelID)},
+			{ID: 12, Topic: "order.updated", Status: "active", DeliveryURL: expectedCallbackURL(cfg.CallbackURL, connection.ChannelID)},
+		})
+		return jsonResponse(http.StatusOK, string(body), nil), nil
+	})
+	adapter := NewInventoryAdapter(cfg, client, db.Pool)
+	snapshot := syncing.ReconciliationSnapshot{ChannelID: connection.ChannelID, ListingID: listingID, VariantID: variantID,
+		ExternalSKU: "TEE-REC-001", ExternalVariantID: "wc:p:501", CoreVersion: version, Target: 5}
+	decision, err := adapter.BeforeReconciliationRepair(ctx, snapshot)
+	if err != nil || decision.Continue || decision.State != "webhook_disabled" {
+		t.Fatalf("reconciliation without active order hooks = %+v err=%v, want webhook_disabled", decision, err)
+	}
+	webhooksActive = true
+	decision, err = adapter.BeforeReconciliationRepair(ctx, snapshot)
+	if err != nil || !decision.Continue {
+		t.Fatalf("safe reconciliation with active hooks = %+v err=%v, want continue", decision, err)
+	}
+	if _, err := db.Pool.Exec(ctx, `INSERT INTO woocommerce_order_poll_receipts(channel_id,external_order_id,last_modified_at,external_status,currency,external_total,line_items_sha256,ingestion_status,automatic_attempt_count)
+		VALUES($1::uuid,'701',clock_timestamp(),'processing','VND',100000,repeat('a',64),'failed',1)`, connection.ChannelID); err != nil {
+		t.Fatal(err)
+	}
+	decision, err = adapter.BeforeReconciliationRepair(ctx, snapshot)
+	if err != nil || decision.Continue || decision.State != "pending_order_ingestion" {
+		t.Fatalf("reconciliation with failed receipt = %+v err=%v, want pending_order_ingestion", decision, err)
+	}
+	if _, err := db.Pool.Exec(ctx, `UPDATE woocommerce_order_poll_receipts SET ingestion_status='dead',automatic_attempt_count=$2 WHERE channel_id=$1::uuid AND external_order_id='701'`, connection.ChannelID, wooMaxAutoRetries); err != nil {
+		t.Fatal(err)
+	}
+	decision, err = adapter.BeforeReconciliationRepair(ctx, snapshot)
+	if err != nil || decision.Continue || decision.State != "retry_exhausted" {
+		t.Fatalf("reconciliation with exhausted receipt = %+v err=%v, want retry_exhausted", decision, err)
 	}
 }
 

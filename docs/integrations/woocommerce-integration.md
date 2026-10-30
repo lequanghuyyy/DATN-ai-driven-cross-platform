@@ -1,0 +1,96 @@
+# WooCommerce connector in OctoFlow
+
+WOO-04 completes recovery polling, bounded retry, reconciliation and Seller channel UI on top of WOO-03. WooCommerce is one self-hosted `website` channel (`code=woocommerce`, `environment=development`) per OctoFlow shop. The connector reuses channel listings, inventory allocation, transactional outbox, order service, ledger and existing channel pages.
+
+## Product import and SKU mapping
+
+```mermaid
+flowchart LR
+  WC[WooCommerce REST v3<br/>products + variations] --> Reader[Paginated catalog reader]
+  Reader --> Preview[Preview: read only]
+  Core[OctoFlow variants] --> Match[Exact unique SKU match]
+  Preview -->|ADMIN imports| Match
+  Match --> Listings[channel_listings<br/>variant + external identity]
+  Listings --> ATS[inventory_balances<br/>ATS allocation]
+```
+
+Simple identities are `wc:p:{productId}`; variations use `wc:v:{productId}:{variationId}`. Mapping uses exact SKU, never product name. Duplicate/missing SKU, inactive or missing remote record, changed SKU/identity, disabled stock management, parent-managed variation stock and conflicting listing are issues; conflicts are not overwritten. Refresh marks missing remote products stale. The demo has three simple products plus a hoodie with four separately stocked Color × Size variations; SKU list and initial quantities are in the [development-store guide](woocommerce-development-store.md).
+
+## Orders: webhook, polling and idempotency
+
+```mermaid
+sequenceDiagram
+  participant WC as WooCommerce
+  participant API as OctoFlow API
+  participant DB as Durable receipts
+  participant W as Recovery worker
+  participant Core as Core order + inventory ledger
+  WC->>API: order.created / order.updated + HMAC
+  API->>API: Verify signature over raw body and channel
+  API->>DB: Commit minimized webhook receipt
+  API-->>WC: 2xx after commit
+  W->>DB: Lease receipt or poll receipt
+  W->>WC: GET latest /orders/{id}
+  WC-->>W: Current remote status and line items
+  W->>Core: InboundService.Receive by channel + external order ID
+  Core->>Core: One order, one inventory transition, transactional outbox
+  W->>DB: Complete, quarantine, retry or dead-letter
+```
+
+Webhook and poll receipts are separate durable delivery records; both converge on `(channel_id, external_order_id)` so duplicates cannot create a second Core order or deduct twice. The worker fetches the latest order before applying a webhook snapshot. Polling uses UTC/GMT, pagination, persisted cursor and lease, five-minute overlap, and 30-day initial lookback. Receipt hashes permit reprocessing when status/currency/total/lines change even with the same modification timestamp.
+
+```mermaid
+stateDiagram-v2
+  [*] --> Observed
+  Observed --> Imported: on-hold / processing / completed
+  Observed --> ObservedOnly: pending / refunded
+  Imported --> Cancelled: cancelled / failed
+  Observed --> Quarantined: missing mapping / cancel before import
+  Quarantined --> Imported: fix mapping + retry
+  Observed --> RetryWait: transient error
+  RetryWait --> Observed: due; fetch latest order
+  RetryWait --> Dead: permanent error or 12 attempts
+  Dead --> RetryWait: confirmed ADMIN retry
+```
+
+Refunds are observed only; no automatic refund is issued. Core totals use Core prices. Cancellation only reverses an imported order once; a pre-import cancellation is quarantined. Receipt replay after worker crash is protected by Core order identity and idempotent inventory transitions. Automatic retry starts at 15s exponential backoff with ±20% jitter, capped at 2h; remote `Retry-After` is honored up to 24h; after 12 attempts or permanent errors receipts are dead-lettered. ADMIN retry requires confirmation and creates audit history; STAFF is read-only.
+
+The `modified_after` plus `dates_are_gmt=true` combination was checked against the live local store with the read-only test. See the [official Orders API v3](https://developer.woocommerce.com/docs/apis/rest-api/v3/orders/) and [acceptance results](woocommerce-acceptance.md).
+
+## Inventory and reconciliation
+
+```mermaid
+sequenceDiagram
+  participant Core as Existing allocation/outbox
+  participant Worker as Sync dispatcher
+  participant Woo as WooCommerce REST
+  participant DB as Listing + evidence
+  Core->>Worker: Versioned ATS/quota target
+  Worker->>DB: Lease; verify channel, mapping, version, flags
+  Worker->>Woo: GET remote stock
+  Woo-->>Worker: Quantity + identity/revision
+  Worker->>Worker: Defer on unresolved order or unexplained decrease
+  Worker->>Woo: PUT stock_quantity, manage_stock, backorders=no
+  Woo-->>Worker: Mutation response
+  Worker->>Woo: Independent GET read-back
+  Woo-->>Worker: Observed quantity + revision
+  Worker->>DB: VERIFIED only if value and Core/mapping versions still match
+```
+
+`PushRequest.Quantity` is the existing listing ATS/quota allocation, not physical `on_hand` or the shared pool. Mutation requires verified exact-SKU mapping, own stock management, connected development channel, current versions and enabled write flag. HTTP success alone is not success. Before/after quantities, status, remote revision, Core version and verification outcome are retained.
+
+Reconciliation uses the adapter capability and compares on-hand, reserved, ATS/target, pushed/reported values, mapping verification, Core and remote revisions. It records `in_sync`, drift, pending order, unaccounted remote decrease, retry exhausted, stale version, mapping conflict, remote missing, connection unavailable, unauthorized and webhook disabled states. It defers repair for unresolved/failed order receipts, unexplained decreases, unverified mapping, changed versions/revision, unavailable webhook evidence or disabled write rights; repair requires independent read-back.
+
+WooCommerce has no compare-and-swap shared with PostgreSQL. A customer checkout can race a stock PUT; recovery/read-back reduce risk but cannot guarantee zero overselling during concurrent external writes.
+
+## Seller UI, network and security
+
+WooCommerce appears in the existing Sales Channels pages as **Website**, separate from Shopify, eBay and the simulator. Existing tabs show connection, mapping, inventory, receipts, webhook health, retry audit and reconciliation history. ADMIN connects/disconnects/retries; STAFF views. Secrets are not returned to the UI. Connection verification makes live reads and checks store identity, products, orders and VND rather than trusting configured variables.
+
+- Browser store/Admin: `http://localhost:8090/shop/` and `http://localhost:8090/wp-admin/admin.php?page=wc-admin`.
+- API/Seller on host: `http://localhost:8080` / `http://localhost:5173`.
+- API container to Woo REST: `http://wordpress/wp-json/wc/v3/`.
+- Woo webhook callback: `http://api:8080/api/v1/webhooks/woocommerce/{channelId}`.
+- Woo database: `woocommerce-db:3306`, internal-only.
+
+Host `localhost` differs from container `localhost`; Docker service DNS applies on the Compose network. Local HTTP uses OAuth 1.0a in the Authorization header; Consumer Secret is not sent via HTTP Basic or query strings. HTTPS Basic requires normal certificate verification. Redirects are refused; the development internal URL requires an exact allowlisted hostname and unsafe metadata targets are rejected. Webhooks use raw-body HMAC-SHA256. For Windows/Docker setup, seed, offline checkout and reset see the [development-store guide](woocommerce-development-store.md). Never commit `.env`, credentials, webhook secrets or buyer data.

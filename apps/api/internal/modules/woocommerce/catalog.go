@@ -38,12 +38,13 @@ type CatalogListing struct {
 }
 
 type MappingIssue struct {
-	Identity          string `json:"external_identity"`
-	ExternalProductID string `json:"external_product_id"`
-	ExternalVariantID string `json:"external_variant_id"`
-	SKU               string `json:"sku,omitempty"`
-	ProductTitle      string `json:"product_title,omitempty"`
-	Reason            string `json:"reason"`
+	Identity          string     `json:"external_identity"`
+	ExternalProductID string     `json:"external_product_id"`
+	ExternalVariantID string     `json:"external_variant_id"`
+	SKU               string     `json:"sku,omitempty"`
+	ProductTitle      string     `json:"product_title,omitempty"`
+	Reason            string     `json:"reason"`
+	LastSeenAt        *time.Time `json:"last_seen_at,omitempty"`
 }
 
 type MappingReport struct {
@@ -496,7 +497,7 @@ func (r *Repository) MappingIssues(ctx context.Context) ([]MappingIssue, error) 
 	if status.ChannelID == "" {
 		return []MappingIssue{}, nil
 	}
-	rows, err := r.pool.Query(ctx, `SELECT external_identity,external_product_id,external_variant_id,COALESCE(external_sku,''),product_title,reason
+	rows, err := r.pool.Query(ctx, `SELECT external_identity,external_product_id,external_variant_id,COALESCE(external_sku,''),product_title,reason,last_seen_at
 		FROM woocommerce_mapping_issues WHERE channel_id=$1::uuid ORDER BY last_seen_at DESC,external_identity LIMIT 1000`, status.ChannelID)
 	if err != nil {
 		return nil, err
@@ -505,9 +506,11 @@ func (r *Repository) MappingIssues(ctx context.Context) ([]MappingIssue, error) 
 	issues := make([]MappingIssue, 0)
 	for rows.Next() {
 		var issue MappingIssue
-		if err := rows.Scan(&issue.Identity, &issue.ExternalProductID, &issue.ExternalVariantID, &issue.SKU, &issue.ProductTitle, &issue.Reason); err != nil {
+		var lastSeenAt time.Time
+		if err := rows.Scan(&issue.Identity, &issue.ExternalProductID, &issue.ExternalVariantID, &issue.SKU, &issue.ProductTitle, &issue.Reason, &lastSeenAt); err != nil {
 			return nil, err
 		}
+		issue.LastSeenAt = &lastSeenAt
 		issues = append(issues, issue)
 	}
 	return issues, rows.Err()

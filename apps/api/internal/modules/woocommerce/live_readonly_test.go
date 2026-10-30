@@ -65,5 +65,9 @@ func TestLiveReadOnlyDevelopmentStore(t *testing.T) {
 	if productCount < 4 || skuRows < 4 || variationRows == 0 {
 		t.Fatalf("live store catalog did not contain the expected development products: products=%d sku_rows=%d variations=%d", productCount, skuRows, variationRows)
 	}
-	t.Logf("live read-only verification passed: currency=%s products=%d sku_rows=%d variations=%d orders=%d WooCommerce=%s WordPress=%s", evidence.Currency, productCount, skuRows, variationRows, evidence.Orders.TotalItems, evidence.WCVersion, evidence.WPVersion)
+	filtered, err := client.ListOrderRecords(ctx, time.Now().UTC().Add(-30*24*time.Hour), 1, 1)
+	if err != nil {
+		t.Fatalf("live modified_after GMT order polling filter failed: %v", err)
+	}
+	t.Logf("live read-only verification passed: currency=%s products=%d sku_rows=%d variations=%d orders=%d filtered_order_page=%d WooCommerce=%s WordPress=%s", evidence.Currency, productCount, skuRows, variationRows, evidence.Orders.TotalItems, len(filtered.Items), evidence.WCVersion, evidence.WPVersion)
 }

@@ -33,6 +33,9 @@ func (s *Service) Status(ctx context.Context) (Status, error) {
 	status.AuthMode = s.authMode()
 	status.CallbackConfigured = strings.TrimSpace(s.Config.CallbackURL) != ""
 	status.WriteEnabled = s.Config.InventoryWriteEnabled
+	status.OrderImportEnabled = s.Config.OrderImportEnabled
+	status.ProductWriteEnabled = s.Config.ProductWriteEnabled
+	status.OrderWriteEnabled = s.Config.OrderWriteEnabled
 	return status, nil
 }
 

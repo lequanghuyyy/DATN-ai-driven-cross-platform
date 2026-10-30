@@ -266,6 +266,7 @@ func (c *APIClient) ListOrderRecords(ctx context.Context, modifiedAfter time.Tim
 	}
 	query := urlValuesPage(page, perPage)
 	query.Set("modified_after", modifiedAfter.UTC().Format(time.RFC3339))
+	query.Set("dates_are_gmt", "true")
 	query.Set("orderby", "modified")
 	query.Set("order", "asc")
 	var payload json.RawMessage

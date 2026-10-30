@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -57,6 +58,40 @@ func TestWooCommerceRoutesRequireStaffOrAdminAndAdminCSRF(t *testing.T) {
 		router.ServeHTTP(blocked, request)
 		if blocked.Code != http.StatusForbidden {
 			t.Fatalf("missing CSRF token got %d, want 403", blocked.Code)
+		}
+	})
+	t.Run("staff cannot manually retry a WooCommerce order", func(t *testing.T) {
+		router := withAuthenticatedTestCaller(New(health.Handler{DB: pingOK{}, Timeout: time.Second, Version: "woo-rbac-test"}, nil,
+			slog.New(slog.NewJSONHandler(io.Discard, nil)), &Dependencies{Auth: authenticatedTestManager{role: auth.RoleStaff}, WooCommerce: &woocommerce.Handler{Service: service}}))
+		request := httptest.NewRequest(http.MethodPost, "/api/v1/channels/30000000-0000-4000-8000-000000000001/woocommerce/orders/901/retry", strings.NewReader(`{"confirm":true}`))
+		request.Header.Set("Content-Type", "application/json")
+		response := httptest.NewRecorder()
+		router.ServeHTTP(response, request)
+		if response.Code != http.StatusForbidden {
+			t.Fatalf("staff order retry got %d, want 403", response.Code)
+		}
+	})
+	t.Run("admin manual retry requires CSRF and explicit confirmation", func(t *testing.T) {
+		router := base(wooWebAuthManager{role: auth.RoleAdmin, csrf: "known-csrf-token"})
+		csrfRequest := httptest.NewRequest(http.MethodPost, "/api/v1/channels/30000000-0000-4000-8000-000000000001/woocommerce/orders/901/retry", strings.NewReader(`{"confirm":true}`))
+		csrfRequest.Header.Set("Content-Type", "application/json")
+		csrfRequest.AddCookie(&http.Cookie{Name: auth.CookieName, Value: testBearer})
+		csrfRequest.Header.Set("Origin", "http://localhost:5173")
+		blocked := httptest.NewRecorder()
+		router.ServeHTTP(blocked, csrfRequest)
+		if blocked.Code != http.StatusForbidden {
+			t.Fatalf("missing retry CSRF token got %d, want 403", blocked.Code)
+		}
+		request := httptest.NewRequest(http.MethodPost, "/api/v1/channels/30000000-0000-4000-8000-000000000001/woocommerce/orders/901/retry", strings.NewReader(`{"confirm":false}`))
+		request.Header.Set("Content-Type", "application/json")
+		request.AddCookie(&http.Cookie{Name: auth.CookieName, Value: testBearer})
+		request.Header.Set("Origin", "http://localhost:5173")
+		request.Header.Set("X-CSRF-Token", "known-csrf-token")
+		// The configured test handler validates the confirmation before it reaches the repository.
+		confirmed := httptest.NewRecorder()
+		router.ServeHTTP(confirmed, request)
+		if confirmed.Code != http.StatusBadRequest {
+			t.Fatalf("unconfirmed admin retry got %d, want 400", confirmed.Code)
 		}
 	})
 	t.Run("admin web session with CSRF reaches handler", func(t *testing.T) {

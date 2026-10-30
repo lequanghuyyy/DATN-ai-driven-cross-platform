@@ -10,6 +10,7 @@ import type { Channel } from '../../../api/channels';
 import { ShopifyCanonicalSkuPanel } from './ShopifyCanonicalSkuPanel';
 import { ShopifyMappingImportAction } from './ShopifyMappingImportAction';
 import { EbayInventoryItemsPanel } from './EbayInventoryItemsPanel';
+import { WooCommerceMappingPanel } from './WooCommerceMappingPanel';
 
 type MappingFilter = 'all' | 'verified' | 'unverified' | 'conflict' | 'stale' | 'unmapped';
 
@@ -75,6 +76,7 @@ export function ChannelProductsTab({
     {channel.code === 'shopify' ? <ShopifyMappingImportAction channelId={channel.id} canManage={canManage} onImported={onRefresh} /> : null}
     {channel.code === 'shopify' ? <ShopifyCanonicalSkuPanel channelId={channel.id} /> : null}
     {channel.code === 'ebay' ? <EbayInventoryItemsPanel channel={channel} mappings={mappings} onImported={onRefresh} mappingEnabled={canManage} /> : null}
+    {channel.code === 'woocommerce' ? <WooCommerceMappingPanel canManage={canManage} onUpdated={onRefresh} /> : null}
     <Card className="grid min-w-0 gap-3 p-4 sm:grid-cols-[minmax(14rem,1fr)_minmax(12rem,0.55fr)] sm:items-end"><Input label="Tìm theo SKU hoặc listing" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Canonical SKU, SKU nền tảng, ID…" /><Select label="Trạng thái mapping" value={filter} onChange={(event) => setFilter(event.target.value as MappingFilter)}><option value="all">Tất cả trạng thái</option><option value="verified">Đã xác minh</option><option value="unverified">Chưa xác minh</option><option value="conflict">Xung đột / cần xử lý</option><option value="stale">Cần xác minh lại</option><option value="unmapped">Chưa ghép</option></Select><p className="text-caption text-graphite sm:col-span-2">Tìm kiếm áp dụng cho dữ liệu đã tải. Tải thêm để mở rộng phạm vi; API hiện không cung cấp bộ lọc server-side cho mapping.</p></Card>
     {loading ? <LoadingState label="Đang tải mapping sản phẩm…" /> : null}
     {!loading && error ? <ErrorState error={error} retry={onRefresh} /> : null}

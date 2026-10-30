@@ -8221,6 +8221,66 @@
           }
         }
       }
+    },
+    "/api/v1/channels/{channelId}/woocommerce/orders": {
+      "get": {
+        "operationId": "listWooCommerceOrderReceipts",
+        "summary": "Read WooCommerce order recovery and Core import status",
+        "description": "Returns minimized per-order receipts without buyer PII. Requires STAFF or ADMIN.",
+        "security": [{ "cookieSession": [], "bearerSession": [] }],
+        "parameters": [{ "name": "channelId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }, { "name": "limit", "in": "query", "required": false, "schema": { "type": "integer", "minimum": 1, "maximum": 200, "default": 100 } }],
+        "responses": { "200": { "description": "Order import and recovery receipts", "content": { "application/json": { "schema": { "type": "object", "required": ["items"], "properties": { "items": { "type": "array", "items": { "$ref": "#/components/schemas/WooCommerceOrderReceipt" } } } } } } }, "401": { "$ref": "#/components/responses/Unauthenticated" }, "404": { "description": "WooCommerce channel not found" }, "503": { "description": "Receipt storage unavailable" } }
+      }
+    },
+    "/api/v1/channels/{channelId}/woocommerce/webhook-receipts": {
+      "get": {
+        "operationId": "listWooCommerceWebhookReceipts",
+        "summary": "Read minimized WooCommerce webhook delivery receipts",
+        "security": [{ "cookieSession": [], "bearerSession": [] }],
+        "parameters": [{ "name": "channelId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }],
+        "responses": { "200": { "description": "Webhook receipts without raw payload or secrets", "content": { "application/json": { "schema": { "type": "object", "required": ["items"], "properties": { "items": { "type": "array", "items": { "$ref": "#/components/schemas/WooCommerceWebhookReceipt" } } } } } } }, "401": { "$ref": "#/components/responses/Unauthenticated" }, "404": { "description": "WooCommerce channel not found" }, "503": { "description": "Receipt storage unavailable" } }
+      }
+    },
+    "/api/v1/channels/{channelId}/woocommerce/retry-audit": {
+      "get": {
+        "operationId": "listWooCommerceRetryAudit",
+        "summary": "Read manual WooCommerce order retry history",
+        "description": "Returns retry time and queued receipt types without buyer data or internal actor identity. Requires STAFF or ADMIN.",
+        "security": [{ "cookieSession": [], "bearerSession": [] }],
+        "parameters": [{ "name": "channelId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }],
+        "responses": { "200": { "description": "Audited manual retry requests", "content": { "application/json": { "schema": { "type": "object", "required": ["items"], "properties": { "items": { "type": "array", "items": { "$ref": "#/components/schemas/WooCommerceRetryAudit" } } } } } } }, "401": { "$ref": "#/components/responses/Unauthenticated" }, "404": { "description": "WooCommerce channel not found" }, "503": { "description": "Retry history unavailable" } }
+      }
+    },
+    "/api/v1/channels/{channelId}/woocommerce/webhook-health": {
+      "get": {
+        "operationId": "getWooCommerceWebhookHealth",
+        "summary": "Check active WooCommerce webhook subscriptions and polling fallback",
+        "description": "Remote delivery failure history is not exposed by the WooCommerce REST API and is reported as unavailable.",
+        "security": [{ "cookieSession": [], "bearerSession": [] }],
+        "parameters": [{ "name": "channelId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }],
+        "responses": { "200": { "description": "Webhook and poller health", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/WooCommerceWebhookHealth" } } } }, "401": { "$ref": "#/components/responses/Unauthenticated" }, "404": { "description": "WooCommerce channel not found" }, "503": { "description": "Health information unavailable" } }
+      }
+    },
+    "/api/v1/channels/{channelId}/woocommerce/reconciliation": {
+      "get": {
+        "operationId": "listWooCommerceReconciliationEvidence",
+        "summary": "Read recent WooCommerce inventory reconciliation evidence",
+        "description": "Returns target, before/after quantities, remote observation revisions and safe status. Raw errors and secrets are omitted.",
+        "security": [{ "cookieSession": [], "bearerSession": [] }],
+        "parameters": [{ "name": "channelId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }],
+        "responses": { "200": { "description": "Recent WooCommerce reconciliation attempts", "content": { "application/json": { "schema": { "type": "object", "required": ["items"], "properties": { "items": { "type": "array", "items": { "$ref": "#/components/schemas/WooCommerceReconciliationEvidence" } } } } } } }, "401": { "$ref": "#/components/responses/Unauthenticated" }, "404": { "description": "WooCommerce channel not found" }, "503": { "description": "Reconciliation evidence unavailable" } }
+      }
+    },
+    "/api/v1/channels/{channelId}/woocommerce/orders/{externalOrderId}/retry": {
+      "post": {
+        "operationId": "retryWooCommerceOrderReceipt",
+        "summary": "Queue a failed WooCommerce order receipt for manual retry",
+        "description": "Requires ADMIN, X-CSRF-Token, and explicit confirm=true. Retry is asynchronous and audited.",
+        "security": [{ "cookieSession": [], "bearerSession": [] }],
+        "parameters": [{ "name": "channelId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }, { "name": "externalOrderId", "in": "path", "required": true, "schema": { "type": "string", "pattern": "^[1-9][0-9]*$" } }, { "$ref": "#/components/parameters/CSRFToken" }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "object", "required": ["confirm"], "properties": { "confirm": { "type": "boolean", "enum": [true] } }, "additionalProperties": false } } } },
+        "responses": { "200": { "description": "Manual retry queued", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/WooCommerceRetryResult" } } } }, "400": { "description": "Confirmation or identity invalid" }, "401": { "$ref": "#/components/responses/Unauthenticated" }, "403": { "$ref": "#/components/responses/Forbidden" }, "409": { "description": "No failed receipt is eligible for retry" }, "503": { "description": "Retry queue unavailable" } }
+      }
     }
   },
   "components": {
@@ -8252,6 +8312,75 @@
       }
     },
     "schemas": {
+      "WooCommerceOrderReceipt": {
+        "type": "object",
+        "required": ["external_order_id", "woocommerce_status", "import_result", "last_seen_at", "source", "retry_count", "manual_retry_count"],
+        "properties": {
+          "external_order_id": { "type": "string" }, "core_order_id": { "type": "string", "format": "uuid" },
+          "woocommerce_status": { "type": "string" }, "core_status": { "type": "string" },
+          "import_result": { "type": "string" }, "last_modified_at": { "type": "string", "format": "date-time", "nullable": true },
+          "last_seen_at": { "type": "string", "format": "date-time" }, "source": { "type": "string", "enum": ["webhook", "polling"] },
+          "quarantine_reason": { "type": "string" }, "retry_count": { "type": "integer", "minimum": 0 }, "manual_retry_count": { "type": "integer", "minimum": 0 }
+        },
+        "additionalProperties": false
+      },
+      "WooCommerceWebhookReceipt": {
+        "type": "object",
+        "required": ["id", "external_order_id", "topic", "state", "attempt_count", "received_at"],
+        "properties": {
+          "id": { "type": "string", "format": "uuid" }, "external_order_id": { "type": "string" }, "delivery_id": { "type": "string" },
+          "topic": { "type": "string" }, "state": { "type": "string" }, "safe_error_code": { "type": "string" },
+          "attempt_count": { "type": "integer", "minimum": 0 }, "received_at": { "type": "string", "format": "date-time" },
+          "processed_at": { "type": "string", "format": "date-time", "nullable": true }
+        },
+        "additionalProperties": false
+      },
+      "WooCommerceWebhookHealth": {
+        "type": "object",
+        "required": ["callback_configured", "active", "status", "expected_topics", "active_topics", "failed_receipts", "dead_receipts", "polling_enabled", "remote_check", "remote_failure_history_available"],
+        "properties": {
+          "callback_configured": { "type": "boolean" }, "active": { "type": "boolean" }, "status": { "type": "string" },
+          "expected_topics": { "type": "array", "items": { "type": "string" } }, "active_topics": { "type": "array", "items": { "type": "string" } },
+          "last_successful_at": { "type": "string", "format": "date-time", "nullable": true },
+          "failed_receipts": { "type": "integer", "minimum": 0 }, "dead_receipts": { "type": "integer", "minimum": 0 },
+          "polling_enabled": { "type": "boolean" }, "last_poll_at": { "type": "string", "format": "date-time", "nullable": true },
+          "poll_error_code": { "type": "string" }, "remote_check": { "type": "string" }, "remote_failure_history_available": { "type": "boolean" }
+        },
+        "additionalProperties": false
+      },
+      "WooCommerceRetryResult": {
+        "type": "object",
+        "required": ["external_order_id", "webhook_queued", "polling_queued", "confirmed"],
+        "properties": { "external_order_id": { "type": "string" }, "webhook_queued": { "type": "boolean" }, "polling_queued": { "type": "boolean" }, "confirmed": { "type": "boolean" } },
+        "additionalProperties": false
+      },
+      "WooCommerceRetryAudit": {
+        "type": "object",
+        "required": ["id", "external_order_id", "retried_webhook", "retried_poll", "requested_at"],
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "external_order_id": { "type": "string" },
+          "retried_webhook": { "type": "boolean" },
+          "retried_poll": { "type": "boolean" },
+          "requested_at": { "type": "string", "format": "date-time" }
+        },
+        "additionalProperties": false
+      },
+      "WooCommerceReconciliationEvidence": {
+        "type": "object",
+        "required": ["id", "listing_id", "canonical_sku", "external_sku", "reason", "action", "core_version", "target", "status", "attempt_count", "started_at"],
+        "properties": {
+          "id": { "type": "string", "format": "uuid" }, "listing_id": { "type": "string", "format": "uuid" },
+          "canonical_sku": { "type": "string" }, "external_sku": { "type": "string" }, "reason": { "type": "string" }, "action": { "type": "string" },
+          "core_version": { "type": "integer", "format": "int64", "minimum": 0 }, "target": { "type": "integer", "format": "int64", "minimum": 0 },
+          "pushed_before": { "type": "integer", "format": "int64", "nullable": true }, "reported_before": { "type": "integer", "format": "int64", "nullable": true },
+          "observed_before": { "type": "integer", "format": "int64", "nullable": true }, "observed_after": { "type": "integer", "format": "int64", "nullable": true },
+          "remote_revision_before": { "type": "integer", "format": "int64", "nullable": true }, "remote_revision_after": { "type": "integer", "format": "int64", "nullable": true },
+          "status": { "type": "string" }, "attempt_count": { "type": "integer", "minimum": 0 },
+          "started_at": { "type": "string", "format": "date-time" }, "finished_at": { "type": "string", "format": "date-time", "nullable": true }
+        },
+        "additionalProperties": false
+      },
       "EbayOrderFailure": {
         "type": "object",
         "properties": {
@@ -10415,7 +10544,10 @@
           "capabilities",
           "auth_mode",
           "callback_configured",
-          "write_enabled"
+          "write_enabled",
+          "order_import_enabled",
+          "product_write_enabled",
+          "order_write_enabled"
         ],
         "properties": {
           "enabled": {
@@ -10502,6 +10634,18 @@
           "write_enabled": {
             "type": "boolean",
             "description": "Server-side inventory write feature flag; each mutation still requires verified mapping, channel, stock read-back and version checks."
+          },
+          "order_import_enabled": {
+            "type": "boolean",
+            "description": "Server-side WooCommerce inbound order recovery and import flag."
+          },
+          "product_write_enabled": {
+            "type": "boolean",
+            "description": "Server-side product write flag; currently required to remain false."
+          },
+          "order_write_enabled": {
+            "type": "boolean",
+            "description": "Server-side order write flag; currently required to remain false."
           },
           "last_verified_at": {
             "type": "string",
@@ -10694,6 +10838,17 @@
             "format": "date-time",
             "nullable": true,
             "description": "When the channel quantity was last read back."
+          },
+          "woocommerce_remote_revision": {
+            "type": "integer",
+            "format": "int64",
+            "nullable": true,
+            "description": "Opaque local observation token derived from WooCommerce modified time and stock quantity; WooCommerce REST does not provide atomic compare-and-swap."
+          },
+          "woocommerce_remote_observed_at": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
           },
           "pushed_quantity": {
             "type": "integer",
@@ -14403,7 +14558,8 @@
           "external_identity",
           "external_product_id",
           "external_variant_id",
-          "reason"
+          "reason",
+          "last_seen_at"
         ],
         "properties": {
           "external_identity": {
@@ -14423,6 +14579,10 @@
           },
           "reason": {
             "type": "string"
+          },
+          "last_seen_at": {
+            "type": "string",
+            "format": "date-time"
           }
         }
       },

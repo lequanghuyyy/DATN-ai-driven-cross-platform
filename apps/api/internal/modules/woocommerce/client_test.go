@@ -127,6 +127,27 @@ func TestWooCommerceVerifiesLiveIdentityProductsOrdersAndVND(t *testing.T) {
 	}
 }
 
+func TestWooCommerceOrderPollFilterUsesGMTAndPagination(t *testing.T) {
+	modifiedAfter := time.Date(2026, 10, 30, 12, 34, 56, 0, time.FixedZone("UTC+7", 7*60*60))
+	client := newTestClient(t, func(request *http.Request) (*http.Response, error) {
+		if got := request.URL.Query().Get("modified_after"); got != "2026-10-30T05:34:56Z" {
+			t.Fatalf("modified_after=%q, want UTC timestamp", got)
+		}
+		if got := request.URL.Query().Get("dates_are_gmt"); got != "true" {
+			t.Fatalf("dates_are_gmt=%q, want true", got)
+		}
+		if request.URL.Query().Get("page") != "2" || request.URL.Query().Get("per_page") != "75" || request.URL.Query().Get("orderby") != "modified" || request.URL.Query().Get("order") != "asc" {
+			t.Fatalf("pagination/order query not preserved: %s", request.URL.RawQuery)
+		}
+		headers := make(http.Header)
+		headers.Set("X-WP-TotalPages", "1")
+		return jsonResponse(http.StatusOK, `[]`, headers), nil
+	})
+	if _, err := client.ListOrderRecords(context.Background(), modifiedAfter, 2, 75); err != nil {
+		t.Fatalf("ListOrderRecords failed: %v", err)
+	}
+}
+
 func TestWooCommerceHTTPErrorClassificationAndRetryAfter(t *testing.T) {
 	cases := []struct {
 		status int

@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"hash/fnv"
 	"strconv"
 	"strings"
 	"time"
@@ -259,8 +260,137 @@ func (a *InventoryAdapter) readRemote(ctx context.Context, state inventoryListin
 		return syncing.ChannelStockSnapshot{}, &syncing.RefusedError{Channel: "woocommerce", Reason: "WooCommerce SKU, active status, or variation stock tracking changed after mapping"}
 	}
 	quantity := *item.StockQuantity
-	return syncing.ChannelStockSnapshot{ListingID: state.listingID, Quantity: quantity, RemoteRevision: quantity,
+	return syncing.ChannelStockSnapshot{ListingID: state.listingID, Quantity: quantity, RemoteVersion: wooRemoteRevision(item.DateModified, quantity), RemoteRevision: wooRemoteRevision(item.DateModified, quantity),
 		ObservedAt: time.Now().UTC(), QuantityStates: map[string]int64{"stock_quantity": quantity}}, nil
+}
+
+func wooRemoteRevision(modified time.Time, quantity int64) int64 {
+	h := fnv.New64a()
+	_, _ = h.Write([]byte(modified.UTC().Format(time.RFC3339Nano)))
+	_, _ = h.Write([]byte{0})
+	_, _ = h.Write([]byte(strconv.FormatInt(quantity, 10)))
+	return int64(h.Sum64() & 0x7fffffffffffffff)
+}
+
+func (a *InventoryAdapter) RecordReconciliationTarget(ctx context.Context, snapshot syncing.ReconciliationSnapshot) error {
+	if a == nil || a.pool == nil {
+		return syncing.ErrUnavailable
+	}
+	result, err := a.pool.Exec(ctx, `UPDATE channel_listings l SET target_quantity=$4,target_version=$3,target_at=clock_timestamp(),updated_at=clock_timestamp()
+		FROM channels c,inventory_balances b,woocommerce_connections w
+		WHERE l.id=$1::uuid AND l.channel_id=$2::uuid AND c.id=l.channel_id AND c.code='woocommerce' AND c.type='website' AND c.environment='development'
+		AND c.status='connected' AND w.channel_id=c.id AND w.shop_id=c.shop_id AND w.connection_status='connected'
+		AND l.listed AND l.quantity_basis='ats' AND l.woocommerce_stock_managed=true AND l.external_verified_at IS NOT NULL
+		AND l.external_sku=$5 AND l.external_variant_id=$6
+		AND l.target_version<=$3 AND b.variant_id=l.variant_id AND b.version=$3
+		AND b.on_hand::bigint-b.reserved::bigint-b.safety_buffer::bigint >= $4`,
+		snapshot.ListingID, snapshot.ChannelID, snapshot.CoreVersion, snapshot.Target, snapshot.ExternalSKU, snapshot.ExternalVariantID)
+	if err != nil {
+		return err
+	}
+	if result.RowsAffected() != 1 {
+		return syncing.ErrInconsistent
+	}
+	return nil
+}
+
+func (a *InventoryAdapter) BeforeReconciliationRepair(ctx context.Context, snapshot syncing.ReconciliationSnapshot) (syncing.ReconciliationDecision, error) {
+	if a == nil || a.pool == nil {
+		return syncing.ReconciliationDecision{}, syncing.ErrUnavailable
+	}
+	var eligible bool
+	err := a.pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM channel_listings l JOIN channels c ON c.id=l.channel_id
+		JOIN woocommerce_connections w ON w.channel_id=c.id AND w.shop_id=c.shop_id JOIN inventory_balances b ON b.variant_id=l.variant_id
+		WHERE l.id=$1::uuid AND l.channel_id=$2::uuid AND l.listed AND l.quantity_basis='ats' AND l.woocommerce_stock_managed=true
+		AND l.external_verified_at IS NOT NULL AND l.external_sku=$5 AND l.external_variant_id=$6
+		AND l.target_version=$3 AND l.target_quantity=$4 AND b.version=$3
+		AND c.code='woocommerce' AND c.type='website' AND c.environment='development' AND c.status='connected' AND w.connection_status='connected')`,
+		snapshot.ListingID, snapshot.ChannelID, snapshot.CoreVersion, snapshot.Target, snapshot.ExternalSKU, snapshot.ExternalVariantID).Scan(&eligible)
+	if err != nil {
+		return syncing.ReconciliationDecision{}, err
+	}
+	if !eligible {
+		return syncing.ReconciliationDecision{Continue: false, State: "mapping_conflict", Action: "skip", Reason: "WooCommerce mapping, connection, or Core version is not verified"}, nil
+	}
+	var pending, exhausted bool
+	err = a.pool.QueryRow(ctx, `SELECT
+		EXISTS(SELECT 1 FROM inbound_order_events WHERE channel_id=$1::uuid AND status IN ('received','quarantined'))
+		OR EXISTS(SELECT 1 FROM woocommerce_webhook_receipts WHERE channel_id=$1::uuid AND state IN ('received','processing','failed','quarantined','dead'))
+		OR EXISTS(SELECT 1 FROM woocommerce_order_poll_receipts WHERE channel_id=$1::uuid AND ingestion_status IN ('processing','failed','quarantined','dead','observed'))
+		OR EXISTS(SELECT 1 FROM woocommerce_order_poll_cursors WHERE channel_id=$1::uuid AND last_error_code IS NOT NULL),
+		EXISTS(SELECT 1 FROM woocommerce_webhook_receipts WHERE channel_id=$1::uuid AND state='dead' AND automatic_attempt_count >= $2)
+		OR EXISTS(SELECT 1 FROM woocommerce_order_poll_receipts WHERE channel_id=$1::uuid AND ingestion_status='dead' AND automatic_attempt_count >= $2)`, snapshot.ChannelID, wooMaxAutoRetries).Scan(&pending, &exhausted)
+	if err != nil {
+		return syncing.ReconciliationDecision{}, err
+	}
+	if exhausted {
+		return syncing.ReconciliationDecision{Continue: false, State: "retry_exhausted", Action: "defer_inbound", Reason: "WooCommerce order recovery reached its automatic retry limit"}, nil
+	}
+	if pending {
+		return syncing.ReconciliationDecision{Continue: false, State: "pending_order_ingestion", Action: "defer_inbound", Reason: "WooCommerce order receipts or poll recovery remain unresolved"}, nil
+	}
+	if a.client == nil || strings.TrimSpace(a.config.CallbackURL) == "" {
+		return syncing.ReconciliationDecision{Continue: false, State: "webhook_disabled", Action: "defer_inbound", Reason: "WooCommerce order webhook callback is not configured"}, nil
+	}
+	webhooks, err := a.client.ListWebhooks(ctx)
+	if err != nil {
+		state := "connection_unavailable"
+		var clientErr *ClientError
+		if errors.As(err, &clientErr) && (clientErr.HTTPStatus == 401 || clientErr.HTTPStatus == 403) {
+			state = "unauthorized"
+		}
+		return syncing.ReconciliationDecision{Continue: false, State: state, Action: "defer_inbound", Reason: "WooCommerce webhook health could not be verified"}, nil
+	}
+	callback := expectedCallbackURL(a.config.CallbackURL, snapshot.ChannelID)
+	activeTopics := make(map[string]bool, 2)
+	for _, webhook := range webhooks {
+		if webhook.Status == "active" && webhook.DeliveryURL == callback && (webhook.Topic == "order.created" || webhook.Topic == "order.updated") {
+			activeTopics[webhook.Topic] = true
+		}
+	}
+	if !activeTopics["order.created"] || !activeTopics["order.updated"] {
+		return syncing.ReconciliationDecision{Continue: false, State: "webhook_disabled", Action: "defer_inbound", Reason: "Both WooCommerce order webhooks must be active before automatic stock repair"}, nil
+	}
+	if snapshot.HasReported && snapshot.Observed.Quantity < snapshot.ReportedQuantity {
+		decrease := snapshot.ReportedQuantity - snapshot.Observed.Quantity
+		if snapshot.ReportedAt.IsZero() {
+			return syncing.ReconciliationDecision{Continue: false, State: "remote_decrease_unaccounted", Action: "defer_inbound", Reason: "WooCommerce stock decreased but the last independent observation timestamp is missing"}, nil
+		} else {
+			var accounted bool
+			err = a.pool.QueryRow(ctx, `SELECT COALESCE(sum(oi.quantity),0)::bigint=$4 FROM orders o JOIN order_items oi ON oi.order_id=o.id
+				JOIN channel_listings l ON l.variant_id=oi.variant_id AND l.channel_id=o.channel_id
+				WHERE o.channel_id=$1::uuid AND o.status<>'cancelled' AND o.placed_at >= $2 AND l.external_variant_id=$3`,
+				snapshot.ChannelID, snapshot.ReportedAt, snapshot.ExternalVariantID, decrease).Scan(&accounted)
+			if err != nil {
+				return syncing.ReconciliationDecision{}, err
+			}
+			if !accounted {
+				return syncing.ReconciliationDecision{Continue: false, State: "remote_decrease_unaccounted", Action: "defer_inbound", Reason: "WooCommerce stock decreased without an exactly matching imported Core order"}, nil
+			}
+		}
+	}
+	return syncing.ReconciliationDecision{Continue: true}, nil
+}
+
+func (a *InventoryAdapter) RecordReconciliationObservation(ctx context.Context, snapshot syncing.ReconciliationSnapshot) error {
+	if a == nil || a.pool == nil {
+		return syncing.ErrUnavailable
+	}
+	result, err := a.pool.Exec(ctx, `UPDATE channel_listings l SET reported_quantity=$3,reported_on_hand=$3,reported_at=clock_timestamp(),
+		woocommerce_remote_revision=$4,woocommerce_remote_observed_at=$5,updated_at=clock_timestamp()
+		FROM channels c,inventory_balances b WHERE l.id=$1::uuid AND c.id=l.channel_id AND b.variant_id=l.variant_id
+		AND c.code='woocommerce' AND c.environment='development' AND l.channel_id=$2::uuid
+		AND l.listed AND l.quantity_basis='ats' AND l.woocommerce_stock_managed=true AND l.external_verified_at IS NOT NULL
+		AND l.external_sku=$6 AND l.external_variant_id=$7 AND l.target_version=$8 AND l.target_quantity=$9 AND b.version=$8`,
+		snapshot.ListingID, snapshot.ChannelID, snapshot.Observed.Quantity, snapshot.Observed.RemoteRevision,
+		snapshot.Observed.ObservedAt, snapshot.ExternalSKU, snapshot.ExternalVariantID, snapshot.CoreVersion, snapshot.Target)
+	if err != nil {
+		return err
+	}
+	if result.RowsAffected() != 1 {
+		return syncing.ErrInconsistent
+	}
+	return nil
 }
 
 func (a *InventoryAdapter) assertCurrent(ctx context.Context, old inventoryListing, req syncing.PushRequest) error {
@@ -277,8 +407,9 @@ func (a *InventoryAdapter) assertCurrent(ctx context.Context, old inventoryListi
 func (a *InventoryAdapter) hasPendingInbound(ctx context.Context, channelID string) (bool, error) {
 	var pending bool
 	err := a.pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM inbound_order_events WHERE channel_id=$1::uuid AND status IN ('received','quarantined'))
-		OR EXISTS(SELECT 1 FROM woocommerce_webhook_receipts WHERE channel_id=$1::uuid AND state IN ('received','processing','failed','quarantined'))
-		OR EXISTS(SELECT 1 FROM woocommerce_order_poll_receipts WHERE channel_id=$1::uuid AND ingestion_status IN ('processing','failed','quarantined'))`, channelID).Scan(&pending)
+		OR EXISTS(SELECT 1 FROM woocommerce_webhook_receipts WHERE channel_id=$1::uuid AND state IN ('received','processing','failed','quarantined','dead'))
+		OR EXISTS(SELECT 1 FROM woocommerce_order_poll_receipts WHERE channel_id=$1::uuid AND ingestion_status IN ('processing','failed','quarantined','dead','observed'))
+		OR EXISTS(SELECT 1 FROM woocommerce_order_poll_cursors WHERE channel_id=$1::uuid AND last_error_code IS NOT NULL)`, channelID).Scan(&pending)
 	return pending, err
 }
 
@@ -290,7 +421,7 @@ func (a *InventoryAdapter) decreaseAccountedByOrders(ctx context.Context, state 
 	// Count current Core orders rather than inbound event rows: a single WooCommerce order can
 	// create several status/update events, and a later cancellation returns its quantity. Both
 	// must count once (or zero) when explaining a remote stock decrease.
-	err := a.pool.QueryRow(ctx, `SELECT COALESCE(sum(oi.quantity),0)::bigint >= $4
+	err := a.pool.QueryRow(ctx, `SELECT COALESCE(sum(oi.quantity),0)::bigint = $4
 		FROM orders o JOIN order_items oi ON oi.order_id=o.id
 		JOIN channel_listings l ON l.variant_id=oi.variant_id AND l.channel_id=o.channel_id
 		WHERE o.channel_id=$1::uuid AND o.status<>'cancelled' AND o.placed_at >= COALESCE(
@@ -348,3 +479,4 @@ func max64(left, right int64) int64 {
 var _ syncing.Deliverer = (*InventoryAdapter)(nil)
 var _ syncing.StockReader = (*InventoryAdapter)(nil)
 var _ syncing.RepairCapability = (*InventoryAdapter)(nil)
+var _ syncing.ReconciliationCapability = (*InventoryAdapter)(nil)

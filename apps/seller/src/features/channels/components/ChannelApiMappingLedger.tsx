@@ -75,7 +75,7 @@ function number(value: number | null | undefined): string {
   return value === null || value === undefined ? '—' : value.toLocaleString('vi-VN');
 }
 
-function syncEvidence(mapping: ChannelMapping): { label: string; tone: 'success' | 'neutral' | 'warning' | 'danger' } {
+function syncEvidence(mapping: ChannelMapping, provider = 'Shopify'): { label: string; tone: 'success' | 'neutral' | 'warning' | 'danger' } {
   if (mapping.sync_pending) return { label: 'PENDING · Đang chờ đồng bộ tồn kho', tone: 'warning' };
   if (mapping.latest_sync_status === 'BLOCKED') return { label: 'BLOCKED · Bị chặn', tone: 'danger' };
   if (!mapping.latest_sync_status) {
@@ -94,12 +94,12 @@ function syncEvidence(mapping: ChannelMapping): { label: string; tone: 'success'
   switch (mapping.latest_sync_status) {
     case 'VERIFIED':
       if (!mapping.latest_sync_verified_at || mapping.latest_sync_remote_after == null) return { label: 'UNVERIFIED · Thiếu read-back', tone: 'warning' };
-      if (mapping.latest_sync_remote_after !== mapping.latest_sync_requested_available) return { label: 'MISMATCH · Shopify khác mục tiêu', tone: 'danger' };
-      return { label: 'VERIFIED · Đã xác minh từ Shopify', tone: 'success' };
-    case 'MISMATCH': return { label: 'Shopify báo sai số', tone: 'danger' };
+      if (mapping.latest_sync_remote_after !== mapping.latest_sync_requested_available) return { label: `MISMATCH · ${provider} khác mục tiêu`, tone: 'danger' };
+      return { label: `VERIFIED · Đã xác minh từ ${provider}`, tone: 'success' };
+    case 'MISMATCH': return { label: `${provider} báo sai số`, tone: 'danger' };
     case 'UNVERIFIED': return { label: 'Chưa xác minh', tone: 'warning' };
     case 'DEFERRED': return {
-      label: mapping.latest_sync_mutation_acknowledged ? 'Shopify đã nhận, chờ xác minh' : 'Đang chờ thử lại',
+      label: mapping.latest_sync_mutation_acknowledged ? `${provider} đã nhận, chờ xác minh` : 'Đang chờ thử lại',
       tone: 'warning',
     };
     case 'SUPERSEDED': return { label: 'Phiên bản đã cũ', tone: 'warning' };
@@ -174,6 +174,7 @@ export function ChannelApiMappingLedger({
   onLoadMore,
   shopify = false,
   ebay = false,
+  woocommerce = false,
 }: {
   mappings: ChannelMapping[];
   totalCount?: number;
@@ -184,6 +185,7 @@ export function ChannelApiMappingLedger({
   onLoadMore?: () => void;
   shopify?: boolean;
   ebay?: boolean;
+  woocommerce?: boolean;
 }) {
   const [expandedRows, setExpandedRows] = useState<Record<string, boolean>>({});
   const drifted = mappings.filter((mapping) => mapping.drifted).length;
@@ -218,7 +220,8 @@ export function ChannelApiMappingLedger({
             <tbody className="divide-y divide-surface-container">
               {mappings.map((mapping) => {
                 const { globalATS, target, sent, reported } = reconciliation(mapping, ebay);
-                const evidence = ebay ? ebayEvidence(mapping) : syncEvidence(mapping);
+                const provider = woocommerce ? 'WooCommerce' : 'Shopify';
+                const evidence = ebay ? ebayEvidence(mapping) : syncEvidence(mapping, provider);
                 const isATS = mapping.quantity_basis === 'ats';
                 const expanded = Boolean(expandedRows[mapping.id]);
                 const detailId = `channel-mapping-detail-${mapping.id}`;
@@ -228,12 +231,12 @@ export function ChannelApiMappingLedger({
                     <td className="px-5 py-3">
                       <code className="font-mono text-on-surface">{mapping.external_sku}</code>
                       {!mapping.listed ? <span className="mt-1 block font-body text-[10px] uppercase text-graphite">chưa đăng bán</span> : null}
-                      {shopify ? <button type="button" aria-expanded={expanded} aria-controls={expanded ? detailId : undefined} onClick={() => setExpandedRows((current) => ({ ...current, [mapping.id]: !current[mapping.id] }))} className="mt-1 block rounded-sm text-left text-[10px] font-semibold text-on-surface underline decoration-outline-variant underline-offset-2 hover:text-secondary">{expanded ? 'Ẩn chi tiết' : 'Chi tiết mapping'}</button> : null}
+                      {shopify || woocommerce ? <button type="button" aria-expanded={expanded} aria-controls={expanded ? detailId : undefined} onClick={() => setExpandedRows((current) => ({ ...current, [mapping.id]: !current[mapping.id] }))} className="mt-1 block rounded-sm text-left text-[10px] font-semibold text-on-surface underline decoration-outline-variant underline-offset-2 hover:text-secondary">{expanded ? 'Ẩn chi tiết' : 'Chi tiết mapping'}</button> : null}
                     </td>
                     <td className="px-3 py-3">
                       <code className="font-mono text-on-surface-variant">{mapping.canonical_sku}</code>
                       {!mapping.variant_is_active ? <span className="mt-1 block font-body text-[10px] uppercase text-graphite">ngừng bán</span> : null}
-                      {shopify ? <span className="mt-1 block"><StatusBadge tone={mappingStatus[mapping.mapping_status]?.tone ?? 'neutral'}>{mappingStatus[mapping.mapping_status]?.label ?? mapping.mapping_status ?? 'Chưa xác minh'}</StatusBadge></span> : null}
+                      {shopify || woocommerce ? <span className="mt-1 block"><StatusBadge tone={mappingStatus[mapping.mapping_status]?.tone ?? 'neutral'}>{mappingStatus[mapping.mapping_status]?.label ?? mapping.mapping_status ?? 'Chưa xác minh'}</StatusBadge></span> : null}
                     </td>
                     <td className="px-3 py-3">
                       <StatusBadge tone={isATS ? 'success' : 'neutral'}>
@@ -247,7 +250,7 @@ export function ChannelApiMappingLedger({
                       <span className={mapping.drifted ? 'font-semibold text-apricot' : 'text-on-surface-variant'}>{number(reported)}</span>
                     </td>
                     <td className="px-3 py-3">
-                        <StatusBadge tone={ebay ? evidence.tone : mapping.latest_sync_status || shopify ? syncEvidence(mapping).tone : pushTone[mapping.push_state] ?? 'neutral'}>{ebay ? evidence.label : mapping.latest_sync_status || shopify ? syncEvidence(mapping).label : pushLabels[mapping.push_state] ?? mapping.push_state}</StatusBadge>
+                        <StatusBadge tone={ebay ? evidence.tone : mapping.latest_sync_status || shopify || woocommerce ? syncEvidence(mapping, provider).tone : pushTone[mapping.push_state] ?? 'neutral'}>{ebay ? evidence.label : mapping.latest_sync_status || shopify || woocommerce ? syncEvidence(mapping, provider).label : pushLabels[mapping.push_state] ?? mapping.push_state}</StatusBadge>
                         {mapping.latest_sync_status ? <code className="mt-1 block font-mono text-[10px] text-graphite">{mapping.latest_sync_status}</code> : null}
                         {ebay && mapping.reported_at ? <span className="mt-1 block text-[10px] text-graphite">Đọc lúc {formatDate(mapping.reported_at)}</span> : null}
                     </td>
@@ -255,15 +258,15 @@ export function ChannelApiMappingLedger({
                       {mapping.core_version ?? '—'} / {mapping.pushed_version}
                     </td>
                   </tr>
-                  {shopify && expanded ? <tr id={detailId} className="border-b border-outline-variant/40 bg-surface-container-low/40">
+                  {(shopify || woocommerce) && expanded ? <tr id={detailId} className="border-b border-outline-variant/40 bg-surface-container-low/40">
                     <td colSpan={9} className="px-5 py-3">
                       <dl className="grid min-w-0 gap-x-6 gap-y-3 text-xs sm:grid-cols-2 lg:grid-cols-3">
                         <Identifier label="Core Variant UUID" value={mapping.variant_id} />
-                        <Identifier label="Shopify Product GID" value={mapping.external_product_id} />
-                        <Identifier label="Shopify Variant GID" value={mapping.external_variant_id} />
+                        <Identifier label={woocommerce ? 'WooCommerce Product ID' : 'Shopify Product GID'} value={mapping.external_product_id} />
+                        <Identifier label={woocommerce ? 'WooCommerce Product / Variation identity' : 'Shopify Variant GID'} value={mapping.external_variant_id} />
                         <Identifier label="Inventory Item GID" value={mapping.external_inventory_item_id} />
                         <Identifier label="Location GID" value={mapping.external_location_id} />
-                        <div><dt className="text-graphite">Bằng chứng đồng bộ tồn kho</dt><dd className="mt-0.5"><StatusBadge tone={syncEvidence(mapping).tone}>{syncEvidence(mapping).label}</StatusBadge></dd></div>
+                        <div><dt className="text-graphite">Bằng chứng đồng bộ tồn kho</dt><dd className="mt-0.5"><StatusBadge tone={syncEvidence(mapping, provider).tone}>{syncEvidence(mapping, provider).label}</StatusBadge></dd></div>
                         <div><dt className="text-graphite">Lần thử gần nhất</dt><dd className="mt-0.5 font-mono text-on-surface">{formatDate(mapping.latest_sync_attempt_at)}</dd></div>
                         <div><dt className="text-graphite">Yêu cầu / Shopify đọc lại</dt><dd className="mt-0.5 font-mono tabular-nums text-on-surface">{number(mapping.latest_sync_requested_available)} / {number(mapping.latest_sync_remote_after)}</dd></div>
                         <div><dt className="text-graphite">Phiên bản Core / listing</dt><dd className="mt-0.5 font-mono tabular-nums text-on-surface">{mapping.latest_sync_core_version ?? '—'} / {mapping.latest_sync_target_version ?? '—'}</dd></div>
@@ -271,6 +274,7 @@ export function ChannelApiMappingLedger({
                         <div><dt className="text-graphite">Shopify nhận mutation</dt><dd className="mt-0.5 text-on-surface">{mapping.latest_sync_mutation_acknowledged == null ? '—' : mapping.latest_sync_mutation_acknowledged ? 'Có' : 'Không'}</dd></div>
                         {mapping.latest_sync_error_code ? <div><dt className="text-graphite">Lý do lần thử gần nhất</dt><dd className="mt-0.5 break-words text-on-surface">{syncErrorLabels[mapping.latest_sync_error_code] ?? 'Shopify chưa xác nhận lần thử này'} <code className="font-mono text-caption text-graphite">({mapping.latest_sync_error_code})</code></dd></div> : null}
                         <div><dt className="text-graphite">SKU · tracking · xác minh</dt><dd className="mt-0.5 break-all font-mono text-on-surface">{mapping.external_sku} · {mapping.inventory_tracking_enabled ? 'tracking bật' : 'tracking chưa xác minh'} · {formatDate(mapping.last_verified_at)}</dd></div>
+                        {woocommerce ? <><div><dt className="text-graphite">WooCommerce last remote revision</dt><dd className="mt-0.5 break-all font-mono text-on-surface">{mapping.woocommerce_remote_revision ?? 'Chưa quan sát'} · {formatDate(mapping.woocommerce_remote_observed_at)}</dd></div><div><dt className="text-graphite">Stock management</dt><dd className="mt-0.5 text-on-surface">{mapping.inventory_tracking_enabled ? 'Đang quản lý tồn' : 'Chưa xác minh hoặc tắt'}</dd></div></> : null}
                         {mapping.issue_reason ? <div><dt className="text-graphite">Lý do</dt><dd className="mt-0.5 break-words text-on-surface">{issueLabels[mapping.issue_reason] ?? mapping.issue_reason}</dd></div> : null}
                       </dl>
                     </td>
@@ -328,7 +332,7 @@ function Identifier({ label, value }: { label: string; value?: string }) {
   return <div className="min-w-0"><dt className="text-graphite">{label}</dt><dd className="mt-0.5 break-all font-mono text-on-surface">{value || '—'}</dd></div>;
 }
 
-function formatDate(value?: string): string {
+function formatDate(value?: string | null): string {
   if (!value) return 'Chưa có';
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? '—' : date.toLocaleString('vi-VN');

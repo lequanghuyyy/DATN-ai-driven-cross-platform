@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"math/big"
+	mathrand "math/rand"
 	"net/http"
 	"regexp"
 	"strconv"
@@ -32,6 +33,10 @@ const (
 	wooOrderPollLookback = 30 * 24 * time.Hour
 	wooOrderPollOverlap  = 5 * time.Minute
 	wooReceiptLease      = 2 * time.Minute
+	wooPollLease         = 2 * time.Minute
+	wooMaxAutoRetries    = 12
+	wooMaxRetryDelay     = 2 * time.Hour
+	wooMaxRetryAfter     = 24 * time.Hour
 )
 
 var (
@@ -150,7 +155,7 @@ type orderTarget struct {
 
 type queuedOrder struct {
 	ID, ChannelID, ShopID, ExternalOrderID, Topic string
-	AttemptCount                                  int
+	AutomaticAttemptCount                         int
 }
 
 func (w *OrderWorker) Run(ctx context.Context) error {
@@ -200,7 +205,7 @@ func (w *OrderWorker) Step(ctx context.Context) (int, error) {
 			return count, err
 		}
 		if item.ChannelID != target.ChannelID || item.ShopID != target.ShopID {
-			_ = w.finishWebhook(ctx, item, "dead", "CHANNEL_OWNERSHIP", false)
+			_ = w.finishWebhook(ctx, item, "dead", "CHANNEL_OWNERSHIP", false, nil)
 			continue
 		}
 		w.processWebhook(ctx, target, item)
@@ -230,50 +235,50 @@ func (w *OrderWorker) claimWebhook(ctx context.Context) (queuedOrder, error) {
 	}
 	defer func() { _ = tx.Rollback(context.Background()) }()
 	var item queuedOrder
-	err = tx.QueryRow(ctx, `SELECT id::text,channel_id::text,shop_id::text,external_order_id,topic,attempt_count
+	err = tx.QueryRow(ctx, `SELECT id::text,channel_id::text,shop_id::text,external_order_id,topic,automatic_attempt_count
 		FROM woocommerce_webhook_receipts WHERE ((state IN ('received','failed','quarantined') AND next_attempt_at<=clock_timestamp())
 		OR (state='processing' AND lease_until<clock_timestamp()))
 		ORDER BY received_at,id LIMIT 1 FOR UPDATE SKIP LOCKED`).
-		Scan(&item.ID, &item.ChannelID, &item.ShopID, &item.ExternalOrderID, &item.Topic, &item.AttemptCount)
+		Scan(&item.ID, &item.ChannelID, &item.ShopID, &item.ExternalOrderID, &item.Topic, &item.AutomaticAttemptCount)
 	if err != nil {
 		return queuedOrder{}, err
 	}
 	_, err = tx.Exec(ctx, `UPDATE woocommerce_webhook_receipts SET state='processing',lease_until=clock_timestamp()+($2 * interval '1 second'),
-		attempt_count=attempt_count+1,safe_error_code=NULL WHERE id=$1::uuid`, item.ID, int64(wooReceiptLease/time.Second))
+		attempt_count=attempt_count+1,automatic_attempt_count=automatic_attempt_count+1,safe_error_code=NULL,retry_after_seconds=0 WHERE id=$1::uuid`, item.ID, int64(wooReceiptLease/time.Second))
 	if err != nil {
 		return queuedOrder{}, err
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return queuedOrder{}, err
 	}
-	item.AttemptCount++
+	item.AutomaticAttemptCount++
 	return item, nil
 }
 
 func (w *OrderWorker) processWebhook(ctx context.Context, target orderTarget, item queuedOrder) {
 	id, err := strconv.ParseInt(item.ExternalOrderID, 10, 64)
 	if err != nil || id < 1 {
-		_ = w.finishWebhook(ctx, item, "dead", "INVALID_ORDER_ID", false)
+		_ = w.finishWebhook(ctx, item, "dead", "INVALID_ORDER_ID", false, nil)
 		return
 	}
 	order, err := w.Client.GetOrder(ctx, id)
 	if err != nil {
-		state, code, _ := retryState(item.AttemptCount, err)
-		_ = w.finishWebhook(ctx, item, state, code, state == "failed" || state == "quarantined")
+		state, code, _ := retryState(item.AutomaticAttemptCount, err)
+		_ = w.finishWebhook(ctx, item, state, code, state == "failed" || state == "quarantined", err)
 		return
 	}
 	if order.ID != id {
-		_ = w.finishWebhook(ctx, item, "dead", "ORDER_ID_MISMATCH", false)
+		_ = w.finishWebhook(ctx, item, "dead", "ORDER_ID_MISMATCH", false, nil)
 		return
 	}
 	state, code, inboundErr := w.ingest(ctx, target, order, "webhook")
 	if inboundErr != nil {
-		state, code, _ = retryState(item.AttemptCount, inboundErr)
+		state, code, _ = retryState(item.AutomaticAttemptCount, inboundErr)
 	}
-	_ = w.finishWebhook(ctx, item, state, code, state == "failed" || state == "quarantined")
+	_ = w.finishWebhook(ctx, item, state, code, state == "failed" || state == "quarantined", inboundErr)
 }
 
-func (w *OrderWorker) finishWebhook(ctx context.Context, item queuedOrder, state, code string, retry bool) error {
+func (w *OrderWorker) finishWebhook(ctx context.Context, item queuedOrder, state, code string, retry bool, cause error) error {
 	switch state {
 	case "imported":
 		state = "processed"
@@ -287,6 +292,9 @@ func (w *OrderWorker) finishWebhook(ctx context.Context, item queuedOrder, state
 		state = "failed"
 		code = "ORDER_PROCESSING_FAILED"
 	}
+	if retry && item.AutomaticAttemptCount >= wooMaxAutoRetries {
+		state, retry = "dead", false
+	}
 	var processed any
 	if state == "processed" {
 		processed = time.Now().UTC()
@@ -295,9 +303,13 @@ func (w *OrderWorker) finishWebhook(ctx context.Context, item queuedOrder, state
 	if state == "processing" {
 		lease = time.Now().UTC().Add(wooReceiptLease)
 	}
+	delay := time.Duration(0)
+	if retry {
+		delay = retryDelay(item.AutomaticAttemptCount, cause)
+	}
 	_, err := w.Pool.Exec(ctx, `UPDATE woocommerce_webhook_receipts SET state=$2,lease_until=$3,processed_at=$4,
-		safe_error_code=NULLIF($5,''),next_attempt_at=CASE WHEN $6 THEN clock_timestamp()+($7 * interval '1 second') ELSE next_attempt_at END
-		WHERE id=$1::uuid`, item.ID, state, lease, processed, safeOrderErrorCode(code), retry, retryDelay(item.AttemptCount).Seconds())
+		safe_error_code=NULLIF($5,''),next_attempt_at=CASE WHEN $6 THEN clock_timestamp()+($7 * interval '1 second') ELSE next_attempt_at END,
+		retry_after_seconds=$7 WHERE id=$1::uuid`, item.ID, state, lease, processed, safeOrderErrorCode(code), retry, int64(delay/time.Second))
 	return err
 }
 
@@ -307,6 +319,11 @@ func (w *OrderWorker) poll(ctx context.Context, target orderTarget) (int, error)
 			VALUES($1::uuid,'CURRENCY_MISMATCH',clock_timestamp()) ON CONFLICT(channel_id) DO UPDATE SET last_error_code='CURRENCY_MISMATCH',last_error_at=clock_timestamp(),updated_at=clock_timestamp()`, target.ChannelID)
 		return 0, ErrCurrency
 	}
+	leaseToken, acquired, err := w.acquirePollLease(ctx, target.ChannelID)
+	if err != nil || !acquired {
+		return 0, err
+	}
+	defer w.releasePollLease(context.Background(), target.ChannelID, leaseToken)
 	var cursor pgtype.Timestamptz
 	if err := w.Pool.QueryRow(ctx, `SELECT last_modified_at FROM woocommerce_order_poll_cursors WHERE channel_id=$1::uuid`, target.ChannelID).Scan(&cursor); err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return 0, err
@@ -318,9 +335,12 @@ func (w *OrderWorker) poll(ctx context.Context, target orderTarget) (int, error)
 	maxModified := time.Time{}
 	count := 0
 	for pageNo := 1; pageNo <= wooOrderPageLimit; pageNo++ {
+		if err := w.renewPollLease(ctx, target.ChannelID, leaseToken); err != nil {
+			return count, err
+		}
 		page, err := w.Client.ListOrderRecords(ctx, from, pageNo, wooOrderPageSize)
 		if err != nil {
-			return count, w.savePollError(ctx, target.ChannelID, safeOrderError(err), err)
+			return count, w.savePollError(ctx, target.ChannelID, leaseToken, safeOrderError(err), err)
 		}
 		if len(page.Items) == 0 {
 			break
@@ -329,8 +349,32 @@ func (w *OrderWorker) poll(ctx context.Context, target orderTarget) (int, error)
 			if order.DateModifiedGMT.After(maxModified) {
 				maxModified = order.DateModifiedGMT
 			}
-			if err := w.processPolled(ctx, target, order); err != nil {
-				return count, w.savePollError(ctx, target.ChannelID, safeOrderError(err), err)
+			if err := w.renewPollLease(ctx, target.ChannelID, leaseToken); err != nil {
+				return count, err
+			}
+			// Woo can update an order after the paginated response was assembled. Fetch its
+			// current representation before ingesting so an older status cannot overwrite it.
+			latest, latestErr := w.Client.GetOrder(ctx, order.ID)
+			if latestErr != nil {
+				var clientErr *ClientError
+				if errors.As(latestErr, &clientErr) && clientErr.Code == "NOT_FOUND" {
+					if err := w.processPolledMissing(ctx, target, order); err != nil {
+						return count, w.savePollError(ctx, target.ChannelID, leaseToken, safeOrderError(err), err)
+					}
+					count++
+					continue
+				}
+				return count, w.savePollError(ctx, target.ChannelID, leaseToken, safeOrderError(latestErr), latestErr)
+			}
+			if latest.ID != order.ID || latest.DateModifiedGMT.IsZero() {
+				err := &ClientError{Code: "INVALID_RESPONSE"}
+				return count, w.savePollError(ctx, target.ChannelID, leaseToken, safeOrderError(err), err)
+			}
+			if latest.DateModifiedGMT.After(maxModified) {
+				maxModified = latest.DateModifiedGMT
+			}
+			if err := w.processPolled(ctx, target, latest); err != nil {
+				return count, w.savePollError(ctx, target.ChannelID, leaseToken, safeOrderError(err), err)
 			}
 			count++
 		}
@@ -338,17 +382,56 @@ func (w *OrderWorker) poll(ctx context.Context, target orderTarget) (int, error)
 			break
 		}
 		if pageNo == wooOrderPageLimit {
-			return count, w.savePollError(ctx, target.ChannelID, "ORDER_PAGE_LIMIT", &ClientError{Code: "ORDER_PAGE_LIMIT"})
+			err := &ClientError{Code: "ORDER_PAGE_LIMIT"}
+			return count, w.savePollError(ctx, target.ChannelID, leaseToken, "ORDER_PAGE_LIMIT", err)
 		}
 	}
 	now := time.Now().UTC()
 	if maxModified.IsZero() {
 		maxModified = now
 	}
-	_, err := w.Pool.Exec(ctx, `INSERT INTO woocommerce_order_poll_cursors(channel_id,last_modified_at,last_successful_poll_at,last_error_code,last_error_at)
-		VALUES($1::uuid,$2,$3,NULL,NULL) ON CONFLICT(channel_id) DO UPDATE SET last_modified_at=GREATEST(COALESCE(woocommerce_order_poll_cursors.last_modified_at,'epoch'::timestamptz),EXCLUDED.last_modified_at),
-		last_successful_poll_at=EXCLUDED.last_successful_poll_at,last_error_code=NULL,last_error_at=NULL,updated_at=clock_timestamp()`, target.ChannelID, maxModified, now)
+	result, err := w.Pool.Exec(ctx, `UPDATE woocommerce_order_poll_cursors SET
+		last_modified_at=GREATEST(COALESCE(last_modified_at,'epoch'::timestamptz),$2),last_successful_poll_at=$3,
+		last_error_code=NULL,last_error_at=NULL,poll_lease_token=NULL,poll_lease_until=NULL,updated_at=clock_timestamp()
+		WHERE channel_id=$1::uuid AND poll_lease_token=$4::uuid`, target.ChannelID, maxModified, now, leaseToken)
+	if err == nil && result.RowsAffected() != 1 {
+		err = errors.New("WooCommerce order poll lease was superseded")
+	}
 	return count, err
+}
+
+func (w *OrderWorker) acquirePollLease(ctx context.Context, channelID string) (string, bool, error) {
+	var token string
+	err := w.Pool.QueryRow(ctx, `INSERT INTO woocommerce_order_poll_cursors(channel_id,poll_lease_token,poll_lease_until)
+		VALUES($1::uuid,gen_random_uuid(),clock_timestamp()+($2 * interval '1 second'))
+		ON CONFLICT(channel_id) DO UPDATE SET poll_lease_token=gen_random_uuid(),
+		poll_lease_until=clock_timestamp()+($2 * interval '1 second'),updated_at=clock_timestamp()
+		WHERE woocommerce_order_poll_cursors.poll_lease_until IS NULL OR woocommerce_order_poll_cursors.poll_lease_until<clock_timestamp()
+		RETURNING poll_lease_token::text`, channelID, int64(wooPollLease/time.Second)).Scan(&token)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", false, nil
+	}
+	return token, err == nil, err
+}
+
+func (w *OrderWorker) renewPollLease(ctx context.Context, channelID, token string) error {
+	result, err := w.Pool.Exec(ctx, `UPDATE woocommerce_order_poll_cursors SET poll_lease_until=clock_timestamp()+($3 * interval '1 second'),updated_at=clock_timestamp()
+		WHERE channel_id=$1::uuid AND poll_lease_token=$2::uuid`, channelID, token, int64(wooPollLease/time.Second))
+	if err != nil {
+		return err
+	}
+	if result.RowsAffected() != 1 {
+		return errors.New("WooCommerce order poll lease was superseded")
+	}
+	return nil
+}
+
+func (w *OrderWorker) releasePollLease(ctx context.Context, channelID, token string) {
+	if w == nil || w.Pool == nil || token == "" {
+		return
+	}
+	_, _ = w.Pool.Exec(ctx, `UPDATE woocommerce_order_poll_cursors SET poll_lease_token=NULL,poll_lease_until=NULL,updated_at=clock_timestamp()
+		WHERE channel_id=$1::uuid AND poll_lease_token=$2::uuid`, channelID, token)
 }
 
 func (w *OrderWorker) processPolled(ctx context.Context, target orderTarget, order WooOrder) error {
@@ -367,16 +450,24 @@ func (w *OrderWorker) processPolled(ctx context.Context, target orderTarget, ord
 	}
 	var attemptCount int
 	err = w.Pool.QueryRow(ctx, `INSERT INTO woocommerce_order_poll_receipts
-		(channel_id,external_order_id,last_modified_at,external_status,currency,external_total,line_items_sha256,ingestion_status,processing_started_at,attempt_count)
-		VALUES($1::uuid,$2,$3,$4,$5,$6::numeric,$7,'processing',clock_timestamp(),1)
+		(channel_id,external_order_id,last_modified_at,external_status,currency,external_total,line_items_sha256,ingestion_status,processing_started_at,attempt_count,automatic_attempt_count)
+		VALUES($1::uuid,$2,$3,$4,$5,$6::numeric,$7,'processing',clock_timestamp(),1,1)
 		ON CONFLICT(channel_id,external_order_id) DO UPDATE SET last_modified_at=EXCLUDED.last_modified_at,
 		external_status=EXCLUDED.external_status,currency=EXCLUDED.currency,external_total=EXCLUDED.external_total,
 		line_items_sha256=EXCLUDED.line_items_sha256,ingestion_status='processing',safe_error_code=NULL,
-		core_order_id=NULL,processing_started_at=clock_timestamp(),next_retry_at=NULL,attempt_count=woocommerce_order_poll_receipts.attempt_count+1,updated_at=clock_timestamp()
+		core_order_id=NULL,processing_started_at=clock_timestamp(),next_retry_at=NULL,retry_after_seconds=0,
+		attempt_count=woocommerce_order_poll_receipts.attempt_count+1,
+		automatic_attempt_count=CASE WHEN EXCLUDED.last_modified_at>woocommerce_order_poll_receipts.last_modified_at THEN 1 ELSE woocommerce_order_poll_receipts.automatic_attempt_count+1 END,
+		updated_at=clock_timestamp()
 		WHERE woocommerce_order_poll_receipts.last_modified_at<EXCLUDED.last_modified_at
-		OR (woocommerce_order_poll_receipts.ingestion_status IN ('quarantined','failed') AND COALESCE(woocommerce_order_poll_receipts.next_retry_at,'epoch'::timestamptz)<=clock_timestamp())
+		OR (woocommerce_order_poll_receipts.last_modified_at=EXCLUDED.last_modified_at AND
+			(woocommerce_order_poll_receipts.external_status IS DISTINCT FROM EXCLUDED.external_status OR
+			 woocommerce_order_poll_receipts.currency IS DISTINCT FROM EXCLUDED.currency OR
+			 woocommerce_order_poll_receipts.external_total IS DISTINCT FROM EXCLUDED.external_total OR
+			 woocommerce_order_poll_receipts.line_items_sha256 IS DISTINCT FROM EXCLUDED.line_items_sha256))
+		OR (woocommerce_order_poll_receipts.ingestion_status IN ('quarantined','failed') AND woocommerce_order_poll_receipts.automatic_attempt_count<12 AND COALESCE(woocommerce_order_poll_receipts.next_retry_at,'epoch'::timestamptz)<=clock_timestamp())
 		OR (woocommerce_order_poll_receipts.ingestion_status='processing' AND woocommerce_order_poll_receipts.processing_started_at<clock_timestamp()-interval '2 minutes')
-		RETURNING attempt_count`, target.ChannelID, strconv.FormatInt(order.ID, 10), order.DateModifiedGMT, order.Status,
+		RETURNING automatic_attempt_count`, target.ChannelID, strconv.FormatInt(order.ID, 10), order.DateModifiedGMT, order.Status,
 		strings.ToUpper(order.Currency), normalizedTotal, hex.EncodeToString(lineHash[:])).Scan(&attemptCount)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
@@ -388,7 +479,47 @@ func (w *OrderWorker) processPolled(ctx context.Context, target orderTarget, ord
 	if ingestErr != nil {
 		result, code, _ = retryState(attemptCount, ingestErr)
 	}
-	return w.finishPollReceipt(ctx, target.ChannelID, order, result, code, attemptCount)
+	return w.finishPollReceipt(ctx, target.ChannelID, order, result, code, attemptCount, ingestErr)
+}
+
+func (w *OrderWorker) processPolledMissing(ctx context.Context, target orderTarget, order WooOrder) error {
+	if order.ID < 1 || order.DateModifiedGMT.IsZero() {
+		return &ClientError{Code: "INVALID_RESPONSE"}
+	}
+	lineJSON, _ := json.Marshal(order.LineItems)
+	lineHash := sha256.Sum256(lineJSON)
+	total := strings.TrimSpace(order.Total)
+	if total == "" {
+		total = "0"
+	}
+	normalizedTotal, ok := vndTotalToNumeric(total)
+	if !ok {
+		normalizedTotal = "0.0000"
+	}
+	_, err := w.Pool.Exec(ctx, `INSERT INTO woocommerce_order_poll_receipts
+		(channel_id,external_order_id,last_modified_at,external_status,currency,external_total,line_items_sha256,ingestion_status,safe_error_code,attempt_count,automatic_attempt_count,last_seen_at,updated_at)
+		VALUES($1::uuid,$2,$3,$4,$5,$6::numeric,$7,'dead','REMOTE_ORDER_MISSING',1,1,clock_timestamp(),clock_timestamp())
+		ON CONFLICT(channel_id,external_order_id) DO UPDATE SET ingestion_status='dead',safe_error_code='REMOTE_ORDER_MISSING',
+		processing_started_at=NULL,next_retry_at=NULL,last_seen_at=clock_timestamp(),updated_at=clock_timestamp()
+		WHERE woocommerce_order_poll_receipts.last_modified_at<EXCLUDED.last_modified_at`, target.ChannelID,
+		strconv.FormatInt(order.ID, 10), order.DateModifiedGMT, safeWooStatus(order.Status), safeCurrency(order.Currency),
+		normalizedTotal, hex.EncodeToString(lineHash[:]))
+	return err
+}
+
+func safeWooStatus(value string) string {
+	if strings.TrimSpace(value) == "" || len(value) > 32 {
+		return "unknown"
+	}
+	return value
+}
+
+func safeCurrency(value string) string {
+	value = strings.ToUpper(strings.TrimSpace(value))
+	if len(value) != 3 {
+		return "XXX"
+	}
+	return value
 }
 
 func (w *OrderWorker) ingest(ctx context.Context, target orderTarget, order WooOrder, source string) (string, string, error) {
@@ -489,41 +620,88 @@ func (w *OrderWorker) hasCoreOrder(ctx context.Context, target orderTarget, orde
 	return exists, err
 }
 
-func (w *OrderWorker) finishPollReceipt(ctx context.Context, channelID string, order WooOrder, state, code string, attemptCount int) error {
+func (w *OrderWorker) finishPollReceipt(ctx context.Context, channelID string, order WooOrder, state, code string, attemptCount int, cause error) error {
 	var coreOrderID any
 	if state == "imported" {
 		_ = w.Pool.QueryRow(ctx, `SELECT id::text FROM orders WHERE channel_id=$1::uuid AND external_id=$2`, channelID, strconv.FormatInt(order.ID, 10)).Scan(&coreOrderID)
 	}
 	retry := state == "failed" || state == "quarantined"
+	if retry && attemptCount >= wooMaxAutoRetries {
+		state, retry = "dead", false
+	}
+	delay := time.Duration(0)
+	if retry {
+		delay = retryDelay(attemptCount, cause)
+	}
 	_, err := w.Pool.Exec(ctx, `UPDATE woocommerce_order_poll_receipts SET ingestion_status=$3,safe_error_code=NULLIF($4,''),core_order_id=$5::uuid,
 		processing_started_at=NULL,next_retry_at=CASE WHEN $6 THEN clock_timestamp()+($7 * interval '1 second') ELSE NULL END,
-		last_seen_at=clock_timestamp(),updated_at=clock_timestamp() WHERE channel_id=$1::uuid AND external_order_id=$2`,
-		channelID, strconv.FormatInt(order.ID, 10), state, safeOrderErrorCode(code), coreOrderID, retry, retryDelay(attemptCount).Seconds())
+		retry_after_seconds=$7,last_seen_at=clock_timestamp(),updated_at=clock_timestamp() WHERE channel_id=$1::uuid AND external_order_id=$2`,
+		channelID, strconv.FormatInt(order.ID, 10), state, safeOrderErrorCode(code), coreOrderID, retry, int64(delay/time.Second))
 	return err
 }
 
-func (w *OrderWorker) savePollError(ctx context.Context, channelID, code string, cause error) error {
-	_, _ = w.Pool.Exec(ctx, `INSERT INTO woocommerce_order_poll_cursors(channel_id,last_error_code,last_error_at)
-		VALUES($1::uuid,$2,clock_timestamp()) ON CONFLICT(channel_id) DO UPDATE SET last_error_code=$2,last_error_at=clock_timestamp(),updated_at=clock_timestamp()`, channelID, safeOrderErrorCode(code))
+func (w *OrderWorker) savePollError(ctx context.Context, channelID, leaseToken, code string, cause error) error {
+	_, _ = w.Pool.Exec(ctx, `UPDATE woocommerce_order_poll_cursors SET last_error_code=$3,last_error_at=clock_timestamp(),updated_at=clock_timestamp()
+		WHERE channel_id=$1::uuid AND poll_lease_token=$2::uuid`, channelID, leaseToken, safeOrderErrorCode(code))
 	return cause
 }
 
 func retryState(attempt int, err error) (string, string, error) {
 	code := safeOrderError(err)
-	if attempt >= 12 {
+	if !retryableOrderError(err) || attempt >= wooMaxAutoRetries {
 		return "dead", code, nil
 	}
 	return "failed", code, err
 }
 
-func retryDelay(attempt int) time.Duration {
+func retryableOrderError(err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return true
+	}
+	var clientErr *ClientError
+	if errors.As(err, &clientErr) {
+		switch clientErr.Code {
+		case "TIMEOUT", "OFFLINE", "RATE_LIMITED", "UPSTREAM_5XX", "AUTH_SIGNING_FAILED":
+			return true
+		case "UPSTREAM_HTTP_ERROR":
+			// Only transient HTTP client errors are retried automatically.
+			return clientErr.HTTPStatus == http.StatusRequestTimeout || clientErr.HTTPStatus == http.StatusTooEarly || clientErr.HTTPStatus >= 500
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+func retryDelay(attempt int, causes ...error) time.Duration {
 	if attempt < 1 {
 		attempt = 1
 	}
-	if attempt > 8 {
-		attempt = 8
+	if attempt > 10 {
+		attempt = 10
 	}
-	return time.Duration(1<<uint(attempt-1)) * 15 * time.Second
+	base := time.Duration(1<<uint(attempt-1)) * 15 * time.Second
+	if base > wooMaxRetryDelay {
+		base = wooMaxRetryDelay
+	}
+	// +/-20% jitter prevents multiple workers retrying the same remote outage in lockstep.
+	jittered := base * time.Duration(80+mathrand.Intn(41)) / 100
+	if len(causes) > 0 && causes[0] != nil {
+		var clientErr *ClientError
+		if errors.As(causes[0], &clientErr) && clientErr.RetryAfterSeconds > 0 {
+			hint := time.Duration(clientErr.RetryAfterSeconds) * time.Second
+			if hint > wooMaxRetryAfter {
+				hint = wooMaxRetryAfter
+			}
+			if hint > jittered {
+				jittered = hint
+			}
+		}
+	}
+	return jittered
 }
 
 func inboundSafeCode(reason string) string {

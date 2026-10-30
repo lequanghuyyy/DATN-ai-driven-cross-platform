@@ -150,7 +150,8 @@ func (r *Repository) mappingIssueCount(ctx context.Context, channelID string) (i
 	var count int64
 	err := r.db.QueryRow(ctx, `SELECT
 		(SELECT count(*) FROM shopify_mapping_issues WHERE channel_id=$1::uuid)+
-		(SELECT count(*) FROM ebay_mapping_issues WHERE channel_id=$1::uuid)`, channelID).Scan(&count)
+		(SELECT count(*) FROM ebay_mapping_issues WHERE channel_id=$1::uuid)+
+		(SELECT count(*) FROM woocommerce_mapping_issues WHERE channel_id=$1::uuid)`, channelID).Scan(&count)
 	return count, err
 }
 
@@ -165,10 +166,11 @@ func (r *Repository) enrichMappings(ctx context.Context, channelID string, mappi
 		byID[mappings[i].ID] = &mappings[i]
 	}
 	rows, err := r.db.Query(ctx, `SELECT l.id::text,COALESCE(l.external_inventory_item_id,''),
-		COALESCE(l.external_location_id,''),l.inventory_tracking_enabled,l.external_verified_at,
-		COALESCE(i.reason,'')
+		COALESCE(l.external_location_id,''),COALESCE(l.woocommerce_stock_managed,l.inventory_tracking_enabled),l.external_verified_at,
+		COALESCE(i.reason,wi.reason,''),l.woocommerce_remote_revision,l.woocommerce_remote_observed_at
 		FROM channel_listings l
 		LEFT JOIN shopify_mapping_issues i ON i.channel_id=l.channel_id AND i.external_variant_id=l.external_variant_id
+		LEFT JOIN woocommerce_mapping_issues wi ON wi.channel_id=l.channel_id AND wi.external_variant_id=l.external_variant_id
 		WHERE l.channel_id=$1::uuid AND l.id::text=ANY($2::text[])`, channelID, ids)
 	if err != nil {
 		return err
@@ -177,8 +179,9 @@ func (r *Repository) enrichMappings(ctx context.Context, channelID string, mappi
 	for rows.Next() {
 		var id, inventoryID, locationID, issueReason string
 		var tracked pgtype.Bool
-		var verified pgtype.Timestamptz
-		if err := rows.Scan(&id, &inventoryID, &locationID, &tracked, &verified, &issueReason); err != nil {
+		var verified, remoteObserved pgtype.Timestamptz
+		var remoteRevision pgtype.Int8
+		if err := rows.Scan(&id, &inventoryID, &locationID, &tracked, &verified, &issueReason, &remoteRevision, &remoteObserved); err != nil {
 			return err
 		}
 		mapping := byID[id]
@@ -188,6 +191,13 @@ func (r *Repository) enrichMappings(ctx context.Context, channelID string, mappi
 		mapping.ExternalInventoryItem = inventoryID
 		mapping.ExternalLocation = locationID
 		mapping.InventoryTracked = tracked.Valid && tracked.Bool
+		if remoteRevision.Valid {
+			value := remoteRevision.Int64
+			mapping.WooRemoteRevision = &value
+		}
+		if remoteObserved.Valid {
+			mapping.WooRemoteObservedAt = remoteObserved.Time.UTC().Format(time.RFC3339Nano)
+		}
 		mapping.MappingStatus = "unverified"
 		if verified.Valid {
 			mapping.LastVerifiedAt = verified.Time.UTC().Format(time.RFC3339Nano)

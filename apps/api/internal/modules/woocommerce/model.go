@@ -93,28 +93,31 @@ type Capabilities struct {
 }
 
 type Status struct {
-	Enabled            bool         `json:"enabled"`
-	Configured         bool         `json:"configured"`
-	Connected          bool         `json:"connected"`
-	ConnectionStatus   string       `json:"connection_status"`
-	ChannelID          string       `json:"channel_id,omitempty"`
-	ChannelStatus      string       `json:"channel_status"`
-	Environment        string       `json:"environment"`
-	StoreOrigin        string       `json:"store_origin,omitempty"`
-	StoreName          string       `json:"store_name,omitempty"`
-	HomeURL            string       `json:"home_url,omitempty"`
-	SiteURL            string       `json:"site_url,omitempty"`
-	Currency           string       `json:"currency,omitempty"`
-	CoreCurrency       string       `json:"core_currency,omitempty"`
-	CurrencyCompatible bool         `json:"currency_compatible"`
-	WPVersion          string       `json:"wp_version,omitempty"`
-	WCVersion          string       `json:"wc_version,omitempty"`
-	Capabilities       Capabilities `json:"capabilities"`
-	AuthMode           string       `json:"auth_mode"`
-	CallbackConfigured bool         `json:"callback_configured"`
-	WriteEnabled       bool         `json:"write_enabled"`
-	LastVerifiedAt     *time.Time   `json:"last_verified_at,omitempty"`
-	LastErrorCode      string       `json:"last_error_code,omitempty"`
+	Enabled             bool         `json:"enabled"`
+	Configured          bool         `json:"configured"`
+	Connected           bool         `json:"connected"`
+	ConnectionStatus    string       `json:"connection_status"`
+	ChannelID           string       `json:"channel_id,omitempty"`
+	ChannelStatus       string       `json:"channel_status"`
+	Environment         string       `json:"environment"`
+	StoreOrigin         string       `json:"store_origin,omitempty"`
+	StoreName           string       `json:"store_name,omitempty"`
+	HomeURL             string       `json:"home_url,omitempty"`
+	SiteURL             string       `json:"site_url,omitempty"`
+	Currency            string       `json:"currency,omitempty"`
+	CoreCurrency        string       `json:"core_currency,omitempty"`
+	CurrencyCompatible  bool         `json:"currency_compatible"`
+	WPVersion           string       `json:"wp_version,omitempty"`
+	WCVersion           string       `json:"wc_version,omitempty"`
+	Capabilities        Capabilities `json:"capabilities"`
+	AuthMode            string       `json:"auth_mode"`
+	CallbackConfigured  bool         `json:"callback_configured"`
+	WriteEnabled        bool         `json:"write_enabled"`
+	OrderImportEnabled  bool         `json:"order_import_enabled"`
+	ProductWriteEnabled bool         `json:"product_write_enabled"`
+	OrderWriteEnabled   bool         `json:"order_write_enabled"`
+	LastVerifiedAt      *time.Time   `json:"last_verified_at,omitempty"`
+	LastErrorCode       string       `json:"last_error_code,omitempty"`
 }
 
 type Diagnostic struct {

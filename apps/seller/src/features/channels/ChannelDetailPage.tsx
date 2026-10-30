@@ -243,8 +243,8 @@ export function ChannelDetailPage({ id, mode }: { id: string; mode: DemoMode }) 
       {!fixture && currentChannel && activeTab === 'overview' ? <ChannelOverviewTab key={currentChannel.id} channel={currentChannel} shopifyStatus={shopifyStatus} mappings={mappings} issues={issues} onNavigate={selectTab} /> : null}
       {!fixture && currentChannel && activeTab === 'products' ? <ChannelProductsTab channel={currentChannel} mappings={mappings} issues={issues} totalCount={mappingCount} issueCount={issueCount} loading={mappingLoading} error={mappingError} loadingMore={mappingLoadingMore} hasMore={Boolean(mappingCursor || issueCursor)} onLoadMore={loadMoreMappings} onRefresh={refresh} canManage={canManage} /> : null}
       {!fixture && currentChannel && activeTab === 'inventory' ? <ChannelInventoryTab channel={currentChannel} mappings={mappings} totalCount={mappingCount} issues={issues} issueCount={issueCount} loading={mappingLoading} error={mappingError} loadingMore={mappingLoadingMore} hasMore={Boolean(mappingCursor || issueCursor)} onLoadMore={loadMoreMappings} onRefresh={refresh} /> : null}
-      {!fixture && currentChannel && activeTab === 'orders' ? <ChannelOrdersTab key={currentChannel.id} channel={currentChannel} /> : null}
-      {!fixture && currentChannel && activeTab === 'history' ? <ChannelHistoryTab key={currentChannel.id} channel={currentChannel} /> : null}
+      {!fixture && currentChannel && activeTab === 'orders' ? <ChannelOrdersTab key={currentChannel.id} channel={currentChannel} canManage={canManage} /> : null}
+      {!fixture && currentChannel && activeTab === 'history' ? <ChannelHistoryTab key={currentChannel.id} channel={currentChannel} canManage={canManage} /> : null}
       {!fixture && currentChannel && activeTab === 'settings' ? <ChannelSettingsTab key={currentChannel.id} channel={currentChannel} canManage={canManage} status={shopifyStatus} statusLoading={shopifyStatusLoading} onStatusChange={setShopifyStatus} onUpdated={refresh} /> : null}
     </div>
   </section>;

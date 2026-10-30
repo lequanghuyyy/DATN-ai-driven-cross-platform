@@ -6,8 +6,11 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"strconv"
 	"time"
 
+	"github.com/go-chi/chi/v5"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/auth"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/httpjson"
 )
 
@@ -85,6 +88,152 @@ func (h Handler) MappingIssues(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_ = httpjson.Encode(w, map[string]any{"issues": issues})
+}
+
+func (h Handler) Orders(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := h.context(r)
+	defer cancel()
+	channelID := chi.URLParam(r, "channelId")
+	if err := h.Service.Repo.RequireChannel(ctx, channelID); err != nil {
+		if errors.Is(err, ErrUnavailable) {
+			httpjson.WriteError(w, http.StatusServiceUnavailable, "WOOCOMMERCE_UNAVAILABLE", "WooCommerce receipts are unavailable")
+		} else {
+			httpjson.WriteError(w, http.StatusNotFound, "WOOCOMMERCE_CHANNEL_NOT_FOUND", "WooCommerce channel was not found")
+		}
+		return
+	}
+	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+	if limit < 1 || limit > 200 {
+		limit = 100
+	}
+	items, err := h.Service.Repo.ListOrderReceipts(ctx, channelID, limit)
+	if err != nil {
+		httpjson.WriteError(w, http.StatusServiceUnavailable, "WOOCOMMERCE_ORDERS_UNAVAILABLE", "WooCommerce order recovery receipts are unavailable")
+		return
+	}
+	_ = httpjson.Encode(w, map[string]any{"items": items})
+}
+
+func (h Handler) WebhookReceipts(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := h.context(r)
+	defer cancel()
+	channelID := chi.URLParam(r, "channelId")
+	if err := h.Service.Repo.RequireChannel(ctx, channelID); err != nil {
+		if errors.Is(err, ErrUnavailable) {
+			httpjson.WriteError(w, http.StatusServiceUnavailable, "WOOCOMMERCE_UNAVAILABLE", "WooCommerce receipts are unavailable")
+		} else {
+			httpjson.WriteError(w, http.StatusNotFound, "WOOCOMMERCE_CHANNEL_NOT_FOUND", "WooCommerce channel was not found")
+		}
+		return
+	}
+	items, err := h.Service.Repo.ListWebhookReceipts(ctx, channelID, 100)
+	if err != nil {
+		httpjson.WriteError(w, http.StatusServiceUnavailable, "WOOCOMMERCE_RECEIPTS_UNAVAILABLE", "WooCommerce webhook receipts are unavailable")
+		return
+	}
+	_ = httpjson.Encode(w, map[string]any{"items": items})
+}
+
+func (h Handler) RetryAudit(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := h.context(r)
+	defer cancel()
+	channelID := chi.URLParam(r, "channelId")
+	if err := h.Service.Repo.RequireChannel(ctx, channelID); err != nil {
+		if errors.Is(err, ErrUnavailable) {
+			httpjson.WriteError(w, http.StatusServiceUnavailable, "WOOCOMMERCE_UNAVAILABLE", "WooCommerce retry history is unavailable")
+		} else {
+			httpjson.WriteError(w, http.StatusNotFound, "WOOCOMMERCE_CHANNEL_NOT_FOUND", "WooCommerce channel was not found")
+		}
+		return
+	}
+	items, err := h.Service.Repo.ListRetryAudit(ctx, channelID, 200)
+	if err != nil {
+		httpjson.WriteError(w, http.StatusServiceUnavailable, "WOOCOMMERCE_RETRY_HISTORY_UNAVAILABLE", "WooCommerce retry history is unavailable")
+		return
+	}
+	_ = httpjson.Encode(w, map[string]any{"items": items})
+}
+
+func (h Handler) WebhookHealth(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := h.context(r)
+	defer cancel()
+	channelID := chi.URLParam(r, "channelId")
+	if err := h.Service.Repo.RequireChannel(ctx, channelID); err != nil {
+		if errors.Is(err, ErrUnavailable) {
+			httpjson.WriteError(w, http.StatusServiceUnavailable, "WOOCOMMERCE_UNAVAILABLE", "WooCommerce webhook health is unavailable")
+		} else {
+			httpjson.WriteError(w, http.StatusNotFound, "WOOCOMMERCE_CHANNEL_NOT_FOUND", "WooCommerce channel was not found")
+		}
+		return
+	}
+	health, err := h.Service.WebhookHealth(ctx, channelID)
+	if err != nil {
+		httpjson.WriteError(w, http.StatusServiceUnavailable, "WOOCOMMERCE_WEBHOOK_HEALTH_UNAVAILABLE", "WooCommerce webhook health is unavailable")
+		return
+	}
+	_ = httpjson.Encode(w, health)
+}
+
+func (h Handler) ReconciliationEvidence(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := h.context(r)
+	defer cancel()
+	channelID := chi.URLParam(r, "channelId")
+	if err := h.Service.Repo.RequireChannel(ctx, channelID); err != nil {
+		if errors.Is(err, ErrUnavailable) {
+			httpjson.WriteError(w, http.StatusServiceUnavailable, "WOOCOMMERCE_UNAVAILABLE", "WooCommerce reconciliation evidence is unavailable")
+		} else {
+			httpjson.WriteError(w, http.StatusNotFound, "WOOCOMMERCE_CHANNEL_NOT_FOUND", "WooCommerce channel was not found")
+		}
+		return
+	}
+	items, err := h.Service.Repo.ListReconciliationEvidence(ctx, channelID)
+	if err != nil {
+		httpjson.WriteError(w, http.StatusServiceUnavailable, "WOOCOMMERCE_RECONCILIATION_UNAVAILABLE", "WooCommerce reconciliation evidence is unavailable")
+		return
+	}
+	_ = httpjson.Encode(w, map[string]any{"items": items})
+}
+
+func (h Handler) RetryOrder(w http.ResponseWriter, r *http.Request) {
+	principal, ok := auth.PrincipalFromContext(r.Context())
+	if !ok || principal.Role != auth.RoleAdmin {
+		httpjson.WriteError(w, http.StatusForbidden, "FORBIDDEN", "Administrator role is required")
+		return
+	}
+	var body struct {
+		Confirm bool `json:"confirm"`
+	}
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&body); err != nil {
+		httpjson.WriteError(w, http.StatusBadRequest, "INVALID_REQUEST", "Explicit retry confirmation is required")
+		return
+	}
+	var trailing any
+	if err := decoder.Decode(&trailing); err != io.EOF || !body.Confirm {
+		httpjson.WriteError(w, http.StatusBadRequest, "INVALID_REQUEST", "Set confirm=true to queue a WooCommerce order retry")
+		return
+	}
+	ctx, cancel := h.context(r)
+	defer cancel()
+	result, err := h.Service.Repo.RetryOrder(ctx, chi.URLParam(r, "channelId"), chi.URLParam(r, "externalOrderId"), principal.ID, body.Confirm)
+	if errors.Is(err, ErrNoRetryableOrder) {
+		httpjson.WriteError(w, http.StatusConflict, "WOOCOMMERCE_ORDER_NOT_RETRYABLE", "This order has no failed or quarantined receipt to retry")
+		return
+	}
+	if errors.Is(err, ErrWebhookInvalid) {
+		httpjson.WriteError(w, http.StatusBadRequest, "INVALID_REQUEST", "Retry confirmation or order identity is invalid")
+		return
+	}
+	if errors.Is(err, ErrNotConnected) {
+		httpjson.WriteError(w, http.StatusNotFound, "WOOCOMMERCE_CHANNEL_NOT_FOUND", "WooCommerce channel was not found")
+		return
+	}
+	if err != nil {
+		httpjson.WriteError(w, http.StatusServiceUnavailable, "WOOCOMMERCE_RETRY_UNAVAILABLE", "WooCommerce order retry could not be queued")
+		return
+	}
+	_ = httpjson.Encode(w, result)
 }
 
 func (h Handler) mapping(w http.ResponseWriter, r *http.Request, operation func(context.Context) (MappingReport, error)) {
