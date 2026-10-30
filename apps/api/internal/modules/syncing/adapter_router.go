@@ -3,6 +3,7 @@ package syncing
 import (
 	"context"
 	"errors"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -23,6 +24,35 @@ type AdapterIdentityLookup interface {
 
 type RepairCapability interface {
 	RepairEnabled(context.Context, string) bool
+}
+
+// ReconciliationSnapshot contains only the values required for a channel-specific safety
+// decision. Adapters must independently read remote stock before they can approve a repair.
+type ReconciliationSnapshot struct {
+	ChannelID, ListingID, VariantID, ExternalSKU, ExternalVariantID string
+	CoreVersion, Target, ReportedQuantity                           int64
+	HasReported                                                     bool
+	ReportedAt                                                      time.Time
+	Observed                                                        ChannelStockSnapshot
+}
+
+type ReconciliationDecision struct {
+	Continue              bool
+	State, Action, Reason string
+}
+
+type ReconciliationCapability interface {
+	RecordReconciliationTarget(context.Context, ReconciliationSnapshot) error
+	BeforeReconciliationRepair(context.Context, ReconciliationSnapshot) (ReconciliationDecision, error)
+	RecordReconciliationObservation(context.Context, ReconciliationSnapshot) error
+}
+
+type ReconciliationCapabilityResolver interface {
+	ReconciliationFor(context.Context, string) (ReconciliationCapability, error)
+}
+
+type RepairPolicyResolver interface {
+	RepairPolicy(context.Context, string) (enabled, required bool)
 }
 
 type AdapterRouter struct {
@@ -130,6 +160,27 @@ func (r *AdapterRouter) RepairEnabled(ctx context.Context, channelID string) boo
 	}
 	capability, ok := pair.Deliverer.(RepairCapability)
 	return ok && capability.RepairEnabled(ctx, channelID)
+}
+
+func (r *AdapterRouter) RepairPolicy(ctx context.Context, channelID string) (bool, bool) {
+	pair, _, err := r.pair(ctx, channelID)
+	if err != nil {
+		return false, true
+	}
+	capability, ok := pair.Deliverer.(RepairCapability)
+	if !ok {
+		return false, false
+	}
+	return capability.RepairEnabled(ctx, channelID), true
+}
+
+func (r *AdapterRouter) ReconciliationFor(ctx context.Context, channelID string) (ReconciliationCapability, error) {
+	pair, _, err := r.pair(ctx, channelID)
+	if err != nil {
+		return nil, err
+	}
+	capability, _ := pair.Deliverer.(ReconciliationCapability)
+	return capability, nil
 }
 
 type databaseAdapterLookup struct{ pool *pgxpool.Pool }

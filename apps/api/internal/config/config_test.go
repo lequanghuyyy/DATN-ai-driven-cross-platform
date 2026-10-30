@@ -23,8 +23,71 @@ func TestDefaultsAndPasswordEscaping(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, _ := u.User.Password()
-	if got != password || c.DBMaxConns != 10 || c.DBPort != 5432 || c.Ebay.Enabled || c.Ebay.Environment != "sandbox" || c.Ebay.InventoryWriteEnabled || c.Ebay.ProductPublishEnabled || c.Ebay.OrderWriteEnabled {
+	if got != password || c.DBMaxConns != 10 || c.DBPort != 5432 || c.Ebay.Enabled || c.Ebay.Environment != "sandbox" || c.Ebay.InventoryWriteEnabled || c.Ebay.ProductPublishEnabled || c.Ebay.OrderWriteEnabled || c.WooCommerce.Enabled || c.WooCommerce.ProductWriteEnabled || c.WooCommerce.InventoryWriteEnabled || c.WooCommerce.OrderWriteEnabled {
 		t.Fatalf("incorrect config or password escaping")
+	}
+}
+
+func TestWooCommerceDevelopmentConfigRequiresServerSecretsAndSafeHTTPHost(t *testing.T) {
+	values := map[string]string{
+		"DB_PASSWORD":                            "local-password",
+		"WOOCOMMERCE_ENABLED":                    "true",
+		"WOOCOMMERCE_BASE_URL":                   "http://wordpress",
+		"WOOCOMMERCE_CONSUMER_KEY":               "ck_private_test",
+		"WOOCOMMERCE_CONSUMER_SECRET":            "cs_private_test",
+		"WOOCOMMERCE_WEBHOOK_SECRET":             "webhook_private_test",
+		"WOOCOMMERCE_CALLBACK_URL":               "http://api:8080/api/v1/webhooks/woocommerce",
+		"WOOCOMMERCE_DEVELOPMENT_HOST_ALLOWLIST": "wordpress",
+	}
+	load := func(overrides map[string]string) (Config, error) {
+		copy := make(map[string]string, len(values)+len(overrides))
+		for key, value := range values {
+			copy[key] = value
+		}
+		for key, value := range overrides {
+			copy[key] = value
+		}
+		return From(func(key string) string { return copy[key] })
+	}
+	configured, err := load(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !configured.WooCommerce.Enabled || configured.WooCommerce.BaseURL != "http://wordpress" || configured.WooCommerce.ProductWriteEnabled || configured.WooCommerce.InventoryWriteEnabled || configured.WooCommerce.OrderWriteEnabled {
+		t.Fatalf("unexpected WooCommerce config: %+v", configured.WooCommerce)
+	}
+	for _, key := range []string{"WOOCOMMERCE_BASE_URL", "WOOCOMMERCE_CONSUMER_KEY", "WOOCOMMERCE_CONSUMER_SECRET", "WOOCOMMERCE_WEBHOOK_SECRET", "WOOCOMMERCE_CALLBACK_URL"} {
+		if _, err := load(map[string]string{key: ""}); err == nil {
+			t.Errorf("missing %s was accepted", key)
+		}
+	}
+	for _, overrides := range []map[string]string{
+		{"WOOCOMMERCE_BASE_URL": "http://attacker.invalid"},
+		{"WOOCOMMERCE_BASE_URL": "http://wordpress/private"},
+		{"WOOCOMMERCE_BASE_URL": "http://user:password@wordpress"},
+		{"WOOCOMMERCE_BASE_URL": "http://wordpress?target=metadata"},
+		{"WOOCOMMERCE_CALLBACK_URL": "http://attacker.invalid/callback"},
+		{"WOOCOMMERCE_PRODUCT_WRITE_ENABLED": "true"},
+		{"WOOCOMMERCE_ORDER_WRITE_ENABLED": "true"},
+		{"APP_ENV": "production"},
+		{"WOOCOMMERCE_DEVELOPMENT_INTERNAL_URL": "http://attacker.invalid"},
+		{"WOOCOMMERCE_DEVELOPMENT_INTERNAL_URL": "https://wordpress"},
+		{"WOOCOMMERCE_DEVELOPMENT_INTERNAL_URL": "http://wordpress/path"},
+		{"WOOCOMMERCE_DEVELOPMENT_INTERNAL_URL": "http://wordpress", "APP_ENV": "production"},
+	} {
+		if _, err := load(overrides); err == nil {
+			t.Errorf("unsafe WooCommerce config %v was accepted", overrides)
+		}
+	}
+	canonical, err := load(map[string]string{
+		"WOOCOMMERCE_BASE_URL":                 "http://localhost:8090",
+		"WOOCOMMERCE_DEVELOPMENT_INTERNAL_URL": "http://wordpress",
+	})
+	if err != nil || canonical.WooCommerce.BaseURL != "http://localhost:8090" || canonical.WooCommerce.DevelopmentInternalURL != "http://wordpress" {
+		t.Fatalf("canonical browser URL with allowlisted Docker target rejected: config=%+v err=%v", canonical.WooCommerce, err)
+	}
+	if _, err := load(map[string]string{"WOOCOMMERCE_CONSUMER_SECRET": ""}); err == nil || strings.Contains(err.Error(), "cs_private_test") || strings.Contains(err.Error(), "webhook_private_test") {
+		t.Fatalf("missing-secret error leaked configured secrets: %v", err)
 	}
 }
 

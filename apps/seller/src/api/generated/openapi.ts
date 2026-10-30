@@ -612,6 +612,100 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/integrations/woocommerce/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read the redacted WooCommerce connection state */
+        get: operations["getWooCommerceStatus"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/integrations/woocommerce/diagnostics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Perform safe read-only live diagnostics against WooCommerce */
+        get: operations["getWooCommerceDiagnostics"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/integrations/woocommerce/connect": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Verify live WooCommerce identity/products/orders, then register one development channel
+         * @description Accepts no request body. REST credentials and callback configuration are read only from server environment/secrets. Requires ADMIN and X-CSRF-Token.
+         */
+        post: operations["connectWooCommerceStore"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/integrations/woocommerce/verify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Recheck an already registered WooCommerce store with real read-only requests
+         * @description Accepts no request body. Requires ADMIN and X-CSRF-Token.
+         */
+        post: operations["verifyWooCommerceStore"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/integrations/woocommerce/disconnect": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Mark WooCommerce disconnected while retaining non-secret identity history
+         * @description Accepts no request body. Requires ADMIN and X-CSRF-Token.
+         */
+        post: operations["disconnectWooCommerceStore"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/channels": {
         parameters: {
             query?: never;
@@ -1851,10 +1945,322 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/integrations/woocommerce/mappings/issues": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read mapping issues from the latest WooCommerce catalog refresh
+         * @description Returns only minimized product identity, SKU and status evidence. Requires STAFF or ADMIN.
+         */
+        get: operations["listWooCommerceMappingIssues"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/integrations/woocommerce/mappings/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Preview simple products and variable product variations for exact SKU mapping
+         * @description Accepts no request body. Requires ADMIN and X-CSRF-Token. Matching is exact SKU plus stable WooCommerce product or variation identity; product names are never used.
+         */
+        post: operations["previewWooCommerceMappings"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/integrations/woocommerce/mappings/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Import verified WooCommerce SKU mappings transactionally
+         * @description Accepts no request body. Requires ADMIN and X-CSRF-Token. Matching is exact SKU plus stable WooCommerce product or variation identity; product names are never used.
+         */
+        post: operations["importWooCommerceMappings"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/integrations/woocommerce/mappings/refresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Refresh WooCommerce mappings and mark disappeared listings stale
+         * @description Accepts no request body. Requires ADMIN and X-CSRF-Token. Matching is exact SKU plus stable WooCommerce product or variation identity; product names are never used.
+         */
+        post: operations["refreshWooCommerceMappings"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/webhooks/woocommerce/{channelId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Persist an HMAC-verified WooCommerce order webhook receipt
+         * @description Accepts order.created and order.updated only. Signature is base64 HMAC-SHA256 over the exact raw body. Payload and personal data are not retained; a durable receipt is committed before 202.
+         */
+        post: operations["receiveWooCommerceOrderWebhook"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/channels/{channelId}/woocommerce/orders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read WooCommerce order recovery and Core import status
+         * @description Returns minimized per-order receipts without buyer PII. Requires STAFF or ADMIN.
+         */
+        get: operations["listWooCommerceOrderReceipts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/channels/{channelId}/woocommerce/webhook-receipts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read minimized WooCommerce webhook delivery receipts */
+        get: operations["listWooCommerceWebhookReceipts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/channels/{channelId}/woocommerce/retry-audit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read manual WooCommerce order retry history
+         * @description Returns retry time and queued receipt types without buyer data or internal actor identity. Requires STAFF or ADMIN.
+         */
+        get: operations["listWooCommerceRetryAudit"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/channels/{channelId}/woocommerce/webhook-health": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Check active WooCommerce webhook subscriptions and polling fallback
+         * @description Remote delivery failure history is not exposed by the WooCommerce REST API and is reported as unavailable.
+         */
+        get: operations["getWooCommerceWebhookHealth"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/channels/{channelId}/woocommerce/reconciliation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read recent WooCommerce inventory reconciliation evidence
+         * @description Returns target, before/after quantities, remote observation revisions and safe status. Raw errors and secrets are omitted.
+         */
+        get: operations["listWooCommerceReconciliationEvidence"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/channels/{channelId}/woocommerce/orders/{externalOrderId}/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Queue a failed WooCommerce order receipt for manual retry
+         * @description Requires ADMIN, X-CSRF-Token, and explicit confirm=true. Retry is asynchronous and audited.
+         */
+        post: operations["retryWooCommerceOrderReceipt"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        WooCommerceOrderReceipt: {
+            external_order_id: string;
+            /** Format: uuid */
+            core_order_id?: string;
+            woocommerce_status: string;
+            core_status?: string;
+            import_result: string;
+            /** Format: date-time */
+            last_modified_at?: string | null;
+            /** Format: date-time */
+            last_seen_at: string;
+            /** @enum {string} */
+            source: "webhook" | "polling";
+            quarantine_reason?: string;
+            retry_count: number;
+            manual_retry_count: number;
+        };
+        WooCommerceWebhookReceipt: {
+            /** Format: uuid */
+            id: string;
+            external_order_id: string;
+            delivery_id?: string;
+            topic: string;
+            state: string;
+            safe_error_code?: string;
+            attempt_count: number;
+            /** Format: date-time */
+            received_at: string;
+            /** Format: date-time */
+            processed_at?: string | null;
+        };
+        WooCommerceWebhookHealth: {
+            callback_configured: boolean;
+            active: boolean;
+            status: string;
+            expected_topics: string[];
+            active_topics: string[];
+            /** Format: date-time */
+            last_successful_at?: string | null;
+            failed_receipts: number;
+            dead_receipts: number;
+            polling_enabled: boolean;
+            /** Format: date-time */
+            last_poll_at?: string | null;
+            poll_error_code?: string;
+            remote_check: string;
+            remote_failure_history_available: boolean;
+        };
+        WooCommerceRetryResult: {
+            external_order_id: string;
+            webhook_queued: boolean;
+            polling_queued: boolean;
+            confirmed: boolean;
+        };
+        WooCommerceRetryAudit: {
+            /** Format: uuid */
+            id: string;
+            external_order_id: string;
+            retried_webhook: boolean;
+            retried_poll: boolean;
+            /** Format: date-time */
+            requested_at: string;
+        };
+        WooCommerceReconciliationEvidence: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            listing_id: string;
+            canonical_sku: string;
+            external_sku: string;
+            reason: string;
+            action: string;
+            /** Format: int64 */
+            core_version: number;
+            /** Format: int64 */
+            target: number;
+            /** Format: int64 */
+            pushed_before?: number | null;
+            /** Format: int64 */
+            reported_before?: number | null;
+            /** Format: int64 */
+            observed_before?: number | null;
+            /** Format: int64 */
+            observed_after?: number | null;
+            /** Format: int64 */
+            remote_revision_before?: number | null;
+            /** Format: int64 */
+            remote_revision_after?: number | null;
+            status: string;
+            attempt_count: number;
+            /** Format: date-time */
+            started_at: string;
+            /** Format: date-time */
+            finished_at?: string | null;
+        };
         EbayOrderFailure: {
             /** Format: uuid */
             id?: string;
@@ -2512,10 +2918,10 @@ export interface components {
             /** @enum {string} */
             type: "pos" | "marketplace" | "website" | "simulator";
             /**
-             * @description `simulated` means this deployment's own adapter stands in for the channel. No marketplace credential has been granted to this project, so no row reading sandbox or production has ever been written to.
+             * @description `simulated` means this deployment's own adapter stands in for the channel. `development` means a self-hosted WooCommerce development store; it is distinct from a simulator and a marketplace sandbox.
              * @enum {string}
              */
-            environment: "sandbox" | "production" | "simulated";
+            environment: "sandbox" | "production" | "simulated" | "development";
             /** @enum {string} */
             status: "connected" | "disconnected" | "syncing" | "error";
             /** @description Present if and only if status is `error`. A channel that says it failed without saying why is a row an operator cannot act on. */
@@ -2527,6 +2933,89 @@ export interface components {
              * @description Mapped SKUs, counted in SQL so it describes the whole channel rather than the page a client happens to be holding.
              */
             mapping_count: number;
+        };
+        WooCommerceCapabilities: {
+            store_identity_read: boolean;
+            products_read: boolean;
+            orders_read: boolean;
+            currency_vnd: boolean;
+        };
+        WooCommerceReadEvidence: {
+            succeeded: boolean;
+            items_read: number;
+            /** Format: int64 */
+            total_items: number;
+            /** Format: int64 */
+            total_pages: number;
+        };
+        WooCommerceStoreEvidence: {
+            /** Format: uri */
+            store_origin: string;
+            store_name: string;
+            /** Format: uri */
+            home_url: string;
+            /** Format: uri */
+            site_url: string;
+            /** @enum {string} */
+            currency: "VND";
+            wp_version: string;
+            wc_version: string;
+            products: components["schemas"]["WooCommerceReadEvidence"];
+            orders: components["schemas"]["WooCommerceReadEvidence"];
+            /** Format: date-time */
+            verified_at: string;
+        };
+        WooCommerceStatus: {
+            enabled: boolean;
+            configured: boolean;
+            connected: boolean;
+            /** @enum {string} */
+            connection_status: "connected" | "disconnected" | "error";
+            /** Format: uuid */
+            channel_id?: string;
+            /** @enum {string} */
+            channel_status: "connected" | "disconnected" | "syncing" | "error";
+            /** @enum {string} */
+            environment: "development";
+            store_origin?: string;
+            store_name?: string;
+            /** Format: uri */
+            home_url?: string;
+            /** Format: uri */
+            site_url?: string;
+            currency?: string;
+            core_currency?: string;
+            currency_compatible: boolean;
+            wp_version?: string;
+            wc_version?: string;
+            capabilities: components["schemas"]["WooCommerceCapabilities"];
+            /** @enum {string} */
+            auth_mode: "unconfigured" | "oauth1a_header" | "basic_tls";
+            callback_configured: boolean;
+            /** @description Server-side inventory write feature flag; each mutation still requires verified mapping, channel, stock read-back and version checks. */
+            write_enabled: boolean;
+            /** @description Server-side WooCommerce inbound order recovery and import flag. */
+            order_import_enabled: boolean;
+            /** @description Server-side product write flag; currently required to remain false. */
+            product_write_enabled: boolean;
+            /** @description Server-side order write flag; currently required to remain false. */
+            order_write_enabled: boolean;
+            /** Format: date-time */
+            last_verified_at?: string;
+            last_error_code?: string;
+        };
+        WooCommerceDiagnostic: {
+            ok: boolean;
+            enabled: boolean;
+            endpoint_host?: string;
+            /** @enum {string} */
+            auth_mode: "unconfigured" | "oauth1a_header" | "basic_tls";
+            /** Format: date-time */
+            last_verified_at?: string;
+            error_code?: string;
+            /** @enum {string} */
+            failed_step?: "system_status" | "currency" | "products" | "orders" | "connection";
+            evidence?: components["schemas"]["WooCommerceStoreEvidence"];
         };
         ChannelList: {
             channels: components["schemas"]["Channel"][];
@@ -2588,6 +3077,13 @@ export interface components {
              * @description When the channel quantity was last read back.
              */
             reported_at?: string | null;
+            /**
+             * Format: int64
+             * @description Opaque local observation token derived from WooCommerce modified time and stock quantity; WooCommerce REST does not provide atomic compare-and-swap.
+             */
+            woocommerce_remote_revision?: number | null;
+            /** Format: date-time */
+            woocommerce_remote_observed_at?: string | null;
             /**
              * Format: int64
              * @description The available-to-sell figure last pushed to the channel (on_hand - reserved - safety_buffer). This is the number a channel should hold, and the value the comparison uses when quantity_basis is 'ats'. Null on a row that was never pushed on the ATS basis.
@@ -3792,6 +4288,28 @@ export interface components {
             /** Format: uuid */
             batch_id: string;
             items: components["schemas"]["Adjustment"][];
+        };
+        WooCommerceMappingIssue: {
+            external_identity: string;
+            external_product_id: string;
+            external_variant_id: string;
+            sku?: string;
+            product_title?: string;
+            reason: string;
+            /** Format: date-time */
+            last_seen_at: string;
+        };
+        WooCommerceMappingReport: {
+            remote_products: number;
+            remote_listings: number;
+            mapped: number;
+            would_map: number;
+            conflicts: number;
+            unmapped: number;
+            stale: number;
+            issues: components["schemas"]["WooCommerceMappingIssue"][];
+            /** Format: date-time */
+            refreshed_at: string;
         };
     };
     responses: {
@@ -5646,6 +6164,262 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["Error"];
                 };
+            };
+        };
+    };
+    getWooCommerceStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description WooCommerce status; never contains REST credentials or webhook secrets */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WooCommerceStatus"];
+                };
+            };
+            /** @description Unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description STAFF or ADMIN role required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Integration unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getWooCommerceDiagnostics: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Safe diagnostic status and redacted read evidence */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WooCommerceDiagnostic"];
+                };
+            };
+            /** @description Unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description ADMIN role required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Diagnostics unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    connectWooCommerceStore: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Live verification evidence was recorded; re-connection is idempotent */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WooCommerceStatus"];
+                };
+            };
+            /** @description Request body or endpoint safety validation failed */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description ADMIN role or CSRF token required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Store, currency, or OctoFlow shop conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description WooCommerce rejected credentials or live verification failed */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Integration unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    verifyWooCommerceStore: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Fresh live verification evidence */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WooCommerceStatus"];
+                };
+            };
+            /** @description Request body or endpoint safety validation failed */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description ADMIN role or CSRF token required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Store is not registered or currency/shop conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description WooCommerce verification failed */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Integration unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    disconnectWooCommerceStore: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Disconnected WooCommerce status */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WooCommerceStatus"];
+                };
+            };
+            /** @description Request body rejected */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description ADMIN role or CSRF token required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Integration unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
@@ -9480,6 +10254,533 @@ export interface operations {
                 content?: never;
             };
             /** @description Recovery unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    listWooCommerceMappingIssues: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Current WooCommerce mapping issues */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        issues: components["schemas"]["WooCommerceMappingIssue"][];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description Mapping issue storage unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    previewWooCommerceMappings: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required for unsafe cookie-authenticated requests; ignored for native bearer sessions. */
+                "X-CSRF-Token"?: components["parameters"]["CSRFToken"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Read-only mapping preview; no database rows are changed */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WooCommerceMappingReport"];
+                };
+            };
+            /** @description Invalid request or unsafe endpoint */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description Connection, shop, or mapping identity conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description WooCommerce catalog read failed */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description WooCommerce mapping service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    importWooCommerceMappings: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required for unsafe cookie-authenticated requests; ignored for native bearer sessions. */
+                "X-CSRF-Token"?: components["parameters"]["CSRFToken"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Idempotent SKU mappings imported; conflicts remain untouched */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WooCommerceMappingReport"];
+                };
+            };
+            /** @description Invalid request or unsafe endpoint */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description Connection, shop, or mapping identity conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description WooCommerce catalog read failed */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description WooCommerce mapping service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    refreshWooCommerceMappings: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required for unsafe cookie-authenticated requests; ignored for native bearer sessions. */
+                "X-CSRF-Token"?: components["parameters"]["CSRFToken"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Mappings refreshed; disappeared listings remain in history but are no longer active */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WooCommerceMappingReport"];
+                };
+            };
+            /** @description Invalid request or unsafe endpoint */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description Connection, shop, or mapping identity conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description WooCommerce catalog read failed */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description WooCommerce mapping service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    receiveWooCommerceOrderWebhook: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-WC-Webhook-Topic": "order.created" | "order.updated";
+                "X-WC-Webhook-Signature": string;
+                "X-WC-Webhook-Delivery-ID"?: string;
+            };
+            path: {
+                channelId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    id: number;
+                } & {
+                    [key: string]: unknown;
+                };
+            };
+        };
+        responses: {
+            /** @description Verified webhook receipt committed for asynchronous processing */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid topic, payload, delivery identifier, or HMAC signature */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Channel does not belong to the verified WooCommerce store */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Webhook payload exceeds 256 KiB */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Receipt storage unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    listWooCommerceOrderReceipts: {
+        parameters: {
+            query?: {
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                channelId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Order import and recovery receipts */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["WooCommerceOrderReceipt"][];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            /** @description WooCommerce channel not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Receipt storage unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    listWooCommerceWebhookReceipts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                channelId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Webhook receipts without raw payload or secrets */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["WooCommerceWebhookReceipt"][];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            /** @description WooCommerce channel not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Receipt storage unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    listWooCommerceRetryAudit: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                channelId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Audited manual retry requests */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["WooCommerceRetryAudit"][];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            /** @description WooCommerce channel not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Retry history unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getWooCommerceWebhookHealth: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                channelId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Webhook and poller health */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WooCommerceWebhookHealth"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            /** @description WooCommerce channel not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Health information unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    listWooCommerceReconciliationEvidence: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                channelId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Recent WooCommerce reconciliation attempts */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["WooCommerceReconciliationEvidence"][];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            /** @description WooCommerce channel not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Reconciliation evidence unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    retryWooCommerceOrderReceipt: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required for unsafe cookie-authenticated requests; ignored for native bearer sessions. */
+                "X-CSRF-Token"?: components["parameters"]["CSRFToken"];
+            };
+            path: {
+                channelId: string;
+                externalOrderId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {boolean} */
+                    confirm: true;
+                };
+            };
+        };
+        responses: {
+            /** @description Manual retry queued */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WooCommerceRetryResult"];
+                };
+            };
+            /** @description Confirmation or identity invalid */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description No failed receipt is eligible for retry */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Retry queue unavailable */
             503: {
                 headers: {
                     [name: string]: unknown;

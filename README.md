@@ -236,6 +236,10 @@ node scripts/dev-api.mjs
 
 Terminal khác: `cd apps/seller`, `npm ci`, `npm run dev`. Không chạy container API và Go dev cùng cổng. Đổi cổng phải chỉnh proxy và CORS origin tương ứng.
 
+## WooCommerce development store
+
+Stack Compose có WordPress + WooCommerce với MariaDB và volume riêng, tách khỏi PostgreSQL của OctoFlow. Chạy `node scripts/setup.mjs`, sau đó `docker compose up --build -d --wait`; cấu hình WordPress, seed SKU, tạo đơn BACS offline và kiểm tra URL mạng tại [hướng dẫn WooCommerce](docs/integrations/woocommerce-development-store.md). Reset cửa hàng mà vẫn giữ PostgreSQL bằng `./scripts/reset-woocommerce.ps1`.
+
 ## Kiểm thử
 
 ```powershell

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { getChannelAPICapabilities, type Channel, type ChannelMapping, type ChannelMappingIssue, type ShopifyCapabilityEvidence, type ShopifyCapabilityReport } from '../../../api/channels';
 import type { ShopifyStatus } from '../../../api/shopify';
+import { getWooCommerceStatus, getWooCommerceWebhookHealth, type WooCommerceStatus, type WooCommerceWebhookHealth } from '../../../api/woocommerce';
 import { getEbayCapabilities, getEbayOperationalStatus, getEbayStatus, type EbayCapability, type EbayOperationalStatus, type EbayStatus } from '../../../api/ebay';
 import { Card } from '../../../components/ui/Card';
 import { StatusBadge } from '../../../components/common/StatusBadge';
@@ -50,6 +51,8 @@ type ChannelOverviewTabProps = {
 export function ChannelOverviewTab(props: ChannelOverviewTabProps) {
   return props.channel.code === 'ebay'
     ? <EbayChannelOverview channel={props.channel} issues={props.issues} onNavigate={props.onNavigate} />
+    : props.channel.code === 'woocommerce'
+      ? <WooCommerceChannelOverview channel={props.channel} onNavigate={props.onNavigate} />
     : <ShopifyChannelOverview {...props} />;
 }
 
@@ -172,6 +175,54 @@ function EbayChannelOverview({ channel, issues, onNavigate }: {
   </div>;
 }
 
+function WooCommerceChannelOverview({ channel, onNavigate }: { channel: Channel; onNavigate: (tab: ChannelWorkspaceTab) => void }) {
+  const [status, setStatus] = useState<WooCommerceStatus | null>(null);
+  const [health, setHealth] = useState<WooCommerceWebhookHealth | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    const controller = new AbortController();
+    setLoading(true); setError(null);
+    void getWooCommerceStatus(controller.signal).then(async (value) => {
+      if (controller.signal.aborted) return;
+      setStatus(value);
+      if (value.channel_id === channel.id) {
+        try { setHealth(await getWooCommerceWebhookHealth(channel.id, controller.signal)); }
+        catch { if (!controller.signal.aborted) setHealth(null); }
+      }
+    }).catch((cause: unknown) => { if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : 'Không đọc được trạng thái WooCommerce.'); })
+      .finally(() => { if (!controller.signal.aborted) setLoading(false); });
+    return () => controller.abort();
+  }, [channel.id]);
+
+  const connected = status?.connected && status.channel_id === channel.id;
+  const issues = [
+    ...(channel.last_error ? [{ label: channel.last_error, tab: 'history' as const }] : []),
+    ...(status && !status.currency_compatible ? [{ label: `Tiền tệ Core (${status.core_currency ?? '—'}) khác WooCommerce (${status.currency ?? '—'}).`, tab: 'settings' as const }] : []),
+    ...(health && !health.active && !health.polling_enabled ? [{ label: 'Webhook và polling fallback đều chưa hoạt động.', tab: 'settings' as const }] : []),
+    ...(health?.poll_error_code ? [{ label: `Order recovery báo ${health.poll_error_code}.`, tab: 'history' as const }] : []),
+  ];
+
+  return <div className="grid min-w-0 gap-4">
+    {loading ? <LoadingState label="Đang đọc trạng thái WooCommerce…" /> : null}
+    {error ? <Card className="p-4"><p role="status" className="text-sm text-error">{error}</p></Card> : null}
+    <div className="grid min-w-0 gap-4 xl:grid-cols-[minmax(0,1.2fr)_minmax(19rem,0.8fr)]">
+      <Card className="grid min-w-0 gap-4 p-5"><header className="flex flex-wrap items-start justify-between gap-3"><div><p className="font-body text-caption font-semibold uppercase tracking-[0.13em] text-graphite">Website bên thứ ba</p><h2 className="mt-1 break-words font-display text-lg font-bold text-on-surface">{status?.store_name || channel.name}</h2><p className="mt-1 break-all text-xs text-graphite">{status?.store_origin || 'Store URL chưa được verify'}</p></div><StatusBadge tone={connected ? 'success' : status?.connection_status === 'error' ? 'danger' : 'neutral'}>{connected ? 'Kết nối đã xác minh' : status?.connection_status === 'error' ? 'Có lỗi' : 'Chưa kết nối'}</StatusBadge></header>
+        <dl className="grid gap-3 border-t border-outline-variant/50 pt-4 sm:grid-cols-2"><Fact label="Nền tảng" value="WooCommerce · self-hosted website" /><Fact label="Môi trường" value="Development store · không phải marketplace sandbox" /><Fact label="REST API" value={connected ? `WooCommerce ${status?.wc_version ?? '—'} · ${status?.currency ?? '—'}` : status?.enabled ? 'Connector bật · chưa verified' : 'Connector disabled'} /><Fact label="Xác minh gần nhất" value={formatTime(status?.last_verified_at)} /></dl>
+        <div className="flex flex-wrap gap-2"><Button variant="secondary" size="sm" onClick={() => onNavigate('settings')}>Kết nối và webhook</Button><Button variant="ghost" size="sm" onClick={() => onNavigate('products')}>Mapping sản phẩm</Button><Button variant="ghost" size="sm" onClick={() => onNavigate('orders')}>Đơn hàng</Button></div>
+      </Card>
+      <Card className="grid content-start gap-4 p-5"><header><p className="font-body text-caption font-semibold uppercase tracking-[0.13em] text-graphite">Order ingest</p><h2 className="mt-1 font-display text-lg font-bold text-on-surface">Webhook và polling recovery</h2></header>
+        <dl className="grid gap-3 sm:grid-cols-2 xl:grid-cols-1"><Fact label="Webhook" value={health?.active ? 'Hai topic order đang active' : health?.status ?? 'Chưa xác minh'} /><Fact label="Polling fallback" value={health?.polling_enabled ? `Bật · lần gần nhất ${formatTime(health.last_poll_at)}` : 'Tắt'} /><Fact label="Đơn nhận thành công gần nhất" value={formatTime(health?.last_successful_at)} /><Fact label="Receipts retry / dead" value={health ? `${health.failed_receipts} / ${health.dead_receipts}` : '—'} /></dl>
+        <Button variant="secondary" size="sm" onClick={() => onNavigate('inventory')} className="justify-self-start">Mở đối soát tồn kho</Button>
+      </Card>
+    </div>
+    <Card className="grid min-w-0 gap-3 p-5"><header className="flex flex-wrap items-center justify-between gap-2"><div><p className="font-body text-caption font-semibold uppercase tracking-[0.13em] text-graphite">Cần chú ý</p><h2 className="mt-1 font-display text-lg font-bold text-on-surface">Recovery và mapping</h2></div><StatusBadge tone={issues.length ? 'warning' : 'success'}>{issues.length ? `${issues.length} cảnh báo` : 'Không có cảnh báo kết nối'}</StatusBadge></header>
+      {issues.length ? <ul className="grid gap-2">{issues.map((issue,index)=><li key={`${issue.tab}-${index}`} className="flex min-w-0 flex-col justify-between gap-2 rounded-control bg-surface-container-low p-3 sm:flex-row sm:items-center"><p className="break-words text-sm text-on-surface">{issue.label}</p><Button variant="ghost" size="sm" onClick={()=>onNavigate(issue.tab)} className="self-start sm:self-auto">Mở chi tiết</Button></li>)}</ul> : <p className="text-sm text-graphite">Không có cảnh báo kết nối hoặc recovery đã ghi nhận.</p>}
+      <p className="text-xs leading-5 text-graphite">Nếu webhook bị tắt, recovery poller vẫn có thể phát hiện đơn nhưng có độ trễ theo chu kỳ cấu hình.</p>
+    </Card>
+  </div>;
+}
+
 function Metric({ label, value }: { label: string; value: string }) { return <div className="grid min-w-0 gap-2 rounded-control bg-surface-container-low p-3"><span className="text-caption text-graphite">{label}</span><strong className="break-words font-display text-base text-on-surface">{value}</strong></div>; }
 
 function inventoryWriteLabel(status?: string): string {
@@ -186,7 +237,7 @@ function Fact({ label, value }: { label: string; value: string }) {
   return <div className="min-w-0"><dt className="text-caption text-graphite">{label}</dt><dd className="mt-1 break-words text-sm font-medium text-on-surface">{value}</dd></div>;
 }
 
-function formatTime(value?: string): string {
+function formatTime(value?: string | null): string {
   if (!value) return 'Chưa có';
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? '—' : date.toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', dateStyle: 'medium', timeStyle: 'short' });

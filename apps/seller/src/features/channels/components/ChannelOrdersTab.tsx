@@ -8,6 +8,7 @@ import { StatusBadge } from '../../../components/common/StatusBadge';
 import { Button } from '../../../components/ui/Button';
 import { Card } from '../../../components/ui/Card';
 import { ShopifyOrderReceiptsPanel } from './ShopifyOrderReceiptsPanel';
+import { WooCommerceOrdersPanel } from './WooCommerceOrdersPanel';
 
 const statusView: Record<string, { label: string; tone: 'neutral' | 'success' | 'warning' | 'danger' }> = {
   placed: { label: 'Mới đặt', tone: 'warning' }, confirmed: { label: 'Đã xác nhận', tone: 'success' },
@@ -15,9 +16,10 @@ const statusView: Record<string, { label: string; tone: 'neutral' | 'success' | 
   delivered: { label: 'Đã giao', tone: 'success' }, cancelled: { label: 'Đã hủy', tone: 'danger' },
 };
 
-export function ChannelOrdersTab({ channel }: { channel: Channel }) {
+export function ChannelOrdersTab({ channel, canManage = false }: { channel: Channel; canManage?: boolean }) {
   if (channel.code === 'ebay') return <EbayOrdersView channel={channel} />;
   if (channel.code === 'shopify') return <ShopifyOrderReceiptsPanel channelId={channel.id} />;
+  if (channel.code === 'woocommerce') return <WooCommerceOrdersPanel channelId={channel.id} canManage={canManage} />;
   return <CoreChannelOrders channel={channel} />;
 }
 

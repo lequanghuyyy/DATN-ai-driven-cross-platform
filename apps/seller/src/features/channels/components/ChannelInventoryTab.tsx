@@ -51,7 +51,7 @@ export function ChannelInventoryTab({ channel, mappings, totalCount, issues, iss
     {loading ? <LoadingState label="Đang tải dữ liệu đối soát tồn kho…" /> : null}
     {!loading && error ? <ErrorState error={error} retry={onRefresh} /> : null}
     {!loading && !error && mappings.length === 0 && issues.length === 0 ? <EmptyState title="Chưa có listing để đối soát" detail="Kênh chưa có mapping SKU. Đây là trạng thái chưa thiết lập, không phải xác nhận tồn bằng 0." /> : null}
-    {!loading && !error && mappings.length > 0 ? <ChannelApiMappingLedger mappings={mappings} totalCount={totalCount} issues={issues} issueCount={issueCount} hasMore={hasMore} loadingMore={loadingMore} onLoadMore={onLoadMore} shopify={channel.code === 'shopify'} /> : null}
+    {!loading && !error && mappings.length > 0 ? <ChannelApiMappingLedger mappings={mappings} totalCount={totalCount} issues={issues} issueCount={issueCount} hasMore={hasMore} loadingMore={loadingMore} onLoadMore={onLoadMore} shopify={channel.code === 'shopify'} woocommerce={channel.code === 'woocommerce'} /> : null}
     {!loading && !error && mappings.length === 0 && issues.length > 0 ? <Card className="grid gap-2 p-5"><h2 className="font-display text-lg font-bold text-on-surface">Chưa có mapping đã đối soát</h2><p className="text-sm text-graphite">Có {issueCount} listing chưa ghép hoặc cần xử lý. Mở tab Sản phẩm để xem SKU và nguyên nhân.</p></Card> : null}
     {hasMore ? <div className="flex justify-center"><Button variant="secondary" loading={loadingMore} onClick={onLoadMore}>Tải thêm dòng đối soát</Button></div> : null}
   </div>;

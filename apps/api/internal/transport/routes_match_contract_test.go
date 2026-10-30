@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/config"
 	aimod "github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/ai"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/channels"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/ebay"
@@ -21,6 +22,7 @@ import (
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/reservations"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/shopify"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/syncing"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/woocommerce"
 )
 
 // openapi.json is embedded and hand-written; router.go registers routes in Go. Neither
@@ -283,6 +285,7 @@ func allModules() *Dependencies {
 		AI:               aimod.NewService(nil, nil, 0),
 		Shopify:          &shopify.IntegrationHandler{Repo: shopify.NewRepository(nil)},
 		Ebay:             &ebay.Integration{Repo: ebay.NewRepository(nil, nil)},
+		WooCommerce:      &woocommerce.Handler{Service: woocommerce.NewService(config.WooCommerceConfig{}, nil, nil)},
 		SyncHub:          syncHub,
 		// The simulator is wired here because cmd/server attaches it outside production and
 		// these fixtures describe a non-production deployment. Its two routes are

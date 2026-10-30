@@ -27,6 +27,7 @@ import (
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/reservations"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/shopify"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/syncing"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/woocommerce"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/database"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/dbgen"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/outbox"
@@ -212,6 +213,30 @@ func run(logger *slog.Logger) error {
 		frontendOrigin = cfg.WebOrigins[0]
 	}
 	deps.Ebay = &ebay.Integration{Config: cfg.Ebay, Repo: ebayRepo, Client: ebayClient, Pool: pool, Inbound: deps.Inbound, Timeout: 20 * time.Second, FrontendOrigin: frontendOrigin}
+	woocommerceRepo := woocommerce.NewRepository(pool)
+	var woocommerceClient *woocommerce.APIClient
+	if cfg.WooCommerce.Enabled {
+		woocommerceClient, err = woocommerce.NewAPIClient(cfg.WooCommerce)
+		if err != nil {
+			return err
+		}
+	}
+	woocommerceService := woocommerce.NewService(cfg.WooCommerce, woocommerceRepo, woocommerceClient)
+	deps.WooCommerce = &woocommerce.Handler{Service: woocommerceService, Timeout: 25 * time.Second}
+	woocommerceInventoryAdapter := woocommerce.NewInventoryAdapter(cfg.WooCommerce, woocommerceClient, pool)
+	if cfg.WooCommerce.Enabled && cfg.WooCommerce.OrderImportEnabled && deps.Inbound != nil {
+		orderWorker := &woocommerce.OrderWorker{Config: cfg.WooCommerce, Pool: pool, Client: woocommerceClient,
+			Inbound: deps.Inbound, Interval: 2 * time.Minute, Batch: 20, Logger: logger}
+		workerDone := make(chan struct{})
+		orderCtx, cancelOrder := context.WithCancel(signals)
+		go func() {
+			defer close(workerDone)
+			if err := orderWorker.Run(orderCtx); err != nil && !errors.Is(err, context.Canceled) {
+				logger.Warn("WooCommerce order recovery worker stopped", "error_code", woocommerce.OrderErrorCode(err))
+			}
+		}()
+		defer func() { cancelOrder(); <-workerDone }()
+	}
 	if cfg.Ebay.Enabled && deps.Inbound != nil {
 		orderPoller := &ebay.OrderPoller{Repo: ebayRepo, Client: ebayClient, Inbound: deps.Inbound, Pool: pool, Interval: 2 * time.Minute, Logger: logger}
 		orderPollerDone := make(chan struct{})
@@ -237,12 +262,15 @@ func run(logger *slog.Logger) error {
 	var delivery syncing.Deliverer = simulator
 	var stockReader syncing.StockReader = simulator
 	ebayInventoryAdapter := ebay.NewInventoryAdapter(cfg.Ebay, ebayClient, pool)
-	channelAdapters := make(map[string]syncing.AdapterPair, 2)
+	channelAdapters := make(map[string]syncing.AdapterPair, 3)
 	if cfg.Shopify.Enabled {
 		channelAdapters["shopify"] = syncing.AdapterPair{Environment: "sandbox", Deliverer: shopifyAdapter, Reader: shopifyAdapter}
 	}
 	if cfg.Ebay.Enabled {
 		channelAdapters["ebay"] = syncing.AdapterPair{Environment: "sandbox", Deliverer: ebayInventoryAdapter, Reader: ebayInventoryAdapter}
+	}
+	if cfg.WooCommerce.Enabled {
+		channelAdapters["woocommerce"] = syncing.AdapterPair{Environment: "development", Deliverer: woocommerceInventoryAdapter, Reader: woocommerceInventoryAdapter}
 	}
 	newAdapterRouter := func(activeSimulator *syncing.Simulator) *syncing.AdapterRouter {
 		if len(channelAdapters) == 0 {

@@ -54,6 +54,8 @@ export type ChannelMapping = {
   latest_sync_core_version?: number | null;
   latest_sync_target_version?: number | null;
   latest_sync_mutation_acknowledged?: boolean | null;
+  woocommerce_remote_revision?: number | null;
+  woocommerce_remote_observed_at?: string | null;
   sync_pending?: boolean;
   drifted: boolean;
   push_state: 'never' | 'unknown' | 'superseded' | 'current';

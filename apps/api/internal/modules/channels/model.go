@@ -49,9 +49,10 @@ const (
 	TypeWebsite     = "website"
 	TypeSimulator   = "simulator"
 
-	EnvironmentSandbox    = "sandbox"
-	EnvironmentProduction = "production"
-	EnvironmentSimulated  = "simulated"
+	EnvironmentSandbox     = "sandbox"
+	EnvironmentProduction  = "production"
+	EnvironmentSimulated   = "simulated"
+	EnvironmentDevelopment = "development"
 )
 
 var statusValues = map[string]bool{
@@ -114,6 +115,8 @@ type Mapping struct {
 	PushedOnHand          *int64 `json:"pushed_on_hand"`
 	ReportedOnHand        *int64 `json:"reported_on_hand"`
 	ReportedAt            string `json:"reported_at,omitempty"`
+	WooRemoteRevision     *int64 `json:"woocommerce_remote_revision,omitempty"`
+	WooRemoteObservedAt   string `json:"woocommerce_remote_observed_at,omitempty"`
 	// PushedQuantity and ReportedQuantity are the SAME reconciliation, measured on the
 	// available-to-sell basis the channel was actually told to hold. They exist alongside the
 	// on_hand pair rather than replacing it: an old row is compared on on_hand and a new one on

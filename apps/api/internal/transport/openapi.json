@@ -1747,27 +1747,61 @@
             "in": "query",
             "required": false,
             "description": "Case-insensitive contains search across order reference, external id, customer name and phone. Applied before keyset pagination.",
-            "schema": { "type": "string", "maxLength": 256 }
+            "schema": {
+              "type": "string",
+              "maxLength": 256
+            }
           },
           {
             "name": "fulfillment_status",
             "in": "query",
             "required": false,
-            "schema": { "type": "string", "enum": ["pending", "picking", "shipped", "delivered", "returned"] }
+            "schema": {
+              "type": "string",
+              "enum": [
+                "pending",
+                "picking",
+                "shipped",
+                "delivered",
+                "returned"
+              ]
+            }
           },
           {
             "name": "placed_from",
             "in": "query",
             "required": false,
             "description": "Inclusive lower bound. Date-only values are interpreted as UTC midnight; timestamps must include a timezone.",
-            "schema": { "oneOf": [{ "type": "string", "format": "date" }, { "type": "string", "format": "date-time" }] }
+            "schema": {
+              "oneOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "string",
+                  "format": "date-time"
+                }
+              ]
+            }
           },
           {
             "name": "placed_to",
             "in": "query",
             "required": false,
             "description": "Exclusive upper bound. Date-only values are interpreted as UTC midnight; timestamps must include a timezone.",
-            "schema": { "oneOf": [{ "type": "string", "format": "date" }, { "type": "string", "format": "date-time" }] }
+            "schema": {
+              "oneOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "string",
+                  "format": "date-time"
+                }
+              ]
+            }
           }
         ],
         "responses": {
@@ -1817,19 +1851,59 @@
             "name": "orderId",
             "in": "path",
             "required": true,
-            "schema": { "type": "string", "format": "uuid" }
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
           }
         ],
         "responses": {
           "200": {
             "description": "Recorded order status history",
-            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/OrderHistory" } } }
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderHistory"
+                }
+              }
+            }
           },
-          "400": { "description": "VALIDATION_ERROR", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
-          "401": { "$ref": "#/components/responses/Unauthenticated" },
-          "403": { "$ref": "#/components/responses/Forbidden" },
-          "404": { "description": "ORDER_NOT_FOUND", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
-          "503": { "description": "AUTH_UNAVAILABLE or ORDERS_UNAVAILABLE", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+          "400": {
+            "description": "VALIDATION_ERROR",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "ORDER_NOT_FOUND",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "AUTH_UNAVAILABLE or ORDERS_UNAVAILABLE",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
         }
       }
     },
@@ -2040,28 +2114,392 @@
       "get": {
         "operationId": "listOrderReturns",
         "summary": "Read return history and returnable quantities",
-        "parameters": [{ "name": "orderId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }],
-        "responses": { "200": { "description": "Persisted returns and remaining quantities", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ReturnsSummary" } } } }, "401": { "$ref": "#/components/responses/Unauthenticated" }, "404": { "description": "ORDER_NOT_FOUND", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } } }
+        "parameters": [
+          {
+            "name": "orderId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Persisted returns and remaining quantities",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReturnsSummary"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "404": {
+            "description": "ORDER_NOT_FOUND",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
       },
       "post": {
         "operationId": "createOrderReturn",
         "summary": "Create a partial return request for a delivered order",
-        "parameters": [{ "$ref": "#/components/parameters/CSRFToken" }, { "name": "orderId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }, { "name": "Idempotency-Key", "in": "header", "required": true, "schema": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[A-Za-z0-9._:-]{1,128}$" } }],
-        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ReturnCreateRequest" } } } },
-        "responses": { "201": { "description": "Return request created", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/OrderReturn" } } } }, "400": { "description": "VALIDATION_ERROR", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }, "401": { "$ref": "#/components/responses/Unauthenticated" }, "409": { "description": "STATE_CONFLICT or IDEMPOTENCY_CONFLICT", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } } }
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/CSRFToken"
+          },
+          {
+            "name": "orderId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9._:-]{1,128}$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReturnCreateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Return request created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderReturn"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "VALIDATION_ERROR",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "409": {
+            "description": "STATE_CONFLICT or IDEMPOTENCY_CONFLICT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/order-returns/{returnId}/receive": {
-      "post": { "operationId": "receiveOrderReturn", "summary": "Record physical receipt of returned goods", "parameters": [{ "$ref": "#/components/parameters/CSRFToken" }, { "name": "returnId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }, { "name": "Idempotency-Key", "in": "header", "required": true, "schema": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[A-Za-z0-9._:-]{1,128}$" } }], "responses": { "200": { "description": "Return marked received; stock is unchanged", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/OrderReturn" } } } }, "401": { "$ref": "#/components/responses/Unauthenticated" }, "409": { "description": "STATE_CONFLICT", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } } } }
+      "post": {
+        "operationId": "receiveOrderReturn",
+        "summary": "Record physical receipt of returned goods",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/CSRFToken"
+          },
+          {
+            "name": "returnId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9._:-]{1,128}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Return marked received; stock is unchanged",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderReturn"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "409": {
+            "description": "STATE_CONFLICT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
     },
     "/api/v1/order-returns/{returnId}/inspect": {
-      "post": { "operationId": "inspectOrderReturn", "summary": "Inspect returned goods and restock eligible quantities", "description": "Completes inspection in one transaction. Only sellable quantities increase on_hand; damaged quantities do not. Inventory adjustment ledger and outbox events commit with the return audit. No refund is created.", "parameters": [{ "$ref": "#/components/parameters/CSRFToken" }, { "name": "returnId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }, { "name": "Idempotency-Key", "in": "header", "required": true, "schema": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[A-Za-z0-9._:-]{1,128}$" } }], "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ReturnInspectRequest" } } } }, "responses": { "200": { "description": "Return inspection completed", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/OrderReturn" } } } }, "400": { "description": "VALIDATION_ERROR", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }, "401": { "$ref": "#/components/responses/Unauthenticated" }, "409": { "description": "STATE_CONFLICT", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }, "503": { "description": "INVENTORY_INCONSISTENT or ORDERS_UNAVAILABLE", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } } } }
+      "post": {
+        "operationId": "inspectOrderReturn",
+        "summary": "Inspect returned goods and restock eligible quantities",
+        "description": "Completes inspection in one transaction. Only sellable quantities increase on_hand; damaged quantities do not. Inventory adjustment ledger and outbox events commit with the return audit. No refund is created.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/CSRFToken"
+          },
+          {
+            "name": "returnId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9._:-]{1,128}$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReturnInspectRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Return inspection completed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderReturn"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "VALIDATION_ERROR",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "409": {
+            "description": "STATE_CONFLICT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "INVENTORY_INCONSISTENT or ORDERS_UNAVAILABLE",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
     },
     "/api/v1/order-returns/{returnId}/cancel": {
-      "post": { "operationId":"cancelOrderReturn", "summary":"Cancel a return request before physical receipt", "parameters":[{"$ref":"#/components/parameters/CSRFToken"},{"name":"returnId","in":"path","required":true,"schema":{"type":"string","format":"uuid"}},{"name":"Idempotency-Key","in":"header","required":true,"schema":{"type":"string","minLength":1,"maxLength":128,"pattern":"^[A-Za-z0-9._:-]{1,128}$"}}],"requestBody":{"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/ReturnCloseRequest"}}}},"responses":{"200":{"description":"Return cancelled without stock movement","content":{"application/json":{"schema":{"$ref":"#/components/schemas/OrderReturn"}}}},"401":{"$ref":"#/components/responses/Unauthenticated"},"409":{"description":"STATE_CONFLICT","content":{"application/json":{"schema":{"$ref":"#/components/schemas/Error"}}}}} }
+      "post": {
+        "operationId": "cancelOrderReturn",
+        "summary": "Cancel a return request before physical receipt",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/CSRFToken"
+          },
+          {
+            "name": "returnId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9._:-]{1,128}$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReturnCloseRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Return cancelled without stock movement",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderReturn"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "409": {
+            "description": "STATE_CONFLICT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
     },
     "/api/v1/order-returns/{returnId}/reject": {
-      "post": { "operationId":"rejectOrderReturn", "summary":"Reject received goods without restocking", "parameters":[{"$ref":"#/components/parameters/CSRFToken"},{"name":"returnId","in":"path","required":true,"schema":{"type":"string","format":"uuid"}},{"name":"Idempotency-Key","in":"header","required":true,"schema":{"type":"string","minLength":1,"maxLength":128,"pattern":"^[A-Za-z0-9._:-]{1,128}$"}}],"requestBody":{"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/ReturnCloseRequest"}}}},"responses":{"200":{"description":"Return rejected without stock movement","content":{"application/json":{"schema":{"$ref":"#/components/schemas/OrderReturn"}}}},"401":{"$ref":"#/components/responses/Unauthenticated"},"409":{"description":"STATE_CONFLICT","content":{"application/json":{"schema":{"$ref":"#/components/schemas/Error"}}}}} }
+      "post": {
+        "operationId": "rejectOrderReturn",
+        "summary": "Reject received goods without restocking",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/CSRFToken"
+          },
+          {
+            "name": "returnId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9._:-]{1,128}$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReturnCloseRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Return rejected without stock movement",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderReturn"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "409": {
+            "description": "STATE_CONFLICT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
     },
     "/api/v1/orders/bulk/ship": {
       "post": {
@@ -2069,17 +2507,101 @@
         "summary": "Move a batch of packed orders to shipped",
         "description": "All-or-nothing manual handoff record for 1-50 orders. Every order must still be packed. Locks are taken in UUID order, histories include the authenticated actor, and no inventory, tracking, carrier, or outbox data is created. Retry the same batch with the same key.",
         "parameters": [
-          { "$ref": "#/components/parameters/CSRFToken" },
-          { "name": "Idempotency-Key", "in": "header", "required": true, "schema": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[A-Za-z0-9._:-]{1,128}$" } }
+          {
+            "$ref": "#/components/parameters/CSRFToken"
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9._:-]{1,128}$"
+            }
+          }
         ],
-        "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "object", "additionalProperties": false, "required": ["order_ids"], "properties": { "order_ids": { "type": "array", "minItems": 1, "maxItems": 50, "uniqueItems": true, "items": { "type": "string", "format": "uuid" } } } } } } },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "order_ids"
+                ],
+                "properties": {
+                  "order_ids": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 50,
+                    "uniqueItems": true,
+                    "items": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
         "responses": {
-          "200": { "description": "All orders moved to shipped", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/BulkShipResult" } } } },
-          "400": { "description": "VALIDATION_ERROR", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
-          "401": { "$ref": "#/components/responses/Unauthenticated" },
-          "404": { "description": "ORDER_NOT_FOUND", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
-          "409": { "description": "STATE_CONFLICT or IDEMPOTENCY_CONFLICT; no order is changed", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
-          "503": { "description": "ORDERS_UNAVAILABLE", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+          "200": {
+            "description": "All orders moved to shipped",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BulkShipResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "VALIDATION_ERROR",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "404": {
+            "description": "ORDER_NOT_FOUND",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "STATE_CONFLICT or IDEMPOTENCY_CONFLICT; no order is changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "ORDERS_UNAVAILABLE",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
         }
       }
     },
@@ -2089,19 +2611,116 @@
         "summary": "Stream filtered or selected orders as CSV",
         "description": "Exports all matching orders in stable order, or intersects the same filters with up to 500 selected order IDs. CSV is UTF-8 with BOM and formula-safe text cells. No inventory, payment, or outbox writes occur.",
         "parameters": [
-          { "name": "status", "in": "query", "schema": { "type": "string", "enum": ["placed","confirmed","packed","shipped","delivered","cancelled"] } },
-          { "name": "channel", "in": "query", "schema": { "type": "string" } },
-          { "name": "q", "in": "query", "schema": { "type": "string", "maxLength": 256 } },
-          { "name": "fulfillment_status", "in": "query", "schema": { "type": "string", "enum": ["pending","picking","shipped","delivered","returned"] } },
-          { "name": "placed_from", "in": "query", "schema": { "type": "string", "format": "date-time" } },
-          { "name": "placed_to", "in": "query", "schema": { "type": "string", "format": "date-time" } },
-          { "name": "ids", "in": "query", "style": "form", "explode": true, "schema": { "type": "array", "maxItems": 500, "items": { "type": "string", "format": "uuid" } } }
+          {
+            "name": "status",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "placed",
+                "confirmed",
+                "packed",
+                "shipped",
+                "delivered",
+                "cancelled"
+              ]
+            }
+          },
+          {
+            "name": "channel",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "maxLength": 256
+            }
+          },
+          {
+            "name": "fulfillment_status",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "pending",
+                "picking",
+                "shipped",
+                "delivered",
+                "returned"
+              ]
+            }
+          },
+          {
+            "name": "placed_from",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "placed_to",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "ids",
+            "in": "query",
+            "style": "form",
+            "explode": true,
+            "schema": {
+              "type": "array",
+              "maxItems": 500,
+              "items": {
+                "type": "string",
+                "format": "uuid"
+              }
+            }
+          }
         ],
         "responses": {
-          "200": { "description": "UTF-8 CSV stream", "content": { "text/csv": { "schema": { "type": "string", "format": "binary" } } } },
-          "400": { "description": "Invalid filter or selected order ID", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
-          "401": { "$ref": "#/components/responses/Unauthenticated" },
-          "503": { "description": "ORDERS_UNAVAILABLE", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+          "200": {
+            "description": "UTF-8 CSV stream",
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid filter or selected order ID",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "503": {
+            "description": "ORDERS_UNAVAILABLE",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
         }
       }
     },
@@ -2111,18 +2730,267 @@
         "summary": "Record manual payment confirmation",
         "description": "Staff records an internal manual confirmation. This is not verification by a payment provider and does not change inventory or fulfillment. The order must not be cancelled or already paid. The confirmation, actor audit, and idempotency response commit together.",
         "parameters": [
-          { "$ref": "#/components/parameters/CSRFToken" },
-          { "name": "orderId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
-          { "name": "Idempotency-Key", "in": "header", "required": true, "schema": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[A-Za-z0-9._:-]{1,128}$" } }
+          {
+            "$ref": "#/components/parameters/CSRFToken"
+          },
+          {
+            "name": "orderId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9._:-]{1,128}$"
+            }
+          }
         ],
-        "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "object", "additionalProperties": false, "properties": { "note": { "type": "string", "maxLength": 500 } } } } } },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "note": {
+                    "type": "string",
+                    "maxLength": 500
+                  }
+                }
+              }
+            }
+          }
+        },
         "responses": {
-          "200": { "description": "Order with payment_status paid", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Order" } } } },
-          "400": { "description": "VALIDATION_ERROR", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
-          "401": { "$ref": "#/components/responses/Unauthenticated" },
-          "404": { "description": "ORDER_NOT_FOUND", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
-          "409": { "description": "STATE_CONFLICT or IDEMPOTENCY_CONFLICT", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
-          "503": { "description": "ORDERS_UNAVAILABLE", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+          "200": {
+            "description": "Order with payment_status paid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Order"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "VALIDATION_ERROR",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "404": {
+            "description": "ORDER_NOT_FOUND",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "STATE_CONFLICT or IDEMPOTENCY_CONFLICT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "ORDERS_UNAVAILABLE",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/integrations/woocommerce/status": {
+      "get": {
+        "operationId": "getWooCommerceStatus",
+        "summary": "Read the redacted WooCommerce connection state",
+        "responses": {
+          "200": {
+            "description": "WooCommerce status; never contains REST credentials or webhook secrets",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WooCommerceStatus"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "description": "STAFF or ADMIN role required"
+          },
+          "503": {
+            "description": "Integration unavailable"
+          }
+        }
+      }
+    },
+    "/api/v1/integrations/woocommerce/diagnostics": {
+      "get": {
+        "operationId": "getWooCommerceDiagnostics",
+        "summary": "Perform safe read-only live diagnostics against WooCommerce",
+        "responses": {
+          "200": {
+            "description": "Safe diagnostic status and redacted read evidence",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WooCommerceDiagnostic"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "description": "ADMIN role required"
+          },
+          "503": {
+            "description": "Diagnostics unavailable"
+          }
+        }
+      }
+    },
+    "/api/v1/integrations/woocommerce/connect": {
+      "post": {
+        "operationId": "connectWooCommerceStore",
+        "summary": "Verify live WooCommerce identity/products/orders, then register one development channel",
+        "description": "Accepts no request body. REST credentials and callback configuration are read only from server environment/secrets. Requires ADMIN and X-CSRF-Token.",
+        "responses": {
+          "200": {
+            "description": "Live verification evidence was recorded; re-connection is idempotent",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WooCommerceStatus"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Request body or endpoint safety validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "description": "ADMIN role or CSRF token required"
+          },
+          "409": {
+            "description": "Store, currency, or OctoFlow shop conflict"
+          },
+          "502": {
+            "description": "WooCommerce rejected credentials or live verification failed"
+          },
+          "503": {
+            "description": "Integration unavailable"
+          }
+        }
+      }
+    },
+    "/api/v1/integrations/woocommerce/verify": {
+      "post": {
+        "operationId": "verifyWooCommerceStore",
+        "summary": "Recheck an already registered WooCommerce store with real read-only requests",
+        "description": "Accepts no request body. Requires ADMIN and X-CSRF-Token.",
+        "responses": {
+          "200": {
+            "description": "Fresh live verification evidence",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WooCommerceStatus"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Request body or endpoint safety validation failed"
+          },
+          "401": {
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "description": "ADMIN role or CSRF token required"
+          },
+          "409": {
+            "description": "Store is not registered or currency/shop conflict"
+          },
+          "502": {
+            "description": "WooCommerce verification failed"
+          },
+          "503": {
+            "description": "Integration unavailable"
+          }
+        }
+      }
+    },
+    "/api/v1/integrations/woocommerce/disconnect": {
+      "post": {
+        "operationId": "disconnectWooCommerceStore",
+        "summary": "Mark WooCommerce disconnected while retaining non-secret identity history",
+        "description": "Accepts no request body. Requires ADMIN and X-CSRF-Token.",
+        "responses": {
+          "200": {
+            "description": "Disconnected WooCommerce status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WooCommerceStatus"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Request body rejected"
+          },
+          "401": {
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "description": "ADMIN role or CSRF token required"
+          },
+          "503": {
+            "description": "Integration unavailable"
+          }
         }
       }
     },
@@ -2791,18 +3659,36 @@
             "name": "channelId",
             "in": "path",
             "required": true,
-            "schema": { "type": "string", "format": "uuid" }
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
           }
         ],
         "responses": {
           "200": {
             "description": "Latest verification report or an empty report when none exists",
-            "content": { "application/json": { "schema": { "type": "object", "additionalProperties": true } } }
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
           },
-          "401": { "description": "Unauthenticated" },
-          "403": { "description": "Forbidden" },
-          "404": { "description": "Shopify channel not found" },
-          "503": { "description": "Capability evidence unavailable" }
+          "401": {
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Shopify channel not found"
+          },
+          "503": {
+            "description": "Capability evidence unavailable"
+          }
         }
       }
     },
@@ -2815,18 +3701,36 @@
             "name": "channelId",
             "in": "path",
             "required": true,
-            "schema": { "type": "string", "format": "uuid" }
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
           }
         ],
         "responses": {
           "200": {
             "description": "Recent verification runs",
-            "content": { "application/json": { "schema": { "type": "object", "additionalProperties": true } } }
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
           },
-          "401": { "description": "Unauthenticated" },
-          "403": { "description": "Forbidden" },
-          "404": { "description": "Shopify channel not found" },
-          "503": { "description": "Verification history unavailable" }
+          "401": {
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Shopify channel not found"
+          },
+          "503": {
+            "description": "Verification history unavailable"
+          }
         }
       }
     },
@@ -4966,13 +5870,29 @@
         "responses": {
           "200": {
             "description": "Capability report with operation-level status and evidence",
-            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ShopifyCapabilityReport" } } }
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShopifyCapabilityReport"
+                }
+              }
+            }
           },
-          "401": { "description": "Unauthenticated" },
-          "403": { "description": "Admin role or CSRF token required" },
-          "409": { "description": "Shopify channel is not connected" },
-          "502": { "description": "Shopify verification failed" },
-          "503": { "description": "Integration unavailable" }
+          "401": {
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "description": "Admin role or CSRF token required"
+          },
+          "409": {
+            "description": "Shopify channel is not connected"
+          },
+          "502": {
+            "description": "Shopify verification failed"
+          },
+          "503": {
+            "description": "Integration unavailable"
+          }
         }
       }
     },
@@ -5057,14 +5977,30 @@
               }
             }
           },
-          "400": {"description": "Invalid product identifier"},
-          "401": {"description": "Unauthenticated"},
-          "403": {"description": "Forbidden"},
-          "404": {"description": "Core product not found"},
-          "409": {"description": "Product export is disabled or currency and product data are not ready"},
-          "502": {"description": "Product sync request failed"},
-          "503": {"description": "Product sync is unavailable"},
-          "504": {"description": "Product sync request timed out"}
+          "400": {
+            "description": "Invalid product identifier"
+          },
+          "401": {
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Core product not found"
+          },
+          "409": {
+            "description": "Product export is disabled or currency and product data are not ready"
+          },
+          "502": {
+            "description": "Product sync request failed"
+          },
+          "503": {
+            "description": "Product sync is unavailable"
+          },
+          "504": {
+            "description": "Product sync request timed out"
+          }
         }
       }
     },
@@ -5073,15 +6009,49 @@
         "operationId": "listShopifyProductSyncJobs",
         "summary": "Read Shopify product sync status and verified history",
         "parameters": [
-          {"name": "product_id", "in": "query", "required": false, "schema": {"type": "string", "format": "uuid"}},
-          {"name": "limit", "in": "query", "required": false, "schema": {"type": "integer", "minimum": 1, "maximum": 100}}
+          {
+            "name": "product_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            }
+          }
         ],
         "responses": {
-          "200": {"description": "Product sync jobs", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ShopifyProductSyncList"}}}},
-          "400": {"description": "Invalid request"},
-          "401": {"description": "Unauthenticated"},
-          "403": {"description": "Forbidden"},
-          "503": {"description": "Product sync history unavailable"}
+          "200": {
+            "description": "Product sync jobs",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShopifyProductSyncList"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request"
+          },
+          "401": {
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "503": {
+            "description": "Product sync history unavailable"
+          }
         }
       }
     },
@@ -5089,14 +6059,36 @@
       "post": {
         "operationId": "retryShopifyProductSync",
         "summary": "Retry an administrator-approved failed or conflicted product sync job",
-        "parameters": [{"name": "jobId", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}],
+        "parameters": [
+          {
+            "name": "jobId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
         "responses": {
-          "202": {"description": "Product sync job queued"},
-          "400": {"description": "Job is not retryable"},
-          "401": {"description": "Unauthenticated"},
-          "403": {"description": "Admin role or CSRF token required"},
-          "404": {"description": "Product sync job not found"},
-          "503": {"description": "Product sync unavailable"}
+          "202": {
+            "description": "Product sync job queued"
+          },
+          "400": {
+            "description": "Job is not retryable"
+          },
+          "401": {
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "description": "Admin role or CSRF token required"
+          },
+          "404": {
+            "description": "Product sync job not found"
+          },
+          "503": {
+            "description": "Product sync unavailable"
+          }
         }
       }
     },
@@ -5150,20 +6142,41 @@
               "application/json": {
                 "schema": {
                   "type": "object",
-                  "required": ["scanned", "status"],
+                  "required": [
+                    "scanned",
+                    "status"
+                  ],
                   "properties": {
-                    "scanned": { "type": "integer", "minimum": 0 },
-                    "status": { "type": "string", "enum": ["completed"] }
+                    "scanned": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "completed"
+                      ]
+                    }
                   }
                 }
               }
             }
           },
-          "401": { "description": "Unauthenticated" },
-          "403": { "description": "Forbidden" },
-          "502": { "description": "Shopify order recovery failed" },
-          "503": { "description": "Order recovery is unavailable" },
-          "504": { "description": "Shopify order recovery timed out" }
+          "401": {
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "502": {
+            "description": "Shopify order recovery failed"
+          },
+          "503": {
+            "description": "Order recovery is unavailable"
+          },
+          "504": {
+            "description": "Shopify order recovery timed out"
+          }
         }
       }
     },
@@ -5172,23 +6185,113 @@
         "operationId": "listShopifyOrderReceipts",
         "summary": "List safe Shopify webhook and polling order receipts",
         "parameters": [
-          {"name": "shopify_order_id", "in": "query", "schema": {"type": "string", "pattern": "^gid://shopify/Order/[1-9][0-9]*$"}},
-          {"name": "core_order_id", "in": "query", "schema": {"type": "string", "format": "uuid"}},
-          {"name": "channel_id", "in": "query", "schema": {"type": "string", "format": "uuid"}},
-          {"name": "status", "in": "query", "schema": {"type": "string"}},
-          {"name": "source", "in": "query", "schema": {"type": "string", "enum": ["webhook", "polling"]}},
-          {"name": "payment_status", "in": "query", "schema": {"type": "string"}},
-          {"name": "fulfillment_status", "in": "query", "schema": {"type": "string"}},
-          {"name": "safe_error_code", "in": "query", "schema": {"type": "string"}},
-          {"name": "page", "in": "query", "schema": {"type": "integer", "minimum": 1, "maximum": 10000, "default": 1}},
-          {"name": "limit", "in": "query", "schema": {"type": "integer", "minimum": 1, "maximum": 100, "default": 25}}
+          {
+            "name": "shopify_order_id",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "pattern": "^gid://shopify/Order/[1-9][0-9]*$"
+            }
+          },
+          {
+            "name": "core_order_id",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "channel_id",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "source",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "webhook",
+                "polling"
+              ]
+            }
+          },
+          {
+            "name": "payment_status",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "fulfillment_status",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "safe_error_code",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 10000,
+              "default": 1
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 25
+            }
+          }
         ],
         "responses": {
-          "200": {"description": "Safe order receipt page", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ShopifyOrderReceiptPage"}}}},
-          "400": {"description": "Invalid filter or pagination request"},
-          "401": {"description": "Unauthenticated"},
-          "403": {"description": "Forbidden"},
-          "503": {"description": "Shopify order receipts unavailable"}
+          "200": {
+            "description": "Safe order receipt page",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShopifyOrderReceiptPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid filter or pagination request"
+          },
+          "401": {
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "503": {
+            "description": "Shopify order receipts unavailable"
+          }
         }
       }
     },
@@ -5197,18 +6300,87 @@
         "operationId": "listShopifyReconciliationEvidence",
         "summary": "List safe product and inventory webhook reconciliation evidence",
         "parameters": [
-          {"name": "channel_id", "in": "query", "required": true, "schema": {"type": "string", "format": "uuid"}},
-          {"name": "topic", "in": "query", "schema": {"type": "string", "enum": ["products/create", "products/update", "products/delete", "inventory_levels/update", "inventory_items/update"]}},
-          {"name": "state", "in": "query", "schema": {"type": "string", "enum": ["observed", "verified", "conflict", "unmapped", "failed"]}},
-          {"name": "page", "in": "query", "schema": {"type": "integer", "minimum": 1, "maximum": 10000, "default": 1}},
-          {"name": "limit", "in": "query", "schema": {"type": "integer", "minimum": 1, "maximum": 100, "default": 25}}
+          {
+            "name": "channel_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "topic",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "products/create",
+                "products/update",
+                "products/delete",
+                "inventory_levels/update",
+                "inventory_items/update"
+              ]
+            }
+          },
+          {
+            "name": "state",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "observed",
+                "verified",
+                "conflict",
+                "unmapped",
+                "failed"
+              ]
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 10000,
+              "default": 1
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 25
+            }
+          }
         ],
         "responses": {
-          "200": {"description": "Safe, paginated reconciliation evidence without webhook payloads", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ShopifyWebhookReconciliationEvidencePage"}}}},
-          "400": {"description": "Invalid filter or pagination request"},
-          "401": {"description": "Unauthenticated"},
-          "403": {"description": "Forbidden"},
-          "503": {"description": "Shopify reconciliation evidence unavailable"}
+          "200": {
+            "description": "Safe, paginated reconciliation evidence without webhook payloads",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShopifyWebhookReconciliationEvidencePage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid filter or pagination request"
+          },
+          "401": {
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "503": {
+            "description": "Shopify reconciliation evidence unavailable"
+          }
         }
       }
     },
@@ -5216,14 +6388,36 @@
       "post": {
         "operationId": "reprocessShopifyOrderReceipt",
         "summary": "Reprocess an eligible Shopify webhook or polling receipt as administrator",
-        "parameters": [{"name": "receiptId", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}],
+        "parameters": [
+          {
+            "name": "receiptId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
         "responses": {
-          "202": {"description": "Receipt requeued"},
-          "400": {"description": "Invalid receipt"},
-          "401": {"description": "Unauthenticated"},
-          "403": {"description": "Admin role or CSRF token required"},
-          "404": {"description": "Receipt not reprocessable"},
-          "503": {"description": "Integration unavailable"}
+          "202": {
+            "description": "Receipt requeued"
+          },
+          "400": {
+            "description": "Invalid receipt"
+          },
+          "401": {
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "description": "Admin role or CSRF token required"
+          },
+          "404": {
+            "description": "Receipt not reprocessable"
+          },
+          "503": {
+            "description": "Integration unavailable"
+          }
         }
       }
     },
@@ -5231,32 +6425,107 @@
       "get": {
         "operationId": "getShopifyOrderFulfillment",
         "summary": "Read Shopify fulfillment eligibility and verified state for a Core order",
-        "parameters": [{"name": "orderId", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}],
+        "parameters": [
+          {
+            "name": "orderId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
         "responses": {
-          "200": {"description": "Core and Shopify fulfillment evidence", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ShopifyFulfillmentView"}}}},
-          "401": {"description": "Unauthenticated"},
-          "403": {"description": "Forbidden"},
-          "404": {"description": "Core or Shopify order not found"},
-          "502": {"description": "Shopify fulfillment read failed"},
-          "503": {"description": "Shopify fulfillment unavailable"},
-          "504": {"description": "Shopify fulfillment read timed out"}
+          "200": {
+            "description": "Core and Shopify fulfillment evidence",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShopifyFulfillmentView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Core or Shopify order not found"
+          },
+          "502": {
+            "description": "Shopify fulfillment read failed"
+          },
+          "503": {
+            "description": "Shopify fulfillment unavailable"
+          },
+          "504": {
+            "description": "Shopify fulfillment read timed out"
+          }
         }
       },
       "post": {
         "operationId": "createShopifyOrderFulfillment",
         "summary": "Create a Shopify fulfillment for an eligible shipped Core order as administrator",
-        "parameters": [{"name": "orderId", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}],
-        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ShopifyFulfillmentRequest"}}}},
+        "parameters": [
+          {
+            "name": "orderId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ShopifyFulfillmentRequest"
+              }
+            }
+          }
+        },
         "responses": {
-          "200": {"description": "Shopify mutation independently read back and verified", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ShopifyFulfillmentView"}}}},
-          "400": {"description": "Invalid tracking information"},
-          "401": {"description": "Unauthenticated"},
-          "403": {"description": "Admin role or CSRF token required"},
-          "404": {"description": "Core or Shopify order not found"},
-          "409": {"description": "Order is not eligible or a fulfillment is already processing"},
-          "502": {"description": "Shopify fulfillment mutation or read-back failed"},
-          "503": {"description": "Shopify fulfillment unavailable"},
-          "504": {"description": "Shopify fulfillment timed out"}
+          "200": {
+            "description": "Shopify mutation independently read back and verified",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShopifyFulfillmentView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid tracking information"
+          },
+          "401": {
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "description": "Admin role or CSRF token required"
+          },
+          "404": {
+            "description": "Core or Shopify order not found"
+          },
+          "409": {
+            "description": "Order is not eligible or a fulfillment is already processing"
+          },
+          "502": {
+            "description": "Shopify fulfillment mutation or read-back failed"
+          },
+          "503": {
+            "description": "Shopify fulfillment unavailable"
+          },
+          "504": {
+            "description": "Shopify fulfillment timed out"
+          }
         }
       }
     },
@@ -6035,14 +7304,46 @@
         "summary": "Read eBay Sandbox offer details",
         "description": "Read-only detail for one exact eBay Offer ID. Offer, Listing, SKU, marketplace, and location identifiers remain distinct.",
         "parameters": [
-          { "name": "channelId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
-          { "name": "offerId", "in": "path", "required": true, "schema": { "type": "string", "minLength": 1, "maxLength": 128 } }
+          {
+            "name": "channelId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "offerId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            }
+          }
         ],
         "responses": {
-          "200": { "description": "Offer details", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/EbayOffer" } } } },
-          "400": { "description": "Invalid offer ID" },
-          "404": { "description": "Seller or offer not found" },
-          "502": { "description": "eBay read failed" }
+          "200": {
+            "description": "Offer details",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EbayOffer"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid offer ID"
+          },
+          "404": {
+            "description": "Seller or offer not found"
+          },
+          "502": {
+            "description": "eBay read failed"
+          }
         }
       }
     },
@@ -6051,14 +7352,53 @@
         "operationId": "previewEbayMappings",
         "summary": "Preview exact eBay SKU mappings",
         "description": "Admin-only, CSRF-protected, read-only preview. Re-reads selected Inventory Items, Offers, marketplace, locations, and exact canonical SKU matches. Does not write mappings.",
-        "parameters": [ { "$ref": "#/components/parameters/CSRFToken" }, { "name": "channelId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } } ],
-        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/EbayMappingRequest" } } } },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/CSRFToken"
+          },
+          {
+            "name": "channelId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EbayMappingRequest"
+              }
+            }
+          }
+        },
         "responses": {
-          "200": { "description": "Exact SKU preview", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/EbayMappingPlan" } } } },
-          "400": { "description": "Invalid SKU selection" },
-          "403": { "description": "Admin role or CSRF token required" },
-          "409": { "description": "Seller is not connected" },
-          "502": { "description": "eBay read failed" }
+          "200": {
+            "description": "Exact SKU preview",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EbayMappingPlan"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid SKU selection"
+          },
+          "403": {
+            "description": "Admin role or CSRF token required"
+          },
+          "409": {
+            "description": "Seller is not connected"
+          },
+          "502": {
+            "description": "eBay read failed"
+          }
         }
       }
     },
@@ -6067,15 +7407,56 @@
         "operationId": "importEbayMappings",
         "summary": "Import confirmed exact eBay SKU mappings",
         "description": "Admin-only, CSRF-protected Core database write. Re-reads and re-evaluates selected remote data inside the operation; never replaces a conflicting mapping and never writes to eBay.",
-        "parameters": [ { "$ref": "#/components/parameters/CSRFToken" }, { "name": "channelId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } } ],
-        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/EbayMappingRequest" } } } },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/CSRFToken"
+          },
+          {
+            "name": "channelId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EbayMappingRequest"
+              }
+            }
+          }
+        },
         "responses": {
-          "200": { "description": "Mapping import result", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/EbayMappingPlan" } } } },
-          "400": { "description": "Invalid SKU selection" },
-          "403": { "description": "Admin role or CSRF token required" },
-          "409": { "description": "Seller is not connected" },
-          "502": { "description": "eBay read failed" },
-          "503": { "description": "Mapping transaction unavailable" }
+          "200": {
+            "description": "Mapping import result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EbayMappingPlan"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid SKU selection"
+          },
+          "403": {
+            "description": "Admin role or CSRF token required"
+          },
+          "409": {
+            "description": "Seller is not connected"
+          },
+          "502": {
+            "description": "eBay read failed"
+          },
+          "503": {
+            "description": "Mapping transaction unavailable"
+          }
         }
       }
     },
@@ -6173,22 +7554,42 @@
                           "cancelStatus": {
                             "type": "object",
                             "properties": {
-                              "cancelState": { "type": "string" },
+                              "cancelState": {
+                                "type": "string"
+                              },
                               "cancelRequests": {
                                 "type": "array",
                                 "items": {
                                   "type": "object",
                                   "properties": {
-                                    "cancelRequestState": { "type": "string" },
-                                    "cancelReason": { "type": "string" }
+                                    "cancelRequestState": {
+                                      "type": "string"
+                                    },
+                                    "cancelReason": {
+                                      "type": "string"
+                                    }
                                   }
                                 }
                               }
                             }
                           },
-                          "core_import_status": { "type": "string", "enum": ["processing", "imported", "quarantined", "skipped", "failed"] },
-                          "core_import_error": { "type": "string" },
-                          "core_order_id": { "type": "string", "format": "uuid" },
+                          "core_import_status": {
+                            "type": "string",
+                            "enum": [
+                              "processing",
+                              "imported",
+                              "quarantined",
+                              "skipped",
+                              "failed"
+                            ]
+                          },
+                          "core_import_error": {
+                            "type": "string"
+                          },
+                          "core_order_id": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
                           "pricingSummary": {
                             "type": "object",
                             "additionalProperties": true
@@ -6218,13 +7619,28 @@
                     "ingestion_summary": {
                       "type": "object",
                       "properties": {
-                        "imported": { "type": "integer" },
-                        "processing": { "type": "integer" },
-                        "quarantined": { "type": "integer" },
-                        "skipped": { "type": "integer" },
-                        "failed": { "type": "integer" },
-                        "last_successful_poll_at": { "type": "string", "format": "date-time" },
-                        "last_error_code": { "type": "string" }
+                        "imported": {
+                          "type": "integer"
+                        },
+                        "processing": {
+                          "type": "integer"
+                        },
+                        "quarantined": {
+                          "type": "integer"
+                        },
+                        "skipped": {
+                          "type": "integer"
+                        },
+                        "failed": {
+                          "type": "integer"
+                        },
+                        "last_successful_poll_at": {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        "last_error_code": {
+                          "type": "string"
+                        }
                       }
                     }
                   }
@@ -6251,10 +7667,31 @@
       "get": {
         "operationId": "getEbayOperationalStatus",
         "summary": "Read eBay polling and inventory sync evidence",
-        "parameters": [{ "name": "channelId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }],
+        "parameters": [
+          {
+            "name": "channelId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
         "responses": {
-          "200": { "description": "Current database-backed operational evidence", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/EbayOperationalStatus" } } } },
-          "503": { "description": "Evidence unavailable" }
+          "200": {
+            "description": "Current database-backed operational evidence",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EbayOperationalStatus"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Evidence unavailable"
+          }
         }
       }
     },
@@ -6263,15 +7700,65 @@
         "operationId": "listEbayOrderFailures",
         "summary": "List eBay malformed order failures",
         "parameters": [
-          { "name": "channelId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
-          { "name": "status", "in": "query", "schema": { "type": "string", "enum": ["open", "retrying", "resolved", "blocked"] } },
-          { "name": "limit", "in": "query", "schema": { "type": "integer", "minimum": 1, "maximum": 200, "default": 50 } },
-          { "name": "offset", "in": "query", "schema": { "type": "integer", "minimum": 0, "default": 0 } }
+          {
+            "name": "channelId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "open",
+                "retrying",
+                "resolved",
+                "blocked"
+              ]
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0
+            }
+          }
         ],
         "responses": {
-          "200": { "description": "Failure ledger", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/EbayOrderFailurePage" } } } },
-          "400": { "description": "Invalid filter" },
-          "503": { "description": "Failure ledger unavailable" }
+          "200": {
+            "description": "Failure ledger",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EbayOrderFailurePage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid filter"
+          },
+          "503": {
+            "description": "Failure ledger unavailable"
+          }
         }
       }
     },
@@ -6280,13 +7767,42 @@
         "operationId": "getEbayOrderFailure",
         "summary": "Read eBay malformed order evidence",
         "parameters": [
-          { "name": "channelId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
-          { "name": "failureId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }
+          {
+            "name": "channelId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "failureId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
         ],
         "responses": {
-          "200": { "description": "Failure evidence", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/EbayOrderFailure" } } } },
-          "404": { "description": "Failure not found" },
-          "503": { "description": "Failure evidence unavailable" }
+          "200": {
+            "description": "Failure evidence",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EbayOrderFailure"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Failure not found"
+          },
+          "503": {
+            "description": "Failure evidence unavailable"
+          }
         }
       }
     },
@@ -6295,16 +7811,475 @@
         "operationId": "retryEbayOrderFailure",
         "summary": "Fetch and safely reprocess one malformed eBay order",
         "parameters": [
-          { "name": "channelId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
-          { "name": "failureId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
-          { "$ref": "#/components/parameters/CSRFToken" }
+          {
+            "name": "channelId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "failureId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/CSRFToken"
+          }
         ],
         "responses": {
-          "200": { "description": "Order recovered and imported", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/EbayOrderFailureRetryResult" } } } },
-          "403": { "description": "Admin role or CSRF token required" },
-          "409": { "description": "Recovery blocked, busy, or order not imported" },
-          "503": { "description": "Recovery unavailable" }
+          "200": {
+            "description": "Order recovered and imported",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EbayOrderFailureRetryResult"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Admin role or CSRF token required"
+          },
+          "409": {
+            "description": "Recovery blocked, busy, or order not imported"
+          },
+          "503": {
+            "description": "Recovery unavailable"
+          }
         }
+      }
+    },
+    "/api/v1/integrations/woocommerce/mappings/issues": {
+      "get": {
+        "operationId": "listWooCommerceMappingIssues",
+        "summary": "Read mapping issues from the latest WooCommerce catalog refresh",
+        "description": "Returns only minimized product identity, SKU and status evidence. Requires STAFF or ADMIN.",
+        "security": [
+          {
+            "cookieSession": [],
+            "bearerSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Current WooCommerce mapping issues",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "issues"
+                  ],
+                  "properties": {
+                    "issues": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/WooCommerceMappingIssue"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "503": {
+            "description": "Mapping issue storage unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/integrations/woocommerce/mappings/preview": {
+      "post": {
+        "operationId": "previewWooCommerceMappings",
+        "summary": "Preview simple products and variable product variations for exact SKU mapping",
+        "description": "Accepts no request body. Requires ADMIN and X-CSRF-Token. Matching is exact SKU plus stable WooCommerce product or variation identity; product names are never used.",
+        "security": [
+          {
+            "cookieSession": [],
+            "bearerSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/CSRFToken"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Read-only mapping preview; no database rows are changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WooCommerceMappingReport"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request or unsafe endpoint",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "description": "Connection, shop, or mapping identity conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "WooCommerce catalog read failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "WooCommerce mapping service unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/integrations/woocommerce/mappings/import": {
+      "post": {
+        "operationId": "importWooCommerceMappings",
+        "summary": "Import verified WooCommerce SKU mappings transactionally",
+        "description": "Accepts no request body. Requires ADMIN and X-CSRF-Token. Matching is exact SKU plus stable WooCommerce product or variation identity; product names are never used.",
+        "security": [
+          {
+            "cookieSession": [],
+            "bearerSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/CSRFToken"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Idempotent SKU mappings imported; conflicts remain untouched",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WooCommerceMappingReport"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request or unsafe endpoint",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "description": "Connection, shop, or mapping identity conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "WooCommerce catalog read failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "WooCommerce mapping service unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/integrations/woocommerce/mappings/refresh": {
+      "post": {
+        "operationId": "refreshWooCommerceMappings",
+        "summary": "Refresh WooCommerce mappings and mark disappeared listings stale",
+        "description": "Accepts no request body. Requires ADMIN and X-CSRF-Token. Matching is exact SKU plus stable WooCommerce product or variation identity; product names are never used.",
+        "security": [
+          {
+            "cookieSession": [],
+            "bearerSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/CSRFToken"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Mappings refreshed; disappeared listings remain in history but are no longer active",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WooCommerceMappingReport"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request or unsafe endpoint",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "description": "Connection, shop, or mapping identity conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "WooCommerce catalog read failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "WooCommerce mapping service unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/webhooks/woocommerce/{channelId}": {
+      "post": {
+        "operationId": "receiveWooCommerceOrderWebhook",
+        "summary": "Persist an HMAC-verified WooCommerce order webhook receipt",
+        "description": "Accepts order.created and order.updated only. Signature is base64 HMAC-SHA256 over the exact raw body. Payload and personal data are not retained; a durable receipt is committed before 202.",
+        "security": [],
+        "parameters": [
+          {
+            "name": "channelId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "X-WC-Webhook-Topic",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "order.created",
+                "order.updated"
+              ]
+            }
+          },
+          {
+            "name": "X-WC-Webhook-Signature",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "WooCommerce base64 HMAC-SHA256 signature"
+            }
+          },
+          {
+            "name": "X-WC-Webhook-Delivery-ID",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "id"
+                ],
+                "properties": {
+                  "id": {
+                    "type": "integer",
+                    "minimum": 1
+                  }
+                },
+                "additionalProperties": true
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Verified webhook receipt committed for asynchronous processing"
+          },
+          "400": {
+            "description": "Invalid topic, payload, delivery identifier, or HMAC signature"
+          },
+          "404": {
+            "description": "Channel does not belong to the verified WooCommerce store"
+          },
+          "413": {
+            "description": "Webhook payload exceeds 256 KiB"
+          },
+          "503": {
+            "description": "Receipt storage unavailable"
+          }
+        }
+      }
+    },
+    "/api/v1/channels/{channelId}/woocommerce/orders": {
+      "get": {
+        "operationId": "listWooCommerceOrderReceipts",
+        "summary": "Read WooCommerce order recovery and Core import status",
+        "description": "Returns minimized per-order receipts without buyer PII. Requires STAFF or ADMIN.",
+        "security": [{ "cookieSession": [], "bearerSession": [] }],
+        "parameters": [{ "name": "channelId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }, { "name": "limit", "in": "query", "required": false, "schema": { "type": "integer", "minimum": 1, "maximum": 200, "default": 100 } }],
+        "responses": { "200": { "description": "Order import and recovery receipts", "content": { "application/json": { "schema": { "type": "object", "required": ["items"], "properties": { "items": { "type": "array", "items": { "$ref": "#/components/schemas/WooCommerceOrderReceipt" } } } } } } }, "401": { "$ref": "#/components/responses/Unauthenticated" }, "404": { "description": "WooCommerce channel not found" }, "503": { "description": "Receipt storage unavailable" } }
+      }
+    },
+    "/api/v1/channels/{channelId}/woocommerce/webhook-receipts": {
+      "get": {
+        "operationId": "listWooCommerceWebhookReceipts",
+        "summary": "Read minimized WooCommerce webhook delivery receipts",
+        "security": [{ "cookieSession": [], "bearerSession": [] }],
+        "parameters": [{ "name": "channelId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }],
+        "responses": { "200": { "description": "Webhook receipts without raw payload or secrets", "content": { "application/json": { "schema": { "type": "object", "required": ["items"], "properties": { "items": { "type": "array", "items": { "$ref": "#/components/schemas/WooCommerceWebhookReceipt" } } } } } } }, "401": { "$ref": "#/components/responses/Unauthenticated" }, "404": { "description": "WooCommerce channel not found" }, "503": { "description": "Receipt storage unavailable" } }
+      }
+    },
+    "/api/v1/channels/{channelId}/woocommerce/retry-audit": {
+      "get": {
+        "operationId": "listWooCommerceRetryAudit",
+        "summary": "Read manual WooCommerce order retry history",
+        "description": "Returns retry time and queued receipt types without buyer data or internal actor identity. Requires STAFF or ADMIN.",
+        "security": [{ "cookieSession": [], "bearerSession": [] }],
+        "parameters": [{ "name": "channelId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }],
+        "responses": { "200": { "description": "Audited manual retry requests", "content": { "application/json": { "schema": { "type": "object", "required": ["items"], "properties": { "items": { "type": "array", "items": { "$ref": "#/components/schemas/WooCommerceRetryAudit" } } } } } } }, "401": { "$ref": "#/components/responses/Unauthenticated" }, "404": { "description": "WooCommerce channel not found" }, "503": { "description": "Retry history unavailable" } }
+      }
+    },
+    "/api/v1/channels/{channelId}/woocommerce/webhook-health": {
+      "get": {
+        "operationId": "getWooCommerceWebhookHealth",
+        "summary": "Check active WooCommerce webhook subscriptions and polling fallback",
+        "description": "Remote delivery failure history is not exposed by the WooCommerce REST API and is reported as unavailable.",
+        "security": [{ "cookieSession": [], "bearerSession": [] }],
+        "parameters": [{ "name": "channelId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }],
+        "responses": { "200": { "description": "Webhook and poller health", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/WooCommerceWebhookHealth" } } } }, "401": { "$ref": "#/components/responses/Unauthenticated" }, "404": { "description": "WooCommerce channel not found" }, "503": { "description": "Health information unavailable" } }
+      }
+    },
+    "/api/v1/channels/{channelId}/woocommerce/reconciliation": {
+      "get": {
+        "operationId": "listWooCommerceReconciliationEvidence",
+        "summary": "Read recent WooCommerce inventory reconciliation evidence",
+        "description": "Returns target, before/after quantities, remote observation revisions and safe status. Raw errors and secrets are omitted.",
+        "security": [{ "cookieSession": [], "bearerSession": [] }],
+        "parameters": [{ "name": "channelId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }],
+        "responses": { "200": { "description": "Recent WooCommerce reconciliation attempts", "content": { "application/json": { "schema": { "type": "object", "required": ["items"], "properties": { "items": { "type": "array", "items": { "$ref": "#/components/schemas/WooCommerceReconciliationEvidence" } } } } } } }, "401": { "$ref": "#/components/responses/Unauthenticated" }, "404": { "description": "WooCommerce channel not found" }, "503": { "description": "Reconciliation evidence unavailable" } }
+      }
+    },
+    "/api/v1/channels/{channelId}/woocommerce/orders/{externalOrderId}/retry": {
+      "post": {
+        "operationId": "retryWooCommerceOrderReceipt",
+        "summary": "Queue a failed WooCommerce order receipt for manual retry",
+        "description": "Requires ADMIN, X-CSRF-Token, and explicit confirm=true. Retry is asynchronous and audited.",
+        "security": [{ "cookieSession": [], "bearerSession": [] }],
+        "parameters": [{ "name": "channelId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }, { "name": "externalOrderId", "in": "path", "required": true, "schema": { "type": "string", "pattern": "^[1-9][0-9]*$" } }, { "$ref": "#/components/parameters/CSRFToken" }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "object", "required": ["confirm"], "properties": { "confirm": { "type": "boolean", "enum": [true] } }, "additionalProperties": false } } } },
+        "responses": { "200": { "description": "Manual retry queued", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/WooCommerceRetryResult" } } } }, "400": { "description": "Confirmation or identity invalid" }, "401": { "$ref": "#/components/responses/Unauthenticated" }, "403": { "$ref": "#/components/responses/Forbidden" }, "409": { "description": "No failed receipt is eligible for retry" }, "503": { "description": "Retry queue unavailable" } }
       }
     }
   },
@@ -6337,109 +8312,362 @@
       }
     },
     "schemas": {
+      "WooCommerceOrderReceipt": {
+        "type": "object",
+        "required": ["external_order_id", "woocommerce_status", "import_result", "last_seen_at", "source", "retry_count", "manual_retry_count"],
+        "properties": {
+          "external_order_id": { "type": "string" }, "core_order_id": { "type": "string", "format": "uuid" },
+          "woocommerce_status": { "type": "string" }, "core_status": { "type": "string" },
+          "import_result": { "type": "string" }, "last_modified_at": { "type": "string", "format": "date-time", "nullable": true },
+          "last_seen_at": { "type": "string", "format": "date-time" }, "source": { "type": "string", "enum": ["webhook", "polling"] },
+          "quarantine_reason": { "type": "string" }, "retry_count": { "type": "integer", "minimum": 0 }, "manual_retry_count": { "type": "integer", "minimum": 0 }
+        },
+        "additionalProperties": false
+      },
+      "WooCommerceWebhookReceipt": {
+        "type": "object",
+        "required": ["id", "external_order_id", "topic", "state", "attempt_count", "received_at"],
+        "properties": {
+          "id": { "type": "string", "format": "uuid" }, "external_order_id": { "type": "string" }, "delivery_id": { "type": "string" },
+          "topic": { "type": "string" }, "state": { "type": "string" }, "safe_error_code": { "type": "string" },
+          "attempt_count": { "type": "integer", "minimum": 0 }, "received_at": { "type": "string", "format": "date-time" },
+          "processed_at": { "type": "string", "format": "date-time", "nullable": true }
+        },
+        "additionalProperties": false
+      },
+      "WooCommerceWebhookHealth": {
+        "type": "object",
+        "required": ["callback_configured", "active", "status", "expected_topics", "active_topics", "failed_receipts", "dead_receipts", "polling_enabled", "remote_check", "remote_failure_history_available"],
+        "properties": {
+          "callback_configured": { "type": "boolean" }, "active": { "type": "boolean" }, "status": { "type": "string" },
+          "expected_topics": { "type": "array", "items": { "type": "string" } }, "active_topics": { "type": "array", "items": { "type": "string" } },
+          "last_successful_at": { "type": "string", "format": "date-time", "nullable": true },
+          "failed_receipts": { "type": "integer", "minimum": 0 }, "dead_receipts": { "type": "integer", "minimum": 0 },
+          "polling_enabled": { "type": "boolean" }, "last_poll_at": { "type": "string", "format": "date-time", "nullable": true },
+          "poll_error_code": { "type": "string" }, "remote_check": { "type": "string" }, "remote_failure_history_available": { "type": "boolean" }
+        },
+        "additionalProperties": false
+      },
+      "WooCommerceRetryResult": {
+        "type": "object",
+        "required": ["external_order_id", "webhook_queued", "polling_queued", "confirmed"],
+        "properties": { "external_order_id": { "type": "string" }, "webhook_queued": { "type": "boolean" }, "polling_queued": { "type": "boolean" }, "confirmed": { "type": "boolean" } },
+        "additionalProperties": false
+      },
+      "WooCommerceRetryAudit": {
+        "type": "object",
+        "required": ["id", "external_order_id", "retried_webhook", "retried_poll", "requested_at"],
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "external_order_id": { "type": "string" },
+          "retried_webhook": { "type": "boolean" },
+          "retried_poll": { "type": "boolean" },
+          "requested_at": { "type": "string", "format": "date-time" }
+        },
+        "additionalProperties": false
+      },
+      "WooCommerceReconciliationEvidence": {
+        "type": "object",
+        "required": ["id", "listing_id", "canonical_sku", "external_sku", "reason", "action", "core_version", "target", "status", "attempt_count", "started_at"],
+        "properties": {
+          "id": { "type": "string", "format": "uuid" }, "listing_id": { "type": "string", "format": "uuid" },
+          "canonical_sku": { "type": "string" }, "external_sku": { "type": "string" }, "reason": { "type": "string" }, "action": { "type": "string" },
+          "core_version": { "type": "integer", "format": "int64", "minimum": 0 }, "target": { "type": "integer", "format": "int64", "minimum": 0 },
+          "pushed_before": { "type": "integer", "format": "int64", "nullable": true }, "reported_before": { "type": "integer", "format": "int64", "nullable": true },
+          "observed_before": { "type": "integer", "format": "int64", "nullable": true }, "observed_after": { "type": "integer", "format": "int64", "nullable": true },
+          "remote_revision_before": { "type": "integer", "format": "int64", "nullable": true }, "remote_revision_after": { "type": "integer", "format": "int64", "nullable": true },
+          "status": { "type": "string" }, "attempt_count": { "type": "integer", "minimum": 0 },
+          "started_at": { "type": "string", "format": "date-time" }, "finished_at": { "type": "string", "format": "date-time", "nullable": true }
+        },
+        "additionalProperties": false
+      },
       "EbayOrderFailure": {
         "type": "object",
         "properties": {
-          "id": { "type": "string", "format": "uuid" },
-          "channel_id": { "type": "string", "format": "uuid" },
-          "external_order_id": { "type": "string" },
-          "fingerprint": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
-          "safe_error_code": { "type": "string" },
-          "first_seen_at": { "type": "string", "format": "date-time" },
-          "last_seen_at": { "type": "string", "format": "date-time" },
-          "recovery_status": { "type": "string", "enum": ["open", "retrying", "resolved", "blocked"] },
-          "retry_count": { "type": "integer", "minimum": 0 },
-          "latest_result_code": { "type": "string" },
-          "latest_attempt_state": { "type": "string", "enum": ["retrying", "recovered", "retryable", "blocked"] },
-          "latest_attempt_at": { "type": "string", "format": "date-time" },
-          "resolved_at": { "type": "string", "format": "date-time" },
-          "metadata": { "type": "object", "additionalProperties": true }
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "channel_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "external_order_id": {
+            "type": "string"
+          },
+          "fingerprint": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "safe_error_code": {
+            "type": "string"
+          },
+          "first_seen_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "last_seen_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "recovery_status": {
+            "type": "string",
+            "enum": [
+              "open",
+              "retrying",
+              "resolved",
+              "blocked"
+            ]
+          },
+          "retry_count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "latest_result_code": {
+            "type": "string"
+          },
+          "latest_attempt_state": {
+            "type": "string",
+            "enum": [
+              "retrying",
+              "recovered",
+              "retryable",
+              "blocked"
+            ]
+          },
+          "latest_attempt_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "resolved_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "metadata": {
+            "type": "object",
+            "additionalProperties": true
+          }
         }
       },
       "EbayOrderFailurePage": {
         "type": "object",
-        "required": ["failures", "limit", "offset"],
+        "required": [
+          "failures",
+          "limit",
+          "offset"
+        ],
         "properties": {
-          "failures": { "type": "array", "items": { "$ref": "#/components/schemas/EbayOrderFailure" } },
-          "limit": { "type": "integer" },
-          "offset": { "type": "integer" }
+          "failures": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EbayOrderFailure"
+            }
+          },
+          "limit": {
+            "type": "integer"
+          },
+          "offset": {
+            "type": "integer"
+          }
         }
       },
       "EbayOrderFailureRetryResult": {
         "type": "object",
-        "required": ["failure", "recovered"],
+        "required": [
+          "failure",
+          "recovered"
+        ],
         "properties": {
-          "failure": { "$ref": "#/components/schemas/EbayOrderFailure" },
-          "recovered": { "type": "boolean" }
+          "failure": {
+            "$ref": "#/components/schemas/EbayOrderFailure"
+          },
+          "recovered": {
+            "type": "boolean"
+          }
         }
       },
       "EbayOperationalStatus": {
         "type": "object",
-        "required": ["orders_imported", "orders_processing", "orders_quarantined", "orders_failed", "malformed_failures_open", "pending_sync_jobs", "blocked_sync_jobs"],
+        "required": [
+          "orders_imported",
+          "orders_processing",
+          "orders_quarantined",
+          "orders_failed",
+          "malformed_failures_open",
+          "pending_sync_jobs",
+          "blocked_sync_jobs"
+        ],
         "properties": {
-          "orders_imported": { "type": "integer" },
-          "orders_processing": { "type": "integer" },
-          "orders_quarantined": { "type": "integer" },
-          "orders_failed": { "type": "integer" },
-          "malformed_failures_open": { "type": "integer" },
-          "last_successful_order_poll": { "type": "string", "format": "date-time" },
-          "last_order_poll_error": { "type": "string" },
-          "pending_sync_jobs": { "type": "integer" },
-          "blocked_sync_jobs": { "type": "integer" },
-          "last_verified_readback": { "type": "string", "format": "date-time" }
+          "orders_imported": {
+            "type": "integer"
+          },
+          "orders_processing": {
+            "type": "integer"
+          },
+          "orders_quarantined": {
+            "type": "integer"
+          },
+          "orders_failed": {
+            "type": "integer"
+          },
+          "malformed_failures_open": {
+            "type": "integer"
+          },
+          "last_successful_order_poll": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "last_order_poll_error": {
+            "type": "string"
+          },
+          "pending_sync_jobs": {
+            "type": "integer"
+          },
+          "blocked_sync_jobs": {
+            "type": "integer"
+          },
+          "last_verified_readback": {
+            "type": "string",
+            "format": "date-time"
+          }
         }
       },
       "EbayMappingRequest": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["skus"],
+        "required": [
+          "skus"
+        ],
         "properties": {
-          "skus": { "type": "array", "minItems": 1, "maxItems": 25, "uniqueItems": true, "items": { "type": "string", "minLength": 1, "maxLength": 50 } }
+          "skus": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 25,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 50
+            }
+          }
         }
       },
       "EbayMappingCandidate": {
         "type": "object",
         "properties": {
-          "external_sku": { "type": "string" },
-          "title": { "type": "string" },
-          "canonical_sku": { "type": "string" },
-          "core_variant_id": { "type": "string", "format": "uuid" },
-          "marketplace_id": { "type": "string" },
-          "offer_id": { "type": "string" },
-          "listing_id": { "type": "string" },
-          "offer_status": { "type": "string" },
-          "merchant_location_key": { "type": "string" },
-          "listed": { "type": "boolean" },
-          "status": { "type": "string", "enum": ["eligible", "already_mapped", "imported", "issue"] },
-          "reason": { "type": "string" }
+          "external_sku": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "canonical_sku": {
+            "type": "string"
+          },
+          "core_variant_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "marketplace_id": {
+            "type": "string"
+          },
+          "offer_id": {
+            "type": "string"
+          },
+          "listing_id": {
+            "type": "string"
+          },
+          "offer_status": {
+            "type": "string"
+          },
+          "merchant_location_key": {
+            "type": "string"
+          },
+          "listed": {
+            "type": "boolean"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "eligible",
+              "already_mapped",
+              "imported",
+              "issue"
+            ]
+          },
+          "reason": {
+            "type": "string"
+          }
         }
       },
       "EbayMappingPlan": {
         "type": "object",
         "properties": {
-          "items": { "type": "array", "items": { "$ref": "#/components/schemas/EbayMappingCandidate" } },
-          "eligible": { "type": "integer" },
-          "already_mapped": { "type": "integer" },
-          "conflicts": { "type": "integer" },
-          "unmapped": { "type": "integer" },
-          "imported": { "type": "integer" }
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EbayMappingCandidate"
+            }
+          },
+          "eligible": {
+            "type": "integer"
+          },
+          "already_mapped": {
+            "type": "integer"
+          },
+          "conflicts": {
+            "type": "integer"
+          },
+          "unmapped": {
+            "type": "integer"
+          },
+          "imported": {
+            "type": "integer"
+          }
         }
       },
       "EbayOffer": {
         "type": "object",
         "properties": {
-          "offerId": { "type": "string" },
-          "sku": { "type": "string" },
-          "marketplaceId": { "type": "string" },
-          "format": { "type": "string" },
-          "status": { "type": "string" },
-          "categoryId": { "type": "string" },
-          "merchantLocationKey": { "type": "string" },
-          "listingDescription": { "type": "string" },
-          "availableQuantity": { "type": "integer" },
-          "pricingSummary": { "type": "object", "additionalProperties": true },
-          "listingPolicies": { "type": "object", "additionalProperties": true },
-          "listing": { "type": "object", "additionalProperties": true }
+          "offerId": {
+            "type": "string"
+          },
+          "sku": {
+            "type": "string"
+          },
+          "marketplaceId": {
+            "type": "string"
+          },
+          "format": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "categoryId": {
+            "type": "string"
+          },
+          "merchantLocationKey": {
+            "type": "string"
+          },
+          "listingDescription": {
+            "type": "string"
+          },
+          "availableQuantity": {
+            "type": "integer"
+          },
+          "pricingSummary": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "listingPolicies": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "listing": {
+            "type": "object",
+            "additionalProperties": true
+          }
         }
       },
       "LoginRequest": {
@@ -7463,7 +9691,12 @@
       },
       "OrderList": {
         "type": "object",
-        "required": ["orders", "total_count", "status_counts", "metrics"],
+        "required": [
+          "orders",
+          "total_count",
+          "status_counts",
+          "metrics"
+        ],
         "properties": {
           "orders": {
             "type": "array",
@@ -7484,7 +9717,11 @@
           "status_counts": {
             "type": "object",
             "description": "Counts across the active query/channel/fulfillment/date scope, omitting the selected status so status tabs show the distribution for the current scope.",
-            "additionalProperties": { "type": "integer", "format": "int64", "minimum": 0 }
+            "additionalProperties": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 0
+            }
           },
           "metrics": {
             "$ref": "#/components/schemas/OrderMetrics",
@@ -7494,60 +9731,433 @@
       },
       "OrderMetrics": {
         "type": "object",
-        "required": ["currency_values", "delivered_units", "returned_units", "net_delivered_units", "cancelled_orders", "delivered_orders"],
+        "required": [
+          "currency_values",
+          "delivered_units",
+          "returned_units",
+          "net_delivered_units",
+          "cancelled_orders",
+          "delivered_orders"
+        ],
         "properties": {
-          "currency_values": { "type": "array", "items": { "$ref": "#/components/schemas/OrderCurrencyMetric" } },
-          "delivered_units": { "type": "integer", "format": "int64", "minimum": 0 },
-          "returned_units": { "type": "integer", "format": "int64", "minimum": 0 },
-          "net_delivered_units": { "type": "integer", "format": "int64", "minimum": 0 },
-          "cancelled_orders": { "type": "integer", "format": "int64", "minimum": 0 },
-          "delivered_orders": { "type": "integer", "format": "int64", "minimum": 0 }
+          "currency_values": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OrderCurrencyMetric"
+            }
+          },
+          "delivered_units": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "returned_units": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "net_delivered_units": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "cancelled_orders": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "delivered_orders": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
         }
       },
       "OrderCurrencyMetric": {
         "type": "object",
-        "required": ["currency", "gross_order_value_minor", "non_cancelled_order_value_minor", "manually_paid_order_value_minor", "cancelled_order_value_minor"],
+        "required": [
+          "currency",
+          "gross_order_value_minor",
+          "non_cancelled_order_value_minor",
+          "manually_paid_order_value_minor",
+          "cancelled_order_value_minor"
+        ],
         "properties": {
-          "currency": { "type": "string", "minLength": 1 },
-          "gross_order_value_minor": { "type": "integer", "format": "int64" },
-          "non_cancelled_order_value_minor": { "type": "integer", "format": "int64" },
-          "manually_paid_order_value_minor": { "type": "integer", "format": "int64" },
-          "cancelled_order_value_minor": { "type": "integer", "format": "int64" }
+          "currency": {
+            "type": "string",
+            "minLength": 1
+          },
+          "gross_order_value_minor": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "non_cancelled_order_value_minor": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "manually_paid_order_value_minor": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "cancelled_order_value_minor": {
+            "type": "integer",
+            "format": "int64"
+          }
         }
       },
       "OrderHistory": {
         "type": "object",
-        "required": ["history"],
+        "required": [
+          "history"
+        ],
         "properties": {
           "history": {
             "type": "array",
-            "items": { "$ref": "#/components/schemas/OrderStatusChange" }
+            "items": {
+              "$ref": "#/components/schemas/OrderStatusChange"
+            }
           }
         }
       },
       "BulkShipResult": {
         "type": "object",
-        "required": ["orders"],
-        "properties": { "orders": { "type": "array", "items": { "$ref": "#/components/schemas/Order" } } }
+        "required": [
+          "orders"
+        ],
+        "properties": {
+          "orders": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Order"
+            }
+          }
+        }
       },
-      "ReturnsSummary": { "type": "object", "required": ["returns","returnable_items"], "properties": { "returns": { "type": "array", "items": { "$ref": "#/components/schemas/OrderReturn" } }, "returnable_items": { "type": "array", "items": { "$ref": "#/components/schemas/ReturnableItem" } } } },
-      "ReturnableItem": { "type": "object", "required": ["order_item_id","sku","name","sold_quantity","previously_requested","remaining_quantity"], "properties": { "order_item_id": { "type": "string","format":"uuid" }, "sku": {"type":"string"}, "name":{"type":"string"}, "sold_quantity":{"type":"integer"}, "previously_requested":{"type":"integer"}, "remaining_quantity":{"type":"integer"} } },
-      "ReturnCreateRequest": { "type":"object","additionalProperties":false,"required":["reason","items"],"properties":{"reason":{"type":"string","minLength":1,"maxLength":500},"items":{"type":"array","minItems":1,"maxItems":50,"items":{"type":"object","additionalProperties":false,"required":["order_item_id","quantity"],"properties":{"order_item_id":{"type":"string","format":"uuid"},"quantity":{"type":"integer","minimum":1}}}}} },
-      "ReturnInspectRequest": { "type":"object","additionalProperties":false,"required":["items"],"properties":{"items":{"type":"array","minItems":1,"maxItems":50,"items":{"type":"object","additionalProperties":false,"required":["return_item_id","sellable_quantity"],"properties":{"return_item_id":{"type":"string","format":"uuid"},"sellable_quantity":{"type":"integer","minimum":0},"condition_note":{"type":"string","maxLength":500}}}}} },
-      "ReturnCloseRequest": {"type":"object","additionalProperties":false,"required":["reason"],"properties":{"reason":{"type":"string","minLength":1,"maxLength":500}}},
-      "OrderReturn": { "type":"object","required":["id","order_id","status","reason","created_at","items","history"],"properties":{"id":{"type":"string","format":"uuid"},"order_id":{"type":"string","format":"uuid"},"status":{"type":"string","enum":["requested","received","completed","rejected","cancelled"]},"reason":{"type":"string"},"created_at":{"type":"string","format":"date-time"},"received_at":{"type":"string","format":"date-time","nullable":true},"inspected_at":{"type":"string","format":"date-time","nullable":true},"items":{"type":"array","items":{"$ref":"#/components/schemas/OrderReturnItem"}},"history":{"type":"array","items":{"$ref":"#/components/schemas/ReturnStatusChange"}}} },
-      "OrderReturnItem": { "type":"object","required":["id","order_item_id","sku","name","sold_quantity","requested_quantity","sellable_quantity","condition_note"],"properties":{"id":{"type":"string","format":"uuid"},"order_item_id":{"type":"string","format":"uuid"},"sku":{"type":"string"},"name":{"type":"string"},"sold_quantity":{"type":"integer"},"requested_quantity":{"type":"integer"},"sellable_quantity":{"type":"integer"},"condition_note":{"type":"string"}} },
-      "ReturnStatusChange": { "type":"object","required":["id","to_status","actor_user_id","changed_at"],"properties":{"id":{"type":"integer","format":"int64"},"from_status":{"type":"string","nullable":true},"to_status":{"type":"string"},"actor_user_id":{"type":"string","format":"uuid"},"reason":{"type":"string","nullable":true},"changed_at":{"type":"string","format":"date-time"}} },
+      "ReturnsSummary": {
+        "type": "object",
+        "required": [
+          "returns",
+          "returnable_items"
+        ],
+        "properties": {
+          "returns": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OrderReturn"
+            }
+          },
+          "returnable_items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReturnableItem"
+            }
+          }
+        }
+      },
+      "ReturnableItem": {
+        "type": "object",
+        "required": [
+          "order_item_id",
+          "sku",
+          "name",
+          "sold_quantity",
+          "previously_requested",
+          "remaining_quantity"
+        ],
+        "properties": {
+          "order_item_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sku": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "sold_quantity": {
+            "type": "integer"
+          },
+          "previously_requested": {
+            "type": "integer"
+          },
+          "remaining_quantity": {
+            "type": "integer"
+          }
+        }
+      },
+      "ReturnCreateRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "reason",
+          "items"
+        ],
+        "properties": {
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          },
+          "items": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 50,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "order_item_id",
+                "quantity"
+              ],
+              "properties": {
+                "order_item_id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "quantity": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            }
+          }
+        }
+      },
+      "ReturnInspectRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 50,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "return_item_id",
+                "sellable_quantity"
+              ],
+              "properties": {
+                "return_item_id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "sellable_quantity": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "condition_note": {
+                  "type": "string",
+                  "maxLength": 500
+                }
+              }
+            }
+          }
+        }
+      },
+      "ReturnCloseRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "reason"
+        ],
+        "properties": {
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          }
+        }
+      },
+      "OrderReturn": {
+        "type": "object",
+        "required": [
+          "id",
+          "order_id",
+          "status",
+          "reason",
+          "created_at",
+          "items",
+          "history"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "order_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "requested",
+              "received",
+              "completed",
+              "rejected",
+              "cancelled"
+            ]
+          },
+          "reason": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "received_at": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "inspected_at": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OrderReturnItem"
+            }
+          },
+          "history": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReturnStatusChange"
+            }
+          }
+        }
+      },
+      "OrderReturnItem": {
+        "type": "object",
+        "required": [
+          "id",
+          "order_item_id",
+          "sku",
+          "name",
+          "sold_quantity",
+          "requested_quantity",
+          "sellable_quantity",
+          "condition_note"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "order_item_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sku": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "sold_quantity": {
+            "type": "integer"
+          },
+          "requested_quantity": {
+            "type": "integer"
+          },
+          "sellable_quantity": {
+            "type": "integer"
+          },
+          "condition_note": {
+            "type": "string"
+          }
+        }
+      },
+      "ReturnStatusChange": {
+        "type": "object",
+        "required": [
+          "id",
+          "to_status",
+          "actor_user_id",
+          "changed_at"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "from_status": {
+            "type": "string",
+            "nullable": true
+          },
+          "to_status": {
+            "type": "string"
+          },
+          "actor_user_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "reason": {
+            "type": "string",
+            "nullable": true
+          },
+          "changed_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
       "OrderStatusChange": {
         "type": "object",
-        "required": ["id", "from_status", "to_status", "changed_at"],
+        "required": [
+          "id",
+          "from_status",
+          "to_status",
+          "changed_at"
+        ],
         "properties": {
-          "id": { "type": "integer", "format": "int64" },
-          "from_status": { "type": "string", "enum": ["placed", "confirmed", "packed", "shipped", "delivered", "cancelled"] },
-          "to_status": { "type": "string", "enum": ["placed", "confirmed", "packed", "shipped", "delivered", "cancelled"] },
-          "reason": { "type": "string", "nullable": true },
-          "actor_user_id": { "type": "string", "format": "uuid", "nullable": true },
-          "changed_at": { "type": "string", "format": "date-time" }
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "from_status": {
+            "type": "string",
+            "enum": [
+              "placed",
+              "confirmed",
+              "packed",
+              "shipped",
+              "delivered",
+              "cancelled"
+            ]
+          },
+          "to_status": {
+            "type": "string",
+            "enum": [
+              "placed",
+              "confirmed",
+              "packed",
+              "shipped",
+              "delivered",
+              "cancelled"
+            ]
+          },
+          "reason": {
+            "type": "string",
+            "nullable": true
+          },
+          "actor_user_id": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "changed_at": {
+            "type": "string",
+            "format": "date-time"
+          }
         }
       },
       "Reservation": {
@@ -7786,9 +10396,10 @@
             "enum": [
               "sandbox",
               "production",
-              "simulated"
+              "simulated",
+              "development"
             ],
-            "description": "`simulated` means this deployment's own adapter stands in for the channel. No marketplace credential has been granted to this project, so no row reading sandbox or production has ever been written to."
+            "description": "`simulated` means this deployment's own adapter stands in for the channel. `development` means a self-hosted WooCommerce development store; it is distinct from a simulator and a marketplace sandbox."
           },
           "status": {
             "type": "string",
@@ -7812,6 +10423,283 @@
             "format": "int64",
             "minimum": 0,
             "description": "Mapped SKUs, counted in SQL so it describes the whole channel rather than the page a client happens to be holding."
+          }
+        }
+      },
+      "WooCommerceCapabilities": {
+        "type": "object",
+        "required": [
+          "store_identity_read",
+          "products_read",
+          "orders_read",
+          "currency_vnd"
+        ],
+        "properties": {
+          "store_identity_read": {
+            "type": "boolean"
+          },
+          "products_read": {
+            "type": "boolean"
+          },
+          "orders_read": {
+            "type": "boolean"
+          },
+          "currency_vnd": {
+            "type": "boolean"
+          }
+        }
+      },
+      "WooCommerceReadEvidence": {
+        "type": "object",
+        "required": [
+          "succeeded",
+          "items_read",
+          "total_items",
+          "total_pages"
+        ],
+        "properties": {
+          "succeeded": {
+            "type": "boolean"
+          },
+          "items_read": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "total_items": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "total_pages": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
+        }
+      },
+      "WooCommerceStoreEvidence": {
+        "type": "object",
+        "required": [
+          "store_origin",
+          "store_name",
+          "home_url",
+          "site_url",
+          "currency",
+          "wp_version",
+          "wc_version",
+          "products",
+          "orders",
+          "verified_at"
+        ],
+        "properties": {
+          "store_origin": {
+            "type": "string",
+            "format": "uri"
+          },
+          "store_name": {
+            "type": "string"
+          },
+          "home_url": {
+            "type": "string",
+            "format": "uri"
+          },
+          "site_url": {
+            "type": "string",
+            "format": "uri"
+          },
+          "currency": {
+            "type": "string",
+            "enum": [
+              "VND"
+            ]
+          },
+          "wp_version": {
+            "type": "string"
+          },
+          "wc_version": {
+            "type": "string"
+          },
+          "products": {
+            "$ref": "#/components/schemas/WooCommerceReadEvidence"
+          },
+          "orders": {
+            "$ref": "#/components/schemas/WooCommerceReadEvidence"
+          },
+          "verified_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "WooCommerceStatus": {
+        "type": "object",
+        "required": [
+          "enabled",
+          "configured",
+          "connected",
+          "connection_status",
+          "channel_status",
+          "environment",
+          "currency_compatible",
+          "capabilities",
+          "auth_mode",
+          "callback_configured",
+          "write_enabled",
+          "order_import_enabled",
+          "product_write_enabled",
+          "order_write_enabled"
+        ],
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "configured": {
+            "type": "boolean"
+          },
+          "connected": {
+            "type": "boolean"
+          },
+          "connection_status": {
+            "type": "string",
+            "enum": [
+              "connected",
+              "disconnected",
+              "error"
+            ]
+          },
+          "channel_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "channel_status": {
+            "type": "string",
+            "enum": [
+              "connected",
+              "disconnected",
+              "syncing",
+              "error"
+            ]
+          },
+          "environment": {
+            "type": "string",
+            "enum": [
+              "development"
+            ]
+          },
+          "store_origin": {
+            "type": "string"
+          },
+          "store_name": {
+            "type": "string"
+          },
+          "home_url": {
+            "type": "string",
+            "format": "uri"
+          },
+          "site_url": {
+            "type": "string",
+            "format": "uri"
+          },
+          "currency": {
+            "type": "string",
+            "pattern": "^[A-Z]{3}$"
+          },
+          "core_currency": {
+            "type": "string",
+            "pattern": "^[A-Z]{3}$"
+          },
+          "currency_compatible": {
+            "type": "boolean"
+          },
+          "wp_version": {
+            "type": "string"
+          },
+          "wc_version": {
+            "type": "string"
+          },
+          "capabilities": {
+            "$ref": "#/components/schemas/WooCommerceCapabilities"
+          },
+          "auth_mode": {
+            "type": "string",
+            "enum": [
+              "unconfigured",
+              "oauth1a_header",
+              "basic_tls"
+            ]
+          },
+          "callback_configured": {
+            "type": "boolean"
+          },
+          "write_enabled": {
+            "type": "boolean",
+            "description": "Server-side inventory write feature flag; each mutation still requires verified mapping, channel, stock read-back and version checks."
+          },
+          "order_import_enabled": {
+            "type": "boolean",
+            "description": "Server-side WooCommerce inbound order recovery and import flag."
+          },
+          "product_write_enabled": {
+            "type": "boolean",
+            "description": "Server-side product write flag; currently required to remain false."
+          },
+          "order_write_enabled": {
+            "type": "boolean",
+            "description": "Server-side order write flag; currently required to remain false."
+          },
+          "last_verified_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "last_error_code": {
+            "type": "string"
+          }
+        }
+      },
+      "WooCommerceDiagnostic": {
+        "type": "object",
+        "required": [
+          "ok",
+          "enabled",
+          "auth_mode"
+        ],
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "endpoint_host": {
+            "type": "string"
+          },
+          "auth_mode": {
+            "type": "string",
+            "enum": [
+              "unconfigured",
+              "oauth1a_header",
+              "basic_tls"
+            ]
+          },
+          "last_verified_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "error_code": {
+            "type": "string"
+          },
+          "failed_step": {
+            "type": "string",
+            "enum": [
+              "system_status",
+              "currency",
+              "products",
+              "orders",
+              "connection"
+            ]
+          },
+          "evidence": {
+            "$ref": "#/components/schemas/WooCommerceStoreEvidence"
           }
         }
       },
@@ -7886,7 +10774,12 @@
           },
           "mapping_status": {
             "type": "string",
-            "enum": ["verified", "unverified", "needs_attention", "stale"]
+            "enum": [
+              "verified",
+              "unverified",
+              "needs_attention",
+              "stale"
+            ]
           },
           "issue_reason": {
             "type": "string"
@@ -7946,6 +10839,17 @@
             "nullable": true,
             "description": "When the channel quantity was last read back."
           },
+          "woocommerce_remote_revision": {
+            "type": "integer",
+            "format": "int64",
+            "nullable": true,
+            "description": "Opaque local observation token derived from WooCommerce modified time and stock quantity; WooCommerce REST does not provide atomic compare-and-swap."
+          },
+          "woocommerce_remote_observed_at": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
           "pushed_quantity": {
             "type": "integer",
             "format": "int64",
@@ -7995,7 +10899,14 @@
           },
           "latest_sync_status": {
             "type": "string",
-            "enum": ["VERIFIED", "MISMATCH", "UNVERIFIED", "DEFERRED", "SUPERSEDED", "BLOCKED"],
+            "enum": [
+              "VERIFIED",
+              "MISMATCH",
+              "UNVERIFIED",
+              "DEFERRED",
+              "SUPERSEDED",
+              "BLOCKED"
+            ],
             "description": "Result of the most recent Shopify inventory attempt. VERIFIED is stored only after independent Shopify read-back and Core version checks pass."
           },
           "latest_sync_verified_at": {
@@ -8083,7 +10994,9 @@
           },
           "issues": {
             "type": "array",
-            "items": { "$ref": "#/components/schemas/ChannelMappingIssue" }
+            "items": {
+              "$ref": "#/components/schemas/ChannelMappingIssue"
+            }
           },
           "issue_count": {
             "type": "integer",
@@ -8098,282 +11011,998 @@
       },
       "ChannelMappingIssue": {
         "type": "object",
-        "required": ["external_variant_id", "external_product_id", "reason", "last_seen_at"],
+        "required": [
+          "external_variant_id",
+          "external_product_id",
+          "reason",
+          "last_seen_at"
+        ],
         "properties": {
-          "external_variant_id": { "type": "string" },
-          "external_product_id": { "type": "string" },
-          "sku": { "type": "string" },
-          "product_title": { "type": "string" },
-          "reason": { "type": "string" },
-          "last_seen_at": { "type": "string", "format": "date-time" }
+          "external_variant_id": {
+            "type": "string"
+          },
+          "external_product_id": {
+            "type": "string"
+          },
+          "sku": {
+            "type": "string"
+          },
+          "product_title": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "last_seen_at": {
+            "type": "string",
+            "format": "date-time"
+          }
         }
       },
       "ShopifyIntegrationStatus": {
         "type": "object",
-        "required": ["enabled", "connected", "connector_configured", "connector_connected", "partner_development", "currency_compatible", "environment", "channel_status", "mapping_count", "unmapped_count", "conflict_count", "stale_mapping_count", "pushed_quantity", "reported_quantity", "drift_count", "webhook_status", "webhook_url_configured", "write_enabled", "product_write_enabled", "product_sync_configured", "product_sync_available", "inventory_write_configured", "inventory_delivery_verified", "fulfillment_supported", "fulfillment_permission_verified", "location_configured", "order_polling_enabled", "order_polling_configured", "order_polling_runtime_available", "order_polling_imported", "order_polling_quarantined", "order_polling_failed"],
+        "required": [
+          "enabled",
+          "connected",
+          "connector_configured",
+          "connector_connected",
+          "partner_development",
+          "currency_compatible",
+          "environment",
+          "channel_status",
+          "mapping_count",
+          "unmapped_count",
+          "conflict_count",
+          "stale_mapping_count",
+          "pushed_quantity",
+          "reported_quantity",
+          "drift_count",
+          "webhook_status",
+          "webhook_url_configured",
+          "write_enabled",
+          "product_write_enabled",
+          "product_sync_configured",
+          "product_sync_available",
+          "inventory_write_configured",
+          "inventory_delivery_verified",
+          "fulfillment_supported",
+          "fulfillment_permission_verified",
+          "location_configured",
+          "order_polling_enabled",
+          "order_polling_configured",
+          "order_polling_runtime_available",
+          "order_polling_imported",
+          "order_polling_quarantined",
+          "order_polling_failed"
+        ],
         "properties": {
-          "enabled": { "type": "boolean" },
-          "connected": { "type": "boolean" },
-          "connector_configured": { "type": "boolean" },
-          "connector_connected": { "type": "boolean" },
-          "shop_domain": { "type": "string" },
-          "shop_name": { "type": "string" },
-          "shop_plan_name": { "type": "string" },
-          "partner_development": { "type": "boolean" },
-          "api_version": { "type": "string" },
-          "shop_currency": { "type": "string" },
-          "core_currency": { "type": "string" },
-          "currency_compatible": { "type": "boolean" },
-          "environment": { "type": "string", "enum": ["unknown", "sandbox"] },
-          "channel_status": { "type": "string" },
-          "channel_id": { "type": "string", "format": "uuid" },
-          "mapping_count": { "type": "integer", "format": "int64", "minimum": 0 },
-          "unmapped_count": { "type": "integer", "format": "int64", "minimum": 0 },
-          "conflict_count": { "type": "integer", "format": "int64", "minimum": 0 },
-          "stale_mapping_count": { "type": "integer", "format": "int64", "minimum": 0 },
-          "pushed_quantity": { "type": "integer", "format": "int64" },
-          "reported_quantity": { "type": "integer", "format": "int64" },
-          "drift_count": { "type": "integer", "format": "int64", "minimum": 0 },
-          "last_verified_at": { "type": "string", "format": "date-time" },
-          "last_successful_sync": { "type": "string", "format": "date-time" },
-          "last_error": { "type": "string" },
-          "webhook_status": { "type": "string" },
-          "webhook_url_configured": { "type": "boolean" },
-          "write_enabled": { "type": "boolean" },
-          "product_write_enabled": { "type": "boolean" },
-          "product_sync_configured": { "type": "boolean" },
-          "product_sync_available": { "type": "boolean" },
-          "inventory_write_configured": { "type": "boolean" },
-          "inventory_delivery_verified": { "type": "boolean" },
-          "fulfillment_supported": { "type": "boolean" },
-          "fulfillment_permission_verified": { "type": "boolean" },
-          "location_configured": { "type": "boolean" },
-          "order_polling_enabled": { "type": "boolean" },
-          "order_polling_configured": { "type": "boolean" },
-          "order_polling_runtime_available": { "type": "boolean" },
-          "order_polling_last_success": { "type": "string", "format": "date-time" },
-          "order_polling_last_error": { "type": "string" },
-          "order_polling_imported": { "type": "integer", "format": "int64", "minimum": 0 },
-          "order_polling_quarantined": { "type": "integer", "format": "int64", "minimum": 0 },
-          "order_polling_failed": { "type": "integer", "format": "int64", "minimum": 0 }
+          "enabled": {
+            "type": "boolean"
+          },
+          "connected": {
+            "type": "boolean"
+          },
+          "connector_configured": {
+            "type": "boolean"
+          },
+          "connector_connected": {
+            "type": "boolean"
+          },
+          "shop_domain": {
+            "type": "string"
+          },
+          "shop_name": {
+            "type": "string"
+          },
+          "shop_plan_name": {
+            "type": "string"
+          },
+          "partner_development": {
+            "type": "boolean"
+          },
+          "api_version": {
+            "type": "string"
+          },
+          "shop_currency": {
+            "type": "string"
+          },
+          "core_currency": {
+            "type": "string"
+          },
+          "currency_compatible": {
+            "type": "boolean"
+          },
+          "environment": {
+            "type": "string",
+            "enum": [
+              "unknown",
+              "sandbox"
+            ]
+          },
+          "channel_status": {
+            "type": "string"
+          },
+          "channel_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "mapping_count": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "unmapped_count": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "conflict_count": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "stale_mapping_count": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "pushed_quantity": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "reported_quantity": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "drift_count": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "last_verified_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "last_successful_sync": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "last_error": {
+            "type": "string"
+          },
+          "webhook_status": {
+            "type": "string"
+          },
+          "webhook_url_configured": {
+            "type": "boolean"
+          },
+          "write_enabled": {
+            "type": "boolean"
+          },
+          "product_write_enabled": {
+            "type": "boolean"
+          },
+          "product_sync_configured": {
+            "type": "boolean"
+          },
+          "product_sync_available": {
+            "type": "boolean"
+          },
+          "inventory_write_configured": {
+            "type": "boolean"
+          },
+          "inventory_delivery_verified": {
+            "type": "boolean"
+          },
+          "fulfillment_supported": {
+            "type": "boolean"
+          },
+          "fulfillment_permission_verified": {
+            "type": "boolean"
+          },
+          "location_configured": {
+            "type": "boolean"
+          },
+          "order_polling_enabled": {
+            "type": "boolean"
+          },
+          "order_polling_configured": {
+            "type": "boolean"
+          },
+          "order_polling_runtime_available": {
+            "type": "boolean"
+          },
+          "order_polling_last_success": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "order_polling_last_error": {
+            "type": "string"
+          },
+          "order_polling_imported": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "order_polling_quarantined": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "order_polling_failed": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
         }
       },
       "ShopifyProductSyncRequest": {
         "type": "object",
-        "required": ["job_id", "product_id", "product_version", "state"],
+        "required": [
+          "job_id",
+          "product_id",
+          "product_version",
+          "state"
+        ],
         "properties": {
-          "job_id": { "type": "string", "format": "uuid" },
-          "product_id": { "type": "string", "format": "uuid" },
-          "product_version": { "type": "integer", "format": "int64", "minimum": 1 },
-          "state": { "type": "string", "enum": ["pending", "processing", "retrying", "succeeded", "failed", "conflict", "blocked", "superseded"] }
+          "job_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "product_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "product_version": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "processing",
+              "retrying",
+              "succeeded",
+              "failed",
+              "conflict",
+              "blocked",
+              "superseded"
+            ]
+          }
         }
       },
       "ShopifyProductSyncJob": {
         "type": "object",
-        "required": ["id", "product_id", "product_version", "state", "attempt_count", "created_at", "updated_at"],
+        "required": [
+          "id",
+          "product_id",
+          "product_version",
+          "state",
+          "attempt_count",
+          "created_at",
+          "updated_at"
+        ],
         "properties": {
-          "id": { "type": "string", "format": "uuid" },
-          "product_id": { "type": "string", "format": "uuid" },
-          "product_version": { "type": "integer", "format": "int64", "minimum": 1 },
-          "state": { "type": "string", "enum": ["pending", "processing", "retrying", "succeeded", "failed", "conflict", "blocked", "superseded"] },
-          "attempt_count": { "type": "integer", "minimum": 0 },
-          "safe_error_code": { "type": "string" },
-          "remote_product_id": { "type": "string" },
-          "created_at": { "type": "string", "format": "date-time" },
-          "started_at": { "type": "string", "format": "date-time" },
-          "finished_at": { "type": "string", "format": "date-time" },
-          "verified_at": { "type": "string", "format": "date-time" },
-          "updated_at": { "type": "string", "format": "date-time" }
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "product_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "product_version": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "processing",
+              "retrying",
+              "succeeded",
+              "failed",
+              "conflict",
+              "blocked",
+              "superseded"
+            ]
+          },
+          "attempt_count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "safe_error_code": {
+            "type": "string"
+          },
+          "remote_product_id": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "started_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "finished_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "verified_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
         }
       },
       "ShopifyProductSyncList": {
         "type": "object",
-        "required": ["jobs"],
-        "properties": { "jobs": { "type": "array", "items": { "$ref": "#/components/schemas/ShopifyProductSyncJob" } } }
+        "required": [
+          "jobs"
+        ],
+        "properties": {
+          "jobs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ShopifyProductSyncJob"
+            }
+          }
+        }
       },
       "ShopifyOrderReceipt": {
         "type": "object",
-        "required": ["id", "shopify_order_id", "channel_id", "source", "status", "payment_status", "fulfillment_status", "attempt_count", "last_seen_at", "created_at", "reprocessable"],
+        "required": [
+          "id",
+          "shopify_order_id",
+          "channel_id",
+          "source",
+          "status",
+          "payment_status",
+          "fulfillment_status",
+          "attempt_count",
+          "last_seen_at",
+          "created_at",
+          "reprocessable"
+        ],
         "properties": {
-          "id": { "type": "string", "format": "uuid" },
-          "shopify_order_id": { "type": "string", "pattern": "^gid://shopify/Order/[1-9][0-9]*$" },
-          "core_order_id": { "type": "string", "format": "uuid" },
-          "channel_id": { "type": "string", "format": "uuid" },
-          "source": { "type": "string", "enum": ["webhook", "polling"] },
-          "status": { "type": "string" },
-          "safe_error_code": { "type": "string" },
-          "payment_status": { "type": "string" },
-          "fulfillment_status": { "type": "string" },
-          "attempt_count": { "type": "integer", "format": "int32", "minimum": 0 },
-          "processing_time_ms": { "type": "integer", "format": "int64", "minimum": 0, "nullable": true },
-          "last_seen_at": { "type": "string", "format": "date-time" },
-          "created_at": { "type": "string", "format": "date-time" },
-          "processed_at": { "type": "string", "format": "date-time", "nullable": true },
-          "reprocessable": { "type": "boolean" }
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "shopify_order_id": {
+            "type": "string",
+            "pattern": "^gid://shopify/Order/[1-9][0-9]*$"
+          },
+          "core_order_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "channel_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "webhook",
+              "polling"
+            ]
+          },
+          "status": {
+            "type": "string"
+          },
+          "safe_error_code": {
+            "type": "string"
+          },
+          "payment_status": {
+            "type": "string"
+          },
+          "fulfillment_status": {
+            "type": "string"
+          },
+          "attempt_count": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "processing_time_ms": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "nullable": true
+          },
+          "last_seen_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "processed_at": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "reprocessable": {
+            "type": "boolean"
+          }
         }
       },
       "ShopifyOrderReceiptPage": {
         "type": "object",
-        "required": ["items", "page", "limit", "total"],
+        "required": [
+          "items",
+          "page",
+          "limit",
+          "total"
+        ],
         "properties": {
-          "items": { "type": "array", "items": { "$ref": "#/components/schemas/ShopifyOrderReceipt" } },
-          "page": { "type": "integer", "minimum": 1 },
-          "limit": { "type": "integer", "minimum": 1, "maximum": 100 },
-          "total": { "type": "integer", "format": "int64", "minimum": 0 }
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ShopifyOrderReceipt"
+            }
+          },
+          "page": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
         }
       },
       "ShopifyWebhookReconciliationEvidence": {
         "type": "object",
-        "required": ["id", "channel_id", "topic", "event_id", "external_resource_id", "state", "evidence", "checked_at"],
+        "required": [
+          "id",
+          "channel_id",
+          "topic",
+          "event_id",
+          "external_resource_id",
+          "state",
+          "evidence",
+          "checked_at"
+        ],
         "properties": {
-          "id": {"type": "string", "format": "uuid"},
-          "channel_id": {"type": "string", "format": "uuid"},
-          "topic": {"type": "string", "enum": ["products/create", "products/update", "products/delete", "inventory_levels/update", "inventory_items/update"]},
-          "event_id": {"type": "string"},
-          "external_resource_id": {"type": "string"},
-          "state": {"type": "string", "enum": ["observed", "verified", "conflict", "unmapped", "failed"]},
-          "safe_error_code": {"type": "string"},
-          "evidence": {"type": "object", "properties": {
-            "state": {"type": "string"},
-            "safe_error_code": {"type": "string"},
-            "observed_at": {"type": "string", "format": "date-time"},
-            "core_version": {"type": "integer", "format": "int64"},
-            "remote": {"type": "object", "additionalProperties": true},
-            "expected": {"type": "object", "additionalProperties": true}
-          }},
-          "checked_at": {"type": "string", "format": "date-time"}
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "channel_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "topic": {
+            "type": "string",
+            "enum": [
+              "products/create",
+              "products/update",
+              "products/delete",
+              "inventory_levels/update",
+              "inventory_items/update"
+            ]
+          },
+          "event_id": {
+            "type": "string"
+          },
+          "external_resource_id": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "observed",
+              "verified",
+              "conflict",
+              "unmapped",
+              "failed"
+            ]
+          },
+          "safe_error_code": {
+            "type": "string"
+          },
+          "evidence": {
+            "type": "object",
+            "properties": {
+              "state": {
+                "type": "string"
+              },
+              "safe_error_code": {
+                "type": "string"
+              },
+              "observed_at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "core_version": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "remote": {
+                "type": "object",
+                "additionalProperties": true
+              },
+              "expected": {
+                "type": "object",
+                "additionalProperties": true
+              }
+            }
+          },
+          "checked_at": {
+            "type": "string",
+            "format": "date-time"
+          }
         }
       },
       "ShopifyWebhookReconciliationEvidencePage": {
         "type": "object",
-        "required": ["items", "page", "limit", "total"],
+        "required": [
+          "items",
+          "page",
+          "limit",
+          "total"
+        ],
         "properties": {
-          "items": {"type": "array", "items": {"$ref": "#/components/schemas/ShopifyWebhookReconciliationEvidence"}},
-          "page": {"type": "integer", "minimum": 1},
-          "limit": {"type": "integer", "minimum": 1, "maximum": 100},
-          "total": {"type": "integer", "format": "int64", "minimum": 0}
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ShopifyWebhookReconciliationEvidence"
+            }
+          },
+          "page": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
         }
       },
       "ShopifyFulfillmentRequest": {
         "type": "object",
-        "required": ["tracking_company", "tracking_number"],
+        "required": [
+          "tracking_company",
+          "tracking_number"
+        ],
         "additionalProperties": false,
         "properties": {
-          "tracking_company": {"type": "string", "minLength": 1, "maxLength": 128},
-          "tracking_number": {"type": "string", "minLength": 1, "maxLength": 128},
-          "tracking_url": {"type": "string", "format": "uri", "pattern": "^https://", "maxLength": 2048}
+          "tracking_company": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "tracking_number": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "tracking_url": {
+            "type": "string",
+            "format": "uri",
+            "pattern": "^https://",
+            "maxLength": 2048
+          }
         }
       },
       "ShopifyFulfillmentView": {
         "type": "object",
-        "required": ["order_id", "shopify_order_id", "core_status", "core_fulfillment_status", "shopify_fulfillment_status", "eligible", "permission_verified"],
+        "required": [
+          "order_id",
+          "shopify_order_id",
+          "core_status",
+          "core_fulfillment_status",
+          "shopify_fulfillment_status",
+          "eligible",
+          "permission_verified"
+        ],
         "properties": {
-          "order_id": {"type": "string", "format": "uuid"},
-          "shopify_order_id": {"type": "string", "pattern": "^gid://shopify/Order/[1-9][0-9]*$"},
-          "core_status": {"type": "string"},
-          "core_fulfillment_status": {"type": "string"},
-          "shopify_fulfillment_status": {"type": "string"},
-          "eligible": {"type": "boolean"},
-          "blocked_reason": {"type": "string"},
-          "tracking_company": {"type": "string"},
-          "tracking_number": {"type": "string"},
-          "tracking_url": {"type": "string", "format": "uri"},
-          "record_state": {"type": "string", "enum": ["processing", "succeeded", "failed", "blocked", "conflict"]},
-          "remote_fulfillment_id": {"type": "string", "pattern": "^gid://shopify/Fulfillment/[1-9][0-9]*$"},
-          "remote_fulfillment_status": {"type": "string"},
-          "safe_error_code": {"type": "string"},
-          "permission_verified": {"type": "boolean"},
-          "verified_at": {"type": "string", "format": "date-time"}
+          "order_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "shopify_order_id": {
+            "type": "string",
+            "pattern": "^gid://shopify/Order/[1-9][0-9]*$"
+          },
+          "core_status": {
+            "type": "string"
+          },
+          "core_fulfillment_status": {
+            "type": "string"
+          },
+          "shopify_fulfillment_status": {
+            "type": "string"
+          },
+          "eligible": {
+            "type": "boolean"
+          },
+          "blocked_reason": {
+            "type": "string"
+          },
+          "tracking_company": {
+            "type": "string"
+          },
+          "tracking_number": {
+            "type": "string"
+          },
+          "tracking_url": {
+            "type": "string",
+            "format": "uri"
+          },
+          "record_state": {
+            "type": "string",
+            "enum": [
+              "processing",
+              "succeeded",
+              "failed",
+              "blocked",
+              "conflict"
+            ]
+          },
+          "remote_fulfillment_id": {
+            "type": "string",
+            "pattern": "^gid://shopify/Fulfillment/[1-9][0-9]*$"
+          },
+          "remote_fulfillment_status": {
+            "type": "string"
+          },
+          "safe_error_code": {
+            "type": "string"
+          },
+          "permission_verified": {
+            "type": "boolean"
+          },
+          "verified_at": {
+            "type": "string",
+            "format": "date-time"
+          }
         }
       },
       "ShopifyMappingImportIssue": {
         "type": "object",
-        "required": ["reason"],
+        "required": [
+          "reason"
+        ],
         "properties": {
-          "sku": { "type": "string" },
-          "product_title": { "type": "string" },
-          "external_product_id": { "type": "string" },
-          "external_variant_id": { "type": "string" },
-          "reason": { "type": "string" }
+          "sku": {
+            "type": "string"
+          },
+          "product_title": {
+            "type": "string"
+          },
+          "external_product_id": {
+            "type": "string"
+          },
+          "external_variant_id": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          }
         }
       },
       "ShopifyMappingImportResult": {
         "type": "object",
-        "required": ["remote_variants", "mapped", "unmapped", "conflicts", "stale", "issues"],
+        "required": [
+          "remote_variants",
+          "mapped",
+          "unmapped",
+          "conflicts",
+          "stale",
+          "issues"
+        ],
         "properties": {
-          "remote_variants": { "type": "integer", "minimum": 0 },
-          "mapped": { "type": "integer", "minimum": 0 },
-          "unmapped": { "type": "integer", "minimum": 0 },
-          "conflicts": { "type": "integer", "minimum": 0 },
-          "stale": { "type": "integer", "minimum": 0 },
-          "issues": { "type": "array", "items": { "$ref": "#/components/schemas/ShopifyMappingImportIssue" } }
+          "remote_variants": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "mapped": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "unmapped": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "conflicts": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "stale": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "issues": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ShopifyMappingImportIssue"
+            }
+          }
         }
       },
       "ShopifyCapabilityReport": {
         "type": "object",
-        "required": ["run", "capabilities", "sandbox_skus"],
+        "required": [
+          "run",
+          "capabilities",
+          "sandbox_skus"
+        ],
         "properties": {
-          "run": { "$ref": "#/components/schemas/ShopifyVerificationRun" },
-          "capabilities": { "type": "array", "items": { "$ref": "#/components/schemas/ShopifyCapabilityEvidence" } },
-          "sandbox_skus": { "type": "array", "items": { "$ref": "#/components/schemas/ShopifySandboxSKU" } }
+          "run": {
+            "$ref": "#/components/schemas/ShopifyVerificationRun"
+          },
+          "capabilities": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ShopifyCapabilityEvidence"
+            }
+          },
+          "sandbox_skus": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ShopifySandboxSKU"
+            }
+          }
         }
       },
       "ShopifyVerificationRun": {
         "type": "object",
-        "required": ["id", "channel_id", "provider", "shop_domain", "environment", "api_version", "requested_scopes", "granted_scopes", "status", "verified_at"],
+        "required": [
+          "id",
+          "channel_id",
+          "provider",
+          "shop_domain",
+          "environment",
+          "api_version",
+          "requested_scopes",
+          "granted_scopes",
+          "status",
+          "verified_at"
+        ],
         "properties": {
-          "id": { "type": "string", "description": "Empty when no API verification run has been recorded yet." },
-          "channel_id": { "type": "string", "description": "Empty when no API verification run has been recorded yet." },
-          "provider": { "type": "string", "enum": ["shopify"] },
-          "shop_domain": { "type": "string" },
-          "shop_gid": { "type": "string" },
-          "shop_currency": { "type": "string" },
-          "environment": { "type": "string", "enum": ["unknown", "sandbox", "production"] },
-          "api_version": { "type": "string" },
-          "shop_plan_name": { "type": "string" },
-          "partner_development": { "type": "boolean" },
-          "requested_scopes": { "type": "array", "items": { "type": "string" } },
-          "granted_scopes": { "type": "array", "items": { "type": "string" } },
-          "status": { "type": "string", "enum": ["success", "partial", "failed"] },
-          "verified_at": { "type": "string", "format": "date-time" }
+          "id": {
+            "type": "string",
+            "description": "Empty when no API verification run has been recorded yet."
+          },
+          "channel_id": {
+            "type": "string",
+            "description": "Empty when no API verification run has been recorded yet."
+          },
+          "provider": {
+            "type": "string",
+            "enum": [
+              "shopify"
+            ]
+          },
+          "shop_domain": {
+            "type": "string"
+          },
+          "shop_gid": {
+            "type": "string"
+          },
+          "shop_currency": {
+            "type": "string"
+          },
+          "environment": {
+            "type": "string",
+            "enum": [
+              "unknown",
+              "sandbox",
+              "production"
+            ]
+          },
+          "api_version": {
+            "type": "string"
+          },
+          "shop_plan_name": {
+            "type": "string"
+          },
+          "partner_development": {
+            "type": "boolean"
+          },
+          "requested_scopes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "granted_scopes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "success",
+              "partial",
+              "failed"
+            ]
+          },
+          "verified_at": {
+            "type": "string",
+            "format": "date-time"
+          }
         }
       },
       "ShopifyCapabilityEvidence": {
         "type": "object",
-        "required": ["provider", "shop_domain", "environment", "capability_key", "api_version", "endpoint", "operation", "required_scopes", "requested_scopes", "granted_scopes", "verification_status", "graphql_errors", "rate_limit", "evidence_reference"],
+        "required": [
+          "provider",
+          "shop_domain",
+          "environment",
+          "capability_key",
+          "api_version",
+          "endpoint",
+          "operation",
+          "required_scopes",
+          "requested_scopes",
+          "granted_scopes",
+          "verification_status",
+          "graphql_errors",
+          "rate_limit",
+          "evidence_reference"
+        ],
         "properties": {
-          "provider": { "type": "string", "enum": ["shopify"] },
-          "shop_domain": { "type": "string" },
-          "environment": { "type": "string", "enum": ["unknown", "sandbox", "production"] },
-          "capability_key": { "type": "string" },
-          "api_version": { "type": "string" },
-          "endpoint": { "type": "string" },
-          "operation": { "type": "string" },
-          "required_scopes": { "type": "array", "items": { "type": "string" } },
-          "requested_scopes": { "type": "array", "items": { "type": "string" } },
-          "granted_scopes": { "type": "array", "items": { "type": "string" } },
-          "verification_status": { "type": "string", "enum": ["NOT_CONFIGURED", "NOT_REQUESTED", "NOT_GRANTED", "GRANTED_UNTESTED", "VERIFIED", "DENIED", "FAILED", "NOT_SUPPORTED"] },
-          "http_status": { "type": "integer" },
-          "graphql_errors": { "type": "array", "items": { "type": "object", "required": ["code"], "properties": { "code": { "type": "string" }, "path": { "type": "array", "items": { "type": "string" } } } } },
-          "request_id": { "type": "string" },
-          "verified_at": { "type": "string", "format": "date-time" },
-          "rate_limit": { "type": "object", "additionalProperties": true },
-          "retry_after": { "type": "string" },
-          "evidence_reference": { "type": "string" },
-          "reason": { "type": "string" }
+          "provider": {
+            "type": "string",
+            "enum": [
+              "shopify"
+            ]
+          },
+          "shop_domain": {
+            "type": "string"
+          },
+          "environment": {
+            "type": "string",
+            "enum": [
+              "unknown",
+              "sandbox",
+              "production"
+            ]
+          },
+          "capability_key": {
+            "type": "string"
+          },
+          "api_version": {
+            "type": "string"
+          },
+          "endpoint": {
+            "type": "string"
+          },
+          "operation": {
+            "type": "string"
+          },
+          "required_scopes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "requested_scopes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "granted_scopes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "verification_status": {
+            "type": "string",
+            "enum": [
+              "NOT_CONFIGURED",
+              "NOT_REQUESTED",
+              "NOT_GRANTED",
+              "GRANTED_UNTESTED",
+              "VERIFIED",
+              "DENIED",
+              "FAILED",
+              "NOT_SUPPORTED"
+            ]
+          },
+          "http_status": {
+            "type": "integer"
+          },
+          "graphql_errors": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "code"
+              ],
+              "properties": {
+                "code": {
+                  "type": "string"
+                },
+                "path": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          },
+          "request_id": {
+            "type": "string"
+          },
+          "verified_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "rate_limit": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "retry_after": {
+            "type": "string"
+          },
+          "evidence_reference": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          }
         }
       },
       "ShopifySandboxSKU": {
         "type": "object",
-        "required": ["canonical_sku", "verification_status"],
+        "required": [
+          "canonical_sku",
+          "verification_status"
+        ],
         "properties": {
-          "canonical_sku": { "type": "string" },
-          "core_variant_id": { "type": "string", "format": "uuid" },
-          "external_product_id": { "type": "string" },
-          "external_variant_id": { "type": "string" },
-          "external_inventory_item_id": { "type": "string" },
-          "verification_status": { "type": "string" },
-          "reason": { "type": "string" }
+          "canonical_sku": {
+            "type": "string"
+          },
+          "core_variant_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "external_product_id": {
+            "type": "string"
+          },
+          "external_variant_id": {
+            "type": "string"
+          },
+          "external_inventory_item_id": {
+            "type": "string"
+          },
+          "verification_status": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          }
         }
       },
       "SyncEvent": {
@@ -10920,6 +14549,94 @@
             "items": {
               "$ref": "#/components/schemas/Adjustment"
             }
+          }
+        }
+      },
+      "WooCommerceMappingIssue": {
+        "type": "object",
+        "required": [
+          "external_identity",
+          "external_product_id",
+          "external_variant_id",
+          "reason",
+          "last_seen_at"
+        ],
+        "properties": {
+          "external_identity": {
+            "type": "string"
+          },
+          "external_product_id": {
+            "type": "string"
+          },
+          "external_variant_id": {
+            "type": "string"
+          },
+          "sku": {
+            "type": "string"
+          },
+          "product_title": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "last_seen_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "WooCommerceMappingReport": {
+        "type": "object",
+        "required": [
+          "remote_products",
+          "remote_listings",
+          "mapped",
+          "would_map",
+          "conflicts",
+          "unmapped",
+          "stale",
+          "issues",
+          "refreshed_at"
+        ],
+        "properties": {
+          "remote_products": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "remote_listings": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "mapped": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "would_map": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "conflicts": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "unmapped": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "stale": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "issues": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WooCommerceMappingIssue"
+            }
+          },
+          "refreshed_at": {
+            "type": "string",
+            "format": "date-time"
           }
         }
       }
