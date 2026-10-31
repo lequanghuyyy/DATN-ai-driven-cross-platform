@@ -267,7 +267,12 @@ func NewWithConfig(h health.Handler, cfg RouterConfig, logger *slog.Logger, depe
 		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/channels/{channelId}/ebay/mappings/import", deps.Ebay.ImportMappings)
 	}
 	if deps.WooCommerce != nil {
+		r.Get("/api/v1/integrations/woocommerce/product-media/{productId}/{mediaId}", deps.WooCommerce.ProductMedia)
 		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/integrations/woocommerce/status", deps.WooCommerce.Status)
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/products/{productId}/woocommerce", deps.WooCommerce.ProductState)
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/products/{productId}/woocommerce/jobs", deps.WooCommerce.ProductJobs)
+		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/products/{productId}/woocommerce/actions", deps.WooCommerce.QueueProductAction)
+		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/integrations/woocommerce/product-sync/{jobId}/retry", deps.WooCommerce.RetryProductAction)
 		r.With(security.Authenticate, adminOnly).Get("/api/v1/integrations/woocommerce/diagnostics", deps.WooCommerce.Diagnostics)
 		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/integrations/woocommerce/connect", deps.WooCommerce.Connect)
 		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/integrations/woocommerce/verify", deps.WooCommerce.Verify)
@@ -277,6 +282,7 @@ func NewWithConfig(h health.Handler, cfg RouterConfig, logger *slog.Logger, depe
 		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/integrations/woocommerce/mappings/refresh", deps.WooCommerce.RefreshMappings)
 		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/integrations/woocommerce/mappings/issues", deps.WooCommerce.MappingIssues)
 		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/channels/{channelId}/woocommerce/orders", deps.WooCommerce.Orders)
+		r.With(security.Authenticate, adminOnly).Get("/api/v1/channels/{channelId}/woocommerce/orders/{externalOrderId}", deps.WooCommerce.OrderDetail)
 		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/channels/{channelId}/woocommerce/webhook-receipts", deps.WooCommerce.WebhookReceipts)
 		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/channels/{channelId}/woocommerce/retry-audit", deps.WooCommerce.RetryAudit)
 		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/channels/{channelId}/woocommerce/webhook-health", deps.WooCommerce.WebhookHealth)

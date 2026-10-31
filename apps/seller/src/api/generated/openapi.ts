@@ -612,6 +612,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/integrations/woocommerce/product-media/{productId}/{mediaId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Serve a Core product image to WooCommerce through a short-lived signed URL
+         * @description No session is required. The signature grants access only to this product/media pair until expires; Core media remains private otherwise.
+         */
+        get: operations["getWooCommerceProductMedia"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/integrations/woocommerce/product-sync/{jobId}/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Retry a failed WooCommerce product job
+         * @description Requires ADMIN, X-CSRF-Token, a new Idempotency-Key, and explicit confirm=true.
+         */
+        post: operations["retryWooCommerceProductSync"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/integrations/woocommerce/status": {
         parameters: {
             query?: never;
@@ -1118,6 +1158,63 @@ export interface paths {
         get: operations["getAiRecommendations"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/products/{productId}/woocommerce": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read WooCommerce product mapping, publication, and inventory activation state
+         * @description Requires STAFF or ADMIN. Product writes are disabled by default and limited to the verified development store.
+         */
+        get: operations["getWooCommerceProductState"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/products/{productId}/woocommerce/jobs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read recent WooCommerce product sync jobs */
+        get: operations["listWooCommerceProductJobs"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/products/{productId}/woocommerce/actions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Queue a versioned WooCommerce product action
+         * @description Requires ADMIN, X-CSRF-Token, Idempotency-Key, and confirmation for draft, publish, or inventory activation. Product creation starts as Draft and never sends Core stock. Inventory activation explicitly enables tracking from a verified zero baseline. WooCommerce order writes are not supported.
+         */
+        post: operations["queueWooCommerceProductAction"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2261,6 +2358,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/channels/{channelId}/woocommerce/orders/{externalOrderId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read detailed WooCommerce order and optional notes
+         * @description Requires ADMIN. Contact addresses, payment method, discounts, taxes, line prices, and notes are fetched live from WooCommerce and are not stored in webhook receipts or application logs.
+         */
+        get: operations["getWooCommerceOrderDetail"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/channels/{channelId}/woocommerce/webhook-receipts": {
         parameters: {
             query?: never;
@@ -2362,6 +2479,161 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        WooCommerceProductAction: {
+            /** @enum {string} */
+            operation: "sync" | "draft" | "publish" | "inventory_activate";
+            /** Format: int64 */
+            expected_product_version: number;
+            /** @description Required true for draft, publish, and inventory activation. */
+            confirm?: boolean;
+        };
+        WooCommerceProductSyncJob: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            product_id: string;
+            /** Format: int64 */
+            product_version: number;
+            operation: string;
+            /** @enum {string} */
+            state: "pending" | "processing" | "retrying" | "succeeded" | "failed" | "conflict" | "blocked" | "superseded";
+            attempt_count: number;
+            safe_error_code?: string;
+            /** Format: int64 */
+            remote_product_id?: number;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        WooCommerceProductPublicationState: {
+            /** Format: uuid */
+            product_id: string;
+            /** Format: int64 */
+            product_version: number;
+            /** Format: int64 */
+            remote_product_id?: number;
+            publication_state: string;
+            mapping_state: string;
+            catalog_sync_state: string;
+            inventory_activation_state: string;
+            last_error_code?: string;
+            latest_job?: components["schemas"]["WooCommerceProductSyncJob"];
+            channel_connected: boolean;
+            product_write_enabled: boolean;
+            inventory_write_enabled: boolean;
+        };
+        WooCommerceAddress: {
+            first_name?: string;
+            last_name?: string;
+            company?: string;
+            address_1?: string;
+            address_2?: string;
+            city?: string;
+            state?: string;
+            postcode?: string;
+            country?: string;
+            email?: string;
+            phone?: string;
+        };
+        WooCommerceOrderLineTax: {
+            /** Format: int64 */
+            id: number;
+            subtotal: string;
+            total: string;
+        };
+        WooCommerceOrderLineItem: {
+            /** Format: int64 */
+            id: number;
+            /** Format: int64 */
+            product_id: number;
+            /** Format: int64 */
+            variation_id: number;
+            name: string;
+            sku: string;
+            /** Format: int64 */
+            quantity: number;
+            price: string;
+            subtotal: string;
+            subtotal_tax: string;
+            total: string;
+            total_tax: string;
+            taxes: components["schemas"]["WooCommerceOrderLineTax"][];
+        };
+        WooCommerceOrderTaxLine: {
+            /** Format: int64 */
+            id: number;
+            rate_code: string;
+            label: string;
+            tax_total: string;
+            shipping_tax_total: string;
+        };
+        WooCommerceOrderShippingLine: {
+            /** Format: int64 */
+            id: number;
+            method_id: string;
+            method_title: string;
+            total: string;
+            total_tax: string;
+        };
+        WooCommerceOrderCouponLine: {
+            /** Format: int64 */
+            id: number;
+            code: string;
+            discount: string;
+            discount_tax: string;
+        };
+        WooCommerceOrderFeeLine: {
+            /** Format: int64 */
+            id: number;
+            name: string;
+            tax_class: string;
+            tax_status: string;
+            total: string;
+            total_tax: string;
+        };
+        WooCommerceOrderNote: {
+            /** Format: int64 */
+            id: number;
+            note: string;
+            customer_note: boolean;
+            /** Format: date-time */
+            date_created_gmt: string | null;
+        };
+        WooCommerceRemoteOrder: {
+            /** Format: int64 */
+            id: number;
+            status: string;
+            /** Format: date-time */
+            date_created_gmt: string | null;
+            /** Format: date-time */
+            date_modified_gmt: string | null;
+            currency: string;
+            total: string;
+            total_tax: string;
+            cart_tax: string;
+            discount_tax: string;
+            shipping_total: string;
+            shipping_tax: string;
+            discount_total: string;
+            payment_method: string;
+            payment_method_title: string;
+            customer_note: string;
+            billing: components["schemas"]["WooCommerceAddress"];
+            shipping: components["schemas"]["WooCommerceAddress"];
+            line_items: components["schemas"]["WooCommerceOrderLineItem"][];
+            tax_lines: components["schemas"]["WooCommerceOrderTaxLine"][];
+            shipping_lines: components["schemas"]["WooCommerceOrderShippingLine"][];
+            coupon_lines: components["schemas"]["WooCommerceOrderCouponLine"][];
+            fee_lines: components["schemas"]["WooCommerceOrderFeeLine"][];
+        } & {
+            [key: string]: unknown;
+        };
+        WooCommerceOrderDetail: {
+            order: components["schemas"]["WooCommerceRemoteOrder"];
+            notes: components["schemas"]["WooCommerceOrderNote"][];
+            notes_available: boolean;
+        };
         WooCommerceOrderReceipt: {
             external_order_id: string;
             /** Format: uuid */
@@ -6631,6 +6903,78 @@ export interface operations {
             };
         };
     };
+    getWooCommerceProductMedia: {
+        parameters: {
+            query: {
+                expires: number;
+                signature: string;
+            };
+            header?: never;
+            path: {
+                productId: string;
+                mediaId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Private product image bytes */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/jpeg": string;
+                    "image/png": string;
+                };
+            };
+            /** @description Signature expired, invalid, or image not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    retryWooCommerceProductSync: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Required for unsafe cookie-authenticated requests; ignored for native bearer sessions. */
+                "X-CSRF-Token"?: components["parameters"]["CSRFToken"];
+                "Idempotency-Key": string;
+            };
+            path: {
+                jobId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {boolean} */
+                    confirm: true;
+                };
+            };
+        };
+        responses: {
+            /** @description Retry queued */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WooCommerceProductSyncJob"];
+                };
+            };
+            400: components["responses"]["WriteValidation"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["WriteConflict"];
+            503: components["responses"]["WriteUnavailable"];
+        };
+    };
     getWooCommerceStatus: {
         parameters: {
             query?: never;
@@ -8118,6 +8462,111 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
+        };
+    };
+    getWooCommerceProductState: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                productId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description WooCommerce product lifecycle state */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WooCommerceProductPublicationState"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            /** @description Product not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Lifecycle state unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    listWooCommerceProductJobs: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                productId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Product job history */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["WooCommerceProductSyncJob"][];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            /** @description Product job history unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    queueWooCommerceProductAction: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Required for unsafe cookie-authenticated requests; ignored for native bearer sessions. */
+                "X-CSRF-Token"?: components["parameters"]["CSRFToken"];
+                "Idempotency-Key": string;
+            };
+            path: {
+                productId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WooCommerceProductAction"];
+            };
+        };
+        responses: {
+            /** @description Product action queued */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WooCommerceProductSyncJob"];
+                };
+            };
+            400: components["responses"]["WriteValidation"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["WriteNotFound"];
+            409: components["responses"]["WriteConflict"];
+            503: components["responses"]["WriteUnavailable"];
         };
     };
     listProductPublications: {
@@ -11544,6 +11993,52 @@ export interface operations {
                 content?: never;
             };
             /** @description Receipt storage unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getWooCommerceOrderDetail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                channelId: string;
+                externalOrderId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Remote order details with notes availability */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WooCommerceOrderDetail"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description Channel or remote order not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Remote WooCommerce order read failed */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description WooCommerce order detail unavailable */
             503: {
                 headers: {
                     [name: string]: unknown;

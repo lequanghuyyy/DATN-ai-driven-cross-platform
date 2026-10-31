@@ -323,8 +323,8 @@ func parseWooCommerceConfig(get func(string) string, appEnv string) (WooCommerce
 	if c.OrderImportEnabled, err = parseBool(value("WOOCOMMERCE_ORDER_IMPORT_ENABLED", "false")); err != nil {
 		return c, fmt.Errorf("WOOCOMMERCE_ORDER_IMPORT_ENABLED must be true or false")
 	}
-	if c.ProductWriteEnabled || c.OrderWriteEnabled {
-		return c, fmt.Errorf("WooCommerce product and order writes are not supported and must remain false")
+	if c.OrderWriteEnabled {
+		return c, fmt.Errorf("WooCommerce order writes are not supported and must remain false")
 	}
 	c.BaseURL = strings.TrimRight(strings.TrimSpace(get("WOOCOMMERCE_BASE_URL")), "/")
 	c.DevelopmentInternalURL = strings.TrimRight(strings.TrimSpace(get("WOOCOMMERCE_DEVELOPMENT_INTERNAL_URL")), "/")
@@ -366,6 +366,14 @@ func parseWooCommerceConfig(get func(string) string, appEnv string) (WooCommerce
 		internalCallback := callbackErr == nil && callback != nil && appEnv != "production" && callback.Scheme == "http" && strings.EqualFold(callback.Hostname(), "api") && callback.Port() == "8080" && callback.EscapedPath() == "/api/v1/webhooks/woocommerce" && callback.User == nil && callback.RawQuery == "" && callback.Fragment == ""
 		if !internalCallback && !validWooCallbackURL(c.CallbackURL) {
 			return c, fmt.Errorf("WOOCOMMERCE_CALLBACK_URL must be HTTPS, or the internal http://api callback in non-production")
+		}
+	}
+	if c.ProductWriteEnabled {
+		if !c.Enabled {
+			return c, fmt.Errorf("WOOCOMMERCE_PRODUCT_WRITE_ENABLED requires WOOCOMMERCE_ENABLED=true")
+		}
+		if appEnv == "production" {
+			return c, fmt.Errorf("WooCommerce product writes are limited to the verified development store")
 		}
 	}
 	if c.InventoryWriteEnabled && !c.Enabled {

@@ -67,7 +67,7 @@ export function WooCommerceSettingsPanel({ channel, canManage, onUpdated }: { ch
         <Fact label="Kiểm tra thành công gần nhất" value={formatTime(status.last_verified_at)} />
         <Fact label="Inventory write flag" value={status.write_enabled ? 'Bật · vẫn cần mapping đã verify' : 'Tắt'} />
         <Fact label="Order import / polling" value={status.order_import_enabled ? 'Bật · webhook và polling recovery' : 'Tắt'} />
-        <Fact label="Product write flag" value={status.product_write_enabled ? 'Bật' : 'Tắt · chưa hỗ trợ'} />
+        <Fact label="Product write flag" value={status.product_write_enabled ? 'Bật · chỉ development store' : 'Tắt · cần bật trong cấu hình backend'} />
         <Fact label="Order write flag" value={status.order_write_enabled ? 'Bật' : 'Tắt · chưa hỗ trợ'} />
         <Fact label="API credentials" value={status.configured ? 'Server-side · không hiển thị ở trình duyệt' : 'Thiếu hoặc disabled trong server environment'} />
         <Fact label="Mã lỗi gần nhất" value={status.last_error_code || 'Không có'} />

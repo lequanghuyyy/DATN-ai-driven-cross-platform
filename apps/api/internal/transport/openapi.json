@@ -2828,6 +2828,45 @@
         }
       }
     },
+    "/api/v1/integrations/woocommerce/product-media/{productId}/{mediaId}": {
+      "get": {
+        "operationId": "getWooCommerceProductMedia",
+        "summary": "Serve a Core product image to WooCommerce through a short-lived signed URL",
+        "description": "No session is required. The signature grants access only to this product/media pair until expires; Core media remains private otherwise.",
+        "security": [],
+        "parameters": [
+          { "name": "productId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
+          { "name": "mediaId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
+          { "name": "expires", "in": "query", "required": true, "schema": { "type": "integer", "format": "int64" } },
+          { "name": "signature", "in": "query", "required": true, "schema": { "type": "string", "pattern": "^[0-9a-f]{64}$" } }
+        ],
+        "responses": {
+          "200": { "description": "Private product image bytes", "content": { "image/jpeg": { "schema": { "type": "string", "format": "binary" } }, "image/png": { "schema": { "type": "string", "format": "binary" } } } },
+          "404": { "description": "Signature expired, invalid, or image not found" }
+        }
+      }
+    },
+    "/api/v1/integrations/woocommerce/product-sync/{jobId}/retry": {
+      "post": {
+        "operationId": "retryWooCommerceProductSync",
+        "summary": "Retry a failed WooCommerce product job",
+        "description": "Requires ADMIN, X-CSRF-Token, a new Idempotency-Key, and explicit confirm=true.",
+        "parameters": [
+          { "$ref": "#/components/parameters/CSRFToken" },
+          { "name": "jobId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
+          { "name": "Idempotency-Key", "in": "header", "required": true, "schema": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[A-Za-z0-9._:-]{1,128}$" } }
+        ],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "object", "required": ["confirm"], "properties": { "confirm": { "type": "boolean", "enum": [true] } }, "additionalProperties": false } } } },
+        "responses": {
+          "202": { "description": "Retry queued", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/WooCommerceProductSyncJob" } } } },
+          "400": { "$ref": "#/components/responses/WriteValidation" },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "409": { "$ref": "#/components/responses/WriteConflict" },
+          "503": { "$ref": "#/components/responses/WriteUnavailable" }
+        }
+      }
+    },
     "/api/v1/integrations/woocommerce/status": {
       "get": {
         "operationId": "getWooCommerceStatus",
@@ -4600,6 +4639,54 @@
               }
             }
           }
+        }
+      }
+    },
+    "/api/v1/products/{productId}/woocommerce": {
+      "get": {
+        "operationId": "getWooCommerceProductState",
+        "summary": "Read WooCommerce product mapping, publication, and inventory activation state",
+        "description": "Requires STAFF or ADMIN. Product writes are disabled by default and limited to the verified development store.",
+        "parameters": [{ "name": "productId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }],
+        "responses": {
+          "200": { "description": "WooCommerce product lifecycle state", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/WooCommerceProductPublicationState" } } } },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "404": { "description": "Product not found" },
+          "503": { "description": "Lifecycle state unavailable" }
+        }
+      }
+    },
+    "/api/v1/products/{productId}/woocommerce/jobs": {
+      "get": {
+        "operationId": "listWooCommerceProductJobs",
+        "summary": "Read recent WooCommerce product sync jobs",
+        "parameters": [{ "name": "productId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }],
+        "responses": {
+          "200": { "description": "Product job history", "content": { "application/json": { "schema": { "type": "object", "required": ["items"], "properties": { "items": { "type": "array", "items": { "$ref": "#/components/schemas/WooCommerceProductSyncJob" } } } } } } },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "503": { "description": "Product job history unavailable" }
+        }
+      }
+    },
+    "/api/v1/products/{productId}/woocommerce/actions": {
+      "post": {
+        "operationId": "queueWooCommerceProductAction",
+        "summary": "Queue a versioned WooCommerce product action",
+        "description": "Requires ADMIN, X-CSRF-Token, Idempotency-Key, and confirmation for draft, publish, or inventory activation. Product creation starts as Draft and never sends Core stock. Inventory activation explicitly enables tracking from a verified zero baseline. WooCommerce order writes are not supported.",
+        "parameters": [
+          { "$ref": "#/components/parameters/CSRFToken" },
+          { "name": "productId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
+          { "name": "Idempotency-Key", "in": "header", "required": true, "schema": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[A-Za-z0-9._:-]{1,128}$" } }
+        ],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/WooCommerceProductAction" } } } },
+        "responses": {
+          "202": { "description": "Product action queued", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/WooCommerceProductSyncJob" } } } },
+          "400": { "$ref": "#/components/responses/WriteValidation" },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/WriteNotFound" },
+          "409": { "$ref": "#/components/responses/WriteConflict" },
+          "503": { "$ref": "#/components/responses/WriteUnavailable" }
         }
       }
     },
@@ -8488,6 +8575,25 @@
         "responses": { "200": { "description": "Order import and recovery receipts", "content": { "application/json": { "schema": { "type": "object", "required": ["items"], "properties": { "items": { "type": "array", "items": { "$ref": "#/components/schemas/WooCommerceOrderReceipt" } } } } } } }, "401": { "$ref": "#/components/responses/Unauthenticated" }, "404": { "description": "WooCommerce channel not found" }, "503": { "description": "Receipt storage unavailable" } }
       }
     },
+    "/api/v1/channels/{channelId}/woocommerce/orders/{externalOrderId}": {
+      "get": {
+        "operationId": "getWooCommerceOrderDetail",
+        "summary": "Read detailed WooCommerce order and optional notes",
+        "description": "Requires ADMIN. Contact addresses, payment method, discounts, taxes, line prices, and notes are fetched live from WooCommerce and are not stored in webhook receipts or application logs.",
+        "parameters": [
+          { "name": "channelId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
+          { "name": "externalOrderId", "in": "path", "required": true, "schema": { "type": "string", "pattern": "^[1-9][0-9]*$" } }
+        ],
+        "responses": {
+          "200": { "description": "Remote order details with notes availability", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/WooCommerceOrderDetail" } } } },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "description": "Channel or remote order not found" },
+          "502": { "description": "Remote WooCommerce order read failed" },
+          "503": { "description": "WooCommerce order detail unavailable" }
+        }
+      }
+    },
     "/api/v1/channels/{channelId}/woocommerce/webhook-receipts": {
       "get": {
         "operationId": "listWooCommerceWebhookReceipts",
@@ -8568,6 +8674,120 @@
       }
     },
     "schemas": {
+      "WooCommerceProductAction": {
+        "type": "object",
+        "required": ["operation", "expected_product_version"],
+        "properties": {
+          "operation": { "type": "string", "enum": ["sync", "draft", "publish", "inventory_activate"] },
+          "expected_product_version": { "type": "integer", "format": "int64", "minimum": 1 },
+          "confirm": { "type": "boolean", "description": "Required true for draft, publish, and inventory activation." }
+        },
+        "additionalProperties": false
+      },
+      "WooCommerceProductSyncJob": {
+        "type": "object",
+        "required": ["id", "product_id", "product_version", "operation", "state", "attempt_count", "created_at", "updated_at"],
+        "properties": {
+          "id": { "type": "string", "format": "uuid" }, "product_id": { "type": "string", "format": "uuid" },
+          "product_version": { "type": "integer", "format": "int64" }, "operation": { "type": "string" },
+          "state": { "type": "string", "enum": ["pending", "processing", "retrying", "succeeded", "failed", "conflict", "blocked", "superseded"] },
+          "attempt_count": { "type": "integer", "minimum": 0 }, "safe_error_code": { "type": "string" },
+          "remote_product_id": { "type": "integer", "format": "int64", "minimum": 1 },
+          "created_at": { "type": "string", "format": "date-time" }, "updated_at": { "type": "string", "format": "date-time" }
+        },
+        "additionalProperties": false
+      },
+      "WooCommerceProductPublicationState": {
+        "type": "object",
+        "required": ["product_id", "product_version", "publication_state", "mapping_state", "catalog_sync_state", "inventory_activation_state", "channel_connected", "product_write_enabled", "inventory_write_enabled"],
+        "properties": {
+          "product_id": { "type": "string", "format": "uuid" }, "product_version": { "type": "integer", "format": "int64" },
+          "remote_product_id": { "type": "integer", "format": "int64", "minimum": 1 },
+          "publication_state": { "type": "string" }, "mapping_state": { "type": "string" }, "catalog_sync_state": { "type": "string" },
+          "inventory_activation_state": { "type": "string" }, "last_error_code": { "type": "string" },
+          "latest_job": { "$ref": "#/components/schemas/WooCommerceProductSyncJob" },
+          "channel_connected": { "type": "boolean" }, "product_write_enabled": { "type": "boolean" }, "inventory_write_enabled": { "type": "boolean" }
+        },
+        "additionalProperties": false
+      },
+      "WooCommerceAddress": {
+        "type": "object",
+        "properties": {
+          "first_name": { "type": "string" }, "last_name": { "type": "string" }, "company": { "type": "string" },
+          "address_1": { "type": "string" }, "address_2": { "type": "string" }, "city": { "type": "string" },
+          "state": { "type": "string" }, "postcode": { "type": "string" }, "country": { "type": "string" },
+          "email": { "type": "string" }, "phone": { "type": "string" }
+        },
+        "additionalProperties": false
+      },
+      "WooCommerceOrderLineTax": {
+        "type": "object", "required": ["id", "subtotal", "total"],
+        "properties": { "id": { "type": "integer", "format": "int64" }, "subtotal": { "type": "string" }, "total": { "type": "string" } },
+        "additionalProperties": false
+      },
+      "WooCommerceOrderLineItem": {
+        "type": "object", "required": ["id", "product_id", "variation_id", "name", "sku", "quantity", "price", "subtotal", "subtotal_tax", "total", "total_tax", "taxes"],
+        "properties": {
+          "id": { "type": "integer", "format": "int64" }, "product_id": { "type": "integer", "format": "int64" },
+          "variation_id": { "type": "integer", "format": "int64" }, "name": { "type": "string" }, "sku": { "type": "string" },
+          "quantity": { "type": "integer", "format": "int64" }, "price": { "type": "string" }, "subtotal": { "type": "string" },
+          "subtotal_tax": { "type": "string" }, "total": { "type": "string" }, "total_tax": { "type": "string" },
+          "taxes": { "type": "array", "items": { "$ref": "#/components/schemas/WooCommerceOrderLineTax" } }
+        },
+        "additionalProperties": false
+      },
+      "WooCommerceOrderTaxLine": {
+        "type": "object", "required": ["id", "rate_code", "label", "tax_total", "shipping_tax_total"],
+        "properties": { "id": { "type": "integer", "format": "int64" }, "rate_code": { "type": "string" }, "label": { "type": "string" }, "tax_total": { "type": "string" }, "shipping_tax_total": { "type": "string" } },
+        "additionalProperties": false
+      },
+      "WooCommerceOrderShippingLine": {
+        "type": "object", "required": ["id", "method_id", "method_title", "total", "total_tax"],
+        "properties": { "id": { "type": "integer", "format": "int64" }, "method_id": { "type": "string" }, "method_title": { "type": "string" }, "total": { "type": "string" }, "total_tax": { "type": "string" } },
+        "additionalProperties": false
+      },
+      "WooCommerceOrderCouponLine": {
+        "type": "object", "required": ["id", "code", "discount", "discount_tax"],
+        "properties": { "id": { "type": "integer", "format": "int64" }, "code": { "type": "string" }, "discount": { "type": "string" }, "discount_tax": { "type": "string" } },
+        "additionalProperties": false
+      },
+      "WooCommerceOrderFeeLine": {
+        "type": "object", "required": ["id", "name", "tax_class", "tax_status", "total", "total_tax"],
+        "properties": { "id": { "type": "integer", "format": "int64" }, "name": { "type": "string" }, "tax_class": { "type": "string" }, "tax_status": { "type": "string" }, "total": { "type": "string" }, "total_tax": { "type": "string" } },
+        "additionalProperties": false
+      },
+      "WooCommerceOrderNote": {
+        "type": "object", "required": ["id", "note", "customer_note", "date_created_gmt"],
+        "properties": { "id": { "type": "integer", "format": "int64" }, "note": { "type": "string" }, "customer_note": { "type": "boolean" }, "date_created_gmt": { "type": "string", "format": "date-time", "nullable": true } },
+        "additionalProperties": false
+      },
+      "WooCommerceRemoteOrder": {
+        "type": "object",
+        "required": ["id", "status", "date_created_gmt", "date_modified_gmt", "currency", "total", "total_tax", "cart_tax", "discount_tax", "shipping_total", "shipping_tax", "discount_total", "payment_method", "payment_method_title", "customer_note", "billing", "shipping", "line_items", "tax_lines", "shipping_lines", "coupon_lines", "fee_lines"],
+        "properties": {
+          "id": { "type": "integer", "format": "int64" }, "status": { "type": "string" },
+          "date_created_gmt": { "type": "string", "format": "date-time", "nullable": true }, "date_modified_gmt": { "type": "string", "format": "date-time", "nullable": true },
+          "currency": { "type": "string" }, "total": { "type": "string" }, "total_tax": { "type": "string" }, "cart_tax": { "type": "string" },
+          "discount_tax": { "type": "string" }, "shipping_total": { "type": "string" }, "shipping_tax": { "type": "string" }, "discount_total": { "type": "string" },
+          "payment_method": { "type": "string" }, "payment_method_title": { "type": "string" }, "customer_note": { "type": "string" },
+          "billing": { "$ref": "#/components/schemas/WooCommerceAddress" }, "shipping": { "$ref": "#/components/schemas/WooCommerceAddress" },
+          "line_items": { "type": "array", "items": { "$ref": "#/components/schemas/WooCommerceOrderLineItem" } },
+          "tax_lines": { "type": "array", "items": { "$ref": "#/components/schemas/WooCommerceOrderTaxLine" } },
+          "shipping_lines": { "type": "array", "items": { "$ref": "#/components/schemas/WooCommerceOrderShippingLine" } },
+          "coupon_lines": { "type": "array", "items": { "$ref": "#/components/schemas/WooCommerceOrderCouponLine" } },
+          "fee_lines": { "type": "array", "items": { "$ref": "#/components/schemas/WooCommerceOrderFeeLine" } }
+        },
+        "additionalProperties": true
+      },
+      "WooCommerceOrderDetail": {
+        "type": "object", "required": ["order", "notes", "notes_available"],
+        "properties": {
+          "order": { "$ref": "#/components/schemas/WooCommerceRemoteOrder" },
+          "notes": { "type": "array", "items": { "$ref": "#/components/schemas/WooCommerceOrderNote" } },
+          "notes_available": { "type": "boolean" }
+        },
+        "additionalProperties": false
+      },
       "WooCommerceOrderReceipt": {
         "type": "object",
         "required": ["external_order_id", "woocommerce_status", "import_result", "last_seen_at", "source", "retry_count", "manual_retry_count"],

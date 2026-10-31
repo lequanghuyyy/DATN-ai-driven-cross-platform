@@ -2,6 +2,7 @@ package woocommerce
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"net"
@@ -94,6 +95,42 @@ func TestWooCommerceOAuthUsesAdvertisedOriginAndRoutesThroughDockerAlias(t *test
 	}
 }
 
+func TestWooCommerceProductWritesRequireDevelopmentFeatureGate(t *testing.T) {
+	requests := 0
+	client := newTestClient(t, func(request *http.Request) (*http.Response, error) {
+		requests++
+		if request.Method != http.MethodPost || request.URL.Path != "/wp-json/wc/v3/products" {
+			t.Fatalf("unexpected product write request: %s %s", request.Method, request.URL.Path)
+		}
+		var body map[string]any
+		if err := json.NewDecoder(request.Body).Decode(&body); err != nil {
+			t.Fatal(err)
+		}
+		if body["status"] != "draft" || body["manage_stock"] != false {
+			t.Fatalf("create payload must start as an unmanaged draft: %+v", body)
+		}
+		return jsonResponse(http.StatusCreated, `{"id":91,"type":"simple","status":"draft","sku":"TEE-91","name":"Tee","manage_stock":false}`, nil), nil
+	})
+	if _, err := client.CreateProduct(context.Background(), map[string]any{"status": "draft", "manage_stock": false}); err == nil {
+		t.Fatal("WooCommerce product write bypassed the default-off feature gate")
+	}
+	if requests != 0 {
+		t.Fatal("disabled product write reached WooCommerce")
+	}
+	client.cfg.ProductWriteEnabled = true
+	product, err := client.CreateProduct(context.Background(), map[string]any{"status": "draft", "manage_stock": false})
+	if err != nil || product.ID != 91 || product.Status != "draft" {
+		t.Fatalf("enabled development draft write failed: product=%+v err=%v", product, err)
+	}
+	client.cfg.AppEnvironment = "production"
+	if _, err := client.CreateProduct(context.Background(), map[string]any{"status": "draft"}); err == nil {
+		t.Fatal("production WooCommerce product write was accepted")
+	}
+	if requests != 1 {
+		t.Fatalf("unexpected writes reached WooCommerce: %d", requests)
+	}
+}
+
 func TestWooCommerceVerifiesLiveIdentityProductsOrdersAndVND(t *testing.T) {
 	paths := []string{}
 	client := newTestClient(t, func(request *http.Request) (*http.Response, error) {
@@ -145,6 +182,35 @@ func TestWooCommerceOrderPollFilterUsesGMTAndPagination(t *testing.T) {
 	})
 	if _, err := client.ListOrderRecords(context.Background(), modifiedAfter, 2, 75); err != nil {
 		t.Fatalf("ListOrderRecords failed: %v", err)
+	}
+}
+
+func TestWooCommerceOrderDetailReadsTotalsAddressesTaxDiscountsAndNotes(t *testing.T) {
+	client := newTestClient(t, func(request *http.Request) (*http.Response, error) {
+		switch request.URL.Path {
+		case "/wp-json/wc/v3/orders/501":
+			return jsonResponse(http.StatusOK, `{"id":501,"status":"processing","date_created_gmt":"2026-10-31T02:00:00","date_modified_gmt":"2026-10-31T03:00:00","currency":"VND","total":"120000","total_tax":"10000","cart_tax":"9000","discount_tax":"1000","shipping_total":"15000","shipping_tax":"1000","discount_total":"5000","payment_method":"cod","payment_method_title":"Cash on delivery","customer_note":"Call first","billing":{"first_name":"An","address_1":"12 Example Road","email":"buyer@example.test","phone":"0900000000"},"shipping":{"first_name":"An","address_1":"34 Delivery Road","city":"HCMC","country":"VN"},"line_items":[{"id":1,"product_id":77,"variation_id":78,"name":"Tee","sku":"TEE-001","quantity":1,"price":"110000","subtotal":"115000","subtotal_tax":"9000","total":"110000","total_tax":"9000","taxes":[{"id":1,"subtotal":"9000","total":"9000"}]}],"tax_lines":[{"id":1,"rate_code":"VAT","label":"VAT","tax_total":"9000","shipping_tax_total":"1000"}],"shipping_lines":[{"id":1,"method_id":"flat_rate","method_title":"Delivery","total":"15000","total_tax":"1000"}],"coupon_lines":[{"id":1,"code":"SAVE","discount":"5000","discount_tax":"1000"}],"fee_lines":[]}`, nil), nil
+		case "/wp-json/wc/v3/orders/501/notes":
+			headers := make(http.Header)
+			headers.Set("X-WP-TotalPages", "1")
+			return jsonResponse(http.StatusOK, `[{"id":91,"note":"Packed with care","customer_note":false,"date_created_gmt":"2026-10-31T03:30:00"}]`, headers), nil
+		default:
+			t.Fatalf("unexpected WooCommerce order detail path: %s", request.URL.Path)
+			return nil, nil
+		}
+	})
+	order, err := client.GetOrder(context.Background(), 501)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if order.Billing.Email != "buyer@example.test" || order.Shipping.Address1 != "34 Delivery Road" || order.PaymentMethod != "cod" ||
+		order.Total != "120000" || order.DiscountTotal != "5000" || order.LineItems[0].Price != "110000" || order.LineItems[0].Taxes[0].Total != "9000" ||
+		order.ShippingLines[0].Total != "15000" || order.CouponLines[0].Amount != "5000" || order.FeeLines == nil {
+		t.Fatalf("order detail fields were not retained: %+v", order)
+	}
+	notes, err := client.ListOrderNotes(context.Background(), 501)
+	if err != nil || len(notes) != 1 || notes[0].Note != "Packed with care" || notes[0].Customer || notes[0].CreatedAt.IsZero() {
+		t.Fatalf("WooCommerce notes were not read: notes=%+v err=%v", notes, err)
 	}
 }
 

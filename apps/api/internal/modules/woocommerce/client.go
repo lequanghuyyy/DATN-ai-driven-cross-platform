@@ -173,6 +173,10 @@ func (c *APIClient) putJSON(ctx context.Context, segments []string, body []byte,
 	return c.requestJSON(ctx, http.MethodPut, segments, nil, body, target)
 }
 
+func (c *APIClient) postPath(ctx context.Context, segments []string, body []byte, target any) (*http.Response, error) {
+	return c.requestJSON(ctx, http.MethodPost, segments, nil, body, target)
+}
+
 func (c *APIClient) requestJSON(ctx context.Context, method string, segments []string, query url.Values, body []byte, target any) (*http.Response, error) {
 	if c == nil || c.origin == nil {
 		return nil, &ClientError{Code: "NOT_CONFIGURED"}

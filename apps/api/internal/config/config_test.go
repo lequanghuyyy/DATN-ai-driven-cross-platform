@@ -56,6 +56,10 @@ func TestWooCommerceDevelopmentConfigRequiresServerSecretsAndSafeHTTPHost(t *tes
 	if !configured.WooCommerce.Enabled || configured.WooCommerce.BaseURL != "http://wordpress" || configured.WooCommerce.ProductWriteEnabled || configured.WooCommerce.InventoryWriteEnabled || configured.WooCommerce.OrderWriteEnabled {
 		t.Fatalf("unexpected WooCommerce config: %+v", configured.WooCommerce)
 	}
+	productWrites, err := load(map[string]string{"WOOCOMMERCE_PRODUCT_WRITE_ENABLED": "true"})
+	if err != nil || !productWrites.WooCommerce.ProductWriteEnabled {
+		t.Fatalf("verified development WooCommerce product writes were not enabled: config=%+v err=%v", productWrites.WooCommerce, err)
+	}
 	for _, key := range []string{"WOOCOMMERCE_BASE_URL", "WOOCOMMERCE_CONSUMER_KEY", "WOOCOMMERCE_CONSUMER_SECRET", "WOOCOMMERCE_WEBHOOK_SECRET", "WOOCOMMERCE_CALLBACK_URL"} {
 		if _, err := load(map[string]string{key: ""}); err == nil {
 			t.Errorf("missing %s was accepted", key)
@@ -67,7 +71,6 @@ func TestWooCommerceDevelopmentConfigRequiresServerSecretsAndSafeHTTPHost(t *tes
 		{"WOOCOMMERCE_BASE_URL": "http://user:password@wordpress"},
 		{"WOOCOMMERCE_BASE_URL": "http://wordpress?target=metadata"},
 		{"WOOCOMMERCE_CALLBACK_URL": "http://attacker.invalid/callback"},
-		{"WOOCOMMERCE_PRODUCT_WRITE_ENABLED": "true"},
 		{"WOOCOMMERCE_ORDER_WRITE_ENABLED": "true"},
 		{"APP_ENV": "production"},
 		{"WOOCOMMERCE_DEVELOPMENT_INTERNAL_URL": "http://attacker.invalid"},
@@ -78,6 +81,28 @@ func TestWooCommerceDevelopmentConfigRequiresServerSecretsAndSafeHTTPHost(t *tes
 		if _, err := load(overrides); err == nil {
 			t.Errorf("unsafe WooCommerce config %v was accepted", overrides)
 		}
+	}
+	if _, err := From(func(key string) string {
+		if key == "DB_PASSWORD" {
+			return "local-password"
+		}
+		if key == "WOOCOMMERCE_PRODUCT_WRITE_ENABLED" {
+			return "true"
+		}
+		return ""
+	}); err == nil {
+		t.Fatal("WooCommerce product writes were accepted while the connector was disabled")
+	}
+	production := map[string]string{}
+	for key, value := range values {
+		production[key] = value
+	}
+	production["APP_ENV"] = "production"
+	production["WOOCOMMERCE_BASE_URL"] = "https://store.example.com"
+	production["WOOCOMMERCE_CALLBACK_URL"] = "https://api.example.com/api/v1/webhooks/woocommerce"
+	production["WOOCOMMERCE_PRODUCT_WRITE_ENABLED"] = "true"
+	if _, err := From(func(key string) string { return production[key] }); err == nil {
+		t.Fatal("WooCommerce product writes were accepted in production")
 	}
 	canonical, err := load(map[string]string{
 		"WOOCOMMERCE_BASE_URL":                 "http://localhost:8090",

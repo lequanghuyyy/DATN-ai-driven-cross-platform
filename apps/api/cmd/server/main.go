@@ -239,7 +239,20 @@ func run(logger *slog.Logger) error {
 		}
 	}
 	woocommerceService := woocommerce.NewService(cfg.WooCommerce, woocommerceRepo, woocommerceClient)
-	deps.WooCommerce = &woocommerce.Handler{Service: woocommerceService, Timeout: 25 * time.Second}
+	woocommerceLifecycle := woocommerce.NewWooProductLifecycle(cfg.WooCommerce, pool)
+	deps.WooCommerce = &woocommerce.Handler{Service: woocommerceService, Lifecycle: woocommerceLifecycle, Timeout: 25 * time.Second}
+	woocommerceProductWorker := &woocommerce.WooProductSyncWorker{Config: cfg.WooCommerce, Pool: pool, Client: woocommerceClient,
+		Interval: 5 * time.Second, Batch: 20, Logger: logger}
+	if cfg.WooCommerce.Enabled && cfg.WooCommerce.ProductWriteEnabled {
+		productWorkerDone := make(chan struct{})
+		go func() {
+			defer close(productWorkerDone)
+			if err := woocommerceProductWorker.Run(signals); err != nil && !errors.Is(err, context.Canceled) {
+				logger.Warn("WooCommerce product sync worker stopped", "error_code", woocommerce.WooProductErrorCode(err))
+			}
+		}()
+		defer func() { <-productWorkerDone }()
+	}
 	woocommerceInventoryAdapter := woocommerce.NewInventoryAdapter(cfg.WooCommerce, woocommerceClient, pool)
 	if cfg.WooCommerce.Enabled && cfg.WooCommerce.OrderImportEnabled && deps.Inbound != nil {
 		orderWorker := &woocommerce.OrderWorker{Config: cfg.WooCommerce, Pool: pool, Client: woocommerceClient,

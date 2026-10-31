@@ -49,6 +49,32 @@ func TestWooCommerceRoutesRequireStaffOrAdminAndAdminCSRF(t *testing.T) {
 			t.Fatalf("staff connect got %d, want 403", post.Code)
 		}
 	})
+	t.Run("staff cannot fetch PII order details", func(t *testing.T) {
+		router := withAuthenticatedTestCaller(New(health.Handler{DB: pingOK{}, Timeout: time.Second, Version: "woo-rbac-test"}, nil,
+			slog.New(slog.NewJSONHandler(io.Discard, nil)), &Dependencies{Auth: authenticatedTestManager{role: auth.RoleStaff}, WooCommerce: &woocommerce.Handler{Service: service}}))
+		request := httptest.NewRequest(http.MethodGet, "/api/v1/channels/30000000-0000-4000-8000-000000000001/woocommerce/orders/901", nil)
+		response := httptest.NewRecorder()
+		router.ServeHTTP(response, request)
+		if response.Code != http.StatusForbidden {
+			t.Fatalf("staff order detail got %d, want 403", response.Code)
+		}
+	})
+	t.Run("staff may inspect product lifecycle but cannot queue product writes", func(t *testing.T) {
+		router := withAuthenticatedTestCaller(New(health.Handler{DB: pingOK{}, Timeout: time.Second, Version: "woo-rbac-test"}, nil,
+			slog.New(slog.NewJSONHandler(io.Discard, nil)), &Dependencies{Auth: authenticatedTestManager{role: auth.RoleStaff}, WooCommerce: &woocommerce.Handler{Service: service}}))
+		read := httptest.NewRecorder()
+		router.ServeHTTP(read, httptest.NewRequest(http.MethodGet, "/api/v1/products/10000000-0000-4000-8000-000000000001/woocommerce", nil))
+		if read.Code != http.StatusServiceUnavailable {
+			t.Fatalf("staff product state got %d, want handler's 503", read.Code)
+		}
+		write := httptest.NewRecorder()
+		request := httptest.NewRequest(http.MethodPost, "/api/v1/products/10000000-0000-4000-8000-000000000001/woocommerce/actions", strings.NewReader(`{"operation":"sync","expected_product_version":1}`))
+		request.Header.Set("Content-Type", "application/json")
+		router.ServeHTTP(write, request)
+		if write.Code != http.StatusForbidden {
+			t.Fatalf("staff product action got %d, want 403", write.Code)
+		}
+	})
 	t.Run("admin web session must pass CSRF", func(t *testing.T) {
 		router := base(wooWebAuthManager{role: auth.RoleAdmin, csrf: "known-csrf-token"})
 		request := httptest.NewRequest(http.MethodPost, "/api/v1/integrations/woocommerce/connect", nil)

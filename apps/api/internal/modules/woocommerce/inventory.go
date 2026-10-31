@@ -114,9 +114,10 @@ func (a *InventoryAdapter) Push(ctx context.Context, req syncing.PushRequest) (s
 		}
 		return verifiedWooResult(before, before, false, "WooCommerce stock already matches the current Core ATS allocation"), nil
 	}
-	if req.Quantity > before.Quantity && (state.reportedQuantity == nil || state.pushedVersion < 1) {
+	if req.Quantity > before.Quantity && state.pushedVersion < 1 &&
+		(state.reportedQuantity == nil || *state.reportedQuantity != before.Quantity) {
 		result.VerificationStatus, result.EvidenceErrorCode = "BLOCKED", "BASELINE_REQUIRED"
-		return result, &syncing.RefusedError{Channel: "woocommerce", Reason: "WooCommerce upward inventory writes require a previously verified stock baseline"}
+		return result, &syncing.RefusedError{Channel: "woocommerce", Reason: "WooCommerce upward inventory writes require a verified zero-activation or prior stock baseline"}
 	}
 	if err := a.assertCurrent(ctx, state, req); err != nil {
 		result.VerificationStatus, result.EvidenceErrorCode = "SUPERSEDED", "STALE_CORE_OR_MAPPING"

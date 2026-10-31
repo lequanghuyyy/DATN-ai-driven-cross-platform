@@ -55,15 +55,30 @@ type WooProductAttribute struct {
 	Variation bool     `json:"variation"`
 }
 
-// WooProduct is a minimized, validated view of the fields needed for mapping and stock.
-// It intentionally excludes descriptions, images, customer data, and arbitrary metadata.
+type WooProductImage struct {
+	ID   int64  `json:"id"`
+	Src  string `json:"src"`
+	Name string `json:"name"`
+	Alt  string `json:"alt"`
+}
+
+type WooMetaData struct {
+	ID    int64  `json:"id,omitempty"`
+	Key   string `json:"key"`
+	Value any    `json:"value"`
+}
+
+// WooProduct is a validated WooCommerce product or variation view used by the
+// catalog writer, mapping reconciler, and stock adapter.
 type WooProduct struct {
 	ID            int64                 `json:"id"`
 	ParentID      int64                 `json:"parent_id"`
+	Slug          string                `json:"slug"`
 	Type          string                `json:"type"`
 	Status        string                `json:"status"`
 	SKU           string                `json:"sku"`
 	Name          string                `json:"name"`
+	Description   string                `json:"description"`
 	Price         string                `json:"price"`
 	RegularPrice  string                `json:"regular_price"`
 	DateModified  time.Time             `json:"date_modified_gmt"`
@@ -71,6 +86,8 @@ type WooProduct struct {
 	StockQuantity *int64                `json:"stock_quantity"`
 	Backorders    string                `json:"backorders"`
 	Attributes    []WooProductAttribute `json:"attributes"`
+	Images        []WooProductImage     `json:"images"`
+	MetaData      []WooMetaData         `json:"meta_data"`
 	Variations    []int64               `json:"variations,omitempty"`
 }
 
@@ -98,23 +115,120 @@ type WooProductPage struct {
 }
 
 type WooOrderLineItem struct {
+	ID          int64             `json:"id"`
+	ProductID   int64             `json:"product_id"`
+	VariationID int64             `json:"variation_id"`
+	Name        string            `json:"name"`
+	SKU         string            `json:"sku"`
+	Quantity    int64             `json:"quantity"`
+	Price       string            `json:"price"`
+	Subtotal    string            `json:"subtotal"`
+	SubtotalTax string            `json:"subtotal_tax"`
+	Total       string            `json:"total"`
+	TotalTax    string            `json:"total_tax"`
+	Taxes       []WooOrderLineTax `json:"taxes"`
+}
+
+type WooOrderLineTax struct {
+	ID       int64  `json:"id"`
+	Subtotal string `json:"subtotal"`
+	Total    string `json:"total"`
+}
+
+type WooAddress struct {
+	FirstName string `json:"first_name"`
+	LastName  string `json:"last_name"`
+	Company   string `json:"company"`
+	Address1  string `json:"address_1"`
+	Address2  string `json:"address_2"`
+	City      string `json:"city"`
+	State     string `json:"state"`
+	Postcode  string `json:"postcode"`
+	Country   string `json:"country"`
+	Email     string `json:"email,omitempty"`
+	Phone     string `json:"phone,omitempty"`
+}
+
+type WooOrderTaxLine struct {
+	ID               int64  `json:"id"`
+	RateCode         string `json:"rate_code"`
+	Label            string `json:"label"`
+	TaxTotal         string `json:"tax_total"`
+	ShippingTaxTotal string `json:"shipping_tax_total"`
+}
+
+type WooOrderShippingLine struct {
 	ID          int64  `json:"id"`
-	ProductID   int64  `json:"product_id"`
-	VariationID int64  `json:"variation_id"`
-	SKU         string `json:"sku"`
-	Quantity    int64  `json:"quantity"`
-	Subtotal    string `json:"subtotal"`
+	MethodID    string `json:"method_id"`
+	MethodTitle string `json:"method_title"`
 	Total       string `json:"total"`
+	TotalTax    string `json:"total_tax"`
+}
+
+type WooOrderCouponLine struct {
+	ID          int64  `json:"id"`
+	Code        string `json:"code"`
+	Amount      string `json:"discount"`
+	DiscountTax string `json:"discount_tax"`
+}
+
+type WooOrderFeeLine struct {
+	ID        int64  `json:"id"`
+	Name      string `json:"name"`
+	TaxClass  string `json:"tax_class"`
+	TaxStatus string `json:"tax_status"`
+	Total     string `json:"total"`
+	TotalTax  string `json:"total_tax"`
+}
+
+type WooOrderNote struct {
+	ID        int64     `json:"id"`
+	Note      string    `json:"note"`
+	Customer  bool      `json:"customer_note"`
+	CreatedAt time.Time `json:"date_created_gmt"`
+}
+
+func (note *WooOrderNote) UnmarshalJSON(raw []byte) error {
+	type noteAlias WooOrderNote
+	wire := struct {
+		*noteAlias
+		CreatedAt json.RawMessage `json:"date_created_gmt"`
+	}{noteAlias: (*noteAlias)(note)}
+	if err := json.Unmarshal(raw, &wire); err != nil {
+		return err
+	}
+	created, err := parseWooGMTTime(wire.CreatedAt)
+	if err != nil {
+		return err
+	}
+	note.CreatedAt = created
+	return nil
 }
 
 type WooOrder struct {
-	ID              int64              `json:"id"`
-	Status          string             `json:"status"`
-	DateCreatedGMT  time.Time          `json:"date_created_gmt"`
-	DateModifiedGMT time.Time          `json:"date_modified_gmt"`
-	Currency        string             `json:"currency"`
-	Total           string             `json:"total"`
-	LineItems       []WooOrderLineItem `json:"line_items"`
+	ID              int64                  `json:"id"`
+	Status          string                 `json:"status"`
+	DateCreatedGMT  time.Time              `json:"date_created_gmt"`
+	DateModifiedGMT time.Time              `json:"date_modified_gmt"`
+	Currency        string                 `json:"currency"`
+	Total           string                 `json:"total"`
+	TotalTax        string                 `json:"total_tax"`
+	CartTax         string                 `json:"cart_tax"`
+	DiscountTax     string                 `json:"discount_tax"`
+	ShippingTotal   string                 `json:"shipping_total"`
+	ShippingTax     string                 `json:"shipping_tax"`
+	DiscountTotal   string                 `json:"discount_total"`
+	PaymentMethod   string                 `json:"payment_method"`
+	PaymentTitle    string                 `json:"payment_method_title"`
+	CustomerNote    string                 `json:"customer_note"`
+	Billing         WooAddress             `json:"billing"`
+	Shipping        WooAddress             `json:"shipping"`
+	LineItems       []WooOrderLineItem     `json:"line_items"`
+	TaxLines        []WooOrderTaxLine      `json:"tax_lines"`
+	ShippingLines   []WooOrderShippingLine `json:"shipping_lines"`
+	CouponLines     []WooOrderCouponLine   `json:"coupon_lines"`
+	FeeLines        []WooOrderFeeLine      `json:"fee_lines"`
+	Notes           []WooOrderNote         `json:"-"`
 }
 
 func (order *WooOrder) UnmarshalJSON(raw []byte) error {
@@ -204,6 +318,95 @@ func (c *APIClient) GetVariation(ctx context.Context, productID, variationID int
 	return variation, nil
 }
 
+// FindProductsBySlug locates a deterministic Core-owned product after a lost create
+// response. The caller still verifies the Core UUID marker before updating anything.
+func (c *APIClient) FindProductsBySlug(ctx context.Context, slug string) ([]WooProduct, error) {
+	if !validWooSlug(slug) {
+		return nil, &ClientError{Code: "INVALID_REQUEST"}
+	}
+	query := url.Values{"slug": {slug}, "status": {"any"}, "per_page": {"100"}}
+	var payload json.RawMessage
+	_, err := c.getPath(ctx, []string{"products"}, query, &payload)
+	if err != nil {
+		return nil, err
+	}
+	trimmed := bytes.TrimSpace(payload)
+	if len(trimmed) == 0 || trimmed[0] != '[' {
+		return nil, &ClientError{Code: "INVALID_RESPONSE"}
+	}
+	var items []WooProduct
+	if err := json.Unmarshal(trimmed, &items); err != nil {
+		return nil, &ClientError{Code: "INVALID_RESPONSE"}
+	}
+	for _, item := range items {
+		if item.ID < 1 || item.Slug != slug || item.Type == "" || item.Status == "" {
+			return nil, &ClientError{Code: "INVALID_RESPONSE"}
+		}
+	}
+	return items, nil
+}
+
+func (c *APIClient) CreateProduct(ctx context.Context, input map[string]any) (WooProduct, error) {
+	return c.writeProduct(ctx, http.MethodPost, []string{"products"}, input)
+}
+
+func (c *APIClient) UpdateProduct(ctx context.Context, productID int64, input map[string]any) (WooProduct, error) {
+	if productID < 1 {
+		return WooProduct{}, &ClientError{Code: "INVALID_ENDPOINT"}
+	}
+	return c.writeProduct(ctx, http.MethodPut, []string{"products", strconv.FormatInt(productID, 10)}, input)
+}
+
+func (c *APIClient) CreateVariation(ctx context.Context, parentID int64, input map[string]any) (WooProduct, error) {
+	if parentID < 1 {
+		return WooProduct{}, &ClientError{Code: "INVALID_ENDPOINT"}
+	}
+	return c.writeProduct(ctx, http.MethodPost, []string{"products", strconv.FormatInt(parentID, 10), "variations"}, input)
+}
+
+func (c *APIClient) UpdateVariation(ctx context.Context, parentID, variationID int64, input map[string]any) (WooProduct, error) {
+	if parentID < 1 || variationID < 1 {
+		return WooProduct{}, &ClientError{Code: "INVALID_ENDPOINT"}
+	}
+	return c.writeProduct(ctx, http.MethodPut, []string{"products", strconv.FormatInt(parentID, 10), "variations", strconv.FormatInt(variationID, 10)}, input)
+}
+
+func (c *APIClient) writeProduct(ctx context.Context, method string, segments []string, input map[string]any) (WooProduct, error) {
+	if c == nil || !c.cfg.ProductWriteEnabled || c.cfg.AppEnvironment == "production" {
+		return WooProduct{}, &ClientError{Code: "PRODUCT_WRITE_DISABLED"}
+	}
+	body, err := json.Marshal(input)
+	if err != nil || len(body) == 0 || len(body) > 1<<20 {
+		return WooProduct{}, &ClientError{Code: "INVALID_REQUEST"}
+	}
+	var product WooProduct
+	var response *http.Response
+	if method == http.MethodPost {
+		response, err = c.postPath(ctx, segments, body, &product)
+	} else {
+		response, err = c.putJSON(ctx, segments, body, &product)
+	}
+	if err != nil {
+		return WooProduct{}, err
+	}
+	if product.ID < 1 || response == nil {
+		return WooProduct{}, &ClientError{Code: "INVALID_RESPONSE"}
+	}
+	return product, nil
+}
+
+func validWooSlug(slug string) bool {
+	if len(slug) == 0 || len(slug) > 200 {
+		return false
+	}
+	for _, char := range slug {
+		if !((char >= 'a' && char <= 'z') || (char >= '0' && char <= '9') || char == '-') {
+			return false
+		}
+	}
+	return true
+}
+
 func (c *APIClient) listProducts(ctx context.Context, segments []string, page, perPage int) (WooProductPage, error) {
 	if page < 1 || page > 10000 || perPage < 1 || perPage > 100 {
 		return WooProductPage{}, &ClientError{Code: "INVALID_PAGINATION"}
@@ -258,6 +461,34 @@ func (c *APIClient) GetOrder(ctx context.Context, orderID int64) (WooOrder, erro
 		return WooOrder{}, &ClientError{Code: "INVALID_RESPONSE"}
 	}
 	return order, nil
+}
+
+// ListOrderNotes reads optional WooCommerce order notes. It is used only by the
+// authenticated detail surface; notes are never copied into inbound receipts or logs.
+func (c *APIClient) ListOrderNotes(ctx context.Context, orderID int64) ([]WooOrderNote, error) {
+	if orderID < 1 {
+		return nil, &ClientError{Code: "INVALID_ENDPOINT"}
+	}
+	items := make([]WooOrderNote, 0)
+	for page := 1; page <= 100; page++ {
+		query := urlValuesPage(page, 100)
+		var current []WooOrderNote
+		response, err := c.getPath(ctx, []string{"orders", strconv.FormatInt(orderID, 10), "notes"}, query, &current)
+		if err != nil {
+			return nil, err
+		}
+		for _, note := range current {
+			if note.ID < 1 || strings.TrimSpace(note.Note) == "" {
+				return nil, &ClientError{Code: "INVALID_RESPONSE"}
+			}
+		}
+		items = append(items, current...)
+		pages := parseIntHeader(response.Header, "X-WP-TotalPages")
+		if len(current) == 0 || (pages > 0 && int64(page) >= pages) || (pages <= 0 && len(current) < 100) {
+			return items, nil
+		}
+	}
+	return nil, &ClientError{Code: "ORDER_NOTE_PAGE_LIMIT"}
 }
 
 func (c *APIClient) ListOrderRecords(ctx context.Context, modifiedAfter time.Time, page, perPage int) (WooOrderPage, error) {

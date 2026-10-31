@@ -2,11 +2,14 @@ package woocommerce
 
 import (
 	"context"
+	"crypto/hmac"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -15,8 +18,9 @@ import (
 )
 
 type Handler struct {
-	Service *Service
-	Timeout time.Duration
+	Service   *Service
+	Lifecycle *WooProductLifecycle
+	Timeout   time.Duration
 }
 
 func (h Handler) Status(w http.ResponseWriter, r *http.Request) {
@@ -112,6 +116,45 @@ func (h Handler) Orders(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_ = httpjson.Encode(w, map[string]any{"items": items})
+}
+
+func (h Handler) OrderDetail(w http.ResponseWriter, r *http.Request) {
+	if h.Service == nil || h.Service.Repo == nil || h.Service.Client == nil || !h.Service.Config.Enabled {
+		httpjson.WriteError(w, http.StatusServiceUnavailable, "WOOCOMMERCE_ORDER_DETAIL_UNAVAILABLE", "WooCommerce order detail reads are unavailable")
+		return
+	}
+	channelID := chi.URLParam(r, "channelId")
+	ctx, cancel := h.context(r)
+	defer cancel()
+	if err := h.Service.Repo.RequireChannel(ctx, channelID); err != nil {
+		if errors.Is(err, ErrUnavailable) {
+			httpjson.WriteError(w, http.StatusServiceUnavailable, "WOOCOMMERCE_UNAVAILABLE", "WooCommerce channel is unavailable")
+		} else {
+			httpjson.WriteError(w, http.StatusNotFound, "WOOCOMMERCE_CHANNEL_NOT_FOUND", "WooCommerce channel was not found")
+		}
+		return
+	}
+	orderID, err := strconv.ParseInt(chi.URLParam(r, "externalOrderId"), 10, 64)
+	if err != nil || orderID < 1 {
+		httpjson.WriteError(w, http.StatusBadRequest, "INVALID_WOOCOMMERCE_ORDER_ID", "Provide a numeric WooCommerce order ID")
+		return
+	}
+	order, err := h.Service.Client.GetOrder(ctx, orderID)
+	if err != nil || order.ID != orderID {
+		status, code, message := http.StatusBadGateway, "WOOCOMMERCE_ORDER_DETAIL_FAILED", "WooCommerce order detail could not be read"
+		var clientErr *ClientError
+		if errors.As(err, &clientErr) && clientErr.Code == "NOT_FOUND" {
+			status, code, message = http.StatusNotFound, "WOOCOMMERCE_ORDER_NOT_FOUND", "WooCommerce order was not found"
+		}
+		httpjson.WriteError(w, status, code, message)
+		return
+	}
+	notes, notesErr := h.Service.Client.ListOrderNotes(ctx, orderID)
+	if notes == nil {
+		notes = []WooOrderNote{}
+	}
+	response := map[string]any{"order": order, "notes": notes, "notes_available": notesErr == nil}
+	_ = httpjson.Encode(w, response)
 }
 
 func (h Handler) WebhookReceipts(w http.ResponseWriter, r *http.Request) {
@@ -249,6 +292,165 @@ func (h Handler) mapping(w http.ResponseWriter, r *http.Request, operation func(
 		return
 	}
 	_ = httpjson.Encode(w, result)
+}
+
+func (h Handler) ProductState(w http.ResponseWriter, r *http.Request) {
+	if h.Lifecycle == nil {
+		h.writeProductLifecycleError(w, ErrUnavailable)
+		return
+	}
+	ctx, cancel := h.context(r)
+	defer cancel()
+	state, err := h.Lifecycle.State(ctx, chi.URLParam(r, "productId"))
+	if err != nil {
+		h.writeProductLifecycleError(w, err)
+		return
+	}
+	_ = httpjson.Encode(w, state)
+}
+
+func (h Handler) ProductJobs(w http.ResponseWriter, r *http.Request) {
+	if h.Lifecycle == nil {
+		h.writeProductLifecycleError(w, ErrUnavailable)
+		return
+	}
+	ctx, cancel := h.context(r)
+	defer cancel()
+	items, err := h.Lifecycle.Jobs(ctx, chi.URLParam(r, "productId"), 50)
+	if err != nil {
+		h.writeProductLifecycleError(w, err)
+		return
+	}
+	_ = httpjson.Encode(w, map[string]any{"items": items})
+}
+
+// ProductMedia serves private Core media to WooCommerce for a short period. The signed URL is
+// a narrowly scoped read capability; Core product media is never made generally public.
+func (h Handler) ProductMedia(w http.ResponseWriter, r *http.Request) {
+	if h.Service == nil || h.Service.Repo == nil || h.Service.Repo.pool == nil {
+		httpjson.WriteError(w, http.StatusServiceUnavailable, "WOOCOMMERCE_MEDIA_UNAVAILABLE", "Product media is unavailable")
+		return
+	}
+	if strings.TrimSpace(h.Service.Config.WebhookSecret) == "" {
+		http.NotFound(w, r)
+		return
+	}
+	productID, mediaID := strings.ToLower(chi.URLParam(r, "productId")), strings.ToLower(chi.URLParam(r, "mediaId"))
+	expiresText, signature := r.URL.Query().Get("expires"), r.URL.Query().Get("signature")
+	expires, err := strconv.ParseInt(expiresText, 10, 64)
+	now := time.Now().UTC()
+	if err != nil || !isUUID(productID) || !isUUID(mediaID) || len(signature) != 64 || expires < now.Unix() || expires > now.Add(wooMediaURLTTL+time.Minute).Unix() {
+		http.NotFound(w, r)
+		return
+	}
+	expected := wooMediaSignature(h.Service.Config.WebhookSecret, productID, mediaID, expiresText)
+	provided, decodeErr := hex.DecodeString(signature)
+	valid, expectedBytesErr := hex.DecodeString(expected)
+	if decodeErr != nil || expectedBytesErr != nil || !hmac.Equal(provided, valid) {
+		http.NotFound(w, r)
+		return
+	}
+	ctx, cancel := h.context(r)
+	defer cancel()
+	var contentType string
+	var content []byte
+	err = h.Service.Repo.pool.QueryRow(ctx, `SELECT mime_type,image_data FROM product_media WHERE product_id=$1::uuid AND id=$2::uuid`, productID, mediaID).Scan(&contentType, &content)
+	if err != nil || len(content) == 0 || len(content) > 5<<20 || (contentType != "image/jpeg" && contentType != "image/png") {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Content-Type", contentType)
+	w.Header().Set("Content-Length", strconv.Itoa(len(content)))
+	w.Header().Set("Cache-Control", "private, no-store")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(content)
+}
+
+func (h Handler) QueueProductAction(w http.ResponseWriter, r *http.Request) {
+	if h.Lifecycle == nil {
+		h.writeProductLifecycleError(w, ErrUnavailable)
+		return
+	}
+	var input WooProductActionInput
+	if err := decodeWooJSON(w, r, &input); err != nil {
+		h.writeProductLifecycleError(w, ErrProductActionInvalid)
+		return
+	}
+	ctx, cancel := h.context(r)
+	defer cancel()
+	job, err := h.Lifecycle.Queue(ctx, chi.URLParam(r, "productId"), r.Header.Get("Idempotency-Key"), input)
+	if err != nil {
+		h.writeProductLifecycleError(w, err)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(http.StatusAccepted)
+	_ = json.NewEncoder(w).Encode(job)
+}
+
+func (h Handler) RetryProductAction(w http.ResponseWriter, r *http.Request) {
+	if h.Lifecycle == nil {
+		h.writeProductLifecycleError(w, ErrUnavailable)
+		return
+	}
+	var input struct {
+		Confirm bool `json:"confirm"`
+	}
+	if err := decodeWooJSON(w, r, &input); err != nil {
+		h.writeProductLifecycleError(w, ErrProductActionRetry)
+		return
+	}
+	ctx, cancel := h.context(r)
+	defer cancel()
+	job, err := h.Lifecycle.Retry(ctx, chi.URLParam(r, "jobId"), r.Header.Get("Idempotency-Key"), input.Confirm)
+	if err != nil {
+		h.writeProductLifecycleError(w, err)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(http.StatusAccepted)
+	_ = json.NewEncoder(w).Encode(job)
+}
+
+func (h Handler) writeProductLifecycleError(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, ErrProductActionInvalid):
+		httpjson.WriteError(w, http.StatusBadRequest, "INVALID_WOOCOMMERCE_PRODUCT_ACTION", "Provide a supported action, current product version, idempotency key, and required confirmation.")
+	case errors.Is(err, ErrProductActionDisabled):
+		httpjson.WriteError(w, http.StatusConflict, "WOOCOMMERCE_PRODUCT_WRITE_DISABLED", "Enable development store product writes and required inventory writes before queuing this action.")
+	case errors.Is(err, ErrProductActionNotReady):
+		httpjson.WriteError(w, http.StatusConflict, "WOOCOMMERCE_PRODUCT_NOT_READY", "Check the product, variant SKUs and prices, channel connection, currency, and inventory activation state.")
+	case errors.Is(err, ErrProductActionStale):
+		httpjson.WriteError(w, http.StatusConflict, "STALE_PRODUCT_VERSION", "Reload the product and submit the action against its current version.")
+	case errors.Is(err, ErrProductActionConflict):
+		httpjson.WriteError(w, http.StatusConflict, "IDEMPOTENCY_KEY_REUSED", "This idempotency key was already used for a different WooCommerce product action.")
+	case errors.Is(err, ErrProductActionNotFound):
+		httpjson.WriteError(w, http.StatusNotFound, "WOOCOMMERCE_PRODUCT_OR_CHANNEL_NOT_FOUND", "The product or verified WooCommerce development connection was not found.")
+	case errors.Is(err, ErrProductActionActor):
+		httpjson.WriteError(w, http.StatusForbidden, "ADMIN_REQUIRED", "Administrator role is required to change WooCommerce products.")
+	case errors.Is(err, ErrProductActionRetry):
+		httpjson.WriteError(w, http.StatusConflict, "WOOCOMMERCE_PRODUCT_JOB_NOT_RETRYABLE", "Only a failed WooCommerce product job can be retried with explicit confirmation.")
+	case errors.Is(err, ErrUnavailable):
+		httpjson.WriteError(w, http.StatusServiceUnavailable, "WOOCOMMERCE_PRODUCT_LIFECYCLE_UNAVAILABLE", "WooCommerce product lifecycle storage is unavailable.")
+	default:
+		httpjson.WriteError(w, http.StatusServiceUnavailable, "WOOCOMMERCE_PRODUCT_ACTION_FAILED", "The WooCommerce product action could not be saved.")
+	}
+}
+
+func decodeWooJSON(w http.ResponseWriter, r *http.Request, target any) error {
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(target); err != nil {
+		return err
+	}
+	var extra any
+	if err := decoder.Decode(&extra); err != io.EOF {
+		return errors.New("request body must contain one JSON value")
+	}
+	return nil
 }
 
 func (h Handler) context(r *http.Request) (context.Context, context.CancelFunc) {

@@ -11,6 +11,10 @@ export type WooCommerceWebhookHealth = components['schemas']['WooCommerceWebhook
 export type WooCommerceRetryResult = components['schemas']['WooCommerceRetryResult'];
 export type WooCommerceRetryAudit = components['schemas']['WooCommerceRetryAudit'];
 export type WooCommerceReconciliationEvidence = components['schemas']['WooCommerceReconciliationEvidence'];
+export type WooCommerceProductAction = components['schemas']['WooCommerceProductAction'];
+export type WooCommerceProductSyncJob = components['schemas']['WooCommerceProductSyncJob'];
+export type WooCommerceProductPublicationState = components['schemas']['WooCommerceProductPublicationState'];
+export type WooCommerceOrderDetail = components['schemas']['WooCommerceOrderDetail'];
 
 export class WooCommerceApiError extends ApiRequestError {
   constructor(value: unknown, status = 0) {
@@ -88,6 +92,46 @@ export async function getWooCommerceOrders(channelId: string, signal?: AbortSign
   });
   if (!response.ok || !data) return requestError(response, error);
   return data.items;
+}
+
+export async function getWooCommerceOrderDetail(channelId: string, externalOrderId: string, signal?: AbortSignal): Promise<WooCommerceOrderDetail> {
+  const { data, error, response } = await createApiClient().GET('/api/v1/channels/{channelId}/woocommerce/orders/{externalOrderId}', {
+    params: { path: { channelId, externalOrderId } }, signal, cache: 'no-store',
+  });
+  if (!response.ok || !data) return requestError(response, error);
+  return data;
+}
+
+export async function getWooCommerceProductState(productId: string, signal?: AbortSignal): Promise<WooCommerceProductPublicationState> {
+  const { data, error, response } = await createApiClient().GET('/api/v1/products/{productId}/woocommerce', {
+    params: { path: { productId } }, signal, cache: 'no-store',
+  });
+  if (!response.ok || !data) return requestError(response, error);
+  return data;
+}
+
+export async function getWooCommerceProductJobs(productId: string, signal?: AbortSignal): Promise<WooCommerceProductSyncJob[]> {
+  const { data, error, response } = await createApiClient().GET('/api/v1/products/{productId}/woocommerce/jobs', {
+    params: { path: { productId } }, signal, cache: 'no-store',
+  });
+  if (!response.ok || !data) return requestError(response, error);
+  return data.items;
+}
+
+export async function queueWooCommerceProductAction(productId: string, input: WooCommerceProductAction, idempotencyKey: string): Promise<WooCommerceProductSyncJob> {
+  const { data, error, response } = await createApiClient().POST('/api/v1/products/{productId}/woocommerce/actions', {
+    params: { path: { productId }, header: { 'Idempotency-Key': idempotencyKey } }, body: input, cache: 'no-store',
+  });
+  if (!response.ok || !data) return requestError(response, error);
+  return data;
+}
+
+export async function retryWooCommerceProductJob(jobId: string, idempotencyKey: string): Promise<WooCommerceProductSyncJob> {
+  const { data, error, response } = await createApiClient().POST('/api/v1/integrations/woocommerce/product-sync/{jobId}/retry', {
+    params: { path: { jobId }, header: { 'Idempotency-Key': idempotencyKey } }, body: { confirm: true }, cache: 'no-store',
+  });
+  if (!response.ok || !data) return requestError(response, error);
+  return data;
 }
 
 export async function getWooCommerceWebhookReceipts(channelId: string, signal?: AbortSignal): Promise<WooCommerceWebhookReceipt[]> {
