@@ -160,6 +160,7 @@ func run(logger *slog.Logger) error {
 		// archiving a product removes it from LookupReservableVariant and there is no
 		// authentication here to say who may do that.
 		deps.ProductWrites = products.NewService(pool)
+		deps.ProductMedia = products.NewMediaService(pool)
 		if cfg.OrderLoadEnabled {
 			deps.OrderLoad = orderload.NewService(pool, deps.Inbound.(*orders.InboundService), cfg.Env, true)
 			if err := deps.OrderLoad.Recover(signals); err != nil {

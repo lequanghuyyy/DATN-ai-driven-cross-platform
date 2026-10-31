@@ -274,6 +274,7 @@ func allModules() *Dependencies {
 		ReservationReads: reservationService,
 		Products:         products.NewRepository(nil),
 		ProductWrites:    products.NewService(nil),
+		ProductMedia:     products.NewMediaService(nil),
 		Orders:           orders.NewService(nil),
 		OrderLoad:        orderload.NewService(nil, nil, "development", true),
 		Receiving:        receiving.NewService(nil),

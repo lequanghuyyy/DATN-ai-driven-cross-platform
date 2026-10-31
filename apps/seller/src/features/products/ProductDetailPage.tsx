@@ -20,6 +20,8 @@ import { ProductLifecycle } from './components/ProductLifecycle';
 import { VariantEditor } from './components/VariantEditor';
 import { ProductSummaryGrid } from './components/ProductSummaryGrid';
 import { VariantMatrix } from './components/VariantMatrix';
+import { ProductCatalogEditor } from './components/ProductCatalogEditor';
+import { ProductMediaManager } from './components/ProductMediaManager';
 
 export function ProductDetailPage({ id, mode, canManageCatalog = false }: { id: string; mode: DemoMode; canManageCatalog?: boolean }) {
   const loadFixture = useMemo(() => getProduct, []);
@@ -62,6 +64,8 @@ export function ProductDetailPage({ id, mode, canManageCatalog = false }: { id: 
   if (isApi && apiProduct) {
     return shell(<>
       <ProductApiDetailView product={apiProduct} canManageCatalog={canManageCatalog} />
+      <ProductCatalogEditor product={apiProduct} canWrite={canWrite} disabledReason={disabledReason} onUpdated={page.refresh} />
+      <ProductMediaManager product={apiProduct} canWrite={canWrite} disabledReason={disabledReason} onUpdated={page.refresh} />
       {/* Only in API mode. The lifecycle route writes products.is_active, and offering it
           beside a fixture row would let someone archive a product the screen never showed. */}
       <ProductLifecycle productId={id} status={apiProduct.status} availableToSell={apiProduct.availableToSell} canWrite={canWrite} disabledReason={disabledReason} onTransitioned={page.refresh} />

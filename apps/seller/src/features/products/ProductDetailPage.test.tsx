@@ -75,12 +75,18 @@ describe('ProductDetailPage', () => {
 // Live API mode.
 // ---------------------------------------------------------------------------
 
-const { getProductFromApi, transitionProductMock, updateVariantMock, importProductsMock, createProductVariantMock } = vi.hoisted(() => ({
+const { getProductFromApi, transitionProductMock, updateVariantMock, updateProductCatalogMock, importProductsMock, createProductVariantMock, listProductMediaMock, getProductMediaContentMock, uploadProductMediaMock, reorderProductMediaMock, deleteProductMediaMock } = vi.hoisted(() => ({
   getProductFromApi: vi.fn(),
   transitionProductMock: vi.fn(),
   updateVariantMock: vi.fn(),
+  updateProductCatalogMock: vi.fn(),
   importProductsMock: vi.fn(),
   createProductVariantMock: vi.fn(),
+  listProductMediaMock: vi.fn().mockResolvedValue({ product_version: 7, media: [] }),
+  getProductMediaContentMock: vi.fn(),
+  uploadProductMediaMock: vi.fn(),
+  reorderProductMediaMock: vi.fn(),
+  deleteProductMediaMock: vi.fn(),
 }));
 const shopifyAPI = vi.hoisted(() => ({
   getShopifyStatus: vi.fn().mockResolvedValue({ enabled: false, connected: false, currency_compatible: false, product_write_enabled: false }),
@@ -96,8 +102,14 @@ vi.mock('../../api/products', async (importOriginal) => ({
   getProduct: getProductFromApi,
   transitionProduct: transitionProductMock,
   updateVariant: updateVariantMock,
+  updateProductCatalog: updateProductCatalogMock,
   importProducts: importProductsMock,
   createProductVariant: createProductVariantMock,
+  listProductMedia: listProductMediaMock,
+  getProductMediaContent: getProductMediaContentMock,
+  uploadProductMedia: uploadProductMediaMock,
+  reorderProductMedia: reorderProductMediaMock,
+  deleteProductMedia: deleteProductMediaMock,
 }));
 
 function apiDetail(overrides: Record<string, unknown> = {}) {
@@ -107,6 +119,14 @@ function apiDetail(overrides: Record<string, unknown> = {}) {
     name: 'Running Shoe 001',
     category: 'FOOTWEAR',
     brand: 'Vantage',
+    description: 'Detailed description',
+    short_description: 'Short description',
+    attributes: { material: 'leather' },
+    weight_grams: 850,
+    length_mm: 310,
+    width_mm: 110,
+    height_mm: 85,
+    condition: 'new',
     master_sku: 'MSKU-RUN-4819',
     currency: 'VND',
     status: 'active',
@@ -126,6 +146,20 @@ function apiDetail(overrides: Record<string, unknown> = {}) {
 const apiResolves = (detail: unknown) => getProductFromApi.mockImplementation(() => Promise.resolve(detail));
 
 describe('ProductDetailPage · live API', () => {
+  it('updates marketplace metadata against the product revision', async () => {
+    apiResolves(apiDetail());
+    updateProductCatalogMock.mockResolvedValue(apiDetail({ product_version: 8, weight_grams: 900 }));
+    render(<ProductDetailPage id="10000000-0000-4000-8000-000000000001" mode="default" canManageCatalog />);
+    const editor = await screen.findByLabelText('Thông tin marketplace');
+    fireEvent.change(within(editor).getByLabelText('Trọng lượng (g)'), { target: { value: '900' } });
+    fireEvent.click(within(editor).getByRole('button', { name: 'Lưu thông tin sản phẩm' }));
+    await waitFor(() => expect(updateProductCatalogMock).toHaveBeenCalledWith(
+      '10000000-0000-4000-8000-000000000001',
+      expect.objectContaining({ weight_grams: 900, expected_product_version: 7, attributes: { material: 'leather' } }),
+      expect.any(String),
+    ));
+  });
+
   it('adds a SKU to the existing product without asking for product fields', async () => {
     apiResolves(apiDetail());
     createProductVariantMock.mockResolvedValue({ sku: 'SHOE-001-RED-43' });

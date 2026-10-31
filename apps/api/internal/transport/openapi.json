@@ -4603,6 +4603,144 @@
         }
       }
     },
+    "/api/v1/products/{productId}/media": {
+      "get": {
+        "operationId": "listProductMedia",
+        "summary": "Read private product and variant images",
+        "description": "Returns image metadata and authenticated content paths. Image bytes stay private in PostgreSQL; no user-supplied URL is fetched or exposed.",
+        "parameters": [{ "name": "productId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }],
+        "responses": {
+          "200": { "description": "Product media ordered by scope and position", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ProductMediaCollection" } } } },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "404": { "description": "PRODUCT_NOT_FOUND", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "503": { "description": "Media storage unavailable", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      },
+      "post": {
+        "operationId": "uploadProductMedia",
+        "summary": "Upload a validated product image",
+        "description": "Accepts JPEG or PNG bytes up to 5 MB and 40 megapixels, with a 50 MB aggregate cap per product. The upload is private, idempotent, actor-audited, product-version checked, and advances the catalog sync revision without changing inventory.",
+        "parameters": [
+          { "$ref": "#/components/parameters/CSRFToken" },
+          { "name": "productId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
+          { "name": "Idempotency-Key", "in": "header", "required": true, "schema": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[A-Za-z0-9._:-]{1,128}$" } },
+          { "name": "X-Expected-Product-Version", "in": "header", "required": true, "schema": { "type": "integer", "format": "int64", "minimum": 1 } },
+          { "name": "X-Product-Variant-ID", "in": "header", "required": false, "schema": { "type": "string", "format": "uuid" }, "description": "If supplied, associates this image with a variant of the path product." },
+          { "name": "X-Change-Reason", "in": "header", "required": false, "schema": { "type": "string", "maxLength": 500 } }
+        ],
+        "requestBody": { "required": true, "content": { "image/jpeg": { "schema": { "type": "string", "format": "binary" } }, "image/png": { "schema": { "type": "string", "format": "binary" } } } },
+        "responses": {
+          "200": { "description": "Stored image and current product media", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ProductMediaCollection" } } } },
+          "400": { "description": "Invalid request headers or product identifiers", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "409": { "description": "Stale product revision, media limit, or idempotency conflict", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "413": { "description": "Image exceeds 5 MB", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "415": { "$ref": "#/components/responses/MediaType" },
+          "422": { "description": "Image bytes, format, or dimensions are invalid", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "503": { "$ref": "#/components/responses/WriteUnavailable" }
+        }
+      }
+    },
+    "/api/v1/products/{productId}/media/order": {
+      "patch": {
+        "operationId": "reorderProductMedia",
+        "summary": "Set image order and representative image within one scope",
+        "description": "The media_ids list must contain every image in the selected product or variant scope exactly once. A non-empty scope requires one primary_media_id.",
+        "parameters": [
+          { "$ref": "#/components/parameters/CSRFToken" },
+          { "name": "productId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
+          { "name": "Idempotency-Key", "in": "header", "required": true, "schema": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[A-Za-z0-9._:-]{1,128}$" } }
+        ],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ProductMediaOrderRequest" } } } },
+        "responses": {
+          "200": { "description": "Updated ordered media", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ProductMediaCollection" } } } },
+          "400": { "description": "Incomplete, duplicate, or out-of-scope media list", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "409": { "description": "Stale product revision or idempotency conflict", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "503": { "$ref": "#/components/responses/WriteUnavailable" }
+        }
+      }
+    },
+    "/api/v1/products/{productId}/media/{mediaId}/content": {
+      "get": {
+        "operationId": "getProductMediaContent",
+        "summary": "Read image bytes through an authenticated route",
+        "parameters": [
+          { "name": "productId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
+          { "name": "mediaId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }
+        ],
+        "responses": {
+          "200": { "description": "Private image bytes", "content": { "image/jpeg": { "schema": { "type": "string", "format": "binary" } }, "image/png": { "schema": { "type": "string", "format": "binary" } } } },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "404": { "description": "Product or image not found", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "503": { "$ref": "#/components/responses/WriteUnavailable" }
+        }
+      }
+    },
+    "/api/v1/products/{productId}/media/{mediaId}": {
+      "delete": {
+        "operationId": "deleteProductMedia",
+        "summary": "Delete a product image",
+        "description": "Deletes the image, promotes the next image in that scope if needed, records the actor and before/after state, and advances the product sync revision. Inventory is untouched.",
+        "parameters": [
+          { "$ref": "#/components/parameters/CSRFToken" },
+          { "name": "productId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
+          { "name": "mediaId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
+          { "name": "Idempotency-Key", "in": "header", "required": true, "schema": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[A-Za-z0-9._:-]{1,128}$" } },
+          { "name": "X-Expected-Product-Version", "in": "header", "required": true, "schema": { "type": "integer", "format": "int64", "minimum": 1 } },
+          { "name": "X-Change-Reason", "in": "header", "required": false, "schema": { "type": "string", "maxLength": 500 } }
+        ],
+        "responses": {
+          "200": { "description": "Updated ordered media", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ProductMediaCollection" } } } },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "404": { "description": "Product or image not found", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "409": { "description": "Stale product revision or idempotency conflict", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "503": { "$ref": "#/components/responses/WriteUnavailable" }
+        }
+      }
+    },
+    "/api/v1/products/{productId}/catalog": {
+      "patch": {
+        "operationId": "updateProductCatalog",
+        "summary": "Update marketplace-facing product fields",
+        "description": "Replaces the product's editable catalog fields using expected_product_version. A stale revision returns 409. The update, actor audit, product revision, Shopify catalog queue, and idempotency response are transactional; inventory balances are untouched. Weight is stored in grams and dimensions in millimeters. Attributes are optional string key/value pairs. Condition remains unspecified unless the seller selects a supported value.",
+        "parameters": [
+          { "$ref": "#/components/parameters/CSRFToken" },
+          {
+            "name": "productId",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid" }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[A-Za-z0-9._:-]{1,128}$" }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/UpdateProductCatalogRequest" }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated product detail",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ProductDetail" } } }
+          },
+          "400": { "$ref": "#/components/responses/WriteValidation" },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/WriteNotFound" },
+          "409": { "$ref": "#/components/responses/WriteConflict" },
+          "503": { "$ref": "#/components/responses/WriteUnavailable" }
+        }
+      }
+    },
     "/api/v1/products/{productId}/variants": {
       "post": {
         "operationId": "createProductVariant",
@@ -9300,13 +9438,59 @@
           },
           "category": {
             "type": "string",
-            "minLength": 1
+            "minLength": 1,
+            "maxLength": 200
           },
           "brand": {
-            "type": "string"
+            "type": "string",
+            "maxLength": 200
           },
           "description": {
-            "type": "string"
+            "type": "string",
+            "maxLength": 10000
+          },
+          "short_description": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "attributes": {
+            "type": "object",
+            "maxProperties": 100,
+            "additionalProperties": { "type": "string", "maxLength": 1000 },
+            "description": "Optional marketplace attributes stored as string values."
+          },
+          "weight_grams": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1,
+            "maximum": 100000000,
+            "nullable": true
+          },
+          "length_mm": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1,
+            "maximum": 10000000,
+            "nullable": true
+          },
+          "width_mm": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1,
+            "maximum": 10000000,
+            "nullable": true
+          },
+          "height_mm": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1,
+            "maximum": 10000000,
+            "nullable": true
+          },
+          "condition": {
+            "type": "string",
+            "enum": ["new", "used", "refurbished", "for_parts"],
+            "description": "Optional generic condition. Leave absent when the seller has not verified it."
           },
           "currency": {
             "type": "string",
@@ -9322,6 +9506,32 @@
               "$ref": "#/components/schemas/CreateProductVariantRequest"
             }
           }
+        }
+      },
+      "UpdateProductCatalogRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name", "category", "brand", "description", "short_description", "attributes",
+          "weight_grams", "length_mm", "width_mm", "height_mm", "condition", "expected_product_version"
+        ],
+        "properties": {
+          "name": { "type": "string", "minLength": 1, "maxLength": 200 },
+          "category": { "type": "string", "minLength": 1, "maxLength": 200 },
+          "brand": { "type": "string", "maxLength": 200 },
+          "description": { "type": "string", "maxLength": 10000 },
+          "short_description": { "type": "string", "maxLength": 500 },
+          "attributes": {
+            "type": "object", "maxProperties": 100,
+            "additionalProperties": { "type": "string", "maxLength": 1000 }
+          },
+          "weight_grams": { "type": "integer", "format": "int64", "minimum": 1, "maximum": 100000000, "nullable": true },
+          "length_mm": { "type": "integer", "format": "int64", "minimum": 1, "maximum": 10000000, "nullable": true },
+          "width_mm": { "type": "integer", "format": "int64", "minimum": 1, "maximum": 10000000, "nullable": true },
+          "height_mm": { "type": "integer", "format": "int64", "minimum": 1, "maximum": 10000000, "nullable": true },
+          "condition": { "type": "string", "enum": ["", "new", "used", "refurbished", "for_parts"] },
+          "expected_product_version": { "type": "integer", "format": "int64", "minimum": 1 },
+          "reason": { "type": "string", "maxLength": 500 }
         }
       },
       "ProductTotals": {
@@ -9362,6 +9572,44 @@
           }
         }
       },
+      "ProductMedia": {
+        "type": "object",
+        "required": ["id", "product_id", "position", "is_primary", "mime_type", "byte_size", "sha256", "content_path", "created_at"],
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "product_id": { "type": "string", "format": "uuid" },
+          "variant_id": { "type": "string", "format": "uuid" },
+          "position": { "type": "integer", "minimum": 0 },
+          "is_primary": { "type": "boolean" },
+          "mime_type": { "type": "string", "enum": ["image/jpeg", "image/png"] },
+          "byte_size": { "type": "integer", "minimum": 1, "maximum": 5242880 },
+          "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+          "content_path": { "type": "string", "description": "Authenticated API path; not a public marketplace URL." },
+          "created_at": { "type": "string", "format": "date-time" }
+        },
+        "additionalProperties": false
+      },
+      "ProductMediaCollection": {
+        "type": "object",
+        "required": ["product_version", "media"],
+        "properties": {
+          "product_version": { "type": "integer", "format": "int64", "minimum": 1 },
+          "media": { "type": "array", "items": { "$ref": "#/components/schemas/ProductMedia" } }
+        },
+        "additionalProperties": false
+      },
+      "ProductMediaOrderRequest": {
+        "type": "object",
+        "required": ["expected_product_version", "media_ids"],
+        "properties": {
+          "expected_product_version": { "type": "integer", "format": "int64", "minimum": 1 },
+          "variant_id": { "type": "string", "format": "uuid" },
+          "media_ids": { "type": "array", "maxItems": 50, "uniqueItems": true, "items": { "type": "string", "format": "uuid" } },
+          "primary_media_id": { "type": "string", "format": "uuid", "description": "Required when media_ids is non-empty." },
+          "reason": { "type": "string", "maxLength": 500 }
+        },
+        "additionalProperties": false
+      },
       "ProductSummary": {
         "type": "object",
         "required": [
@@ -9393,6 +9641,17 @@
           "description": {
             "type": "string"
           },
+          "short_description": { "type": "string", "maxLength": 500 },
+          "attributes": {
+            "type": "object",
+            "maxProperties": 100,
+            "additionalProperties": { "type": "string", "maxLength": 1000 }
+          },
+          "weight_grams": { "type": "integer", "format": "int64", "minimum": 1, "nullable": true },
+          "length_mm": { "type": "integer", "format": "int64", "minimum": 1, "nullable": true },
+          "width_mm": { "type": "integer", "format": "int64", "minimum": 1, "nullable": true },
+          "height_mm": { "type": "integer", "format": "int64", "minimum": 1, "nullable": true },
+          "condition": { "type": "string", "enum": ["new", "used", "refurbished", "for_parts"] },
           "master_sku": {
             "type": "string",
             "description": "Business code only. Never parse attributes out of it; the variant row is the only source of colour and size."

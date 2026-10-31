@@ -81,6 +81,7 @@ type Dependencies struct {
 	// nobody may edit is a legitimate deployment to run, and collapsing reads and writes into
 	// one field would make "the shop can look but not restock the shelf" inexpressible.
 	ProductWrites products.Writer
+	ProductMedia  products.MediaWriter
 	Orders        orders.Commands
 	Inbound       orders.InboundCommands
 	Receiving     receiving.Commands
@@ -189,6 +190,7 @@ func NewWithConfig(h health.Handler, cfg RouterConfig, logger *slog.Logger, depe
 		if deps.ProductWrites != nil {
 			r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/products", handler.Create)
 			r.With(security.Authenticate, adminOnly, security.CSRF).Patch("/api/v1/products/{productId}", handler.Update)
+			r.With(security.Authenticate, adminOnly, security.CSRF).Patch("/api/v1/products/{productId}/catalog", handler.UpdateCatalog)
 			r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/products/{productId}/variants", handler.AddVariant)
 			// Renaming a SKU is the field a human reads aloud at the till, so it sits under the
 			// admin guard with the same CSRF requirement as the status change.
@@ -197,6 +199,14 @@ func NewWithConfig(h health.Handler, cfg RouterConfig, logger *slog.Logger, depe
 			// the same reason every other catalogue write is.
 			r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/products/import", handler.Import)
 		}
+	}
+	if deps.ProductMedia != nil {
+		media := products.Handler{Media: deps.ProductMedia, Timeout: h.Timeout}
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/products/{productId}/media", media.ListMedia)
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/products/{productId}/media/{mediaId}/content", media.ReadMediaContent)
+		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/products/{productId}/media", media.UploadMedia)
+		r.With(security.Authenticate, adminOnly, security.CSRF).Patch("/api/v1/products/{productId}/media/order", media.ReorderMedia)
+		r.With(security.Authenticate, adminOnly, security.CSRF).Delete("/api/v1/products/{productId}/media/{mediaId}", media.DeleteMedia)
 	}
 	if deps.Channels != nil {
 		handler := channels.Handler{Reader: deps.Channels, Timeout: h.Timeout}
@@ -373,7 +383,8 @@ func NewWithConfig(h health.Handler, cfg RouterConfig, logger *slog.Logger, depe
 			// screen that failed to load.
 			"ai_ready": deps.AI != nil && deps.AI.Ready(), "ai_available": deps.AI != nil,
 			"catalog_available": deps.Products != nil, "catalog_write_available": deps.ProductWrites != nil,
-			"orders_available": deps.Orders != nil, "adjustment_available": deps.Adjust != nil,
+			"product_media_available": deps.ProductMedia != nil,
+			"orders_available":        deps.Orders != nil, "adjustment_available": deps.Adjust != nil,
 			"receiving_available":      deps.Receiving != nil,
 			"authentication_available": deps.Auth != nil,
 			"reports_available":        deps.Reports != nil,

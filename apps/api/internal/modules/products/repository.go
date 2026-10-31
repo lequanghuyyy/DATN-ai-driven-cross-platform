@@ -115,6 +115,11 @@ func (r *Repository) Get(ctx context.Context, productID string) (Detail, error) 
 		TotalReserved: row.TotalReserved, TotalSafetyBuffer: row.TotalSafetyBuffer,
 		TotalAvailableToSell: row.TotalAvailableToSell,
 	}), ProductVersion: row.ProductVersion}
+	fields, err := decodeCatalogFields(row.CatalogMetadata)
+	if err != nil {
+		return Detail{}, err
+	}
+	detail.Product.ProductCatalogFields = fields
 	variants, err := r.queries.ListProductVariants(ctx, row.ID)
 	if err != nil {
 		return Detail{}, err

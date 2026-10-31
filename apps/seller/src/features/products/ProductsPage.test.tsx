@@ -152,6 +152,10 @@ describe('ProductsPage on live API data', () => {
     fireEvent.change(panel.getByLabelText('Tên sản phẩm'), { target: { value: 'New Product' } });
     fireEvent.change(panel.getByLabelText('Master SKU'), { target: { value: 'NEW-1' } });
     fireEvent.change(panel.getByLabelText('Danh mục'), { target: { value: 'FOOTWEAR' } });
+    fireEvent.change(panel.getByLabelText('Mô tả ngắn (tối đa 500 ký tự)'), { target: { value: 'Leather running shoe' } });
+    fireEvent.change(panel.getByLabelText('Trọng lượng (g, tùy chọn)'), { target: { value: '850' } });
+    fireEvent.change(panel.getByLabelText('Thuộc tính marketplace'), { target: { value: '{"material":"leather"}' } });
+    fireEvent.change(panel.getByLabelText('Tình trạng (tùy chọn)'), { target: { value: 'new' } });
     fireEvent.change(panel.getByLabelText('SKU'), { target: { value: 'NEW-1-BLK' } });
     fireEvent.change(panel.getAllByLabelText('Màu')[0]!, { target: { value: 'BLACK' } });
     fireEvent.change(panel.getAllByLabelText('Kích cỡ')[0]!, { target: { value: '41' } });
@@ -160,7 +164,11 @@ describe('ProductsPage on live API data', () => {
     fireEvent.change(panel.getAllByLabelText('Màu')[1]!, { target: { value: 'WHITE' } });
     fireEvent.change(panel.getAllByLabelText('Kích cỡ')[1]!, { target: { value: '42' } });
     fireEvent.click(panel.getByRole('button', { name: 'Tạo sản phẩm' }));
-    await waitFor(() => expect(createProductMock).toHaveBeenCalledWith(expect.objectContaining({ name: 'New Product', master_sku: 'NEW-1', variants: [expect.objectContaining({ sku: 'NEW-1-BLK' }), expect.objectContaining({ sku: 'NEW-1-WHT' })] }), expect.stringMatching(/^product-create-/)));
+    await waitFor(() => expect(createProductMock).toHaveBeenCalledWith(expect.objectContaining({
+      name: 'New Product', master_sku: 'NEW-1', short_description: 'Leather running shoe',
+      attributes: { material: 'leather' }, weight_grams: 850, condition: 'new',
+      variants: [expect.objectContaining({ sku: 'NEW-1-BLK' }), expect.objectContaining({ sku: 'NEW-1-WHT' })],
+    }), expect.stringMatching(/^product-create-/)));
     await waitFor(() => expect(listProducts).toHaveBeenCalledTimes(2));
     expect(screen.queryByLabelText('Tạo sản phẩm')).toBeNull();
   });

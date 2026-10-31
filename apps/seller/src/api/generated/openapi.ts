@@ -1124,6 +1124,107 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/products/{productId}/media": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read private product and variant images
+         * @description Returns image metadata and authenticated content paths. Image bytes stay private in PostgreSQL; no user-supplied URL is fetched or exposed.
+         */
+        get: operations["listProductMedia"];
+        put?: never;
+        /**
+         * Upload a validated product image
+         * @description Accepts JPEG or PNG bytes up to 5 MB and 40 megapixels, with a 50 MB aggregate cap per product. The upload is private, idempotent, actor-audited, product-version checked, and advances the catalog sync revision without changing inventory.
+         */
+        post: operations["uploadProductMedia"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/products/{productId}/media/order": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Set image order and representative image within one scope
+         * @description The media_ids list must contain every image in the selected product or variant scope exactly once. A non-empty scope requires one primary_media_id.
+         */
+        patch: operations["reorderProductMedia"];
+        trace?: never;
+    };
+    "/api/v1/products/{productId}/media/{mediaId}/content": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read image bytes through an authenticated route */
+        get: operations["getProductMediaContent"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/products/{productId}/media/{mediaId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete a product image
+         * @description Deletes the image, promotes the next image in that scope if needed, records the actor and before/after state, and advances the product sync revision. Inventory is untouched.
+         */
+        delete: operations["deleteProductMedia"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/products/{productId}/catalog": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Update marketplace-facing product fields
+         * @description Replaces the product's editable catalog fields using expected_product_version. A stale revision returns 409. The update, actor audit, product revision, Shopify catalog queue, and idempotency response are transactional; inventory balances are untouched. Weight is stored in grams and dimensions in millimeters. Attributes are optional string key/value pairs. Condition remains unspecified unless the seller selects a supported value.
+         */
+        patch: operations["updateProductCatalog"];
+        trace?: never;
+    };
     "/api/v1/products/{productId}/variants": {
         parameters: {
             query?: never;
@@ -2562,12 +2663,53 @@ export interface components {
             category: string;
             brand?: string;
             description?: string;
+            short_description?: string;
+            /** @description Optional marketplace attributes stored as string values. */
+            attributes?: {
+                [key: string]: string;
+            };
+            /** Format: int64 */
+            weight_grams?: number | null;
+            /** Format: int64 */
+            length_mm?: number | null;
+            /** Format: int64 */
+            width_mm?: number | null;
+            /** Format: int64 */
+            height_mm?: number | null;
+            /**
+             * @description Optional generic condition. Leave absent when the seller has not verified it.
+             * @enum {string}
+             */
+            condition?: "new" | "used" | "refurbished" | "for_parts";
             /**
              * @default VND
              * @enum {string}
              */
             currency: "VND";
             variants: components["schemas"]["CreateProductVariantRequest"][];
+        };
+        UpdateProductCatalogRequest: {
+            name: string;
+            category: string;
+            brand: string;
+            description: string;
+            short_description: string;
+            attributes: {
+                [key: string]: string;
+            };
+            /** Format: int64 */
+            weight_grams: number | null;
+            /** Format: int64 */
+            length_mm: number | null;
+            /** Format: int64 */
+            width_mm: number | null;
+            /** Format: int64 */
+            height_mm: number | null;
+            /** @enum {string} */
+            condition: "" | "new" | "used" | "refurbished" | "for_parts";
+            /** Format: int64 */
+            expected_product_version: number;
+            reason?: string;
         };
         ProductTotals: {
             /** Format: int64 */
@@ -2584,6 +2726,42 @@ export interface components {
              */
             available_to_sell: number;
         };
+        ProductMedia: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            product_id: string;
+            /** Format: uuid */
+            variant_id?: string;
+            position: number;
+            is_primary: boolean;
+            /** @enum {string} */
+            mime_type: "image/jpeg" | "image/png";
+            byte_size: number;
+            sha256: string;
+            /** @description Authenticated API path; not a public marketplace URL. */
+            content_path: string;
+            /** Format: date-time */
+            created_at: string;
+        };
+        ProductMediaCollection: {
+            /** Format: int64 */
+            product_version: number;
+            media: components["schemas"]["ProductMedia"][];
+        };
+        ProductMediaOrderRequest: {
+            /** Format: int64 */
+            expected_product_version: number;
+            /** Format: uuid */
+            variant_id?: string;
+            media_ids: string[];
+            /**
+             * Format: uuid
+             * @description Required when media_ids is non-empty.
+             */
+            primary_media_id?: string;
+            reason?: string;
+        };
         ProductSummary: {
             /** Format: uuid */
             id: string;
@@ -2591,6 +2769,20 @@ export interface components {
             category: string;
             brand?: string;
             description?: string;
+            short_description?: string;
+            attributes?: {
+                [key: string]: string;
+            };
+            /** Format: int64 */
+            weight_grams?: number | null;
+            /** Format: int64 */
+            length_mm?: number | null;
+            /** Format: int64 */
+            width_mm?: number | null;
+            /** Format: int64 */
+            height_mm?: number | null;
+            /** @enum {string} */
+            condition?: "new" | "used" | "refurbished" | "for_parts";
             /** @description Business code only. Never parse attributes out of it; the variant row is the only source of colour and size. */
             master_sku?: string;
             currency: string;
@@ -7669,6 +7861,291 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
+        };
+    };
+    listProductMedia: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                productId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Product media ordered by scope and position */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductMediaCollection"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            /** @description PRODUCT_NOT_FOUND */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Media storage unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    uploadProductMedia: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Required for unsafe cookie-authenticated requests; ignored for native bearer sessions. */
+                "X-CSRF-Token"?: components["parameters"]["CSRFToken"];
+                "Idempotency-Key": string;
+                "X-Expected-Product-Version": number;
+                /** @description If supplied, associates this image with a variant of the path product. */
+                "X-Product-Variant-ID"?: string;
+                "X-Change-Reason"?: string;
+            };
+            path: {
+                productId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "image/jpeg": string;
+                "image/png": string;
+            };
+        };
+        responses: {
+            /** @description Stored image and current product media */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductMediaCollection"];
+                };
+            };
+            /** @description Invalid request headers or product identifiers */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            /** @description Stale product revision, media limit, or idempotency conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Image exceeds 5 MB */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            415: components["responses"]["MediaType"];
+            /** @description Image bytes, format, or dimensions are invalid */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            503: components["responses"]["WriteUnavailable"];
+        };
+    };
+    reorderProductMedia: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Required for unsafe cookie-authenticated requests; ignored for native bearer sessions. */
+                "X-CSRF-Token"?: components["parameters"]["CSRFToken"];
+                "Idempotency-Key": string;
+            };
+            path: {
+                productId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProductMediaOrderRequest"];
+            };
+        };
+        responses: {
+            /** @description Updated ordered media */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductMediaCollection"];
+                };
+            };
+            /** @description Incomplete, duplicate, or out-of-scope media list */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            /** @description Stale product revision or idempotency conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            503: components["responses"]["WriteUnavailable"];
+        };
+    };
+    getProductMediaContent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                productId: string;
+                mediaId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Private image bytes */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/jpeg": string;
+                    "image/png": string;
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            /** @description Product or image not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            503: components["responses"]["WriteUnavailable"];
+        };
+    };
+    deleteProductMedia: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Required for unsafe cookie-authenticated requests; ignored for native bearer sessions. */
+                "X-CSRF-Token"?: components["parameters"]["CSRFToken"];
+                "Idempotency-Key": string;
+                "X-Expected-Product-Version": number;
+                "X-Change-Reason"?: string;
+            };
+            path: {
+                productId: string;
+                mediaId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Updated ordered media */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductMediaCollection"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            /** @description Product or image not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Stale product revision or idempotency conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            503: components["responses"]["WriteUnavailable"];
+        };
+    };
+    updateProductCatalog: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Required for unsafe cookie-authenticated requests; ignored for native bearer sessions. */
+                "X-CSRF-Token"?: components["parameters"]["CSRFToken"];
+                "Idempotency-Key": string;
+            };
+            path: {
+                productId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateProductCatalogRequest"];
+            };
+        };
+        responses: {
+            /** @description Updated product detail */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductDetail"];
+                };
+            };
+            400: components["responses"]["WriteValidation"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["WriteNotFound"];
+            409: components["responses"]["WriteConflict"];
+            503: components["responses"]["WriteUnavailable"];
         };
     };
     createProductVariant: {

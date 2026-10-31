@@ -47,7 +47,7 @@ ORDER BY v.sku, v.id;
 
 -- name: GetProduct :one
 SELECT p.id::text AS id, p.name, p.category, p.brand, p.description, p.master_sku,
-       p.currency, p.status, p.shopify_sync_version AS product_version,
+       p.currency, p.status, p.catalog_metadata, p.shopify_sync_version AS product_version,
        count(v.id)::bigint AS variant_count,
        COALESCE(sum(b.on_hand), 0)::bigint AS total_on_hand,
        COALESCE(sum(b.reserved), 0)::bigint AS total_reserved,
@@ -258,6 +258,39 @@ FROM products
 WHERE id = sqlc.arg(product_id)::text::uuid
 FOR UPDATE;
 
+-- name: LockProductCatalogForUpdate :one
+SELECT id::text AS id, name, category, brand, description, catalog_metadata,
+       shopify_sync_version AS product_version
+FROM products
+WHERE id = sqlc.arg(product_id)::text::uuid
+FOR UPDATE;
+
+-- name: UpdateProductCatalog :exec
+UPDATE products
+SET name = sqlc.arg(name)::text,
+    category = sqlc.arg(category)::text,
+    brand = sqlc.arg(brand)::text,
+    description = sqlc.arg(description)::text,
+    catalog_metadata = sqlc.arg(catalog_metadata)::jsonb,
+    updated_at = clock_timestamp()
+WHERE id = sqlc.arg(product_id)::text::uuid;
+
+-- name: RecordProductCatalogUpdate :exec
+INSERT INTO product_catalog_audit (
+    product_id, request_key, product_version_before, product_version_after,
+    before_state, after_state, actor_user_id, reason
+)
+VALUES (
+    sqlc.arg(product_id)::text::uuid,
+    sqlc.arg(request_key)::text,
+    sqlc.arg(product_version_before)::bigint,
+    sqlc.arg(product_version_after)::bigint,
+    sqlc.arg(before_state)::jsonb,
+    sqlc.arg(after_state)::jsonb,
+    sqlc.arg(actor_user_id)::text::uuid,
+    sqlc.arg(reason)::text
+);
+
 -- name: RecordProductPriceUpdate :exec
 INSERT INTO product_price_audit (
     product_id, variant_id, request_key, from_price_minor, to_price_minor,
@@ -370,10 +403,10 @@ SELECT id FROM variant
 RETURNING variant_id::text AS id;
 
 -- name: CreateProduct :one
-INSERT INTO products (name, category, brand, description, master_sku, currency, status, is_active)
+INSERT INTO products (name, category, brand, description, master_sku, currency, status, is_active, catalog_metadata)
 VALUES (sqlc.arg(name)::text, sqlc.arg(category)::text, sqlc.arg(brand)::text,
         sqlc.arg(description)::text, sqlc.arg(master_sku)::text, sqlc.arg(currency)::text,
-        'draft', false)
+        'draft', false, sqlc.arg(catalog_metadata)::jsonb)
 RETURNING id::text AS id;
 
 -- name: RecordProductCreate :exec

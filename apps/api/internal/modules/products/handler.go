@@ -36,10 +36,204 @@ type Writer interface {
 	Import(context.Context, io.Reader, bool, int, ...string) (ImportResult, error)
 }
 
+type catalogUpdater interface {
+	UpdateCatalog(context.Context, string, string, UpdateProductCatalogRequest) (Detail, error)
+}
+
+type MediaWriter interface {
+	List(context.Context, string) (ProductMediaCollection, error)
+	Content(context.Context, string, string) (ProductMediaContent, error)
+	Upload(context.Context, string, string, int64, string, string, string, []byte) (ProductMediaCollection, error)
+	Delete(context.Context, string, string, string, int64, string) (ProductMediaCollection, error)
+	Reorder(context.Context, string, string, ProductMediaOrderRequest) (ProductMediaCollection, error)
+}
+
 type Handler struct {
 	Reader  Reader
 	Writer  Writer
+	Media   MediaWriter
 	Timeout time.Duration
+}
+
+func writeMediaError(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, ErrValidation):
+		httpjson.WriteError(w, 400, "VALIDATION_ERROR", "Product media fields or identifiers are invalid")
+	case errors.Is(err, ErrMediaInvalid):
+		httpjson.WriteError(w, 422, "INVALID_IMAGE", "Upload a valid JPEG or PNG image up to 5 MB and 40 megapixels")
+	case errors.Is(err, ErrMediaLimit):
+		httpjson.WriteError(w, 409, "PRODUCT_MEDIA_LIMIT", "This product or image group has reached its media limit")
+	case errors.Is(err, ErrActorRequired):
+		httpjson.WriteError(w, 401, "AUTHENTICATION_REQUIRED", "An authenticated user is required to change product media")
+	case errors.Is(err, ErrMediaNotFound):
+		httpjson.WriteError(w, 404, "PRODUCT_MEDIA_NOT_FOUND", "Product image was not found")
+	case errors.Is(err, ErrNotFound):
+		httpjson.WriteError(w, 404, "PRODUCT_NOT_FOUND", "Product was not found")
+	case errors.Is(err, ErrStaleProductVersion):
+		httpjson.WriteError(w, 409, "PRODUCT_REVISION_STALE", "The product changed after this page was loaded. Reload it and review the latest values before saving again.")
+	case errors.Is(err, ErrIdempotencyConflict):
+		httpjson.WriteError(w, 409, "IDEMPOTENCY_CONFLICT", "This key was used with a different media request")
+	case errors.Is(err, ErrInconsistent):
+		httpjson.WriteError(w, 503, "PRODUCTS_INCONSISTENT", "Product media state needs reconciliation")
+	default:
+		httpjson.WriteError(w, 503, "PRODUCTS_UNAVAILABLE", "Product media storage is unavailable")
+	}
+}
+
+func (h Handler) ListMedia(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	if h.Media == nil {
+		httpjson.WriteError(w, 503, "PRODUCTS_UNAVAILABLE", "Product media storage is unavailable")
+		return
+	}
+	ctx, cancel := h.context(r)
+	defer cancel()
+	result, err := h.Media.List(ctx, chi.URLParam(r, "productId"))
+	if err != nil {
+		writeMediaError(w, err)
+		return
+	}
+	_ = httpjson.Encode(w, result)
+}
+
+func (h Handler) ReadMediaContent(w http.ResponseWriter, r *http.Request) {
+	if h.Media == nil {
+		httpjson.WriteError(w, 503, "PRODUCTS_UNAVAILABLE", "Product media storage is unavailable")
+		return
+	}
+	ctx, cancel := h.context(r)
+	defer cancel()
+	content, err := h.Media.Content(ctx, chi.URLParam(r, "productId"), chi.URLParam(r, "mediaId"))
+	if err != nil {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
+		writeMediaError(w, err)
+		return
+	}
+	w.Header().Set("Content-Type", content.MimeType)
+	w.Header().Set("Content-Length", strconv.Itoa(len(content.Bytes)))
+	w.Header().Set("Cache-Control", "private, no-store")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Content-Disposition", "inline")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(content.Bytes)
+}
+
+func (h Handler) UploadMedia(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	if h.Media == nil {
+		httpjson.WriteError(w, 503, "PRODUCTS_UNAVAILABLE", "Product media storage is unavailable")
+		return
+	}
+	keys := r.Header.Values("Idempotency-Key")
+	versionHeader := r.Header.Values("X-Expected-Product-Version")
+	variantHeaders := r.Header.Values("X-Product-Variant-ID")
+	reasonHeaders := r.Header.Values("X-Change-Reason")
+	if len(keys) != 1 || !keyPattern.MatchString(keys[0]) || len(versionHeader) != 1 || (len(variantHeaders) > 1) || (len(reasonHeaders) > 1) {
+		httpjson.WriteError(w, 400, "VALIDATION_ERROR", "Supply Idempotency-Key and X-Expected-Product-Version; variant and reason headers may appear once")
+		return
+	}
+	expectedVersion, err := strconv.ParseInt(versionHeader[0], 10, 64)
+	if err != nil || expectedVersion <= 0 {
+		httpjson.WriteError(w, 400, "VALIDATION_ERROR", "X-Expected-Product-Version must be a positive integer")
+		return
+	}
+	mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if err != nil || (mediaType != "image/jpeg" && mediaType != "image/png") || (r.Header.Get("Content-Encoding") != "" && r.Header.Get("Content-Encoding") != "identity") {
+		httpjson.WriteError(w, 415, "UNSUPPORTED_MEDIA_TYPE", "Use image/jpeg or image/png without content encoding")
+		return
+	}
+	if r.ContentLength > MaxProductImageBytes {
+		httpjson.WriteError(w, 413, "FILE_TOO_LARGE", "The product image is larger than 5 MB")
+		return
+	}
+	data, err := io.ReadAll(io.LimitReader(r.Body, MaxProductImageBytes+1))
+	if err != nil {
+		httpjson.WriteError(w, 400, "INVALID_IMAGE", "The product image body could not be read")
+		return
+	}
+	if len(data) > MaxProductImageBytes {
+		httpjson.WriteError(w, 413, "FILE_TOO_LARGE", "The product image is larger than 5 MB")
+		return
+	}
+	variantID := ""
+	if len(variantHeaders) == 1 {
+		variantID = variantHeaders[0]
+	}
+	reason := ""
+	if len(reasonHeaders) == 1 {
+		reason = reasonHeaders[0]
+	}
+	ctx, cancel := h.context(r)
+	defer cancel()
+	result, err := h.Media.Upload(ctx, chi.URLParam(r, "productId"), keys[0], expectedVersion, variantID, reason, mediaType, data)
+	if err != nil {
+		writeMediaError(w, err)
+		return
+	}
+	_ = httpjson.Encode(w, result)
+}
+
+func (h Handler) DeleteMedia(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	if h.Media == nil {
+		httpjson.WriteError(w, 503, "PRODUCTS_UNAVAILABLE", "Product media storage is unavailable")
+		return
+	}
+	keys := r.Header.Values("Idempotency-Key")
+	versionHeader := r.Header.Values("X-Expected-Product-Version")
+	reasonHeaders := r.Header.Values("X-Change-Reason")
+	if len(keys) != 1 || !keyPattern.MatchString(keys[0]) || len(versionHeader) != 1 || len(reasonHeaders) > 1 {
+		httpjson.WriteError(w, 400, "VALIDATION_ERROR", "Supply Idempotency-Key and X-Expected-Product-Version; reason may appear once")
+		return
+	}
+	expectedVersion, err := strconv.ParseInt(versionHeader[0], 10, 64)
+	if err != nil || expectedVersion <= 0 {
+		httpjson.WriteError(w, 400, "VALIDATION_ERROR", "X-Expected-Product-Version must be a positive integer")
+		return
+	}
+	reason := ""
+	if len(reasonHeaders) == 1 {
+		reason = reasonHeaders[0]
+	}
+	ctx, cancel := h.context(r)
+	defer cancel()
+	result, err := h.Media.Delete(ctx, chi.URLParam(r, "productId"), chi.URLParam(r, "mediaId"), keys[0], expectedVersion, reason)
+	if err != nil {
+		writeMediaError(w, err)
+		return
+	}
+	_ = httpjson.Encode(w, result)
+}
+
+func (h Handler) ReorderMedia(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	if h.Media == nil {
+		httpjson.WriteError(w, 503, "PRODUCTS_UNAVAILABLE", "Product media storage is unavailable")
+		return
+	}
+	keys := r.Header.Values("Idempotency-Key")
+	if len(keys) != 1 || !keyPattern.MatchString(keys[0]) {
+		httpjson.WriteError(w, 400, "VALIDATION_ERROR", "Supply one Idempotency-Key of 1-128 letters, digits, dot, dash, colon or underscore")
+		return
+	}
+	var input ProductMediaOrderRequest
+	allowed := map[string]bool{"expected_product_version": true, "variant_id": true, "media_ids": true, "primary_media_id": true, "reason": true}
+	if !httpjson.Object(w, r, &input, allowed, func(status int, code, message string) { httpjson.WriteError(w, status, code, message) }) {
+		return
+	}
+	ctx, cancel := h.context(r)
+	defer cancel()
+	result, err := h.Media.Reorder(ctx, chi.URLParam(r, "productId"), keys[0], input)
+	if err != nil {
+		writeMediaError(w, err)
+		return
+	}
+	_ = httpjson.Encode(w, result)
 }
 
 func (h Handler) Create(w http.ResponseWriter, r *http.Request) {
@@ -55,6 +249,8 @@ func (h Handler) Create(w http.ResponseWriter, r *http.Request) {
 	allowed := map[string]bool{
 		"name": true, "master_sku": true, "category": true, "brand": true,
 		"description": true, "currency": true, "variants": true,
+		"short_description": true, "attributes": true, "weight_grams": true,
+		"length_mm": true, "width_mm": true, "height_mm": true, "condition": true,
 	}
 	if !httpjson.Object(w, r, &input, allowed, func(status int, code, message string) {
 		httpjson.WriteError(w, status, code, message)
@@ -138,6 +334,56 @@ func (h Handler) Read(w http.ResponseWriter, r *http.Request) {
 		fail(503, "PRODUCTS_INCONSISTENT", "Product state needs reconciliation")
 	case err != nil:
 		fail(503, "PRODUCTS_UNAVAILABLE", "Product storage is unavailable")
+	default:
+		_ = httpjson.Encode(w, detail)
+	}
+}
+
+// UpdateCatalog edits marketplace-facing product fields independently from lifecycle state.
+func (h Handler) UpdateCatalog(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	fail := func(status int, code, message string) { httpjson.WriteError(w, status, code, message) }
+	keys := r.Header.Values("Idempotency-Key")
+	if len(keys) != 1 || !keyPattern.MatchString(keys[0]) {
+		fail(400, "VALIDATION_ERROR", "Supply one Idempotency-Key of 1-128 letters, digits, dot, dash, colon or underscore")
+		return
+	}
+	var input UpdateProductCatalogRequest
+	allowed := map[string]bool{
+		"name": true, "category": true, "brand": true, "description": true,
+		"short_description": true, "attributes": true, "weight_grams": true,
+		"length_mm": true, "width_mm": true, "height_mm": true, "condition": true,
+		"expected_product_version": true, "reason": true,
+	}
+	if !httpjson.Object(w, r, &input, allowed, func(status int, code, message string) {
+		httpjson.WriteError(w, status, code, message)
+	}) {
+		return
+	}
+	updater, ok := h.Writer.(catalogUpdater)
+	if !ok {
+		fail(503, "PRODUCTS_UNAVAILABLE", "Product catalog writes are not enabled")
+		return
+	}
+	ctx, cancel := h.context(r)
+	defer cancel()
+	detail, err := updater.UpdateCatalog(ctx, chi.URLParam(r, "productId"), keys[0], input)
+	switch {
+	case errors.Is(err, ErrValidation):
+		fail(400, "VALIDATION_ERROR", "Product catalog fields, measurements, attributes, condition, or expected_product_version are invalid")
+	case errors.Is(err, ErrActorRequired):
+		fail(401, "AUTHENTICATION_REQUIRED", "An authenticated user is required to change product catalog data")
+	case errors.Is(err, ErrNotFound):
+		fail(404, "PRODUCT_NOT_FOUND", "Product was not found")
+	case errors.Is(err, ErrStaleProductVersion):
+		fail(409, "PRODUCT_REVISION_STALE", "The product changed after this page was loaded. Reload it and review the latest values before saving again.")
+	case errors.Is(err, ErrIdempotencyConflict):
+		fail(409, "IDEMPOTENCY_CONFLICT", "This key was used with a different product payload")
+	case errors.Is(err, ErrInconsistent):
+		fail(503, "PRODUCTS_INCONSISTENT", "Product state needs reconciliation")
+	case err != nil:
+		fail(503, "PRODUCTS_UNAVAILABLE", "Storage unavailable; retry only with the same idempotency key")
 	default:
 		_ = httpjson.Encode(w, detail)
 	}

@@ -39,6 +39,13 @@ export interface ProductApiDetail {
   category: string;
   brand: string;
   description: string;
+  shortDescription: string;
+  attributes: Record<string, string>;
+  weightGrams: number | null;
+  lengthMM: number | null;
+  widthMM: number | null;
+  heightMM: number | null;
+  condition: string;
   masterSku: string;
   currency: string;
   status: ProductStatus;
@@ -58,6 +65,13 @@ export function toProductApiDetail(detail: ProductDetail): ProductApiDetail {
     category: detail.category,
     brand: detail.brand ?? '',
     description: detail.description ?? '',
+    shortDescription: detail.short_description ?? '',
+    attributes: detail.attributes ?? {},
+    weightGrams: detail.weight_grams ?? null,
+    lengthMM: detail.length_mm ?? null,
+    widthMM: detail.width_mm ?? null,
+    heightMM: detail.height_mm ?? null,
+    condition: detail.condition ?? '',
     // A product that predates the master_sku backfill has none. That is an absent business
     // code, not permission to substitute the name or the first variant's SKU.
     masterSku: detail.master_sku ?? '',

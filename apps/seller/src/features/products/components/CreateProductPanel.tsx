@@ -8,6 +8,8 @@ const CODE_PATTERN = /^[A-Z0-9][A-Z0-9._-]*$/;
 
 type FormState = {
   name: string; masterSku: string; category: string; brand: string; description: string;
+  shortDescription: string; attributesJson: string; weightGrams: string;
+  lengthMM: string; widthMM: string; heightMM: string; condition: string;
   variants: VariantForm[];
 };
 
@@ -16,13 +18,35 @@ type VariantForm = { sku: string; color: string; size: string; price: string; ba
 const emptyVariant = (): VariantForm => ({ sku: '', color: '', size: '', price: '', barcode: '' });
 
 const emptyForm: FormState = {
-  name: '', masterSku: '', category: '', brand: '', description: '', variants: [emptyVariant()],
+  name: '', masterSku: '', category: '', brand: '', description: '', shortDescription: '',
+  attributesJson: '{}', weightGrams: '', lengthMM: '', widthMM: '', heightMM: '', condition: '',
+  variants: [emptyVariant()],
 };
+
+function optionalPositiveInteger(value: string, maximum: number): boolean {
+  return value === '' || (/^\d+$/.test(value) && Number.isSafeInteger(Number(value)) && Number(value) > 0 && Number(value) <= maximum);
+}
+
+function parseAttributes(value: string): Record<string, string> | null {
+  try {
+    const parsed: unknown = JSON.parse(value || '{}');
+    if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
+    const entries = Object.entries(parsed as Record<string, unknown>);
+    if (entries.length > 100 || entries.some(([key, item]) => !key.trim() || key.length > 100 || typeof item !== 'string' || item.length > 1000)) return null;
+    return Object.fromEntries(entries.map(([key, item]) => [key.trim(), (item as string).trim()]));
+  } catch {
+    return null;
+  }
+}
 
 function validate(form: FormState): string | null {
   if (!form.name.trim() || form.name.trim().length > 200) return 'Tên sản phẩm là bắt buộc và tối đa 200 ký tự.';
   if (!CODE_PATTERN.test(form.masterSku.trim()) || form.masterSku.trim().length > 64) return 'Master SKU phải gồm A-Z, 0-9, dấu chấm, gạch dưới hoặc gạch ngang; tối đa 64 ký tự.';
   if (!form.category.trim()) return 'Danh mục là bắt buộc.';
+  if (form.shortDescription.trim().length > 500) return 'Mô tả ngắn tối đa 500 ký tự.';
+  if (!optionalPositiveInteger(form.weightGrams, 100_000_000) || !optionalPositiveInteger(form.lengthMM, 10_000_000) || !optionalPositiveInteger(form.widthMM, 10_000_000) || !optionalPositiveInteger(form.heightMM, 10_000_000)) return 'Trọng lượng và kích thước vượt giới hạn; dùng số nguyên dương hoặc để trống nếu chưa biết.';
+  if (parseAttributes(form.attributesJson) === null) return 'Thuộc tính phải là JSON object gồm tối đa 100 cặp key/value dạng chuỗi.';
+  if (form.condition && !['new', 'used', 'refurbished', 'for_parts'].includes(form.condition)) return 'Tình trạng sản phẩm không hợp lệ.';
   if (form.variants.length === 0) return 'Thêm ít nhất một biến thể.';
   const seenSKUs = new Set<string>();
   const seenAttributes = new Set<string>();
@@ -69,6 +93,13 @@ export function CreateProductPanel({ onClose, onCreated }: { onClose: () => void
       })),
       ...(form.brand.trim() ? { brand: form.brand.trim() } : {}),
       ...(form.description.trim() ? { description: form.description.trim() } : {}),
+      ...(form.shortDescription.trim() ? { short_description: form.shortDescription.trim() } : {}),
+      attributes: parseAttributes(form.attributesJson) ?? {},
+      ...(form.weightGrams ? { weight_grams: Number(form.weightGrams) } : {}),
+      ...(form.lengthMM ? { length_mm: Number(form.lengthMM) } : {}),
+      ...(form.widthMM ? { width_mm: Number(form.widthMM) } : {}),
+      ...(form.heightMM ? { height_mm: Number(form.heightMM) } : {}),
+      ...(form.condition ? { condition: form.condition as CreateProductInput['condition'] } : {}),
     };
     const payload = JSON.stringify(input);
     if (!attempt.current || attempt.current.payload !== payload) attempt.current = { payload, key: newIdempotencyKey('product-create') };
@@ -96,6 +127,19 @@ export function CreateProductPanel({ onClose, onCreated }: { onClose: () => void
         <Input label="Danh mục" {...field('category')} />
         <Input label="Thương hiệu (không bắt buộc)" {...field('brand')} />
         <Input label="Mô tả (không bắt buộc)" className="sm:col-span-2" {...field('description')} />
+        <Input label="Mô tả ngắn (tối đa 500 ký tự)" maxLength={500} className="sm:col-span-2" {...field('shortDescription')} />
+        <Input label="Trọng lượng (g, tùy chọn)" type="number" min={1} max={100000000} step={1} inputMode="numeric" {...field('weightGrams')} />
+        <Input label="Chiều dài (mm, tùy chọn)" type="number" min={1} max={10000000} step={1} inputMode="numeric" {...field('lengthMM')} />
+        <Input label="Chiều rộng (mm, tùy chọn)" type="number" min={1} max={10000000} step={1} inputMode="numeric" {...field('widthMM')} />
+        <Input label="Chiều cao (mm, tùy chọn)" type="number" min={1} max={10000000} step={1} inputMode="numeric" {...field('heightMM')} />
+        <label className="grid gap-1 font-body text-caption font-semibold text-on-surface">Tình trạng (tùy chọn)
+          <select value={form.condition} onChange={(event) => setForm((current) => ({ ...current, condition: event.target.value }))} className="min-h-11 rounded-control border border-outline-variant bg-pure-white px-3 text-body-sm">
+            <option value="">Chưa xác định</option><option value="new">Mới</option><option value="used">Đã qua sử dụng</option><option value="refurbished">Tân trang</option><option value="for_parts">Lấy linh kiện</option>
+          </select>
+        </label>
+        <label className="grid gap-1 font-body text-caption font-semibold text-on-surface sm:col-span-2">Thuộc tính marketplace (JSON object, tùy chọn)
+          <textarea value={form.attributesJson} onChange={(event) => setForm((current) => ({ ...current, attributesJson: event.target.value }))} rows={4} className="rounded-control border border-outline-variant bg-pure-white p-3 font-mono text-caption" aria-label="Thuộc tính marketplace" />
+        </label>
       </div>
       <div className="grid gap-3 rounded-control border border-line p-4">
         <div className="flex flex-wrap items-center justify-between gap-2">

@@ -12,7 +12,7 @@ var (
 	ErrNotFound            = errors.New("product not found")
 	ErrInconsistent        = errors.New("product integrity error")
 	ErrStaleProductVersion = errors.New("product was updated since it was read")
-	ErrActorRequired       = errors.New("an authenticated actor is required for a price change")
+	ErrActorRequired       = errors.New("an authenticated actor is required for a catalog change")
 )
 
 var uuidPattern = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
@@ -54,7 +54,20 @@ type Product struct {
 	MasterSKU   string `json:"master_sku,omitempty"`
 	Currency    string `json:"currency"`
 	Status      string `json:"status"`
+	ProductCatalogFields
 	Totals
+}
+
+// ProductCatalogFields stores optional marketplace data with explicit canonical units:
+// weight in grams and dimensions in millimeters.
+type ProductCatalogFields struct {
+	ShortDescription string            `json:"short_description,omitempty"`
+	Attributes       map[string]string `json:"attributes,omitempty"`
+	WeightGrams      *int64            `json:"weight_grams,omitempty"`
+	LengthMM         *int64            `json:"length_mm,omitempty"`
+	WidthMM          *int64            `json:"width_mm,omitempty"`
+	HeightMM         *int64            `json:"height_mm,omitempty"`
+	Condition        string            `json:"condition,omitempty"`
 }
 
 type Variant struct {

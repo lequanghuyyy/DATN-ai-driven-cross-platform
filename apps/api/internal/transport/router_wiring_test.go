@@ -154,6 +154,7 @@ func TestARouteReachedWithNoStorageNeverPanics(t *testing.T) {
 		Reservations:    reservations.NewService(nil),
 		Products:        products.NewRepository(nil),
 		ProductWrites:   products.NewService(nil),
+		ProductMedia:    products.NewMediaService(nil),
 		Orders:          orders.NewService(nil),
 	}
 	router := routerWith(deps)

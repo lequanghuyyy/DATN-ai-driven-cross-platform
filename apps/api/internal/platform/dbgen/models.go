@@ -465,6 +465,20 @@ type Product struct {
 	Currency           string             `json:"currency"`
 	Status             string             `json:"status"`
 	ShopifySyncVersion int64              `json:"shopify_sync_version"`
+	CatalogMetadata    []byte             `json:"catalog_metadata"`
+}
+
+type ProductCatalogAudit struct {
+	ID                   pgtype.UUID        `json:"id"`
+	ProductID            pgtype.UUID        `json:"product_id"`
+	RequestKey           string             `json:"request_key"`
+	ProductVersionBefore int64              `json:"product_version_before"`
+	ProductVersionAfter  int64              `json:"product_version_after"`
+	BeforeState          []byte             `json:"before_state"`
+	AfterState           []byte             `json:"after_state"`
+	ActorUserID          pgtype.UUID        `json:"actor_user_id"`
+	Reason               string             `json:"reason"`
+	ChangedAt            pgtype.Timestamptz `json:"changed_at"`
 }
 
 type ProductCreateAudit struct {

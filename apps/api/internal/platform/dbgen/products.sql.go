@@ -161,20 +161,21 @@ func (q *Queries) CreateImportedProduct(ctx context.Context, arg CreateImportedP
 }
 
 const createProduct = `-- name: CreateProduct :one
-INSERT INTO products (name, category, brand, description, master_sku, currency, status, is_active)
+INSERT INTO products (name, category, brand, description, master_sku, currency, status, is_active, catalog_metadata)
 VALUES ($1::text, $2::text, $3::text,
         $4::text, $5::text, $6::text,
-        'draft', false)
+        'draft', false, $7::jsonb)
 RETURNING id::text AS id
 `
 
 type CreateProductParams struct {
-	Name        string `json:"name"`
-	Category    string `json:"category"`
-	Brand       string `json:"brand"`
-	Description string `json:"description"`
-	MasterSKU   string `json:"master_sku"`
-	Currency    string `json:"currency"`
+	Name            string `json:"name"`
+	Category        string `json:"category"`
+	Brand           string `json:"brand"`
+	Description     string `json:"description"`
+	MasterSKU       string `json:"master_sku"`
+	Currency        string `json:"currency"`
+	CatalogMetadata []byte `json:"catalog_metadata"`
 }
 
 func (q *Queries) CreateProduct(ctx context.Context, arg CreateProductParams) (string, error) {
@@ -185,6 +186,7 @@ func (q *Queries) CreateProduct(ctx context.Context, arg CreateProductParams) (s
 		arg.Description,
 		arg.MasterSKU,
 		arg.Currency,
+		arg.CatalogMetadata,
 	)
 	var id string
 	err := row.Scan(&id)
@@ -287,7 +289,7 @@ func (q *Queries) FindVariantBySKU(ctx context.Context, sku string) (FindVariant
 
 const getProduct = `-- name: GetProduct :one
 SELECT p.id::text AS id, p.name, p.category, p.brand, p.description, p.master_sku,
-       p.currency, p.status, p.shopify_sync_version AS product_version,
+       p.currency, p.status, p.catalog_metadata, p.shopify_sync_version AS product_version,
        count(v.id)::bigint AS variant_count,
        COALESCE(sum(b.on_hand), 0)::bigint AS total_on_hand,
        COALESCE(sum(b.reserved), 0)::bigint AS total_reserved,
@@ -310,6 +312,7 @@ type GetProductRow struct {
 	MasterSKU            pgtype.Text `json:"master_sku"`
 	Currency             string      `json:"currency"`
 	Status               string      `json:"status"`
+	CatalogMetadata      []byte      `json:"catalog_metadata"`
 	ProductVersion       int64       `json:"product_version"`
 	VariantCount         int64       `json:"variant_count"`
 	TotalOnHand          int64       `json:"total_on_hand"`
@@ -330,6 +333,7 @@ func (q *Queries) GetProduct(ctx context.Context, productID string) (GetProductR
 		&i.MasterSKU,
 		&i.Currency,
 		&i.Status,
+		&i.CatalogMetadata,
 		&i.ProductVersion,
 		&i.VariantCount,
 		&i.TotalOnHand,
@@ -678,6 +682,39 @@ func (q *Queries) ListProducts(ctx context.Context, arg ListProductsParams) ([]L
 	return items, nil
 }
 
+const lockProductCatalogForUpdate = `-- name: LockProductCatalogForUpdate :one
+SELECT id::text AS id, name, category, brand, description, catalog_metadata,
+       shopify_sync_version AS product_version
+FROM products
+WHERE id = $1::text::uuid
+FOR UPDATE
+`
+
+type LockProductCatalogForUpdateRow struct {
+	ID              string `json:"id"`
+	Name            string `json:"name"`
+	Category        string `json:"category"`
+	Brand           string `json:"brand"`
+	Description     string `json:"description"`
+	CatalogMetadata []byte `json:"catalog_metadata"`
+	ProductVersion  int64  `json:"product_version"`
+}
+
+func (q *Queries) LockProductCatalogForUpdate(ctx context.Context, productID string) (LockProductCatalogForUpdateRow, error) {
+	row := q.db.QueryRow(ctx, lockProductCatalogForUpdate, productID)
+	var i LockProductCatalogForUpdateRow
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Category,
+		&i.Brand,
+		&i.Description,
+		&i.CatalogMetadata,
+		&i.ProductVersion,
+	)
+	return i, err
+}
+
 const lockProductForVariantCreate = `-- name: LockProductForVariantCreate :one
 SELECT id::text AS id, status FROM products
 WHERE id = $1::text::uuid
@@ -775,6 +812,48 @@ func (q *Queries) RecordImportLine(ctx context.Context, arg RecordImportLinePara
 	var id string
 	err := row.Scan(&id)
 	return id, err
+}
+
+const recordProductCatalogUpdate = `-- name: RecordProductCatalogUpdate :exec
+INSERT INTO product_catalog_audit (
+    product_id, request_key, product_version_before, product_version_after,
+    before_state, after_state, actor_user_id, reason
+)
+VALUES (
+    $1::text::uuid,
+    $2::text,
+    $3::bigint,
+    $4::bigint,
+    $5::jsonb,
+    $6::jsonb,
+    $7::text::uuid,
+    $8::text
+)
+`
+
+type RecordProductCatalogUpdateParams struct {
+	ProductID            string `json:"product_id"`
+	RequestKey           string `json:"request_key"`
+	ProductVersionBefore int64  `json:"product_version_before"`
+	ProductVersionAfter  int64  `json:"product_version_after"`
+	BeforeState          []byte `json:"before_state"`
+	AfterState           []byte `json:"after_state"`
+	ActorUserID          string `json:"actor_user_id"`
+	Reason               string `json:"reason"`
+}
+
+func (q *Queries) RecordProductCatalogUpdate(ctx context.Context, arg RecordProductCatalogUpdateParams) error {
+	_, err := q.db.Exec(ctx, recordProductCatalogUpdate,
+		arg.ProductID,
+		arg.RequestKey,
+		arg.ProductVersionBefore,
+		arg.ProductVersionAfter,
+		arg.BeforeState,
+		arg.AfterState,
+		arg.ActorUserID,
+		arg.Reason,
+	)
+	return err
 }
 
 const recordProductCreate = `-- name: RecordProductCreate :exec
@@ -951,6 +1030,38 @@ func (q *Queries) ResolveOrderVariant(ctx context.Context, sku string) (ResolveO
 		&i.IsActive,
 	)
 	return i, err
+}
+
+const updateProductCatalog = `-- name: UpdateProductCatalog :exec
+UPDATE products
+SET name = $1::text,
+    category = $2::text,
+    brand = $3::text,
+    description = $4::text,
+    catalog_metadata = $5::jsonb,
+    updated_at = clock_timestamp()
+WHERE id = $6::text::uuid
+`
+
+type UpdateProductCatalogParams struct {
+	Name            string `json:"name"`
+	Category        string `json:"category"`
+	Brand           string `json:"brand"`
+	Description     string `json:"description"`
+	CatalogMetadata []byte `json:"catalog_metadata"`
+	ProductID       string `json:"product_id"`
+}
+
+func (q *Queries) UpdateProductCatalog(ctx context.Context, arg UpdateProductCatalogParams) error {
+	_, err := q.db.Exec(ctx, updateProductCatalog,
+		arg.Name,
+		arg.Category,
+		arg.Brand,
+		arg.Description,
+		arg.CatalogMetadata,
+		arg.ProductID,
+	)
+	return err
 }
 
 const updateVariant = `-- name: UpdateVariant :one

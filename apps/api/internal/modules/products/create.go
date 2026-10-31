@@ -16,13 +16,14 @@ import (
 var barcodePattern = regexp.MustCompile(`^[0-9]{8,14}$`)
 
 type CreateProductRequest struct {
-	Name        string                 `json:"name"`
-	MasterSKU   string                 `json:"master_sku"`
-	Category    string                 `json:"category"`
-	Brand       string                 `json:"brand,omitempty"`
-	Description string                 `json:"description,omitempty"`
-	Currency    string                 `json:"currency,omitempty"`
-	Variants    []CreateVariantRequest `json:"variants"`
+	Name        string `json:"name"`
+	MasterSKU   string `json:"master_sku"`
+	Category    string `json:"category"`
+	Brand       string `json:"brand,omitempty"`
+	Description string `json:"description,omitempty"`
+	Currency    string `json:"currency,omitempty"`
+	ProductCatalogFields
+	Variants []CreateVariantRequest `json:"variants"`
 }
 
 type CreateVariantRequest struct {
@@ -58,10 +59,16 @@ func (r CreateProductRequest) normalized() (CreateProductRequest, error) {
 	r.Brand = strings.TrimSpace(r.Brand)
 	r.Description = strings.TrimSpace(r.Description)
 	r.Currency = strings.TrimSpace(r.Currency)
+	fields, err := r.ProductCatalogFields.normalized()
+	if err != nil {
+		return r, err
+	}
+	r.ProductCatalogFields = fields
 	if r.Currency == "" {
 		r.Currency = "VND"
 	}
-	if r.Name == "" || utf8.RuneCountInString(r.Name) > 200 || r.Category == "" ||
+	if r.Name == "" || utf8.RuneCountInString(r.Name) > 200 || r.Category == "" || utf8.RuneCountInString(r.Category) > 200 ||
+		utf8.RuneCountInString(r.Brand) > 200 || utf8.RuneCountInString(r.Description) > 10_000 ||
 		!variantSKUPattern.MatchString(r.MasterSKU) || r.Currency != "VND" || len(r.Variants) == 0 {
 		return r, ErrValidation
 	}
@@ -109,6 +116,10 @@ func (s *Service) Create(ctx context.Context, key string, input CreateProductReq
 	if err != nil {
 		return Detail{}, err
 	}
+	catalogMetadata, err := json.Marshal(input.ProductCatalogFields)
+	if err != nil {
+		return Detail{}, err
+	}
 	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
 	if err != nil {
 		return Detail{}, err
@@ -142,6 +153,7 @@ func (s *Service) Create(ctx context.Context, key string, input CreateProductReq
 	productID, err := q.CreateProduct(ctx, dbgen.CreateProductParams{
 		Name: input.Name, Category: input.Category, Brand: input.Brand,
 		Description: input.Description, MasterSKU: input.MasterSKU, Currency: input.Currency,
+		CatalogMetadata: catalogMetadata,
 	})
 	if err != nil {
 		if isUniqueViolation(err) {

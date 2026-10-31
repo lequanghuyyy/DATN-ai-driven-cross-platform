@@ -1,5 +1,5 @@
 import type { components, operations } from './generated/openapi';
-import { createApiClient } from './client';
+import { apiFetch, createApiClient } from './client';
 import { ApiRequestError, parseApiError } from '../core/api-error';
 import { pageOf, type Page } from './list';
 
@@ -9,6 +9,10 @@ export type ProductStatus = NonNullable<ProductSummary['status']>;
 export type ProductVariant = NonNullable<ProductDetail['variants']>[number];
 export type CreateProductInput = components['schemas']['CreateProductRequest'];
 export type CreateProductVariantInput = components['schemas']['CreateProductVariantRequest'];
+export type UpdateProductCatalogInput = components['schemas']['UpdateProductCatalogRequest'];
+export type ProductMedia = components['schemas']['ProductMedia'];
+export type ProductMediaCollection = components['schemas']['ProductMediaCollection'];
+export type ProductMediaOrderInput = components['schemas']['ProductMediaOrderRequest'];
 
 export type ProductQuery = NonNullable<operations['listProducts']['parameters']['query']>;
 
@@ -50,6 +54,69 @@ export async function getProduct(productId: string, signal?: AbortSignal): Promi
   return data;
 }
 
+export async function listProductMedia(productId: string, signal?: AbortSignal): Promise<ProductMediaCollection> {
+  const client = createApiClient();
+  const { data, error, response } = await client.GET('/api/v1/products/{productId}/media', {
+    params: { path: { productId } },
+    signal,
+    cache: 'no-store',
+  });
+  if (!response.ok) {
+    if (error && typeof error === 'object') throw new ApiRequestError(parseApiError(error), response.status);
+    throw new Error('Không thể tải ảnh sản phẩm.');
+  }
+  if (!data) throw new Error('Dữ liệu ảnh sản phẩm nhận về không hợp lệ.');
+  return data;
+}
+
+export async function getProductMediaContent(productId: string, mediaId: string, signal?: AbortSignal): Promise<Blob> {
+  const response = await apiFetch(`/api/v1/products/${encodeURIComponent(productId)}/media/${encodeURIComponent(mediaId)}/content`, { signal, cache: 'no-store' });
+  if (!response.ok) throw new ApiRequestError({ code: 'PRODUCT_MEDIA_UNAVAILABLE', message: 'Không thể tải ảnh sản phẩm.', request_id: '' }, response.status);
+  return response.blob();
+}
+
+async function readProductMediaMutation(response: Response): Promise<ProductMediaCollection> {
+  if (!response.ok) {
+    let error: unknown;
+    try { error = await response.json(); } catch { error = undefined; }
+    if (error && typeof error === 'object') throw new ApiRequestError(parseApiError(error), response.status);
+    throw new Error(`Không thể cập nhật ảnh sản phẩm (HTTP ${response.status}).`);
+  }
+  const result: unknown = await response.json();
+  if (!result || typeof result !== 'object' || !('media' in result) || !('product_version' in result)) {
+    throw new Error('Phản hồi cập nhật ảnh sản phẩm không hợp lệ.');
+  }
+  return result as ProductMediaCollection;
+}
+
+export async function uploadProductMedia(productId: string, file: File, expectedProductVersion: number, idempotencyKey: string, variantId?: string): Promise<ProductMediaCollection> {
+  return readProductMediaMutation(await apiFetch(`/api/v1/products/${encodeURIComponent(productId)}/media`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': file.type,
+      'Idempotency-Key': idempotencyKey,
+      'X-Expected-Product-Version': String(expectedProductVersion),
+      ...(variantId ? { 'X-Product-Variant-ID': variantId } : {}),
+    },
+    body: file,
+  }));
+}
+
+export async function reorderProductMedia(productId: string, input: ProductMediaOrderInput, idempotencyKey: string): Promise<ProductMediaCollection> {
+  return readProductMediaMutation(await apiFetch(`/api/v1/products/${encodeURIComponent(productId)}/media/order`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', 'Idempotency-Key': idempotencyKey },
+    body: JSON.stringify(input),
+  }));
+}
+
+export async function deleteProductMedia(productId: string, mediaId: string, expectedProductVersion: number, idempotencyKey: string): Promise<ProductMediaCollection> {
+  return readProductMediaMutation(await apiFetch(`/api/v1/products/${encodeURIComponent(productId)}/media/${encodeURIComponent(mediaId)}`, {
+    method: 'DELETE',
+    headers: { 'Idempotency-Key': idempotencyKey, 'X-Expected-Product-Version': String(expectedProductVersion) },
+  }));
+}
+
 export async function createProduct(input: CreateProductInput, idempotencyKey: string, signal?: AbortSignal): Promise<ProductDetail> {
   const client = createApiClient();
   const { data, error, response } = await client.POST('/api/v1/products', {
@@ -62,6 +129,21 @@ export async function createProduct(input: CreateProductInput, idempotencyKey: s
     throw new Error(`Không kết nối được API (HTTP ${response.status}).`);
   }
   if (!data) throw new Error('Phản hồi tạo sản phẩm không đúng định dạng.');
+  return data;
+}
+
+export async function updateProductCatalog(productId: string, input: UpdateProductCatalogInput, idempotencyKey: string, signal?: AbortSignal): Promise<ProductDetail> {
+  const client = createApiClient();
+  const { data, error, response } = await client.PATCH('/api/v1/products/{productId}/catalog', {
+    params: { path: { productId }, header: { 'Idempotency-Key': idempotencyKey } },
+    body: input,
+    signal,
+  });
+  if (!response.ok) {
+    if (error && typeof error === 'object') throw new ApiRequestError(parseApiError(error), response.status);
+    throw new Error('Không kết nối được máy chủ. Hãy thử lại sau.');
+  }
+  if (!data) throw new Error('Dữ liệu cập nhật sản phẩm nhận về không hợp lệ.');
   return data;
 }
 
