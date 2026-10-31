@@ -8,6 +8,7 @@ export interface ReceiptItem {
   sku: string;
   product_name: string;
   expected_quantity: number;
+  unit_cost_minor: number | null;
   received_quantity: number;
   accepted_quantity: number;
   rejected_quantity: number;
@@ -79,6 +80,7 @@ export interface Receipt {
 export interface CreateItemInput {
   sku: string;
   expected_quantity: number;
+  unit_cost_minor?: number;
 }
 
 export interface CreateReceiptRequest {

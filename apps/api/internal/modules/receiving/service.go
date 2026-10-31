@@ -162,6 +162,7 @@ func (s *Service) Create(ctx context.Context, key string, input CreateReceiptReq
 			SKU:              item.SKU,
 			ProductName:      variant.ProductName,
 			ExpectedQuantity: item.ExpectedQuantity,
+			UnitCostMinor:    optionalCost(item.UnitCostMinor),
 		}); err != nil {
 			return Receipt{}, err
 		}
@@ -193,6 +194,13 @@ func (s *Service) Create(ctx context.Context, key string, input CreateReceiptReq
 		return Receipt{}, err
 	}
 	return receipt, nil
+}
+
+func optionalCost(value *int64) pgtype.Int8 {
+	if value == nil {
+		return pgtype.Int8{}
+	}
+	return pgtype.Int8{Int64: *value, Valid: true}
 }
 
 func (s *Service) Get(ctx context.Context, id string) (Receipt, error) {
@@ -766,6 +774,7 @@ type rawReceiptItem struct {
 	SKU              string `json:"sku"`
 	ProductName      string `json:"product_name"`
 	ExpectedQuantity int32  `json:"expected_quantity"`
+	UnitCostMinor    *int64 `json:"unit_cost_minor"`
 	ReceivedQuantity int32  `json:"received_quantity"`
 	AcceptedQuantity int32  `json:"accepted_quantity"`
 	RejectedQuantity int32  `json:"rejected_quantity"`
@@ -806,6 +815,7 @@ func fetchFullReceipt(ctx context.Context, q *dbgen.Queries, id string) (Receipt
 			SKU:               ri.SKU,
 			ProductName:       ri.ProductName,
 			ExpectedQuantity:  ri.ExpectedQuantity,
+			UnitCostMinor:     ri.UnitCostMinor,
 			ReceivedQuantity:  ri.ReceivedQuantity,
 			AcceptedQuantity:  ri.AcceptedQuantity,
 			RejectedQuantity:  ri.RejectedQuantity,

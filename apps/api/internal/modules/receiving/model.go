@@ -50,6 +50,7 @@ type ReceiptItem struct {
 	SKU               string    `json:"sku"`
 	ProductName       string    `json:"product_name"`
 	ExpectedQuantity  int32     `json:"expected_quantity"`
+	UnitCostMinor     *int64    `json:"unit_cost_minor"`
 	ReceivedQuantity  int32     `json:"received_quantity"`
 	AcceptedQuantity  int32     `json:"accepted_quantity"`
 	RejectedQuantity  int32     `json:"rejected_quantity"`
@@ -126,6 +127,7 @@ type ReceiptsPage struct {
 type CreateItemInput struct {
 	SKU              string `json:"sku"`
 	ExpectedQuantity int32  `json:"expected_quantity"`
+	UnitCostMinor    *int64 `json:"unit_cost_minor,omitempty"`
 }
 
 type CreateReceiptRequest struct {
@@ -187,8 +189,12 @@ func (r CreateReceiptRequest) normalized() (CreateReceiptRequest, error) {
 		return r, fmt.Errorf("%w: cannot exceed %d items per receipt", ErrValidation, maxItemsPerReceipt)
 	}
 
-	// Consolidate duplicate SKUs by summing expected quantities
-	merged := make(map[string]int32)
+	// Consolidate duplicate SKUs only when their optional unit costs agree.
+	type mergedItem struct {
+		expected int32
+		unitCost *int64
+	}
+	merged := make(map[string]mergedItem)
 	order := make([]string, 0, len(r.Items))
 	for _, item := range r.Items {
 		sku := strings.TrimSpace(item.SKU)
@@ -198,25 +204,44 @@ func (r CreateReceiptRequest) normalized() (CreateReceiptRequest, error) {
 		if item.ExpectedQuantity <= 0 || item.ExpectedQuantity > maxItemQuantity {
 			return r, fmt.Errorf("%w: expected_quantity must be between 1 and %d", ErrValidation, maxItemQuantity)
 		}
-		if _, exists := merged[sku]; !exists {
-			order = append(order, sku)
+		if item.UnitCostMinor != nil && *item.UnitCostMinor < 0 {
+			return r, fmt.Errorf("%w: unit_cost_minor must be a non-negative integer", ErrValidation)
 		}
-		newTotal := merged[sku] + item.ExpectedQuantity
+		if item.UnitCostMinor != nil {
+			cost := *item.UnitCostMinor
+			item.UnitCostMinor = &cost
+		}
+		previous, exists := merged[sku]
+		if !exists {
+			order = append(order, sku)
+		} else if !sameOptionalCost(previous.unitCost, item.UnitCostMinor) {
+			return r, fmt.Errorf("%w: duplicate SKU %q has different unit_cost_minor values", ErrValidation, sku)
+		}
+		newTotal := previous.expected + item.ExpectedQuantity
 		if newTotal > maxItemQuantity {
 			return r, fmt.Errorf("%w: consolidated quantity for %q exceeds %d", ErrValidation, sku, maxItemQuantity)
 		}
-		merged[sku] = newTotal
+		merged[sku] = mergedItem{expected: newTotal, unitCost: item.UnitCostMinor}
 	}
 
 	normalizedItems := make([]CreateItemInput, len(order))
 	for i, sku := range order {
+		item := merged[sku]
 		normalizedItems[i] = CreateItemInput{
 			SKU:              sku,
-			ExpectedQuantity: merged[sku],
+			ExpectedQuantity: item.expected,
+			UnitCostMinor:    item.unitCost,
 		}
 	}
 	r.Items = normalizedItems
 	return r, nil
+}
+
+func sameOptionalCost(a, b *int64) bool {
+	if a == nil || b == nil {
+		return a == nil && b == nil
+	}
+	return *a == *b
 }
 
 func (r ReceiveRequest) normalized() (ReceiveRequest, error) {

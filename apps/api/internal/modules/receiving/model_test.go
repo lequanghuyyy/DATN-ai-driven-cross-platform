@@ -105,6 +105,33 @@ func TestCreateReceiptRequestNormalization(t *testing.T) {
 			t.Fatalf("expected ErrValidation, got %v", err)
 		}
 	})
+
+	t.Run("zero unit cost is valid and negative unit cost is rejected", func(t *testing.T) {
+		zero := int64(0)
+		req := CreateReceiptRequest{SupplierName: "Supplier Co.", Items: []CreateItemInput{
+			{SKU: "SHOE-001-BLK-42", ExpectedQuantity: 10, UnitCostMinor: &zero},
+		}}
+		norm, err := req.normalized()
+		if err != nil || norm.Items[0].UnitCostMinor == nil || *norm.Items[0].UnitCostMinor != 0 {
+			t.Fatalf("zero unit cost normalized to %+v, err=%v", norm.Items, err)
+		}
+		negative := int64(-1)
+		req.Items[0].UnitCostMinor = &negative
+		if _, err := req.normalized(); !errors.Is(err, ErrValidation) {
+			t.Fatalf("negative unit cost error = %v, want ErrValidation", err)
+		}
+	})
+
+	t.Run("duplicate SKU with different costs is rejected", func(t *testing.T) {
+		first, second := int64(100), int64(200)
+		req := CreateReceiptRequest{SupplierName: "Supplier Co.", Items: []CreateItemInput{
+			{SKU: "SHOE-001-BLK-42", ExpectedQuantity: 5, UnitCostMinor: &first},
+			{SKU: "SHOE-001-BLK-42", ExpectedQuantity: 7, UnitCostMinor: &second},
+		}}
+		if _, err := req.normalized(); !errors.Is(err, ErrValidation) {
+			t.Fatalf("conflicting duplicate costs error = %v, want ErrValidation", err)
+		}
+	})
 }
 
 func TestReceiveRequestNormalization(t *testing.T) {

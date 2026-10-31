@@ -25,6 +25,7 @@ export function ReceiptCreatePage() {
   // New item draft inputs
   const [chosenSku, setChosenSku] = useState('');
   const [expectedQty, setExpectedQty] = useState(1);
+  const [unitCost, setUnitCost] = useState('');
 
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -55,11 +56,21 @@ export function ReceiptCreatePage() {
       setErrorMsg('Số lượng dự kiến phải lớn hơn 0');
       return;
     }
+    const costText = unitCost.trim();
+    const unitCostMinor = costText === '' ? undefined : Number(costText);
+    if (unitCostMinor !== undefined && (!/^\d+$/.test(costText) || !Number.isSafeInteger(unitCostMinor) || unitCostMinor < 0)) {
+      setErrorMsg('Đơn giá nhập phải là số nguyên VND không âm; có thể để trống nếu chưa rõ.');
+      return;
+    }
 
     const matched = skuCatalog.find((c) => c.sku.toUpperCase() === cleanSku);
     const existingIndex = items.findIndex((it) => it.sku.toUpperCase() === cleanSku);
 
     if (existingIndex >= 0) {
+      if (items[existingIndex]?.unit_cost_minor !== unitCostMinor) {
+        setErrorMsg('SKU đã có đơn giá khác trong phiếu. Hãy dùng cùng một đơn giá hoặc xóa dòng cũ.');
+        return;
+      }
       // Consolidate quantity
       setItems((prev) =>
         prev.map((it, idx) =>
@@ -72,6 +83,7 @@ export function ReceiptCreatePage() {
         {
           sku: cleanSku,
           expected_quantity: expectedQty,
+          ...(unitCostMinor !== undefined ? { unit_cost_minor: unitCostMinor } : {}),
           productName: matched?.product_name || cleanSku,
           variantInfo: matched ? `${matched.color} · ${matched.size}` : undefined,
           currentOnHand: matched?.on_hand,
@@ -81,6 +93,7 @@ export function ReceiptCreatePage() {
 
     setChosenSku('');
     setExpectedQty(1);
+    setUnitCost('');
     setErrorMsg(null);
   };
 
@@ -115,6 +128,7 @@ export function ReceiptCreatePage() {
           items: items.map((it) => ({
             sku: it.sku,
             expected_quantity: it.expected_quantity,
+            ...(it.unit_cost_minor !== undefined ? { unit_cost_minor: it.unit_cost_minor } : {}),
           })),
         },
         idempotencyKey
@@ -197,7 +211,7 @@ export function ReceiptCreatePage() {
           </div>
 
           <div className="rounded-control bg-surface-container-low p-4">
-            <div className="grid gap-3 sm:grid-cols-[1fr_130px_auto] sm:items-end">
+            <div className="grid gap-3 sm:grid-cols-[1fr_130px_190px_auto] sm:items-end">
               <div>
                 <label className="mb-1 block font-body text-caption font-semibold text-on-surface" htmlFor="sku-select">
                   Mã SKU
@@ -234,6 +248,15 @@ export function ReceiptCreatePage() {
                   onChange={(e) => setExpectedQty(Math.max(1, parseInt(e.target.value) || 1))}
                 />
               </div>
+              <Input
+                label="Đơn giá nhập (VND, tùy chọn)"
+                type="number"
+                min={0}
+                step={1}
+                inputMode="numeric"
+                value={unitCost}
+                onChange={(event) => setUnitCost(event.target.value)}
+              />
               <Button type="button" variant="secondary" onClick={handleAddItem} disabled={!chosenSku.trim() || catalogLoading}>
                 Thêm SKU
               </Button>
@@ -253,6 +276,7 @@ export function ReceiptCreatePage() {
                     <th className="py-2.5 px-3">Tên sản phẩm</th>
                     <th className="py-2.5 px-3 text-right">Tồn hiện tại</th>
                     <th className="py-2.5 px-3 text-right">SL Dự kiến</th>
+                    <th className="py-2.5 px-3 text-right">Đơn giá nhập</th>
                     <th className="py-2.5 px-3 text-right">Thao tác</th>
                   </tr>
                 </thead>
@@ -271,6 +295,9 @@ export function ReceiptCreatePage() {
                       </td>
                       <td className="py-3 px-3 text-right font-mono font-bold tabular-nums text-on-surface">
                         {it.expected_quantity}
+                      </td>
+                      <td className="py-3 px-3 text-right font-mono tabular-nums text-graphite">
+                        {it.unit_cost_minor === undefined ? 'Chưa nhập' : `${new Intl.NumberFormat('vi-VN').format(it.unit_cost_minor)} ₫`}
                       </td>
                       <td className="py-3 px-3 text-right">
                         <Button

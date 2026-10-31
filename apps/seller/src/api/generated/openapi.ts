@@ -4152,6 +4152,11 @@ export interface components {
             sku: string;
             product_name: string;
             expected_quantity: number;
+            /**
+             * Format: int64
+             * @description Optional supplier unit cost in Core currency minor units. Null means unknown; zero is valid. This value does not change inventory.
+             */
+            unit_cost_minor: number | null;
             received_quantity: number;
             accepted_quantity: number;
             rejected_quantity: number;
@@ -4240,6 +4245,11 @@ export interface components {
         CreateItemInput: {
             sku: string;
             expected_quantity: number;
+            /**
+             * Format: int64
+             * @description Optional supplier unit cost in Core currency minor units. Omit when unknown; zero is valid.
+             */
+            unit_cost_minor?: number;
         };
         CreateReceiptRequest: {
             receipt_number?: string;

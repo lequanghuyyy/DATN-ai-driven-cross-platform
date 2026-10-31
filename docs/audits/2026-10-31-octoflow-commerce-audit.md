@@ -36,4 +36,10 @@ The repository's dated Shopify acceptance section says automatic product-change 
 1. Add price edits to the existing idempotent variant update without touching inventory.
 2. Use the independent product version for stale-write rejection; record old/new price, actor and time transactionally.
 3. Expose the edit in the live product detail UI and show per-channel sync state only where an API already supplies evidence.
-4. Continue with additive marketplace catalog fields/media and receiving cost after validating storage and export ownership boundaries.
+4. Continue with additive marketplace catalog fields/media after validating storage and export ownership boundaries.
+
+## Phase 01 progress
+
+- Variant price edits now use the existing catalog revision for stale-write rejection, record old/new price with actor and timestamp, and flow through the existing versioned Shopify product queue. Price edits do not touch inventory balances.
+- Receipt lines now accept an optional non-negative supplier unit cost in Core currency minor units. Unknown cost remains null; zero is valid. The value is receipt evidence only and does not change stock.
+- Marketplace attributes, normalized shipping dimensions/weight, item condition, and product image storage/management remain to be implemented in Phase 01.

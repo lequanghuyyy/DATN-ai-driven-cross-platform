@@ -51,6 +51,7 @@ SELECT r.id::text AS id, r.receipt_number, r.supplier_name, r.reference_number, 
                'id', i.id, 'receipt_id', i.receipt_id, 'variant_id', i.variant_id,
                'sku', i.sku, 'product_name', i.product_name,
                'expected_quantity', i.expected_quantity,
+               'unit_cost_minor', i.unit_cost_minor,
                'received_quantity', i.received_quantity,
                'accepted_quantity', i.accepted_quantity,
                'rejected_quantity', i.rejected_quantity,
@@ -399,25 +400,28 @@ func (q *Queries) InsertReceiptEventItem(ctx context.Context, arg InsertReceiptE
 
 const insertReceiptItem = `-- name: InsertReceiptItem :one
 INSERT INTO receipt_items (
-    receipt_id, variant_id, sku, product_name, expected_quantity
+    receipt_id, variant_id, sku, product_name, expected_quantity, unit_cost_minor
 )
 VALUES (
     $1::text::uuid,
     $2::text::uuid,
     $3::text,
     $4::text,
-    $5::integer
+    $5::integer,
+    $6::bigint
 )
 RETURNING id::text, receipt_id::text, variant_id::text, sku, product_name,
-    expected_quantity, received_quantity, accepted_quantity, rejected_quantity, created_at
+    expected_quantity, received_quantity, accepted_quantity, rejected_quantity,
+    unit_cost_minor, created_at
 `
 
 type InsertReceiptItemParams struct {
-	ReceiptID        string `json:"receipt_id"`
-	VariantID        string `json:"variant_id"`
-	SKU              string `json:"sku"`
-	ProductName      string `json:"product_name"`
-	ExpectedQuantity int32  `json:"expected_quantity"`
+	ReceiptID        string      `json:"receipt_id"`
+	VariantID        string      `json:"variant_id"`
+	SKU              string      `json:"sku"`
+	ProductName      string      `json:"product_name"`
+	ExpectedQuantity int32       `json:"expected_quantity"`
+	UnitCostMinor    pgtype.Int8 `json:"unit_cost_minor"`
 }
 
 type InsertReceiptItemRow struct {
@@ -430,6 +434,7 @@ type InsertReceiptItemRow struct {
 	ReceivedQuantity int32              `json:"received_quantity"`
 	AcceptedQuantity int32              `json:"accepted_quantity"`
 	RejectedQuantity int32              `json:"rejected_quantity"`
+	UnitCostMinor    pgtype.Int8        `json:"unit_cost_minor"`
 	CreatedAt        pgtype.Timestamptz `json:"created_at"`
 }
 
@@ -440,6 +445,7 @@ func (q *Queries) InsertReceiptItem(ctx context.Context, arg InsertReceiptItemPa
 		arg.SKU,
 		arg.ProductName,
 		arg.ExpectedQuantity,
+		arg.UnitCostMinor,
 	)
 	var i InsertReceiptItemRow
 	err := row.Scan(
@@ -452,6 +458,7 @@ func (q *Queries) InsertReceiptItem(ctx context.Context, arg InsertReceiptItemPa
 		&i.ReceivedQuantity,
 		&i.AcceptedQuantity,
 		&i.RejectedQuantity,
+		&i.UnitCostMinor,
 		&i.CreatedAt,
 	)
 	return i, err
@@ -459,7 +466,8 @@ func (q *Queries) InsertReceiptItem(ctx context.Context, arg InsertReceiptItemPa
 
 const listReceiptItems = `-- name: ListReceiptItems :many
 SELECT id::text, receipt_id::text, variant_id::text, sku, product_name,
-       expected_quantity, received_quantity, accepted_quantity, rejected_quantity, created_at
+       expected_quantity, received_quantity, accepted_quantity, rejected_quantity,
+       unit_cost_minor, created_at
 FROM receipt_items
 WHERE receipt_id = $1::text::uuid
 ORDER BY sku, id
@@ -475,6 +483,7 @@ type ListReceiptItemsRow struct {
 	ReceivedQuantity int32              `json:"received_quantity"`
 	AcceptedQuantity int32              `json:"accepted_quantity"`
 	RejectedQuantity int32              `json:"rejected_quantity"`
+	UnitCostMinor    pgtype.Int8        `json:"unit_cost_minor"`
 	CreatedAt        pgtype.Timestamptz `json:"created_at"`
 }
 
@@ -497,6 +506,7 @@ func (q *Queries) ListReceiptItems(ctx context.Context, receiptID string) ([]Lis
 			&i.ReceivedQuantity,
 			&i.AcceptedQuantity,
 			&i.RejectedQuantity,
+			&i.UnitCostMinor,
 			&i.CreatedAt,
 		); err != nil {
 			return nil, err
@@ -511,7 +521,8 @@ func (q *Queries) ListReceiptItems(ctx context.Context, receiptID string) ([]Lis
 
 const listReceiptItemsForUpdate = `-- name: ListReceiptItemsForUpdate :many
 SELECT id::text, receipt_id::text, variant_id::text, sku, product_name,
-       expected_quantity, received_quantity, accepted_quantity, rejected_quantity, created_at
+       expected_quantity, received_quantity, accepted_quantity, rejected_quantity,
+       unit_cost_minor, created_at
 FROM receipt_items
 WHERE receipt_id = $1::text::uuid
 ORDER BY variant_id
@@ -528,6 +539,7 @@ type ListReceiptItemsForUpdateRow struct {
 	ReceivedQuantity int32              `json:"received_quantity"`
 	AcceptedQuantity int32              `json:"accepted_quantity"`
 	RejectedQuantity int32              `json:"rejected_quantity"`
+	UnitCostMinor    pgtype.Int8        `json:"unit_cost_minor"`
 	CreatedAt        pgtype.Timestamptz `json:"created_at"`
 }
 
@@ -550,6 +562,7 @@ func (q *Queries) ListReceiptItemsForUpdate(ctx context.Context, receiptID strin
 			&i.ReceivedQuantity,
 			&i.AcceptedQuantity,
 			&i.RejectedQuantity,
+			&i.UnitCostMinor,
 			&i.CreatedAt,
 		); err != nil {
 			return nil, err
@@ -712,7 +725,8 @@ SET received_quantity = received_quantity + $1::integer,
 WHERE id = $4::text::uuid
   AND received_quantity + $1::integer <= expected_quantity
 RETURNING id::text, receipt_id::text, variant_id::text, sku, product_name,
-    expected_quantity, received_quantity, accepted_quantity, rejected_quantity
+    expected_quantity, received_quantity, accepted_quantity, rejected_quantity,
+    unit_cost_minor
 `
 
 type UpdateReceiptItemQuantitiesParams struct {
@@ -723,15 +737,16 @@ type UpdateReceiptItemQuantitiesParams struct {
 }
 
 type UpdateReceiptItemQuantitiesRow struct {
-	ID               string `json:"id"`
-	ReceiptID        string `json:"receipt_id"`
-	VariantID        string `json:"variant_id"`
-	SKU              string `json:"sku"`
-	ProductName      string `json:"product_name"`
-	ExpectedQuantity int32  `json:"expected_quantity"`
-	ReceivedQuantity int32  `json:"received_quantity"`
-	AcceptedQuantity int32  `json:"accepted_quantity"`
-	RejectedQuantity int32  `json:"rejected_quantity"`
+	ID               string      `json:"id"`
+	ReceiptID        string      `json:"receipt_id"`
+	VariantID        string      `json:"variant_id"`
+	SKU              string      `json:"sku"`
+	ProductName      string      `json:"product_name"`
+	ExpectedQuantity int32       `json:"expected_quantity"`
+	ReceivedQuantity int32       `json:"received_quantity"`
+	AcceptedQuantity int32       `json:"accepted_quantity"`
+	RejectedQuantity int32       `json:"rejected_quantity"`
+	UnitCostMinor    pgtype.Int8 `json:"unit_cost_minor"`
 }
 
 func (q *Queries) UpdateReceiptItemQuantities(ctx context.Context, arg UpdateReceiptItemQuantitiesParams) (UpdateReceiptItemQuantitiesRow, error) {
@@ -752,6 +767,7 @@ func (q *Queries) UpdateReceiptItemQuantities(ctx context.Context, arg UpdateRec
 		&i.ReceivedQuantity,
 		&i.AcceptedQuantity,
 		&i.RejectedQuantity,
+		&i.UnitCostMinor,
 	)
 	return i, err
 }

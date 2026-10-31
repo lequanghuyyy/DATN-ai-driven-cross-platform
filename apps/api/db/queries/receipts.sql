@@ -17,17 +17,19 @@ RETURNING id::text, receipt_number, supplier_name, reference_number, status, not
 
 -- name: InsertReceiptItem :one
 INSERT INTO receipt_items (
-    receipt_id, variant_id, sku, product_name, expected_quantity
+    receipt_id, variant_id, sku, product_name, expected_quantity, unit_cost_minor
 )
 VALUES (
     sqlc.arg(receipt_id)::text::uuid,
     sqlc.arg(variant_id)::text::uuid,
     sqlc.arg(sku)::text,
     sqlc.arg(product_name)::text,
-    sqlc.arg(expected_quantity)::integer
+    sqlc.arg(expected_quantity)::integer,
+    sqlc.narg(unit_cost_minor)::bigint
 )
 RETURNING id::text, receipt_id::text, variant_id::text, sku, product_name,
-    expected_quantity, received_quantity, accepted_quantity, rejected_quantity, created_at;
+    expected_quantity, received_quantity, accepted_quantity, rejected_quantity,
+    unit_cost_minor, created_at;
 
 -- name: GetReceipt :one
 SELECT r.id::text AS id, r.receipt_number, r.supplier_name, r.reference_number, r.status, r.note,
@@ -38,6 +40,7 @@ SELECT r.id::text AS id, r.receipt_number, r.supplier_name, r.reference_number, 
                'id', i.id, 'receipt_id', i.receipt_id, 'variant_id', i.variant_id,
                'sku', i.sku, 'product_name', i.product_name,
                'expected_quantity', i.expected_quantity,
+               'unit_cost_minor', i.unit_cost_minor,
                'received_quantity', i.received_quantity,
                'accepted_quantity', i.accepted_quantity,
                'rejected_quantity', i.rejected_quantity,
@@ -92,14 +95,16 @@ LIMIT sqlc.arg(page_limit)::integer;
 
 -- name: ListReceiptItems :many
 SELECT id::text, receipt_id::text, variant_id::text, sku, product_name,
-       expected_quantity, received_quantity, accepted_quantity, rejected_quantity, created_at
+       expected_quantity, received_quantity, accepted_quantity, rejected_quantity,
+       unit_cost_minor, created_at
 FROM receipt_items
 WHERE receipt_id = sqlc.arg(receipt_id)::text::uuid
 ORDER BY sku, id;
 
 -- name: ListReceiptItemsForUpdate :many
 SELECT id::text, receipt_id::text, variant_id::text, sku, product_name,
-       expected_quantity, received_quantity, accepted_quantity, rejected_quantity, created_at
+       expected_quantity, received_quantity, accepted_quantity, rejected_quantity,
+       unit_cost_minor, created_at
 FROM receipt_items
 WHERE receipt_id = sqlc.arg(receipt_id)::text::uuid
 ORDER BY variant_id
@@ -113,7 +118,8 @@ SET received_quantity = received_quantity + sqlc.arg(received_delta)::integer,
 WHERE id = sqlc.arg(item_id)::text::uuid
   AND received_quantity + sqlc.arg(received_delta)::integer <= expected_quantity
 RETURNING id::text, receipt_id::text, variant_id::text, sku, product_name,
-    expected_quantity, received_quantity, accepted_quantity, rejected_quantity;
+    expected_quantity, received_quantity, accepted_quantity, rejected_quantity,
+    unit_cost_minor;
 
 -- name: UpdateReceiptStatus :one
 UPDATE receipts

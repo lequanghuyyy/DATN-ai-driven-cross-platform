@@ -13982,6 +13982,7 @@
           "sku",
           "product_name",
           "expected_quantity",
+          "unit_cost_minor",
           "received_quantity",
           "accepted_quantity",
           "rejected_quantity",
@@ -14011,6 +14012,13 @@
           "expected_quantity": {
             "type": "integer",
             "minimum": 1
+          },
+          "unit_cost_minor": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "nullable": true,
+            "description": "Optional supplier unit cost in Core currency minor units. Null means unknown; zero is valid. This value does not change inventory."
           },
           "received_quantity": {
             "type": "integer",
@@ -14340,6 +14348,12 @@
             "type": "integer",
             "minimum": 1,
             "maximum": 1000000
+          },
+          "unit_cost_minor": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "description": "Optional supplier unit cost in Core currency minor units. Omit when unknown; zero is valid."
           }
         }
       },

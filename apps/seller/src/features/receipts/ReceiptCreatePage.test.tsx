@@ -54,6 +54,7 @@ describe('ReceiptCreatePage', () => {
 
     const qtyInput = screen.getByLabelText(/Số lượng dự kiến/i);
     fireEvent.change(qtyInput, { target: { value: '8' } });
+    fireEvent.change(screen.getByLabelText(/Đơn giá nhập/i), { target: { value: '125000' } });
 
     const addBtn = screen.getByRole('button', { name: /Thêm SKU/i });
     await waitFor(() => expect(addBtn).not.toBeDisabled());
@@ -74,7 +75,7 @@ describe('ReceiptCreatePage', () => {
       expect(createReceiptMock).toHaveBeenCalledWith(
         expect.objectContaining({
           supplier_name: 'Supplier ABC',
-          items: [{ sku: 'SHOE-001-BLK-42', expected_quantity: 8 }],
+          items: [{ sku: 'SHOE-001-BLK-42', expected_quantity: 8, unit_cost_minor: 125000 }],
         }),
         expect.any(String) // idempotencyKey
       );

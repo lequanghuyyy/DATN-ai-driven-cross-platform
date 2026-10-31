@@ -579,6 +579,7 @@ type ReceiptItem struct {
 	AcceptedQuantity int32              `json:"accepted_quantity"`
 	RejectedQuantity int32              `json:"rejected_quantity"`
 	CreatedAt        pgtype.Timestamptz `json:"created_at"`
+	UnitCostMinor    pgtype.Int8        `json:"unit_cost_minor"`
 }
 
 type ReconciliationAttempt struct {

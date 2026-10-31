@@ -28,6 +28,10 @@ function formatTime(iso?: string | null): string {
   }
 }
 
+function formatUnitCost(value: number | null): string {
+  return value === null ? 'Chưa nhập' : `${new Intl.NumberFormat('vi-VN').format(value)} ₫`;
+}
+
 interface ReceiveFormLine {
   sku: string;
   acceptedQty: number;
@@ -294,6 +298,7 @@ export function ReceiptDetailPage({ id }: { id: string }) {
                 <th className="py-3 px-4">SKU</th>
                 <th className="py-3 px-4">Tên sản phẩm</th>
                 <th className="py-3 px-3 text-right">Dự kiến</th>
+                <th className="py-3 px-3 text-right">Đơn giá nhập</th>
                 <th className="py-3 px-3 text-right">Đã nhận</th>
                 <th className="py-3 px-3 text-right">Chấp nhận</th>
                 <th className="py-3 px-3 text-right">Từ chối</th>
@@ -307,6 +312,9 @@ export function ReceiptDetailPage({ id }: { id: string }) {
                   <td className="py-3.5 px-4 font-semibold text-on-surface">{item.product_name}</td>
                   <td className="py-3.5 px-3 text-right font-mono font-bold tabular-nums text-on-surface">
                     {item.expected_quantity}
+                  </td>
+                  <td className="py-3.5 px-3 text-right font-mono tabular-nums text-graphite">
+                    {formatUnitCost(item.unit_cost_minor)}
                   </td>
                   <td className="py-3.5 px-3 text-right font-mono tabular-nums text-on-surface">
                     {item.received_quantity}

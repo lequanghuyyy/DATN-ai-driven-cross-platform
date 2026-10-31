@@ -25,6 +25,7 @@ const mockReceiptDetail: Receipt = {
       sku: 'SHOE-001-BLK-42',
       product_name: 'Running Shoe 001',
       expected_quantity: 5,
+      unit_cost_minor: 275000,
       received_quantity: 0,
       accepted_quantity: 0,
       rejected_quantity: 0,

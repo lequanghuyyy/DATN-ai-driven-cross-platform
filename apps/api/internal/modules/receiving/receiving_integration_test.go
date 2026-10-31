@@ -5,6 +5,7 @@ package receiving
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -63,6 +64,7 @@ func authedContext(u auth.User) context.Context {
 func TestCreateDraftReceiptDoesNotAlterStock(t *testing.T) {
 	d, s, u := testFixture(t)
 	ctx := authedContext(u)
+	unitCost := int64(275000)
 
 	initBal := readBalance(t, d, varID1)
 
@@ -72,7 +74,7 @@ func TestCreateDraftReceiptDoesNotAlterStock(t *testing.T) {
 		ReferenceNumber: "INV-998822",
 		Note:            "Q4 Restock Shipment",
 		Items: []CreateItemInput{
-			{SKU: testSKU1, ExpectedQuantity: 8},
+			{SKU: testSKU1, ExpectedQuantity: 8, UnitCostMinor: &unitCost},
 			{SKU: testSKU2, ExpectedQuantity: 15},
 		},
 	})
@@ -92,6 +94,9 @@ func TestCreateDraftReceiptDoesNotAlterStock(t *testing.T) {
 	if receipt.TotalReceived != 0 {
 		t.Errorf("got total received %d, want 0", receipt.TotalReceived)
 	}
+	if receipt.Items[0].UnitCostMinor == nil || *receipt.Items[0].UnitCostMinor != unitCost {
+		t.Fatalf("stored unit cost = %v, want %d", receipt.Items[0].UnitCostMinor, unitCost)
+	}
 
 	// Balance MUST be unchanged
 	afterBal := readBalance(t, d, varID1)
@@ -106,7 +111,7 @@ func TestCreateDraftReceiptDoesNotAlterStock(t *testing.T) {
 		ReferenceNumber: "INV-998822",
 		Note:            "Q4 Restock Shipment",
 		Items: []CreateItemInput{
-			{SKU: testSKU1, ExpectedQuantity: 8},
+			{SKU: testSKU1, ExpectedQuantity: 8, UnitCostMinor: &unitCost},
 			{SKU: testSKU2, ExpectedQuantity: 15},
 		},
 	})
@@ -115,6 +120,9 @@ func TestCreateDraftReceiptDoesNotAlterStock(t *testing.T) {
 	}
 	if replayed.ID != receipt.ID {
 		t.Errorf("replayed ID %s != original ID %s", replayed.ID, receipt.ID)
+	}
+	if err := d.MigrateTo(d.MigrationDir, 53); err == nil || !strings.Contains(err.Error(), "Cannot downgrade while receipt unit-cost evidence exists") {
+		t.Fatalf("rollback with receipt cost evidence = %v, want the migration to refuse data loss", err)
 	}
 }
 
