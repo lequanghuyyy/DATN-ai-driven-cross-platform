@@ -15,7 +15,6 @@ export function CurrentSalePanel({
   onOpenOrder,
   onStartNextSale,
   submitting,
-  canSell,
   sale,
   saleError,
   attemptStatus,
@@ -50,7 +49,6 @@ export function CurrentSalePanel({
   onOpenOrder: (orderId: string) => void;
   onStartNextSale: () => void;
   submitting: boolean;
-  canSell: boolean;
   sale: PosSale | null;
   saleError: unknown;
   attemptStatus: SaleAttemptStatus;
@@ -174,10 +172,6 @@ export function CurrentSalePanel({
           </>
         )}
       </section>
-
-      <div className="rounded-control bg-surface-container-low p-4 font-body text-caption leading-5 text-graphite">
-        {canSell ? <><strong className="text-on-surface">Kết nối máy chủ đang dùng.</strong> Đơn chỉ được báo hoàn tất sau khi API xác nhận trạng thái thanh toán là đã ghi nhận.</> : <><strong className="text-on-surface">Chưa thể bán.</strong> Dữ liệu minh họa hoặc mất kết nối không thể tạo giao dịch thật.</>}
-      </div>
 
       {complete && sale ? (
         <div className="grid gap-3 rounded-control bg-badge-progress-bg p-4 font-body text-caption text-badge-progress-text" role="status">

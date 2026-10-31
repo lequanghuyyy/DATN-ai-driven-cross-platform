@@ -3043,6 +3043,33 @@ export interface components {
             /** Format: date-time */
             last_verified_at?: string;
             canonical_sku: string;
+            /** Format: uuid */
+            product_id: string;
+            product_name: string;
+            product_category: string;
+            product_brand?: string;
+            product_code?: string | null;
+            /** Format: int64 */
+            product_variant_count: number;
+            variant_color?: string;
+            color_description?: string;
+            variant_size?: string;
+            barcode?: string | null;
+            /** Format: int64 */
+            price_minor?: number | null;
+            currency: string;
+            /** Format: int64 */
+            total_received: number;
+            /** Format: int64 */
+            pending_inbound: number;
+            /** Format: int64 */
+            awaiting_shipment: number;
+            /** Format: int64 */
+            in_transit: number;
+            /** Format: int64 */
+            units_sold_30d: number;
+            /** Format: int64 */
+            pending_return: number;
             listed: boolean;
             variant_is_active: boolean;
             /**
@@ -3157,10 +3184,35 @@ export interface components {
             next_cursor?: string | null;
             /** Format: int64 */
             total_count: number;
+            summary: components["schemas"]["ChannelProductSummary"];
             issues: components["schemas"]["ChannelMappingIssue"][];
             /** Format: int64 */
             issue_count: number;
             next_issue_cursor?: string | null;
+        };
+        ChannelProductSummary: {
+            /** Format: int64 */
+            product_count: number;
+            /** Format: int64 */
+            variant_count: number;
+            /** Format: int64 */
+            missing_balance_count: number;
+            /** Format: int64 */
+            total_on_hand: number | null;
+            /** Format: int64 */
+            total_reserved: number | null;
+            /** Format: int64 */
+            total_available_to_sell: number | null;
+            /** Format: int64 */
+            total_received: number;
+            /** Format: int64 */
+            pending_inbound: number;
+            /** Format: int64 */
+            awaiting_shipment: number;
+            /** Format: int64 */
+            in_transit: number;
+            /** Format: int64 */
+            pending_return: number;
         };
         ChannelMappingIssue: {
             external_variant_id: string;

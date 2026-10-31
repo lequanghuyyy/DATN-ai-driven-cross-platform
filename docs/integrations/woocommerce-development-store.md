@@ -72,6 +72,8 @@ All products are published with VND demo prices. Parent hoodie stock is not mana
 | WordPress → MariaDB | `woocommerce-db:3306` | Separate internal Docker network only; MariaDB has no published host port. |
 | WooCommerce REST API | Canonical `http://localhost:8090/wp-json/wc/v3`; backend socket routed through `http://wordpress` | Requires WooCommerce active and pretty permalinks. |
 
+The Compose WordPress service mounts a local-only MU plugin that permits WordPress's SSRF-safe HTTP client to call only `http://api:8080/api/v1/webhooks/woocommerce/{channelId}`. WordPress blocks private Docker IPs by default, even when Docker DNS and ordinary HTTP work. The API acknowledges WooCommerce's unsigned webhook-creation ping only for the expected Hookshot handshake and an existing Woo channel; it stores no receipt for the ping. Actual event deliveries still require HMAC verification.
+
 Check browser/host access and DNS/network from the actual Go container's network namespace:
 
 ```powershell

@@ -9,7 +9,6 @@ import { useApiPage } from '../shared/useApiPage';
 import { ChannelApiGrid } from './components/ChannelApiGrid';
 import { ChannelFiltersPanel } from './components/ChannelFiltersPanel';
 import { ChannelGrid } from './components/ChannelGrid';
-import { ChannelMetricGrid } from './components/ChannelMetricGrid';
 import { ChannelsHeader } from './components/ChannelsHeader';
 import { getEbayStatus, startEbayOAuth } from '../../api/ebay';
 import { AuthContext } from '../auth/AuthProvider';
@@ -149,7 +148,6 @@ export function ChannelsPage({ mode }: { mode: DemoMode }) {
     {woocommerceStatusError && mode === 'default' ? <p role="status" className="text-caption text-graphite">Chưa đọc được trạng thái WooCommerce: {woocommerceStatusError}</p> : null}
     {woocommerceConnectError ? <p role="alert" className="rounded-control border border-error/40 bg-error/5 p-3 text-sm text-error">{woocommerceConnectError}</p> : null}
     {isFixture ? <Card className="border border-apricot/40 p-3 text-sm text-on-surface" variant="muted" role="status">Đang xem dữ liệu demo. Trạng thái này không chứng minh Shopify đã kết nối.</Card> : null}
-    {isApi || isFixture ? <ChannelMetricGrid channels={isApi ? apiChannels : fixtureChannels} apiMode={isApi} complete={isFixture || (!page.hasMore && !page.loadingMore && !page.error)} /> : null}
     <ChannelFiltersPanel filters={filters} onChange={setFilters} />
     <div className="flex flex-wrap items-center justify-between gap-3">
       <p className="font-body text-body-sm text-graphite"><strong className="text-on-surface">{shown.length}</strong> {isApi && (page.hasMore || page.loadingMore) ? 'kênh đã tải phù hợp' : 'kênh phù hợp'}</p>

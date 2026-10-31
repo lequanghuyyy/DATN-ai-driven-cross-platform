@@ -18,6 +18,24 @@ export type ChannelMapping = {
   id: string;
   channel_id: string;
   variant_id: string;
+  product_id?: string;
+  product_name?: string;
+  product_category?: string;
+  product_brand?: string;
+  product_code?: string | null;
+  product_variant_count?: number;
+  variant_color?: string;
+  color_description?: string;
+  variant_size?: string;
+  barcode?: string | null;
+  price_minor?: number | null;
+  currency?: string;
+  total_received?: number;
+  pending_inbound?: number;
+  awaiting_shipment?: number;
+  in_transit?: number;
+  units_sold_30d?: number;
+  pending_return?: number;
   external_sku: string;
   external_product_id?: string;
   external_variant_id?: string;
@@ -71,9 +89,24 @@ export type ChannelMappingIssue = {
 };
 
 export type ChannelMappingPage = Page<ChannelMapping> & {
+  summary: ChannelProductSummary;
   issues: ChannelMappingIssue[];
   issueCount: number;
   nextIssueCursor: string | null;
+};
+
+export type ChannelProductSummary = {
+  product_count: number;
+  variant_count: number;
+  missing_balance_count: number;
+  total_on_hand: number | null;
+  total_reserved: number | null;
+  total_available_to_sell: number | null;
+  total_received: number;
+  pending_inbound: number;
+  awaiting_shipment: number;
+  in_transit: number;
+  pending_return: number;
 };
 
 export type CapabilityStatus = 'NOT_CONFIGURED' | 'NOT_REQUESTED' | 'NOT_GRANTED' | 'GRANTED_UNTESTED'
@@ -203,6 +236,9 @@ export async function listChannelMappings(
   const page = pageOf<ChannelMapping>(record, 'mappings');
   return {
     ...page,
+    summary: record.summary && typeof record.summary === 'object'
+      ? record.summary as ChannelProductSummary
+      : { product_count: 0, variant_count: page.totalCount ?? 0, missing_balance_count: 0, total_on_hand: null, total_reserved: null, total_available_to_sell: null, total_received: 0, pending_inbound: 0, awaiting_shipment: 0, in_transit: 0, pending_return: 0 },
     issues: Array.isArray(record.issues) ? record.issues as ChannelMappingIssue[] : [],
     issueCount: typeof record.issue_count === 'number' ? record.issue_count : 0,
     nextIssueCursor: typeof record.next_issue_cursor === 'string' ? record.next_issue_cursor : null,

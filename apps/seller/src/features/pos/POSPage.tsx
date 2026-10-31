@@ -368,7 +368,6 @@ export function POSPage({ mode, userId }: { mode: DemoMode; userId: string }) {
                 items={cart}
                 currency={currency}
                 totalMinor={totalMinor}
-                canSell={canSell}
                 submitting={attempt.submitting}
                 sale={sale}
                 saleError={saleError}

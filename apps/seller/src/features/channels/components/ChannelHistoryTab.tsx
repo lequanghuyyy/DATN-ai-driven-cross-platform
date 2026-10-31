@@ -1,112 +1,67 @@
-import { useEffect, useRef, useState } from 'react';
-import { getChannelAPIVerifications, type ShopifyVerificationHistoryRun } from '../../../api/channels';
-import { getEbayVerifications, type EbayVerificationRun } from '../../../api/ebay';
-import { listSyncEvents, listSyncJobs, type SyncEvent, type SyncJob } from '../../../api/sync';
+import { useCallback, useEffect, useState } from 'react';
+import { listSyncEvents, type SyncEvent } from '../../../api/sync';
 import type { Channel } from '../../../api/channels';
 import { EmptyState, ErrorState, LoadingState } from '../../../components/common/ScreenState';
 import { StatusBadge } from '../../../components/common/StatusBadge';
 import { Button } from '../../../components/ui/Button';
 import { Card } from '../../../components/ui/Card';
-import { navigate } from '../../../app/routes';
-import { ShopifyReconciliationEvidencePanel } from './ShopifyReconciliationEvidencePanel';
-import { WooCommerceHistoryPanel } from './WooCommerceHistoryPanel';
 
-const statusLabels: Record<string, string> = { pending: 'Đang chờ', delivered: 'Đã xử lý', failed: 'Đang thử lại', dead: 'Cần xử lý', queued: 'Đã xếp hàng', running: 'Đang chạy', succeeded: 'Đã xác nhận', success: 'Thành công' };
-const statusTone = (status: string): 'neutral' | 'success' | 'warning' | 'danger' => status === 'delivered' || status === 'succeeded' || status === 'success' ? 'success' : status === 'dead' ? 'danger' : status === 'pending' || status === 'queued' || status === 'running' || status === 'failed' ? 'warning' : 'neutral';
+type ActivityFilter = 'all' | 'done' | 'attention';
 
-export function ChannelHistoryTab({ channel, canManage = false }: { channel: Channel; canManage?: boolean }) {
+export function ChannelHistoryTab({ channel }: { channel: Channel; canManage?: boolean }) {
   const [events, setEvents] = useState<SyncEvent[]>([]);
-  const [jobs, setJobs] = useState<SyncJob[]>([]);
-  const [verifications, setVerifications] = useState<ShopifyVerificationHistoryRun[]>([]);
-  const [ebayVerifications, setEbayVerifications] = useState<EbayVerificationRun[]>([]);
-  const [eventCursor, setEventCursor] = useState<string | null>(null);
-  const [jobCursor, setJobCursor] = useState<string | null>(null);
+  const [cursor, setCursor] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
-  const [eventError, setEventError] = useState<unknown>(null);
-  const [jobError, setJobError] = useState<unknown>(null);
-  const [verificationError, setVerificationError] = useState<unknown>(null);
-  const [loadingMore, setLoadingMore] = useState<'events' | 'jobs' | null>(null);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+  const [filter, setFilter] = useState<ActivityFilter>('all');
   const [attempt, setAttempt] = useState(0);
-  const requestEpoch = useRef(0);
-  const moreController = useRef<AbortController | null>(null);
 
-  useEffect(() => {
-    requestEpoch.current += 1;
-    const controller = new AbortController();
-    moreController.current?.abort();
-    setLoading(true);
-    setEvents([]); setJobs([]); setVerifications([]); setEbayVerifications([]);
-    setEventError(null); setJobError(null); setVerificationError(null);
-    const shopifyVerificationRequest = channel.code === 'shopify'
-      ? getChannelAPIVerifications(channel.id, controller.signal)
-      : Promise.resolve(null);
-    const ebayVerificationRequest = channel.code === 'ebay'
-      ? getEbayVerifications(channel.id, controller.signal)
-      : Promise.resolve(null);
-    void Promise.allSettled([
-      listSyncEvents({ limit: 25, channel_id: channel.id }, controller.signal),
-      listSyncJobs({ limit: 25, channel_id: channel.id }, controller.signal),
-      shopifyVerificationRequest,
-      ebayVerificationRequest,
-    ]).then((results) => {
-      if (controller.signal.aborted) return;
-      const [eventResult, jobResult, verificationResult, ebayVerificationResult] = results;
-      if (eventResult?.status === 'fulfilled') { setEvents(eventResult.value.items); setEventCursor(eventResult.value.nextCursor); }
-      else if (eventResult?.status === 'rejected') setEventError(eventResult.reason);
-      if (jobResult?.status === 'fulfilled') { setJobs(jobResult.value.items); setJobCursor(jobResult.value.nextCursor); }
-      else if (jobResult?.status === 'rejected') setJobError(jobResult.reason);
-      if (channel.code === 'shopify') {
-        if (verificationResult?.status === 'fulfilled' && verificationResult.value) setVerifications(verificationResult.value.verifications ?? []);
-        else if (verificationResult?.status === 'rejected') setVerificationError(verificationResult.reason);
-      }
-      if (channel.code === 'ebay') {
-        if (ebayVerificationResult?.status === 'fulfilled' && ebayVerificationResult.value) setEbayVerifications(ebayVerificationResult.value.verifications ?? []);
-        else if (ebayVerificationResult?.status === 'rejected') setVerificationError(ebayVerificationResult.reason);
-      }
-    }).finally(() => { if (!controller.signal.aborted) setLoading(false); });
-    return () => { controller.abort(); requestEpoch.current += 1; moreController.current?.abort(); };
-  }, [attempt, channel.code, channel.id]);
+  const load = useCallback(async (signal?: AbortSignal) => {
+    setLoading(true); setError(null); setEvents([]);
+    try { const page = await listSyncEvents({ limit: 30, channel_id: channel.id }, signal); if (!signal?.aborted) { setEvents(page.items); setCursor(page.nextCursor); } }
+    catch (cause) { if (!signal?.aborted) setError(cause); }
+    finally { if (!signal?.aborted) setLoading(false); }
+  }, [channel.id]);
 
-  const loadMore = async (kind: 'events' | 'jobs') => {
-    const cursor = kind === 'events' ? eventCursor : jobCursor;
+  useEffect(() => { const controller = new AbortController(); void load(controller.signal); return () => controller.abort(); }, [attempt, load]);
+
+  const loadMore = async () => {
     if (!cursor || loadingMore) return;
-    const epoch = requestEpoch.current;
-    const controller = new AbortController();
-    moreController.current?.abort();
-    moreController.current = controller;
-    setLoadingMore(kind);
-    try {
-      if (kind === 'events') {
-        const page = await listSyncEvents({ limit: 25, channel_id: channel.id, cursor }, controller.signal);
-        if (controller.signal.aborted || epoch !== requestEpoch.current) return;
-        setEvents((current) => [...current, ...page.items.filter((item) => !current.some((row) => row.id === item.id))]);
-        setEventCursor(page.nextCursor);
-      } else {
-        const page = await listSyncJobs({ limit: 25, channel_id: channel.id, cursor }, controller.signal);
-        if (controller.signal.aborted || epoch !== requestEpoch.current) return;
-        setJobs((current) => [...current, ...page.items.filter((item) => !current.some((row) => row.id === item.id))]);
-        setJobCursor(page.nextCursor);
-      }
-    } catch (cause) {
-      if (!controller.signal.aborted && epoch === requestEpoch.current) { if (kind === 'events') setEventError(cause); else setJobError(cause); }
-    } finally { if (epoch === requestEpoch.current) setLoadingMore(null); }
+    setLoadingMore(true); setError(null);
+    try { const page = await listSyncEvents({ limit: 30, channel_id: channel.id, cursor }); setEvents((current) => [...current, ...page.items.filter((item) => !current.some((old) => old.id === item.id))]); setCursor(page.nextCursor); }
+    catch (cause) { setError(cause); }
+    finally { setLoadingMore(false); }
   };
 
-  return <div className="grid min-w-0 gap-4">
-    <header className="flex flex-wrap items-end justify-between gap-3"><div><p className="font-body text-caption font-semibold uppercase tracking-[0.13em] text-graphite">Bằng chứng vận hành</p><h2 className="mt-1 font-display text-lg font-bold text-on-surface">Lịch sử kênh</h2><p className="mt-1 max-w-2xl text-sm leading-6 text-graphite">Event, job và lần xác minh được đọc từ các ledger hiện có. Chi tiết kỹ thuật được thu gọn theo từng bản ghi.</p></div><Button variant="secondary" size="sm" onClick={() => navigate('/sync')}>Mở Trung tâm đồng bộ</Button></header>
-    {loading ? <LoadingState label="Đang tải lịch sử kênh…" /> : null}
-    {!loading ? <>
-      {channel.code === 'woocommerce' ? <WooCommerceHistoryPanel channelId={channel.id} canManage={canManage} /> : null}
-      <Card className="grid min-w-0 gap-3 p-5"><header><h3 className="font-display text-base font-bold text-on-surface">Tác vụ đồng bộ</h3><p className="mt-1 text-caption text-graphite">{jobs.length} tác vụ mới nhất từ Sync API · lọc theo channel ID</p></header>{jobError ? <ErrorState error={jobError} retry={() => setAttempt((value) => value + 1)} /> : jobs.length === 0 ? <EmptyState title="Chưa có tác vụ đồng bộ" detail="Backend chưa trả job nào cho kênh này." /> : <ul className="grid gap-2">{jobs.map((job) => <li key={job.id} className="grid min-w-0 gap-2 rounded-control border border-outline-variant/50 p-3"><div className="flex min-w-0 flex-wrap items-center justify-between gap-2"><div className="min-w-0"><strong className="break-words text-sm text-on-surface">{job.operation ?? job.kind}{job.sku ? ` · ${job.sku}` : ''}</strong><p className="mt-1 text-caption text-graphite">{formatTime(job.queued_at)} · {job.attempts} lần thử</p></div><StatusBadge tone={statusTone(job.status)}>{statusLabels[job.status] ?? job.status}</StatusBadge></div>{job.last_error ? <p className="break-words text-xs text-error">{job.last_error}</p> : null}<details><summary className="cursor-pointer text-xs font-semibold text-on-surface underline">Chi tiết tác vụ</summary><dl className="mt-2 grid gap-2 text-xs sm:grid-cols-2"><Fact label="Job ID" value={job.id} /><Fact label="Event ID" value={job.event_id ?? '—'} /><Fact label="Correlation ID" value={events.find((event) => event.event_id === job.event_id)?.correlation_id ?? 'Không có trong job; xem event liên quan'} /><Fact label="Lần chạy cuối" value={formatTime(job.last_attempt_at)} /><Fact label="Hoàn tất" value={formatTime(job.finished_at)} /></dl></details></li>)}</ul>}{jobCursor ? <Button variant="secondary" size="sm" loading={loadingMore === 'jobs'} onClick={() => void loadMore('jobs')}>Tải thêm tác vụ</Button> : null}</Card>
+  const visible = events.filter((event) => filter === 'all' || (filter === 'done' && event.state === 'delivered') || (filter === 'attention' && ['failed', 'dead'].includes(event.state)));
 
-      <Card className="grid min-w-0 gap-3 p-5"><header><h3 className="font-display text-base font-bold text-on-surface">Sự kiện xuất phát từ kênh</h3><p className="mt-1 text-caption text-graphite">{events.length} sự kiện mới nhất · event có channel ID; thay đổi từ Core không thuộc ledger lọc này. “Đã xử lý” không đồng nghĩa channel đã xác nhận.</p></header>{eventError ? <ErrorState error={eventError} retry={() => setAttempt((value) => value + 1)} /> : events.length === 0 ? <EmptyState title="Chưa có sự kiện từ kênh" detail="Không có event nào được ghi với channel ID của kênh." /> : <ul className="grid gap-2">{events.map((event) => { const deliveredChannels = event.delivered_channels ?? []; return <li key={event.id} className="grid min-w-0 gap-2 rounded-control border border-outline-variant/50 p-3"><div className="flex min-w-0 flex-wrap items-center justify-between gap-2"><div className="min-w-0"><strong className="break-words text-sm text-on-surface">{event.sku} · {event.operation}</strong><p className="mt-1 text-caption text-graphite">{formatTime(event.occurred_at)} · {event.attempts} lần thử</p></div><StatusBadge tone={event.state === 'delivered' && deliveredChannels.length === 0 ? 'neutral' : statusTone(event.state)}>{event.state === 'delivered' && deliveredChannels.length === 0 ? 'Đã xử lý · chưa có xác nhận' : statusLabels[event.state] ?? event.state}</StatusBadge></div>{event.last_error ? <p className="break-words text-xs text-error">{event.last_error}</p> : null}<details><summary className="cursor-pointer text-xs font-semibold text-on-surface underline">Correlation và event ID</summary><dl className="mt-2 grid gap-2 text-xs sm:grid-cols-2"><Fact label="Event ID" value={event.event_id} /><Fact label="Correlation ID" value={event.correlation_id ?? '—'} /><Fact label="Channel code" value={event.channel_code ?? '—'} /><Fact label="Lần xử lý xong" value={formatTime(event.delivered_at)} /><Fact label="Đã xác nhận bởi channel" value={deliveredChannels.join(', ') || 'Chưa có channel xác nhận'} /></dl></details></li>; })}</ul>}{eventCursor ? <Button variant="secondary" size="sm" loading={loadingMore === 'events'} onClick={() => void loadMore('events')}>Tải thêm sự kiện</Button> : null}</Card>
-
-      {channel.code === 'shopify' ? <Card className="grid min-w-0 gap-3 p-5"><header><h3 className="font-display text-base font-bold text-on-surface">Lịch sử xác minh Shopify</h3><p className="mt-1 text-caption text-graphite">Các lần chạy capability verification đã lưu.</p></header>{verificationError ? <ErrorState error={verificationError} retry={() => setAttempt((value) => value + 1)} /> : verifications.length === 0 ? <EmptyState title="Chưa có lần xác minh quyền" detail="Chạy xác minh chỉ đọc trong tab Cấu hình để lưu bằng chứng mới." /> : <ul className="grid gap-2">{verifications.map((run) => <li key={run.id} className="grid min-w-0 gap-2 rounded-control bg-surface-container-low p-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center"><div className="min-w-0"><strong className="break-all text-sm text-on-surface">{run.shop_domain} · API {run.api_version}</strong><p className="mt-1 text-caption text-graphite">{run.environment}</p><details className="mt-2"><summary className="cursor-pointer text-xs font-semibold underline">Thông tin lần xác minh</summary><dl className="mt-2 grid gap-2 text-xs sm:grid-cols-2"><Fact label="Verification ID" value={run.id} /><Fact label="API version" value={run.api_version} /><Fact label="Shop" value={run.shop_domain} /><Fact label="Môi trường" value={run.environment} /></dl></details></div><div className="flex flex-wrap items-center gap-2"><StatusBadge tone={statusTone(run.status)}>{run.status}</StatusBadge><time className="text-caption text-graphite">{formatTime(run.verified_at)}</time></div></li>)}</ul>}</Card> : null}
-      {channel.code === 'shopify' ? <ShopifyReconciliationEvidencePanel channelId={channel.id} /> : null}
-      {channel.code === 'ebay' ? <Card className="grid min-w-0 gap-3 p-5"><header><h3 className="font-display text-base font-bold text-on-surface">Lịch sử xác minh eBay</h3><p className="mt-1 text-caption text-graphite">Seller readiness và các lần kiểm tra capability chỉ đọc.</p></header>{verificationError ? <ErrorState error={verificationError} retry={() => setAttempt((value) => value + 1)} /> : ebayVerifications.length === 0 ? <EmptyState title="Chưa có lần xác minh Seller" detail="Chạy xác minh chỉ đọc trong tab Cấu hình để lưu operation evidence." /> : <ul className="grid gap-2">{ebayVerifications.map((run) => <li key={run.id} className="grid min-w-0 gap-2 rounded-control bg-surface-container-low p-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center"><div className="min-w-0"><strong className="break-all text-sm text-on-surface">{run.seller_user_id} · {run.marketplace_id}</strong><p className="mt-1 text-caption text-graphite">Sandbox · seller {run.seller_registration_completed === true ? 'đã sẵn sàng bán' : run.seller_registration_completed === false ? 'chưa hoàn tất đăng ký' : 'chưa kiểm chứng'}</p><details className="mt-2"><summary className="cursor-pointer text-xs font-semibold underline">Verification ID và mã lỗi</summary><dl className="mt-2 grid gap-2 text-xs sm:grid-cols-2"><Fact label="Verification ID" value={run.id} /><Fact label="Channel ID" value={run.channel_id} /><Fact label="Marketplace" value={run.marketplace_id} /><Fact label="Mã xử lý" value={run.safe_error_code ?? '—'} /></dl></details></div><div className="flex flex-wrap items-center gap-2"><StatusBadge tone={statusTone(run.status)}>{run.status}</StatusBadge><time className="text-caption text-graphite">{formatTime(run.verified_at)}</time></div></li>)}</ul>}</Card> : null}
-    </> : null}
+  return <div className="grid min-w-0 gap-5">
+    <header className="flex flex-wrap items-end justify-between gap-3"><h2 className="font-display text-xl font-bold text-on-surface">Lịch sử hoạt động</h2><Button variant="secondary" size="sm" loading={loading} onClick={() => setAttempt((value) => value + 1)} leadingIcon={<span className="material-symbols-outlined text-base" aria-hidden="true">refresh</span>}>Làm mới</Button></header>
+    <Card className="flex min-w-0 gap-2 overflow-x-auto p-3" role="group" aria-label="Lọc lịch sử hoạt động">{[
+      { id: 'all' as const, label: 'Tất cả' }, { id: 'done' as const, label: 'Hoàn tất' }, { id: 'attention' as const, label: 'Cần kiểm tra' },
+    ].map((item) => <button key={item.id} type="button" aria-pressed={filter === item.id} onClick={() => setFilter(item.id)} className={`min-h-9 shrink-0 rounded-full px-4 text-sm font-semibold ${filter === item.id ? 'bg-carbon text-pure-white' : 'bg-surface-container-low text-on-surface-variant hover:bg-surface-container'}`}>{item.label}</button>)}</Card>
+    {loading ? <LoadingState label="Đang tải hoạt động…" /> : null}
+    {!loading && error ? <ErrorState error={error} retry={() => setAttempt((value) => value + 1)} /> : null}
+    {!loading && !error && visible.length === 0 ? <EmptyState title={filter === 'attention' ? 'Không có mục cần kiểm tra' : 'Chưa có hoạt động'} detail={filter === 'attention' ? 'Chưa ghi nhận thay đổi nào gặp vấn đề.' : 'Các thay đổi được ghi nhận sẽ hiển thị tại đây.'} /> : null}
+    {!loading && !error && visible.length > 0 ? <Card className="min-w-0 overflow-hidden p-0">
+      <div className="hidden overflow-x-auto md:block"><table className="w-full min-w-[720px] border-collapse text-left"><caption className="sr-only">Lịch sử hoạt động của {channel.name}</caption><thead><tr className="h-12 border-b border-outline-variant/50 bg-surface-container-low text-xs font-semibold text-graphite"><th className="px-5">Hoạt động</th><th className="px-3">Mã sản phẩm</th><th className="px-3">Thay đổi số có thể bán</th><th className="px-3">Tình trạng</th><th className="px-5 text-right">Thời gian</th></tr></thead><tbody className="divide-y divide-surface-container">{visible.map((event) => <ActivityRow key={event.id} event={event} />)}</tbody></table></div>
+      <div className="grid gap-2 p-3 md:hidden">{visible.map((event) => <ActivityCard key={event.id} event={event} />)}</div>
+      {cursor ? <footer className="flex justify-center border-t border-outline-variant/50 p-3"><Button variant="ghost" size="sm" loading={loadingMore} onClick={() => void loadMore()}>Xem thêm</Button></footer> : null}
+    </Card> : null}
   </div>;
 }
 
-function Fact({ label, value }: { label: string; value: string }) { return <div className="min-w-0"><dt className="text-graphite">{label}</dt><dd className="mt-0.5 break-all font-mono text-on-surface">{value}</dd></div>; }
-function formatTime(value?: string): string { if (!value) return '—'; const date = new Date(value); return Number.isNaN(date.getTime()) ? '—' : date.toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', dateStyle: 'medium', timeStyle: 'short' }); }
+function ActivityRow({ event }: { event: SyncEvent }) {
+  const status = statusView(event.state);
+  return <tr className="text-sm hover:bg-surface-container-low/60"><td className="px-5 py-4"><strong className="block font-medium text-on-surface">{activityLabel(event.operation)}</strong><span className="mt-1 block text-xs text-graphite">{event.source === 'user' ? 'Thay đổi thủ công' : 'Cập nhật tự động'}</span></td><td className="px-3 py-4 font-mono text-xs text-on-surface">{event.sku || '—'}</td><td className="px-3 py-4 text-xs tabular-nums text-on-surface">{event.before.available_to_sell.toLocaleString('vi-VN')} <span className="mx-1 text-graphite">→</span> {event.after.available_to_sell.toLocaleString('vi-VN')}</td><td className="px-3 py-4"><StatusBadge tone={status.tone}>{status.label}</StatusBadge>{status.help ? <span className="mt-1 block max-w-52 text-xs text-graphite">{status.help}</span> : null}</td><td className="px-5 py-4 text-right text-xs text-graphite">{formatTime(event.occurred_at)}</td></tr>;
+}
+
+function ActivityCard({ event }: { event: SyncEvent }) {
+  const status = statusView(event.state);
+  return <article className="grid gap-3 rounded-control border border-outline-variant/50 p-4"><div className="flex items-start justify-between gap-3"><div><strong className="text-sm font-semibold text-on-surface">{activityLabel(event.operation)}</strong><span className="mt-1 block font-mono text-xs text-graphite">{event.sku || '—'}</span></div><StatusBadge tone={status.tone}>{status.label}</StatusBadge></div><div className="flex items-center justify-between border-t border-outline-variant/50 pt-3 text-xs"><span className="text-graphite">Số có thể bán</span><strong className="tabular-nums text-on-surface">{event.before.available_to_sell.toLocaleString('vi-VN')} → {event.after.available_to_sell.toLocaleString('vi-VN')}</strong></div><time className="text-xs text-graphite">{formatTime(event.occurred_at)}</time>{status.help ? <p className="text-xs leading-5 text-graphite">{status.help}</p> : null}</article>;
+}
+
+function activityLabel(operation: string) { const value = operation.toLocaleLowerCase('en'); return value.includes('product') ? 'Cập nhật sản phẩm' : value.includes('inventory') || value.includes('stock') ? 'Cập nhật tồn kho' : 'Cập nhật cửa hàng'; }
+function statusView(state: string) { if (state === 'delivered') return { label: 'Hoàn tất', tone: 'success' as const, help: '' }; if (state === 'pending') return { label: 'Đang cập nhật', tone: 'warning' as const, help: '' }; if (state === 'dead') return { label: 'Cần kiểm tra', tone: 'danger' as const, help: 'Không thể cập nhật. Hãy kiểm tra kết nối cửa hàng.' }; if (state === 'failed') return { label: 'Đang thử lại', tone: 'warning' as const, help: '' }; return { label: 'Đã ghi nhận', tone: 'neutral' as const, help: '' }; }
+function formatTime(value: string) { const date = new Date(value); return Number.isNaN(date.getTime()) ? '—' : date.toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', dateStyle: 'medium', timeStyle: 'short' }); }

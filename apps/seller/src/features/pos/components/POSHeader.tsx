@@ -29,9 +29,6 @@ export function POSHeader({ status }: { status: POSRuntimeStatus }) {
               Chống gửi trùng
             </span>
           </div>
-          <p className="mt-3 max-w-3xl font-body text-body-sm leading-6 text-graphite">
-            Chọn hàng từ tồn khả dụng của máy chủ, xác nhận đã nhận tiền, rồi kiểm tra trạng thái đơn và thanh toán.
-          </p>
         </div>
       </div>
     </header>
