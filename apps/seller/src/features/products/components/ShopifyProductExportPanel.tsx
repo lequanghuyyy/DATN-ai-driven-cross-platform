@@ -28,7 +28,7 @@ export function ShopifyProductExportPanel({ product }: { product: ProductApiDeta
       if (!controller.signal.aborted) setLoading(false);
     });
     return () => controller.abort();
-  }, [product.id]);
+  }, [product.id, product.productVersion]);
 
   const localReady = product.currency === 'VND' && product.status !== 'archived' && product.variants.length > 0 &&
     product.variants.every((variant) => variant.priceMinor !== null);

@@ -11,7 +11,7 @@ const connected = {
 };
 
 const product = (overrides: Partial<ProductApiDetail> = {}): ProductApiDetail => ({
-  id: '10000000-0000-4000-8000-000000000001', name: 'Test shoe', category: 'FOOTWEAR', brand: '',
+  id: '10000000-0000-4000-8000-000000000001', productVersion: 1, name: 'Test shoe', category: 'FOOTWEAR', brand: '',
   description: '', masterSku: 'TEST-SHOE', currency: 'VND', status: 'active', variantCount: 1,
   onHand: 0, reserved: 0, safetyBuffer: 0, availableToSell: 0,
   variants: [{ id: '20000000-0000-4000-8000-000000000001', sku: 'TEST-SHOE-BLK-41', color: 'BLACK',
@@ -53,5 +53,14 @@ describe('ShopifyProductExportPanel', () => {
     render(<ShopifyProductExportPanel product={product({ variants: [{ ...product().variants[0]!, priceMinor: null }] })} />);
     expect(await screen.findByText(/giá cho từng biến thể/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Xếp lịch đồng bộ sản phẩm' })).toBeDisabled();
+  });
+
+  it('reloads channel sync evidence when the Core product revision changes', async () => {
+    const initial = product();
+    const { rerender } = render(<ShopifyProductExportPanel product={initial} />);
+    await waitFor(() => expect(api.getShopifyProductSyncJobs).toHaveBeenCalledTimes(1));
+
+    rerender(<ShopifyProductExportPanel product={product({ productVersion: initial.productVersion + 1 })} />);
+    await waitFor(() => expect(api.getShopifyProductSyncJobs).toHaveBeenCalledTimes(2));
   });
 });

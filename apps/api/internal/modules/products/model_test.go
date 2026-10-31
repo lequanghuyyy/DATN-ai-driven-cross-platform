@@ -284,3 +284,51 @@ func TestVariantReasonOver500CharactersIsValidationError(t *testing.T) {
 		t.Fatalf("501-character reason = %v, want ErrValidation", err)
 	}
 }
+
+func TestUpdateVariantPricePreservesOmittedNullAndZero(t *testing.T) {
+	var omitted UpdateVariantRequest
+	if err := json.Unmarshal([]byte(`{"color":"TAN"}`), &omitted); err != nil {
+		t.Fatal(err)
+	}
+	if omitted.PriceMinor.Set {
+		t.Fatal("an omitted price was treated as an explicit clear")
+	}
+
+	var cleared UpdateVariantRequest
+	if err := json.Unmarshal([]byte(`{"price_minor":null,"expected_product_version":7}`), &cleared); err != nil {
+		t.Fatal(err)
+	}
+	if !cleared.PriceMinor.Set || cleared.PriceMinor.Value != nil {
+		t.Fatalf("explicit null did not preserve clear intent: %+v", cleared.PriceMinor)
+	}
+	if _, err := cleared.normalized(); err != nil {
+		t.Fatalf("explicit null with an expected revision = %v, want valid", err)
+	}
+
+	var zero UpdateVariantRequest
+	if err := json.Unmarshal([]byte(`{"price_minor":0,"expected_product_version":7}`), &zero); err != nil {
+		t.Fatal(err)
+	}
+	if !zero.PriceMinor.Set || zero.PriceMinor.Value == nil || *zero.PriceMinor.Value != 0 {
+		t.Fatalf("zero price was not retained: %+v", zero.PriceMinor)
+	}
+	if _, err := zero.normalized(); err != nil {
+		t.Fatalf("zero with an expected revision = %v, want valid", err)
+	}
+
+	var negative UpdateVariantRequest
+	if err := json.Unmarshal([]byte(`{"price_minor":-1,"expected_product_version":7}`), &negative); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := negative.normalized(); !errors.Is(err, ErrValidation) {
+		t.Fatalf("negative price = %v, want validation error", err)
+	}
+
+	var noRevision UpdateVariantRequest
+	if err := json.Unmarshal([]byte(`{"price_minor":1}`), &noRevision); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := noRevision.normalized(); !errors.Is(err, ErrValidation) {
+		t.Fatalf("price without product revision = %v, want validation error", err)
+	}
+}

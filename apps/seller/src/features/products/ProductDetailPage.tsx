@@ -72,7 +72,7 @@ export function ProductDetailPage({ id, mode, canManageCatalog = false }: { id: 
       <section aria-label="Biến thể" className="grid gap-4">
         <h2 className="font-display text-lg font-bold text-on-surface">Sửa biến thể</h2>
         {apiProduct.variants.map((variant) => (
-          <VariantEditor key={variant.id} productId={id} variant={variant} canWrite={canWrite} disabledReason={disabledReason} onUpdated={page.refresh} />
+          <VariantEditor key={variant.id} productId={id} productVersion={apiProduct.productVersion} currency={apiProduct.currency} variant={variant} canWrite={canWrite} disabledReason={disabledReason} onUpdated={page.refresh} />
         ))}
       </section>
     </>);

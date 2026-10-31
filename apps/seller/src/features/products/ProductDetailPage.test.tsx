@@ -103,6 +103,7 @@ vi.mock('../../api/products', async (importOriginal) => ({
 function apiDetail(overrides: Record<string, unknown> = {}) {
   return {
     id: '10000000-0000-4000-8000-000000000001',
+    product_version: 7,
     name: 'Running Shoe 001',
     category: 'FOOTWEAR',
     brand: 'Vantage',
@@ -276,7 +277,7 @@ describe('ProductDetailPage · lifecycle', () => {
     await waitFor(() => expect(screen.getByLabelText(/^Sửa biến thể SHOE-001-BLK-41$/)).toBeInTheDocument());
 
     const editor = within(screen.getByLabelText(/^Sửa biến thể SHOE-001-BLK-41$/));
-    const save = editor.getByRole('button', { name: 'Lưu thuộc tính' });
+    const save = editor.getByRole('button', { name: 'Lưu thay đổi' });
     await expect(save).toBeDisabled();
 
     fireEvent.change(editor.getByLabelText('SKU'), { target: { value: 'SHOE-001-BLK-49' } });
@@ -312,6 +313,42 @@ describe('ProductDetailPage · lifecycle', () => {
     // The refusal is shown as written. A silently ignored toggle teaches the operator the
     // button is broken; this one tells them the variant is on past orders.
     await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('stays on past orders'));
+  });
+
+  it('updates the variant price with the product revision and accepts zero', async () => {
+    apiResolves(apiDetail());
+    updateVariantMock.mockResolvedValue({ ...apiDetail().variants[0], price_minor: 0 });
+    render(<ProductDetailPage id="10000000-0000-4000-8000-000000000001" mode="default" canManageCatalog />);
+    await waitFor(() => expect(screen.getByLabelText(/^Sửa biến thể SHOE-001-BLK-41$/)).toBeInTheDocument());
+
+    const editor = within(screen.getByLabelText(/^Sửa biến thể SHOE-001-BLK-41$/));
+    fireEvent.change(editor.getByLabelText('Giá bán (VND)'), { target: { value: '0' } });
+    fireEvent.click(editor.getByRole('button', { name: 'Lưu thay đổi' }));
+
+    await waitFor(() => expect(updateVariantMock).toHaveBeenCalledWith(
+      '10000000-0000-4000-8000-000000000001',
+      'v-1',
+      expect.objectContaining({ price_minor: 0, expected_product_version: 7 }),
+      expect.any(String),
+    ));
+  });
+
+  it('sends null when a seller clears a price', async () => {
+    apiResolves(apiDetail());
+    updateVariantMock.mockResolvedValue({ ...apiDetail().variants[0], price_minor: null });
+    render(<ProductDetailPage id="10000000-0000-4000-8000-000000000001" mode="default" canManageCatalog />);
+    await waitFor(() => expect(screen.getByLabelText(/^Sửa biến thể SHOE-001-BLK-41$/)).toBeInTheDocument());
+
+    const editor = within(screen.getByLabelText(/^Sửa biến thể SHOE-001-BLK-41$/));
+    fireEvent.change(editor.getByLabelText('Giá bán (VND)'), { target: { value: '' } });
+    fireEvent.click(editor.getByRole('button', { name: 'Lưu thay đổi' }));
+
+    await waitFor(() => expect(updateVariantMock).toHaveBeenCalledWith(
+      '10000000-0000-4000-8000-000000000001',
+      'v-1',
+      expect.objectContaining({ price_minor: null, expected_product_version: 7 }),
+      expect.any(String),
+    ));
   });
 
   it('shows no variant editor when a default API detail read fails', async () => {

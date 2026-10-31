@@ -1,6 +1,7 @@
 package products
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -12,22 +13,48 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/auth"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/dbgen"
 )
+
+// OptionalPrice preserves all three PATCH states: omitted (leave unchanged), null (clear),
+// and an integer (including zero). A *int64 alone cannot distinguish omission from null.
+type OptionalPrice struct {
+	Set   bool
+	Value *int64
+}
+
+func (p *OptionalPrice) UnmarshalJSON(raw []byte) error {
+	p.Set = true
+	trimmed := bytes.TrimSpace(raw)
+	if bytes.Equal(trimmed, []byte("null")) {
+		p.Value = nil
+		return nil
+	}
+	var value int64
+	if err := json.Unmarshal(trimmed, &value); err != nil {
+		return ErrValidation
+	}
+	p.Value = &value
+	return nil
+}
 
 // UpdateVariantRequest carries only what should change. A nil field means "leave it alone",
 // which is what lets a caller fix a typo in a colour without re-sending a SKU it would
 // otherwise have to read first — and what stops a partial update from silently clearing a
-// field the client never had.
+// field the client never had. PriceMinor uses OptionalPrice because an explicit null clears
+// the price while omission preserves it.
 //
 // Renaming is allowed only with a reason, for the same reason product status changes carry one:
 // this is the field a human reads out loud at the till.
 type UpdateVariantRequest struct {
-	SKU      *string `json:"sku"`
-	Color    *string `json:"color"`
-	Size     *string `json:"size"`
-	IsActive *bool   `json:"is_active"`
-	Reason   string  `json:"reason"`
+	SKU                    *string       `json:"sku"`
+	Color                  *string       `json:"color"`
+	Size                   *string       `json:"size"`
+	PriceMinor             OptionalPrice `json:"price_minor"`
+	ExpectedProductVersion *int64        `json:"expected_product_version"`
+	IsActive               *bool         `json:"is_active"`
+	Reason                 string        `json:"reason"`
 }
 
 func (r UpdateVariantRequest) normalized() (UpdateVariantRequest, error) {
@@ -38,13 +65,26 @@ func (r UpdateVariantRequest) normalized() (UpdateVariantRequest, error) {
 		value := strings.TrimSpace(*p)
 		return &value
 	}
-	out := UpdateVariantRequest{SKU: trimmed(r.SKU), Color: trimmed(r.Color), Size: trimmed(r.Size), Reason: strings.TrimSpace(r.Reason)}
+	out := UpdateVariantRequest{
+		SKU: trimmed(r.SKU), Color: trimmed(r.Color), Size: trimmed(r.Size),
+		PriceMinor: r.PriceMinor, ExpectedProductVersion: r.ExpectedProductVersion,
+		Reason: strings.TrimSpace(r.Reason),
+	}
 
 	if r.IsActive != nil {
 		value := *r.IsActive
 		out.IsActive = &value
 	}
-	if out.SKU == nil && out.Color == nil && out.Size == nil && out.IsActive == nil {
+	if out.SKU == nil && out.Color == nil && out.Size == nil && !out.PriceMinor.Set && out.IsActive == nil {
+		return out, ErrValidation
+	}
+	if out.PriceMinor.Set && out.PriceMinor.Value != nil && *out.PriceMinor.Value < 0 {
+		return out, ErrValidation
+	}
+	if out.ExpectedProductVersion != nil && *out.ExpectedProductVersion <= 0 {
+		return out, ErrValidation
+	}
+	if out.PriceMinor.Set && out.ExpectedProductVersion == nil {
 		return out, ErrValidation
 	}
 	// The patterns are the same three CHECK constraints the database carries, restated. They
@@ -99,6 +139,9 @@ func describeAttributeChange(in UpdateVariantRequest) string {
 	if in.Size != nil {
 		changed = append(changed, "size")
 	}
+	if in.PriceMinor.Set {
+		changed = append(changed, "price")
+	}
 	if in.IsActive != nil {
 		state := "activated"
 		if !*in.IsActive {
@@ -116,11 +159,13 @@ func deref(p *string) string {
 	return *p
 }
 
-// UpdateVariant is the one writer of a variant's own attributes.
+// UpdateVariant is the one writer of a variant's catalog attributes and price.
 //
-// It deliberately does NOT move stock. A catalogue edit that changed on_hand would be a stock
+// It deliberately does NOT move stock. A catalog edit that changed on_hand would be a stock
 // change with no outbox event, and the event log would then describe a history that never
 // happened — which is the specific failure this whole outbox exists to make impossible.
+// Price changes instead bump the independent product revision, enqueue the existing product
+// sync job through the catalog trigger, and record a price audit in this transaction.
 //
 // Deactivating a variant that has already been sold is refused rather than allowed. The SKU
 // stays on historical order lines whatever happens here, so silently hiding it from the
@@ -140,10 +185,21 @@ func (w *Service) UpdateVariant(ctx context.Context, productID, variantID, key s
 	productID = strings.ToLower(productID)
 	id := strings.ToLower(variantID)
 	hash, err := fingerprint(struct {
-		ProductID string               `json:"product_id"`
-		VariantID string               `json:"variant_id"`
-		Input     UpdateVariantRequest `json:"input"`
-	}{ProductID: productID, VariantID: id, Input: input})
+		ProductID              string  `json:"product_id"`
+		VariantID              string  `json:"variant_id"`
+		SKU                    *string `json:"sku"`
+		Color                  *string `json:"color"`
+		Size                   *string `json:"size"`
+		PriceWasSet            bool    `json:"price_was_set"`
+		PriceMinor             *int64  `json:"price_minor"`
+		ExpectedProductVersion *int64  `json:"expected_product_version"`
+		IsActive               *bool   `json:"is_active"`
+		Reason                 string  `json:"reason"`
+	}{
+		ProductID: productID, VariantID: id, SKU: input.SKU, Color: input.Color, Size: input.Size,
+		PriceWasSet: input.PriceMinor.Set, PriceMinor: input.PriceMinor.Value,
+		ExpectedProductVersion: input.ExpectedProductVersion, IsActive: input.IsActive, Reason: input.Reason,
+	})
 	if err != nil {
 		return Variant{}, err
 	}
@@ -189,6 +245,28 @@ func (w *Service) UpdateVariant(ctx context.Context, productID, variantID, key s
 	if !before.HasBalance {
 		return Variant{}, ErrInconsistent
 	}
+	var productVersionBefore int64
+	if input.ExpectedProductVersion != nil {
+		productVersionBefore, err = q.LockProductVersionForUpdate(ctx, productID)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return Variant{}, ErrNotFound
+		}
+		if err != nil {
+			return Variant{}, err
+		}
+		if productVersionBefore != *input.ExpectedProductVersion {
+			return Variant{}, ErrStaleProductVersion
+		}
+	}
+	priceChanged := input.PriceMinor.Set && !samePrice(before.PriceMinor, input.PriceMinor.Value)
+	var actorID string
+	if priceChanged {
+		principal, ok := auth.PrincipalFromContext(ctx)
+		if !ok || !validUUID(principal.User.ID) {
+			return Variant{}, ErrActorRequired
+		}
+		actorID = strings.ToLower(principal.User.ID)
+	}
 	if input.IsActive != nil && !*input.IsActive {
 		hasHistory, err := q.VariantHasOrderHistory(ctx, id)
 		if err != nil {
@@ -201,11 +279,13 @@ func (w *Service) UpdateVariant(ctx context.Context, productID, variantID, key s
 		}
 	}
 	row, err := q.UpdateVariant(ctx, dbgen.UpdateVariantParams{
-		VariantID:   id,
-		NewSKU:      narg(input.SKU),
-		NewColor:    narg(input.Color),
-		NewSize:     narg(input.Size),
-		NewIsActive: nargBool(input.IsActive),
+		VariantID:     id,
+		NewSKU:        narg(input.SKU),
+		NewColor:      narg(input.Color),
+		NewSize:       narg(input.Size),
+		SetPrice:      input.PriceMinor.Set,
+		NewPriceMinor: nargPrice(input.PriceMinor),
+		NewIsActive:   nargBool(input.IsActive),
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Variant{}, ErrNotFound
@@ -219,21 +299,35 @@ func (w *Service) UpdateVariant(ctx context.Context, productID, variantID, key s
 		}
 		return Variant{}, err
 	}
-	if _, err := q.RecordVariantUpdate(ctx, dbgen.RecordVariantUpdateParams{
-		VariantID: id,
-		FromSKU:   before.SKU, ToSKU: row.SKU,
-		FromColor: before.Color, ToColor: row.Color,
-		FromSize: before.Size, ToSize: row.Size,
-		Reason: input.Reason,
-	}); err != nil {
-		return Variant{}, err
-	}
 	after, err := q.GetVariantForUpdate(ctx, id)
 	if err != nil {
 		return Variant{}, err
 	}
 	if !after.HasBalance {
 		return Variant{}, ErrInconsistent
+	}
+	if _, err := q.RecordVariantUpdate(ctx, dbgen.RecordVariantUpdateParams{
+		VariantID: id,
+		FromSKU:   before.SKU, ToSKU: row.SKU,
+		FromColor: before.Color, ToColor: after.Color,
+		FromSize: before.Size, ToSize: after.Size,
+		Reason: input.Reason,
+	}); err != nil {
+		return Variant{}, err
+	}
+	if priceChanged {
+		productVersionAfter, err := q.LockProductVersionForUpdate(ctx, productID)
+		if err != nil {
+			return Variant{}, err
+		}
+		if err := q.RecordProductPriceUpdate(ctx, dbgen.RecordProductPriceUpdateParams{
+			ProductID: productID, VariantID: id, RequestKey: key,
+			FromPriceMinor: before.PriceMinor, ToPriceMinor: after.PriceMinor,
+			ProductVersionBefore: productVersionBefore, ProductVersionAfter: productVersionAfter,
+			ActorUserID: actorID,
+		}); err != nil {
+			return Variant{}, err
+		}
 	}
 	variant := toLockedVariant(after)
 	encoded, err := encodeVariant(variant)
@@ -274,6 +368,20 @@ func narg(p *string) pgtype.Text {
 		return pgtype.Text{}
 	}
 	return pgtype.Text{String: *p, Valid: true}
+}
+
+func nargPrice(price OptionalPrice) pgtype.Int8 {
+	if !price.Set || price.Value == nil {
+		return pgtype.Int8{}
+	}
+	return pgtype.Int8{Int64: *price.Value, Valid: true}
+}
+
+func samePrice(before pgtype.Int8, after *int64) bool {
+	if !before.Valid {
+		return after == nil
+	}
+	return after != nil && before.Int64 == *after
 }
 
 func nargBool(p *bool) pgtype.Bool {

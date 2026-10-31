@@ -1158,8 +1158,8 @@ export interface paths {
         options?: never;
         head?: never;
         /**
-         * Change one variant's own attributes
-         * @description The only writer of a variant's colour, size, SKU and active flag. It does NOT move stock: a catalogue edit that changed on_hand would be a stock change with no outbox event, and the event log would then describe a history that never happened. Stock moves only through the reservation engine or an adjustment, both of which write an event in the same transaction.\n\nRenaming a SKU requires a reason. order_items keeps a snapshot of the SKU taken at sale time, so sales history stays correct after a rename — but a renamed SKU is the field a human reads aloud at the till, so the reason is stored. Deactivating a variant that has been sold is refused with 409: its SKU stays on historical order lines, and hiding it from the catalogue makes 'what did we sell in March' stop matching the catalogue.\n\nA replay of the same key returns the stored response. The same key against different attributes is 409 IDEMPOTENCY_CONFLICT.
+         * Change one variant's catalog attributes or price
+         * @description Updates only supplied fields and never moves inventory. price_minor accepts a non-negative integer, including zero, or null to clear the price; omission leaves the current price unchanged. Any price change must include expected_product_version from the latest ProductDetail. A stale revision returns 409 PRODUCT_REVISION_STALE. Price history, actor, time, and product revision are recorded in the same transaction, and the existing versioned Shopify catalog queue receives the new catalog revision when configured. Catalog edits do not change inventory_balances.version or create stock movements.\n\nRenaming a SKU requires a reason. order_items keeps a snapshot of the SKU taken at sale time, so sales history stays correct after a rename. Deactivating a variant that has been sold is refused with 409.\n\nA replay of the same key returns the stored response. The same key against different fields is 409 IDEMPOTENCY_CONFLICT.
          */
         patch: operations["updateProductVariant"];
         trace?: never;
@@ -2634,6 +2634,11 @@ export interface components {
             available_to_sell: number;
         };
         ProductDetail: components["schemas"]["ProductSummary"] & {
+            /**
+             * Format: int64
+             * @description Monotonic Core catalog revision. Independent of inventory_balances.version.
+             */
+            product_version: number;
             variants: components["schemas"]["ProductVariant"][];
         };
         ProductList: {
@@ -7718,6 +7723,16 @@ export interface operations {
                     sku?: string;
                     color?: string;
                     size?: string;
+                    /**
+                     * Format: int64
+                     * @description Omit to leave unchanged, null to clear, or a non-negative integer in the Core currency's minor unit. Requires expected_product_version.
+                     */
+                    price_minor?: number | null;
+                    /**
+                     * Format: int64
+                     * @description The product_version read from ProductDetail. Required with price_minor; stale values are rejected.
+                     */
+                    expected_product_version?: number;
                     is_active?: boolean;
                     /** @description Mandatory when sku changes. Stored on variant_update_audit in the same transaction. */
                     reason?: string;
@@ -7752,7 +7767,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description Variant has sales history and cannot be deactivated; or another variant already uses that SKU or colour/size; or the key was reused with different attributes. */
+            /** @description Product revision is stale; variant has sales history and cannot be deactivated; another variant already uses that SKU or colour/size; or the key was reused with different fields. */
             409: {
                 headers: {
                     [name: string]: unknown;

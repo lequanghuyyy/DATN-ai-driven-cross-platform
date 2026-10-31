@@ -47,7 +47,7 @@ ORDER BY v.sku, v.id;
 
 -- name: GetProduct :one
 SELECT p.id::text AS id, p.name, p.category, p.brand, p.description, p.master_sku,
-       p.currency, p.status,
+       p.currency, p.status, p.shopify_sync_version AS product_version,
        count(v.id)::bigint AS variant_count,
        COALESCE(sum(b.on_hand), 0)::bigint AS total_on_hand,
        COALESCE(sum(b.reserved), 0)::bigint AS total_reserved,
@@ -211,7 +211,7 @@ SELECT v.sku, v.product_id::text AS product_id
 FROM product_variants v WHERE v.id = sqlc.arg(variant_id)::text::uuid;
 
 -- name: UpdateVariant :one
--- The only writer of a variant's own attributes, and the only one that may change its SKU.
+-- The only writer of a variant's catalog fields, and the only one that may change its SKU or price.
 --
 -- Renaming a SKU is allowed but NOT silent: order_items keeps a snapshot of the SKU taken at
 -- sale time, so sales history stays correct whatever happens here afterwards. What this
@@ -227,6 +227,8 @@ UPDATE product_variants
 SET sku        = COALESCE(sqlc.narg(new_sku)::text, sku),
     color      = COALESCE(sqlc.narg(new_color)::text, color),
     size       = COALESCE(sqlc.narg(new_size)::text, size),
+    price_minor = CASE WHEN sqlc.arg(set_price)::boolean
+                       THEN sqlc.narg(new_price_minor)::bigint ELSE price_minor END,
     is_active  = COALESCE(sqlc.narg(new_is_active)::boolean, is_active),
     updated_at = clock_timestamp()
 WHERE id = sqlc.arg(variant_id)::text::uuid
@@ -247,6 +249,30 @@ VALUES (sqlc.arg(variant_id)::text::uuid, sqlc.arg(from_sku)::text, sqlc.arg(to_
         sqlc.arg(from_color)::text, sqlc.arg(to_color)::text, sqlc.arg(from_size)::text, sqlc.arg(to_size)::text,
         sqlc.arg(reason)::text)
 RETURNING id::text AS id, changed_at;
+
+-- name: LockProductVersionForUpdate :one
+-- Serialize optimistic catalog updates on the same product. A blocked caller sees the latest
+-- committed revision after the lock is acquired, even when another variant was edited first.
+SELECT shopify_sync_version
+FROM products
+WHERE id = sqlc.arg(product_id)::text::uuid
+FOR UPDATE;
+
+-- name: RecordProductPriceUpdate :exec
+INSERT INTO product_price_audit (
+    product_id, variant_id, request_key, from_price_minor, to_price_minor,
+    product_version_before, product_version_after, actor_user_id
+)
+VALUES (
+    sqlc.arg(product_id)::text::uuid,
+    sqlc.arg(variant_id)::text::uuid,
+    sqlc.arg(request_key)::text,
+    sqlc.narg(from_price_minor)::bigint,
+    sqlc.narg(to_price_minor)::bigint,
+    sqlc.arg(product_version_before)::bigint,
+    sqlc.arg(product_version_after)::bigint,
+    sqlc.arg(actor_user_id)::text::uuid
+);
 
 -- name: LockProductForVariantCreate :one
 SELECT id::text AS id, status FROM products

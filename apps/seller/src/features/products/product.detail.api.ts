@@ -34,6 +34,7 @@ export interface ProductApiVariant {
 
 export interface ProductApiDetail {
   id: string;
+  productVersion: number;
   name: string;
   category: string;
   brand: string;
@@ -52,6 +53,7 @@ export interface ProductApiDetail {
 export function toProductApiDetail(detail: ProductDetail): ProductApiDetail {
   return {
     id: detail.id,
+    productVersion: detail.product_version,
     name: detail.name,
     category: detail.category,
     brand: detail.brand ?? '',

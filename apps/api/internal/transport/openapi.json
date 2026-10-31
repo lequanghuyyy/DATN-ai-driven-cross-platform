@@ -4684,8 +4684,8 @@
     },
     "/api/v1/products/{productId}/variants/{variantId}": {
       "patch": {
-        "summary": "Change one variant's own attributes",
-        "description": "The only writer of a variant's colour, size, SKU and active flag. It does NOT move stock: a catalogue edit that changed on_hand would be a stock change with no outbox event, and the event log would then describe a history that never happened. Stock moves only through the reservation engine or an adjustment, both of which write an event in the same transaction.\\n\\nRenaming a SKU requires a reason. order_items keeps a snapshot of the SKU taken at sale time, so sales history stays correct after a rename — but a renamed SKU is the field a human reads aloud at the till, so the reason is stored. Deactivating a variant that has been sold is refused with 409: its SKU stays on historical order lines, and hiding it from the catalogue makes 'what did we sell in March' stop matching the catalogue.\\n\\nA replay of the same key returns the stored response. The same key against different attributes is 409 IDEMPOTENCY_CONFLICT.",
+        "summary": "Change one variant's catalog attributes or price",
+        "description": "Updates only supplied fields and never moves inventory. price_minor accepts a non-negative integer, including zero, or null to clear the price; omission leaves the current price unchanged. Any price change must include expected_product_version from the latest ProductDetail. A stale revision returns 409 PRODUCT_REVISION_STALE. Price history, actor, time, and product revision are recorded in the same transaction, and the existing versioned Shopify catalog queue receives the new catalog revision when configured. Catalog edits do not change inventory_balances.version or create stock movements.\\n\\nRenaming a SKU requires a reason. order_items keeps a snapshot of the SKU taken at sale time, so sales history stays correct after a rename. Deactivating a variant that has been sold is refused with 409.\\n\\nA replay of the same key returns the stored response. The same key against different fields is 409 IDEMPOTENCY_CONFLICT.",
         "operationId": "updateProductVariant",
         "tags": [
           "products"
@@ -4728,7 +4728,7 @@
               "schema": {
                 "type": "object",
                 "additionalProperties": false,
-                "description": "At least one of sku, color, size or is_active must be present. Omitted fields are left alone; a field sent as blank is rejected rather than erasing it.",
+                "description": "At least one editable field must be present. Omitted fields are left alone. To update price, send expected_product_version from ProductDetail. price_minor distinguishes omission (unchanged), null (clear), zero, and a positive integer.",
                 "properties": {
                   "sku": {
                     "type": "string",
@@ -4741,6 +4741,19 @@
                   "size": {
                     "type": "string",
                     "pattern": "^[A-Z0-9][A-Z0-9._-]{0,31}$"
+                  },
+                  "price_minor": {
+                    "type": "integer",
+                    "format": "int64",
+                    "minimum": 0,
+                    "nullable": true,
+                    "description": "Omit to leave unchanged, null to clear, or a non-negative integer in the Core currency's minor unit. Requires expected_product_version."
+                  },
+                  "expected_product_version": {
+                    "type": "integer",
+                    "format": "int64",
+                    "minimum": 1,
+                    "description": "The product_version read from ProductDetail. Required with price_minor; stale values are rejected."
                   },
                   "is_active": {
                     "type": "boolean"
@@ -4787,7 +4800,7 @@
             }
           },
           "409": {
-            "description": "Variant has sales history and cannot be deactivated; or another variant already uses that SKU or colour/size; or the key was reused with different attributes.",
+            "description": "Product revision is stale; variant has sales history and cannot be deactivated; another variant already uses that SKU or colour/size; or the key was reused with different fields.",
             "content": {
               "application/json": {
                 "schema": {
@@ -9502,9 +9515,16 @@
           {
             "type": "object",
             "required": [
-              "variants"
+              "variants",
+              "product_version"
             ],
             "properties": {
+              "product_version": {
+                "type": "integer",
+                "format": "int64",
+                "minimum": 1,
+                "description": "Monotonic Core catalog revision. Independent of inventory_balances.version."
+              },
               "variants": {
                 "type": "array",
                 "items": {

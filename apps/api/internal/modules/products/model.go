@@ -1,5 +1,4 @@
-// Package products serves the catalogue: products, their variants, and the stock totals
-// a listing screen shows. It is read-only — nothing in this package writes.
+// Package products serves the catalogue and handles its catalog-field commands.
 package products
 
 import (
@@ -9,9 +8,11 @@ import (
 )
 
 var (
-	ErrValidation   = errors.New("invalid product query")
-	ErrNotFound     = errors.New("product not found")
-	ErrInconsistent = errors.New("product integrity error")
+	ErrValidation          = errors.New("invalid product query")
+	ErrNotFound            = errors.New("product not found")
+	ErrInconsistent        = errors.New("product integrity error")
+	ErrStaleProductVersion = errors.New("product was updated since it was read")
+	ErrActorRequired       = errors.New("an authenticated actor is required for a price change")
 )
 
 var uuidPattern = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
@@ -74,7 +75,8 @@ type Variant struct {
 
 type Detail struct {
 	Product
-	Variants []Variant `json:"variants"`
+	ProductVersion int64     `json:"product_version"`
+	Variants       []Variant `json:"variants"`
 }
 
 type ListParams struct {

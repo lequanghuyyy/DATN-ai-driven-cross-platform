@@ -287,7 +287,7 @@ func (q *Queries) FindVariantBySKU(ctx context.Context, sku string) (FindVariant
 
 const getProduct = `-- name: GetProduct :one
 SELECT p.id::text AS id, p.name, p.category, p.brand, p.description, p.master_sku,
-       p.currency, p.status,
+       p.currency, p.status, p.shopify_sync_version AS product_version,
        count(v.id)::bigint AS variant_count,
        COALESCE(sum(b.on_hand), 0)::bigint AS total_on_hand,
        COALESCE(sum(b.reserved), 0)::bigint AS total_reserved,
@@ -310,6 +310,7 @@ type GetProductRow struct {
 	MasterSKU            pgtype.Text `json:"master_sku"`
 	Currency             string      `json:"currency"`
 	Status               string      `json:"status"`
+	ProductVersion       int64       `json:"product_version"`
 	VariantCount         int64       `json:"variant_count"`
 	TotalOnHand          int64       `json:"total_on_hand"`
 	TotalReserved        int64       `json:"total_reserved"`
@@ -329,6 +330,7 @@ func (q *Queries) GetProduct(ctx context.Context, productID string) (GetProductR
 		&i.MasterSKU,
 		&i.Currency,
 		&i.Status,
+		&i.ProductVersion,
 		&i.VariantCount,
 		&i.TotalOnHand,
 		&i.TotalReserved,
@@ -694,6 +696,22 @@ func (q *Queries) LockProductForVariantCreate(ctx context.Context, productID str
 	return i, err
 }
 
+const lockProductVersionForUpdate = `-- name: LockProductVersionForUpdate :one
+SELECT shopify_sync_version
+FROM products
+WHERE id = $1::text::uuid
+FOR UPDATE
+`
+
+// Serialize optimistic catalog updates on the same product. A blocked caller sees the latest
+// committed revision after the lock is acquired, even when another variant was edited first.
+func (q *Queries) LockProductVersionForUpdate(ctx context.Context, productID string) (int64, error) {
+	row := q.db.QueryRow(ctx, lockProductVersionForUpdate, productID)
+	var shopify_sync_version int64
+	err := row.Scan(&shopify_sync_version)
+	return shopify_sync_version, err
+}
+
 const newImportBatchID = `-- name: NewImportBatchID :one
 SELECT gen_random_uuid()::text AS batch_id
 `
@@ -771,6 +789,48 @@ type RecordProductCreateParams struct {
 
 func (q *Queries) RecordProductCreate(ctx context.Context, arg RecordProductCreateParams) error {
 	_, err := q.db.Exec(ctx, recordProductCreate, arg.ProductID, arg.RequestKey)
+	return err
+}
+
+const recordProductPriceUpdate = `-- name: RecordProductPriceUpdate :exec
+INSERT INTO product_price_audit (
+    product_id, variant_id, request_key, from_price_minor, to_price_minor,
+    product_version_before, product_version_after, actor_user_id
+)
+VALUES (
+    $1::text::uuid,
+    $2::text::uuid,
+    $3::text,
+    $4::bigint,
+    $5::bigint,
+    $6::bigint,
+    $7::bigint,
+    $8::text::uuid
+)
+`
+
+type RecordProductPriceUpdateParams struct {
+	ProductID            string      `json:"product_id"`
+	VariantID            string      `json:"variant_id"`
+	RequestKey           string      `json:"request_key"`
+	FromPriceMinor       pgtype.Int8 `json:"from_price_minor"`
+	ToPriceMinor         pgtype.Int8 `json:"to_price_minor"`
+	ProductVersionBefore int64       `json:"product_version_before"`
+	ProductVersionAfter  int64       `json:"product_version_after"`
+	ActorUserID          string      `json:"actor_user_id"`
+}
+
+func (q *Queries) RecordProductPriceUpdate(ctx context.Context, arg RecordProductPriceUpdateParams) error {
+	_, err := q.db.Exec(ctx, recordProductPriceUpdate,
+		arg.ProductID,
+		arg.VariantID,
+		arg.RequestKey,
+		arg.FromPriceMinor,
+		arg.ToPriceMinor,
+		arg.ProductVersionBefore,
+		arg.ProductVersionAfter,
+		arg.ActorUserID,
+	)
 	return err
 }
 
@@ -898,18 +958,22 @@ UPDATE product_variants
 SET sku        = COALESCE($1::text, sku),
     color      = COALESCE($2::text, color),
     size       = COALESCE($3::text, size),
-    is_active  = COALESCE($4::boolean, is_active),
+    price_minor = CASE WHEN $4::boolean
+                       THEN $5::bigint ELSE price_minor END,
+    is_active  = COALESCE($6::boolean, is_active),
     updated_at = clock_timestamp()
-WHERE id = $5::text::uuid
+WHERE id = $7::text::uuid
 RETURNING id::text AS id, product_id::text AS product_id, sku, color, size, is_active
 `
 
 type UpdateVariantParams struct {
-	NewSKU      pgtype.Text `json:"new_sku"`
-	NewColor    pgtype.Text `json:"new_color"`
-	NewSize     pgtype.Text `json:"new_size"`
-	NewIsActive pgtype.Bool `json:"new_is_active"`
-	VariantID   string      `json:"variant_id"`
+	NewSKU        pgtype.Text `json:"new_sku"`
+	NewColor      pgtype.Text `json:"new_color"`
+	NewSize       pgtype.Text `json:"new_size"`
+	SetPrice      bool        `json:"set_price"`
+	NewPriceMinor pgtype.Int8 `json:"new_price_minor"`
+	NewIsActive   pgtype.Bool `json:"new_is_active"`
+	VariantID     string      `json:"variant_id"`
 }
 
 type UpdateVariantRow struct {
@@ -921,7 +985,7 @@ type UpdateVariantRow struct {
 	IsActive  bool   `json:"is_active"`
 }
 
-// The only writer of a variant's own attributes, and the only one that may change its SKU.
+// The only writer of a variant's catalog fields, and the only one that may change its SKU or price.
 //
 // Renaming a SKU is allowed but NOT silent: order_items keeps a snapshot of the SKU taken at
 // sale time, so sales history stays correct whatever happens here afterwards. What this
@@ -938,6 +1002,8 @@ func (q *Queries) UpdateVariant(ctx context.Context, arg UpdateVariantParams) (U
 		arg.NewSKU,
 		arg.NewColor,
 		arg.NewSize,
+		arg.SetPrice,
+		arg.NewPriceMinor,
 		arg.NewIsActive,
 		arg.VariantID,
 	)

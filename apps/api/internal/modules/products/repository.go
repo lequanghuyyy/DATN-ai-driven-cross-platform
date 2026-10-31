@@ -114,7 +114,7 @@ func (r *Repository) Get(ctx context.Context, productID string) (Detail, error) 
 		Status: row.Status, VariantCount: row.VariantCount, TotalOnHand: row.TotalOnHand,
 		TotalReserved: row.TotalReserved, TotalSafetyBuffer: row.TotalSafetyBuffer,
 		TotalAvailableToSell: row.TotalAvailableToSell,
-	})}
+	}), ProductVersion: row.ProductVersion}
 	variants, err := r.queries.ListProductVariants(ctx, row.ID)
 	if err != nil {
 		return Detail{}, err

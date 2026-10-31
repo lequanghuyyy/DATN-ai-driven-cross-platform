@@ -121,6 +121,10 @@ export type UpdateVariantInput = {
   sku?: string;
   color?: string;
   size?: string;
+  /** Omit to leave unchanged, null to clear, or a non-negative integer (zero is valid). */
+  price_minor?: number | null;
+  /** Current ProductDetail.product_version; required when price_minor is present. */
+  expected_product_version?: number;
   is_active?: boolean;
   /** Mandatory when `sku` changes — it is the field a human reads aloud at the till. */
   reason?: string;

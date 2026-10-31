@@ -4,12 +4,17 @@ package products
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/auth"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/seed"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/testdb"
 )
@@ -164,6 +169,179 @@ func TestUpdateVariantDoesNotMoveStock(t *testing.T) {
 	}
 	if before != after {
 		t.Errorf("on_hand moved from %d to %d during a catalogue edit", before, after)
+	}
+}
+
+func priceActorContext(t *testing.T, d *testdb.Database, actorID string) context.Context {
+	t.Helper()
+	mustExec(t, d, `INSERT INTO users(id,email,password_hash,role) VALUES($1::uuid,$2,$3,'ADMIN')`,
+		actorID, "price-audit@example.test", strings.Repeat("x", 32))
+	return auth.WithPrincipal(context.Background(), auth.Principal{User: auth.User{ID: actorID, Email: "price-audit@example.test", Role: auth.RoleAdmin}})
+}
+
+func TestUpdateVariantPriceAuditsVersionActorAndShopifyJobWithoutMovingInventory(t *testing.T) {
+	d, service := variantFixture(t)
+	const actorID = "50000000-0000-4000-8000-000000000001"
+	ctx := priceActorContext(t, d, actorID)
+	mustExec(t, d, `INSERT INTO shops(id,name,currency) VALUES('50000000-0000-4000-8000-000000000002','Price Sync Test','VND')`)
+	mustExec(t, d, `INSERT INTO channels(id,shop_id,code,name,type,environment,status)
+		VALUES('50000000-0000-4000-8000-000000000003','50000000-0000-4000-8000-000000000002','shopify','Price Sync Test','website','sandbox','connected')`)
+	mustExec(t, d, `INSERT INTO shopify_connections
+		(shop_domain,shop_gid,shop_id,channel_id,shop_name,currency,api_version,partner_development,shop_plan_name)
+		VALUES('price-sync-test.myshopify.com','gid://shopify/Shop/9901','50000000-0000-4000-8000-000000000002','50000000-0000-4000-8000-000000000003','Price Sync Test','VND','2026-10',true,'Development')`)
+
+	var beforeVersion int64
+	var beforeBalanceVersion int64
+	var beforePrice pgtype.Int8
+	var beforeOnHand int32
+	if err := d.Pool.QueryRow(ctx, `SELECT p.shopify_sync_version,v.price_minor,b.version,b.on_hand
+		FROM products p JOIN product_variants v ON v.product_id=p.id
+		JOIN inventory_balances b ON b.variant_id=v.id WHERE v.id=$1::uuid`, variantA).
+		Scan(&beforeVersion, &beforePrice, &beforeBalanceVersion, &beforeOnHand); err != nil {
+		t.Fatal(err)
+	}
+	zero := int64(0)
+	updated, err := service.UpdateVariant(ctx, productA, variantA, "price-zero", UpdateVariantRequest{
+		PriceMinor: OptionalPrice{Set: true, Value: &zero}, ExpectedProductVersion: &beforeVersion,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if updated.PriceMinor == nil || *updated.PriceMinor != 0 {
+		t.Fatalf("updated price = %v, want explicit zero", updated.PriceMinor)
+	}
+	var fromPrice, toPrice pgtype.Int8
+	var auditActor string
+	var versionBefore, versionAfter int64
+	var changedAt time.Time
+	if err := d.Pool.QueryRow(ctx, `SELECT from_price_minor,to_price_minor,actor_user_id::text,
+		product_version_before,product_version_after,changed_at FROM product_price_audit WHERE request_key='price-zero'`).
+		Scan(&fromPrice, &toPrice, &auditActor, &versionBefore, &versionAfter, &changedAt); err != nil {
+		t.Fatal(err)
+	}
+	if !fromPrice.Valid || !toPrice.Valid || toPrice.Int64 != 0 || auditActor != actorID ||
+		versionBefore != beforeVersion || versionAfter <= versionBefore || changedAt.IsZero() {
+		t.Fatalf("price audit old=%+v new=%+v actor=%q versions=%d->%d at=%s", fromPrice, toPrice, auditActor, versionBefore, versionAfter, changedAt)
+	}
+	var afterBalanceVersion int64
+	var afterOnHand int32
+	if err := d.Pool.QueryRow(ctx, `SELECT version,on_hand FROM inventory_balances WHERE variant_id=$1::uuid`, variantA).
+		Scan(&afterBalanceVersion, &afterOnHand); err != nil {
+		t.Fatal(err)
+	}
+	if afterBalanceVersion != beforeBalanceVersion || afterOnHand != beforeOnHand {
+		t.Fatalf("catalog price update moved inventory: version %d -> %d, on_hand %d -> %d", beforeBalanceVersion, afterBalanceVersion, beforeOnHand, afterOnHand)
+	}
+	var queued int
+	if err := d.Pool.QueryRow(ctx, `SELECT count(*) FROM shopify_product_sync_jobs
+		WHERE product_id=$1::uuid AND product_version=$2`, productA, versionAfter).Scan(&queued); err != nil {
+		t.Fatal(err)
+	}
+	if queued != 1 {
+		t.Fatalf("Shopify product jobs at revision %d = %d, want 1", versionAfter, queued)
+	}
+	stalePrice := int64(123)
+	if _, err := service.UpdateVariant(ctx, productA, variantA, "price-stale", UpdateVariantRequest{
+		PriceMinor: OptionalPrice{Set: true, Value: &stalePrice}, ExpectedProductVersion: &beforeVersion,
+	}); err != ErrStaleProductVersion {
+		t.Fatalf("stale price write = %v, want ErrStaleProductVersion", err)
+	}
+}
+
+func TestUpdateVariantPriceCanBeCleared(t *testing.T) {
+	d, service := variantFixture(t)
+	const actorID = "50000000-0000-4000-8000-000000000005"
+	ctx := priceActorContext(t, d, actorID)
+	if _, err := d.Pool.Exec(ctx, `UPDATE product_variants SET price_minor=777 WHERE id=$1::uuid`, variantA); err != nil {
+		t.Fatal(err)
+	}
+	var revision int64
+	if err := d.Pool.QueryRow(ctx, `SELECT shopify_sync_version FROM products WHERE id=$1::uuid`, productA).Scan(&revision); err != nil {
+		t.Fatal(err)
+	}
+	unauthorizedPrice := int64(888)
+	if _, err := service.UpdateVariant(context.Background(), productA, variantA, "price-no-actor", UpdateVariantRequest{
+		PriceMinor: OptionalPrice{Set: true, Value: &unauthorizedPrice}, ExpectedProductVersion: &revision,
+	}); err != ErrActorRequired {
+		t.Fatalf("price change without an authenticated actor = %v, want ErrActorRequired", err)
+	}
+	updated, err := service.UpdateVariant(ctx, productA, variantA, "price-clear", UpdateVariantRequest{
+		PriceMinor: OptionalPrice{Set: true}, ExpectedProductVersion: &revision,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if updated.PriceMinor != nil {
+		t.Fatalf("cleared price = %v, want null", *updated.PriceMinor)
+	}
+	var fromPrice, toPrice pgtype.Int8
+	if err := d.Pool.QueryRow(ctx, `SELECT from_price_minor,to_price_minor FROM product_price_audit WHERE request_key='price-clear'`).
+		Scan(&fromPrice, &toPrice); err != nil {
+		t.Fatal(err)
+	}
+	if !fromPrice.Valid || fromPrice.Int64 != 777 || toPrice.Valid {
+		t.Fatalf("clear audit old=%+v new=%+v, want 777 -> NULL", fromPrice, toPrice)
+	}
+}
+
+func TestProductPriceAuditMigrationRefusesRollbackWithHistory(t *testing.T) {
+	d, _ := variantFixture(t)
+	const actorID = "50000000-0000-4000-8000-000000000006"
+	priceActorContext(t, d, actorID)
+	mustExec(t, d, `INSERT INTO product_price_audit (
+		product_id,variant_id,request_key,from_price_minor,to_price_minor,
+		product_version_before,product_version_after,actor_user_id
+	) VALUES ($1::uuid,$2::uuid,'rollback-price',100,200,1,2,$3::uuid)`, productA, variantA, actorID)
+	if err := d.MigrateTo(d.MigrationDir, 52); err == nil || !strings.Contains(err.Error(), "Cannot downgrade while product price audit rows exist") {
+		t.Fatalf("rollback with price history = %v, want the migration to refuse data loss", err)
+	}
+}
+
+func TestConcurrentPriceUpdatesRejectTheStaleRevision(t *testing.T) {
+	d, service := variantFixture(t)
+	const actorID = "50000000-0000-4000-8000-000000000004"
+	ctx := priceActorContext(t, d, actorID)
+	var revision int64
+	if err := d.Pool.QueryRow(ctx, `SELECT shopify_sync_version FROM products WHERE id=$1::uuid`, productA).Scan(&revision); err != nil {
+		t.Fatal(err)
+	}
+	start := make(chan struct{})
+	results := make(chan error, 2)
+	var wg sync.WaitGroup
+	for i, amount := range []int64{123456, 654321} {
+		wg.Add(1)
+		go func(i int, amount int64) {
+			defer wg.Done()
+			<-start
+			_, err := service.UpdateVariant(ctx, productA, variantA, fmt.Sprintf("parallel-price-%d", i), UpdateVariantRequest{
+				PriceMinor: OptionalPrice{Set: true, Value: &amount}, ExpectedProductVersion: &revision,
+			})
+			results <- err
+		}(i, amount)
+	}
+	close(start)
+	wg.Wait()
+	close(results)
+	var successes, stale int
+	for err := range results {
+		switch err {
+		case nil:
+			successes++
+		case ErrStaleProductVersion:
+			stale++
+		default:
+			t.Fatalf("concurrent price update error = %v", err)
+		}
+	}
+	if successes != 1 || stale != 1 {
+		t.Fatalf("concurrent writes had %d successes and %d stale conflicts, want one of each", successes, stale)
+	}
+	var auditRows int
+	if err := d.Pool.QueryRow(ctx, `SELECT count(*) FROM product_price_audit WHERE variant_id=$1::uuid`, variantA).Scan(&auditRows); err != nil {
+		t.Fatal(err)
+	}
+	if auditRows != 1 {
+		t.Fatalf("concurrent price audit rows = %d, want 1", auditRows)
 	}
 }
 

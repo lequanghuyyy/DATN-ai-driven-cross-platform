@@ -192,7 +192,7 @@ func (h Handler) Update(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// UpdateVariant is the variant-level write: colour, size, SKU and active flag.
+// UpdateVariant is the variant-level write: catalog attributes, price and active flag.
 //
 // It is a separate method rather than an extension of Transition because the two have
 // different failure shapes. A product transition answers "may this product move", which is
@@ -209,7 +209,10 @@ func (h Handler) UpdateVariant(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var input UpdateVariantRequest
-	allowed := map[string]bool{"sku": true, "color": true, "size": true, "is_active": true, "reason": true}
+	allowed := map[string]bool{
+		"sku": true, "color": true, "size": true, "price_minor": true,
+		"expected_product_version": true, "is_active": true, "reason": true,
+	}
 	if !httpjson.Object(w, r, &input, allowed, func(status int, code, message string) {
 		httpjson.WriteError(w, status, code, message)
 	}) {
@@ -224,9 +227,11 @@ func (h Handler) UpdateVariant(w http.ResponseWriter, r *http.Request) {
 	variant, err := h.Writer.UpdateVariant(ctx, chi.URLParam(r, "productId"), chi.URLParam(r, "variantId"), keys[0], input)
 	switch {
 	case errors.Is(err, ErrValidation):
-		fail(400, "VALIDATION_ERROR", "Provide at least one of sku, color, size or is_active; sku, color and size must match ^[A-Z0-9][A-Z0-9._-]*$")
+		fail(400, "VALIDATION_ERROR", "Provide an editable field; sku, color and size must match ^[A-Z0-9][A-Z0-9._-]*$, and price_minor must be a non-negative integer with expected_product_version")
 	case errors.Is(err, ErrReasonRequired):
 		fail(400, "REASON_REQUIRED", "Renaming a SKU needs a reason; it is the field a human reads out loud at the till")
+	case errors.Is(err, ErrActorRequired):
+		fail(401, "AUTHENTICATION_REQUIRED", "An authenticated user is required to change a product price")
 	case errors.Is(err, ErrNotFound):
 		fail(404, "VARIANT_NOT_FOUND", "Variant was not found")
 	case errors.Is(err, ErrVariantSold):
@@ -235,6 +240,8 @@ func (h Handler) UpdateVariant(w http.ResponseWriter, r *http.Request) {
 		fail(409, "VARIANT_CONFLICT", "Another variant already uses that SKU, or that colour and size under this product")
 	case errors.Is(err, ErrIdempotencyConflict):
 		fail(409, "IDEMPOTENCY_CONFLICT", "This key was used with a different variant or different attributes")
+	case errors.Is(err, ErrStaleProductVersion):
+		fail(409, "PRODUCT_REVISION_STALE", "The product changed after this page was loaded. Reload it and review the latest values before saving again.")
 	case errors.Is(err, ErrInconsistent):
 		fail(503, "PRODUCTS_INCONSISTENT", "Variant state needs reconciliation")
 	case err != nil:
