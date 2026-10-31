@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"html"
+	"math/big"
 	"regexp"
 	"sort"
 	"strconv"
@@ -71,8 +72,8 @@ type ProductPushVariant struct {
 
 // productForExport reads the product and all variants from one read-only snapshot so a price
 // edit cannot split the Shopify payload across two Core catalogue versions.
-func (r *Repository) productForExport(ctx context.Context, productID string) (coreProductExport, error) {
-	if r == nil || r.pool == nil || !productUUIDPattern.MatchString(productID) {
+func (r *Repository) productForExport(ctx context.Context, channelID, productID string) (coreProductExport, error) {
+	if r == nil || r.pool == nil || !productUUIDPattern.MatchString(channelID) || !productUUIDPattern.MatchString(productID) {
 		return coreProductExport{}, ErrProductInvalid
 	}
 	tx, err := r.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
@@ -99,8 +100,10 @@ func (r *Repository) productForExport(ctx context.Context, productID string) (co
 		product.Vendor = vendor.String
 	}
 
-	rows, err := tx.Query(ctx, `SELECT id::text,sku,color,size,price_minor,barcode
-		FROM product_variants WHERE product_id=$1::uuid ORDER BY sku,id`, productID)
+	rows, err := tx.Query(ctx, `SELECT v.id::text,v.sku,v.color,v.size,v.price_minor,v.barcode,
+		COALESCE(cp.override_amount::text,''),COALESCE(cp.currency,'')
+		FROM product_variants v LEFT JOIN channel_variant_prices cp ON cp.channel_id=$2::uuid AND cp.variant_id=v.id
+		WHERE v.product_id=$1::uuid ORDER BY v.sku,v.id`, productID, channelID)
 	if err != nil {
 		return coreProductExport{}, err
 	}
@@ -108,7 +111,8 @@ func (r *Repository) productForExport(ctx context.Context, productID string) (co
 		var variant coreVariantExport
 		var price pgtype.Int8
 		var barcode pgtype.Text
-		if err := rows.Scan(&variant.ID, &variant.SKU, &variant.Color, &variant.Size, &price, &barcode); err != nil {
+		var overrideAmount, overrideCurrency string
+		if err := rows.Scan(&variant.ID, &variant.SKU, &variant.Color, &variant.Size, &price, &barcode, &overrideAmount, &overrideCurrency); err != nil {
 			rows.Close()
 			return coreProductExport{}, err
 		}
@@ -117,6 +121,18 @@ func (r *Repository) productForExport(ctx context.Context, productID string) (co
 			return coreProductExport{}, ErrProductInvalid
 		}
 		variant.Price = price.Int64
+		if overrideAmount != "" {
+			if overrideCurrency != product.Currency {
+				rows.Close()
+				return coreProductExport{}, ErrCurrencyMismatch
+			}
+			amount, ok := new(big.Rat).SetString(overrideAmount)
+			if !ok || !amount.IsInt() || amount.Sign() < 0 || !amount.Num().IsInt64() {
+				rows.Close()
+				return coreProductExport{}, ErrProductInvalid
+			}
+			variant.Price = amount.Num().Int64()
+		}
 		if barcode.Valid {
 			variant.Barcode = barcode.String
 		}
@@ -219,7 +235,7 @@ func (a *ShopifyAdapter) PushProductVersion(ctx context.Context, productID strin
 	if _, err := a.Channel(ctx, connection.ChannelID); err != nil {
 		return ProductPushResult{}, err
 	}
-	product, err := a.repo.productForExport(ctx, productID)
+	product, err := a.repo.productForExport(ctx, connection.ChannelID, productID)
 	if err != nil {
 		return ProductPushResult{}, err
 	}

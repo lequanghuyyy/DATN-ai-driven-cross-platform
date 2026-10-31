@@ -63,6 +63,13 @@ func (s *Service) Create(ctx context.Context, key string, input CreateRequest) (
 	if err != nil {
 		return Order{}, err
 	}
+	principal, authenticated := auth.PrincipalFromContext(ctx)
+	if input.DiscountMinor > 0 && (!authenticated || principal.Role != auth.RoleAdmin || !validUUID(principal.ID)) {
+		return Order{}, ErrUnauthorized
+	}
+	if input.PaymentMethod != "" && (!authenticated || !validUUID(principal.ID)) {
+		return Order{}, ErrUnauthorized
+	}
 	hash, err := fingerprint(input)
 	if err != nil {
 		return Order{}, err
@@ -110,7 +117,7 @@ func (s *Service) Create(ctx context.Context, key string, input CreateRequest) (
 		return replayed, err
 	}
 
-	order, err := s.sell(ctx, q, input)
+	order, err := s.sell(ctx, tx, q, input, key)
 	if err != nil {
 		return Order{}, err
 	}
@@ -143,11 +150,11 @@ func (s *Service) Create(ctx context.Context, key string, input CreateRequest) (
 	return order, nil
 }
 
-func (s *Service) sell(ctx context.Context, q *dbgen.Queries, input CreateRequest) (Order, error) {
-	return s.sellWithIdentity(ctx, q, input, pgtype.Text{}, pgtype.Text{}, outbox.SourcePOS)
+func (s *Service) sell(ctx context.Context, tx pgx.Tx, q *dbgen.Queries, input CreateRequest, requestKey string) (Order, error) {
+	return s.sellWithIdentity(ctx, tx, q, input, pgtype.Text{}, pgtype.Text{}, outbox.SourcePOS, requestKey)
 }
 
-func (s *Service) sellWithIdentity(ctx context.Context, q *dbgen.Queries, input CreateRequest, shopID, channelID pgtype.Text, source string) (Order, error) {
+func (s *Service) sellWithIdentity(ctx context.Context, tx pgx.Tx, q *dbgen.Queries, input CreateRequest, shopID, channelID pgtype.Text, source, requestKey string) (Order, error) {
 	// Resolve SKUs to variants WITHOUT locking. Balances are locked afterwards in a
 	// single ascending sweep; locking here would be a second, unordered lock pass.
 	type line struct {
@@ -274,7 +281,50 @@ func (s *Service) sellWithIdentity(ctx context.Context, q *dbgen.Queries, input 
 	if err != nil {
 		return Order{}, err
 	}
-	return toOrder(final, items), nil
+	subtotal := final.TotalMinor
+	if input.DiscountMinor > subtotal {
+		return Order{}, ErrValidation
+	}
+	final.TotalMinor = subtotal - input.DiscountMinor
+	if _, err = tx.Exec(ctx, `UPDATE orders SET subtotal_minor=$2,discount_minor=$3,total_minor=$4,updated_at=clock_timestamp() WHERE id=$1::uuid`, orderID, subtotal, input.DiscountMinor, final.TotalMinor); err != nil {
+		return Order{}, err
+	}
+	order := toOrder(final, items)
+	order.SubtotalMinor, order.DiscountMinor = subtotal, input.DiscountMinor
+	if input.DiscountMinor > 0 {
+		principal, ok := auth.PrincipalFromContext(ctx)
+		if !ok || principal.Role != auth.RoleAdmin || !validUUID(principal.ID) {
+			return Order{}, ErrUnauthorized
+		}
+		if _, err = tx.Exec(ctx, `INSERT INTO order_discount_audit(order_id,actor_user_id,amount_minor,currency,reason,request_key) VALUES($1::uuid,$2::uuid,$3,$4,$5,$6)`, orderID, strings.ToLower(principal.ID), input.DiscountMinor, order.Currency, input.DiscountReason, requestKey); err != nil {
+			return Order{}, err
+		}
+	}
+	if input.PaymentMethod != "" {
+		principal, ok := auth.PrincipalFromContext(ctx)
+		if !ok || !validUUID(principal.ID) {
+			return Order{}, ErrUnauthorized
+		}
+		var cashReceived, change any
+		if input.PaymentMethod == "cash" {
+			if input.CashReceivedMinor < order.TotalMinor {
+				return Order{}, ErrValidation
+			}
+			cashReceived = input.CashReceivedMinor
+			change = input.CashReceivedMinor - order.TotalMinor
+		}
+		if _, err = tx.Exec(ctx, `INSERT INTO pos_payment_details(order_id,method,currency,amount_due_minor,cash_received_minor,change_minor,actor_user_id) VALUES($1::uuid,$2,$3,$4,$5,$6,$7::uuid)`, orderID, input.PaymentMethod, order.Currency, order.TotalMinor, cashReceived, change, strings.ToLower(principal.ID)); err != nil {
+			return Order{}, err
+		}
+		payment := &POSPaymentDetails{Method: input.PaymentMethod, Currency: order.Currency, AmountDueMinor: order.TotalMinor, CreatedAt: time.Now().UTC()}
+		if input.PaymentMethod == "cash" {
+			received, changeAmount := input.CashReceivedMinor, input.CashReceivedMinor-order.TotalMinor
+			payment.CashReceivedMinor = &received
+			payment.ChangeMinor = &changeAmount
+		}
+		order.POSPayment = payment
+	}
+	return order, nil
 }
 
 // Transition moves an order along its lifecycle, returning the stock of a cancellation
@@ -462,7 +512,7 @@ func (s *Service) Transition(ctx context.Context, orderID, key string, input Tra
 		}
 	}
 
-	order, err := s.hydrate(ctx, q, moved)
+	order, err := s.hydrate(ctx, q, tx, moved)
 	if err != nil {
 		return Order{}, err
 	}
@@ -540,7 +590,7 @@ func (s *Service) Transition(ctx context.Context, orderID, key string, input Tra
 // transitionTx applies a transition inside a caller-owned transaction. Inbound cancellation
 // events use this same state machine and outbox path; they use the inbound event ledger as their
 // idempotency boundary instead of inventory_commands.
-func (s *Service) transitionTx(ctx context.Context, q *dbgen.Queries, orderID string, input TransitionRequest) (Order, error) {
+func (s *Service) transitionTx(ctx context.Context, tx pgx.Tx, q *dbgen.Queries, orderID string, input TransitionRequest) (Order, error) {
 	orderID = strings.ToLower(orderID)
 	var err error
 	stock := map[string]int64{}
@@ -635,7 +685,7 @@ func (s *Service) transitionTx(ctx context.Context, q *dbgen.Queries, orderID st
 			}
 		}
 	}
-	order, err := s.hydrate(ctx, q, moved)
+	order, err := s.hydrate(ctx, q, tx, moved)
 	if err != nil {
 		return Order{}, err
 	}
@@ -676,12 +726,139 @@ func (s *Service) transitionTx(ctx context.Context, q *dbgen.Queries, orderID st
 
 // hydrate re-reads an order with its items inside the caller's transaction, so a replayed
 // response carries the same body the first caller was given.
-func (s *Service) hydrate(ctx context.Context, q *dbgen.Queries, moved dbgen.TransitionOrderStatusRow) (Order, error) {
+func (s *Service) hydrate(ctx context.Context, q *dbgen.Queries, db dbgen.DBTX, moved dbgen.TransitionOrderStatusRow) (Order, error) {
 	row, err := q.GetOrder(ctx, moved.OID)
 	if err != nil {
 		return Order{}, err
 	}
-	return decodeOrderRow(row)
+	order, err := decodeOrderRow(row)
+	if err != nil {
+		return Order{}, err
+	}
+	if err = loadExternalOrderEvidence(ctx, db, &order); err != nil {
+		return Order{}, err
+	}
+	return order, nil
+}
+
+func loadExternalOrderEvidence(ctx context.Context, db dbgen.DBTX, order *Order) error {
+	if err := db.QueryRow(ctx, `SELECT subtotal_minor,discount_minor FROM orders WHERE id=$1::uuid`, order.ID).Scan(&order.SubtotalMinor, &order.DiscountMinor); err != nil {
+		return err
+	}
+	var pos POSPaymentDetails
+	var cash, change pgtype.Int8
+	err := db.QueryRow(ctx, `SELECT method,currency,amount_due_minor,cash_received_minor,change_minor,created_at FROM pos_payment_details WHERE order_id=$1::uuid`, order.ID).Scan(&pos.Method, &pos.Currency, &pos.AmountDueMinor, &cash, &change, &pos.CreatedAt)
+	if err == nil {
+		if cash.Valid {
+			v := cash.Int64
+			pos.CashReceivedMinor = &v
+		}
+		if change.Valid {
+			v := change.Int64
+			pos.ChangeMinor = &v
+		}
+		pos.CreatedAt = pos.CreatedAt.UTC()
+		order.POSPayment = &pos
+	} else if !errors.Is(err, pgx.ErrNoRows) {
+		return err
+	}
+	var snapshot ExternalOrderSnapshot
+	var orderNumber, revision, paymentStatus, paymentMethod, provider, paymentSource, settlement pgtype.Text
+	var created, updated, paymentAt pgtype.Timestamptz
+	var subtotal, discount, shipping, tax, extras, total, paid, due pgtype.Text
+	err = db.QueryRow(ctx, `SELECT external_order_number,external_created_at,external_updated_at,last_observed_at,source,external_revision,fingerprint,external_status,currency,core_currency,core_catalogue_total_minor,amount_observation,items_subtotal::text,discount_total::text,shipping_total::text,tax_total::text,extra_charges::text,marketplace_total::text,payment_status,payment_method,payment_provider,amount_paid::text,amount_due::text,payment_observed_at,payment_observation_source,settlement_status FROM order_external_snapshots WHERE order_id=$1::uuid`, order.ID).Scan(&orderNumber, &created, &updated, &snapshot.LastObservedAt, &snapshot.Source, &revision, &snapshot.Fingerprint, &snapshot.ExternalStatus, &snapshot.Currency, &snapshot.CoreCurrency, &snapshot.CoreCatalogueTotalMinor, &snapshot.AmountObservation, &subtotal, &discount, &shipping, &tax, &extras, &total, &paymentStatus, &paymentMethod, &provider, &paid, &due, &paymentAt, &paymentSource, &settlement)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return err
+	}
+	if err == nil {
+		snapshot.ExternalOrderNumber = textPointer(orderNumber)
+		snapshot.ExternalRevision = textPointer(revision)
+		snapshot.ExternalCreatedAt = timePointer(created)
+		snapshot.ExternalUpdatedAt = timePointer(updated)
+		snapshot.PaymentObservedAt = timePointer(paymentAt)
+		snapshot.ItemsSubtotal = textPointer(subtotal)
+		snapshot.DiscountTotal = textPointer(discount)
+		snapshot.ShippingTotal = textPointer(shipping)
+		snapshot.TaxTotal = textPointer(tax)
+		snapshot.ExtraCharges = textPointer(extras)
+		snapshot.MarketplaceTotal = textPointer(total)
+		snapshot.AmountPaid = textPointer(paid)
+		snapshot.AmountDue = textPointer(due)
+		snapshot.PaymentStatus = textPointer(paymentStatus)
+		snapshot.PaymentMethod = textPointer(paymentMethod)
+		snapshot.PaymentProvider = textPointer(provider)
+		snapshot.PaymentObservationSource = textPointer(paymentSource)
+		snapshot.SettlementStatus = textPointer(settlement)
+		order.ExternalSnapshot = &snapshot
+		rows, queryErr := db.Query(ctx, `SELECT external_line_id,external_product_id,external_variant_id,sku,product_name,quantity,currency,original_unit_price::text,discount_total::text,final_line_total::text,tax_total::text,source,revision,observed_at FROM order_external_lines WHERE order_id=$1::uuid ORDER BY observed_at DESC,id DESC LIMIT 200`, order.ID)
+		if queryErr != nil {
+			return queryErr
+		}
+		order.ExternalLines = []ExternalOrderLine{}
+		for rows.Next() {
+			var line ExternalOrderLine
+			var product, variant, sku, name, original, lineDiscount, final, taxAmount, lineRevision pgtype.Text
+			if queryErr = rows.Scan(&line.ExternalLineID, &product, &variant, &sku, &name, &line.Quantity, &line.Currency, &original, &lineDiscount, &final, &taxAmount, &line.Source, &lineRevision, &line.ObservedAt); queryErr != nil {
+				rows.Close()
+				return queryErr
+			}
+			line.ExternalProductID = textPointer(product)
+			line.ExternalVariantID = textPointer(variant)
+			line.SKU = textPointer(sku)
+			line.ProductName = textPointer(name)
+			line.OriginalUnitPrice = textPointer(original)
+			line.DiscountTotal = textPointer(lineDiscount)
+			line.FinalLineTotal = textPointer(final)
+			line.TaxTotal = textPointer(taxAmount)
+			line.Revision = textPointer(lineRevision)
+			order.ExternalLines = append(order.ExternalLines, line)
+		}
+		queryErr = rows.Err()
+		rows.Close()
+		if queryErr != nil {
+			return queryErr
+		}
+		payments, queryErr := db.Query(ctx, `SELECT source,external_status,payment_method,provider,currency,amount_paid::text,amount_due::text,observed_at,evidence_fingerprint FROM order_payment_observations WHERE order_id=$1::uuid ORDER BY observed_at DESC,id DESC LIMIT 100`, order.ID)
+		if queryErr != nil {
+			return queryErr
+		}
+		order.PaymentObservations = []PaymentObservation{}
+		for payments.Next() {
+			var p PaymentObservation
+			var status, method, paymentProvider, amountPaid, amountDue pgtype.Text
+			if queryErr = payments.Scan(&p.Source, &status, &method, &paymentProvider, &p.Currency, &amountPaid, &amountDue, &p.ObservedAt, &p.EvidenceFingerprint); queryErr != nil {
+				payments.Close()
+				return queryErr
+			}
+			p.ExternalStatus = textPointer(status)
+			p.PaymentMethod = textPointer(method)
+			p.Provider = textPointer(paymentProvider)
+			p.AmountPaid = textPointer(amountPaid)
+			p.AmountDue = textPointer(amountDue)
+			order.PaymentObservations = append(order.PaymentObservations, p)
+		}
+		queryErr = payments.Err()
+		payments.Close()
+		if queryErr != nil {
+			return queryErr
+		}
+	}
+	return nil
+}
+
+func textPointer(value pgtype.Text) *string {
+	if !value.Valid {
+		return nil
+	}
+	v := value.String
+	return &v
+}
+func timePointer(value pgtype.Timestamptz) *time.Time {
+	if !value.Valid {
+		return nil
+	}
+	v := value.Time.UTC()
+	return &v
 }
 
 func (s *Service) Get(ctx context.Context, orderID string) (Order, error) {
@@ -796,7 +973,7 @@ VALUES ('order_payment',$1,$2) ON CONFLICT (operation,request_key) DO NOTHING RE
 	}
 	var exists bool
 	err = tx.QueryRow(ctx, `UPDATE orders SET payment_status='paid',updated_at=clock_timestamp()
-WHERE id=$1::uuid AND payment_status='pending' AND status<>'cancelled' RETURNING true`, strings.ToLower(orderID)).Scan(&exists)
+WHERE id=$1::uuid AND channel_id IS NULL AND payment_status='pending' AND status<>'cancelled' RETURNING true`, strings.ToLower(orderID)).Scan(&exists)
 	if errors.Is(err, pgx.ErrNoRows) {
 		var found bool
 		if e := tx.QueryRow(ctx, `SELECT true FROM orders WHERE id=$1::uuid`, strings.ToLower(orderID)).Scan(&found); errors.Is(e, pgx.ErrNoRows) {
@@ -811,6 +988,15 @@ WHERE id=$1::uuid AND payment_status='pending' AND status<>'cancelled' RETURNING
 	}
 	_, err = tx.Exec(ctx, `INSERT INTO order_payment_confirmations(order_id,actor_user_id,note) VALUES($1::uuid,$2::uuid,$3)`, strings.ToLower(orderID), strings.ToLower(principal.ID), input.Note)
 	if err != nil {
+		return Order{}, err
+	}
+	var paidAmount int64
+	var paidCurrency string
+	if err = tx.QueryRow(ctx, `SELECT total_minor,currency FROM orders WHERE id=$1::uuid`, strings.ToLower(orderID)).Scan(&paidAmount, &paidCurrency); err != nil {
+		return Order{}, err
+	}
+	if _, err = tx.Exec(ctx, `INSERT INTO order_payment_observations(order_id,source,external_status,currency,amount_paid,observed_at,actor_user_id,evidence_fingerprint)
+VALUES($1::uuid,'manual','confirmed',$2,$3,clock_timestamp(),$4::uuid,$5) ON CONFLICT(order_id,evidence_fingerprint) DO NOTHING`, strings.ToLower(orderID), paidCurrency, paidAmount, strings.ToLower(principal.ID), hash); err != nil {
 		return Order{}, err
 	}
 	row, err := dbgen.New(tx).GetOrder(ctx, strings.ToLower(orderID))
@@ -1047,10 +1233,10 @@ WHERE ($2::text IS NULL OR o.channel_code = $2::text)
   AND ($5::timestamptz IS NULL OR o.placed_at >= $5::timestamptz)
   AND ($6::timestamptz IS NULL OR o.placed_at < $6::timestamptz)`
 	currencyRows, err := s.pool.Query(ctx, `SELECT o.currency,
-  COALESCE(sum(o.total_minor),0)::bigint,
+  COALESCE(sum(o.subtotal_minor),0)::bigint,
   COALESCE(sum(o.total_minor) FILTER (WHERE o.status <> 'cancelled'),0)::bigint,
   COALESCE(sum(o.total_minor) FILTER (WHERE o.status <> 'cancelled' AND o.payment_status = 'paid' AND EXISTS (SELECT 1 FROM order_payment_confirmations pc WHERE pc.order_id=o.id)),0)::bigint,
-  COALESCE(sum(o.total_minor) FILTER (WHERE o.status = 'cancelled'),0)::bigint
+  COALESCE(sum(o.subtotal_minor) FILTER (WHERE o.status = 'cancelled'),0)::bigint
 FROM orders o `+metricScope+` GROUP BY o.currency ORDER BY o.currency`, statusArg, channelArg, fulfillmentArg, queryArg, page.PlacedFrom, page.PlacedTo)
 	if err != nil {
 		return OrderList{}, err

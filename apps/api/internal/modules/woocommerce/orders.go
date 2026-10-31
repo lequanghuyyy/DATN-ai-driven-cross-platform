@@ -602,6 +602,22 @@ func (w *OrderWorker) ingest(ctx context.Context, target orderTarget, order WooO
 		ExternalOrderID: strconv.FormatInt(order.ID, 10), EventID: wooOrderEventID(target.ChannelID, order, source, eventType),
 		EventType: eventType, ExternalStatus: order.Status, Source: source, EventTimestamp: order.DateModifiedGMT.UTC(),
 		Currency: "VND", Reason: reason}
+	event.ExternalOrderNumber = strconv.FormatInt(order.ID, 10)
+	event.ExternalCreatedAt, event.ExternalUpdatedAt = &order.DateCreatedGMT, &order.DateModifiedGMT
+	event.ExternalRevision = order.DateModifiedGMT.UTC().Format(time.RFC3339Nano)
+	event.MarketplaceTotal, event.DiscountTotal, event.ShippingTotal, event.TaxTotal = wooExternalAmount(order.Total), wooExternalAmount(order.DiscountTotal), wooExternalAmount(order.ShippingTotal), wooExternalAmount(order.TotalTax)
+	var subtotalParts, feeParts []string
+	for _, line := range order.LineItems {
+		subtotalParts = append(subtotalParts, line.Subtotal)
+	}
+	for _, fee := range order.FeeLines {
+		feeParts = append(feeParts, fee.Total)
+	}
+	event.ItemsSubtotal, event.ExtraCharges = wooSumAmounts(subtotalParts), wooSumAmounts(feeParts)
+	event.PaymentMethod = strings.TrimSpace(order.PaymentMethod)
+	if event.PaymentMethod == "" {
+		event.PaymentMethod = strings.TrimSpace(order.PaymentTitle)
+	}
 	for _, line := range order.LineItems {
 		if line.ProductID < 1 || line.VariationID < 0 || line.Quantity < 1 || line.Quantity > 1<<31-1 || strings.TrimSpace(line.SKU) == "" || len(line.SKU) > 128 {
 			return "quarantined", "INVALID_ORDER_LINE", nil
@@ -610,7 +626,10 @@ func (w *OrderWorker) ingest(ctx context.Context, target orderTarget, order WooO
 		if line.VariationID > 0 {
 			identity = fmt.Sprintf("wc:v:%d:%d", line.ProductID, line.VariationID)
 		}
-		event.Lines = append(event.Lines, orders.CanonicalOrderLine{ExternalListingID: line.SKU, ExternalVariantID: identity, Quantity: line.Quantity})
+		canonicalLine := orders.CanonicalOrderLine{ExternalLineID: strconv.FormatInt(line.ID, 10), ExternalProductID: strconv.FormatInt(line.ProductID, 10), ExternalListingID: line.SKU, ExternalVariantID: identity, SKU: line.SKU, ProductName: line.Name, Quantity: line.Quantity,
+			OriginalUnitPrice: wooExternalAmount(line.Price), DiscountTotal: wooLineDiscount(line.Subtotal, line.Total), FinalLineTotal: wooExternalAmount(line.Total), TaxTotal: wooExternalAmount(line.TotalTax)}
+		// Woo's per-line price is catalogue price; keep the observed line total in its own field.
+		event.Lines = append(event.Lines, canonicalLine)
 	}
 	raw, err := json.Marshal(event)
 	if err != nil {
@@ -630,6 +649,45 @@ func (w *OrderWorker) ingest(ctx context.Context, target orderTarget, order WooO
 	default:
 		return "failed", "ORDER_PROCESSING_FAILED", errors.New("Core inbound order was not processed")
 	}
+}
+
+func wooExternalAmount(value string) *string {
+	amount, ok := vndTotalToNumeric(strings.TrimSpace(value))
+	if !ok {
+		return nil
+	}
+	return &amount
+}
+func wooLineDiscount(subtotal, total string) *string {
+	a, ok := new(big.Rat).SetString(strings.TrimSpace(subtotal))
+	if !ok {
+		return nil
+	}
+	b, ok := new(big.Rat).SetString(strings.TrimSpace(total))
+	if !ok || a.Cmp(b) < 0 {
+		return nil
+	}
+	difference := a.Sub(a, b)
+	amount := difference.FloatString(4)
+	return &amount
+}
+func wooSumAmounts(parts []string) *string {
+	if len(parts) == 0 {
+		return nil
+	}
+	total := new(big.Rat)
+	for _, part := range parts {
+		amount, ok := new(big.Rat).SetString(strings.TrimSpace(part))
+		if !ok || amount.Sign() < 0 {
+			return nil
+		}
+		total.Add(total, amount)
+	}
+	value := total.FloatString(4)
+	if !orders.ValidateExternalAmount(value) {
+		return nil
+	}
+	return &value
 }
 
 type wooCanonicalAdapter struct{}

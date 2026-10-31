@@ -69,8 +69,8 @@ func writeOrderRow(t *testing.T, d *testdb.Database, reference, channel, status,
 		reason = "customer changed their mind"
 	}
 	if err := d.Pool.QueryRow(context.Background(),
-		`INSERT INTO orders (reference,channel_code,status,payment_status,cancelled_reason,item_count,total_minor,placed_at)
-		 VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`,
+		`INSERT INTO orders (reference,channel_code,status,payment_status,cancelled_reason,item_count,subtotal_minor,total_minor,placed_at)
+		 VALUES ($1,$2,$3,$4,$5,$6,$7,$7,$8) RETURNING id`,
 		reference, channel, status, payment, reason, itemCount, total, at).Scan(&orderID); err != nil {
 		t.Fatal(err)
 	}
@@ -163,6 +163,32 @@ func TestSummaryCountsOrdersAndSeparatesCancellations(t *testing.T) {
 	}
 	if summary.Source != "core-database" {
 		t.Errorf("Source = %q, want core-database", summary.Source)
+	}
+}
+
+func TestSummaryReportsInspectedSellableReturnUnitsByInspectionDate(t *testing.T) {
+	d, service := fixture(t)
+	actorID := "70000000-0000-4000-8000-000000000001"
+	mustExec(t, d, `INSERT INTO users(id,email,password_hash,role) VALUES($1::uuid,'report-return@example.test',repeat('x',32),'ADMIN')`, actorID)
+	orderID := writeOrderRow(t, d, "R-RETURN", "pos", "delivered", "paid", anchor.AddDate(0, 0, -1), 2, 900000)
+	addLine(t, d, orderID, v41, sku41, 2, 450000)
+	var itemID string
+	if err := d.Pool.QueryRow(context.Background(), `SELECT id::text FROM order_items WHERE order_id=$1::uuid`, orderID).Scan(&itemID); err != nil {
+		t.Fatal(err)
+	}
+	returnID := "70000000-0000-4000-8000-000000000002"
+	inspectedAt := anchor.AddDate(0, 0, -1).Add(2 * time.Hour)
+	mustExec(t, d, `INSERT INTO order_returns(id,order_id,status,reason,created_by,received_by,inspected_by,created_at,received_at,inspected_at)
+VALUES($1::uuid,$2::uuid,'completed','customer return',$3::uuid,$3::uuid,$3::uuid,$4,$4,$5)`, returnID, orderID, actorID, inspectedAt.Add(-time.Hour), inspectedAt)
+	mustExec(t, d, `INSERT INTO order_return_items(return_id,order_item_id,requested_quantity,sellable_quantity,condition_note)
+VALUES($1::uuid,$2::uuid,2,1,'one unit resaleable')`, returnID, itemID)
+	period, _ := Periods("7d", anchor)
+	summary, err := service.Summary(context.Background(), period, Filter{Channel: "pos"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if summary.Metrics.CompletedReturns != 1 || summary.Metrics.ReturnedSellableUnits != 1 {
+		t.Fatalf("return metrics = (%d returns, %d sellable units), want (1, 1)", summary.Metrics.CompletedReturns, summary.Metrics.ReturnedSellableUnits)
 	}
 }
 

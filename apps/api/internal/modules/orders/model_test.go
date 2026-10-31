@@ -107,6 +107,29 @@ func TestRequestValidationRejectsUnusableCarts(t *testing.T) {
 	}
 }
 
+func TestPOSDiscountAndPaymentInputValidation(t *testing.T) {
+	base := cart("POS-DISCOUNT", Line{SKU: "SHOE-001-BLK-41", Quantity: 1})
+	base.DiscountMinor = 100
+	if _, err := base.normalized(); !errors.Is(err, ErrValidation) {
+		t.Fatalf("discount without audit reason err=%v", err)
+	}
+	base.DiscountReason = "Manager approved markdown"
+	base.PaymentMethod = "cash"
+	base.CashReceivedMinor = 500
+	if got, err := base.normalized(); err != nil || got.DiscountMinor != 100 {
+		t.Fatalf("valid discounted POS request got=%+v err=%v", got, err)
+	}
+	base.PaymentMethod = "gateway"
+	if _, err := base.normalized(); !errors.Is(err, ErrValidation) {
+		t.Fatalf("unknown payment method err=%v", err)
+	}
+	base.PaymentMethod = "cash"
+	base.ChannelCode = "shopify"
+	if _, err := base.normalized(); !errors.Is(err, ErrValidation) {
+		t.Fatalf("marketplace discount/payment detail err=%v", err)
+	}
+}
+
 func manyLines(n int) []Line {
 	lines := make([]Line, 0, n)
 	for i := range n {

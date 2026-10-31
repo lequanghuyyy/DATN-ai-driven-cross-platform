@@ -301,7 +301,7 @@ func (w *WebhookWorker) loadMappedProduct(ctx context.Context, productID, remote
 	if !mapped {
 		return coreProductExport{}, pgx.ErrNoRows
 	}
-	return NewRepository(w.Pool).productForExport(ctx, productID)
+	return NewRepository(w.Pool).productForExport(ctx, channelID, productID)
 }
 
 func variantsMatchExport(remote []struct {

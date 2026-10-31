@@ -183,6 +183,10 @@ func (a *ShopifyAdapter) updateProductWriteOutcome(ctx context.Context, report *
 }
 
 func (a *ShopifyAdapter) sandboxCoreProducts(ctx context.Context) ([]coreProductExport, error) {
+	connection, err := a.repo.ConnectionByDomain(ctx, a.config.ShopDomain)
+	if err != nil {
+		return nil, err
+	}
 	type coreTarget struct{ productID, sku string }
 	targets := make([]coreTarget, 0, len(SandboxCanonicalSKUs))
 	for _, sku := range SandboxCanonicalSKUs {
@@ -207,7 +211,7 @@ func (a *ShopifyAdapter) sandboxCoreProducts(ctx context.Context) ([]coreProduct
 	sort.Strings(ids)
 	products := make([]coreProductExport, 0, len(ids))
 	for _, id := range ids {
-		product, err := a.repo.productForExport(ctx, id)
+		product, err := a.repo.productForExport(ctx, connection.ChannelID, id)
 		if err != nil {
 			return nil, err
 		}

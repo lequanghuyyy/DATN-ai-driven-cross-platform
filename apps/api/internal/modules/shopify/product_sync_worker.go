@@ -297,6 +297,20 @@ func (w *ShopifyProductSyncWorker) process(ctx context.Context, job shopifyProdu
 	if updateErr := recordPublicationOutcome(ctx, tx, job, state, code, result.ProductID, currentVersion, verifiedAtValue, mappingState); updateErr != nil {
 		return errors.Join(err, updateErr)
 	}
+	if state == "succeeded" {
+		_, updateErr = tx.Exec(ctx, `UPDATE channel_variant_prices SET last_pushed_amount=desired_amount,last_verified_amount=desired_amount,
+			last_pushed_at=clock_timestamp(),last_verified_at=clock_timestamp(),sync_state='verified',last_error_code=NULL,updated_at=clock_timestamp()
+			WHERE channel_id=$1::uuid AND product_id=$2::uuid AND sync_state IN ('pending','syncing','drifted')`, job.ChannelID, job.ProductID)
+	} else if state == "failed" || state == "blocked" || state == "conflict" {
+		_, updateErr = tx.Exec(ctx, `UPDATE channel_variant_prices SET sync_state=$3,last_error_code=NULLIF($4,''),updated_at=clock_timestamp()
+			WHERE channel_id=$1::uuid AND product_id=$2::uuid AND sync_state IN ('pending','syncing')`, job.ChannelID, job.ProductID, map[string]string{"failed": "failed", "blocked": "blocked", "conflict": "drifted"}[state], code)
+	} else if state == "retrying" || state == "superseded" {
+		_, updateErr = tx.Exec(ctx, `UPDATE channel_variant_prices SET sync_state='pending',last_error_code=NULLIF($3,''),updated_at=clock_timestamp()
+			WHERE channel_id=$1::uuid AND product_id=$2::uuid AND sync_state='syncing'`, job.ChannelID, job.ProductID, code)
+	}
+	if updateErr != nil {
+		return errors.Join(err, updateErr)
+	}
 	if updateErr := tx.Commit(ctx); updateErr != nil {
 		return errors.Join(err, updateErr)
 	}

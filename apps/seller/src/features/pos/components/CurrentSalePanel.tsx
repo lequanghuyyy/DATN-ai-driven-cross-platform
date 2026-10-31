@@ -26,6 +26,13 @@ export function CurrentSalePanel({
   cartError,
   currency,
   totalMinor,
+  subtotalMinor,
+  discountMinor,
+  discountInput,
+  discountReason,
+  canDiscount,
+  onDiscountInputChange,
+  onDiscountReasonChange,
   paymentMethod,
   onPaymentMethodChange,
   cashReceived,
@@ -60,6 +67,13 @@ export function CurrentSalePanel({
   cartError: string | null;
   currency: string;
   totalMinor: number | null;
+  subtotalMinor: number | null;
+  discountMinor: number | null;
+  discountInput: string;
+  discountReason: string;
+  canDiscount: boolean;
+  onDiscountInputChange: (amount: string) => void;
+  onDiscountReasonChange: (reason: string) => void;
   paymentMethod: SalePaymentMethod;
   onPaymentMethodChange: (method: SalePaymentMethod) => void;
   cashReceived: string;
@@ -106,7 +120,12 @@ export function CurrentSalePanel({
         )}
       </ul>
 
-      <PaymentSummary itemCount={itemCount} subtotal={totalMinor} currency={currency} />
+      <PaymentSummary itemCount={itemCount} subtotal={subtotalMinor} discount={discountMinor} total={totalMinor} currency={currency} />
+      {canDiscount && items.length > 0 ? <section className="grid gap-2 rounded-control border border-outline-variant/60 p-3" aria-label="Giảm giá POS">
+        <label className="grid gap-1 font-body text-caption font-semibold text-on-surface" htmlFor="pos-discount">Giảm giá ({currency || 'chọn một loại tiền'})<input id="pos-discount" aria-label="Giảm giá" inputMode="decimal" type="text" value={discountInput} onChange={(event)=>onDiscountInputChange(event.target.value)} disabled={cartLocked} className="min-h-11 rounded-control border border-outline-variant bg-pure-white px-3 font-mono text-body-sm outline-none focus:border-carbon focus:ring-2 focus:ring-carbon/20 disabled:bg-surface-container-low" placeholder="0" /></label>
+        {discountMinor !== null && discountMinor > 0 ? <label className="grid gap-1 font-body text-caption font-semibold text-on-surface" htmlFor="pos-discount-reason">Lý do giảm giá<input id="pos-discount-reason" value={discountReason} maxLength={500} onChange={(event)=>onDiscountReasonChange(event.target.value)} disabled={cartLocked} className="min-h-11 rounded-control border border-outline-variant bg-pure-white px-3 font-body text-body-sm outline-none focus:border-carbon focus:ring-2 focus:ring-carbon/20 disabled:bg-surface-container-low" placeholder="Nhập lý do" /></label> : null}
+        <p className="font-body text-caption text-graphite">Chỉ ADMIN được ghi nhận giảm giá; lý do và người thao tác sẽ được lưu trong nhật ký.</p>
+      </section> : null}
       {totalMinor === null && items.length > 0 ? <p className="rounded-control bg-error-container p-3 font-body text-caption text-on-error-container" role="alert">Tổng tiền vượt giới hạn tính toán an toàn. Hãy giảm số lượng trước khi tiếp tục.</p> : null}
 
       {stockReview ? (

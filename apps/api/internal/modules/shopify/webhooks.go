@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math/big"
 	"net/http"
 	"regexp"
 	"strings"
@@ -393,21 +394,40 @@ type ShopifyOrderAdapter struct {
 
 type shopifyOrderPayload struct {
 	ID                json.RawMessage `json:"id"`
+	OrderNumber       json.RawMessage `json:"order_number"`
 	CreatedAt         string          `json:"created_at"`
+	UpdatedAt         string          `json:"updated_at"`
 	CancelledAt       string          `json:"cancelled_at"`
 	Currency          string          `json:"currency"`
 	FinancialStatus   string          `json:"financial_status"`
 	FulfillmentStatus string          `json:"fulfillment_status"`
 	CancelReason      string          `json:"cancel_reason"`
-	Customer          *struct {
+	SubtotalPrice     string          `json:"subtotal_price"`
+	TotalDiscounts    string          `json:"total_discounts"`
+	TotalTax          string          `json:"total_tax"`
+	TotalPrice        string          `json:"total_price"`
+	ShippingLines     []struct {
+		Price    string `json:"price"`
+		PriceSet struct {
+			ShopMoney struct {
+				Amount string `json:"amount"`
+			} `json:"shop_money"`
+		} `json:"price_set"`
+	} `json:"shipping_lines"`
+	Customer *struct {
 		FirstName string `json:"first_name"`
 		LastName  string `json:"last_name"`
 		Phone     string `json:"phone"`
 	} `json:"customer"`
 	LineItems []struct {
-		VariantID json.RawMessage `json:"variant_id"`
-		SKU       string          `json:"sku"`
-		Quantity  int64           `json:"quantity"`
+		ID            json.RawMessage `json:"id"`
+		ProductID     json.RawMessage `json:"product_id"`
+		VariantID     json.RawMessage `json:"variant_id"`
+		SKU           string          `json:"sku"`
+		Title         string          `json:"title"`
+		Quantity      int64           `json:"quantity"`
+		Price         string          `json:"price"`
+		TotalDiscount string          `json:"total_discount"`
 	} `json:"line_items"`
 }
 
@@ -426,6 +446,9 @@ func (a ShopifyOrderAdapter) Normalize(raw []byte) (orders.CanonicalOrderEvent, 
 		return orders.CanonicalOrderEvent{}, orders.ErrValidation
 	}
 	eventType, rawTimestamp := orders.InboundCreated, payload.CreatedAt
+	if a.Topic == "orders/updated" && payload.UpdatedAt != "" {
+		rawTimestamp = payload.UpdatedAt
+	}
 	if a.Topic == "orders/cancelled" || payload.CancelledAt != "" {
 		eventType, rawTimestamp = orders.InboundCancelled, payload.CancelledAt
 	}
@@ -455,6 +478,35 @@ func (a ShopifyOrderAdapter) Normalize(raw []byte) (orders.CanonicalOrderEvent, 
 	event := orders.CanonicalOrderEvent{ShopID: a.ShopID, ChannelID: a.ChannelID, ExternalOrderID: orderID,
 		EventID: a.EventID, EventType: eventType, ExternalStatus: financialStatus + "/" + fulfillmentStatus, EventTimestamp: timestamp,
 		Currency: strings.ToUpper(payload.Currency), CustomerName: customerName, CustomerPhone: customerPhone}
+	if payload.UpdatedAt != "" {
+		if parsed, parseErr := time.Parse(time.RFC3339Nano, payload.UpdatedAt); parseErr == nil {
+			event.ExternalUpdatedAt = &parsed
+		}
+	}
+	if parsed, parseErr := time.Parse(time.RFC3339Nano, payload.CreatedAt); parseErr == nil {
+		event.ExternalCreatedAt = &parsed
+	}
+	event.ExternalOrderNumber = shopifyScalar(payload.OrderNumber)
+	event.ItemsSubtotal, event.DiscountTotal, event.TaxTotal, event.MarketplaceTotal = externalAmount(payload.SubtotalPrice), externalAmount(payload.TotalDiscounts), externalAmount(payload.TotalTax), externalAmount(payload.TotalPrice)
+	if len(payload.ShippingLines) > 0 {
+		shipping := "0"
+		for _, line := range payload.ShippingLines {
+			amount := line.PriceSet.ShopMoney.Amount
+			if amount == "" {
+				amount = line.Price
+			}
+			if value, ok := addExternalAmounts(shipping, amount); ok {
+				shipping = value
+			} else {
+				shipping = ""
+				break
+			}
+		}
+		if shipping != "" {
+			event.ShippingTotal = externalAmount(shipping)
+		}
+	}
+	event.PaymentStatus = financialStatus
 	event.Source = a.Source
 	// Core order accounting is VND-only today. Keep the established Shopify contract strict;
 	// eBay preserves a separate original-amount ledger in its own receipts.
@@ -476,6 +528,15 @@ func (a ShopifyOrderAdapter) Normalize(raw []byte) (orders.CanonicalOrderEvent, 
 			return orders.CanonicalOrderEvent{}, orders.ErrValidation
 		}
 		line := orders.CanonicalOrderLine{Quantity: item.Quantity, ExternalListingID: strings.TrimSpace(item.SKU)}
+		line.ExternalLineID = shopifyScalar(item.ID)
+		line.ExternalProductID = shopifyScalar(item.ProductID)
+		line.SKU, line.ProductName = strings.TrimSpace(item.SKU), strings.TrimSpace(item.Title)
+		line.OriginalUnitPrice, line.DiscountTotal = externalAmount(item.Price), externalAmount(item.TotalDiscount)
+		if item.Price != "" {
+			if total, ok := multiplyExternalAmount(item.Price, item.Quantity); ok {
+				line.FinalLineTotal = externalAmount(total)
+			}
+		}
 		if len(item.VariantID) > 0 && string(item.VariantID) != "null" {
 			line.ExternalVariantID, err = shopifyGID(item.VariantID, "ProductVariant")
 			if err != nil {
@@ -491,6 +552,45 @@ func (a ShopifyOrderAdapter) Normalize(raw []byte) (orders.CanonicalOrderEvent, 
 		return orders.CanonicalOrderEvent{}, err
 	}
 	return event, nil
+}
+
+func shopifyScalar(raw json.RawMessage) string {
+	value := strings.TrimSpace(string(raw))
+	if value == "" || value == "null" {
+		return ""
+	}
+	if strings.HasPrefix(value, "\"") {
+		var decoded string
+		if json.Unmarshal(raw, &decoded) == nil {
+			return strings.TrimSpace(decoded)
+		}
+	}
+	return value
+}
+func externalAmount(value string) *string {
+	value = strings.TrimSpace(value)
+	if !orders.ValidateExternalAmount(value) {
+		return nil
+	}
+	return &value
+}
+func addExternalAmounts(a, b string) (string, bool) {
+	left, ok := new(big.Rat).SetString(a)
+	if !ok {
+		return "", false
+	}
+	right, ok := new(big.Rat).SetString(b)
+	if !ok {
+		return "", false
+	}
+	return left.Add(left, right).FloatString(4), true
+}
+func multiplyExternalAmount(a string, q int64) (string, bool) {
+	amount, ok := new(big.Rat).SetString(a)
+	if !ok || q < 0 {
+		return "", false
+	}
+	return amount.Mul(amount, new(big.Rat).SetInt64(q)).FloatString(4), true
 }
 
 func shopifyGID(raw json.RawMessage, resource string) (string, error) {

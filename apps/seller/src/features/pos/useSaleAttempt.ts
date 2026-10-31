@@ -102,7 +102,7 @@ function mintReference(now: number, nonce: number, random: string): string {
 
 function mintAttempt(request: Omit<CreateOrderInput, 'reference'>, now: number, nonce: number): SaleAttempt {
   const random = entropy();
-  const identity = JSON.stringify(request.lines);
+  const identity = JSON.stringify(request);
   const key = `pos-${fingerprintDigest(identity)}-${now.toString(36)}-${nonce.toString(36)}-${random}`;
   return { key: key.slice(0, 128), reference: mintReference(now, nonce, random) };
 }
@@ -513,6 +513,8 @@ export function useSaleAttempt(ownerUserId: string) {
   const runSubmit = useCallback(async (
     items: readonly CartItem[],
     requestedPayment: SalePaymentInstruction | null,
+    discountMinor = 0,
+    discountReason = '',
   ): Promise<SaleOutcome> => {
     if (ownerUserId !== ownerRef.current) return failBlocked('Tài khoản đã thay đổi khi giao dịch đang mở.');
     if (viewRef.current.status === 'blocked') {
@@ -527,8 +529,13 @@ export function useSaleAttempt(ownerUserId: string) {
       if (!sameCart(items, pending.cart)) {
         return { kind: 'failed', error: new Error('Cần kiểm tra giao dịch đang chờ bằng đúng giỏ hàng đã gửi.'), indeterminate: true, blocked: true };
       }
+      if (pending.phase === 'creating' && ((pending.createRequest.discount_minor ?? 0) !== discountMinor || (pending.createRequest.discount_reason ?? '') !== discountReason.trim())) {
+        return { kind: 'failed', error: new Error('Giảm giá của giao dịch đang chờ đã được khóa; hãy tiếp tục đúng yêu cầu đã lưu.'), indeterminate: true, blocked: true };
+      }
       if (pending.phase === 'awaiting_payment') {
-        const total = cartTotalMinor(pending.cart);
+        const subtotal = cartTotalMinor(pending.cart);
+        const savedDiscount = pending.createRequest.discount_minor ?? 0;
+        const total = subtotal === null || savedDiscount > subtotal ? null : subtotal - savedDiscount;
         if (total === null || !requestedPayment || !validPayment(requestedPayment, total)) {
           return { kind: 'failed', error: new Error('Cần xác nhận phương thức thanh toán trước khi ghi nhận payment.'), indeterminate: false };
         }
@@ -545,12 +552,19 @@ export function useSaleAttempt(ownerUserId: string) {
       pending = { ...pending, updatedAt: Date.now() };
     } else {
       if (!validCart(items)) return { kind: 'failed', error: new Error('Giỏ hàng không hợp lệ hoặc tổng tiền không an toàn.'), indeterminate: false };
-      const total = cartTotalMinor(items);
+      const subtotal = cartTotalMinor(items);
+      const total = subtotal === null || discountMinor > subtotal ? null : subtotal - discountMinor;
       if (total === null || !requestedPayment || !validPayment(requestedPayment, total)) {
         return { kind: 'failed', error: new Error('Xác nhận số tiền đã nhận trước khi tạo đơn.'), indeterminate: false };
       }
       const cart = cloneCart(items);
-      const baseRequest = { channel_code: 'pos', lines: cart.map((item) => ({ sku: item.sku, quantity: item.qty })) } satisfies Omit<CreateOrderInput, 'reference'>;
+      const baseRequest = {
+        channel_code: 'pos',
+        lines: cart.map((item) => ({ sku: item.sku, quantity: item.qty })),
+        ...(discountMinor > 0 ? { discount_minor: discountMinor, discount_reason: discountReason.trim() } : {}),
+        payment_method: requestedPayment.method === 'cash' ? 'cash' as const : 'bank_transfer' as const,
+        ...(requestedPayment.method === 'cash' ? { cash_received_minor: requestedPayment.receivedMinor } : {}),
+      } satisfies Omit<CreateOrderInput, 'reference'>;
       const attempt = mintAttempt(baseRequest, Date.now(), minted.current++);
       pending = {
         version: 3,
@@ -739,9 +753,9 @@ export function useSaleAttempt(ownerUserId: string) {
     }
   }
 
-  const submit = useCallback((items: readonly CartItem[], payment: SalePaymentInstruction | null): Promise<SaleOutcome> => {
+  const submit = useCallback((items: readonly CartItem[], payment: SalePaymentInstruction | null, discountMinor = 0, discountReason = ''): Promise<SaleOutcome> => {
     if (inFlightRef.current) return inFlightRef.current;
-    const task = runSubmit(items, payment);
+    const task = runSubmit(items, payment, discountMinor, discountReason);
     inFlightRef.current = task;
     void task.then(
       () => { if (inFlightRef.current === task) inFlightRef.current = null; },

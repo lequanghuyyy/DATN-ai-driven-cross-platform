@@ -9,6 +9,7 @@ import { getReportFixture, type DemoMode } from '../../mocks/mock-api';
 import { useApiResource } from '../shared/useApiResource';
 import { ChannelSharePanel } from './components/ChannelSharePanel';
 import { GatewayEvidence } from './components/GatewayEvidence';
+import { ExternalCurrencyReportPanel } from './components/ExternalCurrencyReportPanel';
 import { OperationalObservations } from './components/OperationalObservations';
 import { ReportApiChannels, ReportApiKpis, ReportApiLedger, ReportApiSkuLedger, ReportApiVelocity } from './components/ReportApiLedger';
 import { ReportControls } from './components/ReportControls';
@@ -72,7 +73,7 @@ export function ReportsPage({ mode }: { mode: DemoMode }) {
   let content = null;
   if (isApi && summary) {
     if (section === 'overview') {
-      content = <div className="grid gap-5 lg:grid-cols-2"><ReportApiVelocity buckets={summary.sales_by_day} currency={summary.currency} /><ReportApiChannels channels={summary.channels} currency={summary.currency} /></div>;
+      content = <div className="grid gap-5 lg:grid-cols-2"><ReportApiVelocity buckets={summary.sales_by_day} currency={summary.currency} /><ReportApiChannels channels={summary.channels} currency={summary.currency} /><div className="lg:col-span-2"><ExternalCurrencyReportPanel values={summary.external_currency_values ?? []} /></div></div>;
     } else if (section === 'sales') {
       content = <ReportApiVelocity buckets={summary.sales_by_day} currency={summary.currency} />;
     } else if (section === 'inventory') {

@@ -20,6 +20,16 @@ export type PublicationPreview = components['schemas']['PublicationPreview'];
 export type PublicationRequestResult = components['schemas']['PublicationRequestResult'];
 export type ProductPublicationHistory = components['schemas']['ProductPublicationHistory'];
 
+export type ChannelVariantPrice = {
+  channel_id: string; channel_code: string; variant_id: string; sku: string;
+  core_price_minor?: number; core_currency: string; currency: string; override_amount?: string;
+  desired_amount: string; last_pushed_amount?: string; last_verified_amount?: string;
+  revision: number; sync_state: string; last_error_code?: string; last_pushed_at?: string; last_verified_at?: string;
+  write_enabled: boolean;
+};
+export type ChannelPriceCollection = { product_id: string; prices: ChannelVariantPrice[] };
+export type SetChannelPriceInput = { currency: string; amount: string; expected_revision: number; reason: string };
+
 export type ProductQuery = NonNullable<operations['listProducts']['parameters']['query']>;
 
 export async function listProducts(query: ProductQuery = {}, signal?: AbortSignal): Promise<Page<ProductSummary>> {
@@ -58,6 +68,26 @@ export async function getProduct(productId: string, signal?: AbortSignal): Promi
   }
   if (!data) throw new Error('Dữ liệu chi tiết sản phẩm nhận về không hợp lệ.');
   return data;
+}
+
+export async function getChannelPrices(productId: string, signal?: AbortSignal): Promise<ChannelPriceCollection> {
+  const response = await apiFetch(`/api/v1/products/${encodeURIComponent(productId)}/prices`, { signal, cache: 'no-store' });
+  if (!response.ok) {
+    const body = await response.json().catch(() => undefined);
+    throw new ApiRequestError(body && typeof body === 'object' ? parseApiError(body) : { code: 'CHANNEL_PRICE_READ_FAILED', message: 'Không thể tải giá theo kênh.', request_id: '' }, response.status);
+  }
+  return response.json() as Promise<ChannelPriceCollection>;
+}
+
+export async function setChannelPrice(productId: string, channelId: string, variantId: string, input: SetChannelPriceInput, idempotencyKey: string): Promise<ChannelVariantPrice> {
+  const response = await apiFetch(`/api/v1/products/${encodeURIComponent(productId)}/prices/${encodeURIComponent(channelId)}/${encodeURIComponent(variantId)}`, {
+    method: 'PUT', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': idempotencyKey }, body: JSON.stringify(input),
+  });
+  if (!response.ok) {
+    const body = await response.json().catch(() => undefined);
+    throw new ApiRequestError(body && typeof body === 'object' ? parseApiError(body) : { code: 'CHANNEL_PRICE_WRITE_FAILED', message: 'Không thể lưu giá theo kênh.', request_id: '' }, response.status);
+  }
+  return response.json() as Promise<ChannelVariantPrice>;
 }
 
 export async function listProductPublications(productId: string, signal?: AbortSignal): Promise<ProductPublicationCollection> {

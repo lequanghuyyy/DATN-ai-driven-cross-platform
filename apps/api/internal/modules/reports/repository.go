@@ -48,6 +48,23 @@ func (r *Repository) summarize(ctx context.Context, period Period, filter Filter
 	if err != nil {
 		return Summary{}, err
 	}
+	externalValues, err := r.externalCurrencyValues(ctx, period, channel, category)
+	if err != nil {
+		return Summary{}, err
+	}
+	var completedReturns, returnedSellableUnits int64
+	if err = r.db.QueryRow(ctx, `SELECT count(DISTINCT ret.id)::bigint,COALESCE(sum(ri.sellable_quantity),0)::bigint
+FROM order_returns ret
+JOIN orders o ON o.id=ret.order_id
+LEFT JOIN order_return_items ri ON ri.return_id=ret.id
+WHERE ret.status='completed' AND ret.inspected_at >= $1 AND ret.inspected_at < $2
+  AND ($3::text IS NULL OR o.channel_code=$3::text)
+  AND ($4::text IS NULL OR EXISTS (
+    SELECT 1 FROM order_items oi JOIN product_variants v ON v.id=oi.variant_id
+    JOIN products p ON p.id=v.product_id WHERE oi.order_id=o.id AND p.category=$4::text
+  ))`, pgts(period.From), pgts(period.To), channel, category).Scan(&completedReturns, &returnedSellableUnits); err != nil {
+		return Summary{}, err
+	}
 	daily, err := r.queries.ReportSalesByDay(ctx, dbgen.ReportSalesByDayParams{
 		FromAt:         pgts(period.From),
 		ToAt:           pgts(period.To),
@@ -117,16 +134,19 @@ func (r *Repository) summarize(ctx context.Context, period Period, filter Filter
 			GrossOrderValueMinor:        totals.GrossOrderValueMinor,
 			NonCancelledOrderValueMinor: totals.NonCancelledOrderValueMinor,
 			Currency:                    "VND",
+			CompletedReturns:            completedReturns,
+			ReturnedSellableUnits:       returnedSellableUnits,
 		},
-		SalesByDay:        make([]DayBucket, 0, len(daily)),
-		TopSkus:           make([]SkuRow, 0, len(skus)),
-		Channels:          make([]ChannelShare, 0, len(channels)),
-		Inventory:         toInventory(inventory),
-		AverageOrderValue: summaryMetricsAverage(totals),
-		Sync:              toSync(sync),
-		Drift:             toDrift(drift),
-		ChannelOptions:    make([]string, 0, len(channelRows)),
-		CategoryOptions:   make([]string, 0, len(categoryRows)),
+		ExternalCurrencyValues: externalValues,
+		SalesByDay:             make([]DayBucket, 0, len(daily)),
+		TopSkus:                make([]SkuRow, 0, len(skus)),
+		Channels:               make([]ChannelShare, 0, len(channels)),
+		Inventory:              toInventory(inventory),
+		AverageOrderValue:      summaryMetricsAverage(totals),
+		Sync:                   toSync(sync),
+		Drift:                  toDrift(drift),
+		ChannelOptions:         make([]string, 0, len(channelRows)),
+		CategoryOptions:        make([]string, 0, len(categoryRows)),
 	}
 	for _, row := range daily {
 		summary.SalesByDay = append(summary.SalesByDay, DayBucket{
@@ -167,6 +187,45 @@ func (r *Repository) summarize(ctx context.Context, period Period, filter Filter
 		})
 	}
 	return summary, nil
+}
+
+func (r *Repository) externalCurrencyValues(ctx context.Context, period Period, channel, category pgtype.Text) ([]ExternalCurrencyValue, error) {
+	rows, err := r.db.Query(ctx, `SELECT s.currency,s.source,
+count(*) FILTER (WHERE s.marketplace_total IS NOT NULL)::bigint,
+sum(s.marketplace_total) FILTER (WHERE s.marketplace_total IS NOT NULL)::text,
+COALESCE(sum(p.evidence_count),0)::bigint,
+sum(p.amount_paid)::text
+FROM order_external_snapshots s JOIN orders o ON o.id=s.order_id
+LEFT JOIN LATERAL (
+  SELECT count(*)::bigint AS evidence_count,sum(amount_paid) AS amount_paid
+  FROM order_payment_observations po WHERE po.order_id=o.id AND po.currency=s.currency
+) p ON true
+WHERE o.placed_at >= $1 AND o.placed_at < $2
+  AND ($3::text IS NULL OR o.channel_code=$3::text)
+  AND ($4::text IS NULL OR EXISTS (SELECT 1 FROM order_items oi JOIN product_variants v ON v.id=oi.variant_id JOIN products pr ON pr.id=v.product_id WHERE oi.order_id=o.id AND pr.category=$4::text))
+GROUP BY s.currency,s.source ORDER BY s.currency,s.source`, pgts(period.From), pgts(period.To), channel, category)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	values := []ExternalCurrencyValue{}
+	for rows.Next() {
+		var value ExternalCurrencyValue
+		var total, evidenceAmount pgtype.Text
+		if err = rows.Scan(&value.Currency, &value.Source, &value.OrdersObserved, &total, &value.PaymentEvidenceCount, &evidenceAmount); err != nil {
+			return nil, err
+		}
+		if total.Valid {
+			v := total.String
+			value.MarketplaceTotal = &v
+		}
+		if evidenceAmount.Valid {
+			v := evidenceAmount.String
+			value.PaymentEvidenceAmount = &v
+		}
+		values = append(values, value)
+	}
+	return values, rows.Err()
 }
 
 // largestRemainderShares turns a set of non-negative amounts into whole percentages that sum

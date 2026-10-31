@@ -54,7 +54,7 @@ function makePaymentInstruction(
   };
 }
 
-export function POSPage({ mode, userId }: { mode: DemoMode; userId: string }) {
+export function POSPage({ mode, userId, canDiscount = false }: { mode: DemoMode; userId: string; canDiscount?: boolean }) {
   const [search, setSearch] = useState('');
   const [serverSearch, setServerSearch] = useState('');
   useEffect(() => {
@@ -86,6 +86,8 @@ export function POSPage({ mode, userId }: { mode: DemoMode; userId: string }) {
   const [paymentMethod, setPaymentMethod] = useState<SalePaymentMethod>(() => attempt.payment?.method ?? 'cash');
   const [cashReceived, setCashReceived] = useState(() => attempt.payment?.method === 'cash' ? minorToInput(attempt.payment.receivedMinor, cart[0]?.currency ?? 'VND') : '');
   const [externalVerified, setExternalVerified] = useState(() => attempt.payment?.method === 'external');
+  const [discountInput, setDiscountInput] = useState('');
+  const [discountReason, setDiscountReason] = useState('');
   const [mobilePane, setMobilePane] = useState<'catalog' | 'cart'>('catalog');
   const confirmLock = useRef(false);
 
@@ -121,7 +123,11 @@ export function POSPage({ mode, userId }: { mode: DemoMode; userId: string }) {
   const cartCurrencies = new Set(cart.map((item) => item.currency));
   const mixedCurrency = cartCurrencies.size > 1;
   const currency = cartCurrencies.size === 1 ? [...cartCurrencies][0]! : '';
-  const totalMinor = cartTotalMinor(cart);
+  const subtotalMinor = cartTotalMinor(cart);
+  const parsedDiscount = discountInput.trim() === '' ? 0 : (currency ? parseMoneyInput(discountInput, currency) : null);
+  const discountMinor = !canDiscount ? 0 : parsedDiscount !== null && subtotalMinor !== null && parsedDiscount <= subtotalMinor ? parsedDiscount : null;
+  const discountReady = discountMinor !== null && (discountMinor === 0 || discountReason.trim().length > 0);
+  const totalMinor = subtotalMinor === null || discountMinor === null ? null : subtotalMinor - discountMinor;
   const receivedMinor = paymentMethod === 'cash' && currency ? parseMoneyInput(cashReceived, currency) : null;
   const preparedPayment = makePaymentInstruction(paymentMethod, totalMinor, currency, receivedMinor, externalVerified);
   const paymentInstruction = attempt.payment ?? preparedPayment;
@@ -134,6 +140,7 @@ export function POSPage({ mode, userId }: { mode: DemoMode; userId: string }) {
     && totalMinor !== null
     && !mixedCurrency
     && paymentReady
+    && discountReady
     && !cartLocked
     && !stockReview
     && !stockChecking;
@@ -239,8 +246,12 @@ export function POSPage({ mode, userId }: { mode: DemoMode; userId: string }) {
       const pendingRecovery = isRecovery;
       const payment = attempt.payment ?? preparedPayment;
       if (pendingRecovery && attempt.status === 'indeterminate' && !attempt.payment && !payment) {
-        const outcome = await attempt.submit(cart, null);
+        const outcome = await attempt.submit(cart, null, discountMinor ?? 0, discountReason);
         await handleOutcome(outcome);
+        return;
+      }
+      if (!discountReady || discountMinor === null) {
+        setCartError('Kiểm tra số tiền và lý do giảm giá trước khi xác nhận.');
         return;
       }
       if (!payment) {
@@ -264,7 +275,7 @@ export function POSPage({ mode, userId }: { mode: DemoMode; userId: string }) {
       }
 
       setCartError(null);
-      const outcome = await attempt.submit(requestCart, payment);
+      const outcome = await attempt.submit(requestCart, payment, discountMinor, discountReason);
       await handleOutcome(outcome);
     } finally {
       confirmLock.current = false;
@@ -279,6 +290,8 @@ export function POSPage({ mode, userId }: { mode: DemoMode; userId: string }) {
       setStockReview(null);
       setCashReceived('');
       setExternalVerified(false);
+      setDiscountInput('');
+      setDiscountReason('');
       page.refresh();
       return;
     }
@@ -312,6 +325,8 @@ export function POSPage({ mode, userId }: { mode: DemoMode; userId: string }) {
     // fresh cashier confirmation after any server-owned stock, price, or currency change.
     setCashReceived('');
     setExternalVerified(false);
+    setDiscountInput('');
+    setDiscountReason('');
   };
 
   const startNextSale = () => {
@@ -322,6 +337,8 @@ export function POSPage({ mode, userId }: { mode: DemoMode; userId: string }) {
     setPaymentMethod('cash');
     setCashReceived('');
     setExternalVerified(false);
+    setDiscountInput('');
+    setDiscountReason('');
     setMobilePane('catalog');
   };
 
@@ -368,6 +385,13 @@ export function POSPage({ mode, userId }: { mode: DemoMode; userId: string }) {
                 items={cart}
                 currency={currency}
                 totalMinor={totalMinor}
+                subtotalMinor={subtotalMinor}
+                discountMinor={discountMinor}
+                discountInput={discountInput}
+                discountReason={discountReason}
+                canDiscount={canDiscount}
+                onDiscountInputChange={(amount) => { setDiscountInput(amount); setCashReceived(''); setExternalVerified(false); setCartError(null); }}
+                onDiscountReasonChange={(reason) => { setDiscountReason(reason); setCartError(null); }}
                 submitting={attempt.submitting}
                 sale={sale}
                 saleError={saleError}

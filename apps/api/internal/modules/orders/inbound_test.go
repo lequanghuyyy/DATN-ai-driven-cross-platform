@@ -63,6 +63,29 @@ func TestInboundValidationRetainsExternalMarketplaceCurrency(t *testing.T) {
 	}
 }
 
+func TestExternalAmountsPreserveObservedZeroAndRejectUnsafeValues(t *testing.T) {
+	for _, value := range []string{"0", "0.0000", "125.25", "9999999999999999.9999"} {
+		if !ValidateExternalAmount(value) {
+			t.Errorf("valid external amount %q was rejected", value)
+		}
+	}
+	for _, value := range []string{"", "-1", "+1", "01", "1.00000", "1e3", "NaN", "10000000000000000"} {
+		if ValidateExternalAmount(value) {
+			t.Errorf("unsafe external amount %q was accepted", value)
+		}
+	}
+	event := CanonicalOrderEvent{ShopID: "10000000-0000-4000-8000-0000000000f1", ChannelID: "30000000-0000-4000-8000-000000000001", ExternalOrderID: "EXT-1", EventID: "EV-1", EventType: InboundCreated, ExternalStatus: "placed", EventTimestamp: nowForInboundTest(), Currency: "USD", MarketplaceTotal: ptr("0"), Lines: []CanonicalOrderLine{{ExternalListingID: "SKU-1", Quantity: 1, FinalLineTotal: ptr("0")}}}
+	if err := validateInboundEvent(event); err != nil {
+		t.Fatalf("observed zero should be valid and distinct from missing: %v", err)
+	}
+	event.MarketplaceTotal = ptr("not-a-number")
+	if err := validateInboundEvent(event); err == nil {
+		t.Fatal("malformed external amount was accepted")
+	}
+}
+
+func ptr(value string) *string { return &value }
+
 func TestInboundReferenceIsStableAndScopedToFullIdentity(t *testing.T) {
 	first := inboundReference("10000000-0000-4000-8000-000000000001", "30000000-0000-4000-8000-000000000001", "EXT-1")
 	if first != inboundReference("10000000-0000-4000-8000-000000000001", "30000000-0000-4000-8000-000000000001", "EXT-1") {

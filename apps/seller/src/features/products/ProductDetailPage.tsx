@@ -25,6 +25,7 @@ import { ProductMediaManager } from './components/ProductMediaManager';
 import { ProductPublicationPanel } from './components/ProductPublicationPanel';
 import { WooCommerceProductPanel } from './components/WooCommerceProductPanel';
 import { EbayProductPanel } from './components/EbayProductPanel';
+import { ChannelPriceManager } from './components/ChannelPriceManager';
 
 export function ProductDetailPage({ id, mode, canManageCatalog = false }: { id: string; mode: DemoMode; canManageCatalog?: boolean }) {
   const loadFixture = useMemo(() => getProduct, []);
@@ -69,6 +70,7 @@ export function ProductDetailPage({ id, mode, canManageCatalog = false }: { id: 
       <ProductApiDetailView product={apiProduct} canManageCatalog={canManageCatalog} />
       <ProductCatalogEditor product={apiProduct} canWrite={canWrite} disabledReason={disabledReason} onUpdated={page.refresh} />
       <ProductMediaManager product={apiProduct} canWrite={canWrite} disabledReason={disabledReason} onUpdated={page.refresh} />
+      <ChannelPriceManager productId={id} canWrite={canManageCatalog} />
       <ProductPublicationPanel productId={id} productVersion={apiProduct.productVersion} canWrite={canManageCatalog} />
       <WooCommerceProductPanel product={apiProduct} canWrite={canManageCatalog} />
       <EbayProductPanel product={apiProduct} canWrite={canManageCatalog} />

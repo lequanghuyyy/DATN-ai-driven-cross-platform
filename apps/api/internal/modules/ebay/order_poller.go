@@ -381,12 +381,27 @@ func (a EbayOrderAdapter) Normalize(raw []byte) (orders.CanonicalOrderEvent, err
 		Source:         "polling",
 		EventTimestamp: timestamp, Currency: strings.ToUpper(strings.TrimSpace(remote.PricingSummary.Total.Currency)),
 	}
+	created := remote.CreationDate
+	event.ExternalCreatedAt = &created
+	updated := timestamp
+	event.ExternalUpdatedAt = &updated
+	event.ExternalOrderNumber = remote.OrderID
+	if orders.ValidateExternalAmount(remote.PricingSummary.Total.Value) {
+		total := strings.TrimSpace(remote.PricingSummary.Total.Value)
+		event.MarketplaceTotal = &total
+	}
+	event.PaymentStatus = strings.ToUpper(strings.TrimSpace(remote.OrderPaymentStatus))
 	if isCompletedCancellation(remote.CancelStatus.CancelState) {
 		event.EventType = orders.InboundCancelled
 		event.Reason = "eBay cancellation finalized: " + strings.ToUpper(remote.CancelStatus.CancelState)
 	} else {
 		for _, line := range remote.LineItems {
-			event.Lines = append(event.Lines, orders.CanonicalOrderLine{ExternalListingID: line.SKU, Quantity: int64(line.Quantity)})
+			canonicalLine := orders.CanonicalOrderLine{ExternalLineID: line.LineItemID, ExternalListingID: line.SKU, SKU: line.SKU, Quantity: int64(line.Quantity)}
+			if orders.ValidateExternalAmount(line.LineItemCost.Value) {
+				amount := strings.TrimSpace(line.LineItemCost.Value)
+				canonicalLine.FinalLineTotal = &amount
+			}
+			event.Lines = append(event.Lines, canonicalLine)
 		}
 	}
 	if err := orders.ValidateCanonicalOrderEvent(event); err != nil {

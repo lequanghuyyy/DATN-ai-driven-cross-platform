@@ -295,6 +295,21 @@ export async function getEbayOperationalStatus(channelId: string, signal?: Abort
   return data as unknown as EbayOperationalStatus;
 }
 
+export type EbayShippingFulfillment = { fulfillmentId?: string; orderId?: string; shippedDate?: string; shippingCarrierCode?: string; trackingNumber?: string; lineItems: { lineItemId: string; quantity: number }[] };
+export type EbayFulfillmentAction = { external_order_id: string; core_order_id: string; core_order_status: string; state: string; shipping_carrier_code: string; tracking_number: string; line_items: { line_item_id: string; quantity: number }[]; remote_fulfillment_id?: string; remote_shipped_date?: string; verified_at?: string; reconciled: boolean };
+
+export async function getEbayShippingFulfillments(channelId: string, externalOrderId: string, signal?: AbortSignal): Promise<EbayShippingFulfillment[]> {
+  const { data, error, response } = await createApiClient().GET('/api/v1/channels/{channelId}/ebay/orders/{orderId}/fulfillments', { params: { path: { channelId, orderId: externalOrderId } }, signal, cache: 'no-store' });
+  if (!response.ok) return fail(response,error);
+  return arrayOrEmpty<EbayShippingFulfillment>((data as { fulfillments?: unknown } | undefined)?.fulfillments);
+}
+
+export async function createEbayShippingFulfillment(channelId: string, externalOrderId: string, input: { confirm: true; shipping_carrier_code: string; tracking_number: string; line_items: { line_item_id: string; quantity: number }[] }, idempotencyKey: string): Promise<EbayFulfillmentAction> {
+  const { data, error, response } = await createApiClient().POST('/api/v1/channels/{channelId}/ebay/orders/{orderId}/fulfillments', { params: { path: { channelId, orderId: externalOrderId }, header: { 'Idempotency-Key': idempotencyKey, 'X-CSRF-Token': runtimeCSRF() } }, body: input, cache: 'no-store' });
+  if (!response.ok || !data) return fail(response,error);
+  return data as unknown as EbayFulfillmentAction;
+}
+
 export async function retryEbayOrderFailure(channelId: string, failureId: string): Promise<{ failure: EbayOrderFailure; recovered: boolean }> {
   const { data, error, response } = await createApiClient().POST('/api/v1/channels/{channelId}/ebay/order-failures/{failureId}/retry', {
     params: { path: { channelId, failureId }, header: { 'X-CSRF-Token': runtimeCSRF() } }, cache: 'no-store',

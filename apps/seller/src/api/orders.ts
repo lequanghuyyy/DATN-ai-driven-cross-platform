@@ -206,6 +206,10 @@ export interface CreateOrderInput {
   channel_code?: string;
   customer_name?: string;
   customer_phone?: string;
+  discount_minor?: number;
+  discount_reason?: string;
+  payment_method?: 'cash' | 'bank_transfer' | 'cod';
+  cash_received_minor?: number;
   lines: { sku: string; quantity: number }[];
 }
 

@@ -215,7 +215,7 @@ func (w *WooProductSyncWorker) process(ctx context.Context, job wooProductJob) e
 	if err := w.verifyChannel(ctx, job.ChannelID); err != nil {
 		return w.finishError(ctx, job, err, "")
 	}
-	product, err := w.loadProduct(ctx, job.ProductID)
+	product, err := w.loadProduct(ctx, job.ChannelID, job.ProductID)
 	if err != nil {
 		return w.finishError(ctx, job, err, "conflict")
 	}
@@ -289,7 +289,7 @@ func (w *WooProductSyncWorker) verifyChannel(ctx context.Context, channelID stri
 	return nil
 }
 
-func (w *WooProductSyncWorker) loadProduct(ctx context.Context, productID string) (wooCoreProduct, error) {
+func (w *WooProductSyncWorker) loadProduct(ctx context.Context, channelID, productID string) (wooCoreProduct, error) {
 	tx, err := w.Pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
 	if err != nil {
 		return wooCoreProduct{}, err
@@ -315,14 +315,17 @@ func (w *WooProductSyncWorker) loadProduct(ctx context.Context, productID string
 	}
 	product.Attributes = productFields.Attributes
 	product.Variants = make([]wooCoreVariant, 0, 4)
-	rows, err := tx.Query(ctx, `SELECT id::text,sku,color,size,price_minor FROM product_variants WHERE product_id=$1::uuid ORDER BY sku,id`, productID)
+	rows, err := tx.Query(ctx, `SELECT v.id::text,v.sku,v.color,v.size,v.price_minor,COALESCE(cp.override_amount::text,''),COALESCE(cp.currency,'')
+		FROM product_variants v LEFT JOIN channel_variant_prices cp ON cp.channel_id=$2::uuid AND cp.variant_id=v.id
+		WHERE v.product_id=$1::uuid ORDER BY v.sku,v.id`, productID, channelID)
 	if err != nil {
 		return wooCoreProduct{}, err
 	}
 	for rows.Next() {
 		var item wooCoreVariant
 		var price *int64
-		if err := rows.Scan(&item.ID, &item.SKU, &item.Color, &item.Size, &price); err != nil {
+		var overrideAmount, overrideCurrency string
+		if err := rows.Scan(&item.ID, &item.SKU, &item.Color, &item.Size, &price, &overrideAmount, &overrideCurrency); err != nil {
 			rows.Close()
 			return wooCoreProduct{}, err
 		}
@@ -331,6 +334,18 @@ func (w *WooProductSyncWorker) loadProduct(ctx context.Context, productID string
 			return wooCoreProduct{}, &ClientError{Code: "CORE_PRICE_MISSING"}
 		}
 		item.Price = *price
+		if overrideAmount != "" {
+			if overrideCurrency != product.Currency {
+				rows.Close()
+				return wooCoreProduct{}, &ClientError{Code: "CURRENCY_MISMATCH"}
+			}
+			amount, ok := new(big.Rat).SetString(overrideAmount)
+			if !ok || !amount.IsInt() || amount.Sign() < 0 || !amount.Num().IsInt64() {
+				rows.Close()
+				return wooCoreProduct{}, &ClientError{Code: "CORE_PRICE_INVALID"}
+			}
+			item.Price = amount.Num().Int64()
+		}
 		product.Variants = append(product.Variants, item)
 	}
 	if err := rows.Err(); err != nil {
@@ -1034,6 +1049,11 @@ func (w *WooProductSyncWorker) finishSuccess(ctx context.Context, job wooProduct
 	if updated.RowsAffected() != 1 {
 		return errors.New("WooCommerce product sync job lease was lost")
 	}
+	if _, err := tx.Exec(ctx, `UPDATE channel_variant_prices SET last_pushed_amount=desired_amount,last_verified_amount=desired_amount,
+		last_pushed_at=clock_timestamp(),last_verified_at=clock_timestamp(),sync_state='verified',last_error_code=NULL,updated_at=clock_timestamp()
+		WHERE channel_id=$1::uuid AND product_id=$2::uuid AND sync_state IN ('pending','syncing','drifted')`, job.ChannelID, job.ProductID); err != nil {
+		return err
+	}
 	return tx.Commit(ctx)
 }
 
@@ -1171,6 +1191,19 @@ func (w *WooProductSyncWorker) finishError(ctx context.Context, job wooProductJo
 			job.Operation == string(WooProductInventoryActivate)); err != nil {
 			return errors.Join(cause, err)
 		}
+	}
+	if state == "retrying" || state == "superseded" {
+		_, err = tx.Exec(ctx, `UPDATE channel_variant_prices SET sync_state='pending',last_error_code=NULLIF($3,''),updated_at=clock_timestamp()
+			WHERE channel_id=$1::uuid AND product_id=$2::uuid AND sync_state='syncing'`, job.ChannelID, job.ProductID, code)
+	} else {
+		priceState := map[string]string{"failed": "failed", "conflict": "drifted", "blocked": "blocked"}[state]
+		if priceState != "" {
+			_, err = tx.Exec(ctx, `UPDATE channel_variant_prices SET sync_state=$3,last_error_code=NULLIF($4,''),updated_at=clock_timestamp()
+				WHERE channel_id=$1::uuid AND product_id=$2::uuid AND sync_state IN ('pending','syncing')`, job.ChannelID, job.ProductID, priceState, code)
+		}
+	}
+	if err != nil {
+		return errors.Join(cause, err)
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return errors.Join(cause, err)

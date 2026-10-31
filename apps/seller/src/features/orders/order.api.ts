@@ -53,6 +53,8 @@ export interface OrderApiItem {
 
 export interface OrderApiRow {
   id: string;
+  channelId: string;
+  shopId: string;
   reference: string;
   /** The channel's own order id, when it supplied one. Empty is not the same as absent. */
   externalId: string;
@@ -74,11 +76,16 @@ export interface OrderApiRow {
   /** Empty on a LIST response, which is a summary by construction. Distinguishing "no lines"
    *  from "lines not requested" is what the ledger's missing-lines label exists for. */
   items: OrderApiItem[];
+  externalSnapshot?: ApiOrder['external_snapshot'];
+  externalLines: ApiOrder['external_lines'];
+  paymentObservations: ApiOrder['payment_observations'];
 }
 
 export function toOrderApiRow(order: ApiOrder): OrderApiRow {
   return {
     id: order.id,
+    channelId: order.channel_id ?? '',
+    shopId: order.shop_id ?? '',
     reference: order.reference,
     externalId: order.external_id ?? '',
     channelCode: order.channel_code,
@@ -105,6 +112,9 @@ export function toOrderApiRow(order: ApiOrder): OrderApiRow {
       unitPriceMinor: item.unit_price_minor,
       lineTotalMinor: item.line_total_minor,
     })),
+    externalSnapshot: order.external_snapshot ?? undefined,
+    externalLines: order.external_lines ?? [],
+    paymentObservations: order.payment_observations ?? [],
   };
 }
 

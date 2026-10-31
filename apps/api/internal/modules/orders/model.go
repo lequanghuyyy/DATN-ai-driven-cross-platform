@@ -65,12 +65,16 @@ type Line struct {
 }
 
 type CreateRequest struct {
-	Reference     string `json:"reference"`
-	ExternalID    string `json:"external_id,omitempty"`
-	ChannelCode   string `json:"channel_code,omitempty"`
-	CustomerName  string `json:"customer_name,omitempty"`
-	CustomerPhone string `json:"customer_phone,omitempty"`
-	Lines         []Line `json:"lines"`
+	Reference         string `json:"reference"`
+	ExternalID        string `json:"external_id,omitempty"`
+	ChannelCode       string `json:"channel_code,omitempty"`
+	CustomerName      string `json:"customer_name,omitempty"`
+	CustomerPhone     string `json:"customer_phone,omitempty"`
+	DiscountMinor     int64  `json:"discount_minor,omitempty"`
+	DiscountReason    string `json:"discount_reason,omitempty"`
+	PaymentMethod     string `json:"payment_method,omitempty"`
+	CashReceivedMinor int64  `json:"cash_received_minor,omitempty"`
+	Lines             []Line `json:"lines"`
 }
 
 type Item struct {
@@ -86,23 +90,29 @@ type Item struct {
 // Order carries money as integer minor units. Clients must not perform money
 // arithmetic in floating point; the minor unit is the smallest indivisible amount.
 type Order struct {
-	ID                string    `json:"id"`
-	Reference         string    `json:"reference"`
-	ShopID            *string   `json:"shop_id,omitempty"`
-	ChannelID         *string   `json:"channel_id,omitempty"`
-	ExternalID        *string   `json:"external_id,omitempty"`
-	ChannelCode       string    `json:"channel_code"`
-	Status            string    `json:"status"`
-	PaymentStatus     string    `json:"payment_status"`
-	FulfillmentStatus string    `json:"fulfillment_status"`
-	CustomerName      *string   `json:"customer_name,omitempty"`
-	CustomerPhone     *string   `json:"customer_phone,omitempty"`
-	Currency          string    `json:"currency"`
-	ItemCount         int32     `json:"item_count"`
-	TotalMinor        int64     `json:"total_minor"`
-	PlacedAt          time.Time `json:"placed_at"`
-	UpdatedAt         time.Time `json:"updated_at"`
-	Items             []Item    `json:"items,omitempty"`
+	ID                  string                 `json:"id"`
+	Reference           string                 `json:"reference"`
+	ShopID              *string                `json:"shop_id,omitempty"`
+	ChannelID           *string                `json:"channel_id,omitempty"`
+	ExternalID          *string                `json:"external_id,omitempty"`
+	ChannelCode         string                 `json:"channel_code"`
+	Status              string                 `json:"status"`
+	PaymentStatus       string                 `json:"payment_status"`
+	FulfillmentStatus   string                 `json:"fulfillment_status"`
+	CustomerName        *string                `json:"customer_name,omitempty"`
+	CustomerPhone       *string                `json:"customer_phone,omitempty"`
+	Currency            string                 `json:"currency"`
+	ItemCount           int32                  `json:"item_count"`
+	TotalMinor          int64                  `json:"total_minor"`
+	SubtotalMinor       int64                  `json:"subtotal_minor,omitempty"`
+	DiscountMinor       int64                  `json:"discount_minor,omitempty"`
+	POSPayment          *POSPaymentDetails     `json:"pos_payment,omitempty"`
+	PlacedAt            time.Time              `json:"placed_at"`
+	UpdatedAt           time.Time              `json:"updated_at"`
+	Items               []Item                 `json:"items,omitempty"`
+	ExternalSnapshot    *ExternalOrderSnapshot `json:"external_snapshot,omitempty"`
+	ExternalLines       []ExternalOrderLine    `json:"external_lines,omitempty"`
+	PaymentObservations []PaymentObservation   `json:"payment_observations,omitempty"`
 	// CancelledReason is the text a person supplied when cancelling. It is present only on a
 	// cancelled order, and orders_cancelled_reason_matches_status enforces that both ways in
 	// the database rather than trusting a writer here.
@@ -110,6 +120,71 @@ type Order struct {
 	// It is exposed because a cancellation is the one transition that has to be explicable
 	// afterwards: the units go back on the shelf, and "why" is a question an operator will ask.
 	CancelledReason *string `json:"cancelled_reason,omitempty"`
+}
+
+type POSPaymentDetails struct {
+	Method            string    `json:"method"`
+	Currency          string    `json:"currency"`
+	AmountDueMinor    int64     `json:"amount_due_minor"`
+	CashReceivedMinor *int64    `json:"cash_received_minor,omitempty"`
+	ChangeMinor       *int64    `json:"change_minor,omitempty"`
+	CreatedAt         time.Time `json:"created_at"`
+}
+
+type ExternalOrderSnapshot struct {
+	ExternalOrderNumber      *string    `json:"external_order_number,omitempty"`
+	ExternalCreatedAt        *time.Time `json:"external_created_at,omitempty"`
+	ExternalUpdatedAt        *time.Time `json:"external_updated_at,omitempty"`
+	LastObservedAt           time.Time  `json:"last_observed_at"`
+	Source                   string     `json:"source"`
+	ExternalRevision         *string    `json:"external_revision,omitempty"`
+	Fingerprint              string     `json:"fingerprint"`
+	ExternalStatus           string     `json:"external_status"`
+	Currency                 string     `json:"currency"`
+	CoreCurrency             string     `json:"core_currency"`
+	CoreCatalogueTotalMinor  int64      `json:"core_catalogue_total_minor"`
+	AmountObservation        string     `json:"amount_observation"`
+	ItemsSubtotal            *string    `json:"items_subtotal,omitempty"`
+	DiscountTotal            *string    `json:"discount_total,omitempty"`
+	ShippingTotal            *string    `json:"shipping_total,omitempty"`
+	TaxTotal                 *string    `json:"tax_total,omitempty"`
+	ExtraCharges             *string    `json:"extra_charges,omitempty"`
+	MarketplaceTotal         *string    `json:"marketplace_total,omitempty"`
+	PaymentStatus            *string    `json:"payment_status,omitempty"`
+	PaymentMethod            *string    `json:"payment_method,omitempty"`
+	PaymentProvider          *string    `json:"payment_provider,omitempty"`
+	AmountPaid               *string    `json:"amount_paid,omitempty"`
+	AmountDue                *string    `json:"amount_due,omitempty"`
+	PaymentObservedAt        *time.Time `json:"payment_observed_at,omitempty"`
+	PaymentObservationSource *string    `json:"payment_observation_source,omitempty"`
+	SettlementStatus         *string    `json:"settlement_status,omitempty"`
+}
+type ExternalOrderLine struct {
+	ExternalLineID    string    `json:"external_line_id"`
+	ExternalProductID *string   `json:"external_product_id,omitempty"`
+	ExternalVariantID *string   `json:"external_variant_id,omitempty"`
+	SKU               *string   `json:"sku,omitempty"`
+	ProductName       *string   `json:"product_name,omitempty"`
+	Quantity          int32     `json:"quantity"`
+	Currency          string    `json:"currency"`
+	OriginalUnitPrice *string   `json:"original_unit_price,omitempty"`
+	DiscountTotal     *string   `json:"discount_total,omitempty"`
+	FinalLineTotal    *string   `json:"final_line_total,omitempty"`
+	TaxTotal          *string   `json:"tax_total,omitempty"`
+	Source            string    `json:"source"`
+	Revision          *string   `json:"revision,omitempty"`
+	ObservedAt        time.Time `json:"observed_at"`
+}
+type PaymentObservation struct {
+	Source              string    `json:"source"`
+	ExternalStatus      *string   `json:"external_status,omitempty"`
+	PaymentMethod       *string   `json:"payment_method,omitempty"`
+	Provider            *string   `json:"provider,omitempty"`
+	Currency            string    `json:"currency"`
+	AmountPaid          *string   `json:"amount_paid,omitempty"`
+	AmountDue           *string   `json:"amount_due,omitempty"`
+	ObservedAt          time.Time `json:"observed_at"`
+	EvidenceFingerprint string    `json:"evidence_fingerprint"`
 }
 
 // StatusChange is one entry in an order's transition history.
@@ -276,13 +351,26 @@ func (r PaymentConfirmRequest) normalized() (PaymentConfirmRequest, error) {
 }
 
 func (r CreateRequest) normalized() (CreateRequest, error) {
-	if !referencePattern.MatchString(r.Reference) || len(r.Lines) == 0 || len(r.Lines) > maxLines {
+	if !referencePattern.MatchString(r.Reference) || len(r.Lines) == 0 || len(r.Lines) > maxLines || r.DiscountMinor < 0 || r.CashReceivedMinor < 0 {
 		return r, ErrValidation
 	}
 	if r.ChannelCode == "" {
 		r.ChannelCode = "pos"
 	}
 	if !channelPattern.MatchString(r.ChannelCode) {
+		return r, ErrValidation
+	}
+	r.DiscountReason = text(r.DiscountReason, 500)
+	if r.DiscountMinor > 0 && (r.ChannelCode != "pos" || r.DiscountReason == "") {
+		return r, ErrValidation
+	}
+	if r.DiscountMinor == 0 && r.DiscountReason != "" {
+		return r, ErrValidation
+	}
+	if r.PaymentMethod != "" && (r.ChannelCode != "pos" || (r.PaymentMethod != "cash" && r.PaymentMethod != "bank_transfer" && r.PaymentMethod != "cod")) {
+		return r, ErrValidation
+	}
+	if r.PaymentMethod != "cash" && r.CashReceivedMinor != 0 {
 		return r, ErrValidation
 	}
 	// Merge duplicate SKUs rather than holding twice for one product. Two lines for the

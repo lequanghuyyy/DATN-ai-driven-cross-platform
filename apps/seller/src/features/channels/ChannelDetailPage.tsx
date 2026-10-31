@@ -21,6 +21,19 @@ import { AuthContext } from '../auth/AuthProvider';
 import type { Order as FixtureOrder } from '../orders/order.types';
 
 const PAGE_SIZE = 100;
+const EMPTY_PRODUCT_SUMMARY: ChannelProductSummary = {
+  product_count: 0,
+  variant_count: 0,
+  missing_balance_count: 0,
+  total_on_hand: null,
+  total_reserved: null,
+  total_available_to_sell: null,
+  total_received: 0,
+  pending_inbound: 0,
+  awaiting_shipment: 0,
+  in_transit: 0,
+  pending_return: 0,
+};
 const tabsNeedingMappings = new Set<ChannelWorkspaceTab>(['overview', 'products', 'inventory']);
 function readTab(): ChannelWorkspaceTab {
   const value = new URLSearchParams(window.location.search).get('tab');
@@ -44,7 +57,7 @@ export function ChannelDetailPage({ id, mode }: { id: string; mode: DemoMode }) 
   const [mappingCursor, setMappingCursor] = useState<string | null>(null);
   const [issueCursor, setIssueCursor] = useState<string | null>(null);
   const [mappingCount, setMappingCount] = useState(0);
-  const [productSummary, setProductSummary] = useState<ChannelProductSummary>({ product_count: 0, variant_count: 0, missing_balance_count: 0, total_on_hand: null, total_reserved: null, total_available_to_sell: null, total_received: 0, pending_inbound: 0, awaiting_shipment: 0, in_transit: 0, pending_return: 0 });
+  const [productSummary, setProductSummary] = useState<ChannelProductSummary>(EMPTY_PRODUCT_SUMMARY);
   const [issueCount, setIssueCount] = useState(0);
   const [mappingLoading, setMappingLoading] = useState(false);
   const [mappingLoadingMore, setMappingLoadingMore] = useState(false);
@@ -92,7 +105,7 @@ export function ChannelDetailPage({ id, mode }: { id: string; mode: DemoMode }) 
       setShopifyStatus(null);
       setMappings([]); setIssues([]); setMappingCursor(null); setIssueCursor(null);
       setMappingCount(0); setIssueCount(0); setLoadedMappingKey(null);
-      setProductSummary({ product_count: 0, variant_count: 0, missing_balance_count: 0, total_on_hand: null, total_reserved: null, total_available_to_sell: null, total_received: 0, pending_inbound: 0, awaiting_shipment: 0, in_transit: 0, pending_return: 0 });
+      setProductSummary(EMPTY_PRODUCT_SUMMARY);
     }
     setChannelError(null);
 
@@ -139,7 +152,7 @@ export function ChannelDetailPage({ id, mode }: { id: string; mode: DemoMode }) 
       setMappingCursor(page.nextCursor);
       setIssueCursor(page.nextIssueCursor);
       setMappingCount(page.totalCount ?? currentChannel.mapping_count);
-      setProductSummary(page.summary);
+      setProductSummary(page.summary ?? EMPTY_PRODUCT_SUMMARY);
       setIssueCount(page.issueCount ?? 0);
       setLoadedMappingKey(key);
     }).catch((cause: unknown) => {
@@ -199,7 +212,7 @@ export function ChannelDetailPage({ id, mode }: { id: string; mode: DemoMode }) 
       if (nextIssue) { setIssues((current) => mergeBy(current, page.issues ?? [], (issue) => issue.external_variant_id)); setIssueCursor(page.nextIssueCursor); }
       else setIssues((current) => mergeBy(current, page.issues ?? [], (issue) => issue.external_variant_id));
       setMappingCount(page.totalCount ?? currentChannel.mapping_count);
-      setProductSummary(page.summary);
+      setProductSummary(page.summary ?? EMPTY_PRODUCT_SUMMARY);
       setIssueCount(page.issueCount ?? issueCount);
     }).catch((cause: unknown) => {
       if (!controller.signal.aborted && epoch === requestEpoch.current) setMappingError(cause);

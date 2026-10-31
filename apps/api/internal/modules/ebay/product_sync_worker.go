@@ -890,7 +890,12 @@ func (w *EbayProductSyncWorker) acquireProductLock(ctx context.Context, productI
 }
 
 func (w *EbayProductSyncWorker) finishSuccess(ctx context.Context, job ebayProductJob, product ebayCoreProduct, listingID string) error {
-	result, err := w.Pool.Exec(ctx, `UPDATE ebay_product_sync_jobs SET state='succeeded',lease_until=NULL,finished_at=clock_timestamp(),verified_at=clock_timestamp(),
+	tx, err := w.Pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(context.Background()) }()
+	result, err := tx.Exec(ctx, `UPDATE ebay_product_sync_jobs SET state='succeeded',lease_until=NULL,finished_at=clock_timestamp(),verified_at=clock_timestamp(),
 		remote_listing_id=NULLIF($2,''),safe_error_code=NULL,updated_at=clock_timestamp() WHERE id=$1::uuid AND state='processing'`, job.ID, listingID)
 	if err != nil {
 		return err
@@ -898,7 +903,14 @@ func (w *EbayProductSyncWorker) finishSuccess(ctx context.Context, job ebayProdu
 	if result.RowsAffected() != 1 {
 		return errors.New("eBay product job ownership changed")
 	}
-	return nil
+	if _, err := tx.Exec(ctx, `UPDATE channel_variant_prices cp SET last_pushed_amount=cp.desired_amount,
+		last_verified_amount=l.ebay_price_value,sync_state=CASE WHEN cp.currency=l.ebay_price_currency AND cp.desired_amount=l.ebay_price_value THEN 'verified' ELSE 'drifted' END,
+		last_pushed_at=clock_timestamp(),last_verified_at=clock_timestamp(),last_error_code=NULL,updated_at=clock_timestamp()
+		FROM channel_listings l WHERE cp.channel_id=$1::uuid AND cp.product_id=$2::uuid AND l.channel_id=cp.channel_id AND l.variant_id=cp.variant_id
+		AND l.ebay_price_value IS NOT NULL AND l.ebay_price_currency IS NOT NULL AND cp.sync_state IN ('pending','syncing','drifted')`, job.ChannelID, job.ProductID); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
 }
 
 func (w *EbayProductSyncWorker) finishError(ctx context.Context, job ebayProductJob, cause error) error {
@@ -922,6 +934,20 @@ func (w *EbayProductSyncWorker) finishError(ctx context.Context, job ebayProduct
 		finished_at=CASE WHEN $2 IN ('retrying','pending','processing') THEN NULL ELSE clock_timestamp() END,
 		safe_error_code=$4,updated_at=clock_timestamp() WHERE id=$1::uuid`, job.ID, state, int64(delay.Seconds()), failure.Code)
 	if err != nil {
+		return err
+	}
+	priceState := "failed"
+	if state == "retrying" || state == "superseded" {
+		priceState = "pending"
+	}
+	if state == "blocked" {
+		priceState = "blocked"
+	}
+	if state == "conflict" {
+		priceState = "drifted"
+	}
+	if _, err := w.Pool.Exec(ctx, `UPDATE channel_variant_prices SET sync_state=$3,last_error_code=NULLIF($4,''),updated_at=clock_timestamp()
+		WHERE channel_id=$1::uuid AND product_id=$2::uuid AND sync_state IN ('pending','syncing')`, job.ChannelID, job.ProductID, priceState, failure.Code); err != nil {
 		return err
 	}
 	publicationState := map[string]string{"conflict": "conflict", "blocked": "blocked", "failed": "sync_failed", "retrying": "sync_pending", "superseded": "sync_failed"}[state]

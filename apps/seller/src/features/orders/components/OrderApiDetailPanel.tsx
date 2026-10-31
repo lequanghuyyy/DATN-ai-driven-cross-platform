@@ -15,6 +15,13 @@ import { formatOrderTime } from '../order.utils';
  * server actually returned, and says plainly that there is no history behind it yet.
  */
 export function OrderApiDetailPanel({ order, onOpenDetail }: { order: OrderApiRow; onOpenDetail?: () => void }) {
+  const external = order.externalSnapshot;
+  const externalLines = order.externalLines ?? [];
+  const paymentObservations = order.paymentObservations ?? [];
+  const commercialAmounts = external ? [
+    ['Tạm tính', external.items_subtotal], ['Giảm giá', external.discount_total], ['Phí vận chuyển', external.shipping_total],
+    ['Thuế', external.tax_total], ['Phụ phí', external.extra_charges], ['Tổng trên sàn', external.marketplace_total],
+  ] as const : [];
   return (
     <Card className="grid gap-5 p-0" aria-label={`Chi tiết ${order.reference}`}>
       <header className="grid gap-3 border-b border-outline-variant/50 p-5">
@@ -67,6 +74,14 @@ export function OrderApiDetailPanel({ order, onOpenDetail }: { order: OrderApiRo
         </p>
         {onOpenDetail ? <Button variant="secondary" size="sm" onClick={onOpenDetail}>Mở trang chi tiết</Button> : null}
       </section>
+      {external ? <section className="grid gap-3 border-t border-outline-variant/50 px-5 pt-4" aria-label="Ảnh chụp thương mại từ marketplace">
+        <div className="flex flex-wrap items-start justify-between gap-2"><div><h3 className="font-display text-base font-bold text-on-surface">Thông tin từ marketplace</h3><p className="mt-1 font-body text-caption text-graphite">Mã ngoài {external.external_order_number ?? order.externalId} · trạng thái {external.external_status}</p></div><StatusBadge tone={external.amount_observation === 'observed' ? 'success' : 'warning'}>{external.amount_observation === 'observed' ? 'Đã đọc giá trị' : external.amount_observation === 'partial' ? 'Đọc được một phần' : 'Chưa có dữ liệu tiền'}</StatusBadge></div>
+        <dl className="grid grid-cols-2 gap-2 font-body text-caption sm:grid-cols-3">{commercialAmounts.map(([label, amount]) => <div key={label} className="rounded-control bg-surface-container-low p-3"><dt className="text-graphite">{label}</dt><dd className="mt-1 font-semibold text-on-surface">{amount == null ? 'Chưa được nguồn cung cấp' : `${amount} ${external.currency}`}</dd></div>)}</dl>
+        <p className="rounded-control border border-outline-variant/60 p-3 font-body text-caption text-graphite">Giá trị danh mục Core: <strong className="text-on-surface">{external.core_catalogue_total_minor} {external.core_currency}</strong>. Đây là tổng theo giá Core, không quy đổi sang tiền marketplace.</p>
+        <div className="grid gap-1 font-body text-caption text-graphite"><p>Nguồn: <strong className="text-on-surface">{external.source}</strong> · quan sát lúc {formatOrderTime(external.last_observed_at)}</p><p>Payment status ngoài: <strong className="text-on-surface">{external.payment_status ?? 'Chưa có bằng chứng'}</strong>{external.payment_method ? ` · ${external.payment_method}` : ''}</p><p>Settlement: <strong className="text-on-surface">{external.settlement_status ?? 'Chưa được xác minh'}</strong></p></div>
+        {externalLines.length ? <div className="grid gap-2"><h4 className="font-body text-caption font-semibold text-on-surface">Dòng hàng đã quan sát</h4>{externalLines.map((line,index) => <article key={`${line.external_line_id}-${line.observed_at}-${index}`} className="flex flex-wrap justify-between gap-2 rounded-control bg-surface-container-low p-3 font-body text-caption"><span>{line.product_name ?? line.sku ?? line.external_line_id} · SL {line.quantity}</span><span className="text-right">{line.final_line_total == null ? 'Chưa đọc được giá' : `${line.final_line_total} ${line.currency}`}</span></article>)}</div> : <p className="font-body text-caption text-graphite">Nguồn chưa cung cấp dòng hàng ngoài.</p>}
+        {paymentObservations.length ? <div className="grid gap-2"><h4 className="font-body text-caption font-semibold text-on-surface">Bằng chứng thanh toán</h4>{paymentObservations.map((payment,index) => <p key={`${payment.evidence_fingerprint}-${index}`} className="rounded-control bg-surface-container-low p-3 font-body text-caption text-graphite">{payment.source} · {payment.external_status ?? 'trạng thái chưa rõ'} · {payment.amount_paid == null ? 'chưa có số tiền' : `${payment.amount_paid} ${payment.currency}`} · {formatOrderTime(payment.observed_at)}</p>)}</div> : null}
+      </section> : null}
     </Card>
   );
 }

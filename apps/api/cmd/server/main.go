@@ -21,6 +21,7 @@ import (
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/inventory"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/orderload"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/orders"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/pricing"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/products"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/publications"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/receiving"
@@ -80,6 +81,11 @@ func run(logger *slog.Logger) error {
 	// repository rather than opening a second pool for them.
 	deps.InventoryLedger = inventory.NewRepository(pool)
 	deps.Products = products.NewRepository(pool)
+	deps.ChannelPrices = pricing.NewService(pool).WithWriteAvailability(
+		cfg.Shopify.Enabled && cfg.Shopify.ProductWriteEnabled,
+		cfg.WooCommerce.Enabled && cfg.WooCommerce.ProductWriteEnabled,
+		cfg.Ebay.Enabled && cfg.Ebay.ProductPublishEnabled && cfg.Env != "production",
+	)
 	// Wired OUTSIDE the production gate below, and deliberately so. The reservation audit
 	// surface is a read: it exposes no more than GET /api/v1/inventory already does, and it is
 	// the only way to answer "which hold is stuck" once the write routes are withheld. Gating

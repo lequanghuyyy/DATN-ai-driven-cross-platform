@@ -20,6 +20,7 @@ import (
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/inventory"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/orderload"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/orders"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/pricing"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/products"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/publications"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/receiving"
@@ -83,6 +84,7 @@ type Dependencies struct {
 	// one field would make "the shop can look but not restock the shelf" inexpressible.
 	ProductWrites products.Writer
 	ProductMedia  products.MediaWriter
+	ChannelPrices *pricing.Service
 	Publications  *publications.Service
 	Orders        orders.Commands
 	Inbound       orders.InboundCommands
@@ -200,6 +202,13 @@ func NewWithConfig(h health.Handler, cfg RouterConfig, logger *slog.Logger, depe
 			// The body IS the CSV file. Import creates catalogue rows, so it is admin-only for
 			// the same reason every other catalogue write is.
 			r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/products/import", handler.Import)
+		}
+	}
+	if deps.ChannelPrices != nil {
+		handler := pricing.Handler{Service: deps.ChannelPrices, Timeout: h.Timeout}
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/products/{productId}/prices", handler.List)
+		if deps.ProductWrites != nil {
+			r.With(security.Authenticate, adminOnly, security.CSRF).Put("/api/v1/products/{productId}/prices/{channelId}/{variantId}", handler.Set)
 		}
 	}
 	if deps.ProductMedia != nil {

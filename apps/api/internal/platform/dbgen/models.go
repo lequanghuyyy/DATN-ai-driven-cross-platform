@@ -202,6 +202,39 @@ type ChannelSyncEvidence struct {
 	RemoteHttpStatus     pgtype.Int4        `json:"remote_http_status"`
 }
 
+type ChannelVariantPrice struct {
+	ChannelID          pgtype.UUID        `json:"channel_id"`
+	ProductID          pgtype.UUID        `json:"product_id"`
+	VariantID          pgtype.UUID        `json:"variant_id"`
+	Currency           string             `json:"currency"`
+	OverrideAmount     pgtype.Numeric     `json:"override_amount"`
+	DesiredAmount      pgtype.Numeric     `json:"desired_amount"`
+	LastPushedAmount   pgtype.Numeric     `json:"last_pushed_amount"`
+	LastVerifiedAmount pgtype.Numeric     `json:"last_verified_amount"`
+	Revision           int64              `json:"revision"`
+	SyncState          string             `json:"sync_state"`
+	LastErrorCode      pgtype.Text        `json:"last_error_code"`
+	LastPushedAt       pgtype.Timestamptz `json:"last_pushed_at"`
+	LastVerifiedAt     pgtype.Timestamptz `json:"last_verified_at"`
+	CreatedAt          pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt          pgtype.Timestamptz `json:"updated_at"`
+}
+
+type ChannelVariantPriceAudit struct {
+	ID             pgtype.UUID        `json:"id"`
+	ChannelID      pgtype.UUID        `json:"channel_id"`
+	ProductID      pgtype.UUID        `json:"product_id"`
+	VariantID      pgtype.UUID        `json:"variant_id"`
+	Revision       int64              `json:"revision"`
+	Currency       string             `json:"currency"`
+	PreviousAmount pgtype.Numeric     `json:"previous_amount"`
+	DesiredAmount  pgtype.Numeric     `json:"desired_amount"`
+	ActorUserID    pgtype.UUID        `json:"actor_user_id"`
+	RequestKey     string             `json:"request_key"`
+	Reason         string             `json:"reason"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+}
+
 type EbayCapabilityEvidence struct {
 	ID                 pgtype.UUID        `json:"id"`
 	RunID              pgtype.UUID        `json:"run_id"`
@@ -494,6 +527,69 @@ type Order struct {
 	CancelledReason   pgtype.Text        `json:"cancelled_reason"`
 	ShopID            pgtype.UUID        `json:"shop_id"`
 	ChannelID         pgtype.UUID        `json:"channel_id"`
+	SubtotalMinor     int64              `json:"subtotal_minor"`
+	DiscountMinor     int64              `json:"discount_minor"`
+}
+
+type OrderDiscountAudit struct {
+	ID          int64              `json:"id"`
+	OrderID     pgtype.UUID        `json:"order_id"`
+	ActorUserID pgtype.UUID        `json:"actor_user_id"`
+	AmountMinor int64              `json:"amount_minor"`
+	Currency    string             `json:"currency"`
+	Reason      string             `json:"reason"`
+	RequestKey  string             `json:"request_key"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+}
+
+type OrderExternalLine struct {
+	ID                int64              `json:"id"`
+	OrderID           pgtype.UUID        `json:"order_id"`
+	ExternalLineID    string             `json:"external_line_id"`
+	ExternalProductID pgtype.Text        `json:"external_product_id"`
+	ExternalVariantID pgtype.Text        `json:"external_variant_id"`
+	SKU               pgtype.Text        `json:"sku"`
+	ProductName       pgtype.Text        `json:"product_name"`
+	Quantity          int32              `json:"quantity"`
+	Currency          string             `json:"currency"`
+	OriginalUnitPrice pgtype.Numeric     `json:"original_unit_price"`
+	DiscountTotal     pgtype.Numeric     `json:"discount_total"`
+	FinalLineTotal    pgtype.Numeric     `json:"final_line_total"`
+	TaxTotal          pgtype.Numeric     `json:"tax_total"`
+	Source            string             `json:"source"`
+	Revision          pgtype.Text        `json:"revision"`
+	ObservedAt        pgtype.Timestamptz `json:"observed_at"`
+	Fingerprint       string             `json:"fingerprint"`
+}
+
+type OrderExternalSnapshot struct {
+	OrderID                  pgtype.UUID        `json:"order_id"`
+	ExternalOrderNumber      pgtype.Text        `json:"external_order_number"`
+	ExternalCreatedAt        pgtype.Timestamptz `json:"external_created_at"`
+	ExternalUpdatedAt        pgtype.Timestamptz `json:"external_updated_at"`
+	LastObservedAt           pgtype.Timestamptz `json:"last_observed_at"`
+	Source                   string             `json:"source"`
+	ExternalRevision         pgtype.Text        `json:"external_revision"`
+	Fingerprint              string             `json:"fingerprint"`
+	ExternalStatus           string             `json:"external_status"`
+	Currency                 string             `json:"currency"`
+	CoreCurrency             string             `json:"core_currency"`
+	CoreCatalogueTotalMinor  int64              `json:"core_catalogue_total_minor"`
+	AmountObservation        string             `json:"amount_observation"`
+	ItemsSubtotal            pgtype.Numeric     `json:"items_subtotal"`
+	DiscountTotal            pgtype.Numeric     `json:"discount_total"`
+	ShippingTotal            pgtype.Numeric     `json:"shipping_total"`
+	TaxTotal                 pgtype.Numeric     `json:"tax_total"`
+	ExtraCharges             pgtype.Numeric     `json:"extra_charges"`
+	MarketplaceTotal         pgtype.Numeric     `json:"marketplace_total"`
+	PaymentStatus            pgtype.Text        `json:"payment_status"`
+	PaymentMethod            pgtype.Text        `json:"payment_method"`
+	PaymentProvider          pgtype.Text        `json:"payment_provider"`
+	AmountPaid               pgtype.Numeric     `json:"amount_paid"`
+	AmountDue                pgtype.Numeric     `json:"amount_due"`
+	PaymentObservedAt        pgtype.Timestamptz `json:"payment_observed_at"`
+	PaymentObservationSource pgtype.Text        `json:"payment_observation_source"`
+	SettlementStatus         pgtype.Text        `json:"settlement_status"`
 }
 
 type OrderItem struct {
@@ -560,17 +656,39 @@ type OrderPaymentConfirmation struct {
 	ConfirmedAt pgtype.Timestamptz `json:"confirmed_at"`
 }
 
+type OrderPaymentObservation struct {
+	ID                   int64              `json:"id"`
+	OrderID              pgtype.UUID        `json:"order_id"`
+	Source               string             `json:"source"`
+	ExternalStatus       pgtype.Text        `json:"external_status"`
+	PaymentMethod        pgtype.Text        `json:"payment_method"`
+	Provider             pgtype.Text        `json:"provider"`
+	Currency             string             `json:"currency"`
+	AmountPaid           pgtype.Numeric     `json:"amount_paid"`
+	AmountDue            pgtype.Numeric     `json:"amount_due"`
+	TransactionReference pgtype.Text        `json:"transaction_reference"`
+	ObservedAt           pgtype.Timestamptz `json:"observed_at"`
+	ActorUserID          pgtype.UUID        `json:"actor_user_id"`
+	EvidenceFingerprint  string             `json:"evidence_fingerprint"`
+}
+
 type OrderReturn struct {
-	ID          pgtype.UUID        `json:"id"`
-	OrderID     pgtype.UUID        `json:"order_id"`
-	Status      string             `json:"status"`
-	Reason      string             `json:"reason"`
-	CreatedBy   pgtype.UUID        `json:"created_by"`
-	ReceivedBy  pgtype.UUID        `json:"received_by"`
-	InspectedBy pgtype.UUID        `json:"inspected_by"`
-	CreatedAt   pgtype.Timestamptz `json:"created_at"`
-	ReceivedAt  pgtype.Timestamptz `json:"received_at"`
-	InspectedAt pgtype.Timestamptz `json:"inspected_at"`
+	ID                  pgtype.UUID        `json:"id"`
+	OrderID             pgtype.UUID        `json:"order_id"`
+	Status              string             `json:"status"`
+	Reason              string             `json:"reason"`
+	CreatedBy           pgtype.UUID        `json:"created_by"`
+	ReceivedBy          pgtype.UUID        `json:"received_by"`
+	InspectedBy         pgtype.UUID        `json:"inspected_by"`
+	CreatedAt           pgtype.Timestamptz `json:"created_at"`
+	ReceivedAt          pgtype.Timestamptz `json:"received_at"`
+	InspectedAt         pgtype.Timestamptz `json:"inspected_at"`
+	ExternalReturnID    pgtype.Text        `json:"external_return_id"`
+	ExternalStatus      pgtype.Text        `json:"external_status"`
+	SourcePlatform      pgtype.Text        `json:"source_platform"`
+	ExternalReason      pgtype.Text        `json:"external_reason"`
+	ExternalObservedAt  pgtype.Timestamptz `json:"external_observed_at"`
+	ExternalFingerprint pgtype.Text        `json:"external_fingerprint"`
 }
 
 type OrderReturnItem struct {
@@ -600,6 +718,17 @@ type OrderStatusHistory struct {
 	Reason      pgtype.Text        `json:"reason"`
 	ChangedAt   pgtype.Timestamptz `json:"changed_at"`
 	ActorUserID pgtype.UUID        `json:"actor_user_id"`
+}
+
+type PosPaymentDetail struct {
+	OrderID           pgtype.UUID        `json:"order_id"`
+	Method            string             `json:"method"`
+	Currency          string             `json:"currency"`
+	AmountDueMinor    int64              `json:"amount_due_minor"`
+	CashReceivedMinor pgtype.Int8        `json:"cash_received_minor"`
+	ChangeMinor       pgtype.Int8        `json:"change_minor"`
+	ActorUserID       pgtype.UUID        `json:"actor_user_id"`
+	CreatedAt         pgtype.Timestamptz `json:"created_at"`
 }
 
 type Product struct {

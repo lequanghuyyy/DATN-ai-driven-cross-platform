@@ -331,6 +331,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/products/{productId}/prices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read channel price state for a product
+         * @description Returns Core prices and any channel override, desired value, latest pushed and verified values, revision, drift state, and safe error code. Amounts on channel prices are decimal major units with an explicit currency. No currency conversion is performed.
+         */
+        get: operations["listChannelPrices"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/products/{productId}/prices/{channelId}/{variantId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set a versioned channel price override
+         * @description Saves an audited desired price override for one variant and queues the channel product sync. Amounts use the explicitly entered currency; no FX conversion occurs. Shopify and WooCommerce require the override currency to match Core currency. Sync state becomes verified only after remote readback.
+         */
+        put: operations["setChannelPriceOverride"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/products/{productId}": {
         parameters: {
             query?: never;
@@ -3691,6 +3731,10 @@ export interface components {
             id: string;
             reference: string;
             external_id?: string | null;
+            /** Format: uuid */
+            shop_id?: string | null;
+            /** Format: uuid */
+            channel_id?: string | null;
             /** @description The key string the write arrived with, recorded verbatim. It is NOT resolved against a channel here: a client that wants a display name must read GET /api/v1/channels, and inventing one from the code would let a POS sale be captioned as a marketplace order. */
             channel_code: string;
             /** @enum {string} */
@@ -3715,9 +3759,14 @@ export interface components {
             item_count: number;
             /**
              * Format: int64
-             * @description Integer minor units, always the sum of line_total_minor. Clients must not perform money arithmetic in floating point.
+             * @description Integer minor units after the persisted POS discount. Clients must not perform money arithmetic in floating point.
              */
             total_minor: number;
+            /** Format: int64 */
+            subtotal_minor?: number;
+            /** Format: int64 */
+            discount_minor?: number;
+            pos_payment?: components["schemas"]["POSPaymentDetails"] | null;
             /** Format: date-time */
             placed_at: string;
             /** Format: date-time */
@@ -3726,6 +3775,89 @@ export interface components {
             cancelled_reason?: string | null;
             /** @description Present on a create or a single-order read. Omitted from the list, which is a summary view. */
             items?: components["schemas"]["OrderItem"][];
+            /** @description Latest observed marketplace commercial snapshot. Nullable amounts are unknown, not zero. */
+            external_snapshot?: components["schemas"]["ExternalOrderSnapshot"] | null;
+            external_lines?: components["schemas"]["ExternalOrderLine"][];
+            /** @description External/manual payment evidence; marketplace payment state does not imply seller settlement. */
+            payment_observations?: components["schemas"]["PaymentObservation"][];
+        };
+        ExternalOrderSnapshot: {
+            external_order_number?: string | null;
+            /** Format: date-time */
+            external_created_at?: string | null;
+            /** Format: date-time */
+            external_updated_at?: string | null;
+            /** Format: date-time */
+            last_observed_at: string;
+            /** @enum {string} */
+            source: "webhook" | "polling" | "simulator";
+            external_revision?: string | null;
+            fingerprint: string;
+            external_status: string;
+            currency: string;
+            core_currency?: string;
+            /** Format: int64 */
+            core_catalogue_total_minor?: number;
+            /** @enum {string} */
+            amount_observation: "unknown" | "partial" | "observed";
+            items_subtotal?: string | null;
+            discount_total?: string | null;
+            shipping_total?: string | null;
+            tax_total?: string | null;
+            extra_charges?: string | null;
+            marketplace_total?: string | null;
+            payment_status?: string | null;
+            payment_method?: string | null;
+            payment_provider?: string | null;
+            amount_paid?: string | null;
+            amount_due?: string | null;
+            /** Format: date-time */
+            payment_observed_at?: string | null;
+            payment_observation_source?: string | null;
+            settlement_status?: string | null;
+        };
+        ExternalOrderLine: {
+            external_line_id: string;
+            external_product_id?: string | null;
+            external_variant_id?: string | null;
+            sku?: string | null;
+            product_name?: string | null;
+            quantity: number;
+            currency: string;
+            original_unit_price?: string | null;
+            discount_total?: string | null;
+            final_line_total?: string | null;
+            tax_total?: string | null;
+            source: string;
+            revision?: string | null;
+            /** Format: date-time */
+            observed_at: string;
+        };
+        PaymentObservation: {
+            /** @enum {string} */
+            source: "webhook" | "polling" | "manual";
+            external_status?: string | null;
+            payment_method?: string | null;
+            provider?: string | null;
+            currency: string;
+            amount_paid?: string | null;
+            amount_due?: string | null;
+            /** Format: date-time */
+            observed_at: string;
+            evidence_fingerprint: string;
+        };
+        POSPaymentDetails: {
+            /** @enum {string} */
+            method: "cash" | "bank_transfer" | "cod";
+            currency: string;
+            /** Format: int64 */
+            amount_due_minor: number;
+            /** Format: int64 */
+            cash_received_minor?: number | null;
+            /** Format: int64 */
+            change_minor?: number | null;
+            /** Format: date-time */
+            created_at: string;
         };
         OrderList: {
             orders: components["schemas"]["Order"][];
@@ -4869,6 +5001,16 @@ export interface components {
              */
             non_cancelled_order_value_minor: number;
             currency: string;
+            /**
+             * Format: int64
+             * @description Sellable units recorded by inspection for completed returns in the period.
+             */
+            returned_sellable_units: number;
+            /**
+             * Format: int64
+             * @description Returns inspected and completed in the period.
+             */
+            completed_returns: number;
         };
         ReportDayBucket: {
             /** Format: date */
@@ -4988,6 +5130,8 @@ export interface components {
             sales_by_day: components["schemas"]["ReportDayBucket"][];
             top_skus: components["schemas"]["ReportSkuRow"][];
             channels: components["schemas"]["ReportChannelShare"][];
+            /** @description Observed marketplace totals and payment evidence grouped by currency and source. Simulator observations remain explicitly labeled. */
+            external_currency_values: components["schemas"]["ExternalCurrencyValue"][];
             inventory: components["schemas"]["ReportInventoryHealth"];
             sync: components["schemas"]["ReportSyncHealth"];
             drift: components["schemas"]["ReportListingDrift"];
@@ -4998,6 +5142,19 @@ export interface components {
              * @description non_cancelled_order_value_minor divided by the non-cancelled orders, in integer minor units of the shop currency. 0 when the period has no non-cancelled order rather than null, so a card can render a number.
              */
             average_order_value_minor: number;
+        };
+        ExternalCurrencyValue: {
+            currency: string;
+            /** @enum {string} */
+            source: "webhook" | "polling" | "simulator";
+            /** Format: int64 */
+            orders_observed: number;
+            /** @description Decimal amount in the row currency; null when no external total was observed. */
+            marketplace_total?: string | null;
+            /** Format: int64 */
+            payment_evidence_count: number;
+            /** @description Decimal payment evidence amount in the row currency; never a settlement total. */
+            payment_evidence_amount?: string | null;
         };
         /** @description What the core recorded. Stored facts only. */
         AIObservation: {
@@ -6224,6 +6381,111 @@ export interface operations {
             503: components["responses"]["WriteUnavailable"];
         };
     };
+    listChannelPrices: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                productId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Channel price state */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        product_id: string;
+                        prices: {
+                            /** Format: uuid */
+                            channel_id: string;
+                            channel_code: string;
+                            /** Format: uuid */
+                            variant_id: string;
+                            sku: string;
+                            /** Format: int64 */
+                            core_price_minor?: number;
+                            core_currency: string;
+                            currency: string;
+                            override_amount?: string;
+                            desired_amount: string;
+                            last_pushed_amount?: string;
+                            last_verified_amount?: string;
+                            /** Format: int64 */
+                            revision: number;
+                            sync_state: string;
+                            last_error_code?: string;
+                            write_enabled: boolean;
+                        }[];
+                    };
+                };
+            };
+            400: components["responses"]["WriteValidation"];
+            401: components["responses"]["Unauthenticated"];
+            503: components["responses"]["WriteUnavailable"];
+        };
+    };
+    setChannelPriceOverride: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Required for unsafe cookie-authenticated requests; ignored for native bearer sessions. */
+                "X-CSRF-Token"?: components["parameters"]["CSRFToken"];
+                "Idempotency-Key": string;
+            };
+            path: {
+                productId: string;
+                channelId: string;
+                variantId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    currency: string;
+                    amount: string;
+                    expected_revision: number;
+                    reason: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Desired channel price saved */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        channel_id?: string;
+                        channel_code?: string;
+                        /** Format: uuid */
+                        variant_id?: string;
+                        sku?: string;
+                        currency?: string;
+                        override_amount?: string;
+                        desired_amount?: string;
+                        /** Format: int64 */
+                        revision?: number;
+                        sync_state?: string;
+                    };
+                };
+            };
+            400: components["responses"]["WriteValidation"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["WriteNotFound"];
+            409: components["responses"]["WriteConflict"];
+            503: components["responses"]["WriteUnavailable"];
+        };
+    };
     getProduct: {
         parameters: {
             query?: never;
@@ -6540,6 +6802,22 @@ export interface operations {
                     channel_code?: string;
                     customer_name?: string;
                     customer_phone?: string;
+                    /**
+                     * Format: int64
+                     * @description POS-only fixed discount in currency minor units. ADMIN role and a reason are required when nonzero.
+                     */
+                    discount_minor?: number;
+                    discount_reason?: string;
+                    /**
+                     * @description Optional POS payment instrument recorded for audit. This does not call a payment gateway.
+                     * @enum {string}
+                     */
+                    payment_method?: "cash" | "bank_transfer" | "cod";
+                    /**
+                     * Format: int64
+                     * @description Required with cash method; server validates it against the authoritative discounted total and computes change.
+                     */
+                    cash_received_minor?: number;
                     /** @description At most 50 lines: each locked variant row is held until commit, so this bounds the blast radius of one transaction. */
                     lines: {
                         sku: string;

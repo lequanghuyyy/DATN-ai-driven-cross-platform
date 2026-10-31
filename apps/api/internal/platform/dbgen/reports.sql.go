@@ -262,7 +262,7 @@ func (q *Queries) ReportListingDrift(ctx context.Context) (ReportListingDriftRow
 
 const reportOrderTotals = `-- name: ReportOrderTotals :one
 WITH scoped AS (
-    SELECT o.status, o.payment_status, o.item_count, o.total_minor
+    SELECT o.status, o.payment_status, o.item_count, o.subtotal_minor, o.total_minor
     FROM orders o
     WHERE o.placed_at >= $1::timestamptz
       AND o.placed_at < $2::timestamptz
@@ -282,7 +282,7 @@ SELECT
     COALESCE(sum(item_count), 0)::bigint AS units_gross,
     COALESCE(sum(item_count) FILTER (WHERE status <> 'cancelled'), 0)::bigint AS units_sold,
     COALESCE(sum(item_count) FILTER (WHERE status = 'cancelled'), 0)::bigint AS units_cancelled,
-    COALESCE(sum(total_minor), 0)::bigint AS gross_order_value_minor,
+    COALESCE(sum(subtotal_minor), 0)::bigint AS gross_order_value_minor,
     COALESCE(sum(total_minor) FILTER (WHERE status <> 'cancelled'), 0)::bigint AS non_cancelled_order_value_minor
 FROM scoped
 `
@@ -309,8 +309,9 @@ type ReportOrderTotalsRow struct {
 // that disagrees with the order count beside it: both come from the same aggregate over the
 // same WHERE, not from two round trips that raced.
 //
-// The two money figures are ORDER VALUE, not revenue. gross_order_value_minor sums every order
-// in scope, cancelled ones included; non_cancelled_order_value_minor drops the cancelled ones.
+// The two money figures are ORDER VALUE, not revenue. gross_order_value_minor uses the
+// pre-discount subtotal for every order in scope; non_cancelled_order_value_minor uses the
+// payable total (after any authorized POS discount) and drops cancelled orders.
 // Neither is cash received, net revenue after a refund, or money that settled: this schema has
 // no payment ledger, so a figure that claimed to be "revenue" would be a number nobody could
 // reconcile. payment_status is deliberately NOT part of either sum — a pending order is still

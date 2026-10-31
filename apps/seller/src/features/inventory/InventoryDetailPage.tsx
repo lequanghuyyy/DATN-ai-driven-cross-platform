@@ -14,6 +14,7 @@ import { InventoryDetailRail } from './components/detail/InventoryDetailRail';
 import { InventoryMovementTimeline } from './components/detail/InventoryMovementTimeline';
 import { InventoryAdjustmentModal, type AdjustmentFormValue } from './components/detail/InventoryAdjustmentModal';
 import { InventoryVelocityCard } from './components/detail/InventoryVelocityCard';
+import { InventoryChannelEvidence } from './components/detail/InventoryChannelEvidence';
 import { useInventoryDetailSnapshot } from './hooks/useInventoryDetailSnapshot';
 import { useInventoryAdjustmentLedger } from './hooks/useInventoryAdjustmentLedger';
 
@@ -75,7 +76,7 @@ export function InventoryDetailPage({ mode, sku, canAdjust = true }: { mode: Dem
           {detail.hasVelocityFixture ? <InventoryVelocityCard available={live.snapshot.available_to_sell} /> : <Card><h2 className="font-display text-xl font-bold text-on-surface">Tốc độ bán</h2><p className="mt-2 font-body text-body-sm text-graphite">SKU này chưa có số liệu tốc độ bán.</p></Card>}
           <InventoryMovementTimeline entries={ledger.entries} error={ledger.error} loading={ledger.state === 'loading'} onRetry={ledger.refresh} sku={detail.sku} />
         </div>
-        <div className="lg:col-span-4"><InventoryDetailRail detail={detail} /></div>
+        <div className="grid gap-5 lg:col-span-4">{mode === 'demo' ? <InventoryDetailRail detail={detail} /> : <InventoryChannelEvidence sku={sku} />}</div>
       </div>
       {canAdjust ? <InventoryAdjustmentModal open={adjustmentOpen} sku={sku} submitting={adjustmentSubmitting} error={adjustmentError} onClose={() => setAdjustmentOpen(false)} onSubmit={(value) => void submitAdjustment(value)} /> : null}
     </section>

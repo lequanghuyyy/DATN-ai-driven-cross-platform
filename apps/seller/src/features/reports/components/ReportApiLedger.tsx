@@ -34,6 +34,7 @@ export function ReportApiKpis({ summary }: { summary: ReportSummary }) {
       <Tile label="Sản phẩm bán ra" value={count(metrics.units_sold)} detail={`${count(metrics.units_gross)} trước khi trừ đơn hủy`} />
       <Tile label="Giá trị đơn chưa hủy" value={money(metrics.non_cancelled_order_value_minor, currency)} detail={`Gồm cả đơn hủy là ${money(metrics.gross_order_value_minor, currency)}`} />
       <Tile label="Giá trị đơn trung bình" value={money(summary.average_order_value_minor, currency)} detail="Tính trên các đơn chưa hủy" />
+      <Tile label="Trả hàng hoàn tất" value={count(metrics.completed_returns)} detail={`${count(metrics.returned_sellable_units)} sản phẩm đạt điều kiện nhập lại kho`} />
       <Tile label="Hết tồn" value={count(inventory.out_of_stock)} detail={`Trong ${count(inventory.variant_count)} biến thể đang bán`} tone={inventory.out_of_stock > 0 ? 'warning' : 'neutral'} />
       <Tile label="Sắp hết" value={count(inventory.low_stock)} detail="Số có thể bán còn rất ít" tone={inventory.low_stock > 0 ? 'warning' : 'neutral'} />
       <Tile label="SKU đăng bán bị lệch" value={count(drift.drifted)} detail={`${count(drift.awaiting_report)} chưa được kênh xác nhận`} tone={drift.drifted > 0 ? 'warning' : 'success'} />

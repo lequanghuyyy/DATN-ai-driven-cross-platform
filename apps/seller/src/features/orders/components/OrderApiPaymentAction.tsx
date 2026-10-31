@@ -10,7 +10,8 @@ export function OrderApiPaymentAction({ order, onApplied, onError }: { order: Or
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState('');
-  const canConfirm = order.paymentStatus === 'pending' && order.status !== 'cancelled';
+  const marketplaceOrder = Boolean(order.channelId);
+  const canConfirm = !marketplaceOrder && order.paymentStatus === 'pending' && order.status !== 'cancelled';
   const submit = async () => {
     setBusy(true);
     try {
@@ -26,7 +27,7 @@ export function OrderApiPaymentAction({ order, onApplied, onError }: { order: Or
       <h2 className="font-display text-base font-bold text-on-surface">Thanh toán</h2>
       <p className="font-body text-caption text-graphite">Trạng thái hiện tại: <strong>{paymentLabel(order.paymentStatus)}</strong></p>
       {canConfirm ? <Button size="sm" className="justify-self-start" onClick={() => setOpen(true)}>Ghi nhận đã thu tiền</Button> : null}
-      <p className="font-body text-[11px] text-graphite">Xác nhận thủ công của nhân viên; không phải xác minh từ ngân hàng hoặc cổng thanh toán.</p>
+      {marketplaceOrder ? <p className="font-body text-[11px] text-graphite">Đơn marketplace không nhận xác nhận thanh toán thủ công tại Core. Trạng thái thanh toán ngoài và bằng chứng settlement được hiển thị riêng khi nguồn cung cấp.</p> : <p className="font-body text-[11px] text-graphite">Xác nhận thủ công của nhân viên; không phải xác minh từ ngân hàng hoặc cổng thanh toán.</p>}
     </Card>
     <Modal open={open} onClose={() => !busy && setOpen(false)} title="Xác nhận thanh toán thủ công" description="Chỉ xác nhận khi đã nhận tiền ngoài hệ thống. Thao tác này không thay đổi tồn kho hoặc trạng thái giao hàng."
       footer={<><Button variant="secondary" disabled={busy} onClick={() => setOpen(false)}>Quay lại</Button><Button loading={busy} loadingLabel="Đang ghi nhận…" onClick={() => void submit()}>Xác nhận đã thu</Button></>}>
