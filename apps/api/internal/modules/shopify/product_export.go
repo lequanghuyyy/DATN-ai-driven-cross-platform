@@ -2,6 +2,8 @@ package shopify
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"html"
 	"regexp"
@@ -18,15 +20,17 @@ const maxShopifyProductVariants = 2048
 var productUUIDPattern = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
 
 type coreProductExport struct {
-	ID          string
-	Title       string
-	Description string
-	Vendor      string
-	ProductType string
-	Currency    string
-	Status      string
-	SyncVersion int64
-	Variants    []coreVariantExport
+	ID              string
+	Title           string
+	Description     string
+	CatalogMetadata string
+	Vendor          string
+	ProductType     string
+	Currency        string
+	Status          string
+	SyncVersion     int64
+	Variants        []coreVariantExport
+	Media           []coreProductMediaExport
 }
 
 type coreVariantExport struct {
@@ -38,12 +42,31 @@ type coreVariantExport struct {
 	Barcode string
 }
 
+type coreProductMediaExport struct {
+	ID        string
+	VariantID string
+	Position  int
+	IsPrimary bool
+	MIMEType  string
+	SHA256    string
+	Bytes     []byte
+}
+
 type ProductPushResult struct {
-	ProductID      string `json:"product_id"`
-	Title          string `json:"title"`
-	Status         string `json:"status"`
-	VariantCount   int    `json:"variant_count"`
-	ProductVersion int64  `json:"product_version,omitempty"`
+	ProductID      string               `json:"product_id"`
+	Title          string               `json:"title"`
+	Status         string               `json:"status"`
+	VariantCount   int                  `json:"variant_count"`
+	ProductVersion int64                `json:"product_version,omitempty"`
+	Variants       []ProductPushVariant `json:"variants,omitempty"`
+}
+
+type ProductPushVariant struct {
+	SKU                        string `json:"sku"`
+	VariantID                  string `json:"variant_id"`
+	InventoryItemID            string `json:"inventory_item_id,omitempty"`
+	InventoryTracked           bool   `json:"inventory_tracked"`
+	ConfiguredLocationHasLevel bool   `json:"configured_location_has_level"`
 }
 
 // productForExport reads the product and all variants from one read-only snapshot so a price
@@ -58,11 +81,11 @@ func (r *Repository) productForExport(ctx context.Context, productID string) (co
 	}
 	defer func() { _ = tx.Rollback(context.Background()) }()
 
-	product := coreProductExport{ID: strings.ToLower(productID), Variants: make([]coreVariantExport, 0)}
+	product := coreProductExport{ID: strings.ToLower(productID), Variants: make([]coreVariantExport, 0), Media: make([]coreProductMediaExport, 0)}
 	var description, vendor pgtype.Text
-	err = tx.QueryRow(ctx, `SELECT id::text,name,description,brand,category,currency,status,shopify_sync_version
+	err = tx.QueryRow(ctx, `SELECT id::text,name,description,brand,category,currency,status,shopify_sync_version,catalog_metadata::text
 		FROM products WHERE id=$1::uuid`, productID).Scan(&product.ID, &product.Title, &description,
-		&vendor, &product.ProductType, &product.Currency, &product.Status, &product.SyncVersion)
+		&vendor, &product.ProductType, &product.Currency, &product.Status, &product.SyncVersion, &product.CatalogMetadata)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return coreProductExport{}, ErrProductNotFound
 	}
@@ -108,6 +131,48 @@ func (r *Repository) productForExport(ctx context.Context, productID string) (co
 		return coreProductExport{}, err
 	}
 	rows.Close()
+	mediaRows, err := tx.Query(ctx, `SELECT id::text,COALESCE(variant_id::text,''),position,is_primary,mime_type,sha256,image_data
+		FROM product_media WHERE product_id=$1::uuid ORDER BY variant_id NULLS FIRST,position,id`, productID)
+	if err != nil {
+		return coreProductExport{}, err
+	}
+	mediaByVariant := make(map[string]struct{})
+	var mediaBytes int64
+	for mediaRows.Next() {
+		var media coreProductMediaExport
+		if err := mediaRows.Scan(&media.ID, &media.VariantID, &media.Position, &media.IsPrimary, &media.MIMEType, &media.SHA256, &media.Bytes); err != nil {
+			mediaRows.Close()
+			return coreProductExport{}, err
+		}
+		if !productUUIDPattern.MatchString(media.ID) || len(media.Bytes) == 0 || len(media.Bytes) > 5<<20 ||
+			(media.MIMEType != "image/jpeg" && media.MIMEType != "image/png") {
+			mediaRows.Close()
+			return coreProductExport{}, ErrProductInvalid
+		}
+		if media.VariantID != "" {
+			if !productUUIDPattern.MatchString(media.VariantID) {
+				mediaRows.Close()
+				return coreProductExport{}, ErrProductInvalid
+			}
+			mediaByVariant[media.VariantID] = struct{}{}
+		}
+		digest := sha256.Sum256(media.Bytes)
+		if hex.EncodeToString(digest[:]) != strings.TrimSpace(media.SHA256) {
+			mediaRows.Close()
+			return coreProductExport{}, ErrProductInvalid
+		}
+		mediaBytes += int64(len(media.Bytes))
+		product.Media = append(product.Media, media)
+		if len(product.Media) > 100 || mediaBytes > 50<<20 {
+			mediaRows.Close()
+			return coreProductExport{}, ErrProductInvalid
+		}
+	}
+	if err := mediaRows.Err(); err != nil {
+		mediaRows.Close()
+		return coreProductExport{}, err
+	}
+	mediaRows.Close()
 	if err := tx.Commit(ctx); err != nil {
 		return coreProductExport{}, err
 	}
@@ -116,6 +181,18 @@ func (r *Repository) productForExport(ctx context.Context, productID string) (co
 	}
 	for _, variant := range product.Variants {
 		if variant.SKU == "" || variant.Color == "" || variant.Size == "" || variant.Price < 0 {
+			return coreProductExport{}, ErrProductInvalid
+		}
+	}
+	for variantID := range mediaByVariant {
+		found := false
+		for _, variant := range product.Variants {
+			if variant.ID == variantID {
+				found = true
+				break
+			}
+		}
+		if !found {
 			return coreProductExport{}, ErrProductInvalid
 		}
 	}
@@ -207,6 +284,12 @@ func productSetInputWithStatus(product coreProductExport, shopifyStatus string) 
 		"variants":       variants,
 	}
 	input["vendor"] = product.Vendor
+	if strings.TrimSpace(product.CatalogMetadata) != "" {
+		catalogMetadata, _ := canonicalJSON(product.CatalogMetadata)
+		input["metafields"] = []map[string]string{{
+			"namespace": "octoflow", "key": "catalog_metadata", "type": "json", "value": catalogMetadata,
+		}}
+	}
 	// Core descriptions are plain text. Escape HTML before sending it to Shopify's
 	// descriptionHtml field so catalogue text cannot become executable markup. Sending
 	// an empty value also clears a description that an administrator removed in Core.

@@ -384,8 +384,11 @@ func (a *ShopifyAdapter) VerifyCapabilities(ctx context.Context) (VerificationRe
 		{key: "shop_identity", operation: shopQuery},
 		{key: "product_read", operation: sandboxSKUQuery, required: []string{"read_products"}},
 		{key: "product_write", operation: "OctoFlowProductIDDefinition query → OctoFlowCreateProductIDDefinition mutation (only if absent) → OctoFlowProductSet mutation → OctoFlowSandboxProductByIdentifier read-back", required: []string{"write_products"}},
+		{key: "publication_read", operation: publicationsQuery, required: []string{"read_publications"}},
+		{key: "publication_write", operation: "publishablePublish / publishableUnpublish with explicit seller confirmation and publication read-back", required: []string{"write_publications"}},
 		{key: "location_read", operation: inventoryLocationQuery, required: []string{"read_locations"}},
 		{key: "inventory_read", operation: inventoryCapabilityReadQuery, required: []string{"read_inventory"}},
+		{key: "inventory_activation_write", operation: "inventoryItemUpdate(tracked:true) and inventoryActivate(available:0,onHand:0) with per-item idempotency key and read-back", required: []string{"write_inventory"}},
 		{key: "inventory_write", operation: "OctoFlowInventoryRead query → OctoFlowSetAvailable mutation (inventorySetQuantities with @idempotent) → independent Shopify read-back", required: []string{"read_inventory", "write_inventory"}},
 		{key: "orders_read", operation: "query OctoFlowOrdersRead { orders(first: 1) { nodes { id } } }", required: []string{"read_orders"}},
 		{key: "webhook_subscription_read", operation: webhookSubscriptionReadQuery, required: []string{"write_webhooks"}},
@@ -559,6 +562,24 @@ func (a *ShopifyAdapter) VerifyCapabilities(ctx context.Context) (VerificationRe
 				evidence["location_read"].Reason = "Configured Shopify inventory location was not returned as active for this shop"
 			} else {
 				setVerified(evidence["location_read"])
+			}
+		}
+		if identityVerified && evidence["publication_read"].VerificationStatus == CapabilityGrantedUntested {
+			var response struct {
+				Publications struct {
+					Nodes []struct {
+						ID string `json:"id"`
+					} `json:"nodes"`
+				} `json:"publications"`
+			}
+			obs, queryErr := a.client.queryObserved(ctx, publicationsQuery, map[string]any{"first": 1, "after": nil}, &response)
+			applyObservation(evidence["publication_read"], obs)
+			if queryErr != nil {
+				setFailure(evidence["publication_read"], queryErr)
+			} else if response.Publications.Nodes == nil {
+				setFailure(evidence["publication_read"], &ClientError{Code: "API_REJECTED"})
+			} else {
+				setVerified(evidence["publication_read"])
 			}
 		}
 		if identityVerified && evidence["inventory_read"].VerificationStatus == CapabilityGrantedUntested {

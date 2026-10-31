@@ -1,5 +1,8 @@
 import { createApiClient } from './client';
 import { ApiRequestError, parseApiError } from '../core/api-error';
+import type { components } from './generated/openapi';
+
+export type ShopifyPublicationOption = components['schemas']['ShopifyPublicationOption'];
 
 export interface ShopifyStatus {
   enabled: boolean;
@@ -175,6 +178,17 @@ export async function getShopifyStatus(signal?: AbortSignal): Promise<ShopifySta
   const { data, error, response } = await client.GET('/api/v1/integrations/shopify/status', { signal, cache: 'no-store' });
   if (!response.ok || !data) return throwRequestError(response, error);
   return data as unknown as ShopifyStatus;
+}
+
+export async function listShopifyPublications(signal?: AbortSignal): Promise<ShopifyPublicationOption[]> {
+  const client = createApiClient();
+  const { data, error, response } = await client.GET('/api/v1/integrations/shopify/publications', { signal, cache: 'no-store' });
+  if (!response.ok) {
+    if (error && typeof error === 'object') throw new ApiRequestError(parseApiError(error), response.status);
+    throw new Error('Không thể tải các kênh đăng bán Shopify.');
+  }
+  if (!data) throw new Error('Dữ liệu kênh đăng Shopify nhận về không hợp lệ.');
+  return data.publications;
 }
 
 export async function connectShopifyStore(): Promise<ShopifyStatus> {

@@ -17,7 +17,9 @@ type sandboxProductVariant struct {
 	Barcode         string           `json:"barcode"`
 	SelectedOptions []selectedOption `json:"selectedOptions"`
 	InventoryItem   struct {
-		ID string `json:"id"`
+		ID              string                   `json:"id"`
+		Tracked         bool                     `json:"tracked"`
+		InventoryLevels InventoryLevelConnection `json:"inventoryLevels"`
 	} `json:"inventoryItem"`
 }
 
@@ -27,9 +29,12 @@ type selectedOption struct {
 }
 
 type sandboxShopProduct struct {
-	ID       string `json:"id"`
-	Title    string `json:"title"`
-	Status   string `json:"status"`
+	ID              string `json:"id"`
+	Title           string `json:"title"`
+	Status          string `json:"status"`
+	CatalogMetadata *struct {
+		Value string `json:"value"`
+	} `json:"catalogMetadata"`
 	Variants struct {
 		PageInfo struct {
 			HasNextPage bool   `json:"hasNextPage"`
@@ -42,7 +47,11 @@ type sandboxShopProduct struct {
 const sandboxProductByIdentifierQuery = `query OctoFlowSandboxProductByIdentifier($identifier: ProductIdentifierInput!) {
   product: productByIdentifier(identifier: $identifier) {
     id title status
-    variants(first: 250) { pageInfo { hasNextPage endCursor } nodes { id sku price barcode selectedOptions { name value } } }
+    catalogMetadata: metafield(namespace: "octoflow", key: "catalog_metadata") { value }
+    variants(first: 250) { pageInfo { hasNextPage endCursor } nodes {
+      id sku price barcode selectedOptions { name value }
+      inventoryItem { id tracked inventoryLevels(first: 100) { nodes { location { id name isActive } quantities(names: ["available"]) { name quantity } } } }
+    } }
   }
 }`
 

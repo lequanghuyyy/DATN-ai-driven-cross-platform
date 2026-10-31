@@ -2,6 +2,7 @@ package shopify
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 )
 
@@ -107,6 +108,11 @@ func (c *APIClient) SetProductObserved(ctx context.Context, product coreProductE
 	if c == nil || !productUUIDPattern.MatchString(product.ID) {
 		return ProductPushResult{}, APIObservation{RateLimit: documentedRateLimitObservation()}, &ClientError{Code: "API_REJECTED"}
 	}
+	if strings.TrimSpace(product.CatalogMetadata) != "" {
+		if _, ok := canonicalJSON(product.CatalogMetadata); !ok {
+			return ProductPushResult{}, APIObservation{RateLimit: documentedRateLimitObservation()}, &ClientError{Code: "API_REJECTED"}
+		}
+	}
 	if err := c.ensureProductIDDefinition(ctx); err != nil {
 		return ProductPushResult{}, APIObservation{RateLimit: documentedRateLimitObservation()}, err
 	}
@@ -185,8 +191,26 @@ func (c *APIClient) SetProductObserved(ctx context.Context, product coreProductE
 		readback.Product.ID != created.ID || !sameExportedProduct(product, shopifyStatus, *readback.Product) {
 		return ProductPushResult{}, observation, &ClientError{Code: "PRODUCT_READBACK_MISMATCH"}
 	}
-	return ProductPushResult{ProductID: readback.Product.ID, Title: readback.Product.Title,
-		Status: strings.ToUpper(readback.Product.Status)}, observation, nil
+	if len(product.Media) > 0 {
+		if err := c.syncProductMedia(ctx, product.ID, readback.Product.ID, product.Media, product.Variants); err != nil {
+			return ProductPushResult{}, observation, err
+		}
+	}
+	pushResult := ProductPushResult{ProductID: readback.Product.ID, Title: readback.Product.Title,
+		Status: strings.ToUpper(readback.Product.Status), Variants: make([]ProductPushVariant, 0, len(readback.Product.Variants.Nodes))}
+	for _, variant := range readback.Product.Variants.Nodes {
+		item := ProductPushVariant{SKU: variant.SKU, VariantID: variant.ID,
+			InventoryItemID: variant.InventoryItem.ID, InventoryTracked: variant.InventoryItem.Tracked}
+		for _, level := range variant.InventoryItem.InventoryLevels.Nodes {
+			if level.Location.ID == c.config.LocationGID {
+				_, hasAvailable := quantityAtLocation(&InventoryItem{InventoryLevels: InventoryLevelConnection{Nodes: []InventoryLevel{level}}}, c.config.LocationGID)
+				item.ConfiguredLocationHasLevel = level.Location.IsActive && hasAvailable
+				break
+			}
+		}
+		pushResult.Variants = append(pushResult.Variants, item)
+	}
+	return pushResult, observation, nil
 }
 
 func validShopifyProductStatus(status string) bool {
@@ -229,6 +253,16 @@ func sameExportedProduct(expected coreProductExport, expectedStatus string, actu
 		!strings.EqualFold(actual.Status, expectedStatus) || len(actual.Variants.Nodes) != len(expected.Variants) {
 		return false
 	}
+	if strings.TrimSpace(expected.CatalogMetadata) != "" {
+		want, wantOK := canonicalJSON(expected.CatalogMetadata)
+		if !wantOK || actual.CatalogMetadata == nil {
+			return false
+		}
+		got, gotOK := canonicalJSON(actual.CatalogMetadata.Value)
+		if !gotOK || got != want {
+			return false
+		}
+	}
 	want := make(map[string]coreVariantExport, len(expected.Variants))
 	for _, variant := range expected.Variants {
 		want[variant.SKU] = variant
@@ -236,7 +270,7 @@ func sameExportedProduct(expected coreProductExport, expectedStatus string, actu
 	seen := make(map[string]struct{}, len(actual.Variants.Nodes))
 	for _, variant := range actual.Variants.Nodes {
 		core, ok := want[variant.SKU]
-		if !ok || !variantGIDPattern.MatchString(variant.ID) {
+		if !ok || !variantGIDPattern.MatchString(variant.ID) || !inventoryGIDPattern.MatchString(variant.InventoryItem.ID) {
 			return false
 		}
 		if _, duplicate := seen[variant.SKU]; duplicate {
@@ -249,6 +283,15 @@ func sameExportedProduct(expected coreProductExport, expectedStatus string, actu
 		}
 	}
 	return len(seen) == len(want)
+}
+
+func canonicalJSON(value string) (string, bool) {
+	var decoded any
+	if err := json.Unmarshal([]byte(value), &decoded); err != nil {
+		return "", false
+	}
+	encoded, err := json.Marshal(decoded)
+	return string(encoded), err == nil
 }
 
 func sameOptions(options []selectedOption, color, size string) bool {

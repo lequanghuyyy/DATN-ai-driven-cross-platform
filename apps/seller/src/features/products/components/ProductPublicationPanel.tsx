@@ -11,6 +11,7 @@ import {
   type PublicationPreview,
   type PublicationActionInput,
 } from '../../../api/products';
+import { listShopifyPublications, type ShopifyPublicationOption } from '../../../api/shopify';
 import { StatusBadge } from '../../../components/common/StatusBadge';
 import { Button } from '../../../components/ui/Button';
 import { Card } from '../../../components/ui/Card';
@@ -34,6 +35,7 @@ const previewActions: { value: PublicationActionInput['operation']; label: strin
   { value: 'catalog_sync', label: 'Đồng bộ lại catalog' },
   { value: 'price_sync', label: 'Đồng bộ lại giá' },
   { value: 'inventory_sync', label: 'Đồng bộ lại tồn kho' },
+  { value: 'inventory_activate', label: 'Bật tracking và location (0 ban đầu)' },
 ];
 
 function tone(state: string): 'neutral' | 'success' | 'warning' | 'danger' {
@@ -49,8 +51,10 @@ export function ProductPublicationPanel({ productId, productVersion, canWrite }:
   canWrite: boolean;
 }) {
   const [collection, setCollection] = useState<ProductPublicationCollection | null>(null);
+  const [shopifyPublications, setShopifyPublications] = useState<ShopifyPublicationOption[]>([]);
   const [previews, setPreviews] = useState<Record<string, PublicationPreview>>({});
   const [selectedOperations, setSelectedOperations] = useState<Record<string, PublicationActionInput['operation']>>({});
+  const [selectedPublicationIDs, setSelectedPublicationIDs] = useState<Record<string, string>>({});
   const [histories, setHistories] = useState<Record<string, ProductPublicationHistory | undefined>>({});
   const [historyOpen, setHistoryOpen] = useState<Record<string, boolean>>({});
   const [busyChannel, setBusyChannel] = useState<string | null>(null);
@@ -65,10 +69,12 @@ export function ProductPublicationPanel({ productId, productVersion, canWrite }:
   useEffect(() => {
     const controller = new AbortController();
     setCollection(null);
+    setShopifyPublications([]);
     setPreviews({});
     setHistories({});
     setHistoryOpen({});
     setSelectedOperations({});
+    setSelectedPublicationIDs({});
     setError(null);
     void refresh(controller.signal).catch((cause: unknown) => {
       if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : 'Không thể tải trạng thái theo kênh.');
@@ -77,6 +83,27 @@ export function ProductPublicationPanel({ productId, productVersion, canWrite }:
   }, [refresh, productVersion]);
 
   const channels = useMemo(() => collection?.channels ?? [], [collection]);
+
+  useEffect(() => {
+    if (!channels.some((channel) => channel.channel_code === 'shopify')) return;
+    const controller = new AbortController();
+    void listShopifyPublications(controller.signal).then(setShopifyPublications).catch((cause: unknown) => {
+      if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : 'Không thể đọc các kênh đăng Shopify.');
+    });
+    return () => controller.abort();
+  }, [channels]);
+
+  useEffect(() => {
+    if (!collection) return;
+    setSelectedPublicationIDs((current) => {
+      const next = { ...current };
+      for (const channel of collection.channels) {
+        if (channel.remote_publication_id && !next[channel.channel_id]) next[channel.channel_id] = channel.remote_publication_id;
+      }
+      return next;
+    });
+  }, [collection]);
+
   const runPreview = async (channel: ProductChannelPublication, operation: PublicationActionInput['operation']) => {
     setBusyChannel(channel.channel_id);
     setError(null);
@@ -84,10 +111,45 @@ export function ProductPublicationPanel({ productId, productVersion, canWrite }:
     try {
       const preview = await previewProductPublication(productId, {
         channel_id: channel.channel_id, operation, expected_product_version: productVersion,
+        ...(['publish', 'unpublish'].includes(operation) && selectedPublicationIDs[channel.channel_id]
+          ? { publication_id: selectedPublicationIDs[channel.channel_id] }
+          : {}),
       });
       setPreviews((current) => ({ ...current, [`${channel.channel_id}:${operation}`]: preview }));
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Không thể kiểm tra điều kiện đăng sản phẩm.');
+    } finally {
+      setBusyChannel(null);
+    }
+  };
+
+  const createLifecycleAction = async (channel: ProductChannelPublication, operation: PublicationActionInput['operation']) => {
+    const preview = previews[`${channel.channel_id}:${operation}`];
+    const publicationId = selectedPublicationIDs[channel.channel_id];
+    if (!preview?.supported || !preview.ready || !canWrite) return;
+    const confirmation = operation === 'publish'
+      ? 'Đăng sản phẩm Core đang chọn lên đúng publication Shopify này? Shopify có thể chuyển sản phẩm sang ACTIVE. Tồn kho ban đầu không lấy từ on_hand.'
+      : operation === 'unpublish'
+        ? 'Ngừng bán sản phẩm khỏi publication Shopify này? Sản phẩm Shopify vẫn được giữ lại và tồn Core không thay đổi.'
+        : 'Bật theo dõi tồn cho các biến thể và kích hoạt location Shopify đã cấu hình với available/on_hand bằng 0? OctoFlow không gửi tồn vật lý trong bước này.';
+    if (!window.confirm(confirmation)) return;
+    setBusyChannel(channel.channel_id);
+    setError(null);
+    setNotice(null);
+    try {
+      const result = await createProductPublication(productId, {
+        channel_id: channel.channel_id,
+        operation,
+        expected_product_version: productVersion,
+        confirm: true,
+        ...(['publish', 'unpublish'].includes(operation) ? { publication_id: publicationId } : {}),
+      }, newIdempotencyKey(`publication-${operation}`));
+      setNotice(result.state === 'preflight_failed' ? 'Yêu cầu đã được lưu nhưng bước kiểm tra chưa đạt.' : 'Đã lưu thao tác đã xác nhận. Kênh sẽ được đọc lại trước khi trạng thái được xác nhận.');
+      setPreviews((current) => { const next = { ...current }; delete next[`${channel.channel_id}:${operation}`]; return next; });
+      setHistories((current) => ({ ...current, [channel.channel_id]: undefined }));
+      await refresh();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Không thể gửi thao tác Shopify đã xác nhận.');
     } finally {
       setBusyChannel(null);
     }
@@ -169,6 +231,7 @@ export function ProductPublicationPanel({ productId, productVersion, canWrite }:
           const preview = previews[`${channel.channel_id}:draft`];
           const selectedOperation = selectedOperations[channel.channel_id] ?? 'publish';
           const selectedPreview = previews[`${channel.channel_id}:${selectedOperation}`];
+          const selectedPublicationID = selectedPublicationIDs[channel.channel_id] ?? '';
           const history = histories[channel.channel_id];
           const isBusy = busyChannel === channel.channel_id;
           return (
@@ -201,11 +264,25 @@ export function ProductPublicationPanel({ productId, productVersion, canWrite }:
                     {previewActions.map((action) => <option key={action.value} value={action.value}>{action.label}</option>)}
                   </select>
                 </label>
+                {channel.channel_code === 'shopify' && ['publish', 'unpublish'].includes(selectedOperation) ? <label className="flex min-h-9 items-center gap-2 rounded-control border border-outline-variant bg-white px-2 font-body text-caption text-on-surface">
+                  <span>Publication Shopify</span>
+                  <select aria-label={`Chọn publication Shopify ${channel.channel_name}`} className="min-h-8 max-w-56 bg-transparent text-body-sm" value={selectedPublicationID} onChange={(event) => {
+                    const value = event.target.value;
+                    setSelectedPublicationIDs((current) => ({ ...current, [channel.channel_id]: value }));
+                    setPreviews((current) => { const next = { ...current }; delete next[`${channel.channel_id}:publish`]; delete next[`${channel.channel_id}:unpublish`]; return next; });
+                  }}>
+                    <option value="">Chọn publication</option>
+                    {shopifyPublications.map((publication) => <option key={publication.id} value={publication.id}>{publication.name}</option>)}
+                  </select>
+                </label> : null}
                 <Button size="sm" variant="secondary" disabled={isBusy} onClick={() => void runPreview(channel, selectedOperation)}>Xem trước thao tác</Button>
+                {selectedPreview?.supported && selectedPreview.ready && ['publish', 'unpublish', 'inventory_activate'].includes(selectedOperation) ? <Button size="sm" disabled={!canWrite || isBusy} onClick={() => void createLifecycleAction(channel, selectedOperation)}>
+                  {selectedOperation === 'publish' ? 'Xác nhận đăng bán' : selectedOperation === 'unpublish' ? 'Xác nhận ngừng bán' : 'Xác nhận bật tracking'}
+                </Button> : null}
                 <Button size="sm" variant="ghost" aria-expanded={historyOpen[channel.channel_id] ?? false} disabled={isBusy} onClick={() => void toggleHistory(channel)}>
                   {historyOpen[channel.channel_id] ? 'Ẩn lịch sử' : 'Lịch sử'}
                 </Button>
-                <span className="font-body text-caption text-graphite">Đăng bán và dừng bán sẽ được bật khi connector hỗ trợ đọc lại trạng thái.</span>
+                {channel.channel_code === 'shopify' ? <span className="font-body text-caption text-graphite">Đăng bán, ngừng bán và bật tracking cần xác nhận riêng; kích hoạt location không gửi số lượng Core.</span> : null}
               </div>
 
               {preview ? <div role="region" className="grid gap-2 rounded-control border border-outline-variant/50 bg-white p-3" aria-label={`Kết quả kiểm tra ${channel.channel_name}`}>

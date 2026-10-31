@@ -232,6 +232,7 @@ func NewWithConfig(h health.Handler, cfg RouterConfig, logger *slog.Logger, depe
 		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/channels/{channelId}/api-capabilities", deps.Shopify.APICapabilities)
 		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/channels/{channelId}/api-verifications", deps.Shopify.APIVerifications)
 		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/integrations/shopify/products", deps.Shopify.ProductVariants)
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/integrations/shopify/publications", deps.Shopify.Publications)
 		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/integrations/shopify/products/{productId}/push", deps.Shopify.PushProduct)
 		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/integrations/shopify/product-sync", deps.Shopify.ProductSyncJobs)
 		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/integrations/shopify/product-sync/{jobId}/retry", deps.Shopify.RetryProductSync)

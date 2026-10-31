@@ -20,6 +20,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/config"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/orders"
@@ -226,7 +227,8 @@ func TestShopifyAppUninstalledDisconnectsChannelAndRetainsConnection(t *testing.
 	}
 	processNextShopifyReceipt(t, ctx, worker)
 
-	var channelStatus, lastError, receiptState string
+	var channelStatus, receiptState string
+	var lastError pgtype.Text
 	var uninstalledAt time.Time
 	if err := db.Pool.QueryRow(ctx, `SELECT c.status,c.last_error,s.uninstalled_at,r.state
 		FROM channels c JOIN shopify_connections s ON s.channel_id=c.id
@@ -234,8 +236,8 @@ func TestShopifyAppUninstalledDisconnectsChannelAndRetainsConnection(t *testing.
 		Scan(&channelStatus, &lastError, &uninstalledAt, &receiptState); err != nil {
 		t.Fatal(err)
 	}
-	if channelStatus != "disconnected" || lastError != "SHOPIFY_APP_UNINSTALLED" || uninstalledAt.IsZero() || receiptState != "processed" {
-		t.Fatalf("uninstall state=%q/%q/%s/%q", channelStatus, lastError, uninstalledAt, receiptState)
+	if channelStatus != "disconnected" || lastError.Valid || uninstalledAt.IsZero() || receiptState != "processed" {
+		t.Fatalf("uninstall state=%q/%q/%s/%q", channelStatus, lastError.String, uninstalledAt, receiptState)
 	}
 	var retained int
 	if err := db.Pool.QueryRow(ctx, `SELECT count(*) FROM shopify_connections WHERE channel_id=$1::uuid`, integrationChannelID).Scan(&retained); err != nil || retained != 1 {

@@ -4,12 +4,92 @@ package shopify
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
 )
 
 const shopifyIntegrationProductID = "10000000-0000-4000-8000-000000000001"
+
+func TestShopifyProductExportPersistsExactMappingWithoutPublishingOrInventoryChange(t *testing.T) {
+	db := integrationDatabase(t)
+	ctx := context.Background()
+	var version, inventoryVersion int64
+	if err := db.Pool.QueryRow(ctx, `SELECT shopify_sync_version FROM products WHERE id=$1::uuid`, shopifyIntegrationProductID).Scan(&version); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Pool.QueryRow(ctx, `SELECT version FROM inventory_balances WHERE variant_id=$1::uuid`, integrationVariantID).Scan(&inventoryVersion); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Pool.Exec(ctx, `DELETE FROM channel_listings WHERE channel_id=$1::uuid AND variant_id IN
+		(SELECT id FROM product_variants WHERE product_id=$2::uuid)`, integrationChannelID, shopifyIntegrationProductID); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := db.Pool.Query(ctx, `SELECT sku FROM product_variants WHERE product_id=$1::uuid ORDER BY sku,id`, shopifyIntegrationProductID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	variants := make([]ProductPushVariant, 0)
+	for rows.Next() {
+		var sku string
+		if err := rows.Scan(&sku); err != nil {
+			rows.Close()
+			t.Fatal(err)
+		}
+		remoteOrdinal := 7001 + len(variants)
+		inventoryOrdinal := 6001 + len(variants)
+		variants = append(variants, ProductPushVariant{SKU: sku, VariantID: fmt.Sprintf("gid://shopify/ProductVariant/%d", remoteOrdinal),
+			InventoryItemID: fmt.Sprintf("gid://shopify/InventoryItem/%d", inventoryOrdinal), InventoryTracked: true, ConfiguredLocationHasLevel: true})
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		t.Fatal(err)
+	}
+	rows.Close()
+	if len(variants) == 0 {
+		t.Fatal("integration product has no Core variants")
+	}
+	sku := variants[0].SKU
+	tx, err := db.Pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	job := shopifyProductSyncJob{ChannelID: integrationChannelID, ProductID: shopifyIntegrationProductID, Version: version}
+	state, err := persistProductExportMappings(ctx, tx, job, ProductPushResult{
+		ProductID: "gid://shopify/Product/8001",
+		Variants:  variants,
+	}, "gid://shopify/Location/5001")
+	if err != nil {
+		_ = tx.Rollback(ctx)
+		t.Fatal(err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if state != "mapped" {
+		t.Fatalf("mapping state = %q, want mapped", state)
+	}
+	var listed bool
+	var remoteSKU, productID, variantID, inventoryItemID, locationID string
+	if err := db.Pool.QueryRow(ctx, `SELECT listed,external_sku,external_product_id,external_variant_id,
+		external_inventory_item_id,external_location_id FROM channel_listings WHERE channel_id=$1::uuid AND variant_id=$2::uuid`,
+		integrationChannelID, integrationVariantID).Scan(&listed, &remoteSKU, &productID, &variantID, &inventoryItemID, &locationID); err != nil {
+		t.Fatal(err)
+	}
+	if listed || remoteSKU != sku || productID != "gid://shopify/Product/8001" || variantID != "gid://shopify/ProductVariant/7001" ||
+		inventoryItemID != "gid://shopify/InventoryItem/6001" || locationID != "gid://shopify/Location/5001" {
+		t.Fatalf("export mapping was incomplete or implicitly published: listed=%v sku=%s product=%s variant=%s inventory=%s location=%s",
+			listed, remoteSKU, productID, variantID, inventoryItemID, locationID)
+	}
+	var afterInventoryVersion int64
+	if err := db.Pool.QueryRow(ctx, `SELECT version FROM inventory_balances WHERE variant_id=$1::uuid`, integrationVariantID).Scan(&afterInventoryVersion); err != nil {
+		t.Fatal(err)
+	}
+	if afterInventoryVersion != inventoryVersion {
+		t.Fatalf("mapping changed Core inventory version from %d to %d", inventoryVersion, afterInventoryVersion)
+	}
+}
 
 func TestProductSyncWorkerKeepsPublicationAndInventoryEvidenceSeparate(t *testing.T) {
 	db := integrationDatabase(t)
@@ -68,7 +148,7 @@ func TestProductSyncWorkerKeepsPublicationAndInventoryEvidenceSeparate(t *testin
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := recordPublicationOutcome(ctx, tx, job, "succeeded", "", "gid://shopify/Product/8001", version, &now); err != nil {
+	if err := recordPublicationOutcome(ctx, tx, job, "succeeded", "", "gid://shopify/Product/8001", version, &now, "verification_pending"); err != nil {
 		_ = tx.Rollback(ctx)
 		t.Fatal(err)
 	}
@@ -81,7 +161,7 @@ func TestProductSyncWorkerKeepsPublicationAndInventoryEvidenceSeparate(t *testin
 		Scan(&publicationState, &mappingState, &catalogState, &inventoryState, &remoteID); err != nil {
 		t.Fatal(err)
 	}
-	if publicationState != "draft" || mappingState != "verified" || catalogState != "verified" || inventoryState != "not_synced" || remoteID != "gid://shopify/Product/8001" {
+	if publicationState != "draft" || mappingState != "verification_pending" || catalogState != "verified" || inventoryState != "not_synced" || remoteID != "gid://shopify/Product/8001" {
 		t.Fatalf("worker collapsed publication dimensions: publication=%s mapping=%s catalog=%s inventory=%s remote=%s",
 			publicationState, mappingState, catalogState, inventoryState, remoteID)
 	}

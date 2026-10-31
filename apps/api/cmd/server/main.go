@@ -176,6 +176,8 @@ func run(logger *slog.Logger) error {
 		Interval: 2 * time.Minute, Logger: logger}
 	shopifyProductSyncWorker := &shopify.ShopifyProductSyncWorker{Pool: pool, Adapter: shopifyAdapter,
 		Interval: 5 * time.Second, Batch: 20, Logger: logger}
+	shopifyLifecycleWorker := &shopify.ShopifyLifecycleWorker{Pool: pool, Adapter: shopifyAdapter,
+		Interval: 5 * time.Second, Batch: 20, Logger: logger}
 	if cfg.Shopify.Enabled && deps.Inbound != nil {
 		workerCtx, cancelWorker := context.WithCancel(context.Background())
 		workerDone := make(chan struct{})
@@ -205,10 +207,22 @@ func run(logger *slog.Logger) error {
 		}()
 		defer func() { <-productSyncDone }()
 	}
+	if cfg.Shopify.Enabled && (cfg.Shopify.PublicationWriteEnabled || cfg.Shopify.InventoryActivationEnabled) {
+		lifecycleDone := make(chan struct{})
+		go func() {
+			defer close(lifecycleDone)
+			if err := shopifyLifecycleWorker.Run(signals); err != nil && !errors.Is(err, context.Canceled) {
+				logger.Warn("Shopify publication lifecycle worker stopped", "error_code", shopify.ShopifyLifecycleErrorCode(err))
+			}
+		}()
+		defer func() { <-lifecycleDone }()
+	}
 	deps.Shopify = &shopify.IntegrationHandler{Config: cfg.Shopify, Repo: shopifyRepo, Adapter: shopifyAdapter,
-		Worker: shopifyWebhookWorker, OrderPoller: shopifyOrderPoller, ProductWorker: shopifyProductSyncWorker,
+		Worker: shopifyWebhookWorker, OrderPoller: shopifyOrderPoller, ProductWorker: shopifyProductSyncWorker, LifecycleWorker: shopifyLifecycleWorker,
 		Webhook: shopify.WebhookHandler{Config: cfg.Shopify, Repo: shopifyRepo, Pool: pool}, Timeout: 15 * time.Second}
-	deps.Publications = publications.NewService(pool, cfg.Shopify.Enabled && cfg.Shopify.ProductWriteEnabled)
+	deps.Publications = publications.NewService(pool, cfg.Shopify.Enabled && cfg.Shopify.ProductWriteEnabled,
+		cfg.Shopify.Enabled && cfg.Shopify.PublicationWriteEnabled,
+		cfg.Shopify.Enabled && cfg.Shopify.InventoryActivationEnabled)
 	ebayClient := ebay.NewClient(cfg.Ebay)
 	ebayRepo := ebay.NewRepository(pool, cfg.Ebay.TokenEncryptionKey)
 	frontendOrigin := ""

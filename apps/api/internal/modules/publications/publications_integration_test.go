@@ -104,6 +104,7 @@ func TestDraftPublicationIsVersionedIdempotentAndKeepsStateDimensionsSeparate(t 
 	}
 	if _, err := service.Create(ctx, publicationProductID, "publication-draft-1", ActionInput{
 		ChannelID: publicationChannelID, Operation: OperationPublish, ExpectedProductVersion: version,
+		PublicationID: "gid://shopify/Publication/9102", Confirm: true,
 	}); err != ErrIdempotencyConflict {
 		t.Fatalf("same key with another operation = %v, want ErrIdempotencyConflict", err)
 	}
@@ -139,8 +140,9 @@ func TestDraftPublicationIsVersionedIdempotentAndKeepsStateDimensionsSeparate(t 
 	}
 	unsupported, err := service.Create(ctx, publicationProductID, "publication-publish-1", ActionInput{
 		ChannelID: publicationChannelID, Operation: OperationPublish, ExpectedProductVersion: version,
+		PublicationID: "gid://shopify/Publication/9102", Confirm: true,
 	})
-	if err != nil || unsupported.State != "preflight_failed" || len(unsupported.Issues) == 0 || unsupported.Issues[0].Code != "CHANNEL_OPERATION_UNSUPPORTED" {
+	if err != nil || unsupported.State != "preflight_failed" || len(unsupported.Issues) == 0 || unsupported.Issues[0].Code != "SHOPIFY_PUBLICATION_WRITE_DISABLED" {
 		t.Fatalf("unsupported publish action was not durably refused: %+v, %v", unsupported, err)
 	}
 	history, err := service.History(ctx, publicationProductID, publicationChannelID, 50)
@@ -176,6 +178,37 @@ func TestDraftCanBeSubmittedAgainAfterPreflightIsFixed(t *testing.T) {
 	accepted, err := service.Create(ctx, publicationProductID, "publication-draft-after-fix", input)
 	if err != nil || accepted.State != "queued" || accepted.ShopifyJobID == "" || accepted.ID == refused.ID {
 		t.Fatalf("draft after fixing preflight = %+v, %v; want a new queued request", accepted, err)
+	}
+}
+
+func TestPublishPreflightRequiresInventoryAndLocationReadCapabilities(t *testing.T) {
+	db, _, ctx, _ := publicationFixture(t)
+	service := NewService(db.Pool, true, true, true)
+	var version int64
+	if err := db.Pool.QueryRow(ctx, `SELECT shopify_sync_version FROM products WHERE id=$1::uuid`, publicationProductID).Scan(&version); err != nil {
+		t.Fatal(err)
+	}
+	preview, err := service.Preview(ctx, publicationProductID, ActionInput{
+		ChannelID: publicationChannelID, Operation: OperationPublish, ExpectedProductVersion: version,
+		PublicationID: "gid://shopify/Publication/9102",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	missingReadCapabilities, missingPublicationWrite := 0, 0
+	for _, issue := range preview.Issues {
+		if issue.Code == "SHOPIFY_INVENTORY_SCOPE_MISSING" {
+			missingReadCapabilities++
+		}
+		if issue.Code == "SHOPIFY_PUBLICATION_SCOPE_MISSING" {
+			missingPublicationWrite++
+		}
+	}
+	if missingReadCapabilities != 2 {
+		t.Fatalf("publish preview inventory/location capability issues=%d issues=%+v; expected both inventory_read and location_read checks", missingReadCapabilities, preview.Issues)
+	}
+	if missingPublicationWrite != 1 {
+		t.Fatalf("publish preview publication write capability issues=%d issues=%+v; expected write_publications refusal", missingPublicationWrite, preview.Issues)
 	}
 }
 

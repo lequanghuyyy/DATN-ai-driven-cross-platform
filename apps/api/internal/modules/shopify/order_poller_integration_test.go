@@ -46,7 +46,7 @@ func TestShopifyOrderPollerRetriesAfterNullCheckpointAndWorkerRestart(t *testing
 			_, _ = fmt.Fprint(w, `{"access_token":"safe-test-token","scope":"read_orders","expires_in":3600}`)
 			return
 		}
-		if graphqlCalls.Add(1) == 1 {
+		if graphqlCalls.Add(1) <= maxHTTPAttempts {
 			http.Error(w, `{"errors":[{"message":"temporary upstream failure"}]}`, http.StatusBadGateway)
 			return
 		}
@@ -61,13 +61,13 @@ func TestShopifyOrderPollerRetriesAfterNullCheckpointAndWorkerRestart(t *testing
 		t.Fatal("first poll unexpectedly succeeded")
 	}
 	var checkpoint pgtype.Timestamptz
-	var lastError string
+	var lastError pgtype.Text
 	if err := db.Pool.QueryRow(ctx, `SELECT last_updated_at,last_error_code FROM shopify_order_poll_cursors WHERE channel_id=$1::uuid`, integrationChannelID).
 		Scan(&checkpoint, &lastError); err != nil {
 		t.Fatal(err)
 	}
-	if checkpoint.Valid || lastError == "" {
-		t.Fatalf("failed first poll persisted checkpoint/error = %v/%q; want null/non-empty", checkpoint, lastError)
+	if checkpoint.Valid || !lastError.Valid || lastError.String == "" {
+		t.Fatalf("failed first poll persisted checkpoint/error = %v/%q; want null/non-empty", checkpoint, lastError.String)
 	}
 
 	// A fresh client and poller model a process restart: the error-only row must still use
@@ -82,11 +82,11 @@ func TestShopifyOrderPollerRetriesAfterNullCheckpointAndWorkerRestart(t *testing
 		Scan(&checkpoint, &lastSuccess, &lastError); err != nil {
 		t.Fatal(err)
 	}
-	if !checkpoint.Valid || !checkpoint.Time.Equal(now.Add(time.Minute).Add(-30*time.Second)) || lastSuccess.IsZero() || lastError != "" {
-		t.Fatalf("recovered checkpoint/success/error = %v/%s/%q", checkpoint, lastSuccess, lastError)
+	if !checkpoint.Valid || !checkpoint.Time.Equal(now.Add(time.Minute).Add(-30*time.Second)) || lastSuccess.IsZero() || lastError.Valid {
+		t.Fatalf("recovered checkpoint/success/error = %v/%s/%q", checkpoint, lastSuccess, lastError.String)
 	}
-	if graphqlCalls.Load() != 2 {
-		t.Fatalf("GraphQL attempts=%d, want 2", graphqlCalls.Load())
+	if graphqlCalls.Load() != maxHTTPAttempts+1 {
+		t.Fatalf("GraphQL attempts=%d, want %d", graphqlCalls.Load(), maxHTTPAttempts+1)
 	}
 }
 
@@ -119,7 +119,7 @@ func TestShopifyOrderPollerDoesNotAdvanceCheckpointWhenSecondPageFails(t *testin
 		Scan(&checkpoint, &successfulPoll, &lastError); err != nil {
 		t.Fatal(err)
 	}
-	if checkpoint.Valid || successfulPoll.Valid || lastError == "" || graphqlCalls.Load() != 2 {
+	if checkpoint.Valid || successfulPoll.Valid || lastError == "" || graphqlCalls.Load() != 1+maxHTTPAttempts {
 		t.Fatalf("partial pagination persisted checkpoint=%v success=%v error=%q calls=%d", checkpoint, successfulPoll, lastError, graphqlCalls.Load())
 	}
 }

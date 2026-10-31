@@ -17,14 +17,15 @@ import (
 )
 
 type IntegrationHandler struct {
-	Config        config.ShopifyConfig
-	Repo          *Repository
-	Adapter       *ShopifyAdapter
-	Worker        *WebhookWorker
-	OrderPoller   *ShopifyOrderPoller
-	ProductWorker *ShopifyProductSyncWorker
-	Webhook       WebhookHandler
-	Timeout       time.Duration
+	Config          config.ShopifyConfig
+	Repo            *Repository
+	Adapter         *ShopifyAdapter
+	Worker          *WebhookWorker
+	OrderPoller     *ShopifyOrderPoller
+	ProductWorker   *ShopifyProductSyncWorker
+	LifecycleWorker *ShopifyLifecycleWorker
+	Webhook         WebhookHandler
+	Timeout         time.Duration
 }
 
 func (h IntegrationHandler) APICapabilities(w http.ResponseWriter, r *http.Request) {
@@ -175,6 +176,26 @@ func (h IntegrationHandler) ProductVariants(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	writeJSON(w, http.StatusOK, page)
+}
+
+func (h IntegrationHandler) Publications(w http.ResponseWriter, r *http.Request) {
+	if !h.Config.Enabled || h.Adapter == nil {
+		httpjson.WriteError(w, http.StatusServiceUnavailable, "SHOPIFY_UNAVAILABLE", "Shopify integration is not available")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), h.timeout())
+	defer cancel()
+	items, err := h.Adapter.Publications(ctx)
+	if err != nil {
+		var clientErr *ClientError
+		if errors.As(err, &clientErr) && clientErr.Code == "MISSING_SCOPE" {
+			httpjson.WriteError(w, http.StatusConflict, "SHOPIFY_PUBLICATION_READ_SCOPE_MISSING", "Shopify is missing read_publications; no changes were made")
+			return
+		}
+		httpjson.WriteError(w, http.StatusBadGateway, "SHOPIFY_PUBLICATIONS_UNAVAILABLE", "Shopify publication options could not be read")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"publications": items})
 }
 
 func (h IntegrationHandler) ImportMappings(w http.ResponseWriter, r *http.Request) {

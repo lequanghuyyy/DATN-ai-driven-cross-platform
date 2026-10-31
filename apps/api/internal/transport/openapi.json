@@ -4607,7 +4607,7 @@
       "get": {
         "operationId": "listProductPublications",
         "summary": "Read product state across sales channels",
-        "description": "Publication, remote mapping, catalog delivery, and inventory delivery are returned as separate state dimensions. Shopify draft export is the only enabled publication action in this workflow slice.",
+        "description": "Publication, remote mapping, catalog delivery, and inventory delivery are returned as separate state dimensions. Shopify writes are feature-flagged and publication or inventory activation requires per-request confirmation.",
         "parameters": [{ "name": "productId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }],
         "responses": {
           "200": { "description": "Channel publication state", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ProductPublicationCollection" } } } },
@@ -4619,7 +4619,7 @@
       "post": {
         "operationId": "createProductPublicationRequest",
         "summary": "Request a channel product action",
-        "description": "Preflights the current Core revision and saves an audited, idempotent request. Only creating a Shopify draft is currently executable. Unsupported actions are recorded as preflight failures and never change inventory.",
+        "description": "Preflights the current Core revision and saves an audited, idempotent request. Shopify publish, unpublish, and inventory activation require confirmation. Inventory activation starts at zero and does not set Core stock.",
         "parameters": [
           { "$ref": "#/components/parameters/CSRFToken" },
           { "name": "productId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
@@ -6036,6 +6036,20 @@
           "503": {
             "description": "Integration unavailable"
           }
+        }
+      }
+    },
+    "/api/v1/integrations/shopify/publications": {
+      "get": {
+        "operationId": "listShopifyPublications",
+        "summary": "Read available Shopify publications",
+        "description": "Read-only. Requires the Shopify read_publications scope and never changes remote state.",
+        "responses": {
+          "200": { "description": "Shopify publication options", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ShopifyPublicationCollection" } } } },
+          "401": { "description": "Unauthenticated" },
+          "403": { "description": "Forbidden" },
+          "409": { "description": "Required read scope is missing" },
+          "503": { "description": "Integration unavailable" }
         }
       }
     },
@@ -9640,8 +9654,10 @@
         "required": ["channel_id", "operation", "expected_product_version"],
         "properties": {
           "channel_id": { "type": "string", "format": "uuid" },
-          "operation": { "type": "string", "enum": ["draft", "publish", "unpublish", "catalog_sync", "price_sync", "inventory_sync"] },
-          "expected_product_version": { "type": "integer", "format": "int64", "minimum": 1 }
+          "operation": { "type": "string", "enum": ["draft", "publish", "unpublish", "catalog_sync", "price_sync", "inventory_sync", "inventory_activate"] },
+          "expected_product_version": { "type": "integer", "format": "int64", "minimum": 1 },
+          "publication_id": { "type": "string", "pattern": "^gid://shopify/Publication/[1-9][0-9]*$" },
+          "confirm": { "type": "boolean" }
         },
         "additionalProperties": false
       },
@@ -9670,7 +9686,7 @@
       },
       "ProductChannelPublication": {
         "type": "object",
-        "required": ["channel_id", "channel_code", "channel_name", "environment", "connection_state", "publication_state", "mapping_state", "catalog_sync_state", "inventory_sync_state", "product_version", "can_create_draft", "can_publish", "can_unpublish"],
+        "required": ["channel_id", "channel_code", "channel_name", "environment", "connection_state", "publication_state", "mapping_state", "catalog_sync_state", "inventory_sync_state", "product_version", "can_create_draft", "can_publish", "can_unpublish", "can_activate_inventory"],
         "properties": {
           "channel_id": { "type": "string", "format": "uuid" },
           "channel_code": { "type": "string" },
@@ -9684,10 +9700,12 @@
           "product_version": { "type": "integer", "format": "int64", "minimum": 1 },
           "remote_product_id": { "type": "string" },
           "remote_listing_id": { "type": "string" },
+          "remote_publication_id": { "type": "string" },
           "last_error_code": { "type": "string" },
           "can_create_draft": { "type": "boolean" },
           "can_publish": { "type": "boolean" },
           "can_unpublish": { "type": "boolean" },
+          "can_activate_inventory": { "type": "boolean" },
           "updated_at": { "type": "string", "format": "date-time" }
         },
         "additionalProperties": false
@@ -9699,6 +9717,23 @@
           "product_id": { "type": "string", "format": "uuid" },
           "product_version": { "type": "integer", "format": "int64", "minimum": 1 },
           "channels": { "type": "array", "items": { "$ref": "#/components/schemas/ProductChannelPublication" } }
+        },
+        "additionalProperties": false
+      },
+      "ShopifyPublicationOption": {
+        "type": "object",
+        "required": ["id", "name"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^gid://shopify/Publication/[1-9][0-9]*$" },
+          "name": { "type": "string" }
+        },
+        "additionalProperties": false
+      },
+      "ShopifyPublicationCollection": {
+        "type": "object",
+        "required": ["publications"],
+        "properties": {
+          "publications": { "type": "array", "items": { "$ref": "#/components/schemas/ShopifyPublicationOption" } }
         },
         "additionalProperties": false
       },
@@ -9715,6 +9750,7 @@
           "publication_state": { "type": "string" },
           "catalog_sync_state": { "type": "string" },
           "shopify_product_sync_job_id": { "type": "string", "format": "uuid" },
+          "publication_id": { "type": "string", "pattern": "^gid://shopify/Publication/[1-9][0-9]*$" },
           "correlation_id": { "type": "string", "format": "uuid" },
           "attempt_count": { "type": "integer", "minimum": 0 },
           "last_error_code": { "type": "string" },

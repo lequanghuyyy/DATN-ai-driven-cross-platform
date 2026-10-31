@@ -68,18 +68,20 @@ type Config struct {
 // ShopifyConfig contains credentials only in process memory. Callers must never serialize or
 // log it; status APIs use the integration repository's redacted view instead.
 type ShopifyConfig struct {
-	Enabled             bool
-	Environment         string
-	ShopDomain          string
-	ClientID            string
-	ClientSecret        string
-	APIVersion          string
-	RequestedScopes     []string
-	WriteEnabled        bool
-	ProductWriteEnabled bool
-	SandboxAllowWrites  bool
-	LocationGID         string
-	WebhookPublicURL    string
+	Enabled                    bool
+	Environment                string
+	ShopDomain                 string
+	ClientID                   string
+	ClientSecret               string
+	APIVersion                 string
+	RequestedScopes            []string
+	WriteEnabled               bool
+	ProductWriteEnabled        bool
+	PublicationWriteEnabled    bool
+	InventoryActivationEnabled bool
+	SandboxAllowWrites         bool
+	LocationGID                string
+	WebhookPublicURL           string
 }
 
 // EbayConfig is Sandbox-only until an explicitly reviewed Production connector is built.
@@ -481,6 +483,14 @@ func parseShopifyConfig(get func(string) string, appEnv string) (ShopifyConfig, 
 	if err != nil {
 		return c, fmt.Errorf("SHOPIFY_PRODUCT_WRITE_ENABLED must be true or false")
 	}
+	c.PublicationWriteEnabled, err = parseBool(value("SHOPIFY_PUBLICATION_WRITE_ENABLED", "false"))
+	if err != nil {
+		return c, fmt.Errorf("SHOPIFY_PUBLICATION_WRITE_ENABLED must be true or false")
+	}
+	c.InventoryActivationEnabled, err = parseBool(value("SHOPIFY_INVENTORY_ACTIVATION_ENABLED", "false"))
+	if err != nil {
+		return c, fmt.Errorf("SHOPIFY_INVENTORY_ACTIVATION_ENABLED must be true or false")
+	}
 	c.ShopDomain = strings.ToLower(value("SHOPIFY_SHOP_DOMAIN", ""))
 	c.ClientID = strings.TrimSpace(get("SHOPIFY_CLIENT_ID"))
 	c.ClientSecret = strings.TrimSpace(get("SHOPIFY_CLIENT_SECRET"))
@@ -511,10 +521,19 @@ func parseShopifyConfig(get func(string) string, appEnv string) (ShopifyConfig, 
 	if c.ProductWriteEnabled && !c.Enabled {
 		return c, fmt.Errorf("SHOPIFY_PRODUCT_WRITE_ENABLED requires SHOPIFY_ENABLED=true")
 	}
+	if c.PublicationWriteEnabled && (!c.Enabled || !c.ProductWriteEnabled) {
+		return c, fmt.Errorf("SHOPIFY_PUBLICATION_WRITE_ENABLED requires Shopify and product writes to be enabled")
+	}
+	if c.InventoryActivationEnabled && (!c.Enabled || !c.ProductWriteEnabled) {
+		return c, fmt.Errorf("SHOPIFY_INVENTORY_ACTIVATION_ENABLED requires Shopify and product writes to be enabled")
+	}
+	if c.InventoryActivationEnabled && !c.WriteEnabled {
+		return c, fmt.Errorf("SHOPIFY_INVENTORY_ACTIVATION_ENABLED requires SHOPIFY_WRITE_ENABLED so published listings can receive allocated ATS")
+	}
 	if c.SandboxAllowWrites && (!c.Enabled || (appEnv != "development" && appEnv != "test")) {
 		return c, fmt.Errorf("SHOPIFY_SANDBOX_ALLOW_WRITES requires Shopify enabled in a non-production environment")
 	}
-	if c.WriteEnabled && c.LocationGID == "" {
+	if (c.WriteEnabled || c.InventoryActivationEnabled) && c.LocationGID == "" {
 		return c, fmt.Errorf("SHOPIFY_LOCATION_GID is required when Shopify writes are enabled")
 	}
 	if c.Enabled {

@@ -302,6 +302,9 @@ func statusFromShopifyInbound(result orders.InboundResult) (status, code, coreID
 	case orders.InboundProcessed:
 		return "imported", "", result.OrderID
 	case orders.InboundQuarantined:
+		if len(result.MissingListings) > 0 {
+			return "quarantined", "MAPPING_MISSING", result.OrderID
+		}
 		return "quarantined", shopifyInboundReasonCode(result.Reason), result.OrderID
 	case orders.InboundConflict, orders.InboundRejected:
 		return "dead", shopifyInboundReasonCode(result.Reason), result.OrderID
@@ -408,13 +411,13 @@ func (p *ShopifyOrderPoller) finishOrderReceipt(ctx context.Context, channelID s
 	if len(safeCode) > 48 {
 		safeCode = safeCode[:48]
 	}
-	result, err := p.Pool.Exec(ctx, `UPDATE shopify_order_poll_receipts SET ingestion_status=$4,safe_error_code=NULLIF($5,''),
+	result, err := p.Pool.Exec(ctx, `UPDATE shopify_order_poll_receipts SET ingestion_status=$4::varchar(24),safe_error_code=NULLIF($5::text,''),
 		core_order_id=NULLIF($6,'')::uuid,
 		processing_duration_ms=CASE WHEN processing_started_at IS NULL THEN processing_duration_ms
 			ELSE GREATEST(0,(extract(epoch FROM (clock_timestamp()-processing_started_at))*1000)::bigint) END,
 		processing_started_at=NULL,
 		processed_at=clock_timestamp(),
-			next_retry_at=CASE WHEN $4 IN ('quarantined','failed') AND $5=ANY(ARRAY['MAPPING_MISSING','CHANNEL_UNAVAILABLE','CANCEL_BEFORE_CREATE','CORE_ORDER_QUARANTINED','ORDER_PROCESSING_FAILED','REMOTE_TIMEOUT','RATE_LIMITED','MISSING_SCOPE','STALE_REMOTE_READ']) THEN clock_timestamp()+interval '5 minutes' ELSE NULL END,
+			next_retry_at=CASE WHEN $4::varchar(24) IN ('quarantined','failed') AND $5::text=ANY(ARRAY['MAPPING_MISSING','CHANNEL_UNAVAILABLE','CANCEL_BEFORE_CREATE','CORE_ORDER_QUARANTINED','ORDER_PROCESSING_FAILED','REMOTE_TIMEOUT','RATE_LIMITED','MISSING_SCOPE','STALE_REMOTE_READ']) THEN clock_timestamp()+interval '5 minutes' ELSE NULL END,
 		last_seen_at=clock_timestamp(),updated_at=clock_timestamp()
 		WHERE channel_id=$1::uuid AND external_order_id=$2 AND last_modified_at=$3`,
 		channelID, order.ID, order.UpdatedAt.UTC(), status, safeCode, coreOrderID)

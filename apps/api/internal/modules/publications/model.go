@@ -19,17 +19,19 @@ var (
 
 var uuidPattern = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
 var requestKeyPattern = regexp.MustCompile(`^[A-Za-z0-9._:-]{1,128}$`)
+var shopifyPublicationGIDPattern = regexp.MustCompile(`^gid://shopify/Publication/[1-9][0-9]*$`)
 
 type Operation string
 
 const (
-	OperationDraft       Operation = "draft"
-	OperationPublish     Operation = "publish"
-	OperationUnpublish   Operation = "unpublish"
-	OperationCatalogSync Operation = "catalog_sync"
-	OperationPriceSync   Operation = "price_sync"
-	OperationInventory   Operation = "inventory_sync"
-	OperationRetry       Operation = "retry"
+	OperationDraft             Operation = "draft"
+	OperationPublish           Operation = "publish"
+	OperationUnpublish         Operation = "unpublish"
+	OperationCatalogSync       Operation = "catalog_sync"
+	OperationPriceSync         Operation = "price_sync"
+	OperationInventory         Operation = "inventory_sync"
+	OperationInventoryActivate Operation = "inventory_activate"
+	OperationRetry             Operation = "retry"
 )
 
 type PreflightIssue struct {
@@ -39,23 +41,25 @@ type PreflightIssue struct {
 }
 
 type ChannelPublication struct {
-	ChannelID          string `json:"channel_id"`
-	ChannelCode        string `json:"channel_code"`
-	ChannelName        string `json:"channel_name"`
-	Environment        string `json:"environment"`
-	ConnectionState    string `json:"connection_state"`
-	PublicationState   string `json:"publication_state"`
-	MappingState       string `json:"mapping_state"`
-	CatalogSyncState   string `json:"catalog_sync_state"`
-	InventorySyncState string `json:"inventory_sync_state"`
-	ProductVersion     int64  `json:"product_version"`
-	RemoteProductID    string `json:"remote_product_id,omitempty"`
-	RemoteListingID    string `json:"remote_listing_id,omitempty"`
-	LastErrorCode      string `json:"last_error_code,omitempty"`
-	CanCreateDraft     bool   `json:"can_create_draft"`
-	CanPublish         bool   `json:"can_publish"`
-	CanUnpublish       bool   `json:"can_unpublish"`
-	UpdatedAt          string `json:"updated_at,omitempty"`
+	ChannelID            string `json:"channel_id"`
+	ChannelCode          string `json:"channel_code"`
+	ChannelName          string `json:"channel_name"`
+	Environment          string `json:"environment"`
+	ConnectionState      string `json:"connection_state"`
+	PublicationState     string `json:"publication_state"`
+	MappingState         string `json:"mapping_state"`
+	CatalogSyncState     string `json:"catalog_sync_state"`
+	InventorySyncState   string `json:"inventory_sync_state"`
+	ProductVersion       int64  `json:"product_version"`
+	RemoteProductID      string `json:"remote_product_id,omitempty"`
+	RemoteListingID      string `json:"remote_listing_id,omitempty"`
+	RemotePublicationID  string `json:"remote_publication_id,omitempty"`
+	LastErrorCode        string `json:"last_error_code,omitempty"`
+	CanCreateDraft       bool   `json:"can_create_draft"`
+	CanPublish           bool   `json:"can_publish"`
+	CanUnpublish         bool   `json:"can_unpublish"`
+	CanActivateInventory bool   `json:"can_activate_inventory"`
+	UpdatedAt            string `json:"updated_at,omitempty"`
 }
 
 type PublicationCollection struct {
@@ -68,6 +72,8 @@ type ActionInput struct {
 	ChannelID              string    `json:"channel_id"`
 	Operation              Operation `json:"operation"`
 	ExpectedProductVersion int64     `json:"expected_product_version"`
+	PublicationID          string    `json:"publication_id,omitempty"`
+	Confirm                bool      `json:"confirm,omitempty"`
 }
 
 type Preview struct {
@@ -90,6 +96,7 @@ type RequestResult struct {
 	PublicationState string           `json:"publication_state"`
 	CatalogSyncState string           `json:"catalog_sync_state"`
 	ShopifyJobID     string           `json:"shopify_product_sync_job_id,omitempty"`
+	PublicationID    string           `json:"publication_id,omitempty"`
 	CorrelationID    string           `json:"correlation_id"`
 	AttemptCount     int              `json:"attempt_count"`
 	LastErrorCode    string           `json:"last_error_code,omitempty"`

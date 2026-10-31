@@ -92,7 +92,8 @@ func (h WebhookHandler) Receive(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	var externalOrderID, paymentStatus, fulfillmentStatus any
+	var externalOrderID any
+	var paymentStatus, fulfillmentStatus any = "UNKNOWN", "UNKNOWN"
 	if strings.HasPrefix(topic, "orders/") {
 		metadata, metaErr := parseShopifyOrderWebhookMetadata(raw)
 		if metaErr != nil {
@@ -321,7 +322,7 @@ func (w *WebhookWorker) processUninstall(ctx context.Context, receipt webhookRec
 		w.finish(ctx, receipt, "failed", "Shopify uninstall state could not be saved", true)
 		return
 	}
-	if _, err := tx.Exec(ctx, `UPDATE channels SET status='disconnected',last_error='SHOPIFY_APP_UNINSTALLED',updated_at=clock_timestamp()
+	if _, err := tx.Exec(ctx, `UPDATE channels SET status='disconnected',last_error=NULL,updated_at=clock_timestamp()
 		WHERE id=$1::uuid AND code='shopify'`, receipt.ChannelID); err != nil {
 		_ = tx.Rollback(ctx)
 		w.finish(ctx, receipt, "failed", "Shopify uninstall state could not be saved", true)

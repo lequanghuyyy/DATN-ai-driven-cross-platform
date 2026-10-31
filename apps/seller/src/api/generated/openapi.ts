@@ -1133,13 +1133,13 @@ export interface paths {
         };
         /**
          * Read product state across sales channels
-         * @description Publication, remote mapping, catalog delivery, and inventory delivery are returned as separate state dimensions. Shopify draft export is the only enabled publication action in this workflow slice.
+         * @description Publication, remote mapping, catalog delivery, and inventory delivery are returned as separate state dimensions. Shopify writes are feature-flagged and publication or inventory activation requires per-request confirmation.
          */
         get: operations["listProductPublications"];
         put?: never;
         /**
          * Request a channel product action
-         * @description Preflights the current Core revision and saves an audited, idempotent request. Only creating a Shopify draft is currently executable. Unsupported actions are recorded as preflight failures and never change inventory.
+         * @description Preflights the current Core revision and saves an audited, idempotent request. Shopify publish, unpublish, and inventory activation require confirmation. Inventory activation starts at zero and does not set Core stock.
          */
         post: operations["createProductPublicationRequest"];
         delete?: never;
@@ -1555,6 +1555,26 @@ export interface paths {
         };
         /** Read Shopify Dev Store integration status */
         get: operations["getShopifyStatus"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/integrations/shopify/publications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read available Shopify publications
+         * @description Read-only. Requires the Shopify read_publications scope and never changes remote state.
+         */
+        get: operations["listShopifyPublications"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2795,9 +2815,11 @@ export interface components {
             /** Format: uuid */
             channel_id: string;
             /** @enum {string} */
-            operation: "draft" | "publish" | "unpublish" | "catalog_sync" | "price_sync" | "inventory_sync";
+            operation: "draft" | "publish" | "unpublish" | "catalog_sync" | "price_sync" | "inventory_sync" | "inventory_activate";
             /** Format: int64 */
             expected_product_version: number;
+            publication_id?: string;
+            confirm?: boolean;
         };
         PublicationRetryRequest: {
             /** Format: uuid */
@@ -2836,10 +2858,12 @@ export interface components {
             product_version: number;
             remote_product_id?: string;
             remote_listing_id?: string;
+            remote_publication_id?: string;
             last_error_code?: string;
             can_create_draft: boolean;
             can_publish: boolean;
             can_unpublish: boolean;
+            can_activate_inventory: boolean;
             /** Format: date-time */
             updated_at?: string;
         };
@@ -2849,6 +2873,13 @@ export interface components {
             /** Format: int64 */
             product_version: number;
             channels: components["schemas"]["ProductChannelPublication"][];
+        };
+        ShopifyPublicationOption: {
+            id: string;
+            name: string;
+        };
+        ShopifyPublicationCollection: {
+            publications: components["schemas"]["ShopifyPublicationOption"][];
         };
         PublicationRequestResult: {
             /** Format: uuid */
@@ -2865,6 +2896,7 @@ export interface components {
             catalog_sync_state: string;
             /** Format: uuid */
             shopify_product_sync_job_id?: string;
+            publication_id?: string;
             /** Format: uuid */
             correlation_id: string;
             attempt_count: number;
@@ -9343,6 +9375,54 @@ export interface operations {
             };
             /** @description Forbidden */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Integration unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    listShopifyPublications: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Shopify publication options */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShopifyPublicationCollection"];
+                };
+            };
+            /** @description Unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Required read scope is missing */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

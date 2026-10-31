@@ -56,6 +56,16 @@ func (e *ClientError) Error() string {
 		return "Shopify product export was blocked because the existing Core product mapping is invalid"
 	case "PRODUCT_READBACK_MISMATCH":
 		return "Shopify did not confirm the exported product and variant data on independent read-back"
+	case "PRODUCT_MEDIA_PROCESSING":
+		return "Shopify is still processing a product image"
+	case "PRODUCT_MEDIA_FAILED":
+		return "Shopify could not process a product image"
+	case "PRODUCT_MEDIA_TARGET_INVALID":
+		return "Shopify returned an invalid staged media target"
+	case "PRODUCT_MEDIA_UPLOAD_FAILED":
+		return "The staged product image upload failed"
+	case "PRODUCT_MEDIA_CONFLICT":
+		return "Shopify product media ownership could not be verified"
 	case "ORDER_NOT_FOUND":
 		return "Shopify order was not found during recovery polling"
 	case "ORDER_DATA_INVALID":

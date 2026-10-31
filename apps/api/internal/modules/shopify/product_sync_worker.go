@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -214,7 +215,7 @@ func (w *ShopifyProductSyncWorker) process(ctx context.Context, job shopifyProdu
 				lease_until=NULL,next_attempt_at=clock_timestamp()+interval '5 seconds',updated_at=clock_timestamp()
 				WHERE id=$1::uuid AND state='processing'`, job.ID)
 			if updateErr == nil && updated.RowsAffected() == 1 {
-				updateErr = recordPublicationOutcome(ctx, tx, job, "retrying", "PRODUCT_SYNC_LOCK_BUSY", "", job.Version, nil)
+				updateErr = recordPublicationOutcome(ctx, tx, job, "retrying", "PRODUCT_SYNC_LOCK_BUSY", "", job.Version, nil, "")
 			}
 			if updateErr == nil {
 				_ = tx.Commit(ctx)
@@ -263,6 +264,19 @@ func (w *ShopifyProductSyncWorker) process(ctx context.Context, job shopifyProdu
 		return errors.Join(err, updateErr)
 	}
 	defer func() { _ = tx.Rollback(context.Background()) }()
+	mappingState := ""
+	if state == "succeeded" {
+		mappingState, updateErr = persistProductExportMappings(ctx, tx, job, result, w.Adapter.config.LocationGID)
+		if updateErr != nil {
+			var clientErr *ClientError
+			if !errors.As(updateErr, &clientErr) {
+				return errors.Join(err, updateErr)
+			}
+			state, code, retryDelay = "conflict", clientErr.Code, 0
+			retrySeconds, remoteID, verifiedAt, finishedAt = 0, nil, nil, time.Now().UTC()
+			mappingState = "conflict"
+		}
+	}
 	updated, updateErr := tx.Exec(ctx, `UPDATE shopify_product_sync_jobs SET state=$2,safe_error_code=NULLIF($3,''),
 		remote_product_id=COALESCE($4,remote_product_id),verified_at=COALESCE($5,verified_at),
 		finished_at=COALESCE($6,finished_at),lease_until=NULL,
@@ -280,7 +294,7 @@ func (w *ShopifyProductSyncWorker) process(ctx context.Context, job shopifyProdu
 		value := verifiedAt.(time.Time)
 		verifiedAtValue = &value
 	}
-	if updateErr := recordPublicationOutcome(ctx, tx, job, state, code, result.ProductID, currentVersion, verifiedAtValue); updateErr != nil {
+	if updateErr := recordPublicationOutcome(ctx, tx, job, state, code, result.ProductID, currentVersion, verifiedAtValue, mappingState); updateErr != nil {
 		return errors.Join(err, updateErr)
 	}
 	if updateErr := tx.Commit(ctx); updateErr != nil {
@@ -312,17 +326,20 @@ func recordPublicationClaim(ctx context.Context, tx pgx.Tx, job shopifyProductSy
 	return err
 }
 
-func recordPublicationOutcome(ctx context.Context, tx pgx.Tx, job shopifyProductSyncJob, workerState, errorCode, remoteProductID string, currentVersion int64, verifiedAt *time.Time) error {
-	requestState, publicationState, catalogState, mappingState := "sync_failed", "sync_failed", "sync_failed", ""
+func recordPublicationOutcome(ctx context.Context, tx pgx.Tx, job shopifyProductSyncJob, workerState, errorCode, remoteProductID string, currentVersion int64, verifiedAt *time.Time, verifiedMappingState string) error {
+	requestState, publicationState, catalogState, mappingState := "sync_failed", "sync_failed", "sync_failed", verifiedMappingState
 	evidenceType := "catalog_sync"
 	switch workerState {
 	case "succeeded":
-		requestState, publicationState, catalogState, mappingState = "verified", "draft", "verified", "verified"
+		requestState, publicationState, catalogState, mappingState = "verified", "draft", "verified", verifiedMappingState
 		evidenceType = "remote_readback"
 	case "retrying":
 		requestState, publicationState, catalogState = "sync_pending", "sync_pending", "sync_pending"
 	case "conflict":
 		requestState, publicationState, catalogState = "conflict", "conflict", "conflict"
+		if verifiedMappingState == "" {
+			mappingState = "conflict"
+		}
 		evidenceType = "refusal"
 	case "blocked":
 		requestState, publicationState, catalogState = "blocked", "blocked", "blocked"
@@ -367,12 +384,107 @@ func recordPublicationOutcome(ctx context.Context, tx pgx.Tx, job shopifyProduct
 			job.ChannelID, job.ProductID, job.Version, publicationState, catalogState, currentVersion, errorCode)
 		return err
 	}
-	_, err = tx.Exec(ctx, `UPDATE channel_product_publications SET publication_state=$4,catalog_sync_state=$5,
+	_, err = tx.Exec(ctx, `UPDATE channel_product_publications SET publication_state=CASE WHEN $4='draft'
+			AND publication_state IN ('published','unpublished') THEN publication_state ELSE $4 END,catalog_sync_state=$5,
 		mapping_state=CASE WHEN $6::varchar(24)='' THEN mapping_state ELSE $6::varchar(24) END,
 		remote_product_id=COALESCE(NULLIF($7,''),remote_product_id),last_error_code=NULLIF($8,''),updated_at=clock_timestamp()
 		WHERE channel_id=$1::uuid AND product_id=$2::uuid AND product_version=$3`,
 		job.ChannelID, job.ProductID, job.Version, publicationState, catalogState, mappingState, remoteProductID, errorCode)
 	return err
+}
+
+func persistProductExportMappings(ctx context.Context, tx pgx.Tx, job shopifyProductSyncJob, result ProductPushResult, locationGID string) (string, error) {
+	if !productGIDPattern.MatchString(result.ProductID) || len(result.Variants) == 0 {
+		return "conflict", &ClientError{Code: "MAPPING_CONFLICT"}
+	}
+	mappingTx, err := tx.Begin(ctx)
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = mappingTx.Rollback(context.Background()) }()
+	rows, err := mappingTx.Query(ctx, `SELECT id::text,sku FROM product_variants WHERE product_id=$1::uuid ORDER BY sku,id`, job.ProductID)
+	if err != nil {
+		return "", err
+	}
+	coreBySKU := make(map[string]string)
+	for rows.Next() {
+		var id, sku string
+		if err := rows.Scan(&id, &sku); err != nil {
+			rows.Close()
+			return "", err
+		}
+		if _, duplicate := coreBySKU[sku]; duplicate {
+			rows.Close()
+			return "conflict", &ClientError{Code: "MAPPING_CONFLICT"}
+		}
+		coreBySKU[sku] = id
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return "", err
+	}
+	rows.Close()
+	if len(coreBySKU) != len(result.Variants) {
+		return "conflict", &ClientError{Code: "MAPPING_CONFLICT"}
+	}
+	seenSKU, seenVariant := make(map[string]struct{}), make(map[string]struct{})
+	fullyReady := locationGIDPattern.MatchString(locationGID)
+	for _, remote := range result.Variants {
+		coreID, exists := coreBySKU[remote.SKU]
+		if !exists || !variantGIDPattern.MatchString(remote.VariantID) || !inventoryGIDPattern.MatchString(remote.InventoryItemID) {
+			return "conflict", &ClientError{Code: "MAPPING_CONFLICT"}
+		}
+		if _, duplicate := seenSKU[remote.SKU]; duplicate {
+			return "conflict", &ClientError{Code: "MAPPING_CONFLICT"}
+		}
+		if _, duplicate := seenVariant[remote.VariantID]; duplicate {
+			return "conflict", &ClientError{Code: "MAPPING_CONFLICT"}
+		}
+		seenSKU[remote.SKU], seenVariant[remote.VariantID] = struct{}{}, struct{}{}
+		var inventoryItem, configuredLocation, tracking any
+		if locationGIDPattern.MatchString(locationGID) {
+			inventoryItem, configuredLocation, tracking = remote.InventoryItemID, locationGID, remote.InventoryTracked
+		}
+		if !remote.InventoryTracked || !remote.ConfiguredLocationHasLevel || !locationGIDPattern.MatchString(locationGID) {
+			fullyReady = false
+		}
+		inserted, err := mappingTx.Exec(ctx, `INSERT INTO channel_listings(
+			channel_id,variant_id,external_sku,external_product_id,external_variant_id,
+			external_inventory_item_id,external_location_id,inventory_tracking_enabled,listed,quantity_basis,external_verified_at)
+			VALUES($1::uuid,$2::uuid,$3,$4,$5,$6,$7,$8,false,'ats',clock_timestamp())
+			ON CONFLICT(channel_id,variant_id) DO UPDATE SET
+				external_product_id=EXCLUDED.external_product_id,external_variant_id=EXCLUDED.external_variant_id,
+				external_inventory_item_id=COALESCE(EXCLUDED.external_inventory_item_id,channel_listings.external_inventory_item_id),
+				external_location_id=COALESCE(EXCLUDED.external_location_id,channel_listings.external_location_id),
+				inventory_tracking_enabled=COALESCE(EXCLUDED.inventory_tracking_enabled,channel_listings.inventory_tracking_enabled),
+				external_verified_at=clock_timestamp(),updated_at=clock_timestamp()
+			WHERE channel_listings.external_sku=EXCLUDED.external_sku
+				AND (channel_listings.external_product_id IS NULL OR channel_listings.external_product_id=EXCLUDED.external_product_id)
+				AND (channel_listings.external_variant_id IS NULL OR channel_listings.external_variant_id=EXCLUDED.external_variant_id)
+				AND (EXCLUDED.external_inventory_item_id IS NULL OR channel_listings.external_inventory_item_id IS NULL OR channel_listings.external_inventory_item_id=EXCLUDED.external_inventory_item_id)
+				AND (EXCLUDED.external_location_id IS NULL OR channel_listings.external_location_id IS NULL OR channel_listings.external_location_id=EXCLUDED.external_location_id)`,
+			job.ChannelID, coreID, remote.SKU, result.ProductID, remote.VariantID, inventoryItem, configuredLocation, tracking)
+		if err != nil {
+			var pgErr *pgconn.PgError
+			if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+				return "conflict", &ClientError{Code: "MAPPING_CONFLICT"}
+			}
+			return "", err
+		}
+		if inserted.RowsAffected() != 1 {
+			return "conflict", &ClientError{Code: "MAPPING_CONFLICT"}
+		}
+	}
+	if len(seenSKU) != len(coreBySKU) {
+		return "conflict", &ClientError{Code: "MAPPING_CONFLICT"}
+	}
+	if err := mappingTx.Commit(ctx); err != nil {
+		return "", err
+	}
+	if fullyReady {
+		return "mapped", nil
+	}
+	return "verification_pending", nil
 }
 
 func publicationAttemptState(requestState string) string {
@@ -397,7 +509,9 @@ func productSyncOutcome(err error, attempt int) (state, code string, retryAfter 
 	var clientErr *ClientError
 	if errors.As(err, &clientErr) {
 		if clientErr.Code == "PRODUCT_VARIANT_DELETE_BLOCKED" || clientErr.Code == "PRODUCT_VARIANTS_UNVERIFIED" ||
-			clientErr.Code == "PRODUCT_READBACK_MISMATCH" || clientErr.Code == "PRODUCT_VARIANT_CONFLICT" {
+			clientErr.Code == "PRODUCT_READBACK_MISMATCH" || clientErr.Code == "PRODUCT_VARIANT_CONFLICT" ||
+			clientErr.Code == "PRODUCT_MEDIA_FAILED" || clientErr.Code == "PRODUCT_MEDIA_CONFLICT" ||
+			clientErr.Code == "PRODUCT_MEDIA_TARGET_INVALID" || clientErr.Code == "PRODUCT_MEDIA_INVALID" {
 			return "conflict", clientErr.Code, 0
 		}
 		if clientErr.Code == "MISSING_SCOPE" || clientErr.Code == "AUTH_REJECTED" || clientErr.Code == "SHOP_NOT_PERMITTED" {

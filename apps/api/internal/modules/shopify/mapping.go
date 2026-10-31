@@ -15,6 +15,8 @@ var (
 	shopifyOrderGIDPattern = regexp.MustCompile(`^gid://shopify/Order/[1-9][0-9]*$`)
 	inventoryGIDPattern    = regexp.MustCompile(`^gid://shopify/InventoryItem/[1-9][0-9]*$`)
 	locationGIDPattern     = regexp.MustCompile(`^gid://shopify/Location/[1-9][0-9]*$`)
+	publicationGIDPattern  = regexp.MustCompile(`^gid://shopify/Publication/[1-9][0-9]*$`)
+	mediaGIDPattern        = regexp.MustCompile(`^gid://shopify/MediaImage/[1-9][0-9]*$`)
 )
 
 type MappingIssue struct {
