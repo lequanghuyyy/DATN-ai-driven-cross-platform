@@ -140,7 +140,7 @@ describe('ChannelsPage · live API', () => {
     expect(table).toHaveTextContent('Website');
   });
 
-  it('counts its metrics from the rows and says a simulator is not an integration', async () => {
+  it('keeps the channel list focused on channels without a redundant metric block', async () => {
     listChannels.mockImplementation(() => Promise.resolve(apiPage([
       liveChannel(),
       liveChannel({ id: 'x', environment: 'sandbox', mapping_count: 5 }),
@@ -148,12 +148,10 @@ describe('ChannelsPage · live API', () => {
     render(<ChannelsPage mode="default" />);
     await waitFor(() => expect(screen.getByRole('table')).toBeInTheDocument());
 
-    const metrics = screen.getByLabelText('Chỉ số kênh bán');
-    expect(metrics).toHaveTextContent('7');
-    expect(metrics).toHaveTextContent('1 kênh chưa kết nối hoặc Simulator');
-    // The prototype's hardcoded parity numbers must be gone.
-    expect(screen.queryByLabelText('Chỉ số kênh mẫu')).toBeNull();
-    expect(screen.queryByText(/384 \/ 386/)).toBeNull();
+    expect(screen.queryByLabelText('Chỉ số kênh bán')).toBeNull();
+    expect(screen.queryByText('Kết nối hợp lệ')).toBeNull();
+    expect(screen.queryByText('Kênh cần xử lý')).toBeNull();
+    expect(screen.queryByText('Kết nối và quản lý các nền tảng bán hàng của cửa hàng.')).toBeNull();
   });
 
   it('shows a channel error together with the reason the server gave', async () => {

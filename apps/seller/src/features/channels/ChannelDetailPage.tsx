@@ -1,13 +1,13 @@
-import { useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { navigate } from '../../app/routes';
+import octoflowMark from '../../assets/octoflow-mark-dark.svg';
 import { EmptyState, ErrorState, LoadingState } from '../../components/common/ScreenState';
-import { Button } from '../../components/ui/Button';
+import { StatusBadge } from '../../components/common/StatusBadge';
 import { Card } from '../../components/ui/Card';
-import { getChannel as getChannelFromApi, listChannelMappings, type Channel, type ChannelMapping, type ChannelMappingIssue } from '../../api/channels';
-import { getShopifyStatus, verifyShopifyStore, type ShopifyStatus } from '../../api/shopify';
-import { getChannel, type DemoMode } from '../../mocks/mock-api';
+import { getChannel as getChannelFromApi, listChannelMappings, type Channel, type ChannelMapping, type ChannelMappingIssue, type ChannelProductSummary } from '../../api/channels';
+import { getShopifyStatus, type ShopifyStatus } from '../../api/shopify';
+import { getChannel, getOrders, type DemoMode } from '../../mocks/mock-api';
 import { useRealtimeRefresh } from '../realtime/RealtimeProvider';
-import { ChannelMappingLedger } from './components/ChannelMappingLedger';
 import { ChannelWorkspaceHeader } from './components/ChannelWorkspaceHeader';
 import { ChannelWorkspaceTabs, isChannelWorkspaceTab, type ChannelWorkspaceTab } from './components/ChannelWorkspaceTabs';
 import { ChannelOverviewTab } from './components/ChannelOverviewTab';
@@ -18,10 +18,10 @@ import { ChannelHistoryTab } from './components/ChannelHistoryTab';
 import { ChannelSettingsTab } from './components/ChannelSettingsTab';
 import type { SalesChannel } from './channel.types';
 import { AuthContext } from '../auth/AuthProvider';
+import type { Order as FixtureOrder } from '../orders/order.types';
 
 const PAGE_SIZE = 100;
 const tabsNeedingMappings = new Set<ChannelWorkspaceTab>(['overview', 'products', 'inventory']);
-
 function readTab(): ChannelWorkspaceTab {
   const value = new URLSearchParams(window.location.search).get('tab');
   return isChannelWorkspaceTab(value) ? value : 'overview';
@@ -44,6 +44,7 @@ export function ChannelDetailPage({ id, mode }: { id: string; mode: DemoMode }) 
   const [mappingCursor, setMappingCursor] = useState<string | null>(null);
   const [issueCursor, setIssueCursor] = useState<string | null>(null);
   const [mappingCount, setMappingCount] = useState(0);
+  const [productSummary, setProductSummary] = useState<ChannelProductSummary>({ product_count: 0, variant_count: 0, missing_balance_count: 0, total_on_hand: null, total_reserved: null, total_available_to_sell: null, total_received: 0, pending_inbound: 0, awaiting_shipment: 0, in_transit: 0, pending_return: 0 });
   const [issueCount, setIssueCount] = useState(0);
   const [mappingLoading, setMappingLoading] = useState(false);
   const [mappingLoadingMore, setMappingLoadingMore] = useState(false);
@@ -55,8 +56,6 @@ export function ChannelDetailPage({ id, mode }: { id: string; mode: DemoMode }) 
   const [shopifyStatus, setShopifyStatus] = useState<ShopifyStatus | null>(null);
   const [shopifyStatusLoading, setShopifyStatusLoading] = useState(false);
   const [shopifyStatusError, setShopifyStatusError] = useState<string | null>(null);
-  const [verifyingConnection, setVerifyingConnection] = useState(false);
-  const [verifyError, setVerifyError] = useState<string | null>(null);
   const requestEpoch = useRef(0);
   const mappingRequest = useRef<AbortController | null>(null);
   const mappingMoreRequest = useRef<AbortController | null>(null);
@@ -93,6 +92,7 @@ export function ChannelDetailPage({ id, mode }: { id: string; mode: DemoMode }) 
       setShopifyStatus(null);
       setMappings([]); setIssues([]); setMappingCursor(null); setIssueCursor(null);
       setMappingCount(0); setIssueCount(0); setLoadedMappingKey(null);
+      setProductSummary({ product_count: 0, variant_count: 0, missing_balance_count: 0, total_on_hand: null, total_reserved: null, total_available_to_sell: null, total_received: 0, pending_inbound: 0, awaiting_shipment: 0, in_transit: 0, pending_return: 0 });
     }
     setChannelError(null);
 
@@ -139,6 +139,7 @@ export function ChannelDetailPage({ id, mode }: { id: string; mode: DemoMode }) 
       setMappingCursor(page.nextCursor);
       setIssueCursor(page.nextIssueCursor);
       setMappingCount(page.totalCount ?? currentChannel.mapping_count);
+      setProductSummary(page.summary);
       setIssueCount(page.issueCount ?? 0);
       setLoadedMappingKey(key);
     }).catch((cause: unknown) => {
@@ -198,27 +199,16 @@ export function ChannelDetailPage({ id, mode }: { id: string; mode: DemoMode }) 
       if (nextIssue) { setIssues((current) => mergeBy(current, page.issues ?? [], (issue) => issue.external_variant_id)); setIssueCursor(page.nextIssueCursor); }
       else setIssues((current) => mergeBy(current, page.issues ?? [], (issue) => issue.external_variant_id));
       setMappingCount(page.totalCount ?? currentChannel.mapping_count);
+      setProductSummary(page.summary);
       setIssueCount(page.issueCount ?? issueCount);
     }).catch((cause: unknown) => {
       if (!controller.signal.aborted && epoch === requestEpoch.current) setMappingError(cause);
     }).finally(() => { if (!controller.signal.aborted && epoch === requestEpoch.current) setMappingLoadingMore(false); });
   }, [currentChannel, id, issueCount, issueCursor, mappingCursor, mappingLoadingMore]);
 
-  const verifyConnection = async () => {
-    if (!currentChannel || currentChannel.code !== 'shopify' || auth?.user?.role !== 'ADMIN' || verifyingConnection) return;
-    setVerifyingConnection(true); setVerifyError(null);
-    try {
-      const result = await verifyShopifyStore();
-      if (result.channel_id === id) setShopifyStatus(result);
-      refresh();
-    } catch (cause) {
-      setVerifyError(cause instanceof Error ? cause.message : 'Không kiểm tra được kết nối Shopify.');
-    } finally { setVerifyingConnection(false); }
-  };
-
-  if (channelLoading || loadedId !== id) return <section className="mx-auto py-8"><LoadingState label="Đang tải kênh bán…" /></section>;
-  if (channelError) return <section className="mx-auto grid max-w-[1200px] gap-4 py-8"><ErrorState error={channelError} retry={refresh} /></section>;
-  if (!currentChannel && !currentFixture) return <section className="mx-auto grid max-w-[1200px] gap-4 py-8"><Button variant="ghost" onClick={() => navigate('/channels')} className="justify-self-start">← Kênh bán</Button><EmptyState title="Không tìm thấy kênh" detail="Kênh này không tồn tại trong dữ liệu đang xem." /></section>;
+  if (channelLoading || loadedId !== id) return <ChannelWorkspaceFrame activeTab={activeTab} onChange={selectTab}><LoadingState label="Đang tải kênh bán…" /></ChannelWorkspaceFrame>;
+  if (channelError) return <ChannelWorkspaceFrame activeTab={activeTab} onChange={selectTab}><ErrorState error={channelError} retry={refresh} /></ChannelWorkspaceFrame>;
+  if (!currentChannel && !currentFixture) return <ChannelWorkspaceFrame activeTab={activeTab} onChange={selectTab}><EmptyState title="Không tìm thấy kênh" detail="Kênh này không tồn tại trong dữ liệu đang xem." /></ChannelWorkspaceFrame>;
 
   const canManage = auth?.user?.role === 'ADMIN';
   const fixture = Boolean(currentFixture);
@@ -234,27 +224,97 @@ export function ChannelDetailPage({ id, mode }: { id: string; mode: DemoMode }) 
     mapping_count: currentFixture!.mappings.mapped,
   };
 
-  return <section className="mx-auto flex w-full max-w-[1240px] min-w-0 flex-col gap-4 py-6">
-    {fixture ? <Card className="border border-apricot/50 p-3 text-sm text-on-surface" variant="muted" role="status">Đang xem dữ liệu demo. Trạng thái này không chứng minh Shopify hoặc nền tảng thật đã kết nối.</Card> : null}
-    <ChannelWorkspaceHeader channel={displayChannel} canManage={!fixture && canManage} shopifyStatus={fixture ? null : shopifyStatus} statusLoading={!fixture && shopifyStatusLoading} statusError={verifyError ?? shopifyStatusError} verifying={verifyingConnection} onVerify={() => void verifyConnection()} />
-    <ChannelWorkspaceTabs value={activeTab} onChange={selectTab} />
-    <div id={`channel-workspace-panel-${activeTab}`} role="tabpanel" tabIndex={0} aria-labelledby={`channel-workspace-tab-${activeTab}`} className="min-w-0 outline-none">
-      {fixture && currentFixture ? <FixtureTab tab={activeTab} channel={currentFixture} /> : null}
-      {!fixture && currentChannel && activeTab === 'overview' ? <ChannelOverviewTab key={currentChannel.id} channel={currentChannel} shopifyStatus={shopifyStatus} mappings={mappings} issues={issues} onNavigate={selectTab} /> : null}
-      {!fixture && currentChannel && activeTab === 'products' ? <ChannelProductsTab channel={currentChannel} mappings={mappings} issues={issues} totalCount={mappingCount} issueCount={issueCount} loading={mappingLoading} error={mappingError} loadingMore={mappingLoadingMore} hasMore={Boolean(mappingCursor || issueCursor)} onLoadMore={loadMoreMappings} onRefresh={refresh} canManage={canManage} /> : null}
-      {!fixture && currentChannel && activeTab === 'inventory' ? <ChannelInventoryTab channel={currentChannel} mappings={mappings} totalCount={mappingCount} issues={issues} issueCount={issueCount} loading={mappingLoading} error={mappingError} loadingMore={mappingLoadingMore} hasMore={Boolean(mappingCursor || issueCursor)} onLoadMore={loadMoreMappings} onRefresh={refresh} /> : null}
-      {!fixture && currentChannel && activeTab === 'orders' ? <ChannelOrdersTab key={currentChannel.id} channel={currentChannel} canManage={canManage} /> : null}
-      {!fixture && currentChannel && activeTab === 'history' ? <ChannelHistoryTab key={currentChannel.id} channel={currentChannel} canManage={canManage} /> : null}
-      {!fixture && currentChannel && activeTab === 'settings' ? <ChannelSettingsTab key={currentChannel.id} channel={currentChannel} canManage={canManage} status={shopifyStatus} statusLoading={shopifyStatusLoading} onStatusChange={setShopifyStatus} onUpdated={refresh} /> : null}
+  return <ChannelWorkspaceFrame channelName={displayChannel.name} activeTab={activeTab} onChange={selectTab} lastSync={displayChannel.last_sync}>
+    <ChannelWorkspaceHeader channel={displayChannel} activeTab={activeTab} shopifyStatus={fixture ? null : shopifyStatus} />
+    <div id={`channel-workspace-panel-${activeTab}`} role="tabpanel" tabIndex={0} aria-labelledby="channel-section-heading" className="mt-5 min-w-0 outline-none">
+      {fixture && currentFixture ? <FixtureTab tab={activeTab} channel={currentFixture} mode={mode} /> : null}
+      {!fixture && currentChannel && activeTab === 'overview' ? <ChannelOverviewTab key={`${currentChannel.id}:${attempt}`} channel={currentChannel} shopifyStatus={shopifyStatus} mappings={mappings} issues={issues} issueCount={issueCount} onNavigate={selectTab} /> : null}
+      {!fixture && currentChannel && activeTab === 'products' ? <ChannelProductsTab key={`${currentChannel.id}:${attempt}`} channel={currentChannel} mappings={mappings} issues={issues} summary={productSummary} totalCount={mappingCount} issueCount={issueCount} loading={mappingLoading} error={mappingError} loadingMore={mappingLoadingMore} hasMore={Boolean(mappingCursor || issueCursor)} onLoadMore={loadMoreMappings} onRefresh={refresh} canManage={canManage} /> : null}
+      {!fixture && currentChannel && activeTab === 'inventory' ? <ChannelInventoryTab key={`${currentChannel.id}:${attempt}`} channel={currentChannel} mappings={mappings} summary={productSummary} totalCount={mappingCount} issues={issues} issueCount={issueCount} loading={mappingLoading} error={mappingError} loadingMore={mappingLoadingMore} hasMore={Boolean(mappingCursor || issueCursor)} onLoadMore={loadMoreMappings} onRefresh={refresh} /> : null}
+      {!fixture && currentChannel && activeTab === 'orders' ? <ChannelOrdersTab key={`${currentChannel.id}:${attempt}`} channel={currentChannel} canManage={canManage} /> : null}
+      {!fixture && currentChannel && activeTab === 'history' ? <ChannelHistoryTab key={`${currentChannel.id}:${attempt}`} channel={currentChannel} canManage={canManage} /> : null}
+      {!fixture && currentChannel && activeTab === 'settings' ? <ChannelSettingsTab key={`${currentChannel.id}:${attempt}`} channel={currentChannel} canManage={canManage} status={shopifyStatus} statusLoading={shopifyStatusLoading} statusError={shopifyStatusError} onStatusChange={setShopifyStatus} onUpdated={refresh} /> : null}
     </div>
-  </section>;
+  </ChannelWorkspaceFrame>;
 }
 
-function FixtureTab({ tab, channel }: { tab: ChannelWorkspaceTab; channel: SalesChannel }) {
-  if (tab === 'overview') return <div className="grid min-w-0 gap-4"><Card className="grid gap-2 p-5"><h2 className="font-display text-lg font-bold text-on-surface">Tổng quan dữ liệu demo</h2><p className="text-sm leading-6 text-graphite">{channel.summary} Trạng thái và số liệu ở đây là fixture, không phải Shopify sandbox.</p><dl className="grid gap-3 sm:grid-cols-2"><div><dt className="text-caption text-graphite">Mapping</dt><dd className="mt-1 text-sm font-semibold text-on-surface">{channel.mappings.mapped} đã ghép · {channel.mappings.unmapped} chưa ghép · {channel.mappings.conflicts} xung đột</dd></div><div><dt className="text-caption text-graphite">Đồng bộ mẫu gần nhất</dt><dd className="mt-1 text-sm font-semibold text-on-surface">{channel.lastSyncAt ? new Date(channel.lastSyncAt).toLocaleString('vi-VN') : 'Chưa có'}</dd></div></dl></Card><Card className="grid gap-2 p-5"><h2 className="font-display text-base font-bold text-on-surface">Bằng chứng nền tảng</h2><p className="text-sm text-graphite">Simulator/demo không có capability report Shopify hoặc bằng chứng operation thật để trình bày.</p></Card></div>;
-  if (tab === 'products') return <ChannelMappingLedger channel={channel} />;
-  if (tab === 'inventory') return <div className="grid gap-4"><Card className="grid gap-2 p-5"><h2 className="font-display text-lg font-bold text-on-surface">Đối soát tồn kho</h2><p className="text-sm leading-6 text-graphite">Fixture này không chứa read-back evidence tồn kho. Không thể coi số lượng demo là trạng thái đã xác minh.</p></Card><EmptyState title="Không có bằng chứng tồn kho thật" detail="Chuyển sang kênh backend tương ứng để xem listing reconciliation." /></div>;
-  if (tab === 'orders') return <EmptyState title="Không có đơn hàng theo kênh trong fixture" detail="Order API không được gọi trong chế độ demo và fixture không hỗ trợ lọc theo channel ID." />;
-  if (tab === 'history') return <div className="grid gap-4"><EmptyState title="Fixture không có lịch sử đồng bộ theo kênh" detail="Mở Trung tâm đồng bộ để xem dữ liệu demo hiện có." /><Button variant="secondary" onClick={() => navigate('/sync')} className="justify-self-start">Mở Trung tâm đồng bộ</Button></div>;
-  return <Card className="grid gap-2 p-5"><h2 className="font-display text-lg font-bold text-on-surface">Cấu hình demo</h2><p className="text-sm leading-6 text-graphite">Dữ liệu demo chỉ đọc. Không có credential, quyền API hoặc thao tác Shopify thật trong tab này.</p></Card>;
+function ChannelWorkspaceFrame({
+  channelName, activeTab, onChange, lastSync, children,
+}: {
+  channelName?: string;
+  activeTab: ChannelWorkspaceTab;
+  onChange: (tab: ChannelWorkspaceTab) => void;
+  lastSync?: string;
+  children: ReactNode;
+}) {
+  return <div className="channel-workspace-shell min-h-dvh bg-surface-container-low text-on-surface md:grid md:grid-cols-[236px_minmax(0,1fr)]">
+    <aside className="sticky top-0 hidden h-dvh flex-col border-r border-outline-variant/50 bg-pure-white px-4 py-6 md:flex" aria-label="Điều hướng quản lý kênh">
+      <button type="button" onClick={() => navigate('/')} className="flex items-center gap-3 rounded-control px-2 text-left font-body text-lg font-semibold tracking-tight text-on-surface focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brown">
+        <img src={octoflowMark} alt="" className="size-9 rounded-xl border border-outline-variant/50 bg-octo-dark p-1 object-contain" />
+        <span>Octoflow</span>
+      </button>
+      <div className="mt-8 flex min-w-0 items-center gap-3 rounded-card border border-outline-variant/50 bg-surface-container-low p-3">
+        <span className="grid size-10 shrink-0 place-items-center rounded-control bg-carbon text-pure-white" aria-hidden="true"><span className="material-symbols-outlined">storefront</span></span>
+        <span className="min-w-0"><strong className="block truncate text-sm text-on-surface">{channelName ?? 'Đang tải kênh'}</strong><span className="block truncate text-caption text-graphite">Cửa hàng</span></span>
+      </div>
+      <ChannelWorkspaceTabs value={activeTab} onChange={onChange} />
+      <button type="button" onClick={() => navigate('/channels')} className="mt-auto flex min-h-11 items-center gap-3 rounded-control px-3 text-left text-sm font-semibold text-on-surface-variant transition-colors hover:bg-surface-container-low hover:text-on-surface focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brown">
+        <span className="material-symbols-outlined text-lg" aria-hidden="true">arrow_back</span>
+        Tất cả kênh
+      </button>
+    </aside>
+    <main className="channel-workspace-main min-w-0 w-full max-w-none p-0">
+      <div className="sticky top-0 z-20 flex min-h-16 items-center justify-between gap-3 border-b border-outline-variant/50 bg-pure-white px-4 sm:px-6 xl:px-9">
+        <div className="flex min-w-0 items-center gap-2 text-sm">
+          <button type="button" onClick={() => navigate('/channels')} className="shrink-0 rounded-control px-2 py-2 font-semibold text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brown">Kênh bán</button>
+          <span className="text-outline" aria-hidden="true">/</span>
+          <span className="truncate font-semibold text-on-surface">{channelName ?? 'Đang tải kênh'}</span>
+        </div>
+        <div className="flex shrink-0 items-center gap-3">
+          {lastSync ? <span className="hidden text-caption text-graphite lg:inline">Cập nhật {formatTime(lastSync)}</span> : null}
+        </div>
+      </div>
+      <div className="md:hidden"><ChannelWorkspaceTabs value={activeTab} onChange={onChange} placement="mobile" /></div>
+      <div className="mx-auto grid min-w-0 w-full max-w-[1480px] content-start gap-0 px-4 py-5 sm:px-6 md:px-7 md:py-6 xl:px-9">{children}</div>
+    </main>
+  </div>;
+}
+
+function FixtureTab({ tab, channel, mode }: { tab: ChannelWorkspaceTab; channel: SalesChannel; mode: DemoMode }) {
+  if (tab === 'overview') return <div className="grid min-w-0 gap-5">
+    <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      {[["Sản phẩm trên kênh", channel.mappings.mapped.toLocaleString('vi-VN')], ["Cần kiểm tra", (channel.mappings.unmapped + channel.mappings.conflicts).toLocaleString('vi-VN')], ["Đang hoạt động", channel.connectionStatus === 'connected' ? 'Có' : 'Chưa'], ["Cập nhật gần nhất", channel.lastSyncAt ? formatTime(channel.lastSyncAt) : 'Chưa có']].map(([label, value]) => <Card key={label} className="p-4 sm:p-5"><span className="text-sm text-graphite">{label}</span><strong className="mt-3 block break-words font-display text-xl font-bold text-on-surface">{value}</strong></Card>)}
+    </section>
+    <Card className="grid gap-3 p-5"><h2 className="font-display text-lg font-bold text-on-surface">Cửa hàng</h2><div className="flex flex-wrap items-center justify-between gap-3"><p className="text-sm text-graphite">{channel.name}</p><StatusBadge tone={channel.connectionStatus === 'connected' ? 'success' : channel.connectionStatus === 'error' ? 'danger' : 'neutral'}>{channel.connectionStatus === 'connected' ? 'Đang hoạt động' : channel.connectionStatus === 'error' ? 'Cần kiểm tra' : 'Chưa kết nối'}</StatusBadge></div></Card>
+  </div>;
+  if (tab === 'products') return <div className="grid min-w-0 gap-5">
+    <header><h2 className="font-display text-xl font-bold text-on-surface">Sản phẩm</h2><p className="mt-1 text-sm text-graphite">{channel.mappingRows.length} sản phẩm trên cửa hàng</p></header>
+    {channel.mappingRows.length ? <Card className="min-w-0 overflow-hidden p-0"><div className="hidden overflow-x-auto md:block"><table className="w-full min-w-[680px] border-collapse text-left"><thead><tr className="h-12 border-b border-outline-variant/50 bg-surface-container-low text-xs font-semibold text-graphite"><th className="px-5">Sản phẩm</th><th className="px-3">SKU cửa hàng</th><th className="px-3">SKU nội bộ</th><th className="px-5">Tình trạng</th></tr></thead><tbody className="divide-y divide-surface-container">{channel.mappingRows.map((row) => <tr key={row.id} className="text-sm"><td className="px-5 py-4"><strong className="block text-on-surface">{row.externalProduct}</strong><span className="mt-1 block text-xs text-graphite">{row.externalVariant}</span></td><td className="px-3 py-4 font-mono text-xs text-on-surface">{row.channelSku}</td><td className="px-3 py-4 font-mono text-xs text-on-surface">{row.canonicalSku || 'Chưa liên kết'}</td><td className="px-5 py-4"><StatusBadge tone={row.status === 'mapped' ? 'success' : 'warning'}>{row.status === 'mapped' ? 'Đang bán' : 'Cần kiểm tra'}</StatusBadge></td></tr>)}</tbody></table></div><div className="grid gap-2 p-3 md:hidden">{channel.mappingRows.map((row) => <article key={row.id} className="grid gap-2 rounded-control border border-outline-variant/50 p-4"><strong className="text-sm text-on-surface">{row.externalProduct}</strong><span className="text-xs text-graphite">{row.externalVariant}</span><span className="font-mono text-xs text-on-surface">{row.channelSku}</span><StatusBadge tone={row.status === 'mapped' ? 'success' : 'warning'}>{row.status === 'mapped' ? 'Đang bán' : 'Cần kiểm tra'}</StatusBadge></article>)}</div></Card> : <EmptyState title="Chưa có sản phẩm" detail="Sản phẩm của cửa hàng sẽ hiển thị tại đây." />}
+  </div>;
+  if (tab === 'inventory') return <div className="grid gap-5"><header><h2 className="font-display text-xl font-bold text-on-surface">Tồn kho</h2></header><EmptyState title="Chưa có dữ liệu tồn kho" detail="Số lượng sản phẩm sẽ hiển thị khi cửa hàng được kết nối." /></div>;
+  if (tab === 'orders') return <FixtureOrders channel={channel} mode={mode} />;
+  if (tab === 'history') return <div className="grid gap-5"><header><h2 className="font-display text-xl font-bold text-on-surface">Lịch sử hoạt động</h2></header><EmptyState title="Chưa có hoạt động" detail="Các thay đổi của cửa hàng sẽ hiển thị tại đây." /></div>;
+  return <Card className="grid gap-5 p-5 sm:p-6"><header><h2 className="font-display text-xl font-bold text-on-surface">Cấu hình cửa hàng</h2><p className="mt-1 text-sm text-graphite">Thông tin cửa hàng và trạng thái kết nối.</p></header><dl className="grid gap-4 border-t border-outline-variant/50 pt-4 sm:grid-cols-2"><div><dt className="text-xs text-graphite">Tên cửa hàng</dt><dd className="mt-1 text-sm font-semibold text-on-surface">{channel.name}</dd></div><div><dt className="text-xs text-graphite">Nền tảng</dt><dd className="mt-1 text-sm font-semibold capitalize text-on-surface">{channel.kind === 'simulator' ? 'TikTok Shop' : channel.kind}</dd></div><div><dt className="text-xs text-graphite">Kết nối</dt><dd className="mt-1 text-sm font-semibold text-on-surface">{channel.connectionStatus === 'connected' ? 'Đang hoạt động' : channel.connectionStatus === 'error' ? 'Cần kiểm tra' : 'Chưa kết nối'}</dd></div><div><dt className="text-xs text-graphite">Cập nhật gần nhất</dt><dd className="mt-1 text-sm font-semibold text-on-surface">{channel.lastSyncAt ? formatTime(channel.lastSyncAt) : 'Chưa có dữ liệu'}</dd></div></dl></Card>;
+}
+
+function FixtureOrders({ channel, mode }: { channel: SalesChannel; mode: DemoMode }) {
+  const [orders, setOrders] = useState<FixtureOrder[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<unknown>(null);
+  useEffect(() => {
+    let active = true;
+    setLoading(true); setError(null);
+    void getOrders(mode).then((all) => { if (active) setOrders(all.filter((item) => channelKey(channel) === item.channel.id)); }).catch((cause: unknown) => { if (active) setError(cause); }).finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, [channel, mode]);
+  return <div className="grid min-w-0 gap-5"><header><h2 className="font-display text-xl font-bold text-on-surface">Đơn hàng</h2><p className="mt-1 text-sm text-graphite">Đơn hàng từ {channel.name}</p></header>{loading ? <LoadingState label="Đang tải đơn hàng…" /> : null}{!loading && error ? <ErrorState error={error} retry={() => { setLoading(true); void getOrders(mode).then((all) => setOrders(all.filter((item) => channelKey(channel) === item.channel.id))).catch(setError).finally(() => setLoading(false)); }} /> : null}{!loading && !error && orders.length === 0 ? <EmptyState title="Chưa có đơn hàng" detail="Đơn hàng của cửa hàng sẽ hiển thị tại đây." /> : null}{!loading && !error && orders.length ? <Card className="min-w-0 overflow-hidden p-0"><div className="overflow-x-auto"><table className="w-full min-w-[760px] border-collapse text-left"><thead><tr className="h-12 border-b border-outline-variant/50 bg-surface-container-low text-xs font-semibold text-graphite"><th className="px-5">Đơn hàng</th><th className="px-3">Khách hàng</th><th className="px-3">Sản phẩm</th><th className="px-3 text-right">Tổng tiền</th><th className="px-3">Tình trạng</th><th className="px-5">Ngày đặt</th></tr></thead><tbody className="divide-y divide-surface-container">{orders.map((order) => <tr key={order.id} className="text-sm"><td className="px-5 py-4 font-semibold text-on-surface">{order.reference}<span className="mt-1 block text-xs font-normal text-graphite">{order.marketplaceReference}</span></td><td className="px-3 py-4 text-on-surface">{order.customer.name}</td><td className="px-3 py-4 tabular-nums text-on-surface">{order.itemCount}</td><td className="px-3 py-4 text-right font-semibold tabular-nums text-on-surface">{order.total.formatted}</td><td className="px-3 py-4"><StatusBadge tone={order.status === 'completed' ? 'success' : order.status === 'cancelled' ? 'danger' : 'warning'}>{fixtureOrderStatus(order.status)}</StatusBadge></td><td className="px-5 py-4 text-xs text-graphite">{formatTime(order.placedAt)}</td></tr>)}</tbody></table></div></Card> : null}</div>;
+}
+
+function channelKey(channel: SalesChannel): string { if (channel.kind === 'pos') return 'pos'; if (channel.kind === 'simulator') return 'tiktok'; const normalized = channel.name.toLocaleLowerCase('vi'); return normalized.includes('shopee') ? 'shopee' : normalized.includes('lazada') ? 'lazada' : normalized.includes('tiktok') ? 'tiktok' : 'web'; }
+function fixtureOrderStatus(status: string) { return ({ pending: 'Mới', reserved: 'Đang xử lý', confirmed: 'Đã xác nhận', completed: 'Hoàn tất', cancelled: 'Đã hủy', returned: 'Đã hoàn' } as Record<string, string>)[status] ?? status; }
+
+function formatTime(value?: string): string {
+  if (!value) return '—';
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? '—' : date.toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', dateStyle: 'medium', timeStyle: 'short' });
 }

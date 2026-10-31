@@ -15,7 +15,15 @@ export function isChannelWorkspaceTab(value: string | null): value is ChannelWor
   return channelWorkspaceTabs.some((tab) => tab.id === value);
 }
 
-export function ChannelWorkspaceTabs({ value, onChange }: { value: ChannelWorkspaceTab; onChange: (tab: ChannelWorkspaceTab) => void }) {
+export function ChannelWorkspaceTabs({
+  value,
+  onChange,
+  placement = 'sidebar',
+}: {
+  value: ChannelWorkspaceTab;
+  onChange: (tab: ChannelWorkspaceTab) => void;
+  placement?: 'sidebar' | 'mobile';
+}) {
   const handleKey = (event: KeyboardEvent<HTMLButtonElement>) => {
     const currentIndex = channelWorkspaceTabs.findIndex((tab) => tab.id === value);
     let nextIndex = currentIndex;
@@ -28,12 +36,21 @@ export function ChannelWorkspaceTabs({ value, onChange }: { value: ChannelWorksp
     const next = channelWorkspaceTabs[nextIndex];
     if (!next) return;
     onChange(next.id);
-    document.getElementById(`channel-workspace-tab-${next.id}`)?.focus();
+    document.getElementById(`channel-workspace-tab-${placement}-${next.id}`)?.focus();
   };
 
-  return <nav className="grid w-full grid-cols-2 gap-1 rounded-card border border-outline-variant/50 bg-pure-white p-1 sm:grid-cols-3 xl:grid-cols-6" role="tablist" aria-label="Mục quản lý kênh">
+  const isMobile = placement === 'mobile';
+
+  return <nav
+    className={isMobile
+      ? 'flex min-w-0 gap-1 overflow-x-auto border-b border-outline-variant/50 bg-pure-white px-3 py-2 md:hidden'
+      : 'hidden min-w-0 gap-1 md:grid'}
+    role="tablist"
+    aria-orientation={isMobile ? 'horizontal' : 'vertical'}
+    aria-label="Mục quản lý kênh"
+  >
     {channelWorkspaceTabs.map((tab) => <button
-      id={`channel-workspace-tab-${tab.id}`}
+      id={`channel-workspace-tab-${placement}-${tab.id}`}
       key={tab.id}
       type="button"
       role="tab"
@@ -42,7 +59,7 @@ export function ChannelWorkspaceTabs({ value, onChange }: { value: ChannelWorksp
       tabIndex={value === tab.id ? 0 : -1}
       onClick={() => onChange(tab.id)}
       onKeyDown={handleKey}
-      className={`flex min-h-10 min-w-0 items-center justify-center gap-2 rounded-control px-2 py-2 font-body text-xs font-semibold transition-colors sm:text-sm ${value === tab.id ? 'bg-carbon text-pure-white shadow-sm' : 'text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface'}`}
-    ><span className="material-symbols-outlined text-base" aria-hidden="true">{tab.icon}</span><span className="truncate">{tab.label}</span></button>)}
+      className={`flex min-h-10 shrink-0 items-center gap-2 rounded-control px-3 py-2 text-left font-body text-sm font-semibold transition-colors ${isMobile ? 'min-w-[112px] justify-center' : 'w-full'} ${value === tab.id ? 'bg-carbon text-pure-white' : 'text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface'}`}
+    ><span className="material-symbols-outlined text-lg" aria-hidden="true">{tab.icon}</span><span className="truncate">{tab.label}</span></button>)}
   </nav>;
 }

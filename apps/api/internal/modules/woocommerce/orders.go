@@ -13,6 +13,7 @@ import (
 	"math/big"
 	mathrand "math/rand"
 	"net/http"
+	"net/url"
 	"regexp"
 	"strconv"
 	"strings"
@@ -106,6 +107,23 @@ func verifyWebhookSignature(secret, encoded string, body []byte) bool {
 	return hmac.Equal(received, h.Sum(nil))
 }
 
+func isWooWebhookPing(r *http.Request, body []byte) bool {
+	if r == nil || r.Method != http.MethodPost || r.Header.Get("X-WC-Webhook-Topic") != "" ||
+		r.Header.Get("X-WC-Webhook-Delivery-ID") != "" || r.Header.Get("X-WC-Webhook-Signature") != "" {
+		return false
+	}
+	userAgent := r.UserAgent()
+	if !strings.HasPrefix(userAgent, "WooCommerce/") || !strings.Contains(userAgent, " Hookshot (WordPress/") || !strings.HasSuffix(userAgent, ")") {
+		return false
+	}
+	form, err := url.ParseQuery(string(body))
+	if err != nil || len(form) != 1 || len(form["webhook_id"]) != 1 {
+		return false
+	}
+	webhookID, err := strconv.ParseInt(form.Get("webhook_id"), 10, 64)
+	return err == nil && webhookID > 0
+}
+
 func (h Handler) Webhook(w http.ResponseWriter, r *http.Request) {
 	if h.Service == nil || h.Service.Repo == nil {
 		w.WriteHeader(503)
@@ -118,6 +136,24 @@ func (h Handler) Webhook(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := h.context(r)
 	defer cancel()
+	if isWooWebhookPing(r, body) {
+		if !h.Service.Config.Enabled {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		if err := h.Service.Repo.RequireChannel(ctx, chi.URLParam(r, "channelId")); err != nil {
+			if errors.Is(err, ErrUnavailable) {
+				w.WriteHeader(http.StatusServiceUnavailable)
+			} else {
+				w.WriteHeader(http.StatusNotFound)
+			}
+			return
+		}
+		// WooCommerce sends an unsigned connectivity ping when a webhook is created.
+		// It has no order data and is acknowledged without accepting a receipt.
+		w.WriteHeader(http.StatusOK)
+		return
+	}
 	err = (WebhookReceiver{Config: h.Service.Config, Pool: h.Service.Repo.pool}).Receive(ctx,
 		chi.URLParam(r, "channelId"), r.Header.Get("X-WC-Webhook-Topic"),
 		r.Header.Get("X-WC-Webhook-Delivery-ID"), r.Header.Get("X-WC-Webhook-Signature"), body)

@@ -93,30 +93,48 @@ type ChannelList struct {
 // a variant the shop has genuinely sold out of, and the reconciliation that exists to catch
 // exactly that would be the thing that hid it.
 type Mapping struct {
-	ID                    string `json:"id"`
-	ChannelID             string `json:"channel_id"`
-	VariantID             string `json:"variant_id"`
-	ExternalSKU           string `json:"external_sku"`
-	ExternalProduct       string `json:"external_product_id,omitempty"`
-	ExternalVariant       string `json:"external_variant_id,omitempty"`
-	ExternalInventoryItem string `json:"external_inventory_item_id,omitempty"`
-	ExternalLocation      string `json:"external_location_id,omitempty"`
-	InventoryTracked      bool   `json:"inventory_tracking_enabled"`
-	MappingStatus         string `json:"mapping_status"`
-	IssueReason           string `json:"issue_reason,omitempty"`
-	LastVerifiedAt        string `json:"last_verified_at,omitempty"`
-	CanonicalSKU          string `json:"canonical_sku"`
-	Listed                bool   `json:"listed"`
-	VariantIsActive       bool   `json:"variant_is_active"`
-	PushedVersion         int64  `json:"pushed_version"`
-	TargetQuantity        *int64 `json:"target_quantity"`
-	TargetVersion         int64  `json:"target_version"`
-	TargetAt              string `json:"target_at,omitempty"`
-	PushedOnHand          *int64 `json:"pushed_on_hand"`
-	ReportedOnHand        *int64 `json:"reported_on_hand"`
-	ReportedAt            string `json:"reported_at,omitempty"`
-	WooRemoteRevision     *int64 `json:"woocommerce_remote_revision,omitempty"`
-	WooRemoteObservedAt   string `json:"woocommerce_remote_observed_at,omitempty"`
+	ID                    string  `json:"id"`
+	ChannelID             string  `json:"channel_id"`
+	VariantID             string  `json:"variant_id"`
+	ProductID             string  `json:"product_id"`
+	ProductName           string  `json:"product_name"`
+	ProductCategory       string  `json:"product_category"`
+	ProductBrand          string  `json:"product_brand,omitempty"`
+	ProductCode           *string `json:"product_code"`
+	ProductVariantCount   int64   `json:"product_variant_count"`
+	VariantColor          string  `json:"variant_color,omitempty"`
+	ColorDescription      string  `json:"color_description,omitempty"`
+	VariantSize           string  `json:"variant_size,omitempty"`
+	Barcode               *string `json:"barcode"`
+	PriceMinor            *int64  `json:"price_minor"`
+	Currency              string  `json:"currency"`
+	TotalReceived         int64   `json:"total_received"`
+	PendingInbound        int64   `json:"pending_inbound"`
+	AwaitingShipment      int64   `json:"awaiting_shipment"`
+	InTransit             int64   `json:"in_transit"`
+	UnitsSold30Days       int64   `json:"units_sold_30d"`
+	PendingReturn         int64   `json:"pending_return"`
+	ExternalSKU           string  `json:"external_sku"`
+	ExternalProduct       string  `json:"external_product_id,omitempty"`
+	ExternalVariant       string  `json:"external_variant_id,omitempty"`
+	ExternalInventoryItem string  `json:"external_inventory_item_id,omitempty"`
+	ExternalLocation      string  `json:"external_location_id,omitempty"`
+	InventoryTracked      bool    `json:"inventory_tracking_enabled"`
+	MappingStatus         string  `json:"mapping_status"`
+	IssueReason           string  `json:"issue_reason,omitempty"`
+	LastVerifiedAt        string  `json:"last_verified_at,omitempty"`
+	CanonicalSKU          string  `json:"canonical_sku"`
+	Listed                bool    `json:"listed"`
+	VariantIsActive       bool    `json:"variant_is_active"`
+	PushedVersion         int64   `json:"pushed_version"`
+	TargetQuantity        *int64  `json:"target_quantity"`
+	TargetVersion         int64   `json:"target_version"`
+	TargetAt              string  `json:"target_at,omitempty"`
+	PushedOnHand          *int64  `json:"pushed_on_hand"`
+	ReportedOnHand        *int64  `json:"reported_on_hand"`
+	ReportedAt            string  `json:"reported_at,omitempty"`
+	WooRemoteRevision     *int64  `json:"woocommerce_remote_revision,omitempty"`
+	WooRemoteObservedAt   string  `json:"woocommerce_remote_observed_at,omitempty"`
 	// PushedQuantity and ReportedQuantity are the SAME reconciliation, measured on the
 	// available-to-sell basis the channel was actually told to hold. They exist alongside the
 	// on_hand pair rather than replacing it: an old row is compared on on_hand and a new one on
@@ -162,12 +180,29 @@ type Mapping struct {
 }
 
 type MappingList struct {
-	Mappings        []Mapping      `json:"mappings"`
-	NextCursor      string         `json:"next_cursor,omitempty"`
-	TotalCount      int64          `json:"total_count"`
-	Issues          []MappingIssue `json:"issues"`
-	IssueCount      int64          `json:"issue_count"`
-	NextIssueCursor string         `json:"next_issue_cursor,omitempty"`
+	Mappings        []Mapping             `json:"mappings"`
+	NextCursor      string                `json:"next_cursor,omitempty"`
+	TotalCount      int64                 `json:"total_count"`
+	Summary         ChannelProductSummary `json:"summary"`
+	Issues          []MappingIssue        `json:"issues"`
+	IssueCount      int64                 `json:"issue_count"`
+	NextIssueCursor string                `json:"next_issue_cursor,omitempty"`
+}
+
+// ChannelProductSummary describes the full channel catalogue. Stock totals are nil whenever
+// one or more mapped variants has no balance row, rather than presenting a misleading partial sum.
+type ChannelProductSummary struct {
+	ProductCount         int64  `json:"product_count"`
+	VariantCount         int64  `json:"variant_count"`
+	MissingBalanceCount  int64  `json:"missing_balance_count"`
+	TotalOnHand          *int64 `json:"total_on_hand"`
+	TotalReserved        *int64 `json:"total_reserved"`
+	TotalAvailableToSell *int64 `json:"total_available_to_sell"`
+	TotalReceived        int64  `json:"total_received"`
+	PendingInbound       int64  `json:"pending_inbound"`
+	AwaitingShipment     int64  `json:"awaiting_shipment"`
+	InTransit            int64  `json:"in_transit"`
+	PendingReturn        int64  `json:"pending_return"`
 }
 
 // MappingIssue is safe, operator-facing evidence for a listing that could not be mapped or

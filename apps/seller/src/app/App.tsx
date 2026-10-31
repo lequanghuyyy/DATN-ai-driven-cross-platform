@@ -106,5 +106,7 @@ export function App() {
   else if (route.name === 'settings') page = <SettingsPage mode={mode} />;
   else if (route.name === 'simulator') page = auth.user.role === 'ADMIN' ? <LivestreamSimulatorPage /> : <NotFoundPage />;
   else page = <NotFoundPage />;
-  return <RootLayout route={route} user={auth.user} onLogout={() => void auth.logout()}><Suspense fallback={<section className="mx-auto w-full max-w-[1240px] py-8"><LoadingState label="Đang tải…" /></section>}>{page}</Suspense></RootLayout>;
+  const screen = <Suspense fallback={<section className="mx-auto w-full max-w-[1240px] py-8"><LoadingState label="Đang tải…" /></section>}>{page}</Suspense>;
+  if (route.name === 'channel-detail') return screen;
+  return <RootLayout route={route} user={auth.user} onLogout={() => void auth.logout()}>{screen}</RootLayout>;
 }

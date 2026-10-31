@@ -125,6 +125,25 @@ func (r *Repository) Mappings(ctx context.Context, channelID string, page ListPa
 	if err != nil {
 		return MappingList{}, err
 	}
+	summary, err := r.queries.GetChannelProductSummary(ctx, strings.ToLower(channelID))
+	if err != nil {
+		return MappingList{}, err
+	}
+	list.Summary = ChannelProductSummary{
+		ProductCount:        summary.ProductCount,
+		VariantCount:        summary.VariantCount,
+		MissingBalanceCount: summary.MissingBalanceCount,
+		TotalReceived:       summary.TotalReceived,
+		PendingInbound:      summary.PendingInbound,
+		AwaitingShipment:    summary.AwaitingShipment,
+		InTransit:           summary.InTransit,
+		PendingReturn:       summary.PendingReturn,
+	}
+	if summary.MissingBalanceCount == 0 {
+		list.Summary.TotalOnHand = &summary.TotalOnHand
+		list.Summary.TotalReserved = &summary.TotalReserved
+		list.Summary.TotalAvailableToSell = &summary.TotalAvailableToSell
+	}
 	if err := r.enrichMappings(ctx, channelID, list.Mappings); err != nil {
 		return MappingList{}, err
 	}
@@ -281,10 +300,26 @@ func toChannel(row dbgen.ListChannelsRow) Channel {
 func toMapping(row dbgen.ListChannelMappingsRow) Mapping {
 	m := Mapping{
 		ID: row.ID, ChannelID: row.ChannelID, VariantID: row.VariantID,
+		ProductID: row.ProductID, ProductName: row.ProductName, ProductCategory: row.ProductCategory,
+		ProductBrand: row.ProductBrand, ProductVariantCount: row.ProductVariantCount,
+		Currency: strings.TrimSpace(row.Currency), VariantColor: row.VariantColor,
+		ColorDescription: row.ColorDescription, VariantSize: row.VariantSize,
+		TotalReceived: row.TotalReceived, PendingInbound: row.PendingInbound,
+		AwaitingShipment: row.AwaitingShipment, InTransit: row.InTransit,
+		UnitsSold30Days: row.UnitsSold30d, PendingReturn: row.PendingReturn,
 		ExternalSKU: row.ExternalSKU, CanonicalSKU: row.CanonicalSKU,
 		Listed: row.Listed, VariantIsActive: row.IsActive, PushedVersion: row.PushedVersion,
 		TargetVersion: row.TargetVersion,
 	}
+	if row.ProductCode.Valid {
+		productCode := row.ProductCode.String
+		m.ProductCode = &productCode
+	}
+	if row.Barcode.Valid {
+		barcode := row.Barcode.String
+		m.Barcode = &barcode
+	}
+	m.PriceMinor = int8Ptr(row.PriceMinor)
 	if row.ExternalProductID.Valid {
 		m.ExternalProduct = row.ExternalProductID.String
 	}

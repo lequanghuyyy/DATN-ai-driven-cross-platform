@@ -103,6 +103,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .sidebar-note p { color: var(--muted); line-height: 1.55; font-size: 11px; }
 .dot { display: inline-block; width: 7px; height: 7px; background: var(--brown); border-radius: 50%; margin-right: 7px; }
 main { min-width: 0; width: 100%; max-width: 1360px; margin: auto; padding: 0 44px 56px; }
+.channel-workspace-main { max-width: none; margin: 0; padding: 0; }
 .topbar { min-height: 76px; display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--line); color: var(--muted); letter-spacing: .1em; font-size: 10px; }
 .platform { border: 1px solid var(--line); border-radius: var(--radius-button); padding: 7px 12px; letter-spacing: 0; }
 .page { padding-top: 48px; }
