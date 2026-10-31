@@ -17,6 +17,7 @@ import (
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/orderload"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/orders"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/products"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/publications"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/receiving"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/reports"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/reservations"
@@ -275,6 +276,7 @@ func allModules() *Dependencies {
 		Products:         products.NewRepository(nil),
 		ProductWrites:    products.NewService(nil),
 		ProductMedia:     products.NewMediaService(nil),
+		Publications:     publications.NewService(nil, false),
 		Orders:           orders.NewService(nil),
 		OrderLoad:        orderload.NewService(nil, nil, "development", true),
 		Receiving:        receiving.NewService(nil),

@@ -1,0 +1,796 @@
+package publications
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/auth"
+)
+
+type Service struct {
+	pool                *pgxpool.Pool
+	shopifyDraftEnabled bool
+}
+
+func NewService(pool *pgxpool.Pool, shopifyDraftEnabled bool) *Service {
+	return &Service{pool: pool, shopifyDraftEnabled: shopifyDraftEnabled}
+}
+
+func (s *Service) List(ctx context.Context, productID string) (PublicationCollection, error) {
+	if s == nil || s.pool == nil {
+		return PublicationCollection{}, ErrUnavailable
+	}
+	productID = strings.ToLower(productID)
+	if !validUUID(productID) {
+		return PublicationCollection{}, ErrInvalid
+	}
+	var version int64
+	if err := s.pool.QueryRow(ctx, `SELECT shopify_sync_version FROM products WHERE id=$1::uuid`, productID).Scan(&version); errors.Is(err, pgx.ErrNoRows) {
+		return PublicationCollection{}, ErrNotFound
+	} else if err != nil {
+		return PublicationCollection{}, err
+	}
+	rows, err := s.pool.Query(ctx, `
+		SELECT c.id::text,c.code,c.name,c.environment,c.status,
+			COALESCE(CASE WHEN pub.product_version=$2 THEN pub.publication_state END,
+				CASE job.state WHEN 'pending' THEN 'queued' WHEN 'retrying' THEN 'sync_pending'
+					WHEN 'processing' THEN 'publishing' WHEN 'succeeded' THEN 'draft'
+					WHEN 'failed' THEN 'sync_failed' WHEN 'conflict' THEN 'conflict'
+				WHEN 'blocked' THEN 'blocked' ELSE COALESCE(pub.publication_state,'not_exported') END),
+			COALESCE(pub.mapping_state,
+				CASE WHEN map.mapped_variants=0 THEN 'unmapped'
+					WHEN map.remote_products>1 OR map.duplicate_remote_variants>0 THEN 'conflict'
+					WHEN map.mapped_variants=map.variant_count THEN 'mapped'
+					ELSE 'verification_pending' END),
+			COALESCE(CASE WHEN pub.product_version=$2 THEN pub.catalog_sync_state END,
+				CASE job.state WHEN 'pending' THEN 'sync_pending' WHEN 'retrying' THEN 'sync_pending'
+					WHEN 'processing' THEN 'syncing' WHEN 'succeeded' THEN 'verified'
+					WHEN 'failed' THEN 'sync_failed' WHEN 'conflict' THEN 'conflict'
+				WHEN 'blocked' THEN 'blocked' ELSE CASE WHEN pub.product_version<$2 THEN 'sync_pending' ELSE 'not_synced' END END),
+			COALESCE(pub.inventory_sync_state,'not_synced'),
+			$2,
+			COALESCE(pub.remote_product_id,job.remote_product_id,''),
+			COALESCE(pub.remote_listing_id,''),
+			COALESCE(CASE WHEN pub.product_version=$2 THEN pub.last_error_code END,job.safe_error_code,''),
+			CASE WHEN pub.updated_at IS NOT NULL THEN pub.updated_at ELSE COALESCE(job.updated_at,c.updated_at) END,
+			(c.status='connected' AND c.code='shopify' AND c.environment='sandbox' AND $3::boolean
+				AND EXISTS(SELECT 1 FROM shopify_connections sc WHERE sc.channel_id=c.id))
+		FROM channels c
+		JOIN shops sh ON sh.id=c.shop_id
+		LEFT JOIN channel_product_publications pub ON pub.channel_id=c.id AND pub.product_id=$1::uuid
+		LEFT JOIN LATERAL (
+			SELECT j.product_version,j.state,j.remote_product_id,j.safe_error_code,j.updated_at
+			FROM shopify_product_sync_jobs j
+			WHERE j.channel_id=c.id AND j.product_id=$1::uuid
+			ORDER BY j.product_version DESC,j.created_at DESC LIMIT 1
+		) job ON true
+		LEFT JOIN LATERAL (
+			SELECT count(v.id)::bigint AS variant_count,
+				count(l.id) FILTER (WHERE l.external_product_id IS NOT NULL AND l.external_variant_id IS NOT NULL)::bigint AS mapped_variants,
+				count(DISTINCT l.external_product_id) FILTER (WHERE l.external_product_id IS NOT NULL)::bigint AS remote_products,
+			(count(l.external_variant_id)-count(DISTINCT l.external_variant_id))::bigint AS duplicate_remote_variants
+			FROM product_variants v LEFT JOIN channel_listings l ON l.variant_id=v.id AND l.channel_id=c.id
+			WHERE v.product_id=$1::uuid
+		) map ON true
+		WHERE c.type IN ('marketplace','website')
+		ORDER BY c.code,c.id`, productID, version, s.shopifyDraftEnabled)
+	if err != nil {
+		return PublicationCollection{}, err
+	}
+	defer rows.Close()
+	collection := PublicationCollection{ProductID: productID, ProductVersion: version, Channels: make([]ChannelPublication, 0)}
+	for rows.Next() {
+		var item ChannelPublication
+		var updated time.Time
+		if err := rows.Scan(&item.ChannelID, &item.ChannelCode, &item.ChannelName, &item.Environment,
+			&item.ConnectionState, &item.PublicationState, &item.MappingState, &item.CatalogSyncState,
+			&item.InventorySyncState, &item.ProductVersion, &item.RemoteProductID, &item.RemoteListingID,
+			&item.LastErrorCode, &updated, &item.CanCreateDraft); err != nil {
+			return PublicationCollection{}, err
+		}
+		item.CanPublish, item.CanUnpublish = false, false
+		item.UpdatedAt = updated.UTC().Format(time.RFC3339Nano)
+		collection.Channels = append(collection.Channels, item)
+	}
+	return collection, rows.Err()
+}
+
+func (s *Service) Preview(ctx context.Context, productID string, input ActionInput) (Preview, error) {
+	if s == nil || s.pool == nil {
+		return Preview{}, ErrUnavailable
+	}
+	productID = strings.ToLower(productID)
+	input.ChannelID = strings.ToLower(input.ChannelID)
+	if !validUUID(productID) || !validUUID(input.ChannelID) || !validOperation(input.Operation) || input.ExpectedProductVersion <= 0 {
+		return Preview{}, ErrInvalid
+	}
+	result, err := s.preflight(ctx, s.pool, productID, input)
+	return result, err
+}
+
+func (s *Service) preflight(ctx context.Context, q queryer, productID string, input ActionInput) (Preview, error) {
+	result := Preview{ProductID: productID, ChannelID: input.ChannelID, Operation: input.Operation,
+		ProductVersion: input.ExpectedProductVersion, Issues: make([]PreflightIssue, 0)}
+	var channelCode, channelName, environment, channelStatus, shopCurrency string
+	var channelError pgtype.Text
+	var connectionCurrency pgtype.Text
+	var hasConnection bool
+	err := q.QueryRow(ctx, `SELECT c.code,c.name,c.environment,c.status,sh.currency,c.last_error,
+		sc.currency,sc.id IS NOT NULL
+		FROM channels c JOIN shops sh ON sh.id=c.shop_id
+		LEFT JOIN shopify_connections sc ON sc.channel_id=c.id
+		WHERE c.id=$1::uuid`, input.ChannelID).Scan(&channelCode, &channelName, &environment,
+		&channelStatus, &shopCurrency, &channelError, &connectionCurrency, &hasConnection)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Preview{}, ErrNotFound
+	}
+	if err != nil {
+		return Preview{}, err
+	}
+	var actualVersion int64
+	var productStatus, productCurrency string
+	var productActive bool
+	err = q.QueryRow(ctx, `SELECT shopify_sync_version,status,currency,is_active FROM products WHERE id=$1::uuid`, productID).
+		Scan(&actualVersion, &productStatus, &productCurrency, &productActive)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Preview{}, ErrNotFound
+	}
+	if err != nil {
+		return Preview{}, err
+	}
+	if actualVersion != input.ExpectedProductVersion {
+		return Preview{}, ErrStaleProductVersion
+	}
+	result.ProductVersion = actualVersion
+	result.Supported = input.Operation == OperationDraft && channelCode == "shopify" && s.shopifyDraftEnabled
+	if !result.Supported {
+		code, message := "CHANNEL_OPERATION_UNSUPPORTED", "This channel action is not available yet."
+		if input.Operation == OperationDraft && channelCode == "shopify" && !s.shopifyDraftEnabled {
+			code, message = "SHOPIFY_PRODUCT_WRITE_DISABLED", "Enable verified Shopify product writes before creating a remote draft."
+		}
+		result.addIssue(code, message, "operation")
+	}
+	if channelStatus != "connected" {
+		result.addIssue("CHANNEL_NOT_CONNECTED", "Connect and verify this channel before sending product data.", "channel_id")
+	}
+	if channelCode == "shopify" && (!hasConnection || environment != "sandbox") {
+		result.addIssue("SHOPIFY_CONNECTION_NOT_VERIFIED", "Verify the Shopify development store and its channel identity before sending product data.", "channel_id")
+	}
+	if channelCode == "shopify" {
+		var capabilityStatus pgtype.Text
+		err := q.QueryRow(ctx, `SELECT cap.verification_status FROM shopify_api_capabilities cap
+			JOIN shopify_api_verification_runs run ON run.id=cap.run_id
+			WHERE run.channel_id=$1::uuid AND cap.capability_key='product_write'
+			ORDER BY run.verified_at DESC,run.created_at DESC LIMIT 1`, input.ChannelID).Scan(&capabilityStatus)
+		if errors.Is(err, pgx.ErrNoRows) {
+			result.addIssue("SHOPIFY_PRODUCT_WRITE_SCOPE_MISSING", "Verify the Shopify product_write capability and write_products scope before exporting.", "channel_id")
+		} else if err != nil {
+			return Preview{}, err
+		} else if !capabilityStatus.Valid || capabilityStatus.String != "VERIFIED" {
+			result.addIssue("SHOPIFY_PRODUCT_WRITE_SCOPE_MISSING", "Verify the Shopify product_write capability and write_products scope before exporting.", "channel_id")
+		}
+	}
+	if productStatus == "archived" || !productActive {
+		result.addIssue("PRODUCT_NOT_PUBLISHABLE", "Restore or activate this product before sending it to a sales channel.", "product_id")
+	}
+	if productCurrency != shopCurrency {
+		result.addIssue("CURRENCY_MISMATCH", "The product currency must match the channel shop currency.", "currency")
+	}
+	if channelCode == "shopify" && (productCurrency != "VND" || (connectionCurrency.Valid && connectionCurrency.String != "VND")) {
+		result.addIssue("CURRENCY_MISMATCH", "The current Shopify connector supports VND products and stores.", "currency")
+	}
+	var variantCount, invalidVariants int64
+	err = q.QueryRow(ctx, `SELECT count(*),count(*) FILTER (
+		WHERE btrim(sku)='' OR price_minor IS NULL OR price_minor<0 OR btrim(color)='' OR btrim(size)='')
+		FROM product_variants WHERE product_id=$1::uuid`, productID).Scan(&variantCount, &invalidVariants)
+	if err != nil {
+		return Preview{}, err
+	}
+	if variantCount == 0 {
+		result.addIssue("PRODUCT_VARIANTS_REQUIRED", "Add at least one valid SKU variant before creating a channel product.", "variants")
+	}
+	if invalidVariants > 0 {
+		result.addIssue("PRODUCT_VARIANTS_INCOMPLETE", "Complete each variant SKU, color, size, and non-negative price before exporting.", "variants")
+	}
+	var remoteProducts, duplicateRemoteVariants int64
+	var remoteOwnershipConflict bool
+	err = q.QueryRow(ctx, `SELECT count(DISTINCT l.external_product_id) FILTER (WHERE l.external_product_id IS NOT NULL),
+		(count(l.external_variant_id)-count(DISTINCT l.external_variant_id)),
+		COALESCE(bool_or(l.external_product_id IS NOT NULL AND sync.remote_product_id IS NOT NULL
+			AND l.external_product_id<>sync.remote_product_id),false)
+		FROM product_variants v LEFT JOIN channel_listings l ON l.variant_id=v.id AND l.channel_id=$2::uuid
+		LEFT JOIN LATERAL (SELECT j.remote_product_id FROM shopify_product_sync_jobs j
+			WHERE j.channel_id=$2::uuid AND j.product_id=$1::uuid
+			ORDER BY j.product_version DESC,j.created_at DESC LIMIT 1) sync ON true
+		WHERE v.product_id=$1::uuid`, productID, input.ChannelID).Scan(&remoteProducts, &duplicateRemoteVariants, &remoteOwnershipConflict)
+	if err != nil {
+		return Preview{}, err
+	}
+	if remoteProducts > 1 || duplicateRemoteVariants > 0 {
+		result.addIssue("MAPPING_CONFLICT", "Resolve duplicate or conflicting remote product and variant IDs before retrying.", "mapping")
+	}
+	if remoteOwnershipConflict {
+		result.addIssue("REMOTE_OWNERSHIP_CONFLICT", "The saved listing IDs point to a different remote product than this Core product. Reconcile the mapping before exporting.", "mapping")
+	}
+	if channelCode == "ebay" && input.Operation == OperationDraft {
+		result.addIssue("PRODUCT_PUBLIC_IMAGE_URL_REQUIRED", "eBay requires public HTTPS image URLs. Current product images are private to the authenticated OctoFlow app.", "media")
+	}
+	if channelError.Valid && channelStatus == "error" {
+		// Channel error text may contain remote details. Return the stable state code only.
+		result.addIssue("CHANNEL_CONNECTION_ERROR", "The channel connection is in an error state. Verify it before continuing.", "channel_id")
+	}
+	result.Ready = len(result.Issues) == 0
+	return result, nil
+}
+
+func (p *Preview) addIssue(code, message, field string) {
+	p.Issues = append(p.Issues, PreflightIssue{Code: code, Message: message, Field: field})
+}
+
+func (s *Service) Create(ctx context.Context, productID, requestKey string, input ActionInput) (RequestResult, error) {
+	if s == nil || s.pool == nil {
+		return RequestResult{}, ErrUnavailable
+	}
+	productID, input.ChannelID = strings.ToLower(productID), strings.ToLower(input.ChannelID)
+	requestKey = strings.TrimSpace(requestKey)
+	if !validUUID(productID) || !validUUID(input.ChannelID) || !validOperation(input.Operation) || input.Operation == OperationRetry ||
+		input.ExpectedProductVersion <= 0 || !requestKeyPattern.MatchString(requestKey) {
+		return RequestResult{}, ErrInvalid
+	}
+	principal, ok := auth.PrincipalFromContext(ctx)
+	if !ok || !validUUID(principal.User.ID) {
+		return RequestResult{}, ErrActorRequired
+	}
+	fingerprint := actionFingerprint(productID, input)
+	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
+	if err != nil {
+		return RequestResult{}, err
+	}
+	defer rollback(tx)
+	if previous, found, err := findByRequestKey(ctx, tx, requestKey); err != nil {
+		return RequestResult{}, err
+	} else if found {
+		if previous.fingerprint != fingerprint {
+			return RequestResult{}, ErrIdempotencyConflict
+		}
+		result, err := readRequestResult(ctx, tx, previous.id)
+		if err != nil {
+			return RequestResult{}, err
+		}
+		result.IdempotentReplay = true
+		if err := tx.Commit(ctx); err != nil {
+			return RequestResult{}, err
+		}
+		return result, nil
+	}
+	var currentVersion int64
+	if err := tx.QueryRow(ctx, `SELECT shopify_sync_version FROM products WHERE id=$1::uuid FOR UPDATE`, productID).Scan(&currentVersion); errors.Is(err, pgx.ErrNoRows) {
+		return RequestResult{}, ErrNotFound
+	} else if err != nil {
+		return RequestResult{}, err
+	}
+	if currentVersion != input.ExpectedProductVersion {
+		return RequestResult{}, ErrStaleProductVersion
+	}
+	if input.Operation != OperationRetry {
+		if previousID, found, err := findByOperationVersion(ctx, tx, productID, input); err != nil {
+			return RequestResult{}, err
+		} else if found {
+			result, err := readRequestResult(ctx, tx, previousID)
+			if err != nil {
+				return RequestResult{}, err
+			}
+			result.IdempotentReplay = true
+			if err := tx.Commit(ctx); err != nil {
+				return RequestResult{}, err
+			}
+			return result, nil
+		}
+	}
+	preview, err := s.preflight(ctx, tx, productID, input)
+	if err != nil {
+		return RequestResult{}, err
+	}
+	var jobID any
+	requestState := "preflight_failed"
+	publicationState := "preflight_failed"
+	catalogState := "not_synced"
+	lastError := ""
+	attemptCount := 0
+	if preview.Ready && input.Operation == OperationDraft {
+		id, state, attempts, err := ensureShopifyDraftJob(ctx, tx, input.ChannelID, productID, currentVersion)
+		if err != nil {
+			return RequestResult{}, err
+		}
+		jobID, attemptCount = id, attempts
+		switch state {
+		case "succeeded":
+			requestState, publicationState, catalogState = "verified", "draft", "verified"
+		case "processing":
+			requestState, publicationState, catalogState = "publishing", "publishing", "syncing"
+		case "pending", "retrying":
+			requestState, publicationState, catalogState = "queued", "queued", "sync_pending"
+		default:
+			requestState, publicationState, catalogState = "queued", "queued", "sync_pending"
+		}
+	} else if len(preview.Issues) > 0 {
+		lastError = preview.Issues[0].Code
+	}
+	issuesJSON, err := json.Marshal(preview.Issues)
+	if err != nil {
+		return RequestResult{}, err
+	}
+	var createdID, correlationID string
+	err = tx.QueryRow(ctx, `INSERT INTO channel_publication_requests(
+		channel_id,product_id,product_version,operation,state,attempt_count,last_error_code,
+		shopify_product_sync_job_id,actor_user_id,request_key,fingerprint,preflight_errors,
+		started_at,finished_at,verified_at)
+		VALUES($1::uuid,$2::uuid,$3,$4,$5::varchar(24),$6,NULLIF($7,''),$8::uuid,$9::uuid,$10,$11,$12::jsonb,
+			CASE WHEN $5::varchar(24) IN ('queued','publishing','verified') THEN clock_timestamp() ELSE NULL END,
+			CASE WHEN $5::varchar(24) IN ('preflight_failed','verified') THEN clock_timestamp() ELSE NULL END,
+			CASE WHEN $5::varchar(24)='verified' THEN clock_timestamp() ELSE NULL END)
+		RETURNING id::text,correlation_id::text`, input.ChannelID, productID, currentVersion,
+		string(input.Operation), requestState, attemptCount, lastError, jobID, principal.User.ID,
+		requestKey, fingerprint, issuesJSON).Scan(&createdID, &correlationID)
+	if err != nil {
+		return RequestResult{}, err
+	}
+	response := map[string]any{"supported": preview.Supported, "ready": preview.Ready, "issues": preview.Issues}
+	responseJSON, err := json.Marshal(response)
+	if err != nil {
+		return RequestResult{}, err
+	}
+	if _, err := tx.Exec(ctx, `UPDATE channel_publication_requests SET response=$2::jsonb,updated_at=clock_timestamp() WHERE id=$1::uuid`, createdID, responseJSON); err != nil {
+		return RequestResult{}, err
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO channel_product_publications(
+		channel_id,product_id,publication_state,mapping_state,catalog_sync_state,inventory_sync_state,
+		product_version,remote_product_id,last_error_code)
+		VALUES($1::uuid,$2::uuid,$3,'unmapped',$4,'not_synced',$5,
+			(SELECT remote_product_id FROM shopify_product_sync_jobs WHERE id=$6::uuid),NULLIF($7,''))
+		ON CONFLICT(channel_id,product_id) DO UPDATE SET
+			publication_state=EXCLUDED.publication_state,
+			catalog_sync_state=CASE WHEN EXCLUDED.catalog_sync_state='not_synced' THEN channel_product_publications.catalog_sync_state ELSE EXCLUDED.catalog_sync_state END,
+			product_version=EXCLUDED.product_version,
+			remote_product_id=COALESCE(EXCLUDED.remote_product_id,channel_product_publications.remote_product_id),
+			last_error_code=EXCLUDED.last_error_code,updated_at=clock_timestamp()`, input.ChannelID,
+		productID, publicationState, catalogState, currentVersion, jobID, lastError); err != nil {
+		return RequestResult{}, err
+	}
+	if jobID != nil {
+		attemptState := requestState
+		if requestState == "verified" {
+			attemptState = "verified"
+		}
+		var attemptNumber int
+		if attemptCount > 0 {
+			attemptNumber = attemptCount
+		} else {
+			attemptNumber = 1
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO channel_publication_attempts(
+			request_id,channel_id,product_id,product_version,operation,attempt_number,state,
+			safe_error_code,correlation_id,actor_user_id,started_at,finished_at)
+			VALUES($1::uuid,$2::uuid,$3::uuid,$4,$5,$6,$7::varchar(24),NULLIF($8,''),$9::uuid,$10::uuid,
+				CASE WHEN $7::varchar(24) IN ('publishing','verified') THEN clock_timestamp() ELSE NULL END,
+				CASE WHEN $7::varchar(24) IN ('verified','preflight_failed') THEN clock_timestamp() ELSE NULL END)`,
+			createdID, input.ChannelID, productID, currentVersion, input.Operation, attemptNumber,
+			attemptState, lastError, correlationID, principal.User.ID); err != nil {
+			return RequestResult{}, err
+		}
+	} else {
+		if _, err := tx.Exec(ctx, `INSERT INTO channel_publication_attempts(
+			request_id,channel_id,product_id,product_version,operation,attempt_number,state,
+			safe_error_code,correlation_id,actor_user_id,finished_at)
+			VALUES($1::uuid,$2::uuid,$3::uuid,$4,$5,0,$6,NULLIF($7,''),$8::uuid,$9::uuid,clock_timestamp())`,
+			createdID, input.ChannelID, productID, currentVersion, input.Operation, requestState,
+			lastError, correlationID, principal.User.ID); err != nil {
+			return RequestResult{}, err
+		}
+	}
+	evidence := map[string]any{"supported": preview.Supported, "ready": preview.Ready, "issues": preview.Issues,
+		"channel_code": "", "operation": input.Operation, "product_version": currentVersion}
+	var channelCode string
+	if err := tx.QueryRow(ctx, `SELECT code FROM channels WHERE id=$1::uuid`, input.ChannelID).Scan(&channelCode); err != nil {
+		return RequestResult{}, err
+	}
+	evidence["channel_code"] = channelCode
+	evidenceJSON, err := json.Marshal(evidence)
+	if err != nil {
+		return RequestResult{}, err
+	}
+	var attemptID string
+	if err := tx.QueryRow(ctx, `SELECT id::text FROM channel_publication_attempts WHERE correlation_id=$1::uuid ORDER BY attempt_number DESC LIMIT 1`, correlationID).Scan(&attemptID); err != nil {
+		return RequestResult{}, err
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO channel_publication_evidence(attempt_id,evidence_type,evidence) VALUES($1::uuid,'preflight',$2::jsonb)`, attemptID, evidenceJSON); err != nil {
+		return RequestResult{}, err
+	}
+	result, err := readRequestResult(ctx, tx, createdID)
+	if err != nil {
+		return RequestResult{}, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return RequestResult{}, err
+	}
+	return result, nil
+}
+
+func (s *Service) Retry(ctx context.Context, productID, channelID, requestKey string, input RetryInput) (RequestResult, error) {
+	if s == nil || s.pool == nil {
+		return RequestResult{}, ErrUnavailable
+	}
+	productID, channelID = strings.ToLower(productID), strings.ToLower(channelID)
+	requestKey = strings.TrimSpace(requestKey)
+	if !validUUID(productID) || !validUUID(channelID) || !uuidPattern.MatchString(input.RequestID) || !requestKeyPattern.MatchString(requestKey) || !input.Confirm {
+		return RequestResult{}, ErrInvalid
+	}
+	principal, ok := auth.PrincipalFromContext(ctx)
+	if !ok || !validUUID(principal.User.ID) {
+		return RequestResult{}, ErrActorRequired
+	}
+	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
+	if err != nil {
+		return RequestResult{}, err
+	}
+	defer rollback(tx)
+	fingerprint := sha256.Sum256([]byte(fmt.Sprintf("retry:%s:%s:%s", productID, channelID, input.RequestID)))
+	fingerprintText := hex.EncodeToString(fingerprint[:])
+	if previous, found, err := findByRequestKey(ctx, tx, requestKey); err != nil {
+		return RequestResult{}, err
+	} else if found {
+		if previous.fingerprint != fingerprintText {
+			return RequestResult{}, ErrIdempotencyConflict
+		}
+		result, err := readRequestResult(ctx, tx, previous.id)
+		if err != nil {
+			return RequestResult{}, err
+		}
+		result.IdempotentReplay = true
+		if err := tx.Commit(ctx); err != nil {
+			return RequestResult{}, err
+		}
+		return result, nil
+	}
+	var version int64
+	if err := tx.QueryRow(ctx, `SELECT shopify_sync_version FROM products WHERE id=$1::uuid FOR UPDATE`, productID).Scan(&version); errors.Is(err, pgx.ErrNoRows) {
+		return RequestResult{}, ErrNotFound
+	} else if err != nil {
+		return RequestResult{}, err
+	}
+	var originalVersion int64
+	var jobID string
+	var originalState string
+	err = tx.QueryRow(ctx, `SELECT product_version,state,COALESCE(shopify_product_sync_job_id::text,'') FROM channel_publication_requests
+		WHERE id=$1::uuid AND channel_id=$2::uuid AND product_id=$3::uuid AND operation='draft' FOR UPDATE`,
+		input.RequestID, channelID, productID).Scan(&originalVersion, &originalState, &jobID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return RequestResult{}, ErrNotFound
+	}
+	if err != nil {
+		return RequestResult{}, err
+	}
+	if originalVersion != version || (originalState != "sync_failed" && originalState != "blocked") || jobID == "" {
+		return RequestResult{}, ErrNotRetryable
+	}
+	preview, err := s.preflight(ctx, tx, productID, ActionInput{ChannelID: channelID, Operation: OperationDraft, ExpectedProductVersion: version})
+	if err != nil {
+		return RequestResult{}, err
+	}
+	var jobState string
+	if err := tx.QueryRow(ctx, `SELECT state FROM shopify_product_sync_jobs WHERE id=$1::uuid FOR UPDATE`, jobID).Scan(&jobState); err != nil {
+		return RequestResult{}, err
+	}
+	if jobState != "failed" && jobState != "blocked" {
+		return RequestResult{}, ErrNotRetryable
+	}
+	if !preview.Ready {
+		result, err := recordRetryPreflightFailure(ctx, tx, preview, productID, channelID, requestKey, fingerprintText, jobID, principal.User.ID)
+		if err != nil {
+			return RequestResult{}, err
+		}
+		if err := tx.Commit(ctx); err != nil {
+			return RequestResult{}, err
+		}
+		return result, nil
+	}
+	if _, err := tx.Exec(ctx, `UPDATE shopify_product_sync_jobs SET state='pending',attempt_count=0,safe_error_code=NULL,
+		next_attempt_at=clock_timestamp(),lease_until=NULL,finished_at=NULL,verified_at=NULL,updated_at=clock_timestamp()
+		WHERE id=$1::uuid`, jobID); err != nil {
+		return RequestResult{}, err
+	}
+	issuesJSON, _ := json.Marshal(preview.Issues)
+	var requestID, correlationID string
+	err = tx.QueryRow(ctx, `INSERT INTO channel_publication_requests(
+		channel_id,product_id,product_version,operation,state,attempt_count,shopify_product_sync_job_id,
+		actor_user_id,request_key,fingerprint,preflight_errors,started_at)
+		VALUES($1::uuid,$2::uuid,$3,'retry','queued',0,$4::uuid,$5::uuid,$6,$7,$8::jsonb,clock_timestamp())
+		RETURNING id::text,correlation_id::text`, channelID, productID, version, jobID, principal.User.ID,
+		requestKey, fingerprintText, issuesJSON).Scan(&requestID, &correlationID)
+	if err != nil {
+		return RequestResult{}, err
+	}
+	if _, err := tx.Exec(ctx, `UPDATE channel_product_publications SET publication_state='queued',catalog_sync_state='sync_pending',
+		last_error_code=NULL,product_version=$3,updated_at=clock_timestamp() WHERE channel_id=$1::uuid AND product_id=$2::uuid`, channelID, productID, version); err != nil {
+		return RequestResult{}, err
+	}
+	var attemptID string
+	if err := tx.QueryRow(ctx, `INSERT INTO channel_publication_attempts(
+		request_id,channel_id,product_id,product_version,operation,attempt_number,state,correlation_id,actor_user_id)
+		VALUES($1::uuid,$2::uuid,$3::uuid,$4,'retry',1,'queued',$5::uuid,$6::uuid) RETURNING id::text`,
+		requestID, channelID, productID, version, correlationID, principal.User.ID).Scan(&attemptID); err != nil {
+		return RequestResult{}, err
+	}
+	evidence, _ := json.Marshal(map[string]any{"confirmed": true, "source_request_id": input.RequestID, "product_version": version})
+	if _, err := tx.Exec(ctx, `INSERT INTO channel_publication_evidence(attempt_id,evidence_type,evidence) VALUES($1::uuid,'preflight',$2::jsonb)`, attemptID, evidence); err != nil {
+		return RequestResult{}, err
+	}
+	result, err := readRequestResult(ctx, tx, requestID)
+	if err != nil {
+		return RequestResult{}, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return RequestResult{}, err
+	}
+	return result, nil
+}
+
+func recordRetryPreflightFailure(ctx context.Context, tx pgx.Tx, preview Preview, productID, channelID, requestKey, fingerprint, jobID, actorID string) (RequestResult, error) {
+	issues, err := json.Marshal(preview.Issues)
+	if err != nil {
+		return RequestResult{}, err
+	}
+	code := "PREFLIGHT_FAILED"
+	if len(preview.Issues) > 0 {
+		code = preview.Issues[0].Code
+	}
+	var requestID, correlationID string
+	err = tx.QueryRow(ctx, `INSERT INTO channel_publication_requests(
+		channel_id,product_id,product_version,operation,state,attempt_count,last_error_code,shopify_product_sync_job_id,
+		actor_user_id,request_key,fingerprint,preflight_errors,finished_at)
+		VALUES($1::uuid,$2::uuid,$3,'retry','preflight_failed',0,$4,$5::uuid,$6::uuid,$7,$8,$9::jsonb,clock_timestamp())
+		RETURNING id::text,correlation_id::text`, channelID, productID, preview.ProductVersion, code, jobID,
+		actorID, requestKey, fingerprint, issues).Scan(&requestID, &correlationID)
+	if err != nil {
+		return RequestResult{}, err
+	}
+	var attemptID string
+	if err := tx.QueryRow(ctx, `INSERT INTO channel_publication_attempts(
+		request_id,channel_id,product_id,product_version,operation,attempt_number,state,safe_error_code,correlation_id,actor_user_id,finished_at)
+		VALUES($1::uuid,$2::uuid,$3::uuid,$4,'retry',0,'preflight_failed',$5,$6::uuid,$7::uuid,clock_timestamp()) RETURNING id::text`,
+		requestID, channelID, productID, preview.ProductVersion, code, correlationID, actorID).Scan(&attemptID); err != nil {
+		return RequestResult{}, err
+	}
+	if _, err := tx.Exec(ctx, `UPDATE channel_product_publications SET publication_state='preflight_failed',
+		last_error_code=$3,updated_at=clock_timestamp() WHERE channel_id=$1::uuid AND product_id=$2::uuid`, channelID, productID, code); err != nil {
+		return RequestResult{}, err
+	}
+	evidence, err := json.Marshal(map[string]any{"operation": "retry", "ready": false, "issues": preview.Issues,
+		"source_job_id": jobID, "product_version": preview.ProductVersion})
+	if err != nil {
+		return RequestResult{}, err
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO channel_publication_evidence(attempt_id,evidence_type,evidence)
+		VALUES($1::uuid,'refusal',$2::jsonb)`, attemptID, evidence); err != nil {
+		return RequestResult{}, err
+	}
+	return readRequestResult(ctx, tx, requestID)
+}
+
+type queryer interface {
+	QueryRow(context.Context, string, ...any) pgx.Row
+	Query(context.Context, string, ...any) (pgx.Rows, error)
+}
+
+type keyedRequest struct{ id, fingerprint string }
+
+func findByRequestKey(ctx context.Context, q queryer, key string) (keyedRequest, bool, error) {
+	var found keyedRequest
+	err := q.QueryRow(ctx, `SELECT id::text,fingerprint FROM channel_publication_requests WHERE request_key=$1`, key).Scan(&found.id, &found.fingerprint)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return keyedRequest{}, false, nil
+	}
+	return found, err == nil, err
+}
+
+func findByOperationVersion(ctx context.Context, q queryer, productID string, input ActionInput) (string, bool, error) {
+	var id string
+	err := q.QueryRow(ctx, `SELECT id::text FROM channel_publication_requests
+		WHERE channel_id=$1::uuid AND product_id=$2::uuid AND operation=$3 AND product_version=$4
+			AND state <> 'preflight_failed'`,
+		input.ChannelID, productID, string(input.Operation), input.ExpectedProductVersion).Scan(&id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", false, nil
+	}
+	return id, err == nil, err
+}
+
+func ensureShopifyDraftJob(ctx context.Context, tx pgx.Tx, channelID, productID string, version int64) (string, string, int, error) {
+	if _, err := tx.Exec(ctx, `INSERT INTO shopify_product_sync_jobs(channel_id,product_id,product_version)
+		VALUES($1::uuid,$2::uuid,$3) ON CONFLICT(channel_id,product_id,product_version) DO NOTHING`, channelID, productID, version); err != nil {
+		return "", "", 0, err
+	}
+	var id, state string
+	var attempts int
+	err := tx.QueryRow(ctx, `SELECT id::text,state,attempt_count FROM shopify_product_sync_jobs
+		WHERE channel_id=$1::uuid AND product_id=$2::uuid AND product_version=$3 FOR UPDATE`, channelID, productID, version).
+		Scan(&id, &state, &attempts)
+	if err != nil {
+		return "", "", 0, err
+	}
+	if state == "failed" || state == "blocked" || state == "conflict" || state == "superseded" {
+		if _, err := tx.Exec(ctx, `UPDATE shopify_product_sync_jobs SET state='pending',attempt_count=0,safe_error_code=NULL,
+			lease_until=NULL,next_attempt_at=clock_timestamp(),finished_at=NULL,verified_at=NULL,updated_at=clock_timestamp()
+			WHERE id=$1::uuid`, id); err != nil {
+			return "", "", 0, err
+		}
+		state, attempts = "pending", 0
+	}
+	return id, state, attempts, nil
+}
+
+func readRequestResult(ctx context.Context, q queryer, id string) (RequestResult, error) {
+	var item RequestResult
+	var operation string
+	var jobID, lastError pgtype.Text
+	var issuesJSON []byte
+	var createdAt, updatedAt time.Time
+	err := q.QueryRow(ctx, `SELECT id::text,product_id::text,channel_id::text,operation,product_version,state,
+		attempt_count,COALESCE(last_error_code,''),COALESCE(shopify_product_sync_job_id::text,''),correlation_id::text,
+		preflight_errors,created_at,updated_at FROM channel_publication_requests WHERE id=$1::uuid`, id).
+		Scan(&item.ID, &item.ProductID, &item.ChannelID, &operation, &item.ProductVersion, &item.State,
+			&item.AttemptCount, &lastError, &jobID, &item.CorrelationID, &issuesJSON, &createdAt, &updatedAt)
+	if err != nil {
+		return RequestResult{}, err
+	}
+	item.Operation = Operation(operation)
+	item.LastErrorCode = lastError.String
+	item.ShopifyJobID = jobID.String
+	if err := json.Unmarshal(issuesJSON, &item.Issues); err != nil {
+		return RequestResult{}, err
+	}
+	item.CreatedAt, item.UpdatedAt = createdAt.UTC().Format(time.RFC3339Nano), updatedAt.UTC().Format(time.RFC3339Nano)
+	item.PublicationState, item.CatalogSyncState = item.State, "not_synced"
+	var summaryPublication, summaryCatalog string
+	if err := q.QueryRow(ctx, `SELECT publication_state,catalog_sync_state FROM channel_product_publications
+		WHERE channel_id=$1::uuid AND product_id=$2::uuid`, item.ChannelID, item.ProductID).
+		Scan(&summaryPublication, &summaryCatalog); err == nil {
+		item.PublicationState, item.CatalogSyncState = summaryPublication, summaryCatalog
+	} else if !errors.Is(err, pgx.ErrNoRows) {
+		return RequestResult{}, err
+	}
+	return item, nil
+}
+
+func (s *Service) History(ctx context.Context, productID, channelID string, limit int) (History, error) {
+	if s == nil || s.pool == nil {
+		return History{}, ErrUnavailable
+	}
+	productID, channelID = strings.ToLower(productID), strings.ToLower(channelID)
+	if !validUUID(productID) || !validUUID(channelID) {
+		return History{}, ErrInvalid
+	}
+	if limit < 1 || limit > 100 {
+		limit = 50
+	}
+	history := History{ProductID: productID, ChannelID: channelID,
+		Requests: make([]HistoryRequest, 0), Attempts: make([]Attempt, 0), Evidence: make([]Evidence, 0)}
+	rows, err := s.pool.Query(ctx, `SELECT id::text,operation,product_version,state,attempt_count,
+		COALESCE(last_error_code,''),correlation_id::text,COALESCE(actor_user_id::text,''),preflight_errors,
+		created_at,updated_at,verified_at FROM channel_publication_requests
+		WHERE product_id=$1::uuid AND channel_id=$2::uuid ORDER BY created_at DESC,id DESC LIMIT $3`, productID, channelID, limit)
+	if err != nil {
+		return History{}, err
+	}
+	for rows.Next() {
+		var item HistoryRequest
+		var op string
+		var issues []byte
+		var created, updated time.Time
+		var verified pgtype.Timestamptz
+		if err := rows.Scan(&item.ID, &op, &item.ProductVersion, &item.State, &item.AttemptCount,
+			&item.LastErrorCode, &item.CorrelationID, &item.ActorUserID, &issues, &created, &updated, &verified); err != nil {
+			rows.Close()
+			return History{}, err
+		}
+		item.Operation = Operation(op)
+		if err := json.Unmarshal(issues, &item.Issues); err != nil {
+			rows.Close()
+			return History{}, err
+		}
+		item.CreatedAt, item.UpdatedAt = created.UTC().Format(time.RFC3339Nano), updated.UTC().Format(time.RFC3339Nano)
+		item.VerifiedAt = formatTime(verified)
+		history.Requests = append(history.Requests, item)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return History{}, err
+	}
+	rows.Close()
+	rows, err = s.pool.Query(ctx, `SELECT a.id::text,COALESCE(a.request_id::text,''),a.operation,a.attempt_number,a.state,
+		COALESCE(a.safe_error_code,''),a.correlation_id::text,a.created_at,a.started_at,a.finished_at
+		FROM channel_publication_attempts a WHERE a.product_id=$1::uuid AND a.channel_id=$2::uuid
+		ORDER BY a.created_at DESC,a.id DESC LIMIT $3`, productID, channelID, limit*10)
+	if err != nil {
+		return History{}, err
+	}
+	for rows.Next() {
+		var item Attempt
+		var created time.Time
+		var started, finished pgtype.Timestamptz
+		if err := rows.Scan(&item.ID, &item.RequestID, &item.Operation, &item.AttemptNumber, &item.State,
+			&item.ErrorCode, &item.CorrelationID, &created, &started, &finished); err != nil {
+			rows.Close()
+			return History{}, err
+		}
+		item.CreatedAt, item.StartedAt, item.FinishedAt = created.UTC().Format(time.RFC3339Nano), formatTime(started), formatTime(finished)
+		history.Attempts = append(history.Attempts, item)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return History{}, err
+	}
+	rows.Close()
+	rows, err = s.pool.Query(ctx, `SELECT e.id::text,e.attempt_id::text,e.evidence_type,e.evidence,e.recorded_at
+		FROM channel_publication_evidence e JOIN channel_publication_attempts a ON a.id=e.attempt_id
+		WHERE a.product_id=$1::uuid AND a.channel_id=$2::uuid
+		ORDER BY e.recorded_at DESC,e.id DESC LIMIT $3`, productID, channelID, limit*10)
+	if err != nil {
+		return History{}, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var item Evidence
+		var raw []byte
+		var recorded time.Time
+		if err := rows.Scan(&item.ID, &item.AttemptID, &item.Type, &raw, &recorded); err != nil {
+			return History{}, err
+		}
+		if err := json.Unmarshal(raw, &item.Evidence); err != nil {
+			return History{}, err
+		}
+		item.RecordedAt = recorded.UTC().Format(time.RFC3339Nano)
+		history.Evidence = append(history.Evidence, item)
+	}
+	return history, rows.Err()
+}
+
+func actionFingerprint(productID string, input ActionInput) string {
+	sum := sha256.Sum256([]byte(fmt.Sprintf("%s:%s:%s:%d", productID, input.ChannelID, input.Operation, input.ExpectedProductVersion)))
+	return hex.EncodeToString(sum[:])
+}
+
+func validUUID(value string) bool {
+	return uuidPattern.MatchString(value) && value != "00000000-0000-0000-0000-000000000000"
+}
+
+func validOperation(operation Operation) bool {
+	switch operation {
+	case OperationDraft, OperationPublish, OperationUnpublish, OperationCatalogSync, OperationPriceSync, OperationInventory:
+		return true
+	default:
+		return false
+	}
+}
+
+func rollback(tx pgx.Tx) {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	_ = tx.Rollback(ctx)
+}
+
+func formatTime(value pgtype.Timestamptz) string {
+	if !value.Valid {
+		return ""
+	}
+	return value.Time.UTC().Format(time.RFC3339Nano)
+}

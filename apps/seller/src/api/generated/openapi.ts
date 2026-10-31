@@ -1124,6 +1124,81 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/products/{productId}/publications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read product state across sales channels
+         * @description Publication, remote mapping, catalog delivery, and inventory delivery are returned as separate state dimensions. Shopify draft export is the only enabled publication action in this workflow slice.
+         */
+        get: operations["listProductPublications"];
+        put?: never;
+        /**
+         * Request a channel product action
+         * @description Preflights the current Core revision and saves an audited, idempotent request. Only creating a Shopify draft is currently executable. Unsupported actions are recorded as preflight failures and never change inventory.
+         */
+        post: operations["createProductPublicationRequest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/products/{productId}/publications/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Preview a channel action without sending data */
+        post: operations["previewProductPublication"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/products/{productId}/publications/{channelId}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read publication requests, attempts, and evidence */
+        get: operations["getProductPublicationHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/products/{productId}/publications/{channelId}/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Retry a failed Shopify draft after confirmation */
+        post: operations["retryProductPublication"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/products/{productId}/media": {
         parameters: {
             query?: never;
@@ -2710,6 +2785,156 @@ export interface components {
             /** Format: int64 */
             expected_product_version: number;
             reason?: string;
+        };
+        PublicationPreflightIssue: {
+            code: string;
+            message: string;
+            field?: string;
+        };
+        PublicationActionRequest: {
+            /** Format: uuid */
+            channel_id: string;
+            /** @enum {string} */
+            operation: "draft" | "publish" | "unpublish" | "catalog_sync" | "price_sync" | "inventory_sync";
+            /** Format: int64 */
+            expected_product_version: number;
+        };
+        PublicationRetryRequest: {
+            /** Format: uuid */
+            request_id: string;
+            /** @enum {boolean} */
+            confirm: true;
+        };
+        PublicationPreview: {
+            /** Format: uuid */
+            product_id: string;
+            /** Format: uuid */
+            channel_id: string;
+            operation: string;
+            /** Format: int64 */
+            product_version: number;
+            supported: boolean;
+            ready: boolean;
+            issues: components["schemas"]["PublicationPreflightIssue"][];
+        };
+        ProductChannelPublication: {
+            /** Format: uuid */
+            channel_id: string;
+            channel_code: string;
+            channel_name: string;
+            environment: string;
+            connection_state: string;
+            /** @enum {string} */
+            publication_state: "not_exported" | "draft" | "preflight_failed" | "queued" | "publishing" | "published" | "unpublished" | "sync_pending" | "sync_failed" | "conflict" | "verification_pending" | "verified" | "blocked";
+            /** @enum {string} */
+            mapping_state: "unmapped" | "mapped" | "conflict" | "verification_pending" | "verified";
+            /** @enum {string} */
+            catalog_sync_state: "not_synced" | "sync_pending" | "syncing" | "sync_failed" | "conflict" | "verification_pending" | "verified" | "blocked";
+            /** @enum {string} */
+            inventory_sync_state: "not_synced" | "sync_pending" | "syncing" | "sync_failed" | "conflict" | "verification_pending" | "verified" | "blocked";
+            /** Format: int64 */
+            product_version: number;
+            remote_product_id?: string;
+            remote_listing_id?: string;
+            last_error_code?: string;
+            can_create_draft: boolean;
+            can_publish: boolean;
+            can_unpublish: boolean;
+            /** Format: date-time */
+            updated_at?: string;
+        };
+        ProductPublicationCollection: {
+            /** Format: uuid */
+            product_id: string;
+            /** Format: int64 */
+            product_version: number;
+            channels: components["schemas"]["ProductChannelPublication"][];
+        };
+        PublicationRequestResult: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            product_id: string;
+            /** Format: uuid */
+            channel_id: string;
+            operation: string;
+            /** Format: int64 */
+            product_version: number;
+            state: string;
+            publication_state: string;
+            catalog_sync_state: string;
+            /** Format: uuid */
+            shopify_product_sync_job_id?: string;
+            /** Format: uuid */
+            correlation_id: string;
+            attempt_count: number;
+            last_error_code?: string;
+            idempotent_replay?: boolean;
+            issues: components["schemas"]["PublicationPreflightIssue"][];
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        PublicationHistoryRequest: {
+            /** Format: uuid */
+            id: string;
+            operation: string;
+            /** Format: int64 */
+            product_version: number;
+            state: string;
+            attempt_count: number;
+            last_error_code?: string;
+            /** Format: uuid */
+            correlation_id: string;
+            /** Format: uuid */
+            actor_user_id?: string;
+            issues: components["schemas"]["PublicationPreflightIssue"][];
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+            /** Format: date-time */
+            verified_at?: string;
+        };
+        PublicationAttempt: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            request_id?: string;
+            operation: string;
+            attempt_number: number;
+            state: string;
+            safe_error_code?: string;
+            /** Format: uuid */
+            correlation_id: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            started_at?: string;
+            /** Format: date-time */
+            finished_at?: string;
+        };
+        PublicationEvidence: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            attempt_id: string;
+            evidence_type: string;
+            evidence: {
+                [key: string]: unknown;
+            };
+            /** Format: date-time */
+            recorded_at: string;
+        };
+        ProductPublicationHistory: {
+            /** Format: uuid */
+            product_id: string;
+            /** Format: uuid */
+            channel_id: string;
+            requests: components["schemas"]["PublicationHistoryRequest"][];
+            attempts: components["schemas"]["PublicationAttempt"][];
+            evidence: components["schemas"]["PublicationEvidence"][];
         };
         ProductTotals: {
             /** Format: int64 */
@@ -7861,6 +8086,172 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
+        };
+    };
+    listProductPublications: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                productId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Channel publication state */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductPublicationCollection"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            /** @description Core product not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            503: components["responses"]["WriteUnavailable"];
+        };
+    };
+    createProductPublicationRequest: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Required for unsafe cookie-authenticated requests; ignored for native bearer sessions. */
+                "X-CSRF-Token"?: components["parameters"]["CSRFToken"];
+                "Idempotency-Key": string;
+            };
+            path: {
+                productId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PublicationActionRequest"];
+            };
+        };
+        responses: {
+            /** @description Queued connector work or audited preflight refusal */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicationRequestResult"];
+                };
+            };
+            400: components["responses"]["WriteValidation"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["WriteNotFound"];
+            409: components["responses"]["WriteConflict"];
+            503: components["responses"]["WriteUnavailable"];
+        };
+    };
+    previewProductPublication: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required for unsafe cookie-authenticated requests; ignored for native bearer sessions. */
+                "X-CSRF-Token"?: components["parameters"]["CSRFToken"];
+            };
+            path: {
+                productId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PublicationActionRequest"];
+            };
+        };
+        responses: {
+            /** @description Action support and actionable preflight issues */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicationPreview"];
+                };
+            };
+            400: components["responses"]["WriteValidation"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["WriteNotFound"];
+            409: components["responses"]["WriteConflict"];
+            503: components["responses"]["WriteUnavailable"];
+        };
+    };
+    getProductPublicationHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                productId: string;
+                channelId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Publication history */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductPublicationHistory"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            503: components["responses"]["WriteUnavailable"];
+        };
+    };
+    retryProductPublication: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Required for unsafe cookie-authenticated requests; ignored for native bearer sessions. */
+                "X-CSRF-Token"?: components["parameters"]["CSRFToken"];
+                "Idempotency-Key": string;
+            };
+            path: {
+                productId: string;
+                channelId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PublicationRetryRequest"];
+            };
+        };
+        responses: {
+            /** @description Confirmed retry queued */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicationRequestResult"];
+                };
+            };
+            400: components["responses"]["WriteValidation"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["WriteNotFound"];
+            409: components["responses"]["WriteConflict"];
+            503: components["responses"]["WriteUnavailable"];
         };
     };
     listProductMedia: {

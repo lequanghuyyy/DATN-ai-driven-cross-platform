@@ -1,7 +1,7 @@
 {
   "openapi": "3.0.3",
   "info": {
-    "title": "DATT Seller API - inventory, catalogue, orders and reservation lifecycle",
+    "title": "DATT Seller API - inventory, catalogue, channel publications, orders and reservation lifecycle",
     "version": "0.12.0",
     "description": "Seller API protected by server-side opaque sessions and ADMIN/STAFF RBAC. Browser clients use an HttpOnly session cookie plus X-CSRF-Token on unsafe requests. Capacitor clients use an opaque bearer session stored by native secure storage."
   },
@@ -4600,6 +4600,97 @@
               }
             }
           }
+        }
+      }
+    },
+    "/api/v1/products/{productId}/publications": {
+      "get": {
+        "operationId": "listProductPublications",
+        "summary": "Read product state across sales channels",
+        "description": "Publication, remote mapping, catalog delivery, and inventory delivery are returned as separate state dimensions. Shopify draft export is the only enabled publication action in this workflow slice.",
+        "parameters": [{ "name": "productId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }],
+        "responses": {
+          "200": { "description": "Channel publication state", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ProductPublicationCollection" } } } },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "404": { "description": "Core product not found", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "503": { "$ref": "#/components/responses/WriteUnavailable" }
+        }
+      },
+      "post": {
+        "operationId": "createProductPublicationRequest",
+        "summary": "Request a channel product action",
+        "description": "Preflights the current Core revision and saves an audited, idempotent request. Only creating a Shopify draft is currently executable. Unsupported actions are recorded as preflight failures and never change inventory.",
+        "parameters": [
+          { "$ref": "#/components/parameters/CSRFToken" },
+          { "name": "productId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
+          { "name": "Idempotency-Key", "in": "header", "required": true, "schema": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[A-Za-z0-9._:-]{1,128}$" } }
+        ],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/PublicationActionRequest" } } } },
+        "responses": {
+          "202": { "description": "Queued connector work or audited preflight refusal", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/PublicationRequestResult" } } } },
+          "400": { "$ref": "#/components/responses/WriteValidation" },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/WriteNotFound" },
+          "409": { "$ref": "#/components/responses/WriteConflict" },
+          "503": { "$ref": "#/components/responses/WriteUnavailable" }
+        }
+      }
+    },
+    "/api/v1/products/{productId}/publications/preview": {
+      "post": {
+        "operationId": "previewProductPublication",
+        "summary": "Preview a channel action without sending data",
+        "parameters": [
+          { "$ref": "#/components/parameters/CSRFToken" },
+          { "name": "productId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }
+        ],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/PublicationActionRequest" } } } },
+        "responses": {
+          "200": { "description": "Action support and actionable preflight issues", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/PublicationPreview" } } } },
+          "400": { "$ref": "#/components/responses/WriteValidation" },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/WriteNotFound" },
+          "409": { "$ref": "#/components/responses/WriteConflict" },
+          "503": { "$ref": "#/components/responses/WriteUnavailable" }
+        }
+      }
+    },
+    "/api/v1/products/{productId}/publications/{channelId}/history": {
+      "get": {
+        "operationId": "getProductPublicationHistory",
+        "summary": "Read publication requests, attempts, and evidence",
+        "parameters": [
+          { "name": "productId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
+          { "name": "channelId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }
+        ],
+        "responses": {
+          "200": { "description": "Publication history", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ProductPublicationHistory" } } } },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "503": { "$ref": "#/components/responses/WriteUnavailable" }
+        }
+      }
+    },
+    "/api/v1/products/{productId}/publications/{channelId}/retry": {
+      "post": {
+        "operationId": "retryProductPublication",
+        "summary": "Retry a failed Shopify draft after confirmation",
+        "parameters": [
+          { "$ref": "#/components/parameters/CSRFToken" },
+          { "name": "productId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
+          { "name": "channelId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
+          { "name": "Idempotency-Key", "in": "header", "required": true, "schema": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[A-Za-z0-9._:-]{1,128}$" } }
+        ],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/PublicationRetryRequest" } } } },
+        "responses": {
+          "202": { "description": "Confirmed retry queued", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/PublicationRequestResult" } } } },
+          "400": { "$ref": "#/components/responses/WriteValidation" },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/WriteNotFound" },
+          "409": { "$ref": "#/components/responses/WriteConflict" },
+          "503": { "$ref": "#/components/responses/WriteUnavailable" }
         }
       }
     },
@@ -9533,6 +9624,166 @@
           "expected_product_version": { "type": "integer", "format": "int64", "minimum": 1 },
           "reason": { "type": "string", "maxLength": 500 }
         }
+      },
+      "PublicationPreflightIssue": {
+        "type": "object",
+        "required": ["code", "message"],
+        "properties": {
+          "code": { "type": "string" },
+          "message": { "type": "string" },
+          "field": { "type": "string" }
+        },
+        "additionalProperties": false
+      },
+      "PublicationActionRequest": {
+        "type": "object",
+        "required": ["channel_id", "operation", "expected_product_version"],
+        "properties": {
+          "channel_id": { "type": "string", "format": "uuid" },
+          "operation": { "type": "string", "enum": ["draft", "publish", "unpublish", "catalog_sync", "price_sync", "inventory_sync"] },
+          "expected_product_version": { "type": "integer", "format": "int64", "minimum": 1 }
+        },
+        "additionalProperties": false
+      },
+      "PublicationRetryRequest": {
+        "type": "object",
+        "required": ["request_id", "confirm"],
+        "properties": {
+          "request_id": { "type": "string", "format": "uuid" },
+          "confirm": { "type": "boolean", "enum": [true] }
+        },
+        "additionalProperties": false
+      },
+      "PublicationPreview": {
+        "type": "object",
+        "required": ["product_id", "channel_id", "operation", "product_version", "supported", "ready", "issues"],
+        "properties": {
+          "product_id": { "type": "string", "format": "uuid" },
+          "channel_id": { "type": "string", "format": "uuid" },
+          "operation": { "type": "string" },
+          "product_version": { "type": "integer", "format": "int64", "minimum": 1 },
+          "supported": { "type": "boolean" },
+          "ready": { "type": "boolean" },
+          "issues": { "type": "array", "items": { "$ref": "#/components/schemas/PublicationPreflightIssue" } }
+        },
+        "additionalProperties": false
+      },
+      "ProductChannelPublication": {
+        "type": "object",
+        "required": ["channel_id", "channel_code", "channel_name", "environment", "connection_state", "publication_state", "mapping_state", "catalog_sync_state", "inventory_sync_state", "product_version", "can_create_draft", "can_publish", "can_unpublish"],
+        "properties": {
+          "channel_id": { "type": "string", "format": "uuid" },
+          "channel_code": { "type": "string" },
+          "channel_name": { "type": "string" },
+          "environment": { "type": "string" },
+          "connection_state": { "type": "string" },
+          "publication_state": { "type": "string", "enum": ["not_exported", "draft", "preflight_failed", "queued", "publishing", "published", "unpublished", "sync_pending", "sync_failed", "conflict", "verification_pending", "verified", "blocked"] },
+          "mapping_state": { "type": "string", "enum": ["unmapped", "mapped", "conflict", "verification_pending", "verified"] },
+          "catalog_sync_state": { "type": "string", "enum": ["not_synced", "sync_pending", "syncing", "sync_failed", "conflict", "verification_pending", "verified", "blocked"] },
+          "inventory_sync_state": { "type": "string", "enum": ["not_synced", "sync_pending", "syncing", "sync_failed", "conflict", "verification_pending", "verified", "blocked"] },
+          "product_version": { "type": "integer", "format": "int64", "minimum": 1 },
+          "remote_product_id": { "type": "string" },
+          "remote_listing_id": { "type": "string" },
+          "last_error_code": { "type": "string" },
+          "can_create_draft": { "type": "boolean" },
+          "can_publish": { "type": "boolean" },
+          "can_unpublish": { "type": "boolean" },
+          "updated_at": { "type": "string", "format": "date-time" }
+        },
+        "additionalProperties": false
+      },
+      "ProductPublicationCollection": {
+        "type": "object",
+        "required": ["product_id", "product_version", "channels"],
+        "properties": {
+          "product_id": { "type": "string", "format": "uuid" },
+          "product_version": { "type": "integer", "format": "int64", "minimum": 1 },
+          "channels": { "type": "array", "items": { "$ref": "#/components/schemas/ProductChannelPublication" } }
+        },
+        "additionalProperties": false
+      },
+      "PublicationRequestResult": {
+        "type": "object",
+        "required": ["id", "product_id", "channel_id", "operation", "product_version", "state", "publication_state", "catalog_sync_state", "correlation_id", "attempt_count", "issues", "created_at", "updated_at"],
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "product_id": { "type": "string", "format": "uuid" },
+          "channel_id": { "type": "string", "format": "uuid" },
+          "operation": { "type": "string" },
+          "product_version": { "type": "integer", "format": "int64", "minimum": 1 },
+          "state": { "type": "string" },
+          "publication_state": { "type": "string" },
+          "catalog_sync_state": { "type": "string" },
+          "shopify_product_sync_job_id": { "type": "string", "format": "uuid" },
+          "correlation_id": { "type": "string", "format": "uuid" },
+          "attempt_count": { "type": "integer", "minimum": 0 },
+          "last_error_code": { "type": "string" },
+          "idempotent_replay": { "type": "boolean" },
+          "issues": { "type": "array", "items": { "$ref": "#/components/schemas/PublicationPreflightIssue" } },
+          "created_at": { "type": "string", "format": "date-time" },
+          "updated_at": { "type": "string", "format": "date-time" }
+        },
+        "additionalProperties": false
+      },
+      "PublicationHistoryRequest": {
+        "type": "object",
+        "required": ["id", "operation", "product_version", "state", "attempt_count", "correlation_id", "issues", "created_at", "updated_at"],
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "operation": { "type": "string" },
+          "product_version": { "type": "integer", "format": "int64" },
+          "state": { "type": "string" },
+          "attempt_count": { "type": "integer", "minimum": 0 },
+          "last_error_code": { "type": "string" },
+          "correlation_id": { "type": "string", "format": "uuid" },
+          "actor_user_id": { "type": "string", "format": "uuid" },
+          "issues": { "type": "array", "items": { "$ref": "#/components/schemas/PublicationPreflightIssue" } },
+          "created_at": { "type": "string", "format": "date-time" },
+          "updated_at": { "type": "string", "format": "date-time" },
+          "verified_at": { "type": "string", "format": "date-time" }
+        },
+        "additionalProperties": false
+      },
+      "PublicationAttempt": {
+        "type": "object",
+        "required": ["id", "operation", "attempt_number", "state", "correlation_id", "created_at"],
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "request_id": { "type": "string", "format": "uuid" },
+          "operation": { "type": "string" },
+          "attempt_number": { "type": "integer", "minimum": 0 },
+          "state": { "type": "string" },
+          "safe_error_code": { "type": "string" },
+          "correlation_id": { "type": "string", "format": "uuid" },
+          "created_at": { "type": "string", "format": "date-time" },
+          "started_at": { "type": "string", "format": "date-time" },
+          "finished_at": { "type": "string", "format": "date-time" }
+        },
+        "additionalProperties": false
+      },
+      "PublicationEvidence": {
+        "type": "object",
+        "required": ["id", "attempt_id", "evidence_type", "evidence", "recorded_at"],
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "attempt_id": { "type": "string", "format": "uuid" },
+          "evidence_type": { "type": "string" },
+          "evidence": { "type": "object", "additionalProperties": true },
+          "recorded_at": { "type": "string", "format": "date-time" }
+        },
+        "additionalProperties": false
+      },
+      "ProductPublicationHistory": {
+        "type": "object",
+        "required": ["product_id", "channel_id", "requests", "attempts", "evidence"],
+        "properties": {
+          "product_id": { "type": "string", "format": "uuid" },
+          "channel_id": { "type": "string", "format": "uuid" },
+          "requests": { "type": "array", "items": { "$ref": "#/components/schemas/PublicationHistoryRequest" } },
+          "attempts": { "type": "array", "items": { "$ref": "#/components/schemas/PublicationAttempt" } },
+          "evidence": { "type": "array", "items": { "$ref": "#/components/schemas/PublicationEvidence" } }
+        },
+        "additionalProperties": false
       },
       "ProductTotals": {
         "type": "object",

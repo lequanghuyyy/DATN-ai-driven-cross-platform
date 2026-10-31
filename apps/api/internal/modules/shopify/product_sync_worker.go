@@ -2,6 +2,7 @@ package shopify
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"sync/atomic"
@@ -162,6 +163,21 @@ func (w *ShopifyProductSyncWorker) claim(ctx context.Context) (shopifyProductSyn
 		AND state IN ('pending','retrying')`, job.ChannelID, job.ProductID, job.Version); err != nil {
 		return shopifyProductSyncJob{}, err
 	}
+	if _, err := tx.Exec(ctx, `UPDATE channel_publication_requests r SET state='superseded',last_error_code='NEWER_CORE_REVISION',
+		finished_at=clock_timestamp(),updated_at=clock_timestamp()
+		FROM shopify_product_sync_jobs j WHERE r.shopify_product_sync_job_id=j.id
+		AND j.channel_id=$1::uuid AND j.product_id=$2::uuid AND j.product_version<$3
+		AND j.state='superseded' AND r.state IN ('queued','sync_pending','publishing')`, job.ChannelID, job.ProductID, job.Version); err != nil {
+		return shopifyProductSyncJob{}, err
+	}
+	if _, err := tx.Exec(ctx, `UPDATE channel_publication_attempts a SET state='superseded',safe_error_code='NEWER_CORE_REVISION',
+		finished_at=clock_timestamp() FROM channel_publication_requests r
+		WHERE r.id=a.request_id AND r.shopify_product_sync_job_id IN (
+			SELECT id FROM shopify_product_sync_jobs WHERE channel_id=$1::uuid AND product_id=$2::uuid
+			AND product_version<$3 AND state='superseded') AND a.state IN ('queued','sync_pending','publishing')`,
+		job.ChannelID, job.ProductID, job.Version); err != nil {
+		return shopifyProductSyncJob{}, err
+	}
 	if _, err := tx.Exec(ctx, `UPDATE shopify_product_sync_jobs SET state='processing',attempt_count=attempt_count+1,
 		lease_until=clock_timestamp()+($2 * interval '1 second'),next_attempt_at=clock_timestamp(),
 		started_at=COALESCE(started_at,clock_timestamp()),safe_error_code=NULL,updated_at=clock_timestamp()
@@ -169,6 +185,9 @@ func (w *ShopifyProductSyncWorker) claim(ctx context.Context) (shopifyProductSyn
 		return shopifyProductSyncJob{}, err
 	}
 	job.Attempt++
+	if err := recordPublicationClaim(ctx, tx, job); err != nil {
+		return shopifyProductSyncJob{}, err
+	}
 	if err := tx.Commit(ctx); err != nil {
 		return shopifyProductSyncJob{}, err
 	}
@@ -188,9 +207,19 @@ func (w *ShopifyProductSyncWorker) process(ctx context.Context, job shopifyProdu
 	}
 	if !locked {
 		lockConn.Release()
-		_, _ = w.Pool.Exec(ctx, `UPDATE shopify_product_sync_jobs SET state='retrying',safe_error_code='PRODUCT_SYNC_LOCK_BUSY',
-			lease_until=NULL,next_attempt_at=clock_timestamp()+interval '5 seconds',updated_at=clock_timestamp()
-			WHERE id=$1::uuid AND state='processing'`, job.ID)
+		tx, beginErr := w.Pool.Begin(ctx)
+		if beginErr == nil {
+			defer func() { _ = tx.Rollback(context.Background()) }()
+			updated, updateErr := tx.Exec(ctx, `UPDATE shopify_product_sync_jobs SET state='retrying',safe_error_code='PRODUCT_SYNC_LOCK_BUSY',
+				lease_until=NULL,next_attempt_at=clock_timestamp()+interval '5 seconds',updated_at=clock_timestamp()
+				WHERE id=$1::uuid AND state='processing'`, job.ID)
+			if updateErr == nil && updated.RowsAffected() == 1 {
+				updateErr = recordPublicationOutcome(ctx, tx, job, "retrying", "PRODUCT_SYNC_LOCK_BUSY", "", job.Version, nil)
+			}
+			if updateErr == nil {
+				_ = tx.Commit(ctx)
+			}
+		}
 		return &ClientError{Code: "PRODUCT_SYNC_LOCK_BUSY"}
 	}
 	defer func() {
@@ -229,7 +258,12 @@ func (w *ShopifyProductSyncWorker) process(ctx context.Context, job shopifyProdu
 	if retryDelay > 0 {
 		retrySeconds = int64(retryDelay / time.Second)
 	}
-	updated, updateErr := w.Pool.Exec(ctx, `UPDATE shopify_product_sync_jobs SET state=$2,safe_error_code=NULLIF($3,''),
+	tx, updateErr := w.Pool.Begin(ctx)
+	if updateErr != nil {
+		return errors.Join(err, updateErr)
+	}
+	defer func() { _ = tx.Rollback(context.Background()) }()
+	updated, updateErr := tx.Exec(ctx, `UPDATE shopify_product_sync_jobs SET state=$2,safe_error_code=NULLIF($3,''),
 		remote_product_id=COALESCE($4,remote_product_id),verified_at=COALESCE($5,verified_at),
 		finished_at=COALESCE($6,finished_at),lease_until=NULL,
 		next_attempt_at=CASE WHEN $7::bigint>0 THEN clock_timestamp()+($7 * interval '1 second') ELSE next_attempt_at END,
@@ -241,7 +275,111 @@ func (w *ShopifyProductSyncWorker) process(ctx context.Context, job shopifyProdu
 	if updated.RowsAffected() != 1 {
 		return errors.Join(err, errors.New("Shopify product sync job lease was lost"))
 	}
+	var verifiedAtValue *time.Time
+	if verifiedAt != nil {
+		value := verifiedAt.(time.Time)
+		verifiedAtValue = &value
+	}
+	if updateErr := recordPublicationOutcome(ctx, tx, job, state, code, result.ProductID, currentVersion, verifiedAtValue); updateErr != nil {
+		return errors.Join(err, updateErr)
+	}
+	if updateErr := tx.Commit(ctx); updateErr != nil {
+		return errors.Join(err, updateErr)
+	}
 	return err
+}
+
+// Publication requests share the existing versioned Shopify connector job. Keep their
+// business state and attempt evidence in the same transaction as each worker transition.
+func recordPublicationClaim(ctx context.Context, tx pgx.Tx, job shopifyProductSyncJob) error {
+	if _, err := tx.Exec(ctx, `UPDATE channel_publication_requests SET state='publishing',attempt_count=$2,
+		last_error_code=NULL,started_at=COALESCE(started_at,clock_timestamp()),updated_at=clock_timestamp()
+		WHERE shopify_product_sync_job_id=$1::uuid AND state IN ('queued','sync_pending','publishing')`, job.ID, job.Attempt); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO channel_publication_attempts(
+		request_id,channel_id,product_id,product_version,operation,attempt_number,state,correlation_id,actor_user_id,started_at)
+		SELECT r.id,r.channel_id,r.product_id,r.product_version,r.operation,$2,'publishing',r.correlation_id,r.actor_user_id,clock_timestamp()
+		FROM channel_publication_requests r WHERE r.shopify_product_sync_job_id=$1::uuid AND r.state='publishing'
+		ON CONFLICT(correlation_id,attempt_number) DO UPDATE SET state='publishing',started_at=COALESCE(channel_publication_attempts.started_at,EXCLUDED.started_at)`, job.ID, job.Attempt); err != nil {
+		return err
+	}
+	_, err := tx.Exec(ctx, `UPDATE channel_product_publications p SET publication_state='publishing',catalog_sync_state='syncing',
+		last_error_code=NULL,updated_at=clock_timestamp()
+		WHERE p.channel_id=$1::uuid AND p.product_id=$2::uuid AND p.product_version=$3
+		AND EXISTS (SELECT 1 FROM channel_publication_requests r WHERE r.shopify_product_sync_job_id=$4::uuid AND r.state='publishing')`,
+		job.ChannelID, job.ProductID, job.Version, job.ID)
+	return err
+}
+
+func recordPublicationOutcome(ctx context.Context, tx pgx.Tx, job shopifyProductSyncJob, workerState, errorCode, remoteProductID string, currentVersion int64, verifiedAt *time.Time) error {
+	requestState, publicationState, catalogState, mappingState := "sync_failed", "sync_failed", "sync_failed", ""
+	evidenceType := "catalog_sync"
+	switch workerState {
+	case "succeeded":
+		requestState, publicationState, catalogState, mappingState = "verified", "draft", "verified", "verified"
+		evidenceType = "remote_readback"
+	case "retrying":
+		requestState, publicationState, catalogState = "sync_pending", "sync_pending", "sync_pending"
+	case "conflict":
+		requestState, publicationState, catalogState = "conflict", "conflict", "conflict"
+		evidenceType = "refusal"
+	case "blocked":
+		requestState, publicationState, catalogState = "blocked", "blocked", "blocked"
+		evidenceType = "refusal"
+	case "superseded":
+		requestState, publicationState, catalogState = "superseded", "sync_pending", "sync_pending"
+	}
+	var verified any
+	if verifiedAt != nil {
+		verified = *verifiedAt
+	}
+	if _, err := tx.Exec(ctx, `UPDATE channel_publication_requests SET state=$2,attempt_count=$3,
+		last_error_code=NULLIF($4,''),remote_product_id=COALESCE(NULLIF($5,''),remote_product_id),
+		finished_at=CASE WHEN $2::varchar(24) IN ('sync_pending','publishing') THEN NULL ELSE clock_timestamp() END,
+		verified_at=COALESCE($6,verified_at),updated_at=clock_timestamp()
+		WHERE shopify_product_sync_job_id=$1::uuid AND state IN ('queued','publishing','sync_pending')`,
+		job.ID, requestState, job.Attempt, errorCode, remoteProductID, verified); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `UPDATE channel_publication_attempts a SET state=$3::varchar(24),
+		safe_error_code=NULLIF($4,''),finished_at=CASE WHEN $3::varchar(24)='publishing' THEN NULL ELSE clock_timestamp() END
+		FROM channel_publication_requests r WHERE r.id=a.request_id AND r.shopify_product_sync_job_id=$1::uuid
+		AND a.attempt_number=$2`, job.ID, job.Attempt, publicationAttemptState(requestState), errorCode); err != nil {
+		return err
+	}
+	evidence, err := json.Marshal(map[string]any{"connector": "shopify", "worker_state": workerState,
+		"safe_error_code": errorCode, "product_version": job.Version, "remote_product_id": remoteProductID})
+	if err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO channel_publication_evidence(attempt_id,evidence_type,evidence)
+		SELECT a.id,$3,$4::jsonb FROM channel_publication_attempts a
+		JOIN channel_publication_requests r ON r.id=a.request_id
+		WHERE r.shopify_product_sync_job_id=$1::uuid AND a.attempt_number=$2
+		ON CONFLICT DO NOTHING`, job.ID, job.Attempt, evidenceType, evidence); err != nil {
+		return err
+	}
+	if workerState == "superseded" {
+		_, err = tx.Exec(ctx, `UPDATE channel_product_publications SET publication_state=$4,catalog_sync_state=$5,
+			product_version=$6,last_error_code=NULLIF($7,''),updated_at=clock_timestamp()
+			WHERE channel_id=$1::uuid AND product_id=$2::uuid AND product_version<=$3`,
+			job.ChannelID, job.ProductID, job.Version, publicationState, catalogState, currentVersion, errorCode)
+		return err
+	}
+	_, err = tx.Exec(ctx, `UPDATE channel_product_publications SET publication_state=$4,catalog_sync_state=$5,
+		mapping_state=CASE WHEN $6::varchar(24)='' THEN mapping_state ELSE $6::varchar(24) END,
+		remote_product_id=COALESCE(NULLIF($7,''),remote_product_id),last_error_code=NULLIF($8,''),updated_at=clock_timestamp()
+		WHERE channel_id=$1::uuid AND product_id=$2::uuid AND product_version=$3`,
+		job.ChannelID, job.ProductID, job.Version, publicationState, catalogState, mappingState, remoteProductID, errorCode)
+	return err
+}
+
+func publicationAttemptState(requestState string) string {
+	if requestState == "verified" {
+		return "verified"
+	}
+	return requestState
 }
 
 func productSyncOutcome(err error, attempt int) (state, code string, retryAfter time.Duration) {

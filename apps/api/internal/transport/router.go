@@ -21,6 +21,7 @@ import (
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/orderload"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/orders"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/products"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/publications"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/receiving"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/reports"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/reservations"
@@ -82,6 +83,7 @@ type Dependencies struct {
 	// one field would make "the shop can look but not restock the shelf" inexpressible.
 	ProductWrites products.Writer
 	ProductMedia  products.MediaWriter
+	Publications  *publications.Service
 	Orders        orders.Commands
 	Inbound       orders.InboundCommands
 	Receiving     receiving.Commands
@@ -207,6 +209,14 @@ func NewWithConfig(h health.Handler, cfg RouterConfig, logger *slog.Logger, depe
 		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/products/{productId}/media", media.UploadMedia)
 		r.With(security.Authenticate, adminOnly, security.CSRF).Patch("/api/v1/products/{productId}/media/order", media.ReorderMedia)
 		r.With(security.Authenticate, adminOnly, security.CSRF).Delete("/api/v1/products/{productId}/media/{mediaId}", media.DeleteMedia)
+	}
+	if deps.Publications != nil {
+		publicationHandler := publications.Handler{Service: deps.Publications, Timeout: h.Timeout}
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/products/{productId}/publications", publicationHandler.List)
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/products/{productId}/publications/{channelId}/history", publicationHandler.History)
+		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/products/{productId}/publications/preview", publicationHandler.Preview)
+		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/products/{productId}/publications", publicationHandler.Create)
+		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/products/{productId}/publications/{channelId}/retry", publicationHandler.Retry)
 	}
 	if deps.Channels != nil {
 		handler := channels.Handler{Reader: deps.Channels, Timeout: h.Timeout}

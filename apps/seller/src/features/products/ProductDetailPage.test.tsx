@@ -7,6 +7,11 @@ import { ProductDetailPage } from './ProductDetailPage';
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  listProductPublicationsMock.mockReset().mockResolvedValue({ product_id: '10000000-0000-4000-8000-000000000001', product_version: 7, channels: [] });
+  previewProductPublicationMock.mockReset();
+  createProductPublicationMock.mockReset();
+  getProductPublicationHistoryMock.mockReset();
+  retryProductPublicationMock.mockReset();
   window.history.replaceState({}, '', '/products/product-runner-001');
 });
 
@@ -75,7 +80,7 @@ describe('ProductDetailPage', () => {
 // Live API mode.
 // ---------------------------------------------------------------------------
 
-const { getProductFromApi, transitionProductMock, updateVariantMock, updateProductCatalogMock, importProductsMock, createProductVariantMock, listProductMediaMock, getProductMediaContentMock, uploadProductMediaMock, reorderProductMediaMock, deleteProductMediaMock } = vi.hoisted(() => ({
+const { getProductFromApi, transitionProductMock, updateVariantMock, updateProductCatalogMock, importProductsMock, createProductVariantMock, listProductMediaMock, getProductMediaContentMock, uploadProductMediaMock, reorderProductMediaMock, deleteProductMediaMock, listProductPublicationsMock, previewProductPublicationMock, createProductPublicationMock, getProductPublicationHistoryMock, retryProductPublicationMock } = vi.hoisted(() => ({
   getProductFromApi: vi.fn(),
   transitionProductMock: vi.fn(),
   updateVariantMock: vi.fn(),
@@ -87,6 +92,11 @@ const { getProductFromApi, transitionProductMock, updateVariantMock, updateProdu
   uploadProductMediaMock: vi.fn(),
   reorderProductMediaMock: vi.fn(),
   deleteProductMediaMock: vi.fn(),
+  listProductPublicationsMock: vi.fn().mockResolvedValue({ product_id: '10000000-0000-4000-8000-000000000001', product_version: 7, channels: [] }),
+  previewProductPublicationMock: vi.fn(),
+  createProductPublicationMock: vi.fn(),
+  getProductPublicationHistoryMock: vi.fn(),
+  retryProductPublicationMock: vi.fn(),
 }));
 const shopifyAPI = vi.hoisted(() => ({
   getShopifyStatus: vi.fn().mockResolvedValue({ enabled: false, connected: false, currency_compatible: false, product_write_enabled: false }),
@@ -110,6 +120,11 @@ vi.mock('../../api/products', async (importOriginal) => ({
   uploadProductMedia: uploadProductMediaMock,
   reorderProductMedia: reorderProductMediaMock,
   deleteProductMedia: deleteProductMediaMock,
+  listProductPublications: listProductPublicationsMock,
+  previewProductPublication: previewProductPublicationMock,
+  createProductPublication: createProductPublicationMock,
+  getProductPublicationHistory: getProductPublicationHistoryMock,
+  retryProductPublication: retryProductPublicationMock,
 }));
 
 function apiDetail(overrides: Record<string, unknown> = {}) {
@@ -214,6 +229,74 @@ describe('ProductDetailPage · live API', () => {
     expect(screen.getByRole('button', { name: 'Mở màn Kênh bán' })).toBeInTheDocument();
     // The prototype's channel bindings and sellable-rate are absent, not filled in.
     expect(screen.queryByText(/sellable/i)).toBeNull();
+  });
+
+  it('shows separate publication, mapping, catalog, and inventory states before creating a draft', async () => {
+    apiResolves(apiDetail());
+    listProductPublicationsMock.mockResolvedValue({
+      product_id: '10000000-0000-4000-8000-000000000001', product_version: 7,
+      channels: [{
+        channel_id: 'channel-shopify', channel_code: 'shopify', channel_name: 'Shopify Dev Store',
+        environment: 'sandbox', connection_state: 'connected', publication_state: 'not_exported',
+        mapping_state: 'unmapped', catalog_sync_state: 'not_synced', inventory_sync_state: 'not_synced',
+        product_version: 7, can_create_draft: true, can_publish: false, can_unpublish: false,
+      }],
+    });
+    previewProductPublicationMock.mockResolvedValue({
+      product_id: '10000000-0000-4000-8000-000000000001', channel_id: 'channel-shopify', operation: 'draft',
+      product_version: 7, supported: true, ready: true, issues: [],
+    });
+    createProductPublicationMock.mockResolvedValue({ state: 'queued' });
+    render(<ProductDetailPage id="10000000-0000-4000-8000-000000000001" mode="default" canManageCatalog />);
+
+    const panel = await screen.findByLabelText('Quản lý đăng sản phẩm đa kênh');
+    await within(panel).findByText('Shopify Dev Store');
+    expect(panel).toHaveTextContent('Chưa gửi');
+    expect(panel).toHaveTextContent('Chưa ghép ID');
+    expect(panel).toHaveTextContent('Catalog và giá');
+    expect(panel).toHaveTextContent('Tồn kho kênh');
+    expect(panel).toHaveTextContent('không thay đổi số lượng trong kho');
+    expect(within(panel).queryByRole('button', { name: /Đăng bán|Dừng bán/ })).toBeNull();
+
+    fireEvent.click(within(panel).getByRole('button', { name: 'Kiểm tra tạo bản nháp' }));
+    await waitFor(() => expect(previewProductPublicationMock).toHaveBeenCalledWith(
+      '10000000-0000-4000-8000-000000000001',
+      { channel_id: 'channel-shopify', operation: 'draft', expected_product_version: 7 },
+    ));
+    fireEvent.click(await within(panel).findByRole('button', { name: 'Tạo bản nháp Shopify' }));
+    await waitFor(() => expect(createProductPublicationMock).toHaveBeenCalledWith(
+      '10000000-0000-4000-8000-000000000001',
+      { channel_id: 'channel-shopify', operation: 'draft', expected_product_version: 7 },
+      expect.stringMatching(/^publication-draft-/),
+    ));
+  });
+
+  it('requires an explicit confirmation before retrying a failed publication', async () => {
+    apiResolves(apiDetail());
+    listProductPublicationsMock.mockResolvedValue({
+      product_id: '10000000-0000-4000-8000-000000000001', product_version: 7,
+      channels: [{
+        channel_id: 'channel-shopify', channel_code: 'shopify', channel_name: 'Shopify Dev Store',
+        environment: 'sandbox', connection_state: 'connected', publication_state: 'sync_failed',
+        mapping_state: 'mapped', catalog_sync_state: 'sync_failed', inventory_sync_state: 'not_synced',
+        product_version: 7, can_create_draft: true, can_publish: false, can_unpublish: false,
+      }],
+    });
+    getProductPublicationHistoryMock.mockResolvedValue({
+      product_id: '10000000-0000-4000-8000-000000000001', channel_id: 'channel-shopify',
+      requests: [{ id: 'request-failed', operation: 'draft', product_version: 7, state: 'sync_failed', attempt_count: 1, correlation_id: 'correlation-1', issues: [], created_at: '2026-10-31T00:00:00Z', updated_at: '2026-10-31T00:00:00Z' }],
+      attempts: [], evidence: [],
+    });
+    retryProductPublicationMock.mockResolvedValue({ state: 'queued' });
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
+    render(<ProductDetailPage id="10000000-0000-4000-8000-000000000001" mode="default" canManageCatalog />);
+    const panel = await screen.findByLabelText('Quản lý đăng sản phẩm đa kênh');
+    fireEvent.click(await within(panel).findByRole('button', { name: 'Lịch sử' }));
+    fireEvent.click(await within(panel).findByRole('button', { name: 'Thử lại' }));
+    await waitFor(() => expect(confirm).toHaveBeenCalled());
+    await waitFor(() => expect(retryProductPublicationMock).toHaveBeenCalledWith(
+      '10000000-0000-4000-8000-000000000001', 'channel-shopify', 'request-failed', expect.stringMatching(/^publication-retry-/),
+    ));
   });
 
   it('says a master SKU is missing rather than substituting the name', async () => {

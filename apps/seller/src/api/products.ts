@@ -13,6 +13,12 @@ export type UpdateProductCatalogInput = components['schemas']['UpdateProductCata
 export type ProductMedia = components['schemas']['ProductMedia'];
 export type ProductMediaCollection = components['schemas']['ProductMediaCollection'];
 export type ProductMediaOrderInput = components['schemas']['ProductMediaOrderRequest'];
+export type ProductPublicationCollection = components['schemas']['ProductPublicationCollection'];
+export type ProductChannelPublication = components['schemas']['ProductChannelPublication'];
+export type PublicationActionInput = components['schemas']['PublicationActionRequest'];
+export type PublicationPreview = components['schemas']['PublicationPreview'];
+export type PublicationRequestResult = components['schemas']['PublicationRequestResult'];
+export type ProductPublicationHistory = components['schemas']['ProductPublicationHistory'];
 
 export type ProductQuery = NonNullable<operations['listProducts']['parameters']['query']>;
 
@@ -51,6 +57,72 @@ export async function getProduct(productId: string, signal?: AbortSignal): Promi
     throw new Error('Không kết nối được máy chủ. Hãy thử lại sau.');
   }
   if (!data) throw new Error('Dữ liệu chi tiết sản phẩm nhận về không hợp lệ.');
+  return data;
+}
+
+export async function listProductPublications(productId: string, signal?: AbortSignal): Promise<ProductPublicationCollection> {
+  const client = createApiClient();
+  const { data, error, response } = await client.GET('/api/v1/products/{productId}/publications', {
+    params: { path: { productId } }, signal, cache: 'no-store',
+  });
+  if (!response.ok) {
+    if (error && typeof error === 'object') throw new ApiRequestError(parseApiError(error), response.status);
+    throw new Error('Không thể tải trạng thái đăng sản phẩm theo kênh.');
+  }
+  if (!data) throw new Error('Dữ liệu trạng thái đăng sản phẩm nhận về không hợp lệ.');
+  return data;
+}
+
+export async function previewProductPublication(productId: string, input: PublicationActionInput, signal?: AbortSignal): Promise<PublicationPreview> {
+  const client = createApiClient();
+  const { data, error, response } = await client.POST('/api/v1/products/{productId}/publications/preview', {
+    params: { path: { productId } }, body: input, signal, cache: 'no-store',
+  });
+  if (!response.ok) {
+    if (error && typeof error === 'object') throw new ApiRequestError(parseApiError(error), response.status);
+    throw new Error('Không thể kiểm tra điều kiện đăng sản phẩm.');
+  }
+  if (!data) throw new Error('Dữ liệu kiểm tra điều kiện đăng sản phẩm không hợp lệ.');
+  return data;
+}
+
+export async function createProductPublication(productId: string, input: PublicationActionInput, idempotencyKey: string): Promise<PublicationRequestResult> {
+  const client = createApiClient();
+  const { data, error, response } = await client.POST('/api/v1/products/{productId}/publications', {
+    params: { path: { productId }, header: { 'Idempotency-Key': idempotencyKey } }, body: input,
+  });
+  if (!response.ok) {
+    if (error && typeof error === 'object') throw new ApiRequestError(parseApiError(error), response.status);
+    throw new Error('Không thể gửi yêu cầu đăng sản phẩm.');
+  }
+  if (!data) throw new Error('Phản hồi yêu cầu đăng sản phẩm không hợp lệ.');
+  return data;
+}
+
+export async function getProductPublicationHistory(productId: string, channelId: string, signal?: AbortSignal): Promise<ProductPublicationHistory> {
+  const client = createApiClient();
+  const { data, error, response } = await client.GET('/api/v1/products/{productId}/publications/{channelId}/history', {
+    params: { path: { productId, channelId } }, signal, cache: 'no-store',
+  });
+  if (!response.ok) {
+    if (error && typeof error === 'object') throw new ApiRequestError(parseApiError(error), response.status);
+    throw new Error('Không thể tải lịch sử đăng sản phẩm.');
+  }
+  if (!data) throw new Error('Dữ liệu lịch sử đăng sản phẩm không hợp lệ.');
+  return data;
+}
+
+export async function retryProductPublication(productId: string, channelId: string, requestId: string, idempotencyKey: string): Promise<PublicationRequestResult> {
+  const client = createApiClient();
+  const { data, error, response } = await client.POST('/api/v1/products/{productId}/publications/{channelId}/retry', {
+    params: { path: { productId, channelId }, header: { 'Idempotency-Key': idempotencyKey } },
+    body: { request_id: requestId, confirm: true },
+  });
+  if (!response.ok) {
+    if (error && typeof error === 'object') throw new ApiRequestError(parseApiError(error), response.status);
+    throw new Error('Không thể gửi yêu cầu thử lại.');
+  }
+  if (!data) throw new Error('Phản hồi thử lại đăng sản phẩm không hợp lệ.');
   return data;
 }
 
