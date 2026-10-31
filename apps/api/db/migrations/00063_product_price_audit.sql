@@ -1,7 +1,7 @@
 -- Price is catalog data, independent of physical stock. Keep price evidence append-only and
 -- require an authenticated actor for every real price change.
 -- +goose Up
-CREATE TABLE product_price_audit (
+CREATE TABLE IF NOT EXISTS product_price_audit (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     product_id uuid NOT NULL REFERENCES products(id) ON DELETE RESTRICT ON UPDATE RESTRICT,
     variant_id uuid NOT NULL REFERENCES product_variants(id) ON DELETE RESTRICT ON UPDATE RESTRICT,
@@ -16,7 +16,7 @@ CREATE TABLE product_price_audit (
     CHECK (from_price_minor IS DISTINCT FROM to_price_minor)
 );
 
-CREATE INDEX product_price_audit_history
+CREATE INDEX IF NOT EXISTS product_price_audit_history
     ON product_price_audit(product_id, changed_at DESC, id DESC);
 
 -- +goose Down
@@ -29,5 +29,5 @@ BEGIN
     END IF;
 END $$;
 -- +goose StatementEnd
-DROP INDEX product_price_audit_history;
-DROP TABLE product_price_audit;
+DROP INDEX IF EXISTS product_price_audit_history;
+DROP TABLE IF EXISTS product_price_audit;
