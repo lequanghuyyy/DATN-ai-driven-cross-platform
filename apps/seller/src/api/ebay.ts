@@ -66,6 +66,24 @@ export type EbayInventoryItem = {
 export type EbayInventoryItemsPage = { inventoryItems: EbayInventoryItem[]; total: number; limit: number; offset: number; next?: string };
 export type EbayOffer = { offerId: string; sku: string; marketplaceId: string; format?: string; status?: string; categoryId?: string; merchantLocationKey?: string; listingDescription?: string; availableQuantity?: number; pricingSummary?: { price?: { value?: string; currency?: string } }; listingPolicies?: { fulfillmentPolicyId?: string; paymentPolicyId?: string; returnPolicyId?: string }; listing?: { listingId?: string; listingStatus?: string } };
 export type EbayOffersPage = { offers: EbayOffer[]; total: number; limit: number; offset: number; next?: string };
+export type EbayInventoryLocation = { merchantLocationKey: string; name: string; merchantLocationStatus?: 'ENABLED' | 'DISABLED'; location?: { address?: { city?: string; stateOrProvince?: string; postalCode?: string; country?: string } } };
+export type EbayBusinessPolicy = { paymentPolicyId?: string; fulfillmentPolicyId?: string; returnPolicyId?: string; name: string };
+export type EbayPolicies = { marketplace_id: string; payment_policies: EbayBusinessPolicy[]; fulfillment_policies: EbayBusinessPolicy[]; return_policies: EbayBusinessPolicy[]; policy_management_enabled: boolean; payment_error_code?: string; fulfillment_error_code?: string; return_error_code?: string; program_error_code?: string };
+export type EbayProductSpec = {
+  category_id?: string; condition?: string; condition_description?: string; aspects?: Record<string, string[]>; image_urls?: string[];
+  merchant_location_key?: string; payment_policy_id?: string; fulfillment_policy_id?: string; return_policy_id?: string;
+  price_currency?: string; prices?: Record<string, string>; variation_aspects?: Record<string, 'color' | 'size'>;
+};
+export type EbayProductAction = { operation: 'draft' | 'sync' | 'price_sync' | 'publish' | 'withdraw'; expected_product_version: number; confirm: true; spec?: EbayProductSpec };
+export type EbayProductSyncJob = { id: string; channel_id: string; product_id: string; product_version: number; operation: EbayProductAction['operation']; state: 'pending' | 'processing' | 'retrying' | 'succeeded' | 'failed' | 'conflict' | 'blocked' | 'superseded'; attempt_count: number; safe_error_code?: string; remote_listing_id?: string; created_at: string; updated_at: string };
+export type EbayProductPublicationState = {
+  channel_id: string; product_id: string; product_version: number; marketplace_id: string; publication_state: string; mapping_state: string;
+  catalog_sync_state: string; inventory_item_group_key?: string; remote_listing_id?: string; category_id?: string; merchant_location_key?: string;
+  price_currency?: string; last_error_code?: string; configuration: EbayProductSpec; channel_connected: boolean; product_publish_enabled: boolean; inventory_write_enabled: boolean;
+};
+export type EbayTaxonomyCategory = { categoryId: string; categoryName: string };
+export type EbayCategorySuggestion = { category: EbayTaxonomyCategory; categoryTreeNodeAncestors?: Array<{ category: EbayTaxonomyCategory }> };
+export type EbayCategoryAspects = { categoryTreeId: string; categoryId: string; aspects: Array<{ localizedAspectName: string; aspectConstraint?: { aspectRequired?: boolean }; aspectValues?: Array<{ localizedValue: string }> }> };
 export type EbayMappingCandidate = {
   external_sku: string; title?: string; canonical_sku?: string; core_variant_id?: string; marketplace_id?: string;
   offer_id?: string; listing_id?: string; offer_status?: string; merchant_location_key?: string;
@@ -116,6 +134,68 @@ export async function getEbayStatus(signal?: AbortSignal): Promise<EbayStatus> {
   const { data, error, response } = await createApiClient().GET('/api/v1/integrations/ebay/status', { signal, cache: 'no-store' });
   if (!response.ok || !data) return fail(response, error);
   return data as unknown as EbayStatus;
+}
+
+export async function getEbayInventoryLocations(channelId: string, signal?: AbortSignal): Promise<EbayInventoryLocation[]> {
+  const { data, error, response } = await createApiClient().GET('/api/v1/channels/{channelId}/ebay/inventory-locations', { params: { path: { channelId } }, signal, cache: 'no-store' });
+  if (!response.ok) return fail(response, error);
+  const page = (data ?? {}) as unknown as { locations?: unknown };
+  return arrayOrEmpty<EbayInventoryLocation>(page.locations);
+}
+
+export async function getEbayPolicies(channelId: string, signal?: AbortSignal): Promise<EbayPolicies> {
+  const { data, error, response } = await createApiClient().GET('/api/v1/channels/{channelId}/ebay/policies', { params: { path: { channelId } }, signal, cache: 'no-store' });
+  if (!response.ok || !data) return fail(response, error);
+  return data as unknown as EbayPolicies;
+}
+
+export async function getEbayCategoryTree(channelId: string, signal?: AbortSignal): Promise<{ categoryTreeId: string }> {
+  const { data, error, response } = await createApiClient().GET('/api/v1/channels/{channelId}/ebay/category-tree', { params: { path: { channelId } }, signal, cache: 'no-store' });
+  if (!response.ok || !data) return fail(response, error);
+  return (data as unknown as { data?: { categoryTreeId?: string } }).data as { categoryTreeId: string };
+}
+
+export async function getEbayCategorySuggestions(channelId: string, treeId: string, query: string, signal?: AbortSignal): Promise<EbayCategorySuggestion[]> {
+  const { data, error, response } = await createApiClient().GET('/api/v1/channels/{channelId}/ebay/category-suggestions', { params: { path: { channelId }, query: { tree_id: treeId, q: query } }, signal, cache: 'no-store' });
+  if (!response.ok) return fail(response, error);
+  const payload = (data as unknown as { data?: { categorySuggestions?: unknown } } | undefined)?.data;
+  return arrayOrEmpty<EbayCategorySuggestion>(payload?.categorySuggestions);
+}
+
+export async function getEbayCategoryAspects(channelId: string, treeId: string, categoryId: string, signal?: AbortSignal): Promise<EbayCategoryAspects> {
+  const { data, error, response } = await createApiClient().GET('/api/v1/channels/{channelId}/ebay/category-aspects', { params: { path: { channelId }, query: { tree_id: treeId, category_id: categoryId } }, signal, cache: 'no-store' });
+  if (!response.ok || !data) return fail(response, error);
+  return (data as unknown as { data?: EbayCategoryAspects }).data as EbayCategoryAspects;
+}
+
+export async function createEbayInventoryLocation(channelId: string, input: { merchant_location_key: string; name: string; city: string; state_or_province: string; postal_code: string; country: string; confirm: true }): Promise<{ location: EbayInventoryLocation; created: boolean; reconciled: boolean }> {
+  const { data, error, response } = await createApiClient().POST('/api/v1/channels/{channelId}/ebay/inventory-locations', { params: { path: { channelId }, header: { 'X-CSRF-Token': runtimeCSRF() } }, body: input, cache: 'no-store' });
+  if (!response.ok || !data) return fail(response, error);
+  return data as unknown as { location: EbayInventoryLocation; created: boolean; reconciled: boolean };
+}
+
+export async function setEbayInventoryLocationEnabled(channelId: string, key: string, enabled: boolean): Promise<{ location: EbayInventoryLocation; enabled: boolean }> {
+  const { data, error, response } = await createApiClient().POST('/api/v1/channels/{channelId}/ebay/inventory-locations/{merchantLocationKey}/status', { params: { path: { channelId, merchantLocationKey: key }, header: { 'X-CSRF-Token': runtimeCSRF() } }, body: { enabled, confirm: true }, cache: 'no-store' });
+  if (!response.ok || !data) return fail(response, error);
+  return data as unknown as { location: EbayInventoryLocation; enabled: boolean };
+}
+
+export async function getEbayProductState(channelId: string, productId: string, signal?: AbortSignal): Promise<EbayProductPublicationState> {
+  const { data, error, response } = await createApiClient().GET('/api/v1/channels/{channelId}/ebay/products/{productId}/state', { params: { path: { channelId, productId } }, signal, cache: 'no-store' });
+  if (!response.ok || !data) return fail(response, error);
+  return data as unknown as EbayProductPublicationState;
+}
+
+export async function getEbayProductJobs(channelId: string, productId: string, signal?: AbortSignal): Promise<EbayProductSyncJob[]> {
+  const { data, error, response } = await createApiClient().GET('/api/v1/channels/{channelId}/ebay/products/{productId}/jobs', { params: { path: { channelId, productId } }, signal, cache: 'no-store' });
+  if (!response.ok) return fail(response, error);
+  return arrayOrEmpty<EbayProductSyncJob>((data as unknown as { jobs?: unknown } | undefined)?.jobs);
+}
+
+export async function queueEbayProductAction(channelId: string, productId: string, input: EbayProductAction, idempotencyKey: string): Promise<EbayProductSyncJob> {
+  const { data, error, response } = await createApiClient().POST('/api/v1/channels/{channelId}/ebay/products/{productId}/actions', { params: { path: { channelId, productId }, header: { 'X-CSRF-Token': runtimeCSRF(), 'Idempotency-Key': idempotencyKey } }, body: input, cache: 'no-store' });
+  if (!response.ok || !data) return fail(response, error);
+  return data as unknown as EbayProductSyncJob;
 }
 
 export async function startEbayOAuth(): Promise<{ authorization_url: string; expires_in_seconds: number; environment: 'sandbox' }> {

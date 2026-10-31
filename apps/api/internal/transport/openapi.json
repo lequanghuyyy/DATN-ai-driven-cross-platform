@@ -6996,7 +6996,7 @@
       "get": {
         "operationId": "getEbayStatus",
         "summary": "Read eBay Sandbox connection status",
-        "description": "Returns redacted seller connection status and configured Sandbox capability flags. Inventory quantity writes are guarded by additional seller, scope, mapping, version, and read-back checks. Product publishing and shipment fulfillment writes are not implemented.",
+        "description": "Returns redacted seller connection status and configured Sandbox capability flags. Inventory, product lifecycle, and shipment fulfillment writes are separately gated by feature flags, seller scopes, mappings, version checks, and remote read-back.",
         "responses": {
           "200": {
             "description": "Success",
@@ -7690,6 +7690,88 @@
         }
       }
     },
+    "/api/v1/channels/{channelId}/ebay/inventory-locations": {
+      "get": {
+        "operationId": "getEbayInventoryLocations",
+        "summary": "Read eBay Sandbox inventory locations",
+        "parameters": [{"name":"channelId","in":"path","required":true,"schema":{"type":"string","format":"uuid"}},{"name":"limit","in":"query","schema":{"type":"integer","minimum":1,"maximum":200}},{"name":"offset","in":"query","schema":{"type":"integer","minimum":0}}],
+        "responses": {"200":{"description":"eBay inventory locations"},"502":{"description":"eBay read failed"}}
+      },
+      "post": {
+        "operationId": "createEbayInventoryLocation",
+        "summary": "Create a confirmed eBay Sandbox inventory location",
+        "parameters": [{"name":"channelId","in":"path","required":true,"schema":{"type":"string","format":"uuid"}},{"name":"X-CSRF-Token","in":"header","required":true,"schema":{"type":"string"}}],
+        "requestBody": {"required":true,"content":{"application/json":{"schema":{"type":"object","required":["merchant_location_key","name","country","confirm"],"properties":{"merchant_location_key":{"type":"string","maxLength":50},"name":{"type":"string","maxLength":100},"city":{"type":"string"},"state_or_province":{"type":"string"},"postal_code":{"type":"string"},"country":{"type":"string","minLength":2,"maxLength":2},"confirm":{"type":"boolean","const":true}}}}}},
+        "responses": {"200":{"description":"Created or reconciled location"},"409":{"description":"Product writes disabled or key belongs to a different location"},"502":{"description":"Location readback failed"}}
+      }
+    },
+    "/api/v1/channels/{channelId}/ebay/inventory-locations/{merchantLocationKey}/status": {
+      "post": {
+        "operationId": "setEbayInventoryLocationEnabled",
+        "summary": "Enable or disable a confirmed eBay Sandbox inventory location",
+        "parameters": [{"name":"channelId","in":"path","required":true,"schema":{"type":"string","format":"uuid"}},{"name":"merchantLocationKey","in":"path","required":true,"schema":{"type":"string","maxLength":50}},{"name":"X-CSRF-Token","in":"header","required":true,"schema":{"type":"string"}}],
+        "requestBody": {"required":true,"content":{"application/json":{"schema":{"type":"object","required":["enabled","confirm"],"properties":{"enabled":{"type":"boolean"},"confirm":{"type":"boolean","const":true}}}}}},
+        "responses": {"200":{"description":"Location state confirmed by readback"},"409":{"description":"Product writes disabled"},"502":{"description":"Location state readback failed"}}
+      }
+    },
+    "/api/v1/channels/{channelId}/ebay/policies": {
+      "get": {
+        "operationId": "getEbayBusinessPolicies",
+        "summary": "Read eBay business policies and opt-in state",
+        "parameters": [{"name":"channelId","in":"path","required":true,"schema":{"type":"string","format":"uuid"}}],
+        "responses": {"200":{"description":"Seller policy readiness"},"502":{"description":"eBay read failed"}}
+      }
+    },
+    "/api/v1/channels/{channelId}/ebay/category-tree": {
+      "get": {
+        "operationId": "getEbayCategoryTree",
+        "summary": "Read the default eBay Taxonomy category tree for a marketplace",
+        "parameters": [{"name":"channelId","in":"path","required":true,"schema":{"type":"string","format":"uuid"}},{"name":"marketplace_id","in":"query","schema":{"type":"string","pattern":"^EBAY_[A-Z0-9_]+$"}}],
+        "responses": {"200":{"description":"Default category tree"},"502":{"description":"eBay Taxonomy read failed"}}
+      }
+    },
+    "/api/v1/channels/{channelId}/ebay/category-suggestions": {
+      "get": {
+        "operationId": "getEbayCategorySuggestions",
+        "summary": "Search eBay Taxonomy category suggestions",
+        "parameters": [{"name":"channelId","in":"path","required":true,"schema":{"type":"string","format":"uuid"}},{"name":"tree_id","in":"query","required":true,"schema":{"type":"string"}},{"name":"q","in":"query","required":true,"schema":{"type":"string","maxLength":200}}],
+        "responses": {"200":{"description":"Category suggestions"},"502":{"description":"eBay Taxonomy read failed"}}
+      }
+    },
+    "/api/v1/channels/{channelId}/ebay/category-aspects": {
+      "get": {
+        "operationId": "getEbayCategoryAspects",
+        "summary": "Read required and recommended aspects for an eBay category",
+        "parameters": [{"name":"channelId","in":"path","required":true,"schema":{"type":"string","format":"uuid"}},{"name":"tree_id","in":"query","required":true,"schema":{"type":"string"}},{"name":"category_id","in":"query","required":true,"schema":{"type":"string"}}],
+        "responses": {"200":{"description":"Category aspects"},"502":{"description":"eBay Taxonomy read failed"}}
+      }
+    },
+    "/api/v1/channels/{channelId}/ebay/products/{productId}/state": {
+      "get": {
+        "operationId": "getEbayProductState",
+        "summary": "Read eBay listing, mapping and catalogue sync evidence",
+        "parameters": [{"name":"channelId","in":"path","required":true,"schema":{"type":"string","format":"uuid"}},{"name":"productId","in":"path","required":true,"schema":{"type":"string","format":"uuid"}}],
+        "responses": {"200":{"description":"eBay product state","content":{"application/json":{"schema":{"$ref":"#/components/schemas/EbayProductPublicationState"}}}},"404":{"description":"eBay channel or Core product not found"}}
+      }
+    },
+    "/api/v1/channels/{channelId}/ebay/products/{productId}/jobs": {
+      "get": {
+        "operationId": "getEbayProductJobs",
+        "summary": "Read recent durable eBay product actions",
+        "parameters": [{"name":"channelId","in":"path","required":true,"schema":{"type":"string","format":"uuid"}},{"name":"productId","in":"path","required":true,"schema":{"type":"string","format":"uuid"}}],
+        "responses": {"200":{"description":"Recent product actions","content":{"application/json":{"schema":{"type":"object","required":["jobs"],"properties":{"jobs":{"type":"array","items":{"$ref":"#/components/schemas/EbayProductSyncJob"}}}}}}}}
+      }
+    },
+    "/api/v1/channels/{channelId}/ebay/products/{productId}/actions": {
+      "post": {
+        "operationId": "queueEbayProductAction",
+        "summary": "Queue an explicitly confirmed eBay Sandbox product action",
+        "description": "Admin-only, CSRF-protected, versioned and idempotent. Writes remain disabled unless eBay Sandbox product publishing is enabled.",
+        "parameters": [{"$ref":"#/components/parameters/CSRFToken"},{"name":"Idempotency-Key","in":"header","required":true,"schema":{"type":"string","minLength":1,"maxLength":128}},{"name":"channelId","in":"path","required":true,"schema":{"type":"string","format":"uuid"}},{"name":"productId","in":"path","required":true,"schema":{"type":"string","format":"uuid"}}],
+        "requestBody": {"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/EbayProductAction"}}}},
+        "responses": {"202":{"description":"Durable eBay action queued","content":{"application/json":{"schema":{"$ref":"#/components/schemas/EbayProductSyncJob"}}}},"400":{"description":"Invalid product configuration or confirmation"},"403":{"description":"Admin role or CSRF token required"},"409":{"description":"Revision, seller, marketplace or publication state conflict"},"503":{"description":"Action queue unavailable"}}
+      }
+    },
     "/api/v1/channels/{channelId}/ebay/mappings/preview": {
       "post": {
         "operationId": "previewEbayMappings",
@@ -8003,6 +8085,45 @@
           "503": {
             "description": "Order ingestion evidence unavailable"
           }
+        }
+      }
+    },
+    "/api/v1/channels/{channelId}/ebay/orders/{orderId}/fulfillments": {
+      "get": {
+        "operationId": "getEbayShippingFulfillments",
+        "summary": "Read eBay Sandbox shipping fulfillments for an order",
+        "description": "Reads current remote fulfillment and tracking evidence. It does not change Core order state.",
+        "parameters": [
+          {"name":"channelId","in":"path","required":true,"schema":{"type":"string","format":"uuid"}},
+          {"name":"orderId","in":"path","required":true,"schema":{"type":"string","minLength":1,"maxLength":128}}
+        ],
+        "responses": {
+          "200": {"description":"Remote fulfillment records","content":{"application/json":{"schema":{"type":"object","properties":{"order_id":{"type":"string"},"fulfillments":{"type":"array","items":{"$ref":"#/components/schemas/EbayShippingFulfillment"}},"http_status":{"type":"integer"},"request_id":{"type":"string"}}}}}},
+          "400": {"description":"Invalid eBay order ID"},
+          "409": {"description":"Seller is not connected"},
+          "502": {"description":"eBay read failed"},
+          "503": {"description":"eBay integration unavailable"}
+        }
+      },
+      "post": {
+        "operationId": "createEbayShippingFulfillment",
+        "summary": "Create and verify eBay Sandbox shipping fulfillment",
+        "description": "Admin-only, explicitly confirmed full-order shipment. Requires an imported paid eBay order, Core packed state, granted Fulfillment scope, carrier/tracking, exact line-item quantities, idempotency key, and successful remote readback before Core moves to shipped.",
+        "parameters": [
+          {"name":"channelId","in":"path","required":true,"schema":{"type":"string","format":"uuid"}},
+          {"name":"orderId","in":"path","required":true,"schema":{"type":"string","minLength":1,"maxLength":128}},
+          {"name":"Idempotency-Key","in":"header","required":true,"schema":{"type":"string","pattern":"^[A-Za-z0-9._:-]{1,128}$"}},
+          {"$ref":"#/components/parameters/CSRFToken"}
+        ],
+        "requestBody": {"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/EbayShippingFulfillmentInput"}}}},
+        "responses": {
+          "200": {"description":"Remote fulfillment verified and Core transition applied","content":{"application/json":{"schema":{"$ref":"#/components/schemas/EbayShippingFulfillmentResult"}}}},
+          "400": {"description":"Invalid input or missing idempotency key"},
+          "403": {"description":"Admin or Fulfillment scope required"},
+          "409": {"description":"Conflicting, processing, or unreconciled fulfillment"},
+          "422": {"description":"Order or shipment is not eligible"},
+          "502": {"description":"eBay fulfillment could not be verified"},
+          "503": {"description":"eBay integration unavailable"}
         }
       }
     },
@@ -8674,6 +8795,58 @@
       }
     },
     "schemas": {
+      "EbayShippingFulfillmentLineItem": {
+        "type":"object","required":["line_item_id","quantity"],
+        "properties":{"line_item_id":{"type":"string","minLength":1,"maxLength":128},"quantity":{"type":"integer","minimum":1}},
+        "additionalProperties":false
+      },
+      "EbayShippingFulfillmentInput": {
+        "type":"object","required":["confirm","shipping_carrier_code","tracking_number","line_items"],
+        "properties":{"confirm":{"type":"boolean","enum":[true]},"shipping_carrier_code":{"type":"string","pattern":"^[A-Za-z0-9_-]{2,32}$"},"tracking_number":{"type":"string","minLength":1,"maxLength":128},"shipped_date":{"type":"string","format":"date-time"},"line_items":{"type":"array","minItems":1,"maxItems":50,"items":{"$ref":"#/components/schemas/EbayShippingFulfillmentLineItem"}}},
+        "additionalProperties":false
+      },
+      "EbayShippingFulfillment": {
+        "type":"object","properties":{"fulfillmentId":{"type":"string"},"orderId":{"type":"string"},"shippedDate":{"type":"string","format":"date-time"},"shippingCarrierCode":{"type":"string"},"trackingNumber":{"type":"string"},"lineItems":{"type":"array","items":{"type":"object","required":["lineItemId","quantity"],"properties":{"lineItemId":{"type":"string"},"quantity":{"type":"integer","minimum":1}},"additionalProperties":false}}},
+        "additionalProperties":false
+      },
+      "EbayShippingFulfillmentResult": {
+        "type":"object","required":["external_order_id","core_order_id","core_order_status","state","shipping_carrier_code","tracking_number","line_items","remote_fulfillment_id","remote_shipped_date","verified_at","reconciled"],
+        "properties":{"external_order_id":{"type":"string"},"core_order_id":{"type":"string","format":"uuid"},"core_order_status":{"type":"string","enum":["shipped"]},"state":{"type":"string","enum":["succeeded"]},"shipping_carrier_code":{"type":"string"},"tracking_number":{"type":"string"},"line_items":{"type":"array","items":{"$ref":"#/components/schemas/EbayShippingFulfillmentLineItem"}},"remote_fulfillment_id":{"type":"string"},"remote_shipped_date":{"type":"string","format":"date-time"},"verified_at":{"type":"string","format":"date-time"},"reconciled":{"type":"boolean"}},
+        "additionalProperties":false
+      },
+      "EbayProductAction": {
+        "type": "object",
+        "required": ["operation", "expected_product_version", "confirm"],
+        "properties": {
+          "operation": {"type":"string","enum":["draft","sync","price_sync","publish","withdraw"]},
+          "expected_product_version": {"type":"integer","format":"int64","minimum":1},
+          "confirm": {"type":"boolean","enum":[true]},
+          "spec": {"$ref":"#/components/schemas/EbayProductSpec"}
+        },
+        "additionalProperties": false
+      },
+      "EbayProductSpec": {
+        "type": "object",
+        "properties": {
+          "category_id":{"type":"string","maxLength":64},"condition":{"type":"string"},"condition_description":{"type":"string","maxLength":1000},
+          "aspects":{"type":"object","additionalProperties":{"type":"array","items":{"type":"string","maxLength":100}}},
+          "image_urls":{"type":"array","maxItems":12,"items":{"type":"string","format":"uri"}},"merchant_location_key":{"type":"string","maxLength":50},
+          "payment_policy_id":{"type":"string","maxLength":128},"fulfillment_policy_id":{"type":"string","maxLength":128},"return_policy_id":{"type":"string","maxLength":128},
+          "price_currency":{"type":"string","pattern":"^[A-Z]{3}$"},"prices":{"type":"object","additionalProperties":{"type":"string","pattern":"^(?:0|[1-9][0-9]{0,11})(?:\\.[0-9]{1,3})?$"}},
+          "variation_aspects":{"type":"object","additionalProperties":{"type":"string","enum":["color","size"]}}
+        },
+        "additionalProperties": false
+      },
+      "EbayProductSyncJob": {
+        "type":"object","required":["id","channel_id","product_id","product_version","operation","state","attempt_count","created_at","updated_at"],
+        "properties":{"id":{"type":"string","format":"uuid"},"channel_id":{"type":"string","format":"uuid"},"product_id":{"type":"string","format":"uuid"},"product_version":{"type":"integer","format":"int64"},"operation":{"type":"string"},"state":{"type":"string"},"attempt_count":{"type":"integer","minimum":0},"safe_error_code":{"type":"string"},"remote_listing_id":{"type":"string"},"created_at":{"type":"string","format":"date-time"},"updated_at":{"type":"string","format":"date-time"}},
+        "additionalProperties": false
+      },
+      "EbayProductPublicationState": {
+        "type":"object","required":["channel_id","product_id","product_version","marketplace_id","publication_state","mapping_state","catalog_sync_state","configuration","channel_connected","product_publish_enabled","inventory_write_enabled"],
+        "properties":{"channel_id":{"type":"string","format":"uuid"},"product_id":{"type":"string","format":"uuid"},"product_version":{"type":"integer","format":"int64"},"marketplace_id":{"type":"string"},"publication_state":{"type":"string"},"mapping_state":{"type":"string"},"catalog_sync_state":{"type":"string"},"inventory_item_group_key":{"type":"string"},"remote_listing_id":{"type":"string"},"category_id":{"type":"string"},"merchant_location_key":{"type":"string"},"price_currency":{"type":"string"},"last_error_code":{"type":"string"},"configuration":{"$ref":"#/components/schemas/EbayProductSpec"},"channel_connected":{"type":"boolean"},"product_publish_enabled":{"type":"boolean"},"inventory_write_enabled":{"type":"boolean"}},
+        "additionalProperties": false
+      },
       "WooCommerceProductAction": {
         "type": "object",
         "required": ["operation", "expected_product_version"],

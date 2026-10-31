@@ -151,6 +151,8 @@ func TestEbaySandboxConfigRequiresCredentialsRunameAndEncryptionKey(t *testing.T
 		{"APP_ENV": "production"},
 		{"EBAY_ENVIRONMENT": "production"},
 		{"APP_ENV": "production", "EBAY_INVENTORY_WRITE_ENABLED": "true"},
+		{"APP_ENV": "production", "EBAY_PRODUCT_PUBLISH_ENABLED": "true"},
+		{"APP_ENV": "production", "EBAY_ORDER_WRITE_ENABLED": "true"},
 		{"EBAY_TOKEN_ENCRYPTION_KEY": "not-a-key"},
 		{"EBAY_MARKETPLACE_ID": "https://api.ebay.com"},
 	}
@@ -173,17 +175,38 @@ func TestEbaySandboxConfigRequiresCredentialsRunameAndEncryptionKey(t *testing.T
 	writeEnabled["EBAY_INVENTORY_WRITE_ENABLED"] = "true"
 	writeConfig, err := configFrom(writeEnabled)
 	if err != nil || !writeConfig.Ebay.InventoryWriteEnabled || writeConfig.Ebay.ProductPublishEnabled || writeConfig.Ebay.OrderWriteEnabled {
-		t.Fatalf("Sandbox inventory writes should be opt-in while unsupported writes stay off: config=%+v err=%v", writeConfig.Ebay, err)
+		t.Fatalf("Sandbox inventory writes should be opt-in and independent: config=%+v err=%v", writeConfig.Ebay, err)
 	}
-	for _, key := range []string{"EBAY_PRODUCT_PUBLISH_ENABLED", "EBAY_ORDER_WRITE_ENABLED"} {
-		unsupported := map[string]string{}
-		for k, value := range valid {
-			unsupported[k] = value
-		}
-		unsupported[key] = "true"
-		if _, err := configFrom(unsupported); err == nil {
-			t.Errorf("unsupported capability %s must fail closed", key)
-		}
+	productWrites := map[string]string{}
+	for k, value := range valid {
+		productWrites[k] = value
+	}
+	productWrites["EBAY_PRODUCT_PUBLISH_ENABLED"] = "true"
+	productConfig, err := configFrom(productWrites)
+	if err != nil || !productConfig.Ebay.ProductPublishEnabled {
+		t.Fatalf("Sandbox product publishing should be opt-in when the connector is configured: config=%+v err=%v", productConfig.Ebay, err)
+	}
+	orderWrites := map[string]string{}
+	for key, value := range valid {
+		orderWrites[key] = value
+	}
+	orderWrites["EBAY_ORDER_WRITE_ENABLED"] = "true"
+	orderConfig, err := configFrom(orderWrites)
+	if err != nil || !orderConfig.Ebay.OrderWriteEnabled || orderConfig.Ebay.InventoryWriteEnabled || orderConfig.Ebay.ProductPublishEnabled {
+		t.Fatalf("Sandbox shipment writes should be independently opt-in: config=%+v err=%v", orderConfig.Ebay, err)
+	}
+	disabledOrderWrites := map[string]string{}
+	for key, value := range valid {
+		disabledOrderWrites[key] = value
+	}
+	disabledOrderWrites["EBAY_ENABLED"] = "false"
+	disabledOrderWrites["EBAY_ORDER_WRITE_ENABLED"] = "true"
+	if _, err := configFrom(disabledOrderWrites); err == nil {
+		t.Fatal("shipment writes must require the eBay connector to be enabled")
+	}
+	productWrites["EBAY_ENABLED"] = "false"
+	if _, err := configFrom(productWrites); err == nil {
+		t.Fatal("product publishing must require the eBay connector to be enabled")
 	}
 }
 func TestRejectInvalidConfig(t *testing.T) {

@@ -60,6 +60,22 @@ func TestAuthorizationURLAddsOnlyImplementedSandboxWriteScopes(t *testing.T) {
 	}
 }
 
+func TestAuthorizationURLRequestsFulfillmentScopeOnlyWhenShipmentWritesAreEnabled(t *testing.T) {
+	client := newClient(config.EbayConfig{ClientID: "sandbox-app", RedirectURI: "Seller-RuName", OrderWriteEnabled: true},
+		roundTripFunc(func(*http.Request) (*http.Response, error) { t.Fatal("unexpected network call"); return nil, nil }), time.Now, waitContext)
+	parsed, err := url.Parse(client.AuthorizationURL("state"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	scopes := strings.Fields(parsed.Query().Get("scope"))
+	if !scopeGranted(scopes, scopeFulfillmentWrite) {
+		t.Fatalf("shipment writes require the eBay Fulfillment scope: %v", scopes)
+	}
+	if scopeGranted(scopes, scopeInventoryWrite) {
+		t.Fatalf("shipment writes must not request unrelated inventory write scope: %v", scopes)
+	}
+}
+
 func TestRefreshDoesNotNarrowExistingConsent(t *testing.T) {
 	client := newClient(config.EbayConfig{ClientID: "public", ClientSecret: "private"}, roundTripFunc(func(r *http.Request) (*http.Response, error) {
 		if err := r.ParseForm(); err != nil {

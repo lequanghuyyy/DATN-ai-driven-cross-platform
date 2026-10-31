@@ -37,6 +37,7 @@ const (
 	scopeInventoryWrite   = "https://api.ebay.com/oauth/api_scope/sell.inventory"
 	scopeAccountWrite     = "https://api.ebay.com/oauth/api_scope/sell.account"
 	scopeFulfillmentWrite = "https://api.ebay.com/oauth/api_scope/sell.fulfillment"
+	scopeNotificationSub  = "https://api.ebay.com/oauth/api_scope/commerce.notification.subscription"
 )
 
 type APIError struct {
@@ -68,6 +69,7 @@ type Observation struct {
 	HTTPStatus int    `json:"http_status,omitempty"`
 	RequestID  string `json:"request_id,omitempty"`
 	RetryAfter string `json:"retry_after,omitempty"`
+	Location   string `json:"location,omitempty"`
 }
 type OAuthTokens struct {
 	AccessToken           string `json:"access_token"`
@@ -98,17 +100,19 @@ type Privileges struct {
 	} `json:"sellingLimit"`
 }
 type InventoryItem struct {
-	SKU          string `json:"sku"`
-	Condition    string `json:"condition"`
+	SKU          string   `json:"sku"`
+	Condition    string   `json:"condition"`
+	GroupKeys    []string `json:"inventoryItemGroupKeys,omitempty"`
 	Availability struct {
 		ShipToLocationAvailability struct {
 			Quantity int `json:"quantity"`
 		} `json:"shipToLocationAvailability"`
 	} `json:"availability"`
 	Product struct {
-		Title       string   `json:"title"`
-		Description string   `json:"description"`
-		ImageURLs   []string `json:"imageUrls"`
+		Title       string              `json:"title"`
+		Description string              `json:"description"`
+		ImageURLs   []string            `json:"imageUrls"`
+		Aspects     map[string][]string `json:"aspects"`
 	} `json:"product"`
 }
 type InventoryItemsPage struct {
@@ -164,12 +168,14 @@ type BulkPriceQuantityResponse struct {
 	Responses []BulkPriceQuantityResult `json:"responses"`
 }
 type InventoryLocation struct {
-	MerchantLocationKey string `json:"merchantLocationKey"`
-	Name                string `json:"name"`
-	Location            struct {
+	MerchantLocationKey    string `json:"merchantLocationKey"`
+	Name                   string `json:"name"`
+	MerchantLocationStatus string `json:"merchantLocationStatus,omitempty"`
+	Location               struct {
 		Address struct {
 			City            string `json:"city"`
 			StateOrProvince string `json:"stateOrProvince"`
+			PostalCode      string `json:"postalCode"`
 			Country         string `json:"country"`
 		} `json:"address"`
 	} `json:"location"`
@@ -275,8 +281,11 @@ func (c *Client) AuthorizationURL(state string) string {
 // capabilities. Reauthorization uses the same list so a legacy consent can request new scopes.
 func (c *Client) RequestedScopes() []string {
 	result := append([]string(nil), requiredReadScopes...)
-	if c != nil && c.cfg.InventoryWriteEnabled {
+	if c != nil && (c.cfg.InventoryWriteEnabled || c.cfg.ProductPublishEnabled) {
 		result = append(result, scopeInventoryWrite)
+	}
+	if c != nil && c.cfg.OrderWriteEnabled {
+		result = append(result, scopeFulfillmentWrite)
 	}
 	return result
 }
@@ -348,6 +357,14 @@ func (c *Client) GetInventoryItem(ctx context.Context, accessToken, sku string) 
 	obs, err := c.getJSON(ctx, accessToken, "/sell/inventory/v1/inventory_item/"+url.PathEscape(sku), nil, &result)
 	return result, obs, err
 }
+func (c *Client) GetInventoryItemRaw(ctx context.Context, accessToken, sku string) (json.RawMessage, Observation, error) {
+	var result json.RawMessage
+	if !validRemoteKey(sku, 128) {
+		return nil, Observation{}, &APIError{Code: "REMOTE_VALIDATION_ERROR"}
+	}
+	obs, err := c.getJSON(ctx, accessToken, "/sell/inventory/v1/inventory_item/"+url.PathEscape(sku), nil, &result)
+	return result, obs, err
+}
 func (c *Client) GetOffers(ctx context.Context, accessToken, sku string, limit, offset int) (OffersPage, Observation, error) {
 	var result OffersPage
 	query := url.Values{"sku": {sku}, "limit": {strconv.Itoa(limit)}, "offset": {strconv.Itoa(offset)}}
@@ -356,6 +373,14 @@ func (c *Client) GetOffers(ctx context.Context, accessToken, sku string, limit, 
 }
 func (c *Client) GetOffer(ctx context.Context, accessToken, offerID string) (Offer, Observation, error) {
 	var result Offer
+	obs, err := c.getJSON(ctx, accessToken, "/sell/inventory/v1/offer/"+url.PathEscape(offerID), nil, &result)
+	return result, obs, err
+}
+func (c *Client) GetOfferRaw(ctx context.Context, accessToken, offerID string) (json.RawMessage, Observation, error) {
+	var result json.RawMessage
+	if !validRemoteKey(offerID, 128) {
+		return nil, Observation{}, &APIError{Code: "REMOTE_VALIDATION_ERROR"}
+	}
 	obs, err := c.getJSON(ctx, accessToken, "/sell/inventory/v1/offer/"+url.PathEscape(offerID), nil, &result)
 	return result, obs, err
 }
@@ -549,6 +574,9 @@ func (c *Client) mutateJSONOnce(ctx context.Context, token, method, path string,
 	if value := response.Header.Get("Retry-After"); value != "" {
 		obs.RetryAfter = value
 	}
+	if value := response.Header.Get("Location"); value != "" {
+		obs.Location = value
+	}
 	responseBody, readErr := io.ReadAll(io.LimitReader(response.Body, maxResponseBytes))
 	if readErr != nil {
 		return obs, &APIError{Code: "REMOTE_TIMEOUT", Retryable: true}
@@ -557,7 +585,13 @@ func (c *Client) mutateJSONOnce(ctx context.Context, token, method, path string,
 		return obs, apiStatusError(response.StatusCode, responseBody)
 	}
 	if len(responseBody) == 0 {
+		if out == nil {
+			return obs, nil
+		}
 		return obs, &APIError{Code: "REMOTE_VALIDATION_ERROR", Status: response.StatusCode}
+	}
+	if out == nil {
+		return obs, nil
 	}
 	if json.Unmarshal(responseBody, out) != nil {
 		return obs, &APIError{Code: "REMOTE_VALIDATION_ERROR", Status: response.StatusCode}

@@ -776,9 +776,9 @@ func (r *Repository) FinishOrderFailureRetry(ctx context.Context, channelID, fai
 	} else if resultStatus == "blocked" {
 		recovery = "blocked"
 	}
-	result, err := tx.Exec(ctx, `UPDATE ebay_order_poll_failures SET recovery_status=$3,latest_result_code=$4,
-		resolved_at=CASE WHEN $3='resolved' THEN clock_timestamp() ELSE NULL END,
-		resolved_by=CASE WHEN $3='resolved' THEN NULLIF($5,'')::uuid ELSE NULL END
+	result, err := tx.Exec(ctx, `UPDATE ebay_order_poll_failures SET recovery_status=$3::varchar(16),latest_result_code=$4::text,
+		resolved_at=CASE WHEN $3::varchar(16)='resolved' THEN clock_timestamp() ELSE NULL END,
+		resolved_by=CASE WHEN $3::varchar(16)='resolved' THEN NULLIF($5::text,'')::uuid ELSE NULL END
 		WHERE id=$1::uuid AND channel_id=$2::uuid AND recovery_status='retrying'`, failureID, channelID, recovery, resultCode, actorID)
 	if err != nil {
 		return err
@@ -786,7 +786,7 @@ func (r *Repository) FinishOrderFailureRetry(ctx context.Context, channelID, fai
 	if result.RowsAffected() != 1 {
 		return ErrNotFound
 	}
-	attemptResult, err := tx.Exec(ctx, `UPDATE ebay_order_failure_attempts SET result_code=$3,result_status=$4,core_order_id=NULLIF($5,'')::uuid
+	attemptResult, err := tx.Exec(ctx, `UPDATE ebay_order_failure_attempts SET result_code=$3::text,result_status=$4::varchar(16),core_order_id=NULLIF($5::text,'')::uuid
 		WHERE id=$1::uuid AND failure_id=$2::uuid AND result_status='retrying'`, attemptID, failureID, resultCode, resultStatus, coreOrderID)
 	if err != nil {
 		return err
@@ -926,9 +926,9 @@ func (r *Repository) FinishOrderReceipt(ctx context.Context, channelID string, o
 	if len(safeCode) > 48 {
 		safeCode = safeCode[:48]
 	}
-	result, err := r.pool.Exec(ctx, `UPDATE ebay_order_receipts SET ingestion_status=$4,safe_error_code=NULLIF($5,''),
-		core_order_id=NULLIF($6,'')::uuid,processing_started_at=NULL,
-		next_retry_at=CASE WHEN $4 IN ('quarantined','failed') AND $5=ANY(ARRAY['MAPPING_MISSING','MAPPING_UNAVAILABLE','ORDER_PROCESSING_FAILED','REMOTE_TIMEOUT','CANCELLED','CANCEL_BEFORE_CREATE']) THEN clock_timestamp()+interval '5 minutes' ELSE NULL END,
+	result, err := r.pool.Exec(ctx, `UPDATE ebay_order_receipts SET ingestion_status=$4::varchar(24),safe_error_code=NULLIF($5::text,''),
+		core_order_id=NULLIF($6::text,'')::uuid,processing_started_at=NULL,
+		next_retry_at=CASE WHEN $4::varchar(24) IN ('quarantined','failed') AND $5::text=ANY(ARRAY['MAPPING_MISSING','MAPPING_UNAVAILABLE','ORDER_PROCESSING_FAILED','REMOTE_TIMEOUT','CANCELLED','CANCEL_BEFORE_CREATE']) THEN clock_timestamp()+interval '5 minutes' ELSE NULL END,
 		last_seen_at=clock_timestamp(),updated_at=clock_timestamp()
 		WHERE channel_id=$1::uuid AND external_order_id=$2 AND last_modified_at=$3`,
 		channelID, order.OrderID, order.LastModifiedDate.UTC(), status, safeCode, coreOrderID)

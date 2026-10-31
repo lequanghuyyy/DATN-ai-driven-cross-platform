@@ -278,6 +278,18 @@ func run(logger *slog.Logger) error {
 		}()
 		defer func() { <-orderPollerDone }()
 	}
+	if cfg.Ebay.Enabled && cfg.Ebay.ProductPublishEnabled && cfg.Env != "production" {
+		ebayProductWorker := &ebay.EbayProductSyncWorker{Config: cfg.Ebay, Pool: pool, Repo: ebayRepo, Client: ebayClient,
+			Interval: 5 * time.Second, Batch: 20, Logger: logger}
+		workerDone := make(chan struct{})
+		go func() {
+			defer close(workerDone)
+			if err := ebayProductWorker.Run(signals); err != nil && !errors.Is(err, context.Canceled) {
+				logger.Warn("eBay Sandbox product sync worker stopped", "error_code", ebay.EbayProductErrorCode(err))
+			}
+		}()
+		defer func() { <-workerDone }()
+	}
 
 	// EDA and polling are mutually exclusive transport modes. Channel adapters share the same
 	// allocation policy; eBay writes remain disabled unless the Sandbox feature flag and all

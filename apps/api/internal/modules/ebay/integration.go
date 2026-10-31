@@ -320,11 +320,13 @@ func (h Integration) verify(ctx context.Context, channelID string) (Verification
 		return "GRANTED_UNTESTED", "REMOTE_WRITE_NOT_VERIFIED"
 	}
 	inventoryWriteStatus, inventoryWriteCode := writeStatus(h.Config.InventoryWriteEnabled, scopeInventoryWrite)
+	productPublishStatus, productPublishCode := writeStatus(h.Config.ProductPublishEnabled, scopeInventoryWrite)
+	fulfillmentWriteStatus, fulfillmentWriteCode := writeStatus(h.Config.OrderWriteEnabled, scopeFulfillmentWrite)
 	evidence = append(evidence,
 		VerificationEvidence{Key: "inventory_write", Operation: "POST /sell/inventory/v1/bulk_update_price_quantity", RequiredScopes: []string{scopeInventoryWrite}, GrantedScopes: scopes, Status: inventoryWriteStatus, ErrorCode: inventoryWriteCode, EvidenceReference: "ebay-verifications/" + channelID + "/inventory_write"},
-		VerificationEvidence{Key: "product_publish", Operation: "Inventory Item and Offer publishing operations", RequiredScopes: []string{scopeInventoryWrite}, GrantedScopes: scopes, Status: "NOT_SUPPORTED", ErrorCode: "NOT_IMPLEMENTED", EvidenceReference: "ebay-verifications/" + channelID + "/product_publish"},
-		VerificationEvidence{Key: "fulfillment_write", Operation: "POST /sell/fulfillment/v1/order/{orderId}/shipping_fulfillment", RequiredScopes: []string{scopeFulfillmentWrite}, GrantedScopes: scopes, Status: "NOT_SUPPORTED", ErrorCode: "NOT_IMPLEMENTED", EvidenceReference: "ebay-verifications/" + channelID + "/fulfillment_write"},
-		VerificationEvidence{Key: "notifications", Operation: "eBay Commerce Notification API topic discovery and subscription", Status: "NOT_SUPPORTED", ErrorCode: "NOT_IMPLEMENTED", EvidenceReference: "ebay-verifications/" + channelID + "/notifications"},
+		VerificationEvidence{Key: "product_publish", Operation: "Inventory Item, Inventory Item Group, Offer create/update/publish/withdraw", RequiredScopes: []string{scopeInventoryWrite}, GrantedScopes: scopes, Status: productPublishStatus, ErrorCode: productPublishCode, EvidenceReference: "ebay-verifications/" + channelID + "/product_publish"},
+		VerificationEvidence{Key: "fulfillment_write", Operation: "POST /sell/fulfillment/v1/order/{orderId}/shipping_fulfillment", RequiredScopes: []string{scopeFulfillmentWrite}, GrantedScopes: scopes, Status: fulfillmentWriteStatus, ErrorCode: fulfillmentWriteCode, EvidenceReference: "ebay-verifications/" + channelID + "/fulfillment_write"},
+		VerificationEvidence{Key: "notifications", Operation: "eBay Commerce Notification API topic discovery and subscription", RequiredScopes: []string{scopeNotificationSub}, GrantedScopes: scopes, Status: "NOT_SUPPORTED", ErrorCode: "CAPABILITY_UNAVAILABLE", EvidenceReference: "ebay-verifications/" + channelID + "/notifications"},
 	)
 	run.Status = status
 	if status != "VERIFIED" {
@@ -424,6 +426,290 @@ func (h Integration) OfferDetail(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.write(w, http.StatusOK, offer)
+}
+
+func (h Integration) InventoryLocations(w http.ResponseWriter, r *http.Request) {
+	channelID := chi.URLParam(r, "channelId")
+	limit, offset := pageParams(r, 25, 200)
+	ctx, cancel := context.WithTimeout(r.Context(), h.timeout())
+	defer cancel()
+	token, err := h.Repo.AccessToken(ctx, channelID, h.Client)
+	if err != nil {
+		h.readError(w, err)
+		return
+	}
+	page, _, err := h.Client.GetInventoryLocations(ctx, token, limit, offset)
+	if err != nil {
+		h.readError(w, err)
+		return
+	}
+	h.write(w, http.StatusOK, page)
+}
+
+type EbayPolicies struct {
+	MarketplaceID           string           `json:"marketplace_id"`
+	PaymentPolicies         []BusinessPolicy `json:"payment_policies"`
+	FulfillmentPolicies     []BusinessPolicy `json:"fulfillment_policies"`
+	ReturnPolicies          []BusinessPolicy `json:"return_policies"`
+	PolicyManagementEnabled bool             `json:"policy_management_enabled"`
+	PaymentErrorCode        string           `json:"payment_error_code,omitempty"`
+	FulfillmentErrorCode    string           `json:"fulfillment_error_code,omitempty"`
+	ReturnErrorCode         string           `json:"return_error_code,omitempty"`
+	ProgramErrorCode        string           `json:"program_error_code,omitempty"`
+}
+
+// Policies reads current marketplace policies and program opt-in state. It never creates or
+// changes seller policies; a missing policy is shown as an operator action on the account.
+func (h Integration) Policies(w http.ResponseWriter, r *http.Request) {
+	if !h.Config.Enabled || h.Repo == nil || h.Client == nil {
+		h.readUnavailable(w)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), h.timeout())
+	defer cancel()
+	token, err := h.Repo.AccessToken(ctx, chi.URLParam(r, "channelId"), h.Client)
+	if err != nil {
+		h.readError(w, err)
+		return
+	}
+	result := EbayPolicies{MarketplaceID: h.Config.MarketplaceID, PaymentPolicies: []BusinessPolicy{}, FulfillmentPolicies: []BusinessPolicy{}, ReturnPolicies: []BusinessPolicy{}}
+	result.PaymentPolicies, _, err = h.Client.GetPaymentPolicies(ctx, token, h.Config.MarketplaceID)
+	result.PaymentErrorCode = ebaySafeErrorCode(err)
+	result.FulfillmentPolicies, _, err = h.Client.GetFulfillmentPolicies(ctx, token, h.Config.MarketplaceID)
+	result.FulfillmentErrorCode = ebaySafeErrorCode(err)
+	result.ReturnPolicies, _, err = h.Client.GetReturnPolicies(ctx, token, h.Config.MarketplaceID)
+	result.ReturnErrorCode = ebaySafeErrorCode(err)
+	programs, _, err := h.Client.GetOptedInPrograms(ctx, token)
+	result.ProgramErrorCode = ebaySafeErrorCode(err)
+	if err == nil {
+		for _, program := range programs.Programs {
+			if program.ProgramType == "SELLING_POLICY_MANAGEMENT" && (program.MarketplaceID == "" || program.MarketplaceID == h.Config.MarketplaceID) {
+				result.PolicyManagementEnabled = true
+				break
+			}
+		}
+	}
+	h.write(w, http.StatusOK, result)
+}
+
+func (h Integration) CategoryTree(w http.ResponseWriter, r *http.Request) {
+	h.readTaxonomy(w, r, func(ctx context.Context, token string) (json.RawMessage, Observation, error) {
+		marketplaceID := strings.ToUpper(strings.TrimSpace(r.URL.Query().Get("marketplace_id")))
+		if marketplaceID == "" {
+			marketplaceID = h.Config.MarketplaceID
+		}
+		return h.Client.GetDefaultCategoryTree(ctx, token, marketplaceID)
+	})
+}
+
+func (h Integration) CategorySuggestions(w http.ResponseWriter, r *http.Request) {
+	treeID := strings.TrimSpace(r.URL.Query().Get("tree_id"))
+	query := strings.TrimSpace(r.URL.Query().Get("q"))
+	h.readTaxonomy(w, r, func(ctx context.Context, token string) (json.RawMessage, Observation, error) {
+		return h.Client.GetCategorySuggestions(ctx, token, treeID, query)
+	})
+}
+
+func (h Integration) CategoryAspects(w http.ResponseWriter, r *http.Request) {
+	treeID := strings.TrimSpace(r.URL.Query().Get("tree_id"))
+	categoryID := strings.TrimSpace(r.URL.Query().Get("category_id"))
+	h.readTaxonomy(w, r, func(ctx context.Context, token string) (json.RawMessage, Observation, error) {
+		return h.Client.GetCategoryAspects(ctx, token, treeID, categoryID)
+	})
+}
+
+func (h Integration) readTaxonomy(w http.ResponseWriter, r *http.Request, read func(context.Context, string) (json.RawMessage, Observation, error)) {
+	if !h.Config.Enabled || h.Repo == nil || h.Client == nil {
+		h.readUnavailable(w)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), h.timeout())
+	defer cancel()
+	token, err := h.Repo.AccessToken(ctx, chi.URLParam(r, "channelId"), h.Client)
+	if err != nil {
+		h.readError(w, err)
+		return
+	}
+	data, observation, err := read(ctx, token)
+	if err != nil {
+		h.readError(w, err)
+		return
+	}
+	h.write(w, http.StatusOK, map[string]any{"data": data, "http_status": observation.HTTPStatus, "request_id": observation.RequestID})
+}
+
+type inventoryLocationRequest struct {
+	MerchantLocationKey string `json:"merchant_location_key"`
+	Name                string `json:"name"`
+	City                string `json:"city"`
+	StateOrProvince     string `json:"state_or_province"`
+	PostalCode          string `json:"postal_code"`
+	Country             string `json:"country"`
+	Confirm             bool   `json:"confirm"`
+}
+
+func (h Integration) CreateInventoryLocation(w http.ResponseWriter, r *http.Request) {
+	if !h.Config.Enabled || !h.Config.ProductPublishEnabled || h.Repo == nil || h.Client == nil {
+		h.write(w, http.StatusConflict, map[string]any{"error_code": "EBAY_PRODUCT_WRITES_DISABLED", "message": "eBay Sandbox product writes are disabled"})
+		return
+	}
+	var input inventoryLocationRequest
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&input); err != nil || !input.Confirm || !validLocationRequest(input) {
+		h.write(w, http.StatusBadRequest, map[string]any{"error_code": "EBAY_LOCATION_CONFIRMATION_REQUIRED", "message": "Confirm the location and provide a valid merchant key and address"})
+		return
+	}
+	input = normalizeInventoryLocationRequest(input)
+	ctx, cancel := context.WithTimeout(r.Context(), h.timeout())
+	defer cancel()
+	token, err := h.Repo.AccessToken(ctx, chi.URLParam(r, "channelId"), h.Client)
+	if err != nil {
+		h.readError(w, err)
+		return
+	}
+	if existing, _, getErr := h.Client.GetInventoryLocation(ctx, token, input.MerchantLocationKey); getErr == nil {
+		if !locationMatches(existing, input) {
+			h.write(w, http.StatusConflict, map[string]any{"error_code": "EBAY_LOCATION_KEY_CONFLICT", "message": "This merchant location key already belongs to a different address"})
+			return
+		}
+		h.write(w, http.StatusOK, map[string]any{"location": existing, "created": false, "reconciled": true})
+		return
+	} else if !isNotFound(getErr) {
+		h.readError(w, getErr)
+		return
+	}
+	payload, _ := json.Marshal(map[string]any{
+		"name": input.Name,
+		"location": map[string]any{"address": map[string]string{
+			"city": input.City, "stateOrProvince": input.StateOrProvince, "postalCode": input.PostalCode, "country": input.Country,
+		}},
+		"locationTypes": []string{"WAREHOUSE"},
+	})
+	_, writeErr := h.Client.CreateInventoryLocation(ctx, token, input.MerchantLocationKey, payload)
+	// An uncertain POST is reconciled by reading the exact key. It is never retried blindly,
+	// because the key is immutable and a second create cannot safely repair a mismatch.
+	created, _, readErr := h.Client.GetInventoryLocation(ctx, token, input.MerchantLocationKey)
+	if readErr == nil && locationMatches(created, input) {
+		h.write(w, http.StatusOK, map[string]any{"location": created, "created": writeErr == nil, "reconciled": writeErr != nil})
+		return
+	}
+	if writeErr != nil {
+		h.readError(w, writeErr)
+		return
+	}
+	if readErr != nil {
+		h.readError(w, readErr)
+		return
+	}
+	h.write(w, http.StatusBadGateway, map[string]any{"error_code": "EBAY_LOCATION_READBACK_MISMATCH", "message": "eBay returned a different location than the one confirmed"})
+}
+
+func (h Integration) SetInventoryLocationEnabled(w http.ResponseWriter, r *http.Request) {
+	if !h.Config.Enabled || !h.Config.ProductPublishEnabled || h.Repo == nil || h.Client == nil {
+		h.write(w, http.StatusConflict, map[string]any{"error_code": "EBAY_PRODUCT_WRITES_DISABLED", "message": "eBay Sandbox product writes are disabled"})
+		return
+	}
+	var input struct {
+		Enabled bool `json:"enabled"`
+		Confirm bool `json:"confirm"`
+	}
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&input); err != nil || !input.Confirm {
+		h.write(w, http.StatusBadRequest, map[string]any{"error_code": "EBAY_LOCATION_CONFIRMATION_REQUIRED", "message": "Confirm the location state change"})
+		return
+	}
+	key := strings.TrimSpace(chi.URLParam(r, "merchantLocationKey"))
+	if !validRemoteKey(key, 50) {
+		h.write(w, http.StatusBadRequest, map[string]any{"error_code": "EBAY_LOCATION_KEY_INVALID", "message": "A valid merchant location key is required"})
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), h.timeout())
+	defer cancel()
+	token, err := h.Repo.AccessToken(ctx, chi.URLParam(r, "channelId"), h.Client)
+	if err != nil {
+		h.readError(w, err)
+		return
+	}
+	if _, _, err := h.Client.GetInventoryLocation(ctx, token, key); err != nil {
+		h.readError(w, err)
+		return
+	}
+	_, writeErr := h.Client.SetInventoryLocationEnabled(ctx, token, key, input.Enabled)
+	location, _, readErr := h.Client.GetInventoryLocation(ctx, token, key)
+	if readErr != nil {
+		h.readError(w, readErr)
+		return
+	}
+	want := "DISABLED"
+	if input.Enabled {
+		want = "ENABLED"
+	}
+	if strings.ToUpper(location.MerchantLocationStatus) != want {
+		if writeErr != nil {
+			h.readError(w, writeErr)
+			return
+		}
+		h.write(w, http.StatusBadGateway, map[string]any{"error_code": "EBAY_LOCATION_READBACK_MISMATCH", "message": "eBay did not confirm the requested location state"})
+		return
+	}
+	h.write(w, http.StatusOK, map[string]any{"location": location, "confirmed": true})
+}
+
+func validLocationRequest(input inventoryLocationRequest) bool {
+	input = normalizeInventoryLocationRequest(input)
+	if !validRemoteKey(input.MerchantLocationKey, 50) || len(input.Name) < 1 || len(input.Name) > 100 || len(input.Country) != 2 {
+		return false
+	}
+	for _, r := range input.Country {
+		if r < 'A' || r > 'Z' {
+			return false
+		}
+	}
+	if input.City == "" && input.PostalCode == "" {
+		return false
+	}
+	if input.PostalCode == "" && (input.City == "" || input.StateOrProvince == "") {
+		return false
+	}
+	return len(input.City) <= 100 && len(input.StateOrProvince) <= 100 && len(input.PostalCode) <= 20
+}
+
+func normalizeInventoryLocationRequest(input inventoryLocationRequest) inventoryLocationRequest {
+	input.MerchantLocationKey = strings.TrimSpace(input.MerchantLocationKey)
+	input.Name = strings.TrimSpace(input.Name)
+	input.City = strings.TrimSpace(input.City)
+	input.StateOrProvince = strings.TrimSpace(input.StateOrProvince)
+	input.PostalCode = strings.TrimSpace(input.PostalCode)
+	input.Country = strings.ToUpper(strings.TrimSpace(input.Country))
+	return input
+}
+
+func locationMatches(location InventoryLocation, input inventoryLocationRequest) bool {
+	address := location.Location.Address
+	return location.MerchantLocationKey == strings.TrimSpace(input.MerchantLocationKey) &&
+		strings.EqualFold(strings.TrimSpace(location.Name), strings.TrimSpace(input.Name)) &&
+		strings.EqualFold(strings.TrimSpace(address.City), strings.TrimSpace(input.City)) &&
+		strings.EqualFold(strings.TrimSpace(address.StateOrProvince), strings.TrimSpace(input.StateOrProvince)) &&
+		strings.EqualFold(strings.TrimSpace(address.PostalCode), strings.TrimSpace(input.PostalCode)) &&
+		strings.EqualFold(strings.TrimSpace(address.Country), strings.TrimSpace(input.Country))
+}
+
+func ebaySafeErrorCode(err error) string {
+	if err == nil {
+		return ""
+	}
+	var apiErr *APIError
+	if errors.As(err, &apiErr) {
+		return apiErr.Code
+	}
+	return "REMOTE_TIMEOUT"
+}
+
+func isNotFound(err error) bool {
+	var apiErr *APIError
+	return errors.As(err, &apiErr) && apiErr.Status == http.StatusNotFound
 }
 
 type mappingRequest struct {

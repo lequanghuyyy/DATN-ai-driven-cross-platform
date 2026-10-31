@@ -377,12 +377,26 @@ func (s *Service) Transition(ctx context.Context, orderID, key string, input Tra
 		}
 	}
 
-	current, err := q.GetOrderStatus(ctx, strings.ToLower(orderID))
+	var current string
+	if input.Status == "cancelled" {
+		current, err = q.GetOrderStatusForUpdate(ctx, strings.ToLower(orderID))
+	} else {
+		current, err = q.GetOrderStatus(ctx, strings.ToLower(orderID))
+	}
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Order{}, ErrNotFound
 	}
 	if err != nil {
 		return Order{}, err
+	}
+	if input.Status == "cancelled" {
+		unresolved, err := q.HasUnresolvedEbayFulfillment(ctx, strings.ToLower(orderID))
+		if err != nil {
+			return Order{}, err
+		}
+		if unresolved {
+			return Order{}, ErrStateConflict
+		}
 	}
 	fulfillment, allowed := transitionFulfillment(current, input.Status)
 	if !allowed {
@@ -528,6 +542,7 @@ func (s *Service) Transition(ctx context.Context, orderID, key string, input Tra
 // idempotency boundary instead of inventory_commands.
 func (s *Service) transitionTx(ctx context.Context, q *dbgen.Queries, orderID string, input TransitionRequest) (Order, error) {
 	orderID = strings.ToLower(orderID)
+	var err error
 	stock := map[string]int64{}
 	var lockedBalances map[string]inventory.Balance
 	if input.Status == "cancelled" {
@@ -553,12 +568,26 @@ func (s *Service) transitionTx(ctx context.Context, q *dbgen.Queries, orderID st
 		}
 	}
 
-	current, err := q.GetOrderStatus(ctx, orderID)
+	var current string
+	if input.Status == "cancelled" {
+		current, err = q.GetOrderStatusForUpdate(ctx, orderID)
+	} else {
+		current, err = q.GetOrderStatus(ctx, orderID)
+	}
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Order{}, ErrNotFound
 	}
 	if err != nil {
 		return Order{}, err
+	}
+	if input.Status == "cancelled" {
+		unresolved, err := q.HasUnresolvedEbayFulfillment(ctx, orderID)
+		if err != nil {
+			return Order{}, err
+		}
+		if unresolved {
+			return Order{}, ErrStateConflict
+		}
 	}
 	fulfillment, allowed := transitionFulfillment(current, input.Status)
 	if !allowed {

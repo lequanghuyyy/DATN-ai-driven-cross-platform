@@ -431,11 +431,11 @@ func parseEbayConfig(get func(string) string, appEnv string) (EbayConfig, error)
 	if c.OrderWriteEnabled, err = parseBool(value("EBAY_ORDER_WRITE_ENABLED", "false")); err != nil {
 		return c, fmt.Errorf("EBAY_ORDER_WRITE_ENABLED must be true or false")
 	}
-	if c.ProductPublishEnabled {
-		return c, fmt.Errorf("EBAY_PRODUCT_PUBLISH_ENABLED is not supported; eBay product creation and publishing are not implemented")
+	if c.ProductPublishEnabled && !c.Enabled {
+		return c, fmt.Errorf("EBAY_PRODUCT_PUBLISH_ENABLED requires EBAY_ENABLED=true")
 	}
-	if c.OrderWriteEnabled {
-		return c, fmt.Errorf("EBAY_ORDER_WRITE_ENABLED is not supported; eBay shipment fulfillment writes are not implemented")
+	if c.OrderWriteEnabled && !c.Enabled {
+		return c, fmt.Errorf("EBAY_ORDER_WRITE_ENABLED requires EBAY_ENABLED=true")
 	}
 	c.ClientID = strings.TrimSpace(get("EBAY_CLIENT_ID"))
 	c.ClientSecret = strings.TrimSpace(get("EBAY_CLIENT_SECRET"))
@@ -463,7 +463,7 @@ func parseEbayConfig(get func(string) string, appEnv string) (EbayConfig, error)
 	// Sandbox write capabilities are opt-in and remain guarded by the adapter as well as by
 	// environment, seller verification, and OAuth scope checks. Never allow a misconfigured
 	// production process to enable the Sandbox writer.
-	if appEnv == "production" && c.InventoryWriteEnabled {
+	if appEnv == "production" && (c.InventoryWriteEnabled || c.ProductPublishEnabled || c.OrderWriteEnabled) {
 		return c, fmt.Errorf("eBay Sandbox write flags cannot be enabled in APP_ENV=production")
 	}
 	return c, nil

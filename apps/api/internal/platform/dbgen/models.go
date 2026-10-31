@@ -98,6 +98,79 @@ type ChannelListing struct {
 	WoocommerceStockManaged     pgtype.Bool        `json:"woocommerce_stock_managed"`
 	WoocommerceRemoteRevision   pgtype.Int8        `json:"woocommerce_remote_revision"`
 	WoocommerceRemoteObservedAt pgtype.Timestamptz `json:"woocommerce_remote_observed_at"`
+	EbayPriceValue              pgtype.Numeric     `json:"ebay_price_value"`
+	EbayPriceCurrency           pgtype.Text        `json:"ebay_price_currency"`
+}
+
+type ChannelProductPublication struct {
+	ID                  pgtype.UUID        `json:"id"`
+	ChannelID           pgtype.UUID        `json:"channel_id"`
+	ProductID           pgtype.UUID        `json:"product_id"`
+	PublicationState    string             `json:"publication_state"`
+	MappingState        string             `json:"mapping_state"`
+	CatalogSyncState    string             `json:"catalog_sync_state"`
+	InventorySyncState  string             `json:"inventory_sync_state"`
+	ProductVersion      int64              `json:"product_version"`
+	RemoteProductID     pgtype.Text        `json:"remote_product_id"`
+	RemoteListingID     pgtype.Text        `json:"remote_listing_id"`
+	LastErrorCode       pgtype.Text        `json:"last_error_code"`
+	UpdatedAt           pgtype.Timestamptz `json:"updated_at"`
+	CreatedAt           pgtype.Timestamptz `json:"created_at"`
+	RemotePublicationID pgtype.Text        `json:"remote_publication_id"`
+}
+
+type ChannelPublicationAttempt struct {
+	ID             pgtype.UUID        `json:"id"`
+	RequestID      pgtype.UUID        `json:"request_id"`
+	ChannelID      pgtype.UUID        `json:"channel_id"`
+	ProductID      pgtype.UUID        `json:"product_id"`
+	ProductVersion int64              `json:"product_version"`
+	Operation      string             `json:"operation"`
+	AttemptNumber  int32              `json:"attempt_number"`
+	State          string             `json:"state"`
+	SafeErrorCode  pgtype.Text        `json:"safe_error_code"`
+	CorrelationID  pgtype.UUID        `json:"correlation_id"`
+	ActorUserID    pgtype.UUID        `json:"actor_user_id"`
+	StartedAt      pgtype.Timestamptz `json:"started_at"`
+	FinishedAt     pgtype.Timestamptz `json:"finished_at"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+}
+
+type ChannelPublicationEvidence struct {
+	ID           pgtype.UUID        `json:"id"`
+	AttemptID    pgtype.UUID        `json:"attempt_id"`
+	EvidenceType string             `json:"evidence_type"`
+	Evidence     []byte             `json:"evidence"`
+	RecordedAt   pgtype.Timestamptz `json:"recorded_at"`
+}
+
+type ChannelPublicationRequest struct {
+	ID                      pgtype.UUID        `json:"id"`
+	ChannelID               pgtype.UUID        `json:"channel_id"`
+	ProductID               pgtype.UUID        `json:"product_id"`
+	ProductVersion          int64              `json:"product_version"`
+	Operation               string             `json:"operation"`
+	State                   string             `json:"state"`
+	AttemptCount            int32              `json:"attempt_count"`
+	NextAttemptAt           pgtype.Timestamptz `json:"next_attempt_at"`
+	LeaseUntil              pgtype.Timestamptz `json:"lease_until"`
+	LastErrorCode           pgtype.Text        `json:"last_error_code"`
+	RemoteProductID         pgtype.Text        `json:"remote_product_id"`
+	RemoteListingID         pgtype.Text        `json:"remote_listing_id"`
+	CorrelationID           pgtype.UUID        `json:"correlation_id"`
+	ActorUserID             pgtype.UUID        `json:"actor_user_id"`
+	RequestKey              string             `json:"request_key"`
+	Fingerprint             string             `json:"fingerprint"`
+	ShopifyProductSyncJobID pgtype.UUID        `json:"shopify_product_sync_job_id"`
+	PreflightErrors         []byte             `json:"preflight_errors"`
+	Response                []byte             `json:"response"`
+	StartedAt               pgtype.Timestamptz `json:"started_at"`
+	FinishedAt              pgtype.Timestamptz `json:"finished_at"`
+	VerifiedAt              pgtype.Timestamptz `json:"verified_at"`
+	CreatedAt               pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt               pgtype.Timestamptz `json:"updated_at"`
+	SelectedPublicationID   pgtype.Text        `json:"selected_publication_id"`
+	ConfirmedAt             pgtype.Timestamptz `json:"confirmed_at"`
 }
 
 type ChannelSyncEvidence struct {
@@ -165,6 +238,28 @@ type EbayConnection struct {
 	LastErrorCode             pgtype.Text        `json:"last_error_code"`
 	ConnectedAt               pgtype.Timestamptz `json:"connected_at"`
 	UpdatedAt                 pgtype.Timestamptz `json:"updated_at"`
+}
+
+type EbayFulfillmentRecord struct {
+	ID                  pgtype.UUID        `json:"id"`
+	ChannelID           pgtype.UUID        `json:"channel_id"`
+	ExternalOrderID     string             `json:"external_order_id"`
+	CoreOrderID         pgtype.UUID        `json:"core_order_id"`
+	IdempotencyKey      string             `json:"idempotency_key"`
+	RequestSha256       string             `json:"request_sha256"`
+	ShippingCarrierCode string             `json:"shipping_carrier_code"`
+	TrackingNumber      string             `json:"tracking_number"`
+	LineItems           []byte             `json:"line_items"`
+	ShippedDate         pgtype.Timestamptz `json:"shipped_date"`
+	State               string             `json:"state"`
+	AttemptCount        int32              `json:"attempt_count"`
+	SafeErrorCode       pgtype.Text        `json:"safe_error_code"`
+	RemoteFulfillmentID pgtype.Text        `json:"remote_fulfillment_id"`
+	RemoteShippedDate   pgtype.Timestamptz `json:"remote_shipped_date"`
+	LeaseUntil          pgtype.Timestamptz `json:"lease_until"`
+	VerifiedAt          pgtype.Timestamptz `json:"verified_at"`
+	CreatedAt           pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt           pgtype.Timestamptz `json:"updated_at"`
 }
 
 type EbayMappingIssue struct {
@@ -240,6 +335,61 @@ type EbayOrderReceipt struct {
 	FirstSeenAt         pgtype.Timestamptz `json:"first_seen_at"`
 	LastSeenAt          pgtype.Timestamptz `json:"last_seen_at"`
 	UpdatedAt           pgtype.Timestamptz `json:"updated_at"`
+}
+
+type EbayProductPublication struct {
+	ChannelID             pgtype.UUID        `json:"channel_id"`
+	ProductID             pgtype.UUID        `json:"product_id"`
+	ProductVersion        int64              `json:"product_version"`
+	PublicationState      string             `json:"publication_state"`
+	MappingState          string             `json:"mapping_state"`
+	CatalogSyncState      string             `json:"catalog_sync_state"`
+	InventoryItemGroupKey pgtype.Text        `json:"inventory_item_group_key"`
+	GroupWriteAttemptedAt pgtype.Timestamptz `json:"group_write_attempted_at"`
+	RemoteListingID       pgtype.Text        `json:"remote_listing_id"`
+	MarketplaceID         string             `json:"marketplace_id"`
+	CategoryID            pgtype.Text        `json:"category_id"`
+	MerchantLocationKey   pgtype.Text        `json:"merchant_location_key"`
+	PriceCurrency         pgtype.Text        `json:"price_currency"`
+	Configuration         []byte             `json:"configuration"`
+	LastErrorCode         pgtype.Text        `json:"last_error_code"`
+	UpdatedAt             pgtype.Timestamptz `json:"updated_at"`
+	CreatedAt             pgtype.Timestamptz `json:"created_at"`
+}
+
+type EbayProductSKUClaim struct {
+	ChannelID        pgtype.UUID        `json:"channel_id"`
+	ExternalSKU      string             `json:"external_sku"`
+	ProductID        pgtype.UUID        `json:"product_id"`
+	VariantID        pgtype.UUID        `json:"variant_id"`
+	JobID            pgtype.UUID        `json:"job_id"`
+	WriteAttemptedAt pgtype.Timestamptz `json:"write_attempted_at"`
+	RemoteVerifiedAt pgtype.Timestamptz `json:"remote_verified_at"`
+	PayloadSha256    pgtype.Text        `json:"payload_sha256"`
+	CreatedAt        pgtype.Timestamptz `json:"created_at"`
+}
+
+type EbayProductSyncJob struct {
+	ID              pgtype.UUID        `json:"id"`
+	ChannelID       pgtype.UUID        `json:"channel_id"`
+	ProductID       pgtype.UUID        `json:"product_id"`
+	ProductVersion  int64              `json:"product_version"`
+	Operation       string             `json:"operation"`
+	Payload         []byte             `json:"payload"`
+	IdempotencyKey  string             `json:"idempotency_key"`
+	RequestSha256   string             `json:"request_sha256"`
+	ActorUserID     pgtype.UUID        `json:"actor_user_id"`
+	State           string             `json:"state"`
+	AttemptCount    int32              `json:"attempt_count"`
+	SafeErrorCode   pgtype.Text        `json:"safe_error_code"`
+	RemoteListingID pgtype.Text        `json:"remote_listing_id"`
+	LeaseUntil      pgtype.Timestamptz `json:"lease_until"`
+	NextAttemptAt   pgtype.Timestamptz `json:"next_attempt_at"`
+	StartedAt       pgtype.Timestamptz `json:"started_at"`
+	FinishedAt      pgtype.Timestamptz `json:"finished_at"`
+	VerifiedAt      pgtype.Timestamptz `json:"verified_at"`
+	CreatedAt       pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt       pgtype.Timestamptz `json:"updated_at"`
 }
 
 type EbayVerificationRun struct {
@@ -497,6 +647,36 @@ type ProductImportAudit struct {
 	SKU           string             `json:"sku"`
 	Action        string             `json:"action"`
 	ImportedAt    pgtype.Timestamptz `json:"imported_at"`
+}
+
+type ProductMediaAudit struct {
+	ID                   pgtype.UUID        `json:"id"`
+	RequestKey           string             `json:"request_key"`
+	Fingerprint          string             `json:"fingerprint"`
+	ProductID            pgtype.UUID        `json:"product_id"`
+	Action               string             `json:"action"`
+	ProductVersionBefore int64              `json:"product_version_before"`
+	ProductVersionAfter  int64              `json:"product_version_after"`
+	BeforeState          []byte             `json:"before_state"`
+	AfterState           []byte             `json:"after_state"`
+	ActorUserID          pgtype.UUID        `json:"actor_user_id"`
+	Reason               string             `json:"reason"`
+	ChangedAt            pgtype.Timestamptz `json:"changed_at"`
+}
+
+type ProductMedium struct {
+	ID        pgtype.UUID        `json:"id"`
+	ProductID pgtype.UUID        `json:"product_id"`
+	VariantID pgtype.UUID        `json:"variant_id"`
+	Position  int32              `json:"position"`
+	IsPrimary bool               `json:"is_primary"`
+	MimeType  string             `json:"mime_type"`
+	ByteSize  int32              `json:"byte_size"`
+	Sha256    string             `json:"sha256"`
+	ImageData []byte             `json:"image_data"`
+	Source    string             `json:"source"`
+	CreatedBy pgtype.UUID        `json:"created_by"`
+	CreatedAt pgtype.Timestamptz `json:"created_at"`
 }
 
 type ProductPriceAudit struct {
@@ -1086,6 +1266,41 @@ type WoocommerceOrderRetryAudit struct {
 	RetriedWebhook  bool               `json:"retried_webhook"`
 	RetriedPoll     bool               `json:"retried_poll"`
 	RequestedAt     pgtype.Timestamptz `json:"requested_at"`
+}
+
+type WoocommerceProductPublication struct {
+	ChannelID                pgtype.UUID        `json:"channel_id"`
+	ProductID                pgtype.UUID        `json:"product_id"`
+	RemoteProductID          pgtype.Int8        `json:"remote_product_id"`
+	ProductVersion           int64              `json:"product_version"`
+	PublicationState         string             `json:"publication_state"`
+	MappingState             string             `json:"mapping_state"`
+	CatalogSyncState         string             `json:"catalog_sync_state"`
+	InventoryActivationState string             `json:"inventory_activation_state"`
+	LastErrorCode            pgtype.Text        `json:"last_error_code"`
+	UpdatedAt                pgtype.Timestamptz `json:"updated_at"`
+}
+
+type WoocommerceProductSyncJob struct {
+	ID              pgtype.UUID        `json:"id"`
+	ChannelID       pgtype.UUID        `json:"channel_id"`
+	ProductID       pgtype.UUID        `json:"product_id"`
+	ProductVersion  int64              `json:"product_version"`
+	Operation       string             `json:"operation"`
+	IdempotencyKey  string             `json:"idempotency_key"`
+	RequestSha256   string             `json:"request_sha256"`
+	ActorUserID     pgtype.UUID        `json:"actor_user_id"`
+	State           string             `json:"state"`
+	AttemptCount    int32              `json:"attempt_count"`
+	SafeErrorCode   pgtype.Text        `json:"safe_error_code"`
+	RemoteProductID pgtype.Int8        `json:"remote_product_id"`
+	LeaseUntil      pgtype.Timestamptz `json:"lease_until"`
+	NextAttemptAt   pgtype.Timestamptz `json:"next_attempt_at"`
+	StartedAt       pgtype.Timestamptz `json:"started_at"`
+	FinishedAt      pgtype.Timestamptz `json:"finished_at"`
+	VerifiedAt      pgtype.Timestamptz `json:"verified_at"`
+	CreatedAt       pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt       pgtype.Timestamptz `json:"updated_at"`
 }
 
 type WoocommerceWebhookReceipt struct {

@@ -157,6 +157,34 @@ func (q *Queries) GetOrderStatus(ctx context.Context, orderID string) (string, e
 	return status, err
 }
 
+const getOrderStatusForUpdate = `-- name: GetOrderStatusForUpdate :one
+SELECT status FROM orders WHERE id = $1::text::uuid FOR UPDATE
+`
+
+// Cancellation must serialize with an external fulfillment claim so an order cannot be
+// cancelled after a carrier shipment has started remotely.
+func (q *Queries) GetOrderStatusForUpdate(ctx context.Context, orderID string) (string, error) {
+	row := q.db.QueryRow(ctx, getOrderStatusForUpdate, orderID)
+	var status string
+	err := row.Scan(&status)
+	return status, err
+}
+
+const hasUnresolvedEbayFulfillment = `-- name: HasUnresolvedEbayFulfillment :one
+SELECT EXISTS (
+    SELECT 1 FROM ebay_fulfillment_records
+    WHERE core_order_id = $1::text::uuid
+      AND state IN ('processing','blocked','conflict')
+)
+`
+
+func (q *Queries) HasUnresolvedEbayFulfillment(ctx context.Context, orderID string) (bool, error) {
+	row := q.db.QueryRow(ctx, hasUnresolvedEbayFulfillment, orderID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const insertOrder = `-- name: InsertOrder :one
 INSERT INTO orders(reference, external_id, channel_code, status, payment_status,
                    fulfillment_status, customer_name, customer_phone, currency, shop_id, channel_id)

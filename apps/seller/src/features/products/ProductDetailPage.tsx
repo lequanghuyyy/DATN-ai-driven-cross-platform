@@ -24,6 +24,7 @@ import { ProductCatalogEditor } from './components/ProductCatalogEditor';
 import { ProductMediaManager } from './components/ProductMediaManager';
 import { ProductPublicationPanel } from './components/ProductPublicationPanel';
 import { WooCommerceProductPanel } from './components/WooCommerceProductPanel';
+import { EbayProductPanel } from './components/EbayProductPanel';
 
 export function ProductDetailPage({ id, mode, canManageCatalog = false }: { id: string; mode: DemoMode; canManageCatalog?: boolean }) {
   const loadFixture = useMemo(() => getProduct, []);
@@ -70,6 +71,7 @@ export function ProductDetailPage({ id, mode, canManageCatalog = false }: { id: 
       <ProductMediaManager product={apiProduct} canWrite={canWrite} disabledReason={disabledReason} onUpdated={page.refresh} />
       <ProductPublicationPanel productId={id} productVersion={apiProduct.productVersion} canWrite={canManageCatalog} />
       <WooCommerceProductPanel product={apiProduct} canWrite={canManageCatalog} />
+      <EbayProductPanel product={apiProduct} canWrite={canManageCatalog} />
       {/* Only in API mode. The lifecycle route writes products.is_active, and offering it
           beside a fixture row would let someone archive a product the screen never showed. */}
       <ProductLifecycle productId={id} status={apiProduct.status} availableToSell={apiProduct.availableToSell} canWrite={canWrite} disabledReason={disabledReason} onTransitioned={page.refresh} />
