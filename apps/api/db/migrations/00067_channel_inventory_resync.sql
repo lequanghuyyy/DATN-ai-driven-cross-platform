@@ -8,7 +8,7 @@ ALTER TABLE sync_events
     ADD COLUMN idempotency_key varchar(128),
     ADD COLUMN requested_by uuid REFERENCES users(id) ON DELETE RESTRICT ON UPDATE RESTRICT,
     ADD CONSTRAINT sync_events_operation_check CHECK (operation IN (
-        'reserved','sold','released','cancelled','expired','adjusted','restored','listed','delisted','resync')),
+        'reserved','sold','released','cancelled','expired','adjusted','restored','listed','delisted','received','resync')),
     ADD CONSTRAINT sync_events_resync_identity CHECK (
         (operation = 'resync' AND channel_id IS NOT NULL AND target_listing_id IS NOT NULL
             AND idempotency_key IS NOT NULL AND requested_by IS NOT NULL)
@@ -43,4 +43,4 @@ ALTER TABLE sync_events
     DROP COLUMN target_listing_id,
     DROP CONSTRAINT sync_events_operation_check,
     ADD CONSTRAINT sync_events_operation_check CHECK (operation IN (
-        'reserved','sold','released','cancelled','expired','adjusted','restored','listed','delisted'));
+        'reserved','sold','released','cancelled','expired','adjusted','restored','listed','delisted','received'));
