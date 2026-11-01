@@ -11,6 +11,7 @@ type routerLookupStub struct {
 	channels map[string][2]string
 	listings map[string][3]string
 }
+
 func (s routerLookupStub) LookupChannel(_ context.Context, id string) (string, string, error) {
 	value, ok := s.channels[id]
 	if !ok {
@@ -34,6 +35,10 @@ type routerAdapterStub struct {
 	lastPush  PushRequest
 	pushError error
 }
+
+type routerRepairCapabilityStub struct{ enabled bool }
+
+func (s routerRepairCapabilityStub) RepairEnabled(context.Context, string) bool { return s.enabled }
 
 func (s *routerAdapterStub) Channel(context.Context, string) (string, error) { return s.name, nil }
 func (s *routerAdapterStub) Push(_ context.Context, request PushRequest) (PushResult, error) {
@@ -85,3 +90,37 @@ func TestAdapterRouterKeepsSimulatorSeparateAndFailsClosed(t *testing.T) {
 		t.Fatalf("stock reader routed incorrectly: simulator/shopify = %d/%d", simulator.reads, shopify.reads)
 	}
 }
+
+func TestAdapterRouterInventoryWriteRequiresExplicitRuntimeAndAdapterGates(t *testing.T) {
+	lookup := routerLookupStub{channels: map[string][2]string{
+		"sim": {"internal", "simulated"}, "live": {"shopify", "sandbox"},
+	}}
+	simulator := &routerAdapterStub{name: "internal"}
+	live := &routerAdapterStub{name: "shopify"}
+	router := NewAdapterRouterWithWritePolicy(lookup, simulator, simulator, false, map[string]AdapterPair{
+		"shopify": {Environment: "sandbox", Deliverer: live, InventoryWriteEnabled: true},
+	})
+	if router.InventoryWriteEnabled(context.Background(), "sim") {
+		t.Fatal("simulator write was enabled without the explicit development gate")
+	}
+	if !router.InventoryWriteEnabled(context.Background(), "live") {
+		t.Fatal("explicitly enabled adapter write gate was ignored")
+	}
+	denied := NewAdapterRouterWithWritePolicy(lookup, simulator, simulator, true, map[string]AdapterPair{
+		"shopify": {Environment: "sandbox", Deliverer: live, InventoryWriteEnabled: true},
+	})
+	// A connector that exposes an independent repair policy can veto the process setting.
+	guarded := NewAdapterRouterWithWritePolicy(lookup, simulator, simulator, true, map[string]AdapterPair{
+		"shopify": {Environment: "sandbox", Deliverer: gatedRouterAdapter{routerAdapterStub: live, allowed: false}, InventoryWriteEnabled: true},
+	})
+	if !denied.InventoryWriteEnabled(context.Background(), "sim") || guarded.InventoryWriteEnabled(context.Background(), "live") {
+		t.Fatal("simulator and connector-level gates were not applied independently")
+	}
+}
+
+type gatedRouterAdapter struct {
+	*routerAdapterStub
+	allowed bool
+}
+
+func (g gatedRouterAdapter) RepairEnabled(context.Context, string) bool { return g.allowed }

@@ -8,13 +8,16 @@ package channels
 import (
 	"errors"
 	"regexp"
+	"time"
 )
 
 var (
-	ErrValidation   = errors.New("invalid channel query")
-	ErrNotFound     = errors.New("channel not found")
-	ErrInconsistent = errors.New("channel integrity error")
-	ErrConflict     = errors.New("channel mapping conflict")
+	ErrValidation      = errors.New("invalid channel query")
+	ErrNotFound        = errors.New("channel not found")
+	ErrInconsistent    = errors.New("channel integrity error")
+	ErrConflict        = errors.New("channel mapping conflict")
+	ErrPollConflict    = errors.New("manual order poll conflicts with current channel state")
+	ErrPollUnavailable = errors.New("manual order polling is unavailable")
 )
 
 var uuidPattern = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
@@ -239,4 +242,170 @@ type ListParams struct {
 	Cursor      string
 	IssueCursor string
 	Limit       int
+}
+
+// ProductParams walks the Core catalogue in a channel context. The channel is part of the
+// query scope, while unmapped products remain visible with not_published state.
+type ProductParams struct {
+	Cursor string
+	Limit  int
+	Search string
+	State  string
+}
+
+type ProductActionSupport struct {
+	Preflight   bool `json:"preflight"`
+	Draft       bool `json:"draft"`
+	Publish     bool `json:"publish"`
+	MapSKU      bool `json:"map_sku"`
+	CatalogSync bool `json:"catalog_sync"`
+	PriceSync   bool `json:"price_sync"`
+	Inventory   bool `json:"inventory_sync"`
+	Pause       bool `json:"pause"`
+	Retry       bool `json:"retry"`
+	History     bool `json:"history"`
+}
+
+type ChannelProduct struct {
+	ID                   string               `json:"product_id"`
+	Name                 string               `json:"name"`
+	Category             string               `json:"category"`
+	Brand                string               `json:"brand"`
+	MasterSKU            string               `json:"master_sku,omitempty"`
+	Currency             string               `json:"currency"`
+	CoreStatus           string               `json:"core_status"`
+	ProductVersion       int64                `json:"product_version"`
+	VariantCount         int64                `json:"variant_count"`
+	EligibleVariantCount int64                `json:"eligible_variant_count"`
+	ListingCount         int64                `json:"listing_count"`
+	PublicationState     string               `json:"publication_state"`
+	State                string               `json:"state"`
+	MappingState         string               `json:"mapping_state"`
+	CatalogSyncState     string               `json:"catalog_sync_state"`
+	PriceSyncState       string               `json:"price_sync_state"`
+	InventorySyncState   string               `json:"inventory_sync_state"`
+	LastSuccessfulSyncAt string               `json:"last_successful_sync_at,omitempty"`
+	LastErrorCode        string               `json:"last_error_code,omitempty"`
+	LastActivityAt       string               `json:"last_activity_at,omitempty"`
+	Actions              ProductActionSupport `json:"actions"`
+}
+
+type ProductPage struct {
+	Products   []ChannelProduct `json:"products"`
+	NextCursor string           `json:"next_cursor,omitempty"`
+	TotalCount int64            `json:"total_count"`
+	Limit      int              `json:"limit"`
+	State      string           `json:"state,omitempty"`
+}
+
+type OrderIngestionParams struct {
+	Cursor string
+	Limit  int
+	State  string
+}
+
+type OrderIngestionSummary struct {
+	Imported    int64 `json:"imported"`
+	Pending     int64 `json:"pending"`
+	Quarantined int64 `json:"quarantined"`
+	Failed      int64 `json:"failed"`
+	Other       int64 `json:"other"`
+	Total       int64 `json:"total"`
+}
+
+type OrderReceipt struct {
+	ID              string `json:"receipt_id"`
+	ExternalOrderID string `json:"external_order_id"`
+	ExternalEventID string `json:"external_event_id,omitempty"`
+	CoreOrderID     string `json:"core_order_id,omitempty"`
+	Status          string `json:"status"`
+	RawStatus       string `json:"raw_status"`
+	Source          string `json:"source"`
+	AttemptCount    int    `json:"attempt_count"`
+	ErrorCode       string `json:"error_code,omitempty"`
+	RequiredAction  string `json:"required_action,omitempty"`
+	FirstSeenAt     string `json:"first_seen_at"`
+	LastAttemptAt   string `json:"last_attempt_at,omitempty"`
+	Retryable       bool   `json:"retryable"`
+}
+
+type OrderIngestionPage struct {
+	Summary    OrderIngestionSummary `json:"summary"`
+	Receipts   []OrderReceipt        `json:"receipts"`
+	NextCursor string                `json:"next_cursor,omitempty"`
+	Limit      int                   `json:"limit"`
+	State      string                `json:"state,omitempty"`
+}
+
+type OrderPollRequest struct {
+	ID             string `json:"job_id"`
+	ChannelID      string `json:"channel_id"`
+	Connector      string `json:"connector"`
+	Status         string `json:"status"`
+	AttemptCount   int32  `json:"attempt_count"`
+	ProcessedCount int32  `json:"processed_count"`
+	SafeErrorCode  string `json:"error_code,omitempty"`
+	Repeated       bool   `json:"repeated"`
+	CreatedAt      string `json:"created_at"`
+	FinishedAt     string `json:"finished_at,omitempty"`
+}
+
+type ActivityParams struct {
+	Cursor    string
+	Limit     int
+	Domain    string
+	State     string
+	ProductID string
+	Query     string
+	Since     *time.Time
+	Until     *time.Time
+}
+
+type Activity struct {
+	ID                string             `json:"id"`
+	ChannelID         string             `json:"channel_id"`
+	Domain            string             `json:"domain"`
+	Operation         string             `json:"operation"`
+	Source            string             `json:"source"`
+	State             string             `json:"state"`
+	AttemptCount      int                `json:"attempt_count"`
+	ErrorCode         string             `json:"error_code,omitempty"`
+	ProductID         string             `json:"product_id,omitempty"`
+	VariantID         string             `json:"variant_id,omitempty"`
+	OrderID           string             `json:"order_id,omitempty"`
+	ExternalID        string             `json:"external_id,omitempty"`
+	CreatedAt         string             `json:"created_at"`
+	UpdatedAt         string             `json:"updated_at"`
+	VerifiedAt        string             `json:"verified_at,omitempty"`
+	VerificationState string             `json:"verification_state,omitempty"`
+	Retryable         bool               `json:"retryable"`
+	DetailRef         string             `json:"detail_ref"`
+	Evidence          []ActivityEvidence `json:"evidence,omitempty"`
+}
+
+type ActivityEvidence struct {
+	Type             string         `json:"type"`
+	State            string         `json:"state,omitempty"`
+	ErrorCode        string         `json:"error_code,omitempty"`
+	Verification     string         `json:"verification_status,omitempty"`
+	RemoteIdentifier string         `json:"remote_identifier,omitempty"`
+	RecordedAt       string         `json:"recorded_at"`
+	Details          map[string]any `json:"details,omitempty"`
+}
+
+type ActivityPage struct {
+	Activities []Activity `json:"activities"`
+	NextCursor string     `json:"next_cursor,omitempty"`
+	Limit      int        `json:"limit"`
+}
+
+type ConnectorSettings struct {
+	Channel           Channel        `json:"channel"`
+	ShopCurrency      string         `json:"shop_currency"`
+	ConnectionState   string         `json:"connection_state"`
+	GrantedScopes     []string       `json:"granted_scopes"`
+	ConnectorIdentity map[string]any `json:"connector_identity"`
+	Capabilities      map[string]any `json:"capabilities"`
+	MappingCount      int64          `json:"mapping_count"`
+	LastVerifiedAt    string         `json:"last_verified_at,omitempty"`
 }

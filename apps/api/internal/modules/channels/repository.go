@@ -16,12 +16,22 @@ import (
 // Repository is read-only by construction. A channel is a fact about the shop's topology;
 // changing one is an integration task with its own transaction, not a field edit.
 type Repository struct {
-	db      dbgen.DBTX
-	queries *dbgen.Queries
+	db       dbgen.DBTX
+	queries  *dbgen.Queries
+	features RuntimeFeatures
 }
 
 func NewRepository(db dbgen.DBTX) *Repository {
 	return &Repository{db: db, queries: dbgen.New(db)}
+}
+
+// WithRuntimeFeatures supplies server-side write gates for capability and action summaries.
+// It does not enable any write route; those routes retain their connector-specific checks.
+func (r *Repository) WithRuntimeFeatures(features RuntimeFeatures) *Repository {
+	if r != nil {
+		r.features = features
+	}
+	return r
 }
 
 func (r *Repository) List(ctx context.Context, page ListParams) (ChannelList, error) {

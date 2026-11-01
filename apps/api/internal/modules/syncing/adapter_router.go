@@ -12,9 +12,10 @@ import (
 // AdapterPair binds a delivery adapter to its independent remote reader and one exact channel
 // environment. A configured adapter never receives a channel from another environment.
 type AdapterPair struct {
-	Environment string
-	Deliverer   Deliverer
-	Reader      StockReader
+	Environment           string
+	Deliverer             Deliverer
+	Reader                StockReader
+	InventoryWriteEnabled bool
 }
 
 type AdapterIdentityLookup interface {
@@ -65,12 +66,23 @@ func NewAdapterRouter(pool *pgxpool.Pool, simulator Deliverer, simulatedReader S
 	return NewAdapterRouterWithLookup(databaseAdapterLookup{pool: pool}, simulator, simulatedReader, adapters)
 }
 
+func NewAdapterRouterWithInventoryWritePolicy(pool *pgxpool.Pool, simulator Deliverer, simulatedReader StockReader, simulatorWriteEnabled bool, adapters map[string]AdapterPair) *AdapterRouter {
+	return NewAdapterRouterWithWritePolicy(databaseAdapterLookup{pool: pool}, simulator, simulatedReader, simulatorWriteEnabled, adapters)
+}
+
 func NewAdapterRouterWithLookup(lookup AdapterIdentityLookup, simulator Deliverer, simulatedReader StockReader, adapters map[string]AdapterPair) *AdapterRouter {
+	return NewAdapterRouterWithWritePolicy(lookup, simulator, simulatedReader, simulator != nil, adapters)
+}
+
+// NewAdapterRouterWithWritePolicy keeps simulator reads available in every environment while
+// requiring the server to make its non-production write decision explicitly.
+func NewAdapterRouterWithWritePolicy(lookup AdapterIdentityLookup, simulator Deliverer, simulatedReader StockReader, simulatorWriteEnabled bool, adapters map[string]AdapterPair) *AdapterRouter {
 	copyAdapters := make(map[string]AdapterPair, len(adapters))
 	for code, pair := range adapters {
 		copyAdapters[code] = pair
 	}
-	return &AdapterRouter{lookup: lookup, simulator: AdapterPair{Environment: "simulated", Deliverer: simulator, Reader: simulatedReader}, adapters: copyAdapters}
+	return &AdapterRouter{lookup: lookup, simulator: AdapterPair{Environment: "simulated", Deliverer: simulator, Reader: simulatedReader,
+		InventoryWriteEnabled: simulatorWriteEnabled}, adapters: copyAdapters}
 }
 
 func (r *AdapterRouter) pair(ctx context.Context, channelID string) (AdapterPair, string, error) {
@@ -160,6 +172,20 @@ func (r *AdapterRouter) RepairEnabled(ctx context.Context, channelID string) boo
 	}
 	capability, ok := pair.Deliverer.(RepairCapability)
 	return ok && capability.RepairEnabled(ctx, channelID)
+}
+
+// InventoryWriteEnabled reports whether the exact channel is configured for inventory writes
+// and whether its adapter's own write gate is currently open. It never infers support from
+// marketplace platform documentation.
+func (r *AdapterRouter) InventoryWriteEnabled(ctx context.Context, channelID string) bool {
+	pair, _, err := r.pair(ctx, channelID)
+	if err != nil || !pair.InventoryWriteEnabled || pair.Deliverer == nil {
+		return false
+	}
+	if capability, ok := pair.Deliverer.(RepairCapability); ok && !capability.RepairEnabled(ctx, channelID) {
+		return false
+	}
+	return true
 }
 
 func (r *AdapterRouter) RepairPolicy(ctx context.Context, channelID string) (bool, bool) {

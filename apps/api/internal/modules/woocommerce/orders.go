@@ -227,6 +227,64 @@ func (w *OrderWorker) Step(ctx context.Context) (int, error) {
 	if err != nil || !found {
 		return 0, err
 	}
+	release, locked, err := w.acquirePollLock(ctx, target.ChannelID)
+	if err != nil || !locked {
+		return 0, err
+	}
+	defer release()
+	return w.stepTarget(ctx, target)
+}
+
+// PollChannel performs the same checkpointed polling and webhook recovery for one configured
+// WooCommerce channel. The poll lease in poll() serializes it with the scheduled worker.
+func (w *OrderWorker) PollChannel(ctx context.Context, channelID string) (int, error) {
+	if w == nil || w.Pool == nil || w.Client == nil || w.Inbound == nil || !w.Config.Enabled || !w.Config.OrderImportEnabled {
+		return 0, ErrDisabled
+	}
+	target, found, err := w.target(ctx)
+	if err != nil {
+		return 0, err
+	}
+	if !found || target.ChannelID != channelID {
+		return 0, ErrUnavailable
+	}
+	release, locked, err := w.acquirePollLock(ctx, channelID)
+	if err != nil {
+		return 0, err
+	}
+	if !locked {
+		return 0, errors.New("WooCommerce order poll is already running")
+	}
+	defer release()
+	return w.stepTarget(ctx, target)
+}
+
+func (w *OrderWorker) acquirePollLock(ctx context.Context, channelID string) (func(), bool, error) {
+	conn, err := w.Pool.Acquire(ctx)
+	if err != nil {
+		return nil, false, err
+	}
+	key := "woocommerce-order-recovery:" + channelID
+	var locked bool
+	if err := conn.QueryRow(ctx, `SELECT pg_try_advisory_lock(hashtextextended($1,202611))`, key).Scan(&locked); err != nil {
+		conn.Release()
+		return nil, false, err
+	}
+	if !locked {
+		conn.Release()
+		return nil, false, nil
+	}
+	release := func() {
+		unlockCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		var unlocked bool
+		_ = conn.QueryRow(unlockCtx, `SELECT pg_advisory_unlock(hashtextextended($1,202611))`, key).Scan(&unlocked)
+		conn.Release()
+	}
+	return release, true, nil
+}
+
+func (w *OrderWorker) stepTarget(ctx context.Context, target orderTarget) (int, error) {
 	count := 0
 	batch := w.Batch
 	if batch < 1 || batch > 100 {

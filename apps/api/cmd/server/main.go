@@ -98,7 +98,25 @@ func run(logger *slog.Logger) error {
 	// is the fact that has to be visible, and it is visible without a single outbound call.
 	authService := auth.NewService(pool, cfg.AuthSessionTTL)
 	deps.Auth = authService
-	deps.Channels = channels.NewRepository(pool)
+	channelRepository := channels.NewRepository(pool).WithRuntimeFeatures(channels.RuntimeFeatures{
+		ShopifyProductWrite:       cfg.Shopify.Enabled && cfg.Shopify.ProductWriteEnabled,
+		ShopifyPublicationWrite:   cfg.Shopify.Enabled && cfg.Shopify.PublicationWriteEnabled,
+		ShopifyInventoryWrite:     cfg.Shopify.Enabled && cfg.Shopify.WriteEnabled,
+		ShopifyOrderPolling:       cfg.Shopify.Enabled,
+		ShopifyFulfillmentWrite:   cfg.Shopify.Enabled && cfg.Shopify.WriteEnabled && cfg.Env != "production",
+		ShopifyLocationGID:        cfg.Shopify.LocationGID,
+		SimulatorInventoryWrite:   cfg.InventorySyncMode == "eda" && cfg.SyncInterval > 0 && cfg.Env != "production",
+		EbayProductWrite:          cfg.Ebay.Enabled && cfg.Ebay.ProductPublishEnabled && cfg.Env != "production",
+		EbayInventoryWrite:        cfg.Ebay.Enabled && cfg.Ebay.InventoryWriteEnabled && cfg.Env != "production",
+		EbayOrderPolling:          cfg.Ebay.Enabled && cfg.Env != "production",
+		EbayFulfillmentWrite:      cfg.Ebay.Enabled && cfg.Ebay.OrderWriteEnabled && cfg.Env != "production",
+		WooCommerceProductWrite:   cfg.WooCommerce.Enabled && cfg.WooCommerce.ProductWriteEnabled,
+		WooCommerceInventoryWrite: cfg.WooCommerce.Enabled && cfg.WooCommerce.InventoryWriteEnabled,
+		WooCommerceOrderImport:    cfg.WooCommerce.Enabled && cfg.WooCommerce.OrderImportEnabled,
+		WooCommerceOrderWrite:     cfg.WooCommerce.Enabled && cfg.WooCommerce.OrderWriteEnabled,
+	})
+	deps.Channels = channelRepository
+	deps.OrderPollRequests = channelRepository
 	syncRepository := syncing.NewRepository(pool)
 	deps.Sync = syncRepository
 	deps.SyncRetry = syncRepository
@@ -185,6 +203,10 @@ func run(logger *slog.Logger) error {
 	shopifyLifecycleWorker := &shopify.ShopifyLifecycleWorker{Pool: pool, Adapter: shopifyAdapter,
 		Interval: 5 * time.Second, Batch: 20, Logger: logger}
 	if cfg.Shopify.Enabled && deps.Inbound != nil {
+		if deps.OrderPollers == nil {
+			deps.OrderPollers = make(map[string]channels.OrderPoller)
+		}
+		deps.OrderPollers["shopify"] = shopifyOrderPoller
 		workerCtx, cancelWorker := context.WithCancel(context.Background())
 		workerDone := make(chan struct{})
 		go func() {
@@ -260,25 +282,34 @@ func run(logger *slog.Logger) error {
 		defer func() { <-productWorkerDone }()
 	}
 	woocommerceInventoryAdapter := woocommerce.NewInventoryAdapter(cfg.WooCommerce, woocommerceClient, pool)
+	var wooOrderWorker *woocommerce.OrderWorker
 	if cfg.WooCommerce.Enabled && cfg.WooCommerce.OrderImportEnabled && deps.Inbound != nil {
-		orderWorker := &woocommerce.OrderWorker{Config: cfg.WooCommerce, Pool: pool, Client: woocommerceClient,
+		wooOrderWorker = &woocommerce.OrderWorker{Config: cfg.WooCommerce, Pool: pool, Client: woocommerceClient,
 			Inbound: deps.Inbound, Interval: 2 * time.Minute, Batch: 20, Logger: logger}
+		if deps.OrderPollers == nil {
+			deps.OrderPollers = make(map[string]channels.OrderPoller)
+		}
+		deps.OrderPollers["woocommerce"] = wooOrderWorker
 		workerDone := make(chan struct{})
 		orderCtx, cancelOrder := context.WithCancel(signals)
 		go func() {
 			defer close(workerDone)
-			if err := orderWorker.Run(orderCtx); err != nil && !errors.Is(err, context.Canceled) {
+			if err := wooOrderWorker.Run(orderCtx); err != nil && !errors.Is(err, context.Canceled) {
 				logger.Warn("WooCommerce order recovery worker stopped", "error_code", woocommerce.OrderErrorCode(err))
 			}
 		}()
 		defer func() { cancelOrder(); <-workerDone }()
 	}
+	ebayOrderPoller := &ebay.OrderPoller{Repo: ebayRepo, Client: ebayClient, Inbound: deps.Inbound, Pool: pool, Interval: 2 * time.Minute, Logger: logger}
 	if cfg.Ebay.Enabled && deps.Inbound != nil {
-		orderPoller := &ebay.OrderPoller{Repo: ebayRepo, Client: ebayClient, Inbound: deps.Inbound, Pool: pool, Interval: 2 * time.Minute, Logger: logger}
+		if deps.OrderPollers == nil {
+			deps.OrderPollers = make(map[string]channels.OrderPoller)
+		}
+		deps.OrderPollers["ebay"] = ebayOrderPoller
 		orderPollerDone := make(chan struct{})
 		go func() {
 			defer close(orderPollerDone)
-			if err := orderPoller.Run(signals); err != nil && !errors.Is(err, context.Canceled) {
+			if err := ebayOrderPoller.Run(signals); err != nil && !errors.Is(err, context.Canceled) {
 				logger.Error("eBay Sandbox order poller stopped", "error_code", ebay.OrderPollErrorCode(err))
 			}
 		}()
@@ -296,6 +327,18 @@ func run(logger *slog.Logger) error {
 		}()
 		defer func() { <-workerDone }()
 	}
+	if len(deps.OrderPollers) > 0 {
+		manualOrderPollWorker := channels.NewOrderPollWorker(pool, deps.OrderPollers)
+		workerCtx, cancelWorker := context.WithCancel(signals)
+		workerDone := make(chan struct{})
+		go func() {
+			defer close(workerDone)
+			if err := manualOrderPollWorker.Run(workerCtx); err != nil && !errors.Is(err, context.Canceled) {
+				logger.Error("manual channel order poll worker stopped", "error", err)
+			}
+		}()
+		defer func() { cancelWorker(); <-workerDone }()
+	}
 
 	// EDA and polling are mutually exclusive transport modes. Channel adapters share the same
 	// allocation policy; eBay writes remain disabled unless the Sandbox feature flag and all
@@ -312,22 +355,36 @@ func run(logger *slog.Logger) error {
 	ebayInventoryAdapter := ebay.NewInventoryAdapter(cfg.Ebay, ebayClient, pool)
 	channelAdapters := make(map[string]syncing.AdapterPair, 3)
 	if cfg.Shopify.Enabled {
-		channelAdapters["shopify"] = syncing.AdapterPair{Environment: "sandbox", Deliverer: shopifyAdapter, Reader: shopifyAdapter}
+		channelAdapters["shopify"] = syncing.AdapterPair{Environment: "sandbox", Deliverer: shopifyAdapter, Reader: shopifyAdapter,
+			InventoryWriteEnabled: cfg.Shopify.WriteEnabled && cfg.Env != "production"}
 	}
 	if cfg.Ebay.Enabled {
-		channelAdapters["ebay"] = syncing.AdapterPair{Environment: "sandbox", Deliverer: ebayInventoryAdapter, Reader: ebayInventoryAdapter}
+		channelAdapters["ebay"] = syncing.AdapterPair{Environment: "sandbox", Deliverer: ebayInventoryAdapter, Reader: ebayInventoryAdapter,
+			InventoryWriteEnabled: cfg.Ebay.InventoryWriteEnabled && cfg.Env != "production"}
 	}
 	if cfg.WooCommerce.Enabled {
-		channelAdapters["woocommerce"] = syncing.AdapterPair{Environment: "development", Deliverer: woocommerceInventoryAdapter, Reader: woocommerceInventoryAdapter}
+		channelAdapters["woocommerce"] = syncing.AdapterPair{Environment: "development", Deliverer: woocommerceInventoryAdapter, Reader: woocommerceInventoryAdapter,
+			InventoryWriteEnabled: cfg.WooCommerce.InventoryWriteEnabled && cfg.Env != "production"}
 	}
 	newAdapterRouter := func(activeSimulator *syncing.Simulator) *syncing.AdapterRouter {
-		if len(channelAdapters) == 0 {
+		if len(channelAdapters) == 0 && activeSimulator == nil {
 			return nil
 		}
-		return syncing.NewAdapterRouter(pool, activeSimulator, activeSimulator, channelAdapters)
+		return syncing.NewAdapterRouterWithInventoryWritePolicy(pool, activeSimulator, activeSimulator,
+			activeSimulator != nil && cfg.Env != "production", channelAdapters)
 	}
 	if resolver := newAdapterRouter(simulator); resolver != nil {
 		delivery, stockReader = resolver, resolver
+	}
+	if delivery != nil && stockReader != nil {
+		manualReconciliation := syncing.NewReconciler(pool, delivery, stockReader, allocation, logger)
+		manualReconciliation.BatchSize = 1
+		deps.SyncInventory = manualReconciliation
+	}
+	if cfg.InventorySyncMode == "eda" && cfg.SyncInterval > 0 {
+		if capability, ok := delivery.(syncing.InventoryWriteCapability); ok {
+			deps.SyncInventoryResync = syncing.NewInventoryResyncService(pool, capability)
+		}
 	}
 	if cfg.InventorySyncMode != "disabled" {
 		var runWorker func(context.Context) error

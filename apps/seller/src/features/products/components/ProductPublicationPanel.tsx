@@ -45,10 +45,11 @@ function tone(state: string): 'neutral' | 'success' | 'warning' | 'danger' {
   return 'neutral';
 }
 
-export function ProductPublicationPanel({ productId, productVersion, canWrite }: {
+export function ProductPublicationPanel({ productId, productVersion, canWrite, channelFilter }: {
   productId: string;
   productVersion: number;
   canWrite: boolean;
+  channelFilter?: string;
 }) {
   const [collection, setCollection] = useState<ProductPublicationCollection | null>(null);
   const [shopifyPublications, setShopifyPublications] = useState<ShopifyPublicationOption[]>([]);
@@ -82,7 +83,7 @@ export function ProductPublicationPanel({ productId, productVersion, canWrite }:
     return () => controller.abort();
   }, [refresh, productVersion]);
 
-  const channels = useMemo(() => collection?.channels ?? [], [collection]);
+  const channels = useMemo(() => (collection?.channels ?? []).filter((channel) => !channelFilter || channel.channel_id === channelFilter), [channelFilter, collection]);
 
   useEffect(() => {
     if (!channels.some((channel) => channel.channel_code === 'shopify')) return;

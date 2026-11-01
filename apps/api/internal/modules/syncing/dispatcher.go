@@ -331,6 +331,29 @@ func (d *Dispatcher) deliver(ctx context.Context, event dbgen.ClaimSyncEventsRow
 	if err != nil {
 		return err
 	}
+	resyncListingID := ""
+	if event.Operation == outbox.OpResync {
+		if !event.EventID.Valid || !event.ChannelID.Valid {
+			return d.rejectResync(ctx, event, "resync identity is incomplete")
+		}
+		channelID := uuidText(event.ChannelID.Bytes[:])
+		err := d.pool.QueryRow(ctx, `SELECT target_listing_id::text FROM sync_events
+			WHERE event_id=$1::uuid AND channel_id=$2::uuid AND operation='resync'`,
+			uuidText(event.EventID.Bytes[:]), channelID).Scan(&resyncListingID)
+		if err != nil {
+			return d.rejectResync(ctx, event, "resync target is unavailable")
+		}
+		found := false
+		for _, listing := range listings {
+			if listing.ID == resyncListingID && listing.ChannelID == channelID {
+				found = true
+				break
+			}
+		}
+		if !found {
+			return d.rejectResync(ctx, event, "resync target is no longer an active listing")
+		}
+	}
 	if len(listings) == 0 {
 		return d.delivered(ctx, event)
 	}
@@ -348,6 +371,9 @@ func (d *Dispatcher) deliver(ctx context.Context, event dbgen.ClaimSyncEventsRow
 	var retryDelay time.Duration
 	retryable, blocked := false, false
 	for _, listing := range listings {
+		if resyncListingID != "" && listing.ID != resyncListingID {
+			continue
+		}
 		listingErr := withListingLease(ctx, d.pool, listing.ID, func(verifyLease func(context.Context) error) error {
 			job, err := d.startJob(ctx, listing.ChannelID, eventID)
 			if errors.Is(err, pgx.ErrNoRows) {
@@ -365,12 +391,26 @@ func (d *Dispatcher) deliver(ctx context.Context, event dbgen.ClaimSyncEventsRow
 			}
 			fail := func(cause error) error { return d.failChannelJob(ctx, job.ID, event, cause) }
 			block := func(cause error) error { return d.blockChannelJob(ctx, job.ID, event, cause) }
+			if resyncListingID != "" {
+				capability, ok := d.deliverer.(InventoryWriteCapability)
+				if !ok || !capability.InventoryWriteEnabled(ctx, listing.ChannelID) {
+					return block(&RefusedError{Channel: listing.ChannelCode, Reason: "inventory writes are disabled for this connector"})
+				}
+			}
 			target := targets[listing.ID]
-			_, err = d.queries.RecordListingTarget(ctx, dbgen.RecordListingTargetParams{
-				ListingID: listing.ID, TargetQuantity: target, TargetVersion: event.Version,
-			})
+			if resyncListingID != "" {
+				err = recordResyncListingTarget(ctx, d.pool, listing.ChannelID, listing.ID, target, event.Version)
+			} else {
+				_, err = d.queries.RecordListingTarget(ctx, dbgen.RecordListingTargetParams{
+					ListingID: listing.ID, TargetQuantity: target, TargetVersion: event.Version,
+				})
+			}
 			if errors.Is(err, pgx.ErrNoRows) {
-				if err := d.finishJob(ctx, job.ID, "superseded", "", event); err != nil {
+				reason := ""
+				if resyncListingID != "" {
+					reason = "Core version or verified listing mapping changed before resync"
+				}
+				if err := d.finishJob(ctx, job.ID, "superseded", reason, event); err != nil {
 					return err
 				}
 				d.logger.Info("inventory publication superseded before delivery", "event_id", eventID,
@@ -501,6 +541,33 @@ func (d *Dispatcher) deliver(ctx context.Context, event dbgen.ClaimSyncEventsRow
 		return d.dead(ctx, event, "", retryCause.Error())
 	}
 	return d.delivered(ctx, event)
+}
+
+// recordResyncListingTarget permits an explicit same-version repair for a drifted listing,
+// while atomically checking that the Core snapshot and verified mapping are still current.
+func recordResyncListingTarget(ctx context.Context, pool *pgxpool.Pool, channelID, listingID string, target, version int64) error {
+	return pool.QueryRow(ctx, `UPDATE channel_listings l
+		SET target_quantity=$2,target_version=$3,target_at=clock_timestamp(),updated_at=clock_timestamp()
+		FROM inventory_balances b,product_variants v,channels c
+		WHERE l.id=$1::uuid AND l.channel_id=$4::uuid AND c.id=l.channel_id AND c.status='connected'
+		AND b.variant_id=l.variant_id AND v.id=l.variant_id
+		AND l.listed AND v.is_active AND l.external_verified_at IS NOT NULL AND l.quantity_basis='ats'
+		AND b.version=$3 AND l.target_version <= $3 AND l.pushed_version <= $3
+		RETURNING l.id::text`, listingID, target, version, channelID).Scan(new(string))
+}
+
+// rejectResync closes the already-created queued job and event when the exact target can no
+// longer be validated. This path makes no channel attempt and never reports the write as done.
+func (d *Dispatcher) rejectResync(ctx context.Context, event dbgen.ClaimSyncEventsRow, reason string) error {
+	if _, err := d.pool.Exec(ctx, `UPDATE sync_jobs SET status='dead',last_error=$2,finished_at=clock_timestamp()
+		WHERE event_id=$1::uuid AND status='queued'`, uuidText(event.EventID.Bytes[:]), truncate(reason, 500)); err != nil {
+		return err
+	}
+	if _, err := d.pool.Exec(ctx, `UPDATE sync_events SET state='dead',last_error=$2,lease_until=NULL
+		WHERE id=$1 AND state IN ('pending','failed')`, event.ID, truncate(reason, 500)); err != nil {
+		return err
+	}
+	return fmt.Errorf("%w: %s", errPermanentDelivery, reason)
 }
 
 func (d *Dispatcher) jobStatus(ctx context.Context, channelID, eventID string) (string, error) {

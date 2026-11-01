@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -116,7 +117,7 @@ func (r *Reconciler) Step(ctx context.Context) (int, error) {
 				}
 				continue
 			}
-			fixed, repairErr := r.reconcileOne(ctx, runID, candidate, targets[candidate.listingID])
+			fixed, repairErr := r.reconcileOne(ctx, runID, candidate, targets[candidate.listingID], false)
 			if fixed {
 				repaired++
 			}
@@ -163,7 +164,7 @@ func (r *Reconciler) listCandidates(ctx context.Context) ([]reconciliationCandid
 	return out, rows.Err()
 }
 
-func (r *Reconciler) reconcileOne(ctx context.Context, runID string, old reconciliationCandidate, target int64) (bool, error) {
+func (r *Reconciler) reconcileOne(ctx context.Context, runID string, old reconciliationCandidate, target int64, readOnly bool) (bool, error) {
 	var repaired bool
 	err := withListingLease(ctx, r.pool, old.listingID, func(verify func(context.Context) error) error {
 		current, all, err := r.refreshCandidate(ctx, old.listingID)
@@ -243,6 +244,33 @@ func (r *Reconciler) reconcileOne(ctx context.Context, runID string, old reconci
 		if observed.ListingID != current.listingID || observed.Quantity < 0 {
 			_ = r.saveAttempt(ctx, runID, current, target, "unverified", "read", &observed, nil, 0, "adapter returned an invalid snapshot")
 			return ErrInconsistent
+		}
+		if readOnly {
+			if capability != nil {
+				if err := capability.RecordReconciliationObservation(ctx, reconciliationSnapshot(current, target, observed)); err != nil {
+					return err
+				}
+			}
+			if current.channelCode == "ebay" && current.environment == "sandbox" {
+				if err := recordEbayObservation(ctx, r.pool, current.listingID, current.externalSKU, observed.Quantity); err != nil {
+					return err
+				}
+			}
+			if err := verify(ctx); err != nil {
+				return err
+			}
+			fresh, _, err := r.refreshCandidate(ctx, current.listingID)
+			if err != nil {
+				return err
+			}
+			if fresh.coreVersion != current.coreVersion || fresh.targetVersion > current.coreVersion {
+				return r.saveAttempt(ctx, runID, current, target, staleReconciliationState(capability), "skip", &observed, nil, 0, "Core snapshot changed during read-back")
+			}
+			state := "in_sync"
+			if observed.Quantity != target {
+				state = "channel_drift"
+			}
+			return r.saveAttempt(ctx, runID, current, target, state, "read_only", &observed, &observed, 0, "")
 		}
 		if capability != nil {
 			decision, decisionErr := capability.BeforeReconciliationRepair(ctx, reconciliationSnapshot(current, target, observed))
@@ -389,6 +417,116 @@ func (r *Reconciler) reconcileOne(ctx context.Context, runID string, old reconci
 		return r.finishAttempt(ctx, attemptID, "recovered", &after, "")
 	})
 	return repaired, err
+}
+
+// ReconcileListing performs one audit-only remote read for an exact mapped listing. It shares
+// the existing allocation, adapter router, lease, and evidence model with the periodic
+// reconciler, but its readOnly argument prevents the repair branch from issuing any mutation.
+func (r *Reconciler) ReconcileListing(ctx context.Context, channelID, listingID string) (ReconciliationResult, error) {
+	if !r.valid() {
+		return ReconciliationResult{}, ErrUnavailable
+	}
+	if !uuidPattern.MatchString(channelID) || !uuidPattern.MatchString(listingID) {
+		return ReconciliationResult{}, ErrValidation
+	}
+	candidate, all, err := r.refreshCandidate(ctx, listingID)
+	if errors.Is(err, ErrNotFound) {
+		return ReconciliationResult{}, ErrNotFound
+	}
+	if err != nil {
+		return ReconciliationResult{}, err
+	}
+	if candidate.channelID != channelID {
+		return ReconciliationResult{}, ErrNotFound
+	}
+	ats, err := snapshotATSFromValues(candidate.onHand, candidate.reserved, candidate.buffer, candidate.coreVersion)
+	if err != nil {
+		return ReconciliationResult{}, err
+	}
+	listings := make([]AllocationListing, 0, len(all))
+	for _, row := range all {
+		listings = append(listings, AllocationListing{ID: row.listingID, ChannelCode: row.channelCode})
+	}
+	targets, err := r.policy.Allocate(ats, listings)
+	if err != nil {
+		return ReconciliationResult{}, err
+	}
+	var runID string
+	if err := r.pool.QueryRow(ctx, `INSERT INTO reconciliation_runs DEFAULT VALUES RETURNING id::text`).Scan(&runID); err != nil {
+		return ReconciliationResult{}, err
+	}
+	_, reconcileErr := r.reconcileOne(ctx, runID, candidate, targets[listingID], true)
+	runState := "succeeded"
+	if reconcileErr != nil {
+		runState = "partial"
+	}
+	_, updateErr := r.pool.Exec(ctx, `UPDATE reconciliation_runs SET status=$2,scanned_count=1,repaired_count=0,finished_at=clock_timestamp() WHERE id=$1::uuid`, runID, runState)
+	if updateErr != nil {
+		return ReconciliationResult{}, updateErr
+	}
+	var result ReconciliationResult
+	var observed pgtype.Int8
+	var started, finished time.Time
+	err = r.pool.QueryRow(ctx, `SELECT a.id::text,a.status,a.action,a.expected_target,a.observed_before,a.core_version_before,a.attempt_count,a.started_at,COALESCE(a.finished_at,a.started_at)
+		FROM reconciliation_attempts a WHERE a.run_id=$1::uuid AND a.listing_id=$2::uuid ORDER BY a.started_at DESC,a.id DESC LIMIT 1`, runID, listingID).
+		Scan(&result.ID, &result.State, &result.Action, &result.ExpectedQuantity, &observed, &result.CoreVersion, &result.AttemptCount, &started, &finished)
+	if errors.Is(err, pgx.ErrNoRows) {
+		if reconcileErr != nil {
+			return ReconciliationResult{}, reconcileErr
+		}
+		return ReconciliationResult{}, ErrInconsistent
+	}
+	if err != nil {
+		return ReconciliationResult{}, err
+	}
+	if observed.Valid {
+		value := observed.Int64
+		result.RemoteQuantity = &value
+	}
+	result.ChannelID, result.ListingID, result.VariantID, result.CanonicalSKU = channelID, listingID, candidate.variantID, candidate.sku
+	result.CoreATS = ats
+	result.VerificationStatus = "unverified"
+	result.Retryable = false
+	if result.State == "in_sync" {
+		result.VerificationStatus = "verified"
+	} else if result.State == "channel_drift" || result.State == "behind_core" {
+		result.VerificationStatus = "mismatch"
+	}
+	result.StartedAt = started.UTC().Format(time.RFC3339Nano)
+	result.CompletedAt = finished.UTC().Format(time.RFC3339Nano)
+	if reconcileErr != nil {
+		result.ErrorCode = ReconciliationErrorCode(reconcileErr)
+	}
+	return result, nil
+}
+
+func ReconciliationErrorCode(err error) string {
+	if err == nil {
+		return ""
+	}
+	var deferred *DeferredError
+	if errors.As(err, &deferred) {
+		return "RATE_LIMITED"
+	}
+	var refused *RefusedError
+	if errors.As(err, &refused) {
+		return "REMOTE_MAPPING_CONFLICT"
+	}
+	var status interface{ StatusCode() int }
+	if errors.As(err, &status) {
+		switch status.StatusCode() {
+		case 401, 403:
+			return "REMOTE_UNAUTHORIZED"
+		case 404:
+			return "REMOTE_LISTING_NOT_FOUND"
+		case 429:
+			return "REMOTE_RATE_LIMITED"
+		}
+	}
+	if errors.Is(err, ErrNotFound) {
+		return "REMOTE_LISTING_NOT_FOUND"
+	}
+	return "REMOTE_READ_FAILED"
 }
 
 func staleReconciliationState(capability ReconciliationCapability) string {

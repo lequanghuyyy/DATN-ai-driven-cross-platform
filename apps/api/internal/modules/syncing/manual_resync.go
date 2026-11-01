@@ -1,0 +1,148 @@
+package syncing
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/outbox"
+)
+
+// InventoryWriteCapability is deliberately separate from the stock reader: comparing remote
+// and Core quantities is read-only, while accepting a resync requires an explicit connector
+// write gate.
+type InventoryWriteCapability interface {
+	InventoryWriteEnabled(context.Context, string) bool
+}
+
+type InventoryResyncService struct {
+	pool       *pgxpool.Pool
+	capability InventoryWriteCapability
+}
+
+func NewInventoryResyncService(pool *pgxpool.Pool, capability InventoryWriteCapability) *InventoryResyncService {
+	return &InventoryResyncService{pool: pool, capability: capability}
+}
+
+// RequestInventoryResync commits one exact-listing event and its queued sync job together.
+// The normal dispatcher owns all remote writes, leasing, retries and read-back evidence.
+func (s *InventoryResyncService) RequestInventoryResync(ctx context.Context, channelID, listingID, key, actorID string) (InventoryResyncRequest, error) {
+	if s == nil || s.pool == nil || s.capability == nil {
+		return InventoryResyncRequest{}, ErrResyncUnavailable
+	}
+	channelID, listingID, actorID = strings.ToLower(channelID), strings.ToLower(listingID), strings.ToLower(actorID)
+	if !uuidPattern.MatchString(channelID) || !uuidPattern.MatchString(listingID) || !uuidPattern.MatchString(actorID) ||
+		len(key) == 0 || len(key) > 128 || !idempotencyKeyPattern.MatchString(key) {
+		return InventoryResyncRequest{}, ErrValidation
+	}
+	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
+	if err != nil {
+		return InventoryResyncRequest{}, err
+	}
+	defer func() { _ = tx.Rollback(context.Background()) }()
+
+	// Serialize a key across listings in one channel, then serialize different keys for the
+	// exact listing. Both locks are transaction-scoped and survive process restarts safely.
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1,0))`, channelID+":"+key); err != nil {
+		return InventoryResyncRequest{}, err
+	}
+	var existing InventoryResyncRequest
+	err = tx.QueryRow(ctx, `SELECT e.event_id::text,j.id::text,e.channel_id::text,e.target_listing_id::text,
+		e.variant_id::text,e.version,COALESCE(j.status,'queued'),
+		to_char(e.occurred_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"')
+		FROM sync_events e LEFT JOIN sync_jobs j ON j.channel_id=e.channel_id AND j.event_id=e.event_id
+		WHERE e.channel_id=$1::uuid AND e.idempotency_key=$2 AND e.operation='resync'`, channelID, key).
+		Scan(&existing.EventID, &existing.JobID, &existing.ChannelID, &existing.ListingID, &existing.VariantID,
+			&existing.CoreVersion, &existing.Status, &existing.RequestedAt)
+	if err == nil {
+		if existing.ListingID != listingID {
+			return InventoryResyncRequest{}, ErrResyncConflict
+		}
+		existing.ID = existing.EventID
+		existing.Repeated = true
+		if err := tx.Commit(ctx); err != nil {
+			return InventoryResyncRequest{}, err
+		}
+		return existing, nil
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return InventoryResyncRequest{}, err
+	}
+	if !s.capability.InventoryWriteEnabled(ctx, channelID) {
+		return InventoryResyncRequest{}, ErrResyncUnavailable
+	}
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1,0))`, listingID); err != nil {
+		return InventoryResyncRequest{}, err
+	}
+
+	var channelStatus, sku, externalSKU, quantityBasis string
+	var variantID string
+	var onHand, reserved, buffer, version int64
+	err = tx.QueryRow(ctx, `SELECT c.status,v.sku,l.external_sku,l.quantity_basis,v.id::text,
+		b.on_hand,b.reserved,b.safety_buffer,b.version
+		FROM channel_listings l JOIN channels c ON c.id=l.channel_id
+		JOIN product_variants v ON v.id=l.variant_id
+		JOIN inventory_balances b ON b.variant_id=v.id
+		WHERE l.id=$1::uuid AND l.channel_id=$2::uuid AND l.listed AND v.is_active
+		AND l.external_verified_at IS NOT NULL AND b.version>0
+		FOR UPDATE OF l,b`, listingID, channelID).
+		Scan(&channelStatus, &sku, &externalSKU, &quantityBasis, &variantID, &onHand, &reserved, &buffer, &version)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return InventoryResyncRequest{}, ErrNotFound
+	}
+	if err != nil {
+		return InventoryResyncRequest{}, err
+	}
+	if channelStatus != "connected" || quantityBasis != "ats" || strings.TrimSpace(sku) == "" || strings.TrimSpace(externalSKU) == "" ||
+		reserved > onHand || buffer > onHand-reserved {
+		return InventoryResyncRequest{}, ErrResyncConflict
+	}
+	var recent bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM sync_events WHERE operation='resync' AND target_listing_id=$1::uuid
+		AND occurred_at > clock_timestamp()-interval '30 seconds')`, listingID).Scan(&recent); err != nil {
+		return InventoryResyncRequest{}, err
+	}
+	if recent {
+		return InventoryResyncRequest{}, ErrResyncConflict
+	}
+	var active bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM sync_events WHERE operation='resync' AND target_listing_id=$1::uuid
+		AND state IN ('pending','failed'))`, listingID).Scan(&active); err != nil {
+		return InventoryResyncRequest{}, err
+	}
+	if active {
+		return InventoryResyncRequest{}, ErrResyncConflict
+	}
+	ats := onHand - reserved - buffer
+	snapshot, err := json.Marshal(outbox.Snapshot{OnHand: onHand, Reserved: reserved, SafetyBuffer: buffer, AvailableToSell: ats})
+	if err != nil {
+		return InventoryResyncRequest{}, err
+	}
+	var eventID string
+	err = tx.QueryRow(ctx, `INSERT INTO sync_events(channel_id,target_listing_id,idempotency_key,requested_by,
+		variant_id,sku,operation,source,before,after,version)
+		VALUES($1::uuid,$2::uuid,$3,$4::uuid,$5::uuid,$6,'resync','admin',$7::jsonb,$7::jsonb,$8)
+		RETURNING event_id::text`, channelID, listingID, key, actorID, variantID, sku, snapshot, version).Scan(&eventID)
+	if err != nil {
+		return InventoryResyncRequest{}, err
+	}
+	var jobID string
+	err = tx.QueryRow(ctx, `INSERT INTO sync_jobs(channel_id,event_id,kind,status)
+		VALUES($1::uuid,$2::uuid,'push_event','queued') RETURNING id::text`, channelID, eventID).Scan(&jobID)
+	if err != nil {
+		return InventoryResyncRequest{}, err
+	}
+	var requestedAt time.Time
+	if err := tx.QueryRow(ctx, `SELECT occurred_at FROM sync_events WHERE event_id=$1::uuid`, eventID).Scan(&requestedAt); err != nil {
+		return InventoryResyncRequest{}, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return InventoryResyncRequest{}, err
+	}
+	return InventoryResyncRequest{ID: eventID, EventID: eventID, JobID: jobID, ChannelID: channelID, ListingID: listingID,
+		VariantID: variantID, CoreVersion: version, Status: "queued", RequestedAt: requestedAt.UTC().Format(time.RFC3339Nano)}, nil
+}

@@ -6,7 +6,7 @@ export const channelWorkspaceTabs = [
   { id: 'inventory', label: 'Tồn kho', icon: 'inventory_2' },
   { id: 'orders', label: 'Đơn hàng', icon: 'receipt_long' },
   { id: 'history', label: 'Lịch sử', icon: 'history' },
-  { id: 'settings', label: 'Cấu hình', icon: 'settings' },
+  { id: 'settings', label: 'Cài đặt', icon: 'settings' },
 ] as const;
 
 export type ChannelWorkspaceTab = typeof channelWorkspaceTabs[number]['id'];

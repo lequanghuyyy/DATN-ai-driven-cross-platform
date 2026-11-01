@@ -42,6 +42,7 @@ const (
 	OpListed    = "listed"
 	OpDelisted  = "delisted"
 	OpReceived  = "received"
+	OpResync    = "resync"
 )
 
 // Source names. "pos" and "orders" are separate because they answer different questions: a

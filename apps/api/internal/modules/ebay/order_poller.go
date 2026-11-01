@@ -94,6 +94,31 @@ func (p *OrderPoller) Step(ctx context.Context) (int, error) {
 	return processed, firstErr
 }
 
+// PollChannel runs one eBay seller checkpoint using the same advisory lock and recovery
+// path as the scheduled poller.
+func (p *OrderPoller) PollChannel(ctx context.Context, channelID string) (int, error) {
+	if p == nil || p.Repo == nil || p.Client == nil || p.Inbound == nil || p.Pool == nil {
+		return 0, ErrUnavailable
+	}
+	target, err := p.Repo.OrderPollTargetForChannel(ctx, channelID)
+	if err != nil {
+		return 0, err
+	}
+	release, locked, err := p.Repo.AcquireOrderPollLock(ctx, channelID)
+	if err != nil {
+		return 0, err
+	}
+	if !locked {
+		return 0, errors.New("eBay order poll is already running")
+	}
+	count, pollErr := p.pollChannel(ctx, target)
+	release()
+	if pollErr != nil {
+		_ = p.Repo.SaveOrderPollError(ctx, channelID, orderErrorCode(pollErr))
+	}
+	return count, pollErr
+}
+
 // RecoverMalformed fetches one known remote order again and only resolves its failure ledger
 // after the normal receipt and Core inbound path proves that the order was imported.
 func (p *OrderPoller) RecoverMalformed(ctx context.Context, channelID, failureID, actorID string) error {

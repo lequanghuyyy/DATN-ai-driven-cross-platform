@@ -113,6 +113,40 @@ func (p *ShopifyOrderPoller) Step(ctx context.Context) (int, error) {
 	return processed, firstErr
 }
 
+// PollChannel runs one checkpointed poll for the requested Shopify channel. The same
+// PostgreSQL advisory lock is used by the periodic worker, so a manual request cannot race it.
+func (p *ShopifyOrderPoller) PollChannel(ctx context.Context, channelID string) (int, error) {
+	if p == nil || p.Pool == nil || p.Client == nil || p.Inbound == nil {
+		return 0, ErrShopifyNotConnected
+	}
+	targets, err := p.pollTargets(ctx)
+	if err != nil {
+		return 0, err
+	}
+	for _, target := range targets {
+		if target.ChannelID != channelID {
+			continue
+		}
+		if !strings.EqualFold(target.Domain, p.Client.config.ShopDomain) {
+			return 0, ErrShopifyNotConnected
+		}
+		release, locked, err := p.acquirePollLock(ctx, target.ChannelID)
+		if err != nil {
+			return 0, err
+		}
+		if !locked {
+			return 0, errors.New("Shopify order poll is already running")
+		}
+		count, pollErr := p.pollChannel(ctx, target)
+		release()
+		if pollErr != nil {
+			_ = p.savePollError(ctx, target.ChannelID, shopifyOrderPollErrorCode(pollErr))
+		}
+		return count, pollErr
+	}
+	return 0, ErrShopifyNotConnected
+}
+
 func (p *ShopifyOrderPoller) pollTargets(ctx context.Context) ([]shopifyOrderPollTarget, error) {
 	rows, err := p.Pool.Query(ctx, `SELECT c.id::text,c.shop_id::text,s.shop_domain,s.currency,sh.currency
 		FROM shopify_connections s JOIN channels c ON c.id=s.channel_id JOIN shops sh ON sh.id=s.shop_id

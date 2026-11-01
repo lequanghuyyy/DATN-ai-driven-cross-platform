@@ -93,18 +93,22 @@ type Dependencies struct {
 	// Channels, Sync, AI and Reports are the analytics side of the shop. Each keeps the same
 	// separation the core uses: a read dependency that is always wired, and write-shaped
 	// surfaces (the simulator's fault switch) behind their own optional field.
-	Channels    channels.Reader
-	Sync        syncing.Reader
-	SyncRetry   syncing.Retryer
-	SyncHistory syncing.HistoryReader
-	SyncHub     *syncing.Hub
-	Simulator   *syncing.Simulator
-	Shopify     *shopify.IntegrationHandler
-	Ebay        *ebay.Integration
-	WooCommerce *woocommerce.Handler
-	OrderLoad   *orderload.Service
-	AI          *ai.Service
-	Reports     *reports.Service
+	Channels            channels.Reader
+	Sync                syncing.Reader
+	SyncRetry           syncing.Retryer
+	SyncHistory         syncing.HistoryReader
+	SyncInventory       syncing.InventoryReconciler
+	SyncInventoryResync syncing.InventoryResyncer
+	SyncHub             *syncing.Hub
+	Simulator           *syncing.Simulator
+	OrderPollers        map[string]channels.OrderPoller
+	OrderPollRequests   channels.OrderPollRequester
+	Shopify             *shopify.IntegrationHandler
+	Ebay                *ebay.Integration
+	WooCommerce         *woocommerce.Handler
+	OrderLoad           *orderload.Service
+	AI                  *ai.Service
+	Reports             *reports.Service
 }
 
 type RouterConfig struct {
@@ -228,10 +232,16 @@ func NewWithConfig(h health.Handler, cfg RouterConfig, logger *slog.Logger, depe
 		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/products/{productId}/publications/{channelId}/retry", publicationHandler.Retry)
 	}
 	if deps.Channels != nil {
-		handler := channels.Handler{Reader: deps.Channels, Timeout: h.Timeout}
+		handler := channels.Handler{Reader: deps.Channels, Pollers: deps.OrderPollers, PollRequests: deps.OrderPollRequests, Timeout: h.Timeout}
 		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/channels", handler.List)
 		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/channels/{channelId}", handler.Read)
 		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/channels/{channelId}/mappings", handler.Mappings)
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/channels/{channelId}/products", handler.Products)
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/channels/{channelId}/orders/ingestion", handler.OrderIngestion)
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/channels/{channelId}/activity", handler.Activity)
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/channels/{channelId}/activity/{activityId}", handler.ActivityDetail)
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/channels/{channelId}/settings", handler.Settings)
+		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/channels/{channelId}/orders/poll", handler.PollOrders)
 	}
 	if deps.Shopify != nil {
 		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/integrations/shopify/status", deps.Shopify.Status)
@@ -312,7 +322,10 @@ func NewWithConfig(h health.Handler, cfg RouterConfig, logger *slog.Logger, depe
 		r.Post("/api/v1/webhooks/woocommerce/{channelId}", deps.WooCommerce.Webhook)
 	}
 	if deps.Sync != nil {
-		handler := syncing.Handler{Reader: deps.Sync, Retryer: deps.SyncRetry, History: deps.SyncHistory, Hub: deps.SyncHub, Timeout: h.Timeout}
+		handler := syncing.Handler{Reader: deps.Sync, Retryer: deps.SyncRetry, History: deps.SyncHistory, Inventory: deps.SyncInventory,
+			InventoryWriter: deps.SyncInventoryResync, Hub: deps.SyncHub, Timeout: h.Timeout}
+		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/channels/{channelId}/inventory/{listingId}/reconcile", handler.ReconcileListing)
+		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/channels/{channelId}/inventory/{listingId}/resync", handler.RequestInventoryResync)
 		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/sync-events", handler.List)
 		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/sync-events/{eventId}", handler.Read)
 		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/sync-events/{eventId}/retry-history", handler.RetryHistory)

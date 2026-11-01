@@ -4,46 +4,24 @@ import octoflowMark from '../../assets/octoflow-mark-dark.svg';
 import { EmptyState, ErrorState, LoadingState } from '../../components/common/ScreenState';
 import { StatusBadge } from '../../components/common/StatusBadge';
 import { Card } from '../../components/ui/Card';
-import { getChannel as getChannelFromApi, listChannelMappings, type Channel, type ChannelMapping, type ChannelMappingIssue, type ChannelProductSummary } from '../../api/channels';
+import { getChannel as getChannelFromApi, listChannelMappings, type Channel, type ChannelMapping, type ChannelMappingIssue } from '../../api/channels';
 import { getShopifyStatus, type ShopifyStatus } from '../../api/shopify';
 import { getChannel, getOrders, type DemoMode } from '../../mocks/mock-api';
 import { useRealtimeRefresh } from '../realtime/RealtimeProvider';
 import { ChannelWorkspaceHeader } from './components/ChannelWorkspaceHeader';
 import { ChannelWorkspaceTabs, isChannelWorkspaceTab, type ChannelWorkspaceTab } from './components/ChannelWorkspaceTabs';
 import { ChannelOverviewTab } from './components/ChannelOverviewTab';
-import { ChannelProductsTab } from './components/ChannelProductsTab';
-import { ChannelInventoryTab } from './components/ChannelInventoryTab';
-import { ChannelOrdersTab } from './components/ChannelOrdersTab';
-import { ChannelHistoryTab } from './components/ChannelHistoryTab';
+import { ChannelCoreProducts, ChannelInventoryOperations, ChannelOrderIngestion, ChannelActivityHistory, ChannelCapabilitiesSettings } from './components/ChannelOperations';
 import { ChannelSettingsTab } from './components/ChannelSettingsTab';
 import type { SalesChannel } from './channel.types';
 import { AuthContext } from '../auth/AuthProvider';
 import type { Order as FixtureOrder } from '../orders/order.types';
 
 const PAGE_SIZE = 100;
-const EMPTY_PRODUCT_SUMMARY: ChannelProductSummary = {
-  product_count: 0,
-  variant_count: 0,
-  missing_balance_count: 0,
-  total_on_hand: null,
-  total_reserved: null,
-  total_available_to_sell: null,
-  total_received: 0,
-  pending_inbound: 0,
-  awaiting_shipment: 0,
-  in_transit: 0,
-  pending_return: 0,
-};
-const tabsNeedingMappings = new Set<ChannelWorkspaceTab>(['overview', 'products', 'inventory']);
+const tabsNeedingMappings = new Set<ChannelWorkspaceTab>(['overview']);
 function readTab(): ChannelWorkspaceTab {
   const value = new URLSearchParams(window.location.search).get('tab');
   return isChannelWorkspaceTab(value) ? value : 'overview';
-}
-
-function mergeBy<T>(current: T[], incoming: T[], keyOf: (item: T) => string): T[] {
-  const byKey = new Map(current.map((item) => [keyOf(item), item]));
-  for (const item of incoming) byKey.set(keyOf(item), item);
-  return [...byKey.values()];
 }
 
 export function ChannelDetailPage({ id, mode }: { id: string; mode: DemoMode }) {
@@ -54,14 +32,7 @@ export function ChannelDetailPage({ id, mode }: { id: string; mode: DemoMode }) 
   const [loadedId, setLoadedId] = useState<string | null>(null);
   const [mappings, setMappings] = useState<ChannelMapping[]>([]);
   const [issues, setIssues] = useState<ChannelMappingIssue[]>([]);
-  const [mappingCursor, setMappingCursor] = useState<string | null>(null);
-  const [issueCursor, setIssueCursor] = useState<string | null>(null);
-  const [mappingCount, setMappingCount] = useState(0);
-  const [productSummary, setProductSummary] = useState<ChannelProductSummary>(EMPTY_PRODUCT_SUMMARY);
   const [issueCount, setIssueCount] = useState(0);
-  const [mappingLoading, setMappingLoading] = useState(false);
-  const [mappingLoadingMore, setMappingLoadingMore] = useState(false);
-  const [mappingError, setMappingError] = useState<unknown>(null);
   const [loadedMappingKey, setLoadedMappingKey] = useState<string | null>(null);
   const [channelLoading, setChannelLoading] = useState(true);
   const [channelError, setChannelError] = useState<unknown>(null);
@@ -70,8 +41,6 @@ export function ChannelDetailPage({ id, mode }: { id: string; mode: DemoMode }) 
   const [shopifyStatusLoading, setShopifyStatusLoading] = useState(false);
   const [shopifyStatusError, setShopifyStatusError] = useState<string | null>(null);
   const requestEpoch = useRef(0);
-  const mappingRequest = useRef<AbortController | null>(null);
-  const mappingMoreRequest = useRef<AbortController | null>(null);
   const channelRef = useRef(channel);
   const fixtureRef = useRef(fixtureChannel);
   channelRef.current = channel;
@@ -93,9 +62,6 @@ export function ChannelDetailPage({ id, mode }: { id: string; mode: DemoMode }) 
   useEffect(() => {
     const epoch = ++requestEpoch.current;
     const controller = new AbortController();
-    mappingRequest.current?.abort();
-    mappingMoreRequest.current?.abort();
-    setMappingLoadingMore(false);
     const keepingCurrent = loadedId === id && (mode === 'default' ? channelRef.current?.id === id : fixtureRef.current?.id === id);
     if (!keepingCurrent) {
       setChannelLoading(true);
@@ -103,9 +69,7 @@ export function ChannelDetailPage({ id, mode }: { id: string; mode: DemoMode }) 
       setChannel(null);
       setFixtureChannel(null);
       setShopifyStatus(null);
-      setMappings([]); setIssues([]); setMappingCursor(null); setIssueCursor(null);
-      setMappingCount(0); setIssueCount(0); setLoadedMappingKey(null);
-      setProductSummary(EMPTY_PRODUCT_SUMMARY);
+      setMappings([]); setIssues([]); setIssueCount(0); setLoadedMappingKey(null);
     }
     setChannelError(null);
 
@@ -139,27 +103,19 @@ export function ChannelDetailPage({ id, mode }: { id: string; mode: DemoMode }) 
     if (mode !== 'default' || !currentChannel || !tabsNeedingMappings.has(activeTab)) return;
     const key = `${id}:${attempt}`;
     if (loadedMappingKey === key) return;
-    mappingRequest.current?.abort();
     const controller = new AbortController();
-    mappingRequest.current = controller;
     const epoch = requestEpoch.current;
-    setMappingLoading(true);
-    setMappingError(null);
     void listChannelMappings(id, { limit: PAGE_SIZE }, controller.signal).then((page) => {
       if (controller.signal.aborted || epoch !== requestEpoch.current) return;
       setMappings(page.items);
       setIssues(page.issues ?? []);
-      setMappingCursor(page.nextCursor);
-      setIssueCursor(page.nextIssueCursor);
-      setMappingCount(page.totalCount ?? currentChannel.mapping_count);
-      setProductSummary(page.summary ?? EMPTY_PRODUCT_SUMMARY);
       setIssueCount(page.issueCount ?? 0);
       setLoadedMappingKey(key);
     }).catch((cause: unknown) => {
       if (controller.signal.aborted || epoch !== requestEpoch.current) return;
-      setMappingError(cause);
+      console.warn('Channel overview mappings could not be loaded.', cause);
       setLoadedMappingKey(key);
-    }).finally(() => { if (!controller.signal.aborted && epoch === requestEpoch.current) setMappingLoading(false); });
+    });
     return () => controller.abort();
   }, [activeTab, attempt, currentChannel?.id, currentChannel?.mapping_count, id, loadedMappingKey, mode]);
 
@@ -182,42 +138,13 @@ export function ChannelDetailPage({ id, mode }: { id: string; mode: DemoMode }) 
   }, [attempt, currentChannel?.code, currentChannel?.id, id, mode]);
 
   const refresh = useCallback(() => {
-    mappingMoreRequest.current?.abort();
     setChannelError(null);
-    setMappingError(null);
     setAttempt((value) => value + 1);
   }, []);
 
   useRealtimeRefresh(['inventory'], () => {
     if (mode === 'default' && loadedId === id && channel?.id === id) refresh();
   });
-
-  const loadMoreMappings = useCallback(() => {
-    const nextMapping = mappingCursor;
-    const nextIssue = issueCursor;
-    if ((!nextMapping && !nextIssue) || mappingLoadingMore || !currentChannel) return;
-    const epoch = requestEpoch.current;
-    const controller = new AbortController();
-    mappingMoreRequest.current?.abort();
-    mappingMoreRequest.current = controller;
-    setMappingLoadingMore(true);
-    setMappingError(null);
-    void listChannelMappings(id, {
-      limit: PAGE_SIZE,
-      ...(nextMapping ? { cursor: nextMapping } : {}),
-      ...(nextIssue ? { issue_cursor: nextIssue } : {}),
-    }, controller.signal).then((page) => {
-      if (controller.signal.aborted || epoch !== requestEpoch.current) return;
-      if (nextMapping) { setMappings((current) => mergeBy(current, page.items, (row) => row.id)); setMappingCursor(page.nextCursor); }
-      if (nextIssue) { setIssues((current) => mergeBy(current, page.issues ?? [], (issue) => issue.external_variant_id)); setIssueCursor(page.nextIssueCursor); }
-      else setIssues((current) => mergeBy(current, page.issues ?? [], (issue) => issue.external_variant_id));
-      setMappingCount(page.totalCount ?? currentChannel.mapping_count);
-      setProductSummary(page.summary ?? EMPTY_PRODUCT_SUMMARY);
-      setIssueCount(page.issueCount ?? issueCount);
-    }).catch((cause: unknown) => {
-      if (!controller.signal.aborted && epoch === requestEpoch.current) setMappingError(cause);
-    }).finally(() => { if (!controller.signal.aborted && epoch === requestEpoch.current) setMappingLoadingMore(false); });
-  }, [currentChannel, id, issueCount, issueCursor, mappingCursor, mappingLoadingMore]);
 
   if (channelLoading || loadedId !== id) return <ChannelWorkspaceFrame activeTab={activeTab} onChange={selectTab}><LoadingState label="Đang tải kênh bán…" /></ChannelWorkspaceFrame>;
   if (channelError) return <ChannelWorkspaceFrame activeTab={activeTab} onChange={selectTab}><ErrorState error={channelError} retry={refresh} /></ChannelWorkspaceFrame>;
@@ -242,11 +169,11 @@ export function ChannelDetailPage({ id, mode }: { id: string; mode: DemoMode }) 
     <div id={`channel-workspace-panel-${activeTab}`} role="tabpanel" tabIndex={0} aria-labelledby="channel-section-heading" className="mt-5 min-w-0 outline-none">
       {fixture && currentFixture ? <FixtureTab tab={activeTab} channel={currentFixture} mode={mode} /> : null}
       {!fixture && currentChannel && activeTab === 'overview' ? <ChannelOverviewTab key={`${currentChannel.id}:${attempt}`} channel={currentChannel} shopifyStatus={shopifyStatus} mappings={mappings} issues={issues} issueCount={issueCount} onNavigate={selectTab} /> : null}
-      {!fixture && currentChannel && activeTab === 'products' ? <ChannelProductsTab key={`${currentChannel.id}:${attempt}`} channel={currentChannel} mappings={mappings} issues={issues} summary={productSummary} totalCount={mappingCount} issueCount={issueCount} loading={mappingLoading} error={mappingError} loadingMore={mappingLoadingMore} hasMore={Boolean(mappingCursor || issueCursor)} onLoadMore={loadMoreMappings} onRefresh={refresh} canManage={canManage} /> : null}
-      {!fixture && currentChannel && activeTab === 'inventory' ? <ChannelInventoryTab key={`${currentChannel.id}:${attempt}`} channel={currentChannel} mappings={mappings} summary={productSummary} totalCount={mappingCount} issues={issues} issueCount={issueCount} loading={mappingLoading} error={mappingError} loadingMore={mappingLoadingMore} hasMore={Boolean(mappingCursor || issueCursor)} onLoadMore={loadMoreMappings} onRefresh={refresh} /> : null}
-      {!fixture && currentChannel && activeTab === 'orders' ? <ChannelOrdersTab key={`${currentChannel.id}:${attempt}`} channel={currentChannel} canManage={canManage} /> : null}
-      {!fixture && currentChannel && activeTab === 'history' ? <ChannelHistoryTab key={`${currentChannel.id}:${attempt}`} channel={currentChannel} canManage={canManage} /> : null}
-      {!fixture && currentChannel && activeTab === 'settings' ? <ChannelSettingsTab key={`${currentChannel.id}:${attempt}`} channel={currentChannel} canManage={canManage} status={shopifyStatus} statusLoading={shopifyStatusLoading} statusError={shopifyStatusError} onStatusChange={setShopifyStatus} onUpdated={refresh} /> : null}
+      {!fixture && currentChannel && activeTab === 'products' ? <ChannelCoreProducts key={`${currentChannel.id}:${attempt}`} channel={currentChannel} canManage={canManage} /> : null}
+      {!fixture && currentChannel && activeTab === 'inventory' ? <ChannelInventoryOperations key={`${currentChannel.id}:${attempt}`} channel={currentChannel} canManage={canManage} /> : null}
+      {!fixture && currentChannel && activeTab === 'orders' ? <ChannelOrderIngestion key={`${currentChannel.id}:${attempt}`} channel={currentChannel} canManage={canManage} /> : null}
+      {!fixture && currentChannel && activeTab === 'history' ? <ChannelActivityHistory key={`${currentChannel.id}:${attempt}`} channel={currentChannel} /> : null}
+      {!fixture && currentChannel && activeTab === 'settings' ? <div className="grid gap-5"><ChannelSettingsTab key={`${currentChannel.id}:${attempt}`} channel={currentChannel} canManage={canManage} status={shopifyStatus} statusLoading={shopifyStatusLoading} statusError={shopifyStatusError} onStatusChange={setShopifyStatus} onUpdated={refresh} /><ChannelCapabilitiesSettings channel={currentChannel} /></div> : null}
     </div>
   </ChannelWorkspaceFrame>;
 }

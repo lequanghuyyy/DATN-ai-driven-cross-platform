@@ -31,12 +31,89 @@ type HistoryReader interface {
 	RetryHistory(context.Context, string) ([]RetryHistoryEntry, error)
 }
 
+type InventoryReconciler interface {
+	ReconcileListing(context.Context, string, string) (ReconciliationResult, error)
+}
+
+type InventoryResyncer interface {
+	RequestInventoryResync(context.Context, string, string, string, string) (InventoryResyncRequest, error)
+}
+
 type Handler struct {
-	Reader  Reader
-	Retryer Retryer
-	History HistoryReader
-	Hub     *Hub
-	Timeout time.Duration
+	Reader          Reader
+	Retryer         Retryer
+	History         HistoryReader
+	Inventory       InventoryReconciler
+	InventoryWriter InventoryResyncer
+	Hub             *Hub
+	Timeout         time.Duration
+}
+
+func (h Handler) ReconcileListing(w http.ResponseWriter, r *http.Request) {
+	fail := func(status int, code, message string) { httpjson.WriteError(w, status, code, message) }
+	if h.Inventory == nil {
+		fail(http.StatusServiceUnavailable, "INVENTORY_RECONCILIATION_UNAVAILABLE", "Read-only inventory reconciliation is unavailable")
+		return
+	}
+	ctx, cancel := h.context(r)
+	defer cancel()
+	result, err := h.Inventory.ReconcileListing(ctx, chi.URLParam(r, "channelId"), chi.URLParam(r, "listingId"))
+	switch {
+	case errors.Is(err, ErrValidation):
+		fail(http.StatusBadRequest, "VALIDATION_ERROR", "Channel or listing identity is invalid")
+	case errors.Is(err, ErrNotFound):
+		fail(http.StatusNotFound, "LISTING_NOT_FOUND", "Channel listing was not found")
+	case errors.Is(err, ErrUnavailable):
+		fail(http.StatusServiceUnavailable, "INVENTORY_RECONCILIATION_UNAVAILABLE", "A remote inventory reader is not available for this channel")
+	case err != nil:
+		fail(http.StatusServiceUnavailable, "INVENTORY_RECONCILIATION_FAILED", "Inventory could not be reconciled")
+	default:
+		_ = httpjson.Encode(w, result)
+	}
+}
+
+// RequestInventoryResync accepts an explicit, idempotent write request. The service only
+// commits an event and a queued job; the existing inventory dispatcher performs the write and
+// records its independent read-back.
+func (h Handler) RequestInventoryResync(w http.ResponseWriter, r *http.Request) {
+	fail := func(status int, code, message string) { httpjson.WriteError(w, status, code, message) }
+	if h.InventoryWriter == nil {
+		fail(http.StatusServiceUnavailable, "INVENTORY_RESYNC_UNAVAILABLE", "Inventory resync is not available for this channel")
+		return
+	}
+	principal, ok := auth.PrincipalFromContext(r.Context())
+	if !ok {
+		fail(http.StatusUnauthorized, "UNAUTHENTICATED", "Authentication is required")
+		return
+	}
+	if principal.Role != auth.RoleAdmin {
+		fail(http.StatusForbidden, "FORBIDDEN", "Only administrators can request inventory resync")
+		return
+	}
+	key := r.Header.Get("Idempotency-Key")
+	if len(key) == 0 || len(key) > 128 || !idempotencyKeyPattern.MatchString(key) {
+		fail(http.StatusBadRequest, "VALIDATION_ERROR", "A valid Idempotency-Key is required")
+		return
+	}
+	ctx, cancel := h.context(r)
+	defer cancel()
+	request, err := h.InventoryWriter.RequestInventoryResync(ctx, chi.URLParam(r, "channelId"),
+		chi.URLParam(r, "listingId"), key, principal.User.ID)
+	switch {
+	case errors.Is(err, ErrValidation):
+		fail(http.StatusBadRequest, "VALIDATION_ERROR", "Invalid channel, listing, actor or idempotency key")
+	case errors.Is(err, ErrNotFound):
+		fail(http.StatusNotFound, "LISTING_NOT_FOUND", "A verified active listing was not found for this channel")
+	case errors.Is(err, ErrResyncConflict):
+		fail(http.StatusConflict, "INVENTORY_RESYNC_CONFLICT", "The listing is disconnected, stale, or already has a resync in progress")
+	case errors.Is(err, ErrResyncUnavailable):
+		fail(http.StatusServiceUnavailable, "INVENTORY_RESYNC_UNAVAILABLE", "Inventory writes are disabled or the connector is unavailable")
+	case err != nil:
+		fail(http.StatusServiceUnavailable, "INVENTORY_RESYNC_UNAVAILABLE", "Could not queue inventory resync")
+	default:
+		w.WriteHeader(http.StatusAccepted)
+		_ = httpjson.Encode(w, request)
+	}
 }
 
 func (h Handler) RetryHistory(w http.ResponseWriter, r *http.Request) {
