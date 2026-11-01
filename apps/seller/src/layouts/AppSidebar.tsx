@@ -27,14 +27,14 @@ export function AppSidebar({ onNavigate, route, user }: AppSidebarProps) {
               aria-label={item.label}
               aria-current={active ? 'page' : undefined}
               className={cn(
-                'flex min-h-11 items-center gap-3 rounded-full px-3 text-left font-body text-sm transition-colors',
-                active ? 'bg-carbon text-pure-white' : 'text-graphite hover:bg-surface-container hover:text-on-surface',
+                'group flex min-h-11 items-center gap-3 rounded-full px-3 text-left font-body text-sm transition-colors',
+                active ? 'bg-carbon text-pure-white' : 'text-graphite hover:bg-charcoal hover:text-channel-paper',
               )}
               key={item.name}
               type="button"
               onClick={() => onNavigate(href({ name: item.name }))}
             >
-              <span className="material-symbols-outlined w-5 text-center text-xl" aria-hidden="true">{item.icon}</span>
+              <span className={cn('material-symbols-outlined w-5 text-center text-xl transition-colors', active ? 'text-pure-white' : 'text-smoke group-hover:text-channel-paper')} aria-hidden="true">{item.icon}</span>
               {item.label}
             </button>
           );
