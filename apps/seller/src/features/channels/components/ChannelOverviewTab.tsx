@@ -8,6 +8,7 @@ import { StatusBadge } from '../../../components/common/StatusBadge';
 import { Button } from '../../../components/ui/Button';
 import { LoadingState } from '../../../components/common/ScreenState';
 import type { ChannelWorkspaceTab } from './ChannelWorkspaceTabs';
+import { channelErrorMessage } from '../channel-messages';
 
 const capabilityGroups = [
   { id: 'shop', label: 'Thông tin shop', icon: 'storefront', keys: ['shop_identity'] },
@@ -17,17 +18,17 @@ const capabilityGroups = [
   { id: 'webhooks', label: 'Webhook', icon: 'webhook', keys: ['webhook_subscription_read', 'webhook_subscription_write', 'webhook_delivery', 'webhook_product_update', 'webhook_inventory_update', 'webhook_orders_update', 'webhook_app_uninstalled'] },
 ] as const;
 
-type SummaryState = { label: string; tone: 'neutral' | 'success' | 'warning' | 'danger'; detail: string };
+type SummaryState = { label: string; tone: 'neutral' | 'success' | 'warning' | 'danger'; detail?: string };
 
 function summarize(items: ShopifyCapabilityEvidence[]): SummaryState {
-  if (items.length === 0) return { label: 'Chưa kiểm chứng', tone: 'neutral', detail: 'Chưa có bằng chứng operation-level.' };
+  if (items.length === 0) return { label: 'Chưa kiểm tra', tone: 'neutral' };
   const statuses = items.map((item) => item.verification_status);
   if (statuses.every((status) => status === 'VERIFIED')) return { label: 'Đã kiểm chứng', tone: 'success', detail: `${items.length} capability đã có bằng chứng đọc lại thành công.` };
   const problem = items.find((item) => ['DENIED', 'FAILED', 'NOT_GRANTED'].includes(item.verification_status));
   if (problem) return { label: 'Cần xử lý', tone: 'danger', detail: problem.reason || `${items.filter((item) => ['DENIED', 'FAILED', 'NOT_GRANTED'].includes(item.verification_status)).length} capability thiếu quyền hoặc gặp lỗi.` };
-  if (statuses.includes('GRANTED_UNTESTED')) return { label: 'Được cấp · chưa kiểm chứng', tone: 'warning', detail: 'Scope được cấp chưa chứng minh operation chạy thành công.' };
+  if (statuses.includes('GRANTED_UNTESTED')) return { label: 'Được cấp · chưa kiểm tra', tone: 'warning' };
   if (statuses.every((status) => status === 'NOT_SUPPORTED')) return { label: 'Không hỗ trợ', tone: 'neutral', detail: 'Nền tảng không hỗ trợ nhóm operation này.' };
-  return { label: 'Chưa cấu hình', tone: 'neutral', detail: 'Chưa có đủ bằng chứng để xác nhận nhóm operation.' };
+  return { label: 'Chưa cấu hình', tone: 'neutral' };
 }
 
 function issueLabel(issue: ChannelMappingIssue): string {
@@ -60,7 +61,7 @@ export function ChannelOverviewTab(props: ChannelOverviewTabProps) {
 function ShopifyChannelOverview({ channel, shopifyStatus, mappings, issues, onNavigate }: ChannelOverviewTabProps) {
   const isShopify = channel.code === 'shopify';
   const [capabilities, setCapabilities] = useState<ShopifyCapabilityReport | null>(null);
-  const [capabilityError, setCapabilityError] = useState<string | null>(null);
+  const [capabilityError, setCapabilityError] = useState(false);
   const [capabilityLoading, setCapabilityLoading] = useState(false);
 
   useEffect(() => {
@@ -68,17 +69,17 @@ function ShopifyChannelOverview({ channel, shopifyStatus, mappings, issues, onNa
     const controller = new AbortController();
     setCapabilities(null);
     setCapabilityLoading(true);
-    setCapabilityError(null);
+    setCapabilityError(false);
     void getChannelAPICapabilities(channel.id, controller.signal).then((report) => {
       if (!controller.signal.aborted) setCapabilities(report);
-    }).catch((cause: unknown) => {
-      if (!controller.signal.aborted) setCapabilityError(cause instanceof Error ? cause.message : 'Không đọc được bằng chứng operation Shopify.');
+    }).catch(() => {
+      if (!controller.signal.aborted) setCapabilityError(true);
     }).finally(() => { if (!controller.signal.aborted) setCapabilityLoading(false); });
     return () => controller.abort();
   }, [channel.id, isShopify]);
 
   const actionableIssues = [
-    ...(channel.last_error ? [{ label: channel.last_error, tab: 'history' as const }] : []),
+    ...(channel.last_error ? [{ label: channelErrorMessage(channel.last_error), tab: 'history' as const }] : []),
     ...(isShopify && shopifyStatus && !shopifyStatus.currency_compatible ? [{ label: `Tiền tệ Core (${shopifyStatus.core_currency ?? '—'}) khác Shopify (${shopifyStatus.shop_currency ?? '—'}).`, tab: 'settings' as const }] : []),
     ...(isShopify && shopifyStatus && shopifyStatus.conflict_count > 0 ? [{ label: `${shopifyStatus.conflict_count} SKU bị xung đột mapping.`, tab: 'products' as const }] : []),
     ...(isShopify && shopifyStatus && shopifyStatus.unmapped_count > 0 ? [{ label: `${shopifyStatus.unmapped_count} SKU chưa được ghép.`, tab: 'products' as const }] : []),
@@ -93,28 +94,26 @@ function ShopifyChannelOverview({ channel, shopifyStatus, mappings, issues, onNa
     <div className="grid min-w-0 gap-4 xl:grid-cols-[minmax(0,1.2fr)_minmax(19rem,0.8fr)]">
       <Card className="grid min-w-0 gap-4 p-5">
         <header className="flex items-start justify-between gap-3"><div><p className="font-body text-caption font-semibold uppercase tracking-[0.13em] text-graphite">Kết nối</p><h2 className="mt-1 font-display text-lg font-bold text-on-surface">{isShopify ? shopifyStatus?.shop_name ?? channel.name : channel.name}</h2></div><StatusBadge tone={channel.status === 'connected' ? 'success' : channel.status === 'error' ? 'danger' : channel.status === 'syncing' ? 'warning' : 'neutral'}>{channel.status === 'connected' ? 'Kênh đã kết nối' : channel.status === 'syncing' ? 'Đang đồng bộ' : channel.status === 'error' ? 'Cần xử lý' : 'Chưa kết nối'}</StatusBadge></header>
-        <dl className="grid gap-3 border-t border-outline-variant/50 pt-4 sm:grid-cols-2"><Fact label="Nền tảng" value={channel.type === 'simulator' ? 'Simulator' : channel.type} /><Fact label="Môi trường" value={channel.environment === 'simulated' ? 'Simulator · dữ liệu giả lập' : channel.environment} /><Fact label="Shop domain" value={isShopify ? shopifyStatus?.shop_domain ?? 'Chưa xác minh' : 'Không áp dụng'} /><Fact label="API version" value={isShopify ? shopifyStatus?.api_version ?? 'Chưa xác minh' : 'Không áp dụng'} /><Fact label="Xác thực" value={isShopify ? shopifyStatus?.connected ? 'Đã xác thực kết nối' : shopifyStatus?.enabled ? 'Chưa xác thực' : 'Chưa cấu hình' : channel.status === 'connected' ? 'Backend báo đã kết nối' : 'Chưa xác minh'} /><Fact label="Xác minh gần nhất" value={isShopify ? formatTime(shopifyStatus?.last_verified_at) : 'Chưa có bằng chứng xác minh'} /></dl>
-        {!isShopify ? <p className="rounded-control bg-surface-container-low p-3 text-xs leading-5 text-graphite">Trạng thái kết nối của Simulator và nền tảng khác được hiển thị riêng. Trang chưa có operation-level evidence cho các nền tảng này.</p> : null}
+        <dl className="grid gap-3 border-t border-outline-variant/50 pt-4 sm:grid-cols-2"><Fact label="Nền tảng" value={channel.type === 'simulator' ? 'Simulator' : channel.type} /><Fact label="Môi trường" value={channel.environment === 'simulated' ? 'Simulator · dữ liệu giả lập' : channel.environment} /><Fact label="Shop domain" value={isShopify ? shopifyStatus?.shop_domain ?? 'Chưa xác minh' : 'Không áp dụng'} /><Fact label="API version" value={isShopify ? shopifyStatus?.api_version ?? 'Chưa xác minh' : 'Không áp dụng'} /><Fact label="Xác thực" value={isShopify ? shopifyStatus?.connected ? 'Đã xác thực kết nối' : shopifyStatus?.enabled ? 'Chưa xác thực' : 'Chưa cấu hình' : channel.status === 'connected' ? 'Đã kết nối' : 'Chưa xác minh'} /><Fact label="Xác minh gần nhất" value={isShopify ? formatTime(shopifyStatus?.last_verified_at) : '—'} /></dl>
       </Card>
 
       <Card className="grid content-start gap-4 p-5">
         <header><p className="font-body text-caption font-semibold uppercase tracking-[0.13em] text-graphite">Hoạt động kênh</p><h2 className="mt-1 font-display text-lg font-bold text-on-surface">Mapping và xác nhận tồn</h2></header>
         <div className="grid grid-cols-2 gap-3"><div className="rounded-control bg-surface-container-low p-3"><span className="text-caption text-graphite">SKU đã mapping</span><strong className="mt-1 block font-display text-xl tabular-nums text-on-surface">{(shopifyStatus?.mapping_count ?? channel.mapping_count).toLocaleString('vi-VN')}</strong></div><div className="rounded-control bg-surface-container-low p-3"><span className="text-caption text-graphite">Chưa ghép / xung đột</span><strong className="mt-1 block font-display text-xl tabular-nums text-on-surface">{isShopify && shopifyStatus ? (shopifyStatus.unmapped_count + shopifyStatus.conflict_count).toLocaleString('vi-VN') : '—'}</strong></div><div className="rounded-control bg-surface-container-low p-3"><span className="text-caption text-graphite">Listing lệch</span><strong className="mt-1 block font-display text-xl tabular-nums text-on-surface">{isShopify && shopifyStatus ? shopifyStatus.drift_count.toLocaleString('vi-VN') : '—'}</strong></div><div className="rounded-control bg-surface-container-low p-3"><span className="text-caption text-graphite">Đồng bộ xác minh gần nhất</span><strong className="mt-1 block break-words text-xs text-on-surface">{isShopify ? formatTime(shopifyStatus?.last_successful_sync) : formatTime(channel.last_sync)}</strong></div></div>
-        <p className="text-xs leading-5 text-graphite">Dữ liệu tổng hợp lấy từ backend. Bảng chi tiết hiển thị theo trang và giữ riêng số có thể bán (ATS) với tồn kho gộp cũ.</p>
         <Button variant="secondary" size="sm" onClick={() => onNavigate('inventory')} className="justify-self-start">Mở đối soát tồn kho</Button>
       </Card>
     </div>
 
-    <Card className="grid min-w-0 gap-4 p-5">
-      <header className="flex flex-wrap items-end justify-between gap-2"><div><p className="font-body text-caption font-semibold uppercase tracking-[0.13em] text-graphite">Tình trạng đồng bộ</p><h2 className="mt-1 font-display text-lg font-bold text-on-surface">Bằng chứng theo nghiệp vụ</h2></div><p className="max-w-2xl text-xs leading-5 text-graphite">Kết nối shop thành công không tự xác nhận quyền hoặc operation đã hoạt động.</p></header>
-      {capabilityLoading ? <LoadingState label="Đang đọc bằng chứng Shopify…" /> : null}
-      {capabilityError ? <p role="status" className="rounded-control bg-surface-container-low p-3 text-sm text-graphite">Chưa đọc được capability report. Trạng thái operation được giữ là chưa kiểm chứng. {capabilityError}</p> : null}
+    {isShopify ? <Card className="grid min-w-0 gap-4 p-5">
+      <header className="flex flex-wrap items-end justify-between gap-2"><div><p className="font-body text-caption font-semibold uppercase tracking-[0.13em] text-graphite">Tình trạng đồng bộ</p><h2 className="mt-1 font-display text-lg font-bold text-on-surface">Quyền theo chức năng</h2></div></header>
+      {capabilityLoading ? <LoadingState label="Đang tải trạng thái quyền…" /> : null}
+      {capabilityError ? <p role="status" className="rounded-control bg-surface-container-low p-3 text-sm text-graphite">Không thể tải trạng thái quyền. Hãy thử tải lại trang.</p> : null}
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">{capabilityGroups.map((group) => {
         const items = capabilities?.capabilities.filter((item) => (group.keys as readonly string[]).includes(item.capability_key)) ?? [];
-        const state = isShopify ? summarize(items) : { label: 'Chưa kiểm chứng', tone: 'neutral' as const, detail: 'Chưa có bằng chứng operation-level cho nền tảng này.' };
-        return <article key={group.id} className="grid min-w-0 content-start gap-2 rounded-control border border-outline-variant/50 p-3"><div className="flex items-center gap-2"><span className="material-symbols-outlined text-lg text-secondary" aria-hidden="true">{group.icon}</span><h3 className="font-body text-sm font-semibold text-on-surface">{group.label}</h3></div><StatusBadge tone={state.tone}>{state.label}</StatusBadge><p className="break-words text-xs leading-5 text-graphite">{state.detail}</p></article>;
+        const state = summarize(items);
+        return <article key={group.id} className="grid min-w-0 content-start gap-2 rounded-control border border-outline-variant/50 p-3"><div className="flex items-center gap-2"><span className="material-symbols-outlined text-lg text-secondary" aria-hidden="true">{group.icon}</span><h3 className="font-body text-sm font-semibold text-on-surface">{group.label}</h3></div><StatusBadge tone={state.tone}>{state.label}</StatusBadge>{state.detail ? <p className="break-words text-xs leading-5 text-graphite">{state.detail}</p> : null}</article>;
       })}</div>
-    </Card>
+    </Card> : null}
 
     <Card className="grid min-w-0 gap-3 p-5">
       <header className="flex flex-wrap items-center justify-between gap-2"><div><p className="font-body text-caption font-semibold uppercase tracking-[0.13em] text-graphite">Tiếp theo</p><h2 className="mt-1 font-display text-lg font-bold text-on-surface">Vấn đề cần xử lý</h2></div><StatusBadge tone={actionableIssues.length ? 'warning' : 'success'}>{actionableIssues.length ? `${actionableIssues.length} mục` : 'Không có cảnh báo đã ghi nhận'}</StatusBadge></header>
@@ -145,7 +144,7 @@ function EbayChannelOverview({ channel, issues, issueCount, onNavigate }: {
   const verified = (key: string) => capabilities.find((item) => item.capability_key === key)?.verification_status;
   const sellerReady = verified('seller_account') === 'VERIFIED';
   const actionItems = [
-    ...(channel.last_error ? [{ label: channel.last_error, tab: 'history' as const }] : []),
+    ...(channel.last_error ? [{ label: channelErrorMessage(channel.last_error), tab: 'history' as const }] : []),
     ...(issues.length ? [{ label: `${issues.length} mapping issue đang có trong dữ liệu đã tải.`, tab: 'products' as const }] : []),
     ...(verified('inventory_write') === 'NOT_REQUESTED' ? [{ label: 'eBay inventory write đang tắt; chưa có tồn được gửi từ Core.', tab: 'settings' as const }] : []),
     ...(operations?.last_order_poll_error ? [{ label: `Polling đơn hàng lỗi: ${operations.last_order_poll_error}.`, tab: 'orders' as const }] : []),
@@ -198,7 +197,7 @@ function WooCommerceChannelOverview({ channel, onNavigate }: { channel: Channel;
 
   const connected = status?.connected && status.channel_id === channel.id;
   const issues = [
-    ...(channel.last_error ? [{ label: channel.last_error, tab: 'history' as const }] : []),
+    ...(channel.last_error ? [{ label: channelErrorMessage(channel.last_error), tab: 'history' as const }] : []),
     ...(status && !status.currency_compatible ? [{ label: `Tiền tệ Core (${status.core_currency ?? '—'}) khác WooCommerce (${status.currency ?? '—'}).`, tab: 'settings' as const }] : []),
     ...(health && !health.active && !health.polling_enabled ? [{ label: 'Webhook và polling fallback đều chưa hoạt động.', tab: 'settings' as const }] : []),
     ...(health?.poll_error_code ? [{ label: `Order recovery báo ${health.poll_error_code}.`, tab: 'history' as const }] : []),

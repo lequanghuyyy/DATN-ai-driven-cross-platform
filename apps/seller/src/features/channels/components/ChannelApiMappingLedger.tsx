@@ -3,6 +3,7 @@ import { Card } from '../../../components/ui/Card';
 import { StatusBadge } from '../../../components/common/StatusBadge';
 import { Button } from '../../../components/ui/Button';
 import type { Channel, ChannelMapping, ChannelMappingIssue } from '../../../api/channels';
+import { channelErrorMessage } from '../channel-messages';
 
 const pushLabels: Record<string, string> = {
   never: 'Chưa gửi lần nào',
@@ -354,7 +355,7 @@ export function ChannelApiHeader({ channel, onBack }: { channel: Channel; onBack
         <Button variant="ghost" size="sm" onClick={onBack}>← Kênh bán</Button>
       </div>
       {channel.last_error ? (
-        <p className="font-body text-caption text-graphite">Lý do: <strong className="text-on-surface">{channel.last_error}</strong></p>
+        <p className="font-body text-caption text-graphite">Lý do: <strong className="text-on-surface">{channelErrorMessage(channel.last_error)}</strong></p>
       ) : null}
     </Card>
   );

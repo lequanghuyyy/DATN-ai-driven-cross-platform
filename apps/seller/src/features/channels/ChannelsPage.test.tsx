@@ -27,13 +27,13 @@ describe('ChannelsPage', () => {
     expect(screen.getByRole('button', { name: 'Thêm kênh bán' })).toBeDisabled();
   });
 
-  it('combines environment and connection filters', async () => {
+  it('separates simulated channels from shops without showing environment details', async () => {
     await renderChannels();
-    fireEvent.change(screen.getByLabelText('Môi trường'), { target: { value: 'sandbox' } });
-    expect(screen.getByLabelText('Danh sách kênh bán')).toHaveTextContent('Shopee');
-    expect(screen.getByLabelText('Danh sách kênh bán')).not.toHaveTextContent('Quầy bán hàng chính');
-    fireEvent.change(screen.getByLabelText('Kết nối'), { target: { value: 'connected' } });
-    expect(screen.getByRole('heading', { name: 'Không có kênh phù hợp' })).toBeInTheDocument();
+    const channels = screen.getByLabelText('Danh sách kênh bán');
+    expect(channels).toHaveTextContent('Shop và kênh bán');
+    expect(channels).toHaveTextContent('Simulator · dữ liệu mô phỏng');
+    expect(channels).toHaveTextContent('Shopee');
+    expect(screen.queryByLabelText('Môi trường')).not.toBeInTheDocument();
   });
 
   it('searches and opens the typed channel detail route', async () => {
