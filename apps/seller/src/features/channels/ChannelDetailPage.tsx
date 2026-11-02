@@ -191,7 +191,7 @@ function ChannelWorkspaceFrame({
   return <div className="channel-workspace-shell min-h-dvh bg-surface-container-low text-on-surface md:grid md:grid-cols-[236px_minmax(0,1fr)]">
     <aside className="sticky top-0 hidden h-dvh flex-col border-r border-outline-variant/50 bg-pure-white px-4 py-6 md:flex" aria-label="Điều hướng quản lý kênh">
       <div className="flex min-w-0 items-center gap-3 px-2 py-1">
-        <span className="grid size-10 shrink-0 place-items-center grayscale" aria-hidden="true">{channelIcon ?? <span className="material-symbols-outlined">storefront</span>}</span>
+        <span className="grid size-10 shrink-0 place-items-center" aria-hidden="true">{channelIcon ?? <span className="material-symbols-outlined">storefront</span>}</span>
         <span className="min-w-0"><strong className="block truncate font-display text-xl font-extrabold leading-5 tracking-tight text-carbon">{channelName ?? 'Đang tải kênh'}</strong><span className="mt-1 block truncate font-body text-[9px] font-semibold uppercase tracking-[0.12em] text-graphite">Kênh bán</span></span>
       </div>
       <div className="mt-8"><ChannelWorkspaceTabs value={activeTab} onChange={onChange} /></div>

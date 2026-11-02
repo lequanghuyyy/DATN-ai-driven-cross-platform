@@ -105,7 +105,7 @@ export function ChannelProductsWorkspace({ channel, canManage, onSettings }: { c
   const refreshAfterPublish = () => setRefreshToken((value) => value + 1);
 
   return <div className="grid min-w-0 gap-5">
-    <header className="flex flex-wrap items-end justify-between gap-4 rounded-lg border border-carbon bg-cream-paper p-5 shadow-[5px_5px_0_#000] sm:p-6">
+    <header className="flex flex-wrap items-end justify-between gap-4 rounded-lg border border-metric-ink bg-channel-paper p-5 shadow-metric sm:p-6">
       <div className="max-w-2xl"><p className="font-body text-[10px] font-bold uppercase tracking-[.16em] text-octo-ember">DANH MỤC · KÊNH BÁN</p><h2 className="mt-1 font-display text-2xl font-extrabold tracking-[-.035em] text-on-surface sm:text-3xl">Sản phẩm trên {channel.name}</h2><p className="mt-2 text-sm leading-5 text-graphite">Theo dõi sản phẩm đã gửi lên kênh và thêm sản phẩm từ danh mục OctoFlow.</p></div>
       <div className="flex flex-wrap items-center gap-2"><StatusBadge tone={channel.status === 'connected' ? 'success' : channel.status === 'error' ? 'danger' : 'warning'}>{connectionLabel(channel.status)}</StatusBadge><StatusBadge tone="neutral">{environmentLabel(channel.environment)}</StatusBadge></div>
       <div className="flex w-full flex-wrap gap-2 sm:w-auto"><Button disabled={!canManage || channel.status !== 'connected'} onClick={openAdd} leadingIcon={<span className="material-symbols-outlined text-base" aria-hidden="true">add</span>}>Thêm sản phẩm từ OctoFlow</Button><Button variant="secondary" onClick={() => setRefreshToken((value) => value + 1)} loading={loading} leadingIcon={<span className="material-symbols-outlined text-base" aria-hidden="true">refresh</span>}>Làm mới trạng thái</Button></div>

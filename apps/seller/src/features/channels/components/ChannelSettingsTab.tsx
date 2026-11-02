@@ -7,6 +7,7 @@ import { connectWooCommerceStore, verifyWooCommerceStore } from '../../../api/wo
 import { StatusBadge } from '../../../components/common/StatusBadge';
 import { Button } from '../../../components/ui/Button';
 import { Card } from '../../../components/ui/Card';
+import { ChannelBrandIcon } from './ChannelBrandIcon';
 
 export function ChannelSettingsTab({ channel, canManage, status, statusLoading, statusError, onStatusChange, onUpdated }: {
   channel: Channel; canManage: boolean; status: ShopifyStatus | null; statusLoading: boolean; statusError?: string | null;
@@ -56,7 +57,7 @@ export function ChannelSettingsTab({ channel, canManage, status, statusLoading, 
     <header><h2 className="font-display text-xl font-bold text-on-surface">Cấu hình cửa hàng</h2></header>
     <section className="grid gap-4">
       <Card className="grid min-w-0 gap-5 p-5 sm:p-6">
-        <div className="flex flex-wrap items-start justify-between gap-3 border-b border-outline-variant/50 pb-4"><div className="flex min-w-0 items-center gap-3"><span className="grid size-11 shrink-0 place-items-center rounded-control bg-surface-container-low text-on-surface-variant"><span className="material-symbols-outlined text-xl" aria-hidden="true">storefront</span></span><span className="min-w-0"><span className="block text-xs text-graphite">{platform}</span><strong className="mt-1 block truncate text-base font-semibold text-on-surface">{shopName}</strong></span></div><StatusBadge tone={tone}>{stateLabel}</StatusBadge></div>
+        <div className="flex flex-wrap items-start justify-between gap-3 border-b border-outline-variant/50 pb-4"><div className="flex min-w-0 items-center gap-3"><span className="grid size-11 shrink-0 place-items-center"><ChannelBrandIcon code={channel.code} simulated={channel.type === 'simulator' || channel.environment === 'simulated'} /></span><span className="min-w-0"><span className="block text-xs text-graphite">{platform}</span><strong className="mt-1 block truncate text-base font-semibold text-on-surface">{shopName}</strong></span></div><StatusBadge tone={tone}>{stateLabel}</StatusBadge></div>
         <dl className="grid gap-4 sm:grid-cols-2"><Setting label="Kênh bán" value={platform} /><Setting label="Cửa hàng" value={shopName} /><Setting label="Trạng thái" value={stateLabel} /><Setting label="Cập nhật gần nhất" value={formatTime(channel.last_sync)} /></dl>
         {statusError ? <p role="status" className="rounded-control bg-surface-container-low px-4 py-3 text-sm text-graphite">Chưa tải được thông tin kết nối. Hãy làm mới để thử lại.</p> : null}
         {error ? <p role="alert" className="rounded-control bg-error-container px-4 py-3 text-sm text-on-error-container">Không thể cập nhật kết nối. Vui lòng thử lại sau.</p> : null}

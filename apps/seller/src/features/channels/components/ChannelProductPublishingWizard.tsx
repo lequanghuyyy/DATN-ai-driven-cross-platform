@@ -209,7 +209,7 @@ export function ChannelProductPublishingWizard({
     onCompleted();
   };
 
-  const title = selected ? (receipt ? `Đang tạo bản nháp · ${selected.name}` : `Đăng lên ${channel.name}`) : `Thêm sản phẩm lên ${channel.name}`;
+  const title = receipt ? `Đang tạo bản nháp · ${selected?.name ?? channel.name}` : `${manageMode ? 'Quản lý sản phẩm trên' : 'Đăng lên'} ${channel.name}`;
 
   return <Drawer open={open} onClose={close} title={title} description="Chọn sản phẩm Core, kiểm tra thông tin và xác nhận tạo bản nháp. Sản phẩm chỉ được mở bán sau một thao tác riêng." className="max-w-5xl p-0">
     <div className="grid gap-5 px-5 pb-6 sm:px-7">

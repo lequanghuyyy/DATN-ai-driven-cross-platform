@@ -3,6 +3,7 @@ import { href, navigate } from '../../app/routes';
 import { StatusBadge } from '../../components/common/StatusBadge';
 import { EmptyState, ErrorState, LoadingState } from '../../components/common/ScreenState';
 import { Button } from '../../components/ui/Button';
+import { PageIntroFrame } from '../../components/common/PageIntroFrame';
 import { Card } from '../../components/ui/Card';
 import { Input } from '../../components/ui/Input';
 import { Tabs, type TabItem } from '../../components/ui/Tabs';
@@ -85,7 +86,8 @@ export function ReceiptsPage() {
 
   return (
     <section className="mx-auto flex w-full max-w-[1240px] flex-col gap-7 py-8">
-      <header className="flex flex-col justify-between gap-5 md:flex-row md:items-end">
+      <PageIntroFrame>
+      <div className="flex flex-col justify-between gap-5 md:flex-row md:items-end">
         <div className="min-w-0">
           <div className="mb-2 flex flex-wrap items-center gap-2 font-body text-caption">
             <span className="font-semibold uppercase tracking-[0.16em] text-graphite">Nhập kho</span>
@@ -107,7 +109,8 @@ export function ReceiptsPage() {
             Tạo phiếu nhập mới
           </Button>
         </div>
-      </header>
+      </div>
+      </PageIntroFrame>
 
       <div className="grid gap-4 sm:flex sm:items-center sm:justify-between">
         <Tabs items={statusTabs} value={status} onValueChange={(val) => startTransition(() => setStatus(val))} ariaLabel="Lọc theo trạng thái" />
