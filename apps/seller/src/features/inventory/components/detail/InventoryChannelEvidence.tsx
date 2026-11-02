@@ -36,7 +36,7 @@ export function InventoryChannelEvidence({ sku }: { sku: string }) {
   }, [sku, attempt]);
 
   return <Card className="grid min-w-0 gap-4 p-5">
-    <header className="flex flex-wrap items-start justify-between gap-3"><div><h2 className="font-display text-lg font-bold text-on-surface">SKU trên các kênh</h2><p className="mt-1 font-body text-body-sm text-graphite">Mapping và lần đồng bộ mới nhất từ dữ liệu backend.</p></div><Button variant="secondary" size="sm" onClick={() => setAttempt((value) => value + 1)} loading={loading}>Làm mới</Button></header>
+    <header className="flex flex-wrap items-start justify-between gap-3"><div><h2 className="font-display text-lg font-bold text-on-surface">Kênh bán</h2><p className="mt-1 font-body text-body-sm text-graphite">Mapping, tồn mục tiêu và đồng bộ gần nhất cho SKU này.</p></div><Button variant="secondary" size="sm" onClick={() => setAttempt((value) => value + 1)} loading={loading}>Làm mới</Button></header>
     {loading ? <LoadingState label="Đang đối chiếu mapping theo SKU…" /> : null}
     {!loading && error ? <ErrorState error={error} retry={() => setAttempt((value) => value + 1)} /> : null}
     {!loading && !error && rows.length === 0 ? <EmptyState title="Chưa có mapping theo SKU này" detail="Không tìm thấy mapping trong các kênh đã cấu hình." /> : null}
@@ -45,7 +45,7 @@ export function InventoryChannelEvidence({ sku }: { sku: string }) {
       const status = mapping.mapping_status === 'verified' ? 'Mapping đã xác minh' : mapping.mapping_status === 'needs_attention' ? 'Cần xử lý mapping' : mapping.mapping_status === 'stale' ? 'Mapping cũ' : 'Mapping chưa xác minh';
       const sync = mapping.latest_sync_status ? `${mapping.latest_sync_status}${mapping.latest_sync_error_code ? ` · ${mapping.latest_sync_error_code}` : ''}` : 'Chưa có lần đồng bộ được ghi nhận';
       return <article key={`${channel.id}-${mapping.variant_id}`} className="grid min-w-0 gap-3 rounded-control border border-line p-4">
-        <div className="flex items-start justify-between gap-2"><div className="min-w-0"><strong className="block truncate text-sm text-on-surface">{channel.name}</strong><span className="font-mono text-xs text-graphite">{mapping.external_sku || mapping.canonical_sku}</span></div><StatusBadge tone={tone}>{mapping.listed ? 'Đang đăng' : 'Chưa đăng'}</StatusBadge></div>
+        <div className="flex items-start justify-between gap-2"><strong className="min-w-0 truncate text-sm text-on-surface">{channel.name}</strong><StatusBadge tone={tone}>{mapping.listed ? 'Đang đăng' : 'Chưa đăng'}</StatusBadge></div>
         <p className="text-xs text-graphite">{status}{mapping.issue_reason ? ` · ${mapping.issue_reason}` : ''}</p>
         <dl className="grid grid-cols-2 gap-2 text-xs"><div><dt className="text-graphite">Tồn mục tiêu</dt><dd className="font-semibold text-on-surface">{mapping.target_quantity ?? 'Chưa có'}</dd></div><div><dt className="text-graphite">Đồng bộ gần nhất</dt><dd className="break-words font-semibold text-on-surface">{sync}</dd></div></dl>
         <Button variant="ghost" size="sm" onClick={() => navigate(`/channels/${channel.id}?tab=products`)} className="justify-self-start">Mở kênh và mapping</Button>

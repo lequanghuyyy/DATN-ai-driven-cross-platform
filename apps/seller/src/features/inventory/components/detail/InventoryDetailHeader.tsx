@@ -2,14 +2,14 @@ import { navigate } from '../../../../app/routes';
 import { Breadcrumbs } from '../../../../components/common/Breadcrumbs';
 import { StatusBadge } from '../../../../components/common/StatusBadge';
 import { Button } from '../../../../components/ui/Button';
-import type { InventoryDetailFixture } from '../../inventory-detail.types';
+import type { InventoryDetailIdentity } from '../../inventory-detail.types';
 
-export function InventoryDetailHeader({ detail, onAdjust, adjustmentDisabled, canAdjust }: { detail: InventoryDetailFixture; onAdjust: () => void; adjustmentDisabled: boolean; canAdjust: boolean }) {
+export function InventoryDetailHeader({ detail, source, onAdjust, adjustmentDisabled, canAdjust }: { detail: InventoryDetailIdentity; source: 'core' | 'fixture'; onAdjust: () => void; adjustmentDisabled: boolean; canAdjust: boolean }) {
   return (
     <header className="grid gap-5">
       <div className="flex flex-col justify-between gap-3 border-b border-outline-variant/50 pb-4 md:flex-row md:items-center">
         <Breadcrumbs items={[{ label: 'Kho', onSelect: () => navigate('/inventory') }, { label: detail.category }, { label: detail.productName }, { label: detail.sku }]} className="mb-0" />
-        <div className="flex flex-wrap gap-2"><StatusBadge tone="neutral">Thông tin mẫu</StatusBadge><span className="rounded-full bg-surface-container-high px-2.5 py-1 font-mono text-caption text-graphite">EAN {detail.barcode}</span></div>
+        <div className="flex flex-wrap gap-2"><StatusBadge tone={source === 'core' ? 'success' : 'neutral'}>{source === 'core' ? 'Dữ liệu Core' : 'Thông tin mẫu'}</StatusBadge>{detail.barcode ? <span className="rounded-full bg-surface-container-high px-2.5 py-1 font-mono text-caption text-graphite">EAN {detail.barcode}</span> : null}</div>
       </div>
       <div className="relative flex flex-col justify-between gap-5 rounded-lg border border-metric-ink bg-channel-paper p-5 shadow-metric lg:flex-row lg:items-center sm:p-6">
         <span aria-hidden="true" className="absolute inset-y-0 left-0 w-1 rounded-l-lg bg-channel-accent" />

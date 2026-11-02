@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { cn } from '../../lib/cn';
 import { Button } from './Button';
 import { useDialogFocus } from './useDialogFocus';
+import { usePortalVisibility } from './PortalVisibilityContext';
 
 export interface ModalProps {
   open: boolean;
@@ -18,9 +19,10 @@ export function Modal({ children, className, description, footer, onClose, open,
   const panelRef = useRef<HTMLDivElement>(null);
   const titleId = useId();
   const descriptionId = useId();
-  useDialogFocus(open, onClose, panelRef);
+  const portalVisible = usePortalVisibility();
+  useDialogFocus(open && portalVisible, onClose, panelRef);
 
-  if (!open) return null;
+  if (!open || !portalVisible) return null;
 
   const closeFromBackdrop = (event: MouseEvent<HTMLDivElement>) => {
     if (event.target === event.currentTarget) onClose();

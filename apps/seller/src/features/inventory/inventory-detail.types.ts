@@ -39,7 +39,7 @@ export interface InventoryWarehouseNode {
   capacity: number;
 }
 
-export interface InventoryDetailFixture {
+export interface InventoryDetailIdentity {
   sku: string;
   productName: string;
   category: string;
@@ -47,6 +47,9 @@ export interface InventoryDetailFixture {
   size: string;
   barcode: string;
   icon: string;
+}
+
+export interface InventoryDetailFixture extends InventoryDetailIdentity {
   stock: InventoryDetailStock;
   movements: InventoryMovement[];
   channels: InventoryChannelListing[];

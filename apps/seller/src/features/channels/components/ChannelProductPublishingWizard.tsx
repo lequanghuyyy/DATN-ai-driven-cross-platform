@@ -257,7 +257,6 @@ export function ChannelProductPublishingWizard({
                 <span className="material-symbols-outlined mt-0.5 text-base" aria-hidden="true">{check.ok ? 'check_circle' : 'warning'}</span><span className="min-w-0"><strong className="block text-sm text-on-surface">{check.label}</strong><span className="mt-0.5 block text-xs text-graphite">{check.note}</span></span>
               </div>)}
             </div>
-            <p className="rounded-lg border border-sandstone bg-warm-alabaster p-3 text-xs leading-5 text-graphite">Tồn kho không được cộng hoặc trừ khi tạo bản nháp. Nếu kênh yêu cầu ảnh hoặc thuộc tính riêng, bước tiếp theo sẽ chỉ rõ thông tin cần bổ sung.</p>
             {manageMode ? <p role="status" className="rounded-lg border border-badge-info-text/20 bg-badge-info-bg p-3 text-sm leading-5 text-badge-info-text">Sản phẩm này đã có liên kết trên kênh. Dùng phần quản lý để cập nhật trạng thái, tránh tạo listing trùng.</p> : null}
             {selected.state === 'syncing' ? <p role="status" className="rounded-lg border border-badge-blocked-text/25 bg-badge-blocked-bg p-3 text-sm leading-5 text-badge-blocked-text">Sản phẩm đang được cập nhật. Hãy theo dõi trạng thái hiện tại, không gửi thêm thao tác.</p> : null}
             {selected.mapping_state === 'conflict' ? <p role="alert" className="rounded-lg border border-badge-blocked-text/25 bg-badge-blocked-bg p-3 text-sm leading-5 text-badge-blocked-text">Sản phẩm trên kênh có liên kết chưa rõ. Hãy kiểm tra liên kết trước khi gửi để tránh ghi đè hoặc tạo bản trùng.</p> : null}

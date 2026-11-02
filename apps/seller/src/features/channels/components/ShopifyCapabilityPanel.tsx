@@ -9,7 +9,8 @@ import { Input } from '../../../components/ui/Input';
 
 const labels: Record<string, string> = {
   shop_identity: 'Nhận diện shop và môi trường', product_read: 'Đọc sản phẩm', product_write: 'Ghi sản phẩm',
-  location_read: 'Đọc vị trí tồn kho', inventory_read: 'Đọc tồn kho', inventory_write: 'Ghi tồn kho', orders_read: 'Đọc đơn hàng',
+  publication_read: 'Đọc nơi hiển thị sản phẩm', publication_write: 'Đăng hoặc gỡ sản phẩm khỏi nơi hiển thị',
+  location_read: 'Đọc vị trí tồn kho', inventory_read: 'Đọc tồn kho', inventory_activation_write: 'Bật theo dõi tồn kho', inventory_write: 'Ghi tồn kho', orders_read: 'Đọc đơn hàng',
   webhook_subscription_read: 'Đọc đăng ký webhook', webhook_subscription_write: 'Tạo đăng ký webhook', webhook_delivery: 'Shopify gửi webhook đến OctoFlow',
   webhook_product_update: 'Webhook cập nhật sản phẩm', webhook_inventory_update: 'Webhook cập nhật tồn kho',
   webhook_orders_update: 'Webhook cập nhật đơn hàng', webhook_app_uninstalled: 'Webhook gỡ ứng dụng',
@@ -25,7 +26,8 @@ const statusText: Record<CapabilityStatus, string> = {
 const groups = [
   { id: 'shop', label: 'Thông tin shop', description: 'Danh tính shop, môi trường và vị trí', icon: 'storefront', keys: ['shop_identity'] },
   { id: 'products', label: 'Sản phẩm', description: 'Đọc listing và ghi sản phẩm', icon: 'sell', keys: ['product_read', 'product_write'] },
-  { id: 'inventory', label: 'Tồn kho', description: 'Vị trí, đọc tồn và ghi tồn', icon: 'inventory_2', keys: ['location_read', 'inventory_read', 'inventory_write'] },
+  { id: 'publishing', label: 'Đăng bán và nơi hiển thị', description: 'Đọc publication; scope ghi được kiểm tra mà không thay đổi sản phẩm', icon: 'publish', keys: ['publication_read', 'publication_write'] },
+  { id: 'inventory', label: 'Tồn kho', description: 'Vị trí, đọc tồn, bật theo dõi và ghi tồn', icon: 'inventory_2', keys: ['location_read', 'inventory_read', 'inventory_activation_write', 'inventory_write'] },
   { id: 'orders', label: 'Đơn hàng và giao hàng', description: 'Đọc đơn hàng và trạng thái fulfillment', icon: 'receipt_long', keys: ['orders_read', 'fulfillment_read', 'fulfillment_write'] },
   { id: 'webhooks', label: 'Webhook', description: 'Subscription, delivery và sự kiện', icon: 'webhook', keys: ['webhook_subscription_read', 'webhook_subscription_write', 'webhook_delivery', 'webhook_product_update', 'webhook_inventory_update', 'webhook_orders_update', 'webhook_app_uninstalled'] },
 ] as const;

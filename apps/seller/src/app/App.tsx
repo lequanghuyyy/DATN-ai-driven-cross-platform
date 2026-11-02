@@ -20,6 +20,8 @@ import { LoadingState, ErrorState } from '../components/common/ScreenState';
 import { navigate, replaceNavigate } from './routes';
 import { useAuth } from '../features/auth/AuthProvider';
 import { LoginPage } from '../features/auth/LoginPage';
+import type { DemoMode } from '../mocks/mock-api';
+import { PortalVisibilityProvider } from '../components/ui/PortalVisibilityContext';
 
 const SettingsPage = lazy(async () => {
   const module = await import('../features/settings/SettingsPage');
@@ -63,6 +65,7 @@ function NotFoundPage() {
 export function App() {
   const auth = useAuth();
   const [route, setRoute] = useState(currentRoute);
+  const [retainedChannelRoute, setRetainedChannelRoute] = useState<{ id: string; mode: DemoMode } | null>(null);
   useEffect(() => {
     const update = () => setRoute(currentRoute());
     window.addEventListener('popstate', update);
@@ -77,6 +80,11 @@ export function App() {
       replaceNavigate(safeNext());
     }
   }, [auth.status, route.name]);
+  const mode = demoMode(window.location.search);
+  const isChannelDetailRoute = route.name === 'channel-detail' && Boolean(route.id);
+  useEffect(() => {
+    if (auth.status === 'authenticated' && isChannelDetailRoute && route.id) setRetainedChannelRoute({ id: route.id, mode });
+  }, [auth.status, isChannelDetailRoute, mode, route.id]);
 
   if (auth.status === 'loading') return <main className="grid min-h-dvh place-items-center bg-surface-container-low"><LoadingState label="Đang xác minh phiên đăng nhập…" /></main>;
   if (auth.status === 'error') return <main className="grid min-h-dvh place-items-center bg-surface-container-low px-5"><ErrorState error={auth.error} retry={auth.retry} /></main>;
@@ -84,7 +92,9 @@ export function App() {
     replaceNavigate(safeNext());
   }} />;
   if (!auth.user || route.name === 'login') return <main className="grid min-h-dvh place-items-center bg-surface-container-low"><LoadingState label="Đang mở ứng dụng…" /></main>;
-  const mode = demoMode(window.location.search);
+  const channelRoute = isChannelDetailRoute && route.id
+    ? { id: route.id, mode }
+    : retainedChannelRoute;
   let page: ReactNode;
   if (route.name === 'dashboard') page = <DashboardPage />;
   else if (route.name === 'products') page = <ProductsPage mode={mode} canManageCatalog={auth.user.role === 'ADMIN'} />;
@@ -98,7 +108,7 @@ export function App() {
   else if (route.name === 'order-detail' && route.id) page = <OrderDetailPage id={route.id} mode={mode} />;
   else if (route.name === 'pos') page = <POSPage mode={mode} userId={auth.user.id} canDiscount={auth.user.role === 'ADMIN'} />;
   else if (route.name === 'channels') page = <ChannelsPage mode={mode} />;
-  else if (route.name === 'channel-detail' && route.id) page = <ChannelDetailPage id={route.id} mode={mode} />;
+  else if (route.name === 'channel-detail') page = null;
   else if (route.name === 'sync') page = <SyncPage mode={mode} />;
   else if (route.name === 'reports') page = <ReportsPage mode={mode} />;
   else if (route.name === 'ai') page = <AIPage mode={mode} />;
@@ -107,6 +117,13 @@ export function App() {
   else if (route.name === 'simulator') page = auth.user.role === 'ADMIN' ? <LivestreamSimulatorPage /> : <NotFoundPage />;
   else page = <NotFoundPage />;
   const screen = <Suspense fallback={<section className="mx-auto w-full max-w-[1240px] py-8"><LoadingState label="Đang tải…" /></section>}>{page}</Suspense>;
-  if (route.name === 'channel-detail') return screen;
-  return <RootLayout route={route} user={auth.user} onLogout={() => void auth.logout()}>{screen}</RootLayout>;
+  return <>
+    {/* Keep the last channel workspace mounted so leaving and returning does not refetch it. */}
+    <PortalVisibilityProvider active={isChannelDetailRoute}>
+      <div hidden={!isChannelDetailRoute} aria-hidden={!isChannelDetailRoute}>
+        {channelRoute ? <Suspense fallback={<section className="channel-workspace-shell min-h-dvh"><LoadingState label="Đang mở kênh bán…" /></section>}><ChannelDetailPage id={channelRoute.id} mode={channelRoute.mode} /></Suspense> : null}
+      </div>
+    </PortalVisibilityProvider>
+    {isChannelDetailRoute ? null : <RootLayout route={route} user={auth.user} onLogout={() => void auth.logout()}>{screen}</RootLayout>}
+  </>;
 }

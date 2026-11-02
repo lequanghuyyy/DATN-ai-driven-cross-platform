@@ -1,5 +1,5 @@
 import { useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
-import { navigate } from '../../app/routes';
+import { navigate, parseRoute } from '../../app/routes';
 import { EmptyState, ErrorState, LoadingState } from '../../components/common/ScreenState';
 import { StatusBadge } from '../../components/common/StatusBadge';
 import { Card } from '../../components/ui/Card';
@@ -13,6 +13,7 @@ import { ChannelBrandIcon } from './components/ChannelBrandIcon';
 import { ChannelInventoryOperations, ChannelOrderIngestion, ChannelActivityHistory, ChannelCapabilitiesSettings } from './components/ChannelOperations';
 import { ChannelProductsWorkspace } from './components/ChannelProductsWorkspace';
 import { ChannelSettingsTab } from './components/ChannelSettingsTab';
+import { ShopifyCapabilityPanel } from './components/ShopifyCapabilityPanel';
 import type { SalesChannel } from './channel.types';
 import { AuthContext } from '../auth/AuthProvider';
 import type { Order as FixtureOrder } from '../orders/order.types';
@@ -47,10 +48,14 @@ export function ChannelDetailPage({ id, mode }: { id: string; mode: DemoMode }) 
   fixtureRef.current = fixtureChannel;
 
   useEffect(() => {
-    const update = () => setActiveTab(readTab());
+    const update = () => {
+      const route = parseRoute(window.location.pathname);
+      if (route.name === 'channel-detail' && route.id === id) setActiveTab(readTab());
+    };
     window.addEventListener('popstate', update);
+    update();
     return () => window.removeEventListener('popstate', update);
-  }, []);
+  }, [id]);
 
   const selectTab = (tab: ChannelWorkspaceTab) => {
     setActiveTab(tab);
@@ -143,7 +148,8 @@ export function ChannelDetailPage({ id, mode }: { id: string; mode: DemoMode }) 
   }, []);
 
   useRealtimeRefresh(['inventory'], () => {
-    if (mode === 'default' && loadedId === id && channel?.id === id) refresh();
+    const route = parseRoute(window.location.pathname);
+    if (mode === 'default' && route.name === 'channel-detail' && route.id === id && loadedId === id && channel?.id === id) refresh();
   });
 
   if (channelLoading || loadedId !== id) return <ChannelWorkspaceFrame activeTab={activeTab} onChange={selectTab}><LoadingState label="Đang tải kênh bán…" /></ChannelWorkspaceFrame>;
@@ -173,7 +179,7 @@ export function ChannelDetailPage({ id, mode }: { id: string; mode: DemoMode }) 
       {!fixture && currentChannel && activeTab === 'inventory' ? <ChannelInventoryOperations key={`${currentChannel.id}:${attempt}`} channel={currentChannel} canManage={canManage} /> : null}
       {!fixture && currentChannel && activeTab === 'orders' ? <ChannelOrderIngestion key={`${currentChannel.id}:${attempt}`} channel={currentChannel} canManage={canManage} /> : null}
       {!fixture && currentChannel && activeTab === 'history' ? <ChannelActivityHistory key={`${currentChannel.id}:${attempt}`} channel={currentChannel} /> : null}
-      {!fixture && currentChannel && activeTab === 'settings' ? <div className="grid gap-5"><ChannelSettingsTab key={`${currentChannel.id}:${attempt}`} channel={currentChannel} canManage={canManage} status={shopifyStatus} statusLoading={shopifyStatusLoading} statusError={shopifyStatusError} onStatusChange={setShopifyStatus} onUpdated={refresh} /><ChannelCapabilitiesSettings channel={currentChannel} /></div> : null}
+      {!fixture && currentChannel && activeTab === 'settings' ? <div className="grid gap-5"><ChannelSettingsTab key={`${currentChannel.id}:${attempt}`} channel={currentChannel} canManage={canManage} status={shopifyStatus} statusLoading={shopifyStatusLoading} statusError={shopifyStatusError} onStatusChange={setShopifyStatus} onUpdated={refresh} />{currentChannel.code === 'shopify' ? <ShopifyCapabilityPanel channelId={currentChannel.id} canManage={canManage} /> : null}<ChannelCapabilitiesSettings channel={currentChannel} /></div> : null}
     </div>
   </ChannelWorkspaceFrame>;
 }

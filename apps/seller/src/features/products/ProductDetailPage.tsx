@@ -90,7 +90,6 @@ export function ProductDetailPage({ id, mode, canManageCatalog = false }: { id: 
       {activeApiTab === 'operations' ? <div id="api-product-panel-operations" role="tabpanel" aria-labelledby="api-product-tab-operations" className="grid gap-4">
         <OperationDisclosure title="Giá và hiện diện trên kênh" description="Giá riêng, đăng bán, đồng bộ và lịch sử">
           <div className="grid gap-5">
-            <Card className="flex flex-wrap items-center justify-between gap-3 p-4"><p className="font-body text-body-sm text-on-surface-variant">Liên kết SKU với từng kênh bán.</p><Button size="sm" variant="secondary" onClick={() => navigate('/channels')}>Mở màn Kênh bán</Button></Card>
             <ChannelPriceManager productId={id} canWrite={canManageCatalog} />
             <ProductPublicationPanel productId={id} productVersion={apiProduct.productVersion} canWrite={canManageCatalog} />
           </div>

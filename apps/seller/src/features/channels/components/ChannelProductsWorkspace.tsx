@@ -38,6 +38,7 @@ export function ChannelProductsWorkspace({ channel, canManage, onSettings }: { c
   const [coreHasProducts, setCoreHasProducts] = useState<boolean | null>(null);
   const [wizardOpen, setWizardOpen] = useState(false);
   const [managedProduct, setManagedProduct] = useState<ChannelProduct | null>(null);
+  const [wizardSession, setWizardSession] = useState(0);
 
   const loadPage = useCallback(async (signal?: AbortSignal, append = false) => {
     if (append) setLoadingMore(true); else setLoading(true);
@@ -98,7 +99,9 @@ export function ChannelProductsWorkspace({ channel, canManage, onSettings }: { c
     setWizardOpen(true);
   };
   const openAdd = () => {
+    sessionStorage.removeItem(`octoflow:channel-product-wizard:${channel.id}`);
     setManagedProduct(null);
+    setWizardSession((current) => current + 1);
     setWizardOpen(true);
   };
   const closeWizard = () => setWizardOpen(false);
@@ -146,7 +149,7 @@ export function ChannelProductsWorkspace({ channel, canManage, onSettings }: { c
       <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-outline-variant/60 px-5 py-3 text-xs text-graphite"><span>Đang hiển thị {products.length} / {total.toLocaleString('vi-VN')} sản phẩm</span>{cursor ? <Button size="sm" variant="ghost" loading={loadingMore} onClick={() => void loadPage(undefined, true)}>Xem thêm</Button> : null}</footer>
     </Card> : null}
 
-    <ChannelProductPublishingWizard channel={channel} open={wizardOpen} canWrite={canManage} initialProduct={managedProduct} onClose={closeWizard} onCompleted={refreshAfterPublish} />
+    <ChannelProductPublishingWizard key={`${managedProduct?.product_id ?? 'new'}:${wizardSession}`} channel={channel} open={wizardOpen} canWrite={canManage} initialProduct={managedProduct} onClose={closeWizard} onCompleted={refreshAfterPublish} />
   </div>;
 }
 

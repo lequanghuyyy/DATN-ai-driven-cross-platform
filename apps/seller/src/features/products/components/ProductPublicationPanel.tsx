@@ -57,7 +57,7 @@ const publicationIssueMessages: Record<string, string> = {
   CHANNEL_NOT_CONNECTED: 'Kênh chưa kết nối hoặc chưa được xác minh. Hãy kiểm tra kết nối trước khi gửi sản phẩm.',
   SHOPIFY_CONNECTION_NOT_VERIFIED: 'Chưa xác minh được cửa hàng Shopify. Hãy kiểm tra kết nối và thông tin shop rồi thử lại.',
   SHOPIFY_PRODUCT_WRITE_SCOPE_MISSING: 'Cửa hàng chưa cấp đủ quyền để gửi thông tin sản phẩm. Hãy cập nhật quyền kết nối Shopify.',
-  SHOPIFY_PUBLICATION_SCOPE_MISSING: 'Shopify chưa cấp quyền write_publications để thay đổi nơi sản phẩm hiển thị. Cập nhật quyền app trong Shopify Dev Dashboard rồi xác minh lại kết nối.',
+  SHOPIFY_PUBLICATION_SCOPE_MISSING: 'OctoFlow chưa có bằng chứng mới nhất về quyền write_publications của cửa hàng này. Sau khi cấp quyền trong Shopify Admin, vào Cài đặt kênh Shopify, chạy “Xác minh quyền (chỉ đọc)” rồi thử lại.',
   SHOPIFY_PUBLICATION_REQUIRED: 'Hãy chọn nơi khách mua hàng đang có trong cửa hàng Shopify.',
   SHOPIFY_INVENTORY_SCOPE_MISSING: 'Cửa hàng chưa cấp đủ quyền đọc và cập nhật tồn kho. Hãy kiểm tra quyền kết nối và địa điểm quản lý hàng.',
   PRODUCT_NOT_PUBLISHABLE: 'Sản phẩm đang ngừng kinh doanh. Hãy mở lại sản phẩm trong OctoFlow trước khi đăng.',
@@ -388,7 +388,7 @@ export function ProductPublicationPanel({ productId, productVersion, canWrite, c
                     {!publicationsLoading && !publicationsError && shopifyPublications.length === 1 ? <div className="min-h-11 content-center rounded-control border border-sandstone bg-warm-alabaster px-3 text-body-sm text-on-surface">
                       {shopifyPublications[0]?.name}<span className="ml-2 text-caption text-graphite">· tự chọn vì cửa hàng chỉ có một nơi bán</span>
                     </div> : null}
-                    {!publicationsLoading && !publicationsError && shopifyPublications.length > 1 ? <select aria-label={`Chọn nơi khách mua hàng trên ${channel.channel_name}`} aria-describedby={`publication-help-${channel.channel_id}`} className="min-h-11 rounded-control border border-sandstone bg-pure-white px-3 text-body-sm font-normal disabled:cursor-not-allowed disabled:bg-warm-alabaster" value={selectedPublicationID} disabled={isBusy} onChange={(event) => {
+                    {!publicationsLoading && !publicationsError && shopifyPublications.length > 1 ? <select aria-label={`Chọn nơi khách mua hàng trên ${channel.channel_name}`} className="min-h-11 rounded-control border border-sandstone bg-pure-white px-3 text-body-sm font-normal disabled:cursor-not-allowed disabled:bg-warm-alabaster" value={selectedPublicationID} disabled={isBusy} onChange={(event) => {
                       const value = event.target.value;
                       setSelectedPublicationIDs((current) => ({ ...current, [channel.channel_id]: value }));
                       setPreviews((current) => { const next = { ...current }; delete next[`${channel.channel_id}:publish`]; delete next[`${channel.channel_id}:unpublish`]; return next; });
@@ -396,7 +396,6 @@ export function ProductPublicationPanel({ productId, productVersion, canWrite, c
                       <option value="">Chọn nơi khách mua hàng</option>
                       {shopifyPublications.map((publication) => <option key={publication.id} value={publication.id}>{publication.name}</option>)}
                     </select> : null}
-                    {!publicationsLoading && !publicationsError && shopifyPublications.length > 1 ? <p id={`publication-help-${channel.channel_id}`} className="text-caption leading-5 text-graphite">Shopify là cửa hàng đã kết nối. Chọn kênh bên trong cửa hàng để khách nhìn thấy sản phẩm; tạo bản nháp không cần chọn mục này.</p> : null}
                     {publicationsError ? <div className="flex flex-wrap items-center gap-2 text-caption leading-5 text-badge-blocked-text"><span role="alert">{publicationsError}</span><Button size="sm" variant="ghost" disabled={publicationsLoading} onClick={() => setPublicationsAttempt((value) => value + 1)}>Thử tải lại</Button></div> : null}
                     {!publicationsLoading && !publicationsError && shopifyPublications.length === 0 ? <p role="status" className="text-caption leading-5 text-graphite">Shopify chưa trả về nơi bán khả dụng. Kiểm tra quyền read_publications của app và trạng thái các kênh trong Shopify.</p> : null}
                   </div> : <span />}
