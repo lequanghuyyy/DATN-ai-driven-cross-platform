@@ -55,30 +55,35 @@ afterEach(() => { cleanup(); vi.clearAllMocks(); });
 describe('EbayProductPanel', () => {
   it('keeps Core VND price out of the marketplace price input', async () => {
     render(<EbayProductPanel product={product} canWrite />);
-    const price = await screen.findByLabelText(/TEST-SHOE-BLK-41.*USD/);
+    const price = await screen.findByRole('spinbutton');
+    await screen.findByRole('option', { name: 'USD' });
+    expect(screen.getByLabelText('Tiền tệ marketplace')).toHaveValue('USD');
     expect(price).toHaveValue(null);
-    expect(screen.getByText(/Không chuyển đổi giá VND từ Core/)).toBeInTheDocument();
+    expect(screen.getByText(/Giá được thiết lập riêng theo tiền tệ của marketplace/)).toBeInTheDocument();
   });
 
   it('keeps all product writes disabled when the Sandbox flag is off', async () => {
     api.getEbayStatus.mockResolvedValue({ ...status, product_publish_enabled: false });
     api.getEbayProductState.mockResolvedValue(state({ product_publish_enabled: false }));
     render(<EbayProductPanel product={product} canWrite />);
-    expect(await screen.findByText(/Product write đang tắt trong backend/)).toBeInTheDocument();
+    expect(await screen.findByText(/Tài khoản hiện chưa cho phép OctoFlow tạo hoặc cập nhật sản phẩm trên eBay/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Tạo / cập nhật bản nháp' })).toBeDisabled();
   });
 
   it('requires confirmation and queues a target-currency draft with zero-stock semantics', async () => {
     render(<EbayProductPanel product={product} canWrite />);
     await screen.findByText('EBAY_US');
-    fireEvent.change(screen.getByLabelText('Category ID đã chọn'), { target: { value: '123' } });
-    fireEvent.change(screen.getByLabelText('URL ảnh HTTPS, mỗi dòng một URL'), { target: { value: 'https://images.example.test/shoe.jpg' } });
-    fireEvent.change(screen.getByLabelText('Inventory location đang bật'), { target: { value: 'LOC-1' } });
-    fireEvent.change(screen.getByLabelText('Payment policy'), { target: { value: 'PAY-1' } });
-    fireEvent.change(screen.getByLabelText('Fulfillment policy'), { target: { value: 'SHIP-1' } });
-    fireEvent.change(screen.getByLabelText('Return policy'), { target: { value: 'RET-1' } });
-    fireEvent.change(screen.getByLabelText(/TEST-SHOE-BLK-41.*USD/), { target: { value: '24.95' } });
+    fireEvent.change(screen.getByLabelText('Mã danh mục'), { target: { value: '123' } });
+    fireEvent.change(screen.getByLabelText('URL ảnh HTTPS công khai, mỗi dòng một URL'), { target: { value: 'https://localhost/shoe.jpg' } });
+    fireEvent.change(screen.getByLabelText('Địa điểm gửi hàng đang bật'), { target: { value: 'LOC-1' } });
+    fireEvent.change(screen.getByLabelText('Chính sách thanh toán'), { target: { value: 'PAY-1' } });
+    fireEvent.change(screen.getByLabelText('Chính sách giao hàng'), { target: { value: 'SHIP-1' } });
+    fireEvent.change(screen.getByLabelText('Chính sách đổi trả'), { target: { value: 'RET-1' } });
+    fireEvent.change(screen.getByRole('spinbutton'), { target: { value: '24.95' } });
     const draft = screen.getByRole('button', { name: 'Tạo / cập nhật bản nháp' });
+    expect(await screen.findByText(/không nhận localhost/)).toBeInTheDocument();
+    expect(draft).toBeDisabled();
+    fireEvent.change(screen.getByLabelText('URL ảnh HTTPS công khai, mỗi dòng một URL'), { target: { value: 'https://images.example.com/shoe.jpg' } });
     await waitFor(() => expect(draft).toBeEnabled());
     fireEvent.click(draft);
     expect(await screen.findByRole('dialog', { name: 'Tạo hoặc cập nhật bản nháp eBay?' })).toBeInTheDocument();

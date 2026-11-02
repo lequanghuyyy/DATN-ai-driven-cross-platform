@@ -44,7 +44,7 @@ export function OrderDetailPage({ id, mode }: { id: string; mode: DemoMode }) {
   const [transitionError, setTransitionError] = useState<unknown>(null);
   const [refreshed, setRefreshed] = useState(0);
 
-  return <section className="mx-auto flex w-full max-w-[920px] flex-col gap-6 py-7 sm:gap-7 sm:py-8">
+  return <section className="mx-auto flex w-full max-w-[1240px] flex-col gap-6 py-7 sm:gap-7 sm:py-8">
     <header className="relative rounded-lg border border-metric-ink bg-channel-paper p-5 shadow-metric sm:p-7">
       <span aria-hidden="true" className="absolute inset-y-0 left-0 w-1 rounded-l-lg bg-channel-accent" />
       <Button variant="ghost" onClick={() => navigate('/orders')} className="mb-3 justify-self-start self-start">← Đơn hàng</Button>
@@ -59,16 +59,18 @@ export function OrderDetailPage({ id, mode }: { id: string; mode: DemoMode }) {
     {row ? (
       <>
         <OrderApiDetailPanel order={row} />
-        {row.channelCode === 'shopify' ? <ShopifyFulfillmentPanel orderId={row.id} /> : null}
-        {row.channelCode === 'ebay' && row.channelId && row.externalId ? <EbayFulfillmentPanel channelId={row.channelId} externalOrderId={row.externalId} externalLines={row.externalLines ?? []} coreStatus={row.status} /> : null}
-        <OrderApiPaymentAction order={row} onApplied={() => { void page.revalidate(); setRefreshed((value) => value + 1); }} onError={setTransitionError} />
-        <OrderApiLifecycleActions
-          order={row}
-          onApplied={() => { setTransitionError(null); setRefreshed((value) => value + 1); page.refresh(); }}
-          onError={setTransitionError}
-        />
-        <OrderApiHistory orderId={row.id} />
-        <OrderApiReturns orderId={row.id} orderStatus={row.status} />
+        <div className="grid items-start gap-5 lg:grid-cols-2" aria-label="Thao tác và lịch sử đơn hàng">
+          {row.channelCode === 'shopify' ? <ShopifyFulfillmentPanel orderId={row.id} /> : null}
+          {row.channelCode === 'ebay' && row.channelId && row.externalId ? <EbayFulfillmentPanel channelId={row.channelId} externalOrderId={row.externalId} externalLines={row.externalLines ?? []} coreStatus={row.status} /> : null}
+          <OrderApiPaymentAction order={row} onApplied={() => { void page.revalidate(); setRefreshed((value) => value + 1); }} onError={setTransitionError} />
+          <OrderApiLifecycleActions
+            order={row}
+            onApplied={() => { setTransitionError(null); setRefreshed((value) => value + 1); page.refresh(); }}
+            onError={setTransitionError}
+          />
+          <OrderApiHistory orderId={row.id} />
+          <OrderApiReturns orderId={row.id} orderStatus={row.status} />
+        </div>
         {transitionError ? <ErrorState error={transitionError} retry={() => page.refresh()} /> : null}
         {refreshed > 0 ? <p className="font-body text-caption text-graphite">Đã tải lại sau khi chuyển trạng thái ({refreshed} lần).</p> : null}
       </>

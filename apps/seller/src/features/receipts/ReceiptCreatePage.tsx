@@ -146,18 +146,15 @@ export function ReceiptCreatePage() {
   const totalUnits = items.reduce((acc, it) => acc + it.expected_quantity, 0);
 
   return (
-    <section className="mx-auto flex w-full max-w-[1000px] flex-col gap-6 py-7 sm:gap-7 sm:py-8">
-      <header className="relative rounded-lg border border-metric-ink bg-channel-paper p-5 shadow-metric sm:p-7">
-        <span aria-hidden="true" className="absolute inset-y-0 left-0 w-1 rounded-l-lg bg-channel-accent" />
+    <section className="mx-auto flex w-full max-w-[1200px] flex-col gap-6 py-7 sm:gap-7 sm:py-8">
+      <header>
         <Button variant="ghost" onClick={() => navigate(href({ name: 'receipts' }))} className="mb-3 self-start">
           ← Danh sách phiếu nhập
         </Button>
         <p className="mb-1 font-body text-caption font-bold uppercase tracking-[0.14em] text-channel-accent">Kho · Nhập hàng</p>
-        <h1 className="font-display text-[clamp(2rem,4vw,3rem)] font-bold leading-[1.05] tracking-[-0.035em] text-on-surface">
-          Tạo phiếu nhập hàng
-        </h1>
+        <h1 className="font-display text-[clamp(2rem,4vw,3rem)] font-bold leading-[1.05] tracking-[-0.035em] text-on-surface">Tạo phiếu nhập hàng</h1>
         <p className="mt-3 max-w-2xl font-body text-body-sm leading-6 text-graphite">
-          Lập phiếu nhập dự kiến từ nhà cung cấp. Tồn kho sẽ không thay đổi cho tới khi hàng đến và được xác nhận thực nhận.
+          Lập phiếu từ nhà cung cấp. Tồn kho chỉ thay đổi khi hàng đến và được xác nhận thực nhận.
         </p>
       </header>
 
@@ -167,58 +164,68 @@ export function ReceiptCreatePage() {
         </div>
       ) : null}
 
-      <form onSubmit={handleSubmit} className="grid gap-6">
-        <Card className="grid gap-5 border border-sandstone p-5 sm:p-6">
-          <h2 className="font-display text-lg font-bold text-on-surface">Thông tin chứng từ</h2>
-          <div className="grid gap-4 sm:grid-cols-2">
-            <Input
-              label="Tên nhà cung cấp *"
-              required
-              placeholder="VD: Tổng kho Giày dép An Khánh"
-              value={supplierName}
-              onChange={(e) => setSupplierName(e.target.value)}
-            />
-            <Input
-              label="Mã tham chiếu / Số hóa đơn (Tùy chọn)"
-              placeholder="VD: INV-2026-9988"
-              value={referenceNumber}
-              onChange={(e) => setReferenceNumber(e.target.value)}
-            />
-            <Input
-              label="Mã phiếu nhập (Tùy chọn - để trống để tự sinh)"
-              placeholder="VD: REC-20261012-01"
-              value={receiptNumber}
-              onChange={(e) => setReceiptNumber(e.target.value)}
-            />
-            <Input
-              label="Ghi chú đợt nhập (Tùy chọn)"
-              placeholder="Ghi chú điều kiện giao nhận, vị trí kho…"
-              value={note}
-              onChange={(e) => setNote(e.target.value)}
-            />
-          </div>
-        </Card>
-
-        <Card className="grid gap-5 border border-sandstone p-5 shadow-metric ring-0 sm:p-6">
-          <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-center">
+      <form onSubmit={handleSubmit}>
+        <Card className="overflow-hidden border border-metric-ink bg-channel-paper p-0 shadow-metric ring-0">
+          <div className="flex flex-col justify-between gap-4 border-b border-dashed border-sandstone bg-surface-container-low p-5 sm:flex-row sm:items-center sm:p-7">
             <div>
-              <h2 className="font-display text-lg font-bold text-on-surface">Danh sách SKU dự kiến nhận</h2>
-              <p className="mt-0.5 font-body text-caption text-graphite">
-                Chọn SKU từ kho hoặc nhập trực tiếp mã SKU cần nhập.
-              </p>
+              <p className="font-body text-caption font-bold uppercase tracking-[0.16em] text-channel-accent">Chứng từ kho</p>
+              <h2 className="mt-1 font-display text-2xl font-bold tracking-[-0.03em] text-on-surface">PHIẾU NHẬP HÀNG</h2>
+              <p className="mt-1 font-body text-caption text-graphite">Thông tin dự kiến · Chưa cộng vào tồn kho</p>
             </div>
-            <span className="font-mono text-caption text-graphite">
-              {totalLines} SKU · {totalUnits} chiếc dự kiến
-            </span>
+            <div className="grid grid-cols-2 gap-x-6 gap-y-2 rounded-control border border-sandstone bg-pure-white px-4 py-3 font-body text-caption sm:min-w-64">
+              <span className="text-graphite">Trạng thái</span><strong className="text-right text-on-surface">Bản nháp</strong>
+              <span className="text-graphite">Số dòng</span><strong className="text-right font-mono text-on-surface">{totalLines} SKU</strong>
+            </div>
           </div>
 
-          <div className="rounded-lg border border-sandstone bg-surface-container-low p-4">
-            <div className="grid gap-3 sm:grid-cols-[1fr_130px_190px_auto] sm:items-end">
+          <section className="grid gap-4 border-b border-dashed border-sandstone p-5 sm:p-7" aria-labelledby="receipt-info-heading">
+            <div className="flex items-baseline justify-between gap-4">
+              <h3 id="receipt-info-heading" className="font-display text-lg font-bold text-on-surface">Thông tin chứng từ</h3>
+              <span className="font-body text-caption text-graphite">Nhà cung cấp và tham chiếu</span>
+            </div>
+            <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+              <Input
+                label="Tên nhà cung cấp *"
+                required
+                placeholder="VD: Tổng kho Giày dép An Khánh"
+                value={supplierName}
+                onChange={(e) => setSupplierName(e.target.value)}
+              />
+              <Input
+                label="Mã tham chiếu / Số hóa đơn (Tùy chọn)"
+                placeholder="VD: INV-2026-9988"
+                value={referenceNumber}
+                onChange={(e) => setReferenceNumber(e.target.value)}
+              />
+              <Input
+                label="Mã phiếu nhập (Tùy chọn - để trống để tự sinh)"
+                placeholder="VD: REC-20261012-01"
+                value={receiptNumber}
+                onChange={(e) => setReceiptNumber(e.target.value)}
+              />
+              <Input
+                label="Ghi chú đợt nhập (Tùy chọn)"
+                placeholder="Điều kiện giao nhận, vị trí kho…"
+                value={note}
+                onChange={(e) => setNote(e.target.value)}
+              />
+            </div>
+          </section>
+
+          <section className="grid gap-5 p-5 sm:p-7" aria-labelledby="receipt-items-heading">
+            <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-end">
               <div>
-                <label className="mb-1 block font-body text-caption font-semibold text-on-surface" htmlFor="sku-select">
-                  Mã SKU
-                </label>
-                <div className="flex gap-2">
+                <p className="font-body text-caption font-bold uppercase tracking-[0.12em] text-channel-accent">Bảng kê hàng hóa</p>
+                <h3 id="receipt-items-heading" className="mt-1 font-display text-lg font-bold text-on-surface">Danh sách SKU dự kiến nhận</h3>
+                <p className="mt-0.5 font-body text-caption text-graphite">Chọn SKU từ kho hoặc nhập trực tiếp mã SKU cần nhập.</p>
+              </div>
+              <span className="font-mono text-caption font-semibold text-on-surface">{totalLines} SKU · {totalUnits} chiếc dự kiến</span>
+            </div>
+
+            <div className="rounded-lg border border-sandstone bg-surface-container-low p-4">
+              <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_130px_190px_auto] sm:items-end">
+                <div>
+                  <label className="mb-1 block font-body text-caption font-semibold text-on-surface" htmlFor="sku-select">Mã SKU</label>
                   <input
                     id="sku-select"
                     list="sku-catalog-list"
@@ -228,106 +235,67 @@ export function ReceiptCreatePage() {
                     onChange={(e) => setChosenSku(e.target.value)}
                   />
                   <datalist id="sku-catalog-list">
-                    {skuCatalog.map((c) => (
-                      <option key={c.sku} value={c.sku}>
-                        {c.product_name} ({c.color} · {c.size}) - Tồn kho: {c.on_hand}
-                      </option>
-                    ))}
+                    {skuCatalog.map((c) => <option key={c.sku} value={c.sku}>{c.product_name} ({c.color} · {c.size}) - Tồn kho: {c.on_hand}</option>)}
                   </datalist>
                 </div>
+                <div>
+                  <label className="mb-1 block font-body text-caption font-semibold text-on-surface" htmlFor="expected-qty">Số lượng dự kiến</label>
+                  <input
+                    id="expected-qty"
+                    type="number"
+                    min="1"
+                    max="1000000"
+                    className="min-h-11 w-full rounded-control border border-outline-variant bg-pure-white px-3 font-mono text-sm text-on-surface focus:border-carbon focus:outline-none focus:ring-2 focus:ring-carbon/20"
+                    value={expectedQty}
+                    onChange={(e) => setExpectedQty(Math.max(1, parseInt(e.target.value) || 1))}
+                  />
+                </div>
+                <Input label="Đơn giá nhập (VND, tùy chọn)" type="number" min={0} step={1} inputMode="numeric" value={unitCost} onChange={(event) => setUnitCost(event.target.value)} />
+                <Button type="button" variant="secondary" onClick={handleAddItem} disabled={!chosenSku.trim() || catalogLoading}>Thêm SKU</Button>
               </div>
-              <div>
-                <label className="mb-1 block font-body text-caption font-semibold text-on-surface" htmlFor="expected-qty">
-                  Số lượng dự kiến
-                </label>
-                <input
-                  id="expected-qty"
-                  type="number"
-                  min="1"
-                  max="1000000"
-                  className="min-h-11 w-full rounded-control border border-outline-variant bg-pure-white px-3 font-mono text-sm text-on-surface focus:border-carbon focus:outline-none focus:ring-2 focus:ring-carbon/20"
-                  value={expectedQty}
-                  onChange={(e) => setExpectedQty(Math.max(1, parseInt(e.target.value) || 1))}
-                />
-              </div>
-              <Input
-                label="Đơn giá nhập (VND, tùy chọn)"
-                type="number"
-                min={0}
-                step={1}
-                inputMode="numeric"
-                value={unitCost}
-                onChange={(event) => setUnitCost(event.target.value)}
-              />
-              <Button type="button" variant="secondary" onClick={handleAddItem} disabled={!chosenSku.trim() || catalogLoading}>
-                Thêm SKU
-              </Button>
             </div>
-          </div>
 
-          {items.length === 0 ? (
-            <p className="rounded-control border border-dashed border-outline-variant p-6 text-center font-body text-body-sm text-graphite">
-              Chưa có sản phẩm nào trong phiếu. Chọn SKU ở ô phía trên và bấm <strong>Thêm SKU</strong>.
-            </p>
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full border-collapse text-left font-body text-body-sm">
-                <thead>
-                  <tr className="border-b border-outline-variant/60 text-caption font-semibold uppercase tracking-wider text-graphite">
-                    <th className="py-2.5 px-3">SKU</th>
-                    <th className="py-2.5 px-3">Tên sản phẩm</th>
-                    <th className="py-2.5 px-3 text-right">Tồn hiện tại</th>
-                    <th className="py-2.5 px-3 text-right">SL Dự kiến</th>
-                    <th className="py-2.5 px-3 text-right">Đơn giá nhập</th>
-                    <th className="py-2.5 px-3 text-right">Thao tác</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-surface-container">
-                  {items.map((it, idx) => (
-                    <tr key={it.sku} className="hover:bg-surface-container-low/50">
-                      <td className="py-3 px-3">
-                        <code className="font-mono text-caption font-bold text-on-surface">{it.sku}</code>
-                      </td>
-                      <td className="py-3 px-3">
-                        <strong className="block text-on-surface">{it.productName}</strong>
-                        {it.variantInfo ? <span className="text-caption text-graphite">{it.variantInfo}</span> : null}
-                      </td>
-                      <td className="py-3 px-3 text-right font-mono tabular-nums text-graphite">
-                        {it.currentOnHand !== undefined ? it.currentOnHand : '—'}
-                      </td>
-                      <td className="py-3 px-3 text-right font-mono font-bold tabular-nums text-on-surface">
-                        {it.expected_quantity}
-                      </td>
-                      <td className="py-3 px-3 text-right font-mono tabular-nums text-graphite">
-                        {it.unit_cost_minor === undefined ? 'Chưa nhập' : `${new Intl.NumberFormat('vi-VN').format(it.unit_cost_minor)} ₫`}
-                      </td>
-                      <td className="py-3 px-3 text-right">
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          type="button"
-                          className="text-error hover:bg-error-container"
-                          onClick={() => handleRemoveItem(idx)}
-                        >
-                          Xóa
-                        </Button>
-                      </td>
+            {items.length === 0 ? (
+              <p className="rounded-control border border-dashed border-outline-variant p-6 text-center font-body text-body-sm text-graphite">
+                Chưa có sản phẩm nào trong phiếu. Chọn SKU ở ô phía trên và bấm <strong>Thêm SKU</strong>.
+              </p>
+            ) : (
+              <div className="overflow-x-auto rounded-control border border-sandstone">
+                <table className="w-full min-w-[760px] border-collapse text-left font-body text-body-sm">
+                  <caption className="sr-only">Các dòng hàng dự kiến trong phiếu nhập</caption>
+                  <thead>
+                    <tr className="border-b border-sandstone bg-surface-container-low text-caption font-semibold uppercase tracking-wider text-graphite">
+                      <th className="py-3 px-3">SKU</th><th className="py-3 px-3">Tên sản phẩm</th><th className="py-3 px-3 text-right">Tồn hiện tại</th><th className="py-3 px-3 text-right">SL dự kiến</th><th className="py-3 px-3 text-right">Đơn giá nhập</th><th className="py-3 px-3 text-right">Thao tác</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </Card>
+                  </thead>
+                  <tbody className="divide-y divide-surface-container">
+                    {items.map((it, idx) => (
+                      <tr key={it.sku} className="hover:bg-surface-container-low/50">
+                        <td className="py-3 px-3"><code className="font-mono text-caption font-bold text-on-surface">{it.sku}</code></td>
+                        <td className="py-3 px-3"><strong className="block text-on-surface">{it.productName}</strong>{it.variantInfo ? <span className="text-caption text-graphite">{it.variantInfo}</span> : null}</td>
+                        <td className="py-3 px-3 text-right font-mono tabular-nums text-graphite">{it.currentOnHand !== undefined ? it.currentOnHand : '—'}</td>
+                        <td className="py-3 px-3 text-right font-mono font-bold tabular-nums text-on-surface">{it.expected_quantity}</td>
+                        <td className="py-3 px-3 text-right font-mono tabular-nums text-graphite">{it.unit_cost_minor === undefined ? 'Chưa nhập' : `${new Intl.NumberFormat('vi-VN').format(it.unit_cost_minor)} ₫`}</td>
+                        <td className="py-3 px-3 text-right"><Button variant="ghost" size="sm" type="button" className="text-error hover:bg-error-container" onClick={() => handleRemoveItem(idx)}>Xóa</Button></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
 
-        <div className="flex flex-wrap items-center justify-end gap-3 pt-2">
-          <Button variant="ghost" type="button" onClick={() => navigate(href({ name: 'receipts' }))}>
-            Hủy
-          </Button>
-          <Button type="submit" loading={submitting} disabled={submitting || items.length === 0}>
-            Lưu phiếu nháp (DRAFT)
-          </Button>
-        </div>
+          <footer className="flex flex-col justify-between gap-4 border-t-2 border-dashed border-sandstone bg-surface-container-low/70 p-5 sm:flex-row sm:items-center sm:p-7">
+            <div className="flex flex-wrap gap-x-8 gap-y-2 font-body text-body-sm">
+              <span className="text-graphite">Số dòng: <strong className="font-mono text-on-surface">{totalLines} SKU</strong></span>
+              <span className="text-graphite">Tổng lượng dự kiến: <strong className="font-mono text-on-surface">{totalUnits} chiếc</strong></span>
+            </div>
+            <div className="flex flex-wrap justify-end gap-3">
+              <Button variant="ghost" type="button" onClick={() => navigate(href({ name: 'receipts' }))}>Hủy</Button>
+              <Button type="submit" loading={submitting} disabled={submitting || items.length === 0}>Lưu phiếu nháp (DRAFT)</Button>
+            </div>
+          </footer>
+        </Card>
       </form>
     </section>
   );

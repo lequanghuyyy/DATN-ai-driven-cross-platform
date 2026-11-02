@@ -83,7 +83,7 @@ export type EbayProductPublicationState = {
 };
 export type EbayTaxonomyCategory = { categoryId: string; categoryName: string };
 export type EbayCategorySuggestion = { category: EbayTaxonomyCategory; categoryTreeNodeAncestors?: Array<{ category: EbayTaxonomyCategory }> };
-export type EbayCategoryAspects = { categoryTreeId: string; categoryId: string; aspects: Array<{ localizedAspectName: string; aspectConstraint?: { aspectRequired?: boolean }; aspectValues?: Array<{ localizedValue: string }> }> };
+export type EbayCategoryAspects = { categoryTreeId: string; categoryId: string; aspects: Array<{ localizedAspectName: string; aspectConstraint?: { aspectRequired?: boolean; itemToAspectCardinality?: 'SINGLE' | 'MULTI'; aspectMode?: string }; aspectValues?: Array<{ localizedValue: string }> }> };
 export type EbayMappingCandidate = {
   external_sku: string; title?: string; canonical_sku?: string; core_variant_id?: string; marketplace_id?: string;
   offer_id?: string; listing_id?: string; offer_status?: string; merchant_location_key?: string;

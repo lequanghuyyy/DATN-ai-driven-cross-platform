@@ -34,7 +34,7 @@ export function OrderApiDetailPanel({ order, onOpenDetail }: { order: OrderApiRo
           <StatusBadge tone={apiStatusPresentation[order.status].tone}>{apiStatusPresentation[order.status].label}</StatusBadge>
         </div>
         <span className="inline-flex items-center gap-2"><span className="grid min-h-7 min-w-7 place-items-center rounded px-1.5 font-body text-[9px] font-bold text-pure-white bg-carbon">{order.channelCode}</span><span><strong className="block font-body text-caption text-on-surface">{channelName(order.channelCode)}</strong><small className="font-body text-[10px] text-graphite">Kênh bán</small></span></span>
-        <dl className="grid grid-cols-2 gap-2 font-body text-caption">
+        <dl className="grid grid-cols-2 gap-3 font-body text-caption sm:grid-cols-3">
           <div><dt className="text-graphite">Ngày đặt</dt><dd className="mt-1 text-on-surface">{formatOrderTime(order.placedAt)}</dd></div>
           <div><dt className="text-graphite">Cập nhật</dt><dd className="mt-1 text-on-surface">{formatOrderTime(order.updatedAt)}</dd></div>
           <div><dt className="text-graphite">Khách hàng</dt><dd className="mt-1 font-semibold text-on-surface">{order.customerName || 'Không có tên khách'}</dd></div>
@@ -44,7 +44,8 @@ export function OrderApiDetailPanel({ order, onOpenDetail }: { order: OrderApiRo
         </dl>
         {order.cancelledReason ? <p className="font-body text-caption text-graphite">Lý do hủy: <strong className="text-on-surface">{order.cancelledReason}</strong></p> : null}
       </header>
-      <section className="grid gap-3 px-5" aria-labelledby={`api-items-${order.id}`}>
+      <div className="grid items-start gap-6 px-5 lg:grid-cols-2">
+      <section className="grid gap-3" aria-labelledby={`api-items-${order.id}`}>
         <div className="flex items-center justify-between">
           <h3 id={`api-items-${order.id}`} className="font-display text-base font-bold text-on-surface">Dòng hàng</h3>
           <strong className="font-body text-body-sm text-on-surface">{order.totalFormatted}</strong>
@@ -68,12 +69,13 @@ export function OrderApiDetailPanel({ order, onOpenDetail }: { order: OrderApiRo
           ))
         )}
       </section>
-      <section className="grid gap-2 px-5">
+      <section className="grid content-start gap-3 rounded-control border border-outline-variant/60 bg-surface-container-low/50 p-4">
         <p className="font-body text-caption leading-5 text-graphite">
           Chưa có lịch sử thay đổi trạng thái của đơn này.
         </p>
         {onOpenDetail ? <Button variant="secondary" size="sm" onClick={onOpenDetail}>Mở trang chi tiết</Button> : null}
       </section>
+      </div>
       {external ? <section className="grid gap-3 border-t border-outline-variant/50 px-5 pt-4" aria-label="Ảnh chụp thương mại từ marketplace">
         <div className="flex flex-wrap items-start justify-between gap-2"><div><h3 className="font-display text-base font-bold text-on-surface">Thông tin từ marketplace</h3><p className="mt-1 font-body text-caption text-graphite">Mã ngoài {external.external_order_number ?? order.externalId} · trạng thái {external.external_status}</p></div><StatusBadge tone={external.amount_observation === 'observed' ? 'success' : 'warning'}>{external.amount_observation === 'observed' ? 'Đã đọc giá trị' : external.amount_observation === 'partial' ? 'Đọc được một phần' : 'Chưa có dữ liệu tiền'}</StatusBadge></div>
         <dl className="grid grid-cols-2 gap-2 font-body text-caption sm:grid-cols-3">{commercialAmounts.map(([label, amount]) => <div key={label} className="rounded-control bg-surface-container-low p-3"><dt className="text-graphite">{label}</dt><dd className="mt-1 font-semibold text-on-surface">{amount == null ? 'Chưa được nguồn cung cấp' : `${amount} ${external.currency}`}</dd></div>)}</dl>

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/url"
 	"regexp"
 	"sort"
@@ -539,7 +540,11 @@ func validPublicImageURL(raw string) bool {
 		return false
 	}
 	host := strings.ToLower(parsed.Hostname())
-	if host == "localhost" || strings.HasSuffix(host, ".localhost") || strings.HasSuffix(host, ".local") || strings.HasSuffix(host, ".internal") {
+	if host == "localhost" || strings.HasSuffix(host, ".localhost") || strings.HasSuffix(host, ".local") || strings.HasSuffix(host, ".internal") ||
+		host == "test" || strings.HasSuffix(host, ".test") || host == "example" || strings.HasSuffix(host, ".example") || host == "invalid" || strings.HasSuffix(host, ".invalid") {
+		return false
+	}
+	if ip := net.ParseIP(host); ip != nil && (!ip.IsGlobalUnicast() || ip.IsPrivate() || ip.IsLoopback() || ip.IsLinkLocalUnicast()) {
 		return false
 	}
 	return len(raw) <= 2048

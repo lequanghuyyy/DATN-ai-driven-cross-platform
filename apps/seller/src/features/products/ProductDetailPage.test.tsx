@@ -270,17 +270,19 @@ describe('ProductDetailPage · live API', () => {
     await within(panel).findByText('Shopify Dev Store');
     expect(panel).toHaveTextContent('Chưa gửi');
     expect(panel).toHaveTextContent('Chưa ghép ID');
-    expect(panel).toHaveTextContent('Catalog và giá');
-    expect(panel).toHaveTextContent('Tồn kho kênh');
-    expect(panel).toHaveTextContent('không thay đổi số lượng trong kho');
+    expect(panel).toHaveTextContent('Thông tin và giá');
+    expect(panel).toHaveTextContent('Tồn kho trên kênh');
     expect(within(panel).queryByRole('button', { name: /Đăng bán|Dừng bán/ })).toBeNull();
 
-    fireEvent.click(within(panel).getByRole('button', { name: 'Kiểm tra tạo bản nháp' }));
+    fireEvent.change(within(panel).getByLabelText('Chọn thao tác cho Shopify Dev Store'), { target: { value: 'draft' } });
+    fireEvent.click(within(panel).getByRole('button', { name: 'Kiểm tra điều kiện' }));
     await waitFor(() => expect(previewProductPublicationMock).toHaveBeenCalledWith(
       '10000000-0000-4000-8000-000000000001',
       { channel_id: 'channel-shopify', operation: 'draft', expected_product_version: 7 },
     ));
-    fireEvent.click(await within(panel).findByRole('button', { name: 'Tạo bản nháp Shopify' }));
+    fireEvent.click(await within(panel).findByRole('button', { name: 'Xác nhận tạo bản nháp' }));
+    const confirmationDialog = await screen.findByRole('dialog', { name: 'Tạo bản nháp?' });
+    fireEvent.click(within(confirmationDialog).getByRole('button', { name: 'Xác nhận' }));
     await waitFor(() => expect(createProductPublicationMock).toHaveBeenCalledWith(
       '10000000-0000-4000-8000-000000000001',
       { channel_id: 'channel-shopify', operation: 'draft', expected_product_version: 7 },
@@ -305,12 +307,12 @@ describe('ProductDetailPage · live API', () => {
       attempts: [], evidence: [],
     });
     retryProductPublicationMock.mockResolvedValue({ state: 'queued' });
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
     render(<ProductDetailPage id="10000000-0000-4000-8000-000000000001" mode="default" canManageCatalog />);
     const panel = await screen.findByLabelText('Quản lý đăng sản phẩm đa kênh');
-    fireEvent.click(await within(panel).findByRole('button', { name: 'Lịch sử' }));
+    fireEvent.click(await within(panel).findByRole('button', { name: 'Xem lịch sử' }));
     fireEvent.click(await within(panel).findByRole('button', { name: 'Thử lại' }));
-    await waitFor(() => expect(confirm).toHaveBeenCalled());
+    const confirmationDialog = await screen.findByRole('dialog', { name: 'Thử lại yêu cầu tạo bản nháp?' });
+    fireEvent.click(within(confirmationDialog).getByRole('button', { name: 'Xác nhận' }));
     await waitFor(() => expect(retryProductPublicationMock).toHaveBeenCalledWith(
       '10000000-0000-4000-8000-000000000001', 'channel-shopify', 'request-failed', expect.stringMatching(/^publication-retry-/),
     ));

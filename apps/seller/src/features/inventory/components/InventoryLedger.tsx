@@ -3,7 +3,6 @@ import { Button } from '../../../components/ui/Button';
 import { Card } from '../../../components/ui/Card';
 import { Checkbox } from '../../../components/ui/Checkbox';
 import { cn } from '../../../lib/cn';
-import type { DataSource } from '../../shared/useApiPage';
 import type { InventoryLedgerRow, InventoryStatus, InventorySyncState } from '../inventory.types';
 
 const statusPresentation: Record<InventoryStatus, { label: string; tone: 'success' | 'warning' | 'danger' }> = {
@@ -34,11 +33,13 @@ function ProductCell({ row }: { row: InventoryLedgerRow }) {
 export interface InventoryLedgerProps {
   rows: InventoryLedgerRow[];
   totalRows: number;
-  source: DataSource;
   hasMore: boolean;
   loadingMore: boolean;
   loadMoreError: unknown;
-  onLoadMore: () => void;
+  currentPage: number;
+  totalPages: number;
+  canGoForward: boolean;
+  onPageChange: (page: number) => void;
   selectedIds: Set<string>;
   onToggle: (id: string) => void;
   onToggleAll: () => void;
@@ -48,13 +49,12 @@ export interface InventoryLedgerProps {
   priceLabel?: (row: InventoryLedgerRow) => string;
 }
 
-export function InventoryLedger({ onInspect, onOpenDetail, onToggle, onToggleAll, priceLabel, rows, source, totalRows, selectedIds, hasMore, loadingMore, loadMoreError, onLoadMore }: InventoryLedgerProps) {
+export function InventoryLedger({ onInspect, onOpenDetail, onToggle, onToggleAll, onPageChange, priceLabel, rows, totalRows, selectedIds, hasMore, loadingMore, loadMoreError, currentPage, totalPages, canGoForward }: InventoryLedgerProps) {
   const allVisibleSelected = rows.length > 0 && rows.every((row) => selectedIds.has(row.id));
-  const isApi = source === 'api';
   return (
     <Card className="overflow-hidden p-0">
       <header className="flex flex-col justify-between gap-3 border-b border-outline-variant/50 px-5 py-4 sm:flex-row sm:items-center">
-        <div className="min-w-0"><h2 className="whitespace-nowrap font-display text-lg font-bold text-on-surface">Danh sách tồn kho</h2><p className="mt-1 font-body text-caption text-graphite">{isApi ? `${rows.length} / ${totalRows} biến thể` : `${rows.length} / ${totalRows} biến thể · toàn bộ danh mục có 1.842 SKU`}</p></div>
+        <div className="min-w-0"><h2 className="whitespace-nowrap font-display text-lg font-bold text-on-surface">Danh sách tồn kho</h2><p className="mt-1 font-body text-caption text-graphite">{`${rows.length} / ${totalRows} biến thể${hasMore ? ' đã tải' : ''}`}</p></div>
         <Button variant="secondary" size="sm" disabled title="Chưa có" className="shrink-0">{selectedIds.size > 0 ? `${selectedIds.size} SKU đã chọn` : 'Chọn SKU để thao tác'}</Button>
       </header>
       <div className="hidden w-full overflow-x-auto lg:block">
@@ -95,20 +95,15 @@ export function InventoryLedger({ onInspect, onOpenDetail, onToggle, onToggleAll
         })}
       </div>
       <footer className="flex flex-col justify-between gap-3 border-t border-outline-variant/50 bg-surface-container-low/50 px-5 py-4 sm:flex-row sm:items-center">
-        {isApi ? (
-          <>
-            <p className="font-body text-caption text-graphite">Đang hiển thị {rows.length} biến thể.</p>
-            {/* No "Trang trước": pagination is a forward keyset, so there is no cursor for a
-                back step and a permanently-disabled back button would imply one exists. */}
-            {loadMoreError ? <p role="alert" className="font-body text-caption text-error">Không tải thêm được. Các dòng ở trên vẫn đúng.</p> : null}
-            {hasMore ? <Button variant="secondary" size="sm" onClick={onLoadMore} loading={loadingMore} loadingLabel="Đang tải…">Tải thêm</Button> : <p className="font-body text-caption text-graphite">Đã hiển thị hết.</p>}
-          </>
-        ) : (
-          <>
-            <p className="font-body text-caption text-graphite">Đang hiển thị {rows.length} biến thể.</p>
-            <div className="flex gap-2"><Button variant="secondary" size="sm" disabled aria-label="Trang trước">← Trước</Button><Button variant="secondary" size="sm" disabled aria-label="Trang sau">Sau →</Button></div>
-          </>
-        )}
+        <div className="grid gap-1">
+          <p className="font-body text-caption text-graphite">Trang này hiển thị tối đa 20 SKU.</p>
+          {loadMoreError ? <p role="alert" className="font-body text-caption text-error">Không tải thêm được. Các dòng ở trên vẫn đúng.</p> : null}
+        </div>
+        <nav className="flex items-center justify-between gap-3 sm:justify-end" aria-label="Phân trang tồn kho">
+          <Button variant="secondary" size="sm" disabled={currentPage <= 1 || loadingMore} onClick={() => onPageChange(currentPage - 1)} aria-label="Trang trước">← Trước</Button>
+          <span className="min-w-max font-body text-caption font-semibold text-on-surface" aria-live="polite">Trang {currentPage}{hasMore ? ' · còn dữ liệu' : ` / ${totalPages}`}</span>
+          <Button variant="secondary" size="sm" disabled={!canGoForward || loadingMore} loading={loadingMore} loadingLabel="Đang tải…" onClick={() => onPageChange(currentPage + 1)} aria-label="Trang sau">Sau →</Button>
+        </nav>
       </footer>
     </Card>
   );

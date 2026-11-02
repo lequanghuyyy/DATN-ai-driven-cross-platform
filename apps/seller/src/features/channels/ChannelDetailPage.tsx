@@ -10,7 +10,8 @@ import { useRealtimeRefresh } from '../realtime/RealtimeProvider';
 import { ChannelWorkspaceTabs, isChannelWorkspaceTab, type ChannelWorkspaceTab } from './components/ChannelWorkspaceTabs';
 import { ChannelOverviewTab } from './components/ChannelOverviewTab';
 import { ChannelBrandIcon } from './components/ChannelBrandIcon';
-import { ChannelCoreProducts, ChannelInventoryOperations, ChannelOrderIngestion, ChannelActivityHistory, ChannelCapabilitiesSettings } from './components/ChannelOperations';
+import { ChannelInventoryOperations, ChannelOrderIngestion, ChannelActivityHistory, ChannelCapabilitiesSettings } from './components/ChannelOperations';
+import { ChannelProductsWorkspace } from './components/ChannelProductsWorkspace';
 import { ChannelSettingsTab } from './components/ChannelSettingsTab';
 import type { SalesChannel } from './channel.types';
 import { AuthContext } from '../auth/AuthProvider';
@@ -168,7 +169,7 @@ export function ChannelDetailPage({ id, mode }: { id: string; mode: DemoMode }) 
     <div id={`channel-workspace-panel-${activeTab}`} role="tabpanel" tabIndex={0} aria-labelledby="channel-detail-title" className="min-w-0 outline-none">
       {fixture && currentFixture ? <FixtureTab tab={activeTab} channel={currentFixture} mode={mode} /> : null}
       {!fixture && currentChannel && activeTab === 'overview' ? <ChannelOverviewTab key={`${currentChannel.id}:${attempt}`} channel={currentChannel} shopifyStatus={shopifyStatus} mappings={mappings} issues={issues} issueCount={issueCount} onNavigate={selectTab} /> : null}
-      {!fixture && currentChannel && activeTab === 'products' ? <ChannelCoreProducts key={`${currentChannel.id}:${attempt}`} channel={currentChannel} canManage={canManage} /> : null}
+      {!fixture && currentChannel && activeTab === 'products' ? <ChannelProductsWorkspace key={`${currentChannel.id}:${attempt}`} channel={currentChannel} canManage={canManage} onSettings={() => selectTab('settings')} /> : null}
       {!fixture && currentChannel && activeTab === 'inventory' ? <ChannelInventoryOperations key={`${currentChannel.id}:${attempt}`} channel={currentChannel} canManage={canManage} /> : null}
       {!fixture && currentChannel && activeTab === 'orders' ? <ChannelOrderIngestion key={`${currentChannel.id}:${attempt}`} channel={currentChannel} canManage={canManage} /> : null}
       {!fixture && currentChannel && activeTab === 'history' ? <ChannelActivityHistory key={`${currentChannel.id}:${attempt}`} channel={currentChannel} /> : null}
@@ -190,8 +191,8 @@ function ChannelWorkspaceFrame({
   return <div className="channel-workspace-shell min-h-dvh bg-surface-container-low text-on-surface md:grid md:grid-cols-[236px_minmax(0,1fr)]">
     <aside className="sticky top-0 hidden h-dvh flex-col border-r border-outline-variant/50 bg-pure-white px-4 py-6 md:flex" aria-label="Điều hướng quản lý kênh">
       <div className="flex min-w-0 items-center gap-3 px-2 py-1">
-        <span className="grid size-10 shrink-0 place-items-center" aria-hidden="true">{channelIcon ?? <span className="material-symbols-outlined">storefront</span>}</span>
-        <span className="min-w-0"><strong className="block truncate font-display text-lg font-bold tracking-tight text-on-surface">{channelName ?? 'Đang tải kênh'}</strong><span className="mt-0.5 block truncate font-body text-[9px] font-semibold uppercase tracking-[0.12em] text-graphite">Kênh bán</span></span>
+        <span className="grid size-10 shrink-0 place-items-center grayscale" aria-hidden="true">{channelIcon ?? <span className="material-symbols-outlined">storefront</span>}</span>
+        <span className="min-w-0"><strong className="block truncate font-display text-xl font-extrabold leading-5 tracking-tight text-carbon">{channelName ?? 'Đang tải kênh'}</strong><span className="mt-1 block truncate font-body text-[9px] font-semibold uppercase tracking-[0.12em] text-graphite">Kênh bán</span></span>
       </div>
       <div className="mt-8"><ChannelWorkspaceTabs value={activeTab} onChange={onChange} /></div>
       <button type="button" onClick={() => navigate('/channels')} className="mt-auto flex min-h-11 items-center gap-3 rounded-control px-3 text-left text-sm font-semibold text-on-surface-variant transition-colors hover:bg-surface-container-low hover:text-on-surface focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brown">

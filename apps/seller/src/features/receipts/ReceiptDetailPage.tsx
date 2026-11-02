@@ -260,8 +260,9 @@ export function ReceiptDetailPage({ id }: { id: string }) {
         </aside>
       ) : null}
 
+      <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1.7fr)_minmax(260px,0.8fr)]">
       {/* Metadata summary */}
-      <Card className="grid gap-4 border border-metric-ink bg-channel-paper p-5 shadow-metric ring-0 sm:grid-cols-2 md:grid-cols-4">
+      <Card className="grid content-start gap-4 border border-metric-ink bg-channel-paper p-5 shadow-metric ring-0 sm:grid-cols-2 lg:order-2">
         <div>
           <span className="font-body text-caption font-bold uppercase tracking-wider text-graphite">Ngày tạo</span>
           <p className="mt-1 font-body text-body-sm font-semibold text-on-surface">{formatTime(receipt.created_at)}</p>
@@ -289,7 +290,7 @@ export function ReceiptDetailPage({ id }: { id: string }) {
       </Card>
 
       {/* Items list */}
-      <Card className="overflow-hidden p-0">
+      <Card className="overflow-hidden p-0 lg:order-1">
         <header className="border-b border-outline-variant/50 px-5 py-4">
           <h2 className="font-display text-lg font-bold text-on-surface">Danh sách sản phẩm trong phiếu</h2>
         </header>
@@ -346,6 +347,7 @@ export function ReceiptDetailPage({ id }: { id: string }) {
           </table>
         </div>
       </Card>
+      </div>
 
       {/* Receive Goods section */}
       {canReceive ? (
@@ -374,7 +376,7 @@ export function ReceiptDetailPage({ id }: { id: string }) {
             </div>
           ) : null}
 
-          <form onSubmit={handleConfirmReceive} className="grid gap-5">
+          <form onSubmit={handleConfirmReceive} className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_300px]">
             <div className="overflow-x-auto">
               <table className="w-full border-collapse text-left font-body text-body-sm">
                 <thead>
@@ -448,7 +450,7 @@ export function ReceiptDetailPage({ id }: { id: string }) {
               </table>
             </div>
 
-            <div className="grid gap-3 sm:grid-cols-2">
+            <div className="grid content-start gap-4">
               <Input
                 label="Ghi chú đợt nhận này (Tùy chọn)"
                 placeholder="VD: Đợt giao buổi sáng, biển số xe 29A-12345…"
@@ -463,13 +465,11 @@ export function ReceiptDetailPage({ id }: { id: string }) {
                 <span className="text-badge-progress-text font-bold">+{totalAcceptedInForm} chiếc chấp nhận (Tăng On-Hand)</span>
                 <span className="text-error font-medium">{totalRejectedInForm} chiếc từ chối (Không tăng tồn)</span>
               </div>
-            </div>
-
-            <div className="flex justify-end pt-2">
               <Button
                 type="submit"
                 loading={submittingReceive}
                 disabled={submittingReceive || totalAcceptedInForm + totalRejectedInForm === 0}
+                className="w-full"
                 leadingIcon={<span className="material-symbols-outlined text-lg" aria-hidden="true">check_circle</span>}
               >
                 Xác nhận nhận hàng và cập nhật tồn kho

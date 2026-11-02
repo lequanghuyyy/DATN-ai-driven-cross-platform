@@ -155,83 +155,40 @@ export function ReceiptsPage() {
         </Card>
       ) : (
         <Card className="overflow-hidden p-0">
-          <div className="hidden w-full overflow-x-auto lg:block">
-            <table className="w-full min-w-[960px] border-collapse text-left">
-              <caption className="sr-only">Danh sách phiếu nhập hàng</caption>
-              <thead>
-                <tr className="h-11 bg-surface-container-low font-body text-caption font-semibold uppercase tracking-wider text-graphite">
-                  <th className="px-5" scope="col">Mã phiếu</th>
-                  <th className="px-4" scope="col">Nhà cung cấp</th>
-                  <th className="px-4" scope="col">Tham chiếu</th>
-                  <th className="px-4 text-right" scope="col">Số dòng SKU</th>
-                  <th className="px-4 text-right" scope="col">Tiến độ nhận</th>
-                  <th className="px-4" scope="col">Trạng thái</th>
-                  <th className="px-4" scope="col">Ngày tạo</th>
-                  <th className="px-5 text-right" scope="col">Thao tác</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-surface-container font-body text-body-sm">
-                {receipts.map((r) => {
-                  const s = statusPresentation[r.status] ?? { label: r.status, tone: 'neutral' };
-                  const percent = r.total_expected > 0 ? Math.min(100, Math.round((r.total_received / r.total_expected) * 100)) : 0;
-                  return (
-                    <tr key={r.id} className="transition-colors hover:bg-surface-container-low/60">
-                      <td className="px-5 py-3.5">
-                        <code className="font-mono text-body-sm font-bold text-on-surface hover:underline cursor-pointer" onClick={() => navigate(href({ name: 'receipt-detail', id: r.id }))}>
-                          {r.receipt_number}
-                        </code>
-                      </td>
-                      <td className="px-4 py-3.5 font-semibold text-on-surface">{r.supplier_name}</td>
-                      <td className="px-4 py-3.5 font-mono text-caption text-graphite">{r.reference_number || '—'}</td>
-                      <td className="px-4 py-3.5 text-right font-semibold tabular-nums text-on-surface">{r.item_count} SKU</td>
-                      <td className="px-4 py-3.5 text-right">
-                        <span className="font-semibold tabular-nums text-on-surface">
-                          {r.total_received} / {r.total_expected}
-                        </span>
-                        <div className="mt-1 h-1.5 w-24 ml-auto overflow-hidden rounded-full bg-surface-container">
-                          <div
-                            className={`h-full rounded-full ${r.status === 'RECEIVED' ? 'bg-traffic-maximize' : r.status === 'PARTIALLY_RECEIVED' ? 'bg-traffic-minimize' : 'bg-outline-variant'}`}
-                            style={{ width: `${percent}%` }}
-                          />
-                        </div>
-                      </td>
-                      <td className="px-4 py-3.5">
-                        <StatusBadge tone={s.tone}>{s.label}</StatusBadge>
-                      </td>
-                      <td className="px-4 py-3.5 text-caption text-graphite">{formatTime(r.created_at)}</td>
-                      <td className="px-5 py-3.5 text-right">
-                        <Button variant="ghost" size="sm" onClick={() => navigate(href({ name: 'receipt-detail', id: r.id }))}>
-                          Chi tiết <span className="material-symbols-outlined text-base" aria-hidden="true">arrow_forward</span>
-                        </Button>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-
-          <div className="grid gap-3 p-4 lg:hidden">
+          <div className="grid gap-4 p-4 md:grid-cols-2 xl:grid-cols-3" aria-label="Phiếu nhập hàng">
             {receipts.map((r) => {
               const s = statusPresentation[r.status] ?? { label: r.status, tone: 'neutral' };
+              const percent = r.total_expected > 0 ? Math.min(100, Math.round((r.total_received / r.total_expected) * 100)) : 0;
               return (
-                <article key={r.id} className="grid gap-3 rounded-card bg-surface-container-low p-4">
-                  <div className="flex items-start justify-between gap-3">
-                    <div>
-                      <code className="font-mono text-caption font-bold text-on-surface">{r.receipt_number}</code>
-                      <strong className="mt-1 block font-body text-body-sm text-on-surface">{r.supplier_name}</strong>
+                <article key={r.id} className="grid overflow-hidden rounded-lg border border-sandstone bg-channel-paper">
+                  <header className="flex items-start justify-between gap-3 border-b border-dashed border-sandstone bg-surface-container-low p-4">
+                    <div className="min-w-0">
+                      <p className="font-body text-[10px] font-bold uppercase tracking-[0.16em] text-channel-accent">Phiếu nhập kho</p>
+                      <code className="mt-1 block break-all font-mono text-body-sm font-bold text-on-surface">{r.receipt_number}</code>
                     </div>
                     <StatusBadge tone={s.tone}>{s.label}</StatusBadge>
+                  </header>
+                  <div className="grid content-start gap-4 p-4">
+                    <div>
+                      <span className="font-body text-caption text-graphite">Nhà cung cấp</span>
+                      <strong className="mt-1 block break-words font-body text-body-sm text-on-surface">{r.supplier_name}</strong>
+                    </div>
+                    <dl className="grid grid-cols-2 gap-3 border-y border-outline-variant/50 py-3 font-body text-caption">
+                      <div><dt className="text-graphite">Tham chiếu</dt><dd className="mt-1 break-all font-mono text-on-surface">{r.reference_number || '—'}</dd></div>
+                      <div><dt className="text-graphite">Ngày tạo</dt><dd className="mt-1 text-on-surface">{formatTime(r.created_at)}</dd></div>
+                      <div><dt className="text-graphite">Dòng hàng</dt><dd className="mt-1 font-semibold tabular-nums text-on-surface">{r.item_count} SKU</dd></div>
+                      <div><dt className="text-graphite">Đã nhận / Dự kiến</dt><dd className="mt-1 font-mono font-semibold tabular-nums text-on-surface">{r.total_received} / {r.total_expected}</dd></div>
+                    </dl>
+                    <div aria-label={`Tiến độ nhận hàng ${percent}%`}>
+                      <div className="mb-1 flex justify-between font-body text-[10px] text-graphite"><span>Tiến độ nhận</span><span className="font-mono font-semibold text-on-surface">{percent}%</span></div>
+                      <div className="h-2 overflow-hidden rounded-full bg-surface-container"><div className={`h-full ${r.status === 'RECEIVED' ? 'bg-traffic-maximize' : r.status === 'PARTIALLY_RECEIVED' ? 'bg-traffic-minimize' : 'bg-outline-variant'}`} style={{ width: `${percent}%` }} /></div>
+                    </div>
                   </div>
-                  <div className="flex items-center justify-between font-body text-caption text-graphite">
-                    <span>Số lượng: {r.total_received}/{r.total_expected} ({r.item_count} SKU)</span>
-                    <span>{formatTime(r.created_at)}</span>
-                  </div>
-                  <div className="flex justify-end pt-2 border-t border-outline-variant/40">
-                    <Button size="sm" variant="secondary" onClick={() => navigate(href({ name: 'receipt-detail', id: r.id }))}>
-                      Xem chi tiết
+                  <footer className="border-t-2 border-dashed border-sandstone bg-surface-container-low/60 p-3">
+                    <Button variant="secondary" size="sm" className="w-full" onClick={() => navigate(href({ name: 'receipt-detail', id: r.id }))}>
+                      Mở phiếu <span className="material-symbols-outlined text-base" aria-hidden="true">arrow_forward</span>
                     </Button>
-                  </div>
+                  </footer>
                 </article>
               );
             })}
