@@ -35,7 +35,7 @@ export function MobileNavigation({ onNavigate, route, user }: MobileNavigationPr
             type="button"
             onClick={() => navigateAndClose(href({ name: item.name }))}
           >
-            <span className={cn('material-symbols-outlined text-xl transition-colors', active ? 'text-channel-paper' : 'text-smoke group-hover:text-channel-paper')} aria-hidden="true">{item.icon}</span>
+            <span className={cn('material-symbols-outlined text-xl transition-colors', active ? 'text-channel-paper' : 'text-carbon group-hover:text-channel-paper')} aria-hidden="true">{item.icon}</span>
             {item.label}
           </button>
         );
@@ -49,7 +49,7 @@ export function MobileNavigation({ onNavigate, route, user }: MobileNavigationPr
           type="button"
           onClick={() => setMoreOpen((open) => !open)}
         >
-          <span className={cn('material-symbols-outlined text-xl transition-colors', moreActive ? 'text-channel-paper' : 'text-smoke group-hover:text-channel-paper')} aria-hidden="true">more_horiz</span>
+          <span className={cn('material-symbols-outlined text-xl transition-colors', moreActive ? 'text-channel-paper' : 'text-carbon group-hover:text-channel-paper')} aria-hidden="true">more_horiz</span>
           Thêm
         </button>
         {moreOpen ? (
@@ -63,7 +63,7 @@ export function MobileNavigation({ onNavigate, route, user }: MobileNavigationPr
                 type="button"
                 onClick={() => navigateAndClose(href({ name: item.name }))}
               >
-                <span className="material-symbols-outlined text-lg text-smoke transition-colors group-hover:text-channel-paper" aria-hidden="true">{item.icon}</span>
+                <span className="material-symbols-outlined text-lg text-carbon transition-colors group-hover:text-channel-paper" aria-hidden="true">{item.icon}</span>
                 {item.label}
               </button>
             ))}

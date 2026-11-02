@@ -43,7 +43,7 @@ export function ChannelWorkspaceTabs({
 
   return <nav
     className={isMobile
-      ? 'flex min-w-0 gap-1 overflow-x-auto border-b border-outline-variant/50 bg-pure-white px-3 py-2 md:hidden'
+      ? 'flex min-w-0 gap-1 overflow-x-auto border-b border-outline-variant/50 bg-surface px-3 py-2 md:hidden'
       : 'hidden min-w-0 gap-1 md:grid'}
     role="tablist"
     aria-orientation={isMobile ? 'horizontal' : 'vertical'}
@@ -59,7 +59,7 @@ export function ChannelWorkspaceTabs({
       tabIndex={value === tab.id ? 0 : -1}
       onClick={() => onChange(tab.id)}
       onKeyDown={handleKey}
-      className={`flex min-h-10 shrink-0 items-center gap-2 rounded-control px-3 py-2 text-left font-body text-sm font-semibold transition-colors ${isMobile ? 'min-w-[112px] justify-center' : 'w-full'} ${value === tab.id ? 'bg-carbon text-pure-white' : 'text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface'}`}
+      className={`group flex min-h-11 shrink-0 items-center gap-3 rounded-full px-3 py-2 text-left font-body text-sm transition-colors ${isMobile ? 'min-w-[112px] justify-center' : 'w-full'} ${value === tab.id ? 'bg-carbon text-pure-white' : 'text-graphite hover:bg-charcoal hover:text-channel-paper'}`}
     ><span className="material-symbols-outlined text-lg" aria-hidden="true">{tab.icon}</span><span className="truncate">{tab.label}</span></button>)}
   </nav>;
 }

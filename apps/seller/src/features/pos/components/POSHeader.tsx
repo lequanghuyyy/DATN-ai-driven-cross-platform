@@ -12,9 +12,11 @@ const statusLabels: Record<POSRuntimeStatus, string> = {
 export function POSHeader({ status }: { status: POSRuntimeStatus }) {
   const connected = status === 'connected';
   return (
-    <header className="grid min-w-0 gap-4 rounded-card border border-outline-variant/60 bg-pure-white p-5 shadow-card sm:p-6">
+    <header className="relative grid min-w-0 gap-4 rounded-lg border border-metric-ink bg-channel-paper p-5 shadow-metric sm:p-6">
+      <span aria-hidden="true" className="absolute inset-y-0 left-0 w-1 rounded-l-lg bg-channel-accent" />
       <div className="flex min-w-0 flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
         <div className="min-w-0">
+          <p className="mb-1 font-body text-caption font-bold uppercase tracking-[0.14em] text-channel-accent">Bán hàng · Quầy thu ngân</p>
           <div className="flex min-w-0 flex-wrap items-center gap-2">
             <h1 className="font-display text-3xl font-bold tracking-tight text-on-surface sm:text-4xl">Bán tại quầy</h1>
             <span className={cn(

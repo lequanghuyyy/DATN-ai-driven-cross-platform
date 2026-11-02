@@ -8,7 +8,6 @@ import { StatusBadge } from '../../../components/common/StatusBadge';
 import { Button } from '../../../components/ui/Button';
 import { LoadingState } from '../../../components/common/ScreenState';
 import type { ChannelWorkspaceTab } from './ChannelWorkspaceTabs';
-import { channelErrorMessage } from '../channel-messages';
 
 const capabilityGroups = [
   { id: 'shop', label: 'Thông tin shop', icon: 'storefront', keys: ['shop_identity'] },
@@ -79,7 +78,6 @@ function ShopifyChannelOverview({ channel, shopifyStatus, mappings, issues, onNa
   }, [channel.id, isShopify]);
 
   const actionableIssues = [
-    ...(channel.last_error ? [{ label: channelErrorMessage(channel.last_error), tab: 'history' as const }] : []),
     ...(isShopify && shopifyStatus && !shopifyStatus.currency_compatible ? [{ label: `Tiền tệ Core (${shopifyStatus.core_currency ?? '—'}) khác Shopify (${shopifyStatus.shop_currency ?? '—'}).`, tab: 'settings' as const }] : []),
     ...(isShopify && shopifyStatus && shopifyStatus.conflict_count > 0 ? [{ label: `${shopifyStatus.conflict_count} SKU bị xung đột mapping.`, tab: 'products' as const }] : []),
     ...(isShopify && shopifyStatus && shopifyStatus.unmapped_count > 0 ? [{ label: `${shopifyStatus.unmapped_count} SKU chưa được ghép.`, tab: 'products' as const }] : []),
@@ -144,7 +142,6 @@ function EbayChannelOverview({ channel, issues, issueCount, onNavigate }: {
   const verified = (key: string) => capabilities.find((item) => item.capability_key === key)?.verification_status;
   const sellerReady = verified('seller_account') === 'VERIFIED';
   const actionItems = [
-    ...(channel.last_error ? [{ label: channelErrorMessage(channel.last_error), tab: 'history' as const }] : []),
     ...(issues.length ? [{ label: `${issues.length} mapping issue đang có trong dữ liệu đã tải.`, tab: 'products' as const }] : []),
     ...(verified('inventory_write') === 'NOT_REQUESTED' ? [{ label: 'eBay inventory write đang tắt; chưa có tồn được gửi từ Core.', tab: 'settings' as const }] : []),
     ...(operations?.last_order_poll_error ? [{ label: `Polling đơn hàng lỗi: ${operations.last_order_poll_error}.`, tab: 'orders' as const }] : []),
@@ -161,7 +158,7 @@ function EbayChannelOverview({ channel, issues, issueCount, onNavigate }: {
       </Card>
       <Card className="grid content-start gap-4 p-5"><header><p className="font-body text-caption font-semibold uppercase tracking-[0.13em] text-graphite">Hoạt động kênh</p><h2 className="mt-1 font-display text-lg font-bold text-on-surface">Sản phẩm và đồng bộ</h2></header>
         <div className="grid grid-cols-2 gap-3"><Metric label="SKU đã mapping" value={(connection?.mapping_count ?? channel.mapping_count).toLocaleString('vi-VN')} /><Metric label="Mapping issue" value={issueCount.toLocaleString('vi-VN')} /><Metric label="eBay Inventory Item" value={verified('inventory_items_read') === 'VERIFIED' ? 'Đọc được' : verified('inventory_items_read') === 'FAILED' ? 'Có lỗi' : 'Chưa kiểm chứng'} /><Metric label="Đồng bộ tồn đã xác nhận" value={inventoryWriteLabel(verified('inventory_write'))} /><Metric label="Order polling gần nhất" value={formatTime(operations?.last_successful_order_poll)} /><Metric label="Đơn đã nhập / quarantine / lỗi" value={`${operations?.orders_imported ?? '—'} / ${operations?.orders_quarantined ?? '—'} / ${operations?.orders_failed ?? '—'}`} /><Metric label="Malformed chưa phục hồi" value={(operations?.malformed_failures_open ?? 0).toLocaleString('vi-VN')} /><Metric label="Job đang chờ / bị chặn" value={`${operations?.pending_sync_jobs ?? '—'} / ${operations?.blocked_sync_jobs ?? '—'}`} /><Metric label="Read-back xác minh gần nhất" value={formatTime(operations?.last_verified_readback)} /></div>
-        <p className="text-xs leading-5 text-graphite">Ghi tồn và product actions Sandbox chỉ được xác nhận sau khi đọc lại remote. Fulfillment tracking sẽ bật riêng khi quyền và workflow ghi được xác minh.</p><Button variant="secondary" size="sm" onClick={() => onNavigate('products')} className="justify-self-start">Mở sản phẩm</Button>
+        <Button variant="secondary" size="sm" onClick={() => onNavigate('products')} className="justify-self-start">Mở sản phẩm</Button>
       </Card>
     </div>
     <Card className="grid gap-3 p-5"><header><p className="font-body text-caption font-semibold uppercase tracking-[0.13em] text-graphite">Capability eBay</p><h2 className="mt-1 font-display text-lg font-bold text-on-surface">Trạng thái theo nghiệp vụ</h2><p className="mt-1 text-xs leading-5 text-graphite">Từng operation được xem là đã hoạt động khi có evidence riêng.</p></header>
@@ -197,7 +194,6 @@ function WooCommerceChannelOverview({ channel, onNavigate }: { channel: Channel;
 
   const connected = status?.connected && status.channel_id === channel.id;
   const issues = [
-    ...(channel.last_error ? [{ label: channelErrorMessage(channel.last_error), tab: 'history' as const }] : []),
     ...(status && !status.currency_compatible ? [{ label: `Tiền tệ Core (${status.core_currency ?? '—'}) khác WooCommerce (${status.currency ?? '—'}).`, tab: 'settings' as const }] : []),
     ...(health && !health.active && !health.polling_enabled ? [{ label: 'Webhook và polling fallback đều chưa hoạt động.', tab: 'settings' as const }] : []),
     ...(health?.poll_error_code ? [{ label: `Order recovery báo ${health.poll_error_code}.`, tab: 'history' as const }] : []),

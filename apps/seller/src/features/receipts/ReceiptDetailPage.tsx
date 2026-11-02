@@ -221,20 +221,22 @@ export function ReceiptDetailPage({ id }: { id: string }) {
   const totalRejectedInForm = Object.values(receiveLines).reduce((acc, l) => acc + (l.rejectedQty || 0), 0);
 
   return (
-    <section className="mx-auto flex w-full max-w-[1100px] flex-col gap-7 py-8">
-      <div>
+    <section className="mx-auto flex w-full max-w-[1100px] flex-col gap-6 py-7 sm:gap-7 sm:py-8">
+      <header className="relative rounded-lg border border-metric-ink bg-channel-paper p-5 shadow-metric sm:p-7">
+        <span aria-hidden="true" className="absolute inset-y-0 left-0 w-1 rounded-l-lg bg-channel-accent" />
         <Button variant="ghost" onClick={() => navigate(href({ name: 'receipts' }))} className="mb-3 self-start">
           ← Danh sách phiếu nhập
         </Button>
+        <p className="mb-1 font-body text-caption font-bold uppercase tracking-[0.14em] text-channel-accent">Kho · Chi tiết phiếu</p>
         <div className="flex flex-col justify-between gap-4 md:flex-row md:items-start">
           <div>
             <div className="flex flex-wrap items-center gap-3">
-              <h1 className="whitespace-nowrap font-display text-2xl sm:text-3xl font-bold tracking-tight text-on-surface">
+              <h1 className="break-all font-display text-[clamp(1.75rem,4vw,2.75rem)] font-bold leading-[1.05] tracking-[-0.035em] text-on-surface">
                 {receipt.receipt_number}
               </h1>
               <StatusBadge tone={status.tone}>{status.label}</StatusBadge>
             </div>
-            <p className="mt-1 font-body text-body-sm text-graphite">
+            <p className="mt-3 font-body text-body-sm leading-6 text-graphite">
               Nhà cung cấp: <strong className="text-on-surface">{receipt.supplier_name}</strong>
               {receipt.reference_number ? ` · Số tham chiếu: ${receipt.reference_number}` : ''}
             </p>
@@ -250,7 +252,7 @@ export function ReceiptDetailPage({ id }: { id: string }) {
             </Button>
           </div>
         </div>
-      </div>
+      </header>
 
       {receipt.status === 'CANCELLED' ? (
         <aside className="rounded-control bg-error-container p-4 font-body text-body-sm text-on-error-container">
@@ -259,7 +261,7 @@ export function ReceiptDetailPage({ id }: { id: string }) {
       ) : null}
 
       {/* Metadata summary */}
-      <Card className="grid gap-4 p-5 sm:grid-cols-2 md:grid-cols-4">
+      <Card className="grid gap-4 border border-metric-ink bg-channel-paper p-5 shadow-metric ring-0 sm:grid-cols-2 md:grid-cols-4">
         <div>
           <span className="font-body text-caption font-bold uppercase tracking-wider text-graphite">Ngày tạo</span>
           <p className="mt-1 font-body text-body-sm font-semibold text-on-surface">{formatTime(receipt.created_at)}</p>
@@ -347,7 +349,7 @@ export function ReceiptDetailPage({ id }: { id: string }) {
 
       {/* Receive Goods section */}
       {canReceive ? (
-        <Card className="grid gap-5 p-5 sm:p-6 border-2 border-primary/20 bg-pure-white shadow-card">
+        <Card className="grid gap-5 border border-metric-ink bg-pure-white p-5 shadow-metric ring-0 sm:p-6">
           <div>
             <div className="flex items-center gap-2">
               <span className="material-symbols-outlined text-xl text-primary" aria-hidden="true">

@@ -13,8 +13,8 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 }
 
 const variants: Record<ButtonVariant, string> = {
-  primary: 'bg-carbon text-pure-white hover:bg-primary-container disabled:hover:bg-carbon',
-  secondary: 'bg-pure-white text-on-surface shadow-[inset_0_0_0_1px_#c4c7c7] hover:bg-surface-container-low',
+  primary: 'bg-carbon text-pure-white shadow-button-inset hover:bg-charcoal disabled:hover:bg-carbon',
+  secondary: 'bg-pure-white text-on-surface shadow-button-outline hover:bg-surface-container-low',
   ghost: 'bg-transparent text-on-surface hover:bg-surface-container-low',
   danger: 'bg-error text-white hover:bg-on-error-container',
 };

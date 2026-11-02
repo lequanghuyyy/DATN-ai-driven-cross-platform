@@ -102,7 +102,7 @@ export function CurrentSalePanel({
       : null;
 
   return (
-    <aside className="grid min-w-0 gap-5 rounded-card border border-outline-variant/60 bg-pure-white p-5 shadow-card lg:sticky lg:top-6" aria-label="Giỏ hàng và thanh toán">
+    <aside className="grid min-w-0 gap-5 rounded-lg border border-metric-ink bg-pure-white p-5 shadow-metric lg:sticky lg:top-6" aria-label="Giỏ hàng và thanh toán">
       <div className="grid gap-3 border-b border-outline-variant/50 pb-4">
         <div className="flex min-w-0 items-start justify-between gap-3">
           <div className="min-w-0">

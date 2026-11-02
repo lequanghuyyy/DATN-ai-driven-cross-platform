@@ -53,15 +53,11 @@ function ChannelRows({ channels, onOpen }: { channels: Channel[]; onOpen: (id: s
 }
 
 export function ChannelApiGrid({ channels, onOpen }: { channels: Channel[]; onOpen: (id: string) => void }) {
-  const connectedChannels = channels.filter((channel) => !isSimulator(channel));
-  const simulatedChannels = channels.filter(isSimulator);
-  const needsAction = connectedChannels.filter((channel) => channel.status === 'error' || channel.status === 'disconnected' || Boolean(channel.last_error)).length;
+  const needsAction = channels.filter((channel) => channel.status === 'error' || channel.status === 'disconnected' || Boolean(channel.last_error)).length;
   return <Card className="min-w-0 overflow-hidden p-0">
     <header className="flex flex-wrap items-end justify-between gap-2 border-b border-outline-variant/50 px-5 py-4">
       <div><h2 className="font-display text-lg font-bold text-on-surface">Danh sách kênh</h2><p className="mt-1 text-caption text-graphite">{channels.length.toLocaleString('vi-VN')} kênh · {needsAction.toLocaleString('vi-VN')} cần xử lý</p></div>
-      <span className="font-body text-caption text-graphite">Kênh mô phỏng được trình bày riêng với các shop đã kết nối</span>
     </header>
-    {connectedChannels.length ? <section aria-label="Kênh đã kết nối"><div className="border-b border-outline-variant/50 bg-channel-paper px-5 py-3"><h3 className="font-body text-sm font-semibold text-on-surface">Shop và kênh đã kết nối</h3><p className="mt-1 text-caption text-graphite">Trạng thái kết nối và dữ liệu đồng bộ từ từng nền tảng.</p></div><ChannelRows channels={connectedChannels} onOpen={onOpen} /></section> : null}
-    {simulatedChannels.length ? <section aria-label="Kênh mô phỏng" className="border-t-4 border-surface-container"><div className="border-b border-outline-variant/50 bg-surface-container-low px-5 py-3"><h3 className="font-body text-sm font-semibold text-on-surface">Simulator · dữ liệu mô phỏng</h3><p className="mt-1 text-caption text-graphite">Các thao tác trong khu vực này không tác động đến shop thật.</p></div><ChannelRows channels={simulatedChannels} onOpen={onOpen} /></section> : null}
+    {channels.length ? <section aria-label="Shop và kênh bán"><div className="border-b border-outline-variant/50 bg-channel-paper px-5 py-3"><h3 className="font-body text-sm font-semibold text-on-surface">Shop và kênh bán</h3><p className="mt-1 text-caption text-graphite">Trạng thái kết nối và dữ liệu đồng bộ từ từng nền tảng.</p></div><ChannelRows channels={channels} onOpen={onOpen} /></section> : null}
   </Card>;
 }

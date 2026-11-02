@@ -27,11 +27,12 @@ describe('ChannelsPage', () => {
     expect(screen.getByRole('button', { name: 'Thêm kênh bán' })).toBeDisabled();
   });
 
-  it('separates simulated channels from shops without showing environment details', async () => {
+  it('shows simulated channels in the shared shop and channel list', async () => {
     await renderChannels();
     const channels = screen.getByLabelText('Danh sách kênh bán');
     expect(channels).toHaveTextContent('Shop và kênh bán');
-    expect(channels).toHaveTextContent('Simulator · dữ liệu mô phỏng');
+    expect(channels).toHaveTextContent('Dữ liệu mô phỏng');
+    expect(screen.queryByLabelText('Kênh mô phỏng')).not.toBeInTheDocument();
     expect(channels).toHaveTextContent('Shopee');
     expect(screen.queryByLabelText('Môi trường')).not.toBeInTheDocument();
   });

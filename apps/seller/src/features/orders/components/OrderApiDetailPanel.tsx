@@ -23,7 +23,7 @@ export function OrderApiDetailPanel({ order, onOpenDetail }: { order: OrderApiRo
     ['Thuế', external.tax_total], ['Phụ phí', external.extra_charges], ['Tổng trên sàn', external.marketplace_total],
   ] as const : [];
   return (
-    <Card className="grid gap-5 p-0" aria-label={`Chi tiết ${order.reference}`}>
+    <Card className="grid gap-5 border border-metric-ink p-0 shadow-metric ring-0" aria-label={`Chi tiết ${order.reference}`}>
       <header className="grid gap-3 border-b border-outline-variant/50 p-5">
         <div className="flex items-start justify-between gap-3">
           <div>

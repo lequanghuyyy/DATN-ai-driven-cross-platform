@@ -44,13 +44,14 @@ export function OrderDetailPage({ id, mode }: { id: string; mode: DemoMode }) {
   const [transitionError, setTransitionError] = useState<unknown>(null);
   const [refreshed, setRefreshed] = useState(0);
 
-  return <section className="mx-auto flex w-full max-w-[920px] flex-col gap-6 py-8">
-    <Button variant="ghost" onClick={() => navigate('/orders')} className="justify-self-start self-start">← Đơn hàng</Button>
-    <div>
-      <span className="font-body text-caption font-semibold uppercase tracking-[0.16em] text-graphite">Đơn hàng / chi tiết</span>
-      <h1 className="mt-2 font-display text-[clamp(2rem,5vw,3rem)] font-bold tracking-tight text-on-surface">{row?.reference ?? fixtureOrder?.reference ?? 'Chi tiết đơn hàng'}</h1>
-      <p className="mt-2 font-body text-body-sm text-graphite">Thông tin đầy đủ của đơn hàng.</p>
-    </div>
+  return <section className="mx-auto flex w-full max-w-[920px] flex-col gap-6 py-7 sm:gap-7 sm:py-8">
+    <header className="relative rounded-lg border border-metric-ink bg-channel-paper p-5 shadow-metric sm:p-7">
+      <span aria-hidden="true" className="absolute inset-y-0 left-0 w-1 rounded-l-lg bg-channel-accent" />
+      <Button variant="ghost" onClick={() => navigate('/orders')} className="mb-3 justify-self-start self-start">← Đơn hàng</Button>
+      <p className="mb-1 font-body text-caption font-bold uppercase tracking-[0.14em] text-channel-accent">Đơn hàng · Chi tiết</p>
+      <h1 className="break-all font-display text-[clamp(2rem,4vw,3rem)] font-bold leading-[1.05] tracking-[-0.035em] text-on-surface">{row?.reference ?? fixtureOrder?.reference ?? 'Chi tiết đơn hàng'}</h1>
+      <p className="mt-3 font-body text-body-sm leading-6 text-graphite">Thông tin đầy đủ của đơn hàng.</p>
+    </header>
     {page.loading ? <LoadingState /> : null}
     {!page.loading && page.fixtureError ? <ErrorState error={page.fixtureError} retry={page.refresh} /> : null}
     {!page.loading && !page.fixtureError && !isApi && !fixtureOrder ? <EmptyState title="Không tìm thấy đơn" detail="Không có đơn này trong dữ liệu mẫu." /> : null}

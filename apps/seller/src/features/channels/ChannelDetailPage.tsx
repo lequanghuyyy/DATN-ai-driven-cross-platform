@@ -1,6 +1,5 @@
 import { useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { navigate } from '../../app/routes';
-import octoflowMark from '../../assets/octoflow-mark-dark.svg';
 import { EmptyState, ErrorState, LoadingState } from '../../components/common/ScreenState';
 import { StatusBadge } from '../../components/common/StatusBadge';
 import { Card } from '../../components/ui/Card';
@@ -8,9 +7,9 @@ import { getChannel as getChannelFromApi, listChannelMappings, type Channel, typ
 import { getShopifyStatus, type ShopifyStatus } from '../../api/shopify';
 import { getChannel, getOrders, type DemoMode } from '../../mocks/mock-api';
 import { useRealtimeRefresh } from '../realtime/RealtimeProvider';
-import { ChannelWorkspaceHeader } from './components/ChannelWorkspaceHeader';
 import { ChannelWorkspaceTabs, isChannelWorkspaceTab, type ChannelWorkspaceTab } from './components/ChannelWorkspaceTabs';
 import { ChannelOverviewTab } from './components/ChannelOverviewTab';
+import { ChannelBrandIcon } from './components/ChannelBrandIcon';
 import { ChannelCoreProducts, ChannelInventoryOperations, ChannelOrderIngestion, ChannelActivityHistory, ChannelCapabilitiesSettings } from './components/ChannelOperations';
 import { ChannelSettingsTab } from './components/ChannelSettingsTab';
 import type { SalesChannel } from './channel.types';
@@ -164,9 +163,9 @@ export function ChannelDetailPage({ id, mode }: { id: string; mode: DemoMode }) 
     mapping_count: currentFixture!.mappings.mapped,
   };
 
-  return <ChannelWorkspaceFrame channelName={displayChannel.name} activeTab={activeTab} onChange={selectTab} lastSync={displayChannel.last_sync}>
-    <ChannelWorkspaceHeader channel={displayChannel} activeTab={activeTab} shopifyStatus={fixture ? null : shopifyStatus} />
-    <div id={`channel-workspace-panel-${activeTab}`} role="tabpanel" tabIndex={0} aria-labelledby="channel-section-heading" className="mt-5 min-w-0 outline-none">
+  return <ChannelWorkspaceFrame channelName={displayChannel.name} channelIcon={<ChannelBrandIcon code={displayChannel.code} simulated={displayChannel.type === 'simulator' || displayChannel.environment === 'simulated'} />} activeTab={activeTab} onChange={selectTab} lastSync={displayChannel.last_sync}>
+    <h1 className="sr-only" id="channel-detail-title">{displayChannel.name}</h1>
+    <div id={`channel-workspace-panel-${activeTab}`} role="tabpanel" tabIndex={0} aria-labelledby="channel-detail-title" className="min-w-0 outline-none">
       {fixture && currentFixture ? <FixtureTab tab={activeTab} channel={currentFixture} mode={mode} /> : null}
       {!fixture && currentChannel && activeTab === 'overview' ? <ChannelOverviewTab key={`${currentChannel.id}:${attempt}`} channel={currentChannel} shopifyStatus={shopifyStatus} mappings={mappings} issues={issues} issueCount={issueCount} onNavigate={selectTab} /> : null}
       {!fixture && currentChannel && activeTab === 'products' ? <ChannelCoreProducts key={`${currentChannel.id}:${attempt}`} channel={currentChannel} canManage={canManage} /> : null}
@@ -179,9 +178,10 @@ export function ChannelDetailPage({ id, mode }: { id: string; mode: DemoMode }) 
 }
 
 function ChannelWorkspaceFrame({
-  channelName, activeTab, onChange, lastSync, children,
+  channelName, channelIcon, activeTab, onChange, lastSync, children,
 }: {
   channelName?: string;
+  channelIcon?: ReactNode;
   activeTab: ChannelWorkspaceTab;
   onChange: (tab: ChannelWorkspaceTab) => void;
   lastSync?: string;
@@ -189,15 +189,11 @@ function ChannelWorkspaceFrame({
 }) {
   return <div className="channel-workspace-shell min-h-dvh bg-surface-container-low text-on-surface md:grid md:grid-cols-[236px_minmax(0,1fr)]">
     <aside className="sticky top-0 hidden h-dvh flex-col border-r border-outline-variant/50 bg-pure-white px-4 py-6 md:flex" aria-label="Điều hướng quản lý kênh">
-      <button type="button" onClick={() => navigate('/')} className="flex items-center gap-3 rounded-control px-2 text-left font-body text-lg font-semibold tracking-tight text-on-surface focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brown">
-        <img src={octoflowMark} alt="" className="size-9 rounded-xl border border-outline-variant/50 bg-octo-dark p-1 object-contain" />
-        <span>Octoflow</span>
-      </button>
-      <div className="mt-8 flex min-w-0 items-center gap-3 rounded-card border border-outline-variant/50 bg-surface-container-low p-3">
-        <span className="grid size-10 shrink-0 place-items-center rounded-control bg-carbon text-pure-white" aria-hidden="true"><span className="material-symbols-outlined">storefront</span></span>
-        <span className="min-w-0"><strong className="block truncate text-sm text-on-surface">{channelName ?? 'Đang tải kênh'}</strong><span className="block truncate text-caption text-graphite">Cửa hàng</span></span>
+      <div className="flex min-w-0 items-center gap-3 px-2 py-1">
+        <span className="grid size-10 shrink-0 place-items-center" aria-hidden="true">{channelIcon ?? <span className="material-symbols-outlined">storefront</span>}</span>
+        <span className="min-w-0"><strong className="block truncate font-display text-lg font-bold tracking-tight text-on-surface">{channelName ?? 'Đang tải kênh'}</strong><span className="mt-0.5 block truncate font-body text-[9px] font-semibold uppercase tracking-[0.12em] text-graphite">Kênh bán</span></span>
       </div>
-      <ChannelWorkspaceTabs value={activeTab} onChange={onChange} />
+      <div className="mt-8"><ChannelWorkspaceTabs value={activeTab} onChange={onChange} /></div>
       <button type="button" onClick={() => navigate('/channels')} className="mt-auto flex min-h-11 items-center gap-3 rounded-control px-3 text-left text-sm font-semibold text-on-surface-variant transition-colors hover:bg-surface-container-low hover:text-on-surface focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brown">
         <span className="material-symbols-outlined text-lg" aria-hidden="true">arrow_back</span>
         Tất cả kênh

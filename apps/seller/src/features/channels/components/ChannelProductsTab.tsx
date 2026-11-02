@@ -76,7 +76,7 @@ export function ChannelProductsTab({ channel, mappings, issues, summary, totalCo
 }
 
 function SummaryCard({ label, value, icon, strong = false }: { label: string; value: number | null; icon: string; strong?: boolean }) {
-  return <Card className="flex min-h-[104px] items-center gap-3 p-4"><span className={`grid size-10 shrink-0 place-items-center rounded-control ${strong ? 'bg-success/10 text-success' : 'bg-surface-container-low text-on-surface-variant'}`}><span className="material-symbols-outlined" aria-hidden="true">{icon}</span></span><div className="min-w-0"><p className="text-xs font-medium text-graphite">{label}</p><p className={`mt-1 font-display text-xl tabular-nums ${strong ? 'font-bold text-on-surface' : 'font-semibold text-on-surface'}`}>{quantity(value)}</p></div></Card>;
+  return <Card className="flex min-h-[104px] items-center gap-3 rounded-lg border border-metric-ink bg-metric-paper p-4 shadow-metric ring-0"><span className={`grid size-10 shrink-0 place-items-center rounded-control ${strong ? 'bg-success/10 text-success' : 'bg-tab-paper text-on-surface-variant'}`}><span className="material-symbols-outlined" aria-hidden="true">{icon}</span></span><div className="min-w-0"><p className="text-xs font-medium text-graphite">{label}</p><p className={`mt-1 font-display text-xl tabular-nums tracking-tight ${strong ? 'font-bold text-on-surface' : 'font-semibold text-on-surface'}`}>{quantity(value)}</p></div></Card>;
 }
 
 function ProductRow({ row }: { row: Row }) {

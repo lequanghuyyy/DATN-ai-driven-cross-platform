@@ -146,18 +146,20 @@ export function ReceiptCreatePage() {
   const totalUnits = items.reduce((acc, it) => acc + it.expected_quantity, 0);
 
   return (
-    <section className="mx-auto flex w-full max-w-[1000px] flex-col gap-7 py-8">
-      <div>
+    <section className="mx-auto flex w-full max-w-[1000px] flex-col gap-6 py-7 sm:gap-7 sm:py-8">
+      <header className="relative rounded-lg border border-metric-ink bg-channel-paper p-5 shadow-metric sm:p-7">
+        <span aria-hidden="true" className="absolute inset-y-0 left-0 w-1 rounded-l-lg bg-channel-accent" />
         <Button variant="ghost" onClick={() => navigate(href({ name: 'receipts' }))} className="mb-3 self-start">
           ← Danh sách phiếu nhập
         </Button>
-        <h1 className="whitespace-nowrap font-display text-2xl sm:text-3xl font-bold tracking-tight text-on-surface">
+        <p className="mb-1 font-body text-caption font-bold uppercase tracking-[0.14em] text-channel-accent">Kho · Nhập hàng</p>
+        <h1 className="font-display text-[clamp(2rem,4vw,3rem)] font-bold leading-[1.05] tracking-[-0.035em] text-on-surface">
           Tạo phiếu nhập hàng
         </h1>
-        <p className="mt-1 font-body text-body-sm text-graphite">
+        <p className="mt-3 max-w-2xl font-body text-body-sm leading-6 text-graphite">
           Lập phiếu nhập dự kiến từ nhà cung cấp. Tồn kho sẽ không thay đổi cho tới khi hàng đến và được xác nhận thực nhận.
         </p>
-      </div>
+      </header>
 
       {errorMsg ? (
         <div className="rounded-control bg-error-container p-4 font-body text-body-sm text-on-error-container" role="alert">
@@ -166,7 +168,7 @@ export function ReceiptCreatePage() {
       ) : null}
 
       <form onSubmit={handleSubmit} className="grid gap-6">
-        <Card className="grid gap-5 p-5 sm:p-6">
+        <Card className="grid gap-5 border border-sandstone p-5 sm:p-6">
           <h2 className="font-display text-lg font-bold text-on-surface">Thông tin chứng từ</h2>
           <div className="grid gap-4 sm:grid-cols-2">
             <Input
@@ -197,7 +199,7 @@ export function ReceiptCreatePage() {
           </div>
         </Card>
 
-        <Card className="grid gap-5 p-5 sm:p-6">
+        <Card className="grid gap-5 border border-sandstone p-5 shadow-metric ring-0 sm:p-6">
           <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-center">
             <div>
               <h2 className="font-display text-lg font-bold text-on-surface">Danh sách SKU dự kiến nhận</h2>
@@ -210,7 +212,7 @@ export function ReceiptCreatePage() {
             </span>
           </div>
 
-          <div className="rounded-control bg-surface-container-low p-4">
+          <div className="rounded-lg border border-sandstone bg-surface-container-low p-4">
             <div className="grid gap-3 sm:grid-cols-[1fr_130px_190px_auto] sm:items-end">
               <div>
                 <label className="mb-1 block font-body text-caption font-semibold text-on-surface" htmlFor="sku-select">

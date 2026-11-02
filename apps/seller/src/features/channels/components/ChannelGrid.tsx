@@ -15,12 +15,9 @@ function ChannelCard({ channel, onOpen }: { channel: SalesChannel; onOpen: () =>
 }
 
 export function ChannelGrid({ channels, onOpen }: { channels: SalesChannel[]; onOpen: (id: string) => void }) {
-  const connected = channels.filter((channel) => channel.kind !== 'simulator');
-  const simulated = channels.filter((channel) => channel.kind === 'simulator');
   const renderCards = (items: SalesChannel[]) => <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">{items.map((channel) => <ChannelCard key={channel.id} channel={channel} onOpen={() => onOpen(channel.id)} />)}</div>;
   return <div className="grid gap-6" aria-label="Danh sách kênh bán">
-    {connected.length ? <section className="grid gap-3" aria-label="Shop và kênh bán"><h2 className="font-display text-base font-bold text-on-surface">Shop và kênh bán</h2>{renderCards(connected)}</section> : null}
-    {simulated.length ? <section className="grid gap-3 border-t-4 border-surface-container pt-5" aria-label="Kênh mô phỏng"><div><h2 className="font-display text-base font-bold text-on-surface">Simulator · dữ liệu mô phỏng</h2><p className="mt-1 text-caption text-graphite">Các thao tác tại đây không tác động đến shop thật.</p></div>{renderCards(simulated)}</section> : null}
-    {connected.length ? <Card variant="muted" className="grid min-h-[190px] place-items-center border border-dashed border-outline-variant text-center"><div><span className="material-symbols-outlined text-3xl text-graphite" aria-hidden="true">add_link</span><h2 className="mt-3 font-display text-lg font-bold text-on-surface">Kênh tuỳ chỉnh</h2><p className="mt-2 max-w-xs font-body text-body-sm text-graphite">Kết nối hệ thống ERP, quản lý kho hoặc website riêng của bạn.</p><Button className="mt-4" disabled title="Chưa có">Thêm kênh</Button></div></Card> : null}
+    {channels.length ? <section className="grid gap-3" aria-label="Shop và kênh bán"><h2 className="font-display text-base font-bold text-on-surface">Shop và kênh bán</h2>{renderCards(channels)}</section> : null}
+    {channels.length ? <Card variant="muted" className="grid min-h-[190px] place-items-center border border-dashed border-outline-variant text-center"><div><span className="material-symbols-outlined text-3xl text-graphite" aria-hidden="true">add_link</span><h2 className="mt-3 font-display text-lg font-bold text-on-surface">Kênh tuỳ chỉnh</h2><p className="mt-2 max-w-xs font-body text-body-sm text-graphite">Kết nối hệ thống ERP, quản lý kho hoặc website riêng của bạn.</p><Button className="mt-4" disabled title="Chưa có">Thêm kênh</Button></div></Card> : null}
   </div>;
 }

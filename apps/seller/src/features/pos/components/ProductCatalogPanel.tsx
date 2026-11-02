@@ -56,7 +56,7 @@ export function ProductCatalogPanel({
 
   return (
     <section className="grid min-w-0 gap-5" aria-label="Danh mục sản phẩm" aria-busy={loadingMore}>
-      <div className="grid min-w-0 gap-4 rounded-card border border-outline-variant/60 bg-pure-white p-4 shadow-card sm:p-5">
+      <div className="grid min-w-0 gap-4 rounded-lg border border-sandstone bg-pure-white p-4 shadow-card sm:p-5">
         <label className="relative block min-w-0">
           <span className="sr-only">Tìm sản phẩm theo SKU hoặc tên</span>
           <span className="material-symbols-outlined pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-lg text-graphite" aria-hidden="true">search</span>

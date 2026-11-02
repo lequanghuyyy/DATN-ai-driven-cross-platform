@@ -35,7 +35,7 @@ export function Tabs<T extends string>({ ariaLabel, className, idPrefix, items, 
     else if (event.key === 'End') { event.preventDefault(); let last = items.length - 1; while (last >= 0 && items[last]?.disabled) last -= 1; if (last >= 0) { onValueChange(items[last]!.value); refs.current[last]?.focus(); } }
   };
   return (
-    <div className={cn('flex max-w-full gap-1 overflow-x-auto rounded-control bg-surface-container-low p-1', className)} role="tablist" aria-label={ariaLabel}>
+    <div className={cn('flex max-w-full gap-1 overflow-x-auto rounded-control border border-sandstone bg-tab-paper p-1', className)} role="tablist" aria-label={ariaLabel}>
       {items.map((item, index) => (
         <button
           key={item.value}
@@ -48,7 +48,7 @@ export function Tabs<T extends string>({ ariaLabel, className, idPrefix, items, 
           disabled={item.disabled}
           className={cn(
             'min-h-9 shrink-0 rounded-md px-3 font-body text-body-sm font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-50',
-            value === item.value ? 'bg-pure-white text-on-surface shadow-sm' : 'text-graphite hover:text-on-surface',
+            value === item.value ? 'bg-pure-white text-on-surface shadow-sm ring-1 ring-metric-ink/10' : 'text-graphite hover:bg-pure-white/60 hover:text-on-surface',
           )}
           onClick={() => onValueChange(item.value)}
           onKeyDown={(event) => handleKeyDown(event, index)}
