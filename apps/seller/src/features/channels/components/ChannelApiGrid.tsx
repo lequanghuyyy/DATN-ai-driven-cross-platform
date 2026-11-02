@@ -53,11 +53,7 @@ function ChannelRows({ channels, onOpen }: { channels: Channel[]; onOpen: (id: s
 }
 
 export function ChannelApiGrid({ channels, onOpen }: { channels: Channel[]; onOpen: (id: string) => void }) {
-  const needsAction = channels.filter((channel) => channel.status === 'error' || channel.status === 'disconnected' || Boolean(channel.last_error)).length;
   return <Card className="min-w-0 overflow-hidden p-0">
-    <header className="flex flex-wrap items-end justify-between gap-2 border-b border-outline-variant/50 px-5 py-4">
-      <div><h2 className="font-display text-lg font-bold text-on-surface">Danh sách kênh</h2><p className="mt-1 text-caption text-graphite">{channels.length.toLocaleString('vi-VN')} kênh · {needsAction.toLocaleString('vi-VN')} cần xử lý</p></div>
-    </header>
     {channels.length ? <section aria-label="Shop và kênh bán"><div className="border-b border-outline-variant/50 bg-channel-paper px-5 py-3"><h3 className="font-body text-sm font-semibold text-on-surface">Shop và kênh bán</h3><p className="mt-1 text-caption text-graphite">Trạng thái kết nối và dữ liệu đồng bộ từ từng nền tảng.</p></div><ChannelRows channels={channels} onOpen={onOpen} /></section> : null}
   </Card>;
 }

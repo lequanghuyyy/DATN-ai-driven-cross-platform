@@ -17,9 +17,10 @@ export interface VariantEditorProps {
   canWrite: boolean;
   disabledReason?: string;
   onUpdated: () => void;
+  onClose: () => void;
 }
 
-export function VariantEditor({ productId, productVersion, currency, variant, canWrite, disabledReason, onUpdated }: VariantEditorProps) {
+export function VariantEditor({ productId, productVersion, currency, variant, canWrite, disabledReason, onUpdated, onClose }: VariantEditorProps) {
   const [canonical, setCanonical] = useState(variant);
   const [baseVersion, setBaseVersion] = useState(productVersion);
   const [color, setColor] = useState(variant.color);
@@ -112,7 +113,10 @@ export function VariantEditor({ productId, productVersion, currency, variant, ca
   const renaming = sku.trim() !== canonical.sku;
   return (
     <section aria-label={`Sửa biến thể ${canonical.sku}`} className="grid gap-3 rounded-card border border-line bg-white p-4">
-      <h3 className="font-display text-base font-bold text-on-surface">{canonical.sku}</h3>
+      <header className="flex items-center justify-between gap-3">
+        <div><p className="font-body text-caption font-semibold uppercase tracking-wide text-primary">Chỉnh sửa SKU</p><h3 className="mt-1 font-display text-base font-bold text-on-surface">{canonical.sku}</h3></div>
+        <Button size="sm" variant="ghost" disabled={busy} onClick={onClose}>Đóng</Button>
+      </header>
       <div className="grid gap-3 sm:grid-cols-2">
         <Input label="SKU" value={sku} maxLength={64} onChange={(event) => { setSku(event.target.value); setError(null); }} disabled={busy || !canWrite} />
         <Input label="Màu" value={color} maxLength={64} onChange={(event) => { setColor(event.target.value); setError(null); }} disabled={busy || !canWrite} />

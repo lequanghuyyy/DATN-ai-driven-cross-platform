@@ -72,17 +72,17 @@ func (s *Service) List(ctx context.Context, productID string) (PublicationCollec
 			COALESCE(pub.remote_publication_id,''),
 			COALESCE(CASE WHEN pub.product_version=$2 THEN pub.last_error_code END,job.safe_error_code,''),
 			CASE WHEN pub.updated_at IS NOT NULL THEN pub.updated_at ELSE COALESCE(job.updated_at,c.updated_at) END,
-			(c.status='connected' AND c.code='shopify' AND c.environment='sandbox' AND $3::boolean
-				AND EXISTS(SELECT 1 FROM shopify_connections sc WHERE sc.channel_id=c.id)),
-			(c.status='connected' AND c.code='shopify' AND c.environment='sandbox' AND $4::boolean
+			COALESCE((c.status='connected' AND c.code='shopify' AND c.environment='sandbox' AND $3::boolean
+				AND EXISTS(SELECT 1 FROM shopify_connections sc WHERE sc.channel_id=c.id)), false),
+			COALESCE((c.status='connected' AND c.code='shopify' AND c.environment='sandbox' AND $4::boolean
 				AND pub.catalog_sync_state='verified' AND pub.mapping_state='mapped' AND pub.publication_state<>'published'
-				AND EXISTS(SELECT 1 FROM shopify_connections sc WHERE sc.channel_id=c.id)),
-			(c.status='connected' AND c.code='shopify' AND c.environment='sandbox' AND pub.publication_state='published'
+				AND EXISTS(SELECT 1 FROM shopify_connections sc WHERE sc.channel_id=c.id)), false),
+			COALESCE((c.status='connected' AND c.code='shopify' AND c.environment='sandbox' AND pub.publication_state='published'
 				AND pub.remote_publication_id IS NOT NULL AND $4::boolean
-				AND EXISTS(SELECT 1 FROM shopify_connections sc WHERE sc.channel_id=c.id)),
-			(c.status='connected' AND c.code='shopify' AND c.environment='sandbox' AND $5::boolean
+				AND EXISTS(SELECT 1 FROM shopify_connections sc WHERE sc.channel_id=c.id)), false),
+			COALESCE((c.status='connected' AND c.code='shopify' AND c.environment='sandbox' AND $5::boolean
 				AND pub.remote_product_id IS NOT NULL AND pub.catalog_sync_state='verified'
-				AND EXISTS(SELECT 1 FROM shopify_connections sc WHERE sc.channel_id=c.id))
+				AND EXISTS(SELECT 1 FROM shopify_connections sc WHERE sc.channel_id=c.id)), false)
 		FROM channels c
 		JOIN shops sh ON sh.id=c.shop_id
 		LEFT JOIN channel_product_publications pub ON pub.channel_id=c.id AND pub.product_id=$1::uuid

@@ -86,6 +86,12 @@ export function presentApiError(error: unknown): ErrorPresentation {
     INVENTORY_UNAVAILABLE: { title: 'Kho tạm thời không khả dụng', detail: 'Chưa thể đọc tồn kho. Hãy thử lại sau.' },
     INVENTORY_INCONSISTENT: { title: 'Tồn kho cần đối soát', detail: 'Dữ liệu tồn kho không nhất quán nên không hiển thị số lượng.' },
     INTERNAL_ERROR: { title: 'Máy chủ gặp sự cố', detail: 'Hãy thử lại sau. Nếu lỗi tiếp diễn, gửi mã yêu cầu cho bộ phận hỗ trợ.' },
+    SHOPIFY_PUBLICATION_READ_SCOPE_MISSING: { title: 'Chưa có quyền đọc kênh bán Shopify', detail: 'Shopify đã kết nối, nhưng OctoFlow chưa được cấp quyền read_publications để tải các nơi hiển thị sản phẩm. Bổ sung quyền này trong Shopify Dev Dashboard rồi cập nhật quyền của app.' },
+    SHOPIFY_PUBLICATIONS_UNAVAILABLE: { title: 'Không tải được nơi hiển thị trên Shopify', detail: 'Shopify chưa trả về danh sách nơi khách có thể mua sản phẩm. Kiểm tra kết nối rồi thử lại.' },
+    SHOPIFY_PUBLICATION_WRITE_DISABLED: { title: 'Thao tác đăng bán đang tắt', detail: 'Tính năng đăng sản phẩm lên kênh Shopify chưa được bật trong cấu hình OctoFlow.' },
+    PUBLICATION_UNAVAILABLE: { title: 'Trạng thái kênh chưa khả dụng', detail: 'Chưa thể đọc dữ liệu đăng bán lúc này. Hãy tải lại trạng thái; nếu lỗi tiếp diễn, gửi mã yêu cầu cho bộ phận hỗ trợ.' },
+    PUBLICATION_REQUEST_FAILED: { title: 'Không tải được trạng thái kênh', detail: 'Máy chủ chưa đọc được trạng thái đăng sản phẩm. Hãy thử tải lại; nếu lỗi tiếp diễn, gửi mã yêu cầu cho bộ phận hỗ trợ.' },
+    PRODUCT_OR_CHANNEL_NOT_FOUND: { title: 'Không tìm thấy trạng thái đăng bán', detail: 'Sản phẩm hoặc kênh đã thay đổi. Tải lại trang sản phẩm rồi thử lại.' },
   };
   const presentation = presentations[error.code] ?? { title: 'Không thể tải dữ liệu', detail: 'Đã xảy ra lỗi không xác định.' };
   return { ...presentation, requestId: error.requestId };

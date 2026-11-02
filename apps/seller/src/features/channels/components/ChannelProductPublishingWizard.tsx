@@ -209,9 +209,9 @@ export function ChannelProductPublishingWizard({
     onCompleted();
   };
 
-  const title = receipt ? `Đang tạo bản nháp · ${selected?.name ?? channel.name}` : `${manageMode ? 'Quản lý sản phẩm trên' : 'Đăng lên'} ${channel.name}`;
+  const title = receipt ? 'Yêu cầu đang được xử lý' : 'Chọn sản phẩm lên kênh bán';
 
-  return <Drawer open={open} onClose={close} title={title} description="Chọn sản phẩm Core, kiểm tra thông tin và xác nhận tạo bản nháp. Sản phẩm chỉ được mở bán sau một thao tác riêng." className="max-w-5xl p-0">
+  return <Drawer open={open} onClose={close} title={title} visuallyHiddenTitle className="max-w-5xl p-0">
     <div className="grid gap-5 px-5 pb-6 sm:px-7">
       <ol className="grid grid-cols-4 gap-2" aria-label="Các bước đăng sản phẩm">
         {stepLabels.map((label, index) => {
@@ -374,7 +374,7 @@ function shopifyIssueText(code: string) {
     CHANNEL_NOT_CONNECTED: 'Shopify chưa được kết nối. Hãy kiểm tra kết nối trước khi đăng.',
     SHOPIFY_CONNECTION_NOT_VERIFIED: 'Chưa xác minh được cửa hàng Shopify.',
     SHOPIFY_PRODUCT_WRITE_SCOPE_MISSING: 'Tài khoản chưa cho phép OctoFlow tạo sản phẩm trên Shopify.',
-    SHOPIFY_PUBLICATION_SCOPE_MISSING: 'Tài khoản chưa cho phép OctoFlow chọn nơi đăng bán.',
+    SHOPIFY_PUBLICATION_SCOPE_MISSING: 'Shopify chưa cấp quyền write_publications để thay đổi nơi sản phẩm hiển thị. Cập nhật quyền app rồi xác minh lại kết nối.',
     PRODUCT_NOT_PUBLISHABLE: 'Sản phẩm đang ngừng kinh doanh trong OctoFlow.',
     CURRENCY_MISMATCH: 'Đơn vị tiền tệ sản phẩm chưa khớp với cửa hàng Shopify.',
     PRODUCT_VARIANTS_REQUIRED: 'Thêm ít nhất một mẫu mã có thể bán trước khi tạo bản nháp.',

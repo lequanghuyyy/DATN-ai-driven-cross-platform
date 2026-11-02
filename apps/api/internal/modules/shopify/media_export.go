@@ -15,7 +15,7 @@ import (
 const stagedUploadsCreateMutation = `mutation OctoFlowStageProductImages($input: [StagedUploadInput!]!) {
   stagedUploadsCreate(input: $input) {
     stagedTargets { url resourceUrl parameters { name value } }
-    userErrors { code field }
+    userErrors { field message }
   }
 }`
 
@@ -36,7 +36,7 @@ const productMediaReadQuery = `query OctoFlowProductMedia($id: ID!) {
 const productUpdateMediaMutation = `mutation OctoFlowAttachProductImages($product: ProductUpdateInput!, $media: [CreateMediaInput!]) {
   productUpdate(product: $product, media: $media) {
     product { id }
-    userErrors { code field }
+    userErrors { field message }
   }
 }`
 
@@ -162,7 +162,8 @@ func (c *APIClient) syncProductMedia(ctx context.Context, coreProductID, product
 					ID string `json:"id"`
 				} `json:"product"`
 				UserErrors []struct {
-					Code string `json:"code"`
+					Field   []string `json:"field"`
+					Message string   `json:"message"`
 				} `json:"userErrors"`
 			} `json:"productUpdate"`
 		}
@@ -173,7 +174,10 @@ func (c *APIClient) syncProductMedia(ctx context.Context, coreProductID, product
 		}, false, &response); err != nil {
 			return err
 		}
-		if len(response.ProductUpdate.UserErrors) > 0 || response.ProductUpdate.Product == nil || response.ProductUpdate.Product.ID != productID {
+		if len(response.ProductUpdate.UserErrors) > 0 {
+			return &ClientError{Code: "PRODUCT_MEDIA_ATTACH_REJECTED"}
+		}
+		if response.ProductUpdate.Product == nil || response.ProductUpdate.Product.ID != productID {
 			return &ClientError{Code: "API_REJECTED"}
 		}
 		snapshot, err = c.readProductMedia(ctx, productID)
@@ -347,14 +351,18 @@ func (c *APIClient) createProductMediaTargets(ctx context.Context, media []coreP
 		StagedUploadsCreate struct {
 			StagedTargets []stagedUploadTarget `json:"stagedTargets"`
 			UserErrors    []struct {
-				Code string `json:"code"`
+				Field   []string `json:"field"`
+				Message string   `json:"message"`
 			} `json:"userErrors"`
 		} `json:"stagedUploadsCreate"`
 	}
 	if err := c.mutation(ctx, stagedUploadsCreateMutation, map[string]any{"input": input}, true, &response); err != nil {
 		return nil, err
 	}
-	if len(response.StagedUploadsCreate.UserErrors) > 0 || len(response.StagedUploadsCreate.StagedTargets) != len(media) {
+	if len(response.StagedUploadsCreate.UserErrors) > 0 {
+		return nil, &ClientError{Code: "PRODUCT_MEDIA_STAGE_REJECTED"}
+	}
+	if len(response.StagedUploadsCreate.StagedTargets) != len(media) {
 		return nil, &ClientError{Code: "API_REJECTED"}
 	}
 	for _, target := range response.StagedUploadsCreate.StagedTargets {

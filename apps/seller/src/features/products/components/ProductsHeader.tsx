@@ -7,7 +7,7 @@ export function ProductsHeader({ canWrite, disabledReason, onAdd, onExport, onIm
       <div className="flex flex-col justify-between gap-5 md:flex-row md:items-end">
         <div className="min-w-0">
           <div className="mb-2 flex flex-wrap items-center gap-2 font-body text-caption">
-            <span className="font-semibold uppercase tracking-[0.16em] text-graphite">Danh mục</span>
+            <span className="font-semibold uppercase tracking-[0.16em] text-channel-accent">Danh mục</span>
             <span className="size-1.5 rounded-full bg-traffic-maximize motion-safe:animate-pulse" aria-hidden="true" />
             <span className="font-semibold text-badge-progress-text">Đồng bộ đa kênh</span>
           </div>

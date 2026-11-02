@@ -69,6 +69,9 @@ func TestShopifyProductMediaUsesStagedUploadReadbackAndVariantAssociation(t *tes
 			}
 			return response(http.StatusOK, `{"data":{"product":{"id":"gid://shopify/Product/901","media":{"pageInfo":{"hasNextPage":false},"nodes":[{"__typename":"MediaImage","id":"gid://shopify/MediaImage/903","alt":"`+marker+`","status":"READY"}]},"variants":{"pageInfo":{"hasNextPage":false},"nodes":[{"id":"gid://shopify/ProductVariant/902","sku":"MEDIA-SKU","media":{"pageInfo":{"hasNextPage":false},"nodes":`+variantMedia+`}}]}}}}`), nil
 		case strings.Contains(body.Query, "stagedUploadsCreate"):
+			if strings.Contains(body.Query, "userErrors { code") || !strings.Contains(body.Query, "userErrors { field message }") {
+				t.Fatalf("stagedUploadsCreate must select the Shopify UserError fields: %s", body.Query)
+			}
 			input := body.Variables["input"].([]any)
 			if len(input) != 1 || input[0].(map[string]any)["resource"] != "PRODUCT_IMAGE" {
 				t.Fatalf("unexpected staged upload input: %#v", body.Variables["input"])

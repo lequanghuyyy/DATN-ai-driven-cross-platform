@@ -94,7 +94,7 @@ func (c *APIClient) ensureProductIDDefinition(ctx context.Context) error {
 		return nil
 	}
 	if len(created.MetafieldDefinitionCreate.UserErrors) > 0 {
-		return &ClientError{Code: "API_REJECTED"}
+		return &ClientError{Code: truncateShopifyCode("METAFIELD_DEFINITION_" + safeErrorCode(created.MetafieldDefinitionCreate.UserErrors[0].Code))}
 	}
 	return &ClientError{Code: "API_REJECTED"}
 }
@@ -108,10 +108,8 @@ func (c *APIClient) SetProductObserved(ctx context.Context, product coreProductE
 	if c == nil || !productUUIDPattern.MatchString(product.ID) {
 		return ProductPushResult{}, APIObservation{RateLimit: documentedRateLimitObservation()}, &ClientError{Code: "API_REJECTED"}
 	}
-	if strings.TrimSpace(product.CatalogMetadata) != "" {
-		if _, ok := canonicalJSON(product.CatalogMetadata); !ok {
-			return ProductPushResult{}, APIObservation{RateLimit: documentedRateLimitObservation()}, &ClientError{Code: "API_REJECTED"}
-		}
+	if _, ok := exportableCatalogMetadata(product.CatalogMetadata); !ok {
+		return ProductPushResult{}, APIObservation{RateLimit: documentedRateLimitObservation()}, &ClientError{Code: "API_REJECTED"}
 	}
 	if err := c.ensureProductIDDefinition(ctx); err != nil {
 		return ProductPushResult{}, APIObservation{RateLimit: documentedRateLimitObservation()}, err
@@ -169,8 +167,11 @@ func (c *APIClient) SetProductObserved(ctx context.Context, product coreProductE
 	for _, userErr := range result.ProductSet.UserErrors {
 		observation.Errors = append(observation.Errors, GraphQLErrorEvidence{Code: safeErrorCode(userErr.Code)})
 	}
+	if len(result.ProductSet.UserErrors) > 0 {
+		return ProductPushResult{}, observation, &ClientError{Code: truncateShopifyCode("PRODUCT_SET_" + safeErrorCode(result.ProductSet.UserErrors[0].Code))}
+	}
 	created := result.ProductSet.Product
-	if len(result.ProductSet.UserErrors) > 0 || created == nil ||
+	if created == nil ||
 		!productGIDPattern.MatchString(created.ID) || created.Title != product.Title || !strings.EqualFold(created.Status, shopifyStatus) ||
 		(existingResponse.Product != nil && created.ID != existingResponse.Product.ID) {
 		return ProductPushResult{}, observation, &ClientError{Code: "API_REJECTED"}
@@ -253,9 +254,10 @@ func sameExportedProduct(expected coreProductExport, expectedStatus string, actu
 		!strings.EqualFold(actual.Status, expectedStatus) || len(actual.Variants.Nodes) != len(expected.Variants) {
 		return false
 	}
-	if strings.TrimSpace(expected.CatalogMetadata) != "" {
-		want, wantOK := canonicalJSON(expected.CatalogMetadata)
-		if !wantOK || actual.CatalogMetadata == nil {
+	if want, wantOK := exportableCatalogMetadata(expected.CatalogMetadata); !wantOK {
+		return false
+	} else if want != "" {
+		if actual.CatalogMetadata == nil {
 			return false
 		}
 		got, gotOK := canonicalJSON(actual.CatalogMetadata.Value)
@@ -292,6 +294,22 @@ func canonicalJSON(value string) (string, bool) {
 	}
 	encoded, err := json.Marshal(decoded)
 	return string(encoded), err == nil
+}
+
+// Empty Core metadata carries no marketplace information. Omitting it avoids creating or
+// colliding with a Shopify metafield definition for an otherwise empty JSON object.
+func exportableCatalogMetadata(value string) (string, bool) {
+	if strings.TrimSpace(value) == "" {
+		return "", true
+	}
+	canonical, ok := canonicalJSON(value)
+	if !ok {
+		return "", false
+	}
+	if canonical == "{}" {
+		return "", true
+	}
+	return canonical, true
 }
 
 func sameOptions(options []selectedOption, color, size string) bool {

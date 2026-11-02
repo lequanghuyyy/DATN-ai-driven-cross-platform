@@ -17,6 +17,26 @@ func (d productRoundTripper) Do(request *http.Request) (*http.Response, error) {
 	return d.respond(request), nil
 }
 
+func TestProductSetOmitsEmptyCatalogMetadata(t *testing.T) {
+	input := productSetInputWithStatus(coreProductExport{Title: "Demo", CatalogMetadata: `{ }`}, "DRAFT")
+	if _, exists := input["metafields"]; exists {
+		t.Fatalf("empty catalog metadata should not be sent as a Shopify metafield: %#v", input["metafields"])
+	}
+
+	product := sandboxShopProduct{ID: "gid://shopify/Product/1", Title: "Demo", Status: "DRAFT"}
+	if !sameExportedProduct(coreProductExport{Title: "Demo", CatalogMetadata: `{}`}, "DRAFT", product) {
+		t.Fatal("empty Core metadata should not require a Shopify metafield during read-back")
+	}
+}
+
+func TestProductSetIncludesNonEmptyCatalogMetadata(t *testing.T) {
+	input := productSetInputWithStatus(coreProductExport{Title: "Demo", CatalogMetadata: `{"material":"cotton"}`}, "DRAFT")
+	metafields, ok := input["metafields"].([]map[string]string)
+	if !ok || len(metafields) != 1 || metafields[0]["type"] != "json" || metafields[0]["value"] != `{"material":"cotton"}` {
+		t.Fatalf("non-empty catalog metadata was not preserved: %#v", input["metafields"])
+	}
+}
+
 func TestSetProductUpsertsSafeDraftFromCoreSnapshot(t *testing.T) {
 	var graphqlCalls int
 	client := testClient(productRoundTripper{respond: func(request *http.Request) *http.Response {
@@ -129,6 +149,42 @@ func TestSetProductBlocksVariantsThatWouldBeDeleted(t *testing.T) {
 	}
 	if setCalls != 0 {
 		t.Fatalf("productSet calls = %d, want no mutation after detecting a Shopify-only variant", setCalls)
+	}
+}
+
+func TestSetProductReturnsSanitizedShopifyProductSetErrorCode(t *testing.T) {
+	client := testClient(productRoundTripper{respond: func(request *http.Request) *http.Response {
+		if request.URL.Path == "/admin/oauth/access_token" {
+			return response(http.StatusOK, `{"access_token":"token-fixture","scope":"write_products","expires_in":3600}`)
+		}
+		var body struct {
+			Query string `json:"query"`
+		}
+		if err := json.NewDecoder(request.Body).Decode(&body); err != nil {
+			t.Fatal(err)
+		}
+		switch {
+		case strings.Contains(body.Query, "metafieldDefinitions"):
+			return response(http.StatusOK, `{"data":{"metafieldDefinitions":{"nodes":[{"namespace":"octoflow","key":"core_product_id","type":{"name":"id"}}]}}}`)
+		case strings.Contains(body.Query, "productByIdentifier"):
+			return response(http.StatusOK, `{"data":{"product":null}}`)
+		case strings.Contains(body.Query, "productSet"):
+			return response(http.StatusOK, `{"data":{"productSet":{"product":null,"userErrors":[{"code":"CAPABILITY_VIOLATION","field":["input","title"]}]}}}`)
+		default:
+			t.Fatalf("unexpected Shopify GraphQL query: %s", body.Query)
+			return response(http.StatusBadRequest, `{}`)
+		}
+	}}, time.Now)
+
+	_, observation, err := client.SetProductObserved(context.Background(), coreProductExport{
+		ID: "10000000-0000-4000-8000-000000000008", Title: "Test product", Currency: "VND",
+		Variants: []coreVariantExport{{SKU: "TEST-001", Color: "BLACK", Size: "M", Price: 100}},
+	})
+	if err == nil || errorCode(err) != "PRODUCT_SET_CAPABILITY_VIOLATION" {
+		t.Fatalf("SetProductObserved error = %v, want sanitized ProductSet user error code", err)
+	}
+	if len(observation.Errors) != 1 || observation.Errors[0].Code != "CAPABILITY_VIOLATION" {
+		t.Fatalf("GraphQL user error evidence = %#v", observation.Errors)
 	}
 }
 

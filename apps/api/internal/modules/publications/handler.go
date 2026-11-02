@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"strings"
 	"time"
@@ -29,6 +30,7 @@ func (h Handler) List(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	result, err := h.Service.List(ctx, chi.URLParam(r, "productId"))
 	if err != nil {
+		slog.ErrorContext(ctx, "read product publication state failed", "request_id", r.Header.Get("X-Request-ID"), "error", err)
 		h.writeError(w, err)
 		return
 	}
@@ -138,5 +140,5 @@ func writeJSON(w http.ResponseWriter, status int, body any) {
 }
 
 func writeErrorBody(w http.ResponseWriter, status int, code, message string) {
-	writeJSON(w, status, map[string]any{"error": map[string]string{"code": code, "message": message}})
+	writeJSON(w, status, map[string]any{"error": map[string]string{"code": code, "message": message, "request_id": w.Header().Get("X-Request-ID")}})
 }

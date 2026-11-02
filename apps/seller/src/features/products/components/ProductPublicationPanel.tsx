@@ -57,8 +57,8 @@ const publicationIssueMessages: Record<string, string> = {
   CHANNEL_NOT_CONNECTED: 'Kênh chưa kết nối hoặc chưa được xác minh. Hãy kiểm tra kết nối trước khi gửi sản phẩm.',
   SHOPIFY_CONNECTION_NOT_VERIFIED: 'Chưa xác minh được cửa hàng Shopify. Hãy kiểm tra kết nối và thông tin shop rồi thử lại.',
   SHOPIFY_PRODUCT_WRITE_SCOPE_MISSING: 'Cửa hàng chưa cấp đủ quyền để gửi thông tin sản phẩm. Hãy cập nhật quyền kết nối Shopify.',
-  SHOPIFY_PUBLICATION_SCOPE_MISSING: 'Cửa hàng chưa cấp quyền quản lý nơi đăng bán. Hãy cập nhật quyền kết nối Shopify.',
-  SHOPIFY_PUBLICATION_REQUIRED: 'Hãy chọn một nơi đăng bán đang có trong cửa hàng Shopify.',
+  SHOPIFY_PUBLICATION_SCOPE_MISSING: 'Shopify chưa cấp quyền write_publications để thay đổi nơi sản phẩm hiển thị. Cập nhật quyền app trong Shopify Dev Dashboard rồi xác minh lại kết nối.',
+  SHOPIFY_PUBLICATION_REQUIRED: 'Hãy chọn nơi khách mua hàng đang có trong cửa hàng Shopify.',
   SHOPIFY_INVENTORY_SCOPE_MISSING: 'Cửa hàng chưa cấp đủ quyền đọc và cập nhật tồn kho. Hãy kiểm tra quyền kết nối và địa điểm quản lý hàng.',
   PRODUCT_NOT_PUBLISHABLE: 'Sản phẩm đang ngừng kinh doanh. Hãy mở lại sản phẩm trong OctoFlow trước khi đăng.',
   CURRENCY_MISMATCH: 'Đơn vị tiền tệ của sản phẩm cần khớp với cửa hàng bán.',
@@ -78,7 +78,9 @@ function publicationIssueMessage(issue: { code: string; message: string }): stri
   return publicationIssueMessages[issue.code] ?? 'Chưa đủ điều kiện để thực hiện thao tác. Hãy kiểm tra thông tin sản phẩm và kết nối kênh rồi thử lại.';
 }
 function userError(cause: unknown, fallback: string): string {
-  return cause instanceof ApiRequestError ? presentApiError(cause).detail : fallback;
+  if (!(cause instanceof ApiRequestError)) return fallback;
+  const presentation = presentApiError(cause);
+  return presentation.requestId ? `${presentation.detail} (Mã yêu cầu: ${presentation.requestId})` : presentation.detail;
 }
 
 function formattedTime(value: string): string {
@@ -105,7 +107,11 @@ export function ProductPublicationPanel({ productId, productVersion, canWrite, c
   onDraftQueued?: (result: import('../../../api/products').PublicationRequestResult) => void;
 }) {
   const [collection, setCollection] = useState<ProductPublicationCollection | null>(null);
+  const [statusLoadError, setStatusLoadError] = useState<string | null>(null);
   const [shopifyPublications, setShopifyPublications] = useState<ShopifyPublicationOption[]>([]);
+  const [publicationsLoading, setPublicationsLoading] = useState(false);
+  const [publicationsError, setPublicationsError] = useState<string | null>(null);
+  const [publicationsAttempt, setPublicationsAttempt] = useState(0);
   const [previews, setPreviews] = useState<Record<string, PublicationPreview>>({});
   const [selectedOperations, setSelectedOperations] = useState<Record<string, PublicationActionInput['operation']>>({});
   const [selectedPublicationIDs, setSelectedPublicationIDs] = useState<Record<string, string>>({});
@@ -119,11 +125,13 @@ export function ProductPublicationPanel({ productId, productVersion, canWrite, c
   const refresh = useCallback(async (signal?: AbortSignal) => {
     const result = await listProductPublications(productId, signal);
     setCollection(result);
+    setStatusLoadError(null);
   }, [productId]);
 
   useEffect(() => {
     const controller = new AbortController();
     setCollection(null);
+    setStatusLoadError(null);
     setShopifyPublications([]);
     setPreviews({});
     setHistories({});
@@ -132,21 +140,63 @@ export function ProductPublicationPanel({ productId, productVersion, canWrite, c
     setSelectedPublicationIDs({});
     setError(null);
     void refresh(controller.signal).catch((cause: unknown) => {
-      if (!controller.signal.aborted) setError(userError(cause, 'Không thể tải trạng thái sản phẩm. Hãy thử lại.'));
+      if (!controller.signal.aborted) setStatusLoadError(userError(cause, 'Không thể tải trạng thái sản phẩm. Hãy thử lại.'));
     });
     return () => controller.abort();
   }, [refresh, productVersion]);
 
+  const retryStatusLoad = async () => {
+    setStatusLoadError(null);
+    try {
+      await refresh();
+    } catch (cause) {
+      setStatusLoadError(userError(cause, 'Không thể tải trạng thái sản phẩm. Hãy thử lại.'));
+    }
+  };
+
   const channels = useMemo(() => (collection?.channels ?? []).filter((channel) => !channelFilter || channel.channel_id === channelFilter), [channelFilter, collection]);
+  const publicationTargetNeeded = useMemo(() => !draftOnly && channels.some((channel) =>
+    channel.channel_code === 'shopify' && ['publish', 'unpublish'].includes(selectedOperations[channel.channel_id] ?? 'publish'),
+  ), [channels, draftOnly, selectedOperations]);
 
   useEffect(() => {
-    if (!channels.some((channel) => channel.channel_code === 'shopify')) return;
+    if (!publicationTargetNeeded) {
+      setShopifyPublications([]);
+      setPublicationsError(null);
+      setPublicationsLoading(false);
+      return;
+    }
     const controller = new AbortController();
-    void listShopifyPublications(controller.signal).then(setShopifyPublications).catch((cause: unknown) => {
-      if (!controller.signal.aborted) setError(userError(cause, 'Không thể tải danh sách nơi đăng. Hãy thử lại.'));
+    setPublicationsLoading(true);
+    setPublicationsError(null);
+    void listShopifyPublications(controller.signal).then((publications) => {
+      if (controller.signal.aborted) return;
+      setShopifyPublications(publications);
+      const onlyPublication = publications.length === 1 ? publications[0] : undefined;
+      const publicationIDs = new Set(publications.map((publication) => publication.id));
+      setSelectedPublicationIDs((current) => {
+        let changed = false;
+        const next = { ...current };
+        for (const channel of channels) {
+          if (channel.channel_code !== 'shopify') continue;
+          const currentID = next[channel.channel_id];
+          if (onlyPublication && currentID !== onlyPublication.id) {
+            next[channel.channel_id] = onlyPublication.id;
+            changed = true;
+          } else if (currentID && !publicationIDs.has(currentID)) {
+            next[channel.channel_id] = '';
+            changed = true;
+          }
+        }
+        return changed ? next : current;
+      });
+    }).catch((cause: unknown) => {
+      if (!controller.signal.aborted) setPublicationsError(userError(cause, 'Không thể tải danh sách nơi khách mua hàng trên Shopify. Hãy thử lại.'));
+    }).finally(() => {
+      if (!controller.signal.aborted) setPublicationsLoading(false);
     });
     return () => controller.abort();
-  }, [channels]);
+  }, [channels, publicationTargetNeeded, publicationsAttempt]);
 
   useEffect(() => {
     if (!collection) return;
@@ -283,8 +333,9 @@ export function ProductPublicationPanel({ productId, productVersion, canWrite, c
       </header>
 
       {error ? <p role="alert" className="rounded-lg border border-error/20 bg-error-container/40 px-4 py-3 font-body text-body-sm text-error">{error}</p> : null}
+      {statusLoadError ? <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-error/20 bg-error-container/40 px-4 py-3 font-body text-body-sm text-error"><span>{statusLoadError}</span><Button size="sm" variant="secondary" onClick={() => void retryStatusLoad()}>Tải lại trạng thái</Button></div> : null}
       {notice ? <p role="status" className="rounded-lg border border-badge-progress-text/15 bg-badge-progress-bg px-4 py-3 font-body text-body-sm text-badge-progress-text">{notice}</p> : null}
-      {!collection && !error ? <p className="font-body text-body-sm text-graphite">Đang tải trạng thái đăng bán…</p> : null}
+      {!collection && !error && !statusLoadError ? <p className="font-body text-body-sm text-graphite">Đang tải trạng thái đăng bán…</p> : null}
       {collection && channels.length === 0 ? <p className="rounded-lg border border-sandstone bg-channel-paper p-4 font-body text-body-sm text-graphite">Sản phẩm chưa có kênh đăng bán.</p> : null}
 
       <div className="grid gap-4">
@@ -292,6 +343,7 @@ export function ProductPublicationPanel({ productId, productVersion, canWrite, c
           const selectedOperation = selectedOperations[channel.channel_id] ?? (draftOnly ? 'draft' : 'publish');
           const selectedPreview = previews[`${channel.channel_id}:${selectedOperation}`];
           const selectedPublicationID = selectedPublicationIDs[channel.channel_id] ?? '';
+          const selectedPublicationAvailable = shopifyPublications.some((publication) => publication.id === selectedPublicationID);
           const history = histories[channel.channel_id];
           const isBusy = busyChannel === channel.channel_id;
           const previewTone = selectedPreview?.ready ? 'success' : selectedPreview?.supported ? 'danger' : 'neutral';
@@ -323,27 +375,37 @@ export function ProductPublicationPanel({ productId, productVersion, canWrite, c
                 <div className="grid gap-3 md:grid-cols-[minmax(12rem,1fr)_minmax(12rem,1fr)_auto] md:items-end">
                   {draftOnly ? <p className="self-center text-sm font-semibold text-on-surface">Tạo bản nháp</p> : <label className="grid gap-1.5 font-body text-caption font-semibold text-on-surface">
                     Thao tác
-                    <select aria-label={`Chọn thao tác cho ${channel.channel_name}`} className="min-h-11 rounded-control border border-sandstone bg-pure-white px-3 text-body-sm font-normal" value={selectedOperation} onChange={(event) => setSelectedOperations((current) => ({ ...current, [channel.channel_id]: event.target.value as PublicationActionInput['operation'] }))}>
+                    <select aria-label={`Chọn thao tác cho ${channel.channel_name}`} className="min-h-11 rounded-control border border-sandstone bg-pure-white px-3 text-body-sm font-normal" value={selectedOperation} onChange={(event) => {
+                      setError(null);
+                      setSelectedOperations((current) => ({ ...current, [channel.channel_id]: event.target.value as PublicationActionInput['operation'] }));
+                    }}>
                       {(draftOnly ? previewActions.filter((action) => action.value === 'draft') : previewActions).map((action) => <option key={action.value} value={action.value}>{action.label}</option>)}
                     </select>
                   </label>}
-                  {showPublication ? <label className="grid gap-1.5 font-body text-caption font-semibold text-on-surface">
-                    Nơi đăng bán
-                    <select aria-label={`Chọn nơi đăng bán cho ${channel.channel_name}`} className="min-h-11 rounded-control border border-sandstone bg-pure-white px-3 text-body-sm font-normal" value={selectedPublicationID} onChange={(event) => {
+                  {showPublication ? <div className="grid gap-1.5">
+                    <span className="font-body text-caption font-semibold text-on-surface">Nơi khách mua hàng</span>
+                    {publicationsLoading ? <p role="status" className="min-h-11 content-center rounded-control border border-sandstone bg-warm-alabaster px-3 text-body-sm text-graphite">Đang tải lựa chọn từ Shopify…</p> : null}
+                    {!publicationsLoading && !publicationsError && shopifyPublications.length === 1 ? <div className="min-h-11 content-center rounded-control border border-sandstone bg-warm-alabaster px-3 text-body-sm text-on-surface">
+                      {shopifyPublications[0]?.name}<span className="ml-2 text-caption text-graphite">· tự chọn vì cửa hàng chỉ có một nơi bán</span>
+                    </div> : null}
+                    {!publicationsLoading && !publicationsError && shopifyPublications.length > 1 ? <select aria-label={`Chọn nơi khách mua hàng trên ${channel.channel_name}`} aria-describedby={`publication-help-${channel.channel_id}`} className="min-h-11 rounded-control border border-sandstone bg-pure-white px-3 text-body-sm font-normal disabled:cursor-not-allowed disabled:bg-warm-alabaster" value={selectedPublicationID} disabled={isBusy} onChange={(event) => {
                       const value = event.target.value;
                       setSelectedPublicationIDs((current) => ({ ...current, [channel.channel_id]: value }));
                       setPreviews((current) => { const next = { ...current }; delete next[`${channel.channel_id}:publish`]; delete next[`${channel.channel_id}:unpublish`]; return next; });
                     }}>
-                      <option value="">Chọn nơi đăng</option>
+                      <option value="">Chọn nơi khách mua hàng</option>
                       {shopifyPublications.map((publication) => <option key={publication.id} value={publication.id}>{publication.name}</option>)}
-                    </select>
-                  </label> : <span />}
-                  <Button size="sm" variant="secondary" disabled={isBusy || (showPublication && !selectedPublicationID)} loading={isBusy} onClick={() => void runPreview(channel, selectedOperation)}>
+                    </select> : null}
+                    {!publicationsLoading && !publicationsError && shopifyPublications.length > 1 ? <p id={`publication-help-${channel.channel_id}`} className="text-caption leading-5 text-graphite">Shopify là cửa hàng đã kết nối. Chọn kênh bên trong cửa hàng để khách nhìn thấy sản phẩm; tạo bản nháp không cần chọn mục này.</p> : null}
+                    {publicationsError ? <div className="flex flex-wrap items-center gap-2 text-caption leading-5 text-badge-blocked-text"><span role="alert">{publicationsError}</span><Button size="sm" variant="ghost" disabled={publicationsLoading} onClick={() => setPublicationsAttempt((value) => value + 1)}>Thử tải lại</Button></div> : null}
+                    {!publicationsLoading && !publicationsError && shopifyPublications.length === 0 ? <p role="status" className="text-caption leading-5 text-graphite">Shopify chưa trả về nơi bán khả dụng. Kiểm tra quyền read_publications của app và trạng thái các kênh trong Shopify.</p> : null}
+                  </div> : <span />}
+                  <Button size="sm" variant="secondary" disabled={isBusy || (showPublication && (publicationsLoading || Boolean(publicationsError) || !selectedPublicationAvailable))} loading={isBusy} onClick={() => void runPreview(channel, selectedOperation)}>
                     Kiểm tra điều kiện
                   </Button>
                 </div>
 
-                {showPublication && !selectedPublicationID ? <p className="text-caption text-graphite">Chọn nơi đăng bán để tiếp tục.</p> : null}
+                {showPublication && !selectedPublicationID && shopifyPublications.length > 1 && !publicationsError ? <p className="text-caption text-graphite">Chọn nơi khách mua hàng để tiếp tục.</p> : null}
 
                 {selectedPreview ? <div role="region" className="grid gap-3 rounded-lg border border-sandstone bg-pure-white p-4" aria-label={`Kết quả kiểm tra ${channel.channel_name}`}>
                   <div className="flex flex-wrap items-center justify-between gap-2">

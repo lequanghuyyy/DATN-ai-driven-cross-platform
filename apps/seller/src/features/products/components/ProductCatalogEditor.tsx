@@ -62,6 +62,7 @@ export function ProductCatalogEditor({ product, canWrite, disabledReason, onUpda
   onUpdated: () => void;
 }) {
   const [draft, setDraft] = useState(() => draftFrom(product));
+  const [open, setOpen] = useState(false);
   const [baseVersion, setBaseVersion] = useState(product.productVersion);
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
@@ -141,11 +142,18 @@ export function ProductCatalogEditor({ product, canWrite, disabledReason, onUpda
   };
 
   return (
-    <Card className="grid gap-4 p-5" aria-label="Thông tin marketplace">
-      <header>
-        <h2 className="font-display text-lg font-bold text-on-surface">Thông tin marketplace</h2>
-        <p className="mt-1 text-caption text-graphite">Trọng lượng lưu bằng gram, kích thước bằng millimeter. Thuộc tính chưa xác minh có thể để trống.</p>
+    <Card className="grid gap-4 p-5" aria-label="Chỉnh sửa thông tin sản phẩm">
+      <header className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="font-display text-lg font-bold text-on-surface">Thông tin sản phẩm</h2>
+          <p className="mt-1 text-caption text-graphite">Cập nhật danh mục, mô tả và thông số marketplace.</p>
+        </div>
+        <Button size="sm" variant="secondary" disabled={!canWrite || busy} title={!canWrite ? disabledReason : undefined} aria-expanded={open} onClick={() => setOpen((value) => !value)}>
+          {open ? 'Đóng chỉnh sửa' : 'Chỉnh sửa thông tin'}
+        </Button>
       </header>
+      {open ? <>
+      <p className="text-caption text-graphite">Trọng lượng lưu bằng gram, kích thước bằng millimeter. Thuộc tính chưa xác minh có thể để trống.</p>
       <div className="grid gap-3 sm:grid-cols-2">
         <Input label="Tên sản phẩm" maxLength={200} value={draft.name} disabled={busy || !canWrite} onChange={(event) => setDraft((current) => ({ ...current, name: event.target.value }))} />
         <Input label="Danh mục" maxLength={200} value={draft.category} disabled={busy || !canWrite} onChange={(event) => setDraft((current) => ({ ...current, category: event.target.value }))} />
@@ -171,7 +179,11 @@ export function ProductCatalogEditor({ product, canWrite, disabledReason, onUpda
       {error ? <p role="alert" className="text-body-sm text-error">{error}</p> : null}
       {saved ? <p role="status" className="text-body-sm text-badge-progress-text">Đã lưu thông tin sản phẩm.</p> : null}
       {!canWrite ? <p className="text-caption text-graphite">{disabledReason}</p> : null}
-      <Button size="sm" className="justify-self-start" disabled={busy || !canWrite || !dirty} loading={busy} onClick={() => void save()}>Lưu thông tin sản phẩm</Button>
+      <div className="flex flex-wrap gap-2">
+        <Button size="sm" disabled={busy || !canWrite || !dirty} loading={busy} onClick={() => void save()}>Lưu thông tin sản phẩm</Button>
+        <Button size="sm" variant="ghost" disabled={busy} onClick={() => { setDraft(draftFrom(product)); setReason(''); setError(null); setSaved(false); setOpen(false); }}>Hủy</Button>
+      </div>
+      </> : !canWrite ? <p className="text-caption text-graphite">{disabledReason}</p> : null}
     </Card>
   );
 }

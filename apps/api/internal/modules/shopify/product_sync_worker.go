@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -277,6 +278,22 @@ func (w *ShopifyProductSyncWorker) process(ctx context.Context, job shopifyProdu
 			mappingState = "conflict"
 		}
 	}
+	if state == "succeeded" {
+		_, updateErr = tx.Exec(ctx, `UPDATE shopify_api_capabilities cap
+			SET verification_status='VERIFIED',
+				reason='A Shopify product write completed and an independent read-back matched the Core product.',
+				evidence_reference=$2,verified_at=clock_timestamp()
+			FROM shopify_api_verification_runs run
+			WHERE cap.run_id=run.id AND run.channel_id=$1::uuid AND run.environment='sandbox'
+				AND run.granted_scopes @> ARRAY['write_products']::text[]
+				AND cap.capability_key='product_write'
+				AND cap.verification_status IN ('GRANTED_UNTESTED','VERIFIED')
+				AND run.id=(SELECT id FROM shopify_api_verification_runs WHERE channel_id=$1::uuid ORDER BY verified_at DESC,created_at DESC LIMIT 1)`,
+			job.ChannelID, "shopify_product_sync_jobs/"+job.ID)
+		if updateErr != nil {
+			return errors.Join(err, updateErr)
+		}
+	}
 	updated, updateErr := tx.Exec(ctx, `UPDATE shopify_product_sync_jobs SET state=$2,safe_error_code=NULLIF($3,''),
 		remote_product_id=COALESCE($4,remote_product_id),verified_at=COALESCE($5,verified_at),
 		finished_at=COALESCE($6,finished_at),lease_until=NULL,
@@ -528,7 +545,8 @@ func productSyncOutcome(err error, attempt int) (state, code string, retryAfter 
 			clientErr.Code == "PRODUCT_MEDIA_TARGET_INVALID" || clientErr.Code == "PRODUCT_MEDIA_INVALID" {
 			return "conflict", clientErr.Code, 0
 		}
-		if clientErr.Code == "MISSING_SCOPE" || clientErr.Code == "AUTH_REJECTED" || clientErr.Code == "SHOP_NOT_PERMITTED" {
+		if clientErr.Code == "MISSING_SCOPE" || clientErr.Code == "AUTH_REJECTED" || clientErr.Code == "SHOP_NOT_PERMITTED" ||
+			clientErr.Code == "API_REJECTED" || strings.HasPrefix(clientErr.Code, "PRODUCT_SET_") || strings.HasPrefix(clientErr.Code, "METAFIELD_DEFINITION_") {
 			return "blocked", clientErr.Code, 0
 		}
 	}

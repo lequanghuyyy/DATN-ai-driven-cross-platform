@@ -255,7 +255,8 @@ func (a *ShopifyAdapter) PushProductVersion(ctx context.Context, productID strin
 	}
 	result, err := a.client.SetProduct(ctx, product)
 	if err != nil {
-		a.recordFailure(ctx, err)
+		// A product or media mutation failure does not imply the shop connection is down.
+		// The durable product sync job records this error and can safely retry media processing.
 		return ProductPushResult{}, err
 	}
 	var currentVersion int64
@@ -300,8 +301,7 @@ func productSetInputWithStatus(product coreProductExport, shopifyStatus string) 
 		"variants":       variants,
 	}
 	input["vendor"] = product.Vendor
-	if strings.TrimSpace(product.CatalogMetadata) != "" {
-		catalogMetadata, _ := canonicalJSON(product.CatalogMetadata)
+	if catalogMetadata, ok := exportableCatalogMetadata(product.CatalogMetadata); ok && catalogMetadata != "" {
 		input["metafields"] = []map[string]string{{
 			"namespace": "octoflow", "key": "catalog_metadata", "type": "json", "value": catalogMetadata,
 		}}

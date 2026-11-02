@@ -35,7 +35,7 @@ export function ChannelsHeader({
     <PageIntroFrame>
       <div className="flex flex-col justify-between gap-5 lg:flex-row lg:items-end">
         <div className="min-w-0">
-          <p className="mb-2 font-body text-caption font-semibold uppercase tracking-[0.14em] text-graphite">Bán hàng đa kênh</p>
+          <p className="mb-2 font-body text-caption font-semibold uppercase tracking-[0.14em] text-channel-accent">Bán hàng đa kênh</p>
           <h1 className="font-display text-2xl font-bold tracking-tight text-on-surface sm:text-3xl">Kênh bán</h1>
         </div>
         <div className="flex min-w-0 flex-wrap gap-2">

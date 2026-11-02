@@ -14,6 +14,7 @@ import { ChannelMappingPreview } from './components/ChannelMappingPreview';
 import { ProductApiDetailView } from './components/ProductApiDetailView';
 import { ProductDetailHeader } from './components/ProductDetailHeader';
 import { ProductDetailTabs, type ProductDetailTab } from './components/ProductDetailTabs';
+import { Tabs, type TabItem } from '../../components/ui/Tabs';
 import { ProductImportPanel } from './components/ProductImportPanel';
 import { AddProductVariantPanel } from './components/AddProductVariantPanel';
 import { ProductLifecycle } from './components/ProductLifecycle';
@@ -26,6 +27,13 @@ import { ProductPublicationPanel } from './components/ProductPublicationPanel';
 import { WooCommerceProductPanel } from './components/WooCommerceProductPanel';
 import { EbayProductPanel } from './components/EbayProductPanel';
 import { ChannelPriceManager } from './components/ChannelPriceManager';
+import { ShopifyProductExportPanel } from './components/ShopifyProductExportPanel';
+
+type ApiProductTab = 'product' | 'operations';
+const apiProductTabs: readonly TabItem<ApiProductTab>[] = [
+  { value: 'product', label: 'Thông tin sản phẩm' },
+  { value: 'operations', label: 'Kênh bán & quản lý' },
+];
 
 export function ProductDetailPage({ id, mode, canManageCatalog = false }: { id: string; mode: DemoMode; canManageCatalog?: boolean }) {
   const loadFixture = useMemo(() => getProduct, []);
@@ -40,6 +48,8 @@ export function ProductDetailPage({ id, mode, canManageCatalog = false }: { id: 
      { requestKey: id, fallbackOnError: false, getRowKey: (row) => row.id, pendingUntilResolved: true },
   );
   const [activeTab, setActiveTab] = useState<ProductDetailTab>('variants');
+  const [activeApiTab, setActiveApiTab] = useState<ApiProductTab>('product');
+  const [editingVariantId, setEditingVariantId] = useState<string | null>(null);
   const system = useSystemSnapshot();
   const canWrite = canManageCatalog && system.snapshot?.system.catalog_write_available === true;
   const disabledReason = !canManageCatalog ? 'Chỉ ADMIN được quản lý danh mục.'
@@ -67,26 +77,35 @@ export function ProductDetailPage({ id, mode, canManageCatalog = false }: { id: 
 
   if (isApi && apiProduct) {
     return shell(<>
-      <ProductApiDetailView product={apiProduct} canManageCatalog={canManageCatalog} />
-      <ProductCatalogEditor product={apiProduct} canWrite={canWrite} disabledReason={disabledReason} onUpdated={page.refresh} />
-      <ProductMediaManager product={apiProduct} canWrite={canWrite} disabledReason={disabledReason} onUpdated={page.refresh} />
-      <ChannelPriceManager productId={id} canWrite={canManageCatalog} />
-      <ProductPublicationPanel productId={id} productVersion={apiProduct.productVersion} canWrite={canManageCatalog} />
-      <WooCommerceProductPanel product={apiProduct} canWrite={canManageCatalog} />
-      <EbayProductPanel product={apiProduct} canWrite={canManageCatalog} />
-      {/* Only in API mode. The lifecycle route writes products.is_active, and offering it
-          beside a fixture row would let someone archive a product the screen never showed. */}
-      <ProductLifecycle productId={id} status={apiProduct.status} availableToSell={apiProduct.availableToSell} canWrite={canWrite} disabledReason={disabledReason} onTransitioned={page.refresh} />
-      <AddProductVariantPanel productId={id} canWrite={canWrite} disabledReason={disabledReason} onAdded={page.refresh} />
-      <ProductImportPanel canWrite={canWrite} disabledReason={disabledReason} onCommitted={page.refresh} />
-      {/* One editor per variant, and only in API mode. Editing a variant beside a fixture row
-          would write a record the screen never showed. */}
-      <section aria-label="Biến thể" className="grid gap-4">
-        <h2 className="font-display text-lg font-bold text-on-surface">Sửa biến thể</h2>
-        {apiProduct.variants.map((variant) => (
-          <VariantEditor key={variant.id} productId={id} productVersion={apiProduct.productVersion} currency={apiProduct.currency} variant={variant} canWrite={canWrite} disabledReason={disabledReason} onUpdated={page.refresh} />
-        ))}
-      </section>
+      <Tabs items={apiProductTabs} value={activeApiTab} onValueChange={setActiveApiTab} ariaLabel="Khu vực chi tiết sản phẩm" idPrefix="api-product" />
+      {activeApiTab === 'product' ? <div id="api-product-panel-product" role="tabpanel" aria-labelledby="api-product-tab-product" className="grid gap-5">
+        <ProductApiDetailView product={apiProduct} onEditVariant={setEditingVariantId} />
+        {editingVariantId ? (() => {
+          const variant = apiProduct.variants.find((item) => item.id === editingVariantId);
+          return variant ? <VariantEditor key={variant.id} productId={id} productVersion={apiProduct.productVersion} currency={apiProduct.currency} variant={variant} canWrite={canWrite} disabledReason={disabledReason} onUpdated={page.refresh} onClose={() => setEditingVariantId(null)} /> : null;
+        })() : null}
+        <ProductCatalogEditor product={apiProduct} canWrite={canWrite} disabledReason={disabledReason} onUpdated={page.refresh} />
+        <ProductMediaManager product={apiProduct} canWrite={canWrite} disabledReason={disabledReason} onUpdated={page.refresh} />
+      </div> : null}
+      {activeApiTab === 'operations' ? <div id="api-product-panel-operations" role="tabpanel" aria-labelledby="api-product-tab-operations" className="grid gap-4">
+        <OperationDisclosure title="Giá và hiện diện trên kênh" description="Giá riêng, đăng bán, đồng bộ và lịch sử">
+          <div className="grid gap-5">
+            <Card className="flex flex-wrap items-center justify-between gap-3 p-4"><p className="font-body text-body-sm text-on-surface-variant">Liên kết SKU với từng kênh bán.</p><Button size="sm" variant="secondary" onClick={() => navigate('/channels')}>Mở màn Kênh bán</Button></Card>
+            <ChannelPriceManager productId={id} canWrite={canManageCatalog} />
+            <ProductPublicationPanel productId={id} productVersion={apiProduct.productVersion} canWrite={canManageCatalog} />
+          </div>
+        </OperationDisclosure>
+        <OperationDisclosure title="Kết nối sàn" description="Shopify, WooCommerce và eBay">
+          <div className="grid gap-5">{canManageCatalog ? <ShopifyProductExportPanel product={apiProduct} /> : null}<WooCommerceProductPanel product={apiProduct} canWrite={canManageCatalog} /><EbayProductPanel product={apiProduct} canWrite={canManageCatalog} /></div>
+        </OperationDisclosure>
+        <OperationDisclosure title="Vòng đời và tác vụ danh mục" description="Trạng thái, thêm SKU và nhập CSV">
+          <div className="grid gap-5">
+            <ProductLifecycle productId={id} status={apiProduct.status} availableToSell={apiProduct.availableToSell} canWrite={canWrite} disabledReason={disabledReason} onTransitioned={page.refresh} />
+            <AddProductVariantPanel productId={id} canWrite={canWrite} disabledReason={disabledReason} onAdded={page.refresh} />
+            <ProductImportPanel canWrite={canWrite} disabledReason={disabledReason} onCommitted={page.refresh} />
+          </div>
+        </OperationDisclosure>
+      </div> : null}
     </>);
   }
 
@@ -109,4 +128,14 @@ export function ProductDetailPage({ id, mode, canManageCatalog = false }: { id: 
     ) : null}
     {activeTab === 'mappings' ? <ChannelMappingPreview product={product} /> : null}
   </>);
+}
+
+function OperationDisclosure({ title, description, children }: { title: string; description: string; children: React.ReactNode }) {
+  const [open, setOpen] = useState(false);
+  return <details onToggle={(event) => setOpen(event.currentTarget.open)} className="rounded-card border border-outline-variant bg-pure-white p-4 open:bg-surface-container-low">
+    <summary className="flex cursor-pointer flex-wrap items-baseline gap-x-3 gap-y-1 rounded-control font-display text-lg font-bold text-on-surface focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary">
+      {title}<span className="font-body text-caption font-normal text-graphite">{description}</span>
+    </summary>
+    {open ? <div className="mt-4">{children}</div> : null}
+  </details>;
 }

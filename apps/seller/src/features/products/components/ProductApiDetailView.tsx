@@ -6,7 +6,6 @@ import { href, navigate } from '../../../app/routes';
 import { useState } from 'react';
 import type { Metric } from '../../../types/metric';
 import { priceLabel, type ProductApiDetail, type ProductApiVariant, variantLabel } from '../product.detail.api';
-import { ShopifyProductExportPanel } from './ShopifyProductExportPanel';
 
 const statusTone: Record<string, 'neutral' | 'success' | 'warning' | 'danger'> = {
   active: 'success',
@@ -22,7 +21,7 @@ const statusLabels: Record<string, string> = {
   out_of_stock: 'Hết hàng',
 };
 
-export function ProductApiDetailView({ product, canManageCatalog }: { product: ProductApiDetail; canManageCatalog: boolean }) {
+export function ProductApiDetailView({ product, onEditVariant }: { product: ProductApiDetail; onEditVariant: (variantId: string) => void }) {
   const metrics: Metric[] = [
     { id: 'onhand', label: 'Tồn kho', value: product.onHand.toLocaleString('vi-VN'), detail: 'Tổng của mọi biến thể', icon: 'inventory_2', tone: 'neutral' },
     { id: 'reserved', label: 'Đang giữ', value: product.reserved.toLocaleString('vi-VN'), detail: 'Tổng reservation ACTIVE', icon: 'lock_clock', tone: 'warning' },
@@ -68,34 +67,21 @@ export function ProductApiDetailView({ product, canManageCatalog }: { product: P
                 <th className="px-3 text-right">Tồn đệm</th>
                 <th className="px-5 text-right">Có thể bán</th>
                 <th className="px-5 text-right">Kho</th>
+                <th className="px-5 text-right">Thao tác</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-surface-container">
-              {product.variants.length === 0 ? <tr><td colSpan={7} className="px-5 py-8 text-center font-body text-body-sm text-graphite">Sản phẩm chưa có biến thể.</td></tr> : product.variants.map((variant) => <VariantRow key={variant.id} variant={variant} currency={product.currency} />)}
+              {product.variants.length === 0 ? <tr><td colSpan={9} className="px-5 py-8 text-center font-body text-body-sm text-graphite">Sản phẩm chưa có biến thể.</td></tr> : product.variants.map((variant) => <VariantRow key={variant.id} variant={variant} currency={product.currency} onEdit={() => onEditVariant(variant.id)} />)}
             </tbody>
           </table>
         </div> : null}
-        {product.variants.length > 0 ? <div className="grid gap-3 p-4 lg:hidden">{product.variants.map((variant) => <VariantCard key={variant.id} variant={variant} currency={product.currency} />)}</div> : null}
+        {product.variants.length > 0 ? <div className="grid gap-3 p-4 lg:hidden">{product.variants.map((variant) => <VariantCard key={variant.id} variant={variant} currency={product.currency} onEdit={() => onEditVariant(variant.id)} />)}</div> : null}
       </Card>
-
-      <Card className="grid gap-2 p-5">
-        <h2 className="font-display text-base font-bold text-on-surface">Ánh xạ kênh bán</h2>
-        <p className="font-body text-caption leading-5 text-graphite">
-          Liên kết SKU với từng kênh bán được xem ở màn Kênh bán.
-        </p>
-        <div className="flex flex-wrap gap-2">
-          <button type="button" onClick={() => navigate(href({ name: 'channels' }))} className="font-body text-caption font-semibold text-on-surface underline">
-            Mở màn Kênh bán
-          </button>
-        </div>
-      </Card>
-
-      {canManageCatalog ? <ShopifyProductExportPanel product={product} /> : null}
     </div>
   );
 }
 
-function VariantRow({ variant, currency }: { variant: ProductApiVariant; currency: string }) {
+function VariantRow({ variant, currency, onEdit }: { variant: ProductApiVariant; currency: string; onEdit: () => void }) {
   const [copyMessage, setCopyMessage] = useState('');
 
   const copySku = async () => {
@@ -136,11 +122,12 @@ function VariantRow({ variant, currency }: { variant: ProductApiVariant; currenc
       <td className="px-3 py-3 text-right tabular-nums text-on-surface-variant">{variant.safetyBuffer.toLocaleString('vi-VN')}</td>
        <td className="px-5 py-3 text-right font-semibold tabular-nums text-on-surface"><button type="button" className="underline" onClick={() => navigate(href({ name: 'inventory-detail', id: variant.sku }))}>{variant.availableToSell.toLocaleString('vi-VN')}</button></td>
       <td className="px-5 py-3 text-right"><button type="button" className="font-body text-caption font-semibold underline" onClick={() => navigate(href({ name: 'inventory-detail', id: variant.sku }))}>Xem tồn</button></td>
+      <td className="px-5 py-3 text-right"><button type="button" className="font-body text-caption font-semibold text-primary underline" onClick={onEdit}>Sửa SKU</button></td>
     </tr>
   );
 }
 
-function VariantCard({ variant, currency }: { variant: ProductApiVariant; currency: string }) {
+function VariantCard({ variant, currency, onEdit }: { variant: ProductApiVariant; currency: string; onEdit: () => void }) {
   const [message, setMessage] = useState('');
   const copy = async () => {
     try { await navigator.clipboard.writeText(variant.sku); setMessage(`Đã sao chép ${variant.sku}`); }
@@ -151,6 +138,6 @@ function VariantCard({ variant, currency }: { variant: ProductApiVariant; curren
     <span className="sr-only" aria-live="polite">{message}</span>
     <p className="font-body text-caption text-graphite">{variantLabel(variant)} · {priceLabel(variant, currency)}</p>
     <dl className="grid grid-cols-4 gap-2 text-center"><div><dt className="text-[10px]">OH</dt><dd>{variant.onHand}</dd></div><div><dt className="text-[10px]">RES</dt><dd>{variant.reserved}</dd></div><div><dt className="text-[10px]">BUF</dt><dd>{variant.safetyBuffer}</dd></div><div><dt className="text-[10px]">ATS</dt><dd>{variant.availableToSell}</dd></div></dl>
-    <button type="button" className="justify-self-start font-body text-caption font-semibold underline" onClick={() => navigate(href({ name: 'inventory-detail', id: variant.sku }))}>Xem tồn {variant.sku}</button>
+    <div className="flex flex-wrap gap-4"><button type="button" className="font-body text-caption font-semibold underline" onClick={() => navigate(href({ name: 'inventory-detail', id: variant.sku }))}>Xem tồn</button><button type="button" className="font-body text-caption font-semibold text-primary underline" onClick={onEdit}>Sửa SKU</button></div>
   </article>;
 }
