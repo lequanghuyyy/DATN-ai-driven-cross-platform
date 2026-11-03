@@ -18,6 +18,7 @@ import { Button } from '../../../components/ui/Button';
 import { ChannelBrandIcon } from '../../../components/common/ChannelBrandIcon';
 import { Modal } from '../../../components/ui/Modal';
 import { newIdempotencyKey } from '../product.write';
+import { ProductInventorySync } from './ProductInventorySync';
 
 const publicationLabels: Record<string, string> = {
   not_exported: 'Chưa gửi', draft: 'Bản nháp', preflight_failed: 'Kiểm tra chưa đạt', queued: 'Đang chờ gửi',
@@ -511,6 +512,8 @@ export function ProductPublicationPanel({ productId, productVersion, canWrite, c
                   </div> : null}
                 </div> : null}
               </section>
+
+              {!draftOnly && channel.channel_code === 'shopify' ? <ProductInventorySync channelId={channel.channel_id} productId={productId} canWrite={canWrite && !processing} /> : null}
 
               <footer className="flex justify-end border-t border-outline-variant/50 pt-3">
                 <Button size="sm" variant="ghost" aria-expanded={historyOpen[channel.channel_id] ?? false} disabled={isBusy} onClick={() => void toggleHistory(channel)}>

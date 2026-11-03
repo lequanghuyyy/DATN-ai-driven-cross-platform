@@ -3330,6 +3330,22 @@
         "responses": { "200": { "description": "Channel products", "content": { "application/json": { "schema": { "type": "object" } } } }, "400": { "description": "Invalid filter or cursor" }, "404": { "description": "Channel not found" }, "503": { "description": "Channel product storage unavailable" } }
       }
     },
+    "/api/v1/channels/{channelId}/products/{productId}/inventory": {
+      "get": {
+        "operationId": "readChannelProductInventory",
+        "summary": "Read Core stock and channel delivery state for each product SKU",
+        "parameters": [
+          { "name": "channelId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
+          { "name": "productId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }
+        ],
+        "responses": {
+          "200": { "description": "Per-SKU inventory and mapping readiness", "content": { "application/json": { "schema": { "type": "object" } } } },
+          "400": { "description": "Invalid channel or product identity" },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "503": { "description": "Product inventory unavailable" }
+        }
+      }
+    },
     "/api/v1/channels/{channelId}/orders/ingestion": {
       "get": {
         "operationId": "listChannelOrderIngestion",

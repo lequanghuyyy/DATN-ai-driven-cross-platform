@@ -1,6 +1,7 @@
 import { ApiRequestError, parseApiError } from '../core/api-error';
 import { runtimeCSRF } from '../features/auth/auth-runtime';
 import { createApiClient } from './client';
+import { apiFetch } from './client';
 
 export type ChannelProductState = 'all' | 'not_published' | 'draft' | 'syncing' | 'active' | 'needs_attention' | 'stopped';
 export type OrderIngestionState = 'all' | 'imported' | 'pending' | 'quarantined' | 'failed';
@@ -45,6 +46,13 @@ export type InventoryReconciliation = {
   attempt_count: number; error_code?: string; retryable: boolean; started_at: string; completed_at: string;
 };
 export type InventoryResyncReceipt = { id: string; event_id: string; job_id: string; channel_id: string; listing_id: string; variant_id: string; core_version: number; status: string; repeated: boolean; requested_at: string };
+export type ProductInventoryRow = { listing_id: string; sku: string; on_hand: number; reserved: number; safety_buffer: number; available_to_sell: number; target_quantity: number | null; reported_quantity: number | null; ready: boolean };
+export async function getProductChannelInventory(channelId: string, productId: string, signal?: AbortSignal): Promise<ProductInventoryRow[]> {
+  const response = await apiFetch(`/api/v1/channels/${encodeURIComponent(channelId)}/products/${encodeURIComponent(productId)}/inventory`, { signal, cache: 'no-store' });
+  if (!response.ok) throw new Error('Không thể tải tồn kho theo SKU.');
+  const body = await response.json() as { items: ProductInventoryRow[] };
+  return body.items;
+}
 
 async function requestData<T>(result: { data?: unknown; error?: unknown; response: Response }, message: string): Promise<T> {
   if (!result.response.ok) {

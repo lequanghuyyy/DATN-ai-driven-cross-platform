@@ -326,6 +326,7 @@ func NewWithConfig(h health.Handler, cfg RouterConfig, logger *slog.Logger, depe
 			InventoryWriter: deps.SyncInventoryResync, Hub: deps.SyncHub, Timeout: h.Timeout}
 		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/channels/{channelId}/inventory/{listingId}/reconcile", handler.ReconcileListing)
 		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/channels/{channelId}/inventory/{listingId}/resync", handler.RequestInventoryResync)
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/channels/{channelId}/products/{productId}/inventory", handler.ProductInventory)
 		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/sync-events", handler.List)
 		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/sync-events/{eventId}", handler.Read)
 		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/sync-events/{eventId}/retry-history", handler.RetryHistory)

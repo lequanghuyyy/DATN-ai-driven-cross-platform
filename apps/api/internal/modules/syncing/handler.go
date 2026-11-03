@@ -37,6 +37,25 @@ type InventoryReconciler interface {
 
 type InventoryResyncer interface {
 	RequestInventoryResync(context.Context, string, string, string, string) (InventoryResyncRequest, error)
+	ProductInventory(context.Context, string, string) ([]ProductInventoryRow, error)
+}
+
+func (h Handler) ProductInventory(w http.ResponseWriter, r *http.Request) {
+	if h.InventoryWriter == nil {
+		httpjson.WriteError(w, 503, "INVENTORY_RESYNC_UNAVAILABLE", "Inventory is unavailable")
+		return
+	}
+	ctx, cancel := h.context(r)
+	defer cancel()
+	items, err := h.InventoryWriter.ProductInventory(ctx, chi.URLParam(r, "channelId"), chi.URLParam(r, "productId"))
+	switch {
+	case errors.Is(err, ErrValidation):
+		httpjson.WriteError(w, 400, "VALIDATION_ERROR", "Invalid channel or product identity")
+	case err != nil:
+		httpjson.WriteError(w, 503, "INVENTORY_UNAVAILABLE", "Product inventory is unavailable")
+	default:
+		_ = httpjson.Encode(w, map[string]any{"items": items})
+	}
 }
 
 type Handler struct {
