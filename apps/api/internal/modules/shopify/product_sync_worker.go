@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/syncing"
 )
 
 const (
@@ -458,6 +459,39 @@ func persistProductExportMappings(ctx context.Context, tx pgx.Tx, job shopifyPro
 	if len(coreBySKU) != len(result.Variants) {
 		return "conflict", &ClientError{Code: "MAPPING_CONFLICT"}
 	}
+	if result.CreatedNew {
+		// Shopify independently returned no product for this Core UUID before productSet,
+		// then confirmed the new product. Retire only unlisted IDs owned by this Core
+		// product; a listed mapping needs manual reconciliation.
+		var activeOldMappings int64
+		if err := mappingTx.QueryRow(ctx, `SELECT count(*) FROM channel_listings l
+			JOIN product_variants v ON v.id=l.variant_id
+			WHERE l.channel_id=$1::uuid AND v.product_id=$2::uuid
+				AND l.external_product_id IS NOT NULL AND l.external_product_id<>$3 AND l.listed`,
+			job.ChannelID, job.ProductID, result.ProductID).Scan(&activeOldMappings); err != nil {
+			return "", err
+		}
+		var publishedOldMapping bool
+		if err := mappingTx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM channel_product_publications
+			WHERE channel_id=$1::uuid AND product_id=$2::uuid AND publication_state='published'
+				AND remote_product_id IS NOT NULL AND remote_product_id<>$3)`,
+			job.ChannelID, job.ProductID, result.ProductID).Scan(&publishedOldMapping); err != nil {
+			return "", err
+		}
+		if activeOldMappings > 0 || publishedOldMapping {
+			return "conflict", &ClientError{Code: "MAPPING_CONFLICT"}
+		}
+		if _, err := mappingTx.Exec(ctx, `UPDATE channel_listings l SET external_product_id=NULL,
+			external_variant_id=NULL,external_inventory_item_id=NULL,external_location_id=NULL,
+			inventory_tracking_enabled=NULL,external_verified_at=NULL,reported_on_hand=NULL,
+			reported_quantity=NULL,reported_at=NULL,updated_at=clock_timestamp()
+			FROM product_variants v WHERE v.id=l.variant_id AND l.channel_id=$1::uuid
+				AND v.product_id=$2::uuid AND l.external_product_id IS NOT NULL
+				AND l.external_product_id<>$3 AND NOT l.listed`,
+			job.ChannelID, job.ProductID, result.ProductID); err != nil {
+			return "", err
+		}
+	}
 	seenSKU, seenVariant := make(map[string]struct{}), make(map[string]struct{})
 	fullyReady := locationGIDPattern.MatchString(locationGID)
 	for _, remote := range result.Variants {
@@ -529,12 +563,24 @@ func productSyncOutcome(err error, attempt int) (state, code string, retryAfter 
 	if err == nil {
 		return "succeeded", "", 0
 	}
+	var deferred *syncing.DeferredError
+	if errors.As(err, &deferred) {
+		delay := deferred.RetryAfter
+		if delay < time.Second {
+			delay = time.Second
+		}
+		return "retrying", "SHOPIFY_REQUEST_DEFERRED", delay
+	}
 	if errors.Is(err, ErrProductSyncSuperseded) {
 		return "superseded", "NEWER_CORE_REVISION", 0
 	}
 	if errors.Is(err, ErrProductInvalid) || errors.Is(err, ErrProductWriteDisabled) ||
 		errors.Is(err, ErrCurrencyMismatch) || errors.Is(err, ErrShopifyNotConnected) ||
 		errors.Is(err, ErrShopMappingConflict) || errors.Is(err, ErrCoreShopUnavailable) {
+		return "blocked", shopifyProductSyncErrorCode(err), 0
+	}
+	var refused *syncing.RefusedError
+	if errors.As(err, &refused) {
 		return "blocked", shopifyProductSyncErrorCode(err), 0
 	}
 	var clientErr *ClientError
@@ -573,8 +619,19 @@ func shopifyProductSyncErrorCode(err error) string {
 	if errors.Is(err, ErrProductWriteDisabled) {
 		return "PRODUCT_SYNC_DISABLED"
 	}
+	if errors.Is(err, ErrShopifyNotConnected) {
+		return "SHOPIFY_NOT_CONNECTED"
+	}
 	if errors.Is(err, ErrCurrencyMismatch) {
 		return "CURRENCY_MISMATCH"
+	}
+	var deferred *syncing.DeferredError
+	if errors.As(err, &deferred) {
+		return "SHOPIFY_REQUEST_DEFERRED"
+	}
+	var refused *syncing.RefusedError
+	if errors.As(err, &refused) {
+		return "SHOPIFY_REQUEST_REFUSED"
 	}
 	var clientErr *ClientError
 	if errors.As(err, &clientErr) {

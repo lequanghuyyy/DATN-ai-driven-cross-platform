@@ -7,7 +7,7 @@ import { connectWooCommerceStore, verifyWooCommerceStore } from '../../../api/wo
 import { StatusBadge } from '../../../components/common/StatusBadge';
 import { Button } from '../../../components/ui/Button';
 import { Card } from '../../../components/ui/Card';
-import { ChannelBrandIcon } from './ChannelBrandIcon';
+import { ChannelBrandIcon } from '../../../components/common/ChannelBrandIcon';
 
 export function ChannelSettingsTab({ channel, canManage, status, statusLoading, statusError, onStatusChange, onUpdated }: {
   channel: Channel; canManage: boolean; status: ShopifyStatus | null; statusLoading: boolean; statusError?: string | null;

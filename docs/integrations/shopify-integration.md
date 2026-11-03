@@ -27,6 +27,7 @@ Set these values in the API process environment or an approved local secret inje
 | `SHOPIFY_REQUESTED_SCOPES` | Recommended | Space/comma-separated scope inventory for capability reporting. It must match the scopes configured for the Dev Dashboard app; it does not grant scopes by itself. |
 | `SHOPIFY_WRITE_ENABLED` | No | Defaults to `false`. Inventory mutation is refused unless explicitly enabled. |
 | `SHOPIFY_PRODUCT_WRITE_ENABLED` | No | Defaults to `false`; separately enables the admin-only Core catalog export. It does not enable inventory or order writes. |
+| `SHOPIFY_INVENTORY_ACTIVATION_ENABLED` | No | Defaults to `false`; enables tracking and zero-quantity location activation for mapped variants. Requires `SHOPIFY_WRITE_ENABLED=true`, product writes, `write_inventory`, and a verified location. |
 | `SHOPIFY_LOCATION_GID` | For mapping and writes | One exact `gid://shopify/Location/...` to map and publish inventory at. |
 | `SHOPIFY_WEBHOOK_PUBLIC_URL` | Optional | Public HTTPS URL ending in `/api/v1/webhooks/shopify`. When omitted, subscriptions remain unconfigured and can be added from the Shopify app configuration. |
 

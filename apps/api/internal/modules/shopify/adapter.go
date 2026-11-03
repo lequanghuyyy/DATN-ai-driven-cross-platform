@@ -305,17 +305,28 @@ func (a *ShopifyAdapter) Channel(ctx context.Context, channelID string) (string,
 	if connection.ChannelID != channelID {
 		return "", &syncing.RefusedError{Channel: "shopify", Reason: "Shopify channel does not match the verified store"}
 	}
-	var status, environment string
-	if err := a.repo.pool.QueryRow(ctx, `SELECT status,environment FROM channels WHERE id=$1::uuid AND code='shopify'`, channelID).
-		Scan(&status, &environment); err != nil {
+	var status, environment, lastError string
+	if err := a.repo.pool.QueryRow(ctx, `SELECT status,environment,COALESCE(last_error,'') FROM channels WHERE id=$1::uuid AND code='shopify'`, channelID).
+		Scan(&status, &environment, &lastError); err != nil {
 		return "", err
 	}
-	if environment != "sandbox" || status != "connected" {
+	if environment != "sandbox" {
 		return "", &syncing.RefusedError{Channel: "shopify", Reason: "Shopify channel is not connected to its Dev Store"}
+	}
+	if status != "connected" {
+		// A previous version marked the channel as disconnected when the shared GraphQL
+		// coordinator only deferred a request. Reverify that known transient failure before
+		// allowing the queued product or inventory operation to proceed.
+		if status != "error" || lastError != shopifyGraphQLRequestDeferredReason {
+			return "", &syncing.RefusedError{Channel: "shopify", Reason: "Shopify channel is not connected to its Dev Store"}
+		}
+		if err := a.Verify(ctx); err != nil {
+			return "", err
+		}
 	}
 	if _, _, err := a.client.getToken(ctx); err != nil {
 		a.recordFailure(ctx, err)
-		return "", &syncing.RefusedError{Channel: "shopify", Reason: err.Error()}
+		return "", err
 	}
 	return "shopify", nil
 }
@@ -679,6 +690,14 @@ func (a *ShopifyAdapter) readStockRecordPhase(ctx context.Context, record Listin
 
 func (a *ShopifyAdapter) recordFailure(ctx context.Context, err error) {
 	if a == nil || a.repo == nil || err == nil {
+		return
+	}
+	var deferred *syncing.DeferredError
+	if errors.As(err, &deferred) || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return
+	}
+	var clientErr *ClientError
+	if errors.As(err, &clientErr) && clientErr.Retryable {
 		return
 	}
 	a.repo.SetConnectionError(ctx, a.config.ShopDomain, err.Error())

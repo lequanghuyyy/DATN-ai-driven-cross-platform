@@ -238,7 +238,7 @@ const inventoryItemReadQuery = `query OctoFlowInventoryItemAtLocation($id: ID!) 
 const inventoryItemTrackingMutation = `mutation OctoFlowEnableInventoryTracking($id: ID!, $input: InventoryItemInput!) {
   inventoryItemUpdate(id: $id, input: $input) {
     inventoryItem { id tracked }
-    userErrors { code field }
+    userErrors { field message }
   }
 }`
 
@@ -246,7 +246,7 @@ const inventoryActivateMutation = `mutation OctoFlowActivateInventory($inventory
   inventoryActivate(inventoryItemId: $inventoryItemId, locationId: $locationId, available: 0, onHand: 0)
     @idempotent(key: "%s") {
     inventoryLevel { id item { id } location { id } quantities(names: ["available", "on_hand"]) { name quantity } }
-    userErrors { code field }
+    userErrors { field message }
   }
 }`
 

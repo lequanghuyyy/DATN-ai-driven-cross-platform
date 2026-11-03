@@ -298,18 +298,24 @@ describe('ProductDetailPage · live API', () => {
         channel_id: 'channel-shopify', channel_code: 'shopify', channel_name: 'Shopify Dev Store',
         environment: 'sandbox', connection_state: 'connected', publication_state: 'sync_failed',
         mapping_state: 'mapped', catalog_sync_state: 'sync_failed', inventory_sync_state: 'not_synced',
+        last_error_code: 'PRODUCT_SET_METAFIELD_MISMATCH',
         product_version: 7, can_create_draft: true, can_publish: false, can_unpublish: false,
       }],
     });
     getProductPublicationHistoryMock.mockResolvedValue({
       product_id: '10000000-0000-4000-8000-000000000001', channel_id: 'channel-shopify',
-      requests: [{ id: 'request-failed', operation: 'draft', product_version: 7, state: 'sync_failed', attempt_count: 1, correlation_id: 'correlation-1', issues: [], created_at: '2026-10-31T00:00:00Z', updated_at: '2026-10-31T00:00:00Z' }],
+      requests: [{ id: 'request-failed', operation: 'draft', product_version: 7, state: 'sync_failed', attempt_count: 1, last_error_code: 'PRODUCT_SET_METAFIELD_MISMATCH', correlation_id: 'correlation-1', issues: [], created_at: '2026-10-31T00:00:00Z', updated_at: '2026-10-31T00:00:00Z' }],
       attempts: [], evidence: [],
     });
     retryProductPublicationMock.mockResolvedValue({ state: 'queued' });
     render(<ProductDetailPage id="10000000-0000-4000-8000-000000000001" mode="default" canManageCatalog />);
+    fireEvent.click(await screen.findByRole('tab', { name: 'Kênh bán & quản lý' }));
+    fireEvent.click(screen.getByText('Giá và hiện diện trên kênh'));
     const panel = await screen.findByLabelText('Quản lý đăng sản phẩm đa kênh');
-    fireEvent.click(await within(panel).findByRole('button', { name: 'Xem lịch sử' }));
+    expect(await within(panel).findByText('Shopify từ chối mã định danh sản phẩm trong dữ liệu gửi lên.')).toBeInTheDocument();
+    fireEvent.click(within(panel).getByRole('button', { name: 'Xem lần xử lý' }));
+    const history = await within(panel).findByRole('region', { name: 'Lịch sử đăng Shopify Dev Store' });
+    expect(within(history).getByText(/Mã lỗi: PRODUCT_SET_METAFIELD_MISMATCH/)).toBeInTheDocument();
     fireEvent.click(await within(panel).findByRole('button', { name: 'Thử lại' }));
     const confirmationDialog = await screen.findByRole('dialog', { name: 'Thử lại yêu cầu tạo bản nháp?' });
     fireEvent.click(within(confirmationDialog).getByRole('button', { name: 'Xác nhận' }));

@@ -30,10 +30,15 @@ func TestProductSetOmitsEmptyCatalogMetadata(t *testing.T) {
 }
 
 func TestProductSetIncludesNonEmptyCatalogMetadata(t *testing.T) {
-	input := productSetInputWithStatus(coreProductExport{Title: "Demo", CatalogMetadata: `{"material":"cotton"}`}, "DRAFT")
+	productID := "10000000-0000-4000-8000-000000000001"
+	input := productSetInputWithStatus(coreProductExport{ID: productID, Title: "Demo", CatalogMetadata: `{"material":"cotton"}`}, "DRAFT")
 	metafields, ok := input["metafields"].([]map[string]string)
-	if !ok || len(metafields) != 1 || metafields[0]["type"] != "json" || metafields[0]["value"] != `{"material":"cotton"}` {
-		t.Fatalf("non-empty catalog metadata was not preserved: %#v", input["metafields"])
+	if !ok || len(metafields) != 2 ||
+		metafields[0]["namespace"] != shopifyProductIDNamespace || metafields[0]["key"] != shopifyProductIDKey ||
+		metafields[0]["value"] != productID ||
+		metafields[1]["namespace"] != shopifyProductIDNamespace || metafields[1]["key"] != "catalog_metadata" ||
+		metafields[1]["type"] != "json" || metafields[1]["value"] != `{"material":"cotton"}` {
+		t.Fatalf("productSet metafields must retain the custom ID alongside catalog metadata: %#v", input["metafields"])
 	}
 }
 

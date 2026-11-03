@@ -55,6 +55,7 @@ type coreProductMediaExport struct {
 
 type ProductPushResult struct {
 	ProductID      string               `json:"product_id"`
+	CreatedNew     bool                 `json:"created_new,omitempty"`
 	Title          string               `json:"title"`
 	Status         string               `json:"status"`
 	VariantCount   int                  `json:"variant_count"`
@@ -301,10 +302,21 @@ func productSetInputWithStatus(product coreProductExport, shopifyStatus string) 
 		"variants":       variants,
 	}
 	input["vendor"] = product.Vendor
+	metafields := make([]map[string]string, 0, 2)
+	if productUUIDPattern.MatchString(product.ID) {
+		// productSet treats this list as authoritative; retain the custom identifier
+		// even when Core has no optional catalog metadata.
+		metafields = append(metafields, map[string]string{
+			"namespace": shopifyProductIDNamespace, "key": shopifyProductIDKey, "value": product.ID,
+		})
+	}
 	if catalogMetadata, ok := exportableCatalogMetadata(product.CatalogMetadata); ok && catalogMetadata != "" {
-		input["metafields"] = []map[string]string{{
+		metafields = append(metafields, map[string]string{
 			"namespace": "octoflow", "key": "catalog_metadata", "type": "json", "value": catalogMetadata,
-		}}
+		})
+	}
+	if len(metafields) > 0 {
+		input["metafields"] = metafields
 	}
 	// Core descriptions are plain text. Escape HTML before sending it to Shopify's
 	// descriptionHtml field so catalogue text cannot become executable markup. Sending

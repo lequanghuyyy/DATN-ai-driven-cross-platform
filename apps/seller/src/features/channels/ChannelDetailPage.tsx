@@ -9,7 +9,7 @@ import { getChannel, getOrders, type DemoMode } from '../../mocks/mock-api';
 import { useRealtimeRefresh } from '../realtime/RealtimeProvider';
 import { ChannelWorkspaceTabs, isChannelWorkspaceTab, type ChannelWorkspaceTab } from './components/ChannelWorkspaceTabs';
 import { ChannelOverviewTab } from './components/ChannelOverviewTab';
-import { ChannelBrandIcon } from './components/ChannelBrandIcon';
+import { ChannelBrandIcon } from '../../components/common/ChannelBrandIcon';
 import { ChannelInventoryOperations, ChannelOrderIngestion, ChannelActivityHistory, ChannelCapabilitiesSettings } from './components/ChannelOperations';
 import { ChannelProductsWorkspace } from './components/ChannelProductsWorkspace';
 import { ChannelSettingsTab } from './components/ChannelSettingsTab';
@@ -150,7 +150,7 @@ export function ChannelDetailPage({ id, mode }: { id: string; mode: DemoMode }) 
   useRealtimeRefresh(['inventory'], () => {
     const route = parseRoute(window.location.pathname);
     if (mode === 'default' && route.name === 'channel-detail' && route.id === id && loadedId === id && channel?.id === id) refresh();
-  });
+  }, { refreshOnResync: false });
 
   if (channelLoading || loadedId !== id) return <ChannelWorkspaceFrame activeTab={activeTab} onChange={selectTab}><LoadingState label="Đang tải kênh bán…" /></ChannelWorkspaceFrame>;
   if (channelError) return <ChannelWorkspaceFrame activeTab={activeTab} onChange={selectTab}><ErrorState error={channelError} retry={refresh} /></ChannelWorkspaceFrame>;

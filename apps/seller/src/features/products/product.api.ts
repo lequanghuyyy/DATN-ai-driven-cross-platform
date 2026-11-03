@@ -24,6 +24,8 @@ export interface ProductApiRow {
   category: string;
   /** `products.status` is the API enum; it is a subset of the fixture's wider union. */
   status: ProductStatus;
+  /** Authenticated content identifier for the product's primary image, if present. */
+  primaryMediaId?: string;
   variantCount: number;
   onHand: number;
   reserved: number;
@@ -46,6 +48,7 @@ export function toProductApiRow(summary: ProductSummary): ProductApiRow {
     brand: summary.brand ?? '',
     category: summary.category,
     status: summary.status,
+    primaryMediaId: summary.primary_media_id,
     variantCount: summary.variant_count,
     onHand: summary.on_hand,
     reserved: summary.reserved,

@@ -149,6 +149,18 @@ func (c *APIClient) scopes(ctx context.Context) (map[string]struct{}, error) {
 	return scopes, err
 }
 
+// refreshScopes bypasses the cached client-credentials token so an operator's read-only
+// capability check can observe Shopify scope changes immediately after app approval.
+func (c *APIClient) refreshScopes(ctx context.Context) (map[string]struct{}, error) {
+	if c == nil {
+		return nil, &ClientError{Code: "AUTH_REJECTED"}
+	}
+	c.tokenMu.Lock()
+	c.cached = accessToken{}
+	c.tokenMu.Unlock()
+	return c.scopes(ctx)
+}
+
 func (c *APIClient) requireScopes(ctx context.Context, required ...string) error {
 	scopes, err := c.scopes(ctx)
 	if err != nil {

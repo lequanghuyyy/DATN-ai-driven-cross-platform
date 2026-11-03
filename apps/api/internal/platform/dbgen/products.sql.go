@@ -585,6 +585,11 @@ func (q *Queries) ListProductVariants(ctx context.Context, productID string) ([]
 const listProducts = `-- name: ListProducts :many
 SELECT p.id::text AS id, p.name, p.category, p.brand, p.description, p.master_sku,
        p.currency, p.status,
+       COALESCE((SELECT media.id::text
+        FROM product_media media
+        WHERE media.product_id = p.id
+        ORDER BY (media.variant_id IS NULL) DESC, media.is_primary DESC, media.position, media.id
+        LIMIT 1), '')::text AS primary_media_id,
        count(v.id)::bigint AS variant_count,
        bool_or(v.id IS NOT NULL AND b.variant_id IS NULL)::boolean AS has_missing_balance,
        COALESCE(sum(b.on_hand), 0)::bigint AS total_on_hand,
@@ -630,6 +635,7 @@ type ListProductsRow struct {
 	MasterSKU            pgtype.Text `json:"master_sku"`
 	Currency             string      `json:"currency"`
 	Status               string      `json:"status"`
+	PrimaryMediaID       string      `json:"primary_media_id"`
 	VariantCount         int64       `json:"variant_count"`
 	HasMissingBalance    bool        `json:"has_missing_balance"`
 	TotalOnHand          int64       `json:"total_on_hand"`
@@ -665,6 +671,7 @@ func (q *Queries) ListProducts(ctx context.Context, arg ListProductsParams) ([]L
 			&i.MasterSKU,
 			&i.Currency,
 			&i.Status,
+			&i.PrimaryMediaID,
 			&i.VariantCount,
 			&i.HasMissingBalance,
 			&i.TotalOnHand,

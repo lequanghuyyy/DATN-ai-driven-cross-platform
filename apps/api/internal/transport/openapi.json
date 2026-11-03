@@ -10480,6 +10480,11 @@
             "type": "string",
             "description": "Business code only. Never parse attributes out of it; the variant row is the only source of colour and size."
           },
+          "primary_media_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Product-level primary image, or the first primary variant image when no product-level image exists. Omitted when the product has no image."
+          },
           "currency": {
             "type": "string"
           },

@@ -255,7 +255,7 @@ func (w *ShopifyLifecycleWorker) process(ctx context.Context, job shopifyLifecyc
 			}
 		}
 		if err := w.persistActivatedMappings(ctx, job, remoteProductID, items); err != nil {
-			return err
+			return w.completeErr(ctx, job, err)
 		}
 		return w.finish(ctx, job, "verified", "", remoteProductID, "")
 	default:
@@ -387,7 +387,7 @@ func (w *ShopifyLifecycleWorker) completeErr(ctx context.Context, job shopifyLif
 	var clientErr *ClientError
 	if errors.As(err, &clientErr) {
 		switch clientErr.Code {
-		case "MISSING_SCOPE", "AUTH_REJECTED", "SHOP_NOT_PERMITTED", "INVALID_LOCATION", "PUBLICATION_NOT_FOUND", "MAPPING_CONFLICT", "REMOTE_OWNERSHIP_CONFLICT", "SHOPIFY_MAPPING_NOT_READY":
+		case "API_REJECTED", "MISSING_SCOPE", "AUTH_REJECTED", "SHOP_NOT_PERMITTED", "INVALID_LOCATION", "PUBLICATION_NOT_FOUND", "MAPPING_CONFLICT", "CHANNEL_MAPPING_CONFLICT", "REMOTE_OWNERSHIP_CONFLICT", "SHOPIFY_MAPPING_NOT_READY":
 			state = "blocked"
 		case "PRODUCT_READBACK_MISMATCH", "PRODUCT_READBACK_INVALID":
 			state = "conflict"
@@ -397,6 +397,9 @@ func (w *ShopifyLifecycleWorker) completeErr(ctx context.Context, job shopifyLif
 		state = "sync_failed"
 	}
 	if finishErr := w.finish(ctx, job, state, code, "", ""); finishErr != nil {
+		if w.Logger != nil {
+			w.Logger.Error("Shopify lifecycle result persistence failed", "request_id", job.ID, "operation", job.Operation, "state", state, "error", finishErr)
+		}
 		return errors.Join(err, finishErr)
 	}
 	return err
@@ -444,11 +447,11 @@ func (w *ShopifyLifecycleWorker) finish(ctx context.Context, job shopifyLifecycl
 		return err
 	}
 	defer func() { _ = tx.Rollback(context.Background()) }()
-	_, err = tx.Exec(ctx, `UPDATE channel_publication_requests SET state=$2,last_error_code=NULLIF($3,''),
+	_, err = tx.Exec(ctx, `UPDATE channel_publication_requests SET state=$2::text,last_error_code=NULLIF($3,''),
 		remote_product_id=COALESCE(NULLIF($4,''),remote_product_id),selected_publication_id=COALESCE(NULLIF($5,''),selected_publication_id),
-		lease_until=NULL,finished_at=CASE WHEN $2 IN ('sync_pending','publishing') THEN NULL ELSE clock_timestamp() END,
-		verified_at=CASE WHEN $2 IN ('published','unpublished','verified') THEN clock_timestamp() ELSE verified_at END,
-		next_attempt_at=CASE WHEN $2='sync_pending' THEN clock_timestamp()+LEAST(1800,power(2,LEAST(attempt_count,10))::int)*interval '1 second' ELSE next_attempt_at END,
+		lease_until=NULL,finished_at=CASE WHEN $2::text IN ('sync_pending','publishing') THEN NULL ELSE clock_timestamp() END,
+		verified_at=CASE WHEN $2::text IN ('published','unpublished','verified') THEN clock_timestamp() ELSE verified_at END,
+		next_attempt_at=CASE WHEN $2::text='sync_pending' THEN clock_timestamp()+LEAST(1800,power(2,LEAST(attempt_count,10))::int)*interval '1 second' ELSE next_attempt_at END,
 		updated_at=clock_timestamp() WHERE id=$1::uuid`, job.ID, requestState, code, remoteProductID, publicationID)
 	if err != nil {
 		return err

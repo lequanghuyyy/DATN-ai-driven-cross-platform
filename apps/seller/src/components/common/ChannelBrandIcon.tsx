@@ -1,4 +1,4 @@
-﻿export function ChannelBrandIcon({ code, simulated = false }: { code: string; simulated?: boolean }) {
+export function ChannelBrandIcon({ code, simulated = false }: { code: string; simulated?: boolean }) {
   const normalized = code.toLocaleLowerCase('en');
   if (simulated) return <span className="material-symbols-outlined text-[24px]" aria-hidden="true">science</span>;
   if (normalized.includes('shopify')) return <svg viewBox="0 0 40 40" className="size-8" role="img" aria-label="Shopify">

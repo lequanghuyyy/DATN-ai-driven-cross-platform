@@ -4,7 +4,7 @@ import { Card } from '../../../components/ui/Card';
 import { cn } from '../../../lib/cn';
 import type { SalesChannel } from '../channel.types';
 import { connectionPresentation, formatChannelTime } from '../channel.utils';
-import { ChannelBrandIcon } from './ChannelBrandIcon';
+import { ChannelBrandIcon } from '../../../components/common/ChannelBrandIcon';
 
 const kindNames = { marketplace: 'Sàn thương mại điện tử', pos: 'Bán tại quầy', simulator: 'Kênh mô phỏng', future: 'Dự kiến' } as const;
 

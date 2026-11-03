@@ -171,12 +171,12 @@ func (s *Service) preflight(ctx context.Context, q queryer, productID string, in
 		return Preview{}, ErrStaleProductVersion
 	}
 	result.ProductVersion = actualVersion
-	result.Supported = channelCode == "shopify" && ((input.Operation == OperationDraft && s.shopifyDraftEnabled) ||
+	result.Supported = channelCode == "shopify" && (((input.Operation == OperationDraft || input.Operation == OperationCatalogSync) && s.shopifyDraftEnabled) ||
 		((input.Operation == OperationPublish || input.Operation == OperationUnpublish) && s.shopifyPublicationEnabled) ||
 		(input.Operation == OperationInventoryActivate && s.shopifyInventoryActivationEnabled))
 	if !result.Supported {
 		code, message := "CHANNEL_OPERATION_UNSUPPORTED", "This channel action is not available yet."
-		if input.Operation == OperationDraft && channelCode == "shopify" && !s.shopifyDraftEnabled {
+		if (input.Operation == OperationDraft || input.Operation == OperationCatalogSync) && channelCode == "shopify" && !s.shopifyDraftEnabled {
 			code, message = "SHOPIFY_PRODUCT_WRITE_DISABLED", "Enable verified Shopify product writes before creating a remote draft."
 		} else if (input.Operation == OperationPublish || input.Operation == OperationUnpublish) && channelCode == "shopify" && !s.shopifyPublicationEnabled {
 			code, message = "SHOPIFY_PUBLICATION_WRITE_DISABLED", "Enable Shopify publication writes before changing a remote publication."
@@ -191,7 +191,7 @@ func (s *Service) preflight(ctx context.Context, q queryer, productID string, in
 	if channelCode == "shopify" && (!hasConnection || environment != "sandbox") {
 		result.addIssue("SHOPIFY_CONNECTION_NOT_VERIFIED", "Verify the Shopify development store and its channel identity before sending product data.", "channel_id")
 	}
-	if channelCode == "shopify" && (input.Operation == OperationDraft || input.Operation == OperationPublish || input.Operation == OperationInventoryActivate) {
+	if channelCode == "shopify" && (input.Operation == OperationDraft || input.Operation == OperationCatalogSync || input.Operation == OperationPublish || input.Operation == OperationInventoryActivate) {
 		var capabilityStatus pgtype.Text
 		err := q.QueryRow(ctx, `SELECT cap.verification_status FROM shopify_api_capabilities cap
 			JOIN shopify_api_verification_runs run ON run.id=cap.run_id
@@ -358,7 +358,7 @@ func (s *Service) Create(ctx context.Context, productID, requestKey string, inpu
 		input.ExpectedProductVersion <= 0 || !requestKeyPattern.MatchString(requestKey) {
 		return RequestResult{}, ErrInvalid
 	}
-	requiresConfirm := input.Operation == OperationPublish || input.Operation == OperationUnpublish || input.Operation == OperationInventoryActivate
+	requiresConfirm := input.Operation == OperationCatalogSync || input.Operation == OperationPublish || input.Operation == OperationUnpublish || input.Operation == OperationInventoryActivate
 	if (requiresConfirm && !input.Confirm) || (!requiresConfirm && input.Confirm) ||
 		((input.Operation == OperationPublish || input.Operation == OperationUnpublish) && !shopifyPublicationGIDPattern.MatchString(input.PublicationID)) ||
 		(input.Operation != OperationPublish && input.Operation != OperationUnpublish && input.PublicationID != "") {
@@ -399,7 +399,26 @@ func (s *Service) Create(ctx context.Context, productID, requestKey string, inpu
 	if currentVersion != input.ExpectedProductVersion {
 		return RequestResult{}, ErrStaleProductVersion
 	}
-	if input.Operation != OperationRetry {
+	if input.Operation == OperationCatalogSync {
+		var activeID string
+		activeErr := tx.QueryRow(ctx, `SELECT id::text FROM channel_publication_requests
+			WHERE channel_id=$1::uuid AND product_id=$2::uuid AND operation='catalog_sync'
+				AND product_version=$3 AND state IN ('queued','publishing','sync_pending')
+			ORDER BY created_at DESC LIMIT 1`, input.ChannelID, productID, currentVersion).Scan(&activeID)
+		if activeErr == nil {
+			result, err := readRequestResult(ctx, tx, activeID)
+			if err != nil {
+				return RequestResult{}, err
+			}
+			result.IdempotentReplay = true
+			if err := tx.Commit(ctx); err != nil {
+				return RequestResult{}, err
+			}
+			return result, nil
+		} else if !errors.Is(activeErr, pgx.ErrNoRows) {
+			return RequestResult{}, activeErr
+		}
+	} else if input.Operation != OperationRetry {
 		if previous, found, err := findByOperationVersion(ctx, tx, productID, input); err != nil {
 			return RequestResult{}, err
 		} else if found {
@@ -427,8 +446,14 @@ func (s *Service) Create(ctx context.Context, productID, requestKey string, inpu
 	catalogState := "not_synced"
 	lastError := ""
 	attemptCount := 0
-	if preview.Ready && input.Operation == OperationDraft {
-		id, state, attempts, err := ensureShopifyDraftJob(ctx, tx, input.ChannelID, productID, currentVersion)
+	if preview.Ready && (input.Operation == OperationDraft || input.Operation == OperationCatalogSync) {
+		var id, state string
+		var attempts int
+		if input.Operation == OperationCatalogSync {
+			id, state, attempts, err = ensureShopifyCatalogJob(ctx, tx, input.ChannelID, productID, currentVersion)
+		} else {
+			id, state, attempts, err = ensureShopifyDraftJob(ctx, tx, input.ChannelID, productID, currentVersion)
+		}
 		if err != nil {
 			return RequestResult{}, err
 		}
@@ -487,7 +512,7 @@ func (s *Service) Create(ctx context.Context, productID, requestKey string, inpu
 	if _, err := tx.Exec(ctx, `INSERT INTO channel_product_publications(
 		channel_id,product_id,publication_state,mapping_state,catalog_sync_state,inventory_sync_state,
 		product_version,remote_product_id,remote_publication_id,last_error_code)
-		VALUES($1::uuid,$2::uuid,$3,'unmapped',$4,'not_synced',$5,
+		VALUES($1::uuid,$2::uuid,$3,CASE WHEN $8='catalog_sync' THEN 'verification_pending' ELSE 'unmapped' END,$4,'not_synced',$5,
 			(SELECT remote_product_id FROM shopify_product_sync_jobs WHERE id=$6::uuid),NULL,NULLIF($7,''))
 		ON CONFLICT(channel_id,product_id) DO UPDATE SET
 			publication_state=CASE WHEN $8='inventory_activate' THEN channel_product_publications.publication_state ELSE EXCLUDED.publication_state END,
@@ -762,6 +787,31 @@ func ensureShopifyDraftJob(ctx context.Context, tx pgx.Tx, channelID, productID 
 		return "", "", 0, err
 	}
 	if state == "failed" || state == "blocked" || state == "conflict" || state == "superseded" {
+		if _, err := tx.Exec(ctx, `UPDATE shopify_product_sync_jobs SET state='pending',attempt_count=0,safe_error_code=NULL,
+			lease_until=NULL,next_attempt_at=clock_timestamp(),finished_at=NULL,verified_at=NULL,updated_at=clock_timestamp()
+			WHERE id=$1::uuid`, id); err != nil {
+			return "", "", 0, err
+		}
+		state, attempts = "pending", 0
+	}
+	return id, state, attempts, nil
+}
+
+// A catalog refresh must contact Shopify even when the Core revision did not change.
+// Reuse the versioned connector job so the existing worker and read-back path remain authoritative.
+func ensureShopifyCatalogJob(ctx context.Context, tx pgx.Tx, channelID, productID string, version int64) (string, string, int, error) {
+	if _, err := tx.Exec(ctx, `INSERT INTO shopify_product_sync_jobs(channel_id,product_id,product_version)
+		VALUES($1::uuid,$2::uuid,$3) ON CONFLICT(channel_id,product_id,product_version) DO NOTHING`, channelID, productID, version); err != nil {
+		return "", "", 0, err
+	}
+	var id, state string
+	var attempts int
+	if err := tx.QueryRow(ctx, `SELECT id::text,state,attempt_count FROM shopify_product_sync_jobs
+		WHERE channel_id=$1::uuid AND product_id=$2::uuid AND product_version=$3 FOR UPDATE`,
+		channelID, productID, version).Scan(&id, &state, &attempts); err != nil {
+		return "", "", 0, err
+	}
+	if state != "pending" && state != "processing" && state != "retrying" {
 		if _, err := tx.Exec(ctx, `UPDATE shopify_product_sync_jobs SET state='pending',attempt_count=0,safe_error_code=NULL,
 			lease_until=NULL,next_attempt_at=clock_timestamp(),finished_at=NULL,verified_at=NULL,updated_at=clock_timestamp()
 			WHERE id=$1::uuid`, id); err != nil {

@@ -371,7 +371,7 @@ func (a *ShopifyAdapter) VerifyCapabilities(ctx context.Context) (VerificationRe
 	}
 	requested := append([]string(nil), a.config.RequestedScopes...)
 	sort.Strings(requested)
-	grantedMap, tokenErr := a.client.scopes(ctx)
+	grantedMap, tokenErr := a.client.refreshScopes(ctx)
 	granted := scopeList(grantedMap)
 	baseEnv := "unknown"
 	run := VerificationRun{ChannelID: channelID, Provider: "shopify", ShopDomain: a.config.ShopDomain,

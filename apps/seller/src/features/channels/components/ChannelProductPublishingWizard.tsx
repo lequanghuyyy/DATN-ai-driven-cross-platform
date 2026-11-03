@@ -189,7 +189,7 @@ export function ChannelProductPublishingWizard({
     setStep(2);
   };
 
-  const stepThreeReady = channel.code === 'shopify' ? Boolean(preview?.ready)
+  const stepThreeReady = channel.code === 'shopify' ? Boolean(preview?.supported && preview.ready)
     : ['ebay', 'woocommerce'].includes(channel.code) ? draftReady : false;
   const manageMode = Boolean(selected && (selected.listing_count > 0 || selected.state !== 'not_published'));
 
@@ -258,9 +258,9 @@ export function ChannelProductPublishingWizard({
               </div>)}
             </div>
             {manageMode ? <p role="status" className="rounded-lg border border-badge-info-text/20 bg-badge-info-bg p-3 text-sm leading-5 text-badge-info-text">Sản phẩm này đã có liên kết trên kênh. Dùng phần quản lý để cập nhật trạng thái, tránh tạo listing trùng.</p> : null}
-            {selected.state === 'syncing' ? <p role="status" className="rounded-lg border border-badge-blocked-text/25 bg-badge-blocked-bg p-3 text-sm leading-5 text-badge-blocked-text">Sản phẩm đang được cập nhật. Hãy theo dõi trạng thái hiện tại, không gửi thêm thao tác.</p> : null}
+            {selected.state === 'syncing' ? <p role="status" className="rounded-lg border border-badge-info-text/20 bg-badge-info-bg p-3 text-sm leading-5 text-badge-info-text">Sản phẩm đang được cập nhật. Mở phần quản lý để xem tiến trình và lịch sử thao tác.</p> : null}
             {selected.mapping_state === 'conflict' ? <p role="alert" className="rounded-lg border border-badge-blocked-text/25 bg-badge-blocked-bg p-3 text-sm leading-5 text-badge-blocked-text">Sản phẩm trên kênh có liên kết chưa rõ. Hãy kiểm tra liên kết trước khi gửi để tránh ghi đè hoặc tạo bản trùng.</p> : null}
-            <WizardFooter onBack={() => { setSelected(null); setReceipt(null); setStep(1); }} onNext={() => setStep(3)} nextLabel={manageMode ? 'Quản lý sản phẩm trên kênh' : 'Tiếp tục'} nextDisabled={loadingDetail || !detail || Boolean(detailError) || selected.state === 'syncing' || selected.mapping_state === 'conflict'} />
+            <WizardFooter onBack={() => { setSelected(null); setReceipt(null); setStep(1); }} onNext={() => setStep(3)} nextLabel={manageMode ? 'Quản lý sản phẩm trên kênh' : 'Tiếp tục'} nextDisabled={loadingDetail || !detail || Boolean(detailError) || (!manageMode && (selected.state === 'syncing' || selected.mapping_state === 'conflict'))} />
           </> : null}
         </section> : null}
 
@@ -268,7 +268,7 @@ export function ChannelProductPublishingWizard({
           <div><p className="font-body text-caption font-semibold uppercase tracking-[0.13em] text-octo-ember">{manageMode ? 'QUẢN LÝ SẢN PHẨM' : 'BƯỚC 3'}</p><h3 className="mt-1 font-display text-xl font-bold text-on-surface">{manageMode ? `Quản lý trên ${channel.name}` : `Thiết lập bán hàng trên ${channel.name}`}</h3><p className="mt-1 text-sm leading-5 text-graphite">Dùng dữ liệu Core khi có thể. Cấu hình riêng của kênh không thay đổi giá hoặc tồn kho gốc.</p></div>
           <div className="rounded-lg border border-sandstone bg-warm-alabaster p-3 text-sm leading-5 text-on-surface"><strong>Tồn kho Core:</strong> {detail.onHand.toLocaleString('vi-VN')} trong kho · {detail.reserved.toLocaleString('vi-VN')} đang giữ · {detail.availableToSell.toLocaleString('vi-VN')} có thể bán.</div>
           {!canWrite ? <p role="alert" className="rounded-lg border border-badge-blocked-text/30 bg-badge-blocked-bg p-3 text-sm leading-5 text-badge-blocked-text">Tài khoản của bạn không có quyền tạo sản phẩm trên kênh này.</p> : null}
-          {channel.code === 'shopify' ? <ProductPublicationPanel productId={detail.id} productVersion={detail.productVersion} canWrite={canWrite} channelFilter={channel.id} draftOnly={!manageMode} wizardMode={!manageMode} onDraftPreview={setPreview} onDraftSubmitReady={(submit) => { submitRef.current = submit; }} onDraftQueued={(result: PublicationRequestResult) => recordQueued({ id: result.id, state: result.state })} /> : null}
+          {channel.code === 'shopify' ? <ProductPublicationPanel productId={detail.id} productVersion={detail.productVersion} canWrite={canWrite} channelFilter={channel.id} draftOnly={!manageMode} wizardMode={!manageMode} readOnlyWhileProcessing={selected.state === 'syncing'} onDraftPreview={setPreview} onDraftSubmitReady={(submit) => { submitRef.current = submit; }} onDraftQueued={(result: Pick<PublicationRequestResult, 'id' | 'state'>) => recordQueued({ id: result.id, state: result.state })} /> : null}
           {channel.code === 'ebay' ? <EbayProductPanel product={detail} canWrite={canWrite} initialChannelId={channel.id} wizardMode={!manageMode} onDraftReadinessChange={(ready, reason) => { setDraftReady(ready); setDraftBlocker(reason ?? ''); }} onDraftSubmitReady={(submit) => { submitRef.current = submit; }} onDraftQueued={(job: EbayProductSyncJob) => recordQueued({ id: job.id, state: job.state })} /> : null}
           {channel.code === 'woocommerce' ? <WooCommerceProductPanel product={detail} canWrite={canWrite} wizardMode={!manageMode} onDraftReadinessChange={(ready, reason) => { setDraftReady(ready); setDraftBlocker(reason ?? ''); }} onDraftSubmitReady={(submit) => { submitRef.current = submit; }} onDraftQueued={(job: WooCommerceProductSyncJob) => recordQueued({ id: job.id, state: job.state })} /> : null}
           {!['shopify', 'ebay', 'woocommerce'].includes(channel.code) ? <p className="rounded-lg border border-sandstone bg-warm-alabaster p-4 text-sm leading-5 text-graphite">Kênh này chưa có luồng tạo bản nháp đã xác minh.</p> : null}

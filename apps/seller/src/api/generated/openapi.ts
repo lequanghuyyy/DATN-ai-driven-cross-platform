@@ -3784,6 +3784,11 @@ export interface components {
             condition?: "new" | "used" | "refurbished" | "for_parts";
             /** @description Business code only. Never parse attributes out of it; the variant row is the only source of colour and size. */
             master_sku?: string;
+            /**
+             * Format: uuid
+             * @description Product-level primary image, or the first primary variant image when no product-level image exists. Omitted when the product has no image.
+             */
+            primary_media_id?: string;
             currency: string;
             /** @enum {string} */
             status: "active" | "draft" | "archived" | "out_of_stock";

@@ -3,7 +3,7 @@ import { StatusBadge } from '../../../components/common/StatusBadge';
 import { Button } from '../../../components/ui/Button';
 import type { Channel } from '../../../api/channels';
 import { channelErrorMessage } from '../channel-messages';
-import { ChannelBrandIcon } from './ChannelBrandIcon';
+import { ChannelBrandIcon } from '../../../components/common/ChannelBrandIcon';
 
 const statusLabels: Record<string, string> = { connected: 'Đang kết nối', disconnected: 'Chưa kết nối', syncing: 'Đang đồng bộ', error: 'Cần xử lý' };
 const statusTone: Record<string, 'neutral' | 'success' | 'warning' | 'danger'> = { connected: 'success', disconnected: 'neutral', syncing: 'warning', error: 'danger' };

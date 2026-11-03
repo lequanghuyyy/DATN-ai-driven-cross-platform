@@ -197,7 +197,7 @@ func (c *APIClient) SetProductObserved(ctx context.Context, product coreProductE
 			return ProductPushResult{}, observation, err
 		}
 	}
-	pushResult := ProductPushResult{ProductID: readback.Product.ID, Title: readback.Product.Title,
+	pushResult := ProductPushResult{ProductID: readback.Product.ID, CreatedNew: existingResponse.Product == nil, Title: readback.Product.Title,
 		Status: strings.ToUpper(readback.Product.Status), Variants: make([]ProductPushVariant, 0, len(readback.Product.Variants.Nodes))}
 	for _, variant := range readback.Product.Variants.Nodes {
 		item := ProductPushVariant{SKU: variant.SKU, VariantID: variant.ID,

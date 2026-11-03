@@ -102,6 +102,23 @@ type ChannelListing struct {
 	EbayPriceCurrency           pgtype.Text        `json:"ebay_price_currency"`
 }
 
+type ChannelOrderPollRequest struct {
+	ID             pgtype.UUID        `json:"id"`
+	ChannelID      pgtype.UUID        `json:"channel_id"`
+	Connector      string             `json:"connector"`
+	RequestedBy    pgtype.UUID        `json:"requested_by"`
+	IdempotencyKey string             `json:"idempotency_key"`
+	Status         string             `json:"status"`
+	AttemptCount   int32              `json:"attempt_count"`
+	ProcessedCount int32              `json:"processed_count"`
+	NextAttemptAt  pgtype.Timestamptz `json:"next_attempt_at"`
+	LeaseUntil     pgtype.Timestamptz `json:"lease_until"`
+	SafeErrorCode  pgtype.Text        `json:"safe_error_code"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+	StartedAt      pgtype.Timestamptz `json:"started_at"`
+	FinishedAt     pgtype.Timestamptz `json:"finished_at"`
+}
+
 type ChannelProductPublication struct {
 	ID                  pgtype.UUID        `json:"id"`
 	ChannelID           pgtype.UUID        `json:"channel_id"`
@@ -1248,6 +1265,9 @@ type SyncEvent struct {
 	DeliveredAt          pgtype.Timestamptz `json:"delivered_at"`
 	RetryAttempts        int32              `json:"retry_attempts"`
 	ManualRetryRequestID pgtype.UUID        `json:"manual_retry_request_id"`
+	TargetListingID      pgtype.UUID        `json:"target_listing_id"`
+	IdempotencyKey       pgtype.Text        `json:"idempotency_key"`
+	RequestedBy          pgtype.UUID        `json:"requested_by"`
 }
 
 type SyncJob struct {

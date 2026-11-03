@@ -14,6 +14,8 @@ import (
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/syncing"
 )
 
+const shopifyGraphQLRequestDeferredReason = "Shopify request queued behind another request for this app and store"
+
 // GraphQLRatePermit holds a session advisory lock for one bounded API request. It does not
 // hold a PostgreSQL transaction. A non-blocking lock attempt and durable throttle state make
 // admission shared by every API process using the same database.
@@ -58,7 +60,7 @@ func (c *PostgresRateCoordinator) Acquire(ctx context.Context, shopDomain, appID
 		conn.Release()
 		delay := 100*time.Millisecond + time.Duration(time.Now().UnixNano()%100_000_000)
 		c.recordDeferred(ctx, shopDomain, operationName, operationHash, delay)
-		return nil, &syncing.DeferredError{Reason: "Shopify request queued behind another request for this app and store", RetryAfter: delay}
+		return nil, &syncing.DeferredError{Reason: shopifyGraphQLRequestDeferredReason, RetryAfter: delay}
 	}
 	permit := &postgresRatePermit{conn: conn, coordinator: c, shop: shopDomain, appID: appID,
 		operationName: operationName, operationHash: operationHash, acquiredAt: c.now()}

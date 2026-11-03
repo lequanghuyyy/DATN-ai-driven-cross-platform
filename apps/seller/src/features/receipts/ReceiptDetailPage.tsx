@@ -247,7 +247,12 @@ export function ReceiptDetailPage({ id }: { id: string }) {
                 Hủy phiếu
               </Button>
             ) : null}
-            <Button variant="ghost" onClick={() => void loadData()}>
+            <Button
+              variant="secondary"
+              size="sm"
+              leadingIcon={<span className="material-symbols-outlined text-base" aria-hidden="true">refresh</span>}
+              onClick={() => void loadData()}
+            >
               Làm mới
             </Button>
           </div>
