@@ -416,6 +416,24 @@ func recordPublicationOutcome(ctx context.Context, tx pgx.Tx, job shopifyProduct
 			job.ChannelID, job.ProductID, job.Version, publicationState, catalogState, currentVersion, errorCode)
 		return err
 	}
+	if workerState == "succeeded" {
+		_, err = tx.Exec(ctx, `INSERT INTO channel_product_publications(
+			channel_id,product_id,publication_state,mapping_state,catalog_sync_state,inventory_sync_state,
+			product_version,remote_product_id,last_error_code)
+			VALUES($1::uuid,$2::uuid,'draft',$4,'verified','not_synced',$3,$5,NULL)
+			ON CONFLICT(channel_id,product_id) DO UPDATE SET
+			publication_state=CASE WHEN channel_product_publications.publication_state IN ('published','unpublished')
+				THEN channel_product_publications.publication_state ELSE 'draft' END,
+			mapping_state=EXCLUDED.mapping_state,catalog_sync_state='verified',
+			product_version=EXCLUDED.product_version,remote_product_id=EXCLUDED.remote_product_id,
+			last_error_code=NULL,updated_at=clock_timestamp()
+			WHERE channel_product_publications.product_version<=EXCLUDED.product_version
+			AND (channel_product_publications.publication_state NOT IN ('published','unpublished')
+				OR channel_product_publications.remote_product_id IS NULL
+				OR channel_product_publications.remote_product_id=EXCLUDED.remote_product_id)`,
+			job.ChannelID, job.ProductID, job.Version, mappingState, remoteProductID)
+		return err
+	}
 	_, err = tx.Exec(ctx, `UPDATE channel_product_publications SET publication_state=CASE WHEN $4='draft'
 			AND publication_state IN ('published','unpublished') THEN publication_state ELSE $4 END,catalog_sync_state=$5,
 		mapping_state=CASE WHEN $6::varchar(24)='' THEN mapping_state ELSE $6::varchar(24) END,

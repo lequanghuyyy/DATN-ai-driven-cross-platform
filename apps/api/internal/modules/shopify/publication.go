@@ -32,14 +32,14 @@ const publishableStateQuery = `query OctoFlowPublishableState($id: ID!, $publica
 const productStatusUpdateMutation = `mutation OctoFlowActivateProduct($product: ProductUpdateInput!) {
   productUpdate(product: $product) {
     product { id status }
-    userErrors { code field }
+    userErrors { field message }
   }
 }`
 
 const publishProductMutation = `mutation OctoFlowPublishProduct($id: ID!, $publicationId: ID!) {
   publishablePublish(id: $id, input: {publicationId: $publicationId}) {
     publishable { ... on Product { id } }
-    userErrors { code field }
+    userErrors { field message }
   }
 }`
 

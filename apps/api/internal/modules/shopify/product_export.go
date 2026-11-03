@@ -117,11 +117,9 @@ func (r *Repository) productForExport(ctx context.Context, channelID, productID 
 			rows.Close()
 			return coreProductExport{}, err
 		}
-		if !price.Valid {
-			rows.Close()
-			return coreProductExport{}, ErrProductInvalid
+		if price.Valid {
+			variant.Price = price.Int64
 		}
-		variant.Price = price.Int64
 		if overrideAmount != "" {
 			if overrideCurrency != product.Currency {
 				rows.Close()
@@ -133,6 +131,9 @@ func (r *Repository) productForExport(ctx context.Context, channelID, productID 
 				return coreProductExport{}, ErrProductInvalid
 			}
 			variant.Price = amount.Num().Int64()
+		} else if !price.Valid {
+			rows.Close()
+			return coreProductExport{}, ErrProductInvalid
 		}
 		if barcode.Valid {
 			variant.Barcode = barcode.String

@@ -266,8 +266,12 @@ func (s *Service) preflight(ctx context.Context, q queryer, productID string, in
 	}
 	var variantCount, invalidVariants int64
 	err = q.QueryRow(ctx, `SELECT count(*),count(*) FILTER (
-		WHERE btrim(sku)='' OR price_minor IS NULL OR price_minor<0 OR btrim(color)='' OR btrim(size)='')
-		FROM product_variants WHERE product_id=$1::uuid`, productID).Scan(&variantCount, &invalidVariants)
+		WHERE btrim(v.sku)='' OR btrim(v.color)='' OR btrim(v.size)=''
+		OR (cp.override_amount IS NULL AND (v.price_minor IS NULL OR v.price_minor<0))
+		OR (cp.override_amount IS NOT NULL AND (cp.currency<>$3 OR cp.override_amount<>trunc(cp.override_amount))))
+		FROM product_variants v
+		LEFT JOIN channel_variant_prices cp ON cp.channel_id=$2::uuid AND cp.variant_id=v.id
+		WHERE v.product_id=$1::uuid`, productID, input.ChannelID, productCurrency).Scan(&variantCount, &invalidVariants)
 	if err != nil {
 		return Preview{}, err
 	}

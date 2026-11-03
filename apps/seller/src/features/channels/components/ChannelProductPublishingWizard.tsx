@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Channel } from '../../../api/channels';
 import { listChannelProducts, type ChannelProduct, type ChannelProductState } from '../../../api/channel-operations';
-import { getProduct, getProductPublicationHistory, listProductMedia, type ProductMedia } from '../../../api/products';
+import { getChannelPrices, getProduct, getProductPublicationHistory, listProductMedia, type ChannelVariantPrice, type ProductMedia } from '../../../api/products';
 import { getProductMediaContent } from '../../../api/products';
 import { getEbayProductJobs, type EbayProductSyncJob } from '../../../api/ebay';
 import { getWooCommerceProductJobs, type WooCommerceProductSyncJob } from '../../../api/woocommerce';
@@ -52,6 +52,7 @@ export function ChannelProductPublishingWizard({
   const [selected, setSelected] = useState<ChannelProduct | null>(initialProduct ?? null);
   const [detail, setDetail] = useState<ProductApiDetail | null>(null);
   const [media, setMedia] = useState<ProductMedia[]>([]);
+  const [channelPrices, setChannelPrices] = useState<ChannelVariantPrice[]>([]);
   const [imageURL, setImageURL] = useState('');
   const [loadingDetail, setLoadingDetail] = useState(false);
   const [detailError, setDetailError] = useState<unknown>();
@@ -129,6 +130,7 @@ export function ChannelProductPublishingWizard({
     setDetailError(undefined);
     setDetail(null);
     setMedia([]);
+    setChannelPrices([]);
     setImageURL('');
     setPreview(null);
     setDraftReady(false);
@@ -136,12 +138,14 @@ export function ChannelProductPublishingWizard({
     setProgress(null);
     setSubmitError('');
     submitRef.current = null;
-    void Promise.all([getProduct(selected.product_id, controller.signal), listProductMedia(selected.product_id, controller.signal)])
-      .then(async ([raw, mediaResult]) => {
+    void Promise.all([getProduct(selected.product_id, controller.signal), listProductMedia(selected.product_id, controller.signal),
+      channel.code === 'shopify' ? getChannelPrices(selected.product_id, controller.signal) : Promise.resolve(null)])
+      .then(async ([raw, mediaResult, priceResult]) => {
         if (controller.signal.aborted) return;
         const nextDetail = toProductApiDetail(raw);
         setDetail(nextDetail);
         setMedia(mediaResult.media);
+        setChannelPrices(priceResult?.prices ?? []);
         if (mediaResult.media[0]) {
           const blob = await getProductMediaContent(selected.product_id, mediaResult.media[0].id, controller.signal);
           if (!controller.signal.aborted) {
@@ -156,13 +160,21 @@ export function ChannelProductPublishingWizard({
       controller.abort();
       if (objectURL) URL.revokeObjectURL(objectURL);
     };
-  }, [open, selected]);
+  }, [channel.code, open, selected]);
 
   const checks = useMemo(() => {
     if (!detail) return [];
     const variants = detail.variants.filter((item) => item.isActive && item.variantIsActive);
     const withSku = variants.filter((item) => item.sku.trim()).length;
-    const withPrice = variants.filter((item) => item.priceMinor !== null && item.priceMinor > 0).length;
+    const pricesByVariant = new Map(channelPrices.filter((item) => item.channel_id === channel.id).map((item) => [item.variant_id, item]));
+    const withPrice = variants.filter((item) => {
+      const channelPrice = pricesByVariant.get(item.id);
+      if (channelPrice?.override_amount !== undefined) {
+        const amount = Number(channelPrice.override_amount);
+        return channelPrice.currency === detail.currency && Number.isSafeInteger(amount) && amount > 0;
+      }
+      return item.priceMinor !== null && item.priceMinor > 0;
+    }).length;
     return [
       { label: 'Sản phẩm đang được kinh doanh', ok: detail.status === 'active', note: detail.status === 'active' ? 'Đã sẵn sàng' : 'Cần mở lại sản phẩm trong OctoFlow' },
       { label: 'Có mẫu mã đang hoạt động', ok: variants.length > 0, note: `${variants.length} mẫu mã` },
@@ -170,7 +182,8 @@ export function ChannelProductPublishingWizard({
       { label: 'Mỗi mẫu mã có giá bán', ok: withPrice === variants.length && variants.length > 0, note: `${withPrice}/${variants.length} mẫu mã · ${detail.currency}` },
       { label: 'Có ảnh sản phẩm', ok: media.length > 0, note: media.length ? `${media.length} ảnh trong Core` : 'Chưa thêm ảnh' },
     ];
-  }, [detail, media.length]);
+  }, [channel.id, channelPrices, detail, media.length]);
+  const checksReady = checks.length > 0 && checks.every((check) => check.ok);
 
   const close = () => {
     if (receipt) onCompleted();
@@ -260,7 +273,8 @@ export function ChannelProductPublishingWizard({
             {manageMode ? <p role="status" className="rounded-lg border border-badge-info-text/20 bg-badge-info-bg p-3 text-sm leading-5 text-badge-info-text">Sản phẩm này đã có liên kết trên kênh. Dùng phần quản lý để cập nhật trạng thái, tránh tạo listing trùng.</p> : null}
             {selected.state === 'syncing' ? <p role="status" className="rounded-lg border border-badge-info-text/20 bg-badge-info-bg p-3 text-sm leading-5 text-badge-info-text">Sản phẩm đang được cập nhật. Mở phần quản lý để xem tiến trình và lịch sử thao tác.</p> : null}
             {selected.mapping_state === 'conflict' ? <p role="alert" className="rounded-lg border border-badge-blocked-text/25 bg-badge-blocked-bg p-3 text-sm leading-5 text-badge-blocked-text">Sản phẩm trên kênh có liên kết chưa rõ. Hãy kiểm tra liên kết trước khi gửi để tránh ghi đè hoặc tạo bản trùng.</p> : null}
-            <WizardFooter onBack={() => { setSelected(null); setReceipt(null); setStep(1); }} onNext={() => setStep(3)} nextLabel={manageMode ? 'Quản lý sản phẩm trên kênh' : 'Tiếp tục'} nextDisabled={loadingDetail || !detail || Boolean(detailError) || (!manageMode && (selected.state === 'syncing' || selected.mapping_state === 'conflict'))} />
+            {!manageMode && checks.length > 0 && !checksReady ? <p role="status" className="text-sm leading-5 text-badge-blocked-text">Hoàn tất các mục đang cảnh báo trước khi tiếp tục.</p> : null}
+            <WizardFooter onBack={() => { setSelected(null); setReceipt(null); setStep(1); }} onNext={() => setStep(3)} nextLabel={manageMode ? 'Quản lý sản phẩm trên kênh' : 'Tiếp tục'} nextDisabled={loadingDetail || !detail || Boolean(detailError) || (!manageMode && (!checksReady || selected.state === 'syncing' || selected.mapping_state === 'conflict'))} />
           </> : null}
         </section> : null}
 
