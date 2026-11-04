@@ -405,8 +405,11 @@ func NewWithConfig(h health.Handler, cfg RouterConfig, logger *slog.Logger, depe
 		r.With(security.Authenticate, staffOrAdmin, security.CSRF).Post("/api/v1/receipts", handler.Create)
 		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/receipts", handler.List)
 		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/receipts/{receiptId}", handler.Get)
+		r.With(security.Authenticate, staffOrAdmin, security.CSRF).Put("/api/v1/receipts/{receiptId}", handler.Update)
 		r.With(security.Authenticate, staffOrAdmin, security.CSRF).Post("/api/v1/receipts/{receiptId}/receive", handler.Receive)
+		r.With(security.Authenticate, staffOrAdmin, security.CSRF).Post("/api/v1/receipts/{receiptId}/receive/preview", handler.PreviewReceive)
 		r.With(security.Authenticate, staffOrAdmin, security.CSRF).Post("/api/v1/receipts/{receiptId}/cancel", handler.Cancel)
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/receipts/{receiptId}/audit", handler.ListAudit)
 	}
 	r.Get("/health/live", h.Live)
 	r.Get("/health/ready", h.Ready)

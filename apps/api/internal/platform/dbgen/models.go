@@ -883,6 +883,17 @@ type Receipt struct {
 	CreatedAt       pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt       pgtype.Timestamptz `json:"updated_at"`
 	ReceivedAt      pgtype.Timestamptz `json:"received_at"`
+	Version         int64              `json:"version"`
+}
+
+type ReceiptAudit struct {
+	ID          pgtype.UUID        `json:"id"`
+	ReceiptID   pgtype.UUID        `json:"receipt_id"`
+	Action      string             `json:"action"`
+	ActorUserID pgtype.UUID        `json:"actor_user_id"`
+	ActorEmail  string             `json:"actor_email"`
+	Changes     []byte             `json:"changes"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
 }
 
 type ReceiptEvent struct {

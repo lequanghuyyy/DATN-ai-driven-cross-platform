@@ -1,6 +1,7 @@
 package receiving
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"regexp"
@@ -27,6 +28,8 @@ var (
 	ErrIdempotencyConflict = errors.New("idempotency key reused with different input")
 	ErrUnavailable         = errors.New("receipt storage unavailable")
 	ErrInconsistent        = errors.New("inventory or receipt state inconsistent")
+	ErrStaleInventory      = errors.New("inventory balance changed since preview")
+	ErrStaleReceipt        = errors.New("receipt was modified concurrently")
 )
 
 var (
@@ -91,6 +94,7 @@ type ReceiptSummary struct {
 	CreatedByUserID string     `json:"created_by_user_id,omitempty"`
 	CreatedByEmail  string     `json:"created_by_email"`
 	CancelledReason string     `json:"cancelled_reason,omitempty"`
+	Version         int64      `json:"version"`
 	CreatedAt       time.Time  `json:"created_at"`
 	UpdatedAt       time.Time  `json:"updated_at"`
 	ReceivedAt      *time.Time `json:"received_at,omitempty"`
@@ -109,6 +113,7 @@ type Receipt struct {
 	CreatedByUserID string         `json:"created_by_user_id,omitempty"`
 	CreatedByEmail  string         `json:"created_by_email"`
 	CancelledReason string         `json:"cancelled_reason,omitempty"`
+	Version         int64          `json:"version"`
 	CreatedAt       time.Time      `json:"created_at"`
 	UpdatedAt       time.Time      `json:"updated_at"`
 	ReceivedAt      *time.Time     `json:"received_at,omitempty"`
@@ -138,16 +143,67 @@ type CreateReceiptRequest struct {
 	Items           []CreateItemInput `json:"items"`
 }
 
+type UpdateReceiptRequest struct {
+	SupplierName    string            `json:"supplier_name"`
+	ReferenceNumber string            `json:"reference_number,omitempty"`
+	Note            string            `json:"note,omitempty"`
+	ExpectedVersion *int64            `json:"expected_version,omitempty"`
+	Items           []CreateItemInput `json:"items"`
+}
+
 type ReceiveItemInput struct {
-	SKU              string `json:"sku"`
-	AcceptedQuantity int32  `json:"accepted_quantity"`
-	RejectedQuantity int32  `json:"rejected_quantity"`
-	RejectionReason  string `json:"rejection_reason,omitempty"`
+	SKU                      string `json:"sku"`
+	AcceptedQuantity         int32  `json:"accepted_quantity"`
+	RejectedQuantity         int32  `json:"rejected_quantity"`
+	RejectionReason          string `json:"rejection_reason,omitempty"`
+	ExpectedInventoryVersion *int64 `json:"expected_inventory_version,omitempty"`
 }
 
 type ReceiveRequest struct {
 	Note  string             `json:"note,omitempty"`
 	Items []ReceiveItemInput `json:"items"`
+}
+
+type ReceivePreviewItem struct {
+	SKU                    string   `json:"sku"`
+	ProductName            string   `json:"product_name"`
+	VariantID              string   `json:"variant_id"`
+	ExpectedQuantity       int32    `json:"expected_quantity"`
+	ReceivedQuantityBefore int32    `json:"received_quantity_before"`
+	AcceptedQuantity       int32    `json:"accepted_quantity"`
+	RejectedQuantity       int32    `json:"rejected_quantity"`
+	RejectionReason        string   `json:"rejection_reason,omitempty"`
+	RemainingBefore        int32    `json:"remaining_before"`
+	RemainingAfter         int32    `json:"remaining_after"`
+	CurrentOnHand          int64    `json:"current_on_hand"`
+	ProjectedOnHand        int64    `json:"projected_on_hand"`
+	InventoryVersion       int64    `json:"inventory_version"`
+	Valid                  bool     `json:"valid"`
+	Errors                 []string `json:"errors"`
+}
+
+type ReceivePreviewResult struct {
+	ReceiptID           string               `json:"receipt_id"`
+	ReceiptNumber       string               `json:"receipt_number"`
+	SupplierName        string               `json:"supplier_name"`
+	ReceiptStatus       string               `json:"receipt_status"`
+	TotalSKUs           int32                `json:"total_skus"`
+	TotalAccepted       int32                `json:"total_accepted"`
+	TotalRejected       int32                `json:"total_rejected"`
+	TotalRemainingAfter int32                `json:"total_remaining_after"`
+	Items               []ReceivePreviewItem `json:"items"`
+	Valid               bool                 `json:"valid"`
+	Errors              []string             `json:"errors"`
+}
+
+type ReceiptAuditEntry struct {
+	ID          string          `json:"id"`
+	ReceiptID   string          `json:"receipt_id"`
+	Action      string          `json:"action"`
+	ActorUserID string          `json:"actor_user_id,omitempty"`
+	ActorEmail  string          `json:"actor_email"`
+	Changes     json.RawMessage `json:"changes"`
+	CreatedAt   time.Time       `json:"created_at"`
 }
 
 type CancelReceiptRequest struct {
@@ -169,6 +225,61 @@ func text(value string, limit int) string {
 	return trimmed
 }
 
+func normalizeItems(items []CreateItemInput) ([]CreateItemInput, error) {
+	if len(items) == 0 {
+		return nil, fmt.Errorf("%w: at least one item is required", ErrValidation)
+	}
+	if len(items) > maxItemsPerReceipt {
+		return nil, fmt.Errorf("%w: cannot exceed %d items per receipt", ErrValidation, maxItemsPerReceipt)
+	}
+
+	// Consolidate duplicate SKUs only when their optional unit costs agree.
+	type mergedItem struct {
+		expected int32
+		unitCost *int64
+	}
+	merged := make(map[string]mergedItem)
+	order := make([]string, 0, len(items))
+	for _, item := range items {
+		sku := strings.TrimSpace(item.SKU)
+		if err := inventory.ValidateSKU(sku); err != nil {
+			return nil, fmt.Errorf("%w: invalid SKU %q", ErrValidation, sku)
+		}
+		if item.ExpectedQuantity <= 0 || item.ExpectedQuantity > maxItemQuantity {
+			return nil, fmt.Errorf("%w: expected_quantity must be between 1 and %d", ErrValidation, maxItemQuantity)
+		}
+		if item.UnitCostMinor != nil && *item.UnitCostMinor < 0 {
+			return nil, fmt.Errorf("%w: unit_cost_minor must be a non-negative integer", ErrValidation)
+		}
+		if item.UnitCostMinor != nil {
+			cost := *item.UnitCostMinor
+			item.UnitCostMinor = &cost
+		}
+		previous, exists := merged[sku]
+		if !exists {
+			order = append(order, sku)
+		} else if !sameOptionalCost(previous.unitCost, item.UnitCostMinor) {
+			return nil, fmt.Errorf("%w: duplicate SKU %q has different unit_cost_minor values", ErrValidation, sku)
+		}
+		newTotal := previous.expected + item.ExpectedQuantity
+		if newTotal > maxItemQuantity {
+			return nil, fmt.Errorf("%w: consolidated quantity for %q exceeds %d", ErrValidation, sku, maxItemQuantity)
+		}
+		merged[sku] = mergedItem{expected: newTotal, unitCost: item.UnitCostMinor}
+	}
+
+	normalizedItems := make([]CreateItemInput, len(order))
+	for i, sku := range order {
+		item := merged[sku]
+		normalizedItems[i] = CreateItemInput{
+			SKU:              sku,
+			ExpectedQuantity: item.expected,
+			UnitCostMinor:    item.unitCost,
+		}
+	}
+	return normalizedItems, nil
+}
+
 func (r CreateReceiptRequest) normalized() (CreateReceiptRequest, error) {
 	r.SupplierName = text(r.SupplierName, maxSupplierLength)
 	if r.SupplierName == "" {
@@ -182,56 +293,29 @@ func (r CreateReceiptRequest) normalized() (CreateReceiptRequest, error) {
 		return r, fmt.Errorf("%w: receipt_number format is invalid", ErrValidation)
 	}
 
-	if len(r.Items) == 0 {
-		return r, fmt.Errorf("%w: at least one item is required", ErrValidation)
+	normalizedItems, err := normalizeItems(r.Items)
+	if err != nil {
+		return r, err
 	}
-	if len(r.Items) > maxItemsPerReceipt {
-		return r, fmt.Errorf("%w: cannot exceed %d items per receipt", ErrValidation, maxItemsPerReceipt)
+	r.Items = normalizedItems
+	return r, nil
+}
+
+func (r UpdateReceiptRequest) normalized() (UpdateReceiptRequest, error) {
+	r.SupplierName = text(r.SupplierName, maxSupplierLength)
+	if r.SupplierName == "" {
+		return r, fmt.Errorf("%w: supplier_name is required", ErrValidation)
+	}
+	r.ReferenceNumber = text(r.ReferenceNumber, maxReferenceLength)
+	r.Note = text(r.Note, maxNoteLength)
+
+	if r.ExpectedVersion != nil && *r.ExpectedVersion < 1 {
+		return r, fmt.Errorf("%w: expected_version must be at least 1", ErrValidation)
 	}
 
-	// Consolidate duplicate SKUs only when their optional unit costs agree.
-	type mergedItem struct {
-		expected int32
-		unitCost *int64
-	}
-	merged := make(map[string]mergedItem)
-	order := make([]string, 0, len(r.Items))
-	for _, item := range r.Items {
-		sku := strings.TrimSpace(item.SKU)
-		if err := inventory.ValidateSKU(sku); err != nil {
-			return r, fmt.Errorf("%w: invalid SKU %q", ErrValidation, sku)
-		}
-		if item.ExpectedQuantity <= 0 || item.ExpectedQuantity > maxItemQuantity {
-			return r, fmt.Errorf("%w: expected_quantity must be between 1 and %d", ErrValidation, maxItemQuantity)
-		}
-		if item.UnitCostMinor != nil && *item.UnitCostMinor < 0 {
-			return r, fmt.Errorf("%w: unit_cost_minor must be a non-negative integer", ErrValidation)
-		}
-		if item.UnitCostMinor != nil {
-			cost := *item.UnitCostMinor
-			item.UnitCostMinor = &cost
-		}
-		previous, exists := merged[sku]
-		if !exists {
-			order = append(order, sku)
-		} else if !sameOptionalCost(previous.unitCost, item.UnitCostMinor) {
-			return r, fmt.Errorf("%w: duplicate SKU %q has different unit_cost_minor values", ErrValidation, sku)
-		}
-		newTotal := previous.expected + item.ExpectedQuantity
-		if newTotal > maxItemQuantity {
-			return r, fmt.Errorf("%w: consolidated quantity for %q exceeds %d", ErrValidation, sku, maxItemQuantity)
-		}
-		merged[sku] = mergedItem{expected: newTotal, unitCost: item.UnitCostMinor}
-	}
-
-	normalizedItems := make([]CreateItemInput, len(order))
-	for i, sku := range order {
-		item := merged[sku]
-		normalizedItems[i] = CreateItemInput{
-			SKU:              sku,
-			ExpectedQuantity: item.expected,
-			UnitCostMinor:    item.unitCost,
-		}
+	normalizedItems, err := normalizeItems(r.Items)
+	if err != nil {
+		return r, err
 	}
 	r.Items = normalizedItems
 	return r, nil
@@ -252,9 +336,10 @@ func (r ReceiveRequest) normalized() (ReceiveRequest, error) {
 
 	// Consolidate duplicate SKUs in receive input
 	type mergedReceive struct {
-		accepted int32
-		rejected int32
-		reasons  []string
+		accepted        int32
+		rejected        int32
+		reasons         []string
+		expectedVersion *int64
 	}
 	merged := make(map[string]*mergedReceive)
 	order := make([]string, 0, len(r.Items))
@@ -271,6 +356,9 @@ func (r ReceiveRequest) normalized() (ReceiveRequest, error) {
 		if item.RejectedQuantity < 0 || item.RejectedQuantity > maxItemQuantity {
 			return r, fmt.Errorf("%w: rejected_quantity must be between 0 and %d", ErrValidation, maxItemQuantity)
 		}
+		if item.ExpectedInventoryVersion != nil && *item.ExpectedInventoryVersion < 1 {
+			return r, fmt.Errorf("%w: expected_inventory_version must be at least 1", ErrValidation)
+		}
 		if item.AcceptedQuantity+item.RejectedQuantity == 0 {
 			continue // skip empty lines
 		}
@@ -285,7 +373,12 @@ func (r ReceiveRequest) normalized() (ReceiveRequest, error) {
 		}
 		if _, exists := merged[sku]; !exists {
 			order = append(order, sku)
-			merged[sku] = &mergedReceive{}
+			merged[sku] = &mergedReceive{expectedVersion: item.ExpectedInventoryVersion}
+		} else if item.ExpectedInventoryVersion != nil {
+			if merged[sku].expectedVersion != nil && *merged[sku].expectedVersion != *item.ExpectedInventoryVersion {
+				return r, fmt.Errorf("%w: duplicate SKU %q has conflicting expected_inventory_version values", ErrValidation, sku)
+			}
+			merged[sku].expectedVersion = item.ExpectedInventoryVersion
 		}
 		m := merged[sku]
 		m.accepted += item.AcceptedQuantity
@@ -307,10 +400,11 @@ func (r ReceiveRequest) normalized() (ReceiveRequest, error) {
 			combinedReason = text(combinedReason, maxReasonLength)
 		}
 		normalizedItems[i] = ReceiveItemInput{
-			SKU:              sku,
-			AcceptedQuantity: m.accepted,
-			RejectedQuantity: m.rejected,
-			RejectionReason:  combinedReason,
+			SKU:                      sku,
+			AcceptedQuantity:         m.accepted,
+			RejectedQuantity:         m.rejected,
+			RejectionReason:          combinedReason,
+			ExpectedInventoryVersion: m.expectedVersion,
 		}
 	}
 	r.Items = normalizedItems

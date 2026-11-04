@@ -29,6 +29,19 @@ func (q *Queries) DeleteReceiptItem(ctx context.Context, arg DeleteReceiptItemPa
 	return result.RowsAffected(), nil
 }
 
+const deleteReceiptItems = `-- name: DeleteReceiptItems :execrows
+DELETE FROM receipt_items
+WHERE receipt_id = $1::text::uuid
+`
+
+func (q *Queries) DeleteReceiptItems(ctx context.Context, receiptID string) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteReceiptItems, receiptID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const getNextReceiptBatchNumber = `-- name: GetNextReceiptBatchNumber :one
 SELECT COALESCE(max(batch_number), 0)::integer + 1 AS next_batch
 FROM receipt_events
@@ -45,6 +58,7 @@ func (q *Queries) GetNextReceiptBatchNumber(ctx context.Context, receiptID strin
 const getReceipt = `-- name: GetReceipt :one
 SELECT r.id::text AS id, r.receipt_number, r.supplier_name, r.reference_number, r.status, r.note,
        r.created_by_user_id::text AS created_by_user_id, r.created_by_email, r.cancelled_reason,
+       r.version,
        r.created_at, r.updated_at, r.received_at,
        COALESCE(
            (SELECT jsonb_agg(jsonb_build_object(
@@ -93,6 +107,7 @@ type GetReceiptRow struct {
 	CreatedByUserID string             `json:"created_by_user_id"`
 	CreatedByEmail  string             `json:"created_by_email"`
 	CancelledReason string             `json:"cancelled_reason"`
+	Version         int64              `json:"version"`
 	CreatedAt       pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt       pgtype.Timestamptz `json:"updated_at"`
 	ReceivedAt      pgtype.Timestamptz `json:"received_at"`
@@ -113,6 +128,7 @@ func (q *Queries) GetReceipt(ctx context.Context, receiptID string) (GetReceiptR
 		&i.CreatedByUserID,
 		&i.CreatedByEmail,
 		&i.CancelledReason,
+		&i.Version,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.ReceivedAt,
@@ -125,6 +141,7 @@ func (q *Queries) GetReceipt(ctx context.Context, receiptID string) (GetReceiptR
 const getReceiptForUpdate = `-- name: GetReceiptForUpdate :one
 SELECT r.id::text AS id, r.receipt_number, r.supplier_name, r.reference_number, r.status, r.note,
        r.created_by_user_id::text AS created_by_user_id, r.created_by_email, r.cancelled_reason,
+       r.version,
        r.created_at, r.updated_at, r.received_at
 FROM receipts r
 WHERE r.id = $1::text::uuid
@@ -141,6 +158,7 @@ type GetReceiptForUpdateRow struct {
 	CreatedByUserID string             `json:"created_by_user_id"`
 	CreatedByEmail  string             `json:"created_by_email"`
 	CancelledReason string             `json:"cancelled_reason"`
+	Version         int64              `json:"version"`
 	CreatedAt       pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt       pgtype.Timestamptz `json:"updated_at"`
 	ReceivedAt      pgtype.Timestamptz `json:"received_at"`
@@ -159,6 +177,7 @@ func (q *Queries) GetReceiptForUpdate(ctx context.Context, receiptID string) (Ge
 		&i.CreatedByUserID,
 		&i.CreatedByEmail,
 		&i.CancelledReason,
+		&i.Version,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.ReceivedAt,
@@ -216,7 +235,7 @@ VALUES (
     $6::text
 )
 RETURNING id::text, receipt_number, supplier_name, reference_number, status, note,
-    created_by_user_id::text, created_by_email, cancelled_reason,
+    created_by_user_id::text, created_by_email, cancelled_reason, version,
     created_at, updated_at, received_at
 `
 
@@ -239,6 +258,7 @@ type InsertReceiptRow struct {
 	CreatedByUserID string             `json:"created_by_user_id"`
 	CreatedByEmail  string             `json:"created_by_email"`
 	CancelledReason string             `json:"cancelled_reason"`
+	Version         int64              `json:"version"`
 	CreatedAt       pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt       pgtype.Timestamptz `json:"updated_at"`
 	ReceivedAt      pgtype.Timestamptz `json:"received_at"`
@@ -264,9 +284,63 @@ func (q *Queries) InsertReceipt(ctx context.Context, arg InsertReceiptParams) (I
 		&i.CreatedByUserID,
 		&i.CreatedByEmail,
 		&i.CancelledReason,
+		&i.Version,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.ReceivedAt,
+	)
+	return i, err
+}
+
+const insertReceiptAudit = `-- name: InsertReceiptAudit :one
+INSERT INTO receipt_audit (
+    receipt_id, action, actor_user_id, actor_email, changes
+)
+VALUES (
+    $1::text::uuid,
+    $2::text,
+    $3::uuid,
+    $4::text,
+    $5::jsonb
+)
+RETURNING id::text, receipt_id::text, action, actor_user_id::text, actor_email, changes, created_at
+`
+
+type InsertReceiptAuditParams struct {
+	ReceiptID   string      `json:"receipt_id"`
+	Action      string      `json:"action"`
+	ActorUserID pgtype.UUID `json:"actor_user_id"`
+	ActorEmail  string      `json:"actor_email"`
+	Changes     []byte      `json:"changes"`
+}
+
+type InsertReceiptAuditRow struct {
+	ID          string             `json:"id"`
+	ReceiptID   string             `json:"receipt_id"`
+	Action      string             `json:"action"`
+	ActorUserID string             `json:"actor_user_id"`
+	ActorEmail  string             `json:"actor_email"`
+	Changes     []byte             `json:"changes"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+}
+
+func (q *Queries) InsertReceiptAudit(ctx context.Context, arg InsertReceiptAuditParams) (InsertReceiptAuditRow, error) {
+	row := q.db.QueryRow(ctx, insertReceiptAudit,
+		arg.ReceiptID,
+		arg.Action,
+		arg.ActorUserID,
+		arg.ActorEmail,
+		arg.Changes,
+	)
+	var i InsertReceiptAuditRow
+	err := row.Scan(
+		&i.ID,
+		&i.ReceiptID,
+		&i.Action,
+		&i.ActorUserID,
+		&i.ActorEmail,
+		&i.Changes,
+		&i.CreatedAt,
 	)
 	return i, err
 }
@@ -464,6 +538,51 @@ func (q *Queries) InsertReceiptItem(ctx context.Context, arg InsertReceiptItemPa
 	return i, err
 }
 
+const listReceiptAudit = `-- name: ListReceiptAudit :many
+SELECT id::text, receipt_id::text, action, actor_user_id::text, actor_email, changes, created_at
+FROM receipt_audit
+WHERE receipt_id = $1::text::uuid
+ORDER BY created_at DESC, id DESC
+`
+
+type ListReceiptAuditRow struct {
+	ID          string             `json:"id"`
+	ReceiptID   string             `json:"receipt_id"`
+	Action      string             `json:"action"`
+	ActorUserID string             `json:"actor_user_id"`
+	ActorEmail  string             `json:"actor_email"`
+	Changes     []byte             `json:"changes"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+}
+
+func (q *Queries) ListReceiptAudit(ctx context.Context, receiptID string) ([]ListReceiptAuditRow, error) {
+	rows, err := q.db.Query(ctx, listReceiptAudit, receiptID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListReceiptAuditRow{}
+	for rows.Next() {
+		var i ListReceiptAuditRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.ReceiptID,
+			&i.Action,
+			&i.ActorUserID,
+			&i.ActorEmail,
+			&i.Changes,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listReceiptItems = `-- name: ListReceiptItems :many
 SELECT id::text, receipt_id::text, variant_id::text, sku, product_name,
        expected_quantity, received_quantity, accepted_quantity, rejected_quantity,
@@ -578,6 +697,7 @@ func (q *Queries) ListReceiptItemsForUpdate(ctx context.Context, receiptID strin
 const listReceipts = `-- name: ListReceipts :many
 SELECT r.id::text AS id, r.receipt_number, r.supplier_name, r.reference_number, r.status, r.note,
        r.created_by_user_id::text AS created_by_user_id, r.created_by_email, r.cancelled_reason,
+       r.version,
        r.created_at, r.updated_at, r.received_at,
        (SELECT count(*)::integer FROM receipt_items i WHERE i.receipt_id = r.id) AS item_count,
        (SELECT COALESCE(sum(expected_quantity), 0)::integer FROM receipt_items i WHERE i.receipt_id = r.id) AS total_expected,
@@ -608,6 +728,7 @@ type ListReceiptsRow struct {
 	CreatedByUserID string             `json:"created_by_user_id"`
 	CreatedByEmail  string             `json:"created_by_email"`
 	CancelledReason string             `json:"cancelled_reason"`
+	Version         int64              `json:"version"`
 	CreatedAt       pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt       pgtype.Timestamptz `json:"updated_at"`
 	ReceivedAt      pgtype.Timestamptz `json:"received_at"`
@@ -641,6 +762,7 @@ func (q *Queries) ListReceipts(ctx context.Context, arg ListReceiptsParams) ([]L
 			&i.CreatedByUserID,
 			&i.CreatedByEmail,
 			&i.CancelledReason,
+			&i.Version,
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.ReceivedAt,
@@ -663,18 +785,22 @@ UPDATE receipts
 SET supplier_name = $1::text,
     reference_number = $2::text,
     note = $3::text,
+    version = version + 1,
     updated_at = clock_timestamp()
-WHERE id = $4::text::uuid AND status = 'DRAFT'
+WHERE id = $4::text::uuid
+  AND status = 'DRAFT'
+  AND ($5::bigint IS NULL OR version = $5::bigint)
 RETURNING id::text, receipt_number, supplier_name, reference_number, status, note,
-    created_by_user_id::text, created_by_email, cancelled_reason,
+    created_by_user_id::text, created_by_email, cancelled_reason, version,
     created_at, updated_at, received_at
 `
 
 type UpdateReceiptDraftParams struct {
-	SupplierName    string `json:"supplier_name"`
-	ReferenceNumber string `json:"reference_number"`
-	Note            string `json:"note"`
-	ReceiptID       string `json:"receipt_id"`
+	SupplierName    string      `json:"supplier_name"`
+	ReferenceNumber string      `json:"reference_number"`
+	Note            string      `json:"note"`
+	ReceiptID       string      `json:"receipt_id"`
+	ExpectedVersion pgtype.Int8 `json:"expected_version"`
 }
 
 type UpdateReceiptDraftRow struct {
@@ -687,6 +813,7 @@ type UpdateReceiptDraftRow struct {
 	CreatedByUserID string             `json:"created_by_user_id"`
 	CreatedByEmail  string             `json:"created_by_email"`
 	CancelledReason string             `json:"cancelled_reason"`
+	Version         int64              `json:"version"`
 	CreatedAt       pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt       pgtype.Timestamptz `json:"updated_at"`
 	ReceivedAt      pgtype.Timestamptz `json:"received_at"`
@@ -698,6 +825,7 @@ func (q *Queries) UpdateReceiptDraft(ctx context.Context, arg UpdateReceiptDraft
 		arg.ReferenceNumber,
 		arg.Note,
 		arg.ReceiptID,
+		arg.ExpectedVersion,
 	)
 	var i UpdateReceiptDraftRow
 	err := row.Scan(
@@ -710,6 +838,7 @@ func (q *Queries) UpdateReceiptDraft(ctx context.Context, arg UpdateReceiptDraft
 		&i.CreatedByUserID,
 		&i.CreatedByEmail,
 		&i.CancelledReason,
+		&i.Version,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.ReceivedAt,
@@ -775,12 +904,13 @@ func (q *Queries) UpdateReceiptItemQuantities(ctx context.Context, arg UpdateRec
 const updateReceiptStatus = `-- name: UpdateReceiptStatus :one
 UPDATE receipts
 SET status = $1::text,
+    version = version + 1,
     updated_at = clock_timestamp(),
     received_at = COALESCE($2::timestamptz, received_at),
     cancelled_reason = COALESCE($3::text, cancelled_reason)
 WHERE id = $4::text::uuid
 RETURNING id::text, receipt_number, supplier_name, reference_number, status, note,
-    created_by_user_id::text, created_by_email, cancelled_reason,
+    created_by_user_id::text, created_by_email, cancelled_reason, version,
     created_at, updated_at, received_at
 `
 
@@ -801,6 +931,7 @@ type UpdateReceiptStatusRow struct {
 	CreatedByUserID string             `json:"created_by_user_id"`
 	CreatedByEmail  string             `json:"created_by_email"`
 	CancelledReason string             `json:"cancelled_reason"`
+	Version         int64              `json:"version"`
 	CreatedAt       pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt       pgtype.Timestamptz `json:"updated_at"`
 	ReceivedAt      pgtype.Timestamptz `json:"received_at"`
@@ -824,6 +955,7 @@ func (q *Queries) UpdateReceiptStatus(ctx context.Context, arg UpdateReceiptStat
 		&i.CreatedByUserID,
 		&i.CreatedByEmail,
 		&i.CancelledReason,
+		&i.Version,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.ReceivedAt,

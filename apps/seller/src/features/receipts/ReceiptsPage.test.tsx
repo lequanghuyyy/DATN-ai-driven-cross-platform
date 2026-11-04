@@ -18,6 +18,7 @@ const mockReceipts: ReceiptSummary[] = [
     item_count: 2,
     total_expected: 15,
     total_received: 0,
+    version: 1,
   },
   {
     id: '10000000-0000-4000-8000-000000000002',
@@ -34,6 +35,7 @@ const mockReceipts: ReceiptSummary[] = [
     item_count: 1,
     total_expected: 10,
     total_received: 6,
+    version: 2,
   },
 ];
 

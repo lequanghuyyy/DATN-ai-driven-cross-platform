@@ -25,8 +25,11 @@ type Commands interface {
 	Create(ctx context.Context, key string, input CreateReceiptRequest) (Receipt, error)
 	Get(ctx context.Context, id string) (Receipt, error)
 	List(ctx context.Context, query ListReceiptsQuery) (ReceiptsPage, error)
+	Update(ctx context.Context, id string, key string, input UpdateReceiptRequest) (Receipt, error)
+	PreviewReceive(ctx context.Context, id string, input ReceiveRequest) (ReceivePreviewResult, error)
 	Receive(ctx context.Context, id string, key string, input ReceiveRequest) (Receipt, error)
 	Cancel(ctx context.Context, id string, key string, input CancelReceiptRequest) (Receipt, error)
+	ListAudit(ctx context.Context, id string) ([]ReceiptAuditEntry, error)
 }
 
 type Service struct {
@@ -284,6 +287,7 @@ func (s *Service) List(ctx context.Context, query ListReceiptsQuery) (ReceiptsPa
 			CreatedByUserID: r.CreatedByUserID,
 			CreatedByEmail:  r.CreatedByEmail,
 			CancelledReason: r.CancelledReason,
+			Version:         r.Version,
 			CreatedAt:       r.CreatedAt.Time.UTC(),
 			UpdatedAt:       r.UpdatedAt.Time.UTC(),
 			ReceivedAt:      timeFromNullable(r.ReceivedAt),
@@ -446,6 +450,13 @@ func (s *Service) Receive(ctx context.Context, id string, key string, input Rece
 	variantBalancesAfter := make(map[string]outbox.Snapshot)
 	variantVersions := make(map[string]int64)
 
+	expectedVersionsByVariant := make(map[string]*int64)
+	for _, p := range toProcess {
+		if p.input.ExpectedInventoryVersion != nil {
+			expectedVersionsByVariant[p.existing.VariantID] = p.input.ExpectedInventoryVersion
+		}
+	}
+
 	for _, vID := range sortedVariantIDs {
 		bal, err := q.LockReservationBalance(ctx, vID)
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -454,6 +465,11 @@ func (s *Service) Receive(ctx context.Context, id string, key string, input Rece
 		if err != nil {
 			return Receipt{}, err
 		}
+
+		if expVer := expectedVersionsByVariant[vID]; expVer != nil && *expVer != bal.Version {
+			return Receipt{}, fmt.Errorf("%w: inventory version for variant %s changed (expected %d, got %d)", ErrStaleInventory, vID, *expVer, bal.Version)
+		}
+
 		beforeSnap := outbox.Snapshot{
 			OnHand:          bal.OnHand,
 			Reserved:        bal.Reserved,
@@ -744,6 +760,445 @@ func (s *Service) Cancel(ctx context.Context, id string, key string, input Cance
 	return fullReceipt, nil
 }
 
+func (s *Service) Update(ctx context.Context, id string, key string, input UpdateReceiptRequest) (Receipt, error) {
+	if s == nil || s.pool == nil {
+		return Receipt{}, ErrUnavailable
+	}
+	if !uuidPattern.MatchString(id) {
+		return Receipt{}, ErrNotFound
+	}
+	if !receiptNumberPattern.MatchString(key) {
+		return Receipt{}, fmt.Errorf("%w: invalid idempotency key format", ErrValidation)
+	}
+	input, err := input.normalized()
+	if err != nil {
+		return Receipt{}, err
+	}
+	hash, err := fingerprint(struct {
+		ReceiptID string               `json:"receipt_id"`
+		Input     UpdateReceiptRequest `json:"input"`
+	}{
+		ReceiptID: strings.ToLower(id),
+		Input:     input,
+	})
+	if err != nil {
+		return Receipt{}, err
+	}
+
+	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
+	if err != nil {
+		return Receipt{}, err
+	}
+	defer func() {
+		cleanup, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		_ = tx.Rollback(cleanup)
+	}()
+
+	q := dbgen.New(tx)
+	claimed, err := q.ClaimInventoryCommand(ctx, dbgen.ClaimInventoryCommandParams{
+		Operation:   "receipt_update",
+		RequestKey:  key,
+		Fingerprint: hash,
+		Reason:      input.Note,
+	})
+	if err != nil {
+		return Receipt{}, err
+	}
+
+	if claimed == 0 {
+		saved, err := q.GetInventoryCommand(ctx, dbgen.GetInventoryCommandParams{
+			Operation:  "receipt_update",
+			RequestKey: key,
+		})
+		if err != nil {
+			return Receipt{}, err
+		}
+		if saved.Fingerprint != hash {
+			return Receipt{}, ErrIdempotencyConflict
+		}
+		if saved.HttpStatus != 200 {
+			return Receipt{}, ErrInconsistent
+		}
+		var replayed Receipt
+		if err := json.Unmarshal(saved.Response, &replayed); err != nil {
+			return Receipt{}, ErrInconsistent
+		}
+		return replayed, nil
+	}
+
+	// 1. Lock receipt row
+	receiptRow, err := q.GetReceiptForUpdate(ctx, id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Receipt{}, ErrNotFound
+	}
+	if err != nil {
+		return Receipt{}, err
+	}
+
+	if receiptRow.Status != StatusDraft {
+		return Receipt{}, fmt.Errorf("%w: cannot edit receipt in status %s (only DRAFT receipts can be edited)", ErrInvalidStatus, receiptRow.Status)
+	}
+
+	// Optimistic concurrency check
+	if input.ExpectedVersion != nil && *input.ExpectedVersion != receiptRow.Version {
+		return Receipt{}, fmt.Errorf("%w: receipt version mismatch (expected %d, current %d)", ErrStaleReceipt, *input.ExpectedVersion, receiptRow.Version)
+	}
+
+	// 2. Lock and check existing items: only allow editing if no goods have been received
+	existingItems, err := q.ListReceiptItemsForUpdate(ctx, id)
+	if err != nil {
+		return Receipt{}, err
+	}
+	for _, item := range existingItems {
+		if item.ReceivedQuantity > 0 {
+			return Receipt{}, fmt.Errorf("%w: cannot edit receipt with received items", ErrInvalidStatus)
+		}
+	}
+
+	// 3. Resolve all new items
+	type resolvedItem struct {
+		input   CreateItemInput
+		variant dbgen.ResolveOrderVariantRow
+	}
+	resolvedItems := make([]resolvedItem, len(input.Items))
+	for i, item := range input.Items {
+		variant, err := q.ResolveOrderVariant(ctx, item.SKU)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return Receipt{}, fmt.Errorf("%w: SKU %s not found", ErrNotFound, item.SKU)
+		}
+		if err != nil {
+			return Receipt{}, err
+		}
+		resolvedItems[i] = resolvedItem{input: item, variant: variant}
+	}
+
+	// 4. Build audit diff
+	var actorUserID pgtype.UUID
+	var actorEmail string
+	if principal, ok := auth.PrincipalFromContext(ctx); ok {
+		_ = actorUserID.Scan(principal.ID)
+		actorEmail = principal.Email
+	}
+
+	type auditItem struct {
+		SKU              string `json:"sku"`
+		ExpectedQuantity int32  `json:"expected_quantity"`
+		UnitCostMinor    *int64 `json:"unit_cost_minor,omitempty"`
+	}
+	type auditState struct {
+		SupplierName    string      `json:"supplier_name"`
+		ReferenceNumber string      `json:"reference_number"`
+		Note            string      `json:"note"`
+		Items           []auditItem `json:"items"`
+	}
+
+	beforeItems := make([]auditItem, len(existingItems))
+	for i, it := range existingItems {
+		var cost *int64
+		if it.UnitCostMinor.Valid {
+			c := it.UnitCostMinor.Int64
+			cost = &c
+		}
+		beforeItems[i] = auditItem{
+			SKU:              it.SKU,
+			ExpectedQuantity: it.ExpectedQuantity,
+			UnitCostMinor:    cost,
+		}
+	}
+	afterItems := make([]auditItem, len(input.Items))
+	for i, it := range input.Items {
+		afterItems[i] = auditItem{
+			SKU:              it.SKU,
+			ExpectedQuantity: it.ExpectedQuantity,
+			UnitCostMinor:    it.UnitCostMinor,
+		}
+	}
+
+	auditChanges, err := json.Marshal(map[string]auditState{
+		"before": {
+			SupplierName:    receiptRow.SupplierName,
+			ReferenceNumber: receiptRow.ReferenceNumber,
+			Note:            receiptRow.Note,
+			Items:           beforeItems,
+		},
+		"after": {
+			SupplierName:    input.SupplierName,
+			ReferenceNumber: input.ReferenceNumber,
+			Note:            input.Note,
+			Items:           afterItems,
+		},
+	})
+	if err != nil {
+		return Receipt{}, err
+	}
+
+	// 5. Update header and increment version
+	var expVer pgtype.Int8
+	if input.ExpectedVersion != nil {
+		expVer = pgtype.Int8{Int64: *input.ExpectedVersion, Valid: true}
+	}
+	_, err = q.UpdateReceiptDraft(ctx, dbgen.UpdateReceiptDraftParams{
+		SupplierName:    input.SupplierName,
+		ReferenceNumber: input.ReferenceNumber,
+		Note:            input.Note,
+		ReceiptID:       id,
+		ExpectedVersion: expVer,
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Receipt{}, fmt.Errorf("%w: receipt was modified concurrently", ErrStaleReceipt)
+	}
+	if err != nil {
+		return Receipt{}, err
+	}
+
+	// 6. Delete old items and insert new items
+	if _, err := q.DeleteReceiptItems(ctx, id); err != nil {
+		return Receipt{}, err
+	}
+
+	for _, ri := range resolvedItems {
+		if _, err := q.InsertReceiptItem(ctx, dbgen.InsertReceiptItemParams{
+			ReceiptID:        id,
+			VariantID:        ri.variant.VariantID,
+			SKU:              ri.input.SKU,
+			ProductName:      ri.variant.ProductName,
+			ExpectedQuantity: ri.input.ExpectedQuantity,
+			UnitCostMinor:    optionalCost(ri.input.UnitCostMinor),
+		}); err != nil {
+			return Receipt{}, err
+		}
+	}
+
+	// 7. Insert audit trail entry
+	if _, err := q.InsertReceiptAudit(ctx, dbgen.InsertReceiptAuditParams{
+		ReceiptID:   id,
+		Action:      "UPDATE_DRAFT",
+		ActorUserID: actorUserID,
+		ActorEmail:  actorEmail,
+		Changes:     auditChanges,
+	}); err != nil {
+		return Receipt{}, err
+	}
+
+	// 8. Fetch updated full receipt and complete command
+	receipt, err := fetchFullReceipt(ctx, q, id)
+	if err != nil {
+		return Receipt{}, err
+	}
+
+	body, err := json.Marshal(receipt)
+	if err != nil {
+		return Receipt{}, err
+	}
+	changed, err := q.CompleteInventoryCommand(ctx, dbgen.CompleteInventoryCommandParams{
+		Operation:  "receipt_update",
+		RequestKey: key,
+		HttpStatus: 200,
+		Response:   body,
+	})
+	if err != nil {
+		return Receipt{}, err
+	}
+	if changed != 1 {
+		return Receipt{}, ErrInconsistent
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return Receipt{}, err
+	}
+	return receipt, nil
+}
+
+func (s *Service) PreviewReceive(ctx context.Context, id string, input ReceiveRequest) (ReceivePreviewResult, error) {
+	if s == nil || s.pool == nil {
+		return ReceivePreviewResult{}, ErrUnavailable
+	}
+	if !uuidPattern.MatchString(id) {
+		return ReceivePreviewResult{}, ErrNotFound
+	}
+	input, err := input.normalized()
+	if err != nil {
+		return ReceivePreviewResult{
+			ReceiptID: id,
+			Valid:     false,
+			Errors:    []string{err.Error()},
+		}, nil
+	}
+
+	q := dbgen.New(s.pool)
+	receipt, err := q.GetReceipt(ctx, id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ReceivePreviewResult{}, ErrNotFound
+	}
+	if err != nil {
+		return ReceivePreviewResult{}, err
+	}
+
+	result := ReceivePreviewResult{
+		ReceiptID:     receipt.ID,
+		ReceiptNumber: receipt.ReceiptNumber,
+		SupplierName:  receipt.SupplierName,
+		ReceiptStatus: receipt.Status,
+		Items:         make([]ReceivePreviewItem, 0, len(input.Items)),
+		Errors:        []string{},
+		Valid:         true,
+	}
+
+	if receipt.Status == StatusCancelled || receipt.Status == StatusReceived {
+		errMsg := fmt.Sprintf("cannot receive items for receipt in status %s", receipt.Status)
+		result.Errors = append(result.Errors, errMsg)
+		result.Valid = false
+		return result, nil
+	}
+
+	existingItems, err := q.ListReceiptItems(ctx, id)
+	if err != nil {
+		return ReceivePreviewResult{}, err
+	}
+	itemMap := make(map[string]dbgen.ListReceiptItemsRow)
+	for _, it := range existingItems {
+		itemMap[it.SKU] = it
+	}
+
+	skus := make([]string, 0, len(input.Items))
+	for _, it := range input.Items {
+		skus = append(skus, it.SKU)
+	}
+
+	balRows, err := q.InventoryVariantsBySKUs(ctx, skus)
+	if err != nil {
+		return ReceivePreviewResult{}, err
+	}
+	balMap := make(map[string]dbgen.InventoryVariantsBySKUsRow)
+	for _, b := range balRows {
+		balMap[b.SKU] = b
+	}
+
+	var totalAccepted, totalRejected int32
+	var totalRemainingAfter int32
+
+	for _, reqItem := range input.Items {
+		itemErrors := []string{}
+		existing, ok := itemMap[reqItem.SKU]
+		if !ok {
+			errMsg := fmt.Sprintf("SKU %s does not belong to receipt", reqItem.SKU)
+			itemErrors = append(itemErrors, errMsg)
+			result.Errors = append(result.Errors, errMsg)
+			result.Valid = false
+			result.Items = append(result.Items, ReceivePreviewItem{
+				SKU:              reqItem.SKU,
+				AcceptedQuantity: reqItem.AcceptedQuantity,
+				RejectedQuantity: reqItem.RejectedQuantity,
+				RejectionReason:  reqItem.RejectionReason,
+				Valid:            false,
+				Errors:           itemErrors,
+			})
+			continue
+		}
+
+		remainingBefore := existing.ExpectedQuantity - existing.ReceivedQuantity
+		totalDelta := reqItem.AcceptedQuantity + reqItem.RejectedQuantity
+		remainingAfter := remainingBefore - totalDelta
+
+		if totalDelta > remainingBefore {
+			errMsg := fmt.Sprintf("received quantity for SKU %s (%d) exceeds remaining quantity (%d)",
+				reqItem.SKU, totalDelta, remainingBefore)
+			itemErrors = append(itemErrors, errMsg)
+			result.Errors = append(result.Errors, errMsg)
+			result.Valid = false
+		}
+
+		if reqItem.RejectedQuantity > 0 && reqItem.RejectionReason == "" {
+			errMsg := fmt.Sprintf("rejection reason is required for rejected items on SKU %s", reqItem.SKU)
+			itemErrors = append(itemErrors, errMsg)
+			result.Errors = append(result.Errors, errMsg)
+			result.Valid = false
+		}
+
+		bal, hasBal := balMap[reqItem.SKU]
+		var currentOnHand, projectedOnHand, inventoryVersion int64
+		if hasBal {
+			currentOnHand = bal.OnHand
+			projectedOnHand = bal.OnHand + int64(reqItem.AcceptedQuantity)
+			inventoryVersion = bal.Version
+		}
+
+		if reqItem.ExpectedInventoryVersion != nil && hasBal && *reqItem.ExpectedInventoryVersion != inventoryVersion {
+			errMsg := fmt.Sprintf("inventory version changed for SKU %s (expected %d, current %d)",
+				reqItem.SKU, *reqItem.ExpectedInventoryVersion, inventoryVersion)
+			itemErrors = append(itemErrors, errMsg)
+			result.Errors = append(result.Errors, errMsg)
+			result.Valid = false
+		}
+
+		totalAccepted += reqItem.AcceptedQuantity
+		totalRejected += reqItem.RejectedQuantity
+		totalRemainingAfter += remainingAfter
+
+		result.Items = append(result.Items, ReceivePreviewItem{
+			SKU:                    reqItem.SKU,
+			ProductName:            existing.ProductName,
+			VariantID:              existing.VariantID,
+			ExpectedQuantity:       existing.ExpectedQuantity,
+			ReceivedQuantityBefore: existing.ReceivedQuantity,
+			AcceptedQuantity:       reqItem.AcceptedQuantity,
+			RejectedQuantity:       reqItem.RejectedQuantity,
+			RejectionReason:        reqItem.RejectionReason,
+			RemainingBefore:        remainingBefore,
+			RemainingAfter:         remainingAfter,
+			CurrentOnHand:          currentOnHand,
+			ProjectedOnHand:        projectedOnHand,
+			InventoryVersion:       inventoryVersion,
+			Valid:                  len(itemErrors) == 0,
+			Errors:                 itemErrors,
+		})
+	}
+
+	result.TotalSKUs = int32(len(result.Items))
+	result.TotalAccepted = totalAccepted
+	result.TotalRejected = totalRejected
+	result.TotalRemainingAfter = totalRemainingAfter
+
+	return result, nil
+}
+
+func (s *Service) ListAudit(ctx context.Context, id string) ([]ReceiptAuditEntry, error) {
+	if s == nil || s.pool == nil {
+		return nil, ErrUnavailable
+	}
+	if !uuidPattern.MatchString(id) {
+		return nil, ErrNotFound
+	}
+	q := dbgen.New(s.pool)
+	_, err := q.GetReceipt(ctx, id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+
+	rows, err := q.ListReceiptAudit(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+
+	entries := make([]ReceiptAuditEntry, len(rows))
+	for i, r := range rows {
+		entries[i] = ReceiptAuditEntry{
+			ID:          r.ID,
+			ReceiptID:   r.ReceiptID,
+			Action:      r.Action,
+			ActorUserID: r.ActorUserID,
+			ActorEmail:  r.ActorEmail,
+			Changes:     json.RawMessage(r.Changes),
+			CreatedAt:   r.CreatedAt.Time.UTC(),
+		}
+	}
+	return entries, nil
+}
+
 type rawEventItem struct {
 	ID               string `json:"id"`
 	ReceiptItemID    string `json:"receipt_item_id"`
@@ -883,6 +1338,7 @@ func fetchFullReceipt(ctx context.Context, q *dbgen.Queries, id string) (Receipt
 		CreatedByUserID: row.CreatedByUserID,
 		CreatedByEmail:  row.CreatedByEmail,
 		CancelledReason: row.CancelledReason,
+		Version:         row.Version,
 		CreatedAt:       row.CreatedAt.Time.UTC(),
 		UpdatedAt:       row.UpdatedAt.Time.UTC(),
 		ReceivedAt:      timeFromNullable(row.ReceivedAt),

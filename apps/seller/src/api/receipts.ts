@@ -49,6 +49,7 @@ export interface ReceiptSummary {
   created_by_user_id?: string;
   created_by_email: string;
   cancelled_reason?: string;
+  version: number;
   created_at: string;
   updated_at: string;
   received_at?: string | null;
@@ -67,6 +68,7 @@ export interface Receipt {
   created_by_user_id?: string;
   created_by_email: string;
   cancelled_reason?: string;
+  version: number;
   created_at: string;
   updated_at: string;
   received_at?: string | null;
@@ -96,11 +98,62 @@ export interface ReceiveItemInput {
   accepted_quantity: number;
   rejected_quantity: number;
   rejection_reason?: string;
+  expected_inventory_version?: number;
 }
 
 export interface ReceiveRequest {
   note?: string;
   items: ReceiveItemInput[];
+}
+
+export interface UpdateReceiptRequest {
+  supplier_name: string;
+  reference_number?: string;
+  note?: string;
+  expected_version?: number;
+  items: CreateItemInput[];
+}
+
+export interface ReceivePreviewItem {
+  sku: string;
+  product_name: string;
+  variant_id: string;
+  expected_quantity: number;
+  received_quantity_before: number;
+  accepted_quantity: number;
+  rejected_quantity: number;
+  rejection_reason?: string;
+  remaining_before: number;
+  remaining_after: number;
+  current_on_hand: number;
+  projected_on_hand: number;
+  inventory_version: number;
+  valid: boolean;
+  errors: string[];
+}
+
+export interface ReceivePreviewResult {
+  receipt_id: string;
+  receipt_number: string;
+  supplier_name: string;
+  receipt_status: 'DRAFT' | 'PARTIALLY_RECEIVED' | 'RECEIVED' | 'CANCELLED' | string;
+  total_skus: number;
+  total_accepted: number;
+  total_rejected: number;
+  total_remaining_after: number;
+  items: ReceivePreviewItem[];
+  valid: boolean;
+  errors: string[];
+}
+
+export interface ReceiptAuditEntry {
+  id: string;
+  receipt_id: string;
+  action: string;
+  actor_user_id?: string;
+  actor_email: string;
+  changes: any;
+  created_at: string;
 }
 
 export interface CancelReceiptRequest {
@@ -218,4 +271,77 @@ export async function cancelReceipt(receiptId: string, input: CancelReceiptReque
   }
   if (!data) throw new Error('Dữ liệu hủy phiếu nhập nhận về không hợp lệ.');
   return data;
+}
+
+export async function updateReceipt(
+  receiptId: string,
+  input: UpdateReceiptRequest,
+  idempotencyKey: string,
+  signal?: AbortSignal
+): Promise<Receipt> {
+  const client = createApiClient();
+  const { data, error, response } = await client.PUT('/api/v1/receipts/{receiptId}', {
+    params: {
+      path: { receiptId },
+      header: { 'Idempotency-Key': idempotencyKey },
+    },
+    body: input,
+    signal,
+  });
+
+  if (!response.ok) {
+    if (error && typeof error === 'object') {
+      throw new ApiRequestError(parseApiError(error));
+    }
+    throw new Error('Không kết nối được máy chủ. Hãy thử lại sau.');
+  }
+  if (!data) throw new Error('Dữ liệu cập nhật phiếu nhập nhận về không hợp lệ.');
+  return data;
+}
+
+export async function previewReceiveReceipt(
+  receiptId: string,
+  input: ReceiveRequest,
+  signal?: AbortSignal
+): Promise<ReceivePreviewResult> {
+  const client = createApiClient();
+  const { data, error, response } = await client.POST('/api/v1/receipts/{receiptId}/receive/preview', {
+    params: {
+      path: { receiptId },
+    },
+    body: input,
+    signal,
+  });
+
+  if (!response.ok) {
+    if (error && typeof error === 'object') {
+      throw new ApiRequestError(parseApiError(error));
+    }
+    throw new Error('Không kết nối được máy chủ. Hãy thử lại sau.');
+  }
+  if (!data) throw new Error('Dữ liệu xem trước nhận hàng không hợp lệ.');
+  return data;
+}
+
+export async function listReceiptAudit(
+  receiptId: string,
+  signal?: AbortSignal
+): Promise<ReceiptAuditEntry[]> {
+  const client = createApiClient();
+  const { data, error, response } = await client.GET('/api/v1/receipts/{receiptId}/audit', {
+    params: {
+      path: { receiptId },
+    },
+    signal,
+    cache: 'no-store',
+  });
+
+  if (!response.ok) {
+    if (error && typeof error === 'object') {
+      throw new ApiRequestError(parseApiError(error));
+    }
+    throw new Error('Không kết nối được máy chủ. Hãy thử lại sau.');
+  }
+  if (!data) throw new Error('Dữ liệu nhật ký chỉnh sửa không hợp lệ.');
+  return data as ReceiptAuditEntry[];
 }

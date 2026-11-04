@@ -12,7 +12,7 @@ VALUES (
     sqlc.arg(created_by_email)::text
 )
 RETURNING id::text, receipt_number, supplier_name, reference_number, status, note,
-    created_by_user_id::text, created_by_email, cancelled_reason,
+    created_by_user_id::text, created_by_email, cancelled_reason, version,
     created_at, updated_at, received_at;
 
 -- name: InsertReceiptItem :one
@@ -34,6 +34,7 @@ RETURNING id::text, receipt_id::text, variant_id::text, sku, product_name,
 -- name: GetReceipt :one
 SELECT r.id::text AS id, r.receipt_number, r.supplier_name, r.reference_number, r.status, r.note,
        r.created_by_user_id::text AS created_by_user_id, r.created_by_email, r.cancelled_reason,
+       r.version,
        r.created_at, r.updated_at, r.received_at,
        COALESCE(
            (SELECT jsonb_agg(jsonb_build_object(
@@ -74,6 +75,7 @@ WHERE r.id = sqlc.arg(receipt_id)::text::uuid;
 -- name: GetReceiptForUpdate :one
 SELECT r.id::text AS id, r.receipt_number, r.supplier_name, r.reference_number, r.status, r.note,
        r.created_by_user_id::text AS created_by_user_id, r.created_by_email, r.cancelled_reason,
+       r.version,
        r.created_at, r.updated_at, r.received_at
 FROM receipts r
 WHERE r.id = sqlc.arg(receipt_id)::text::uuid
@@ -82,6 +84,7 @@ FOR UPDATE;
 -- name: ListReceipts :many
 SELECT r.id::text AS id, r.receipt_number, r.supplier_name, r.reference_number, r.status, r.note,
        r.created_by_user_id::text AS created_by_user_id, r.created_by_email, r.cancelled_reason,
+       r.version,
        r.created_at, r.updated_at, r.received_at,
        (SELECT count(*)::integer FROM receipt_items i WHERE i.receipt_id = r.id) AS item_count,
        (SELECT COALESCE(sum(expected_quantity), 0)::integer FROM receipt_items i WHERE i.receipt_id = r.id) AS total_expected,
@@ -124,12 +127,13 @@ RETURNING id::text, receipt_id::text, variant_id::text, sku, product_name,
 -- name: UpdateReceiptStatus :one
 UPDATE receipts
 SET status = sqlc.arg(status)::text,
+    version = version + 1,
     updated_at = clock_timestamp(),
     received_at = COALESCE(sqlc.narg(received_at)::timestamptz, received_at),
     cancelled_reason = COALESCE(sqlc.narg(cancelled_reason)::text, cancelled_reason)
 WHERE id = sqlc.arg(receipt_id)::text::uuid
 RETURNING id::text, receipt_number, supplier_name, reference_number, status, note,
-    created_by_user_id::text, created_by_email, cancelled_reason,
+    created_by_user_id::text, created_by_email, cancelled_reason, version,
     created_at, updated_at, received_at;
 
 -- name: UpdateReceiptDraft :one
@@ -137,15 +141,41 @@ UPDATE receipts
 SET supplier_name = sqlc.arg(supplier_name)::text,
     reference_number = sqlc.arg(reference_number)::text,
     note = sqlc.arg(note)::text,
+    version = version + 1,
     updated_at = clock_timestamp()
-WHERE id = sqlc.arg(receipt_id)::text::uuid AND status = 'DRAFT'
+WHERE id = sqlc.arg(receipt_id)::text::uuid
+  AND status = 'DRAFT'
+  AND (sqlc.narg(expected_version)::bigint IS NULL OR version = sqlc.narg(expected_version)::bigint)
 RETURNING id::text, receipt_number, supplier_name, reference_number, status, note,
-    created_by_user_id::text, created_by_email, cancelled_reason,
+    created_by_user_id::text, created_by_email, cancelled_reason, version,
     created_at, updated_at, received_at;
 
 -- name: DeleteReceiptItem :execrows
 DELETE FROM receipt_items
 WHERE id = sqlc.arg(item_id)::text::uuid AND receipt_id = sqlc.arg(receipt_id)::text::uuid;
+
+-- name: DeleteReceiptItems :execrows
+DELETE FROM receipt_items
+WHERE receipt_id = sqlc.arg(receipt_id)::text::uuid;
+
+-- name: InsertReceiptAudit :one
+INSERT INTO receipt_audit (
+    receipt_id, action, actor_user_id, actor_email, changes
+)
+VALUES (
+    sqlc.arg(receipt_id)::text::uuid,
+    sqlc.arg(action)::text,
+    sqlc.narg(actor_user_id)::uuid,
+    sqlc.arg(actor_email)::text,
+    sqlc.arg(changes)::jsonb
+)
+RETURNING id::text, receipt_id::text, action, actor_user_id::text, actor_email, changes, created_at;
+
+-- name: ListReceiptAudit :many
+SELECT id::text, receipt_id::text, action, actor_user_id::text, actor_email, changes, created_at
+FROM receipt_audit
+WHERE receipt_id = sqlc.arg(receipt_id)::text::uuid
+ORDER BY created_at DESC, id DESC;
 
 -- name: GetNextReceiptBatchNumber :one
 SELECT COALESCE(max(batch_number), 0)::integer + 1 AS next_batch

@@ -13,11 +13,14 @@ import (
 )
 
 type mockCommands struct {
-	createFunc  func(ctx context.Context, key string, input CreateReceiptRequest) (Receipt, error)
-	getFunc     func(ctx context.Context, id string) (Receipt, error)
-	listFunc    func(ctx context.Context, query ListReceiptsQuery) (ReceiptsPage, error)
-	receiveFunc func(ctx context.Context, id string, key string, input ReceiveRequest) (Receipt, error)
-	cancelFunc  func(ctx context.Context, id string, key string, input CancelReceiptRequest) (Receipt, error)
+	createFunc         func(ctx context.Context, key string, input CreateReceiptRequest) (Receipt, error)
+	getFunc            func(ctx context.Context, id string) (Receipt, error)
+	listFunc           func(ctx context.Context, query ListReceiptsQuery) (ReceiptsPage, error)
+	updateFunc         func(ctx context.Context, id string, key string, input UpdateReceiptRequest) (Receipt, error)
+	previewReceiveFunc func(ctx context.Context, id string, input ReceiveRequest) (ReceivePreviewResult, error)
+	receiveFunc        func(ctx context.Context, id string, key string, input ReceiveRequest) (Receipt, error)
+	cancelFunc         func(ctx context.Context, id string, key string, input CancelReceiptRequest) (Receipt, error)
+	listAuditFunc      func(ctx context.Context, id string) ([]ReceiptAuditEntry, error)
 }
 
 func (m mockCommands) Create(ctx context.Context, key string, input CreateReceiptRequest) (Receipt, error) {
@@ -41,6 +44,20 @@ func (m mockCommands) List(ctx context.Context, query ListReceiptsQuery) (Receip
 	return ReceiptsPage{}, nil
 }
 
+func (m mockCommands) Update(ctx context.Context, id string, key string, input UpdateReceiptRequest) (Receipt, error) {
+	if m.updateFunc != nil {
+		return m.updateFunc(ctx, id, key, input)
+	}
+	return Receipt{}, nil
+}
+
+func (m mockCommands) PreviewReceive(ctx context.Context, id string, input ReceiveRequest) (ReceivePreviewResult, error) {
+	if m.previewReceiveFunc != nil {
+		return m.previewReceiveFunc(ctx, id, input)
+	}
+	return ReceivePreviewResult{}, nil
+}
+
 func (m mockCommands) Receive(ctx context.Context, id string, key string, input ReceiveRequest) (Receipt, error) {
 	if m.receiveFunc != nil {
 		return m.receiveFunc(ctx, id, key, input)
@@ -53,6 +70,13 @@ func (m mockCommands) Cancel(ctx context.Context, id string, key string, input C
 		return m.cancelFunc(ctx, id, key, input)
 	}
 	return Receipt{}, nil
+}
+
+func (m mockCommands) ListAudit(ctx context.Context, id string) ([]ReceiptAuditEntry, error) {
+	if m.listAuditFunc != nil {
+		return m.listAuditFunc(ctx, id)
+	}
+	return nil, nil
 }
 
 func TestHandlerCreateValidation(t *testing.T) {
@@ -164,4 +188,183 @@ func TestHandlerReceiveErrors(t *testing.T) {
 			t.Errorf("got status %d, want %d", rec.Code, http.StatusOK)
 		}
 	})
+
+	t.Run("stale inventory returns 409 STALE_INVENTORY", func(t *testing.T) {
+		staleHandler := Handler{
+			Service: mockCommands{
+				receiveFunc: func(ctx context.Context, id string, key string, input ReceiveRequest) (Receipt, error) {
+					return Receipt{}, ErrStaleInventory
+				},
+			},
+			Timeout: 2 * time.Second,
+		}
+		sr := chi.NewRouter()
+		sr.Post("/api/v1/receipts/{receiptId}/receive", staleHandler.Receive)
+
+		body := `{"items":[{"sku":"SHOE-001-BLK-42","accepted_quantity":5,"rejected_quantity":0,"expected_inventory_version":2}]}`
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/receipts/10000000-0000-4000-8000-000000000001/receive", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Idempotency-Key", "recv-key-stale")
+		rec := httptest.NewRecorder()
+
+		sr.ServeHTTP(rec, req)
+		if rec.Code != http.StatusConflict {
+			t.Errorf("got status %d, want %d", rec.Code, http.StatusConflict)
+		}
+		if !strings.Contains(rec.Body.String(), "STALE_INVENTORY") {
+			t.Errorf("expected STALE_INVENTORY error code, got %s", rec.Body.String())
+		}
+	})
+}
+
+func TestHandlerUpdate(t *testing.T) {
+	receiptID := "10000000-0000-4000-8000-000000000001"
+	handler := Handler{
+		Service: mockCommands{
+			updateFunc: func(ctx context.Context, id string, key string, input UpdateReceiptRequest) (Receipt, error) {
+				if input.ExpectedVersion != nil && *input.ExpectedVersion != 1 {
+					return Receipt{}, ErrStaleReceipt
+				}
+				return Receipt{
+					ID:           id,
+					SupplierName: input.SupplierName,
+					Version:      2,
+					Status:       StatusDraft,
+				}, nil
+			},
+		},
+		Timeout: 2 * time.Second,
+	}
+
+	r := chi.NewRouter()
+	r.Put("/api/v1/receipts/{receiptId}", handler.Update)
+
+	t.Run("update draft with matching version returns 200", func(t *testing.T) {
+		body := `{"supplier_name":"Updated Supplier","expected_version":1,"items":[{"sku":"SHOE-001-BLK-42","expected_quantity":10}]}`
+		req := httptest.NewRequest(http.MethodPut, "/api/v1/receipts/"+receiptID, strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Idempotency-Key", "upd-key-01")
+		rec := httptest.NewRecorder()
+
+		r.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Errorf("got status %d, want %d", rec.Code, http.StatusOK)
+		}
+	})
+
+	t.Run("stale version returns 409 STALE_RECEIPT", func(t *testing.T) {
+		body := `{"supplier_name":"Updated Supplier","expected_version":99,"items":[{"sku":"SHOE-001-BLK-42","expected_quantity":10}]}`
+		req := httptest.NewRequest(http.MethodPut, "/api/v1/receipts/"+receiptID, strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Idempotency-Key", "upd-key-02")
+		rec := httptest.NewRecorder()
+
+		r.ServeHTTP(rec, req)
+		if rec.Code != http.StatusConflict {
+			t.Errorf("got status %d, want %d", rec.Code, http.StatusConflict)
+		}
+		if !strings.Contains(rec.Body.String(), "STALE_RECEIPT") {
+			t.Errorf("expected STALE_RECEIPT error code, got %s", rec.Body.String())
+		}
+	})
+}
+
+func TestHandlerPreviewReceive(t *testing.T) {
+	receiptID := "10000000-0000-4000-8000-000000000001"
+	handler := Handler{
+		Service: mockCommands{
+			previewReceiveFunc: func(ctx context.Context, id string, input ReceiveRequest) (ReceivePreviewResult, error) {
+				return ReceivePreviewResult{
+					ReceiptID:           id,
+					ReceiptNumber:       "REC-001",
+					SupplierName:        "Test Supplier",
+					ReceiptStatus:       StatusDraft,
+					TotalSKUs:           1,
+					TotalAccepted:       input.Items[0].AcceptedQuantity,
+					TotalRejected:       input.Items[0].RejectedQuantity,
+					TotalRemainingAfter: 5 - input.Items[0].AcceptedQuantity - input.Items[0].RejectedQuantity,
+					Valid:               true,
+					Items: []ReceivePreviewItem{
+						{
+							SKU:              input.Items[0].SKU,
+							AcceptedQuantity: input.Items[0].AcceptedQuantity,
+							RejectedQuantity: input.Items[0].RejectedQuantity,
+							CurrentOnHand:    20,
+							ProjectedOnHand:  20 + int64(input.Items[0].AcceptedQuantity),
+							InventoryVersion: 3,
+							Valid:            true,
+						},
+					},
+				}, nil
+			},
+		},
+		Timeout: 2 * time.Second,
+	}
+
+	r := chi.NewRouter()
+	r.Post("/api/v1/receipts/{receiptId}/receive/preview", handler.PreviewReceive)
+
+	body := `{"items":[{"sku":"SHOE-001-BLK-42","accepted_quantity":3,"rejected_quantity":1,"rejection_reason":"damaged"}]}`
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/receipts/"+receiptID+"/receive/preview", strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+
+	r.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Errorf("got status %d, want %d", rec.Code, http.StatusOK)
+	}
+
+	var preview ReceivePreviewResult
+	if err := json.Unmarshal(rec.Body.Bytes(), &preview); err != nil {
+		t.Fatalf("failed to decode preview: %v", err)
+	}
+	if !preview.Valid {
+		t.Errorf("expected preview to be valid")
+	}
+	if preview.Items[0].ProjectedOnHand != 23 {
+		t.Errorf("got projected on hand %d, want 23", preview.Items[0].ProjectedOnHand)
+	}
+}
+
+func TestHandlerListAudit(t *testing.T) {
+	receiptID := "10000000-0000-4000-8000-000000000001"
+	handler := Handler{
+		Service: mockCommands{
+			listAuditFunc: func(ctx context.Context, id string) ([]ReceiptAuditEntry, error) {
+				return []ReceiptAuditEntry{
+					{
+						ID:          "20000000-0000-4000-8000-000000000001",
+						ReceiptID:   id,
+						Action:      "UPDATE_DRAFT",
+						ActorEmail:  "user@example.com",
+						Changes:     json.RawMessage(`{"before":{"supplier_name":"Old"},"after":{"supplier_name":"New"}}`),
+						CreatedAt:   time.Now().UTC(),
+					},
+				}, nil
+			},
+		},
+		Timeout: 2 * time.Second,
+	}
+
+	r := chi.NewRouter()
+	r.Get("/api/v1/receipts/{receiptId}/audit", handler.ListAudit)
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/receipts/"+receiptID+"/audit", nil)
+	rec := httptest.NewRecorder()
+
+	r.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Errorf("got status %d, want %d", rec.Code, http.StatusOK)
+	}
+
+	var entries []ReceiptAuditEntry
+	if err := json.Unmarshal(rec.Body.Bytes(), &entries); err != nil {
+		t.Fatalf("failed to decode entries: %v", err)
+	}
+	if len(entries) != 1 {
+		t.Errorf("expected 1 audit entry, got %d", len(entries))
+	}
+	if entries[0].Action != "UPDATE_DRAFT" {
+		t.Errorf("expected action UPDATE_DRAFT, got %s", entries[0].Action)
+	}
 }

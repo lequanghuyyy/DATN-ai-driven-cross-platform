@@ -1723,7 +1723,8 @@ export interface paths {
         };
         /** Read one goods receipt with its items and event batches */
         get: operations["getReceipt"];
-        put?: never;
+        /** Update an existing draft goods receipt */
+        put: operations["updateReceiptDraft"];
         post?: never;
         delete?: never;
         options?: never;
@@ -1748,6 +1749,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/receipts/{receiptId}/receive/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Preview stock changes and validate receive items against current inventory without committing */
+        post: operations["previewReceiveReceipt"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/receipts/{receiptId}/cancel": {
         parameters: {
             query?: never;
@@ -1759,6 +1777,23 @@ export interface paths {
         put?: never;
         /** Cancel a draft goods receipt */
         post: operations["cancelReceipt"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/receipts/{receiptId}/audit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List audit history for a goods receipt */
+        get: operations["listReceiptAudit"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -5600,6 +5635,8 @@ export interface components {
             item_count: number;
             total_expected: number;
             total_received: number;
+            /** Format: int64 */
+            version: number;
         };
         Receipt: {
             /** Format: uuid */
@@ -5624,6 +5661,8 @@ export interface components {
             total_received: number;
             items: components["schemas"]["ReceiptItem"][];
             events: components["schemas"]["ReceiptEvent"][];
+            /** Format: int64 */
+            version: number;
         };
         ReceiptsPage: {
             items: components["schemas"]["ReceiptSummary"][];
@@ -5650,6 +5689,8 @@ export interface components {
             accepted_quantity: number;
             rejected_quantity: number;
             rejection_reason?: string;
+            /** Format: int64 */
+            expected_inventory_version?: number;
         };
         ReceiveRequest: {
             note?: string;
@@ -5657,6 +5698,62 @@ export interface components {
         };
         CancelReceiptRequest: {
             reason: string;
+        };
+        UpdateReceiptRequest: {
+            supplier_name: string;
+            reference_number?: string;
+            note?: string;
+            /** Format: int64 */
+            expected_version?: number;
+            items: components["schemas"]["CreateItemInput"][];
+        };
+        ReceivePreviewItem: {
+            sku: string;
+            product_name: string;
+            /** Format: uuid */
+            variant_id: string;
+            expected_quantity: number;
+            received_quantity_before: number;
+            accepted_quantity: number;
+            rejected_quantity: number;
+            rejection_reason?: string;
+            remaining_before: number;
+            remaining_after: number;
+            /** Format: int64 */
+            current_on_hand: number;
+            /** Format: int64 */
+            projected_on_hand: number;
+            /** Format: int64 */
+            inventory_version: number;
+            valid: boolean;
+            errors: string[];
+        };
+        ReceivePreviewResult: {
+            /** Format: uuid */
+            receipt_id: string;
+            receipt_number: string;
+            supplier_name: string;
+            receipt_status: components["schemas"]["ReceiptStatus"];
+            total_skus: number;
+            total_accepted: number;
+            total_rejected: number;
+            total_remaining_after: number;
+            items: components["schemas"]["ReceivePreviewItem"][];
+            valid: boolean;
+            errors: string[];
+        };
+        ReceiptAuditEntry: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            receipt_id: string;
+            action: string;
+            /** Format: uuid */
+            actor_user_id?: string;
+            actor_email: string;
+            changes: unknown;
+            /** Format: date-time */
+            created_at: string;
         };
         BulkAdjustmentLine: {
             sku: string;
@@ -10667,6 +10764,74 @@ export interface operations {
             };
         };
     };
+    updateReceiptDraft: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Required for unsafe cookie-authenticated requests; ignored for native bearer sessions. */
+                "X-CSRF-Token"?: components["parameters"]["CSRFToken"];
+                "Idempotency-Key": string;
+            };
+            path: {
+                receiptId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateReceiptRequest"];
+            };
+        };
+        responses: {
+            /** @description Receipt updated */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Receipt"];
+                };
+            };
+            /** @description VALIDATION_ERROR */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description NOT_FOUND */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description STATE_CONFLICT, STALE_RECEIPT, or IDEMPOTENCY_CONFLICT */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description RECEIVING_UNAVAILABLE or INCONSISTENT_STATE */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
     receiveReceipt: {
         parameters: {
             query?: never;
@@ -10715,7 +10880,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description STATE_CONFLICT, EXCESS_QUANTITY or IDEMPOTENCY_CONFLICT */
+            /** @description STATE_CONFLICT, EXCESS_QUANTITY, STALE_INVENTORY or IDEMPOTENCY_CONFLICT */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -10725,6 +10890,64 @@ export interface operations {
                 };
             };
             /** @description RECEIVING_UNAVAILABLE or INCONSISTENT_STATE */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    previewReceiveReceipt: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required for unsafe cookie-authenticated requests; ignored for native bearer sessions. */
+                "X-CSRF-Token"?: components["parameters"]["CSRFToken"];
+            };
+            path: {
+                receiptId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReceiveRequest"];
+            };
+        };
+        responses: {
+            /** @description Stock balance and item validation preview */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReceivePreviewResult"];
+                };
+            };
+            /** @description VALIDATION_ERROR */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description NOT_FOUND */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description RECEIVING_UNAVAILABLE */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -10793,6 +11016,48 @@ export interface operations {
                 };
             };
             /** @description RECEIVING_UNAVAILABLE or INCONSISTENT_STATE */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    listReceiptAudit: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                receiptId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Audit trail entries */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReceiptAuditEntry"][];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description NOT_FOUND */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description RECEIVING_UNAVAILABLE */
             503: {
                 headers: {
                     [name: string]: unknown;
