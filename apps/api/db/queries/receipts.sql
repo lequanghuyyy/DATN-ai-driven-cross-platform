@@ -13,7 +13,7 @@ VALUES (
 )
 RETURNING id::text, receipt_number, supplier_name, reference_number, status, note,
     created_by_user_id::text, created_by_email, cancelled_reason,
-    closed_short_reason, closed_short_by_user_id::text AS closed_short_by_user_id,
+    closed_short_reason, COALESCE(closed_short_by_user_id::text, ''::text)::text AS closed_short_by_user_id,
     closed_short_by_email, closed_short_at, version,
     created_at, updated_at, received_at;
 
@@ -36,7 +36,7 @@ RETURNING id::text, receipt_id::text, variant_id::text, sku, product_name,
 -- name: GetReceipt :one
 SELECT r.id::text AS id, r.receipt_number, r.supplier_name, r.reference_number, r.status, r.note,
        r.created_by_user_id::text AS created_by_user_id, r.created_by_email, r.cancelled_reason,
-       r.closed_short_reason, r.closed_short_by_user_id::text AS closed_short_by_user_id,
+       r.closed_short_reason, COALESCE(r.closed_short_by_user_id::text, ''::text)::text AS closed_short_by_user_id,
        r.closed_short_by_email, r.closed_short_at,
        r.version,
        r.created_at, r.updated_at, r.received_at,
@@ -114,7 +114,7 @@ WHERE r.id = sqlc.arg(receipt_id)::text::uuid;
 -- name: GetReceiptForUpdate :one
 SELECT r.id::text AS id, r.receipt_number, r.supplier_name, r.reference_number, r.status, r.note,
        r.created_by_user_id::text AS created_by_user_id, r.created_by_email, r.cancelled_reason,
-       r.closed_short_reason, r.closed_short_by_user_id::text AS closed_short_by_user_id,
+       r.closed_short_reason, COALESCE(r.closed_short_by_user_id::text, ''::text)::text AS closed_short_by_user_id,
        r.closed_short_by_email, r.closed_short_at,
        r.version,
        r.created_at, r.updated_at, r.received_at
@@ -180,7 +180,7 @@ SET status = sqlc.arg(status)::text,
 WHERE id = sqlc.arg(receipt_id)::text::uuid
 RETURNING id::text, receipt_number, supplier_name, reference_number, status, note,
     created_by_user_id::text, created_by_email, cancelled_reason,
-    closed_short_reason, closed_short_by_user_id::text AS closed_short_by_user_id,
+    closed_short_reason, COALESCE(closed_short_by_user_id::text, ''::text)::text AS closed_short_by_user_id,
     closed_short_by_email, closed_short_at, version,
     created_at, updated_at, received_at;
 
@@ -196,7 +196,7 @@ WHERE id = sqlc.arg(receipt_id)::text::uuid
   AND (sqlc.narg(expected_version)::bigint IS NULL OR version = sqlc.narg(expected_version)::bigint)
 RETURNING id::text, receipt_number, supplier_name, reference_number, status, note,
     created_by_user_id::text, created_by_email, cancelled_reason,
-    closed_short_reason, closed_short_by_user_id::text AS closed_short_by_user_id,
+    closed_short_reason, COALESCE(closed_short_by_user_id::text, ''::text)::text AS closed_short_by_user_id,
     closed_short_by_email, closed_short_at, version,
     created_at, updated_at, received_at;
 
@@ -214,7 +214,7 @@ WHERE id = sqlc.arg(receipt_id)::text::uuid
   AND (sqlc.narg(expected_version)::bigint IS NULL OR version = sqlc.narg(expected_version)::bigint)
 RETURNING id::text, receipt_number, supplier_name, reference_number, status, note,
     created_by_user_id::text, created_by_email, cancelled_reason,
-    closed_short_reason, closed_short_by_user_id::text AS closed_short_by_user_id,
+    closed_short_reason, COALESCE(closed_short_by_user_id::text, ''::text)::text AS closed_short_by_user_id,
     closed_short_by_email, closed_short_at, version,
     created_at, updated_at, received_at;
 

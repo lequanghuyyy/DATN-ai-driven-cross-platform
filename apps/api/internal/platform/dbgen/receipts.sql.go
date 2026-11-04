@@ -25,7 +25,7 @@ WHERE id = $4::text::uuid
   AND ($5::bigint IS NULL OR version = $5::bigint)
 RETURNING id::text, receipt_number, supplier_name, reference_number, status, note,
     created_by_user_id::text, created_by_email, cancelled_reason,
-    closed_short_reason, closed_short_by_user_id::text AS closed_short_by_user_id,
+    closed_short_reason, COALESCE(closed_short_by_user_id::text, ''::text)::text AS closed_short_by_user_id,
     closed_short_by_email, closed_short_at, version,
     created_at, updated_at, received_at
 `
@@ -207,7 +207,7 @@ func (q *Queries) GetNextReceiptBatchNumber(ctx context.Context, receiptID strin
 const getReceipt = `-- name: GetReceipt :one
 SELECT r.id::text AS id, r.receipt_number, r.supplier_name, r.reference_number, r.status, r.note,
        r.created_by_user_id::text AS created_by_user_id, r.created_by_email, r.cancelled_reason,
-       r.closed_short_reason, r.closed_short_by_user_id::text AS closed_short_by_user_id,
+       r.closed_short_reason, COALESCE(r.closed_short_by_user_id::text, ''::text)::text AS closed_short_by_user_id,
        r.closed_short_by_email, r.closed_short_at,
        r.version,
        r.created_at, r.updated_at, r.received_at,
@@ -386,7 +386,7 @@ func (q *Queries) GetReceiptAttachmentContent(ctx context.Context, arg GetReceip
 const getReceiptForUpdate = `-- name: GetReceiptForUpdate :one
 SELECT r.id::text AS id, r.receipt_number, r.supplier_name, r.reference_number, r.status, r.note,
        r.created_by_user_id::text AS created_by_user_id, r.created_by_email, r.cancelled_reason,
-       r.closed_short_reason, r.closed_short_by_user_id::text AS closed_short_by_user_id,
+       r.closed_short_reason, COALESCE(r.closed_short_by_user_id::text, ''::text)::text AS closed_short_by_user_id,
        r.closed_short_by_email, r.closed_short_at,
        r.version,
        r.created_at, r.updated_at, r.received_at
@@ -551,7 +551,7 @@ VALUES (
 )
 RETURNING id::text, receipt_number, supplier_name, reference_number, status, note,
     created_by_user_id::text, created_by_email, cancelled_reason,
-    closed_short_reason, closed_short_by_user_id::text AS closed_short_by_user_id,
+    closed_short_reason, COALESCE(closed_short_by_user_id::text, ''::text)::text AS closed_short_by_user_id,
     closed_short_by_email, closed_short_at, version,
     created_at, updated_at, received_at
 `
@@ -1567,7 +1567,7 @@ WHERE id = $4::text::uuid
   AND ($5::bigint IS NULL OR version = $5::bigint)
 RETURNING id::text, receipt_number, supplier_name, reference_number, status, note,
     created_by_user_id::text, created_by_email, cancelled_reason,
-    closed_short_reason, closed_short_by_user_id::text AS closed_short_by_user_id,
+    closed_short_reason, COALESCE(closed_short_by_user_id::text, ''::text)::text AS closed_short_by_user_id,
     closed_short_by_email, closed_short_at, version,
     created_at, updated_at, received_at
 `
@@ -1780,7 +1780,7 @@ SET status = $1::text,
 WHERE id = $4::text::uuid
 RETURNING id::text, receipt_number, supplier_name, reference_number, status, note,
     created_by_user_id::text, created_by_email, cancelled_reason,
-    closed_short_reason, closed_short_by_user_id::text AS closed_short_by_user_id,
+    closed_short_reason, COALESCE(closed_short_by_user_id::text, ''::text)::text AS closed_short_by_user_id,
     closed_short_by_email, closed_short_at, version,
     created_at, updated_at, received_at
 `
