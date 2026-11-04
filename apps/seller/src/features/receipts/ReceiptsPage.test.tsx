@@ -18,6 +18,12 @@ const mockReceipts: ReceiptSummary[] = [
     item_count: 2,
     total_expected: 15,
     total_received: 0,
+    total_inspected: 0,
+    total_accepted: 0,
+    total_rejected: 0,
+    total_remaining: 15,
+    pending_rejection_count: 0,
+    version: 1,
   },
   {
     id: '10000000-0000-4000-8000-000000000002',
@@ -34,6 +40,12 @@ const mockReceipts: ReceiptSummary[] = [
     item_count: 1,
     total_expected: 10,
     total_received: 6,
+    total_inspected: 6,
+    total_accepted: 6,
+    total_rejected: 0,
+    total_remaining: 4,
+    pending_rejection_count: 0,
+    version: 2,
   },
 ];
 
@@ -101,5 +113,50 @@ describe('ReceiptsPage', () => {
     await waitFor(() => {
       expect(screen.getByText('Chưa có phiếu nhập nào')).toBeInTheDocument();
     });
+  });
+
+  it('renders CLOSED_SHORT status and distinct quantity breakdown', async () => {
+    const closedShortReceipt: ReceiptSummary = {
+      id: '10000000-0000-4000-8000-000000000003',
+      receipt_number: 'REC-20261012-003',
+      supplier_name: 'Puma Vietnam',
+      reference_number: 'REF-CS-01',
+      status: 'CLOSED_SHORT',
+      note: 'Partial supplier failure',
+      created_by_email: 'staff@example.test',
+      closed_short_reason: 'Nhà cung cấp hết hàng đợt 2',
+      created_at: '2026-10-12T10:00:00Z',
+      updated_at: '2026-10-12T11:00:00Z',
+      item_count: 2,
+      total_expected: 20,
+      total_received: 12,
+      total_inspected: 12,
+      total_accepted: 10,
+      total_rejected: 2,
+      total_remaining: 8,
+      pending_rejection_count: 1,
+      version: 3,
+    };
+
+    listReceiptsMock.mockResolvedValueOnce({
+      items: [closedShortReceipt],
+      nextCursor: undefined,
+    });
+
+    render(<ReceiptsPage />);
+
+    await waitFor(() => {
+      expect(screen.getByText('REC-20261012-003')).toBeInTheDocument();
+    });
+
+    expect(screen.getAllByText('Kết thúc sớm').length).toBeGreaterThan(0);
+    expect(screen.getByText(/Nhà cung cấp hết hàng đợt 2/)).toBeInTheDocument();
+    expect(screen.getByText(/1 chênh lệch lỗi cần xử lý/)).toBeInTheDocument();
+
+    // Check distinct quantity concepts
+    expect(screen.getByText('Đã kiểm')).toBeInTheDocument();
+    expect(screen.getByText('Đạt chuẩn')).toBeInTheDocument();
+    expect(screen.getByText('Lỗi/Từ chối')).toBeInTheDocument();
+    expect(screen.getByText('Còn lại')).toBeInTheDocument();
   });
 });

@@ -11,6 +11,98 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const closeShortReceipt = `-- name: CloseShortReceipt :one
+UPDATE receipts
+SET status = 'CLOSED_SHORT',
+    closed_short_reason = $1::text,
+    closed_short_by_user_id = $2::uuid,
+    closed_short_by_email = $3::text,
+    closed_short_at = clock_timestamp(),
+    version = version + 1,
+    updated_at = clock_timestamp()
+WHERE id = $4::text::uuid
+  AND status = 'PARTIALLY_RECEIVED'
+  AND ($5::bigint IS NULL OR version = $5::bigint)
+RETURNING id::text, receipt_number, supplier_name, reference_number, status, note,
+    created_by_user_id::text, created_by_email, cancelled_reason,
+    closed_short_reason, closed_short_by_user_id::text AS closed_short_by_user_id,
+    closed_short_by_email, closed_short_at, version,
+    created_at, updated_at, received_at
+`
+
+type CloseShortReceiptParams struct {
+	ClosedShortReason   string      `json:"closed_short_reason"`
+	ClosedShortByUserID pgtype.UUID `json:"closed_short_by_user_id"`
+	ClosedShortByEmail  string      `json:"closed_short_by_email"`
+	ReceiptID           string      `json:"receipt_id"`
+	ExpectedVersion     pgtype.Int8 `json:"expected_version"`
+}
+
+type CloseShortReceiptRow struct {
+	ID                  string             `json:"id"`
+	ReceiptNumber       string             `json:"receipt_number"`
+	SupplierName        string             `json:"supplier_name"`
+	ReferenceNumber     string             `json:"reference_number"`
+	Status              string             `json:"status"`
+	Note                string             `json:"note"`
+	CreatedByUserID     string             `json:"created_by_user_id"`
+	CreatedByEmail      string             `json:"created_by_email"`
+	CancelledReason     string             `json:"cancelled_reason"`
+	ClosedShortReason   string             `json:"closed_short_reason"`
+	ClosedShortByUserID string             `json:"closed_short_by_user_id"`
+	ClosedShortByEmail  string             `json:"closed_short_by_email"`
+	ClosedShortAt       pgtype.Timestamptz `json:"closed_short_at"`
+	Version             int64              `json:"version"`
+	CreatedAt           pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt           pgtype.Timestamptz `json:"updated_at"`
+	ReceivedAt          pgtype.Timestamptz `json:"received_at"`
+}
+
+func (q *Queries) CloseShortReceipt(ctx context.Context, arg CloseShortReceiptParams) (CloseShortReceiptRow, error) {
+	row := q.db.QueryRow(ctx, closeShortReceipt,
+		arg.ClosedShortReason,
+		arg.ClosedShortByUserID,
+		arg.ClosedShortByEmail,
+		arg.ReceiptID,
+		arg.ExpectedVersion,
+	)
+	var i CloseShortReceiptRow
+	err := row.Scan(
+		&i.ID,
+		&i.ReceiptNumber,
+		&i.SupplierName,
+		&i.ReferenceNumber,
+		&i.Status,
+		&i.Note,
+		&i.CreatedByUserID,
+		&i.CreatedByEmail,
+		&i.CancelledReason,
+		&i.ClosedShortReason,
+		&i.ClosedShortByUserID,
+		&i.ClosedShortByEmail,
+		&i.ClosedShortAt,
+		&i.Version,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.ReceivedAt,
+	)
+	return i, err
+}
+
+const countReceiptAttachments = `-- name: CountReceiptAttachments :one
+SELECT count(*)::integer
+FROM receipt_attachments
+WHERE receipt_id = $1::text::uuid
+  AND deleted_at IS NULL
+`
+
+func (q *Queries) CountReceiptAttachments(ctx context.Context, receiptID string) (int32, error) {
+	row := q.db.QueryRow(ctx, countReceiptAttachments, receiptID)
+	var column_1 int32
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const deleteReceiptItem = `-- name: DeleteReceiptItem :execrows
 DELETE FROM receipt_items
 WHERE id = $1::text::uuid AND receipt_id = $2::text::uuid
@@ -29,6 +121,76 @@ func (q *Queries) DeleteReceiptItem(ctx context.Context, arg DeleteReceiptItemPa
 	return result.RowsAffected(), nil
 }
 
+const deleteReceiptItems = `-- name: DeleteReceiptItems :execrows
+DELETE FROM receipt_items
+WHERE receipt_id = $1::text::uuid
+`
+
+func (q *Queries) DeleteReceiptItems(ctx context.Context, receiptID string) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteReceiptItems, receiptID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const getBalance = `-- name: GetBalance :one
+SELECT on_hand, reserved, safety_buffer, version,
+    (on_hand::bigint - reserved::bigint - safety_buffer::bigint)::bigint AS available_to_sell
+FROM inventory_balances
+WHERE variant_id = $1::text::uuid
+`
+
+type GetBalanceRow struct {
+	OnHand          int64 `json:"on_hand"`
+	Reserved        int64 `json:"reserved"`
+	SafetyBuffer    int64 `json:"safety_buffer"`
+	Version         int64 `json:"version"`
+	AvailableToSell int64 `json:"available_to_sell"`
+}
+
+func (q *Queries) GetBalance(ctx context.Context, variantID string) (GetBalanceRow, error) {
+	row := q.db.QueryRow(ctx, getBalance, variantID)
+	var i GetBalanceRow
+	err := row.Scan(
+		&i.OnHand,
+		&i.Reserved,
+		&i.SafetyBuffer,
+		&i.Version,
+		&i.AvailableToSell,
+	)
+	return i, err
+}
+
+const getBalanceForUpdate = `-- name: GetBalanceForUpdate :one
+SELECT on_hand, reserved, safety_buffer, version,
+    (on_hand::bigint - reserved::bigint - safety_buffer::bigint)::bigint AS available_to_sell
+FROM inventory_balances
+WHERE variant_id = $1::text::uuid
+FOR UPDATE
+`
+
+type GetBalanceForUpdateRow struct {
+	OnHand          int64 `json:"on_hand"`
+	Reserved        int64 `json:"reserved"`
+	SafetyBuffer    int64 `json:"safety_buffer"`
+	Version         int64 `json:"version"`
+	AvailableToSell int64 `json:"available_to_sell"`
+}
+
+func (q *Queries) GetBalanceForUpdate(ctx context.Context, variantID string) (GetBalanceForUpdateRow, error) {
+	row := q.db.QueryRow(ctx, getBalanceForUpdate, variantID)
+	var i GetBalanceForUpdateRow
+	err := row.Scan(
+		&i.OnHand,
+		&i.Reserved,
+		&i.SafetyBuffer,
+		&i.Version,
+		&i.AvailableToSell,
+	)
+	return i, err
+}
+
 const getNextReceiptBatchNumber = `-- name: GetNextReceiptBatchNumber :one
 SELECT COALESCE(max(batch_number), 0)::integer + 1 AS next_batch
 FROM receipt_events
@@ -45,6 +207,9 @@ func (q *Queries) GetNextReceiptBatchNumber(ctx context.Context, receiptID strin
 const getReceipt = `-- name: GetReceipt :one
 SELECT r.id::text AS id, r.receipt_number, r.supplier_name, r.reference_number, r.status, r.note,
        r.created_by_user_id::text AS created_by_user_id, r.created_by_email, r.cancelled_reason,
+       r.closed_short_reason, r.closed_short_by_user_id::text AS closed_short_by_user_id,
+       r.closed_short_by_email, r.closed_short_at,
+       r.version,
        r.created_at, r.updated_at, r.received_at,
        COALESCE(
            (SELECT jsonb_agg(jsonb_build_object(
@@ -78,26 +243,68 @@ SELECT r.id::text AS id, r.receipt_number, r.supplier_name, r.reference_number, 
                ))
             ORDER BY e.batch_number DESC)
             FROM receipt_events e WHERE e.receipt_id = r.id), '[]'::jsonb
-       ) AS events
+       ) AS events,
+       COALESCE(
+           (SELECT jsonb_agg(jsonb_build_object(
+               'id', rj.id, 'receipt_id', rj.receipt_id, 'receipt_item_id', rj.receipt_item_id,
+               'event_id', rj.event_id, 'variant_id', rj.variant_id, 'sku', rj.sku,
+               'product_name', rj.product_name, 'rejected_quantity', rj.rejected_quantity,
+               'rejection_reason', rj.rejection_reason, 'status', rj.status,
+               'replacement_requested_quantity', rj.replacement_requested_quantity,
+               'replacement_accepted_quantity', rj.replacement_accepted_quantity,
+               'replacement_rejected_quantity', rj.replacement_rejected_quantity,
+               'returned_quantity', rj.returned_quantity, 'closed_quantity', rj.closed_quantity,
+               'created_by_user_id', rj.created_by_user_id, 'created_by_email', rj.created_by_email,
+               'created_at', rj.created_at, 'updated_at', rj.updated_at,
+               'actions', COALESCE(
+                   (SELECT jsonb_agg(jsonb_build_object(
+                       'id', a.id, 'rejection_id', a.rejection_id, 'receipt_id', a.receipt_id,
+                       'action_type', a.action_type, 'quantity', a.quantity,
+                       'accepted_quantity', a.accepted_quantity, 'rejected_quantity', a.rejected_quantity,
+                       'rejection_reason', a.rejection_reason, 'note', a.note,
+                       'actor_user_id', a.actor_user_id, 'actor_email', a.actor_email,
+                       'created_at', a.created_at)
+                    ORDER BY a.created_at ASC)
+                    FROM receipt_rejection_actions a WHERE a.rejection_id = rj.id), '[]'::jsonb
+               ))
+            ORDER BY rj.created_at ASC)
+            FROM receipt_rejections rj WHERE rj.receipt_id = r.id), '[]'::jsonb
+       ) AS rejections,
+       COALESCE(
+           (SELECT jsonb_agg(jsonb_build_object(
+               'id', att.id, 'receipt_id', att.receipt_id, 'file_name', att.file_name,
+               'mime_type', att.mime_type, 'byte_size', att.byte_size, 'sha256', att.sha256,
+               'description', att.description, 'uploaded_by_user_id', att.uploaded_by_user_id,
+               'uploaded_by_email', att.uploaded_by_email, 'created_at', att.created_at)
+            ORDER BY att.created_at DESC)
+            FROM receipt_attachments att WHERE att.receipt_id = r.id AND att.deleted_at IS NULL), '[]'::jsonb
+       ) AS attachments
 FROM receipts r
 WHERE r.id = $1::text::uuid
 `
 
 type GetReceiptRow struct {
-	ID              string             `json:"id"`
-	ReceiptNumber   string             `json:"receipt_number"`
-	SupplierName    string             `json:"supplier_name"`
-	ReferenceNumber string             `json:"reference_number"`
-	Status          string             `json:"status"`
-	Note            string             `json:"note"`
-	CreatedByUserID string             `json:"created_by_user_id"`
-	CreatedByEmail  string             `json:"created_by_email"`
-	CancelledReason string             `json:"cancelled_reason"`
-	CreatedAt       pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt       pgtype.Timestamptz `json:"updated_at"`
-	ReceivedAt      pgtype.Timestamptz `json:"received_at"`
-	Items           interface{}        `json:"items"`
-	Events          interface{}        `json:"events"`
+	ID                  string             `json:"id"`
+	ReceiptNumber       string             `json:"receipt_number"`
+	SupplierName        string             `json:"supplier_name"`
+	ReferenceNumber     string             `json:"reference_number"`
+	Status              string             `json:"status"`
+	Note                string             `json:"note"`
+	CreatedByUserID     string             `json:"created_by_user_id"`
+	CreatedByEmail      string             `json:"created_by_email"`
+	CancelledReason     string             `json:"cancelled_reason"`
+	ClosedShortReason   string             `json:"closed_short_reason"`
+	ClosedShortByUserID string             `json:"closed_short_by_user_id"`
+	ClosedShortByEmail  string             `json:"closed_short_by_email"`
+	ClosedShortAt       pgtype.Timestamptz `json:"closed_short_at"`
+	Version             int64              `json:"version"`
+	CreatedAt           pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt           pgtype.Timestamptz `json:"updated_at"`
+	ReceivedAt          pgtype.Timestamptz `json:"received_at"`
+	Items               interface{}        `json:"items"`
+	Events              interface{}        `json:"events"`
+	Rejections          interface{}        `json:"rejections"`
+	Attachments         interface{}        `json:"attachments"`
 }
 
 func (q *Queries) GetReceipt(ctx context.Context, receiptID string) (GetReceiptRow, error) {
@@ -113,11 +320,65 @@ func (q *Queries) GetReceipt(ctx context.Context, receiptID string) (GetReceiptR
 		&i.CreatedByUserID,
 		&i.CreatedByEmail,
 		&i.CancelledReason,
+		&i.ClosedShortReason,
+		&i.ClosedShortByUserID,
+		&i.ClosedShortByEmail,
+		&i.ClosedShortAt,
+		&i.Version,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.ReceivedAt,
 		&i.Items,
 		&i.Events,
+		&i.Rejections,
+		&i.Attachments,
+	)
+	return i, err
+}
+
+const getReceiptAttachmentContent = `-- name: GetReceiptAttachmentContent :one
+SELECT id::text, receipt_id::text, file_name, mime_type, byte_size, sha256,
+    description, file_data, uploaded_by_user_id::text, uploaded_by_email, created_at
+FROM receipt_attachments
+WHERE id = $1::text::uuid
+  AND receipt_id = $2::text::uuid
+  AND deleted_at IS NULL
+`
+
+type GetReceiptAttachmentContentParams struct {
+	AttachmentID string `json:"attachment_id"`
+	ReceiptID    string `json:"receipt_id"`
+}
+
+type GetReceiptAttachmentContentRow struct {
+	ID               string             `json:"id"`
+	ReceiptID        string             `json:"receipt_id"`
+	FileName         string             `json:"file_name"`
+	MimeType         string             `json:"mime_type"`
+	ByteSize         int32              `json:"byte_size"`
+	Sha256           string             `json:"sha256"`
+	Description      string             `json:"description"`
+	FileData         []byte             `json:"file_data"`
+	UploadedByUserID string             `json:"uploaded_by_user_id"`
+	UploadedByEmail  string             `json:"uploaded_by_email"`
+	CreatedAt        pgtype.Timestamptz `json:"created_at"`
+}
+
+func (q *Queries) GetReceiptAttachmentContent(ctx context.Context, arg GetReceiptAttachmentContentParams) (GetReceiptAttachmentContentRow, error) {
+	row := q.db.QueryRow(ctx, getReceiptAttachmentContent, arg.AttachmentID, arg.ReceiptID)
+	var i GetReceiptAttachmentContentRow
+	err := row.Scan(
+		&i.ID,
+		&i.ReceiptID,
+		&i.FileName,
+		&i.MimeType,
+		&i.ByteSize,
+		&i.Sha256,
+		&i.Description,
+		&i.FileData,
+		&i.UploadedByUserID,
+		&i.UploadedByEmail,
+		&i.CreatedAt,
 	)
 	return i, err
 }
@@ -125,6 +386,9 @@ func (q *Queries) GetReceipt(ctx context.Context, receiptID string) (GetReceiptR
 const getReceiptForUpdate = `-- name: GetReceiptForUpdate :one
 SELECT r.id::text AS id, r.receipt_number, r.supplier_name, r.reference_number, r.status, r.note,
        r.created_by_user_id::text AS created_by_user_id, r.created_by_email, r.cancelled_reason,
+       r.closed_short_reason, r.closed_short_by_user_id::text AS closed_short_by_user_id,
+       r.closed_short_by_email, r.closed_short_at,
+       r.version,
        r.created_at, r.updated_at, r.received_at
 FROM receipts r
 WHERE r.id = $1::text::uuid
@@ -132,18 +396,23 @@ FOR UPDATE
 `
 
 type GetReceiptForUpdateRow struct {
-	ID              string             `json:"id"`
-	ReceiptNumber   string             `json:"receipt_number"`
-	SupplierName    string             `json:"supplier_name"`
-	ReferenceNumber string             `json:"reference_number"`
-	Status          string             `json:"status"`
-	Note            string             `json:"note"`
-	CreatedByUserID string             `json:"created_by_user_id"`
-	CreatedByEmail  string             `json:"created_by_email"`
-	CancelledReason string             `json:"cancelled_reason"`
-	CreatedAt       pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt       pgtype.Timestamptz `json:"updated_at"`
-	ReceivedAt      pgtype.Timestamptz `json:"received_at"`
+	ID                  string             `json:"id"`
+	ReceiptNumber       string             `json:"receipt_number"`
+	SupplierName        string             `json:"supplier_name"`
+	ReferenceNumber     string             `json:"reference_number"`
+	Status              string             `json:"status"`
+	Note                string             `json:"note"`
+	CreatedByUserID     string             `json:"created_by_user_id"`
+	CreatedByEmail      string             `json:"created_by_email"`
+	CancelledReason     string             `json:"cancelled_reason"`
+	ClosedShortReason   string             `json:"closed_short_reason"`
+	ClosedShortByUserID string             `json:"closed_short_by_user_id"`
+	ClosedShortByEmail  string             `json:"closed_short_by_email"`
+	ClosedShortAt       pgtype.Timestamptz `json:"closed_short_at"`
+	Version             int64              `json:"version"`
+	CreatedAt           pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt           pgtype.Timestamptz `json:"updated_at"`
+	ReceivedAt          pgtype.Timestamptz `json:"received_at"`
 }
 
 func (q *Queries) GetReceiptForUpdate(ctx context.Context, receiptID string) (GetReceiptForUpdateRow, error) {
@@ -159,9 +428,74 @@ func (q *Queries) GetReceiptForUpdate(ctx context.Context, receiptID string) (Ge
 		&i.CreatedByUserID,
 		&i.CreatedByEmail,
 		&i.CancelledReason,
+		&i.ClosedShortReason,
+		&i.ClosedShortByUserID,
+		&i.ClosedShortByEmail,
+		&i.ClosedShortAt,
+		&i.Version,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.ReceivedAt,
+	)
+	return i, err
+}
+
+const getReceiptRejectionForUpdate = `-- name: GetReceiptRejectionForUpdate :one
+SELECT id::text, receipt_id::text, receipt_item_id::text, event_id::text,
+    variant_id::text, sku, product_name, rejected_quantity, rejection_reason,
+    status, replacement_requested_quantity, replacement_accepted_quantity,
+    replacement_rejected_quantity, returned_quantity, closed_quantity,
+    created_by_user_id::text, created_by_email, created_at, updated_at
+FROM receipt_rejections
+WHERE id = $1::text::uuid
+FOR UPDATE
+`
+
+type GetReceiptRejectionForUpdateRow struct {
+	ID                           string             `json:"id"`
+	ReceiptID                    string             `json:"receipt_id"`
+	ReceiptItemID                string             `json:"receipt_item_id"`
+	EventID                      string             `json:"event_id"`
+	VariantID                    string             `json:"variant_id"`
+	SKU                          string             `json:"sku"`
+	ProductName                  string             `json:"product_name"`
+	RejectedQuantity             int32              `json:"rejected_quantity"`
+	RejectionReason              string             `json:"rejection_reason"`
+	Status                       string             `json:"status"`
+	ReplacementRequestedQuantity int32              `json:"replacement_requested_quantity"`
+	ReplacementAcceptedQuantity  int32              `json:"replacement_accepted_quantity"`
+	ReplacementRejectedQuantity  int32              `json:"replacement_rejected_quantity"`
+	ReturnedQuantity             int32              `json:"returned_quantity"`
+	ClosedQuantity               int32              `json:"closed_quantity"`
+	CreatedByUserID              string             `json:"created_by_user_id"`
+	CreatedByEmail               string             `json:"created_by_email"`
+	CreatedAt                    pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt                    pgtype.Timestamptz `json:"updated_at"`
+}
+
+func (q *Queries) GetReceiptRejectionForUpdate(ctx context.Context, rejectionID string) (GetReceiptRejectionForUpdateRow, error) {
+	row := q.db.QueryRow(ctx, getReceiptRejectionForUpdate, rejectionID)
+	var i GetReceiptRejectionForUpdateRow
+	err := row.Scan(
+		&i.ID,
+		&i.ReceiptID,
+		&i.ReceiptItemID,
+		&i.EventID,
+		&i.VariantID,
+		&i.SKU,
+		&i.ProductName,
+		&i.RejectedQuantity,
+		&i.RejectionReason,
+		&i.Status,
+		&i.ReplacementRequestedQuantity,
+		&i.ReplacementAcceptedQuantity,
+		&i.ReplacementRejectedQuantity,
+		&i.ReturnedQuantity,
+		&i.ClosedQuantity,
+		&i.CreatedByUserID,
+		&i.CreatedByEmail,
+		&i.CreatedAt,
+		&i.UpdatedAt,
 	)
 	return i, err
 }
@@ -217,6 +551,8 @@ VALUES (
 )
 RETURNING id::text, receipt_number, supplier_name, reference_number, status, note,
     created_by_user_id::text, created_by_email, cancelled_reason,
+    closed_short_reason, closed_short_by_user_id::text AS closed_short_by_user_id,
+    closed_short_by_email, closed_short_at, version,
     created_at, updated_at, received_at
 `
 
@@ -230,18 +566,23 @@ type InsertReceiptParams struct {
 }
 
 type InsertReceiptRow struct {
-	ID              string             `json:"id"`
-	ReceiptNumber   string             `json:"receipt_number"`
-	SupplierName    string             `json:"supplier_name"`
-	ReferenceNumber string             `json:"reference_number"`
-	Status          string             `json:"status"`
-	Note            string             `json:"note"`
-	CreatedByUserID string             `json:"created_by_user_id"`
-	CreatedByEmail  string             `json:"created_by_email"`
-	CancelledReason string             `json:"cancelled_reason"`
-	CreatedAt       pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt       pgtype.Timestamptz `json:"updated_at"`
-	ReceivedAt      pgtype.Timestamptz `json:"received_at"`
+	ID                  string             `json:"id"`
+	ReceiptNumber       string             `json:"receipt_number"`
+	SupplierName        string             `json:"supplier_name"`
+	ReferenceNumber     string             `json:"reference_number"`
+	Status              string             `json:"status"`
+	Note                string             `json:"note"`
+	CreatedByUserID     string             `json:"created_by_user_id"`
+	CreatedByEmail      string             `json:"created_by_email"`
+	CancelledReason     string             `json:"cancelled_reason"`
+	ClosedShortReason   string             `json:"closed_short_reason"`
+	ClosedShortByUserID string             `json:"closed_short_by_user_id"`
+	ClosedShortByEmail  string             `json:"closed_short_by_email"`
+	ClosedShortAt       pgtype.Timestamptz `json:"closed_short_at"`
+	Version             int64              `json:"version"`
+	CreatedAt           pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt           pgtype.Timestamptz `json:"updated_at"`
+	ReceivedAt          pgtype.Timestamptz `json:"received_at"`
 }
 
 func (q *Queries) InsertReceipt(ctx context.Context, arg InsertReceiptParams) (InsertReceiptRow, error) {
@@ -264,9 +605,140 @@ func (q *Queries) InsertReceipt(ctx context.Context, arg InsertReceiptParams) (I
 		&i.CreatedByUserID,
 		&i.CreatedByEmail,
 		&i.CancelledReason,
+		&i.ClosedShortReason,
+		&i.ClosedShortByUserID,
+		&i.ClosedShortByEmail,
+		&i.ClosedShortAt,
+		&i.Version,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.ReceivedAt,
+	)
+	return i, err
+}
+
+const insertReceiptAttachment = `-- name: InsertReceiptAttachment :one
+INSERT INTO receipt_attachments (
+    receipt_id, file_name, mime_type, byte_size, sha256, file_data,
+    description, uploaded_by_user_id, uploaded_by_email
+)
+VALUES (
+    $1::text::uuid,
+    $2::text,
+    $3::text,
+    $4::integer,
+    $5::text,
+    $6::bytea,
+    $7::text,
+    $8::uuid,
+    $9::text
+)
+RETURNING id::text, receipt_id::text, file_name, mime_type, byte_size, sha256,
+    description, uploaded_by_user_id::text, uploaded_by_email, created_at
+`
+
+type InsertReceiptAttachmentParams struct {
+	ReceiptID        string      `json:"receipt_id"`
+	FileName         string      `json:"file_name"`
+	MimeType         string      `json:"mime_type"`
+	ByteSize         int32       `json:"byte_size"`
+	Sha256           string      `json:"sha256"`
+	FileData         []byte      `json:"file_data"`
+	Description      string      `json:"description"`
+	UploadedByUserID pgtype.UUID `json:"uploaded_by_user_id"`
+	UploadedByEmail  string      `json:"uploaded_by_email"`
+}
+
+type InsertReceiptAttachmentRow struct {
+	ID               string             `json:"id"`
+	ReceiptID        string             `json:"receipt_id"`
+	FileName         string             `json:"file_name"`
+	MimeType         string             `json:"mime_type"`
+	ByteSize         int32              `json:"byte_size"`
+	Sha256           string             `json:"sha256"`
+	Description      string             `json:"description"`
+	UploadedByUserID string             `json:"uploaded_by_user_id"`
+	UploadedByEmail  string             `json:"uploaded_by_email"`
+	CreatedAt        pgtype.Timestamptz `json:"created_at"`
+}
+
+func (q *Queries) InsertReceiptAttachment(ctx context.Context, arg InsertReceiptAttachmentParams) (InsertReceiptAttachmentRow, error) {
+	row := q.db.QueryRow(ctx, insertReceiptAttachment,
+		arg.ReceiptID,
+		arg.FileName,
+		arg.MimeType,
+		arg.ByteSize,
+		arg.Sha256,
+		arg.FileData,
+		arg.Description,
+		arg.UploadedByUserID,
+		arg.UploadedByEmail,
+	)
+	var i InsertReceiptAttachmentRow
+	err := row.Scan(
+		&i.ID,
+		&i.ReceiptID,
+		&i.FileName,
+		&i.MimeType,
+		&i.ByteSize,
+		&i.Sha256,
+		&i.Description,
+		&i.UploadedByUserID,
+		&i.UploadedByEmail,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const insertReceiptAudit = `-- name: InsertReceiptAudit :one
+INSERT INTO receipt_audit (
+    receipt_id, action, actor_user_id, actor_email, changes
+)
+VALUES (
+    $1::text::uuid,
+    $2::text,
+    $3::uuid,
+    $4::text,
+    $5::jsonb
+)
+RETURNING id::text, receipt_id::text, action, actor_user_id::text, actor_email, changes, created_at
+`
+
+type InsertReceiptAuditParams struct {
+	ReceiptID   string      `json:"receipt_id"`
+	Action      string      `json:"action"`
+	ActorUserID pgtype.UUID `json:"actor_user_id"`
+	ActorEmail  string      `json:"actor_email"`
+	Changes     []byte      `json:"changes"`
+}
+
+type InsertReceiptAuditRow struct {
+	ID          string             `json:"id"`
+	ReceiptID   string             `json:"receipt_id"`
+	Action      string             `json:"action"`
+	ActorUserID string             `json:"actor_user_id"`
+	ActorEmail  string             `json:"actor_email"`
+	Changes     []byte             `json:"changes"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+}
+
+func (q *Queries) InsertReceiptAudit(ctx context.Context, arg InsertReceiptAuditParams) (InsertReceiptAuditRow, error) {
+	row := q.db.QueryRow(ctx, insertReceiptAudit,
+		arg.ReceiptID,
+		arg.Action,
+		arg.ActorUserID,
+		arg.ActorEmail,
+		arg.Changes,
+	)
+	var i InsertReceiptAuditRow
+	err := row.Scan(
+		&i.ID,
+		&i.ReceiptID,
+		&i.Action,
+		&i.ActorUserID,
+		&i.ActorEmail,
+		&i.Changes,
+		&i.CreatedAt,
 	)
 	return i, err
 }
@@ -464,6 +936,286 @@ func (q *Queries) InsertReceiptItem(ctx context.Context, arg InsertReceiptItemPa
 	return i, err
 }
 
+const insertReceiptRejection = `-- name: InsertReceiptRejection :one
+INSERT INTO receipt_rejections (
+    receipt_id, receipt_item_id, event_id, variant_id, sku, product_name,
+    rejected_quantity, rejection_reason, status,
+    created_by_user_id, created_by_email
+)
+VALUES (
+    $1::text::uuid,
+    $2::text::uuid,
+    $3::text::uuid,
+    $4::text::uuid,
+    $5::text,
+    $6::text,
+    $7::integer,
+    $8::text,
+    $9::text,
+    $10::uuid,
+    $11::text
+)
+RETURNING id::text, receipt_id::text, receipt_item_id::text, event_id::text,
+    variant_id::text, sku, product_name, rejected_quantity, rejection_reason,
+    status, replacement_requested_quantity, replacement_accepted_quantity,
+    replacement_rejected_quantity, returned_quantity, closed_quantity,
+    created_by_user_id::text, created_by_email, created_at, updated_at
+`
+
+type InsertReceiptRejectionParams struct {
+	ReceiptID        string      `json:"receipt_id"`
+	ReceiptItemID    string      `json:"receipt_item_id"`
+	EventID          string      `json:"event_id"`
+	VariantID        string      `json:"variant_id"`
+	SKU              string      `json:"sku"`
+	ProductName      string      `json:"product_name"`
+	RejectedQuantity int32       `json:"rejected_quantity"`
+	RejectionReason  string      `json:"rejection_reason"`
+	Status           string      `json:"status"`
+	CreatedByUserID  pgtype.UUID `json:"created_by_user_id"`
+	CreatedByEmail   string      `json:"created_by_email"`
+}
+
+type InsertReceiptRejectionRow struct {
+	ID                           string             `json:"id"`
+	ReceiptID                    string             `json:"receipt_id"`
+	ReceiptItemID                string             `json:"receipt_item_id"`
+	EventID                      string             `json:"event_id"`
+	VariantID                    string             `json:"variant_id"`
+	SKU                          string             `json:"sku"`
+	ProductName                  string             `json:"product_name"`
+	RejectedQuantity             int32              `json:"rejected_quantity"`
+	RejectionReason              string             `json:"rejection_reason"`
+	Status                       string             `json:"status"`
+	ReplacementRequestedQuantity int32              `json:"replacement_requested_quantity"`
+	ReplacementAcceptedQuantity  int32              `json:"replacement_accepted_quantity"`
+	ReplacementRejectedQuantity  int32              `json:"replacement_rejected_quantity"`
+	ReturnedQuantity             int32              `json:"returned_quantity"`
+	ClosedQuantity               int32              `json:"closed_quantity"`
+	CreatedByUserID              string             `json:"created_by_user_id"`
+	CreatedByEmail               string             `json:"created_by_email"`
+	CreatedAt                    pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt                    pgtype.Timestamptz `json:"updated_at"`
+}
+
+func (q *Queries) InsertReceiptRejection(ctx context.Context, arg InsertReceiptRejectionParams) (InsertReceiptRejectionRow, error) {
+	row := q.db.QueryRow(ctx, insertReceiptRejection,
+		arg.ReceiptID,
+		arg.ReceiptItemID,
+		arg.EventID,
+		arg.VariantID,
+		arg.SKU,
+		arg.ProductName,
+		arg.RejectedQuantity,
+		arg.RejectionReason,
+		arg.Status,
+		arg.CreatedByUserID,
+		arg.CreatedByEmail,
+	)
+	var i InsertReceiptRejectionRow
+	err := row.Scan(
+		&i.ID,
+		&i.ReceiptID,
+		&i.ReceiptItemID,
+		&i.EventID,
+		&i.VariantID,
+		&i.SKU,
+		&i.ProductName,
+		&i.RejectedQuantity,
+		&i.RejectionReason,
+		&i.Status,
+		&i.ReplacementRequestedQuantity,
+		&i.ReplacementAcceptedQuantity,
+		&i.ReplacementRejectedQuantity,
+		&i.ReturnedQuantity,
+		&i.ClosedQuantity,
+		&i.CreatedByUserID,
+		&i.CreatedByEmail,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const insertReceiptRejectionAction = `-- name: InsertReceiptRejectionAction :one
+INSERT INTO receipt_rejection_actions (
+    rejection_id, receipt_id, action_type, quantity, accepted_quantity,
+    rejected_quantity, rejection_reason, note, actor_user_id, actor_email
+)
+VALUES (
+    $1::text::uuid,
+    $2::text::uuid,
+    $3::text,
+    $4::integer,
+    $5::integer,
+    $6::integer,
+    $7::text,
+    $8::text,
+    $9::uuid,
+    $10::text
+)
+RETURNING id::text, rejection_id::text, receipt_id::text, action_type, quantity,
+    accepted_quantity, rejected_quantity, rejection_reason, note,
+    actor_user_id::text, actor_email, created_at
+`
+
+type InsertReceiptRejectionActionParams struct {
+	RejectionID      string      `json:"rejection_id"`
+	ReceiptID        string      `json:"receipt_id"`
+	ActionType       string      `json:"action_type"`
+	Quantity         int32       `json:"quantity"`
+	AcceptedQuantity int32       `json:"accepted_quantity"`
+	RejectedQuantity int32       `json:"rejected_quantity"`
+	RejectionReason  string      `json:"rejection_reason"`
+	Note             string      `json:"note"`
+	ActorUserID      pgtype.UUID `json:"actor_user_id"`
+	ActorEmail       string      `json:"actor_email"`
+}
+
+type InsertReceiptRejectionActionRow struct {
+	ID               string             `json:"id"`
+	RejectionID      string             `json:"rejection_id"`
+	ReceiptID        string             `json:"receipt_id"`
+	ActionType       string             `json:"action_type"`
+	Quantity         int32              `json:"quantity"`
+	AcceptedQuantity int32              `json:"accepted_quantity"`
+	RejectedQuantity int32              `json:"rejected_quantity"`
+	RejectionReason  string             `json:"rejection_reason"`
+	Note             string             `json:"note"`
+	ActorUserID      string             `json:"actor_user_id"`
+	ActorEmail       string             `json:"actor_email"`
+	CreatedAt        pgtype.Timestamptz `json:"created_at"`
+}
+
+func (q *Queries) InsertReceiptRejectionAction(ctx context.Context, arg InsertReceiptRejectionActionParams) (InsertReceiptRejectionActionRow, error) {
+	row := q.db.QueryRow(ctx, insertReceiptRejectionAction,
+		arg.RejectionID,
+		arg.ReceiptID,
+		arg.ActionType,
+		arg.Quantity,
+		arg.AcceptedQuantity,
+		arg.RejectedQuantity,
+		arg.RejectionReason,
+		arg.Note,
+		arg.ActorUserID,
+		arg.ActorEmail,
+	)
+	var i InsertReceiptRejectionActionRow
+	err := row.Scan(
+		&i.ID,
+		&i.RejectionID,
+		&i.ReceiptID,
+		&i.ActionType,
+		&i.Quantity,
+		&i.AcceptedQuantity,
+		&i.RejectedQuantity,
+		&i.RejectionReason,
+		&i.Note,
+		&i.ActorUserID,
+		&i.ActorEmail,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const listReceiptAttachments = `-- name: ListReceiptAttachments :many
+SELECT id::text, receipt_id::text, file_name, mime_type, byte_size, sha256,
+    description, uploaded_by_user_id::text, uploaded_by_email, created_at
+FROM receipt_attachments
+WHERE receipt_id = $1::text::uuid
+  AND deleted_at IS NULL
+ORDER BY created_at DESC, id DESC
+`
+
+type ListReceiptAttachmentsRow struct {
+	ID               string             `json:"id"`
+	ReceiptID        string             `json:"receipt_id"`
+	FileName         string             `json:"file_name"`
+	MimeType         string             `json:"mime_type"`
+	ByteSize         int32              `json:"byte_size"`
+	Sha256           string             `json:"sha256"`
+	Description      string             `json:"description"`
+	UploadedByUserID string             `json:"uploaded_by_user_id"`
+	UploadedByEmail  string             `json:"uploaded_by_email"`
+	CreatedAt        pgtype.Timestamptz `json:"created_at"`
+}
+
+func (q *Queries) ListReceiptAttachments(ctx context.Context, receiptID string) ([]ListReceiptAttachmentsRow, error) {
+	rows, err := q.db.Query(ctx, listReceiptAttachments, receiptID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListReceiptAttachmentsRow{}
+	for rows.Next() {
+		var i ListReceiptAttachmentsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.ReceiptID,
+			&i.FileName,
+			&i.MimeType,
+			&i.ByteSize,
+			&i.Sha256,
+			&i.Description,
+			&i.UploadedByUserID,
+			&i.UploadedByEmail,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listReceiptAudit = `-- name: ListReceiptAudit :many
+SELECT id::text, receipt_id::text, action, actor_user_id::text, actor_email, changes, created_at
+FROM receipt_audit
+WHERE receipt_id = $1::text::uuid
+ORDER BY created_at DESC, id DESC
+`
+
+type ListReceiptAuditRow struct {
+	ID          string             `json:"id"`
+	ReceiptID   string             `json:"receipt_id"`
+	Action      string             `json:"action"`
+	ActorUserID string             `json:"actor_user_id"`
+	ActorEmail  string             `json:"actor_email"`
+	Changes     []byte             `json:"changes"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+}
+
+func (q *Queries) ListReceiptAudit(ctx context.Context, receiptID string) ([]ListReceiptAuditRow, error) {
+	rows, err := q.db.Query(ctx, listReceiptAudit, receiptID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListReceiptAuditRow{}
+	for rows.Next() {
+		var i ListReceiptAuditRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.ReceiptID,
+			&i.Action,
+			&i.ActorUserID,
+			&i.ActorEmail,
+			&i.Changes,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listReceiptItems = `-- name: ListReceiptItems :many
 SELECT id::text, receipt_id::text, variant_id::text, sku, product_name,
        expected_quantity, received_quantity, accepted_quantity, rejected_quantity,
@@ -575,13 +1327,107 @@ func (q *Queries) ListReceiptItemsForUpdate(ctx context.Context, receiptID strin
 	return items, nil
 }
 
+const listReceiptRejections = `-- name: ListReceiptRejections :many
+SELECT rj.id::text AS id, rj.receipt_id::text AS receipt_id, rj.receipt_item_id::text AS receipt_item_id,
+    rj.event_id::text AS event_id, rj.variant_id::text AS variant_id, rj.sku, rj.product_name,
+    rj.rejected_quantity, rj.rejection_reason, rj.status,
+    rj.replacement_requested_quantity, rj.replacement_accepted_quantity,
+    rj.replacement_rejected_quantity, rj.returned_quantity, rj.closed_quantity,
+    COALESCE(rj.created_by_user_id::text, '')::text AS created_by_user_id,
+    rj.created_by_email, rj.created_at, rj.updated_at,
+    COALESCE(
+        (SELECT jsonb_agg(jsonb_build_object(
+            'id', a.id, 'rejection_id', a.rejection_id, 'receipt_id', a.receipt_id,
+            'action_type', a.action_type, 'quantity', a.quantity,
+            'accepted_quantity', a.accepted_quantity, 'rejected_quantity', a.rejected_quantity,
+            'rejection_reason', a.rejection_reason, 'note', a.note,
+            'actor_user_id', a.actor_user_id, 'actor_email', a.actor_email,
+            'created_at', a.created_at)
+         ORDER BY a.created_at ASC)
+         FROM receipt_rejection_actions a WHERE a.rejection_id = rj.id), '[]'::jsonb
+    ) AS actions
+FROM receipt_rejections rj
+WHERE rj.receipt_id = $1::text::uuid
+ORDER BY rj.created_at ASC, rj.id ASC
+`
+
+type ListReceiptRejectionsRow struct {
+	ID                           string             `json:"id"`
+	ReceiptID                    string             `json:"receipt_id"`
+	ReceiptItemID                string             `json:"receipt_item_id"`
+	EventID                      string             `json:"event_id"`
+	VariantID                    string             `json:"variant_id"`
+	SKU                          string             `json:"sku"`
+	ProductName                  string             `json:"product_name"`
+	RejectedQuantity             int32              `json:"rejected_quantity"`
+	RejectionReason              string             `json:"rejection_reason"`
+	Status                       string             `json:"status"`
+	ReplacementRequestedQuantity int32              `json:"replacement_requested_quantity"`
+	ReplacementAcceptedQuantity  int32              `json:"replacement_accepted_quantity"`
+	ReplacementRejectedQuantity  int32              `json:"replacement_rejected_quantity"`
+	ReturnedQuantity             int32              `json:"returned_quantity"`
+	ClosedQuantity               int32              `json:"closed_quantity"`
+	CreatedByUserID              string             `json:"created_by_user_id"`
+	CreatedByEmail               string             `json:"created_by_email"`
+	CreatedAt                    pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt                    pgtype.Timestamptz `json:"updated_at"`
+	Actions                      interface{}        `json:"actions"`
+}
+
+func (q *Queries) ListReceiptRejections(ctx context.Context, receiptID string) ([]ListReceiptRejectionsRow, error) {
+	rows, err := q.db.Query(ctx, listReceiptRejections, receiptID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListReceiptRejectionsRow{}
+	for rows.Next() {
+		var i ListReceiptRejectionsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.ReceiptID,
+			&i.ReceiptItemID,
+			&i.EventID,
+			&i.VariantID,
+			&i.SKU,
+			&i.ProductName,
+			&i.RejectedQuantity,
+			&i.RejectionReason,
+			&i.Status,
+			&i.ReplacementRequestedQuantity,
+			&i.ReplacementAcceptedQuantity,
+			&i.ReplacementRejectedQuantity,
+			&i.ReturnedQuantity,
+			&i.ClosedQuantity,
+			&i.CreatedByUserID,
+			&i.CreatedByEmail,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.Actions,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listReceipts = `-- name: ListReceipts :many
 SELECT r.id::text AS id, r.receipt_number, r.supplier_name, r.reference_number, r.status, r.note,
        r.created_by_user_id::text AS created_by_user_id, r.created_by_email, r.cancelled_reason,
+       r.closed_short_reason, r.closed_short_by_email, r.closed_short_at,
+       r.version,
        r.created_at, r.updated_at, r.received_at,
        (SELECT count(*)::integer FROM receipt_items i WHERE i.receipt_id = r.id) AS item_count,
        (SELECT COALESCE(sum(expected_quantity), 0)::integer FROM receipt_items i WHERE i.receipt_id = r.id) AS total_expected,
-       (SELECT COALESCE(sum(received_quantity), 0)::integer FROM receipt_items i WHERE i.receipt_id = r.id) AS total_received
+       (SELECT COALESCE(sum(received_quantity), 0)::integer FROM receipt_items i WHERE i.receipt_id = r.id) AS total_received,
+       (SELECT COALESCE(sum(accepted_quantity), 0)::integer FROM receipt_items i WHERE i.receipt_id = r.id) AS total_accepted,
+       (SELECT COALESCE(sum(rejected_quantity), 0)::integer FROM receipt_items i WHERE i.receipt_id = r.id) AS total_rejected,
+       (SELECT COALESCE(sum(expected_quantity - received_quantity), 0)::integer FROM receipt_items i WHERE i.receipt_id = r.id) AS total_remaining,
+       (SELECT count(*)::integer FROM receipt_rejections rj WHERE rj.receipt_id = r.id AND rj.status NOT IN ('RESOLVED', 'CLOSED', 'RETURNED')) AS pending_rejection_count
 FROM receipts r
 WHERE (r.created_at, r.id) < ($1::timestamptz, $2::text::uuid)
   AND ($3::text IS NULL OR r.status = $3::text)
@@ -599,21 +1445,29 @@ type ListReceiptsParams struct {
 }
 
 type ListReceiptsRow struct {
-	ID              string             `json:"id"`
-	ReceiptNumber   string             `json:"receipt_number"`
-	SupplierName    string             `json:"supplier_name"`
-	ReferenceNumber string             `json:"reference_number"`
-	Status          string             `json:"status"`
-	Note            string             `json:"note"`
-	CreatedByUserID string             `json:"created_by_user_id"`
-	CreatedByEmail  string             `json:"created_by_email"`
-	CancelledReason string             `json:"cancelled_reason"`
-	CreatedAt       pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt       pgtype.Timestamptz `json:"updated_at"`
-	ReceivedAt      pgtype.Timestamptz `json:"received_at"`
-	ItemCount       int32              `json:"item_count"`
-	TotalExpected   int32              `json:"total_expected"`
-	TotalReceived   int32              `json:"total_received"`
+	ID                    string             `json:"id"`
+	ReceiptNumber         string             `json:"receipt_number"`
+	SupplierName          string             `json:"supplier_name"`
+	ReferenceNumber       string             `json:"reference_number"`
+	Status                string             `json:"status"`
+	Note                  string             `json:"note"`
+	CreatedByUserID       string             `json:"created_by_user_id"`
+	CreatedByEmail        string             `json:"created_by_email"`
+	CancelledReason       string             `json:"cancelled_reason"`
+	ClosedShortReason     string             `json:"closed_short_reason"`
+	ClosedShortByEmail    string             `json:"closed_short_by_email"`
+	ClosedShortAt         pgtype.Timestamptz `json:"closed_short_at"`
+	Version               int64              `json:"version"`
+	CreatedAt             pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt             pgtype.Timestamptz `json:"updated_at"`
+	ReceivedAt            pgtype.Timestamptz `json:"received_at"`
+	ItemCount             int32              `json:"item_count"`
+	TotalExpected         int32              `json:"total_expected"`
+	TotalReceived         int32              `json:"total_received"`
+	TotalAccepted         int32              `json:"total_accepted"`
+	TotalRejected         int32              `json:"total_rejected"`
+	TotalRemaining        int32              `json:"total_remaining"`
+	PendingRejectionCount int32              `json:"pending_rejection_count"`
 }
 
 func (q *Queries) ListReceipts(ctx context.Context, arg ListReceiptsParams) ([]ListReceiptsRow, error) {
@@ -641,12 +1495,20 @@ func (q *Queries) ListReceipts(ctx context.Context, arg ListReceiptsParams) ([]L
 			&i.CreatedByUserID,
 			&i.CreatedByEmail,
 			&i.CancelledReason,
+			&i.ClosedShortReason,
+			&i.ClosedShortByEmail,
+			&i.ClosedShortAt,
+			&i.Version,
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.ReceivedAt,
 			&i.ItemCount,
 			&i.TotalExpected,
 			&i.TotalReceived,
+			&i.TotalAccepted,
+			&i.TotalRejected,
+			&i.TotalRemaining,
+			&i.PendingRejectionCount,
 		); err != nil {
 			return nil, err
 		}
@@ -658,38 +1520,84 @@ func (q *Queries) ListReceipts(ctx context.Context, arg ListReceiptsParams) ([]L
 	return items, nil
 }
 
+const softDeleteReceiptAttachment = `-- name: SoftDeleteReceiptAttachment :one
+UPDATE receipt_attachments
+SET deleted_at = clock_timestamp()
+WHERE id = $1::text::uuid
+  AND receipt_id = $2::text::uuid
+  AND deleted_at IS NULL
+RETURNING id::text, receipt_id::text, file_name, mime_type, byte_size
+`
+
+type SoftDeleteReceiptAttachmentParams struct {
+	AttachmentID string `json:"attachment_id"`
+	ReceiptID    string `json:"receipt_id"`
+}
+
+type SoftDeleteReceiptAttachmentRow struct {
+	ID        string `json:"id"`
+	ReceiptID string `json:"receipt_id"`
+	FileName  string `json:"file_name"`
+	MimeType  string `json:"mime_type"`
+	ByteSize  int32  `json:"byte_size"`
+}
+
+func (q *Queries) SoftDeleteReceiptAttachment(ctx context.Context, arg SoftDeleteReceiptAttachmentParams) (SoftDeleteReceiptAttachmentRow, error) {
+	row := q.db.QueryRow(ctx, softDeleteReceiptAttachment, arg.AttachmentID, arg.ReceiptID)
+	var i SoftDeleteReceiptAttachmentRow
+	err := row.Scan(
+		&i.ID,
+		&i.ReceiptID,
+		&i.FileName,
+		&i.MimeType,
+		&i.ByteSize,
+	)
+	return i, err
+}
+
 const updateReceiptDraft = `-- name: UpdateReceiptDraft :one
 UPDATE receipts
 SET supplier_name = $1::text,
     reference_number = $2::text,
     note = $3::text,
+    version = version + 1,
     updated_at = clock_timestamp()
-WHERE id = $4::text::uuid AND status = 'DRAFT'
+WHERE id = $4::text::uuid
+  AND status = 'DRAFT'
+  AND ($5::bigint IS NULL OR version = $5::bigint)
 RETURNING id::text, receipt_number, supplier_name, reference_number, status, note,
     created_by_user_id::text, created_by_email, cancelled_reason,
+    closed_short_reason, closed_short_by_user_id::text AS closed_short_by_user_id,
+    closed_short_by_email, closed_short_at, version,
     created_at, updated_at, received_at
 `
 
 type UpdateReceiptDraftParams struct {
-	SupplierName    string `json:"supplier_name"`
-	ReferenceNumber string `json:"reference_number"`
-	Note            string `json:"note"`
-	ReceiptID       string `json:"receipt_id"`
+	SupplierName    string      `json:"supplier_name"`
+	ReferenceNumber string      `json:"reference_number"`
+	Note            string      `json:"note"`
+	ReceiptID       string      `json:"receipt_id"`
+	ExpectedVersion pgtype.Int8 `json:"expected_version"`
 }
 
 type UpdateReceiptDraftRow struct {
-	ID              string             `json:"id"`
-	ReceiptNumber   string             `json:"receipt_number"`
-	SupplierName    string             `json:"supplier_name"`
-	ReferenceNumber string             `json:"reference_number"`
-	Status          string             `json:"status"`
-	Note            string             `json:"note"`
-	CreatedByUserID string             `json:"created_by_user_id"`
-	CreatedByEmail  string             `json:"created_by_email"`
-	CancelledReason string             `json:"cancelled_reason"`
-	CreatedAt       pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt       pgtype.Timestamptz `json:"updated_at"`
-	ReceivedAt      pgtype.Timestamptz `json:"received_at"`
+	ID                  string             `json:"id"`
+	ReceiptNumber       string             `json:"receipt_number"`
+	SupplierName        string             `json:"supplier_name"`
+	ReferenceNumber     string             `json:"reference_number"`
+	Status              string             `json:"status"`
+	Note                string             `json:"note"`
+	CreatedByUserID     string             `json:"created_by_user_id"`
+	CreatedByEmail      string             `json:"created_by_email"`
+	CancelledReason     string             `json:"cancelled_reason"`
+	ClosedShortReason   string             `json:"closed_short_reason"`
+	ClosedShortByUserID string             `json:"closed_short_by_user_id"`
+	ClosedShortByEmail  string             `json:"closed_short_by_email"`
+	ClosedShortAt       pgtype.Timestamptz `json:"closed_short_at"`
+	Version             int64              `json:"version"`
+	CreatedAt           pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt           pgtype.Timestamptz `json:"updated_at"`
+	ReceivedAt          pgtype.Timestamptz `json:"received_at"`
 }
 
 func (q *Queries) UpdateReceiptDraft(ctx context.Context, arg UpdateReceiptDraftParams) (UpdateReceiptDraftRow, error) {
@@ -698,6 +1606,7 @@ func (q *Queries) UpdateReceiptDraft(ctx context.Context, arg UpdateReceiptDraft
 		arg.ReferenceNumber,
 		arg.Note,
 		arg.ReceiptID,
+		arg.ExpectedVersion,
 	)
 	var i UpdateReceiptDraftRow
 	err := row.Scan(
@@ -710,6 +1619,11 @@ func (q *Queries) UpdateReceiptDraft(ctx context.Context, arg UpdateReceiptDraft
 		&i.CreatedByUserID,
 		&i.CreatedByEmail,
 		&i.CancelledReason,
+		&i.ClosedShortReason,
+		&i.ClosedShortByUserID,
+		&i.ClosedShortByEmail,
+		&i.ClosedShortAt,
+		&i.Version,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.ReceivedAt,
@@ -772,15 +1686,102 @@ func (q *Queries) UpdateReceiptItemQuantities(ctx context.Context, arg UpdateRec
 	return i, err
 }
 
+const updateReceiptRejection = `-- name: UpdateReceiptRejection :one
+UPDATE receipt_rejections
+SET status = $1::text,
+    replacement_requested_quantity = $2::integer,
+    replacement_accepted_quantity = $3::integer,
+    replacement_rejected_quantity = $4::integer,
+    returned_quantity = $5::integer,
+    closed_quantity = $6::integer,
+    updated_at = clock_timestamp()
+WHERE id = $7::text::uuid
+RETURNING id::text, receipt_id::text, receipt_item_id::text, event_id::text,
+    variant_id::text, sku, product_name, rejected_quantity, rejection_reason,
+    status, replacement_requested_quantity, replacement_accepted_quantity,
+    replacement_rejected_quantity, returned_quantity, closed_quantity,
+    created_by_user_id::text, created_by_email, created_at, updated_at
+`
+
+type UpdateReceiptRejectionParams struct {
+	Status                       string `json:"status"`
+	ReplacementRequestedQuantity int32  `json:"replacement_requested_quantity"`
+	ReplacementAcceptedQuantity  int32  `json:"replacement_accepted_quantity"`
+	ReplacementRejectedQuantity  int32  `json:"replacement_rejected_quantity"`
+	ReturnedQuantity             int32  `json:"returned_quantity"`
+	ClosedQuantity               int32  `json:"closed_quantity"`
+	RejectionID                  string `json:"rejection_id"`
+}
+
+type UpdateReceiptRejectionRow struct {
+	ID                           string             `json:"id"`
+	ReceiptID                    string             `json:"receipt_id"`
+	ReceiptItemID                string             `json:"receipt_item_id"`
+	EventID                      string             `json:"event_id"`
+	VariantID                    string             `json:"variant_id"`
+	SKU                          string             `json:"sku"`
+	ProductName                  string             `json:"product_name"`
+	RejectedQuantity             int32              `json:"rejected_quantity"`
+	RejectionReason              string             `json:"rejection_reason"`
+	Status                       string             `json:"status"`
+	ReplacementRequestedQuantity int32              `json:"replacement_requested_quantity"`
+	ReplacementAcceptedQuantity  int32              `json:"replacement_accepted_quantity"`
+	ReplacementRejectedQuantity  int32              `json:"replacement_rejected_quantity"`
+	ReturnedQuantity             int32              `json:"returned_quantity"`
+	ClosedQuantity               int32              `json:"closed_quantity"`
+	CreatedByUserID              string             `json:"created_by_user_id"`
+	CreatedByEmail               string             `json:"created_by_email"`
+	CreatedAt                    pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt                    pgtype.Timestamptz `json:"updated_at"`
+}
+
+func (q *Queries) UpdateReceiptRejection(ctx context.Context, arg UpdateReceiptRejectionParams) (UpdateReceiptRejectionRow, error) {
+	row := q.db.QueryRow(ctx, updateReceiptRejection,
+		arg.Status,
+		arg.ReplacementRequestedQuantity,
+		arg.ReplacementAcceptedQuantity,
+		arg.ReplacementRejectedQuantity,
+		arg.ReturnedQuantity,
+		arg.ClosedQuantity,
+		arg.RejectionID,
+	)
+	var i UpdateReceiptRejectionRow
+	err := row.Scan(
+		&i.ID,
+		&i.ReceiptID,
+		&i.ReceiptItemID,
+		&i.EventID,
+		&i.VariantID,
+		&i.SKU,
+		&i.ProductName,
+		&i.RejectedQuantity,
+		&i.RejectionReason,
+		&i.Status,
+		&i.ReplacementRequestedQuantity,
+		&i.ReplacementAcceptedQuantity,
+		&i.ReplacementRejectedQuantity,
+		&i.ReturnedQuantity,
+		&i.ClosedQuantity,
+		&i.CreatedByUserID,
+		&i.CreatedByEmail,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const updateReceiptStatus = `-- name: UpdateReceiptStatus :one
 UPDATE receipts
 SET status = $1::text,
+    version = version + 1,
     updated_at = clock_timestamp(),
     received_at = COALESCE($2::timestamptz, received_at),
     cancelled_reason = COALESCE($3::text, cancelled_reason)
 WHERE id = $4::text::uuid
 RETURNING id::text, receipt_number, supplier_name, reference_number, status, note,
     created_by_user_id::text, created_by_email, cancelled_reason,
+    closed_short_reason, closed_short_by_user_id::text AS closed_short_by_user_id,
+    closed_short_by_email, closed_short_at, version,
     created_at, updated_at, received_at
 `
 
@@ -792,18 +1793,23 @@ type UpdateReceiptStatusParams struct {
 }
 
 type UpdateReceiptStatusRow struct {
-	ID              string             `json:"id"`
-	ReceiptNumber   string             `json:"receipt_number"`
-	SupplierName    string             `json:"supplier_name"`
-	ReferenceNumber string             `json:"reference_number"`
-	Status          string             `json:"status"`
-	Note            string             `json:"note"`
-	CreatedByUserID string             `json:"created_by_user_id"`
-	CreatedByEmail  string             `json:"created_by_email"`
-	CancelledReason string             `json:"cancelled_reason"`
-	CreatedAt       pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt       pgtype.Timestamptz `json:"updated_at"`
-	ReceivedAt      pgtype.Timestamptz `json:"received_at"`
+	ID                  string             `json:"id"`
+	ReceiptNumber       string             `json:"receipt_number"`
+	SupplierName        string             `json:"supplier_name"`
+	ReferenceNumber     string             `json:"reference_number"`
+	Status              string             `json:"status"`
+	Note                string             `json:"note"`
+	CreatedByUserID     string             `json:"created_by_user_id"`
+	CreatedByEmail      string             `json:"created_by_email"`
+	CancelledReason     string             `json:"cancelled_reason"`
+	ClosedShortReason   string             `json:"closed_short_reason"`
+	ClosedShortByUserID string             `json:"closed_short_by_user_id"`
+	ClosedShortByEmail  string             `json:"closed_short_by_email"`
+	ClosedShortAt       pgtype.Timestamptz `json:"closed_short_at"`
+	Version             int64              `json:"version"`
+	CreatedAt           pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt           pgtype.Timestamptz `json:"updated_at"`
+	ReceivedAt          pgtype.Timestamptz `json:"received_at"`
 }
 
 func (q *Queries) UpdateReceiptStatus(ctx context.Context, arg UpdateReceiptStatusParams) (UpdateReceiptStatusRow, error) {
@@ -824,6 +1830,11 @@ func (q *Queries) UpdateReceiptStatus(ctx context.Context, arg UpdateReceiptStat
 		&i.CreatedByUserID,
 		&i.CreatedByEmail,
 		&i.CancelledReason,
+		&i.ClosedShortReason,
+		&i.ClosedShortByUserID,
+		&i.ClosedShortByEmail,
+		&i.ClosedShortAt,
+		&i.Version,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.ReceivedAt,
