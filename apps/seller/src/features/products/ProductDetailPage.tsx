@@ -22,6 +22,7 @@ import { VariantEditor } from './components/VariantEditor';
 import { ProductSummaryGrid } from './components/ProductSummaryGrid';
 import { VariantMatrix } from './components/VariantMatrix';
 import { ProductCatalogEditor } from './components/ProductCatalogEditor';
+import { ProductPriceEditor } from './components/ProductPriceEditor';
 import { ProductMediaManager } from './components/ProductMediaManager';
 import { ProductPublicationPanel } from './components/ProductPublicationPanel';
 import { WooCommerceProductPanel } from './components/WooCommerceProductPanel';
@@ -85,6 +86,7 @@ export function ProductDetailPage({ id, mode, canManageCatalog = false }: { id: 
           return variant ? <VariantEditor key={variant.id} productId={id} productVersion={apiProduct.productVersion} currency={apiProduct.currency} variant={variant} canWrite={canWrite} disabledReason={disabledReason} onUpdated={page.refresh} onClose={() => setEditingVariantId(null)} /> : null;
         })() : null}
         <ProductCatalogEditor product={apiProduct} canWrite={canWrite} disabledReason={disabledReason} onUpdated={page.refresh} />
+        <ProductPriceEditor product={apiProduct} canWrite={canWrite} disabledReason={disabledReason} onUpdated={page.revalidate} />
         <ProductMediaManager product={apiProduct} canWrite={canWrite} disabledReason={disabledReason} onUpdated={page.refresh} />
       </div> : null}
       {activeApiTab === 'operations' ? <div id="api-product-panel-operations" role="tabpanel" aria-labelledby="api-product-tab-operations" className="grid gap-4">

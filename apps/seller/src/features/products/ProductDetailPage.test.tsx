@@ -177,12 +177,30 @@ function apiDetail(overrides: Record<string, unknown> = {}) {
 
 const apiResolves = (detail: unknown) => getProductFromApi.mockImplementation(() => Promise.resolve(detail));
 
+/**
+ * The operations surfaces live behind one tab and a disclosure each. Opening them here rather
+ * than inline keeps every test pointed at the behaviour it pins instead of the navigation that
+ * happens to guard it.
+ */
+async function openOperations(title: string) {
+  fireEvent.click(await screen.findByRole('tab', { name: 'Kênh bán & quản lý' }));
+  fireEvent.click(screen.getByText(title));
+}
+
+/** A variant's editor is opened from its row, not mounted for every row up front. */
+async function openVariantEditor(sku: string) {
+  const table = await screen.findByRole('table', { name: 'Danh sách biến thể' });
+  const row = within(table).getByText(sku).closest('tr');
+  fireEvent.click(within(row as HTMLElement).getByRole('button', { name: 'Sửa SKU' }));
+}
+
 describe('ProductDetailPage · live API', () => {
   it('updates marketplace metadata against the product revision', async () => {
     apiResolves(apiDetail());
     updateProductCatalogMock.mockResolvedValue(apiDetail({ product_version: 8, weight_grams: 900 }));
     render(<ProductDetailPage id="10000000-0000-4000-8000-000000000001" mode="default" canManageCatalog />);
-    const editor = await screen.findByLabelText('Thông tin marketplace');
+    const editor = await screen.findByLabelText('Chỉnh sửa thông tin sản phẩm');
+    fireEvent.click(within(editor).getByRole('button', { name: 'Chỉnh sửa thông tin' }));
     fireEvent.change(within(editor).getByLabelText('Trọng lượng (g)'), { target: { value: '900' } });
     fireEvent.click(within(editor).getByRole('button', { name: 'Lưu thông tin sản phẩm' }));
     await waitFor(() => expect(updateProductCatalogMock).toHaveBeenCalledWith(
@@ -197,7 +215,8 @@ describe('ProductDetailPage · live API', () => {
     createProductVariantMock.mockResolvedValue({ sku: 'SHOE-001-RED-43' });
     render(<ProductDetailPage id="10000000-0000-4000-8000-000000000001" mode="default" canManageCatalog />);
     await waitFor(() => expect(screen.getByRole('table')).toBeInTheDocument());
-    const panel = within(screen.getByLabelText('Thêm biến thể cho sản phẩm'));
+    await openOperations('Vòng đời và tác vụ danh mục');
+    const panel = within(await screen.findByLabelText('Thêm biến thể cho sản phẩm'));
     fireEvent.click(panel.getByRole('button', { name: 'Thêm biến thể' }));
     fireEvent.change(panel.getByLabelText('SKU'), { target: { value: 'SHOE-001-RED-43' } });
     fireEvent.change(panel.getByLabelText('Màu'), { target: { value: 'RED' } });
@@ -223,6 +242,29 @@ describe('ProductDetailPage · live API', () => {
     expect(totals).toHaveTextContent('Tồn kho − đang giữ − tồn đệm');
   });
 
+  it('edits a core price from the product information tab', async () => {
+    updateVariantMock.mockReset();
+    apiResolves(apiDetail());
+    updateVariantMock.mockResolvedValue({ ...apiDetail().variants[0], price_minor: 1200000 });
+    render(<ProductDetailPage id="10000000-0000-4000-8000-000000000001" mode="default" canManageCatalog />);
+
+    // The price editor is part of the product tab itself, not hidden behind the operations
+    // disclosures: changing a core price is product editing, not channel management.
+    const card = await screen.findByLabelText('Giá bán sản phẩm');
+    expect(card).toHaveTextContent('990.000 ₫');
+    fireEvent.click(within(card).getByRole('button', { name: 'Chỉnh sửa giá' }));
+    fireEvent.change(within(card).getByLabelText('Giá bán của SHOE-001-BLK-41'), { target: { value: '1200000' } });
+    fireEvent.click(within(card).getByRole('button', { name: 'Lưu giá SHOE-001-BLK-41' }));
+
+    await waitFor(() => expect(updateVariantMock).toHaveBeenCalledWith(
+      '10000000-0000-4000-8000-000000000001',
+      'v-1',
+      { price_minor: 1200000, expected_product_version: 7 },
+      expect.stringMatching(/^product-price-v-1-/),
+    ));
+    expect(await screen.findByRole('status')).toHaveTextContent('Đã lưu giá 1.200.000 ₫ cho SHOE-001-BLK-41.');
+  });
+
   it('shows every canonical variant with the four numbers taken as given', async () => {
     apiResolves(apiDetail());
     render(<ProductDetailPage id="10000000-0000-4000-8000-000000000001" mode="default" canManageCatalog />);
@@ -240,12 +282,12 @@ describe('ProductDetailPage · live API', () => {
   it('does not invent a channel mapping the API does not return', async () => {
     apiResolves(apiDetail());
     render(<ProductDetailPage id="10000000-0000-4000-8000-000000000001" mode="default" canManageCatalog />);
-    await waitFor(() => expect(screen.getByRole('region', { name: 'Tổng tồn kho của sản phẩm' })).toBeInTheDocument());
+    await openOperations('Giá và hiện diện trên kênh');
 
-    expect(screen.getByRole('heading', { name: 'Ánh xạ kênh bán' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Mở màn Kênh bán' })).toBeInTheDocument();
+    const panel = await screen.findByLabelText('Quản lý đăng sản phẩm đa kênh');
+    expect(await within(panel).findByText('Sản phẩm chưa có kênh đăng bán.')).toBeInTheDocument();
     // The prototype's channel bindings and sellable-rate are absent, not filled in.
-    expect(screen.queryByText(/sellable/i)).toBeNull();
+    expect(within(panel).queryByText(/Shopify Dev Store|sellable/i)).toBeNull();
   });
 
   it('shows separate publication, mapping, catalog, and inventory states before creating a draft', async () => {
@@ -264,17 +306,23 @@ describe('ProductDetailPage · live API', () => {
       product_version: 7, supported: true, ready: true, issues: [],
     });
     createProductPublicationMock.mockResolvedValue({ state: 'queued' });
+    getProductPublicationHistoryMock.mockResolvedValue({
+      product_id: '10000000-0000-4000-8000-000000000001', channel_id: 'channel-shopify',
+      requests: [], attempts: [], evidence: [],
+    });
     render(<ProductDetailPage id="10000000-0000-4000-8000-000000000001" mode="default" canManageCatalog />);
 
+    await openOperations('Giá và hiện diện trên kênh');
     const panel = await screen.findByLabelText('Quản lý đăng sản phẩm đa kênh');
     await within(panel).findByText('Shopify Dev Store');
     expect(panel).toHaveTextContent('Chưa gửi');
     expect(panel).toHaveTextContent('Chưa ghép ID');
     expect(panel).toHaveTextContent('Thông tin và giá');
     expect(panel).toHaveTextContent('Tồn kho trên kênh');
-    expect(within(panel).queryByRole('button', { name: /Đăng bán|Dừng bán/ })).toBeNull();
+    // The operation choices are visible, but nothing can be confirmed before a preview.
+    expect(within(panel).queryByRole('button', { name: 'Xác nhận tạo bản nháp' })).toBeNull();
 
-    fireEvent.change(within(panel).getByLabelText('Chọn thao tác cho Shopify Dev Store'), { target: { value: 'draft' } });
+    fireEvent.click(within(panel).getByRole('button', { name: 'Tạo bản nháp' }));
     fireEvent.click(within(panel).getByRole('button', { name: 'Kiểm tra điều kiện' }));
     await waitFor(() => expect(previewProductPublicationMock).toHaveBeenCalledWith(
       '10000000-0000-4000-8000-000000000001',
@@ -367,6 +415,7 @@ describe('ProductDetailPage · lifecycle', () => {
   it('offers only the moves the API accepts from active', async () => {
     apiResolves(apiDetail({ status: 'active', available_to_sell: 0 }));
     render(<ProductDetailPage id={pid} mode="default" canManageCatalog />);
+    await openOperations('Vòng đời và tác vụ danh mục');
     await waitFor(() => expect(screen.getByLabelText('Vòng đời sản phẩm')).toBeInTheDocument());
 
     const panel = screen.getByLabelText('Vòng đời sản phẩm');
@@ -379,6 +428,7 @@ describe('ProductDetailPage · lifecycle', () => {
   it('draws no move at all from the terminal state', async () => {
     apiResolves(apiDetail({ status: 'archived' }));
     render(<ProductDetailPage id={pid} mode="default" canManageCatalog />);
+    await openOperations('Vòng đời và tác vụ danh mục');
     await waitFor(() => expect(screen.getByLabelText('Vòng đời sản phẩm')).toBeInTheDocument());
 
     const panel = screen.getByLabelText('Vòng đời sản phẩm');
@@ -390,6 +440,7 @@ describe('ProductDetailPage · lifecycle', () => {
     apiResolves(apiDetail({ status: 'active', available_to_sell: 0 }));
     transitionProductMock.mockResolvedValue(apiDetail({ status: 'out_of_stock' }));
     render(<ProductDetailPage id={pid} mode="default" canManageCatalog />);
+    await openOperations('Vòng đời và tác vụ danh mục');
     await waitFor(() => expect(screen.getByLabelText('Vòng đời sản phẩm')).toBeInTheDocument());
 
     fireEvent.click(screen.getByRole('button', { name: 'Chuyển sang Hết hàng' }));
@@ -405,6 +456,7 @@ describe('ProductDetailPage · lifecycle', () => {
       { code: 'IDEMPOTENCY_CONFLICT', message: 'Key already used for a different request', request_id: 'r-1' }, 409,
     ));
     render(<ProductDetailPage id={pid} mode="default" canManageCatalog />);
+    await openOperations('Vòng đời và tác vụ danh mục');
     await waitFor(() => expect(screen.getByLabelText('Vòng đời sản phẩm')).toBeInTheDocument());
 
     fireEvent.click(screen.getByRole('button', { name: 'Chuyển sang Hết hàng' }));
@@ -416,6 +468,7 @@ describe('ProductDetailPage · lifecycle', () => {
     apiResolves(apiDetail({ status: 'active' }));
     updateVariantMock.mockResolvedValue(apiDetail().variants[0]);
     render(<ProductDetailPage id={pid} mode="default" canManageCatalog />);
+    await openVariantEditor('SHOE-001-BLK-41');
     await waitFor(() => expect(screen.getByLabelText(/^Sửa biến thể SHOE-001-BLK-41$/)).toBeInTheDocument());
 
     const editor = within(screen.getByLabelText(/^Sửa biến thể SHOE-001-BLK-41$/));
@@ -446,11 +499,9 @@ describe('ProductDetailPage · lifecycle', () => {
       { code: 'VARIANT_HAS_SALES', message: 'This variant has been sold; its SKU stays on past orders', request_id: 'r-2' }, 409,
     ));
     render(<ProductDetailPage id={pid} mode="default" canManageCatalog />);
-    // One editor per variant, so the wait is on the collection rather than a single match: a
-    // strict-mode throw inside waitFor retries until the test times out instead of failing
-    // with a message that says what is wrong.
-    await waitFor(() => expect(screen.getAllByLabelText(/^Sửa biến thể/).length).toBeGreaterThan(0));
-    const editor = screen.getAllByLabelText(/^Sửa biến thể/)[0]!;
+    // One editor per opened variant: opening the row is what makes the toggle reachable.
+    await openVariantEditor('SHOE-001-BLK-41');
+    const editor = await screen.findByLabelText(/^Sửa biến thể SHOE-001-BLK-41$/);
     fireEvent.click(within(editor as HTMLElement).getByRole('button', { name: 'Ẩn khỏi danh mục' }));
     // The refusal is shown as written. A silently ignored toggle teaches the operator the
     // button is broken; this one tells them the variant is on past orders.
@@ -461,6 +512,7 @@ describe('ProductDetailPage · lifecycle', () => {
     apiResolves(apiDetail());
     updateVariantMock.mockResolvedValue({ ...apiDetail().variants[0], price_minor: 0 });
     render(<ProductDetailPage id="10000000-0000-4000-8000-000000000001" mode="default" canManageCatalog />);
+    await openVariantEditor('SHOE-001-BLK-41');
     await waitFor(() => expect(screen.getByLabelText(/^Sửa biến thể SHOE-001-BLK-41$/)).toBeInTheDocument());
 
     const editor = within(screen.getByLabelText(/^Sửa biến thể SHOE-001-BLK-41$/));
@@ -479,6 +531,7 @@ describe('ProductDetailPage · lifecycle', () => {
     apiResolves(apiDetail());
     updateVariantMock.mockResolvedValue({ ...apiDetail().variants[0], price_minor: null });
     render(<ProductDetailPage id="10000000-0000-4000-8000-000000000001" mode="default" canManageCatalog />);
+    await openVariantEditor('SHOE-001-BLK-41');
     await waitFor(() => expect(screen.getByLabelText(/^Sửa biến thể SHOE-001-BLK-41$/)).toBeInTheDocument());
 
     const editor = within(screen.getByLabelText(/^Sửa biến thể SHOE-001-BLK-41$/));
