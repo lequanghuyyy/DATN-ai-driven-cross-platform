@@ -46,7 +46,7 @@ export type InventoryReconciliation = {
   attempt_count: number; error_code?: string; retryable: boolean; started_at: string; completed_at: string;
 };
 export type InventoryResyncReceipt = { id: string; event_id: string; job_id: string; channel_id: string; listing_id: string; variant_id: string; core_version: number; status: string; repeated: boolean; requested_at: string };
-export type ProductInventoryRow = { listing_id: string; sku: string; on_hand: number; reserved: number; safety_buffer: number; available_to_sell: number; target_quantity: number | null; reported_quantity: number | null; ready: boolean };
+export type ProductInventoryRow = { listing_id: string; sku: string; on_hand: number; reserved: number; safety_buffer: number; available_to_sell: number; target_quantity: number | null; reported_quantity: number | null; has_baseline: boolean; latest_sync_status?: string; latest_sync_error_code?: string; latest_sync_job_id?: string; latest_job_id?: string; latest_job_status?: string; ready: boolean };
 export async function getProductChannelInventory(channelId: string, productId: string, signal?: AbortSignal): Promise<ProductInventoryRow[]> {
   const response = await apiFetch(`/api/v1/channels/${encodeURIComponent(channelId)}/products/${encodeURIComponent(productId)}/inventory`, { signal, cache: 'no-store' });
   if (!response.ok) throw new Error('Không thể tải tồn kho theo SKU.');

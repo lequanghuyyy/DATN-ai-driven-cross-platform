@@ -25,15 +25,21 @@ type InventoryResyncService struct {
 }
 
 type ProductInventoryRow struct {
-	ListingID        string `json:"listing_id"`
-	SKU              string `json:"sku"`
-	OnHand           int64  `json:"on_hand"`
-	Reserved         int64  `json:"reserved"`
-	SafetyBuffer     int64  `json:"safety_buffer"`
-	AvailableToSell  int64  `json:"available_to_sell"`
-	TargetQuantity   *int64 `json:"target_quantity"`
-	ReportedQuantity *int64 `json:"reported_quantity"`
-	Ready            bool   `json:"ready"`
+	ListingID           string `json:"listing_id"`
+	SKU                 string `json:"sku"`
+	OnHand              int64  `json:"on_hand"`
+	Reserved            int64  `json:"reserved"`
+	SafetyBuffer        int64  `json:"safety_buffer"`
+	AvailableToSell     int64  `json:"available_to_sell"`
+	TargetQuantity      *int64 `json:"target_quantity"`
+	ReportedQuantity    *int64 `json:"reported_quantity"`
+	HasBaseline         bool   `json:"has_baseline"`
+	LatestSyncStatus    string `json:"latest_sync_status,omitempty"`
+	LatestSyncErrorCode string `json:"latest_sync_error_code,omitempty"`
+	LatestSyncJobID     string `json:"latest_sync_job_id,omitempty"`
+	LatestJobID         string `json:"latest_job_id,omitempty"`
+	LatestJobStatus     string `json:"latest_job_status,omitempty"`
+	Ready               bool   `json:"ready"`
 }
 
 func (s *InventoryResyncService) ProductInventory(ctx context.Context, channelID, productID string) ([]ProductInventoryRow, error) {
@@ -44,13 +50,21 @@ func (s *InventoryResyncService) ProductInventory(ctx context.Context, channelID
 		return nil, ErrValidation
 	}
 	rows, err := s.pool.Query(ctx, `SELECT COALESCE(l.id::text,''),v.sku,COALESCE(b.on_hand,0),COALESCE(b.reserved,0),COALESCE(b.safety_buffer,0),
-		l.target_quantity,l.reported_quantity,
+		l.target_quantity,l.reported_quantity,COALESCE(l.reported_at IS NOT NULL AND l.reported_quantity IS NOT NULL,false),
+		COALESCE(e.verification_status,''),COALESCE(e.error_code,''),COALESCE(e.job_id::text,''),
+		COALESCE(j.id::text,''),COALESCE(j.status,''),
 		COALESCE(l.listed AND l.inventory_tracking_enabled AND l.external_verified_at IS NOT NULL
 			AND l.external_sku=v.sku AND l.external_inventory_item_id IS NOT NULL AND l.external_location_id IS NOT NULL
-			AND l.quantity_basis='ats' AND v.is_active AND b.version>0
+			AND l.quantity_basis='ats' AND v.is_active AND p.status='active' AND c.status='connected' AND b.version>0
 			AND b.reserved<=b.on_hand AND b.safety_buffer<=b.on_hand-b.reserved,false)
-		FROM product_variants v LEFT JOIN inventory_balances b ON b.variant_id=v.id
+		FROM product_variants v JOIN products p ON p.id=v.product_id LEFT JOIN inventory_balances b ON b.variant_id=v.id
 		LEFT JOIN channel_listings l ON l.variant_id=v.id AND l.channel_id=$1::uuid
+		LEFT JOIN channels c ON c.id=l.channel_id
+		LEFT JOIN LATERAL (SELECT verification_status,error_code,job_id FROM channel_sync_evidence
+			WHERE listing_id=l.id ORDER BY id DESC LIMIT 1) e ON true
+		LEFT JOIN LATERAL (SELECT jobs.id,jobs.status FROM sync_events events
+			JOIN sync_jobs jobs ON jobs.event_id=events.event_id AND jobs.channel_id=events.channel_id
+			WHERE events.target_listing_id=l.id AND events.operation='resync' ORDER BY events.id DESC LIMIT 1) j ON true
 		WHERE v.product_id=$2::uuid ORDER BY v.sku,v.id`, channelID, productID)
 	if err != nil {
 		return nil, err
@@ -59,7 +73,8 @@ func (s *InventoryResyncService) ProductInventory(ctx context.Context, channelID
 	items := make([]ProductInventoryRow, 0)
 	for rows.Next() {
 		var item ProductInventoryRow
-		if err := rows.Scan(&item.ListingID, &item.SKU, &item.OnHand, &item.Reserved, &item.SafetyBuffer, &item.TargetQuantity, &item.ReportedQuantity, &item.Ready); err != nil {
+		if err := rows.Scan(&item.ListingID, &item.SKU, &item.OnHand, &item.Reserved, &item.SafetyBuffer, &item.TargetQuantity, &item.ReportedQuantity, &item.HasBaseline,
+			&item.LatestSyncStatus, &item.LatestSyncErrorCode, &item.LatestSyncJobID, &item.LatestJobID, &item.LatestJobStatus, &item.Ready); err != nil {
 			return nil, err
 		}
 		item.AvailableToSell = item.OnHand - item.Reserved - item.SafetyBuffer

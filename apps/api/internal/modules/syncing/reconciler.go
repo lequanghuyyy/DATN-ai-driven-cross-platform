@@ -266,6 +266,13 @@ func (r *Reconciler) reconcileOne(ctx context.Context, runID string, old reconci
 			if fresh.coreVersion != current.coreVersion || fresh.targetVersion > current.coreVersion {
 				return r.saveAttempt(ctx, runID, current, target, staleReconciliationState(capability), "skip", &observed, nil, 0, "Core snapshot changed during read-back")
 			}
+			if current.channelCode == "shopify" && (!current.reported.Valid || !current.reportedAt.Valid) {
+				if code, err := r.recordShopifyBaseline(ctx, current, observed); err != nil {
+					return err
+				} else if code != "" {
+					return r.saveAttempt(ctx, runID, current, target, "unverified", "baseline_check", &observed, &observed, 0, code)
+				}
+			}
 			state := "in_sync"
 			if observed.Quantity != target {
 				state = "channel_drift"
@@ -419,6 +426,57 @@ func (r *Reconciler) reconcileOne(ctx context.Context, runID string, old reconci
 	return repaired, err
 }
 
+// A manual, read-only audit can establish the first Shopify observation only after the
+// order recovery path has completed recently. The version and mapping guards prevent a
+// remote read from becoming a baseline for a different Core snapshot or listing.
+func (r *Reconciler) recordShopifyBaseline(ctx context.Context, current reconciliationCandidate, observed ChannelStockSnapshot) (string, error) {
+	var webhookStatus string
+	var lastPoll pgtype.Timestamptz
+	var pollError pgtype.Text
+	var pending bool
+	err := r.pool.QueryRow(ctx, `SELECT s.webhook_status,p.last_successful_poll_at,p.last_error_code,
+		EXISTS(SELECT 1 FROM inbound_order_events e WHERE e.channel_id=c.id AND e.status IN ('received','quarantined'))
+		OR EXISTS(SELECT 1 FROM shopify_webhook_receipts w WHERE w.channel_id=c.id AND w.topic IN ('orders/create','orders/cancelled','orders/updated') AND w.state <> 'processed')
+		OR EXISTS(SELECT 1 FROM shopify_order_poll_receipts o WHERE o.channel_id=c.id AND o.ingestion_status <> 'imported')
+		FROM channels c JOIN shopify_connections s ON s.channel_id=c.id
+		LEFT JOIN shopify_order_poll_cursors p ON p.channel_id=c.id WHERE c.id=$1::uuid AND c.code='shopify'`, current.channelID).
+		Scan(&webhookStatus, &lastPoll, &pollError, &pending)
+	if err != nil {
+		return "", err
+	}
+	if webhookStatus != "configured" {
+		return "ORDER_WEBHOOKS_REQUIRED", nil
+	}
+	if !lastPoll.Valid || time.Since(lastPoll.Time) > 5*time.Minute || pollError.Valid {
+		return "ORDER_POLL_REQUIRED", nil
+	}
+	if pending {
+		return "ORDER_EVENT_PENDING", nil
+	}
+	result, err := r.pool.Exec(ctx, `UPDATE channel_listings l SET reported_quantity=$3,reported_at=clock_timestamp(),updated_at=clock_timestamp()
+		FROM channels c,shopify_connections s,product_variants v,products product,inventory_balances b
+		WHERE l.id=$1::uuid AND l.channel_id=$2::uuid AND c.id=l.channel_id AND c.code='shopify'
+		AND c.environment='sandbox' AND c.status='connected' AND s.channel_id=c.id AND s.webhook_status='configured'
+		AND v.id=l.variant_id AND v.is_active AND product.id=v.product_id AND product.status='active'
+		AND b.variant_id=v.id AND b.version=$4 AND l.listed AND l.quantity_basis='ats'
+		AND l.external_verified_at IS NOT NULL AND l.external_sku=v.sku
+		AND l.external_inventory_item_id IS NOT NULL AND l.external_location_id IS NOT NULL
+		AND l.inventory_tracking_enabled AND l.reported_at IS NULL AND l.reported_quantity IS NULL
+		AND EXISTS(SELECT 1 FROM shopify_order_poll_cursors p WHERE p.channel_id=c.id
+			AND p.last_successful_poll_at >= clock_timestamp()-interval '5 minutes' AND p.last_error_code IS NULL)
+		AND NOT EXISTS(SELECT 1 FROM inbound_order_events e WHERE e.channel_id=c.id AND e.status IN ('received','quarantined'))
+		AND NOT EXISTS(SELECT 1 FROM shopify_webhook_receipts w WHERE w.channel_id=c.id AND w.topic IN ('orders/create','orders/cancelled','orders/updated') AND w.state <> 'processed')
+		AND NOT EXISTS(SELECT 1 FROM shopify_order_poll_receipts o WHERE o.channel_id=c.id AND o.ingestion_status <> 'imported')`,
+		current.listingID, current.channelID, observed.Quantity, current.coreVersion)
+	if err != nil {
+		return "", err
+	}
+	if result.RowsAffected() != 1 {
+		return "BASELINE_STALE", nil
+	}
+	return "", nil
+}
+
 // ReconcileListing performs one audit-only remote read for an exact mapped listing. It shares
 // the existing allocation, adapter router, lease, and evidence model with the periodic
 // reconciler, but its readOnly argument prevents the repair branch from issuing any mutation.
@@ -466,10 +524,11 @@ func (r *Reconciler) ReconcileListing(ctx context.Context, channelID, listingID 
 	}
 	var result ReconciliationResult
 	var observed pgtype.Int8
+	var baselineProblem pgtype.Text
 	var started, finished time.Time
-	err = r.pool.QueryRow(ctx, `SELECT a.id::text,a.status,a.action,a.expected_target,a.observed_before,a.core_version_before,a.attempt_count,a.started_at,COALESCE(a.finished_at,a.started_at)
+	err = r.pool.QueryRow(ctx, `SELECT a.id::text,a.status,a.action,a.expected_target,a.observed_before,a.core_version_before,a.attempt_count,a.started_at,COALESCE(a.finished_at,a.started_at),a.last_error
 		FROM reconciliation_attempts a WHERE a.run_id=$1::uuid AND a.listing_id=$2::uuid ORDER BY a.started_at DESC,a.id DESC LIMIT 1`, runID, listingID).
-		Scan(&result.ID, &result.State, &result.Action, &result.ExpectedQuantity, &observed, &result.CoreVersion, &result.AttemptCount, &started, &finished)
+		Scan(&result.ID, &result.State, &result.Action, &result.ExpectedQuantity, &observed, &result.CoreVersion, &result.AttemptCount, &started, &finished, &baselineProblem)
 	if errors.Is(err, pgx.ErrNoRows) {
 		if reconcileErr != nil {
 			return ReconciliationResult{}, reconcileErr
@@ -485,6 +544,9 @@ func (r *Reconciler) ReconcileListing(ctx context.Context, channelID, listingID 
 	}
 	result.ChannelID, result.ListingID, result.VariantID, result.CanonicalSKU = channelID, listingID, candidate.variantID, candidate.sku
 	result.CoreATS = ats
+	if result.Action == "baseline_check" && baselineProblem.Valid {
+		result.ErrorCode = baselineProblem.String
+	}
 	result.VerificationStatus = "unverified"
 	result.Retryable = false
 	if result.State == "in_sync" {

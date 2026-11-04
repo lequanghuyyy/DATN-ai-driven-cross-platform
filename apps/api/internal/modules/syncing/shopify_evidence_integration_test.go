@@ -12,6 +12,16 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+type baselineReadAdapter struct{}
+
+func (baselineReadAdapter) Channel(context.Context, string) (string, error) { return "shopify", nil }
+func (baselineReadAdapter) Push(context.Context, PushRequest) (PushResult, error) {
+	return PushResult{}, errors.New("read-only baseline test must not push inventory")
+}
+func (baselineReadAdapter) ReadStock(_ context.Context, listingID string) (ChannelStockSnapshot, error) {
+	return ChannelStockSnapshot{ListingID: listingID, Quantity: 2, RemoteRevision: 2}, nil
+}
+
 func TestShopifyVerificationEvidenceCommitsAtomicallyWithListingState(t *testing.T) {
 	h := newHarness(t)
 	ctx := context.Background()
@@ -93,5 +103,86 @@ func TestShopifyVerificationEvidenceCommitsAtomicallyWithListingState(t *testing
 	}
 	if pushed != version {
 		t.Fatalf("a blocked attempt changed the verified version: got %d, want %d", pushed, version)
+	}
+}
+
+func TestShopifyReadOnlyBaselineRequiresOrderRecoveryAndCurrentMapping(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+	const channelID = "30000000-0000-4000-8000-0000000000f3"
+	const listingID = "40000000-0000-4000-8000-0000000000f3"
+	mustExec(t, h.db, `INSERT INTO channels(id,shop_id,code,name,type,environment,status)
+		VALUES($1,$2,'shopify','Shopify sandbox','website','sandbox','connected')`, channelID, shopID)
+	mustExec(t, h.db, `INSERT INTO shopify_connections(shop_domain,shop_gid,shop_id,channel_id,shop_name,currency,api_version)
+		VALUES('baseline-test.myshopify.com','gid://shopify/Shop/71',$1,$2,'Baseline Test','VND','2026-10')`, shopID, channelID)
+	mustExec(t, h.db, `INSERT INTO channel_listings(id,channel_id,variant_id,external_sku,external_product_id,
+		external_variant_id,external_inventory_item_id,external_location_id,inventory_tracking_enabled,listed,
+		quantity_basis,external_verified_at)
+		VALUES($1,$2,$3,'SHOE-001-BLK-41','gid://shopify/Product/71','gid://shopify/ProductVariant/72',
+		'gid://shopify/InventoryItem/73','gid://shopify/Location/74',true,true,'ats',clock_timestamp())`, listingID, channelID, v41)
+	var version int64
+	if err := h.pool.QueryRow(ctx, `SELECT version FROM inventory_balances WHERE variant_id=$1::uuid`, v41).Scan(&version); err != nil {
+		t.Fatal(err)
+	}
+	r := NewReconciler(h.pool, h.simulator, h.simulator, nil, nil)
+	candidate := reconciliationCandidate{listingID: listingID, channelID: channelID, channelCode: "shopify", coreVersion: version}
+	observed := ChannelStockSnapshot{ListingID: listingID, Quantity: 2}
+	if code, err := r.recordShopifyBaseline(ctx, candidate, observed); err != nil || code != "ORDER_WEBHOOKS_REQUIRED" {
+		t.Fatalf("without webhooks: code=%q err=%v", code, err)
+	}
+	mustExec(t, h.db, `UPDATE shopify_connections SET webhook_status='configured' WHERE channel_id=$1::uuid`, channelID)
+	if code, err := r.recordShopifyBaseline(ctx, candidate, observed); err != nil || code != "ORDER_POLL_REQUIRED" {
+		t.Fatalf("without order poll: code=%q err=%v", code, err)
+	}
+	mustExec(t, h.db, `INSERT INTO shopify_order_poll_cursors(channel_id,last_successful_poll_at)
+		VALUES($1::uuid,clock_timestamp())`, channelID)
+	stale := candidate
+	stale.coreVersion++
+	if code, err := r.recordShopifyBaseline(ctx, stale, observed); err != nil || code != "BASELINE_STALE" {
+		t.Fatalf("stale core version: code=%q err=%v", code, err)
+	}
+	if code, err := r.recordShopifyBaseline(ctx, candidate, observed); err != nil || code != "" {
+		t.Fatalf("verified read: code=%q err=%v", code, err)
+	}
+	var reported int64
+	var pushed int64
+	if err := h.pool.QueryRow(ctx, `SELECT reported_quantity,pushed_version FROM channel_listings WHERE id=$1::uuid`, listingID).Scan(&reported, &pushed); err != nil {
+		t.Fatal(err)
+	}
+	if reported != 2 || pushed != 0 {
+		t.Fatalf("read-only baseline changed listing incorrectly: reported=%d pushed_version=%d", reported, pushed)
+	}
+	var productID string
+	if err := h.pool.QueryRow(ctx, `SELECT product_id::text FROM product_variants WHERE id=$1::uuid`, v41).Scan(&productID); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := NewInventoryResyncService(h.pool, nil).ProductInventory(ctx, channelID, productID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) == 0 || rows[0].SKU != sku41 || !rows[0].HasBaseline || rows[0].ReportedQuantity == nil || *rows[0].ReportedQuantity != 2 {
+		t.Fatalf("product inventory did not expose the Shopify baseline: %+v", rows)
+	}
+	mustExec(t, h.db, `UPDATE channel_listings SET reported_quantity=NULL,reported_at=NULL WHERE id=$1::uuid`, listingID)
+	adapter := baselineReadAdapter{}
+	router := NewAdapterRouter(h.pool, h.simulator, h.simulator, map[string]AdapterPair{
+		"shopify": {Environment: "sandbox", Deliverer: adapter, Reader: adapter},
+	})
+	policy, err := NewQuotaPolicy(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mustExec(t, h.db, `UPDATE shopify_connections SET webhook_status='unconfigured' WHERE channel_id=$1::uuid`, channelID)
+	result, err := NewReconciler(h.pool, router, router, policy, nil).ReconcileListing(ctx, channelID, listingID)
+	if err != nil || result.ErrorCode != "ORDER_WEBHOOKS_REQUIRED" {
+		t.Fatalf("manual audit did not explain missing webhooks: result=%+v err=%v", result, err)
+	}
+	mustExec(t, h.db, `UPDATE shopify_connections SET webhook_status='configured' WHERE channel_id=$1::uuid`, channelID)
+	result, err = NewReconciler(h.pool, router, router, policy, nil).ReconcileListing(ctx, channelID, listingID)
+	if err != nil || result.ErrorCode != "" || result.RemoteQuantity == nil || *result.RemoteQuantity != 2 {
+		t.Fatalf("manual read did not record a valid baseline: result=%+v err=%v", result, err)
+	}
+	if err := h.pool.QueryRow(ctx, `SELECT reported_quantity FROM channel_listings WHERE id=$1::uuid`, listingID).Scan(&reported); err != nil || reported != 2 {
+		t.Fatalf("manual read baseline: reported=%d err=%v", reported, err)
 	}
 }
