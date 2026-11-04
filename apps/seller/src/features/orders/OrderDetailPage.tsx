@@ -16,6 +16,7 @@ import { ShopifyFulfillmentPanel } from './components/ShopifyFulfillmentPanel';
 import { EbayFulfillmentPanel } from './components/EbayFulfillmentPanel';
 import { toOrderApiRow } from './order.api';
 import type { Order } from './order.types';
+import { CopyButton } from './components/CopyButton';
 
 export function OrderDetailPage({ id, mode }: { id: string; mode: DemoMode }) {
   const loadFixture = useMemo(() => getOrder, []);
@@ -49,7 +50,10 @@ export function OrderDetailPage({ id, mode }: { id: string; mode: DemoMode }) {
       <span aria-hidden="true" className="absolute inset-y-0 left-0 w-1 rounded-l-lg bg-channel-accent" />
       <Button variant="ghost" onClick={() => navigate('/orders')} className="mb-3 justify-self-start self-start">← Đơn hàng</Button>
       <p className="mb-1 font-body text-caption font-bold uppercase tracking-[0.14em] text-channel-accent">Đơn hàng · Chi tiết</p>
-      <h1 className="break-all font-display text-[clamp(2rem,4vw,3rem)] font-bold leading-[1.05] tracking-[-0.035em] text-on-surface">{row?.reference ?? fixtureOrder?.reference ?? 'Chi tiết đơn hàng'}</h1>
+      <div className="flex flex-wrap items-center gap-3">
+        <h1 className="break-all font-display text-[clamp(2rem,4vw,3rem)] font-bold leading-[1.05] tracking-[-0.035em] text-on-surface">{row?.reference ?? fixtureOrder?.reference ?? 'Chi tiết đơn hàng'}</h1>
+        {row?.reference ? <CopyButton text={row.reference} label="Sao chép mã đơn hàng" className="size-8" /> : null}
+      </div>
       <p className="mt-3 font-body text-body-sm leading-6 text-graphite">Thông tin đầy đủ của đơn hàng.</p>
     </header>
     {page.loading ? <LoadingState /> : null}

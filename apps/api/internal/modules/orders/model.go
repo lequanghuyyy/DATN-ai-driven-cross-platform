@@ -70,6 +70,12 @@ type CreateRequest struct {
 	ChannelCode       string `json:"channel_code,omitempty"`
 	CustomerName      string `json:"customer_name,omitempty"`
 	CustomerPhone     string `json:"customer_phone,omitempty"`
+	CustomerEmail     string `json:"customer_email,omitempty"`
+	RecipientName     string `json:"recipient_name,omitempty"`
+	RecipientPhone    string `json:"recipient_phone,omitempty"`
+	DeliveryAddress   string `json:"delivery_address,omitempty"`
+	DeliveryNote      string `json:"delivery_note,omitempty"`
+	DeliveryMethod    string `json:"delivery_method,omitempty"`
 	DiscountMinor     int64  `json:"discount_minor,omitempty"`
 	DiscountReason    string `json:"discount_reason,omitempty"`
 	PaymentMethod     string `json:"payment_method,omitempty"`
@@ -78,13 +84,19 @@ type CreateRequest struct {
 }
 
 type Item struct {
-	VariantID      string `json:"variant_id"`
-	ReservationID  string `json:"reservation_id"`
-	SKU            string `json:"sku"`
-	Name           string `json:"name"`
-	Quantity       int32  `json:"quantity"`
-	UnitPriceMinor int64  `json:"unit_price_minor"`
-	LineTotalMinor int64  `json:"line_total_minor"`
+	ID               string  `json:"id,omitempty"`
+	VariantID        string  `json:"variant_id"`
+	ReservationID    string  `json:"reservation_id"`
+	ProductID        *string `json:"product_id,omitempty"`
+	SKU              string  `json:"sku"`
+	Name             string  `json:"name"`
+	Color            *string `json:"color,omitempty"`
+	Size             *string `json:"size,omitempty"`
+	PrimaryMediaID   *string `json:"primary_media_id,omitempty"`
+	Quantity         int32   `json:"quantity"`
+	UnitPriceMinor   int64   `json:"unit_price_minor"`
+	LineTotalMinor   int64   `json:"line_total_minor"`
+	ReturnedQuantity int32   `json:"returned_quantity,omitempty"`
 }
 
 // Order carries money as integer minor units. Clients must not perform money
@@ -101,6 +113,12 @@ type Order struct {
 	FulfillmentStatus   string                 `json:"fulfillment_status"`
 	CustomerName        *string                `json:"customer_name,omitempty"`
 	CustomerPhone       *string                `json:"customer_phone,omitempty"`
+	CustomerEmail       *string                `json:"customer_email,omitempty"`
+	RecipientName       *string                `json:"recipient_name,omitempty"`
+	RecipientPhone      *string                `json:"recipient_phone,omitempty"`
+	DeliveryAddress     *string                `json:"delivery_address,omitempty"`
+	DeliveryNote        *string                `json:"delivery_note,omitempty"`
+	DeliveryMethod      *string                `json:"delivery_method,omitempty"`
 	Currency            string                 `json:"currency"`
 	ItemCount           int32                  `json:"item_count"`
 	TotalMinor          int64                  `json:"total_minor"`
@@ -404,6 +422,12 @@ func (r CreateRequest) normalized() (CreateRequest, error) {
 	r.Lines = lines
 	r.CustomerName = text(r.CustomerName, 200)
 	r.CustomerPhone = text(r.CustomerPhone, 64)
+	r.CustomerEmail = text(r.CustomerEmail, 200)
+	r.RecipientName = text(r.RecipientName, 200)
+	r.RecipientPhone = text(r.RecipientPhone, 64)
+	r.DeliveryAddress = text(r.DeliveryAddress, 500)
+	r.DeliveryNote = text(r.DeliveryNote, 500)
+	r.DeliveryMethod = text(r.DeliveryMethod, 100)
 	return r, nil
 }
 

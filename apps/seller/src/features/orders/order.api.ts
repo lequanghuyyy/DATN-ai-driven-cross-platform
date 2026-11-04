@@ -42,13 +42,21 @@ export type ApiFulfillmentStatus =
   | 'returned';
 
 export interface OrderApiItem {
+  id?: string;
   variantId: string;
   reservationId: string;
+  productId?: string | null;
   sku: string;
   name: string;
+  color?: string | null;
+  size?: string | null;
+  primaryMediaId?: string | null;
   quantity: number;
   unitPriceMinor: number;
+  unitPriceFormatted: string;
   lineTotalMinor: number;
+  lineTotalFormatted: string;
+  returnedQuantity?: number;
 }
 
 export interface OrderApiRow {
@@ -69,7 +77,19 @@ export interface OrderApiRow {
   itemCount: number;
   totalMinor: number;
   totalFormatted: string;
+  subtotalMinor?: number;
+  subtotalFormatted?: string;
+  discountMinor?: number;
+  discountFormatted?: string;
+  posPayment?: ApiOrder['pos_payment'];
   customerName: string;
+  customerPhone?: string | null;
+  customerEmail?: string | null;
+  recipientName?: string | null;
+  recipientPhone?: string | null;
+  deliveryAddress?: string | null;
+  deliveryNote?: string | null;
+  deliveryMethod?: string | null;
   placedAt: string;
   updatedAt: string;
   cancelledReason: string;
@@ -82,6 +102,7 @@ export interface OrderApiRow {
 }
 
 export function toOrderApiRow(order: ApiOrder): OrderApiRow {
+  const currency = order.currency;
   return {
     id: order.id,
     channelId: order.channel_id ?? '',
@@ -92,25 +113,45 @@ export function toOrderApiRow(order: ApiOrder): OrderApiRow {
     status: order.status,
     paymentStatus: order.payment_status,
     fulfillmentStatus: order.fulfillment_status,
-    currency: order.currency,
+    currency,
     itemCount: order.item_count,
     totalMinor: order.total_minor,
     // formatMinor is the ONLY place allowed to decide a currency's scale. VND has no
     // practical minor unit, so the amount is whole dong in an integer column, and summing or
     // formatting it in the browser is exactly the float rounding the contract forbids.
-    totalFormatted: formatMinor(order.total_minor, order.currency),
+    totalFormatted: formatMinor(order.total_minor, currency),
+    subtotalMinor: order.subtotal_minor ?? order.total_minor,
+    subtotalFormatted: formatMinor(order.subtotal_minor ?? order.total_minor, currency),
+    discountMinor: order.discount_minor ?? 0,
+    discountFormatted: formatMinor(order.discount_minor ?? 0, currency),
+    posPayment: order.pos_payment ?? null,
     customerName: order.customer_name ?? '',
+    customerPhone: order.customer_phone ?? null,
+    customerEmail: order.customer_email ?? null,
+    recipientName: order.recipient_name ?? null,
+    recipientPhone: order.recipient_phone ?? null,
+    deliveryAddress: order.delivery_address ?? null,
+    deliveryNote: order.delivery_note ?? null,
+    deliveryMethod: order.delivery_method ?? null,
     placedAt: order.placed_at,
     updatedAt: order.updated_at,
     cancelledReason: order.cancelled_reason ?? '',
     items: (order.items ?? []).map((item) => ({
+      id: item.id,
       variantId: item.variant_id,
       reservationId: item.reservation_id,
+      productId: item.product_id ?? null,
       sku: item.sku,
       name: item.name,
+      color: item.color ?? null,
+      size: item.size ?? null,
+      primaryMediaId: item.primary_media_id ?? null,
       quantity: item.quantity,
       unitPriceMinor: item.unit_price_minor,
+      unitPriceFormatted: formatMinor(item.unit_price_minor, currency),
       lineTotalMinor: item.line_total_minor,
+      lineTotalFormatted: formatMinor(item.line_total_minor, currency),
+      returnedQuantity: item.returned_quantity ?? 0,
     })),
     externalSnapshot: order.external_snapshot ?? undefined,
     externalLines: order.external_lines ?? [],
@@ -150,6 +191,9 @@ export function paymentLabel(status: string): string {
 
 const channelNames: Record<string, string> = {
   pos: 'Bán tại quầy',
+  shopify: 'Shopify',
+  woocommerce: 'WooCommerce',
+  ebay: 'eBay',
   shopee: 'Shopee',
   tiktok: 'TikTok Shop',
   lazada: 'Lazada',

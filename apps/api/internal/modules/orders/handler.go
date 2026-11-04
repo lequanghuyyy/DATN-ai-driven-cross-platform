@@ -323,7 +323,11 @@ func (h Handler) Create(w http.ResponseWriter, r *http.Request) {
 	var input CreateRequest
 	allowed := map[string]bool{
 		"reference": true, "external_id": true, "channel_code": true,
-		"customer_name": true, "customer_phone": true, "lines": true,
+		"customer_name": true, "customer_phone": true, "customer_email": true,
+		"recipient_name": true, "recipient_phone": true, "delivery_address": true,
+		"delivery_note": true, "delivery_method": true, "lines": true,
+		"discount_minor": true, "discount_reason": true,
+		"payment_method": true, "cash_received_minor": true,
 	}
 	if !httpjson.Object(w, r, &input, allowed, func(status int, code, message string) {
 		httpjson.WriteError(w, status, code, message)
