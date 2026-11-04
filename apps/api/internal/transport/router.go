@@ -380,7 +380,8 @@ func NewWithConfig(h health.Handler, cfg RouterConfig, logger *slog.Logger, depe
 		exporter, _ := deps.Orders.(orders.Exporter)
 		bulk, _ := deps.Orders.(orders.BulkWriter)
 		returns, _ := deps.Orders.(orders.ReturnManager)
-		handler := orders.Handler{Service: deps.Orders, History: history, Payments: payments, Exporter: exporter, Bulk: bulk, Returns: returns, Timeout: h.Timeout}
+		records, _ := deps.Orders.(orders.OperationalRecordManager)
+		handler := orders.Handler{Service: deps.Orders, History: history, Payments: payments, Exporter: exporter, Bulk: bulk, Returns: returns, OperationalRecords: records, Timeout: h.Timeout}
 		r.With(security.Authenticate, staffOrAdmin, security.CSRF).Post("/api/v1/orders", handler.Create)
 		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/orders", handler.List)
 		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/orders/export", handler.ExportCSV)
@@ -388,6 +389,14 @@ func NewWithConfig(h health.Handler, cfg RouterConfig, logger *slog.Logger, depe
 		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/orders/{orderId}", handler.Read)
 		if history != nil {
 			r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/orders/{orderId}/history", handler.ReadHistory)
+		}
+		if records != nil {
+			r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/orders/{orderId}/notes", handler.ListInternalNotes)
+			r.With(security.Authenticate, staffOrAdmin, security.CSRF).Post("/api/v1/orders/{orderId}/notes", handler.CreateInternalNote)
+			r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/orders/{orderId}/attachments", handler.ListOrderAttachments)
+			r.With(security.Authenticate, staffOrAdmin, security.CSRF).Post("/api/v1/orders/{orderId}/attachments", handler.UploadOrderAttachment)
+			r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/orders/{orderId}/attachments/{attachmentId}", handler.GetOrderAttachmentContent)
+			r.With(security.Authenticate, adminOnly, security.CSRF).Delete("/api/v1/orders/{orderId}/attachments/{attachmentId}", handler.DeleteOrderAttachment)
 		}
 		if returns != nil {
 			r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/orders/{orderId}/returns", handler.ListReturns)

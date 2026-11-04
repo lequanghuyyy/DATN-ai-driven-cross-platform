@@ -82,6 +82,7 @@ export interface OrderApiRow {
   discountMinor?: number;
   discountFormatted?: string;
   posPayment?: ApiOrder['pos_payment'];
+  manualPaymentConfirmation?: ApiOrder['manual_payment_confirmation'];
   customerName: string;
   customerPhone?: string | null;
   customerEmail?: string | null;
@@ -98,7 +99,7 @@ export interface OrderApiRow {
   items: OrderApiItem[];
   externalSnapshot?: ApiOrder['external_snapshot'];
   externalLines: ApiOrder['external_lines'];
-  paymentObservations: ApiOrder['payment_observations'];
+  paymentObservations: NonNullable<ApiOrder['payment_observations']>;
   unifiedShipping?: ApiOrder['unified_shipping'];
   cancellationGuard?: ApiOrder['cancellation_guard'];
 }
@@ -122,11 +123,12 @@ export function toOrderApiRow(order: ApiOrder): OrderApiRow {
     // practical minor unit, so the amount is whole dong in an integer column, and summing or
     // formatting it in the browser is exactly the float rounding the contract forbids.
     totalFormatted: formatMinor(order.total_minor, currency),
-    subtotalMinor: order.subtotal_minor ?? order.total_minor,
-    subtotalFormatted: formatMinor(order.subtotal_minor ?? order.total_minor, currency),
-    discountMinor: order.discount_minor ?? 0,
-    discountFormatted: formatMinor(order.discount_minor ?? 0, currency),
+    subtotalMinor: order.subtotal_minor,
+    subtotalFormatted: order.subtotal_minor == null ? undefined : formatMinor(order.subtotal_minor, currency),
+    discountMinor: order.discount_minor,
+    discountFormatted: order.discount_minor == null ? undefined : formatMinor(order.discount_minor, currency),
     posPayment: order.pos_payment ?? null,
+    manualPaymentConfirmation: order.manual_payment_confirmation ?? null,
     customerName: order.customer_name ?? '',
     customerPhone: order.customer_phone ?? null,
     customerEmail: order.customer_email ?? null,

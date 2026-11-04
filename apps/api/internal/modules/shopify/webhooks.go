@@ -13,6 +13,7 @@ import (
 	"math/big"
 	"net/http"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -392,23 +393,37 @@ type ShopifyOrderAdapter struct {
 	Source    string
 }
 
+type shopifyRefundPayload struct {
+	ID           json.RawMessage `json:"id"`
+	CreatedAt    string          `json:"created_at"`
+	Transactions []struct {
+		ID          json.RawMessage `json:"id"`
+		Kind        string          `json:"kind"`
+		Status      string          `json:"status"`
+		Amount      string          `json:"amount"`
+		Currency    string          `json:"currency"`
+		ProcessedAt string          `json:"processed_at"`
+	} `json:"transactions"`
+}
+
 type shopifyOrderPayload struct {
-	ID                json.RawMessage `json:"id"`
-	OrderNumber       json.RawMessage `json:"order_number"`
-	Email             string          `json:"email"`
-	ContactEmail      string          `json:"contact_email"`
-	Note              string          `json:"note"`
-	CreatedAt         string          `json:"created_at"`
-	UpdatedAt         string          `json:"updated_at"`
-	CancelledAt       string          `json:"cancelled_at"`
-	Currency          string          `json:"currency"`
-	FinancialStatus   string          `json:"financial_status"`
-	FulfillmentStatus string          `json:"fulfillment_status"`
-	CancelReason      string          `json:"cancel_reason"`
-	SubtotalPrice     string          `json:"subtotal_price"`
-	TotalDiscounts    string          `json:"total_discounts"`
-	TotalTax          string          `json:"total_tax"`
-	TotalPrice        string          `json:"total_price"`
+	ID                json.RawMessage        `json:"id"`
+	OrderNumber       json.RawMessage        `json:"order_number"`
+	Email             string                 `json:"email"`
+	ContactEmail      string                 `json:"contact_email"`
+	Note              string                 `json:"note"`
+	CreatedAt         string                 `json:"created_at"`
+	UpdatedAt         string                 `json:"updated_at"`
+	CancelledAt       string                 `json:"cancelled_at"`
+	Currency          string                 `json:"currency"`
+	FinancialStatus   string                 `json:"financial_status"`
+	FulfillmentStatus string                 `json:"fulfillment_status"`
+	CancelReason      string                 `json:"cancel_reason"`
+	SubtotalPrice     string                 `json:"subtotal_price"`
+	TotalDiscounts    string                 `json:"total_discounts"`
+	TotalTax          string                 `json:"total_tax"`
+	TotalPrice        string                 `json:"total_price"`
+	Refunds           []shopifyRefundPayload `json:"refunds"`
 	ShippingLines     []struct {
 		Title    string `json:"title"`
 		Price    string `json:"price"`
@@ -553,7 +568,7 @@ func (a ShopifyOrderAdapter) Normalize(raw []byte) (orders.CanonicalOrderEvent, 
 	event := orders.CanonicalOrderEvent{
 		ShopID: a.ShopID, ChannelID: a.ChannelID, ExternalOrderID: orderID,
 		EventID: a.EventID, EventType: eventType, ExternalStatus: financialStatus + "/" + fulfillmentStatus, EventTimestamp: timestamp,
-		Currency: strings.ToUpper(payload.Currency),
+		Currency:     strings.ToUpper(payload.Currency),
 		CustomerName: customerName, CustomerPhone: customerPhone, CustomerEmail: customerEmail,
 		RecipientName: recipientName, RecipientPhone: recipientPhone,
 		DeliveryAddress: deliveryAddress, DeliveryNote: deliveryNote, DeliveryMethod: deliveryMethod,
@@ -587,7 +602,49 @@ func (a ShopifyOrderAdapter) Normalize(raw []byte) (orders.CanonicalOrderEvent, 
 		}
 	}
 	event.PaymentStatus = financialStatus
+	observedPaymentAt := timestamp.UTC()
+	event.PaymentObservedAt = &observedPaymentAt
 	event.Source = a.Source
+	for refundIndex, refund := range payload.Refunds {
+		refundID := shopifyScalar(refund.ID)
+		if refundID == "" {
+			refundID = a.EventID + "-refund-" + strconv.Itoa(refundIndex+1)
+		}
+		refundAt := timestamp.UTC()
+		if parsed, parseErr := time.Parse(time.RFC3339Nano, refund.CreatedAt); parseErr == nil {
+			refundAt = parsed.UTC()
+		}
+		addedTransaction := false
+		for transactionIndex, transaction := range refund.Transactions {
+			if transaction.Kind != "" && !strings.EqualFold(transaction.Kind, "refund") {
+				continue
+			}
+			id := shopifyScalar(transaction.ID)
+			if id == "" {
+				id = refundID
+				if len(refund.Transactions) > 1 {
+					id += "-txn-" + strconv.Itoa(transactionIndex+1)
+				}
+			}
+			status := strings.ToLower(strings.TrimSpace(transaction.Status))
+			if status == "" {
+				status = "recorded"
+			}
+			currency := strings.ToUpper(strings.TrimSpace(transaction.Currency))
+			if currency == "" {
+				currency = event.Currency
+			}
+			transactionAt := refundAt
+			if parsed, parseErr := time.Parse(time.RFC3339Nano, transaction.ProcessedAt); parseErr == nil {
+				transactionAt = parsed.UTC()
+			}
+			event.Refunds = append(event.Refunds, orders.CanonicalRefund{ExternalRefundID: id, Status: status, Amount: externalAmount(transaction.Amount), Currency: currency, ObservedAt: transactionAt})
+			addedTransaction = true
+		}
+		if !addedTransaction {
+			event.Refunds = append(event.Refunds, orders.CanonicalRefund{ExternalRefundID: refundID, Status: "recorded", Currency: event.Currency, ObservedAt: refundAt})
+		}
+	}
 	// Core order accounting is VND-only today. Keep the established Shopify contract strict;
 	// eBay preserves a separate original-amount ledger in its own receipts.
 	if event.Currency != "VND" {

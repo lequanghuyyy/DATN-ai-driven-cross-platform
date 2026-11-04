@@ -298,6 +298,13 @@ func (p *OrderPoller) processOrder(ctx context.Context, target OrderPollTarget, 
 		}
 		return statusFromInbound(result), result.Reason, result.OrderID
 	}
+	if strings.EqualFold(strings.TrimSpace(order.OrderPaymentStatus), "REFUNDED") {
+		result, err := p.receive(ctx, target, order)
+		if err != nil {
+			return "failed", orderErrorCode(err), ""
+		}
+		return statusFromInbound(result), inboundReasonCode(result), result.OrderID
+	}
 	if strings.EqualFold(order.OrderPaymentStatus, "PENDING") || strings.EqualFold(order.OrderPaymentStatus, "UNPAID") {
 		return "skipped", "PAYMENT_NOT_COMPLETE", ""
 	}
@@ -416,10 +423,20 @@ func (a EbayOrderAdapter) Normalize(raw []byte) (orders.CanonicalOrderEvent, err
 		event.MarketplaceTotal = &total
 	}
 	event.PaymentStatus = strings.ToUpper(strings.TrimSpace(remote.OrderPaymentStatus))
+	observedAt := timestamp.UTC()
+	event.PaymentObservedAt = &observedAt
 	if isCompletedCancellation(remote.CancelStatus.CancelState) {
 		event.EventType = orders.InboundCancelled
 		event.Reason = "eBay cancellation finalized: " + strings.ToUpper(remote.CancelStatus.CancelState)
+		if isRefundedCancellation(remote.CancelStatus.CancelState) {
+			refundID := "cancel-" + strings.ToLower(strings.NewReplacer("_", "", "-", "").Replace(remote.CancelStatus.CancelState))
+			event.Refunds = []orders.CanonicalRefund{{ExternalRefundID: refundID, Status: "refunded", Currency: event.Currency, ObservedAt: timestamp.UTC()}}
+		}
 	} else {
+		if strings.EqualFold(strings.TrimSpace(remote.OrderPaymentStatus), "REFUNDED") {
+			event.EventType = orders.InboundPaymentObserved
+			event.Refunds = []orders.CanonicalRefund{{ExternalRefundID: "payment-status-refunded", Status: "refunded", Currency: event.Currency, ObservedAt: timestamp.UTC()}}
+		}
 		for _, line := range remote.LineItems {
 			canonicalLine := orders.CanonicalOrderLine{ExternalLineID: line.LineItemID, ExternalListingID: line.SKU, SKU: line.SKU, Quantity: int64(line.Quantity)}
 			if orders.ValidateExternalAmount(line.LineItemCost.Value) {
@@ -433,6 +450,11 @@ func (a EbayOrderAdapter) Normalize(raw []byte) (orders.CanonicalOrderEvent, err
 		return orders.CanonicalOrderEvent{}, err
 	}
 	return event, nil
+}
+
+func isRefundedCancellation(status string) bool {
+	normalized := strings.NewReplacer("_", "", "-", "", " ", "").Replace(strings.ToUpper(strings.TrimSpace(status)))
+	return normalized == "CANCELCLOSEDWITHREFUND"
 }
 
 func ebayOrderEventID(channelID string, order Order) string {

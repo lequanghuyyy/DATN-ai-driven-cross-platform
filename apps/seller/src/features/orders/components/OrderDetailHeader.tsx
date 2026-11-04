@@ -18,8 +18,9 @@ export interface OrderDetailHeaderProps {
   order: OrderApiRow;
   onNextAction: (target: ApiOrderTransitionTarget) => void;
   onOpenCancelModal: () => void;
-  onOpenPaymentModal: () => void;
-  onPrint: () => void;
+  onPrintSale: () => void;
+  onPrintPacking: () => void;
+  canPrintPacking: boolean;
   busy?: boolean;
 }
 
@@ -45,14 +46,12 @@ export function OrderDetailHeader({
   order,
   onNextAction,
   onOpenCancelModal,
-  onOpenPaymentModal,
-  onPrint,
+  onPrintSale,
+  onPrintPacking,
+  canPrintPacking,
   busy = false,
 }: OrderDetailHeaderProps) {
   const isPos = order.channelCode === 'pos';
-  const isMarketplace = Boolean(order.channelId) || (order.channelCode !== 'pos' && Boolean(order.externalId));
-  const canConfirmPayment = !isMarketplace && order.paymentStatus === 'pending' && order.status !== 'cancelled';
-  
   const nextActionMeta = getNextActionTarget(order.status);
   const nextActionLabel = nextActionMeta
     ? isPos && nextActionMeta.target === 'shipped'
@@ -174,35 +173,14 @@ export function OrderDetailHeader({
             </Button>
           ) : null}
 
-          {/* Manual Payment Confirmation */}
-          {canConfirmPayment ? (
-            <Button
-              variant="secondary"
-              size="md"
-              disabled={busy}
-              onClick={onOpenPaymentModal}
-              className="font-semibold"
-            >
-              <span className="material-symbols-outlined text-[18px] mr-1" aria-hidden="true">
-                payments
-              </span>
-              Ghi nhận thu tiền
-            </Button>
-          ) : null}
-
-          {/* Print Invoice */}
-          <Button
-            variant="secondary"
-            size="md"
-            onClick={onPrint}
-            title="In phiếu giao nhận / đóng gói đơn hàng"
-            className="font-semibold"
-          >
-            <span className="material-symbols-outlined text-[18px] mr-1" aria-hidden="true">
-              print
-            </span>
-            In phiếu
-          </Button>
+          {order.items.length > 0 ? <Button variant="secondary" size="md" onClick={onPrintSale} className="font-semibold">
+            <span className="material-symbols-outlined text-[18px] mr-1" aria-hidden="true">print</span>
+            In phiếu bán hàng
+          </Button> : null}
+          {canPrintPacking ? <Button variant="secondary" size="md" onClick={onPrintPacking} className="font-semibold">
+            <span className="material-symbols-outlined text-[18px] mr-1" aria-hidden="true">checklist</span>
+            Phiếu soạn hàng
+          </Button> : null}
 
           {/* Cancellation Trigger */}
           {order.status !== 'delivered' && order.status !== 'cancelled' ? (
@@ -245,7 +223,7 @@ export function OrderDetailHeader({
 
           {/* 2. Payment Status */}
           <div className="flex flex-col gap-1 rounded-control bg-pure-white/90 p-3 border border-outline-variant/50">
-            <span className="font-body text-caption text-graphite">2. Thanh toán</span>
+            <span className="font-body text-caption text-graphite">2. Thanh toán Core</span>
             <div className="flex items-center gap-1.5 mt-0.5">
               <StatusBadge
                 tone={

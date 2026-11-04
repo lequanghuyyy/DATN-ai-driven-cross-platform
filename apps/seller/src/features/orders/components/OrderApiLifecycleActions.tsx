@@ -6,7 +6,6 @@ import { StatusBadge } from '../../../components/common/StatusBadge';
 import { ApiRequestError } from '../../../core/api-error';
 import { transitionOrder } from '../../../api/orders';
 import {
-  channelName,
   type ApiOrderStatus,
   type ApiOrderTransitionTarget,
   type OrderApiRow,
@@ -36,21 +35,6 @@ function stepIndex(status: ApiOrderStatus): number {
       return -1;
     default:
       return 0;
-  }
-}
-
-function targetFor(status: ApiOrderStatus): ApiOrderTransitionTarget | null {
-  switch (status) {
-    case 'placed':
-      return 'confirmed';
-    case 'confirmed':
-      return 'packed';
-    case 'packed':
-      return 'shipped';
-    case 'shipped':
-      return 'delivered';
-    default:
-      return null;
   }
 }
 

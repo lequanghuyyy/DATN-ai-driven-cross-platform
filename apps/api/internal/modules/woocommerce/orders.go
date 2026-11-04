@@ -623,7 +623,7 @@ func (w *OrderWorker) ingest(ctx context.Context, target orderTarget, order WooO
 	if order.Currency != "VND" || target.StoreCurrency != "VND" || target.CoreCurrency != "VND" {
 		return "quarantined", "CURRENCY_MISMATCH", nil
 	}
-	if len(order.LineItems) == 0 && order.Status != "cancelled" && order.Status != "failed" && order.Status != "refunded" && order.Status != "pending" {
+	if len(order.LineItems) == 0 && len(order.Refunds) == 0 && order.Status != "cancelled" && order.Status != "failed" && order.Status != "refunded" && order.Status != "pending" {
 		return "quarantined", "ORDER_LINES_MISSING", nil
 	}
 	if _, ok := vndTotalToNumeric(order.Total); !ok {
@@ -635,6 +635,9 @@ func (w *OrderWorker) ingest(ctx context.Context, target orderTarget, order WooO
 	case "on-hold", "processing", "completed":
 		// Offline BACS/COD checkout can hold stock before payment. Import these states once;
 		// later updates pass through InboundService's external order identity lock.
+		if len(order.Refunds) > 0 {
+			eventType = orders.InboundPaymentObserved
+		}
 	case "cancelled":
 		eventType, reason = orders.InboundCancelled, "cancelled_by_woocommerce"
 	case "failed":
@@ -646,9 +649,11 @@ func (w *OrderWorker) ingest(ctx context.Context, target orderTarget, order WooO
 			return "observed", "", nil
 		}
 		eventType, reason = orders.InboundCancelled, "payment_failed_in_woocommerce"
-	case "pending", "refunded":
-		// pending may still reserve stock in WooCommerce. refunded only records an observed
-		// status; this integration never returns Core stock automatically for refunds.
+	case "refunded":
+		// Refund evidence updates only the external payment ledger. It never returns Core stock.
+		eventType = orders.InboundPaymentObserved
+	case "pending":
+		// Pending may still reserve stock in WooCommerce; do not create a Core order from it.
 		return "observed", "", nil
 	default:
 		return "quarantined", "UNSUPPORTED_ORDER_STATUS", nil
@@ -701,6 +706,15 @@ func (w *OrderWorker) ingest(ctx context.Context, target orderTarget, order WooO
 	event.ExternalOrderNumber = strconv.FormatInt(order.ID, 10)
 	event.ExternalCreatedAt, event.ExternalUpdatedAt = &order.DateCreatedGMT, &order.DateModifiedGMT
 	event.ExternalRevision = order.DateModifiedGMT.UTC().Format(time.RFC3339Nano)
+	if order.Status == "refunded" {
+		event.PaymentStatus = "refunded"
+		observedAt := order.DateModifiedGMT.UTC()
+		event.PaymentObservedAt = &observedAt
+	} else if !order.DatePaidGMT.IsZero() {
+		event.PaymentStatus = "paid"
+		observedAt := order.DatePaidGMT.UTC()
+		event.PaymentObservedAt = &observedAt
+	}
 	event.MarketplaceTotal, event.DiscountTotal, event.ShippingTotal, event.TaxTotal = wooExternalAmount(order.Total), wooExternalAmount(order.DiscountTotal), wooExternalAmount(order.ShippingTotal), wooExternalAmount(order.TotalTax)
 	var subtotalParts, feeParts []string
 	for _, line := range order.LineItems {
@@ -713,6 +727,21 @@ func (w *OrderWorker) ingest(ctx context.Context, target orderTarget, order WooO
 	event.PaymentMethod = strings.TrimSpace(order.PaymentMethod)
 	if event.PaymentMethod == "" {
 		event.PaymentMethod = strings.TrimSpace(order.PaymentTitle)
+	}
+	for index, refund := range order.Refunds {
+		refundID := strconv.FormatInt(refund.ID, 10)
+		if refund.ID < 1 {
+			refundID = fmt.Sprintf("order-%d-refund-%d", order.ID, index+1)
+		}
+		observedAt := order.DateModifiedGMT.UTC()
+		if !refund.DateCreatedGMT.IsZero() {
+			observedAt = refund.DateCreatedGMT.UTC()
+		}
+		amount := wooRefundAmount(refund.Total)
+		event.Refunds = append(event.Refunds, orders.CanonicalRefund{ExternalRefundID: refundID, Status: "recorded", Amount: amount, Currency: event.Currency, ObservedAt: observedAt})
+	}
+	if order.Status == "refunded" && len(event.Refunds) == 0 {
+		event.Refunds = append(event.Refunds, orders.CanonicalRefund{ExternalRefundID: fmt.Sprintf("order-%d-refunded", order.ID), Status: "refunded", Currency: event.Currency, ObservedAt: order.DateModifiedGMT.UTC()})
 	}
 	for _, line := range order.LineItems {
 		if line.ProductID < 1 || line.VariationID < 0 || line.Quantity < 1 || line.Quantity > 1<<31-1 || strings.TrimSpace(line.SKU) == "" || len(line.SKU) > 128 {
@@ -753,6 +782,20 @@ func wooExternalAmount(value string) *string {
 		return nil
 	}
 	return &amount
+}
+func wooRefundAmount(value string) *string {
+	amount, ok := new(big.Rat).SetString(strings.TrimSpace(value))
+	if !ok {
+		return nil
+	}
+	if amount.Sign() < 0 {
+		amount.Neg(amount)
+	}
+	text := amount.FloatString(4)
+	if !orders.ValidateExternalAmount(text) {
+		return nil
+	}
+	return &text
 }
 func wooLineDiscount(subtotal, total string) *string {
 	a, ok := new(big.Rat).SetString(strings.TrimSpace(subtotal))
@@ -797,8 +840,11 @@ func (wooCanonicalAdapter) Normalize(raw []byte) (orders.CanonicalOrderEvent, er
 }
 
 func wooOrderEventID(channelID string, order WooOrder, source, eventType string) string {
-	lineJSON, _ := json.Marshal(order.LineItems)
-	lineHash := sha256.Sum256(lineJSON)
+	identityJSON, _ := json.Marshal(struct {
+		Lines   []WooOrderLineItem `json:"lines"`
+		Refunds []WooOrderRefund   `json:"refunds"`
+	}{order.LineItems, order.Refunds})
+	lineHash := sha256.Sum256(identityJSON)
 	value := channelID + "\x00" + strconv.FormatInt(order.ID, 10) + "\x00" + order.DateModifiedGMT.UTC().Format(time.RFC3339Nano) + "\x00" + order.Status + "\x00" + eventType + "\x00" + source + "\x00" + hex.EncodeToString(lineHash[:])
 	hash := sha256.Sum256([]byte(value))
 	return "woo_" + hex.EncodeToString(hash[:24])

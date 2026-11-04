@@ -1,7 +1,6 @@
 import { StatusBadge } from '../../../components/common/StatusBadge';
 import { Button } from '../../../components/ui/Button';
 import { Card } from '../../../components/ui/Card';
-import { formatMinor } from '../../../lib/money';
 import {
   apiFulfillmentLabels,
   apiStatusPresentation,
@@ -15,24 +14,14 @@ import { formatOrderTime } from '../order.utils';
 import { CopyButton } from './CopyButton';
 import { OrderCustomerDeliverySection } from './OrderCustomerDeliverySection';
 import { OrderItemsTable } from './OrderItemsTable';
+import { OrderFinancialPaymentSection } from './OrderFinancialPaymentSection';
 import { OrderUnifiedShippingSection } from './OrderUnifiedShippingSection';
 
 export function OrderApiDetailPanel({ order, onOpenDetail }: { order: OrderApiRow; onOpenDetail?: () => void }) {
-  const external = order.externalSnapshot;
   const externalLines = order.externalLines ?? [];
-  const paymentObservations = order.paymentObservations ?? [];
   const syncState = getChannelSyncState(order);
   const deliveryStatusKey = order.unifiedShipping?.delivery_status ?? 'pending_preparation';
   const deliveryStatusLabel = unifiedShippingStatusLabels[deliveryStatusKey]?.label ?? apiFulfillmentLabels[order.fulfillmentStatus];
-
-  const commercialAmounts = external ? [
-    ['Tạm tính', external.items_subtotal],
-    ['Giảm giá', external.discount_total],
-    ['Phí vận chuyển', external.shipping_total],
-    ['Thuế', external.tax_total],
-    ['Phụ phí', external.extra_charges],
-    ['Tổng trên sàn', external.marketplace_total],
-  ] as const : [];
 
   return (
     <Card className="grid gap-6 border border-metric-ink p-0 shadow-metric ring-0" aria-label={`Chi tiết ${order.reference}`}>
@@ -88,7 +77,7 @@ export function OrderApiDetailPanel({ order, onOpenDetail }: { order: OrderApiRo
             <dd className="mt-1 font-semibold text-on-surface">{apiStatusPresentation[order.status].label}</dd>
           </div>
           <div className="rounded-control bg-surface-container-low p-2.5">
-            <dt className="text-graphite">Thanh toán</dt>
+            <dt className="text-graphite">Thanh toán Core</dt>
             <dd className="mt-1 font-semibold text-on-surface">{paymentLabel(order.paymentStatus)}</dd>
           </div>
           <div className="rounded-control bg-surface-container-low p-2.5">
@@ -140,122 +129,38 @@ export function OrderApiDetailPanel({ order, onOpenDetail }: { order: OrderApiRo
       <div className="px-5 sm:px-6">
         <OrderItemsTable
           items={order.items}
-          currency={order.currency}
-          subtotalFormatted={order.subtotalFormatted}
-          discountFormatted={order.discountFormatted}
-          discountMinor={order.discountMinor}
-          totalFormatted={order.totalFormatted}
-          posPayment={order.posPayment}
         />
       </div>
 
-      {/* Marketplace Commercial Snapshot & Payment Evidence */}
-      {external ? (
-        <section className="grid gap-4 border-t border-outline-variant/50 p-5 sm:p-6" aria-label="Dữ liệu thương mại từ sàn">
-          <div className="flex flex-wrap items-start justify-between gap-2">
-            <div>
-              <h3 className="font-display text-base font-bold text-on-surface">Dữ liệu thương mại từ sàn liên kết</h3>
-              <p className="mt-1 font-body text-caption text-graphite">
-                Mã ngoài: <span className="font-mono">{external.external_order_number ?? order.externalId}</span> · Trạng thái sàn: <strong className="text-on-surface">{external.external_status}</strong>
-              </p>
-            </div>
-            <StatusBadge tone={external.amount_observation === 'observed' ? 'success' : 'warning'}>
-              {external.amount_observation === 'observed'
-                ? 'Đã ghi nhận đủ'
-                : external.amount_observation === 'partial'
-                ? 'Ghi nhận một phần'
-                : 'Chưa có dữ liệu'}
-            </StatusBadge>
-          </div>
+      <div className="px-5 sm:px-6"><OrderFinancialPaymentSection order={order} /></div>
 
-          <dl className="grid grid-cols-2 gap-2 font-body text-caption sm:grid-cols-3">
-            {commercialAmounts.map(([label, amount]) => (
-              <div key={label} className="rounded-control bg-surface-container-low p-3">
-                <dt className="text-graphite">{label}</dt>
-                <dd className="mt-1 font-semibold text-on-surface">
-                  {amount == null ? (
-                    <span className="italic text-graphite/70">Chưa có thông tin</span>
-                  ) : (
-                    `${amount} ${external.currency}`
-                  )}
-                </dd>
-              </div>
-            ))}
-          </dl>
-
-          <div className="rounded-control border border-outline-variant/60 bg-surface-container-low/40 p-3 font-body text-caption text-graphite">
-            Tổng giá trị danh mục Core: <strong className="font-mono text-on-surface">{formatMinor(external.core_catalogue_total_minor, external.core_currency)}</strong>. Giá trị lịch sử tại thời điểm đặt hàng.
-          </div>
-
-          <div className="grid gap-1.5 font-body text-caption text-graphite">
-            <p>
-              Phương thức thu thập: <strong className="text-on-surface">{external.source}</strong> · Quan sát lúc: {formatOrderTime(external.last_observed_at)}
-            </p>
-            <p>
-              Trạng thái thanh toán từ sàn: <strong className="text-on-surface">{external.payment_status ?? 'Chưa có thông tin'}</strong>
-              {external.payment_method ? ` · Hình thức: ${external.payment_method}` : ''}
-              {external.payment_provider ? ` · Cổng: ${external.payment_provider}` : ''}
-            </p>
-            <p>
-              Đối soát (Settlement): <strong className="text-on-surface">{external.settlement_status ?? 'Chưa xác minh'}</strong>
-            </p>
-          </div>
-
-          {externalLines.length > 0 ? (
+      {externalLines.length > 0 ? (
+        <section className="grid gap-3 border-t border-outline-variant/50 p-5 sm:p-6" aria-label="Dòng hàng đã quan sát trên sàn">
+          <div className="grid gap-2">
+            <h4 className="font-body text-caption font-semibold uppercase tracking-wider text-graphite">
+              Dòng hàng đã quan sát trên sàn
+            </h4>
             <div className="grid gap-2">
-              <h4 className="font-body text-caption font-semibold uppercase tracking-wider text-graphite">
-                Dòng hàng đã quan sát trên sàn
-              </h4>
-              <div className="grid gap-2">
-                {externalLines.map((line, index) => (
-                  <article
-                    key={`${line.external_line_id}-${line.observed_at}-${index}`}
-                    className="flex flex-wrap items-center justify-between gap-2 rounded-control bg-surface-container-low p-3 font-body text-caption"
-                  >
-                    <div>
-                      <strong className="block text-on-surface">{line.product_name ?? line.sku ?? line.external_line_id}</strong>
-                      <span className="text-graphite">Số lượng: {line.quantity}</span>
-                    </div>
-                    <span className="font-medium text-on-surface">
-                      {line.final_line_total == null ? (
-                        <span className="italic text-graphite/70">Chưa có thông tin</span>
-                      ) : (
-                        `${line.final_line_total} ${line.currency}`
-                      )}
-                    </span>
-                  </article>
-                ))}
-              </div>
-            </div>
-          ) : null}
-
-          {paymentObservations.length > 0 ? (
-            <div className="grid gap-2">
-              <h4 className="font-body text-caption font-semibold uppercase tracking-wider text-graphite">
-                Nhật ký bằng chứng thanh toán
-              </h4>
-              <div className="grid gap-2">
-                {paymentObservations.map((payment, index) => (
-                  <div
-                    key={`${payment.evidence_fingerprint}-${index}`}
-                    className="flex flex-wrap items-center justify-between gap-2 rounded-control bg-surface-container-low p-3 font-body text-caption text-graphite"
-                  >
-                    <span>
-                      {payment.source} · {payment.external_status ?? 'trạng thái chưa rõ'}
-                      {payment.payment_method ? ` · ${payment.payment_method}` : ''}
-                    </span>
-                    <span className="font-medium text-on-surface">
-                      {payment.amount_paid == null ? (
-                        <span className="italic text-graphite/70">Chưa có số tiền</span>
-                      ) : (
-                        `${payment.amount_paid} ${payment.currency}`
-                      )} · {formatOrderTime(payment.observed_at)}
-                    </span>
+              {externalLines.map((line, index) => (
+                <article
+                  key={`${line.external_line_id}-${line.observed_at}-${index}`}
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-control bg-surface-container-low p-3 font-body text-caption"
+                >
+                  <div>
+                    <strong className="block text-on-surface">{line.product_name ?? line.sku ?? line.external_line_id}</strong>
+                    <span className="text-graphite">Số lượng: {line.quantity}</span>
                   </div>
-                ))}
-              </div>
+                  <span className="font-medium text-on-surface">
+                    {line.final_line_total == null ? (
+                      <span className="italic text-graphite/70">Chưa có thông tin</span>
+                    ) : (
+                      `${line.final_line_total} ${line.currency}`
+                    )}
+                  </span>
+                </article>
+              ))}
             </div>
-          ) : null}
+          </div>
         </section>
       ) : null}
     </Card>

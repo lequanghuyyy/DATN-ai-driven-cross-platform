@@ -1,5 +1,5 @@
 import type { components, operations } from './generated/openapi';
-import { createApiClient } from './client';
+import { apiFetch, createApiClient } from './client';
 import { ApiRequestError, parseApiError } from '../core/api-error';
 import { pageOf, type Page } from './list';
 
@@ -7,6 +7,107 @@ export type Order = components['schemas']['Order'];
 export type OrderItem = components['schemas']['OrderItem'];
 export type OrderHistory = components['schemas']['OrderHistory'];
 export type OrderMetrics = components['schemas']['OrderMetrics'];
+
+export interface OrderInternalNote {
+  id: string;
+  order_id: string;
+  body: string;
+  is_attention: boolean;
+  created_by_user_id?: string;
+  created_by_email: string;
+  created_at: string;
+}
+
+export interface OrderAttachment {
+  id: string;
+  order_id: string;
+  file_name: string;
+  mime_type: 'application/pdf' | 'image/jpeg' | 'image/png';
+  byte_size: number;
+  sha256: string;
+  description: string;
+  uploaded_by_email: string;
+  created_at: string;
+}
+
+export interface OrderAttachmentEvent {
+  id: number;
+  action: 'uploaded' | 'removed';
+  file_name: string;
+  actor_email: string;
+  created_at: string;
+}
+
+export interface OrderAttachments {
+  attachments: OrderAttachment[];
+  events: OrderAttachmentEvent[];
+}
+
+async function throwOrderUtilityError(response: Response): Promise<never> {
+  try {
+    const error: unknown = await response.json();
+    throw new ApiRequestError(parseApiError(error), response.status);
+  } catch (error) {
+    if (error instanceof ApiRequestError) throw error;
+    throw new Error(`Thao tác với đơn hàng thất bại (${response.status}).`);
+  }
+}
+
+export async function listOrderInternalNotes(orderId: string, signal?: AbortSignal): Promise<OrderInternalNote[]> {
+  const response = await apiFetch(`/api/v1/orders/${encodeURIComponent(orderId)}/notes`, { signal, cache: 'no-store' });
+  if (!response.ok) return throwOrderUtilityError(response);
+  return await response.json() as OrderInternalNote[];
+}
+
+export async function createOrderInternalNote(
+  orderId: string,
+  input: { body: string; is_attention: boolean },
+): Promise<OrderInternalNote> {
+  const response = await apiFetch(`/api/v1/orders/${encodeURIComponent(orderId)}/notes`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(input),
+    cache: 'no-store',
+  });
+  if (!response.ok) return throwOrderUtilityError(response);
+  return await response.json() as OrderInternalNote;
+}
+
+export async function listOrderAttachments(orderId: string, signal?: AbortSignal): Promise<OrderAttachments> {
+  const response = await apiFetch(`/api/v1/orders/${encodeURIComponent(orderId)}/attachments`, { signal, cache: 'no-store' });
+  if (!response.ok) return throwOrderUtilityError(response);
+  return await response.json() as OrderAttachments;
+}
+
+export async function uploadOrderAttachment(orderId: string, file: File, description: string): Promise<OrderAttachment> {
+  const formData = new FormData();
+  formData.append('file', file);
+  if (description.trim()) formData.append('description', description.trim());
+  const response = await apiFetch(`/api/v1/orders/${encodeURIComponent(orderId)}/attachments`, {
+    method: 'POST',
+    body: formData,
+    cache: 'no-store',
+  });
+  if (!response.ok) return throwOrderUtilityError(response);
+  return await response.json() as OrderAttachment;
+}
+
+export async function getOrderAttachmentBlob(orderId: string, attachmentId: string, signal?: AbortSignal): Promise<Blob> {
+  const response = await apiFetch(`/api/v1/orders/${encodeURIComponent(orderId)}/attachments/${encodeURIComponent(attachmentId)}`, {
+    signal,
+    cache: 'no-store',
+  });
+  if (!response.ok) return throwOrderUtilityError(response);
+  return await response.blob();
+}
+
+export async function deleteOrderAttachment(orderId: string, attachmentId: string): Promise<void> {
+  const response = await apiFetch(`/api/v1/orders/${encodeURIComponent(orderId)}/attachments/${encodeURIComponent(attachmentId)}`, {
+    method: 'DELETE',
+    cache: 'no-store',
+  });
+  if (!response.ok) return throwOrderUtilityError(response);
+}
 
 export interface OrderQuery {
   limit?: number;
@@ -126,6 +227,7 @@ export type ReturnsSummary = components['schemas']['ReturnsSummary'];
 export type OrderReturn = components['schemas']['OrderReturn'];
 export type ReturnCreateInput = components['schemas']['ReturnCreateRequest'];
 export type ReturnInspectInput = components['schemas']['ReturnInspectRequest'];
+export type ReturnReceiveInput = components['schemas']['ReturnReceiveRequest'];
 export type ReturnCloseInput = components['schemas']['ReturnCloseRequest'];
 
 export async function getOrderReturns(orderId: string, signal?: AbortSignal): Promise<ReturnsSummary> {
@@ -140,8 +242,8 @@ export async function createOrderReturn(orderId: string, body: ReturnCreateInput
   if(!response.ok){if(error&&typeof error==='object')throw new ApiRequestError(parseApiError(error),response.status);throw new Error('Không thể tạo yêu cầu trả hàng.')}if(!data)throw new Error('Phản hồi trả hàng không hợp lệ.');return data;
 }
 
-export async function receiveOrderReturn(returnId: string, key: string): Promise<OrderReturn> {
-  const client=createApiClient();const {data,error,response}=await client.POST('/api/v1/order-returns/{returnId}/receive',{params:{path:{returnId},header:{'Idempotency-Key':key}},cache:'no-store'});
+export async function receiveOrderReturn(returnId: string, body: ReturnReceiveInput, key: string): Promise<OrderReturn> {
+  const client=createApiClient();const {data,error,response}=await client.POST('/api/v1/order-returns/{returnId}/receive',{params:{path:{returnId},header:{'Idempotency-Key':key}},body,cache:'no-store'});
   if(!response.ok){if(error&&typeof error==='object')throw new ApiRequestError(parseApiError(error),response.status);throw new Error('Không thể ghi nhận tiếp nhận hàng trả.')}if(!data)throw new Error('Phản hồi trả hàng không hợp lệ.');return data;
 }
 

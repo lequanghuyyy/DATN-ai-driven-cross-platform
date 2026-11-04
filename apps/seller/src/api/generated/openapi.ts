@@ -503,6 +503,60 @@ export interface paths {
         patch: operations["transitionOrder"];
         trace?: never;
     };
+    "/api/v1/orders/{orderId}/notes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List append-only private notes for an order */
+        get: operations["listOrderInternalNotes"];
+        put?: never;
+        /** Append a private operational note to an order */
+        post: operations["createOrderInternalNote"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/orders/{orderId}/attachments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List private order attachments and their audit events */
+        get: operations["listOrderAttachments"];
+        put?: never;
+        /** Store a private PDF, JPEG, or PNG document on an order */
+        post: operations["uploadOrderAttachment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/orders/{orderId}/attachments/{attachmentId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read private attachment content after authentication */
+        get: operations["getOrderAttachmentContent"];
+        put?: never;
+        post?: never;
+        /** Soft-delete an order attachment (admin only); retain its audit event */
+        delete: operations["deleteOrderAttachment"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/orders/{orderId}/returns": {
         parameters: {
             query?: never;
@@ -4085,6 +4139,8 @@ export interface components {
             /** Format: int64 */
             discount_minor?: number;
             pos_payment?: components["schemas"]["POSPaymentDetails"] | null;
+            /** @description Employee-recorded payment confirmation. It is not bank or processor settlement verification. */
+            manual_payment_confirmation?: components["schemas"]["ManualPaymentConfirmation"] | null;
             /** Format: date-time */
             placed_at: string;
             /** Format: date-time */
@@ -4164,6 +4220,7 @@ export interface components {
             amount_due?: string | null;
             /** Format: date-time */
             observed_at: string;
+            actor_email?: string | null;
             evidence_fingerprint: string;
         };
         POSPaymentDetails: {
@@ -4176,8 +4233,25 @@ export interface components {
             cash_received_minor?: number | null;
             /** Format: int64 */
             change_minor?: number | null;
+            recorded_by_email?: string | null;
             /** Format: date-time */
             created_at: string;
+        };
+        ManualPaymentConfirmation: {
+            note: string;
+            confirmed_by_email?: string | null;
+            /** Format: date-time */
+            confirmed_at: string;
+        };
+        RefundObservation: {
+            external_refund_id: string;
+            status: string;
+            amount?: string | null;
+            currency: string;
+            /** @enum {string} */
+            source: "webhook" | "polling" | "simulator";
+            /** Format: date-time */
+            observed_at: string;
         };
         UnifiedShippingDetails: {
             carrier?: string | null;
@@ -4259,6 +4333,8 @@ export interface components {
         ReturnsSummary: {
             returns: components["schemas"]["OrderReturn"][];
             returnable_items: components["schemas"]["ReturnableItem"][];
+            /** @description Refund evidence observed from the marketplace. This does not mean money has settled to the seller or that Core stock was returned. */
+            refund_observations: components["schemas"]["RefundObservation"][];
         };
         ReturnableItem: {
             /** Format: uuid */
@@ -4283,6 +4359,14 @@ export interface components {
                 return_item_id: string;
                 sellable_quantity: number;
                 condition_note?: string;
+            }[];
+        };
+        ReturnReceiveRequest: {
+            /** @description Exact number physically received for each requested line. At least one quantity must be greater than zero. */
+            items: {
+                /** Format: uuid */
+                return_item_id: string;
+                received_quantity: number;
             }[];
         };
         ReturnCloseRequest: {
@@ -4314,6 +4398,8 @@ export interface components {
             name: string;
             sold_quantity: number;
             requested_quantity: number;
+            /** @description Physical quantity confirmed received before inspection. */
+            received_quantity: number;
             sellable_quantity: number;
             condition_note: string;
         };
@@ -4324,6 +4410,7 @@ export interface components {
             to_status: string;
             /** Format: uuid */
             actor_user_id: string;
+            actor_email?: string | null;
             reason?: string | null;
             /** Format: date-time */
             changed_at: string;
@@ -4338,8 +4425,55 @@ export interface components {
             reason?: string | null;
             /** Format: uuid */
             actor_user_id?: string | null;
+            actor_email?: string | null;
             /** Format: date-time */
             changed_at: string;
+        };
+        OrderInternalNoteCreateRequest: {
+            body: string;
+            is_attention?: boolean;
+        };
+        OrderInternalNote: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            order_id: string;
+            body: string;
+            is_attention: boolean;
+            /** Format: uuid */
+            created_by_user_id?: string;
+            created_by_email: string;
+            /** Format: date-time */
+            created_at: string;
+        };
+        OrderAttachment: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            order_id: string;
+            file_name: string;
+            /** @enum {string} */
+            mime_type: "application/pdf" | "image/jpeg" | "image/png";
+            byte_size: number;
+            sha256: string;
+            description: string;
+            uploaded_by_email: string;
+            /** Format: date-time */
+            created_at: string;
+        };
+        OrderAttachmentEvent: {
+            /** Format: int64 */
+            id: number;
+            /** @enum {string} */
+            action: "uploaded" | "removed";
+            file_name: string;
+            actor_email: string;
+            /** Format: date-time */
+            created_at: string;
+        };
+        OrderAttachments: {
+            attachments: components["schemas"]["OrderAttachment"][];
+            events: components["schemas"]["OrderAttachmentEvent"][];
         };
         Reservation: {
             /** Format: uuid */
@@ -7575,7 +7709,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description STATE_CONFLICT or IDEMPOTENCY_CONFLICT */
+            /** @description STATE_CONFLICT, MARKETPLACE_CANCELLATION_BLOCKED or IDEMPOTENCY_CONFLICT */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -7604,6 +7738,283 @@ export interface operations {
             };
             /** @description AUTH_UNAVAILABLE, ORDERS_UNAVAILABLE, ORDERS_INCONSISTENT or INVENTORY_INCONSISTENT */
             503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    listOrderInternalNotes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orderId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Internal notes */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderInternalNote"][];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description ORDER_NOT_FOUND */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description ORDERS_UNAVAILABLE */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    createOrderInternalNote: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required for unsafe cookie-authenticated requests; ignored for native bearer sessions. */
+                "X-CSRF-Token"?: components["parameters"]["CSRFToken"];
+            };
+            path: {
+                orderId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OrderInternalNoteCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description Note appended */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderInternalNote"];
+                };
+            };
+            /** @description VALIDATION_ERROR */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description ORDER_NOT_FOUND */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description ORDERS_UNAVAILABLE */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    listOrderAttachments: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orderId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Active attachments and persisted history */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderAttachments"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description ORDER_NOT_FOUND */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    uploadOrderAttachment: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required for unsafe cookie-authenticated requests; ignored for native bearer sessions. */
+                "X-CSRF-Token"?: components["parameters"]["CSRFToken"];
+            };
+            path: {
+                orderId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /** Format: binary */
+                    file: string;
+                    description?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Attachment stored in private database storage */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderAttachment"];
+                };
+            };
+            /** @description VALIDATION_ERROR */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description ATTACHMENT_LIMIT_REACHED */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description FILE_TOO_LARGE */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description UNSUPPORTED_MEDIA_TYPE */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    getOrderAttachmentContent: {
+        parameters: {
+            query?: {
+                download?: "1";
+            };
+            header?: never;
+            path: {
+                orderId: string;
+                attachmentId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Private attachment bytes */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/pdf": string;
+                    "image/jpeg": string;
+                    "image/png": string;
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description NOT_FOUND */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    deleteOrderAttachment: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required for unsafe cookie-authenticated requests; ignored for native bearer sessions. */
+                "X-CSRF-Token"?: components["parameters"]["CSRFToken"];
+            };
+            path: {
+                orderId: string;
+                attachmentId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Attachment hidden from active list */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description NOT_FOUND */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -7707,7 +8118,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["ReturnReceiveRequest"];
+            };
+        };
         responses: {
             /** @description Return marked received; stock is unchanged */
             200: {
