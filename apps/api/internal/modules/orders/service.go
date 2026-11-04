@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"sort"
 	"strings"
 	"time"
@@ -482,12 +483,62 @@ func (s *Service) Transition(ctx context.Context, orderID, key string, input Tra
 		return Order{}, err
 	}
 	if input.Status == "cancelled" {
-		unresolved, err := q.HasUnresolvedEbayFulfillment(ctx, strings.ToLower(orderID))
-		if err != nil {
+		// 1. Check eBay fulfillment records
+		var ebayState string
+		err := tx.QueryRow(ctx, `SELECT state FROM ebay_fulfillment_records WHERE core_order_id=$1::uuid ORDER BY updated_at DESC LIMIT 1`, strings.ToLower(orderID)).Scan(&ebayState)
+		if err == nil {
+			if ebayState == "processing" || ebayState == "blocked" || ebayState == "conflict" {
+				return Order{}, MarketplaceCancellationError{Message: "Đơn hàng có yêu cầu vận chuyển eBay đang xử lý hoặc xung đột, không thể hủy."}
+			}
+			if ebayState == "succeeded" {
+				return Order{}, MarketplaceCancellationError{Message: "Đơn hàng đã hoàn tất vận chuyển trên eBay, không thể hủy."}
+			}
+		} else if !errors.Is(err, pgx.ErrNoRows) {
 			return Order{}, err
 		}
-		if unresolved {
-			return Order{}, ErrStateConflict
+
+		// 2. Check Shopify fulfillment records
+		var shopifyState string
+		err = tx.QueryRow(ctx, `SELECT state FROM shopify_fulfillment_records WHERE order_id=$1::uuid ORDER BY updated_at DESC LIMIT 1`, strings.ToLower(orderID)).Scan(&shopifyState)
+		if err == nil {
+			if shopifyState == "processing" || shopifyState == "blocked" || shopifyState == "conflict" {
+				return Order{}, MarketplaceCancellationError{Message: "Đơn hàng có yêu cầu vận chuyển Shopify đang xử lý hoặc xung đột, không thể hủy."}
+			}
+			if shopifyState == "succeeded" {
+				return Order{}, MarketplaceCancellationError{Message: "Đơn hàng đã hoàn tất vận chuyển trên Shopify, không thể hủy."}
+			}
+		} else if !errors.Is(err, pgx.ErrNoRows) {
+			return Order{}, err
+		}
+
+		// 3. Source check: if marketplace order, verify remote cancellation
+		var channelCode string
+		var channelID pgtype.Text
+		err = tx.QueryRow(ctx, `SELECT channel_code, channel_id::text FROM orders WHERE id=$1::uuid`, strings.ToLower(orderID)).Scan(&channelCode, &channelID)
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return Order{}, err
+		}
+		if channelCode != "pos" || (channelID.Valid && channelID.String != "") {
+			var remoteCancelled bool
+			err = tx.QueryRow(ctx, `
+				SELECT EXISTS (
+					SELECT 1 FROM order_external_snapshots
+					WHERE order_id = $1::uuid
+					  AND lower(coalesce(external_status, '')) IN ('cancelled', 'canceled', 'voided')
+				) OR EXISTS (
+					SELECT 1 FROM inbound_order_events
+					WHERE internal_order_id = $1::uuid
+					  AND (event_type = 'cancelled' OR topic IN ('orders/cancelled', 'order.cancelled'))
+				)
+			`, strings.ToLower(orderID)).Scan(&remoteCancelled)
+			if err != nil {
+				return Order{}, err
+			}
+			if !remoteCancelled {
+				return Order{}, MarketplaceCancellationError{
+					Message: fmt.Sprintf("Đơn hàng từ sàn %s đang hoạt động. Vui lòng thao tác hủy trên sàn trước để đảm bảo đồng bộ tồn kho an toàn.", channelCode),
+				}
+			}
 		}
 	}
 	fulfillment, allowed := transitionFulfillment(current, input.Status)
@@ -673,11 +724,22 @@ func (s *Service) transitionTx(ctx context.Context, tx pgx.Tx, q *dbgen.Queries,
 		return Order{}, err
 	}
 	if input.Status == "cancelled" {
-		unresolved, err := q.HasUnresolvedEbayFulfillment(ctx, orderID)
+		var hasFulfillmentConflict bool
+		err := tx.QueryRow(ctx, `
+			SELECT EXISTS (
+				SELECT 1 FROM ebay_fulfillment_records
+				WHERE core_order_id = $1::uuid
+				  AND state IN ('processing', 'blocked', 'conflict', 'succeeded')
+			) OR EXISTS (
+				SELECT 1 FROM shopify_fulfillment_records
+				WHERE order_id = $1::uuid
+				  AND state IN ('processing', 'blocked', 'conflict', 'succeeded')
+			)
+		`, orderID).Scan(&hasFulfillmentConflict)
 		if err != nil {
 			return Order{}, err
 		}
-		if unresolved {
+		if hasFulfillmentConflict {
 			return Order{}, ErrStateConflict
 		}
 	}
@@ -1010,7 +1072,290 @@ func loadExternalOrderEvidence(ctx context.Context, db dbgen.DBTX, order *Order)
 		}
 	}
 
+	enrichUnifiedShipping(ctx, db, order)
+	enrichMarketplaceCancellationGuard(ctx, db, order)
+
 	return nil
+}
+
+func enrichMarketplaceCancellationGuard(ctx context.Context, db dbgen.DBTX, order *Order) {
+	guard := MarketplaceCancellationGuard{
+		ChannelCode: order.ChannelCode,
+	}
+
+	// 1. Check Core lifecycle boundary
+	if order.Status == "shipped" || order.Status == "delivered" {
+		guard.CanCancel = false
+		reason := "Đơn hàng đã xuất kho hoặc đã giao thành công, không thể hủy."
+		guard.BlockedReason = &reason
+		order.CancellationGuard = &guard
+		return
+	}
+	if order.Status == "cancelled" {
+		guard.CanCancel = false
+		reason := "Đơn hàng đã ở trạng thái hủy."
+		guard.BlockedReason = &reason
+		order.CancellationGuard = &guard
+		return
+	}
+
+	// 2. Check eBay fulfillment records
+	var ebayState string
+	err := db.QueryRow(ctx, `SELECT state FROM ebay_fulfillment_records WHERE core_order_id=$1::uuid ORDER BY updated_at DESC LIMIT 1`, order.ID).Scan(&ebayState)
+	if err == nil {
+		if ebayState == "processing" || ebayState == "blocked" || ebayState == "conflict" {
+			guard.CanCancel = false
+			guard.HasFulfillment = true
+			reason := "Đơn hàng có yêu cầu vận chuyển eBay đang xử lý hoặc xung đột, không thể hủy."
+			guard.BlockedReason = &reason
+			order.CancellationGuard = &guard
+			return
+		}
+		if ebayState == "succeeded" {
+			guard.CanCancel = false
+			guard.HasFulfillment = true
+			reason := "Đơn hàng đã hoàn tất vận chuyển trên eBay, không thể hủy."
+			guard.BlockedReason = &reason
+			order.CancellationGuard = &guard
+			return
+		}
+	}
+
+	// 3. Check Shopify fulfillment records
+	var shopifyState string
+	err = db.QueryRow(ctx, `SELECT state FROM shopify_fulfillment_records WHERE order_id=$1::uuid ORDER BY updated_at DESC LIMIT 1`, order.ID).Scan(&shopifyState)
+	if err == nil {
+		if shopifyState == "processing" || shopifyState == "blocked" || shopifyState == "conflict" {
+			guard.CanCancel = false
+			guard.HasFulfillment = true
+			reason := "Đơn hàng có yêu cầu vận chuyển Shopify đang xử lý hoặc xung đột, không thể hủy."
+			guard.BlockedReason = &reason
+			order.CancellationGuard = &guard
+			return
+		}
+		if shopifyState == "succeeded" {
+			guard.CanCancel = false
+			guard.HasFulfillment = true
+			reason := "Đơn hàng đã hoàn tất vận chuyển trên Shopify, không thể hủy."
+			guard.BlockedReason = &reason
+			order.CancellationGuard = &guard
+			return
+		}
+	}
+
+	// 4. Source checks: marketplace vs POS
+	if order.ChannelCode != "pos" || (order.ChannelID != nil && *order.ChannelID != "") {
+		guard.RequiresRemote = true
+		var remoteCancelled bool
+		err = db.QueryRow(ctx, `
+			SELECT EXISTS (
+				SELECT 1 FROM order_external_snapshots
+				WHERE order_id = $1::uuid
+				  AND lower(coalesce(external_status, '')) IN ('cancelled', 'canceled', 'voided')
+			) OR EXISTS (
+				SELECT 1 FROM inbound_order_events
+				WHERE internal_order_id = $1::uuid
+				  AND (event_type = 'cancelled' OR topic IN ('orders/cancelled', 'order.cancelled'))
+			)
+		`, order.ID).Scan(&remoteCancelled)
+		if err == nil && remoteCancelled {
+			guard.RemoteCancelled = true
+			guard.CanCancel = true
+		} else {
+			guard.RemoteCancelled = false
+			guard.CanCancel = false
+			reason := fmt.Sprintf("Đơn hàng từ sàn %s đang hoạt động. Vui lòng thao tác hủy trên sàn trước để đảm bảo đồng bộ tồn kho an toàn.", order.ChannelCode)
+			guard.BlockedReason = &reason
+		}
+	} else {
+		// POS order
+		guard.RequiresRemote = false
+		guard.CanCancel = true
+	}
+
+	order.CancellationGuard = &guard
+}
+
+func enrichUnifiedShipping(ctx context.Context, db dbgen.DBTX, order *Order) {
+	shipping := UnifiedShippingDetails{
+		DeliveryMethod:  order.DeliveryMethod,
+		RecipientName:   order.RecipientName,
+		RecipientPhone:  order.RecipientPhone,
+		DeliveryAddress: order.DeliveryAddress,
+		DeliveryNote:    order.DeliveryNote,
+	}
+
+	// 1. Check Shopify fulfillment records
+	var sState, sCompany, sNumber, sURL, sError, sRemoteID pgtype.Text
+	var sVerifiedAt, sCreatedAt pgtype.Timestamptz
+	err := db.QueryRow(ctx, `
+		SELECT state, tracking_company, tracking_number, tracking_url, safe_error_code, remote_fulfillment_id, verified_at, created_at
+		FROM shopify_fulfillment_records WHERE order_id = $1::uuid
+		ORDER BY updated_at DESC LIMIT 1
+	`, order.ID).Scan(&sState, &sCompany, &sNumber, &sURL, &sError, &sRemoteID, &sVerifiedAt, &sCreatedAt)
+	if err == nil {
+		shipping.VerificationSource = "shopify_fulfillment"
+		if sCompany.Valid && strings.TrimSpace(sCompany.String) != "" {
+			v := strings.TrimSpace(sCompany.String)
+			shipping.Carrier = &v
+		}
+		if sNumber.Valid && strings.TrimSpace(sNumber.String) != "" {
+			v := strings.TrimSpace(sNumber.String)
+			shipping.TrackingNumber = &v
+		}
+		if sURL.Valid && strings.TrimSpace(sURL.String) != "" {
+			v := strings.TrimSpace(sURL.String)
+			shipping.TrackingURL = &v
+		}
+		if sRemoteID.Valid && strings.TrimSpace(sRemoteID.String) != "" {
+			v := strings.TrimSpace(sRemoteID.String)
+			shipping.RemoteFulfillmentID = &v
+		}
+		if sState.Valid && strings.TrimSpace(sState.String) != "" {
+			v := strings.TrimSpace(sState.String)
+			shipping.RemoteState = &v
+		}
+		if sError.Valid && strings.TrimSpace(sError.String) != "" {
+			v := strings.TrimSpace(sError.String)
+			shipping.DiagnosticError = &v
+		}
+		if sCreatedAt.Valid {
+			t := sCreatedAt.Time.UTC()
+			shipping.HandoverDate = &t
+		}
+		if sVerifiedAt.Valid {
+			t := sVerifiedAt.Time.UTC()
+			shipping.ShippedDate = &t
+		}
+		if order.Status == "delivered" {
+			shipping.DeliveryStatus = "delivered"
+			t := order.UpdatedAt.UTC()
+			shipping.DeliveredDate = &t
+		} else if sState.String == "succeeded" {
+			shipping.DeliveryStatus = "in_transit"
+		} else if sState.String == "processing" {
+			shipping.DeliveryStatus = "handover_processing"
+		} else if sState.String == "failed" || sState.String == "conflict" || sState.String == "blocked" {
+			shipping.DeliveryStatus = "failed"
+		} else {
+			shipping.DeliveryStatus = "pending_preparation"
+		}
+
+		order.UnifiedShipping = &shipping
+		return
+	}
+
+	// 2. Check eBay fulfillment records
+	var eState, eCarrier, eNumber, eError, eRemoteID pgtype.Text
+	var eVerifiedAt, eShippedDate, eCreatedAt pgtype.Timestamptz
+	err = db.QueryRow(ctx, `
+		SELECT state, shipping_carrier_code, tracking_number, safe_error_code, remote_fulfillment_id, verified_at, shipped_date, created_at
+		FROM ebay_fulfillment_records WHERE core_order_id = $1::uuid
+		ORDER BY updated_at DESC LIMIT 1
+	`, order.ID).Scan(&eState, &eCarrier, &eNumber, &eError, &eRemoteID, &eVerifiedAt, &eShippedDate, &eCreatedAt)
+	if err == nil {
+		shipping.VerificationSource = "ebay_fulfillment"
+		if eCarrier.Valid && strings.TrimSpace(eCarrier.String) != "" {
+			v := strings.TrimSpace(eCarrier.String)
+			shipping.Carrier = &v
+		}
+		if eNumber.Valid && strings.TrimSpace(eNumber.String) != "" {
+			v := strings.TrimSpace(eNumber.String)
+			shipping.TrackingNumber = &v
+		}
+		if eRemoteID.Valid && strings.TrimSpace(eRemoteID.String) != "" {
+			v := strings.TrimSpace(eRemoteID.String)
+			shipping.RemoteFulfillmentID = &v
+		}
+		if eState.Valid && strings.TrimSpace(eState.String) != "" {
+			v := strings.TrimSpace(eState.String)
+			shipping.RemoteState = &v
+		}
+		if eError.Valid && strings.TrimSpace(eError.String) != "" {
+			v := strings.TrimSpace(eError.String)
+			shipping.DiagnosticError = &v
+		}
+		if eCreatedAt.Valid {
+			t := eCreatedAt.Time.UTC()
+			shipping.HandoverDate = &t
+		}
+		if eShippedDate.Valid {
+			t := eShippedDate.Time.UTC()
+			shipping.ShippedDate = &t
+		}
+		if order.Status == "delivered" {
+			shipping.DeliveryStatus = "delivered"
+			t := order.UpdatedAt.UTC()
+			shipping.DeliveredDate = &t
+		} else if eState.String == "succeeded" {
+			shipping.DeliveryStatus = "in_transit"
+		} else if eState.String == "processing" {
+			shipping.DeliveryStatus = "handover_processing"
+		} else if eState.String == "failed" || eState.String == "conflict" || eState.String == "blocked" {
+			shipping.DeliveryStatus = "failed"
+		} else {
+			shipping.DeliveryStatus = "pending_preparation"
+		}
+
+		order.UnifiedShipping = &shipping
+		return
+	}
+
+	// 3. Fallback for POS / WooCommerce / Core orders
+	if order.ChannelCode == "pos" {
+		shipping.VerificationSource = "pos_direct"
+		if order.Status == "delivered" {
+			shipping.DeliveryStatus = "delivered"
+			t := order.UpdatedAt.UTC()
+			shipping.DeliveredDate = &t
+		} else if order.Status == "cancelled" {
+			shipping.DeliveryStatus = "cancelled"
+		} else {
+			shipping.DeliveryStatus = "ready_for_handover"
+		}
+	} else if order.ChannelCode == "woocommerce" {
+		shipping.VerificationSource = "woocommerce_channel"
+		switch order.Status {
+		case "delivered":
+			shipping.DeliveryStatus = "delivered"
+			t := order.UpdatedAt.UTC()
+			shipping.DeliveredDate = &t
+		case "shipped":
+			shipping.DeliveryStatus = "in_transit"
+			t := order.UpdatedAt.UTC()
+			shipping.ShippedDate = &t
+		case "packed":
+			shipping.DeliveryStatus = "ready_for_handover"
+			t := order.UpdatedAt.UTC()
+			shipping.HandoverDate = &t
+		case "cancelled":
+			shipping.DeliveryStatus = "cancelled"
+		default:
+			shipping.DeliveryStatus = "pending_preparation"
+		}
+	} else {
+		shipping.VerificationSource = "core_lifecycle"
+		switch order.Status {
+		case "delivered":
+			shipping.DeliveryStatus = "delivered"
+			t := order.UpdatedAt.UTC()
+			shipping.DeliveredDate = &t
+		case "shipped":
+			shipping.DeliveryStatus = "in_transit"
+			t := order.UpdatedAt.UTC()
+			shipping.ShippedDate = &t
+		case "packed":
+			shipping.DeliveryStatus = "ready_for_handover"
+			t := order.UpdatedAt.UTC()
+			shipping.HandoverDate = &t
+		case "cancelled":
+			shipping.DeliveryStatus = "cancelled"
+		default:
+			shipping.DeliveryStatus = "pending_preparation"
+		}
+	}
+
+	order.UnifiedShipping = &shipping
 }
 
 func enrichDeliveryFromInboundPayload(raw []byte, order *Order) {

@@ -3959,6 +3959,8 @@ export interface components {
             external_lines?: components["schemas"]["ExternalOrderLine"][];
             /** @description External/manual payment evidence; marketplace payment state does not imply seller settlement. */
             payment_observations?: components["schemas"]["PaymentObservation"][];
+            unified_shipping?: components["schemas"]["UnifiedShippingDetails"] | null;
+            cancellation_guard?: components["schemas"]["MarketplaceCancellationGuard"] | null;
         };
         ExternalOrderSnapshot: {
             external_order_number?: string | null;
@@ -4037,6 +4039,37 @@ export interface components {
             change_minor?: number | null;
             /** Format: date-time */
             created_at: string;
+        };
+        UnifiedShippingDetails: {
+            carrier?: string | null;
+            tracking_number?: string | null;
+            tracking_url?: string | null;
+            /** Format: date-time */
+            handover_date?: string | null;
+            /** Format: date-time */
+            shipped_date?: string | null;
+            /** Format: date-time */
+            delivered_date?: string | null;
+            /** @enum {string} */
+            delivery_status: "pending_preparation" | "ready_for_handover" | "handover_processing" | "in_transit" | "delivered" | "failed" | "cancelled" | "pos_completed";
+            /** @enum {string} */
+            verification_source: "shopify_fulfillment" | "ebay_fulfillment" | "woocommerce_channel" | "core_lifecycle" | "pos_direct";
+            remote_fulfillment_id?: string | null;
+            remote_state?: string | null;
+            diagnostic_error?: string | null;
+            delivery_method?: string | null;
+            recipient_name?: string | null;
+            recipient_phone?: string | null;
+            delivery_address?: string | null;
+            delivery_note?: string | null;
+        };
+        MarketplaceCancellationGuard: {
+            can_cancel: boolean;
+            blocked_reason?: string | null;
+            requires_remote: boolean;
+            channel_code: string;
+            remote_cancelled: boolean;
+            has_fulfillment: boolean;
         };
         OrderList: {
             orders: components["schemas"]["Order"][];

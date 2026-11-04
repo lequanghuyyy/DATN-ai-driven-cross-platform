@@ -33,6 +33,28 @@ var (
 	ErrDuplicateReference = errors.New("order reference already used")
 )
 
+// MarketplaceCancellationError represents a rejection of local Core cancellation for a
+// marketplace order or an order with active/succeeded fulfillments. It unwraps to ErrStateConflict
+// so that all existing error matches (errors.Is(err, ErrStateConflict)) remain true.
+type MarketplaceCancellationError struct {
+	Message string `json:"message"`
+}
+
+func (e MarketplaceCancellationError) Error() string {
+	if e.Message != "" {
+		return e.Message
+	}
+	return "marketplace order cancellation is blocked"
+}
+
+func (e MarketplaceCancellationError) Unwrap() error {
+	return ErrStateConflict
+}
+
+var ErrMarketplaceCancellationBlocked = MarketplaceCancellationError{
+	Message: "marketplace order cancellation is blocked; please cancel on the marketplace platform first",
+}
+
 // ErrInsufficientStock is an ALIAS, not a second sentinel.
 //
 // It used to be declared here as errors.New("insufficient stock") — a distinct value from
@@ -131,6 +153,8 @@ type Order struct {
 	ExternalSnapshot    *ExternalOrderSnapshot `json:"external_snapshot,omitempty"`
 	ExternalLines       []ExternalOrderLine    `json:"external_lines,omitempty"`
 	PaymentObservations []PaymentObservation   `json:"payment_observations,omitempty"`
+	UnifiedShipping     *UnifiedShippingDetails       `json:"unified_shipping,omitempty"`
+	CancellationGuard   *MarketplaceCancellationGuard `json:"cancellation_guard,omitempty"`
 	// CancelledReason is the text a person supplied when cancelling. It is present only on a
 	// cancelled order, and orders_cancelled_reason_matches_status enforces that both ways in
 	// the database rather than trusting a writer here.
@@ -147,6 +171,38 @@ type POSPaymentDetails struct {
 	CashReceivedMinor *int64    `json:"cash_received_minor,omitempty"`
 	ChangeMinor       *int64    `json:"change_minor,omitempty"`
 	CreatedAt         time.Time `json:"created_at"`
+}
+
+// UnifiedShippingDetails provides a consolidated, evidence-backed shipping and fulfillment
+// progress view across channels, separating physical delivery status from Core lifecycle status.
+type UnifiedShippingDetails struct {
+	Carrier             *string    `json:"carrier,omitempty"`
+	TrackingNumber      *string    `json:"tracking_number,omitempty"`
+	TrackingURL         *string    `json:"tracking_url,omitempty"`
+	HandoverDate        *time.Time `json:"handover_date,omitempty"`
+	ShippedDate         *time.Time `json:"shipped_date,omitempty"`
+	DeliveredDate       *time.Time `json:"delivered_date,omitempty"`
+	DeliveryStatus      string     `json:"delivery_status"`
+	VerificationSource  string     `json:"verification_source"`
+	RemoteFulfillmentID *string    `json:"remote_fulfillment_id,omitempty"`
+	RemoteState         *string    `json:"remote_state,omitempty"`
+	DiagnosticError     *string    `json:"diagnostic_error,omitempty"`
+	DeliveryMethod      *string    `json:"delivery_method,omitempty"`
+	RecipientName       *string    `json:"recipient_name,omitempty"`
+	RecipientPhone      *string    `json:"recipient_phone,omitempty"`
+	DeliveryAddress     *string    `json:"delivery_address,omitempty"`
+	DeliveryNote        *string    `json:"delivery_note,omitempty"`
+}
+
+// MarketplaceCancellationGuard communicates to operators and frontend whether manual cancellation
+// is safe, blocked, or requires cancellation directly on the originating marketplace platform.
+type MarketplaceCancellationGuard struct {
+	CanCancel       bool    `json:"can_cancel"`
+	BlockedReason   *string `json:"blocked_reason,omitempty"`
+	RequiresRemote  bool    `json:"requires_remote"`
+	ChannelCode     string  `json:"channel_code"`
+	RemoteCancelled bool    `json:"remote_cancelled"`
+	HasFulfillment  bool    `json:"has_fulfillment"`
 }
 
 type ExternalOrderSnapshot struct {

@@ -2135,7 +2135,7 @@
             }
           },
           "409": {
-            "description": "STATE_CONFLICT or IDEMPOTENCY_CONFLICT",
+            "description": "STATE_CONFLICT, MARKETPLACE_CANCELLATION_BLOCKED or IDEMPOTENCY_CONFLICT",
             "content": {
               "application/json": {
                 "schema": {
@@ -10909,6 +10909,14 @@
             "type": "array",
             "description": "External/manual payment evidence; marketplace payment state does not imply seller settlement.",
             "items": { "$ref": "#/components/schemas/PaymentObservation" }
+          },
+          "unified_shipping": {
+            "allOf": [{ "$ref": "#/components/schemas/UnifiedShippingDetails" }],
+            "nullable": true
+          },
+          "cancellation_guard": {
+            "allOf": [{ "$ref": "#/components/schemas/MarketplaceCancellationGuard" }],
+            "nullable": true
           }
         }
       },
@@ -10927,6 +10935,46 @@
       },
       "POSPaymentDetails": {
         "type":"object","required":["method","currency","amount_due_minor","created_at"],"properties":{"method":{"type":"string","enum":["cash","bank_transfer","cod"]},"currency":{"type":"string"},"amount_due_minor":{"type":"integer","format":"int64","minimum":0},"cash_received_minor":{"type":"integer","format":"int64","minimum":0,"nullable":true},"change_minor":{"type":"integer","format":"int64","minimum":0,"nullable":true},"created_at":{"type":"string","format":"date-time"}}
+      },
+      "UnifiedShippingDetails": {
+        "type": "object",
+        "required": ["delivery_status", "verification_source"],
+        "properties": {
+          "carrier": { "type": "string", "nullable": true },
+          "tracking_number": { "type": "string", "nullable": true },
+          "tracking_url": { "type": "string", "nullable": true },
+          "handover_date": { "type": "string", "format": "date-time", "nullable": true },
+          "shipped_date": { "type": "string", "format": "date-time", "nullable": true },
+          "delivered_date": { "type": "string", "format": "date-time", "nullable": true },
+          "delivery_status": {
+            "type": "string",
+            "enum": ["pending_preparation", "ready_for_handover", "handover_processing", "in_transit", "delivered", "failed", "cancelled", "pos_completed"]
+          },
+          "verification_source": {
+            "type": "string",
+            "enum": ["shopify_fulfillment", "ebay_fulfillment", "woocommerce_channel", "core_lifecycle", "pos_direct"]
+          },
+          "remote_fulfillment_id": { "type": "string", "nullable": true },
+          "remote_state": { "type": "string", "nullable": true },
+          "diagnostic_error": { "type": "string", "nullable": true },
+          "delivery_method": { "type": "string", "nullable": true },
+          "recipient_name": { "type": "string", "nullable": true },
+          "recipient_phone": { "type": "string", "nullable": true },
+          "delivery_address": { "type": "string", "nullable": true },
+          "delivery_note": { "type": "string", "nullable": true }
+        }
+      },
+      "MarketplaceCancellationGuard": {
+        "type": "object",
+        "required": ["can_cancel", "requires_remote", "channel_code", "remote_cancelled", "has_fulfillment"],
+        "properties": {
+          "can_cancel": { "type": "boolean" },
+          "blocked_reason": { "type": "string", "nullable": true },
+          "requires_remote": { "type": "boolean" },
+          "channel_code": { "type": "string" },
+          "remote_cancelled": { "type": "boolean" },
+          "has_fulfillment": { "type": "boolean" }
+        }
       },
       "OrderList": {
         "type": "object",

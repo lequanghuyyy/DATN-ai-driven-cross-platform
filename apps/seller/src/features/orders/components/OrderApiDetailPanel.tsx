@@ -2,16 +2,29 @@ import { StatusBadge } from '../../../components/common/StatusBadge';
 import { Button } from '../../../components/ui/Button';
 import { Card } from '../../../components/ui/Card';
 import { formatMinor } from '../../../lib/money';
-import { apiFulfillmentLabels, apiStatusPresentation, type OrderApiRow, channelName, paymentLabel } from '../order.api';
+import {
+  apiFulfillmentLabels,
+  apiStatusPresentation,
+  channelName,
+  getChannelSyncState,
+  paymentLabel,
+  unifiedShippingStatusLabels,
+  type OrderApiRow,
+} from '../order.api';
 import { formatOrderTime } from '../order.utils';
 import { CopyButton } from './CopyButton';
 import { OrderCustomerDeliverySection } from './OrderCustomerDeliverySection';
 import { OrderItemsTable } from './OrderItemsTable';
+import { OrderUnifiedShippingSection } from './OrderUnifiedShippingSection';
 
 export function OrderApiDetailPanel({ order, onOpenDetail }: { order: OrderApiRow; onOpenDetail?: () => void }) {
   const external = order.externalSnapshot;
   const externalLines = order.externalLines ?? [];
   const paymentObservations = order.paymentObservations ?? [];
+  const syncState = getChannelSyncState(order);
+  const deliveryStatusKey = order.unifiedShipping?.delivery_status ?? 'pending_preparation';
+  const deliveryStatusLabel = unifiedShippingStatusLabels[deliveryStatusKey]?.label ?? apiFulfillmentLabels[order.fulfillmentStatus];
+
   const commercialAmounts = external ? [
     ['Tạm tính', external.items_subtotal],
     ['Giảm giá', external.discount_total],
@@ -28,7 +41,7 @@ export function OrderApiDetailPanel({ order, onOpenDetail }: { order: OrderApiRo
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <span className="font-body text-caption font-semibold uppercase tracking-wider text-graphite">
-              Thông tin đơn hàng
+              {onOpenDetail ? 'Xem nhanh đơn hàng' : 'Thông tin đơn hàng'}
             </span>
             <div className="mt-1 flex items-center gap-2">
               <h2 className="font-display text-2xl font-bold text-on-surface">{order.reference}</h2>
@@ -69,7 +82,23 @@ export function OrderApiDetailPanel({ order, onOpenDetail }: { order: OrderApiRo
           </span>
         </div>
 
-        <dl className="grid grid-cols-2 gap-3 font-body text-caption sm:grid-cols-4">
+        <dl className="grid grid-cols-2 gap-3 font-body text-caption sm:grid-cols-3 lg:grid-cols-6">
+          <div className="rounded-control bg-surface-container-low p-2.5">
+            <dt className="text-graphite">Xử lý đơn (Core)</dt>
+            <dd className="mt-1 font-semibold text-on-surface">{apiStatusPresentation[order.status].label}</dd>
+          </div>
+          <div className="rounded-control bg-surface-container-low p-2.5">
+            <dt className="text-graphite">Thanh toán</dt>
+            <dd className="mt-1 font-semibold text-on-surface">{paymentLabel(order.paymentStatus)}</dd>
+          </div>
+          <div className="rounded-control bg-surface-container-low p-2.5">
+            <dt className="text-graphite">Vận chuyển</dt>
+            <dd className="mt-1 font-semibold text-on-surface">{deliveryStatusLabel}</dd>
+          </div>
+          <div className="rounded-control bg-surface-container-low p-2.5">
+            <dt className="text-graphite">Đồng bộ sàn</dt>
+            <dd className="mt-1 font-semibold text-on-surface">{syncState.label}</dd>
+          </div>
           <div className="rounded-control bg-surface-container-low p-2.5">
             <dt className="text-graphite">Ngày đặt</dt>
             <dd className="mt-1 font-medium text-on-surface">{formatOrderTime(order.placedAt)}</dd>
@@ -77,14 +106,6 @@ export function OrderApiDetailPanel({ order, onOpenDetail }: { order: OrderApiRo
           <div className="rounded-control bg-surface-container-low p-2.5">
             <dt className="text-graphite">Cập nhật lần cuối</dt>
             <dd className="mt-1 font-medium text-on-surface">{formatOrderTime(order.updatedAt)}</dd>
-          </div>
-          <div className="rounded-control bg-surface-container-low p-2.5">
-            <dt className="text-graphite">Trạng thái thanh toán</dt>
-            <dd className="mt-1 font-semibold text-on-surface">{paymentLabel(order.paymentStatus)}</dd>
-          </div>
-          <div className="rounded-control bg-surface-container-low p-2.5">
-            <dt className="text-graphite">Trạng thái vận chuyển</dt>
-            <dd className="mt-1 font-semibold text-on-surface">{apiFulfillmentLabels[order.fulfillmentStatus]}</dd>
           </div>
         </dl>
 
@@ -108,6 +129,11 @@ export function OrderApiDetailPanel({ order, onOpenDetail }: { order: OrderApiRo
           deliveryMethod={order.deliveryMethod}
           channelCode={order.channelCode}
         />
+      </div>
+
+      {/* Unified Shipping & Fulfillment Section */}
+      <div className="px-5 sm:px-6">
+        <OrderUnifiedShippingSection order={order} />
       </div>
 
       {/* Order Items Table & Financial Breakdown */}

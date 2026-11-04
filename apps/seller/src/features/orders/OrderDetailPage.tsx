@@ -1,27 +1,66 @@
 import { useMemo, useState } from 'react';
-import { navigate } from '../../app/routes';
 import { EmptyState, ErrorState, LoadingState } from '../../components/common/ScreenState';
 import { Button } from '../../components/ui/Button';
-import { getOrder as getOrderFromApi, type Order as ApiOrder } from '../../api/orders';
+import { Modal } from '../../components/ui/Modal';
+import { Tabs } from '../../components/ui/Tabs';
+import {
+  confirmOrderPayment,
+  getOrder as getOrderFromApi,
+  transitionOrder,
+  type Order as ApiOrder,
+} from '../../api/orders';
 import { getOrder, type DemoMode } from '../../mocks/mock-api';
 import { useRealtimeRefresh } from '../realtime/RealtimeProvider';
 import { useApiPage } from '../shared/useApiPage';
+import { ApiRequestError } from '../../core/api-error';
 import { OrderDetailPanel } from './components/OrderDetailPanel';
-import { OrderApiDetailPanel } from './components/OrderApiDetailPanel';
-import { OrderApiLifecycleActions } from './components/OrderApiLifecycleActions';
-import { OrderApiHistory } from './components/OrderApiHistory';
-import { OrderApiPaymentAction } from './components/OrderApiPaymentAction';
-import { OrderApiReturns } from './components/OrderApiReturns';
-import { ShopifyFulfillmentPanel } from './components/ShopifyFulfillmentPanel';
-import { EbayFulfillmentPanel } from './components/EbayFulfillmentPanel';
-import { toOrderApiRow } from './order.api';
+import { OrderDetailHeader } from './components/OrderDetailHeader';
+import { OrderOverviewTab } from './components/OrderOverviewTab';
+import { OrderAuditTab } from './components/OrderAuditTab';
+import { OrderReturnsTab } from './components/OrderReturnsTab';
+import { toOrderApiRow, type ApiOrderTransitionTarget } from './order.api';
 import type { Order } from './order.types';
-import { CopyButton } from './components/CopyButton';
+
+type DetailTab = 'overview' | 'audit' | 'returns';
+
+const DETAIL_TABS = [
+  {
+    value: 'overview' as const,
+    label: (
+      <span className="flex items-center gap-1.5">
+        <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+          dashboard
+        </span>
+        <span>Tổng quan</span>
+      </span>
+    ),
+  },
+  {
+    value: 'audit' as const,
+    label: (
+      <span className="flex items-center gap-1.5">
+        <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+          history_edu
+        </span>
+        <span>Lịch sử & đối soát</span>
+      </span>
+    ),
+  },
+  {
+    value: 'returns' as const,
+    label: (
+      <span className="flex items-center gap-1.5">
+        <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+          assignment_return
+        </span>
+        <span>Đổi/Trả hàng & Hoàn tiền</span>
+      </span>
+    ),
+  },
+];
 
 export function OrderDetailPage({ id, mode }: { id: string; mode: DemoMode }) {
   const loadFixture = useMemo(() => getOrder, []);
-  // A single-record page, so it reads through the same hook as every list rather than its own
-  // fetch: the source badge then comes from ONE field and cannot disagree with the numbers.
   const page = useApiPage<ReturnType<typeof toOrderApiRow>, Order>(
     async (_cursor, signal) => {
       const order: ApiOrder = await getOrderFromApi(id, signal);
@@ -39,46 +78,329 @@ export function OrderDetailPage({ id, mode }: { id: string; mode: DemoMode }) {
   const isApi = page.source === 'api';
   const row = isApi ? (page.rows[0] as ReturnType<typeof toOrderApiRow> | undefined) : undefined;
   const fixtureOrder = isApi ? undefined : (page.rows[0] as Order | undefined);
-  // A rejected lookup and an empty result are different answers. `useApiPage` records the
-  // error and leaves the rows empty, so an unknown order id renders the empty state below
-  // rather than a screen that looks like a broken connection.
-  const [transitionError, setTransitionError] = useState<unknown>(null);
-  const [refreshed, setRefreshed] = useState(0);
 
-  return <section className="mx-auto flex w-full max-w-[1240px] flex-col gap-6 py-7 sm:gap-7 sm:py-8">
-    <header className="relative rounded-lg border border-metric-ink bg-channel-paper p-5 shadow-metric sm:p-7">
-      <span aria-hidden="true" className="absolute inset-y-0 left-0 w-1 rounded-l-lg bg-channel-accent" />
-      <Button variant="ghost" onClick={() => navigate('/orders')} className="mb-3 justify-self-start self-start">← Đơn hàng</Button>
-      <p className="mb-1 font-body text-caption font-bold uppercase tracking-[0.14em] text-channel-accent">Đơn hàng · Chi tiết</p>
-      <div className="flex flex-wrap items-center gap-3">
-        <h1 className="break-all font-display text-[clamp(2rem,4vw,3rem)] font-bold leading-[1.05] tracking-[-0.035em] text-on-surface">{row?.reference ?? fixtureOrder?.reference ?? 'Chi tiết đơn hàng'}</h1>
-        {row?.reference ? <CopyButton text={row.reference} label="Sao chép mã đơn hàng" className="size-8" /> : null}
-      </div>
-      <p className="mt-3 font-body text-body-sm leading-6 text-graphite">Thông tin đầy đủ của đơn hàng.</p>
-    </header>
-    {page.loading ? <LoadingState /> : null}
-    {!page.loading && page.fixtureError ? <ErrorState error={page.fixtureError} retry={page.refresh} /> : null}
-    {!page.loading && !page.fixtureError && !isApi && !fixtureOrder ? <EmptyState title="Không tìm thấy đơn" detail="Không có đơn này trong dữ liệu mẫu." /> : null}
-    {!page.loading && !page.fixtureError && isApi && !row ? <EmptyState title="Không tìm thấy đơn" detail="Không có đơn hàng với mã này. Kiểm tra lại đường dẫn." /> : null}
-    {row ? (
-      <>
-        <OrderApiDetailPanel order={row} />
-        <div className="grid items-start gap-5 lg:grid-cols-2" aria-label="Thao tác và lịch sử đơn hàng">
-          {row.channelCode === 'shopify' ? <ShopifyFulfillmentPanel orderId={row.id} /> : null}
-          {row.channelCode === 'ebay' && row.channelId && row.externalId ? <EbayFulfillmentPanel channelId={row.channelId} externalOrderId={row.externalId} externalLines={row.externalLines ?? []} coreStatus={row.status} /> : null}
-          <OrderApiPaymentAction order={row} onApplied={() => { void page.revalidate(); setRefreshed((value) => value + 1); }} onError={setTransitionError} />
-          <OrderApiLifecycleActions
+  // Tab & Action States
+  const [activeTab, setActiveTab] = useState<DetailTab>('overview');
+  const [busy, setBusy] = useState(false);
+  const [transitionError, setTransitionError] = useState<unknown>(null);
+
+  // Cancellation Modal States
+  const [cancelModalOpen, setCancelModalOpen] = useState(false);
+  const [cancelReason, setCancelReason] = useState('');
+  const [cancelReasonError, setCancelReasonError] = useState('');
+
+  // Payment Confirmation Modal States
+  const [paymentModalOpen, setPaymentModalOpen] = useState(false);
+  const [paymentNote, setPaymentNote] = useState('');
+
+  // Primary Lifecycle Transition
+  const handleNextAction = async (target: ApiOrderTransitionTarget) => {
+    if (!row) return;
+    setBusy(true);
+    setTransitionError(null);
+    try {
+      const idempotencyKey = `order-step-${row.id}-${target}-${Date.now()}`;
+      await transitionOrder(row.id, { status: target }, idempotencyKey);
+      await page.revalidate();
+      page.refresh();
+    } catch (error) {
+      setTransitionError(error instanceof ApiRequestError ? error : new Error((error as Error).message));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  // Confirm Cancellation
+  const handleConfirmCancel = async () => {
+    if (!row) return;
+    const trimmed = cancelReason.trim();
+    if (!trimmed) {
+      setCancelReasonError('Vui lòng nhập lý do hủy đơn (bắt buộc).');
+      return;
+    }
+    if (trimmed.length > 500) {
+      setCancelReasonError('Lý do hủy không được vượt quá 500 ký tự.');
+      return;
+    }
+
+    setBusy(true);
+    setCancelReasonError('');
+    setTransitionError(null);
+    try {
+      const idempotencyKey = `order-cancel-${row.id}-${Date.now()}`;
+      await transitionOrder(row.id, { status: 'cancelled', reason: trimmed }, idempotencyKey);
+      setCancelModalOpen(false);
+      setCancelReason('');
+      await page.revalidate();
+      page.refresh();
+    } catch (error) {
+      setTransitionError(error instanceof ApiRequestError ? error : new Error((error as Error).message));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  // Confirm Manual Payment
+  const handleConfirmPayment = async () => {
+    if (!row) return;
+    setBusy(true);
+    setTransitionError(null);
+    try {
+      const idempotencyKey = `payment-manual-${row.id}-${Date.now()}`;
+      await confirmOrderPayment(row.id, paymentNote.trim(), idempotencyKey);
+      setPaymentModalOpen(false);
+      setPaymentNote('');
+      await page.revalidate();
+      page.refresh();
+    } catch (error) {
+      setTransitionError(error instanceof ApiRequestError ? error : new Error((error as Error).message));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  // Print Invoice / Order Packing Slip
+  const handlePrint = () => {
+    window.print();
+  };
+
+  return (
+    <section className="mx-auto flex w-full max-w-[1280px] flex-col gap-6 py-6 sm:py-8">
+      {/* Print-only CSS rules */}
+      <style>{`
+        @media print {
+          body { background: white !important; color: black !important; }
+          header nav, header button, .no-print, [role="tablist"], [aria-label="Hành động tiếp theo"] { display: none !important; }
+        }
+      `}</style>
+
+      {/* Screen Loading / Error / Empty States */}
+      {page.loading ? <LoadingState label="Đang tải dữ liệu chi tiết đơn hàng…" /> : null}
+      {!page.loading && page.fixtureError ? <ErrorState error={page.fixtureError} retry={page.refresh} /> : null}
+      {!page.loading && !page.fixtureError && !isApi && !fixtureOrder ? (
+        <EmptyState title="Không tìm thấy đơn" detail="Không có đơn này trong dữ liệu mẫu." />
+      ) : null}
+      {!page.loading && !page.fixtureError && isApi && !row ? (
+        <EmptyState title="Không tìm thấy đơn" detail="Không có đơn hàng với mã này. Kiểm tra lại đường dẫn." />
+      ) : null}
+
+      {/* Live API Order View */}
+      {row ? (
+        <>
+          {/* A. Header: Most Critical Order Information & Primary Actions */}
+          <OrderDetailHeader
             order={row}
-            onApplied={() => { setTransitionError(null); setRefreshed((value) => value + 1); page.refresh(); }}
-            onError={setTransitionError}
+            onNextAction={handleNextAction}
+            onOpenCancelModal={() => {
+              setCancelReason('');
+              setCancelReasonError('');
+              setCancelModalOpen(true);
+            }}
+            onOpenPaymentModal={() => {
+              setPaymentNote('');
+              setPaymentModalOpen(true);
+            }}
+            onPrint={handlePrint}
+            busy={busy}
           />
-          <OrderApiHistory orderId={row.id} />
-          <OrderApiReturns orderId={row.id} orderStatus={row.status} />
-        </div>
-        {transitionError ? <ErrorState error={transitionError} retry={() => page.refresh()} /> : null}
-        {refreshed > 0 ? <p className="font-body text-caption text-graphite">Đã tải lại sau khi chuyển trạng thái ({refreshed} lần).</p> : null}
-      </>
-    ) : null}
-    {fixtureOrder ? <OrderDetailPanel order={fixtureOrder} showAudit /> : null}
-  </section>;
+
+          {/* Dismissible Inline Transition Error Banner (Does not hide the whole page) */}
+          {transitionError ? (
+            <div
+              role="alert"
+              className="flex items-start justify-between gap-3 rounded-control border border-danger/40 bg-danger/10 p-4 text-on-surface"
+            >
+              <div className="flex items-start gap-2.5">
+                <span className="material-symbols-outlined text-[20px] text-danger shrink-0 mt-0.5" aria-hidden="true">
+                  error
+                </span>
+                <div className="font-body text-caption">
+                  <strong className="block text-body-sm font-semibold text-danger">Thao tác chưa hoàn tất</strong>
+                  <p className="mt-0.5 text-on-surface">
+                    {transitionError instanceof ApiRequestError
+                      ? transitionError.message
+                      : transitionError instanceof Error
+                      ? transitionError.message
+                      : 'Đã xảy ra lỗi trong quá trình xử lý đơn hàng.'}
+                  </p>
+                </div>
+              </div>
+              <Button size="sm" variant="ghost" onClick={() => setTransitionError(null)}>
+                Đóng
+              </Button>
+            </div>
+          ) : null}
+
+          {/* C. 3 Business Tabs: Tổng quan, Lịch sử & đối soát, Trả hàng & hoàn tiền */}
+          <div className="no-print">
+            <Tabs
+              ariaLabel="Các phân hệ chi tiết đơn hàng"
+              items={DETAIL_TABS}
+              value={activeTab}
+              onValueChange={(val) => setActiveTab(val)}
+              idPrefix="order-detail"
+            />
+          </div>
+
+          {/* Tab Content Display */}
+          <div className="pt-1">
+            {activeTab === 'overview' ? (
+              <OrderOverviewTab
+                order={row}
+                onNextAction={handleNextAction}
+                onOpenCancelModal={() => {
+                  setCancelReason('');
+                  setCancelReasonError('');
+                  setCancelModalOpen(true);
+                }}
+                onOpenPaymentModal={() => {
+                  setPaymentNote('');
+                  setPaymentModalOpen(true);
+                }}
+                busy={busy}
+              />
+            ) : null}
+
+            {activeTab === 'audit' ? (
+              <OrderAuditTab order={row} />
+            ) : null}
+
+            {activeTab === 'returns' ? (
+              <OrderReturnsTab order={row} />
+            ) : null}
+          </div>
+
+          {/* Modal 1: Dedicated Cancellation Modal with ATS Inventory Warning */}
+          <Modal
+            open={cancelModalOpen}
+            onClose={() => {
+              if (!busy) {
+                setCancelModalOpen(false);
+                setCancelReasonError('');
+              }
+            }}
+            title={`Xác nhận hủy đơn hàng ${row.reference}`}
+            description="Thao tác hủy đơn sẽ hoàn trả số lượng hàng về kho khả dụng và không thể hoàn tác."
+            footer={
+              <div className="flex flex-wrap justify-end gap-2.5">
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  disabled={busy}
+                  onClick={() => {
+                    setCancelModalOpen(false);
+                    setCancelReasonError('');
+                  }}
+                >
+                  Quay lại
+                </Button>
+                <Button
+                  variant="danger"
+                  size="sm"
+                  loading={busy}
+                  disabled={busy || cancelReason.trim().length === 0}
+                  onClick={handleConfirmCancel}
+                >
+                  Xác nhận hủy đơn
+                </Button>
+              </div>
+            }
+          >
+            <div className="grid gap-4">
+              {/* ATS Restock Warning */}
+              <div className="flex items-start gap-3 rounded-control border border-warning/40 bg-warning/10 p-3.5 text-on-surface">
+                <span className="material-symbols-outlined text-[20px] text-warning" aria-hidden="true">
+                  warning
+                </span>
+                <div className="font-body text-caption leading-relaxed">
+                  <strong className="block font-semibold text-warning">
+                    Cảnh báo tác động tồn kho (ATS):
+                  </strong>
+                  <p className="mt-0.5">
+                    Toàn bộ <strong>{row.itemCount} sản phẩm</strong> ({row.items.length} mặt hàng) đã giữ chỗ sẽ được tự động <strong>HOÀN TRẢ LẠI TỒN KHO KHẢ DỤNG (ATS)</strong>.
+                  </p>
+                  <p className="mt-1 text-graphite">
+                    Thao tác này sẽ ghi nhận lý do vào nhật ký kiểm toán và kích hoạt đồng bộ tồn kho tới các kênh bán đã kết nối.
+                  </p>
+                </div>
+              </div>
+
+              {/* Reason Input */}
+              <div className="grid gap-1.5">
+                <div className="flex items-center justify-between">
+                  <label
+                    htmlFor={`cancel-reason-input-${row.id}`}
+                    className="font-body text-caption font-semibold text-on-surface"
+                  >
+                    Lý do hủy đơn <span className="text-danger">*</span>
+                  </label>
+                  <span className="font-mono text-[11px] text-graphite">
+                    {cancelReason.length}/500
+                  </span>
+                </div>
+                <textarea
+                  id={`cancel-reason-input-${row.id}`}
+                  className="min-h-24 w-full rounded-control border border-outline-variant bg-pure-white p-3 font-body text-sm text-on-surface outline-none focus:border-channel-accent focus:ring-1 focus:ring-channel-accent"
+                  value={cancelReason}
+                  onChange={(e) => {
+                    setCancelReason(e.target.value);
+                    if (cancelReasonError && e.target.value.trim().length > 0) {
+                      setCancelReasonError('');
+                    }
+                  }}
+                  placeholder="Nhập lý do chi tiết: Khách yêu cầu hủy, hết hàng tại kho, sai lệch thông tin địa chỉ..."
+                  maxLength={500}
+                  disabled={busy}
+                />
+                {cancelReasonError ? (
+                  <span className="font-body text-caption text-danger">{cancelReasonError}</span>
+                ) : null}
+              </div>
+            </div>
+          </Modal>
+
+          {/* Modal 2: Manual Payment Confirmation Modal */}
+          <Modal
+            open={paymentModalOpen}
+            onClose={() => {
+              if (!busy) setPaymentModalOpen(false);
+            }}
+            title="Xác nhận thanh toán thủ công"
+            description="Chỉ xác nhận khi đã nhận tiền ngoài hệ thống (tiền mặt, chuyển khoản ngân hàng hoặc COD). Thao tác này không thay đổi tồn kho vật lý."
+            footer={
+              <div className="flex flex-wrap justify-end gap-2.5">
+                <Button variant="secondary" size="sm" disabled={busy} onClick={() => setPaymentModalOpen(false)}>
+                  Quay lại
+                </Button>
+                <Button variant="primary" size="sm" loading={busy} onClick={handleConfirmPayment}>
+                  Xác nhận đã thu tiền
+                </Button>
+              </div>
+            }
+          >
+            <div className="grid gap-3">
+              <div className="rounded-control bg-surface-container-low p-3 font-body text-caption text-graphite">
+                Số tiền cần thu: <strong className="font-display text-base font-bold text-channel-accent">{row.totalFormatted}</strong>
+              </div>
+              <label className="grid gap-1.5 font-body text-caption font-semibold text-on-surface">
+                Ghi chú thanh toán (tùy chọn)
+                <textarea
+                  maxLength={500}
+                  value={paymentNote}
+                  onChange={(e) => setPaymentNote(e.target.value)}
+                  disabled={busy}
+                  rows={3}
+                  className="rounded-control border border-outline-variant bg-pure-white p-3 text-sm font-normal text-on-surface outline-none focus:border-channel-accent focus:ring-1 focus:ring-channel-accent"
+                  placeholder="Ví dụ: Đã nhận tiền mặt tại quầy / Chuyển khoản Vietcombank mã GD..."
+                />
+              </label>
+            </div>
+          </Modal>
+        </>
+      ) : null}
+
+      {/* Demo / Mock Fixture View (Strictly separated from Live API) */}
+      {fixtureOrder ? <OrderDetailPanel order={fixtureOrder} showAudit /> : null}
+    </section>
+  );
 }
