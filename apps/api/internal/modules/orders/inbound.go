@@ -23,6 +23,7 @@ import (
 const (
 	InboundCreated                   = "created"
 	InboundCancelled                 = "cancelled"
+	InboundPaymentObserved           = "payment_observed"
 	InboundProcessed                 = "processed"
 	InboundQuarantined               = "quarantined"
 	InboundRejected                  = "rejected"
@@ -69,6 +70,7 @@ type CanonicalOrderEvent struct {
 	AmountPaid          *string              `json:"amount_paid,omitempty"`
 	AmountDue           *string              `json:"amount_due,omitempty"`
 	PaymentObservedAt   *time.Time           `json:"payment_observed_at,omitempty"`
+	Refunds             []CanonicalRefund    `json:"refunds,omitempty"`
 	CustomerName        string               `json:"customer_name,omitempty"`
 	CustomerPhone       string               `json:"customer_phone,omitempty"`
 	CustomerEmail       string               `json:"customer_email,omitempty"`
@@ -79,6 +81,14 @@ type CanonicalOrderEvent struct {
 	DeliveryMethod      string               `json:"delivery_method,omitempty"`
 	Reason              string               `json:"reason,omitempty"`
 	Lines               []CanonicalOrderLine `json:"lines,omitempty"`
+}
+
+type CanonicalRefund struct {
+	ExternalRefundID string    `json:"external_refund_id"`
+	Status           string    `json:"status"`
+	Amount           *string   `json:"amount,omitempty"`
+	Currency         string    `json:"currency"`
+	ObservedAt       time.Time `json:"observed_at"`
 }
 
 type CanonicalOrderLine struct {
@@ -153,7 +163,7 @@ func validateInboundEvent(event CanonicalOrderEvent) error {
 	if !validUUID(event.ShopID) || !validUUID(event.ChannelID) ||
 		!inboundIdentifier.MatchString(event.ExternalOrderID) ||
 		!inboundIdentifier.MatchString(event.EventID) ||
-		event.EventType != InboundCreated && event.EventType != InboundCancelled ||
+		event.EventType != InboundCreated && event.EventType != InboundCancelled && event.EventType != InboundPaymentObserved ||
 		event.ExternalStatus == "" || len(event.ExternalStatus) > 64 ||
 		!inboundCurrency.MatchString(event.Currency) || event.Currency != strings.ToUpper(event.Currency) || event.EventTimestamp.IsZero() ||
 		event.EventTimestamp.After(time.Now().Add(24*time.Hour)) {
@@ -170,12 +180,24 @@ func validateInboundEvent(event CanonicalOrderEvent) error {
 			return ErrValidation
 		}
 	}
+	for _, refund := range event.Refunds {
+		if !inboundIdentifier.MatchString(refund.ExternalRefundID) || strings.TrimSpace(refund.Status) == "" || len(refund.Status) > 32 ||
+			!inboundCurrency.MatchString(refund.Currency) || refund.Currency != strings.ToUpper(refund.Currency) || refund.ObservedAt.IsZero() || refund.ObservedAt.After(time.Now().Add(24*time.Hour)) {
+			return ErrValidation
+		}
+		if refund.Amount != nil && !validExternalAmount(*refund.Amount) {
+			return ErrValidation
+		}
+	}
 	if len(event.CustomerName) > 200 || len(event.CustomerPhone) > 64 || len(event.CustomerEmail) > 200 ||
 		len(event.RecipientName) > 200 || len(event.RecipientPhone) > 64 || len(event.DeliveryAddress) > 500 ||
 		len(event.DeliveryNote) > 500 || len(event.DeliveryMethod) > 100 || len(event.Reason) > maxReasonLength {
 		return ErrValidation
 	}
 	if event.EventType == InboundCreated && len(event.Lines) == 0 {
+		return ErrValidation
+	}
+	if event.EventType == InboundPaymentObserved && event.PaymentStatus == "" && event.AmountPaid == nil && event.AmountDue == nil && len(event.Refunds) == 0 {
 		return ErrValidation
 	}
 	if len(event.Lines) > maxLines {
@@ -326,6 +348,9 @@ func (s *InboundService) processInboundTx(ctx context.Context, tx pgx.Tx, q *dbg
 	if event.EventType == InboundCancelled {
 		return s.processInboundCancellation(ctx, tx, q, event, eventRowID)
 	}
+	if event.EventType == InboundPaymentObserved {
+		return s.processInboundPaymentObservation(ctx, tx, q, event, eventRowID)
+	}
 
 	mapped, missing, reason, err := s.resolveInboundLines(ctx, q, event)
 	if err != nil {
@@ -383,6 +408,25 @@ func (s *InboundService) processInboundTx(ctx context.Context, tx pgx.Tx, q *dbg
 	}
 	result.OrderID = order.ID
 	return result, nil
+}
+
+func (s *InboundService) processInboundPaymentObservation(ctx context.Context, tx pgx.Tx, q *dbgen.Queries, event CanonicalOrderEvent, eventRowID string) (InboundResult, error) {
+	identity := dbgen.GetInboundOrderParams{ShopID: event.ShopID, ChannelID: event.ChannelID, ExternalOrderID: event.ExternalOrderID}
+	existing, err := q.GetInboundOrder(ctx, identity)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return s.updateInbound(ctx, q, eventRowID, InboundQuarantined, "payment_order_missing", "payment evidence arrived before the Core order exists", nil, nil)
+	}
+	if err != nil {
+		return InboundResult{}, err
+	}
+	order, err := s.orderFromID(ctx, q, existing.OID)
+	if err != nil {
+		return InboundResult{}, err
+	}
+	if err = persistExternalSnapshot(ctx, tx, order, event); err != nil {
+		return InboundResult{}, err
+	}
+	return s.updateInbound(ctx, q, eventRowID, InboundProcessed, "", "", nil, &order)
 }
 
 type mappedInboundLine struct {
@@ -505,6 +549,22 @@ VALUES($1::uuid,$2,NULLIF($3,''),NULLIF($4,''),NULLIF($5,''),NULLIF($6,''),$7,$8
 	if event.PaymentStatus != "" || event.AmountPaid != nil || event.AmountDue != nil {
 		_, err = tx.Exec(ctx, `INSERT INTO order_payment_observations(order_id,source,external_status,payment_method,provider,currency,amount_paid,amount_due,observed_at,evidence_fingerprint)
 VALUES($1::uuid,$2,NULLIF($3,''),NULLIF($4,''),NULLIF($5,''),$6,$7,$8,COALESCE($9,clock_timestamp()),$10) ON CONFLICT(order_id,evidence_fingerprint) DO NOTHING`, order.ID, source, event.PaymentStatus, event.PaymentMethod, event.PaymentProvider, event.Currency, event.AmountPaid, event.AmountDue, nullableTime(event.PaymentObservedAt), fingerprintValue)
+	}
+	for _, refund := range event.Refunds {
+		evidence, err := fingerprint(struct {
+			ExternalRefundID string  `json:"external_refund_id"`
+			Status           string  `json:"status"`
+			Amount           *string `json:"amount,omitempty"`
+			Currency         string  `json:"currency"`
+		}{refund.ExternalRefundID, refund.Status, refund.Amount, refund.Currency})
+		if err != nil {
+			return err
+		}
+		_, err = tx.Exec(ctx, `INSERT INTO order_refund_observations(order_id,external_refund_id,status,amount,currency,source,observed_at,evidence_fingerprint)
+VALUES($1::uuid,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT(order_id,external_refund_id,evidence_fingerprint) DO NOTHING`, order.ID, refund.ExternalRefundID, refund.Status, refund.Amount, refund.Currency, source, refund.ObservedAt.UTC(), evidence)
+		if err != nil {
+			return err
+		}
 	}
 	return err
 }

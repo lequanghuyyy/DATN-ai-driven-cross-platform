@@ -210,6 +210,7 @@ type WooOrder struct {
 	Status          string                 `json:"status"`
 	DateCreatedGMT  time.Time              `json:"date_created_gmt"`
 	DateModifiedGMT time.Time              `json:"date_modified_gmt"`
+	DatePaidGMT     time.Time              `json:"date_paid_gmt"`
 	Currency        string                 `json:"currency"`
 	Total           string                 `json:"total"`
 	TotalTax        string                 `json:"total_tax"`
@@ -228,7 +229,33 @@ type WooOrder struct {
 	ShippingLines   []WooOrderShippingLine `json:"shipping_lines"`
 	CouponLines     []WooOrderCouponLine   `json:"coupon_lines"`
 	FeeLines        []WooOrderFeeLine      `json:"fee_lines"`
+	Refunds         []WooOrderRefund       `json:"refunds"`
 	Notes           []WooOrderNote         `json:"-"`
+	TransactionID   string                 `json:"transaction_id"`
+}
+
+type WooOrderRefund struct {
+	ID             int64     `json:"id"`
+	Reason         string    `json:"reason"`
+	Total          string    `json:"total"`
+	DateCreatedGMT time.Time `json:"date_created_gmt"`
+}
+
+func (refund *WooOrderRefund) UnmarshalJSON(raw []byte) error {
+	type refundAlias WooOrderRefund
+	wire := struct {
+		*refundAlias
+		DateCreated json.RawMessage `json:"date_created_gmt"`
+	}{refundAlias: (*refundAlias)(refund)}
+	if err := json.Unmarshal(raw, &wire); err != nil {
+		return err
+	}
+	created, err := parseWooGMTTime(wire.DateCreated)
+	if err != nil {
+		return err
+	}
+	refund.DateCreatedGMT = created
+	return nil
 }
 
 func (order *WooOrder) UnmarshalJSON(raw []byte) error {
@@ -237,6 +264,7 @@ func (order *WooOrder) UnmarshalJSON(raw []byte) error {
 		*orderAlias
 		DateCreated  json.RawMessage `json:"date_created_gmt"`
 		DateModified json.RawMessage `json:"date_modified_gmt"`
+		DatePaid     json.RawMessage `json:"date_paid_gmt"`
 	}{orderAlias: (*orderAlias)(order)}
 	if err := json.Unmarshal(raw, &wire); err != nil {
 		return err
@@ -250,6 +278,11 @@ func (order *WooOrder) UnmarshalJSON(raw []byte) error {
 		return err
 	}
 	order.DateCreatedGMT, order.DateModifiedGMT = created, modified
+	paid, err := parseWooGMTTime(wire.DatePaid)
+	if err != nil {
+		return err
+	}
+	order.DatePaidGMT = paid
 	return nil
 }
 

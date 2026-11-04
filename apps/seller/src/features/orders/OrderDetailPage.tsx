@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { EmptyState, ErrorState, LoadingState } from '../../components/common/ScreenState';
 import { Button } from '../../components/ui/Button';
 import { Modal } from '../../components/ui/Modal';
@@ -18,6 +18,7 @@ import { OrderDetailHeader } from './components/OrderDetailHeader';
 import { OrderOverviewTab } from './components/OrderOverviewTab';
 import { OrderAuditTab } from './components/OrderAuditTab';
 import { OrderReturnsTab } from './components/OrderReturnsTab';
+import { OrderPrintDocuments, type OrderPrintKind } from './components/OrderPrintDocuments';
 import { toOrderApiRow, type ApiOrderTransitionTarget } from './order.api';
 import type { Order } from './order.types';
 
@@ -53,7 +54,7 @@ const DETAIL_TABS = [
         <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
           assignment_return
         </span>
-        <span>Đổi/Trả hàng & Hoàn tiền</span>
+        <span>Trả hàng & hoàn tiền</span>
       </span>
     ),
   },
@@ -78,6 +79,7 @@ export function OrderDetailPage({ id, mode }: { id: string; mode: DemoMode }) {
   const isApi = page.source === 'api';
   const row = isApi ? (page.rows[0] as ReturnType<typeof toOrderApiRow> | undefined) : undefined;
   const fixtureOrder = isApi ? undefined : (page.rows[0] as Order | undefined);
+  const canPrintPacking = Boolean(row && row.items.length > 0 && ['confirmed', 'packed', 'shipped', 'delivered'].includes(row.status));
 
   // Tab & Action States
   const [activeTab, setActiveTab] = useState<DetailTab>('overview');
@@ -91,6 +93,7 @@ export function OrderDetailPage({ id, mode }: { id: string; mode: DemoMode }) {
 
   // Payment Confirmation Modal States
   const [paymentModalOpen, setPaymentModalOpen] = useState(false);
+  const [printKind, setPrintKind] = useState<OrderPrintKind | null>(null);
   const [paymentNote, setPaymentNote] = useState('');
 
   // Primary Lifecycle Transition
@@ -159,21 +162,19 @@ export function OrderDetailPage({ id, mode }: { id: string; mode: DemoMode }) {
     }
   };
 
-  // Print Invoice / Order Packing Slip
-  const handlePrint = () => {
-    window.print();
-  };
+  useEffect(() => {
+    if (!printKind) return;
+    const clearPrintMode = () => setPrintKind(null);
+    window.addEventListener('afterprint', clearPrintMode, { once: true });
+    const frame = window.requestAnimationFrame(() => window.print());
+    return () => {
+      window.cancelAnimationFrame(frame);
+      window.removeEventListener('afterprint', clearPrintMode);
+    };
+  }, [printKind]);
 
   return (
     <section className="mx-auto flex w-full max-w-[1280px] flex-col gap-6 py-6 sm:py-8">
-      {/* Print-only CSS rules */}
-      <style>{`
-        @media print {
-          body { background: white !important; color: black !important; }
-          header nav, header button, .no-print, [role="tablist"], [aria-label="Hành động tiếp theo"] { display: none !important; }
-        }
-      `}</style>
-
       {/* Screen Loading / Error / Empty States */}
       {page.loading ? <LoadingState label="Đang tải dữ liệu chi tiết đơn hàng…" /> : null}
       {!page.loading && page.fixtureError ? <ErrorState error={page.fixtureError} retry={page.refresh} /> : null}
@@ -196,13 +197,12 @@ export function OrderDetailPage({ id, mode }: { id: string; mode: DemoMode }) {
               setCancelReasonError('');
               setCancelModalOpen(true);
             }}
-            onOpenPaymentModal={() => {
-              setPaymentNote('');
-              setPaymentModalOpen(true);
-            }}
-            onPrint={handlePrint}
+            onPrintSale={() => setPrintKind('sale')}
+            onPrintPacking={() => { if (canPrintPacking) setPrintKind('packing'); }}
+            canPrintPacking={canPrintPacking}
             busy={busy}
           />
+          <OrderPrintDocuments order={row} kind={printKind} />
 
           {/* Dismissible Inline Transition Error Banner (Does not hide the whole page) */}
           {transitionError ? (
@@ -366,7 +366,7 @@ export function OrderDetailPage({ id, mode }: { id: string; mode: DemoMode }) {
               if (!busy) setPaymentModalOpen(false);
             }}
             title="Xác nhận thanh toán thủ công"
-            description="Chỉ xác nhận khi đã nhận tiền ngoài hệ thống (tiền mặt, chuyển khoản ngân hàng hoặc COD). Thao tác này không thay đổi tồn kho vật lý."
+            description="Xác nhận thủ công của nhân viên sau khi đã nhận tiền. Thao tác này không xác minh ngân hàng hoặc cổng thanh toán và không thay đổi trạng thái giao hàng."
             footer={
               <div className="flex flex-wrap justify-end gap-2.5">
                 <Button variant="secondary" size="sm" disabled={busy} onClick={() => setPaymentModalOpen(false)}>
@@ -380,7 +380,7 @@ export function OrderDetailPage({ id, mode }: { id: string; mode: DemoMode }) {
           >
             <div className="grid gap-3">
               <div className="rounded-control bg-surface-container-low p-3 font-body text-caption text-graphite">
-                Số tiền cần thu: <strong className="font-display text-base font-bold text-channel-accent">{row.totalFormatted}</strong>
+                Tổng đơn Core để đối chiếu: <strong className="font-display text-base font-bold text-channel-accent">{row.totalFormatted}</strong>
               </div>
               <label className="grid gap-1.5 font-body text-caption font-semibold text-on-surface">
                 Ghi chú thanh toán (tùy chọn)

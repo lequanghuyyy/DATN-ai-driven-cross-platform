@@ -898,8 +898,11 @@ func loadExternalOrderEvidence(ctx context.Context, db dbgen.DBTX, order *Order)
 
 	var pos POSPaymentDetails
 	var cash, change pgtype.Int8
-	err := db.QueryRow(ctx, `SELECT method,currency,amount_due_minor,cash_received_minor,change_minor,created_at FROM pos_payment_details WHERE order_id=$1::uuid`, order.ID).Scan(&pos.Method, &pos.Currency, &pos.AmountDueMinor, &cash, &change, &pos.CreatedAt)
+	var recordedBy pgtype.Text
+	err := db.QueryRow(ctx, `SELECT p.method,p.currency,p.amount_due_minor,p.cash_received_minor,p.change_minor,p.created_at,u.email
+FROM pos_payment_details p LEFT JOIN users u ON u.id=p.actor_user_id WHERE p.order_id=$1::uuid`, order.ID).Scan(&pos.Method, &pos.Currency, &pos.AmountDueMinor, &cash, &change, &pos.CreatedAt, &recordedBy)
 	if err == nil {
+		pos.RecordedByEmail = textPointer(recordedBy)
 		if cash.Valid {
 			v := cash.Int64
 			pos.CashReceivedMinor = &v
@@ -910,6 +913,17 @@ func loadExternalOrderEvidence(ctx context.Context, db dbgen.DBTX, order *Order)
 		}
 		pos.CreatedAt = pos.CreatedAt.UTC()
 		order.POSPayment = &pos
+	} else if !errors.Is(err, pgx.ErrNoRows) {
+		return err
+	}
+	var confirmation ManualPaymentConfirmation
+	var confirmedBy pgtype.Text
+	err = db.QueryRow(ctx, `SELECT c.note,u.email,c.confirmed_at
+FROM order_payment_confirmations c LEFT JOIN users u ON u.id=c.actor_user_id WHERE c.order_id=$1::uuid`, order.ID).Scan(&confirmation.Note, &confirmedBy, &confirmation.ConfirmedAt)
+	if err == nil {
+		confirmation.ConfirmedByEmail = textPointer(confirmedBy)
+		confirmation.ConfirmedAt = confirmation.ConfirmedAt.UTC()
+		order.ManualPaymentConfirmation = &confirmation
 	} else if !errors.Is(err, pgx.ErrNoRows) {
 		return err
 	}
@@ -969,30 +983,32 @@ func loadExternalOrderEvidence(ctx context.Context, db dbgen.DBTX, order *Order)
 		if queryErr != nil {
 			return queryErr
 		}
-		payments, queryErr := db.Query(ctx, `SELECT source,external_status,payment_method,provider,currency,amount_paid::text,amount_due::text,observed_at,evidence_fingerprint FROM order_payment_observations WHERE order_id=$1::uuid ORDER BY observed_at DESC,id DESC LIMIT 100`, order.ID)
-		if queryErr != nil {
+	}
+	payments, queryErr := db.Query(ctx, `SELECT p.source,p.external_status,p.payment_method,p.provider,p.currency,p.amount_paid::text,p.amount_due::text,p.observed_at,u.email,p.evidence_fingerprint
+FROM order_payment_observations p LEFT JOIN users u ON u.id=p.actor_user_id WHERE p.order_id=$1::uuid ORDER BY p.observed_at DESC,p.id DESC LIMIT 100`, order.ID)
+	if queryErr != nil {
+		return queryErr
+	}
+	order.PaymentObservations = []PaymentObservation{}
+	for payments.Next() {
+		var p PaymentObservation
+		var status, method, paymentProvider, amountPaid, amountDue, actorEmail pgtype.Text
+		if queryErr = payments.Scan(&p.Source, &status, &method, &paymentProvider, &p.Currency, &amountPaid, &amountDue, &p.ObservedAt, &actorEmail, &p.EvidenceFingerprint); queryErr != nil {
+			payments.Close()
 			return queryErr
 		}
-		order.PaymentObservations = []PaymentObservation{}
-		for payments.Next() {
-			var p PaymentObservation
-			var status, method, paymentProvider, amountPaid, amountDue pgtype.Text
-			if queryErr = payments.Scan(&p.Source, &status, &method, &paymentProvider, &p.Currency, &amountPaid, &amountDue, &p.ObservedAt, &p.EvidenceFingerprint); queryErr != nil {
-				payments.Close()
-				return queryErr
-			}
-			p.ExternalStatus = textPointer(status)
-			p.PaymentMethod = textPointer(method)
-			p.Provider = textPointer(paymentProvider)
-			p.AmountPaid = textPointer(amountPaid)
-			p.AmountDue = textPointer(amountDue)
-			order.PaymentObservations = append(order.PaymentObservations, p)
-		}
-		queryErr = payments.Err()
-		payments.Close()
-		if queryErr != nil {
-			return queryErr
-		}
+		p.ExternalStatus = textPointer(status)
+		p.PaymentMethod = textPointer(method)
+		p.Provider = textPointer(paymentProvider)
+		p.AmountPaid = textPointer(amountPaid)
+		p.AmountDue = textPointer(amountDue)
+		p.ActorEmail = textPointer(actorEmail)
+		order.PaymentObservations = append(order.PaymentObservations, p)
+	}
+	queryErr = payments.Err()
+	payments.Close()
+	if queryErr != nil {
+		return queryErr
 	}
 
 	// Enrich order items with media thumbnail, variant color/size, product_id, and returned quantities
@@ -1015,10 +1031,12 @@ func loadExternalOrderEvidence(ctx context.Context, db dbgen.DBTX, order *Order)
 				(SELECT m.id::text FROM product_media m WHERE m.product_id = pv.product_id ORDER BY m.is_primary DESC, m.position ASC, m.id ASC LIMIT 1)
 			) AS primary_media_id,
 			COALESCE(
-				(SELECT sum(ri.requested_quantity)
+				(SELECT sum(CASE
+					WHEN r.status IN ('received', 'completed', 'rejected') THEN ri.received_quantity
+					ELSE 0 END)
 				 FROM order_return_items ri
 				 JOIN order_returns r ON r.id = ri.return_id
-				 WHERE ri.order_item_id = oi.id AND r.status <> 'cancelled'),
+				 WHERE ri.order_item_id = oi.id),
 				0
 			)::integer AS returned_quantity
 		FROM order_items oi
@@ -1633,8 +1651,9 @@ func (s *Service) History(ctx context.Context, orderID string) (OrderHistory, er
 	if _, err := s.Get(ctx, orderID); err != nil {
 		return OrderHistory{}, err
 	}
-	rows, err := s.pool.Query(ctx, `SELECT id,from_status,to_status,reason,changed_at,actor_user_id
-FROM order_status_history WHERE order_id=$1::uuid ORDER BY changed_at DESC,id DESC LIMIT 100`, strings.ToLower(orderID))
+	rows, err := s.pool.Query(ctx, `SELECT h.id,h.from_status,h.to_status,h.reason,h.changed_at,h.actor_user_id,u.email
+FROM order_status_history h LEFT JOIN users u ON u.id=h.actor_user_id
+WHERE h.order_id=$1::uuid ORDER BY h.changed_at DESC,h.id DESC LIMIT 100`, strings.ToLower(orderID))
 	if err != nil {
 		return OrderHistory{}, err
 	}
@@ -1642,7 +1661,7 @@ FROM order_status_history WHERE order_id=$1::uuid ORDER BY changed_at DESC,id DE
 	history := OrderHistory{History: make([]StatusChange, 0, 16)}
 	for rows.Next() {
 		var change StatusChange
-		if err := rows.Scan(&change.ID, &change.FromStatus, &change.ToStatus, &change.Reason, &change.ChangedAt, &change.ActorUserID); err != nil {
+		if err := rows.Scan(&change.ID, &change.FromStatus, &change.ToStatus, &change.Reason, &change.ChangedAt, &change.ActorUserID, &change.ActorEmail); err != nil {
 			return OrderHistory{}, err
 		}
 		change.ChangedAt = change.ChangedAt.UTC()

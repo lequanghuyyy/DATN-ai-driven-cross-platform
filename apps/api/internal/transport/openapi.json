@@ -2178,6 +2178,84 @@
         "description": "The lifecycle edge list is enforced by one conditional UPDATE, so a concurrent transition of the same order cannot both succeed: the loser matches no row and gets 409. A cancellation returns every line to on_hand in the SAME transaction, after locking those variant balances in the same global ascending order every other writer uses. Cancelling is refused once an order is shipped or delivered, because the units are then with a courier and crediting them would invent stock nobody can pick - returns are a separate flow this API does not implement. Replaying the same key returns the stored response without restocking a second time; the same key against a different order is 409."
       }
     },
+    "/api/v1/orders/{orderId}/notes": {
+      "get": {
+        "operationId": "listOrderInternalNotes",
+        "summary": "List append-only private notes for an order",
+        "parameters": [{"name":"orderId","in":"path","required":true,"schema":{"type":"string","format":"uuid"}}],
+        "responses": {
+          "200": {"description":"Internal notes","content":{"application/json":{"schema":{"type":"array","items":{"$ref":"#/components/schemas/OrderInternalNote"}}}}},
+          "401": {"$ref":"#/components/responses/Unauthenticated"},
+          "403": {"$ref":"#/components/responses/Forbidden"},
+          "404": {"description":"ORDER_NOT_FOUND","content":{"application/json":{"schema":{"$ref":"#/components/schemas/Error"}}}},
+          "503": {"description":"ORDERS_UNAVAILABLE","content":{"application/json":{"schema":{"$ref":"#/components/schemas/Error"}}}}
+        }
+      },
+      "post": {
+        "operationId": "createOrderInternalNote",
+        "summary": "Append a private operational note to an order",
+        "parameters": [
+          {"$ref":"#/components/parameters/CSRFToken"},
+          {"name":"orderId","in":"path","required":true,"schema":{"type":"string","format":"uuid"}}
+        ],
+        "requestBody":{"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/OrderInternalNoteCreateRequest"}}}},
+        "responses": {
+          "201": {"description":"Note appended","content":{"application/json":{"schema":{"$ref":"#/components/schemas/OrderInternalNote"}}}},
+          "400": {"description":"VALIDATION_ERROR","content":{"application/json":{"schema":{"$ref":"#/components/schemas/Error"}}}},
+          "401": {"$ref":"#/components/responses/Unauthenticated"},
+          "403": {"$ref":"#/components/responses/Forbidden"},
+          "404": {"description":"ORDER_NOT_FOUND","content":{"application/json":{"schema":{"$ref":"#/components/schemas/Error"}}}},
+          "503": {"description":"ORDERS_UNAVAILABLE","content":{"application/json":{"schema":{"$ref":"#/components/schemas/Error"}}}}
+        }
+      }
+    },
+    "/api/v1/orders/{orderId}/attachments": {
+      "get": {
+        "operationId":"listOrderAttachments",
+        "summary":"List private order attachments and their audit events",
+        "parameters":[{"name":"orderId","in":"path","required":true,"schema":{"type":"string","format":"uuid"}}],
+        "responses": {
+          "200":{"description":"Active attachments and persisted history","content":{"application/json":{"schema":{"$ref":"#/components/schemas/OrderAttachments"}}}},
+          "401":{"$ref":"#/components/responses/Unauthenticated"},
+          "403":{"$ref":"#/components/responses/Forbidden"},
+          "404":{"description":"ORDER_NOT_FOUND","content":{"application/json":{"schema":{"$ref":"#/components/schemas/Error"}}}}
+        }
+      },
+      "post": {
+        "operationId":"uploadOrderAttachment",
+        "summary":"Store a private PDF, JPEG, or PNG document on an order",
+        "parameters":[{"$ref":"#/components/parameters/CSRFToken"},{"name":"orderId","in":"path","required":true,"schema":{"type":"string","format":"uuid"}}],
+        "requestBody":{"required":true,"content":{"multipart/form-data":{"schema":{"type":"object","required":["file"],"properties":{"file":{"type":"string","format":"binary"},"description":{"type":"string","maxLength":500}}}}}},
+        "responses": {
+          "201":{"description":"Attachment stored in private database storage","content":{"application/json":{"schema":{"$ref":"#/components/schemas/OrderAttachment"}}}},
+          "400":{"description":"VALIDATION_ERROR","content":{"application/json":{"schema":{"$ref":"#/components/schemas/Error"}}}},
+          "401":{"$ref":"#/components/responses/Unauthenticated"},
+          "403":{"$ref":"#/components/responses/Forbidden"},
+          "413":{"description":"FILE_TOO_LARGE","content":{"application/json":{"schema":{"$ref":"#/components/schemas/Error"}}}},
+          "415":{"description":"UNSUPPORTED_MEDIA_TYPE","content":{"application/json":{"schema":{"$ref":"#/components/schemas/Error"}}}},
+          "409":{"description":"ATTACHMENT_LIMIT_REACHED","content":{"application/json":{"schema":{"$ref":"#/components/schemas/Error"}}}}
+        }
+      }
+    },
+    "/api/v1/orders/{orderId}/attachments/{attachmentId}": {
+      "get": {
+        "operationId":"getOrderAttachmentContent",
+        "summary":"Read private attachment content after authentication",
+        "parameters":[{"name":"orderId","in":"path","required":true,"schema":{"type":"string","format":"uuid"}},{"name":"attachmentId","in":"path","required":true,"schema":{"type":"string","format":"uuid"}},{"name":"download","in":"query","required":false,"schema":{"type":"string","enum":["1"]}}],
+        "responses": {
+          "200":{"description":"Private attachment bytes","content":{"application/pdf":{"schema":{"type":"string","format":"binary"}},"image/jpeg":{"schema":{"type":"string","format":"binary"}},"image/png":{"schema":{"type":"string","format":"binary"}}}},
+          "401":{"$ref":"#/components/responses/Unauthenticated"},
+          "403":{"$ref":"#/components/responses/Forbidden"},
+          "404":{"description":"NOT_FOUND","content":{"application/json":{"schema":{"$ref":"#/components/schemas/Error"}}}}
+        }
+      },
+      "delete": {
+        "operationId":"deleteOrderAttachment",
+        "summary":"Soft-delete an order attachment (admin only); retain its audit event",
+        "parameters":[{"$ref":"#/components/parameters/CSRFToken"},{"name":"orderId","in":"path","required":true,"schema":{"type":"string","format":"uuid"}},{"name":"attachmentId","in":"path","required":true,"schema":{"type":"string","format":"uuid"}}],
+        "responses":{"204":{"description":"Attachment hidden from active list"},"401":{"$ref":"#/components/responses/Unauthenticated"},"403":{"$ref":"#/components/responses/Forbidden"},"404":{"description":"NOT_FOUND","content":{"application/json":{"schema":{"$ref":"#/components/schemas/Error"}}}}}
+      }
+    },
     "/api/v1/orders/{orderId}/returns": {
       "get": {
         "operationId": "listOrderReturns",
@@ -2323,6 +2401,14 @@
             }
           }
         ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/ReturnReceiveRequest" }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Return marked received; stock is unchanged",
@@ -11729,6 +11815,7 @@
           "subtotal_minor": { "type":"integer", "format":"int64", "minimum":0 },
           "discount_minor": { "type":"integer", "format":"int64", "minimum":0 },
           "pos_payment": { "allOf":[{"$ref":"#/components/schemas/POSPaymentDetails"}], "nullable":true },
+          "manual_payment_confirmation": { "allOf":[{"$ref":"#/components/schemas/ManualPaymentConfirmation"}], "nullable":true, "description":"Employee-recorded payment confirmation. It is not bank or processor settlement verification." },
           "placed_at": {
             "type": "string",
             "format": "date-time"
@@ -11784,10 +11871,16 @@
         "type":"object","required":["external_line_id","quantity","currency","source","observed_at"],"properties":{"external_line_id":{"type":"string"},"external_product_id":{"type":"string","nullable":true},"external_variant_id":{"type":"string","nullable":true},"sku":{"type":"string","nullable":true},"product_name":{"type":"string","nullable":true},"quantity":{"type":"integer","minimum":1},"currency":{"type":"string"},"original_unit_price":{"type":"string","nullable":true},"discount_total":{"type":"string","nullable":true},"final_line_total":{"type":"string","nullable":true},"tax_total":{"type":"string","nullable":true},"source":{"type":"string"},"revision":{"type":"string","nullable":true},"observed_at":{"type":"string","format":"date-time"}}
       },
       "PaymentObservation": {
-        "type":"object","required":["source","currency","observed_at","evidence_fingerprint"],"properties":{"source":{"type":"string","enum":["webhook","polling","manual"]},"external_status":{"type":"string","nullable":true},"payment_method":{"type":"string","nullable":true},"provider":{"type":"string","nullable":true},"currency":{"type":"string"},"amount_paid":{"type":"string","nullable":true},"amount_due":{"type":"string","nullable":true},"observed_at":{"type":"string","format":"date-time"},"evidence_fingerprint":{"type":"string"}}
+        "type":"object","required":["source","currency","observed_at","evidence_fingerprint"],"properties":{"source":{"type":"string","enum":["webhook","polling","manual"]},"external_status":{"type":"string","nullable":true},"payment_method":{"type":"string","nullable":true},"provider":{"type":"string","nullable":true},"currency":{"type":"string"},"amount_paid":{"type":"string","nullable":true},"amount_due":{"type":"string","nullable":true},"observed_at":{"type":"string","format":"date-time"},"actor_email":{"type":"string","nullable":true},"evidence_fingerprint":{"type":"string"}}
       },
       "POSPaymentDetails": {
-        "type":"object","required":["method","currency","amount_due_minor","created_at"],"properties":{"method":{"type":"string","enum":["cash","bank_transfer","cod"]},"currency":{"type":"string"},"amount_due_minor":{"type":"integer","format":"int64","minimum":0},"cash_received_minor":{"type":"integer","format":"int64","minimum":0,"nullable":true},"change_minor":{"type":"integer","format":"int64","minimum":0,"nullable":true},"created_at":{"type":"string","format":"date-time"}}
+        "type":"object","required":["method","currency","amount_due_minor","created_at"],"properties":{"method":{"type":"string","enum":["cash","bank_transfer","cod"]},"currency":{"type":"string"},"amount_due_minor":{"type":"integer","format":"int64","minimum":0},"cash_received_minor":{"type":"integer","format":"int64","minimum":0,"nullable":true},"change_minor":{"type":"integer","format":"int64","minimum":0,"nullable":true},"recorded_by_email":{"type":"string","nullable":true},"created_at":{"type":"string","format":"date-time"}}
+      },
+      "ManualPaymentConfirmation": {
+        "type":"object","required":["note","confirmed_at"],"properties":{"note":{"type":"string"},"confirmed_by_email":{"type":"string","nullable":true},"confirmed_at":{"type":"string","format":"date-time"}}
+      },
+      "RefundObservation": {
+        "type":"object","required":["external_refund_id","status","currency","source","observed_at"],"properties":{"external_refund_id":{"type":"string"},"status":{"type":"string"},"amount":{"type":"string","nullable":true},"currency":{"type":"string","pattern":"^[A-Z]{3}$"},"source":{"type":"string","enum":["webhook","polling","simulator"]},"observed_at":{"type":"string","format":"date-time"}}
       },
       "UnifiedShippingDetails": {
         "type": "object",
@@ -11977,7 +12070,8 @@
         "type": "object",
         "required": [
           "returns",
-          "returnable_items"
+          "returnable_items",
+          "refund_observations"
         ],
         "properties": {
           "returns": {
@@ -11991,6 +12085,11 @@
             "items": {
               "$ref": "#/components/schemas/ReturnableItem"
             }
+          },
+          "refund_observations": {
+            "type":"array",
+            "description":"Refund evidence observed from the marketplace. This does not mean money has settled to the seller or that Core stock was returned.",
+            "items":{"$ref":"#/components/schemas/RefundObservation"}
           }
         }
       },
@@ -12100,6 +12199,12 @@
           }
         }
       },
+      "ReturnReceiveRequest": {
+        "type":"object",
+        "additionalProperties":false,
+        "required":["items"],
+        "properties":{"items":{"type":"array","minItems":1,"maxItems":50,"description":"Exact number physically received for each requested line. At least one quantity must be greater than zero.","items":{"type":"object","additionalProperties":false,"required":["return_item_id","received_quantity"],"properties":{"return_item_id":{"type":"string","format":"uuid"},"received_quantity":{"type":"integer","minimum":0}}}}}
+      },
       "ReturnCloseRequest": {
         "type": "object",
         "additionalProperties": false,
@@ -12184,6 +12289,7 @@
           "name",
           "sold_quantity",
           "requested_quantity",
+          "received_quantity",
           "sellable_quantity",
           "condition_note"
         ],
@@ -12207,6 +12313,11 @@
           },
           "requested_quantity": {
             "type": "integer"
+          },
+          "received_quantity": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Physical quantity confirmed received before inspection."
           },
           "sellable_quantity": {
             "type": "integer"
@@ -12239,6 +12350,10 @@
           "actor_user_id": {
             "type": "string",
             "format": "uuid"
+          },
+          "actor_email": {
+            "type": "string",
+            "nullable": true
           },
           "reason": {
             "type": "string",
@@ -12294,11 +12409,35 @@
             "format": "uuid",
             "nullable": true
           },
+          "actor_email": {
+            "type": "string",
+            "nullable": true
+          },
           "changed_at": {
             "type": "string",
             "format": "date-time"
           }
         }
+      },
+      "OrderInternalNoteCreateRequest": {
+        "type":"object","required":["body"],"additionalProperties":false,
+        "properties":{"body":{"type":"string","minLength":1,"maxLength":2000},"is_attention":{"type":"boolean"}}
+      },
+      "OrderInternalNote": {
+        "type":"object","required":["id","order_id","body","is_attention","created_by_email","created_at"],
+        "properties":{"id":{"type":"string","format":"uuid"},"order_id":{"type":"string","format":"uuid"},"body":{"type":"string"},"is_attention":{"type":"boolean"},"created_by_user_id":{"type":"string","format":"uuid"},"created_by_email":{"type":"string"},"created_at":{"type":"string","format":"date-time"}}
+      },
+      "OrderAttachment": {
+        "type":"object","required":["id","order_id","file_name","mime_type","byte_size","sha256","description","uploaded_by_email","created_at"],
+        "properties":{"id":{"type":"string","format":"uuid"},"order_id":{"type":"string","format":"uuid"},"file_name":{"type":"string"},"mime_type":{"type":"string","enum":["application/pdf","image/jpeg","image/png"]},"byte_size":{"type":"integer","minimum":1,"maximum":10485760},"sha256":{"type":"string","pattern":"^[0-9a-f]{64}$"},"description":{"type":"string","maxLength":500},"uploaded_by_email":{"type":"string"},"created_at":{"type":"string","format":"date-time"}}
+      },
+      "OrderAttachmentEvent": {
+        "type":"object","required":["id","action","file_name","actor_email","created_at"],
+        "properties":{"id":{"type":"integer","format":"int64"},"action":{"type":"string","enum":["uploaded","removed"]},"file_name":{"type":"string"},"actor_email":{"type":"string"},"created_at":{"type":"string","format":"date-time"}}
+      },
+      "OrderAttachments": {
+        "type":"object","required":["attachments","events"],
+        "properties":{"attachments":{"type":"array","items":{"$ref":"#/components/schemas/OrderAttachment"}},"events":{"type":"array","items":{"$ref":"#/components/schemas/OrderAttachmentEvent"}}}
       },
       "Reservation": {
         "type": "object",

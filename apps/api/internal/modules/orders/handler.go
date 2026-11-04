@@ -50,14 +50,19 @@ type ReturnManager interface {
 	CloseReturn(context.Context, string, string, string, ReturnCloseRequest) (OrderReturn, error)
 }
 
+type ReturnReceiverWithQuantities interface {
+	ReceiveReturnWithInput(context.Context, string, string, ReturnReceiveRequest) (OrderReturn, error)
+}
+
 type Handler struct {
-	Service  Commands
-	History  HistoryReader
-	Payments PaymentWriter
-	Exporter Exporter
-	Bulk     BulkWriter
-	Returns  ReturnManager
-	Timeout  time.Duration
+	Service            Commands
+	History            HistoryReader
+	Payments           PaymentWriter
+	Exporter           Exporter
+	Bulk               BulkWriter
+	Returns            ReturnManager
+	OperationalRecords OperationalRecordManager
+	Timeout            time.Duration
 }
 
 func (h Handler) ConfirmPayment(w http.ResponseWriter, r *http.Request) {
@@ -232,9 +237,28 @@ func (h Handler) ReceiveReturn(w http.ResponseWriter, r *http.Request) {
 		httpjson.WriteError(w, 503, "ORDERS_UNAVAILABLE", "Order returns are unavailable")
 		return
 	}
+	var input ReturnReceiveRequest
+	hasBody := r.ContentLength != 0
+	if hasBody {
+		if !httpjson.Object(w, r, &input, map[string]bool{"items": true}, func(s int, c, m string) { httpjson.WriteError(w, s, c, m) }) {
+			return
+		}
+		input.Explicit = true
+	}
 	ctx, cancel := h.context(r)
 	defer cancel()
-	ret, err := h.Returns.ReceiveReturn(ctx, chi.URLParam(r, "returnId"), key)
+	var ret OrderReturn
+	var err error
+	if hasBody {
+		receiver, ok := h.Returns.(ReturnReceiverWithQuantities)
+		if !ok {
+			httpjson.WriteError(w, 503, "ORDERS_UNAVAILABLE", "Return quantity intake is unavailable")
+			return
+		}
+		ret, err = receiver.ReceiveReturnWithInput(ctx, chi.URLParam(r, "returnId"), key, input)
+	} else {
+		ret, err = h.Returns.ReceiveReturn(ctx, chi.URLParam(r, "returnId"), key)
+	}
 	writeReturnResult(w, ret, err)
 }
 func (h Handler) InspectReturn(w http.ResponseWriter, r *http.Request) {

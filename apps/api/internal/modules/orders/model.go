@@ -26,6 +26,7 @@ var (
 	ErrInboundNotFound       = errors.New("inbound order event not found")
 	ErrInboundSourceNotFound = errors.New("inbound source not found")
 	ErrUnauthorized          = errors.New("authenticated actor required")
+	ErrUnsupportedAttachment = errors.New("unsupported attachment content")
 	// ErrDuplicateReference means the reference is already on another order. It is distinct
 	// from ErrIdempotencyConflict on purpose: a key collision is a programming error to fix,
 	// whereas two legitimate sales producing one receipt number is an operational fact the
@@ -124,37 +125,38 @@ type Item struct {
 // Order carries money as integer minor units. Clients must not perform money
 // arithmetic in floating point; the minor unit is the smallest indivisible amount.
 type Order struct {
-	ID                  string                 `json:"id"`
-	Reference           string                 `json:"reference"`
-	ShopID              *string                `json:"shop_id,omitempty"`
-	ChannelID           *string                `json:"channel_id,omitempty"`
-	ExternalID          *string                `json:"external_id,omitempty"`
-	ChannelCode         string                 `json:"channel_code"`
-	Status              string                 `json:"status"`
-	PaymentStatus       string                 `json:"payment_status"`
-	FulfillmentStatus   string                 `json:"fulfillment_status"`
-	CustomerName        *string                `json:"customer_name,omitempty"`
-	CustomerPhone       *string                `json:"customer_phone,omitempty"`
-	CustomerEmail       *string                `json:"customer_email,omitempty"`
-	RecipientName       *string                `json:"recipient_name,omitempty"`
-	RecipientPhone      *string                `json:"recipient_phone,omitempty"`
-	DeliveryAddress     *string                `json:"delivery_address,omitempty"`
-	DeliveryNote        *string                `json:"delivery_note,omitempty"`
-	DeliveryMethod      *string                `json:"delivery_method,omitempty"`
-	Currency            string                 `json:"currency"`
-	ItemCount           int32                  `json:"item_count"`
-	TotalMinor          int64                  `json:"total_minor"`
-	SubtotalMinor       int64                  `json:"subtotal_minor,omitempty"`
-	DiscountMinor       int64                  `json:"discount_minor,omitempty"`
-	POSPayment          *POSPaymentDetails     `json:"pos_payment,omitempty"`
-	PlacedAt            time.Time              `json:"placed_at"`
-	UpdatedAt           time.Time              `json:"updated_at"`
-	Items               []Item                 `json:"items,omitempty"`
-	ExternalSnapshot    *ExternalOrderSnapshot `json:"external_snapshot,omitempty"`
-	ExternalLines       []ExternalOrderLine    `json:"external_lines,omitempty"`
-	PaymentObservations []PaymentObservation   `json:"payment_observations,omitempty"`
-	UnifiedShipping     *UnifiedShippingDetails       `json:"unified_shipping,omitempty"`
-	CancellationGuard   *MarketplaceCancellationGuard `json:"cancellation_guard,omitempty"`
+	ID                        string                        `json:"id"`
+	Reference                 string                        `json:"reference"`
+	ShopID                    *string                       `json:"shop_id,omitempty"`
+	ChannelID                 *string                       `json:"channel_id,omitempty"`
+	ExternalID                *string                       `json:"external_id,omitempty"`
+	ChannelCode               string                        `json:"channel_code"`
+	Status                    string                        `json:"status"`
+	PaymentStatus             string                        `json:"payment_status"`
+	FulfillmentStatus         string                        `json:"fulfillment_status"`
+	CustomerName              *string                       `json:"customer_name,omitempty"`
+	CustomerPhone             *string                       `json:"customer_phone,omitempty"`
+	CustomerEmail             *string                       `json:"customer_email,omitempty"`
+	RecipientName             *string                       `json:"recipient_name,omitempty"`
+	RecipientPhone            *string                       `json:"recipient_phone,omitempty"`
+	DeliveryAddress           *string                       `json:"delivery_address,omitempty"`
+	DeliveryNote              *string                       `json:"delivery_note,omitempty"`
+	DeliveryMethod            *string                       `json:"delivery_method,omitempty"`
+	Currency                  string                        `json:"currency"`
+	ItemCount                 int32                         `json:"item_count"`
+	TotalMinor                int64                         `json:"total_minor"`
+	SubtotalMinor             int64                         `json:"subtotal_minor"`
+	DiscountMinor             int64                         `json:"discount_minor"`
+	POSPayment                *POSPaymentDetails            `json:"pos_payment,omitempty"`
+	ManualPaymentConfirmation *ManualPaymentConfirmation    `json:"manual_payment_confirmation,omitempty"`
+	PlacedAt                  time.Time                     `json:"placed_at"`
+	UpdatedAt                 time.Time                     `json:"updated_at"`
+	Items                     []Item                        `json:"items,omitempty"`
+	ExternalSnapshot          *ExternalOrderSnapshot        `json:"external_snapshot,omitempty"`
+	ExternalLines             []ExternalOrderLine           `json:"external_lines,omitempty"`
+	PaymentObservations       []PaymentObservation          `json:"payment_observations,omitempty"`
+	UnifiedShipping           *UnifiedShippingDetails       `json:"unified_shipping,omitempty"`
+	CancellationGuard         *MarketplaceCancellationGuard `json:"cancellation_guard,omitempty"`
 	// CancelledReason is the text a person supplied when cancelling. It is present only on a
 	// cancelled order, and orders_cancelled_reason_matches_status enforces that both ways in
 	// the database rather than trusting a writer here.
@@ -170,7 +172,14 @@ type POSPaymentDetails struct {
 	AmountDueMinor    int64     `json:"amount_due_minor"`
 	CashReceivedMinor *int64    `json:"cash_received_minor,omitempty"`
 	ChangeMinor       *int64    `json:"change_minor,omitempty"`
+	RecordedByEmail   *string   `json:"recorded_by_email,omitempty"`
 	CreatedAt         time.Time `json:"created_at"`
+}
+
+type ManualPaymentConfirmation struct {
+	Note             string    `json:"note"`
+	ConfirmedByEmail *string   `json:"confirmed_by_email,omitempty"`
+	ConfirmedAt      time.Time `json:"confirmed_at"`
 }
 
 // UnifiedShippingDetails provides a consolidated, evidence-backed shipping and fulfillment
@@ -258,7 +267,17 @@ type PaymentObservation struct {
 	AmountPaid          *string   `json:"amount_paid,omitempty"`
 	AmountDue           *string   `json:"amount_due,omitempty"`
 	ObservedAt          time.Time `json:"observed_at"`
+	ActorEmail          *string   `json:"actor_email,omitempty"`
 	EvidenceFingerprint string    `json:"evidence_fingerprint"`
+}
+
+type RefundObservation struct {
+	ExternalRefundID string    `json:"external_refund_id"`
+	Status           string    `json:"status"`
+	Amount           *string   `json:"amount,omitempty"`
+	Currency         string    `json:"currency"`
+	Source           string    `json:"source"`
+	ObservedAt       time.Time `json:"observed_at"`
 }
 
 // StatusChange is one entry in an order's transition history.
@@ -269,6 +288,7 @@ type StatusChange struct {
 	// Reason is set only for a cancellation, matching the order column above.
 	Reason      *string   `json:"reason,omitempty"`
 	ActorUserID *string   `json:"actor_user_id,omitempty"`
+	ActorEmail  *string   `json:"actor_email,omitempty"`
 	ChangedAt   time.Time `json:"changed_at"`
 }
 
@@ -311,6 +331,37 @@ type ReturnLineRequest struct {
 	OrderItemID string `json:"order_item_id"`
 	Quantity    int32  `json:"quantity"`
 }
+type ReturnReceiveLine struct {
+	ReturnItemID     string `json:"return_item_id"`
+	ReceivedQuantity int32  `json:"received_quantity"`
+}
+type ReturnReceiveRequest struct {
+	Items    []ReturnReceiveLine `json:"items"`
+	Explicit bool                `json:"-"`
+}
+
+func (r ReturnReceiveRequest) normalized() (ReturnReceiveRequest, error) {
+	if len(r.Items) < 1 || len(r.Items) > maxLines {
+		return r, ErrValidation
+	}
+	seen := map[string]bool{}
+	received := int64(0)
+	for i, item := range r.Items {
+		id := strings.ToLower(strings.TrimSpace(item.ReturnItemID))
+		if !validUUID(id) || item.ReceivedQuantity < 0 || seen[id] {
+			return r, ErrValidation
+		}
+		seen[id] = true
+		r.Items[i].ReturnItemID = id
+		received += int64(item.ReceivedQuantity)
+	}
+	if received == 0 {
+		return r, ErrValidation
+	}
+	sort.Slice(r.Items, func(i, j int) bool { return r.Items[i].ReturnItemID < r.Items[j].ReturnItemID })
+	return r, nil
+}
+
 type ReturnCreateRequest struct {
 	Reason string              `json:"reason"`
 	Items  []ReturnLineRequest `json:"items"`
@@ -381,6 +432,7 @@ type ReturnItem struct {
 	Name              string `json:"name"`
 	SoldQuantity      int32  `json:"sold_quantity"`
 	RequestedQuantity int32  `json:"requested_quantity"`
+	ReceivedQuantity  int32  `json:"received_quantity"`
 	SellableQuantity  int32  `json:"sellable_quantity"`
 	ConditionNote     string `json:"condition_note"`
 }
@@ -389,6 +441,7 @@ type ReturnStatusChange struct {
 	FromStatus  *string   `json:"from_status,omitempty"`
 	ToStatus    string    `json:"to_status"`
 	ActorUserID string    `json:"actor_user_id"`
+	ActorEmail  *string   `json:"actor_email,omitempty"`
 	Reason      *string   `json:"reason,omitempty"`
 	ChangedAt   time.Time `json:"changed_at"`
 }
@@ -412,8 +465,9 @@ type ReturnableItem struct {
 	RemainingQuantity   int32  `json:"remaining_quantity"`
 }
 type ReturnsSummary struct {
-	Returns         []OrderReturn    `json:"returns"`
-	ReturnableItems []ReturnableItem `json:"returnable_items"`
+	Returns            []OrderReturn       `json:"returns"`
+	ReturnableItems    []ReturnableItem    `json:"returnable_items"`
+	RefundObservations []RefundObservation `json:"refund_observations"`
 }
 
 func (r PaymentConfirmRequest) normalized() (PaymentConfirmRequest, error) {

@@ -2,6 +2,7 @@ import { Card } from '../../../components/ui/Card';
 import { StatusBadge } from '../../../components/common/StatusBadge';
 import { CopyButton } from './CopyButton';
 import { OrderApiHistory } from './OrderApiHistory';
+import { OrderOperationalRecords } from './OrderOperationalRecords';
 import { formatMinor } from '../../../lib/money';
 import { formatOrderTime } from '../order.utils';
 import { channelName, type OrderApiRow } from '../order.api';
@@ -27,6 +28,8 @@ export function OrderAuditTab({ order }: { order: OrderApiRow }) {
       <section aria-labelledby="status-history-heading">
         <OrderApiHistory orderId={order.id} />
       </section>
+
+      <OrderOperationalRecords orderId={order.id} />
 
       {/* 2. Nhật ký bằng chứng thanh toán */}
       <Card className="grid gap-4 border border-outline-variant/60 p-5 shadow-none sm:p-6" aria-label="Bằng chứng thanh toán ghi nhận">
@@ -77,11 +80,14 @@ export function OrderAuditTab({ order }: { order: OrderApiRow }) {
                       </>
                     ) : null}
                   </div>
-                  <div className="mt-1 flex items-center gap-1.5 font-mono text-[11px] text-graphite">
-                    <span>Fingerprint:</span>
-                    <span className="font-semibold text-on-surface">{payment.evidence_fingerprint.slice(0, 16)}…</span>
-                    <CopyButton text={payment.evidence_fingerprint} label="Sao chép fingerprint" />
-                  </div>
+                  <details className="mt-2 font-mono text-[11px] text-graphite">
+                    <summary className="w-fit cursor-pointer font-body">Chi tiết kỹ thuật</summary>
+                    <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                      <span>Fingerprint:</span>
+                      <span className="break-all font-semibold text-on-surface">{payment.evidence_fingerprint}</span>
+                      <CopyButton text={payment.evidence_fingerprint} label="Sao chép fingerprint" />
+                    </div>
+                  </details>
                 </div>
 
                 <div className="text-right sm:shrink-0">
@@ -198,48 +204,30 @@ export function OrderAuditTab({ order }: { order: OrderApiRow }) {
       ) : null}
 
       {/* 4. Chẩn đoán kỹ thuật & Đồng bộ Fulfillment */}
-      <Card className="grid gap-4 border border-outline-variant/60 p-5 shadow-none sm:p-6" aria-label="Chẩn đoán kỹ thuật">
-        <div className="border-b border-outline-variant/40 pb-3">
-          <span className="font-body text-caption font-bold uppercase tracking-wider text-channel-accent">
-            Chẩn đoán hệ thống
-          </span>
-          <h3 className="mt-0.5 font-display text-base font-bold text-on-surface">
-            Đối soát vận chuyển & Thông số kỹ thuật
-          </h3>
-        </div>
-
-        {shipping?.diagnostic_error ? (
-          <div className="flex items-start gap-3 rounded-control border border-danger/40 bg-danger/10 p-3.5 text-on-surface">
-            <span className="material-symbols-outlined text-[20px] text-danger" aria-hidden="true">
-              error
-            </span>
-            <div className="font-body text-caption">
-              <strong className="block font-semibold text-danger">Lỗi ghi nhận từ API sàn</strong>
-              <p className="mt-0.5 text-graphite">
-                Mã lỗi: <code className="font-mono font-bold text-on-surface">{shipping.diagnostic_error}</code>
-              </p>
-            </div>
+      <Card className="border border-outline-variant/60 p-5 shadow-none sm:p-6" aria-label="Chẩn đoán kỹ thuật">
+        <details>
+          <summary className="cursor-pointer list-none border-b border-outline-variant/40 pb-3 [&::-webkit-details-marker]:hidden">
+            <span className="font-body text-caption font-bold uppercase tracking-wider text-channel-accent">Đối soát mở rộng</span>
+            <span className="mt-0.5 block font-display text-base font-bold text-on-surface">Chi tiết kỹ thuật và trạng thái đồng bộ</span>
+            <span className="mt-1 block font-body text-caption text-graphite">Mã Core, fulfillment từ xa và mã lỗi nếu nguồn có ghi nhận.</span>
+          </summary>
+          <div className="mt-4 grid gap-4">
+            {shipping?.diagnostic_error ? (
+              <div className="flex items-start gap-3 rounded-control border border-danger/40 bg-danger/10 p-3.5 text-on-surface">
+                <span className="material-symbols-outlined text-[20px] text-danger" aria-hidden="true">error</span>
+                <div className="font-body text-caption"><strong className="block font-semibold text-danger">Lỗi ghi nhận từ API sàn</strong><p className="mt-0.5 text-graphite">Mã lỗi: <code className="break-all font-mono font-bold text-on-surface">{shipping.diagnostic_error}</code></p></div>
+              </div>
+            ) : <p className="font-body text-caption text-graphite">Chưa có mã lỗi đồng bộ được ghi nhận.</p>}
+            <dl className="grid grid-cols-1 gap-3 font-body text-caption sm:grid-cols-2">
+              <div className="min-w-0 rounded-control bg-surface-container-low p-3"><dt className="text-graphite">Mã Core ID</dt><dd className="mt-1 break-all font-mono text-[11px] font-semibold text-on-surface">{order.id}</dd></div>
+              <div className="rounded-control bg-surface-container-low p-3"><dt className="text-graphite">Nguồn xác thực vận chuyển</dt><dd className="mt-1 break-words font-semibold text-on-surface">{shipping?.verification_source ?? 'core_lifecycle'}</dd></div>
+              <div className="min-w-0 rounded-control bg-surface-container-low p-3"><dt className="text-graphite">Remote Fulfillment ID</dt><dd className="mt-1 break-all font-mono text-[11px] text-on-surface">{shipping?.remote_fulfillment_id ?? '—'}</dd></div>
+              <div className="rounded-control bg-surface-container-low p-3"><dt className="text-graphite">Remote State</dt><dd className="mt-1 break-words font-semibold text-on-surface">{shipping?.remote_state ?? '—'}</dd></div>
+              <div className="min-w-0 rounded-control bg-surface-container-low p-3"><dt className="text-graphite">External revision</dt><dd className="mt-1 break-all font-mono text-[11px] text-on-surface">{external?.external_revision ?? '—'}</dd></div>
+              <div className="min-w-0 rounded-control bg-surface-container-low p-3"><dt className="text-graphite">Snapshot fingerprint</dt><dd className="mt-1 break-all font-mono text-[11px] text-on-surface">{external?.fingerprint ?? '—'}</dd></div>
+            </dl>
           </div>
-        ) : null}
-
-        <dl className="grid grid-cols-2 gap-3 font-body text-caption sm:grid-cols-4">
-          <div className="rounded-control bg-surface-container-low p-3">
-            <dt className="text-graphite">Mã Core ID</dt>
-            <dd className="mt-1 font-mono text-[11px] font-semibold text-on-surface break-all">{order.id}</dd>
-          </div>
-          <div className="rounded-control bg-surface-container-low p-3">
-            <dt className="text-graphite">Nguồn xác thực vận chuyển</dt>
-            <dd className="mt-1 font-semibold text-on-surface">{shipping?.verification_source ?? 'core_lifecycle'}</dd>
-          </div>
-          <div className="rounded-control bg-surface-container-low p-3">
-            <dt className="text-graphite">Remote Fulfillment ID</dt>
-            <dd className="mt-1 font-mono text-[11px] text-on-surface break-all">{shipping?.remote_fulfillment_id ?? '—'}</dd>
-          </div>
-          <div className="rounded-control bg-surface-container-low p-3">
-            <dt className="text-graphite">Remote State</dt>
-            <dd className="mt-1 font-semibold text-on-surface">{shipping?.remote_state ?? '—'}</dd>
-          </div>
-        </dl>
+        </details>
       </Card>
     </div>
   );

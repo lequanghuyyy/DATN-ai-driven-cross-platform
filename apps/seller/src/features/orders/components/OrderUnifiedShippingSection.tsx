@@ -9,6 +9,17 @@ import {
 } from '../order.api';
 import { formatOrderTime } from '../order.utils';
 
+function safeTrackingUrl(value?: string | null): string | null {
+  if (!value) return null;
+  try {
+    const url = new URL(value);
+    if (url.protocol !== 'https:' || !url.hostname || url.username || url.password || url.hostname === 'localhost' || url.hostname.endsWith('.local')) return null;
+    return url.href;
+  } catch {
+    return null;
+  }
+}
+
 export function OrderUnifiedShippingSection({ order }: { order: OrderApiRow }) {
   const shipping = order.unifiedShipping;
   const isPos = order.channelCode === 'pos';
@@ -21,6 +32,7 @@ export function OrderUnifiedShippingSection({ order }: { order: OrderApiRow }) {
 
   const verificationSource = shipping?.verification_source ?? (isPos ? 'pos_direct' : 'core_lifecycle');
   const verificationSourceLabel = verificationSourceLabels[verificationSource] ?? verificationSource;
+  const trackingUrl = safeTrackingUrl(shipping?.tracking_url);
 
   return (
     <section aria-labelledby="shipping-fulfillment-heading" className="grid gap-4">
@@ -47,22 +59,6 @@ export function OrderUnifiedShippingSection({ order }: { order: OrderApiRow }) {
       </div>
 
       <Card className="grid gap-5 border border-outline-variant/60 bg-surface p-5 shadow-none sm:p-6">
-        {/* Diagnostic error banner if exists */}
-        {shipping?.diagnostic_error ? (
-          <div className="flex items-start gap-3 rounded-control border border-danger/40 bg-danger/10 p-3.5 text-on-surface">
-            <span className="material-symbols-outlined text-[20px] text-danger" aria-hidden="true">
-              error
-            </span>
-            <div className="font-body text-caption">
-              <strong className="block font-semibold text-danger">Lỗi vận chuyển cần xử lý</strong>
-              <p className="mt-0.5 text-graphite">
-                Mã lỗi từ sàn: <code className="font-mono font-bold text-on-surface">{shipping.diagnostic_error}</code>.
-                Vui lòng kiểm tra lại cấu hình tài khoản hoặc quyền hạn ứng dụng.
-              </p>
-            </div>
-          </div>
-        ) : null}
-
         {/* Informational banners for specific channels */}
         {isPos ? (
           <div className="flex items-center gap-2.5 rounded-control border border-outline-variant/50 bg-surface-container-low p-3 font-body text-caption text-graphite">
@@ -126,9 +122,9 @@ export function OrderUnifiedShippingSection({ order }: { order: OrderApiRow }) {
           <div className="rounded-control bg-surface-container-low p-3.5">
             <span className="block font-body text-caption text-graphite">Đường dẫn tra cứu vận đơn</span>
             <div className="mt-1 font-body text-body-sm">
-              {shipping?.tracking_url ? (
+              {trackingUrl ? (
                 <a
-                  href={shipping.tracking_url}
+                  href={trackingUrl}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="inline-flex items-center gap-1 font-medium text-channel-accent hover:underline break-all"
@@ -140,7 +136,7 @@ export function OrderUnifiedShippingSection({ order }: { order: OrderApiRow }) {
                 </a>
               ) : (
                 <span className="italic text-graphite/70">
-                  {isPos ? 'Không áp dụng' : 'Chưa có đường dẫn'}
+                  {isPos ? 'Không áp dụng' : shipping?.tracking_url ? 'Đường dẫn nguồn không hợp lệ' : 'Chưa có đường dẫn'}
                 </span>
               )}
             </div>

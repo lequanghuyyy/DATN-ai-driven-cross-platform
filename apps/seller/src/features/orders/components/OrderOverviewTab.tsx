@@ -3,13 +3,13 @@ import { Button } from '../../../components/ui/Button';
 import { StatusBadge } from '../../../components/common/StatusBadge';
 import { CopyButton } from './CopyButton';
 import { OrderItemsTable } from './OrderItemsTable';
+import { OrderFinancialPaymentSection } from './OrderFinancialPaymentSection';
 import { OrderUnifiedShippingSection } from './OrderUnifiedShippingSection';
 import { ShopifyFulfillmentPanel } from './ShopifyFulfillmentPanel';
 import { EbayFulfillmentPanel } from './EbayFulfillmentPanel';
 import { formatOrderTime } from '../order.utils';
 import {
   channelName,
-  paymentLabel,
   type ApiOrderStatus,
   type ApiOrderTransitionTarget,
   type OrderApiRow,
@@ -100,8 +100,6 @@ export function OrderOverviewTab({
   const isDelivered = order.status === 'delivered';
   const nextAction = getNextActionMeta(order);
   const isPos = order.channelCode === 'pos';
-  const isMarketplace = Boolean(order.channelId) || (order.channelCode !== 'pos' && Boolean(order.externalId));
-  const canConfirmPayment = !isMarketplace && order.paymentStatus === 'pending' && order.status !== 'cancelled';
 
   const guard = order.cancellationGuard;
   const canCancel = guard
@@ -243,69 +241,9 @@ export function OrderOverviewTab({
         {/* 2. Danh sách sản phẩm (Order Items Table) */}
         <OrderItemsTable
           items={order.items}
-          currency={order.currency}
-          subtotalFormatted={order.subtotalFormatted}
-          discountFormatted={order.discountFormatted}
-          discountMinor={order.discountMinor}
-          totalFormatted={order.totalFormatted}
-          posPayment={order.posPayment}
         />
 
-        {/* 3. Tổng tiền và thanh toán (Financial & Payment Card) */}
-        <Card className="grid gap-4 border border-outline-variant/60 p-5 shadow-none sm:p-6" aria-label="Thanh toán và dòng tiền">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-outline-variant/40 pb-3">
-            <div>
-              <span className="font-body text-caption font-bold uppercase tracking-wider text-channel-accent">
-                Dòng tiền
-              </span>
-              <h3 className="mt-0.5 font-display text-base font-bold text-on-surface">
-                Thanh toán & Doanh thu
-              </h3>
-            </div>
-            <div className="flex items-center gap-2">
-              <StatusBadge
-                tone={
-                  order.paymentStatus === 'paid'
-                    ? 'success'
-                    : order.paymentStatus === 'pending'
-                    ? 'warning'
-                    : 'danger'
-                }
-              >
-                {paymentLabel(order.paymentStatus)}
-              </StatusBadge>
-              {canConfirmPayment ? (
-                <Button size="sm" variant="secondary" onClick={onOpenPaymentModal} disabled={busy}>
-                  Ghi nhận đã thu tiền
-                </Button>
-              ) : null}
-            </div>
-          </div>
-
-          <div className="grid gap-3 sm:grid-cols-2">
-            <div className="rounded-control bg-surface-container-low p-3.5 font-body text-caption text-graphite">
-              <span className="block font-semibold text-on-surface mb-1">Phương thức ghi nhận</span>
-              {order.posPayment ? (
-                <p>
-                  POS ({order.posPayment.method === 'cash' ? 'Tiền mặt' : order.posPayment.method === 'bank_transfer' ? 'Chuyển khoản' : 'COD'})
-                </p>
-              ) : isMarketplace ? (
-                <p>
-                  Thanh toán qua sàn {channelName(order.channelCode)} (Đối soát chi tiết ở tab Lịch sử & đối soát)
-                </p>
-              ) : (
-                <p>Thanh toán nội bộ / Chờ thu tiền</p>
-              )}
-            </div>
-
-            <div className="rounded-control bg-surface-container-low p-3.5 font-body text-caption text-graphite">
-              <span className="block font-semibold text-on-surface mb-1">Tổng giá trị đơn</span>
-              <p className="font-display text-lg font-bold text-channel-accent">
-                {order.totalFormatted}
-              </p>
-            </div>
-          </div>
-        </Card>
+        <OrderFinancialPaymentSection order={order} onOpenPaymentModal={onOpenPaymentModal} busy={busy} />
       </div>
 
       {/* =========================================================================

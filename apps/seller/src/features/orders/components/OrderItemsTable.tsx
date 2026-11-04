@@ -1,47 +1,18 @@
 import { ProductThumbnail } from '../../../components/common/ProductThumbnail';
 import { Card } from '../../../components/ui/Card';
 import { CopyButton } from './CopyButton';
-import { formatMinor } from '../../../lib/money';
 import type { OrderApiItem } from '../order.api';
-import type { components } from '../../../api/generated/openapi';
-
-type POSPaymentDetails = components['schemas']['POSPaymentDetails'];
 
 export interface OrderItemsTableProps {
   items: OrderApiItem[];
-  currency: string;
-  subtotalFormatted?: string;
-  discountFormatted?: string;
-  discountMinor?: number;
-  totalFormatted: string;
-  posPayment?: POSPaymentDetails | null;
 }
 
-const posMethodLabels: Record<string, string> = {
-  cash: 'Tiền mặt',
-  bank_transfer: 'Chuyển khoản',
-  cod: 'Thanh toán khi nhận hàng (COD)',
-};
-
-export function OrderItemsTable({
-  items,
-  currency,
-  subtotalFormatted,
-  discountFormatted,
-  discountMinor = 0,
-  totalFormatted,
-  posPayment,
-}: OrderItemsTableProps) {
+export function OrderItemsTable({ items }: OrderItemsTableProps) {
   return (
     <section aria-labelledby="order-items-heading" className="grid gap-4">
-      <div className="flex items-center justify-between">
-        <h3 id="order-items-heading" className="font-display text-base font-bold text-on-surface">
-          Danh sách sản phẩm ({items.length} dòng hàng)
-        </h3>
-        <span className="font-body text-body-sm font-semibold text-on-surface">
-          Tổng: {totalFormatted}
-        </span>
-      </div>
+      <h3 id="order-items-heading" className="font-display text-base font-bold text-on-surface">
+        Danh sách sản phẩm ({items.length} dòng hàng)
+      </h3>
 
       {items.length === 0 ? (
         <Card className="p-6 text-center">
@@ -189,57 +160,6 @@ export function OrderItemsTable({
             })}
           </div>
 
-          {/* Totals & POS payment footer */}
-          <footer className="border-t border-outline-variant/60 bg-surface-container-low/40 p-4 sm:p-5">
-            <div className="flex flex-col gap-2 sm:ml-auto sm:max-w-xs">
-              {subtotalFormatted ? (
-                <div className="flex items-center justify-between text-body-sm text-graphite">
-                  <span>Tạm tính:</span>
-                  <span className="font-medium text-on-surface">{subtotalFormatted}</span>
-                </div>
-              ) : null}
-
-              {discountMinor > 0 && discountFormatted ? (
-                <div className="flex items-center justify-between text-body-sm text-amber-700 dark:text-amber-400">
-                  <span>Chiết khấu:</span>
-                  <span className="font-medium">-{discountFormatted}</span>
-                </div>
-              ) : null}
-
-              <div className="flex items-center justify-between border-t border-outline-variant/60 pt-2 font-body text-base font-bold text-on-surface">
-                <span>Tổng cộng:</span>
-                <span className="text-primary">{totalFormatted}</span>
-              </div>
-
-              {/* POS Payment info if available */}
-              {posPayment ? (
-                <div className="mt-2 rounded-control bg-surface-container-high/60 p-3 text-caption text-graphite">
-                  <div className="flex items-center justify-between">
-                    <span>Hình thức thanh toán:</span>
-                    <strong className="text-on-surface">
-                      {posMethodLabels[posPayment.method] ?? posPayment.method}
-                    </strong>
-                  </div>
-                  {posPayment.cash_received_minor != null ? (
-                    <div className="mt-1 flex items-center justify-between">
-                      <span>Tiền khách đưa:</span>
-                      <span className="font-mono text-on-surface">
-                        {formatMinor(posPayment.cash_received_minor, currency)}
-                      </span>
-                    </div>
-                  ) : null}
-                  {posPayment.change_minor != null ? (
-                    <div className="mt-1 flex items-center justify-between">
-                      <span>Tiền thối lại:</span>
-                      <span className="font-mono text-on-surface">
-                        {formatMinor(posPayment.change_minor, currency)}
-                      </span>
-                    </div>
-                  ) : null}
-                </div>
-              ) : null}
-            </div>
-          </footer>
         </Card>
       )}
     </section>
