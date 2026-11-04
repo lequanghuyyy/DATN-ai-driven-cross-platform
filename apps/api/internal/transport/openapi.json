@@ -9858,6 +9858,11 @@
                 "category": {
                   "type": "string"
                 },
+                "primary_media_id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "description": "Product-level primary image, or the first primary variant image when no product-level image exists. Omitted when the product has no image."
+                },
                 "color": {
                   "type": "string"
                 },

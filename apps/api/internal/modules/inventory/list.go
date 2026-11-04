@@ -31,10 +31,13 @@ type Row struct {
 	SKU         string `json:"sku"`
 	ProductName string `json:"product_name,omitempty"`
 	Category    string `json:"category,omitempty"`
-	Color       string `json:"color,omitempty"`
-	Size        string `json:"size,omitempty"`
-	PriceMinor  *int64 `json:"price_minor"`
-	Currency    string `json:"currency"`
+	// PrimaryMediaID is the authenticated image the catalogue already shows for the product,
+	// so the inventory ledger can render the same picture without a second product request.
+	PrimaryMediaID string `json:"primary_media_id,omitempty"`
+	Color          string `json:"color,omitempty"`
+	Size           string `json:"size,omitempty"`
+	PriceMinor     *int64 `json:"price_minor"`
+	Currency       string `json:"currency"`
 	Balance
 	AvailableToSell int64 `json:"available_to_sell"`
 	Version         int64 `json:"version"`
@@ -105,8 +108,8 @@ func (r *Repository) List(ctx context.Context, page ListParams) (InventoryList, 
 		}
 		item := Row{
 			VariantID: row.VariantID, ProductID: row.ProductID, SKU: row.SKU,
-			ProductName: row.ProductName, Category: row.Category, Color: row.Color,
-			Size: row.Size, Currency: row.Currency, Balance: b,
+			ProductName: row.ProductName, Category: row.Category, PrimaryMediaID: row.PrimaryMediaID,
+			Color: row.Color, Size: row.Size, Currency: row.Currency, Balance: b,
 			AvailableToSell: ats, Version: row.Version,
 		}
 		if row.PriceMinor.Valid {

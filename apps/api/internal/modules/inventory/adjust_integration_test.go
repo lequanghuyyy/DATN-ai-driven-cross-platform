@@ -624,6 +624,45 @@ func TestListFiltersBySkuSearch(t *testing.T) {
 	}
 }
 
+// TestListCarriesTheProductPrimaryImage keeps the inventory ledger's thumbnail honest: the
+// list response must name the same authenticated media the product screen uses, and a product
+// with no image must stay empty rather than borrowing another product's picture.
+func TestListCarriesTheProductPrimaryImage(t *testing.T) {
+	d := testdb.New(t)
+	if err := seed.Apply(context.Background(), d.Pool, "test"); err != nil {
+		t.Fatal(err)
+	}
+	const (
+		userID  = "50000000-0000-4000-8000-000000000101"
+		mediaID = "30000000-0000-4000-8000-000000000101"
+	)
+	mustExec(t, d, `INSERT INTO users(id,email,password_hash,role)
+		VALUES($1::uuid,'inventory-list-media@example.test',repeat('x',32),'ADMIN')`, userID)
+	mustExec(t, d, `INSERT INTO product_media
+		(id,product_id,variant_id,position,is_primary,mime_type,byte_size,sha256,image_data,created_by)
+		SELECT $1::uuid,v.product_id,NULL,0,true,'image/png',1,repeat('a',64),'\x00'::bytea,$2::uuid
+		FROM product_variants v WHERE v.sku=$3`, mediaID, userID, sku42)
+
+	list, err := NewRepository(d.Pool).List(context.Background(), ListParams{Query: sku42})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list.Rows) != 1 || list.Rows[0].SKU != sku42 {
+		t.Fatalf("search returned %+v, want only %s", list.Rows, sku42)
+	}
+	if list.Rows[0].PrimaryMediaID != mediaID {
+		t.Fatalf("primary_media_id = %q, want %q", list.Rows[0].PrimaryMediaID, mediaID)
+	}
+
+	other, err := NewRepository(d.Pool).List(context.Background(), ListParams{Query: "SCK-GRIP-OSZ-M-BLK"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(other.Rows) != 1 || other.Rows[0].PrimaryMediaID != "" {
+		t.Fatalf("a product without media carried %q", other.Rows[0].PrimaryMediaID)
+	}
+}
+
 func mustExec(t *testing.T, d *testdb.Database, sql string, args ...any) {
 	t.Helper()
 	if _, err := d.Pool.Exec(context.Background(), sql, args...); err != nil {

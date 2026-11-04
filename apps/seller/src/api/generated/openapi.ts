@@ -3436,6 +3436,11 @@ export interface components {
                 sku: string;
                 product_name?: string;
                 category?: string;
+                /**
+                 * Format: uuid
+                 * @description Product-level primary image, or the first primary variant image when no product-level image exists. Omitted when the product has no image.
+                 */
+                primary_media_id?: string;
                 color?: string;
                 size?: string;
                 /**

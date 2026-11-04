@@ -6,7 +6,7 @@ import { Checkbox } from '../../../components/ui/Checkbox';
 import { cn } from '../../../lib/cn';
 import type { ProductApiRow } from '../product.api';
 import type { ProductStatus } from '../product.types';
-import { ProductThumbnail } from './ProductThumbnail';
+import { ProductThumbnail } from '../../../components/common/ProductThumbnail';
 import type { ProductViewMode } from './ProductToolbar';
 
 const statusPresentation: Record<ProductStatus, { label: string; tone: 'success' | 'neutral' | 'warning' | 'danger' }> = {

@@ -11,6 +11,10 @@ export interface InventoryChannel {
 
 export interface InventoryLedgerRow {
   id: string;
+  /** Present on API rows; the fixture has no catalogue image to load. */
+  productId?: string;
+  /** Authenticated primary image id, used with `productId` to render the thumbnail. */
+  primaryMediaId?: string;
   productName: string;
   variantLabel: string;
   icon: string;
