@@ -180,12 +180,12 @@ func TestWriteScopesImplyReadAccessButDoNotImplyOtherWrites(t *testing.T) {
 	if err := client.requireScopes(context.Background(), "read_products", "read_inventory", "read_orders"); err != nil {
 		t.Fatalf("Shopify write scopes should imply matching reads: %v", err)
 	}
-	if err := client.requireScopes(context.Background(), "write_webhooks"); err == nil {
-		t.Fatal("ungranted write_webhooks scope was accepted")
+	if err := client.requireScopes(context.Background(), "write_orders"); err == nil {
+		t.Fatal("ungranted write_orders scope was accepted")
 	} else {
 		var scopeErr *ClientError
 		if !errors.As(err, &scopeErr) || scopeErr.Code != "MISSING_SCOPE" {
-			t.Fatalf("missing write_webhooks error = %v, want MISSING_SCOPE", err)
+			t.Fatalf("missing write_orders error = %v, want MISSING_SCOPE", err)
 		}
 	}
 }

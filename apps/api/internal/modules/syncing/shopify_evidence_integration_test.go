@@ -130,6 +130,10 @@ func TestShopifyReadOnlyBaselineRequiresOrderRecoveryAndCurrentMapping(t *testin
 	if code, err := r.recordShopifyBaseline(ctx, candidate, observed); err != nil || code != "ORDER_WEBHOOKS_REQUIRED" {
 		t.Fatalf("without webhooks: code=%q err=%v", code, err)
 	}
+	mustExec(t, h.db, `UPDATE shopify_connections SET webhook_status='pcd_required' WHERE channel_id=$1::uuid`, channelID)
+	if code, err := r.recordShopifyBaseline(ctx, candidate, observed); err != nil || code != "ORDER_WEBHOOKS_PCD_REQUIRED" {
+		t.Fatalf("without protected customer data approval: code=%q err=%v", code, err)
+	}
 	mustExec(t, h.db, `UPDATE shopify_connections SET webhook_status='configured' WHERE channel_id=$1::uuid`, channelID)
 	if code, err := r.recordShopifyBaseline(ctx, candidate, observed); err != nil || code != "ORDER_POLL_REQUIRED" {
 		t.Fatalf("without order poll: code=%q err=%v", code, err)

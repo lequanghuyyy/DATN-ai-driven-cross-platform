@@ -62,6 +62,7 @@ const syncErrorLabels: Record<string, string> = {
   REMOTE_QUANTITY_INVALID: 'Shopify trả về available không hợp lệ',
   BASELINE_REQUIRED: 'Cần số tồn Shopify đã xác minh trước khi tăng',
   ORDER_WEBHOOKS_REQUIRED: 'Cần cấu hình webhook orders/create và orders/cancelled',
+  ORDER_WEBHOOKS_PCD_REQUIRED: 'Shopify chưa duyệt Protected Customer Data nên chưa tạo được webhook đơn hàng',
   READ_ORDERS_SCOPE_REQUIRED: 'Thiếu quyền read_orders',
   ORDER_ACCOUNTING_UNAVAILABLE: 'Không kiểm tra được Core order accounting',
   UNPROCESSED_ORDER: 'Có mức giảm tồn Shopify chưa được ghi nhận trong Core',

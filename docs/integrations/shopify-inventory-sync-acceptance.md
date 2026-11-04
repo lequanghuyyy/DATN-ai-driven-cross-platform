@@ -59,7 +59,7 @@ ORDER BY operation_name, outcome;
 
 ## Live sandbox evidence and blockers
 
-The last recorded read-only acceptance found the verified Development Store `octoflow-store.myshopify.com`, API version `2026-10`, currency `VND`, and the configured active location. The four target SKUs exist, but their Shopify product is `DRAFT` and inventory tracking is disabled. The current accepted app scopes do not include `write_webhooks`; configured webhook delivery has not been proven. No inventory write approval was given for this task.
+The last recorded read-only acceptance found the verified Development Store `octoflow-store.myshopify.com`, API version `2026-10`, currency `VND`, and the configured active location. The four target SKUs exist, but their Shopify product is `DRAFT` and inventory tracking is disabled. Shopify no longer exposes a separate `write_webhooks` scope; webhook subscriptions are authorized by the topic scopes. On 2026-11-04 the public receiver created six non-order subscriptions, but Shopify rejected `ORDERS_CREATE`, `ORDERS_CANCELLED`, and `ORDERS_UPDATED` because the app is not approved for Protected Customer Data. The connection now records `webhook_status='pcd_required'` and inventory writes return `ORDER_WEBHOOKS_PCD_REQUIRED`; configured webhook delivery has not been proven. No inventory write approval was given for this task.
 
 | SKU | Core variant | Shopify product | Tracking | Core version / target | Remote before / after | Result |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -70,7 +70,7 @@ The last recorded read-only acceptance found the verified Development Store `oct
 
 No SKU is claimed live-mapped or live-verified. No mutation, listing import or write to the public database was performed. The separate read-only mapping acceptance and the exact Shopify identifiers remain in [shopify-acceptance.md](shopify-acceptance.md).
 
-To unlock live acceptance, publish and enable tracking for the four listings, grant `write_webhooks`, configure and verify the public order webhook endpoint, perform the admin mapping import, inspect the stored Core↔Shopify identifiers and allocation, then obtain separate operator approval for one controlled inventory write. A Dev Store order must be explicitly approved before testing its inbound receipt, Core order, outbox event and follow-up reconciliation. The integration has no independent remote order polling path in this phase; upward writes remain blocked without the baseline, scope, webhook readiness and matching processed-order safeguards. Do not use a production store.
+To unlock live acceptance, publish and enable tracking for the four listings, ensure the app has `read_orders`, `read_products`, and `read_inventory` (no separate `write_webhooks` scope exists), configure and verify the public order webhook endpoint, perform the admin mapping import, inspect the stored Core↔Shopify identifiers and allocation, then obtain separate operator approval for one controlled inventory write. A Dev Store order must be explicitly approved before testing its inbound receipt, Core order, outbox event and follow-up reconciliation. The integration has no independent remote order polling path in this phase; upward writes remain blocked without the baseline, scope, webhook readiness and matching processed-order safeguards. Do not use a production store.
 
 The plan workbook remains unchanged by this task; live completion is not marked there.
 

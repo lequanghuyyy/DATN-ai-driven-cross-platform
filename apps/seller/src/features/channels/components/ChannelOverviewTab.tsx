@@ -84,6 +84,8 @@ function ShopifyChannelOverview({ channel, shopifyStatus, mappings, issues, onNa
     ...(isShopify && shopifyStatus && shopifyStatus.stale_mapping_count > 0 ? [{ label: `${shopifyStatus.stale_mapping_count} mapping cần xác minh lại.`, tab: 'products' as const }] : []),
     ...(isShopify && shopifyStatus && shopifyStatus.drift_count > 0 ? [{ label: `${shopifyStatus.drift_count} listing đang lệch số lượng đã xác minh.`, tab: 'inventory' as const }] : []),
     ...(isShopify && shopifyStatus?.webhook_status === 'unconfigured' ? [{ label: 'Webhook Shopify chưa được cấu hình ở backend.', tab: 'settings' as const }] : []),
+    ...(isShopify && shopifyStatus?.webhook_status === 'pcd_required' ? [{ label: 'Shopify chưa duyệt Protected Customer Data nên webhook đơn hàng chưa tạo được. Bật quyền trong Shopify Partner/Dev Dashboard rồi kiểm tra kết nối lại.', tab: 'settings' as const }] : []),
+    ...(isShopify && shopifyStatus?.webhook_status === 'scope_missing' ? [{ label: 'Ứng dụng Shopify thiếu quyền tạo webhook. Cấp scope rồi kiểm tra kết nối lại.', tab: 'settings' as const }] : []),
     ...issues.slice(0, 3).map((issue) => ({ label: issueLabel(issue), tab: 'products' as const })),
     ...mappings.filter((mapping) => !mapping.inventory_tracking_enabled).slice(0, 2).map((mapping) => ({ label: `Shopify chưa bật inventory tracking cho ${mapping.canonical_sku}.`, tab: 'products' as const })),
   ].filter((issue, index, list) => list.findIndex((candidate) => candidate.label === issue.label) === index).slice(0, 6);
