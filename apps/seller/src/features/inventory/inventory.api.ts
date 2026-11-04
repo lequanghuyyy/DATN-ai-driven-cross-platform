@@ -75,6 +75,9 @@ export function toInventoryLedgerRow(row: ApiInventoryRow, source: 'api' | 'fixt
 
   return {
     id: row.variant_id,
+    // Only live rows carry a catalogue image. The fallback icon stays on the row so fixture
+    // rows and products without media still render something meaningful.
+    ...(source === 'api' ? { productId: row.product_id, primaryMediaId: row.primary_media_id } : {}),
     productName: row.product_name ?? row.sku,
     variantLabel: variantLabelOf(row),
     icon: fallback?.icon ?? iconByCategory[row.category ?? ''] ?? 'qr_code_2',

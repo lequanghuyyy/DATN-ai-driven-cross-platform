@@ -131,9 +131,10 @@ func (a *ShopifyAdapter) ensureWebhooks(ctx context.Context) (string, error) {
 	if !missing {
 		return "configured", nil
 	}
-	if err := a.client.requireScopes(ctx, "read_orders", "read_products", "read_inventory", "write_webhooks"); err != nil {
+	if err := a.client.requireScopes(ctx, "read_orders", "read_products", "read_inventory"); err != nil {
 		return "scope_missing", nil
 	}
+	pcdRequired := false
 	for topic, found := range needed {
 		if found {
 			continue
@@ -143,15 +144,13 @@ func (a *ShopifyAdapter) ensureWebhooks(ctx context.Context) (string, error) {
 				Subscription *struct {
 					ID string `json:"id"`
 				} `json:"webhookSubscription"`
-				UserErrors []struct {
-					Code string `json:"code"`
-				} `json:"userErrors"`
+				UserErrors []webhookUserError `json:"userErrors"`
 			} `json:"webhookSubscriptionCreate"`
 		}
 		const mutation = `mutation OctoFlowWebhookSubscription($topic: WebhookSubscriptionTopic!, $webhookSubscription: WebhookSubscriptionInput!) {
   webhookSubscriptionCreate(topic: $topic, webhookSubscription: $webhookSubscription) {
     webhookSubscription { id }
-    userErrors { code field }
+    userErrors { field message }
   }
 }`
 		variables := map[string]any{"topic": topic, "webhookSubscription": map[string]any{"uri": a.config.WebhookPublicURL, "format": "JSON"}}
@@ -169,8 +168,20 @@ func (a *ShopifyAdapter) ensureWebhooks(ctx context.Context) (string, error) {
 			if readErr == nil && webhookFound(current, topic, a.config.WebhookPublicURL) {
 				continue
 			}
+			if webhookRequiresProtectedCustomerData(result.WebhookSubscriptionCreate.UserErrors) {
+				// Shopify blocks order topics until the app is approved for protected
+				// customer data. This is not a scope problem and must stay distinct so
+				// the operator sees the real next step instead of a generic API error.
+				// Keep trying the remaining topics so product and inventory webhooks
+				// are still created while order topics wait for approval.
+				pcdRequired = true
+				continue
+			}
 			return "error", &ClientError{Code: "API_REJECTED"}
 		}
+	}
+	if pcdRequired {
+		return "pcd_required", nil
 	}
 	current, err := a.listWebhookSubscriptions(ctx)
 	if err != nil {
@@ -187,6 +198,19 @@ func (a *ShopifyAdapter) ensureWebhooks(ctx context.Context) (string, error) {
 type webhookSubscription struct {
 	Topic string `json:"topic"`
 	URI   string `json:"uri"`
+}
+
+type webhookUserError struct {
+	Message string `json:"message"`
+}
+
+func webhookRequiresProtectedCustomerData(errors []webhookUserError) bool {
+	for _, item := range errors {
+		if strings.Contains(strings.ToLower(item.Message), "protected customer data") {
+			return true
+		}
+	}
+	return false
 }
 
 const webhookSubscriptionsQuery = `query OctoFlowWebhookSubscriptions($first: Int!, $after: String) {
@@ -400,8 +424,14 @@ func (a *ShopifyAdapter) Push(ctx context.Context, req syncing.PushRequest) (syn
 				&syncing.RefusedError{Channel: "shopify", Reason: "Shopify upward inventory write is blocked until a verified remote quantity baseline exists"}
 		}
 		if a.config.WebhookPublicURL == "" || record.WebhookStatus != "configured" {
-			return failedReadbackResultWithCode(before, "BLOCKED", "ORDER_WEBHOOKS_REQUIRED", "verified Shopify order webhooks are required before an upward inventory write"),
-				&syncing.RefusedError{Channel: "shopify", Reason: "Shopify upward inventory write is blocked until orders/create and orders/cancelled webhooks are verified"}
+			code := "ORDER_WEBHOOKS_REQUIRED"
+			reason := "verified Shopify order webhooks are required before an upward inventory write"
+			if record.WebhookStatus == "pcd_required" {
+				code = "ORDER_WEBHOOKS_PCD_REQUIRED"
+				reason = "Shopify has not approved the app for protected customer data, so order webhooks cannot be created"
+			}
+			return failedReadbackResultWithCode(before, "BLOCKED", code, reason),
+				&syncing.RefusedError{Channel: "shopify", Reason: reason}
 		}
 		if err := a.client.requireScopes(ctx, "read_orders"); err != nil {
 			return failedReadbackResultWithCode(before, "BLOCKED", "READ_ORDERS_SCOPE_REQUIRED", "read_orders scope is required for upward inventory safety"),

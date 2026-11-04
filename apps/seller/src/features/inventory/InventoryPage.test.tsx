@@ -3,8 +3,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApiRequestError, parseApiError } from '../../core/api-error';
 import { InventoryPage } from './InventoryPage';
 
-const { getInventoryBySku, listInventory, exportInventory, previewBulkInventoryAdjustment, commitBulkInventoryAdjustment } = vi.hoisted(() => ({ getInventoryBySku: vi.fn(), listInventory: vi.fn(), exportInventory: vi.fn(), previewBulkInventoryAdjustment: vi.fn(), commitBulkInventoryAdjustment: vi.fn() }));
+const { getInventoryBySku, listInventory, exportInventory, previewBulkInventoryAdjustment, commitBulkInventoryAdjustment, getProductMediaContent } = vi.hoisted(() => ({ getInventoryBySku: vi.fn(), listInventory: vi.fn(), exportInventory: vi.fn(), previewBulkInventoryAdjustment: vi.fn(), commitBulkInventoryAdjustment: vi.fn(), getProductMediaContent: vi.fn() }));
 vi.mock('../../api/inventory', () => ({ getInventoryBySku, listInventory, exportInventory, previewBulkInventoryAdjustment, commitBulkInventoryAdjustment }));
+vi.mock('../../api/products', () => ({ getProductMediaContent }));
 
 const snapshot = {
   variant_id: '20000000-0000-4000-8000-000000000002',
@@ -210,6 +211,17 @@ describe('InventoryPage on live API data', () => {
     const metrics = screen.getByLabelText('Chỉ số tồn kho');
     expect(metrics).toHaveTextContent('Cộng 3 biến thể đang hiển thị');
     expect(metrics).not.toHaveTextContent('38.420');
+  });
+
+  it('renders the authenticated product image for a live row that has one', async () => {
+    getProductMediaContent.mockResolvedValue(new Blob(['image'], { type: 'image/png' }));
+    vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:inventory-image');
+    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => undefined);
+    listInventory.mockResolvedValue({ items: [apiRow({ primary_media_id: '30000000-0000-4000-8000-000000000001' })], nextCursor: null });
+    const { container } = render(<InventoryPage />);
+
+    await waitFor(() => expect(container.querySelector('img')?.getAttribute('src')).toBe('blob:inventory-image'));
+    expect(getProductMediaContent).toHaveBeenCalledWith('10000000-0000-4000-8000-000000000001', '30000000-0000-4000-8000-000000000001', expect.any(AbortSignal));
   });
 
   it('exports selected live rows and requires preview before bulk commit', async () => {

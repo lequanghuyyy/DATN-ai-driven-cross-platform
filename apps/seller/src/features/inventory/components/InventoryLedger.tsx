@@ -2,6 +2,7 @@ import { StatusBadge } from '../../../components/common/StatusBadge';
 import { Button } from '../../../components/ui/Button';
 import { Card } from '../../../components/ui/Card';
 import { Checkbox } from '../../../components/ui/Checkbox';
+import { ProductThumbnail } from '../../../components/common/ProductThumbnail';
 import { cn } from '../../../lib/cn';
 import type { InventoryLedgerRow, InventoryStatus, InventorySyncState } from '../inventory.types';
 
@@ -27,7 +28,7 @@ function SyncLabel({ state }: { state: InventorySyncState }) {
 }
 
 function ProductCell({ row }: { row: InventoryLedgerRow }) {
-  return <div className="flex min-w-56 items-center gap-3"><span className="grid size-10 shrink-0 place-items-center rounded-control bg-surface-container-low text-graphite" aria-hidden="true"><span className="material-symbols-outlined text-xl">{row.icon}</span></span><span><strong className="block font-body text-body-sm text-on-surface">{row.productName}</strong><span className="mt-0.5 block font-body text-caption text-graphite">{row.variantLabel}</span></span></div>;
+  return <div className="flex min-w-56 items-center gap-3"><ProductThumbnail productId={row.productId} mediaId={row.primaryMediaId} fallbackIcon={row.icon} className="size-10" /><span><strong className="block font-body text-body-sm text-on-surface">{row.productName}</strong><span className="mt-0.5 block font-body text-caption text-graphite">{row.variantLabel}</span></span></div>;
 }
 
 export interface InventoryLedgerProps {
@@ -88,7 +89,7 @@ export function InventoryLedger({ onInspect, onOpenDetail, onToggle, onToggleAll
         {rows.map((row) => {
           const status = statusPresentation[row.status];
           return <article key={row.id} className={cn('grid min-w-0 gap-4 rounded-card bg-surface-container-low p-4', row.status === 'low_stock' ? 'bg-badge-blocked-bg/30' : null)}>
-            <div className="flex items-start gap-3"><Checkbox label={<span className="sr-only">Chọn {row.sku}</span>} checked={selectedIds.has(row.id)} onChange={() => onToggle(row.id)} /><div className="min-w-0 flex-1"><strong className="block font-body text-body-sm text-on-surface">{row.productName}</strong><span className="font-body text-caption text-graphite">{row.variantLabel}</span><code className="mt-1 block break-all font-mono text-caption font-semibold text-on-surface">{row.sku}</code></div><StatusBadge tone={status.tone}>{status.label}</StatusBadge></div>
+            <div className="flex items-start gap-3"><Checkbox label={<span className="sr-only">Chọn {row.sku}</span>} checked={selectedIds.has(row.id)} onChange={() => onToggle(row.id)} /><ProductThumbnail productId={row.productId} mediaId={row.primaryMediaId} fallbackIcon={row.icon} className="size-12" /><div className="min-w-0 flex-1"><strong className="block font-body text-body-sm text-on-surface">{row.productName}</strong><span className="font-body text-caption text-graphite">{row.variantLabel}</span><code className="mt-1 block break-all font-mono text-caption font-semibold text-on-surface">{row.sku}</code></div><StatusBadge tone={status.tone}>{status.label}</StatusBadge></div>
             <dl className="grid grid-cols-4 gap-1 rounded-control bg-pure-white p-3 text-center"><div><dt className="font-body text-[9px] text-graphite">Tồn</dt><dd className="mt-1 font-display font-bold tabular-nums">{row.onHand}</dd></div><div><dt className="font-body text-[9px] text-graphite">Giữ</dt><dd className="mt-1 font-display font-bold tabular-nums">{row.reserved}</dd></div><div><dt className="font-body text-[9px] text-graphite">Đệm</dt><dd className="mt-1 font-display font-bold tabular-nums">{row.safetyBuffer}</dd></div><div><dt className="font-body text-[9px] text-graphite">Bán</dt><dd className={cn('mt-1 font-display font-bold tabular-nums', row.availableToSell === 0 ? 'text-error' : 'text-badge-progress-text')}>{row.availableToSell}</dd></div></dl>
             <div className="flex flex-wrap items-center justify-between gap-3"><div><ChannelBadges row={row} /><SyncLabel state={row.syncState} /></div><div className="flex gap-2"><Button variant="secondary" size="sm" onClick={() => onInspect(row.sku)}>Tra cứu nhanh</Button><Button size="sm" onClick={() => onOpenDetail(row.sku)}>Chi tiết</Button></div></div>
           </article>;

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { getProductMediaContent } from '../../../api/products';
-import { cn } from '../../../lib/cn';
+import { getProductMediaContent } from '../../api/products';
+import { cn } from '../../lib/cn';
 
 const categoryIcon: Record<string, string> = {
   FOOTWEAR: 'steps',
@@ -8,10 +8,12 @@ const categoryIcon: Record<string, string> = {
   ACCESSORIES: 'account_balance_wallet',
 };
 
-export function ProductThumbnail({ productId, mediaId, category, className }: {
-  productId: string;
+export function ProductThumbnail({ productId, mediaId, category, fallbackIcon, className }: {
+  productId?: string;
   mediaId?: string;
-  category: string;
+  category?: string;
+  /** Inventory rows already resolved a category icon; use it instead of the category lookup. */
+  fallbackIcon?: string;
   className?: string;
 }) {
   const container = useRef<HTMLSpanElement>(null);
@@ -21,7 +23,8 @@ export function ProductThumbnail({ productId, mediaId, category, className }: {
   useEffect(() => {
     setObjectUrl(null);
     setFailed(false);
-    if (!mediaId) return;
+    if (!productId || !mediaId) return;
+    const scope = { productId, mediaId };
 
     const controller = new AbortController();
     let active = true;
@@ -33,7 +36,7 @@ export function ProductThumbnail({ productId, mediaId, category, className }: {
       if (started) return;
       started = true;
       try {
-        const blob = await getProductMediaContent(productId, mediaId, controller.signal);
+        const blob = await getProductMediaContent(scope.productId, scope.mediaId, controller.signal);
         if (!active) return;
         nextObjectUrl = URL.createObjectURL(blob);
         setObjectUrl(nextObjectUrl);
@@ -62,7 +65,7 @@ export function ProductThumbnail({ productId, mediaId, category, className }: {
     };
   }, [mediaId, productId]);
 
-  const icon = categoryIcon[category] ?? 'qr_code_2';
+  const icon = fallbackIcon ?? categoryIcon[category ?? ''] ?? 'qr_code_2';
   return (
     <span ref={container} className={cn('grid shrink-0 place-items-center overflow-hidden rounded-control bg-surface-container-low text-graphite', className)} aria-hidden="true">
       {objectUrl && !failed

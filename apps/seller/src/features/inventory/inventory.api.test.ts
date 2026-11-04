@@ -59,6 +59,22 @@ describe('toInventoryLedgerRow', () => {
     expect(row.syncState).toBe('unavailable');
   });
 
+  it('carries the product and primary image ids so the ledger can render the catalogue photo', () => {
+    const row = toInventoryLedgerRow(apiRow({ primary_media_id: '30000000-0000-4000-8000-000000000001' }), 'api');
+
+    expect(row.productId).toBe('10000000-0000-4000-8000-000000000001');
+    expect(row.primaryMediaId).toBe('30000000-0000-4000-8000-000000000001');
+  });
+
+  it('does not attach an API image to a fixture row', () => {
+    // The fixture predates product media and has no authenticated content path. Reusing the
+    // API row's id would make the fixture request bytes it does not own.
+    const row = toInventoryLedgerRow(apiRow({ primary_media_id: '30000000-0000-4000-8000-000000000001' }), 'fixture');
+
+    expect(row.productId).toBeUndefined();
+    expect(row.primaryMediaId).toBeUndefined();
+  });
+
   it('leaves the barcode empty and the channels empty for a SKU the fixture never had', () => {
     // The seeded catalogue has 34 variants; the fixture has 7. The other 27 must still render,
     // and they render without a barcode rather than with an invented one.

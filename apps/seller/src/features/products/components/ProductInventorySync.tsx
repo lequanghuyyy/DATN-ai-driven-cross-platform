@@ -8,6 +8,7 @@ const problems: Record<string, string> = {
   BASELINE_REQUIRED: 'Chưa có mốc tồn Shopify đã xác minh. Chọn “Đọc và xác minh tồn” cho SKU này, rồi gửi lại.',
   ORDER_POLL_REQUIRED: 'Chưa kiểm tra xong đơn Shopify gần đây. Kiểm tra chức năng nhập đơn, đợi lần kiểm tra thành công rồi đọc tồn lại.',
   ORDER_WEBHOOKS_REQUIRED: 'Webhook nhận đơn Shopify chưa được xác minh. Cấu hình orders/create và orders/cancelled trong Cài đặt kênh.',
+  ORDER_WEBHOOKS_PCD_REQUIRED: 'Shopify chưa duyệt quyền dữ liệu khách hàng được bảo vệ (Protected Customer Data) nên chưa tạo được webhook đơn hàng. Bật quyền này trong Shopify Partner/Dev Dashboard rồi bấm “Kiểm tra kết nối”.',
   ORDER_EVENT_PENDING: 'Có đơn Shopify chưa xử lý xong trong Core. Xử lý đơn đang chờ rồi thử lại.',
   BASELINE_STALE: 'SKU hoặc tồn Core đã đổi trong lúc đọc. Làm mới rồi đọc lại.',
   READ_ORDERS_SCOPE_REQUIRED: 'Ứng dụng Shopify thiếu quyền đọc đơn hàng (read_orders). Cấp quyền và kết nối lại.',

@@ -91,6 +91,7 @@ export function ShopifyIntegrationPanel({ canManage, channelId, onUpdated, statu
 
   const statusLabel = !status?.enabled ? 'Chưa bật cấu hình' : status.connected ? 'Đã xác minh' : status.channel_status === 'error' ? 'Lỗi kết nối' : 'Chưa kết nối';
   const statusTone = status?.connected ? 'text-emerald-800 bg-emerald-50' : status?.channel_status === 'error' ? 'text-red-800 bg-red-50' : 'text-graphite bg-surface-container-low';
+  const webhook = webhookStatusInfo(status?.webhook_status);
 
   return (
     <Card className="grid gap-4 p-5" aria-label="Shopify Dev Store">
@@ -111,7 +112,7 @@ export function ShopifyIntegrationPanel({ canManage, channelId, onUpdated, statu
         <section className="grid min-w-0 content-start gap-3 rounded-control border border-outline-variant/50 p-4"><h3 className="font-body text-sm font-semibold text-on-surface">Thông tin kết nối</h3><dl className="grid min-w-0 gap-3 sm:grid-cols-2"><Field label="Shop" value={status?.shop_name ?? 'Chưa xác minh'} /><Field label="Shop domain" value={status?.shop_domain ?? 'Chưa cấu hình'} /><Field label="Danh tính shop" value={status?.partner_development ? 'Development Store đã xác minh' : status?.shop_domain ? 'Chưa xác minh Development Store' : 'Chưa được xác minh'} /><Field label="Môi trường" value={status?.connected && status.environment === 'sandbox' ? 'sandbox · Development Store' : status?.partner_development && status.last_verified_at ? 'sandbox đã xác minh trước đó · cần kiểm tra lại kết nối' : 'Chưa xác minh'} /><Field label="Kênh · API version" value={`${status?.channel_status ?? '—'} · ${status?.api_version ?? '—'}`} /><Field label="Lần xác minh gần nhất" value={formatDate(status?.last_verified_at)} /></dl></section>
         <div className="grid min-w-0 gap-4">
           <section className="grid min-w-0 content-start gap-3 rounded-control border border-outline-variant/50 p-4"><h3 className="font-body text-sm font-semibold text-on-surface">Cấu hình và trạng thái đồng bộ</h3><dl className="grid min-w-0 gap-3 sm:grid-cols-2"><Field label="Tiền tệ Shopify / Core" value={`${status?.shop_currency ?? '—'} / ${status?.core_currency ?? '—'} · ${status ? (status.currency_compatible ? 'tương thích' : 'không tương thích') : 'chưa kiểm tra'}`} /><Field label="Vị trí tồn kho" value={status?.location_configured ? 'Đã cấu hình · cần xác minh khi import' : 'Chưa cấu hình'} /><Field label="SKU đã ánh xạ / chưa ghép" value={`${status?.mapping_count ?? 0} / ${status?.unmapped_count ?? 0}`} /><Field label="Xung đột / cần xác minh lại" value={`${status?.conflict_count ?? 0} / ${status?.stale_mapping_count ?? 0}`} /><Field label="Tồn Shopify đã đẩy / đã báo" value={`${formatQuantity(status?.pushed_quantity)} / ${formatQuantity(status?.reported_quantity)}`} /><Field label="Lần đồng bộ xác nhận gần nhất" value={formatDate(status?.last_successful_sync)} /><Field label="Listing lệch" value={formatQuantity(status?.drift_count)} /><Field label="Order recovery gần nhất" value={formatDate(status?.order_polling_last_success)} /><Field label="Đơn nhập / cách ly / lỗi" value={`${formatQuantity(status?.order_polling_imported)} / ${formatQuantity(status?.order_polling_quarantined)} / ${formatQuantity(status?.order_polling_failed)}`} /></dl>{status?.order_polling_last_error ? <p className="text-xs text-red-800">Lỗi recovery gần nhất: {status.order_polling_last_error}</p> : null}</section>
-          <section className="grid min-w-0 content-start gap-3 rounded-control border border-outline-variant/50 p-4"><div className="flex flex-wrap items-center gap-2"><h3 className="font-body text-sm font-semibold text-on-surface">Webhook</h3><span className="rounded-full bg-surface-container-low px-2 py-1 text-caption text-on-surface">{status?.webhook_status ?? 'Chưa xác minh'}</span></div><p className="text-xs leading-5 text-graphite">Endpoint {status?.webhook_url_configured ? 'đã được cấu hình ở backend' : 'chưa được cấu hình ở backend'}. Delivery và từng topic được xác minh riêng trong báo cáo capability.</p></section>
+          <section className="grid min-w-0 content-start gap-3 rounded-control border border-outline-variant/50 p-4"><div className="flex flex-wrap items-center gap-2"><h3 className="font-body text-sm font-semibold text-on-surface">Webhook</h3><span className="rounded-full bg-surface-container-low px-2 py-1 text-caption text-on-surface">{webhook.label}</span></div><p className="text-xs leading-5 text-graphite">Endpoint {status?.webhook_url_configured ? 'đã được cấu hình ở backend' : 'chưa được cấu hình ở backend'}. {webhook.hint}</p></section>
         </div>
       </div>
 
@@ -135,6 +136,23 @@ export function ShopifyIntegrationPanel({ canManage, channelId, onUpdated, statu
       </div> : null}
     </Card>
   );
+}
+
+function webhookStatusInfo(value?: string): { label: string; hint: string } {
+  switch (value) {
+    case 'configured':
+      return { label: 'Đã cấu hình', hint: 'Delivery và từng topic được xác minh riêng trong báo cáo capability.' };
+    case 'scope_missing':
+      return { label: 'Thiếu quyền', hint: 'Ứng dụng Shopify thiếu scope cần thiết để tạo webhook. Cấp quyền rồi bấm “Kiểm tra kết nối”.' };
+    case 'pcd_required':
+      return { label: 'Cần duyệt Protected Customer Data', hint: 'Shopify chặn webhook đơn hàng vì app chưa được duyệt dữ liệu khách hàng được bảo vệ. Bật quyền này trong Shopify Partner/Dev Dashboard rồi bấm “Kiểm tra kết nối”.' };
+    case 'error':
+      return { label: 'Lỗi', hint: 'Shopify từ chối tạo webhook. Xem lỗi gần nhất và báo cáo capability để biết chi tiết.' };
+    case 'unconfigured':
+      return { label: 'Chưa cấu hình', hint: 'Cấu hình URL công khai và bấm “Kiểm tra kết nối” để tạo webhook.' };
+    default:
+      return { label: 'Chưa xác minh', hint: 'Delivery và từng topic được xác minh riêng trong báo cáo capability.' };
+  }
 }
 
 function issueReasonLabel(reason: string): string {

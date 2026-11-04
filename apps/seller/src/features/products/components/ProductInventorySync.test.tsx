@@ -31,6 +31,14 @@ describe('ProductInventorySync', () => {
     expect(window.location.pathname).toBe('/channels/30000000-0000-4000-8000-000000000001');
   });
 
+  it('explains the protected customer data blocker instead of a generic webhook error', async () => {
+    api.reconcileChannelListing.mockResolvedValue({ error_code: 'ORDER_WEBHOOKS_PCD_REQUIRED', remote_quantity: 0 });
+    render(<ProductInventorySync channelId="channel-1" productId="product-1" canWrite />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Gửi tồn từng SKU lên Shopify' }));
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Protected Customer Data'));
+    expect(api.resyncChannelListing).not.toHaveBeenCalled();
+  });
+
   it('reads the baseline before queuing and shows a later worker block on the same screen', async () => {
     api.reconcileChannelListing.mockResolvedValue({ error_code: '', remote_quantity: 0 });
     api.resyncChannelListing.mockResolvedValue({ job_id: 'job-1', status: 'queued' });

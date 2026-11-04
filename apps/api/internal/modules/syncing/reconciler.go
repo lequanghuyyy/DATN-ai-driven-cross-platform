@@ -445,6 +445,9 @@ func (r *Reconciler) recordShopifyBaseline(ctx context.Context, current reconcil
 		return "", err
 	}
 	if webhookStatus != "configured" {
+		if webhookStatus == "pcd_required" {
+			return "ORDER_WEBHOOKS_PCD_REQUIRED", nil
+		}
 		return "ORDER_WEBHOOKS_REQUIRED", nil
 	}
 	if !lastPoll.Valid || time.Since(lastPoll.Time) > 5*time.Minute || pollError.Valid {

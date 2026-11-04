@@ -28,7 +28,7 @@ Overall live integration status: `NOT_VERIFIED`. `PASS` means a local automated 
 | Client Credentials exchange | PASS | Shopify issued a token; token value was not printed or persisted. |
 | Shop identity and currency read | PASS | GraphQL returned `OctoFlow Store`, `octoflow-store.myshopify.com`, currency `USD`. |
 | Shop/Core currency compatibility for inbound orders | SUPERSEDED | The earlier read reported `USD`; the later read-only acceptance below verified Shopify and Core are both `VND`. |
-| Granted app permissions | PASS | `currentAppInstallation` confirmed `read_products`, `read_inventory`, `read_locations`, `read_orders`, `write_products`, and `write_inventory`. `write_webhooks` is not granted. |
+| Granted app permissions | PASS | `currentAppInstallation` confirmed `read_products`, `read_inventory`, `read_locations`, `read_orders`, `write_products`, and `write_inventory`. Shopify no longer exposes a separate `write_webhooks` scope; webhook subscriptions are authorized by the topic scopes. |
 | Active location read | PASS | Shopify returned one active location; its GID is stored only in ignored local `.env`. |
 | Product variant page read | SUPERSEDED | The earlier read returned zero variants; the later complete paginated read found the four target SKUs documented below. |
 | Opt-in live connection test | PASS | `go test -tags=live ./internal/modules/shopify -run '^TestShopifyLiveConnectionReadOnly$' -v`; shop identity, product page and one location read; no writes. |
@@ -40,8 +40,16 @@ Overall live integration status: `NOT_VERIFIED`. `PASS` means a local automated 
 | Product export safety and contract | PASS | `productSet` uses a unique Core product ID, exports complete Core variant/options data, escapes plain-text descriptions, creates drafts, and sends no stock or order data. Targeted Go/frontend tests, OpenAPI validation, full Go tests and Seller tests passed. |
 | Real SKU mapping | SUPERSEDED | The earlier read found no variants. The later read found all four target SKUs, but they are Draft and untracked; the current mapping blocker is documented below. |
 | Remote inventory mutation with independent read-back | BLOCKED | `SHOPIFY_WRITE_ENABLED` remains false; the user approved only a one-product catalog trial. No inventory write was attempted. |
-| Shopify order webhook subscription and Core outbox flow | BLOCKED | No public HTTPS webhook URL is configured; app also lacks `write_webhooks`. No live order was created. |
+| Shopify order webhook subscription and Core outbox flow | BLOCKED | On 2026-11-04 a public HTTPS receiver was live and the app created six non-order subscriptions. Shopify rejected the three order topics because the app is not approved for protected customer data; the connection records `webhook_status='pcd_required'`. No live order was created. |
 | Live retry/reconciliation behavior | BLOCKED | Requires a connected Dev Store and recorded live observations. |
+
+## Protected Customer Data blocker (2026-11-04)
+
+The public receiver `…/api/v1/webhooks/shopify` was reachable through a Cloudflare Quick Tunnel and answered a GET with HTTP 405, proving the route was live. The Shopify app `OctoFlow Connector` (`gid://shopify/App/440180211713`) created `APP_UNINSTALLED`, `PRODUCTS_CREATE`, `PRODUCTS_UPDATE`, `PRODUCTS_DELETE`, `INVENTORY_LEVELS_UPDATE`, and `INVENTORY_ITEMS_UPDATE` subscriptions successfully.
+
+Shopify rejected `ORDERS_CREATE`, `ORDERS_CANCELLED`, and `ORDERS_UPDATED` with: `This app is not approved to subscribe to webhook topics containing protected customer data.` The token already contains `read_orders`, `read_products`, and `read_inventory`, so this is not a missing OAuth scope. The adapter now records `webhook_status='pcd_required'` and an inventory write returns `ORDER_WEBHOOKS_PCD_REQUIRED` until the approval is granted and all nine subscriptions exist.
+
+Next action: approve Protected Customer Data in the Partner Dashboard under **Apps → app → API access requests → Protected customer data access**, or select **Custom distribution** for a Partner app. Then click **Kiểm tra kết nối** again and confirm `webhook_status='configured'` with all nine subscriptions.
 
 ## Real listing mapping and channel UI acceptance (2026-10-27)
 
@@ -73,7 +81,7 @@ To complete live mapping acceptance, publish the four Shopify listings as Active
 2. No currency change is needed for listing mapping: the latest read verified Shopify and Core are both `VND`.
 3. No product export is needed for these four SKUs; they already exist in Shopify. In Shopify Admin, publish/activate the listing and enable inventory tracking at the configured location for each target variant.
 4. Recheck the connection in OctoFlow, then use **Đọc và ghép SKU**. Verify the four mapping pairs through the Go API and PostgreSQL before claiming live mapping acceptance.
-5. Add `write_webhooks` to the app's granted scopes and configure a public HTTPS URL ending with `/api/v1/webhooks/shopify` before verifying subscriptions.
+5. Configure a public HTTPS URL ending with `/api/v1/webhooks/shopify` and ensure the app has `read_orders`, `read_products`, and `read_inventory`. No separate `write_webhooks` scope is required because Shopify removed it; subscription management uses the topic scopes. The app must also be approved for Shopify Protected Customer Data before the order topics can be subscribed.
 6. Review the mapping and allocation target. Only after separate approval, enable `SHOPIFY_WRITE_ENABLED` for this Dev Store and run one controlled quantity update with read-back.
 7. Create one explicitly approved Dev Store test order and verify its receipt, inbound event, order, stock transaction, outbox event, follow-up sync and reconciliation evidence. Do not use a production store.
 
