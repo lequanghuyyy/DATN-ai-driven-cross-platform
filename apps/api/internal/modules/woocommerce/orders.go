@@ -656,10 +656,48 @@ func (w *OrderWorker) ingest(ctx context.Context, target orderTarget, order WooO
 	if eventType == orders.InboundCreated && len(order.LineItems) == 0 {
 		return "quarantined", "ORDER_LINES_MISSING", nil
 	}
+	custName := strings.TrimSpace(strings.TrimSpace(order.Billing.FirstName) + " " + strings.TrimSpace(order.Billing.LastName))
+	custPhone := strings.TrimSpace(order.Billing.Phone)
+	custEmail := strings.TrimSpace(order.Billing.Email)
+
+	recipName := strings.TrimSpace(strings.TrimSpace(order.Shipping.FirstName) + " " + strings.TrimSpace(order.Shipping.LastName))
+	if recipName == "" {
+		recipName = custName
+	}
+	recipPhone := strings.TrimSpace(order.Shipping.Phone)
+	if recipPhone == "" {
+		recipPhone = custPhone
+	}
+
+	var shipAddrParts []string
+	for _, part := range []string{order.Shipping.Address1, order.Shipping.Address2, order.Shipping.City, order.Shipping.State, order.Shipping.Postcode, order.Shipping.Country} {
+		part = strings.TrimSpace(part)
+		if part != "" {
+			shipAddrParts = append(shipAddrParts, part)
+		}
+	}
+	if len(shipAddrParts) == 0 {
+		for _, part := range []string{order.Billing.Address1, order.Billing.Address2, order.Billing.City, order.Billing.State, order.Billing.Postcode, order.Billing.Country} {
+			part = strings.TrimSpace(part)
+			if part != "" {
+				shipAddrParts = append(shipAddrParts, part)
+			}
+		}
+	}
+	delivAddr := strings.Join(shipAddrParts, ", ")
+
+	delivMethod := ""
+	if len(order.ShippingLines) > 0 {
+		delivMethod = strings.TrimSpace(order.ShippingLines[0].MethodTitle)
+	}
+
 	event := orders.CanonicalOrderEvent{ShopID: target.ShopID, ChannelID: target.ChannelID,
 		ExternalOrderID: strconv.FormatInt(order.ID, 10), EventID: wooOrderEventID(target.ChannelID, order, source, eventType),
 		EventType: eventType, ExternalStatus: order.Status, Source: source, EventTimestamp: order.DateModifiedGMT.UTC(),
-		Currency: "VND", Reason: reason}
+		Currency: "VND", Reason: reason,
+		CustomerName: custName, CustomerPhone: custPhone, CustomerEmail: custEmail,
+		RecipientName: recipName, RecipientPhone: recipPhone,
+		DeliveryAddress: delivAddr, DeliveryNote: strings.TrimSpace(order.CustomerNote), DeliveryMethod: delivMethod}
 	event.ExternalOrderNumber = strconv.FormatInt(order.ID, 10)
 	event.ExternalCreatedAt, event.ExternalUpdatedAt = &order.DateCreatedGMT, &order.DateModifiedGMT
 	event.ExternalRevision = order.DateModifiedGMT.UTC().Format(time.RFC3339Nano)

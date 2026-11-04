@@ -1,10 +1,38 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { href, navigate } from '../../app/routes';
 import { Button } from '../../components/ui/Button';
 import { Card } from '../../components/ui/Card';
 import { Input } from '../../components/ui/Input';
 import { createReceipt, type CreateItemInput } from '../../api/receipts';
 import { listInventory, type InventoryRow } from '../../api/inventory';
+
+const INTENT_STORAGE_KEY = 'datt_receipt_create_intent';
+
+interface ActiveIntent {
+  key: string;
+  fingerprint: string;
+}
+
+function computePayloadFingerprint(payload: {
+  supplier_name: string;
+  reference_number?: string;
+  receipt_number?: string;
+  note?: string;
+  items: { sku: string; expected_quantity: number; unit_cost_minor?: number }[];
+}): string {
+  const sortedItems = [...payload.items].sort((a, b) => a.sku.localeCompare(b.sku));
+  return JSON.stringify({
+    supplier_name: payload.supplier_name.trim(),
+    reference_number: (payload.reference_number || '').trim(),
+    receipt_number: (payload.receipt_number || '').trim(),
+    note: (payload.note || '').trim(),
+    items: sortedItems.map((it) => ({
+      sku: it.sku.trim().toUpperCase(),
+      expected_quantity: it.expected_quantity,
+      unit_cost_minor: it.unit_cost_minor,
+    })),
+  });
+}
 
 interface SelectedItem extends CreateItemInput {
   productName?: string;
@@ -29,6 +57,34 @@ export function ReceiptCreatePage() {
 
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  // Idempotency intent & reload recovery state
+  const [activeIntent, setActiveIntent] = useState<ActiveIntent | null>(null);
+  const [isRecovered, setIsRecovered] = useState(false);
+  const submittingRef = useRef(false);
+
+  // Attempt to recover uncertain in-flight or drafted create intent from sessionStorage
+  useEffect(() => {
+    try {
+      const raw = sessionStorage.getItem(INTENT_STORAGE_KEY);
+      if (raw) {
+        const saved = JSON.parse(raw);
+        if (saved?.key && saved?.fingerprint) {
+          setActiveIntent({ key: saved.key, fingerprint: saved.fingerprint });
+          if (saved.formDraft) {
+            setSupplierName(saved.formDraft.supplierName || '');
+            setReferenceNumber(saved.formDraft.referenceNumber || '');
+            setReceiptNumber(saved.formDraft.receiptNumber || '');
+            setNote(saved.formDraft.note || '');
+            setItems(saved.formDraft.items || []);
+            setIsRecovered(true);
+          }
+        }
+      }
+    } catch {
+      // sessionStorage full or unavailable
+    }
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -101,8 +157,23 @@ export function ReceiptCreatePage() {
     setItems((prev) => prev.filter((_, idx) => idx !== index));
   };
 
+  const handleResetSession = () => {
+    sessionStorage.removeItem(INTENT_STORAGE_KEY);
+    setActiveIntent(null);
+    setIsRecovered(false);
+    setSupplierName('');
+    setReferenceNumber('');
+    setReceiptNumber('');
+    setNote('');
+    setItems([]);
+    setErrorMsg(null);
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submittingRef.current || submitting) {
+      return; // Prevent concurrent double-clicks
+    }
     setErrorMsg(null);
 
     const cleanSupplier = supplierName.trim();
@@ -115,29 +186,60 @@ export function ReceiptCreatePage() {
       return;
     }
 
+    const payload = {
+      supplier_name: cleanSupplier,
+      reference_number: referenceNumber.trim() || undefined,
+      receipt_number: receiptNumber.trim() || undefined,
+      note: note.trim() || undefined,
+      items: items.map((it) => ({
+        sku: it.sku,
+        expected_quantity: it.expected_quantity,
+        ...(it.unit_cost_minor !== undefined ? { unit_cost_minor: it.unit_cost_minor } : {}),
+      })),
+    };
+
+    const currentFingerprint = computePayloadFingerprint(payload);
+
+    // Reuse idempotency key if intent & payload match; generate new key only if payload changed
+    let keyToUse = activeIntent?.fingerprint === currentFingerprint ? activeIntent.key : null;
+    if (!keyToUse) {
+      keyToUse = crypto.randomUUID();
+      setActiveIntent({ key: keyToUse, fingerprint: currentFingerprint });
+    }
+
+    // Persist intent before network call for reload recovery
+    try {
+      sessionStorage.setItem(
+        INTENT_STORAGE_KEY,
+        JSON.stringify({
+          key: keyToUse,
+          fingerprint: currentFingerprint,
+          formDraft: {
+            supplierName,
+            referenceNumber,
+            receiptNumber,
+            note,
+            items,
+          },
+          timestamp: Date.now(),
+        })
+      );
+    } catch {
+      // sessionStorage full or unavailable
+    }
+
+    submittingRef.current = true;
     setSubmitting(true);
-    const idempotencyKey = crypto.randomUUID();
 
     try {
-      const res = await createReceipt(
-        {
-          supplier_name: cleanSupplier,
-          reference_number: referenceNumber.trim() || undefined,
-          receipt_number: receiptNumber.trim() || undefined,
-          note: note.trim() || undefined,
-          items: items.map((it) => ({
-            sku: it.sku,
-            expected_quantity: it.expected_quantity,
-            ...(it.unit_cost_minor !== undefined ? { unit_cost_minor: it.unit_cost_minor } : {}),
-          })),
-        },
-        idempotencyKey
-      );
-
+      const res = await createReceipt(payload, keyToUse);
+      sessionStorage.removeItem(INTENT_STORAGE_KEY);
       navigate(href({ name: 'receipt-detail', id: res.id }));
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Lỗi khi tạo phiếu nhập hàng.');
+      // Keep activeIntent and sessionStorage intact so retrying reuses the same idempotency key
     } finally {
+      submittingRef.current = false;
       setSubmitting(false);
     }
   };
@@ -157,6 +259,20 @@ export function ReceiptCreatePage() {
           Lập phiếu từ nhà cung cấp. Tồn kho chỉ thay đổi khi hàng đến và được xác nhận thực nhận.
         </p>
       </header>
+
+      {isRecovered ? (
+        <div
+          className="flex flex-col gap-3 rounded-control border border-channel-accent/30 bg-surface-container-low p-4 sm:flex-row sm:items-center sm:justify-between"
+          role="status"
+        >
+          <div className="font-body text-body-sm text-on-surface">
+            <strong className="text-channel-accent">Khôi phục phiên tạo phiếu:</strong> Đã phục hồi dữ liệu từ phiên chưa hoàn tất trước đó. Bạn có thể tiếp tục lưu với cùng mã định danh hoặc làm mới.
+          </div>
+          <Button type="button" variant="ghost" size="sm" onClick={handleResetSession}>
+            Làm mới phiên
+          </Button>
+        </div>
+      ) : null}
 
       {errorMsg ? (
         <div className="rounded-control bg-error-container p-4 font-body text-body-sm text-on-error-container" role="alert">

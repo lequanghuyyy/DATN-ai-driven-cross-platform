@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"sort"
 	"strings"
 	"time"
@@ -211,6 +212,24 @@ func (s *Service) sellWithIdentity(ctx context.Context, tx pgx.Tx, q *dbgen.Quer
 	}
 	orderID := created.ID
 
+	if input.ChannelCode == "pos" {
+		if input.DeliveryMethod == "" {
+			input.DeliveryMethod = "Mua tại quầy"
+		}
+		if input.RecipientName == "" && input.CustomerName != "" {
+			input.RecipientName = input.CustomerName
+		}
+		if input.RecipientPhone == "" && input.CustomerPhone != "" {
+			input.RecipientPhone = input.CustomerPhone
+		}
+	}
+
+	if _, err = tx.Exec(ctx, `UPDATE orders SET customer_email=$2,recipient_name=$3,recipient_phone=$4,delivery_address=$5,delivery_note=$6,delivery_method=$7 WHERE id=$1::uuid`,
+		orderID, nullableText(input.CustomerEmail), nullableText(input.RecipientName), nullableText(input.RecipientPhone),
+		nullableText(input.DeliveryAddress), nullableText(input.DeliveryNote), nullableText(input.DeliveryMethod)); err != nil {
+		return Order{}, err
+	}
+
 	// The outbox is built from `q`, the transaction handle. An event written through the pool
 	// instead could commit when this transaction rolls back, which would leave the Sync Center
 	// reporting a sale of stock that was never sold.
@@ -291,6 +310,30 @@ func (s *Service) sellWithIdentity(ctx context.Context, tx pgx.Tx, q *dbgen.Quer
 	}
 	order := toOrder(final, items)
 	order.SubtotalMinor, order.DiscountMinor = subtotal, input.DiscountMinor
+	if input.CustomerEmail != "" {
+		v := input.CustomerEmail
+		order.CustomerEmail = &v
+	}
+	if input.RecipientName != "" {
+		v := input.RecipientName
+		order.RecipientName = &v
+	}
+	if input.RecipientPhone != "" {
+		v := input.RecipientPhone
+		order.RecipientPhone = &v
+	}
+	if input.DeliveryAddress != "" {
+		v := input.DeliveryAddress
+		order.DeliveryAddress = &v
+	}
+	if input.DeliveryNote != "" {
+		v := input.DeliveryNote
+		order.DeliveryNote = &v
+	}
+	if input.DeliveryMethod != "" {
+		v := input.DeliveryMethod
+		order.DeliveryMethod = &v
+	}
 	if input.DiscountMinor > 0 {
 		principal, ok := auth.PrincipalFromContext(ctx)
 		if !ok || principal.Role != auth.RoleAdmin || !validUUID(principal.ID) {
@@ -440,12 +483,62 @@ func (s *Service) Transition(ctx context.Context, orderID, key string, input Tra
 		return Order{}, err
 	}
 	if input.Status == "cancelled" {
-		unresolved, err := q.HasUnresolvedEbayFulfillment(ctx, strings.ToLower(orderID))
-		if err != nil {
+		// 1. Check eBay fulfillment records
+		var ebayState string
+		err := tx.QueryRow(ctx, `SELECT state FROM ebay_fulfillment_records WHERE core_order_id=$1::uuid ORDER BY updated_at DESC LIMIT 1`, strings.ToLower(orderID)).Scan(&ebayState)
+		if err == nil {
+			if ebayState == "processing" || ebayState == "blocked" || ebayState == "conflict" {
+				return Order{}, MarketplaceCancellationError{Message: "Đơn hàng có yêu cầu vận chuyển eBay đang xử lý hoặc xung đột, không thể hủy."}
+			}
+			if ebayState == "succeeded" {
+				return Order{}, MarketplaceCancellationError{Message: "Đơn hàng đã hoàn tất vận chuyển trên eBay, không thể hủy."}
+			}
+		} else if !errors.Is(err, pgx.ErrNoRows) {
 			return Order{}, err
 		}
-		if unresolved {
-			return Order{}, ErrStateConflict
+
+		// 2. Check Shopify fulfillment records
+		var shopifyState string
+		err = tx.QueryRow(ctx, `SELECT state FROM shopify_fulfillment_records WHERE order_id=$1::uuid ORDER BY updated_at DESC LIMIT 1`, strings.ToLower(orderID)).Scan(&shopifyState)
+		if err == nil {
+			if shopifyState == "processing" || shopifyState == "blocked" || shopifyState == "conflict" {
+				return Order{}, MarketplaceCancellationError{Message: "Đơn hàng có yêu cầu vận chuyển Shopify đang xử lý hoặc xung đột, không thể hủy."}
+			}
+			if shopifyState == "succeeded" {
+				return Order{}, MarketplaceCancellationError{Message: "Đơn hàng đã hoàn tất vận chuyển trên Shopify, không thể hủy."}
+			}
+		} else if !errors.Is(err, pgx.ErrNoRows) {
+			return Order{}, err
+		}
+
+		// 3. Source check: if marketplace order, verify remote cancellation
+		var channelCode string
+		var channelID pgtype.Text
+		err = tx.QueryRow(ctx, `SELECT channel_code, channel_id::text FROM orders WHERE id=$1::uuid`, strings.ToLower(orderID)).Scan(&channelCode, &channelID)
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return Order{}, err
+		}
+		if channelCode != "pos" || (channelID.Valid && channelID.String != "") {
+			var remoteCancelled bool
+			err = tx.QueryRow(ctx, `
+				SELECT EXISTS (
+					SELECT 1 FROM order_external_snapshots
+					WHERE order_id = $1::uuid
+					  AND lower(coalesce(external_status, '')) IN ('cancelled', 'canceled', 'voided')
+				) OR EXISTS (
+					SELECT 1 FROM inbound_order_events
+					WHERE internal_order_id = $1::uuid
+					  AND (event_type = 'cancelled' OR topic IN ('orders/cancelled', 'order.cancelled'))
+				)
+			`, strings.ToLower(orderID)).Scan(&remoteCancelled)
+			if err != nil {
+				return Order{}, err
+			}
+			if !remoteCancelled {
+				return Order{}, MarketplaceCancellationError{
+					Message: fmt.Sprintf("Đơn hàng từ sàn %s đang hoạt động. Vui lòng thao tác hủy trên sàn trước để đảm bảo đồng bộ tồn kho an toàn.", channelCode),
+				}
+			}
 		}
 	}
 	fulfillment, allowed := transitionFulfillment(current, input.Status)
@@ -631,11 +724,22 @@ func (s *Service) transitionTx(ctx context.Context, tx pgx.Tx, q *dbgen.Queries,
 		return Order{}, err
 	}
 	if input.Status == "cancelled" {
-		unresolved, err := q.HasUnresolvedEbayFulfillment(ctx, orderID)
+		var hasFulfillmentConflict bool
+		err := tx.QueryRow(ctx, `
+			SELECT EXISTS (
+				SELECT 1 FROM ebay_fulfillment_records
+				WHERE core_order_id = $1::uuid
+				  AND state IN ('processing', 'blocked', 'conflict', 'succeeded')
+			) OR EXISTS (
+				SELECT 1 FROM shopify_fulfillment_records
+				WHERE order_id = $1::uuid
+				  AND state IN ('processing', 'blocked', 'conflict', 'succeeded')
+			)
+		`, orderID).Scan(&hasFulfillmentConflict)
 		if err != nil {
 			return Order{}, err
 		}
-		if unresolved {
+		if hasFulfillmentConflict {
 			return Order{}, ErrStateConflict
 		}
 	}
@@ -742,9 +846,56 @@ func (s *Service) hydrate(ctx context.Context, q *dbgen.Queries, db dbgen.DBTX, 
 }
 
 func loadExternalOrderEvidence(ctx context.Context, db dbgen.DBTX, order *Order) error {
-	if err := db.QueryRow(ctx, `SELECT subtotal_minor,discount_minor FROM orders WHERE id=$1::uuid`, order.ID).Scan(&order.SubtotalMinor, &order.DiscountMinor); err != nil {
+	var custEmail, recipName, recipPhone, delivAddr, delivNote, delivMethod pgtype.Text
+	if err := db.QueryRow(ctx, `SELECT subtotal_minor,discount_minor,customer_email,recipient_name,recipient_phone,delivery_address,delivery_note,delivery_method FROM orders WHERE id=$1::uuid`, order.ID).Scan(&order.SubtotalMinor, &order.DiscountMinor, &custEmail, &recipName, &recipPhone, &delivAddr, &delivNote, &delivMethod); err != nil {
 		return err
 	}
+	if custEmail.Valid && custEmail.String != "" {
+		v := custEmail.String
+		order.CustomerEmail = &v
+	}
+	if recipName.Valid && recipName.String != "" {
+		v := recipName.String
+		order.RecipientName = &v
+	}
+	if recipPhone.Valid && recipPhone.String != "" {
+		v := recipPhone.String
+		order.RecipientPhone = &v
+	}
+	if delivAddr.Valid && delivAddr.String != "" {
+		v := delivAddr.String
+		order.DeliveryAddress = &v
+	}
+	if delivNote.Valid && delivNote.String != "" {
+		v := delivNote.String
+		order.DeliveryNote = &v
+	}
+	if delivMethod.Valid && delivMethod.String != "" {
+		v := delivMethod.String
+		order.DeliveryMethod = &v
+	}
+
+	if order.RecipientName == nil || order.DeliveryAddress == nil || order.CustomerEmail == nil {
+		var rawPayload []byte
+		err := db.QueryRow(ctx, `SELECT payload FROM inbound_order_events WHERE internal_order_id=$1::uuid ORDER BY created_at DESC LIMIT 1`, order.ID).Scan(&rawPayload)
+		if err == nil && len(rawPayload) > 0 {
+			enrichDeliveryFromInboundPayload(rawPayload, order)
+		}
+	}
+
+	if order.ChannelCode == "pos" {
+		if order.DeliveryMethod == nil {
+			method := "Mua tại quầy"
+			order.DeliveryMethod = &method
+		}
+		if order.RecipientName == nil && order.CustomerName != nil {
+			order.RecipientName = order.CustomerName
+		}
+		if order.RecipientPhone == nil && order.CustomerPhone != nil {
+			order.RecipientPhone = order.CustomerPhone
+		}
+	}
+
 	var pos POSPaymentDetails
 	var cash, change pgtype.Int8
 	err := db.QueryRow(ctx, `SELECT method,currency,amount_due_minor,cash_received_minor,change_minor,created_at FROM pos_payment_details WHERE order_id=$1::uuid`, order.ID).Scan(&pos.Method, &pos.Currency, &pos.AmountDueMinor, &cash, &change, &pos.CreatedAt)
@@ -843,7 +994,591 @@ func loadExternalOrderEvidence(ctx context.Context, db dbgen.DBTX, order *Order)
 			return queryErr
 		}
 	}
+
+	// Enrich order items with media thumbnail, variant color/size, product_id, and returned quantities
+	itemRows, itemErr := db.Query(ctx, `
+		SELECT 
+			oi.id::text,
+			oi.variant_id::text,
+			oi.reservation_id::text,
+			oi.sku,
+			oi.name,
+			oi.quantity,
+			oi.unit_price_minor,
+			oi.line_total_minor,
+			pv.product_id::text,
+			pv.color,
+			pv.size,
+			COALESCE(
+				(SELECT m.id::text FROM product_media m WHERE m.variant_id = pv.id ORDER BY m.is_primary DESC, m.position ASC, m.id ASC LIMIT 1),
+				(SELECT m.id::text FROM product_media m WHERE m.product_id = pv.product_id AND m.variant_id IS NULL ORDER BY m.is_primary DESC, m.position ASC, m.id ASC LIMIT 1),
+				(SELECT m.id::text FROM product_media m WHERE m.product_id = pv.product_id ORDER BY m.is_primary DESC, m.position ASC, m.id ASC LIMIT 1)
+			) AS primary_media_id,
+			COALESCE(
+				(SELECT sum(ri.requested_quantity)
+				 FROM order_return_items ri
+				 JOIN order_returns r ON r.id = ri.return_id
+				 WHERE ri.order_item_id = oi.id AND r.status <> 'cancelled'),
+				0
+			)::integer AS returned_quantity
+		FROM order_items oi
+		LEFT JOIN product_variants pv ON pv.id = oi.variant_id
+		WHERE oi.order_id = $1::uuid
+		ORDER BY oi.sku ASC
+	`, order.ID)
+	if itemErr == nil {
+		defer itemRows.Close()
+		var enriched []Item
+		for itemRows.Next() {
+			var it Item
+			var itemID, variantID, resID, sku, name string
+			var qty int32
+			var unitPrice, lineTotal int64
+			var prodID, color, size, mediaID pgtype.Text
+			var retQty int32
+			if scanErr := itemRows.Scan(&itemID, &variantID, &resID, &sku, &name, &qty, &unitPrice, &lineTotal, &prodID, &color, &size, &mediaID, &retQty); scanErr == nil {
+				it = Item{
+					ID:               itemID,
+					VariantID:        variantID,
+					ReservationID:    resID,
+					SKU:              sku,
+					Name:             name,
+					Quantity:         qty,
+					UnitPriceMinor:   unitPrice,
+					LineTotalMinor:   lineTotal,
+					ReturnedQuantity: retQty,
+				}
+				if prodID.Valid && prodID.String != "" {
+					v := prodID.String
+					it.ProductID = &v
+				}
+				if color.Valid && color.String != "" {
+					v := color.String
+					it.Color = &v
+				}
+				if size.Valid && size.String != "" {
+					v := size.String
+					it.Size = &v
+				}
+				if mediaID.Valid && mediaID.String != "" {
+					v := mediaID.String
+					it.PrimaryMediaID = &v
+				}
+				enriched = append(enriched, it)
+			}
+		}
+		if len(enriched) > 0 {
+			order.Items = enriched
+		}
+	}
+
+	enrichUnifiedShipping(ctx, db, order)
+	enrichMarketplaceCancellationGuard(ctx, db, order)
+
 	return nil
+}
+
+func enrichMarketplaceCancellationGuard(ctx context.Context, db dbgen.DBTX, order *Order) {
+	guard := MarketplaceCancellationGuard{
+		ChannelCode: order.ChannelCode,
+	}
+
+	// 1. Check Core lifecycle boundary
+	if order.Status == "shipped" || order.Status == "delivered" {
+		guard.CanCancel = false
+		reason := "Đơn hàng đã xuất kho hoặc đã giao thành công, không thể hủy."
+		guard.BlockedReason = &reason
+		order.CancellationGuard = &guard
+		return
+	}
+	if order.Status == "cancelled" {
+		guard.CanCancel = false
+		reason := "Đơn hàng đã ở trạng thái hủy."
+		guard.BlockedReason = &reason
+		order.CancellationGuard = &guard
+		return
+	}
+
+	// 2. Check eBay fulfillment records
+	var ebayState string
+	err := db.QueryRow(ctx, `SELECT state FROM ebay_fulfillment_records WHERE core_order_id=$1::uuid ORDER BY updated_at DESC LIMIT 1`, order.ID).Scan(&ebayState)
+	if err == nil {
+		if ebayState == "processing" || ebayState == "blocked" || ebayState == "conflict" {
+			guard.CanCancel = false
+			guard.HasFulfillment = true
+			reason := "Đơn hàng có yêu cầu vận chuyển eBay đang xử lý hoặc xung đột, không thể hủy."
+			guard.BlockedReason = &reason
+			order.CancellationGuard = &guard
+			return
+		}
+		if ebayState == "succeeded" {
+			guard.CanCancel = false
+			guard.HasFulfillment = true
+			reason := "Đơn hàng đã hoàn tất vận chuyển trên eBay, không thể hủy."
+			guard.BlockedReason = &reason
+			order.CancellationGuard = &guard
+			return
+		}
+	}
+
+	// 3. Check Shopify fulfillment records
+	var shopifyState string
+	err = db.QueryRow(ctx, `SELECT state FROM shopify_fulfillment_records WHERE order_id=$1::uuid ORDER BY updated_at DESC LIMIT 1`, order.ID).Scan(&shopifyState)
+	if err == nil {
+		if shopifyState == "processing" || shopifyState == "blocked" || shopifyState == "conflict" {
+			guard.CanCancel = false
+			guard.HasFulfillment = true
+			reason := "Đơn hàng có yêu cầu vận chuyển Shopify đang xử lý hoặc xung đột, không thể hủy."
+			guard.BlockedReason = &reason
+			order.CancellationGuard = &guard
+			return
+		}
+		if shopifyState == "succeeded" {
+			guard.CanCancel = false
+			guard.HasFulfillment = true
+			reason := "Đơn hàng đã hoàn tất vận chuyển trên Shopify, không thể hủy."
+			guard.BlockedReason = &reason
+			order.CancellationGuard = &guard
+			return
+		}
+	}
+
+	// 4. Source checks: marketplace vs POS
+	if order.ChannelCode != "pos" || (order.ChannelID != nil && *order.ChannelID != "") {
+		guard.RequiresRemote = true
+		var remoteCancelled bool
+		err = db.QueryRow(ctx, `
+			SELECT EXISTS (
+				SELECT 1 FROM order_external_snapshots
+				WHERE order_id = $1::uuid
+				  AND lower(coalesce(external_status, '')) IN ('cancelled', 'canceled', 'voided')
+			) OR EXISTS (
+				SELECT 1 FROM inbound_order_events
+				WHERE internal_order_id = $1::uuid
+				  AND (event_type = 'cancelled' OR topic IN ('orders/cancelled', 'order.cancelled'))
+			)
+		`, order.ID).Scan(&remoteCancelled)
+		if err == nil && remoteCancelled {
+			guard.RemoteCancelled = true
+			guard.CanCancel = true
+		} else {
+			guard.RemoteCancelled = false
+			guard.CanCancel = false
+			reason := fmt.Sprintf("Đơn hàng từ sàn %s đang hoạt động. Vui lòng thao tác hủy trên sàn trước để đảm bảo đồng bộ tồn kho an toàn.", order.ChannelCode)
+			guard.BlockedReason = &reason
+		}
+	} else {
+		// POS order
+		guard.RequiresRemote = false
+		guard.CanCancel = true
+	}
+
+	order.CancellationGuard = &guard
+}
+
+func enrichUnifiedShipping(ctx context.Context, db dbgen.DBTX, order *Order) {
+	shipping := UnifiedShippingDetails{
+		DeliveryMethod:  order.DeliveryMethod,
+		RecipientName:   order.RecipientName,
+		RecipientPhone:  order.RecipientPhone,
+		DeliveryAddress: order.DeliveryAddress,
+		DeliveryNote:    order.DeliveryNote,
+	}
+
+	// 1. Check Shopify fulfillment records
+	var sState, sCompany, sNumber, sURL, sError, sRemoteID pgtype.Text
+	var sVerifiedAt, sCreatedAt pgtype.Timestamptz
+	err := db.QueryRow(ctx, `
+		SELECT state, tracking_company, tracking_number, tracking_url, safe_error_code, remote_fulfillment_id, verified_at, created_at
+		FROM shopify_fulfillment_records WHERE order_id = $1::uuid
+		ORDER BY updated_at DESC LIMIT 1
+	`, order.ID).Scan(&sState, &sCompany, &sNumber, &sURL, &sError, &sRemoteID, &sVerifiedAt, &sCreatedAt)
+	if err == nil {
+		shipping.VerificationSource = "shopify_fulfillment"
+		if sCompany.Valid && strings.TrimSpace(sCompany.String) != "" {
+			v := strings.TrimSpace(sCompany.String)
+			shipping.Carrier = &v
+		}
+		if sNumber.Valid && strings.TrimSpace(sNumber.String) != "" {
+			v := strings.TrimSpace(sNumber.String)
+			shipping.TrackingNumber = &v
+		}
+		if sURL.Valid && strings.TrimSpace(sURL.String) != "" {
+			v := strings.TrimSpace(sURL.String)
+			shipping.TrackingURL = &v
+		}
+		if sRemoteID.Valid && strings.TrimSpace(sRemoteID.String) != "" {
+			v := strings.TrimSpace(sRemoteID.String)
+			shipping.RemoteFulfillmentID = &v
+		}
+		if sState.Valid && strings.TrimSpace(sState.String) != "" {
+			v := strings.TrimSpace(sState.String)
+			shipping.RemoteState = &v
+		}
+		if sError.Valid && strings.TrimSpace(sError.String) != "" {
+			v := strings.TrimSpace(sError.String)
+			shipping.DiagnosticError = &v
+		}
+		if sCreatedAt.Valid {
+			t := sCreatedAt.Time.UTC()
+			shipping.HandoverDate = &t
+		}
+		if sVerifiedAt.Valid {
+			t := sVerifiedAt.Time.UTC()
+			shipping.ShippedDate = &t
+		}
+		if order.Status == "delivered" {
+			shipping.DeliveryStatus = "delivered"
+			t := order.UpdatedAt.UTC()
+			shipping.DeliveredDate = &t
+		} else if sState.String == "succeeded" {
+			shipping.DeliveryStatus = "in_transit"
+		} else if sState.String == "processing" {
+			shipping.DeliveryStatus = "handover_processing"
+		} else if sState.String == "failed" || sState.String == "conflict" || sState.String == "blocked" {
+			shipping.DeliveryStatus = "failed"
+		} else {
+			shipping.DeliveryStatus = "pending_preparation"
+		}
+
+		order.UnifiedShipping = &shipping
+		return
+	}
+
+	// 2. Check eBay fulfillment records
+	var eState, eCarrier, eNumber, eError, eRemoteID pgtype.Text
+	var eVerifiedAt, eShippedDate, eCreatedAt pgtype.Timestamptz
+	err = db.QueryRow(ctx, `
+		SELECT state, shipping_carrier_code, tracking_number, safe_error_code, remote_fulfillment_id, verified_at, shipped_date, created_at
+		FROM ebay_fulfillment_records WHERE core_order_id = $1::uuid
+		ORDER BY updated_at DESC LIMIT 1
+	`, order.ID).Scan(&eState, &eCarrier, &eNumber, &eError, &eRemoteID, &eVerifiedAt, &eShippedDate, &eCreatedAt)
+	if err == nil {
+		shipping.VerificationSource = "ebay_fulfillment"
+		if eCarrier.Valid && strings.TrimSpace(eCarrier.String) != "" {
+			v := strings.TrimSpace(eCarrier.String)
+			shipping.Carrier = &v
+		}
+		if eNumber.Valid && strings.TrimSpace(eNumber.String) != "" {
+			v := strings.TrimSpace(eNumber.String)
+			shipping.TrackingNumber = &v
+		}
+		if eRemoteID.Valid && strings.TrimSpace(eRemoteID.String) != "" {
+			v := strings.TrimSpace(eRemoteID.String)
+			shipping.RemoteFulfillmentID = &v
+		}
+		if eState.Valid && strings.TrimSpace(eState.String) != "" {
+			v := strings.TrimSpace(eState.String)
+			shipping.RemoteState = &v
+		}
+		if eError.Valid && strings.TrimSpace(eError.String) != "" {
+			v := strings.TrimSpace(eError.String)
+			shipping.DiagnosticError = &v
+		}
+		if eCreatedAt.Valid {
+			t := eCreatedAt.Time.UTC()
+			shipping.HandoverDate = &t
+		}
+		if eShippedDate.Valid {
+			t := eShippedDate.Time.UTC()
+			shipping.ShippedDate = &t
+		}
+		if order.Status == "delivered" {
+			shipping.DeliveryStatus = "delivered"
+			t := order.UpdatedAt.UTC()
+			shipping.DeliveredDate = &t
+		} else if eState.String == "succeeded" {
+			shipping.DeliveryStatus = "in_transit"
+		} else if eState.String == "processing" {
+			shipping.DeliveryStatus = "handover_processing"
+		} else if eState.String == "failed" || eState.String == "conflict" || eState.String == "blocked" {
+			shipping.DeliveryStatus = "failed"
+		} else {
+			shipping.DeliveryStatus = "pending_preparation"
+		}
+
+		order.UnifiedShipping = &shipping
+		return
+	}
+
+	// 3. Fallback for POS / WooCommerce / Core orders
+	if order.ChannelCode == "pos" {
+		shipping.VerificationSource = "pos_direct"
+		if order.Status == "delivered" {
+			shipping.DeliveryStatus = "delivered"
+			t := order.UpdatedAt.UTC()
+			shipping.DeliveredDate = &t
+		} else if order.Status == "cancelled" {
+			shipping.DeliveryStatus = "cancelled"
+		} else {
+			shipping.DeliveryStatus = "ready_for_handover"
+		}
+	} else if order.ChannelCode == "woocommerce" {
+		shipping.VerificationSource = "woocommerce_channel"
+		switch order.Status {
+		case "delivered":
+			shipping.DeliveryStatus = "delivered"
+			t := order.UpdatedAt.UTC()
+			shipping.DeliveredDate = &t
+		case "shipped":
+			shipping.DeliveryStatus = "in_transit"
+			t := order.UpdatedAt.UTC()
+			shipping.ShippedDate = &t
+		case "packed":
+			shipping.DeliveryStatus = "ready_for_handover"
+			t := order.UpdatedAt.UTC()
+			shipping.HandoverDate = &t
+		case "cancelled":
+			shipping.DeliveryStatus = "cancelled"
+		default:
+			shipping.DeliveryStatus = "pending_preparation"
+		}
+	} else {
+		shipping.VerificationSource = "core_lifecycle"
+		switch order.Status {
+		case "delivered":
+			shipping.DeliveryStatus = "delivered"
+			t := order.UpdatedAt.UTC()
+			shipping.DeliveredDate = &t
+		case "shipped":
+			shipping.DeliveryStatus = "in_transit"
+			t := order.UpdatedAt.UTC()
+			shipping.ShippedDate = &t
+		case "packed":
+			shipping.DeliveryStatus = "ready_for_handover"
+			t := order.UpdatedAt.UTC()
+			shipping.HandoverDate = &t
+		case "cancelled":
+			shipping.DeliveryStatus = "cancelled"
+		default:
+			shipping.DeliveryStatus = "pending_preparation"
+		}
+	}
+
+	order.UnifiedShipping = &shipping
+}
+
+func enrichDeliveryFromInboundPayload(raw []byte, order *Order) {
+	var snap struct {
+		CustomerName    string `json:"customer_name"`
+		CustomerPhone   string `json:"customer_phone"`
+		CustomerEmail   string `json:"customer_email"`
+		RecipientName   string `json:"recipient_name"`
+		RecipientPhone  string `json:"recipient_phone"`
+		DeliveryAddress string `json:"delivery_address"`
+		DeliveryNote    string `json:"delivery_note"`
+		DeliveryMethod  string `json:"delivery_method"`
+
+		// Shopify
+		Email        string `json:"email"`
+		ContactEmail string `json:"contact_email"`
+		Note         string `json:"note"`
+		Customer     *struct {
+			FirstName string `json:"first_name"`
+			LastName  string `json:"last_name"`
+			Email     string `json:"email"`
+			Phone     string `json:"phone"`
+		} `json:"customer"`
+		ShippingAddress *struct {
+			FirstName string `json:"first_name"`
+			LastName  string `json:"last_name"`
+			Name      string `json:"name"`
+			Phone     string `json:"phone"`
+			Address1  string `json:"address1"`
+			Address2  string `json:"address2"`
+			City      string `json:"city"`
+			Province  string `json:"province"`
+			Zip       string `json:"zip"`
+			Country   string `json:"country"`
+		} `json:"shipping_address"`
+		BillingAddress *struct {
+			FirstName string `json:"first_name"`
+			LastName  string `json:"last_name"`
+			Name      string `json:"name"`
+			Phone     string `json:"phone"`
+			Address1  string `json:"address1"`
+			Address2  string `json:"address2"`
+			City      string `json:"city"`
+			Province  string `json:"province"`
+			Zip       string `json:"zip"`
+			Country   string `json:"country"`
+		} `json:"billing_address"`
+		ShippingLines []struct {
+			Title       string `json:"title"`
+			MethodTitle string `json:"method_title"`
+		} `json:"shipping_lines"`
+
+		// WooCommerce
+		CustomerNote string `json:"customer_note"`
+		Billing      *struct {
+			FirstName string `json:"first_name"`
+			LastName  string `json:"last_name"`
+			Phone     string `json:"phone"`
+			Email     string `json:"email"`
+			Address1  string `json:"address_1"`
+			Address2  string `json:"address_2"`
+			City      string `json:"city"`
+			State     string `json:"state"`
+			Postcode  string `json:"postcode"`
+			Country   string `json:"country"`
+		} `json:"billing"`
+		Shipping *struct {
+			FirstName string `json:"first_name"`
+			LastName  string `json:"last_name"`
+			Phone     string `json:"phone"`
+			Address1  string `json:"address_1"`
+			Address2  string `json:"address_2"`
+			City      string `json:"city"`
+			State     string `json:"state"`
+			Postcode  string `json:"postcode"`
+			Country   string `json:"country"`
+		} `json:"shipping"`
+	}
+	if err := json.Unmarshal(raw, &snap); err != nil {
+		return
+	}
+
+	if order.CustomerEmail == nil {
+		email := strings.TrimSpace(snap.CustomerEmail)
+		if email == "" && snap.Customer != nil {
+			email = strings.TrimSpace(snap.Customer.Email)
+		}
+		if email == "" {
+			email = strings.TrimSpace(snap.Email)
+		}
+		if email == "" {
+			email = strings.TrimSpace(snap.ContactEmail)
+		}
+		if email == "" && snap.Billing != nil {
+			email = strings.TrimSpace(snap.Billing.Email)
+		}
+		if email != "" {
+			order.CustomerEmail = &email
+		}
+	}
+
+	if order.CustomerName == nil {
+		cName := strings.TrimSpace(snap.CustomerName)
+		if cName == "" && snap.Customer != nil {
+			cName = strings.TrimSpace(strings.TrimSpace(snap.Customer.FirstName) + " " + strings.TrimSpace(snap.Customer.LastName))
+		}
+		if cName == "" && snap.Billing != nil {
+			cName = strings.TrimSpace(strings.TrimSpace(snap.Billing.FirstName) + " " + strings.TrimSpace(snap.Billing.LastName))
+		}
+		if cName == "" && snap.BillingAddress != nil {
+			cName = strings.TrimSpace(snap.BillingAddress.Name)
+			if cName == "" {
+				cName = strings.TrimSpace(strings.TrimSpace(snap.BillingAddress.FirstName) + " " + strings.TrimSpace(snap.BillingAddress.LastName))
+			}
+		}
+		if cName != "" {
+			order.CustomerName = &cName
+		}
+	}
+
+	if order.CustomerPhone == nil {
+		cPhone := strings.TrimSpace(snap.CustomerPhone)
+		if cPhone == "" && snap.Customer != nil {
+			cPhone = strings.TrimSpace(snap.Customer.Phone)
+		}
+		if cPhone == "" && snap.Billing != nil {
+			cPhone = strings.TrimSpace(snap.Billing.Phone)
+		}
+		if cPhone == "" && snap.BillingAddress != nil {
+			cPhone = strings.TrimSpace(snap.BillingAddress.Phone)
+		}
+		if cPhone != "" {
+			order.CustomerPhone = &cPhone
+		}
+	}
+
+	if order.RecipientName == nil {
+		rName := strings.TrimSpace(snap.RecipientName)
+		if rName == "" && snap.Shipping != nil {
+			rName = strings.TrimSpace(strings.TrimSpace(snap.Shipping.FirstName) + " " + strings.TrimSpace(snap.Shipping.LastName))
+		}
+		if rName == "" && snap.ShippingAddress != nil {
+			rName = strings.TrimSpace(snap.ShippingAddress.Name)
+			if rName == "" {
+				rName = strings.TrimSpace(strings.TrimSpace(snap.ShippingAddress.FirstName) + " " + strings.TrimSpace(snap.ShippingAddress.LastName))
+			}
+		}
+		if rName == "" && order.CustomerName != nil {
+			rName = *order.CustomerName
+		}
+		if rName != "" {
+			order.RecipientName = &rName
+		}
+	}
+
+	if order.RecipientPhone == nil {
+		rPhone := strings.TrimSpace(snap.RecipientPhone)
+		if rPhone == "" && snap.Shipping != nil {
+			rPhone = strings.TrimSpace(snap.Shipping.Phone)
+		}
+		if rPhone == "" && snap.ShippingAddress != nil {
+			rPhone = strings.TrimSpace(snap.ShippingAddress.Phone)
+		}
+		if rPhone == "" && order.CustomerPhone != nil {
+			rPhone = *order.CustomerPhone
+		}
+		if rPhone != "" {
+			order.RecipientPhone = &rPhone
+		}
+	}
+
+	if order.DeliveryAddress == nil {
+		addr := strings.TrimSpace(snap.DeliveryAddress)
+		if addr == "" && snap.Shipping != nil {
+			var parts []string
+			for _, p := range []string{snap.Shipping.Address1, snap.Shipping.Address2, snap.Shipping.City, snap.Shipping.State, snap.Shipping.Postcode, snap.Shipping.Country} {
+				p = strings.TrimSpace(p)
+				if p != "" {
+					parts = append(parts, p)
+				}
+			}
+			addr = strings.Join(parts, ", ")
+		}
+		if addr == "" && snap.ShippingAddress != nil {
+			var parts []string
+			for _, p := range []string{snap.ShippingAddress.Address1, snap.ShippingAddress.Address2, snap.ShippingAddress.City, snap.ShippingAddress.Province, snap.ShippingAddress.Zip, snap.ShippingAddress.Country} {
+				p = strings.TrimSpace(p)
+				if p != "" {
+					parts = append(parts, p)
+				}
+			}
+			addr = strings.Join(parts, ", ")
+		}
+		if addr != "" {
+			order.DeliveryAddress = &addr
+		}
+	}
+
+	if order.DeliveryNote == nil {
+		note := strings.TrimSpace(snap.DeliveryNote)
+		if note == "" {
+			note = strings.TrimSpace(snap.Note)
+		}
+		if note == "" {
+			note = strings.TrimSpace(snap.CustomerNote)
+		}
+		if note != "" {
+			order.DeliveryNote = &note
+		}
+	}
+
+	if order.DeliveryMethod == nil {
+		method := strings.TrimSpace(snap.DeliveryMethod)
+		if method == "" && len(snap.ShippingLines) > 0 {
+			method = strings.TrimSpace(snap.ShippingLines[0].Title)
+			if method == "" {
+				method = strings.TrimSpace(snap.ShippingLines[0].MethodTitle)
+			}
+		}
+		if method != "" {
+			order.DeliveryMethod = &method
+		}
+	}
 }
 
 func textPointer(value pgtype.Text) *string {
@@ -875,7 +1610,14 @@ func (s *Service) Get(ctx context.Context, orderID string) (Order, error) {
 	if err != nil {
 		return Order{}, err
 	}
-	return decodeOrderRow(row)
+	order, err := decodeOrderRow(row)
+	if err != nil {
+		return Order{}, err
+	}
+	if err = loadExternalOrderEvidence(ctx, s.pool, &order); err != nil {
+		return Order{}, err
+	}
+	return order, nil
 }
 
 // History returns the append-only status changes already recorded for an order. This first
@@ -1005,6 +1747,9 @@ VALUES($1::uuid,'manual','confirmed',$2,$3,clock_timestamp(),$4::uuid,$5) ON CON
 	}
 	result, err := decodeOrderRow(row)
 	if err != nil {
+		return Order{}, err
+	}
+	if err = loadExternalOrderEvidence(ctx, tx, &result); err != nil {
 		return Order{}, err
 	}
 	body, err := json.Marshal(result)

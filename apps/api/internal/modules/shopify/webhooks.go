@@ -395,6 +395,9 @@ type ShopifyOrderAdapter struct {
 type shopifyOrderPayload struct {
 	ID                json.RawMessage `json:"id"`
 	OrderNumber       json.RawMessage `json:"order_number"`
+	Email             string          `json:"email"`
+	ContactEmail      string          `json:"contact_email"`
+	Note              string          `json:"note"`
 	CreatedAt         string          `json:"created_at"`
 	UpdatedAt         string          `json:"updated_at"`
 	CancelledAt       string          `json:"cancelled_at"`
@@ -407,6 +410,7 @@ type shopifyOrderPayload struct {
 	TotalTax          string          `json:"total_tax"`
 	TotalPrice        string          `json:"total_price"`
 	ShippingLines     []struct {
+		Title    string `json:"title"`
 		Price    string `json:"price"`
 		PriceSet struct {
 			ShopMoney struct {
@@ -414,9 +418,34 @@ type shopifyOrderPayload struct {
 			} `json:"shop_money"`
 		} `json:"price_set"`
 	} `json:"shipping_lines"`
+	ShippingAddress *struct {
+		FirstName string `json:"first_name"`
+		LastName  string `json:"last_name"`
+		Name      string `json:"name"`
+		Phone     string `json:"phone"`
+		Address1  string `json:"address1"`
+		Address2  string `json:"address2"`
+		City      string `json:"city"`
+		Province  string `json:"province"`
+		Zip       string `json:"zip"`
+		Country   string `json:"country"`
+	} `json:"shipping_address"`
+	BillingAddress *struct {
+		FirstName string `json:"first_name"`
+		LastName  string `json:"last_name"`
+		Name      string `json:"name"`
+		Phone     string `json:"phone"`
+		Address1  string `json:"address1"`
+		Address2  string `json:"address2"`
+		City      string `json:"city"`
+		Province  string `json:"province"`
+		Zip       string `json:"zip"`
+		Country   string `json:"country"`
+	} `json:"billing_address"`
 	Customer *struct {
 		FirstName string `json:"first_name"`
 		LastName  string `json:"last_name"`
+		Email     string `json:"email"`
 		Phone     string `json:"phone"`
 	} `json:"customer"`
 	LineItems []struct {
@@ -459,11 +488,57 @@ func (a ShopifyOrderAdapter) Normalize(raw []byte) (orders.CanonicalOrderEvent, 
 	if err != nil || payload.Currency == "" {
 		return orders.CanonicalOrderEvent{}, orders.ErrValidation
 	}
-	customerName, customerPhone := "", ""
+	customerName, customerPhone, customerEmail := "", "", ""
 	if payload.Customer != nil {
 		customerName = strings.TrimSpace(strings.TrimSpace(payload.Customer.FirstName) + " " + strings.TrimSpace(payload.Customer.LastName))
-		customerPhone = payload.Customer.Phone
+		customerPhone = strings.TrimSpace(payload.Customer.Phone)
+		customerEmail = strings.TrimSpace(payload.Customer.Email)
 	}
+	if customerEmail == "" {
+		customerEmail = strings.TrimSpace(payload.Email)
+	}
+	if customerEmail == "" {
+		customerEmail = strings.TrimSpace(payload.ContactEmail)
+	}
+	if customerName == "" && payload.BillingAddress != nil {
+		customerName = strings.TrimSpace(payload.BillingAddress.Name)
+		if customerName == "" {
+			customerName = strings.TrimSpace(strings.TrimSpace(payload.BillingAddress.FirstName) + " " + strings.TrimSpace(payload.BillingAddress.LastName))
+		}
+	}
+	if customerPhone == "" && payload.BillingAddress != nil {
+		customerPhone = strings.TrimSpace(payload.BillingAddress.Phone)
+	}
+
+	recipientName, recipientPhone, deliveryAddress := "", "", ""
+	if payload.ShippingAddress != nil {
+		recipientName = strings.TrimSpace(payload.ShippingAddress.Name)
+		if recipientName == "" {
+			recipientName = strings.TrimSpace(strings.TrimSpace(payload.ShippingAddress.FirstName) + " " + strings.TrimSpace(payload.ShippingAddress.LastName))
+		}
+		recipientPhone = strings.TrimSpace(payload.ShippingAddress.Phone)
+		var addrParts []string
+		for _, part := range []string{payload.ShippingAddress.Address1, payload.ShippingAddress.Address2, payload.ShippingAddress.City, payload.ShippingAddress.Province, payload.ShippingAddress.Zip, payload.ShippingAddress.Country} {
+			part = strings.TrimSpace(part)
+			if part != "" {
+				addrParts = append(addrParts, part)
+			}
+		}
+		deliveryAddress = strings.Join(addrParts, ", ")
+	}
+	if recipientName == "" {
+		recipientName = customerName
+	}
+	if recipientPhone == "" {
+		recipientPhone = customerPhone
+	}
+
+	deliveryMethod := ""
+	if len(payload.ShippingLines) > 0 {
+		deliveryMethod = strings.TrimSpace(payload.ShippingLines[0].Title)
+	}
+	deliveryNote := strings.TrimSpace(payload.Note)
+
 	financialStatus := strings.ToUpper(strings.TrimSpace(payload.FinancialStatus))
 	if financialStatus == "" {
 		financialStatus = "UNKNOWN"
@@ -475,9 +550,14 @@ func (a ShopifyOrderAdapter) Normalize(raw []byte) (orders.CanonicalOrderEvent, 
 	if a.Source == "" {
 		a.Source = "webhook"
 	}
-	event := orders.CanonicalOrderEvent{ShopID: a.ShopID, ChannelID: a.ChannelID, ExternalOrderID: orderID,
+	event := orders.CanonicalOrderEvent{
+		ShopID: a.ShopID, ChannelID: a.ChannelID, ExternalOrderID: orderID,
 		EventID: a.EventID, EventType: eventType, ExternalStatus: financialStatus + "/" + fulfillmentStatus, EventTimestamp: timestamp,
-		Currency: strings.ToUpper(payload.Currency), CustomerName: customerName, CustomerPhone: customerPhone}
+		Currency: strings.ToUpper(payload.Currency),
+		CustomerName: customerName, CustomerPhone: customerPhone, CustomerEmail: customerEmail,
+		RecipientName: recipientName, RecipientPhone: recipientPhone,
+		DeliveryAddress: deliveryAddress, DeliveryNote: deliveryNote, DeliveryMethod: deliveryMethod,
+	}
 	if payload.UpdatedAt != "" {
 		if parsed, parseErr := time.Parse(time.RFC3339Nano, payload.UpdatedAt); parseErr == nil {
 			event.ExternalUpdatedAt = &parsed

@@ -71,6 +71,12 @@ type CanonicalOrderEvent struct {
 	PaymentObservedAt   *time.Time           `json:"payment_observed_at,omitempty"`
 	CustomerName        string               `json:"customer_name,omitempty"`
 	CustomerPhone       string               `json:"customer_phone,omitempty"`
+	CustomerEmail       string               `json:"customer_email,omitempty"`
+	RecipientName       string               `json:"recipient_name,omitempty"`
+	RecipientPhone      string               `json:"recipient_phone,omitempty"`
+	DeliveryAddress     string               `json:"delivery_address,omitempty"`
+	DeliveryNote        string               `json:"delivery_note,omitempty"`
+	DeliveryMethod      string               `json:"delivery_method,omitempty"`
 	Reason              string               `json:"reason,omitempty"`
 	Lines               []CanonicalOrderLine `json:"lines,omitempty"`
 }
@@ -164,7 +170,9 @@ func validateInboundEvent(event CanonicalOrderEvent) error {
 			return ErrValidation
 		}
 	}
-	if len(event.CustomerName) > 200 || len(event.CustomerPhone) > 64 || len(event.Reason) > maxReasonLength {
+	if len(event.CustomerName) > 200 || len(event.CustomerPhone) > 64 || len(event.CustomerEmail) > 200 ||
+		len(event.RecipientName) > 200 || len(event.RecipientPhone) > 64 || len(event.DeliveryAddress) > 500 ||
+		len(event.DeliveryNote) > 500 || len(event.DeliveryMethod) > 100 || len(event.Reason) > maxReasonLength {
 		return ErrValidation
 	}
 	if event.EventType == InboundCreated && len(event.Lines) == 0 {
@@ -431,8 +439,20 @@ func (s *InboundService) resolveInboundLines(ctx context.Context, q *dbgen.Queri
 }
 
 func (s *InboundService) createInboundOrder(ctx context.Context, tx pgx.Tx, q *dbgen.Queries, event CanonicalOrderEvent, channelCode string, lines []Line) (Order, error) {
-	input := CreateRequest{Reference: inboundReference(event.ShopID, event.ChannelID, event.ExternalOrderID), ExternalID: event.ExternalOrderID, ChannelCode: channelCode,
-		CustomerName: event.CustomerName, CustomerPhone: event.CustomerPhone, Lines: lines}
+	input := CreateRequest{
+		Reference:       inboundReference(event.ShopID, event.ChannelID, event.ExternalOrderID),
+		ExternalID:      event.ExternalOrderID,
+		ChannelCode:     channelCode,
+		CustomerName:    event.CustomerName,
+		CustomerPhone:   event.CustomerPhone,
+		CustomerEmail:   event.CustomerEmail,
+		RecipientName:   event.RecipientName,
+		RecipientPhone:  event.RecipientPhone,
+		DeliveryAddress: event.DeliveryAddress,
+		DeliveryNote:    event.DeliveryNote,
+		DeliveryMethod:  event.DeliveryMethod,
+		Lines:           lines,
+	}
 	return NewService(s.pool).sellWithIdentity(ctx, tx, q, input, pgxText(event.ShopID), pgxText(event.ChannelID), outbox.SourceOrders, "")
 }
 

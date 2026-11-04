@@ -323,7 +323,11 @@ func (h Handler) Create(w http.ResponseWriter, r *http.Request) {
 	var input CreateRequest
 	allowed := map[string]bool{
 		"reference": true, "external_id": true, "channel_code": true,
-		"customer_name": true, "customer_phone": true, "lines": true,
+		"customer_name": true, "customer_phone": true, "customer_email": true,
+		"recipient_name": true, "recipient_phone": true, "delivery_address": true,
+		"delivery_note": true, "delivery_method": true, "lines": true,
+		"discount_minor": true, "discount_reason": true,
+		"payment_method": true, "cash_received_minor": true,
 	}
 	if !httpjson.Object(w, r, &input, allowed, func(status int, code, message string) {
 		httpjson.WriteError(w, status, code, message)
@@ -469,11 +473,14 @@ func (h Handler) Update(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := h.context(r)
 	defer cancel()
 	order, err := h.Service.Transition(ctx, chi.URLParam(r, "orderId"), keys[0], input)
+	var mErr MarketplaceCancellationError
 	switch {
 	case errors.Is(err, ErrValidation):
 		fail(400, "VALIDATION_ERROR", "Order id must be a UUID; status must be one of confirmed, packed, shipped, delivered or cancelled, and cancelling requires a reason")
 	case errors.Is(err, ErrNotFound):
 		fail(404, "ORDER_NOT_FOUND", "Order was not found")
+	case errors.As(err, &mErr):
+		fail(409, "MARKETPLACE_CANCELLATION_BLOCKED", mErr.Error())
 	case errors.Is(err, ErrStateConflict):
 		fail(409, "STATE_CONFLICT", "This order cannot move to that status from where it is now")
 	case errors.Is(err, ErrIdempotencyConflict):
