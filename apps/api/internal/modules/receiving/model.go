@@ -16,7 +16,24 @@ const (
 	StatusDraft             = "DRAFT"
 	StatusPartiallyReceived = "PARTIALLY_RECEIVED"
 	StatusReceived          = "RECEIVED"
+	StatusClosedShort       = "CLOSED_SHORT"
 	StatusCancelled         = "CANCELLED"
+)
+
+const (
+	RejectionStatusPending              = "PENDING"
+	RejectionStatusReplacementRequested = "REPLACEMENT_REQUESTED"
+	RejectionStatusPartiallyReplaced    = "PARTIALLY_REPLACED"
+	RejectionStatusResolved             = "RESOLVED"
+	RejectionStatusReturned             = "RETURNED"
+	RejectionStatusClosed               = "CLOSED"
+)
+
+const (
+	RejectionActionRequestReplacement      = "REQUEST_REPLACEMENT"
+	RejectionActionReceiveReplacement      = "RECEIVE_REPLACEMENT"
+	RejectionActionReturnSupplier          = "RETURN_SUPPLIER"
+	RejectionActionCloseWithoutReplacement = "CLOSE_WITHOUT_REPLACEMENT"
 )
 
 var (
@@ -30,6 +47,9 @@ var (
 	ErrInconsistent        = errors.New("inventory or receipt state inconsistent")
 	ErrStaleInventory      = errors.New("inventory balance changed since preview")
 	ErrStaleReceipt        = errors.New("receipt was modified concurrently")
+	ErrFileTooLarge        = errors.New("attachment exceeds 10 MB limit")
+	ErrUnsupportedMedia    = errors.New("unsupported attachment format")
+	ErrAttachmentLimit     = errors.New("attachment limit reached")
 )
 
 var (
@@ -38,12 +58,14 @@ var (
 )
 
 const (
-	maxSupplierLength  = 200
-	maxReferenceLength = 100
-	maxNoteLength      = 500
-	maxReasonLength    = 500
-	maxItemsPerReceipt = 100
-	maxItemQuantity    = 1000000
+	maxSupplierLength      = 200
+	maxReferenceLength     = 100
+	maxNoteLength          = 500
+	maxReasonLength        = 500
+	maxItemsPerReceipt     = 100
+	maxItemQuantity        = 1000000
+	MaxAttachmentBytes     = 10 * 1024 * 1024 // 10 MB
+	MaxAttachmentsReceipt  = 20
 )
 
 type ReceiptItem struct {
@@ -55,9 +77,12 @@ type ReceiptItem struct {
 	ExpectedQuantity  int32     `json:"expected_quantity"`
 	UnitCostMinor     *int64    `json:"unit_cost_minor"`
 	ReceivedQuantity  int32     `json:"received_quantity"`
+	InspectedQuantity int32     `json:"inspected_quantity"`
 	AcceptedQuantity  int32     `json:"accepted_quantity"`
 	RejectedQuantity  int32     `json:"rejected_quantity"`
 	RemainingQuantity int32     `json:"remaining_quantity"`
+	ReplacedQuantity  int32     `json:"replaced_quantity"`
+	ShortQuantity     int32     `json:"short_quantity"`
 	CreatedAt         time.Time `json:"created_at"`
 }
 
@@ -84,44 +109,119 @@ type ReceiptEvent struct {
 	Items       []ReceiptEventItem `json:"items"`
 }
 
+type ReceiptRejectionAction struct {
+	ID               string    `json:"id"`
+	RejectionID      string    `json:"rejection_id"`
+	ReceiptID        string    `json:"receipt_id"`
+	ActionType       string    `json:"action_type"`
+	Quantity         int32     `json:"quantity"`
+	AcceptedQuantity int32     `json:"accepted_quantity"`
+	RejectedQuantity int32     `json:"rejected_quantity"`
+	RejectionReason  string    `json:"rejection_reason"`
+	Note             string    `json:"note"`
+	ActorUserID      string    `json:"actor_user_id,omitempty"`
+	ActorEmail       string    `json:"actor_email"`
+	CreatedAt        time.Time `json:"created_at"`
+}
+
+type ReceiptRejection struct {
+	ID                           string                   `json:"id"`
+	ReceiptID                    string                   `json:"receipt_id"`
+	ReceiptItemID                string                   `json:"receipt_item_id"`
+	EventID                      string                   `json:"event_id"`
+	VariantID                    string                   `json:"variant_id"`
+	SKU                          string                   `json:"sku"`
+	ProductName                  string                   `json:"product_name"`
+	RejectedQuantity             int32                    `json:"rejected_quantity"`
+	RejectionReason              string                   `json:"rejection_reason"`
+	Status                       string                   `json:"status"`
+	ReplacementRequestedQuantity int32                    `json:"replacement_requested_quantity"`
+	ReplacementAcceptedQuantity  int32                    `json:"replacement_accepted_quantity"`
+	ReplacementRejectedQuantity  int32                    `json:"replacement_rejected_quantity"`
+	ReturnedQuantity             int32                    `json:"returned_quantity"`
+	ClosedQuantity               int32                    `json:"closed_quantity"`
+	UnresolvedQuantity           int32                    `json:"unresolved_quantity"`
+	CreatedByUserID              string                   `json:"created_by_user_id,omitempty"`
+	CreatedByEmail               string                   `json:"created_by_email"`
+	CreatedAt                    time.Time                `json:"created_at"`
+	UpdatedAt                    time.Time                `json:"updated_at"`
+	Actions                      []ReceiptRejectionAction `json:"actions"`
+}
+
+type ReceiptAttachment struct {
+	ID               string    `json:"id"`
+	ReceiptID        string    `json:"receipt_id"`
+	FileName         string    `json:"file_name"`
+	MimeType         string    `json:"mime_type"`
+	ByteSize         int32     `json:"byte_size"`
+	SHA256           string    `json:"sha256"`
+	Description      string    `json:"description"`
+	UploadedByUserID string    `json:"uploaded_by_user_id,omitempty"`
+	UploadedByEmail  string    `json:"uploaded_by_email"`
+	CreatedAt        time.Time `json:"created_at"`
+}
+
+type ReceiptAttachmentContent struct {
+	ReceiptAttachment
+	Bytes []byte
+}
+
 type ReceiptSummary struct {
-	ID              string     `json:"id"`
-	ReceiptNumber   string     `json:"receipt_number"`
-	SupplierName    string     `json:"supplier_name"`
-	ReferenceNumber string     `json:"reference_number"`
-	Status          string     `json:"status"`
-	Note            string     `json:"note"`
-	CreatedByUserID string     `json:"created_by_user_id,omitempty"`
-	CreatedByEmail  string     `json:"created_by_email"`
-	CancelledReason string     `json:"cancelled_reason,omitempty"`
-	Version         int64      `json:"version"`
-	CreatedAt       time.Time  `json:"created_at"`
-	UpdatedAt       time.Time  `json:"updated_at"`
-	ReceivedAt      *time.Time `json:"received_at,omitempty"`
-	ItemCount       int32      `json:"item_count"`
-	TotalExpected   int32      `json:"total_expected"`
-	TotalReceived   int32      `json:"total_received"`
+	ID                    string     `json:"id"`
+	ReceiptNumber         string     `json:"receipt_number"`
+	SupplierName          string     `json:"supplier_name"`
+	ReferenceNumber       string     `json:"reference_number"`
+	Status                string     `json:"status"`
+	Note                  string     `json:"note"`
+	CreatedByUserID       string     `json:"created_by_user_id,omitempty"`
+	CreatedByEmail        string     `json:"created_by_email"`
+	CancelledReason       string     `json:"cancelled_reason,omitempty"`
+	ClosedShortReason     string     `json:"closed_short_reason,omitempty"`
+	ClosedShortByEmail    string     `json:"closed_short_by_email,omitempty"`
+	ClosedShortAt         *time.Time `json:"closed_short_at,omitempty"`
+	Version               int64      `json:"version"`
+	CreatedAt             time.Time  `json:"created_at"`
+	UpdatedAt             time.Time  `json:"updated_at"`
+	ReceivedAt            *time.Time `json:"received_at,omitempty"`
+	ItemCount             int32      `json:"item_count"`
+	TotalExpected         int32      `json:"total_expected"`
+	TotalReceived         int32      `json:"total_received"`
+	TotalInspected        int32      `json:"total_inspected"`
+	TotalAccepted         int32      `json:"total_accepted"`
+	TotalRejected         int32      `json:"total_rejected"`
+	TotalRemaining        int32      `json:"total_remaining"`
+	PendingRejectionCount int32      `json:"pending_rejection_count"`
 }
 
 type Receipt struct {
-	ID              string         `json:"id"`
-	ReceiptNumber   string         `json:"receipt_number"`
-	SupplierName    string         `json:"supplier_name"`
-	ReferenceNumber string         `json:"reference_number"`
-	Status          string         `json:"status"`
-	Note            string         `json:"note"`
-	CreatedByUserID string         `json:"created_by_user_id,omitempty"`
-	CreatedByEmail  string         `json:"created_by_email"`
-	CancelledReason string         `json:"cancelled_reason,omitempty"`
-	Version         int64          `json:"version"`
-	CreatedAt       time.Time      `json:"created_at"`
-	UpdatedAt       time.Time      `json:"updated_at"`
-	ReceivedAt      *time.Time     `json:"received_at,omitempty"`
-	ItemCount       int32          `json:"item_count"`
-	TotalExpected   int32          `json:"total_expected"`
-	TotalReceived   int32          `json:"total_received"`
-	Items           []ReceiptItem  `json:"items"`
-	Events          []ReceiptEvent `json:"events"`
+	ID                  string              `json:"id"`
+	ReceiptNumber       string              `json:"receipt_number"`
+	SupplierName        string              `json:"supplier_name"`
+	ReferenceNumber     string              `json:"reference_number"`
+	Status              string              `json:"status"`
+	Note                string              `json:"note"`
+	CreatedByUserID     string              `json:"created_by_user_id,omitempty"`
+	CreatedByEmail      string              `json:"created_by_email"`
+	CancelledReason     string              `json:"cancelled_reason,omitempty"`
+	ClosedShortReason   string              `json:"closed_short_reason,omitempty"`
+	ClosedShortByUserID string              `json:"closed_short_by_user_id,omitempty"`
+	ClosedShortByEmail  string              `json:"closed_short_by_email,omitempty"`
+	ClosedShortAt       *time.Time          `json:"closed_short_at,omitempty"`
+	Version             int64               `json:"version"`
+	CreatedAt           time.Time           `json:"created_at"`
+	UpdatedAt           time.Time           `json:"updated_at"`
+	ReceivedAt          *time.Time          `json:"received_at,omitempty"`
+	ItemCount           int32               `json:"item_count"`
+	TotalExpected       int32               `json:"total_expected"`
+	TotalReceived       int32               `json:"total_received"`
+	TotalInspected      int32               `json:"total_inspected"`
+	TotalAccepted       int32               `json:"total_accepted"`
+	TotalRejected       int32               `json:"total_rejected"`
+	TotalRemaining      int32               `json:"total_remaining"`
+	Items               []ReceiptItem       `json:"items"`
+	Events              []ReceiptEvent      `json:"events"`
+	Rejections          []ReceiptRejection  `json:"rejections"`
+	Attachments         []ReceiptAttachment `json:"attachments"`
 }
 
 type ReceiptsPage struct {
@@ -149,6 +249,21 @@ type UpdateReceiptRequest struct {
 	Note            string            `json:"note,omitempty"`
 	ExpectedVersion *int64            `json:"expected_version,omitempty"`
 	Items           []CreateItemInput `json:"items"`
+}
+
+type CloseShortReceiptRequest struct {
+	Reason          string `json:"reason"`
+	ExpectedVersion *int64 `json:"expected_version,omitempty"`
+}
+
+type RejectionActionRequest struct {
+	ActionType               string `json:"action_type"`
+	Quantity                 int32  `json:"quantity"`
+	AcceptedQuantity         int32  `json:"accepted_quantity,omitempty"`
+	RejectedQuantity         int32  `json:"rejected_quantity,omitempty"`
+	RejectionReason          string `json:"rejection_reason,omitempty"`
+	Note                     string `json:"note,omitempty"`
+	ExpectedInventoryVersion *int64 `json:"expected_inventory_version,omitempty"`
 }
 
 type ReceiveItemInput struct {
@@ -233,7 +348,6 @@ func normalizeItems(items []CreateItemInput) ([]CreateItemInput, error) {
 		return nil, fmt.Errorf("%w: cannot exceed %d items per receipt", ErrValidation, maxItemsPerReceipt)
 	}
 
-	// Consolidate duplicate SKUs only when their optional unit costs agree.
 	type mergedItem struct {
 		expected int32
 		unitCost *int64
@@ -321,6 +435,47 @@ func (r UpdateReceiptRequest) normalized() (UpdateReceiptRequest, error) {
 	return r, nil
 }
 
+func (r CloseShortReceiptRequest) normalized() (CloseShortReceiptRequest, error) {
+	r.Reason = text(r.Reason, maxReasonLength)
+	if r.Reason == "" {
+		return r, fmt.Errorf("%w: reason is required to close receipt short", ErrValidation)
+	}
+	if r.ExpectedVersion != nil && *r.ExpectedVersion < 1 {
+		return r, fmt.Errorf("%w: expected_version must be at least 1", ErrValidation)
+	}
+	return r, nil
+}
+
+func (r RejectionActionRequest) normalized() (RejectionActionRequest, error) {
+	r.ActionType = strings.TrimSpace(r.ActionType)
+	r.Note = text(r.Note, maxNoteLength)
+	r.RejectionReason = text(r.RejectionReason, maxReasonLength)
+
+	switch r.ActionType {
+	case RejectionActionRequestReplacement, RejectionActionReturnSupplier, RejectionActionCloseWithoutReplacement:
+		if r.Quantity <= 0 || r.Quantity > maxItemQuantity {
+			return r, fmt.Errorf("%w: quantity must be between 1 and %d", ErrValidation, maxItemQuantity)
+		}
+	case RejectionActionReceiveReplacement:
+		if r.AcceptedQuantity < 0 || r.AcceptedQuantity > maxItemQuantity {
+			return r, fmt.Errorf("%w: accepted_quantity must be non-negative", ErrValidation)
+		}
+		if r.RejectedQuantity < 0 || r.RejectedQuantity > maxItemQuantity {
+			return r, fmt.Errorf("%w: rejected_quantity must be non-negative", ErrValidation)
+		}
+		if r.AcceptedQuantity+r.RejectedQuantity <= 0 {
+			return r, fmt.Errorf("%w: accepted_quantity + rejected_quantity must be greater than zero", ErrValidation)
+		}
+		if r.RejectedQuantity > 0 && r.RejectionReason == "" {
+			return r, fmt.Errorf("%w: rejection_reason is required when rejected_quantity > 0", ErrValidation)
+		}
+		r.Quantity = r.AcceptedQuantity + r.RejectedQuantity
+	default:
+		return r, fmt.Errorf("%w: invalid action_type %q", ErrValidation, r.ActionType)
+	}
+	return r, nil
+}
+
 func sameOptionalCost(a, b *int64) bool {
 	if a == nil || b == nil {
 		return a == nil && b == nil
@@ -334,7 +489,6 @@ func (r ReceiveRequest) normalized() (ReceiveRequest, error) {
 		return r, fmt.Errorf("%w: at least one receive item is required", ErrValidation)
 	}
 
-	// Consolidate duplicate SKUs in receive input
 	type mergedReceive struct {
 		accepted        int32
 		rejected        int32

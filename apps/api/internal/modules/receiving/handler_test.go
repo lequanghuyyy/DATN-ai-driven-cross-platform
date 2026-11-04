@@ -19,8 +19,16 @@ type mockCommands struct {
 	updateFunc         func(ctx context.Context, id string, key string, input UpdateReceiptRequest) (Receipt, error)
 	previewReceiveFunc func(ctx context.Context, id string, input ReceiveRequest) (ReceivePreviewResult, error)
 	receiveFunc        func(ctx context.Context, id string, key string, input ReceiveRequest) (Receipt, error)
+	closeShortFunc     func(ctx context.Context, id string, key string, input CloseShortReceiptRequest) (Receipt, error)
 	cancelFunc         func(ctx context.Context, id string, key string, input CancelReceiptRequest) (Receipt, error)
 	listAuditFunc      func(ctx context.Context, id string) ([]ReceiptAuditEntry, error)
+	listRejectionsFunc func(ctx context.Context, receiptID string) ([]ReceiptRejection, error)
+	handleRejectionFunc func(ctx context.Context, receiptID string, rejectionID string, key string, input RejectionActionRequest) (ReceiptRejection, error)
+	listAttachmentsFunc func(ctx context.Context, receiptID string) ([]ReceiptAttachment, error)
+	uploadAttachmentFunc func(ctx context.Context, receiptID string, fileName string, description string, data []byte) (ReceiptAttachment, error)
+	getAttachmentContentFunc func(ctx context.Context, receiptID string, attachmentID string) (ReceiptAttachmentContent, error)
+	deleteAttachmentFunc func(ctx context.Context, receiptID string, attachmentID string) error
+	exportCSVFunc      func(ctx context.Context, id string) ([]byte, error)
 }
 
 func (m mockCommands) Create(ctx context.Context, key string, input CreateReceiptRequest) (Receipt, error) {
@@ -65,6 +73,13 @@ func (m mockCommands) Receive(ctx context.Context, id string, key string, input 
 	return Receipt{}, nil
 }
 
+func (m mockCommands) CloseShort(ctx context.Context, id string, key string, input CloseShortReceiptRequest) (Receipt, error) {
+	if m.closeShortFunc != nil {
+		return m.closeShortFunc(ctx, id, key, input)
+	}
+	return Receipt{}, nil
+}
+
 func (m mockCommands) Cancel(ctx context.Context, id string, key string, input CancelReceiptRequest) (Receipt, error) {
 	if m.cancelFunc != nil {
 		return m.cancelFunc(ctx, id, key, input)
@@ -75,6 +90,55 @@ func (m mockCommands) Cancel(ctx context.Context, id string, key string, input C
 func (m mockCommands) ListAudit(ctx context.Context, id string) ([]ReceiptAuditEntry, error) {
 	if m.listAuditFunc != nil {
 		return m.listAuditFunc(ctx, id)
+	}
+	return nil, nil
+}
+
+func (m mockCommands) ListRejections(ctx context.Context, receiptID string) ([]ReceiptRejection, error) {
+	if m.listRejectionsFunc != nil {
+		return m.listRejectionsFunc(ctx, receiptID)
+	}
+	return nil, nil
+}
+
+func (m mockCommands) HandleRejectionAction(ctx context.Context, receiptID string, rejectionID string, key string, input RejectionActionRequest) (ReceiptRejection, error) {
+	if m.handleRejectionFunc != nil {
+		return m.handleRejectionFunc(ctx, receiptID, rejectionID, key, input)
+	}
+	return ReceiptRejection{}, nil
+}
+
+func (m mockCommands) ListAttachments(ctx context.Context, receiptID string) ([]ReceiptAttachment, error) {
+	if m.listAttachmentsFunc != nil {
+		return m.listAttachmentsFunc(ctx, receiptID)
+	}
+	return nil, nil
+}
+
+func (m mockCommands) UploadAttachment(ctx context.Context, receiptID string, fileName string, description string, data []byte) (ReceiptAttachment, error) {
+	if m.uploadAttachmentFunc != nil {
+		return m.uploadAttachmentFunc(ctx, receiptID, fileName, description, data)
+	}
+	return ReceiptAttachment{}, nil
+}
+
+func (m mockCommands) GetAttachmentContent(ctx context.Context, receiptID string, attachmentID string) (ReceiptAttachmentContent, error) {
+	if m.getAttachmentContentFunc != nil {
+		return m.getAttachmentContentFunc(ctx, receiptID, attachmentID)
+	}
+	return ReceiptAttachmentContent{}, nil
+}
+
+func (m mockCommands) DeleteAttachment(ctx context.Context, receiptID string, attachmentID string) error {
+	if m.deleteAttachmentFunc != nil {
+		return m.deleteAttachmentFunc(ctx, receiptID, attachmentID)
+	}
+	return nil
+}
+
+func (m mockCommands) ExportCSV(ctx context.Context, id string) ([]byte, error) {
+	if m.exportCSVFunc != nil {
+		return m.exportCSVFunc(ctx, id)
 	}
 	return nil, nil
 }

@@ -871,19 +871,38 @@ type ProductVariantCreateAudit struct {
 }
 
 type Receipt struct {
-	ID              pgtype.UUID        `json:"id"`
-	ReceiptNumber   string             `json:"receipt_number"`
-	SupplierName    string             `json:"supplier_name"`
-	ReferenceNumber string             `json:"reference_number"`
-	Status          string             `json:"status"`
-	Note            string             `json:"note"`
-	CreatedByUserID pgtype.UUID        `json:"created_by_user_id"`
-	CreatedByEmail  string             `json:"created_by_email"`
-	CancelledReason string             `json:"cancelled_reason"`
-	CreatedAt       pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt       pgtype.Timestamptz `json:"updated_at"`
-	ReceivedAt      pgtype.Timestamptz `json:"received_at"`
-	Version         int64              `json:"version"`
+	ID                  pgtype.UUID        `json:"id"`
+	ReceiptNumber       string             `json:"receipt_number"`
+	SupplierName        string             `json:"supplier_name"`
+	ReferenceNumber     string             `json:"reference_number"`
+	Status              string             `json:"status"`
+	Note                string             `json:"note"`
+	CreatedByUserID     pgtype.UUID        `json:"created_by_user_id"`
+	CreatedByEmail      string             `json:"created_by_email"`
+	CancelledReason     string             `json:"cancelled_reason"`
+	CreatedAt           pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt           pgtype.Timestamptz `json:"updated_at"`
+	ReceivedAt          pgtype.Timestamptz `json:"received_at"`
+	Version             int64              `json:"version"`
+	ClosedShortReason   string             `json:"closed_short_reason"`
+	ClosedShortByUserID pgtype.UUID        `json:"closed_short_by_user_id"`
+	ClosedShortByEmail  string             `json:"closed_short_by_email"`
+	ClosedShortAt       pgtype.Timestamptz `json:"closed_short_at"`
+}
+
+type ReceiptAttachment struct {
+	ID               pgtype.UUID        `json:"id"`
+	ReceiptID        pgtype.UUID        `json:"receipt_id"`
+	FileName         string             `json:"file_name"`
+	MimeType         string             `json:"mime_type"`
+	ByteSize         int32              `json:"byte_size"`
+	Sha256           string             `json:"sha256"`
+	FileData         []byte             `json:"file_data"`
+	Description      string             `json:"description"`
+	UploadedByUserID pgtype.UUID        `json:"uploaded_by_user_id"`
+	UploadedByEmail  string             `json:"uploaded_by_email"`
+	CreatedAt        pgtype.Timestamptz `json:"created_at"`
+	DeletedAt        pgtype.Timestamptz `json:"deleted_at"`
 }
 
 type ReceiptAudit struct {
@@ -931,6 +950,43 @@ type ReceiptItem struct {
 	RejectedQuantity int32              `json:"rejected_quantity"`
 	CreatedAt        pgtype.Timestamptz `json:"created_at"`
 	UnitCostMinor    pgtype.Int8        `json:"unit_cost_minor"`
+}
+
+type ReceiptRejection struct {
+	ID                           pgtype.UUID        `json:"id"`
+	ReceiptID                    pgtype.UUID        `json:"receipt_id"`
+	ReceiptItemID                pgtype.UUID        `json:"receipt_item_id"`
+	EventID                      pgtype.UUID        `json:"event_id"`
+	VariantID                    pgtype.UUID        `json:"variant_id"`
+	SKU                          string             `json:"sku"`
+	ProductName                  string             `json:"product_name"`
+	RejectedQuantity             int32              `json:"rejected_quantity"`
+	RejectionReason              string             `json:"rejection_reason"`
+	Status                       string             `json:"status"`
+	ReplacementRequestedQuantity int32              `json:"replacement_requested_quantity"`
+	ReplacementAcceptedQuantity  int32              `json:"replacement_accepted_quantity"`
+	ReplacementRejectedQuantity  int32              `json:"replacement_rejected_quantity"`
+	ReturnedQuantity             int32              `json:"returned_quantity"`
+	ClosedQuantity               int32              `json:"closed_quantity"`
+	CreatedByUserID              pgtype.UUID        `json:"created_by_user_id"`
+	CreatedByEmail               string             `json:"created_by_email"`
+	CreatedAt                    pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt                    pgtype.Timestamptz `json:"updated_at"`
+}
+
+type ReceiptRejectionAction struct {
+	ID               pgtype.UUID        `json:"id"`
+	RejectionID      pgtype.UUID        `json:"rejection_id"`
+	ReceiptID        pgtype.UUID        `json:"receipt_id"`
+	ActionType       string             `json:"action_type"`
+	Quantity         int32              `json:"quantity"`
+	AcceptedQuantity int32              `json:"accepted_quantity"`
+	RejectedQuantity int32              `json:"rejected_quantity"`
+	RejectionReason  string             `json:"rejection_reason"`
+	Note             string             `json:"note"`
+	ActorUserID      pgtype.UUID        `json:"actor_user_id"`
+	ActorEmail       string             `json:"actor_email"`
+	CreatedAt        pgtype.Timestamptz `json:"created_at"`
 }
 
 type ReconciliationAttempt struct {
