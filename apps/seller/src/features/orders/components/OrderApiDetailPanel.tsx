@@ -184,7 +184,7 @@ export function OrderApiDetailPanel({ order, onOpenDetail }: { order: OrderApiRo
           </dl>
 
           <div className="rounded-control border border-outline-variant/60 bg-surface-container-low/40 p-3 font-body text-caption text-graphite">
-            Tổng giá trị danh mục Core: <strong className="font-mono text-on-surface">{formatMinor(external.core_catalogue_total_minor, external.core_currency)}</strong>. Giá trị lịch sử tại thời điểm đặt hàng.
+            Tổng giá trị danh mục Core: <strong className="font-mono text-on-surface">{formatMinor(external.core_catalogue_total_minor, external.core_currency ?? order.currency)}</strong>. Giá trị lịch sử tại thời điểm đặt hàng.
           </div>
 
           <div className="grid gap-1.5 font-body text-caption text-graphite">

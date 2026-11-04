@@ -8,7 +8,6 @@ import { ShopifyFulfillmentPanel } from './ShopifyFulfillmentPanel';
 import { EbayFulfillmentPanel } from './EbayFulfillmentPanel';
 import { formatOrderTime } from '../order.utils';
 import {
-  apiStatusPresentation,
   channelName,
   paymentLabel,
   type ApiOrderStatus,

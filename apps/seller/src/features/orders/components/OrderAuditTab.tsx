@@ -144,7 +144,7 @@ export function OrderAuditTab({ order }: { order: OrderApiRow }) {
 
           {/* Core Historical Value comparison */}
           <div className="rounded-control border border-outline-variant/60 bg-surface-container-low/60 p-3.5 font-body text-caption text-graphite">
-            Tổng giá trị theo danh mục Core: <strong className="font-mono text-on-surface">{formatMinor(external.core_catalogue_total_minor, external.core_currency)}</strong>. Giá trị lịch sử snapshot tại thời điểm đơn hàng phát sinh, không chịu ảnh hưởng của các thay đổi giá sau này.
+            Tổng giá trị theo danh mục Core: <strong className="font-mono text-on-surface">{formatMinor(external.core_catalogue_total_minor, external.core_currency ?? order.currency)}</strong>. Giá trị lịch sử snapshot tại thời điểm đơn hàng phát sinh, không chịu ảnh hưởng của các thay đổi giá sau này.
           </div>
 
           {/* Observation Metadata */}

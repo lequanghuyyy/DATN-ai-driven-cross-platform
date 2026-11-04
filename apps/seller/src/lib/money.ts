@@ -50,7 +50,7 @@ function currencyFormatter(currency: string): Intl.NumberFormat | null {
  * different and much louder fact than "it is free". Collapsing the two would let an unsellable
  * SKU read as a giveaway.
  */
-export function formatMinor(amount: number | null | undefined, currency: string): string {
+export function formatMinor(amount: number | null | undefined, currency: string = 'VND'): string {
   if (amount === null || amount === undefined) return noPriceLabel;
   if (!Number.isFinite(amount)) return noPriceLabel;
   const formatter = currency ? currencyFormatter(currency) : null;
