@@ -6168,6 +6168,626 @@
         }
       }
     },
+    "/api/v1/receipts/{receiptId}/close-short": {
+      "post": {
+        "operationId": "closeShortReceipt",
+        "summary": "Close a partially received goods receipt short",
+        "parameters": [
+          {
+            "name": "receiptId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/CSRFToken"
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9._:-]{1,128}$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CloseShortReceiptRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Receipt closed short",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Receipt"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "VALIDATION_ERROR",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "NOT_FOUND",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "STATE_CONFLICT, STALE_RECEIPT or IDEMPOTENCY_CONFLICT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "RECEIVING_UNAVAILABLE or INCONSISTENT_STATE",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/receipts/{receiptId}/export.csv": {
+      "get": {
+        "operationId": "exportReceiptCSV",
+        "summary": "Export goods receipt details and items in formula-injection-safe CSV format with UTF-8 BOM",
+        "parameters": [
+          {
+            "name": "receiptId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "CSV export file",
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "NOT_FOUND",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "RECEIVING_UNAVAILABLE",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/receipts/{receiptId}/rejections": {
+      "get": {
+        "operationId": "listReceiptRejections",
+        "summary": "List item rejection discrepancies and resolution history for a receipt",
+        "parameters": [
+          {
+            "name": "receiptId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "List of receipt rejections",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ReceiptRejection"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "NOT_FOUND",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "RECEIVING_UNAVAILABLE",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/receipts/{receiptId}/rejections/{rejectionId}/actions": {
+      "post": {
+        "operationId": "handleReceiptRejectionAction",
+        "summary": "Perform a resolution action on a rejection discrepancy",
+        "parameters": [
+          {
+            "name": "receiptId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "rejectionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/CSRFToken"
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9._:-]{1,128}$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RejectionActionRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated rejection discrepancy record",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReceiptRejection"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "VALIDATION_ERROR",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "NOT_FOUND",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "STATE_CONFLICT, STALE_INVENTORY or IDEMPOTENCY_CONFLICT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "RECEIVING_UNAVAILABLE or INCONSISTENT_STATE",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/receipts/{receiptId}/attachments": {
+      "get": {
+        "operationId": "listReceiptAttachments",
+        "summary": "List metadata for all documents attached to a receipt",
+        "parameters": [
+          {
+            "name": "receiptId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "List of receipt attachments",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ReceiptAttachment"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "NOT_FOUND",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "RECEIVING_UNAVAILABLE",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "uploadReceiptAttachment",
+        "summary": "Upload a document attachment (PDF, PNG, JPEG up to 10MB)",
+        "parameters": [
+          {
+            "name": "receiptId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/CSRFToken"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "file"
+                ],
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "format": "binary"
+                  },
+                  "description": {
+                    "type": "string",
+                    "maxLength": 500
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Attachment uploaded successfully",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReceiptAttachment"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "VALIDATION_ERROR",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "NOT_FOUND",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "STATE_CONFLICT or ATTACHMENT_LIMIT_REACHED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "FILE_TOO_LARGE",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "UNSUPPORTED_MEDIA_TYPE",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "RECEIVING_UNAVAILABLE",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/receipts/{receiptId}/attachments/{attachmentId}": {
+      "get": {
+        "operationId": "getReceiptAttachmentContent",
+        "summary": "Download or view attachment file binary content",
+        "parameters": [
+          {
+            "name": "receiptId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "attachmentId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Raw binary file content with appropriate Content-Type",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "NOT_FOUND",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "RECEIVING_UNAVAILABLE",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "deleteReceiptAttachment",
+        "summary": "Soft-delete an attachment from a receipt",
+        "parameters": [
+          {
+            "name": "receiptId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "attachmentId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/CSRFToken"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Attachment deleted"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "NOT_FOUND",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "RECEIVING_UNAVAILABLE",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/sync-events/{eventId}/retry": {
       "post": {
         "operationId": "retrySyncEvent",
@@ -15533,6 +16153,7 @@
           "DRAFT",
           "PARTIALLY_RECEIVED",
           "RECEIVED",
+          "CLOSED_SHORT",
           "CANCELLED"
         ]
       },
@@ -15548,9 +16169,12 @@
           "expected_quantity",
           "unit_cost_minor",
           "received_quantity",
+          "inspected_quantity",
           "accepted_quantity",
           "rejected_quantity",
           "remaining_quantity",
+          "replaced_quantity",
+          "short_quantity",
           "created_at"
         ],
         "properties": {
@@ -15588,6 +16212,10 @@
             "type": "integer",
             "minimum": 0
           },
+          "inspected_quantity": {
+            "type": "integer",
+            "minimum": 0
+          },
           "accepted_quantity": {
             "type": "integer",
             "minimum": 0
@@ -15597,6 +16225,14 @@
             "minimum": 0
           },
           "remaining_quantity": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "replaced_quantity": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "short_quantity": {
             "type": "integer",
             "minimum": 0
           },
@@ -15722,6 +16358,11 @@
           "item_count",
           "total_expected",
           "total_received",
+          "total_inspected",
+          "total_accepted",
+          "total_rejected",
+          "total_remaining",
+          "pending_rejection_count",
           "version"
         ],
         "properties": {
@@ -15759,6 +16400,18 @@
             "type": "string",
             "maxLength": 500
           },
+          "closed_short_reason": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "closed_short_by_email": {
+            "type": "string"
+          },
+          "closed_short_at": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
           "created_at": {
             "type": "string",
             "format": "date-time"
@@ -15781,6 +16434,26 @@
             "minimum": 0
           },
           "total_received": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "total_inspected": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "total_accepted": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "total_rejected": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "total_remaining": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "pending_rejection_count": {
             "type": "integer",
             "minimum": 0
           },
@@ -15806,8 +16479,14 @@
           "item_count",
           "total_expected",
           "total_received",
+          "total_inspected",
+          "total_accepted",
+          "total_rejected",
+          "total_remaining",
           "items",
           "events",
+          "rejections",
+          "attachments",
           "version"
         ],
         "properties": {
@@ -15845,6 +16524,22 @@
             "type": "string",
             "maxLength": 500
           },
+          "closed_short_reason": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "closed_short_by_user_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "closed_short_by_email": {
+            "type": "string"
+          },
+          "closed_short_at": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
           "created_at": {
             "type": "string",
             "format": "date-time"
@@ -15870,6 +16565,22 @@
             "type": "integer",
             "minimum": 0
           },
+          "total_inspected": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "total_accepted": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "total_rejected": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "total_remaining": {
+            "type": "integer",
+            "minimum": 0
+          },
           "items": {
             "type": "array",
             "items": {
@@ -15880,6 +16591,18 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/ReceiptEvent"
+            }
+          },
+          "rejections": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReceiptRejection"
+            }
+          },
+          "attachments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReceiptAttachment"
             }
           },
           "version": {
@@ -16231,6 +16954,297 @@
             "type": "string"
           },
           "changes": {},
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "CloseShortReceiptRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "reason"
+        ],
+        "properties": {
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          },
+          "expected_version": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          }
+        }
+      },
+      "ReceiptRejectionAction": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "rejection_id",
+          "receipt_id",
+          "action_type",
+          "quantity",
+          "accepted_quantity",
+          "rejected_quantity",
+          "rejection_reason",
+          "note",
+          "actor_email",
+          "created_at"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "rejection_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "receipt_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "action_type": {
+            "type": "string"
+          },
+          "quantity": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "accepted_quantity": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "rejected_quantity": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "rejection_reason": {
+            "type": "string"
+          },
+          "note": {
+            "type": "string"
+          },
+          "actor_user_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "actor_email": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "ReceiptRejection": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "receipt_id",
+          "receipt_item_id",
+          "event_id",
+          "variant_id",
+          "sku",
+          "product_name",
+          "rejected_quantity",
+          "rejection_reason",
+          "status",
+          "replacement_requested_quantity",
+          "replacement_accepted_quantity",
+          "replacement_rejected_quantity",
+          "returned_quantity",
+          "closed_quantity",
+          "unresolved_quantity",
+          "created_by_email",
+          "created_at",
+          "updated_at",
+          "actions"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "receipt_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "receipt_item_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "event_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "variant_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sku": {
+            "type": "string"
+          },
+          "product_name": {
+            "type": "string"
+          },
+          "rejected_quantity": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "rejection_reason": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "PENDING",
+              "REPLACEMENT_REQUESTED",
+              "PARTIALLY_REPLACED",
+              "RESOLVED",
+              "RETURNED",
+              "CLOSED"
+            ]
+          },
+          "replacement_requested_quantity": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "replacement_accepted_quantity": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "replacement_rejected_quantity": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "returned_quantity": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "closed_quantity": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "unresolved_quantity": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "created_by_user_id": {
+            "type": "string"
+          },
+          "created_by_email": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "actions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReceiptRejectionAction"
+            }
+          }
+        }
+      },
+      "RejectionActionRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "action_type"
+        ],
+        "properties": {
+          "action_type": {
+            "type": "string",
+            "enum": [
+              "REQUEST_REPLACEMENT",
+              "RECEIVE_REPLACEMENT",
+              "RETURN_SUPPLIER",
+              "CLOSE_WITHOUT_REPLACEMENT"
+            ]
+          },
+          "quantity": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "accepted_quantity": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "rejected_quantity": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "rejection_reason": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "expected_inventory_version": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          }
+        }
+      },
+      "ReceiptAttachment": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "receipt_id",
+          "file_name",
+          "mime_type",
+          "byte_size",
+          "sha256",
+          "description",
+          "uploaded_by_email",
+          "created_at"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "receipt_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "file_name": {
+            "type": "string"
+          },
+          "mime_type": {
+            "type": "string"
+          },
+          "byte_size": {
+            "type": "integer"
+          },
+          "sha256": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "uploaded_by_user_id": {
+            "type": "string"
+          },
+          "uploaded_by_email": {
+            "type": "string"
+          },
           "created_at": {
             "type": "string",
             "format": "date-time"

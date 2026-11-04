@@ -13,6 +13,7 @@ const statusPresentation: Record<string, { label: string; tone: 'neutral' | 'war
   DRAFT: { label: 'Bản nháp', tone: 'neutral' },
   PARTIALLY_RECEIVED: { label: 'Nhận một phần', tone: 'warning' },
   RECEIVED: { label: 'Đã hoàn tất', tone: 'success' },
+  CLOSED_SHORT: { label: 'Kết thúc sớm', tone: 'warning' },
   CANCELLED: { label: 'Đã hủy', tone: 'danger' },
 };
 
@@ -21,6 +22,7 @@ const statusTabs: readonly TabItem<string>[] = [
   { value: 'DRAFT', label: 'Bản nháp' },
   { value: 'PARTIALLY_RECEIVED', label: 'Nhận một phần' },
   { value: 'RECEIVED', label: 'Đã hoàn tất' },
+  { value: 'CLOSED_SHORT', label: 'Kết thúc sớm' },
   { value: 'CANCELLED', label: 'Đã hủy' },
 ];
 
@@ -161,7 +163,11 @@ export function ReceiptsPage() {
           <div className="grid gap-4 p-4 md:grid-cols-2 xl:grid-cols-3" aria-label="Phiếu nhập hàng">
             {receipts.map((r) => {
               const s = statusPresentation[r.status] ?? { label: r.status, tone: 'neutral' };
-              const percent = r.total_expected > 0 ? Math.min(100, Math.round((r.total_received / r.total_expected) * 100)) : 0;
+              const inspected = r.total_inspected ?? ((r.total_accepted || 0) + (r.total_rejected || 0));
+              const accepted = r.total_accepted ?? r.total_received;
+              const rejected = r.total_rejected ?? 0;
+              const remaining = r.total_remaining ?? Math.max(0, r.total_expected - r.total_received);
+
               return (
                 <article key={r.id} className="grid overflow-hidden rounded-lg border border-sandstone bg-channel-paper">
                   <header className="flex items-start justify-between gap-3 border-b border-dashed border-sandstone bg-surface-container-low p-4">
@@ -171,21 +177,52 @@ export function ReceiptsPage() {
                     </div>
                     <StatusBadge tone={s.tone}>{s.label}</StatusBadge>
                   </header>
-                  <div className="grid content-start gap-4 p-4">
+                  <div className="grid content-start gap-3 p-4">
                     <div>
                       <span className="font-body text-caption text-graphite">Nhà cung cấp</span>
                       <strong className="mt-1 block break-words font-body text-body-sm text-on-surface">{r.supplier_name}</strong>
                     </div>
-                    <dl className="grid grid-cols-2 gap-3 border-y border-outline-variant/50 py-3 font-body text-caption">
-                      <div><dt className="text-graphite">Tham chiếu</dt><dd className="mt-1 break-all font-mono text-on-surface">{r.reference_number || '—'}</dd></div>
-                      <div><dt className="text-graphite">Ngày tạo</dt><dd className="mt-1 text-on-surface">{formatTime(r.created_at)}</dd></div>
-                      <div><dt className="text-graphite">Dòng hàng</dt><dd className="mt-1 font-semibold tabular-nums text-on-surface">{r.item_count} SKU</dd></div>
-                      <div><dt className="text-graphite">Đã nhận / Dự kiến</dt><dd className="mt-1 font-mono font-semibold tabular-nums text-on-surface">{r.total_received} / {r.total_expected}</dd></div>
+                    <dl className="grid grid-cols-2 gap-2 border-y border-outline-variant/50 py-2.5 font-body text-caption">
+                      <div><dt className="text-graphite">Tham chiếu</dt><dd className="mt-0.5 break-all font-mono text-on-surface">{r.reference_number || '—'}</dd></div>
+                      <div><dt className="text-graphite">Ngày tạo</dt><dd className="mt-0.5 text-on-surface">{formatTime(r.created_at)}</dd></div>
+                      <div><dt className="text-graphite">Dòng hàng</dt><dd className="mt-0.5 font-semibold tabular-nums text-on-surface">{r.item_count} SKU</dd></div>
+                      <div><dt className="text-graphite">Dự kiến</dt><dd className="mt-0.5 font-mono font-semibold tabular-nums text-on-surface">{r.total_expected} chiếc</dd></div>
                     </dl>
-                    <div aria-label={`Tiến độ nhận hàng ${percent}%`}>
-                      <div className="mb-1 flex justify-between font-body text-[10px] text-graphite"><span>Tiến độ nhận</span><span className="font-mono font-semibold text-on-surface">{percent}%</span></div>
-                      <div className="h-2 overflow-hidden rounded-full bg-surface-container"><div className={`h-full ${r.status === 'RECEIVED' ? 'bg-traffic-maximize' : r.status === 'PARTIALLY_RECEIVED' ? 'bg-traffic-minimize' : 'bg-outline-variant'}`} style={{ width: `${percent}%` }} /></div>
+
+                    {/* Distinct Quantity Concepts Breakdown (Yêu cầu 5) */}
+                    <div className="rounded-control bg-surface-container-low p-2.5 font-body text-caption">
+                      <div className="grid grid-cols-4 gap-1 text-center font-mono">
+                        <div>
+                          <span className="text-[10px] uppercase text-graphite block">Đã kiểm</span>
+                          <span className="font-bold text-on-surface tabular-nums">{inspected}</span>
+                        </div>
+                        <div>
+                          <span className="text-[10px] uppercase text-graphite block">Đạt chuẩn</span>
+                          <span className="font-bold text-badge-progress-text tabular-nums">{accepted}</span>
+                        </div>
+                        <div>
+                          <span className="text-[10px] uppercase text-graphite block">Lỗi/Từ chối</span>
+                          <span className="font-bold text-error tabular-nums">{rejected}</span>
+                        </div>
+                        <div>
+                          <span className="text-[10px] uppercase text-graphite block">Còn lại</span>
+                          <span className="font-bold text-on-surface tabular-nums">{remaining}</span>
+                        </div>
+                      </div>
                     </div>
+
+                    {r.pending_rejection_count && r.pending_rejection_count > 0 ? (
+                      <div className="flex items-center gap-1.5 rounded bg-error-container/40 px-2 py-1 text-caption font-medium text-error">
+                        <span className="material-symbols-outlined text-sm" aria-hidden="true">warning</span>
+                        <span>{r.pending_rejection_count} chênh lệch lỗi cần xử lý</span>
+                      </div>
+                    ) : null}
+
+                    {r.status === 'CLOSED_SHORT' && r.closed_short_reason ? (
+                      <div className="rounded bg-surface-container-low px-2 py-1 text-[11px] text-graphite border border-outline-variant/30">
+                        <strong className="text-on-surface">Kết thúc sớm:</strong> {r.closed_short_reason}
+                      </div>
+                    ) : null}
                   </div>
                   <footer className="border-t-2 border-dashed border-sandstone bg-surface-container-low/60 p-3">
                     <Button variant="secondary" size="sm" className="w-full" onClick={() => navigate(href({ name: 'receipt-detail', id: r.id }))}>

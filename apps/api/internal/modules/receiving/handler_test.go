@@ -432,3 +432,175 @@ func TestHandlerListAudit(t *testing.T) {
 		t.Errorf("expected action UPDATE_DRAFT, got %s", entries[0].Action)
 	}
 }
+
+func TestHandlerCloseShort(t *testing.T) {
+	receiptID := "10000000-0000-4000-8000-000000000001"
+	handler := Handler{
+		Service: mockCommands{
+			closeShortFunc: func(ctx context.Context, id string, key string, input CloseShortReceiptRequest) (Receipt, error) {
+				if input.Reason == "" {
+					return Receipt{}, ErrValidation
+				}
+				if input.ExpectedVersion != nil && *input.ExpectedVersion != 2 {
+					return Receipt{}, ErrStaleReceipt
+				}
+				return Receipt{
+					ID:                id,
+					Status:            StatusClosedShort,
+					ClosedShortReason: input.Reason,
+					Version:           3,
+				}, nil
+			},
+		},
+		Timeout: 2 * time.Second,
+	}
+
+	r := chi.NewRouter()
+	r.Post("/api/v1/receipts/{receiptId}/close-short", handler.CloseShort)
+
+	t.Run("missing idempotency key returns 400", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/receipts/"+receiptID+"/close-short", strings.NewReader(`{"reason":"Supplier out of stock"}`))
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		r.ServeHTTP(rec, req)
+		if rec.Code != http.StatusBadRequest {
+			t.Errorf("got status %d, want %d", rec.Code, http.StatusBadRequest)
+		}
+	})
+
+	t.Run("missing reason returns 400", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/receipts/"+receiptID+"/close-short", strings.NewReader(`{"reason":""}`))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Idempotency-Key", "cs-key-01")
+		rec := httptest.NewRecorder()
+		r.ServeHTTP(rec, req)
+		if rec.Code != http.StatusBadRequest {
+			t.Errorf("got status %d, want %d", rec.Code, http.StatusBadRequest)
+		}
+	})
+
+	t.Run("stale version returns 409 STALE_RECEIPT", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/receipts/"+receiptID+"/close-short", strings.NewReader(`{"reason":"Done","expected_version":99}`))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Idempotency-Key", "cs-key-02")
+		rec := httptest.NewRecorder()
+		r.ServeHTTP(rec, req)
+		if rec.Code != http.StatusConflict {
+			t.Errorf("got status %d, want %d", rec.Code, http.StatusConflict)
+		}
+		if !strings.Contains(rec.Body.String(), "STALE_RECEIPT") {
+			t.Errorf("expected STALE_RECEIPT error code, got %s", rec.Body.String())
+		}
+	})
+
+	t.Run("successful close short returns 200", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/receipts/"+receiptID+"/close-short", strings.NewReader(`{"reason":"Short shipment confirmed by supplier","expected_version":2}`))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Idempotency-Key", "cs-key-03")
+		rec := httptest.NewRecorder()
+		r.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Errorf("got status %d, want %d", rec.Code, http.StatusOK)
+		}
+		var res Receipt
+		if err := json.Unmarshal(rec.Body.Bytes(), &res); err != nil {
+			t.Fatalf("unmarshal error: %v", err)
+		}
+		if res.Status != StatusClosedShort {
+			t.Errorf("got status %s, want %s", res.Status, StatusClosedShort)
+		}
+	})
+}
+
+func TestHandlerExportCSV(t *testing.T) {
+	receiptID := "10000000-0000-4000-8000-000000000001"
+	handler := Handler{
+		Service: mockCommands{
+			exportCSVFunc: func(ctx context.Context, id string) ([]byte, error) {
+				return append([]byte{0xEF, 0xBB, 0xBF}, []byte("Mã phiếu,Nhà cung cấp\nREC-001,NCC Test\n")...), nil
+			},
+		},
+		Timeout: 2 * time.Second,
+	}
+
+	r := chi.NewRouter()
+	r.Get("/api/v1/receipts/{receiptId}/export.csv", handler.ExportCSV)
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/receipts/"+receiptID+"/export.csv", nil)
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Errorf("got status %d, want %d", rec.Code, http.StatusOK)
+	}
+	if !strings.Contains(rec.Header().Get("Content-Type"), "text/csv") {
+		t.Errorf("got content type %s, want text/csv", rec.Header().Get("Content-Type"))
+	}
+	if len(rec.Body.Bytes()) < 3 || rec.Body.Bytes()[0] != 0xEF || rec.Body.Bytes()[1] != 0xBB || rec.Body.Bytes()[2] != 0xBF {
+		t.Errorf("expected UTF-8 BOM prefix")
+	}
+}
+
+func TestHandlerRejections(t *testing.T) {
+	receiptID := "10000000-0000-4000-8000-000000000001"
+	rejectionID := "30000000-0000-4000-8000-000000000001"
+	handler := Handler{
+		Service: mockCommands{
+			listRejectionsFunc: func(ctx context.Context, id string) ([]ReceiptRejection, error) {
+				return []ReceiptRejection{
+					{
+						ID:               rejectionID,
+						ReceiptID:        id,
+						SKU:              "SHOE-001-BLK-42",
+						RejectedQuantity: 5,
+						Status:           RejectionStatusPending,
+					},
+				}, nil
+			},
+			handleRejectionFunc: func(ctx context.Context, rID string, rejID string, key string, input RejectionActionRequest) (ReceiptRejection, error) {
+				return ReceiptRejection{
+					ID:               rejID,
+					ReceiptID:        rID,
+					SKU:              "SHOE-001-BLK-42",
+					RejectedQuantity: 5,
+					Status:           RejectionStatusReplacementRequested,
+				}, nil
+			},
+		},
+		Timeout: 2 * time.Second,
+	}
+
+	r := chi.NewRouter()
+	r.Get("/api/v1/receipts/{receiptId}/rejections", handler.ListRejections)
+	r.Post("/api/v1/receipts/{receiptId}/rejections/{rejectionId}/actions", handler.HandleRejectionAction)
+
+	t.Run("list rejections returns 200", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/receipts/"+receiptID+"/rejections", nil)
+		rec := httptest.NewRecorder()
+		r.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Errorf("got status %d, want %d", rec.Code, http.StatusOK)
+		}
+	})
+
+	t.Run("handle rejection action missing idempotency key returns 400", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/receipts/"+receiptID+"/rejections/"+rejectionID+"/actions", strings.NewReader(`{"action_type":"REQUEST_REPLACEMENT","quantity":5}`))
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		r.ServeHTTP(rec, req)
+		if rec.Code != http.StatusBadRequest {
+			t.Errorf("got status %d, want %d", rec.Code, http.StatusBadRequest)
+		}
+	})
+
+	t.Run("handle rejection action valid returns 200", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/receipts/"+receiptID+"/rejections/"+rejectionID+"/actions", strings.NewReader(`{"action_type":"REQUEST_REPLACEMENT","quantity":5}`))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Idempotency-Key", "rej-act-01")
+		rec := httptest.NewRecorder()
+		r.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Errorf("got status %d, want %d", rec.Code, http.StatusOK)
+		}
+	})
+}
