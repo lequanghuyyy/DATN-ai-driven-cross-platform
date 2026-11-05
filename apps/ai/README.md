@@ -14,7 +14,7 @@ Mọi bộ dữ liệu ở đây là **mô phỏng** trừ khi ghi khác; số l
 ```
 cd apps/ai
 pip install -r requirements.txt
-python -m pytest -q                                  # 82 test
+python -m pytest -q                                  # 96 test
 python -m sync_health.evaluate --out ../../docs/ai/sync-health-monitor/results.json --save-model artifacts/sync_health/iforest.joblib
 ```
 Seed cố định nên kết quả và artifact tái tạo được (khoảng 35 giây). File `*.joblib` không commit (pickle, 5,7MB); chỉ commit `iforest.json` (manifest + sha256).
@@ -58,3 +58,17 @@ AI_LOCAL_URL=http://127.0.0.1:8090 AI_SYNC_HEALTH_URL=http://127.0.0.1:8091 go r
 Huấn luyện lại artifact cho một shop: `python -m forecast.train --sales sales_daily.csv --variants variants.csv --out artifacts/forecast/<shop> [--lstm artifacts/forecast/lstm/lstm_hm.pt]`.
 Mỗi lần gọi `GET /api/v1/ai/recommendations` ghi một dòng `ai_forecast_runs` (kèm `ai_forecast_items` cho các dự báo đã qua bộ kiểm); `run_id` có trong phản hồi.
 `GET /api/v1/ai/sync-health?minutes=30` tính 10 đặc trưng cho từng cửa sổ 60 giây của mỗi kênh từ `sync_jobs`, `sync_job_attempts`, `reconciliation_attempts`, gửi các cửa sổ có hoạt động tới `/score` và trả trạng thái từng kênh (alarm / watch / ok / idle). Cửa sổ không có lần đẩy nào và không có việc chờ không được chấm điểm (mô hình học từ lưu lượng liên tục nên cửa sổ trống sẽ bị coi là "cũ" và báo động giả). Chỉ đọc: báo động không tự thử lại, tạm dừng hay sửa gì.
+
+## Playground: giao diện để thử các mô hình
+```
+cd apps/ai
+python -m playground          # mở http://127.0.0.1:8765  (--port, --no-browser)
+```
+Chạy cục bộ, chỉ lắng nghe 127.0.0.1, không ghi vào DB của ứng dụng. Năm tab:
+* **Dự báo nhu cầu:** tạo chuỗi bán mô phỏng (7 SKU mẫu + 1 SKU tự chỉnh bằng thanh trượt), tải CSV (`date,sku,qty`) hoặc nạp doanh số shop H&M; kéo "ngày cắt" để so dịch vụ dự báo thật (`forecast.serve`) với naive, SES, trung bình 91 ngày, ARIMA, LSTM và số thực tế sau đó.
+* **Gợi ý buffer:** đổi tồn, dự báo, độ trễ đồng bộ, mức phạt và xem buffer thay đổi theo chính sách thật (`buffer.policy`).
+* **Giám sát đồng bộ:** tạo log 60 giây với lỗi (ngừng nhận, trễ, bão thử lại, lệch tồn, lỗi một phần), chỉnh tay cửa sổ cuối, xem điểm, ngưỡng, báo động và nguyên nhân.
+* **Phát hiện sóng đơn & lock:** mô phỏng livestream hoặc sóng tăng chậm, xem Poisson và luật cứng phát hiện lúc nào, và giá trị của session lock.
+* **Chạy test:** chạy `pytest` của từng mô hình ngay trên trang.
+
+Doanh số H&M được tìm theo biến môi trường `PLAYGROUND_SALES` hoặc `apps/ai/data/shop_hm/sales_daily.csv`. Monitor dùng `artifacts/sync_health/iforest.joblib`; thiếu file này thì tự huấn luyện nhanh khi dùng lần đầu và ghi rõ trên trang.
