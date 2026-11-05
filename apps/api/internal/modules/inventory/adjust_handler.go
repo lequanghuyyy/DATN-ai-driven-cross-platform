@@ -30,6 +30,9 @@ func (r AdjustRequest) normalized() (AdjustRequest, error) {
 		// Refusing it keeps "no-op" out of the audit trail.
 		return r, ErrAdjustValidation
 	}
+	if r.ExpectedVersion < 1 {
+		return r, ErrAdjustValidation
+	}
 	if r.Delta > maxAbsDelta || r.Delta < -maxAbsDelta {
 		return r, ErrAdjustValidation
 	}
@@ -94,7 +97,7 @@ func (h AdjustHandler) Adjust(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var input AdjustRequest
-	allowed := map[string]bool{"sku": true, "delta": true, "reason": true}
+	allowed := map[string]bool{"sku": true, "delta": true, "reason": true, "expected_version": true}
 	if !httpjson.Object(w, r, &input, allowed, func(status int, code, message string) {
 		writeError(w, status, code, message)
 	}) {
@@ -118,6 +121,8 @@ func (h AdjustHandler) Adjust(w http.ResponseWriter, r *http.Request) {
 		fail(404, "SKU_NOT_FOUND", "Canonical SKU was not found")
 	case errors.Is(err, ErrInsufficientBuffer):
 		fail(409, "INSUFFICIENT_BUFFER", "Adjustment would push stock below reserved plus safety buffer")
+	case errors.Is(err, ErrStaleInventory):
+		fail(409, "STALE_INVENTORY", "Stock changed while the adjustment form was open; refresh and review the new quantity")
 	case errors.Is(err, ErrIdempotencyConflict):
 		fail(409, "IDEMPOTENCY_CONFLICT", "This key was used with a different command")
 	case errors.Is(err, ErrInconsistent):

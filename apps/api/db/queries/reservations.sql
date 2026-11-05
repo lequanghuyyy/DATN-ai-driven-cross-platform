@@ -99,6 +99,11 @@ WHERE (r.created_at, r.id) < (sqlc.arg(cursor_created_at)::timestamptz, sqlc.arg
 ORDER BY r.created_at DESC, r.id DESC
 LIMIT sqlc.arg(page_limit)::integer;
 
+-- name: CountActiveReservationsByVariant :one
+SELECT count(*)::bigint
+FROM reservations
+WHERE variant_id = sqlc.arg(variant_id)::text::uuid AND status = 'ACTIVE';
+
 -- name: ActiveReservedQuantity :one
 SELECT COALESCE(sum(quantity),0)::bigint FROM reservations
 WHERE variant_id = sqlc.arg(variant_id)::text::uuid AND status = 'ACTIVE';

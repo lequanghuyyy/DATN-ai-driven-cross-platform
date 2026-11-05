@@ -45,6 +45,12 @@ export interface InventoryDetailIdentity {
   category: string;
   color: string;
   size: string;
+  productId?: string;
+  variantId?: string;
+  primaryMediaId?: string;
+  productStatus?: string;
+  isActive?: boolean;
+  updatedAt?: string;
   barcode: string;
   icon: string;
 }

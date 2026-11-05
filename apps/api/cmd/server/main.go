@@ -80,6 +80,8 @@ func run(logger *slog.Logger) error {
 	// The adjustment ledger reads the same rows as the inventory reader, so it shares that
 	// repository rather than opening a second pool for them.
 	deps.InventoryLedger = inventory.NewRepository(pool)
+	deps.InventoryMovements = inventory.NewMovementRepository(pool)
+	deps.InventoryReceipts = receiving.NewService(pool)
 	deps.Products = products.NewRepository(pool)
 	deps.ChannelPrices = pricing.NewService(pool).WithWriteAvailability(
 		cfg.Shopify.Enabled && cfg.Shopify.ProductWriteEnabled,

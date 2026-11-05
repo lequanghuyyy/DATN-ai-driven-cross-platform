@@ -82,31 +82,44 @@ func (q *Queries) ExportInventoryRows(ctx context.Context, arg ExportInventoryRo
 
 const getInventory = `-- name: GetInventory :one
 SELECT v.id::text AS variant_id, v.product_id::text AS product_id,
-       v.sku, v.color, v.size,
+       v.sku, v.color, v.size, p.name AS product_name, p.category,
+       p.status AS product_status, (v.is_active AND p.is_active)::boolean AS is_active,
+       COALESCE((SELECT media.id::text
+        FROM product_media media
+        WHERE media.product_id = v.product_id
+        ORDER BY (media.variant_id IS NULL) DESC, media.is_primary DESC, media.position, media.id
+        LIMIT 1), '')::text AS primary_media_id,
        (b.variant_id IS NOT NULL)::boolean AS has_balance,
        COALESCE(b.on_hand, 0)::bigint AS on_hand,
        COALESCE(b.reserved, 0)::bigint AS reserved,
        COALESCE(b.safety_buffer, 0)::bigint AS safety_buffer,
        (COALESCE(b.on_hand, 0)::bigint - COALESCE(b.reserved, 0)::bigint
           - COALESCE(b.safety_buffer, 0)::bigint)::bigint AS available_to_sell,
-       COALESCE(b.version, 0)::bigint AS version
+       COALESCE(b.version, 0)::bigint AS version, b.updated_at
 FROM product_variants v
+JOIN products p ON p.id=v.product_id
 LEFT JOIN inventory_balances b ON b.variant_id = v.id
 WHERE v.sku = $1
 `
 
 type GetInventoryRow struct {
-	VariantID       string `json:"variant_id"`
-	ProductID       string `json:"product_id"`
-	SKU             string `json:"sku"`
-	Color           string `json:"color"`
-	Size            string `json:"size"`
-	HasBalance      bool   `json:"has_balance"`
-	OnHand          int64  `json:"on_hand"`
-	Reserved        int64  `json:"reserved"`
-	SafetyBuffer    int64  `json:"safety_buffer"`
-	AvailableToSell int64  `json:"available_to_sell"`
-	Version         int64  `json:"version"`
+	VariantID       string             `json:"variant_id"`
+	ProductID       string             `json:"product_id"`
+	SKU             string             `json:"sku"`
+	Color           string             `json:"color"`
+	Size            string             `json:"size"`
+	ProductName     string             `json:"product_name"`
+	Category        string             `json:"category"`
+	ProductStatus   string             `json:"product_status"`
+	IsActive        bool               `json:"is_active"`
+	PrimaryMediaID  string             `json:"primary_media_id"`
+	HasBalance      bool               `json:"has_balance"`
+	OnHand          int64              `json:"on_hand"`
+	Reserved        int64              `json:"reserved"`
+	SafetyBuffer    int64              `json:"safety_buffer"`
+	AvailableToSell int64              `json:"available_to_sell"`
+	Version         int64              `json:"version"`
+	UpdatedAt       pgtype.Timestamptz `json:"updated_at"`
 }
 
 // One SELECT gives a consistent snapshot. A missing balance is an integrity error,
@@ -120,12 +133,18 @@ func (q *Queries) GetInventory(ctx context.Context, sku string) (GetInventoryRow
 		&i.SKU,
 		&i.Color,
 		&i.Size,
+		&i.ProductName,
+		&i.Category,
+		&i.ProductStatus,
+		&i.IsActive,
+		&i.PrimaryMediaID,
 		&i.HasBalance,
 		&i.OnHand,
 		&i.Reserved,
 		&i.SafetyBuffer,
 		&i.AvailableToSell,
 		&i.Version,
+		&i.UpdatedAt,
 	)
 	return i, err
 }

@@ -140,10 +140,21 @@ func DecodeSnapshot(raw []byte) (Snapshot, error) {
 	if len(raw) == 0 {
 		return s, ErrInvalidEvent
 	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &fields); err != nil {
+		return Snapshot{}, err
+	}
+	for _, name := range []string{"on_hand", "reserved", "safety_buffer", "available_to_sell"} {
+		if _, ok := fields[name]; !ok {
+			return Snapshot{}, ErrInvalidEvent
+		}
+	}
 	if err := json.Unmarshal(raw, &s); err != nil {
 		return Snapshot{}, err
 	}
-	if s.OnHand < 0 || s.Reserved < 0 || s.SafetyBuffer < 0 || s.AvailableToSell < 0 {
+	if s.OnHand < 0 || s.Reserved < 0 || s.SafetyBuffer < 0 || s.AvailableToSell < 0 ||
+		s.Reserved > s.OnHand || s.SafetyBuffer > s.OnHand-s.Reserved ||
+		s.AvailableToSell != s.OnHand-s.Reserved-s.SafetyBuffer {
 		return Snapshot{}, ErrInvalidEvent
 	}
 	return s, nil

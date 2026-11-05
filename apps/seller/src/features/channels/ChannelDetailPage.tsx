@@ -27,6 +27,7 @@ function readTab(): ChannelWorkspaceTab {
 
 export function ChannelDetailPage({ id, mode }: { id: string; mode: DemoMode }) {
   const auth = useContext(AuthContext);
+  const focusListingId = new URLSearchParams(window.location.search).get('listing') ?? undefined;
   const [activeTab, setActiveTab] = useState<ChannelWorkspaceTab>(readTab);
   const [channel, setChannel] = useState<Channel | null>(null);
   const [fixtureChannel, setFixtureChannel] = useState<SalesChannel | null>(null);
@@ -176,7 +177,7 @@ export function ChannelDetailPage({ id, mode }: { id: string; mode: DemoMode }) 
       {fixture && currentFixture ? <FixtureTab tab={activeTab} channel={currentFixture} mode={mode} /> : null}
       {!fixture && currentChannel && activeTab === 'overview' ? <ChannelOverviewTab key={`${currentChannel.id}:${attempt}`} channel={currentChannel} shopifyStatus={shopifyStatus} mappings={mappings} issues={issues} issueCount={issueCount} onNavigate={selectTab} /> : null}
       {!fixture && currentChannel && activeTab === 'products' ? <ChannelProductsWorkspace key={`${currentChannel.id}:${attempt}`} channel={currentChannel} canManage={canManage} onSettings={() => selectTab('settings')} /> : null}
-      {!fixture && currentChannel && activeTab === 'inventory' ? <ChannelInventoryOperations key={`${currentChannel.id}:${attempt}`} channel={currentChannel} canManage={canManage} /> : null}
+      {!fixture && currentChannel && activeTab === 'inventory' ? <ChannelInventoryOperations key={`${currentChannel.id}:${attempt}`} channel={currentChannel} canManage={canManage} focusListingId={focusListingId} /> : null}
       {!fixture && currentChannel && activeTab === 'orders' ? <ChannelOrderIngestion key={`${currentChannel.id}:${attempt}`} channel={currentChannel} canManage={canManage} /> : null}
       {!fixture && currentChannel && activeTab === 'history' ? <ChannelActivityHistory key={`${currentChannel.id}:${attempt}`} channel={currentChannel} /> : null}
       {!fixture && currentChannel && activeTab === 'settings' ? <div className="grid gap-5"><ChannelSettingsTab key={`${currentChannel.id}:${attempt}`} channel={currentChannel} canManage={canManage} status={shopifyStatus} statusLoading={shopifyStatusLoading} statusError={shopifyStatusError} onStatusChange={setShopifyStatus} onUpdated={refresh} />{currentChannel.code === 'shopify' ? <ShopifyCapabilityPanel channelId={currentChannel.id} canManage={canManage} /> : null}<ChannelCapabilitiesSettings channel={currentChannel} /></div> : null}

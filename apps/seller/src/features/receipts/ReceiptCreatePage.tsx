@@ -51,7 +51,7 @@ export function ReceiptCreatePage() {
   const [catalogLoading, setCatalogLoading] = useState(false);
 
   // New item draft inputs
-  const [chosenSku, setChosenSku] = useState('');
+  const [chosenSku, setChosenSku] = useState(() => new URLSearchParams(window.location.search).get('sku') ?? '');
   const [expectedQty, setExpectedQty] = useState(1);
   const [unitCost, setUnitCost] = useState('');
 

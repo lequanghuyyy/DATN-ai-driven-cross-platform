@@ -475,6 +475,55 @@
         }
       }
     },
+    "/api/v1/inventory/{sku}/movements": {
+      "get": {
+        "operationId": "listInventoryMovements",
+        "summary": "Read operational stock movements for one SKU",
+        "description": "Reads recorded inventory and reservation movements, optionally filtered by operational group and time before keyset pagination. Legacy receipt, reservation, order, cancellation and return rows are included only when no matching outbox event exists. Missing historical values are omitted; no before/after values are inferred.",
+        "parameters": [
+          {
+            "name": "sku",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "pattern": "^[A-Z0-9][A-Z0-9._-]{0,63}$", "minLength": 1, "maxLength": 64 }
+          },
+          { "name": "limit", "in": "query", "required": false, "schema": { "type": "integer", "minimum": 1, "maximum": 100, "default": 20 } },
+          { "name": "cursor", "in": "query", "required": false, "schema": { "type": "string", "pattern": "^[A-Za-z0-9_-]{1,1024}$", "description": "Opaque cursor for the timestamp and event ID keyset." } },
+          { "name": "kind", "in": "query", "required": false, "schema": { "type": "string", "enum": ["physical", "reservation"] } },
+          { "name": "operation_group", "in": "query", "required": false, "schema": { "type": "string", "enum": ["receipt", "sale", "cancel_restore", "return", "adjustment", "reservation"], "description": "Operational group filter applied by the server before keyset pagination." } },
+          { "name": "from", "in": "query", "required": false, "schema": { "type": "string", "format": "date-time" } },
+          { "name": "to", "in": "query", "required": false, "schema": { "type": "string", "format": "date-time" } }
+        ],
+        "responses": {
+          "200": { "description": "SKU movement history, newest first", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/InventoryMovementPage" } } } },
+          "400": { "description": "INVALID_SKU or VALIDATION_ERROR", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "description": "SKU_NOT_FOUND", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "503": { "description": "AUTH_UNAVAILABLE, INVENTORY_UNAVAILABLE or INVENTORY_INCONSISTENT", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      }
+    },
+    "/api/v1/inventory/{sku}/receipts": {
+      "get": {
+        "operationId": "listInventoryReceipts",
+        "summary": "Read receiving documents for one SKU",
+        "description": "Returns one row per receipt containing the SKU. Drafts and open receipts do not change on-hand; rejected quantities are not sellable, and closed-short receipts have no pending quantity.",
+        "parameters": [
+          { "name": "sku", "in": "path", "required": true, "schema": { "type": "string", "pattern": "^[A-Z0-9][A-Z0-9._-]{0,63}$", "minLength": 1, "maxLength": 64 } },
+          { "name": "limit", "in": "query", "required": false, "schema": { "type": "integer", "minimum": 1, "maximum": 100, "default": 20 } },
+          { "name": "cursor", "in": "query", "required": false, "schema": { "type": "string" } },
+          { "name": "status", "in": "query", "required": false, "schema": { "type": "string", "enum": ["all", "open", "history"], "default": "all" } }
+        ],
+        "responses": {
+          "200": { "description": "SKU receipts, newest first", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SKUReceiptPage" } } } },
+          "400": { "description": "INVALID_SKU or VALIDATION_ERROR", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "503": { "description": "AUTH_UNAVAILABLE or RECEIVING_UNAVAILABLE", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      }
+    },
     "/api/v1/inventory/adjust": {
       "post": {
         "operationId": "adjustInventory",
@@ -504,7 +553,8 @@
                 "required": [
                   "sku",
                   "delta",
-                  "reason"
+                  "reason",
+                  "expected_version"
                 ],
                 "properties": {
                   "sku": {
@@ -527,7 +577,13 @@
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 500,
-                    "description": "Required. The operator's justification, stored on the inventory_commands row written alongside this request. It is required rather than optional because this is one of only two routes in the API that write on_hand with no reservation behind it: an unexplained 40-unit drop is indistinguishable from a bug until you have the sentence that came with it. Whitespace alone is refused, and the text is truncated at 500 rather than rejected, so a client that sends more still gets its movement recorded. This field used to be accepted and then silently dropped — the row held only a SHA-256 fingerprint, which proves a replay carried the same reason and says nothing about what it said."
+                    "description": "Required stocktake reason, stored with the adjustment audit."
+                  },
+                  "expected_version": {
+                    "type": "integer",
+                    "format": "int64",
+                    "minimum": 1,
+                    "description": "The balance version shown during preview. A mismatch returns STALE_INVENTORY and makes the operator review the new balance."
                   }
                 }
               }
@@ -572,7 +628,7 @@
             }
           },
           "409": {
-            "description": "INSUFFICIENT_BUFFER or IDEMPOTENCY_CONFLICT",
+            "description": "INSUFFICIENT_BUFFER, IDEMPOTENCY_CONFLICT or STALE_INVENTORY",
             "content": {
               "application/json": {
                 "schema": {
@@ -3449,7 +3505,7 @@
           { "name": "productId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }
         ],
         "responses": {
-          "200": { "description": "Per-SKU inventory and mapping readiness", "content": { "application/json": { "schema": { "type": "object" } } } },
+          "200": { "description": "Per-SKU inventory and mapping readiness", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ProductChannelInventoryPage" } } } },
           "400": { "description": "Invalid channel or product identity" },
           "401": { "$ref": "#/components/responses/Unauthenticated" },
           "503": { "description": "Product inventory unavailable" }
@@ -10727,7 +10783,9 @@
           "reserved",
           "safety_buffer",
           "available_to_sell",
-          "version"
+          "version",
+          "is_active",
+          "updated_at"
         ],
         "properties": {
           "variant_id": {
@@ -10738,6 +10796,11 @@
             "type": "string",
             "format": "uuid"
           },
+          "product_name": { "type": "string" },
+          "category": { "type": "string" },
+          "product_status": { "type": "string", "enum": ["draft", "active", "out_of_stock", "archived"] },
+          "is_active": { "type": "boolean", "description": "Whether both the product and variant are active." },
+          "primary_media_id": { "type": "string", "format": "uuid", "description": "Authenticated catalogue image id; omitted when no image exists." },
           "sku": {
             "type": "string",
             "pattern": "^[A-Z0-9][A-Z0-9._-]{0,63}$",
@@ -10777,6 +10840,11 @@
             "type": "integer",
             "format": "int64",
             "minimum": 1
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Time of the last committed balance update."
           }
         }
       },
@@ -10919,6 +10987,72 @@
             "format": "int64",
             "minimum": 1
           }
+        }
+      },
+      "SKUReceipt": {
+        "type": "object",
+        "required": ["id", "receipt_number", "supplier_name", "status", "created_at", "expected_quantity", "accepted_quantity", "rejected_quantity", "pending_quantity"],
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "receipt_number": { "type": "string" },
+          "supplier_name": { "type": "string" },
+          "status": { "type": "string", "enum": ["DRAFT", "PARTIALLY_RECEIVED", "RECEIVED", "CLOSED_SHORT", "CANCELLED"] },
+          "created_at": { "type": "string", "format": "date-time" },
+          "received_at": { "type": "string", "format": "date-time", "nullable": true },
+          "expected_quantity": { "type": "integer", "minimum": 0 },
+          "accepted_quantity": { "type": "integer", "minimum": 0 },
+          "rejected_quantity": { "type": "integer", "minimum": 0 },
+          "pending_quantity": { "type": "integer", "minimum": 0, "description": "Zero for closed, received or cancelled receipts; open receipts show expected minus received." }
+        }
+      },
+      "SKUReceiptPage": {
+        "type": "object",
+        "required": ["items"],
+        "properties": {
+          "items": { "type": "array", "items": { "$ref": "#/components/schemas/SKUReceipt" } },
+          "next_cursor": { "type": "string" }
+        }
+      },
+      "MovementSnapshot": {
+        "type": "object",
+        "properties": {
+          "on_hand": { "type": "integer", "format": "int64", "minimum": 0 },
+          "reserved": { "type": "integer", "format": "int64", "minimum": 0 },
+          "safety_buffer": { "type": "integer", "format": "int64", "minimum": 0 },
+          "available_to_sell": { "type": "integer", "format": "int64", "minimum": 0 }
+        }
+      },
+      "InventoryMovement": {
+        "type": "object",
+        "required": ["id", "variant_id", "sku", "operation", "source", "kind", "snapshot_state", "occurred_at"],
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "variant_id": { "type": "string", "format": "uuid" },
+          "sku": { "type": "string" },
+          "operation": { "type": "string" },
+          "source": { "type": "string" },
+          "kind": { "type": "string", "enum": ["physical", "reservation"] },
+          "on_hand_delta": { "type": "integer", "format": "int64", "description": "Omitted when historical records did not preserve this delta." },
+          "reserved_delta": { "type": "integer", "format": "int64", "description": "Omitted when historical records did not preserve this delta." },
+          "before": { "$ref": "#/components/schemas/MovementSnapshot" },
+          "after": { "$ref": "#/components/schemas/MovementSnapshot" },
+          "snapshot_state": { "type": "string", "enum": ["complete", "partial", "missing"] },
+          "version": { "type": "integer", "format": "int64", "minimum": 1, "description": "Omitted for historical adjustment rows whose version was not recorded." },
+          "correlation_id": { "type": "string", "format": "uuid" },
+          "reason": { "type": "string" },
+          "actor_email": { "type": "string" },
+          "source_reference": { "type": "string" },
+          "source_type": { "type": "string", "enum": ["receipt", "return", "order"] },
+          "source_href": { "type": "string" },
+          "occurred_at": { "type": "string", "format": "date-time" }
+        }
+      },
+      "InventoryMovementPage": {
+        "type": "object",
+        "required": ["items"],
+        "properties": {
+          "items": { "type": "array", "items": { "$ref": "#/components/schemas/InventoryMovement" } },
+          "next_cursor": { "type": "string", "description": "Opaque timestamp and event ID keyset cursor; omitted when the page is final." }
         }
       },
       "InventoryAdjustmentLedger": {
@@ -12601,7 +12735,62 @@
           "next_cursor": {
             "type": "string",
             "description": "Opaque. Omitted entirely when the page was not full; never construct one."
+          },
+          "active_count": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "description": "Exact active reservation count for variant-filtered reads, independent of page size."
           }
+        }
+      },
+      "ProductChannelInventoryPage": {
+        "type": "object",
+        "required": ["items"],
+        "properties": {
+          "items": { "type": "array", "items": { "$ref": "#/components/schemas/ProductChannelInventoryRow" } }
+        }
+      },
+      "ProductChannelInventoryRow": {
+        "type": "object",
+        "required": ["listing_id", "sku", "has_balance", "on_hand", "reserved", "safety_buffer", "available_to_sell", "channel_code", "channel_name", "shop_name", "channel_status", "mapping_status", "listed", "inventory_tracking_enabled", "target_quantity", "reported_quantity", "has_baseline", "write_enabled", "ready"],
+        "properties": {
+          "listing_id": { "type": "string" },
+          "sku": { "type": "string" },
+          "has_balance": { "type": "boolean" },
+          "on_hand": { "type": "integer", "format": "int64" },
+          "reserved": { "type": "integer", "format": "int64" },
+          "safety_buffer": { "type": "integer", "format": "int64" },
+          "available_to_sell": { "type": "integer", "format": "int64" },
+          "channel_code": { "type": "string" },
+          "channel_name": { "type": "string" },
+          "shop_name": { "type": "string" },
+          "channel_status": { "type": "string" },
+          "mapping_status": { "type": "string", "enum": ["unmapped", "unverified", "verified", "needs_attention", "stale"] },
+          "issue_reason": { "type": "string" },
+          "external_sku": { "type": "string" },
+          "external_product_id": { "type": "string" },
+          "external_variant_id": { "type": "string" },
+          "external_inventory_item_id": { "type": "string" },
+          "external_location_id": { "type": "string" },
+          "listed": { "type": "boolean" },
+          "inventory_tracking_enabled": { "type": "boolean" },
+          "quantity_basis": { "type": "string", "enum": ["", "ats", "legacy"] },
+          "mapping_verified_at": { "type": "string", "format": "date-time" },
+          "target_at": { "type": "string", "format": "date-time" },
+          "reported_at": { "type": "string", "format": "date-time" },
+          "target_quantity": { "type": "integer", "format": "int64", "nullable": true },
+          "reported_quantity": { "type": "integer", "format": "int64", "nullable": true },
+          "has_baseline": { "type": "boolean" },
+          "latest_sync_status": { "type": "string" },
+          "latest_sync_verified_at": { "type": "string", "format": "date-time" },
+          "latest_sync_attempt_at": { "type": "string", "format": "date-time" },
+          "latest_sync_error_code": { "type": "string" },
+          "latest_sync_job_id": { "type": "string" },
+          "latest_job_id": { "type": "string" },
+          "latest_job_status": { "type": "string" },
+          "write_enabled": { "type": "boolean" },
+          "ready": { "type": "boolean" }
         }
       },
       "StockSnapshot": {

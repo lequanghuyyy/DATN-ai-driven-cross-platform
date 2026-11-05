@@ -2,15 +2,22 @@
 -- One SELECT gives a consistent snapshot. A missing balance is an integrity error,
 -- not a zero-stock record or an unknown SKU.
 SELECT v.id::text AS variant_id, v.product_id::text AS product_id,
-       v.sku, v.color, v.size,
+       v.sku, v.color, v.size, p.name AS product_name, p.category,
+       p.status AS product_status, (v.is_active AND p.is_active)::boolean AS is_active,
+       COALESCE((SELECT media.id::text
+        FROM product_media media
+        WHERE media.product_id = v.product_id
+        ORDER BY (media.variant_id IS NULL) DESC, media.is_primary DESC, media.position, media.id
+        LIMIT 1), '')::text AS primary_media_id,
        (b.variant_id IS NOT NULL)::boolean AS has_balance,
        COALESCE(b.on_hand, 0)::bigint AS on_hand,
        COALESCE(b.reserved, 0)::bigint AS reserved,
        COALESCE(b.safety_buffer, 0)::bigint AS safety_buffer,
        (COALESCE(b.on_hand, 0)::bigint - COALESCE(b.reserved, 0)::bigint
           - COALESCE(b.safety_buffer, 0)::bigint)::bigint AS available_to_sell,
-       COALESCE(b.version, 0)::bigint AS version
+       COALESCE(b.version, 0)::bigint AS version, b.updated_at
 FROM product_variants v
+JOIN products p ON p.id=v.product_id
 LEFT JOIN inventory_balances b ON b.variant_id = v.id
 WHERE v.sku = $1;
 

@@ -205,6 +205,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/inventory/{sku}/movements": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read operational stock movements for one SKU
+         * @description Reads recorded inventory and reservation movements, optionally filtered by operational group and time before keyset pagination. Legacy receipt, reservation, order, cancellation and return rows are included only when no matching outbox event exists. Missing historical values are omitted; no before/after values are inferred.
+         */
+        get: operations["listInventoryMovements"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/inventory/{sku}/receipts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read receiving documents for one SKU
+         * @description Returns one row per receipt containing the SKU. Drafts and open receipts do not change on-hand; rejected quantities are not sellable, and closed-short receipts have no pending quantity.
+         */
+        get: operations["listInventoryReceipts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/inventory/adjust": {
         parameters: {
             query?: never;
@@ -3606,6 +3646,17 @@ export interface components {
             variant_id: string;
             /** Format: uuid */
             product_id: string;
+            product_name?: string;
+            category?: string;
+            /** @enum {string} */
+            product_status?: "draft" | "active" | "out_of_stock" | "archived";
+            /** @description Whether both the product and variant are active. */
+            is_active: boolean;
+            /**
+             * Format: uuid
+             * @description Authenticated catalogue image id; omitted when no image exists.
+             */
+            primary_media_id?: string;
             sku: string;
             color: string;
             size: string;
@@ -3619,6 +3670,11 @@ export interface components {
             available_to_sell: number;
             /** Format: int64 */
             version: number;
+            /**
+             * Format: date-time
+             * @description Time of the last committed balance update.
+             */
+            updated_at: string;
         };
         InventoryList: {
             items: {
@@ -3670,6 +3726,82 @@ export interface components {
             available_to_sell: number;
             /** Format: int64 */
             version: number;
+        };
+        SKUReceipt: {
+            /** Format: uuid */
+            id: string;
+            receipt_number: string;
+            supplier_name: string;
+            /** @enum {string} */
+            status: "DRAFT" | "PARTIALLY_RECEIVED" | "RECEIVED" | "CLOSED_SHORT" | "CANCELLED";
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            received_at?: string | null;
+            expected_quantity: number;
+            accepted_quantity: number;
+            rejected_quantity: number;
+            /** @description Zero for closed, received or cancelled receipts; open receipts show expected minus received. */
+            pending_quantity: number;
+        };
+        SKUReceiptPage: {
+            items: components["schemas"]["SKUReceipt"][];
+            next_cursor?: string;
+        };
+        MovementSnapshot: {
+            /** Format: int64 */
+            on_hand?: number;
+            /** Format: int64 */
+            reserved?: number;
+            /** Format: int64 */
+            safety_buffer?: number;
+            /** Format: int64 */
+            available_to_sell?: number;
+        };
+        InventoryMovement: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            variant_id: string;
+            sku: string;
+            operation: string;
+            source: string;
+            /** @enum {string} */
+            kind: "physical" | "reservation";
+            /**
+             * Format: int64
+             * @description Omitted when historical records did not preserve this delta.
+             */
+            on_hand_delta?: number;
+            /**
+             * Format: int64
+             * @description Omitted when historical records did not preserve this delta.
+             */
+            reserved_delta?: number;
+            before?: components["schemas"]["MovementSnapshot"];
+            after?: components["schemas"]["MovementSnapshot"];
+            /** @enum {string} */
+            snapshot_state: "complete" | "partial" | "missing";
+            /**
+             * Format: int64
+             * @description Omitted for historical adjustment rows whose version was not recorded.
+             */
+            version?: number;
+            /** Format: uuid */
+            correlation_id?: string;
+            reason?: string;
+            actor_email?: string;
+            source_reference?: string;
+            /** @enum {string} */
+            source_type?: "receipt" | "return" | "order";
+            source_href?: string;
+            /** Format: date-time */
+            occurred_at: string;
+        };
+        InventoryMovementPage: {
+            items: components["schemas"]["InventoryMovement"][];
+            /** @description Opaque timestamp and event ID keyset cursor; omitted when the page is final. */
+            next_cursor?: string;
         };
         InventoryAdjustmentLedger: {
             items: components["schemas"]["InventoryAdjustmentLedgerEntry"][];
@@ -4531,6 +4663,65 @@ export interface components {
             reservations: components["schemas"]["ReservationView"][];
             /** @description Opaque. Omitted entirely when the page was not full; never construct one. */
             next_cursor?: string;
+            /**
+             * Format: int64
+             * @description Exact active reservation count for variant-filtered reads, independent of page size.
+             */
+            active_count?: number;
+        };
+        ProductChannelInventoryPage: {
+            items: components["schemas"]["ProductChannelInventoryRow"][];
+        };
+        ProductChannelInventoryRow: {
+            listing_id: string;
+            sku: string;
+            has_balance: boolean;
+            /** Format: int64 */
+            on_hand: number;
+            /** Format: int64 */
+            reserved: number;
+            /** Format: int64 */
+            safety_buffer: number;
+            /** Format: int64 */
+            available_to_sell: number;
+            channel_code: string;
+            channel_name: string;
+            shop_name: string;
+            channel_status: string;
+            /** @enum {string} */
+            mapping_status: "unmapped" | "unverified" | "verified" | "needs_attention" | "stale";
+            issue_reason?: string;
+            external_sku?: string;
+            external_product_id?: string;
+            external_variant_id?: string;
+            external_inventory_item_id?: string;
+            external_location_id?: string;
+            listed: boolean;
+            inventory_tracking_enabled: boolean;
+            /** @enum {string} */
+            quantity_basis?: "" | "ats" | "legacy";
+            /** Format: date-time */
+            mapping_verified_at?: string;
+            /** Format: date-time */
+            target_at?: string;
+            /** Format: date-time */
+            reported_at?: string;
+            /** Format: int64 */
+            target_quantity: number | null;
+            /** Format: int64 */
+            reported_quantity: number | null;
+            has_baseline: boolean;
+            latest_sync_status?: string;
+            /** Format: date-time */
+            latest_sync_verified_at?: string;
+            /** Format: date-time */
+            latest_sync_attempt_at?: string;
+            latest_sync_error_code?: string;
+            latest_sync_job_id?: string;
+            latest_job_id?: string;
+            latest_job_status?: string;
+            write_enabled: boolean;
+            ready: boolean;
         };
         /** @description The four canonical stock numbers at one instant, as stored on a sync event. available_to_sell is computed, never stored separately: a snapshot whose arithmetic does not match its own fields is refused by the reader rather than rendered as history. */
         StockSnapshot: {
@@ -6695,6 +6886,110 @@ export interface operations {
             };
         };
     };
+    listInventoryMovements: {
+        parameters: {
+            query?: {
+                limit?: number;
+                cursor?: string;
+                kind?: "physical" | "reservation";
+                operation_group?: "receipt" | "sale" | "cancel_restore" | "return" | "adjustment" | "reservation";
+                from?: string;
+                to?: string;
+            };
+            header?: never;
+            path: {
+                sku: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description SKU movement history, newest first */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InventoryMovementPage"];
+                };
+            };
+            /** @description INVALID_SKU or VALIDATION_ERROR */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description SKU_NOT_FOUND */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description AUTH_UNAVAILABLE, INVENTORY_UNAVAILABLE or INVENTORY_INCONSISTENT */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    listInventoryReceipts: {
+        parameters: {
+            query?: {
+                limit?: number;
+                cursor?: string;
+                status?: "all" | "open" | "history";
+            };
+            header?: never;
+            path: {
+                sku: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description SKU receipts, newest first */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SKUReceiptPage"];
+                };
+            };
+            /** @description INVALID_SKU or VALIDATION_ERROR */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description AUTH_UNAVAILABLE or RECEIVING_UNAVAILABLE */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
     adjustInventory: {
         parameters: {
             query?: never;
@@ -6715,8 +7010,13 @@ export interface operations {
                      * @description Signed. Positive is a receipt, negative is an issue. Zero is refused: an adjustment that changes nothing is a mistake, not a no-op, and accepting it would write an audit row that claims stock moved when it did not. Spelled as `enum` rather than `const` because OpenAPI 3.0.3 schemas validate against the JSON Schema draft-04 subset, where `const` does not exist.
                      */
                     delta: number;
-                    /** @description Required. The operator's justification, stored on the inventory_commands row written alongside this request. It is required rather than optional because this is one of only two routes in the API that write on_hand with no reservation behind it: an unexplained 40-unit drop is indistinguishable from a bug until you have the sentence that came with it. Whitespace alone is refused, and the text is truncated at 500 rather than rejected, so a client that sends more still gets its movement recorded. This field used to be accepted and then silently dropped — the row held only a SHA-256 fingerprint, which proves a replay carried the same reason and says nothing about what it said. */
+                    /** @description Required stocktake reason, stored with the adjustment audit. */
                     reason: string;
+                    /**
+                     * Format: int64
+                     * @description The balance version shown during preview. A mismatch returns STALE_INVENTORY and makes the operator review the new balance.
+                     */
+                    expected_version: number;
                 };
             };
         };
@@ -6750,7 +7050,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description INSUFFICIENT_BUFFER or IDEMPOTENCY_CONFLICT */
+            /** @description INSUFFICIENT_BUFFER, IDEMPOTENCY_CONFLICT or STALE_INVENTORY */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -9035,7 +9335,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": Record<string, never>;
+                    "application/json": components["schemas"]["ProductChannelInventoryPage"];
                 };
             };
             /** @description Invalid channel or product identity */

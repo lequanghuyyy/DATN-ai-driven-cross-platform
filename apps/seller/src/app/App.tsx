@@ -100,7 +100,7 @@ export function App() {
   else if (route.name === 'products') page = <ProductsPage mode={mode} canManageCatalog={auth.user.role === 'ADMIN'} />;
   else if (route.name === 'product-detail' && route.id) page = <ProductDetailPage id={route.id} mode={mode} canManageCatalog={auth.user.role === 'ADMIN'} />;
   else if (route.name === 'inventory') page = <InventoryPage mode={mode} />;
-  else if (route.name === 'inventory-detail' && route.id) page = <InventoryDetailPage sku={route.id} mode={mode} canAdjust={auth.user.role === 'ADMIN'} />;
+  else if (route.name === 'inventory-detail' && route.id) page = <InventoryDetailPage sku={route.id} mode={mode} canAdjust={auth.user.role === 'ADMIN'} canManageChannels={auth.user.role === 'ADMIN'} canCreateReceipt={auth.user.role === 'ADMIN' || auth.user.role === 'STAFF'} />;
   else if (route.name === 'receipts') page = <ReceiptsPage />;
   else if (route.name === 'receipt-create') page = <ReceiptCreatePage />;
   else if (route.name === 'receipt-detail' && route.id) page = <ReceiptDetailPage id={route.id} />;

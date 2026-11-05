@@ -68,13 +68,15 @@ func fail(w http.ResponseWriter, r *http.Request, code int, key, message string)
 // stays because the property is worth having a test for regardless — router_wiring_test.go
 // asserts that a supplied module answers and an absent one does not register.
 type Dependencies struct {
-	Inventory       inventory.Reader
-	InventoryList   inventory.Lister
-	InventoryLedger inventory.LedgerReader
-	InventoryExport inventory.Exporter
-	Adjust          inventory.Adjuster
-	BulkAdjust      inventory.BulkAdjuster
-	Reservations    reservations.Commands
+	Inventory          inventory.Reader
+	InventoryList      inventory.Lister
+	InventoryLedger    inventory.LedgerReader
+	InventoryMovements inventory.MovementReader
+	InventoryReceipts  receiving.SKUReader
+	InventoryExport    inventory.Exporter
+	Adjust             inventory.Adjuster
+	BulkAdjust         inventory.BulkAdjuster
+	Reservations       reservations.Commands
 	// ReservationReads remains separate from commands so read and write capabilities can be
 	// wired independently. Authentication and role policy are enforced by route middleware.
 	ReservationReads reservations.Reader
@@ -154,6 +156,12 @@ func NewWithConfig(h health.Handler, cfg RouterConfig, logger *slog.Logger, depe
 	}
 	if deps.InventoryLedger != nil {
 		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/inventory/{sku}/ledger", inventory.LedgerHandler{Reader: deps.InventoryLedger, Timeout: h.Timeout}.List)
+	}
+	if deps.InventoryMovements != nil {
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/inventory/{sku}/movements", inventory.MovementHandler{Reader: deps.InventoryMovements, Timeout: h.Timeout}.List)
+	}
+	if deps.InventoryReceipts != nil {
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/inventory/{sku}/receipts", receiving.SKUHandler{Reader: deps.InventoryReceipts, Timeout: h.Timeout}.List)
 	}
 	// Registered before the {sku} wildcard would ever matter: chi matches static
 	// segments ahead of parameters, but keeping list above read states the intent.

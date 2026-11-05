@@ -34,9 +34,10 @@ var (
 // which proves a replay carried the same reason and nothing more — so the text itself was
 // never written anywhere. Migration 00012 adds the column; this is the writer that fills it.
 type AdjustRequest struct {
-	SKU    string `json:"sku"`
-	Delta  int32  `json:"delta"`
-	Reason string `json:"reason"`
+	SKU             string `json:"sku"`
+	Delta           int32  `json:"delta"`
+	Reason          string `json:"reason"`
+	ExpectedVersion int64  `json:"expected_version"`
 }
 
 // maxReasonLength bounds the justification at the column width, so an unbounded blob cannot be
@@ -156,6 +157,9 @@ func (s *AdjustService) Adjust(ctx context.Context, key string, input AdjustRequ
 		}
 		result.replay = true
 	} else {
+		if err := assertExpectedVersion(ctx, q, input.SKU, input.ExpectedVersion); err != nil {
+			return Adjustment{}, err
+		}
 		result, err = apply(ctx, q, input)
 		if err != nil {
 			return Adjustment{}, err
@@ -208,6 +212,35 @@ func (s *AdjustService) Adjust(ctx context.Context, key string, input AdjustRequ
 		return Adjustment{}, err
 	}
 	return result.adjustment, nil
+}
+
+func assertExpectedVersion(ctx context.Context, q *dbgen.Queries, sku string, expected int64) error {
+	variants, err := q.InventoryVariantsBySKUs(ctx, []string{sku})
+	if err != nil {
+		return err
+	}
+	if len(variants) != 1 {
+		return ErrNotFound
+	}
+	variant := variants[0]
+	if !variant.IsActive.Bool || !variant.HasBalance || variant.Version < 1 {
+		return ErrInconsistent
+	}
+	var id pgtype.UUID
+	if err := id.Scan(variant.VariantID); err != nil {
+		return ErrInconsistent
+	}
+	locked, err := q.LockInventoryBalancesByIDs(ctx, []pgtype.UUID{id})
+	if err != nil {
+		return err
+	}
+	if len(locked) != 1 {
+		return ErrInconsistent
+	}
+	if locked[0].Version != expected {
+		return ErrStaleInventory
+	}
+	return nil
 }
 
 // record writes the outbox event for one adjustment, from the before/after pair

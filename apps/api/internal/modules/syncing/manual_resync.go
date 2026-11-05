@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/outbox"
 )
@@ -25,21 +26,42 @@ type InventoryResyncService struct {
 }
 
 type ProductInventoryRow struct {
-	ListingID           string `json:"listing_id"`
-	SKU                 string `json:"sku"`
-	OnHand              int64  `json:"on_hand"`
-	Reserved            int64  `json:"reserved"`
-	SafetyBuffer        int64  `json:"safety_buffer"`
-	AvailableToSell     int64  `json:"available_to_sell"`
-	TargetQuantity      *int64 `json:"target_quantity"`
-	ReportedQuantity    *int64 `json:"reported_quantity"`
-	HasBaseline         bool   `json:"has_baseline"`
-	LatestSyncStatus    string `json:"latest_sync_status,omitempty"`
-	LatestSyncErrorCode string `json:"latest_sync_error_code,omitempty"`
-	LatestSyncJobID     string `json:"latest_sync_job_id,omitempty"`
-	LatestJobID         string `json:"latest_job_id,omitempty"`
-	LatestJobStatus     string `json:"latest_job_status,omitempty"`
-	Ready               bool   `json:"ready"`
+	ListingID            string `json:"listing_id"`
+	SKU                  string `json:"sku"`
+	HasBalance           bool   `json:"has_balance"`
+	OnHand               int64  `json:"on_hand"`
+	Reserved             int64  `json:"reserved"`
+	SafetyBuffer         int64  `json:"safety_buffer"`
+	AvailableToSell      int64  `json:"available_to_sell"`
+	ChannelCode          string `json:"channel_code"`
+	ChannelName          string `json:"channel_name"`
+	ShopName             string `json:"shop_name"`
+	ChannelStatus        string `json:"channel_status"`
+	MappingStatus        string `json:"mapping_status"`
+	MappingIssueReason   string `json:"issue_reason,omitempty"`
+	ExternalSKU          string `json:"external_sku,omitempty"`
+	ExternalProductID    string `json:"external_product_id,omitempty"`
+	ExternalVariantID    string `json:"external_variant_id,omitempty"`
+	ExternalInventoryID  string `json:"external_inventory_item_id,omitempty"`
+	ExternalLocationID   string `json:"external_location_id,omitempty"`
+	Listed               bool   `json:"listed"`
+	InventoryTracked     bool   `json:"inventory_tracking_enabled"`
+	QuantityBasis        string `json:"quantity_basis,omitempty"`
+	MappingVerifiedAt    string `json:"mapping_verified_at,omitempty"`
+	TargetAt             string `json:"target_at,omitempty"`
+	ReportedAt           string `json:"reported_at,omitempty"`
+	TargetQuantity       *int64 `json:"target_quantity"`
+	ReportedQuantity     *int64 `json:"reported_quantity"`
+	HasBaseline          bool   `json:"has_baseline"`
+	LatestSyncStatus     string `json:"latest_sync_status,omitempty"`
+	LatestSyncVerifiedAt string `json:"latest_sync_verified_at,omitempty"`
+	LatestSyncAttemptAt  string `json:"latest_sync_attempt_at,omitempty"`
+	LatestSyncErrorCode  string `json:"latest_sync_error_code,omitempty"`
+	LatestSyncJobID      string `json:"latest_sync_job_id,omitempty"`
+	LatestJobID          string `json:"latest_job_id,omitempty"`
+	LatestJobStatus      string `json:"latest_job_status,omitempty"`
+	WriteEnabled         bool   `json:"write_enabled"`
+	Ready                bool   `json:"ready"`
 }
 
 func (s *InventoryResyncService) ProductInventory(ctx context.Context, channelID, productID string) ([]ProductInventoryRow, error) {
@@ -49,22 +71,42 @@ func (s *InventoryResyncService) ProductInventory(ctx context.Context, channelID
 	if !uuidPattern.MatchString(channelID) || !uuidPattern.MatchString(productID) {
 		return nil, ErrValidation
 	}
-	rows, err := s.pool.Query(ctx, `SELECT COALESCE(l.id::text,''),v.sku,COALESCE(b.on_hand,0),COALESCE(b.reserved,0),COALESCE(b.safety_buffer,0),
+	writeEnabled := s.capability != nil && s.capability.InventoryWriteEnabled(ctx, channelID)
+	rows, err := s.pool.Query(ctx, `SELECT COALESCE(l.id::text,''),v.sku,(b.variant_id IS NOT NULL),COALESCE(b.on_hand,0),COALESCE(b.reserved,0),COALESCE(b.safety_buffer,0),
 		l.target_quantity,l.reported_quantity,COALESCE(l.reported_at IS NOT NULL AND l.reported_quantity IS NOT NULL,false),
 		COALESCE(e.verification_status,''),COALESCE(e.error_code,''),COALESCE(e.job_id::text,''),
 		COALESCE(j.id::text,''),COALESCE(j.status,''),
+		COALESCE(c.code,''),COALESCE(c.name,''),COALESCE(sh.name,''),COALESCE(c.status,''),
+		COALESCE(l.external_sku,''),COALESCE(l.external_product_id,''),COALESCE(l.external_variant_id,''),
+		COALESCE(l.external_inventory_item_id,''),COALESCE(l.external_location_id,''),COALESCE(l.listed,false),
+		COALESCE(l.inventory_tracking_enabled,false),COALESCE(l.quantity_basis,''),
+		l.external_verified_at,l.target_at,l.reported_at,e.verified_at,e.created_at,
 		COALESCE(l.listed AND l.inventory_tracking_enabled AND l.external_verified_at IS NOT NULL
 			AND l.external_sku=v.sku AND l.external_inventory_item_id IS NOT NULL AND l.external_location_id IS NOT NULL
 			AND l.quantity_basis='ats' AND v.is_active AND p.status='active' AND c.status='connected' AND b.version>0
-			AND b.reserved<=b.on_hand AND b.safety_buffer<=b.on_hand-b.reserved,false)
+			AND b.reserved<=b.on_hand AND b.safety_buffer<=b.on_hand-b.reserved
+			AND NOT EXISTS (SELECT 1 FROM shopify_mapping_issues i WHERE i.channel_id=l.channel_id AND i.external_variant_id=l.external_variant_id
+				UNION ALL SELECT 1 FROM woocommerce_mapping_issues i WHERE i.channel_id=l.channel_id AND i.external_variant_id=l.external_variant_id
+				UNION ALL SELECT 1 FROM ebay_mapping_issues i WHERE i.channel_id=l.channel_id AND i.inventory_item_sku=l.external_sku AND i.marketplace_id=l.external_marketplace_id),false),
+		COALESCE(mapping_issue.reason,'')
 		FROM product_variants v JOIN products p ON p.id=v.product_id LEFT JOIN inventory_balances b ON b.variant_id=v.id
 		LEFT JOIN channel_listings l ON l.variant_id=v.id AND l.channel_id=$1::uuid
-		LEFT JOIN channels c ON c.id=l.channel_id
-		LEFT JOIN LATERAL (SELECT verification_status,error_code,job_id FROM channel_sync_evidence
+		LEFT JOIN channels c ON c.id=$1::uuid LEFT JOIN shops sh ON sh.id=c.shop_id
+		LEFT JOIN LATERAL (SELECT verification_status,error_code,job_id,verified_at,created_at FROM channel_sync_evidence
 			WHERE listing_id=l.id ORDER BY id DESC LIMIT 1) e ON true
 		LEFT JOIN LATERAL (SELECT jobs.id,jobs.status FROM sync_events events
 			JOIN sync_jobs jobs ON jobs.event_id=events.event_id AND jobs.channel_id=events.channel_id
 			WHERE events.target_listing_id=l.id AND events.operation='resync' ORDER BY events.id DESC LIMIT 1) j ON true
+		LEFT JOIN LATERAL (
+			SELECT issue.reason FROM (
+				SELECT reason,1 AS priority FROM shopify_mapping_issues WHERE channel_id=$1::uuid AND external_variant_id=l.external_variant_id
+				UNION ALL
+				SELECT reason,2 AS priority FROM woocommerce_mapping_issues WHERE channel_id=$1::uuid AND external_variant_id=l.external_variant_id
+				UNION ALL
+				SELECT reason,3 AS priority FROM ebay_mapping_issues WHERE channel_id=$1::uuid
+					AND inventory_item_sku=l.external_sku AND marketplace_id=l.external_marketplace_id
+			) issue ORDER BY issue.priority LIMIT 1
+		) mapping_issue ON true
 		WHERE v.product_id=$2::uuid ORDER BY v.sku,v.id`, channelID, productID)
 	if err != nil {
 		return nil, err
@@ -73,11 +115,46 @@ func (s *InventoryResyncService) ProductInventory(ctx context.Context, channelID
 	items := make([]ProductInventoryRow, 0)
 	for rows.Next() {
 		var item ProductInventoryRow
-		if err := rows.Scan(&item.ListingID, &item.SKU, &item.OnHand, &item.Reserved, &item.SafetyBuffer, &item.TargetQuantity, &item.ReportedQuantity, &item.HasBaseline,
-			&item.LatestSyncStatus, &item.LatestSyncErrorCode, &item.LatestSyncJobID, &item.LatestJobID, &item.LatestJobStatus, &item.Ready); err != nil {
+		var mappingVerifiedAt, targetAt, reportedAt, syncVerifiedAt, syncAttemptAt pgtype.Timestamptz
+		if err := rows.Scan(&item.ListingID, &item.SKU, &item.HasBalance, &item.OnHand, &item.Reserved, &item.SafetyBuffer,
+			&item.TargetQuantity, &item.ReportedQuantity, &item.HasBaseline,
+			&item.LatestSyncStatus, &item.LatestSyncErrorCode, &item.LatestSyncJobID, &item.LatestJobID, &item.LatestJobStatus,
+			&item.ChannelCode, &item.ChannelName, &item.ShopName, &item.ChannelStatus,
+			&item.ExternalSKU, &item.ExternalProductID, &item.ExternalVariantID, &item.ExternalInventoryID, &item.ExternalLocationID,
+			&item.Listed, &item.InventoryTracked, &item.QuantityBasis,
+			&mappingVerifiedAt, &targetAt, &reportedAt, &syncVerifiedAt, &syncAttemptAt, &item.Ready, &item.MappingIssueReason); err != nil {
 			return nil, err
 		}
+		if mappingVerifiedAt.Valid {
+			item.MappingVerifiedAt = mappingVerifiedAt.Time.UTC().Format(time.RFC3339Nano)
+		}
+		if targetAt.Valid {
+			item.TargetAt = targetAt.Time.UTC().Format(time.RFC3339Nano)
+		}
+		if reportedAt.Valid {
+			item.ReportedAt = reportedAt.Time.UTC().Format(time.RFC3339Nano)
+		}
+		if syncVerifiedAt.Valid {
+			item.LatestSyncVerifiedAt = syncVerifiedAt.Time.UTC().Format(time.RFC3339Nano)
+		}
+		if syncAttemptAt.Valid {
+			item.LatestSyncAttemptAt = syncAttemptAt.Time.UTC().Format(time.RFC3339Nano)
+		}
 		item.AvailableToSell = item.OnHand - item.Reserved - item.SafetyBuffer
+		switch {
+		case item.ListingID == "":
+			item.MappingStatus = "unmapped"
+		case item.MappingIssueReason != "":
+			item.MappingStatus = "needs_attention"
+			if item.MappingIssueReason == "stale_shopify_listing" {
+				item.MappingStatus = "stale"
+			}
+		case item.MappingVerifiedAt != "":
+			item.MappingStatus = "verified"
+		default:
+			item.MappingStatus = "unverified"
+		}
+		item.WriteEnabled = writeEnabled
 		items = append(items, item)
 	}
 	return items, rows.Err()
@@ -141,22 +218,26 @@ func (s *InventoryResyncService) RequestInventoryResync(ctx context.Context, cha
 	var channelStatus, sku, externalSKU, quantityBasis string
 	var variantID string
 	var onHand, reserved, buffer, version int64
+	var hasMappingIssue bool
 	err = tx.QueryRow(ctx, `SELECT c.status,v.sku,l.external_sku,l.quantity_basis,v.id::text,
-		b.on_hand,b.reserved,b.safety_buffer,b.version
+		b.on_hand,b.reserved,b.safety_buffer,b.version,
+		EXISTS(SELECT 1 FROM shopify_mapping_issues i WHERE i.channel_id=l.channel_id AND i.external_variant_id=l.external_variant_id
+			UNION ALL SELECT 1 FROM woocommerce_mapping_issues i WHERE i.channel_id=l.channel_id AND i.external_variant_id=l.external_variant_id
+			UNION ALL SELECT 1 FROM ebay_mapping_issues i WHERE i.channel_id=l.channel_id AND i.inventory_item_sku=l.external_sku AND i.marketplace_id=l.external_marketplace_id)
 		FROM channel_listings l JOIN channels c ON c.id=l.channel_id
 		JOIN product_variants v ON v.id=l.variant_id
 		JOIN inventory_balances b ON b.variant_id=v.id
 		WHERE l.id=$1::uuid AND l.channel_id=$2::uuid AND l.listed AND v.is_active
 		AND l.external_verified_at IS NOT NULL AND b.version>0
 		FOR UPDATE OF l,b`, listingID, channelID).
-		Scan(&channelStatus, &sku, &externalSKU, &quantityBasis, &variantID, &onHand, &reserved, &buffer, &version)
+		Scan(&channelStatus, &sku, &externalSKU, &quantityBasis, &variantID, &onHand, &reserved, &buffer, &version, &hasMappingIssue)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return InventoryResyncRequest{}, ErrNotFound
 	}
 	if err != nil {
 		return InventoryResyncRequest{}, err
 	}
-	if channelStatus != "connected" || quantityBasis != "ats" || strings.TrimSpace(sku) == "" || strings.TrimSpace(externalSKU) == "" ||
+	if hasMappingIssue || channelStatus != "connected" || quantityBasis != "ats" || strings.TrimSpace(sku) == "" || strings.TrimSpace(externalSKU) == "" ||
 		reserved > onHand || buffer > onHand-reserved {
 		return InventoryResyncRequest{}, ErrResyncConflict
 	}

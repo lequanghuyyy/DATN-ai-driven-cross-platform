@@ -75,6 +75,19 @@ func (q *Queries) CompleteInventoryCommand(ctx context.Context, arg CompleteInve
 	return result.RowsAffected(), nil
 }
 
+const countActiveReservationsByVariant = `-- name: CountActiveReservationsByVariant :one
+SELECT count(*)::bigint
+FROM reservations
+WHERE variant_id = $1::text::uuid AND status = 'ACTIVE'
+`
+
+func (q *Queries) CountActiveReservationsByVariant(ctx context.Context, variantID string) (int64, error) {
+	row := q.db.QueryRow(ctx, countActiveReservationsByVariant, variantID)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const countPrunableInventoryCommands = `-- name: CountPrunableInventoryCommands :one
 SELECT count(*)::bigint FROM inventory_commands
 WHERE http_status <> 0 AND created_at < clock_timestamp() - $1::interval

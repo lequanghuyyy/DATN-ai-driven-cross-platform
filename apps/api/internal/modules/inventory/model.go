@@ -4,6 +4,7 @@ package inventory
 import (
 	"errors"
 	"regexp"
+	"time"
 )
 
 var (
@@ -36,11 +37,17 @@ func (b Balance) AvailableToSell() (int64, error) {
 }
 
 type Snapshot struct {
-	VariantID string `json:"variant_id"`
-	ProductID string `json:"product_id"`
-	SKU       string `json:"sku"`
-	Color     string `json:"color"`
-	Size      string `json:"size"`
+	VariantID      string     `json:"variant_id"`
+	ProductID      string     `json:"product_id"`
+	SKU            string     `json:"sku"`
+	ProductName    string     `json:"product_name,omitempty"`
+	Category       string     `json:"category,omitempty"`
+	ProductStatus  string     `json:"product_status,omitempty"`
+	IsActive       bool       `json:"is_active"`
+	PrimaryMediaID string     `json:"primary_media_id,omitempty"`
+	Color          string     `json:"color"`
+	Size           string     `json:"size"`
+	UpdatedAt      *time.Time `json:"updated_at,omitempty"`
 	Balance
 	AvailableToSell int64 `json:"available_to_sell"`
 	Version         int64 `json:"version"`

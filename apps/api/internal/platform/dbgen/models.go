@@ -546,6 +546,40 @@ type Order struct {
 	ChannelID         pgtype.UUID        `json:"channel_id"`
 	SubtotalMinor     int64              `json:"subtotal_minor"`
 	DiscountMinor     int64              `json:"discount_minor"`
+	CustomerEmail     pgtype.Text        `json:"customer_email"`
+	RecipientName     pgtype.Text        `json:"recipient_name"`
+	RecipientPhone    pgtype.Text        `json:"recipient_phone"`
+	DeliveryAddress   pgtype.Text        `json:"delivery_address"`
+	DeliveryNote      pgtype.Text        `json:"delivery_note"`
+	DeliveryMethod    pgtype.Text        `json:"delivery_method"`
+}
+
+type OrderAttachment struct {
+	ID               pgtype.UUID        `json:"id"`
+	OrderID          pgtype.UUID        `json:"order_id"`
+	FileName         string             `json:"file_name"`
+	MimeType         string             `json:"mime_type"`
+	ByteSize         int32              `json:"byte_size"`
+	Sha256           string             `json:"sha256"`
+	FileData         []byte             `json:"file_data"`
+	Description      string             `json:"description"`
+	UploadedByUserID pgtype.UUID        `json:"uploaded_by_user_id"`
+	UploadedByEmail  string             `json:"uploaded_by_email"`
+	CreatedAt        pgtype.Timestamptz `json:"created_at"`
+	DeletedAt        pgtype.Timestamptz `json:"deleted_at"`
+	DeletedByUserID  pgtype.UUID        `json:"deleted_by_user_id"`
+	DeletedByEmail   string             `json:"deleted_by_email"`
+}
+
+type OrderAttachmentEvent struct {
+	ID           int64              `json:"id"`
+	AttachmentID pgtype.UUID        `json:"attachment_id"`
+	OrderID      pgtype.UUID        `json:"order_id"`
+	Action       string             `json:"action"`
+	FileName     string             `json:"file_name"`
+	ActorUserID  pgtype.UUID        `json:"actor_user_id"`
+	ActorEmail   string             `json:"actor_email"`
+	CreatedAt    pgtype.Timestamptz `json:"created_at"`
 }
 
 type OrderDiscountAudit struct {
@@ -607,6 +641,16 @@ type OrderExternalSnapshot struct {
 	PaymentObservedAt        pgtype.Timestamptz `json:"payment_observed_at"`
 	PaymentObservationSource pgtype.Text        `json:"payment_observation_source"`
 	SettlementStatus         pgtype.Text        `json:"settlement_status"`
+}
+
+type OrderInternalNote struct {
+	ID              pgtype.UUID        `json:"id"`
+	OrderID         pgtype.UUID        `json:"order_id"`
+	Body            string             `json:"body"`
+	IsAttention     bool               `json:"is_attention"`
+	CreatedByUserID pgtype.UUID        `json:"created_by_user_id"`
+	CreatedByEmail  string             `json:"created_by_email"`
+	CreatedAt       pgtype.Timestamptz `json:"created_at"`
 }
 
 type OrderItem struct {
@@ -689,6 +733,18 @@ type OrderPaymentObservation struct {
 	EvidenceFingerprint  string             `json:"evidence_fingerprint"`
 }
 
+type OrderRefundObservation struct {
+	ID                  int64              `json:"id"`
+	OrderID             pgtype.UUID        `json:"order_id"`
+	ExternalRefundID    string             `json:"external_refund_id"`
+	Status              string             `json:"status"`
+	Amount              pgtype.Numeric     `json:"amount"`
+	Currency            string             `json:"currency"`
+	Source              string             `json:"source"`
+	ObservedAt          pgtype.Timestamptz `json:"observed_at"`
+	EvidenceFingerprint string             `json:"evidence_fingerprint"`
+}
+
 type OrderReturn struct {
 	ID                  pgtype.UUID        `json:"id"`
 	OrderID             pgtype.UUID        `json:"order_id"`
@@ -715,6 +771,7 @@ type OrderReturnItem struct {
 	RequestedQuantity int32       `json:"requested_quantity"`
 	SellableQuantity  int32       `json:"sellable_quantity"`
 	ConditionNote     string      `json:"condition_note"`
+	ReceivedQuantity  int32       `json:"received_quantity"`
 }
 
 type OrderReturnStatusHistory struct {

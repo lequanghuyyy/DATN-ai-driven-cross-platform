@@ -63,9 +63,8 @@ export function LoginPage({ onSuccess }: { onSuccess: () => void }) {
 
         <section className="login-card" aria-labelledby="login-title">
           <div className="login-card__heading">
-            <span className="login-card__eyebrow">OctoFlow</span>
-            <h2 id="login-title">Đăng nhập vào hệ thống</h2>
-            <p>Nhập email và mật khẩu tài khoản của bạn.</p>
+            <h2 id="login-title">Đăng nhập OctoFlow</h2>
+            <p>Sử dụng email và mật khẩu tài khoản được cấp.</p>
           </div>
 
           <form className="login-form" onSubmit={event => void submit(event)}>

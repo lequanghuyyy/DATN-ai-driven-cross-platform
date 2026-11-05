@@ -45,5 +45,15 @@ func (r *Repository) Get(ctx context.Context, sku string) (Snapshot, error) {
 	if !row.HasBalance || row.Version < 1 || err != nil || ats != row.AvailableToSell {
 		return Snapshot{}, ErrInconsistent
 	}
-	return Snapshot{VariantID: row.VariantID, ProductID: row.ProductID, SKU: row.SKU, Color: row.Color, Size: row.Size, Balance: b, AvailableToSell: ats, Version: row.Version}, nil
+	if !row.UpdatedAt.Valid {
+		return Snapshot{}, ErrInconsistent
+	}
+	updatedAt := row.UpdatedAt.Time.UTC()
+	return Snapshot{
+		VariantID: row.VariantID, ProductID: row.ProductID, SKU: row.SKU,
+		ProductName: row.ProductName, Category: row.Category, ProductStatus: row.ProductStatus,
+		IsActive: row.IsActive, PrimaryMediaID: row.PrimaryMediaID,
+		Color: row.Color, Size: row.Size, UpdatedAt: &updatedAt,
+		Balance: b, AvailableToSell: ats, Version: row.Version,
+	}, nil
 }
