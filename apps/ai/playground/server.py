@@ -389,7 +389,7 @@ def score_windows(r: MonitorScore) -> dict:
 class LockReq(BaseModel):
     seed: int = Field(default=101, ge=0, le=10**6)
     kind: str = "livestream"
-    peak_mult: float = Field(default=1.0, ge=0.2, le=5)
+    peak_mult: float = Field(default=1.0, ge=0.2, le=20)
     scale: float = Field(default=1.0, ge=0.2, le=5)
     sync_s: int = Field(default=15, ge=5, le=600)
     stock_factor: float = Field(default=1.0, ge=0.3, le=3)
