@@ -373,6 +373,7 @@ func (r *Repository) Status(ctx context.Context, cfg config.ShopifyConfig) (Stat
 
 type ListingRecord struct {
 	ListingID            string
+	VariantID            string
 	ChannelID            string
 	ChannelCode          string
 	Environment          string
@@ -402,7 +403,7 @@ func (r *Repository) Listing(ctx context.Context, listingID string) (ListingReco
 		return ListingRecord{}, ErrShopifyNotConnected
 	}
 	var record ListingRecord
-	err := r.pool.QueryRow(ctx, `SELECT l.id::text,c.id::text,c.code,c.environment,c.status,s.shop_domain,
+	err := r.pool.QueryRow(ctx, `SELECT l.id::text,l.variant_id::text,c.id::text,c.code,c.environment,c.status,s.shop_domain,
 		l.external_sku,COALESCE(l.external_product_id,''),COALESCE(l.external_variant_id,''),
 		COALESCE(l.external_inventory_item_id,''),COALESCE(l.external_location_id,''),
 		COALESCE(l.inventory_tracking_enabled,false),l.inventory_tracking_enabled IS NOT NULL,
@@ -410,7 +411,7 @@ func (r *Repository) Listing(ctx context.Context, listingID string) (ListingReco
 		FROM channel_listings l JOIN channels c ON c.id=l.channel_id
 		JOIN product_variants v ON v.id=l.variant_id JOIN products p ON p.id=v.product_id
 		JOIN shopify_connections s ON s.channel_id=c.id JOIN inventory_balances b ON b.variant_id=l.variant_id
-		WHERE l.id=$1::uuid AND c.code='shopify'`, listingID).Scan(&record.ListingID,
+		WHERE l.id=$1::uuid AND c.code='shopify'`, listingID).Scan(&record.ListingID, &record.VariantID,
 		&record.ChannelID, &record.ChannelCode, &record.Environment, &record.ChannelStatus,
 		&record.ShopDomain, &record.ExternalSKU, &record.ExternalProductID, &record.ExternalVariantID,
 		&record.InventoryItemGID, &record.LocationGID, &record.InventoryTracked, &record.InventoryTrackedOK,

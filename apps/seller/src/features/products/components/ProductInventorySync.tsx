@@ -9,11 +9,13 @@ const problems: Record<string, string> = {
   ORDER_POLL_REQUIRED: 'Chưa kiểm tra xong đơn Shopify gần đây. Kiểm tra chức năng nhập đơn, đợi lần kiểm tra thành công rồi đọc tồn lại.',
   ORDER_WEBHOOKS_REQUIRED: 'Webhook nhận đơn Shopify chưa được xác minh. Cấu hình orders/create và orders/cancelled trong Cài đặt kênh.',
   ORDER_WEBHOOKS_PCD_REQUIRED: 'Shopify chưa duyệt quyền dữ liệu khách hàng được bảo vệ (Protected Customer Data) nên chưa tạo được webhook đơn hàng. Bật quyền này trong Shopify Partner/Dev Dashboard rồi bấm “Kiểm tra kết nối”.',
-  ORDER_EVENT_PENDING: 'Có đơn Shopify chưa xử lý xong trong Core. Xử lý đơn đang chờ rồi thử lại.',
+  ORDER_EVENT_PENDING: 'Hoãn tăng tồn bán được: đơn Shopify liên quan chưa được nhập và hạch toán đủ dòng trong Core. Trạng thái đóng gói/giao hàng không quyết định bước này.',
+  ORDER_SCOPE_UNKNOWN: 'Hoãn tăng tồn bán được: biên nhận đơn Shopify chưa đủ dòng hàng hoặc mapping tin cậy. Kiểm tra nhập đơn và ghép SKU; chưa thể xác định SKU này độc lập.',
   BASELINE_STALE: 'SKU hoặc tồn Core đã đổi trong lúc đọc. Làm mới rồi đọc lại.',
   READ_ORDERS_SCOPE_REQUIRED: 'Ứng dụng Shopify thiếu quyền đọc đơn hàng (read_orders). Cấp quyền và kết nối lại.',
   WRITE_INVENTORY_SCOPE_REQUIRED: 'Ứng dụng Shopify thiếu quyền ghi tồn (write_inventory). Cấp quyền và kết nối lại.',
   UNPROCESSED_ORDER: 'Shopify đã giảm tồn nhưng đơn tương ứng chưa vào Core. Xử lý đơn trước khi tăng tồn.',
+  REMOTE_RESERVED: 'Hoãn tăng tồn: Shopify đang giữ tồn của biến thể này, có thể từ Draft Order đặt giữ tồn. Kiểm tra khoản giữ tồn trên Shopify; chưa nhập draft thành đơn bán trong Core.',
   MAPPING_INVALID: 'SKU, theo dõi tồn hoặc địa điểm Shopify chưa khớp. Kiểm tra liên kết SKU.',
   ALLOCATION_INVALID: 'Phân bổ tồn hoặc phiên bản Core đã đổi. Làm mới rồi gửi lại.',
   WRITE_DISABLED: 'Chức năng ghi tồn Shopify đang tắt trong cấu hình máy chủ.',
@@ -43,6 +45,10 @@ function auditProblem(cause: unknown): string {
 function rowStatus(row: ProductInventoryRow): string {
   if (['queued', 'running', 'failed'].includes(row.latest_job_status ?? '') && row.latest_sync_job_id !== row.latest_job_id) return 'Đang xử lý yêu cầu mới; chưa xác nhận Shopify đã nhận.';
   if (row.latest_sync_error_code === 'BASELINE_REQUIRED' && row.has_baseline) return 'Đã có mốc tồn; gửi lại để tiếp tục.';
+  if (row.latest_sync_error_code === 'ORDER_EVENT_PENDING' || row.latest_sync_error_code === 'ORDER_SCOPE_UNKNOWN') {
+    const order = row.blocking_order_reference ? ` (${row.blocking_order_reference})` : '';
+    return `${problems[row.latest_sync_error_code]}${order}`;
+  }
   if (row.latest_sync_error_code) return problems[row.latest_sync_error_code] ?? `Lần gửi chưa hoàn tất (${row.latest_sync_error_code}). Xem Tồn kho của kênh để kiểm tra.`;
   if (['queued', 'running', 'failed'].includes(row.latest_job_status ?? '')) return 'Đang xử lý; chưa xác nhận Shopify đã nhận.';
   if (row.latest_job_status === 'succeeded' && row.latest_sync_status === 'VERIFIED') return 'Đã gửi và đọc lại từ Shopify.';

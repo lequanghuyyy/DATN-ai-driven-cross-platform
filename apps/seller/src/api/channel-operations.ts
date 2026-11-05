@@ -55,6 +55,7 @@ export type ProductInventoryRow = {
   listed: boolean; inventory_tracking_enabled: boolean; quantity_basis?: '' | 'ats' | 'legacy'; mapping_verified_at?: string; target_at?: string; reported_at?: string;
   target_quantity: number | null; reported_quantity: number | null; has_baseline: boolean;
   latest_sync_status?: string; latest_sync_verified_at?: string; latest_sync_attempt_at?: string; latest_sync_error_code?: string;
+  blocking_order_reference?: string;
   latest_sync_job_id?: string; latest_job_id?: string; latest_job_status?: string;
   write_enabled: boolean; ready: boolean;
 };

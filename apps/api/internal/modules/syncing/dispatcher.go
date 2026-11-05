@@ -66,19 +66,20 @@ type PushResult struct {
 	Message  string
 	// VerificationStatus is populated by adapters that perform independent read-back.
 	// Only VERIFIED outcomes are allowed to advance Shopify's persisted sync state.
-	VerificationStatus   string
-	EvidenceAvailable    bool
-	EvidenceErrorCode    string
-	RemoteBefore         int64
-	RemoteBeforeKnown    bool
-	RemoteAfterKnown     bool
-	MutationAcknowledged bool
-	RemoteStatesBefore   map[string]int64
-	RemoteStatesAfter    map[string]int64
-	IdempotencyReference string
-	RemoteRequestID      string
-	RemoteHTTPStatus     int
-	VerifiedAt           time.Time
+	VerificationStatus     string
+	EvidenceAvailable      bool
+	EvidenceErrorCode      string
+	BlockingOrderReference string
+	RemoteBefore           int64
+	RemoteBeforeKnown      bool
+	RemoteAfterKnown       bool
+	MutationAcknowledged   bool
+	RemoteStatesBefore     map[string]int64
+	RemoteStatesAfter      map[string]int64
+	IdempotencyReference   string
+	RemoteRequestID        string
+	RemoteHTTPStatus       int
+	VerifiedAt             time.Time
 }
 
 // DeferredError asks a durable worker to release its listing lease and retry after the
@@ -929,15 +930,15 @@ func recordAttemptEvidence(ctx context.Context, pool *pgxpool.Pool, req PushRequ
 	_, err = pool.Exec(ctx, `INSERT INTO channel_sync_evidence
 		(shop_id,channel_id,listing_id,variant_id,channel_code,canonical_sku,core_version,target_version,requested_available,
 		 remote_before,mutation_acknowledged,remote_after,remote_states_before,remote_states_after,
-		 verification_status,attempt_count,error_code,event_id,job_id,correlation_id,idempotency_reference,remote_request_id,remote_http_status)
+		 verification_status,attempt_count,error_code,event_id,job_id,correlation_id,idempotency_reference,remote_request_id,remote_http_status,blocking_order_reference)
 	SELECT c.shop_id,$1::uuid,$2::uuid,$3::uuid,$19,$4,$5,$5,$6,$7,$8,NULLIF($9,-1),$10::jsonb,$11::jsonb,
 		 $12,$13,$14,NULLIF($15,'')::text,NULLIF($16,'')::uuid,NULLIF($17,''),NULLIF($18,'')
-		 ,NULLIF($20,''),NULLIF($21,0)
+		 ,NULLIF($20,''),NULLIF($21,0),NULLIF($22,'')
 		FROM channels c WHERE c.id=$1::uuid`,
 		req.ChannelID, req.ListingID, req.VariantID, req.SKU, req.Version, req.Quantity, before,
 		result.MutationAcknowledged, optionalEvidenceQuantity(result.RemoteAfterKnown, result.Reported), beforeJSON, afterJSON,
 		status, maxInt32(1, req.AttemptCount), errorCode, req.EventID, req.JobID, req.CorrelationID, result.IdempotencyReference,
-		req.ChannelCode, result.RemoteRequestID, result.RemoteHTTPStatus)
+		req.ChannelCode, result.RemoteRequestID, result.RemoteHTTPStatus, result.BlockingOrderReference)
 	return err
 }
 

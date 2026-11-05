@@ -414,13 +414,20 @@ func (p *ShopifyOrderPoller) claimOrderReceipt(ctx context.Context, channelID st
 	if order.CancelledAt != nil {
 		cancelled = order.CancelledAt.UTC()
 	}
+	var scope any
+	if raw := pollOrderScope(order); raw != nil {
+		scope = string(raw)
+	}
 	var claimed int
-	err := p.Pool.QueryRow(ctx, `INSERT INTO shopify_order_poll_receipts
+	err := p.Pool.QueryRow(ctx, `WITH inventory_guard AS MATERIALIZED (
+		SELECT pg_advisory_xact_lock(hashtextextended('shopify-inventory:' || $1::text, 0))
+	) INSERT INTO shopify_order_poll_receipts
 		(channel_id,external_order_id,last_modified_at,payment_status,fulfillment_status,cancelled_at,
-		ingestion_status,attempt_count,processing_started_at,last_seen_at,updated_at)
-		VALUES($1::uuid,$2,$3,$4,$5,$6,'processing',1,clock_timestamp(),clock_timestamp(),clock_timestamp())
+		ingestion_status,attempt_count,processing_started_at,last_seen_at,updated_at,line_scope)
+		SELECT $1::uuid,$2,$3,$4,$5,$6,'processing',1,clock_timestamp(),clock_timestamp(),clock_timestamp(),$8::jsonb FROM inventory_guard WHERE true
 		ON CONFLICT(channel_id,external_order_id) DO UPDATE SET last_modified_at=EXCLUDED.last_modified_at,
 		payment_status=EXCLUDED.payment_status,fulfillment_status=EXCLUDED.fulfillment_status,cancelled_at=EXCLUDED.cancelled_at,
+		line_scope=EXCLUDED.line_scope,
 		ingestion_status='processing',safe_error_code=NULL,core_order_id=NULL,processing_started_at=clock_timestamp(),
 		next_retry_at=NULL,attempt_count=shopify_order_poll_receipts.attempt_count+1,processed_at=NULL,processing_duration_ms=NULL,
 		last_seen_at=clock_timestamp(),updated_at=clock_timestamp()
@@ -429,7 +436,7 @@ func (p *ShopifyOrderPoller) claimOrderReceipt(ctx context.Context, channelID st
 			((shopify_order_poll_receipts.ingestion_status IN ('failed','quarantined') AND shopify_order_poll_receipts.next_retry_at<=clock_timestamp())
 			OR (shopify_order_poll_receipts.ingestion_status='processing' AND shopify_order_poll_receipts.processing_started_at<clock_timestamp()-($7 * interval '1 second'))))
 		RETURNING 1`, channelID, order.ID, order.UpdatedAt.UTC(), order.FinancialStatus,
-		order.FulfillmentStatus, cancelled, int64(shopifyOrderReceiptLease/time.Second)).Scan(&claimed)
+		order.FulfillmentStatus, cancelled, int64(shopifyOrderReceiptLease/time.Second), scope).Scan(&claimed)
 	if errors.Is(err, pgx.ErrNoRows) {
 		_, touchErr := p.Pool.Exec(ctx, `UPDATE shopify_order_poll_receipts SET last_seen_at=clock_timestamp()
 			WHERE channel_id=$1::uuid AND external_order_id=$2`, channelID, order.ID)
@@ -513,15 +520,17 @@ func (p *ShopifyOrderPoller) claimNextRetryableOrder(ctx context.Context, channe
 	var id string
 	var modified time.Time
 	leaseSeconds := int64(shopifyOrderReceiptLease / time.Second)
-	err := p.Pool.QueryRow(ctx, `WITH candidate AS (
-		SELECT channel_id,external_order_id FROM shopify_order_poll_receipts
+	err := p.Pool.QueryRow(ctx, `WITH inventory_guard AS MATERIALIZED (
+		SELECT pg_advisory_xact_lock(hashtextextended('shopify-inventory:' || $1::text, 0))
+	), candidate AS (
+		SELECT channel_id,external_order_id FROM shopify_order_poll_receipts CROSS JOIN inventory_guard
 		WHERE channel_id=$1::uuid AND (
 			(ingestion_status IN ('quarantined','failed') AND next_retry_at<=clock_timestamp())
 			OR (ingestion_status='processing' AND processing_started_at<clock_timestamp()-($2 * interval '1 second'))
 		)
 		ORDER BY COALESCE(next_retry_at,processing_started_at),last_modified_at FOR UPDATE SKIP LOCKED LIMIT 1
 		)
-		UPDATE shopify_order_poll_receipts r SET ingestion_status='processing',safe_error_code=NULL,next_retry_at=NULL,
+		UPDATE shopify_order_poll_receipts r SET ingestion_status='processing',safe_error_code=NULL,next_retry_at=NULL,line_scope=NULL,
 			attempt_count=attempt_count+1,processed_at=NULL,processing_duration_ms=NULL,processing_started_at=clock_timestamp(),last_seen_at=clock_timestamp(),updated_at=clock_timestamp()
 		FROM candidate c WHERE r.channel_id=c.channel_id AND r.external_order_id=c.external_order_id
 		RETURNING r.external_order_id,r.last_modified_at`, channelID, leaseSeconds).Scan(&id, &modified)

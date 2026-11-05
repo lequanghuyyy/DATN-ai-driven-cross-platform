@@ -367,6 +367,7 @@ func (a *ShopifyAdapter) Push(ctx context.Context, req syncing.PushRequest) (syn
 		return blockedEvidenceResult("MAPPING_UNAVAILABLE"), &syncing.RefusedError{Channel: "shopify", Reason: "Shopify listing mapping is unavailable"}
 	}
 	if record.ChannelID != req.ChannelID || record.ChannelCode != "shopify" || record.Environment != "sandbox" ||
+		(req.VariantID != "" && req.VariantID != record.VariantID) ||
 		record.ChannelStatus != "connected" || !record.ListingActive || !record.VariantActive || record.ProductStatus != "active" ||
 		record.QuantityBasis != "ats" || record.ShopDomain != a.config.ShopDomain || record.ExternalSKU != req.ExternalSKU ||
 		record.ExternalVariantID == "" || record.InventoryItemGID == "" ||
@@ -376,6 +377,11 @@ func (a *ShopifyAdapter) Push(ctx context.Context, req syncing.PushRequest) (syn
 	if req.Quantity < 0 || req.Version < 1 {
 		return blockedEvidenceResult("TARGET_INVALID"), &syncing.RefusedError{Channel: "shopify", Reason: "Shopify target quantity is invalid"}
 	}
+	guardTx, err := a.repo.LockInventoryWrite(ctx, req.ChannelID, req.ListingID)
+	if err != nil {
+		return evidenceResult("UNVERIFIED", "ORDER_STATE_UNAVAILABLE"), err
+	}
+	defer func() { _ = guardTx.Rollback(context.Background()) }()
 	core, targetVersion, pushed, ats, targetQuantity, err := a.repo.CoreSnapshot(ctx, req.ListingID)
 	if err != nil {
 		return evidenceResult("UNVERIFIED", "CORE_SNAPSHOT_UNAVAILABLE"), err
@@ -385,11 +391,6 @@ func (a *ShopifyAdapter) Push(ctx context.Context, req syncing.PushRequest) (syn
 	}
 	if req.Version != core || targetVersion != core || targetQuantity < 0 || req.Quantity != targetQuantity || req.Quantity > ats {
 		return blockedEvidenceResult("ALLOCATION_INVALID"), &syncing.RefusedError{Channel: "shopify", Reason: "Shopify target is not a current Core allocation"}
-	}
-	if pending, err := a.repo.InboundPending(ctx, req.ChannelID); err != nil {
-		return evidenceResult("UNVERIFIED", "ORDER_STATE_UNAVAILABLE"), err
-	} else if pending {
-		return evidenceResult("DEFERRED", "ORDER_EVENT_PENDING"), &syncing.DeferredError{Reason: "Shopify inventory write deferred while an inbound order is unresolved", RetryAfter: 15 * time.Second}
 	}
 	before, err := a.readStockRecordPhase(ctx, record, "preflight")
 	if err != nil {
@@ -406,6 +407,27 @@ func (a *ShopifyAdapter) Push(ctx context.Context, req syncing.PushRequest) (syn
 	if req.Repair && before.Quantity != req.ExpectedRemoteRevision {
 		return failedReadbackResult(before, "MISMATCH", "Shopify quantity changed after reconciliation read-back"),
 			&syncing.RefusedError{Channel: "shopify", Reason: "Shopify compare-and-swap conflict; reconciliation must read the new quantity"}
+	}
+	if req.Quantity > before.Quantity {
+		// A Shopify Draft Order does not reserve stock by default. A draft with
+		// reserveInventoryUntil reduces available and raises reserved; it is not a
+		// Core sale, so never treat committed/fulfillment state as accounting proof.
+		if before.QuantityStates["reserved"] > 0 {
+			return failedReadbackResultWithCode(before, "DEFERRED", "REMOTE_RESERVED", "Shopify holds inventory for this variant"),
+				&syncing.DeferredError{Reason: "Shopify reserved inventory for this variant; upward write deferred", RetryAfter: 15 * time.Second}
+		}
+		pending, err := a.repo.PendingInventoryGuard(ctx, guardTx, req.ChannelID, record.VariantID)
+		if err != nil {
+			return evidenceResult("UNVERIFIED", "ORDER_STATE_UNAVAILABLE"), err
+		}
+		if pending.Blocked {
+			result := evidenceResult("DEFERRED", "ORDER_EVENT_PENDING")
+			result.BlockingOrderReference = pending.Reference
+			if pending.Unknown {
+				result.EvidenceErrorCode = "ORDER_SCOPE_UNKNOWN"
+			}
+			return result, &syncing.DeferredError{Reason: "Shopify inventory increase deferred until the pending order is fully imported into Core", RetryAfter: 15 * time.Second}
+		}
 	}
 	if before.Quantity == req.Quantity {
 		if err := a.verifyCurrentMappingAndVersion(ctx, record, req); err != nil {
@@ -529,7 +551,7 @@ func (a *ShopifyAdapter) verifyCurrentMappingAndVersion(ctx context.Context, ori
 	if err != nil {
 		return err
 	}
-	if latest.ChannelID != original.ChannelID || latest.ShopDomain != original.ShopDomain || latest.ExternalSKU != original.ExternalSKU ||
+	if latest.ChannelID != original.ChannelID || latest.VariantID != original.VariantID || latest.ShopDomain != original.ShopDomain || latest.ExternalSKU != original.ExternalSKU ||
 		latest.ExternalVariantID != original.ExternalVariantID || latest.InventoryItemGID != original.InventoryItemGID ||
 		latest.LocationGID != original.LocationGID || !latest.InventoryTracked || !latest.InventoryTrackedOK ||
 		!latest.ListingActive || !latest.VariantActive || latest.ProductStatus != "active" || latest.QuantityBasis != "ats" ||

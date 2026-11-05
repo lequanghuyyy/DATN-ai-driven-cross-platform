@@ -106,10 +106,12 @@ func (h WebhookHandler) Receive(w http.ResponseWriter, r *http.Request) {
 	}
 	fingerprint := sha256.Sum256(raw)
 	var receiptID string
-	err = h.Pool.QueryRow(r.Context(), `INSERT INTO shopify_webhook_receipts
+	err = h.Pool.QueryRow(r.Context(), `WITH inventory_guard AS MATERIALIZED (
+		SELECT pg_advisory_xact_lock(hashtextextended('shopify-inventory:' || $4::text, 0))
+	) INSERT INTO shopify_webhook_receipts
 		(webhook_delivery_id,event_id,shop_domain,channel_id,shop_id,topic,payload,payload_sha256,
 		external_order_id,payment_status,fulfillment_status)
-		VALUES($1,$2,$3,$4::uuid,$5::uuid,$6,$7,$8,$9,$10,$11)
+		SELECT $1,$2,$3,$4::uuid,$5::uuid,$6,$7,$8,$9,$10,$11 FROM inventory_guard WHERE true
 		ON CONFLICT DO NOTHING RETURNING id::text`,
 		deliveryID, eventID, domain, connection.ChannelID, connection.ShopID, topic, raw, hex.EncodeToString(fingerprint[:]),
 		externalOrderID, paymentStatus, fulfillmentStatus).Scan(&receiptID)
