@@ -4,6 +4,9 @@ export type PosCategory = 'shoes' | 'bags' | 'apparel' | 'accessories';
 
 export interface PosProductFixture {
   id: string;
+  /** Present on live API rows so the catalog can load the authenticated primary image. */
+  productId?: string;
+  primaryMediaId?: string;
   name: string;
   variant: string;
   sku: string;

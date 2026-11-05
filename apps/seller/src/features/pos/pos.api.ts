@@ -30,6 +30,8 @@ export function toPosProducts(rows: readonly InventoryRow[], fixtures: readonly 
       const variant = color === '—' && size === '—' ? '' : [color, size === '—' ? '' : `Cỡ ${size}`].filter(Boolean).join(' / ');
       return {
         id: row.variant_id,
+        ...(row.product_id ? { productId: row.product_id } : {}),
+        ...(row.primary_media_id ? { primaryMediaId: row.primary_media_id } : {}),
         // product_name is `optional` in the contract, and `omitempty` on the Go side, so a
         // row can genuinely arrive without one. The SKU is the fallback because it is
         // required, canonical, and always readable to the cashier.

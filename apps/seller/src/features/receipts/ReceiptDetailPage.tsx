@@ -1483,8 +1483,7 @@ export function ReceiptDetailPage({ id }: { id: string }) {
                     <strong>Tồn kho trung tâm (Core On-Hand):</strong> Tăng ngay lập tức sau khi xác nhận nhận hàng.
                   </li>
                   <li>
-                    <strong>Kênh bán hàng (Shopify, TikTok Shop, Shopee...):</strong> Được cập nhật tự động bất đồng bộ
-                    thông qua Transactional Outbox.
+                    <strong>Kênh bán hàng:</strong> Được cập nhật tự động bất đồng bộ.
                   </li>
                   <li>
                     <strong>Hàng từ chối ({previewResult.total_rejected} chiếc):</strong> Chỉ lưu vết chứng từ và lý do,{' '}

@@ -64,6 +64,7 @@ export function presentApiError(error: unknown): ErrorPresentation {
     SESSION_EXPIRED: { title: 'Phiên đã hết hạn', detail: 'Đăng nhập lại để tiếp tục.' },
     AUTH_UNAVAILABLE: { title: 'Chưa thể đăng nhập lúc này', detail: 'Phiên của bạn chưa bị đăng xuất. Hãy kiểm tra kết nối và thử lại.' },
     INVALID_CREDENTIALS: { title: 'Đăng nhập không thành công', detail: 'Thông tin đăng nhập không hợp lệ.' },
+    LOGIN_RATE_LIMITED: { title: 'Tạm thời chưa thể đăng nhập', detail: 'Bạn đã thử đăng nhập nhiều lần. Vui lòng đợi một phút rồi thử lại.' },
     FORBIDDEN: { title: 'Không có quyền thực hiện', detail: 'Tài khoản hiện tại không có quyền thực hiện thao tác này.' },
     CSRF_INVALID: { title: 'Yêu cầu bảo mật bị từ chối', detail: 'Phiên bảo mật không hợp lệ. Tải lại trang rồi thử lại.' },
     VALIDATION_ERROR: { title: 'Dữ liệu chưa hợp lệ', detail: 'Kiểm tra lại các trường đã nhập rồi thử lại.' },

@@ -1,4 +1,5 @@
 import { Button } from '../../../components/ui/Button';
+import { ProductThumbnail } from '../../../components/common/ProductThumbnail';
 import { cn } from '../../../lib/cn';
 import type { PosProductFixture } from '../pos.types';
 
@@ -28,8 +29,13 @@ export function ProductCard({
   const disabled = outOfStock || missingPrice || interactionDisabled;
   return (
     <article className={cn('overflow-hidden rounded-card border border-outline-variant/60 bg-pure-white shadow-card', disabled ? 'opacity-70' : null)}>
-      <div className={cn('grid h-32 place-items-center bg-surface-container', disabled ? 'grayscale' : null)} role="img" aria-label={product.imageAlt}>
-        <span className="material-symbols-outlined text-5xl text-outline-variant" aria-hidden="true">inventory_2</span>
+      <div className={cn('grid h-32 place-items-center overflow-hidden bg-surface-container', disabled ? 'grayscale' : null)} role="img" aria-label={product.imageAlt}>
+        <ProductThumbnail
+          productId={product.productId}
+          mediaId={product.primaryMediaId}
+          fallbackIcon="inventory_2"
+          className="size-full rounded-none bg-surface-container text-outline-variant [&_.material-symbols-outlined]:text-5xl"
+        />
       </div>
       <div className="grid gap-4 p-4">
         <div className="flex items-start justify-between gap-3">

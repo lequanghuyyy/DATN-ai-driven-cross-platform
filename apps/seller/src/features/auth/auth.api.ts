@@ -7,10 +7,10 @@ export type AuthUser = components['schemas']['AuthUser'];
 export type SessionData = components['schemas']['WebSession'] | components['schemas']['MobileSession'];
 
 async function requestError(response: Response, error: unknown): Promise<never> {
-  if (error && typeof error === 'object') throw new ApiRequestError(parseApiError(error));
+  if (error && typeof error === 'object') throw new ApiRequestError(parseApiError(error), response.status);
   if (response.headers.get('content-type')?.includes('application/json')) {
     const body: unknown = await response.json();
-    throw new ApiRequestError(parseApiError(body));
+    throw new ApiRequestError(parseApiError(body), response.status);
   }
   throw new Error('Không kết nối được máy chủ. Hãy thử lại sau.');
 }
