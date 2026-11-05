@@ -7,7 +7,7 @@ from playground import server
 
 @pytest.fixture(scope="module")
 def client():
-    with TestClient(server.app) as c:
+    with TestClient(server.app, base_url="http://127.0.0.1", headers={"X-Playground-Token": server.TOKEN}) as c:
         yield c
 
 
@@ -85,6 +85,17 @@ def test_lock_detects_a_livestream_burst_and_oversell_is_reported(client):
     assert j["detectors"]["poisson"]["detected"] and j["detectors"]["poisson"]["delay_s"] < 120
     assert set(j["policy"]) == {"Không lock (cố định)", "Lock lý tưởng (biết trước)", "Lock theo kiểm Poisson"}
     assert client.post("/api/lock", json={"kind": "tsunami"}).status_code == 422
+
+
+def test_writes_need_the_session_token_and_a_local_origin_and_host(client):
+    body = {"suite": "rm -rf /"}
+    assert client.post("/api/tests", json=body, headers={"X-Playground-Token": "wrong"}).status_code == 403
+    assert client.post("/api/tests", json=body, headers={"X-Playground-Token": ""}).status_code == 403
+    assert client.post("/api/tests", json=body, headers={"Origin": "https://evil.example"}).status_code == 403
+    assert client.post("/api/tests", json=body, headers={"Origin": "http://127.0.0.1:8765"}).status_code == 422      # qua cổng bảo vệ, bị từ chối vì suite lạ
+    assert client.get("/api/status", headers={"Host": "evil.example"}).status_code == 400                           # DNS rebinding
+    page = client.get("/").text
+    assert server.TOKEN in page and "__SESSION_TOKEN__" not in page
 
 
 def test_only_whitelisted_test_suites_run(client):

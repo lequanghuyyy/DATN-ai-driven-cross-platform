@@ -13,6 +13,7 @@ import json
 import math
 import os
 import pathlib
+import secrets
 import subprocess
 import sys
 import threading
@@ -21,7 +22,8 @@ from contextlib import asynccontextmanager
 import numpy as np
 import pandas as pd
 from fastapi import FastAPI, HTTPException
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse
+from starlette.middleware.trustedhost import TrustedHostMiddleware
 from pydantic import BaseModel, Field
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]            # apps/ai
@@ -29,6 +31,10 @@ STATIC = pathlib.Path(__file__).parent / "static"
 SHOP_MODEL = pathlib.Path(os.environ.get("SHOP_MODEL_DIR", ROOT / "artifacts" / "forecast" / "shop-hm"))
 SALES_CANDIDATES = [pathlib.Path(p) for p in (os.environ.get("PLAYGROUND_SALES", ""), str(ROOT / "data" / "shop_hm" / "sales_daily.csv"),
                                               str(ROOT.parents[1] / "ml-forecasting" / "data" / "shop_hm" / "sales_daily.csv"), str(ROOT.parents[2] / "ml-forecasting" / "data" / "shop_hm" / "sales_daily.csv")) if p]
+# Chống DNS rebinding và gọi chéo trang: chỉ nhận Host là máy này, và mọi POST (có thể chạy pytest) phải mang token ngẫu nhiên mỗi lần khởi động,
+# được nhúng vào trang chủ. Trình duyệt không cho trang khác tự gắn header tuỳ chọn mà không qua kiểm tra CORS (server không bật CORS).
+TOKEN = secrets.token_urlsafe(24)
+ALLOWED_HOSTS = ["127.0.0.1", "localhost"]
 MAX_CSV_CHARS = 20_000_000
 MAX_CSV_ROWS = 300_000
 MAX_SKUS = 1000
@@ -467,11 +473,24 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="Octoflow AI playground", version="1.0.0", lifespan=lifespan)
+app.add_middleware(TrustedHostMiddleware, allowed_hosts=ALLOWED_HOSTS)
+
+
+@app.middleware("http")
+async def require_token_for_writes(request, call_next):
+    if request.method not in ("GET", "HEAD", "OPTIONS"):
+        origin = request.headers.get("origin")
+        if origin is not None and origin.split("://", 1)[-1].split(":")[0] not in ALLOWED_HOSTS:
+            return JSONResponse(status_code=403, content={"detail": "Origin không được phép."})
+        if not secrets.compare_digest(request.headers.get("x-playground-token", ""), TOKEN):
+            return JSONResponse(status_code=403, content={"detail": "Thiếu hoặc sai token phiên; hãy tải lại trang."})
+    return await call_next(request)
 
 
 @app.get("/")
 def index():
-    return FileResponse(STATIC / "index.html")
+    html = (STATIC / "index.html").read_text(encoding="utf-8").replace("__SESSION_TOKEN__", TOKEN)
+    return HTMLResponse(html, headers={"Cache-Control": "no-store"})
 
 
 @app.get("/favicon.ico", include_in_schema=False)
