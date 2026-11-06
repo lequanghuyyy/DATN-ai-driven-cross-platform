@@ -609,6 +609,15 @@ func (s *Service) Transition(ctx context.Context, orderID, key string, input Tra
 	if err != nil {
 		return Order{}, err
 	}
+	if input.Status == "confirmed" && order.ChannelCode == "shopify" {
+		// The request and Core transition commit together. A lost HTTP response or a
+		// Shopify outage cannot leave a confirmed order without a retryable request.
+		if _, err := tx.Exec(ctx, `INSERT INTO shopify_order_progress_jobs(order_id,shopify_order_id)
+			VALUES ($1::uuid,CASE WHEN $2::text ~ '^gid://shopify/Order/[1-9][0-9]*$' THEN $2::text ELSE NULL END)
+			ON CONFLICT (order_id) DO NOTHING`, order.ID, order.ExternalID); err != nil {
+			return Order{}, err
+		}
+	}
 
 	if input.Status == "cancelled" {
 		var recorder outbox.Recorder = outbox.NewSQLRecorder(q)

@@ -24,6 +24,7 @@ type IntegrationHandler struct {
 	OrderPoller     *ShopifyOrderPoller
 	ProductWorker   *ShopifyProductSyncWorker
 	LifecycleWorker *ShopifyLifecycleWorker
+	ProgressWorker  *ShopifyOrderProgressWorker
 	Webhook         WebhookHandler
 	Timeout         time.Duration
 }
@@ -381,7 +382,11 @@ func (h IntegrationHandler) ShopifyReconciliationEvidence(w http.ResponseWriter,
 }
 
 func (h IntegrationHandler) ShopifyFulfillmentStatus(w http.ResponseWriter, r *http.Request) {
-	if h.Adapter == nil || h.Repo == nil || h.Repo.pool == nil || !h.Config.Enabled {
+	if !h.Config.Enabled {
+		httpjson.WriteError(w, http.StatusServiceUnavailable, "SHOPIFY_DISABLED", "Bật SHOPIFY_ENABLED để đọc trạng thái Shopify.")
+		return
+	}
+	if h.Adapter == nil || h.Repo == nil || h.Repo.pool == nil {
 		httpjson.WriteError(w, http.StatusServiceUnavailable, "SHOPIFY_FULFILLMENT_UNAVAILABLE", "Shopify fulfillment is unavailable")
 		return
 	}
@@ -397,23 +402,39 @@ func (h IntegrationHandler) ShopifyFulfillmentStatus(w http.ResponseWriter, r *h
 }
 
 func (h IntegrationHandler) ReportShopifyOrderProgress(w http.ResponseWriter, r *http.Request) {
-	if h.Adapter == nil || h.Repo == nil || h.Repo.pool == nil || !h.Config.Enabled {
+	if !h.Config.Enabled || !h.Config.WriteEnabled {
+		httpjson.WriteError(w, http.StatusServiceUnavailable, "ORDER_PROGRESS_WRITE_DISABLED", "Bật SHOPIFY_ENABLED và SHOPIFY_WRITE_ENABLED trước khi thử lại.")
+		return
+	}
+	if h.ProgressWorker == nil || h.Repo == nil || h.Repo.pool == nil {
 		httpjson.WriteError(w, http.StatusServiceUnavailable, "SHOPIFY_FULFILLMENT_UNAVAILABLE", "Shopify fulfillment is unavailable")
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), h.timeout())
 	defer cancel()
-	service := shopifyFulfillmentService{Pool: h.Repo.pool, Adapter: h.Adapter, Location: h.Config.LocationGID}
-	view, err := service.ReportProgress(ctx, chi.URLParam(r, "orderId"))
+	err := h.ProgressWorker.Retry(ctx, chi.URLParam(r, "orderId"))
 	if err != nil {
-		h.writeFulfillmentError(w, err)
+		if errors.Is(err, pgx.ErrNoRows) {
+			httpjson.WriteError(w, http.StatusConflict, "ORDER_PROGRESS_NOT_RETRYABLE", "Không có yêu cầu đồng bộ cần thử lại cho đơn này.")
+		} else {
+			var clientErr *ClientError
+			if errors.As(err, &clientErr) {
+				h.writeFulfillmentError(w, err)
+			} else {
+				httpjson.WriteError(w, http.StatusServiceUnavailable, "SHOPIFY_PROGRESS_QUEUE_UNAVAILABLE", "Không thể lưu yêu cầu thử lại. Vui lòng thử lại sau.")
+			}
+		}
 		return
 	}
-	writeJSON(w, http.StatusOK, view)
+	writeJSON(w, http.StatusAccepted, map[string]string{"status": "pending"})
 }
 
 func (h IntegrationHandler) CreateShopifyFulfillment(w http.ResponseWriter, r *http.Request) {
-	if h.Adapter == nil || h.Repo == nil || h.Repo.pool == nil || !h.Config.Enabled {
+	if !h.Config.Enabled || !h.Config.WriteEnabled {
+		httpjson.WriteError(w, http.StatusServiceUnavailable, "SHOPIFY_WRITE_DISABLED", "Bật SHOPIFY_ENABLED và SHOPIFY_WRITE_ENABLED trước khi tạo fulfillment.")
+		return
+	}
+	if h.Adapter == nil || h.Repo == nil || h.Repo.pool == nil {
 		httpjson.WriteError(w, http.StatusServiceUnavailable, "SHOPIFY_FULFILLMENT_UNAVAILABLE", "Shopify fulfillment is unavailable")
 		return
 	}
@@ -454,10 +475,14 @@ func (h IntegrationHandler) writeFulfillmentError(w http.ResponseWriter, err err
 			status = http.StatusBadRequest
 		case "SHOPIFY_ORDER_MAPPING_MISSING", "FULFILLMENT_MAPPING_INCOMPLETE", "FULFILLMENT_LINES_MISSING":
 			status = http.StatusConflict
+		case "SHOPIFY_CHANNEL_NOT_CONNECTED":
+			status = http.StatusConflict
+		case "SHOPIFY_UNAVAILABLE":
+			status = http.StatusServiceUnavailable
 		case "SHOPIFY_ORDER_NOT_FOUND":
 			status = http.StatusNotFound
 		case "FULFILLMENT_ALREADY_PROCESSING", "ORDER_CANCELLED", "CORE_ORDER_NOT_SHIPPED", "FULFILLMENT_LOCATION_UNCONFIGURED",
-			"SHOPIFY_ORDER_ALREADY_FULFILLED", "FULFILLMENT_ORDER_MISSING", "FULFILLMENT_LOCATION_MISMATCH",
+			"SHOPIFY_ORDER_ALREADY_FULFILLED", "FULFILLMENT_ORDER_MISSING", "FULFILLMENT_ORDER_ID_INVALID", "FULFILLMENT_LOCATION_MISMATCH",
 			"FULFILLMENT_REMOTE_LINE_INVALID", "FULFILLMENT_LINE_MAPPING_CONFLICT", "FULFILLMENT_QUANTITY_MISMATCH",
 			"FULFILLMENT_NO_REMAINING_ITEMS", "FULFILLMENT_REMOTE_STATE_NOT_SUCCESS", "FULFILLMENT_REMOTE_ORDER_INCOMPLETE",
 			"FULFILLMENT_CREATE_REJECTED", "CORE_ORDER_NOT_CONFIRMED", "SHOPIFY_ORDER_ON_HOLD",

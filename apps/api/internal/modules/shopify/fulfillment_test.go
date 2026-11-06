@@ -53,6 +53,20 @@ func TestShopifyFulfillmentEligibilityRequiresExactLocationAndQuantities(t *test
 			t.Fatalf("reason = %q", reason)
 		}
 	})
+	t.Run("on hold", func(t *testing.T) {
+		service, core, remote := fulfillmentEligibilityInput(t)
+		remote.FulfillmentOrders.Nodes[0].Status = "ON_HOLD"
+		if _, reason := service.checkEligible(core, remote); reason != "SHOPIFY_ORDER_ON_HOLD" {
+			t.Fatalf("reason = %q", reason)
+		}
+	})
+	t.Run("invalid fulfillment order id", func(t *testing.T) {
+		service, core, remote := fulfillmentEligibilityInput(t)
+		remote.FulfillmentOrders.Nodes[0].ID = "not-a-gid"
+		if _, reason := service.checkEligible(core, remote); reason != "FULFILLMENT_ORDER_ID_INVALID" {
+			t.Fatalf("reason = %q", reason)
+		}
+	})
 	t.Run("quantity mismatch", func(t *testing.T) {
 		service, core, remote := fulfillmentEligibilityInput(t)
 		remote.FulfillmentOrders.Nodes[0].LineItems.Nodes[0].RemainingQuantity = 1

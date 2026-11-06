@@ -13,7 +13,46 @@ function timestamp(value?: string): string {
   return Number.isNaN(date.valueOf()) ? '—' : date.toLocaleString('vi-VN');
 }
 
-export function ShopifyFulfillmentPanel({ orderId }: { orderId: string }) {
+const syncLabels: Record<string, string> = {
+  in_sync: 'Đã xác minh trên Shopify', pending: 'Đang chờ đồng bộ',
+  failed: 'Đồng bộ thất bại', blocked: 'Cần xử lý trên Shopify',
+  conflict: 'Dữ liệu không khớp', not_applicable: 'Trạng thái nội bộ OctoFlow',
+};
+
+const coreLabels: Record<string, string> = {
+  placed: 'Mới đặt', confirmed: 'Đã xác nhận', packed: 'Đã đóng gói',
+  shipped: 'Đã bàn giao vận chuyển', delivered: 'Đã giao tới khách', cancelled: 'Đã hủy',
+};
+
+const fulfillmentLabels: Record<string, string> = {
+  OPEN: 'Chưa thực hiện', UNFULFILLED: 'Chưa fulfillment', IN_PROGRESS: 'Đang thực hiện',
+  ON_HOLD: 'Đang tạm dừng', PARTIALLY_FULFILLED: 'Fulfillment một phần',
+  FULFILLED: 'Đã fulfillment', UNKNOWN: 'Chưa xác minh',
+};
+
+const reasonLabels: Record<string, string> = {
+  MISSING_SCOPE: 'Thiếu quyền đọc hoặc ghi fulfillment. Kiểm tra scope ứng dụng Shopify.',
+  AUTH_REJECTED: 'Shopify từ chối thông tin kết nối. Kết nối lại cửa hàng.',
+  SHOP_NOT_PERMITTED: 'Ứng dụng chưa được phép thao tác với cửa hàng này.',
+  SHOPIFY_CHANNEL_NOT_CONNECTED: 'Kết nối cửa hàng Shopify chưa được xác minh. Kiểm tra kênh Shopify.',
+  SHOPIFY_UNAVAILABLE: 'Cấu hình Shopify chưa sẵn sàng. Kiểm tra SHOPIFY_ENABLED và kết nối cửa hàng.',
+  SHOPIFY_ORDER_MAPPING_MISSING: 'Chưa có Shopify Order GID hợp lệ cho đơn này. Kiểm tra mapping đơn.',
+  ORDER_PROGRESS_WRITE_DISABLED: 'Bật SHOPIFY_WRITE_ENABLED để gửi cập nhật.',
+  SHOPIFY_ORDER_ON_HOLD: 'Đơn đang tạm dừng trên Shopify. Gỡ hold trên Shopify trước.',
+  FULFILLMENT_LOCATION_MISMATCH: 'Location của Shopify không khớp cấu hình OctoFlow.',
+  FULFILLMENT_QUANTITY_MISMATCH: 'Số lượng dòng hàng Core và Shopify không khớp.',
+  FULFILLMENT_MAPPING_INCOMPLETE: 'Thiếu mapping biến thể sản phẩm Shopify.',
+  FULFILLMENT_ORDER_MISSING: 'Shopify chưa có FulfillmentOrder phù hợp cho đơn này.',
+  FULFILLMENT_ORDER_ID_INVALID: 'Shopify trả về FulfillmentOrder GID không hợp lệ.',
+  FULFILLMENT_PROGRESS_REJECTED: 'Shopify từ chối cập nhật tiến độ. Kiểm tra quyền fulfill_and_ship_orders và trạng thái đơn.',
+  FULFILLMENT_PROGRESS_READBACK_MISMATCH: 'Shopify chưa xác nhận tiến độ khi đọc lại; hệ thống sẽ thử lại.',
+  PROGRESS_LEASE_EXPIRED: 'Lần xử lý trước bị gián đoạn. Quản trị viên có thể thử lại.',
+  RATE_LIMITED: 'Shopify giới hạn tốc độ; hệ thống sẽ thử lại.',
+  REMOTE_TIMEOUT: 'Shopify không phản hồi kịp; hệ thống sẽ thử lại.',
+  TEMPORARY: 'Shopify tạm thời không sẵn sàng; hệ thống sẽ thử lại.',
+};
+
+export function ShopifyFulfillmentPanel({ orderId, coreStatus, onUpdated }: { orderId: string; coreStatus: string; onUpdated?: () => void }) {
   const auth = useAuth();
   const canManage = auth?.user?.role === 'ADMIN';
   const [view, setView] = useState<ShopifyFulfillmentView | null>(null);
@@ -22,11 +61,20 @@ export function ShopifyFulfillmentPanel({ orderId }: { orderId: string }) {
   const [company, setCompany] = useState('');
   const [number, setNumber] = useState('');
   const [trackingURL, setTrackingURL] = useState('');
+  const [confirmShipment, setConfirmShipment] = useState(false);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [progressSubmitting, setProgressSubmitting] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [refresh, setRefresh] = useState(0);
+
+  useEffect(() => {
+    if (view?.progress_state !== 'pending' && view?.progress_state !== 'processing' &&
+      !(view?.progress_state === 'failed' && view.progress_attempt_count < 8)) return;
+    const timer = window.setTimeout(() => setRefresh((value) => value + 1),
+      view?.progress_state === 'failed' ? 30_000 : 5_000);
+    return () => window.clearTimeout(timer);
+  }, [view?.progress_state, view?.progress_attempt_count, refresh]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -47,18 +95,25 @@ export function ShopifyFulfillmentPanel({ orderId }: { orderId: string }) {
       if (!controller.signal.aborted) setLoading(false);
     });
     return () => controller.abort();
-  }, [orderId, refresh]);
+  }, [orderId, coreStatus, refresh]);
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (!confirmShipment) {
+      setConfirmShipment(true);
+      return;
+    }
     setSubmitting(true);
     setError(null);
     try {
-      setView(await createShopifyFulfillment(orderId, {
+      await createShopifyFulfillment(orderId, {
         tracking_company: company.trim(),
         tracking_number: number.trim(),
         ...(trackingURL.trim() ? { tracking_url: trackingURL.trim() } : {}),
-      }));
+      });
+      setView(await getShopifyFulfillmentStatus(orderId));
+      setConfirmShipment(false);
+      onUpdated?.();
     } catch (cause) {
       setError(cause);
     } finally {
@@ -70,7 +125,8 @@ export function ShopifyFulfillmentPanel({ orderId }: { orderId: string }) {
     setProgressSubmitting(true);
     setError(null);
     try {
-      setView(await reportShopifyOrderProgress(orderId));
+      await reportShopifyOrderProgress(orderId);
+      setView(await getShopifyFulfillmentStatus(orderId));
     } catch (cause) {
       setError(cause);
     } finally {
@@ -85,34 +141,45 @@ export function ShopifyFulfillmentPanel({ orderId }: { orderId: string }) {
   return <Card className="grid gap-4 p-4 sm:p-5" aria-label="Shopify fulfillment">
     <header>
       <h2 className="font-display text-lg font-bold text-on-surface">Shopify fulfillment</h2>
-      <p className="mt-1 text-xs leading-5 text-graphite">Đối chiếu trạng thái Core với Shopify trước khi gửi xác nhận giao hàng.</p>
+      <p className="mt-1 text-xs leading-5 text-graphite">Theo dõi riêng trạng thái xử lý OctoFlow và fulfillment Shopify. Fulfillment không xác nhận thanh toán hoặc đã giao tới khách.</p>
     </header>
     {loading ? <LoadingState label="Đang đọc Shopify fulfillment…" /> : null}
     {!loading && error && !view ? <ErrorState error={error} retry={() => setRefresh((value) => value + 1)} /> : null}
     {view ? <>
       <dl className="grid gap-3 text-xs sm:grid-cols-3">
-        <div><dt className="text-graphite">Core order</dt><dd className="mt-1 font-semibold text-on-surface">{view.core_status} · {view.core_fulfillment_status}</dd></div>
-        <div><dt className="text-graphite">Shopify fulfillment</dt><dd className="mt-1 font-semibold text-on-surface">{view.shopify_fulfillment_status || 'UNKNOWN'}</dd></div>
-        <div><dt className="text-graphite">Điều kiện gửi</dt><dd className="mt-1"><StatusBadge tone={view.record_state === 'succeeded' || view.eligible ? 'success' : 'warning'}>{view.record_state === 'succeeded' ? 'Đã xác minh' : view.eligible ? 'Sẵn sàng' : view.blocked_reason || 'Chưa đủ điều kiện'}</StatusBadge></dd></div>
+        <div><dt className="text-graphite">Xử lý tại OctoFlow</dt><dd className="mt-1 font-semibold text-on-surface">{coreLabels[view.core_status] || view.core_status}</dd></div>
+        <div><dt className="text-graphite">Fulfillment Shopify</dt><dd className="mt-1 font-semibold text-on-surface">{fulfillmentLabels[view.shopify_fulfillment_status] || view.shopify_fulfillment_status || 'Chưa xác minh'}</dd></div>
+        <div><dt className="text-graphite">Đồng bộ</dt><dd className="mt-1"><StatusBadge tone={view.sync_state === 'in_sync' ? 'success' : 'warning'}>{syncLabels[view.sync_state] || view.sync_state}</StatusBadge></dd></div>
+        <div><dt className="text-graphite">Core / Shopify Order GID</dt><dd className="mt-1 break-all font-mono text-on-surface">{view.order_id}<br />{view.shopify_order_id}</dd></div>
+        {view.fulfillment_order_ids?.length ? <div><dt className="text-graphite">FulfillmentOrder GID</dt><dd className="mt-1 break-all font-mono text-on-surface">{view.fulfillment_order_ids.join(', ')}</dd></div> : null}
+        {view.progress_state ? <div><dt className="text-graphite">Yêu cầu xác nhận</dt><dd className="mt-1 text-on-surface">{view.progress_state} · {view.progress_attempt_count} lần thử</dd></div> : null}
         {view.tracking_number ? <div><dt className="text-graphite">Tracking</dt><dd className="mt-1 break-all font-mono text-on-surface">{view.tracking_company} · {view.tracking_number}</dd></div> : null}
         {view.remote_fulfillment_id ? <div><dt className="text-graphite">Shopify Fulfillment GID</dt><dd className="mt-1 break-all font-mono text-on-surface">{view.remote_fulfillment_id}</dd></div> : null}
-        {view.verified_at ? <div><dt className="text-graphite">Shopify read-back</dt><dd className="mt-1 text-on-surface">{timestamp(view.verified_at)}</dd></div> : null}
+        {view.progress_verified_at ? <div><dt className="text-graphite">Tiến độ được xác minh</dt><dd className="mt-1 text-on-surface">{timestamp(view.progress_verified_at)}</dd></div> : null}
+        {view.verified_at ? <div><dt className="text-graphite">Fulfillment được xác minh</dt><dd className="mt-1 text-on-surface">{timestamp(view.verified_at)}</dd></div> : null}
       </dl>
+      {view.remote_read_error ? <p className="rounded-control bg-warning/10 p-3 text-xs text-on-surface">Chưa đọc được trạng thái Shopify hiện tại: {reasonLabels[view.remote_read_error] || view.remote_read_error}. Trạng thái OctoFlow vẫn được giữ.</p> : null}
+      {view.progress_state === 'failed' && view.progress_attempt_count < 8 ? <p className="rounded-control bg-warning/10 p-3 text-xs text-on-surface">OctoFlow đã xác nhận đơn. Shopify chưa xác nhận cập nhật; hệ thống đang thử lại{view.progress_next_attempt_at ? ` sau ${timestamp(view.progress_next_attempt_at)}` : ''}.</p> : null}
+      {view.progress_error_code && !view.progress_synchronized ? <p className="text-xs text-danger">{reasonLabels[view.progress_error_code] || view.progress_error_code}</p> : null}
       {view.progress_synchronized ? <p className="rounded-control bg-success/10 p-3 text-xs text-on-surface">Shopify đã xác nhận đơn đang được xử lý. Đây là trạng thái fulfillment; chưa có nghĩa đơn đã giao cho khách.</p> : null}
-      {canManage && view.progress_eligible ? <div className="grid gap-2 rounded-control bg-surface-container-low p-3">
-        <p className="text-xs leading-5 text-graphite">Đồng bộ bước “Xác nhận đơn” sang trạng thái “Đang thực hiện” của Shopify. Việc này không tạo fulfillment và không đánh dấu đã giao hàng.</p>
-        {writeEnabled ? <Button type="button" size="sm" loading={progressSubmitting} onClick={() => void reportProgress()}>Đồng bộ trạng thái xác nhận</Button> : <p className="text-xs text-danger">Bật SHOPIFY_WRITE_ENABLED và cấp quyền fulfillment của Shopify để đồng bộ trạng thái.</p>}
+      {canManage && ['confirmed', 'packed'].includes(view.core_status) && (['failed', 'blocked', 'conflict'].includes(view.progress_state || '') ||
+        (view.progress_eligible && (!view.progress_state || view.progress_state === 'verified'))) ? <div className="grid gap-2 rounded-control bg-surface-container-low p-3">
+        <p className="text-xs leading-5 text-graphite">Sau khi xử lý nguyên nhân, yêu cầu hệ thống đọc lại Shopify và thử đồng bộ an toàn.</p>
+        {writeEnabled ? <Button type="button" size="sm" loading={progressSubmitting} disabled={submitting} onClick={() => void reportProgress()}>Thử đồng bộ lại</Button> : <p className="text-xs text-danger">Bật SHOPIFY_WRITE_ENABLED trước khi thử lại.</p>}
       </div> : null}
       {view.progress_blocked_reason === 'SHOPIFY_ORDER_ON_HOLD' ? <p className="rounded-control bg-warning/10 p-3 text-xs text-on-surface">Đơn đang tạm dừng trên Shopify. Hãy gỡ trạng thái tạm dừng ở Shopify rồi thử đồng bộ lại; OctoFlow không tự gỡ hold.</p> : null}
+      {view.progress_blocked_reason && view.progress_blocked_reason !== 'SHOPIFY_ORDER_ON_HOLD' && ['confirmed', 'packed'].includes(view.core_status) ? <p className="rounded-control bg-warning/10 p-3 text-xs text-on-surface">{reasonLabels[view.progress_blocked_reason] || view.progress_blocked_reason}</p> : null}
       {view.record_state === 'succeeded' && shopifyURL ? <a className="text-xs font-semibold text-secondary underline" href={shopifyURL} target="_blank" rel="noreferrer">Mở đơn hàng trên Shopify</a> : null}
-      {canManage && view.eligible && view.record_state !== 'succeeded' ? <form className="grid gap-3 rounded-control bg-surface-container-low p-3 sm:grid-cols-2" onSubmit={(event) => void submit(event)}>
-        <label className="grid gap-1 text-xs font-semibold text-on-surface">Đơn vị vận chuyển<input required maxLength={128} className="rounded-control border border-outline-variant bg-surface p-2 text-xs" value={company} onChange={(event) => setCompany(event.target.value)} /></label>
-        <label className="grid gap-1 text-xs font-semibold text-on-surface">Mã vận đơn<input required maxLength={128} className="rounded-control border border-outline-variant bg-surface p-2 font-mono text-xs" value={number} onChange={(event) => setNumber(event.target.value)} /></label>
-        <label className="grid gap-1 text-xs font-semibold text-on-surface sm:col-span-2">Tracking URL (HTTPS, nếu có)<input type="url" maxLength={2048} className="rounded-control border border-outline-variant bg-surface p-2 text-xs" value={trackingURL} onChange={(event) => setTrackingURL(event.target.value)} placeholder="https://…" /></label>
+      {canManage && view.eligible && writeEnabled && view.record_state !== 'succeeded' ? <form className="grid gap-3 rounded-control bg-surface-container-low p-3 sm:grid-cols-2" onSubmit={(event) => void submit(event)}>
+        <label className="grid gap-1 text-xs font-semibold text-on-surface">Đơn vị vận chuyển<input required maxLength={128} className="rounded-control border border-outline-variant bg-surface p-2 text-xs" value={company} onChange={(event) => { setCompany(event.target.value); setConfirmShipment(false); }} /></label>
+        <label className="grid gap-1 text-xs font-semibold text-on-surface">Mã vận đơn<input required maxLength={128} className="rounded-control border border-outline-variant bg-surface p-2 font-mono text-xs" value={number} onChange={(event) => { setNumber(event.target.value); setConfirmShipment(false); }} /></label>
+        <label className="grid gap-1 text-xs font-semibold text-on-surface sm:col-span-2">Tracking URL (HTTPS, nếu có)<input type="url" maxLength={2048} className="rounded-control border border-outline-variant bg-surface p-2 text-xs" value={trackingURL} onChange={(event) => { setTrackingURL(event.target.value); setConfirmShipment(false); }} placeholder="https://…" /></label>
         <p className="text-xs leading-5 text-graphite sm:col-span-2">Chỉ gửi khi Core đã giao hàng và Shopify xác nhận mapping, location cùng số lượng. Quyền <code>fulfill_and_ship_orders</code> được kiểm tra khi gửi; thành công cần read-back độc lập.</p>
-        <div className="sm:col-span-2"><Button type="submit" size="sm" loading={submitting}>Tạo fulfillment Shopify</Button></div>
+        {confirmShipment ? <p className="sm:col-span-2 rounded-control bg-warning/10 p-2 text-xs">Xác nhận gửi fulfillment cho {view.shopify_order_id}: {company.trim()} · {number.trim()}. Nếu request mất phản hồi, hãy thử lại với cùng tracking.</p> : null}
+        <div className="sm:col-span-2"><Button type="submit" size="sm" loading={submitting} disabled={submitting}>{confirmShipment ? 'Xác nhận tạo fulfillment Shopify' : 'Kiểm tra trước khi gửi'}</Button></div>
       </form> : null}
-      {view.safe_error_code ? <p className="text-xs text-danger">{view.safe_error_code}</p> : null}
+      {view.blocked_reason && view.core_status === 'shipped' ? <p className="text-xs text-graphite">Điều kiện fulfillment: {reasonLabels[view.blocked_reason] || view.blocked_reason}</p> : null}
+      {view.safe_error_code ? <p className="text-xs text-danger">{reasonLabels[view.safe_error_code] || view.safe_error_code}</p> : null}
     </> : null}
     {error && view ? <p role="alert" className="text-xs text-danger">{error instanceof Error ? error.message : 'Shopify fulfillment failed'}</p> : null}
   </Card>;

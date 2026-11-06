@@ -391,7 +391,7 @@ func NewWithConfig(h health.Handler, cfg RouterConfig, logger *slog.Logger, depe
 		returns, _ := deps.Orders.(orders.ReturnManager)
 		records, _ := deps.Orders.(orders.OperationalRecordManager)
 		handler := orders.Handler{Service: deps.Orders, History: history, Payments: payments, Exporter: exporter, Bulk: bulk, Returns: returns, OperationalRecords: records,
-			TransitionSync: deps.Shopify, TransitionSyncTimeout: 12 * time.Second, Timeout: h.Timeout}
+			Timeout: h.Timeout}
 		r.With(security.Authenticate, staffOrAdmin, security.CSRF).Post("/api/v1/orders", handler.Create)
 		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/orders", handler.List)
 		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/orders/export", handler.ExportCSV)

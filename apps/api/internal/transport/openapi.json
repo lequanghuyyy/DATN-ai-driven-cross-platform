@@ -8054,7 +8054,7 @@
     "/api/v1/integrations/shopify/orders/{orderId}/progress": {
       "post": {
         "operationId": "reportShopifyOrderProgress",
-        "summary": "Report a confirmed Core order as in progress in Shopify and verify the read-back",
+        "summary": "Queue a retry of a confirmed Core order's Shopify progress request",
         "parameters": [
           {
             "name": "orderId",
@@ -8067,36 +8067,33 @@
           }
         ],
         "responses": {
-          "200": {
-            "description": "Shopify progress mutation independently read back and verified",
+          "202": {
+            "description": "Durable progress request queued; the worker verifies Shopify by read-back",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ShopifyFulfillmentView"
+                  "type": "object",
+                  "properties": {
+                    "status": { "type": "string", "enum": ["pending"] }
+                  }
                 }
               }
             }
+          },
+          "400": {
+            "description": "Invalid Core order ID"
           },
           "401": {
             "description": "Unauthenticated"
           },
           "403": {
-            "description": "Admin role, CSRF token or Shopify scope required"
-          },
-          "404": {
-            "description": "Core or Shopify order not found"
+            "description": "Admin role or CSRF token required"
           },
           "409": {
-            "description": "Order progress is not eligible or Shopify already has a hold"
-          },
-          "502": {
-            "description": "Shopify progress mutation or read-back failed"
+            "description": "No retryable progress request exists for this order"
           },
           "503": {
-            "description": "Shopify fulfillment unavailable"
-          },
-          "504": {
-            "description": "Shopify progress mutation timed out"
+            "description": "Progress queue or Shopify write configuration unavailable"
           }
         }
       }
@@ -14301,8 +14298,11 @@
           "core_fulfillment_status",
           "shopify_fulfillment_status",
           "eligible",
+          "handover_eligible",
           "progress_eligible",
           "progress_synchronized",
+          "progress_attempt_count",
+          "sync_state",
           "permission_verified"
         ],
         "properties": {
@@ -14312,7 +14312,7 @@
           },
           "shopify_order_id": {
             "type": "string",
-            "pattern": "^gid://shopify/Order/[1-9][0-9]*$"
+            "pattern": "^(gid://shopify/Order/[1-9][0-9]*)?$"
           },
           "core_status": {
             "type": "string"
@@ -14329,6 +14329,12 @@
           "blocked_reason": {
             "type": "string"
           },
+          "handover_eligible": {
+            "type": "boolean"
+          },
+          "handover_blocked_reason": {
+            "type": "string"
+          },
           "progress_eligible": {
             "type": "boolean"
           },
@@ -14336,6 +14342,35 @@
             "type": "boolean"
           },
           "progress_blocked_reason": {
+            "type": "string"
+          },
+          "progress_state": {
+            "type": "string",
+            "enum": ["pending", "processing", "verified", "failed", "blocked", "conflict"]
+          },
+          "progress_attempt_count": {
+            "type": "integer"
+          },
+          "progress_error_code": {
+            "type": "string"
+          },
+          "progress_next_attempt_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "progress_verified_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "fulfillment_order_ids": {
+            "type": "array",
+            "items": { "type": "string" }
+          },
+          "sync_state": {
+            "type": "string",
+            "enum": ["in_sync", "pending", "failed", "blocked", "conflict", "not_applicable"]
+          },
+          "remote_read_error": {
             "type": "string"
           },
           "tracking_company": {

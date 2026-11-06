@@ -20,6 +20,7 @@ export interface OrderOverviewTabProps {
   onNextAction: (target: ApiOrderTransitionTarget) => void;
   onOpenCancelModal: () => void;
   onOpenPaymentModal: () => void;
+  onShopifyUpdated?: () => void;
   busy?: boolean;
 }
 
@@ -93,6 +94,7 @@ export function OrderOverviewTab({
   onNextAction,
   onOpenCancelModal,
   onOpenPaymentModal,
+  onShopifyUpdated,
   busy = false,
 }: OrderOverviewTabProps) {
   const currentStep = stepIndex(order.status);
@@ -381,7 +383,7 @@ export function OrderOverviewTab({
 
         {/* Marketplace Remote Fulfillment Action Controls */}
         {order.channelCode === 'shopify' ? (
-          <ShopifyFulfillmentPanel orderId={order.id} />
+          <ShopifyFulfillmentPanel orderId={order.id} coreStatus={order.status} onUpdated={onShopifyUpdated} />
         ) : null}
 
         {order.channelCode === 'ebay' && order.channelId && order.externalId ? (
