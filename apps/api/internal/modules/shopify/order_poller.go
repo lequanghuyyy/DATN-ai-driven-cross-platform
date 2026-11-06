@@ -255,7 +255,7 @@ func (p *ShopifyOrderPoller) pollChannel(ctx context.Context, target shopifyOrde
 	return count, nil
 }
 
-// Revisit a bounded set of imported orders whose buyer data is still missing.
+// Revisit a bounded set of imported orders whose buyer or source financial data is still missing.
 // Updated-at polling cannot find them after its overlap window expires, including
 // when Shopify grants protected-data access without changing the order itself.
 func (p *ShopifyOrderPoller) revisitImportedOrders(ctx context.Context, target shopifyOrderPollTarget) error {
@@ -267,7 +267,10 @@ func (p *ShopifyOrderPoller) revisitImportedOrders(ctx context.Context, target s
 		AND r.last_seen_at<clock_timestamp()-interval '30 minutes'
 		AND (NULLIF(BTRIM(o.customer_name),'') IS NULL OR NULLIF(BTRIM(o.customer_phone),'') IS NULL
 			OR NULLIF(BTRIM(o.customer_email),'') IS NULL OR NULLIF(BTRIM(o.recipient_name),'') IS NULL
-			OR NULLIF(BTRIM(o.recipient_phone),'') IS NULL OR NULLIF(BTRIM(o.delivery_address),'') IS NULL)
+			OR NULLIF(BTRIM(o.recipient_phone),'') IS NULL OR NULLIF(BTRIM(o.delivery_address),'') IS NULL
+			OR s.amount_observation<>'observed' OR s.items_subtotal IS NULL OR s.discount_total IS NULL
+			OR s.shipping_total IS NULL OR s.tax_total IS NULL OR s.marketplace_total IS NULL
+			OR s.amount_paid IS NULL OR s.amount_due IS NULL)
 		ORDER BY r.last_seen_at,r.external_order_id LIMIT 5`, target.ChannelID, target.ShopID)
 	if err != nil {
 		return err
@@ -328,10 +331,10 @@ func (p *ShopifyOrderPoller) ingestOrder(ctx context.Context, target shopifyOrde
 }
 
 // The recovery cursor revisits imported orders even when Shopify's updatedAt has
-// not changed. That permits a later protected-data grant to fill missing contact
-// fields without claiming another import receipt or touching stock.
+// not changed. That permits missing contact and source financial data to be filled
+// without claiming another import receipt or touching stock.
 func (p *ShopifyOrderPoller) enrichImportedOrder(ctx context.Context, target shopifyOrderPollTarget, order ShopifyOrderRecord) error {
-	if !order.hasContactData() {
+	if !order.hasContactData() && !order.hasFinancialData() {
 		return nil
 	}
 	var imported bool
@@ -436,6 +439,7 @@ func shopifyOrderEventID(channelID string, order ShopifyOrderRecord, kind string
 	// PCD approval can expose contact fields without advancing updatedAt. A distinct
 	// observation must not conflict with the earlier immutable inbound event.
 	value += "\x00" + order.contactFingerprint()
+	value += "\x00" + order.financialFingerprint()
 	hash := sha256.Sum256([]byte(value))
 	return "shopify_poll_" + hex.EncodeToString(hash[:24])
 }

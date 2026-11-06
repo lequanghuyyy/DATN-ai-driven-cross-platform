@@ -522,8 +522,14 @@ type shopifyOrderPayload struct {
 	CancelReason      string                 `json:"cancel_reason"`
 	SubtotalPrice     string                 `json:"subtotal_price"`
 	TotalDiscounts    string                 `json:"total_discounts"`
+	ShippingTotal     string                 `json:"shipping_total"`
 	TotalTax          string                 `json:"total_tax"`
+	ExtraCharges      string                 `json:"extra_charges"`
 	TotalPrice        string                 `json:"total_price"`
+	AmountPaid        string                 `json:"amount_paid"`
+	AmountDue         string                 `json:"amount_due"`
+	PaymentMethod     string                 `json:"payment_method"`
+	PaymentProvider   string                 `json:"payment_provider"`
 	Refunds           []shopifyRefundPayload `json:"refunds"`
 	ShippingLines     []struct {
 		Title    string `json:"title"`
@@ -684,7 +690,12 @@ func (a ShopifyOrderAdapter) Normalize(raw []byte) (orders.CanonicalOrderEvent, 
 	}
 	event.ExternalOrderNumber = shopifyScalar(payload.OrderNumber)
 	event.ItemsSubtotal, event.DiscountTotal, event.TaxTotal, event.MarketplaceTotal = externalAmount(payload.SubtotalPrice), externalAmount(payload.TotalDiscounts), externalAmount(payload.TotalTax), externalAmount(payload.TotalPrice)
-	if len(payload.ShippingLines) > 0 {
+	event.ShippingTotal = externalAmount(payload.ShippingTotal)
+	event.ExtraCharges = externalAmount(payload.ExtraCharges)
+	event.AmountPaid, event.AmountDue = externalAmount(payload.AmountPaid), externalAmount(payload.AmountDue)
+	event.PaymentMethod = limitShopifyText(payload.PaymentMethod, 64)
+	event.PaymentProvider = limitShopifyText(payload.PaymentProvider, 64)
+	if event.ShippingTotal == nil && len(payload.ShippingLines) > 0 {
 		shipping := "0"
 		for _, line := range payload.ShippingLines {
 			amount := line.PriceSet.ShopMoney.Amount

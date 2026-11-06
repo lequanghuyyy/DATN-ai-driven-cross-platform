@@ -35,6 +35,16 @@ type ShopifyOrderRecord struct {
 	BillingAddress         *shopifyOrderAddress
 	ShippingAddress        *shopifyOrderAddress
 	ShippingMethod         string
+	ItemsSubtotal          *string
+	DiscountTotal          *string
+	ShippingTotal          *string
+	TaxTotal               *string
+	ExtraCharges           *string
+	MarketplaceTotal       *string
+	AmountPaid             *string
+	AmountDue              *string
+	PaymentMethod          string
+	PaymentProvider        string
 	Note                   string
 	CustomerDataRestricted bool
 }
@@ -79,18 +89,60 @@ type shopifyOrderConnection struct {
 	Nodes []shopifyOrderNode `json:"nodes"`
 }
 
+type shopifyMoneyBag struct {
+	ShopMoney *struct {
+		Amount       string `json:"amount"`
+		CurrencyCode string `json:"currencyCode"`
+	} `json:"shopMoney"`
+}
+
+func (bag *shopifyMoneyBag) amount(currency string) *string {
+	if bag == nil || bag.ShopMoney == nil {
+		return nil
+	}
+	if bag.ShopMoney.CurrencyCode != "" && !strings.EqualFold(bag.ShopMoney.CurrencyCode, currency) {
+		return nil
+	}
+	return externalAmount(bag.ShopMoney.Amount)
+}
+
+type shopifyOrderTransaction struct {
+	Kind             string `json:"kind"`
+	Status           string `json:"status"`
+	Gateway          string `json:"gateway"`
+	FormattedGateway string `json:"formattedGateway"`
+	ProcessedAt      string `json:"processedAt"`
+	PaymentDetails   *struct {
+		PaymentMethodName string `json:"paymentMethodName"`
+	} `json:"paymentDetails"`
+}
+
+type shopifyOrderShippingLine struct {
+	Title              string           `json:"title"`
+	DiscountedPriceSet *shopifyMoneyBag `json:"discountedPriceSet"`
+}
+
 type shopifyOrderNode struct {
-	ID                     string `json:"id"`
-	CreatedAt              string `json:"createdAt"`
-	UpdatedAt              string `json:"updatedAt"`
-	CancelledAt            string `json:"cancelledAt"`
-	CurrencyCode           string `json:"currencyCode"`
-	DisplayFinancialStatus string `json:"displayFinancialStatus"`
-	DisplayFulfillment     string `json:"displayFulfillmentStatus"`
-	Email                  string `json:"email"`
-	Phone                  string `json:"phone"`
-	Note                   string `json:"note"`
-	Customer               *struct {
+	ID                             string                    `json:"id"`
+	CreatedAt                      string                    `json:"createdAt"`
+	UpdatedAt                      string                    `json:"updatedAt"`
+	CancelledAt                    string                    `json:"cancelledAt"`
+	CurrencyCode                   string                    `json:"currencyCode"`
+	DisplayFinancialStatus         string                    `json:"displayFinancialStatus"`
+	DisplayFulfillment             string                    `json:"displayFulfillmentStatus"`
+	SubtotalPriceSet               *shopifyMoneyBag          `json:"subtotalPriceSet"`
+	TotalDiscountsSet              *shopifyMoneyBag          `json:"totalDiscountsSet"`
+	TotalTaxSet                    *shopifyMoneyBag          `json:"totalTaxSet"`
+	TotalPriceSet                  *shopifyMoneyBag          `json:"totalPriceSet"`
+	TotalReceivedSet               *shopifyMoneyBag          `json:"totalReceivedSet"`
+	TotalOutstandingSet            *shopifyMoneyBag          `json:"totalOutstandingSet"`
+	OriginalTotalAdditionalFeesSet *shopifyMoneyBag          `json:"originalTotalAdditionalFeesSet"`
+	PaymentGatewayNames            []string                  `json:"paymentGatewayNames"`
+	Transactions                   []shopifyOrderTransaction `json:"transactions"`
+	Email                          string                    `json:"email"`
+	Phone                          string                    `json:"phone"`
+	Note                           string                    `json:"note"`
+	Customer                       *struct {
 		FirstName string `json:"firstName"`
 		LastName  string `json:"lastName"`
 		Email     string `json:"email"`
@@ -98,10 +150,8 @@ type shopifyOrderNode struct {
 	} `json:"customer"`
 	BillingAddress  *shopifyOrderAddress `json:"billingAddress"`
 	ShippingAddress *shopifyOrderAddress `json:"shippingAddress"`
-	ShippingLines   struct {
-		Nodes []struct {
-			Title string `json:"title"`
-		} `json:"nodes"`
+	ShippingLines   *struct {
+		Nodes []shopifyOrderShippingLine `json:"nodes"`
 	} `json:"shippingLines"`
 	LineItems struct {
 		PageInfo struct {
@@ -122,10 +172,28 @@ const shopifyOrdersQuery = `query OctoFlowChangedOrders($first: Int!, $after: St
     pageInfo { hasNextPage endCursor }
     nodes {
       id createdAt updatedAt cancelledAt currencyCode displayFinancialStatus displayFulfillmentStatus
+      subtotalPriceSet { shopMoney { amount currencyCode } }
+      totalDiscountsSet { shopMoney { amount currencyCode } }
+      totalTaxSet { shopMoney { amount currencyCode } }
+      totalPriceSet { shopMoney { amount currencyCode } }
+      totalReceivedSet { shopMoney { amount currencyCode } }
+      totalOutstandingSet { shopMoney { amount currencyCode } }
+      originalTotalAdditionalFeesSet { shopMoney { amount currencyCode } }
+      paymentGatewayNames
+      transactions {
+        kind status gateway formattedGateway processedAt
+        paymentDetails {
+          __typename
+          ... on CardPaymentDetails { paymentMethodName }
+          ... on LocalPaymentMethodsPaymentDetails { paymentMethodName }
+          ... on PaypalWalletPaymentDetails { paymentMethodName }
+          ... on ShopPayInstallmentsPaymentDetails { paymentMethodName }
+        }
+      }
       email phone note customer @include(if: $withCustomer) { firstName lastName email phone }
       billingAddress { firstName lastName name phone address1 address2 city province zip country }
       shippingAddress { firstName lastName name phone address1 address2 city province zip country }
-      shippingLines(first: 1) { nodes { title } }
+      shippingLines(first: 100) { nodes { title discountedPriceSet { shopMoney { amount currencyCode } } } }
       lineItems(first: 101) {
         pageInfo { hasNextPage }
         nodes { sku quantity variant { id } }
@@ -138,10 +206,28 @@ const shopifyOrderByIDQuery = `query OctoFlowChangedOrder($id: ID!, $withCustome
   node(id: $id) {
     ... on Order {
       id createdAt updatedAt cancelledAt currencyCode displayFinancialStatus displayFulfillmentStatus
+      subtotalPriceSet { shopMoney { amount currencyCode } }
+      totalDiscountsSet { shopMoney { amount currencyCode } }
+      totalTaxSet { shopMoney { amount currencyCode } }
+      totalPriceSet { shopMoney { amount currencyCode } }
+      totalReceivedSet { shopMoney { amount currencyCode } }
+      totalOutstandingSet { shopMoney { amount currencyCode } }
+      originalTotalAdditionalFeesSet { shopMoney { amount currencyCode } }
+      paymentGatewayNames
+      transactions {
+        kind status gateway formattedGateway processedAt
+        paymentDetails {
+          __typename
+          ... on CardPaymentDetails { paymentMethodName }
+          ... on LocalPaymentMethodsPaymentDetails { paymentMethodName }
+          ... on PaypalWalletPaymentDetails { paymentMethodName }
+          ... on ShopPayInstallmentsPaymentDetails { paymentMethodName }
+        }
+      }
       email phone note customer @include(if: $withCustomer) { firstName lastName email phone }
       billingAddress { firstName lastName name phone address1 address2 city province zip country }
       shippingAddress { firstName lastName name phone address1 address2 city province zip country }
-      shippingLines(first: 1) { nodes { title } }
+      shippingLines(first: 100) { nodes { title discountedPriceSet { shopMoney { amount currencyCode } } } }
       lineItems(first: 101) {
         pageInfo { hasNextPage }
         nodes { sku quantity variant { id } }
@@ -257,13 +343,36 @@ func parseShopifyOrder(node shopifyOrderNode) (ShopifyOrderRecord, error) {
 		OrderEmail:        strings.TrimSpace(node.Email), OrderPhone: strings.TrimSpace(node.Phone),
 		BillingAddress: node.BillingAddress, ShippingAddress: node.ShippingAddress,
 		Note: limitShopifyText(node.Note, 500)}
+	order.ItemsSubtotal = firstShopifyMoneyAmount(order.CurrencyCode, node.SubtotalPriceSet)
+	order.DiscountTotal = firstShopifyMoneyAmount(order.CurrencyCode, node.TotalDiscountsSet)
+	order.TaxTotal = firstShopifyMoneyAmount(order.CurrencyCode, node.TotalTaxSet)
+	order.MarketplaceTotal = firstShopifyMoneyAmount(order.CurrencyCode, node.TotalPriceSet)
+	order.AmountPaid = firstShopifyMoneyAmount(order.CurrencyCode, node.TotalReceivedSet)
+	order.AmountDue = firstShopifyMoneyAmount(order.CurrencyCode, node.TotalOutstandingSet)
+	order.ExtraCharges = firstShopifyMoneyAmount(order.CurrencyCode, node.OriginalTotalAdditionalFeesSet)
+	if order.DiscountTotal == nil {
+		order.DiscountTotal = externalAmount("0")
+	}
+	if order.TaxTotal == nil {
+		order.TaxTotal = externalAmount("0")
+	}
+	if order.ExtraCharges == nil {
+		order.ExtraCharges = externalAmount("0")
+	}
+	if node.ShippingLines != nil {
+		order.ShippingTotal = shopifyOrderShippingTotal(order.CurrencyCode, node.ShippingLines.Nodes)
+	}
+	order.PaymentMethod, order.PaymentProvider = shopifyOrderPaymentDetails(node.Transactions)
+	if order.PaymentProvider == "" && len(node.PaymentGatewayNames) > 0 {
+		order.PaymentProvider = limitShopifyText(strings.Join(node.PaymentGatewayNames, ", "), 64)
+	}
 	if node.Customer != nil {
 		order.CustomerFirstName = strings.TrimSpace(node.Customer.FirstName)
 		order.CustomerLastName = strings.TrimSpace(node.Customer.LastName)
 		order.CustomerEmail = strings.TrimSpace(node.Customer.Email)
 		order.CustomerPhone = strings.TrimSpace(node.Customer.Phone)
 	}
-	if len(node.ShippingLines.Nodes) > 0 {
+	if node.ShippingLines != nil && len(node.ShippingLines.Nodes) > 0 {
 		order.ShippingMethod = limitShopifyText(node.ShippingLines.Nodes[0].Title, 100)
 	}
 	if node.CancelledAt != "" {
@@ -287,6 +396,78 @@ func parseShopifyOrder(node shopifyOrderNode) (ShopifyOrderRecord, error) {
 	return order, nil
 }
 
+func firstShopifyMoneyAmount(currency string, bags ...*shopifyMoneyBag) *string {
+	for _, bag := range bags {
+		if amount := bag.amount(currency); amount != nil {
+			return amount
+		}
+	}
+	return nil
+}
+
+func shopifyOrderShippingTotal(currency string, lines []shopifyOrderShippingLine) *string {
+	total := "0"
+	for _, line := range lines {
+		amount := line.DiscountedPriceSet.amount(currency)
+		if amount == nil {
+			return nil
+		}
+		var ok bool
+		total, ok = addExternalAmounts(total, *amount)
+		if !ok {
+			return nil
+		}
+	}
+	return externalAmount(total)
+}
+
+func shopifyOrderPaymentDetails(transactions []shopifyOrderTransaction) (method, provider string) {
+	selected, selectedRank := -1, 0
+	var selectedAt time.Time
+	for i, transaction := range transactions {
+		kind := strings.ToUpper(strings.TrimSpace(transaction.Kind))
+		if kind != "SALE" && kind != "CAPTURE" && kind != "AUTHORIZATION" {
+			continue
+		}
+		providerName := strings.TrimSpace(transaction.FormattedGateway)
+		if providerName == "" {
+			providerName = strings.TrimSpace(transaction.Gateway)
+		}
+		methodName := ""
+		if transaction.PaymentDetails != nil {
+			methodName = strings.TrimSpace(transaction.PaymentDetails.PaymentMethodName)
+		}
+		if methodName == "" {
+			methodName = providerName
+		}
+		if methodName == "" && providerName == "" {
+			continue
+		}
+		rank := 1
+		if strings.EqualFold(strings.TrimSpace(transaction.Status), "SUCCESS") {
+			rank = 2
+		}
+		processedAt, _ := time.Parse(time.RFC3339Nano, transaction.ProcessedAt)
+		if selected >= 0 {
+			if rank < selectedRank {
+				continue
+			}
+			if rank == selectedRank {
+				if processedAt.IsZero() && !selectedAt.IsZero() {
+					continue
+				}
+				if !processedAt.IsZero() && !selectedAt.IsZero() && !processedAt.After(selectedAt) {
+					continue
+				}
+			}
+		}
+		selected, selectedRank, selectedAt = i, rank, processedAt
+		method = limitShopifyText(methodName, 64)
+		provider = limitShopifyText(providerName, 64)
+	}
+	return method, provider
+}
+
 func limitShopifyText(value string, maxRunes int) string {
 	value = strings.TrimSpace(value)
 	runes := []rune(value)
@@ -303,6 +484,12 @@ func (order ShopifyOrderRecord) hasContactData() bool {
 		order.ShippingMethod != "" || order.Note != ""
 }
 
+func (order ShopifyOrderRecord) hasFinancialData() bool {
+	return order.ItemsSubtotal != nil || order.DiscountTotal != nil || order.ShippingTotal != nil ||
+		order.TaxTotal != nil || order.ExtraCharges != nil || order.MarketplaceTotal != nil ||
+		order.AmountPaid != nil || order.AmountDue != nil || order.PaymentMethod != "" || order.PaymentProvider != ""
+}
+
 func (order ShopifyOrderRecord) contactFingerprint() string {
 	// Hash only; protected data must not appear in event IDs, logs or receipt metadata.
 	raw, _ := json.Marshal(struct {
@@ -311,6 +498,17 @@ func (order ShopifyOrderRecord) contactFingerprint() string {
 	}{order.CustomerFirstName, order.CustomerLastName, order.CustomerEmail, order.CustomerPhone,
 		order.OrderEmail, order.OrderPhone, order.ShippingMethod, order.Note,
 		order.BillingAddress, order.ShippingAddress})
+	sum := sha256.Sum256(raw)
+	return hex.EncodeToString(sum[:16])
+}
+
+func (order ShopifyOrderRecord) financialFingerprint() string {
+	raw, _ := json.Marshal(struct {
+		Subtotal, Discount, Shipping, Tax, Extras, Total, Paid, Due *string
+		Method, Provider, FinancialStatus                           string
+	}{order.ItemsSubtotal, order.DiscountTotal, order.ShippingTotal, order.TaxTotal,
+		order.ExtraCharges, order.MarketplaceTotal, order.AmountPaid, order.AmountDue,
+		order.PaymentMethod, order.PaymentProvider, order.FinancialStatus})
 	sum := sha256.Sum256(raw)
 	return hex.EncodeToString(sum[:16])
 }
@@ -361,5 +559,10 @@ func (order ShopifyOrderRecord) webhookPayload() ([]byte, error) {
 		"customer": customer, "email": order.OrderEmail, "phone": order.OrderPhone,
 		"billing_address": billing, "shipping_address": shipping,
 		"shipping_lines": shippingLines, "note": order.Note,
+		"subtotal_price": order.ItemsSubtotal, "total_discounts": order.DiscountTotal,
+		"shipping_total": order.ShippingTotal, "total_tax": order.TaxTotal,
+		"extra_charges": order.ExtraCharges, "total_price": order.MarketplaceTotal,
+		"amount_paid": order.AmountPaid, "amount_due": order.AmountDue,
+		"payment_method": order.PaymentMethod, "payment_provider": order.PaymentProvider,
 	})
 }
