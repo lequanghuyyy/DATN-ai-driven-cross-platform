@@ -471,7 +471,7 @@ func (h IntegrationHandler) writeFulfillmentError(w http.ResponseWriter, err err
 	var clientErr *ClientError
 	if errors.As(err, &clientErr) {
 		switch clientErr.Code {
-		case "ORDER_ID_INVALID", "TRACKING_REQUIRED", "TRACKING_URL_INVALID":
+		case "ORDER_ID_INVALID", "TRACKING_REQUIRED", "TRACKING_INCOMPLETE", "TRACKING_INVALID", "TRACKING_URL_INVALID":
 			status = http.StatusBadRequest
 		case "SHOPIFY_ORDER_MAPPING_MISSING", "FULFILLMENT_MAPPING_INCOMPLETE", "FULFILLMENT_LINES_MISSING":
 			status = http.StatusConflict

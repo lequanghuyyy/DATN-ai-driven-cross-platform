@@ -13,7 +13,7 @@ import { getOrder, type DemoMode } from '../../mocks/mock-api';
 import { useRealtimeRefresh } from '../realtime/RealtimeProvider';
 import { useApiPage } from '../shared/useApiPage';
 import { ApiRequestError } from '../../core/api-error';
-import { createShopifyFulfillment, getShopifyFulfillmentStatus, type ShopifyFulfillmentView } from '../../api/shopify';
+import { getShopifyFulfillmentStatus, type ShopifyFulfillmentView } from '../../api/shopify';
 import { useAuth } from '../auth/AuthProvider';
 import { OrderDetailPanel } from './components/OrderDetailPanel';
 import { OrderDetailHeader } from './components/OrderDetailHeader';
@@ -92,8 +92,6 @@ export function OrderDetailPage({ id, mode }: { id: string; mode: DemoMode }) {
   const [handoverLoading, setHandoverLoading] = useState(false);
   const [handoverView, setHandoverView] = useState<ShopifyFulfillmentView | null>(null);
   const [handoverError, setHandoverError] = useState('');
-  const [carrier, setCarrier] = useState('');
-  const [trackingNumber, setTrackingNumber] = useState('');
   const transitionKeys = useRef(new Map<string, string>());
 
   const transitionKeyFor = (target: ApiOrderTransitionTarget, reason = '') => {
@@ -151,28 +149,20 @@ export function OrderDetailPage({ id, mode }: { id: string; mode: DemoMode }) {
   };
 
   const confirmShopifyHandover = async () => {
-    if (!row || !handoverView?.handover_eligible || !carrier.trim() || !trackingNumber.trim() || busy) return;
+    const canRecoverExisting = handoverView?.fulfillment_recovery_eligible === true;
+    if (!row || (!handoverView?.handover_eligible && !canRecoverExisting) || busy) return;
     setBusy(true);
     setHandoverError('');
-    let coreCommitted = false;
     try {
-      await transitionOrder(row.id, { status: 'shipped' }, transitionKeyFor('shipped'));
-      coreCommitted = true;
-      await createShopifyFulfillment(row.id, {
-        tracking_company: carrier.trim(), tracking_number: trackingNumber.trim(),
-      });
+      if (row.status === 'packed') {
+        await transitionOrder(row.id, { status: 'shipped' }, transitionKeyFor('shipped'));
+      }
       transitionKeys.current.delete(`${id}:shipped:`);
       setHandoverOpen(false);
       await page.revalidate();
       page.refresh();
     } catch (cause) {
-      if (coreCommitted) {
-        setHandoverOpen(false);
-        setTransitionError(new Error(`OctoFlow đã bàn giao đơn. Shopify chưa xác minh fulfillment: ${cause instanceof Error ? cause.message : 'lỗi kết nối'}. Mở phần Shopify fulfillment để kiểm tra và thử lại an toàn với cùng tracking.`));
-        try { await page.revalidate(); page.refresh(); } catch { /* Keep the Core commit message visible. */ }
-      } else {
-        setHandoverError(cause instanceof Error ? cause.message : 'Không thể bàn giao đơn tại OctoFlow.');
-      }
+      setHandoverError(cause instanceof Error ? cause.message : 'Không thể bàn giao đơn tại OctoFlow.');
     } finally {
       setBusy(false);
     }
@@ -341,10 +331,14 @@ export function OrderDetailPage({ id, mode }: { id: string; mode: DemoMode }) {
             open={handoverOpen}
             onClose={() => { if (!busy) setHandoverOpen(false); }}
             title="Xác nhận bàn giao vận chuyển Shopify"
-            description="Bước này chuyển đơn OctoFlow sang Đang giao, sau đó tạo fulfillment Shopify với thông tin vận chuyển bạn cung cấp."
+            description={handoverView?.fulfillment_recovery_eligible
+              ? 'Shopify đã xác nhận fulfillment hoàn tất. Bước này chuyển đơn OctoFlow sang Đang giao và tự động đối soát fulfillment hiện có.'
+              : 'Bước này chuyển đơn OctoFlow sang Đang giao và tự động gửi fulfillment lên Shopify. Thông tin hãng vận chuyển và mã vận đơn có thể bổ sung sau.'}
             footer={<div className="flex justify-end gap-2">
               <Button variant="secondary" size="sm" disabled={busy} onClick={() => setHandoverOpen(false)}>Quay lại</Button>
-              <Button size="sm" loading={busy} disabled={busy || handoverLoading || !handoverView?.handover_eligible || !carrier.trim() || !trackingNumber.trim() || auth?.user?.role !== 'ADMIN'} onClick={() => void confirmShopifyHandover()}>Xác nhận và gửi Shopify</Button>
+              <Button size="sm" loading={busy} disabled={busy || handoverLoading || (!handoverView?.handover_eligible && !handoverView?.fulfillment_recovery_eligible) || auth?.user?.role !== 'ADMIN'} onClick={() => void confirmShopifyHandover()}>
+                {handoverView?.fulfillment_recovery_eligible ? 'Đối soát fulfillment đã có' : 'Xác nhận và gửi Shopify'}
+              </Button>
             </div>}
           >
             <div className="grid gap-3 text-sm text-on-surface">
@@ -354,11 +348,13 @@ export function OrderDetailPage({ id, mode }: { id: string; mode: DemoMode }) {
               </ul>
               {handoverLoading ? <LoadingState label="Đang xác minh đơn, location, dòng hàng và quyền Shopify…" /> : null}
               {handoverView?.fulfillment_order_ids?.length ? <p className="break-all text-xs text-graphite">FulfillmentOrder: {handoverView.fulfillment_order_ids.join(', ')}</p> : null}
-              {handoverView && !handoverView.handover_eligible ? <p role="alert" className="text-danger">Chưa thể bàn giao lên Shopify: {handoverView.handover_blocked_reason || handoverView.remote_read_error || 'không đủ điều kiện'}. Kiểm tra kết nối, quyền, location và dòng hàng.</p> : null}
+              {handoverView?.fulfillment_recovery_eligible ? <p role="status" className="rounded-control bg-success/10 p-3 text-success">Shopify đã xác minh đủ dòng hàng ở đúng location. Xác nhận để ghi nhận fulfillment hiện có vào OctoFlow; hệ thống không gửi thêm fulfillment.</p> : null}
+              {handoverView && !handoverView.handover_eligible && !handoverView.fulfillment_recovery_eligible ? <p role="alert" className="text-danger">{handoverView.handover_blocked_reason === 'SHOPIFY_ORDER_ALREADY_FULFILLED'
+                ? 'Shopify báo đơn đã fulfillment nhưng OctoFlow chưa thể xác minh đầy đủ dòng hàng và location để đối soát an toàn.'
+                : `Chưa thể bàn giao lên Shopify: ${handoverView.handover_blocked_reason || handoverView.remote_read_error || 'không đủ điều kiện'}. Kiểm tra kết nối, quyền, location và dòng hàng.`}</p> : null}
               {handoverError ? <p role="alert" className="text-danger">{handoverError}</p> : null}
-              <label className="grid gap-1">Đơn vị vận chuyển<input required maxLength={128} className="rounded-control border border-outline-variant p-2" value={carrier} onChange={(event) => setCarrier(event.target.value)} disabled={busy} /></label>
-              <label className="grid gap-1">Mã vận đơn<input required maxLength={128} className="rounded-control border border-outline-variant p-2 font-mono" value={trackingNumber} onChange={(event) => setTrackingNumber(event.target.value)} disabled={busy} /></label>
-              <p className="text-xs text-graphite">Sau khi xác nhận, Shopify được đọc lại độc lập. Nếu kết nối gián đoạn, đơn OctoFlow vẫn ở trạng thái Đang giao và có thể khôi phục trong phần Shopify fulfillment.</p>
+              <p className="rounded-control bg-surface-container-low p-3 text-graphite">Không cần nhập hãng vận chuyển hoặc mã vận đơn để bàn giao. Có thể cập nhật thông tin này sau trong Shopify.</p>
+              <p className="text-xs text-graphite">Sau khi xác nhận, hệ thống tự gửi và đọc lại Shopify. Nếu kết nối gián đoạn, yêu cầu sẽ được thử lại; trạng thái đồng bộ hiển thị trong phần Shopify fulfillment.</p>
             </div>
           </Modal>
 

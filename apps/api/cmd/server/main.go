@@ -199,7 +199,7 @@ func run(logger *slog.Logger) error {
 	shopifyAdapter := shopify.NewAdapter(cfg.Shopify, pool)
 	shopifyWebhookWorker := &shopify.WebhookWorker{Pool: pool, Inbound: deps.Inbound, Client: shopifyAdapter.Client(), Interval: time.Second, Batch: 20}
 	shopifyOrderPoller := &shopify.ShopifyOrderPoller{Pool: pool, Client: shopifyAdapter.Client(), Inbound: deps.Inbound,
-		Interval: 2 * time.Minute, Logger: logger}
+		Interval: 20 * time.Second, Logger: logger}
 	shopifyProductSyncWorker := &shopify.ShopifyProductSyncWorker{Pool: pool, Adapter: shopifyAdapter,
 		Interval: 5 * time.Second, Batch: 20, Logger: logger}
 	shopifyLifecycleWorker := &shopify.ShopifyLifecycleWorker{Pool: pool, Adapter: shopifyAdapter,

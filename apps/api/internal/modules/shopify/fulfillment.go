@@ -27,35 +27,38 @@ type ShopifyFulfillmentRequest struct {
 }
 
 type ShopifyFulfillmentView struct {
-	OrderID                string     `json:"order_id"`
-	ShopifyOrderID         string     `json:"shopify_order_id"`
-	CoreStatus             string     `json:"core_status"`
-	CoreFulfillmentStatus  string     `json:"core_fulfillment_status"`
-	ShopifyFulfillment     string     `json:"shopify_fulfillment_status"`
-	Eligible               bool       `json:"eligible"`
-	BlockedReason          string     `json:"blocked_reason,omitempty"`
-	HandoverEligible       bool       `json:"handover_eligible"`
-	HandoverBlockedReason  string     `json:"handover_blocked_reason,omitempty"`
-	ProgressEligible       bool       `json:"progress_eligible"`
-	ProgressSynchronized   bool       `json:"progress_synchronized"`
-	ProgressBlockedReason  string     `json:"progress_blocked_reason,omitempty"`
-	ProgressState          string     `json:"progress_state,omitempty"`
-	ProgressAttemptCount   int        `json:"progress_attempt_count"`
-	ProgressErrorCode      string     `json:"progress_error_code,omitempty"`
-	ProgressNextAttemptAt  *time.Time `json:"progress_next_attempt_at,omitempty"`
-	ProgressVerifiedAt     *time.Time `json:"progress_verified_at,omitempty"`
-	FulfillmentOrderIDs    []string   `json:"fulfillment_order_ids,omitempty"`
-	SyncState              string     `json:"sync_state"`
-	RemoteReadError        string     `json:"remote_read_error,omitempty"`
-	TrackingCompany        string     `json:"tracking_company,omitempty"`
-	TrackingNumber         string     `json:"tracking_number,omitempty"`
-	TrackingURL            string     `json:"tracking_url,omitempty"`
-	RecordState            string     `json:"record_state,omitempty"`
-	RemoteFulfillmentID    string     `json:"remote_fulfillment_id,omitempty"`
-	RemoteFulfillmentState string     `json:"remote_fulfillment_status,omitempty"`
-	SafeErrorCode          string     `json:"safe_error_code,omitempty"`
-	PermissionVerified     bool       `json:"permission_verified"`
-	VerifiedAt             *time.Time `json:"verified_at,omitempty"`
+	OrderID                     string     `json:"order_id"`
+	ShopifyOrderID              string     `json:"shopify_order_id"`
+	CoreStatus                  string     `json:"core_status"`
+	CoreFulfillmentStatus       string     `json:"core_fulfillment_status"`
+	ShopifyFulfillment          string     `json:"shopify_fulfillment_status"`
+	ShopifyDeliveryStatus       string     `json:"shopify_delivery_status,omitempty"`
+	ShopifyShipmentStatus       string     `json:"shopify_shipment_status,omitempty"`
+	Eligible                    bool       `json:"eligible"`
+	BlockedReason               string     `json:"blocked_reason,omitempty"`
+	HandoverEligible            bool       `json:"handover_eligible"`
+	HandoverBlockedReason       string     `json:"handover_blocked_reason,omitempty"`
+	FulfillmentRecoveryEligible bool       `json:"fulfillment_recovery_eligible"`
+	ProgressEligible            bool       `json:"progress_eligible"`
+	ProgressSynchronized        bool       `json:"progress_synchronized"`
+	ProgressBlockedReason       string     `json:"progress_blocked_reason,omitempty"`
+	ProgressState               string     `json:"progress_state,omitempty"`
+	ProgressAttemptCount        int        `json:"progress_attempt_count"`
+	ProgressErrorCode           string     `json:"progress_error_code,omitempty"`
+	ProgressNextAttemptAt       *time.Time `json:"progress_next_attempt_at,omitempty"`
+	ProgressVerifiedAt          *time.Time `json:"progress_verified_at,omitempty"`
+	FulfillmentOrderIDs         []string   `json:"fulfillment_order_ids,omitempty"`
+	SyncState                   string     `json:"sync_state"`
+	RemoteReadError             string     `json:"remote_read_error,omitempty"`
+	TrackingCompany             string     `json:"tracking_company,omitempty"`
+	TrackingNumber              string     `json:"tracking_number,omitempty"`
+	TrackingURL                 string     `json:"tracking_url,omitempty"`
+	RecordState                 string     `json:"record_state,omitempty"`
+	RemoteFulfillmentID         string     `json:"remote_fulfillment_id,omitempty"`
+	RemoteFulfillmentState      string     `json:"remote_fulfillment_status,omitempty"`
+	SafeErrorCode               string     `json:"safe_error_code,omitempty"`
+	PermissionVerified          bool       `json:"permission_verified"`
+	VerifiedAt                  *time.Time `json:"verified_at,omitempty"`
 }
 
 type coreFulfillmentOrder struct {
@@ -72,6 +75,25 @@ type coreFulfillmentLine struct {
 	SKU              string
 	ShopifyVariantID string
 	Quantity         int64
+}
+
+type shopifyFulfillment struct {
+	ID            string `json:"id"`
+	Status        string `json:"status"`
+	CreatedAt     string `json:"createdAt"`
+	DeliveredAt   string `json:"deliveredAt"`
+	InTransitAt   string `json:"inTransitAt"`
+	DisplayStatus string `json:"displayStatus"`
+	Events        struct {
+		Nodes []struct {
+			Status string `json:"status"`
+		} `json:"nodes"`
+	} `json:"events"`
+	Tracking []struct {
+		Company string `json:"company"`
+		Number  string `json:"number"`
+		URL     string `json:"url"`
+	} `json:"trackingInfo"`
 }
 
 type shopifyFulfillmentSnapshot struct {
@@ -108,21 +130,7 @@ type shopifyFulfillmentSnapshot struct {
 			} `json:"lineItems"`
 		} `json:"nodes"`
 	} `json:"fulfillmentOrders"`
-	Fulfillments struct {
-		PageInfo struct {
-			HasNextPage bool `json:"hasNextPage"`
-		} `json:"pageInfo"`
-		Nodes []struct {
-			ID        string `json:"id"`
-			Status    string `json:"status"`
-			CreatedAt string `json:"createdAt"`
-			Tracking  []struct {
-				Company string `json:"company"`
-				Number  string `json:"number"`
-				URL     string `json:"url"`
-			} `json:"trackingInfo"`
-		} `json:"nodes"`
-	} `json:"fulfillments"`
+	Fulfillments []shopifyFulfillment `json:"fulfillments"`
 }
 
 const shopifyFulfillmentOrderQuery = `query OctoFlowOrderFulfillment($id: ID!) {
@@ -136,19 +144,33 @@ const shopifyFulfillmentOrderQuery = `query OctoFlowOrderFulfillment($id: ID!) {
         } }
       }
     }
-    fulfillments(first: 100) {
-      pageInfo { hasNextPage }
-      nodes { id status createdAt trackingInfo { company number url } }
-    }
+	    fulfillments { id status createdAt deliveredAt inTransitAt displayStatus
+	      events(first: 50, reverse: true) { nodes { status } }
+	      trackingInfo { company number url } }
   } }
 }`
 
 const shopifyFulfillmentCreateMutation = `mutation OctoFlowFulfillmentCreate($fulfillment: FulfillmentInput!) {
   fulfillmentCreate(fulfillment: $fulfillment) {
     fulfillment { id status createdAt trackingInfo { company number url } }
-    userErrors { code field }
+    userErrors { field message }
   }
 }`
+
+func shopifyFulfillmentMutationInput(lineItemsByFulfillmentOrder any, input ShopifyFulfillmentRequest) map[string]any {
+	fulfillmentInput := map[string]any{
+		"lineItemsByFulfillmentOrder": lineItemsByFulfillmentOrder,
+		"notifyCustomer":              false,
+	}
+	if input.TrackingCompany != "" {
+		trackingInfo := map[string]any{"company": input.TrackingCompany, "number": input.TrackingNumber}
+		if input.TrackingURL != "" {
+			trackingInfo["url"] = input.TrackingURL
+		}
+		fulfillmentInput["trackingInfo"] = trackingInfo
+	}
+	return fulfillmentInput
+}
 
 const shopifyFulfillmentOrderReportProgressMutation = `mutation OctoFlowFulfillmentOrderReportProgress($id: ID!, $progressReport: FulfillmentOrderReportProgressInput) {
   fulfillmentOrderReportProgress(id: $id, progressReport: $progressReport) {
@@ -156,6 +178,25 @@ const shopifyFulfillmentOrderReportProgressMutation = `mutation OctoFlowFulfillm
     userErrors { field message }
   }
 }`
+
+const shopifyFulfillmentEventCreateMutation = `mutation OctoFlowFulfillmentEventCreate($fulfillmentEvent: FulfillmentEventInput!) {
+  fulfillmentEventCreate(fulfillmentEvent: $fulfillmentEvent) {
+    fulfillmentEvent { id status }
+    userErrors { field message }
+  }
+}`
+
+type fulfillmentEventMutationResponse struct {
+	FulfillmentEventCreate struct {
+		FulfillmentEvent *struct {
+			ID     string `json:"id"`
+			Status string `json:"status"`
+		} `json:"fulfillmentEvent"`
+		UserErrors []struct {
+			Message string `json:"message"`
+		} `json:"userErrors"`
+	} `json:"fulfillmentEventCreate"`
+}
 
 type fulfillmentMutationResponse struct {
 	FulfillmentCreate struct {
@@ -169,7 +210,8 @@ type fulfillmentMutationResponse struct {
 			} `json:"trackingInfo"`
 		} `json:"fulfillment"`
 		UserErrors []struct {
-			Code string `json:"code"`
+			Field   []string `json:"field"`
+			Message string   `json:"message"`
 		} `json:"userErrors"`
 	} `json:"fulfillmentCreate"`
 }
@@ -261,7 +303,7 @@ func (s shopifyFulfillmentService) readRemote(ctx context.Context, orderID strin
 	if response.Node == nil || response.Node.OrderID != orderID {
 		return nil, &ClientError{Code: "SHOPIFY_ORDER_NOT_FOUND"}
 	}
-	if response.Node.FulfillmentOrders.PageInfo.HasNextPage || response.Node.Fulfillments.PageInfo.HasNextPage {
+	if response.Node.FulfillmentOrders.PageInfo.HasNextPage {
 		return nil, &ClientError{Code: "FULFILLMENT_READBACK_INCOMPLETE"}
 	}
 	for _, fo := range response.Node.FulfillmentOrders.Nodes {
@@ -276,7 +318,8 @@ func (s shopifyFulfillmentService) checkEligible(core coreFulfillmentOrder, remo
 	if core.Status == "cancelled" || strings.TrimSpace(remote.CancelledAt) != "" {
 		return nil, "ORDER_CANCELLED"
 	}
-	if core.Status != "shipped" || core.FulfillmentStatus != "shipped" {
+	if (core.Status != "shipped" && core.Status != "delivered") ||
+		(core.FulfillmentStatus != "shipped" && core.FulfillmentStatus != "delivered") {
 		return nil, "CORE_ORDER_NOT_SHIPPED"
 	}
 	if s.Location == "" || !locationGIDPattern.MatchString(s.Location) {
@@ -373,6 +416,12 @@ func (s shopifyFulfillmentService) Read(ctx context.Context, orderID string) (Sh
 			if _, connectionErr := s.Adapter.Channel(ctx, channelID); connectionErr == nil {
 				if remote, readErr := s.readRemote(ctx, view.ShopifyOrderID); readErr == nil {
 					view.ShopifyFulfillment = remote.DisplayStatus
+					if allFulfillmentsInTransit(remote) {
+						view.ShopifyShipmentStatus = "IN_TRANSIT"
+					}
+					if allFulfillmentsDelivered(remote) {
+						view.ShopifyDeliveryStatus = "DELIVERED"
+					}
 					for _, fo := range remote.FulfillmentOrders.Nodes {
 						view.FulfillmentOrderIDs = append(view.FulfillmentOrderIDs, fo.ID)
 					}
@@ -399,6 +448,12 @@ func (s shopifyFulfillmentService) Read(ctx context.Context, orderID string) (Sh
 		view.RemoteReadError = shopifyFulfillmentErrorCode(err)
 	} else {
 		view.ShopifyFulfillment = remote.DisplayStatus
+		if allFulfillmentsInTransit(remote) {
+			view.ShopifyShipmentStatus = "IN_TRANSIT"
+		}
+		if allFulfillmentsDelivered(remote) {
+			view.ShopifyDeliveryStatus = "DELIVERED"
+		}
 		for _, fo := range remote.FulfillmentOrders.Nodes {
 			view.FulfillmentOrderIDs = append(view.FulfillmentOrderIDs, fo.ID)
 		}
@@ -433,7 +488,7 @@ func (s shopifyFulfillmentService) Read(ctx context.Context, orderID string) (Sh
 	}
 	var verifiedAt pgtype.Timestamptz
 	var state, company, number, trackingURL, errorCode, remoteID, remoteStatus string
-	err = s.Pool.QueryRow(ctx, `SELECT state,tracking_company,tracking_number,COALESCE(tracking_url,''),COALESCE(safe_error_code,''),
+	err = s.Pool.QueryRow(ctx, `SELECT state,COALESCE(tracking_company,''),COALESCE(tracking_number,''),COALESCE(tracking_url,''),COALESCE(safe_error_code,''),
 		COALESCE(remote_fulfillment_id,''),COALESCE(remote_status,''),verified_at
 		FROM shopify_fulfillment_records WHERE order_id=$1::uuid`, core.OrderID).
 		Scan(&state, &company, &number, &trackingURL, &errorCode, &remoteID, &remoteStatus, &verifiedAt)
@@ -447,6 +502,9 @@ func (s shopifyFulfillmentService) Read(ctx context.Context, orderID string) (Sh
 		}
 	} else if !errors.Is(err, pgx.ErrNoRows) {
 		return ShopifyFulfillmentView{}, err
+	}
+	if view.RecordState != "succeeded" && (core.Status == "packed" || core.Status == "shipped" || core.Status == "delivered") {
+		view.FulfillmentRecoveryEligible = remoteFulfillmentCanBeRecovered(core, remote, s.Location)
 	}
 	view.SyncState = evaluateShopifyOrderSync(view)
 	return view, nil
@@ -480,7 +538,7 @@ func (s shopifyFulfillmentService) loadProgressJob(ctx context.Context, view *Sh
 // Shopify fulfillment and Core lifecycle are different axes. This mapping is only a
 // compatibility assessment; it never infers payment or delivery from fulfillment.
 func evaluateShopifyOrderSync(view ShopifyFulfillmentView) string {
-	if view.CoreStatus == "placed" || view.CoreStatus == "delivered" || view.CoreStatus == "cancelled" {
+	if view.CoreStatus == "placed" || view.CoreStatus == "cancelled" {
 		return "not_applicable"
 	}
 	if view.RemoteReadError != "" {
@@ -516,7 +574,7 @@ func evaluateShopifyOrderSync(view ShopifyFulfillmentView) string {
 		}
 		return "pending"
 	case "shipped":
-		if view.ShopifyFulfillment == "FULFILLED" {
+		if view.ShopifyFulfillment == "FULFILLED" && view.ShopifyShipmentStatus == "IN_TRANSIT" {
 			return "in_sync"
 		}
 		if view.ShopifyFulfillment == "PARTIALLY_FULFILLED" {
@@ -528,7 +586,28 @@ func evaluateShopifyOrderSync(view ShopifyFulfillmentView) string {
 		if view.RecordState == "blocked" || view.RecordState == "conflict" {
 			return view.RecordState
 		}
+		if view.ProgressState == "blocked" || view.ProgressState == "conflict" {
+			return view.ProgressState
+		}
+		if view.ProgressState == "pending" || view.ProgressState == "processing" ||
+			(view.ProgressState == "failed" && view.ProgressAttemptCount < progressMaxAutomaticAttempts) {
+			return "pending"
+		}
 		if view.RecordState == "failed" {
+			return "failed"
+		}
+		return "pending"
+	case "delivered":
+		if view.ShopifyDeliveryStatus == "DELIVERED" {
+			return "in_sync"
+		}
+		if view.ShopifyFulfillment == "PARTIALLY_FULFILLED" {
+			return "conflict"
+		}
+		if view.ProgressState == "blocked" || view.ProgressState == "conflict" {
+			return view.ProgressState
+		}
+		if view.ProgressState == "failed" && view.ProgressAttemptCount >= progressMaxAutomaticAttempts {
 			return "failed"
 		}
 		return "pending"
@@ -708,8 +787,11 @@ func (s shopifyFulfillmentService) Create(ctx context.Context, orderID string, i
 	input.TrackingCompany = strings.TrimSpace(input.TrackingCompany)
 	input.TrackingNumber = strings.TrimSpace(input.TrackingNumber)
 	input.TrackingURL = strings.TrimSpace(input.TrackingURL)
-	if len(input.TrackingCompany) == 0 || len(input.TrackingCompany) > 128 || len(input.TrackingNumber) == 0 || len(input.TrackingNumber) > 128 {
-		return ShopifyFulfillmentView{}, &ClientError{Code: "TRACKING_REQUIRED"}
+	if len(input.TrackingCompany) > 128 || len(input.TrackingNumber) > 128 || len(input.TrackingURL) > 2048 {
+		return ShopifyFulfillmentView{}, &ClientError{Code: "TRACKING_INVALID"}
+	}
+	if (input.TrackingCompany == "") != (input.TrackingNumber == "") || (input.TrackingCompany == "" && input.TrackingURL != "") {
+		return ShopifyFulfillmentView{}, &ClientError{Code: "TRACKING_INCOMPLETE"}
 	}
 	if input.TrackingURL != "" {
 		parsed, err := url.ParseRequestURI(input.TrackingURL)
@@ -724,7 +806,7 @@ func (s shopifyFulfillmentService) Create(ctx context.Context, orderID string, i
 	if _, err := s.Adapter.Channel(ctx, core.ChannelID); err != nil {
 		return ShopifyFulfillmentView{}, err
 	}
-	if err := s.Adapter.client.requireScopes(ctx, "read_merchant_managed_fulfillment_orders", "write_merchant_managed_fulfillment_orders"); err != nil {
+	if err := s.Adapter.client.requireScopes(ctx, "read_merchant_managed_fulfillment_orders"); err != nil {
 		return ShopifyFulfillmentView{}, err
 	}
 	conn, err := s.Pool.Acquire(ctx)
@@ -746,22 +828,33 @@ func (s shopifyFulfillmentService) Create(ctx context.Context, orderID string, i
 		conn.Release()
 	}()
 	// Read Shopify first so a retry after a lost acknowledgement recovers the existing
-	// fulfillment by tracking identity instead of creating a duplicate.
+	// fulfillment by tracking identity, or by complete-order evidence when tracking is absent.
 	remote, err := s.readRemote(ctx, core.ShopifyOrderID)
 	if err != nil {
 		return ShopifyFulfillmentView{}, err
 	}
-	if existing := findFulfillmentByTracking(remote, input); existing != nil {
-		if !fulfillmentGIDPattern.MatchString(existing.ID) || !strings.EqualFold(existing.Status, "SUCCESS") {
-			return ShopifyFulfillmentView{}, &ClientError{Code: "FULFILLMENT_REMOTE_STATE_NOT_SUCCESS"}
+	if input.TrackingCompany != "" {
+		if existing := findFulfillmentByTracking(remote, input); existing != nil {
+			if !fulfillmentGIDPattern.MatchString(existing.ID) || !strings.EqualFold(existing.Status, "SUCCESS") {
+				return ShopifyFulfillmentView{}, &ClientError{Code: "FULFILLMENT_REMOTE_STATE_NOT_SUCCESS"}
+			}
+			if !remoteFulfillmentConfirmsCompleteOrder(core, remote, s.Location) {
+				return ShopifyFulfillmentView{}, &ClientError{Code: "FULFILLMENT_REMOTE_ORDER_INCOMPLETE"}
+			}
+			return s.persistFulfillmentSuccess(ctx, core, input, existing.ID, existing.Status, remote.DisplayStatus)
 		}
-		if !remoteFulfillmentConfirmsCompleteOrder(core, remote, s.Location) {
-			return ShopifyFulfillmentView{}, &ClientError{Code: "FULFILLMENT_REMOTE_ORDER_INCOMPLETE"}
-		}
+	} else if remoteFulfillmentCanBeRecovered(core, remote, s.Location) {
+		existing := findLatestSuccessfulFulfillment(remote)
 		return s.persistFulfillmentSuccess(ctx, core, input, existing.ID, existing.Status, remote.DisplayStatus)
 	}
 	if view, readErr := s.Read(ctx, orderID); readErr == nil && view.RecordState == "succeeded" {
-		return view, nil
+		if remoteFulfillmentConfirmsCompleteOrder(core, remote, s.Location) {
+			return view, nil
+		}
+		return ShopifyFulfillmentView{}, &ClientError{Code: "FULFILLMENT_REMOTE_ORDER_INCOMPLETE"}
+	}
+	if err := s.Adapter.client.requireScopes(ctx, "write_merchant_managed_fulfillment_orders"); err != nil {
+		return ShopifyFulfillmentView{}, err
 	}
 	fulfillmentLines, reason := s.checkEligible(core, remote)
 	if reason != "" {
@@ -771,14 +864,9 @@ func (s shopifyFulfillmentService) Create(ctx context.Context, orderID string, i
 	if err != nil {
 		return ShopifyFulfillmentView{}, err
 	}
-	trackingInfo := map[string]any{"company": input.TrackingCompany, "number": input.TrackingNumber}
-	if input.TrackingURL != "" {
-		trackingInfo["url"] = input.TrackingURL
-	}
-	fulfillmentLines["notifyCustomer"] = false
-	fulfillmentLines["trackingInfo"] = trackingInfo
+	fulfillmentInput := shopifyFulfillmentMutationInput(fulfillmentLines["lineItemsByFulfillmentOrder"], input)
 	var response fulfillmentMutationResponse
-	if err := s.Adapter.client.mutation(ctx, shopifyFulfillmentCreateMutation, map[string]any{"fulfillment": fulfillmentLines}, false, &response); err != nil {
+	if err := s.Adapter.client.mutation(ctx, shopifyFulfillmentCreateMutation, map[string]any{"fulfillment": fulfillmentInput}, false, &response); err != nil {
 		_ = s.failRecord(ctx, claimedID, err)
 		return ShopifyFulfillmentView{}, err
 	}
@@ -794,12 +882,151 @@ func (s shopifyFulfillmentService) Create(ctx context.Context, orderID string, i
 		return ShopifyFulfillmentView{}, err
 	}
 	verified := findFulfillmentByID(readback, created.ID)
-	if verified == nil || !fulfillmentTrackingMatches(verified, input) || !strings.EqualFold(verified.Status, "SUCCESS") {
+	trackingVerified := verified != nil && (input.TrackingCompany == "" || fulfillmentTrackingMatches(verified, input))
+	if verified == nil || !trackingVerified || !strings.EqualFold(verified.Status, "SUCCESS") ||
+		!remoteFulfillmentConfirmsCompleteOrder(core, readback, s.Location) {
 		err := &ClientError{Code: "FULFILLMENT_READBACK_MISMATCH"}
 		_ = s.failRecord(ctx, claimedID, err)
 		return ShopifyFulfillmentView{}, err
 	}
 	return s.persistFulfillmentSuccess(ctx, core, input, verified.ID, verified.Status, readback.DisplayStatus)
+}
+
+func (s shopifyFulfillmentService) MarkInTransit(ctx context.Context, orderID string) (ShopifyFulfillmentView, error) {
+	return s.markShipmentEvent(ctx, orderID, "IN_TRANSIT")
+}
+
+func (s shopifyFulfillmentService) MarkDelivered(ctx context.Context, orderID string) (ShopifyFulfillmentView, error) {
+	return s.markShipmentEvent(ctx, orderID, "DELIVERED")
+}
+
+// Shopify shipment events are read before and after each write so a lost response
+// can be retried without creating a second milestone.
+func (s shopifyFulfillmentService) markShipmentEvent(ctx context.Context, orderID, status string) (ShopifyFulfillmentView, error) {
+	core, err := s.coreOrder(ctx, orderID)
+	if err != nil {
+		return ShopifyFulfillmentView{}, err
+	}
+	if status == "DELIVERED" && core.Status != "delivered" {
+		return ShopifyFulfillmentView{}, &ClientError{Code: "CORE_ORDER_NOT_DELIVERED"}
+	}
+	if status == "IN_TRANSIT" && core.Status != "shipped" && core.Status != "delivered" {
+		return ShopifyFulfillmentView{}, &ClientError{Code: "CORE_ORDER_NOT_SHIPPED"}
+	}
+	if _, err = s.Create(ctx, orderID, ShopifyFulfillmentRequest{}); err != nil {
+		return ShopifyFulfillmentView{}, err
+	}
+	if err = s.Adapter.client.requireScopes(ctx, "write_fulfillments"); err != nil {
+		return ShopifyFulfillmentView{}, err
+	}
+	conn, err := s.Pool.Acquire(ctx)
+	if err != nil {
+		return ShopifyFulfillmentView{}, err
+	}
+	var locked bool
+	key := "shopify-shipment:" + core.OrderID
+	if err = conn.QueryRow(ctx, `SELECT pg_try_advisory_lock(hashtextextended($1, 202610))`, key).Scan(&locked); err != nil {
+		conn.Release()
+		return ShopifyFulfillmentView{}, err
+	}
+	if !locked {
+		conn.Release()
+		return ShopifyFulfillmentView{}, &ClientError{Code: "ORDER_PROGRESS_ALREADY_PROCESSING"}
+	}
+	defer func() {
+		_, _ = conn.Exec(context.Background(), `SELECT pg_advisory_unlock(hashtextextended($1, 202610))`, key)
+		conn.Release()
+	}()
+	remote, err := s.readRemote(ctx, core.ShopifyOrderID)
+	if err != nil {
+		return ShopifyFulfillmentView{}, err
+	}
+	if !remoteFulfillmentConfirmsCompleteOrder(core, remote, s.Location) || len(remote.Fulfillments) == 0 {
+		return ShopifyFulfillmentView{}, &ClientError{Code: "FULFILLMENT_REMOTE_ORDER_INCOMPLETE"}
+	}
+	for _, fulfillment := range remote.Fulfillments {
+		if !fulfillmentGIDPattern.MatchString(fulfillment.ID) || !strings.EqualFold(fulfillment.Status, "SUCCESS") {
+			return ShopifyFulfillmentView{}, &ClientError{Code: "FULFILLMENT_REMOTE_STATE_NOT_SUCCESS"}
+		}
+		if fulfillmentEventObserved(fulfillment, status) {
+			continue
+		}
+		var response fulfillmentEventMutationResponse
+		err = s.Adapter.client.mutation(ctx, shopifyFulfillmentEventCreateMutation,
+			map[string]any{"fulfillmentEvent": map[string]any{"fulfillmentId": fulfillment.ID, "status": status}}, false, &response)
+		if err != nil {
+			readback, readErr := s.readRemote(ctx, core.ShopifyOrderID)
+			if readErr == nil && remoteFulfillmentEventObserved(readback, fulfillment.ID, status) {
+				remote = readback
+				continue
+			}
+			return ShopifyFulfillmentView{}, err
+		}
+		if len(response.FulfillmentEventCreate.UserErrors) > 0 || response.FulfillmentEventCreate.FulfillmentEvent == nil ||
+			response.FulfillmentEventCreate.FulfillmentEvent.Status != status {
+			return ShopifyFulfillmentView{}, &ClientError{Code: "SHIPMENT_EVENT_REJECTED"}
+		}
+		remote, err = s.readRemote(ctx, core.ShopifyOrderID)
+		if err != nil {
+			return ShopifyFulfillmentView{}, err
+		}
+		if !remoteFulfillmentEventObserved(remote, fulfillment.ID, status) {
+			return ShopifyFulfillmentView{}, &ClientError{Code: "SHIPMENT_READBACK_MISMATCH", Retryable: true}
+		}
+	}
+	return s.Read(ctx, orderID)
+}
+
+func remoteFulfillmentEventObserved(remote *shopifyFulfillmentSnapshot, id, status string) bool {
+	if remote == nil {
+		return false
+	}
+	for _, fulfillment := range remote.Fulfillments {
+		if fulfillment.ID == id {
+			return fulfillmentEventObserved(fulfillment, status)
+		}
+	}
+	return false
+}
+
+func fulfillmentEventObserved(fulfillment shopifyFulfillment, status string) bool {
+	if fulfillment.DeliveredAt != "" || fulfillment.DisplayStatus == "DELIVERED" {
+		return true
+	}
+	for _, event := range fulfillment.Events.Nodes {
+		if event.Status == "DELIVERED" || event.Status == status {
+			return true
+		}
+	}
+	if status == "DELIVERED" {
+		return false
+	}
+	return fulfillment.InTransitAt != "" || fulfillment.DisplayStatus == "IN_TRANSIT" ||
+		fulfillment.DisplayStatus == "OUT_FOR_DELIVERY" || fulfillment.DisplayStatus == "CARRIER_PICKED_UP"
+}
+
+func allFulfillmentsInTransit(remote *shopifyFulfillmentSnapshot) bool {
+	if remote == nil || len(remote.Fulfillments) == 0 || remote.DisplayStatus != "FULFILLED" {
+		return false
+	}
+	for _, fulfillment := range remote.Fulfillments {
+		if !fulfillmentEventObserved(fulfillment, "IN_TRANSIT") {
+			return false
+		}
+	}
+	return true
+}
+
+func allFulfillmentsDelivered(remote *shopifyFulfillmentSnapshot) bool {
+	if remote == nil || len(remote.Fulfillments) == 0 || remote.DisplayStatus != "FULFILLED" {
+		return false
+	}
+	for _, fulfillment := range remote.Fulfillments {
+		if !fulfillmentEventObserved(fulfillment, "DELIVERED") {
+			return false
+		}
+	}
+	return true
 }
 
 func remoteFulfillmentConfirmsCompleteOrder(core coreFulfillmentOrder, remote *shopifyFulfillmentSnapshot, location string) bool {
@@ -849,7 +1076,7 @@ func (s shopifyFulfillmentService) claimRecord(ctx context.Context, core coreFul
 	lease := int64(shopifyFulfillmentLease / time.Second)
 	err := s.Pool.QueryRow(ctx, `INSERT INTO shopify_fulfillment_records
 		(channel_id,order_id,shopify_order_id,tracking_company,tracking_number,tracking_url,state,attempt_count,lease_until)
-		VALUES($1::uuid,$2::uuid,$3,$4,$5,NULLIF($6,''),'processing',1,clock_timestamp()+($7*interval '1 second'))
+		VALUES($1::uuid,$2::uuid,$3,NULLIF($4,''),NULLIF($5,''),NULLIF($6,''),'processing',1,clock_timestamp()+($7*interval '1 second'))
 		ON CONFLICT(order_id) DO UPDATE SET channel_id=EXCLUDED.channel_id,shopify_order_id=EXCLUDED.shopify_order_id,
 		tracking_company=EXCLUDED.tracking_company,tracking_number=EXCLUDED.tracking_number,tracking_url=EXCLUDED.tracking_url,
 		state='processing',attempt_count=shopify_fulfillment_records.attempt_count+1,safe_error_code=NULL,
@@ -872,9 +1099,10 @@ func (s shopifyFulfillmentService) persistFulfillmentSuccess(ctx context.Context
 	_, err := s.Pool.Exec(ctx, `INSERT INTO shopify_fulfillment_records
 		(channel_id,order_id,shopify_order_id,tracking_company,tracking_number,tracking_url,state,attempt_count,
 		remote_fulfillment_id,remote_status,lease_until,verified_at,updated_at)
-		VALUES($1::uuid,$2::uuid,$3,$4,$5,NULLIF($6,''),'succeeded',1,$7,$8,NULL,$9,$9)
-		ON CONFLICT(order_id) DO UPDATE SET tracking_company=EXCLUDED.tracking_company,tracking_number=EXCLUDED.tracking_number,
-		tracking_url=EXCLUDED.tracking_url,state='succeeded',safe_error_code=NULL,remote_fulfillment_id=EXCLUDED.remote_fulfillment_id,
+		VALUES($1::uuid,$2::uuid,$3,NULLIF($4,''),NULLIF($5,''),NULLIF($6,''),'succeeded',1,$7,$8,NULL,$9,$9)
+		ON CONFLICT(order_id) DO UPDATE SET tracking_company=COALESCE(EXCLUDED.tracking_company,shopify_fulfillment_records.tracking_company),
+		tracking_number=COALESCE(EXCLUDED.tracking_number,shopify_fulfillment_records.tracking_number),
+		tracking_url=COALESCE(EXCLUDED.tracking_url,shopify_fulfillment_records.tracking_url),state='succeeded',safe_error_code=NULL,remote_fulfillment_id=EXCLUDED.remote_fulfillment_id,
 		remote_status=EXCLUDED.remote_status,lease_until=NULL,verified_at=EXCLUDED.verified_at,updated_at=EXCLUDED.updated_at`,
 		core.ChannelID, core.OrderID, core.ShopifyOrderID, input.TrackingCompany, input.TrackingNumber,
 		input.TrackingURL, remoteID, remoteStatus, now)
@@ -911,6 +1139,9 @@ func shopifyFulfillmentErrorCode(err error) string {
 	}
 	var clientErr *ClientError
 	if errors.As(err, &clientErr) && clientErr.Code != "" {
+		if clientErr.Code == "API_REJECTED" && clientErr.ShopifyCode != "" && clientErr.ShopifyCode != "UNKNOWN" {
+			return truncateShopifyCode("SHOPIFY_GQL_" + clientErr.ShopifyCode)
+		}
 		return truncateShopifyCode(clientErr.Code)
 	}
 	if errors.Is(err, context.DeadlineExceeded) {
@@ -922,52 +1153,44 @@ func shopifyFulfillmentErrorCode(err error) string {
 	return "FULFILLMENT_FAILED"
 }
 
-func findFulfillmentByTracking(remote *shopifyFulfillmentSnapshot, input ShopifyFulfillmentRequest) *struct {
-	ID        string `json:"id"`
-	Status    string `json:"status"`
-	CreatedAt string `json:"createdAt"`
-	Tracking  []struct {
-		Company string `json:"company"`
-		Number  string `json:"number"`
-		URL     string `json:"url"`
-	} `json:"trackingInfo"`
-} {
-	for i := range remote.Fulfillments.Nodes {
-		if fulfillmentTrackingMatches(&remote.Fulfillments.Nodes[i], input) {
-			return &remote.Fulfillments.Nodes[i]
+func findFulfillmentByTracking(remote *shopifyFulfillmentSnapshot, input ShopifyFulfillmentRequest) *shopifyFulfillment {
+	for i := range remote.Fulfillments {
+		if fulfillmentTrackingMatches(&remote.Fulfillments[i], input) {
+			return &remote.Fulfillments[i]
 		}
 	}
 	return nil
 }
 
-func findFulfillmentByID(remote *shopifyFulfillmentSnapshot, id string) *struct {
-	ID        string `json:"id"`
-	Status    string `json:"status"`
-	CreatedAt string `json:"createdAt"`
-	Tracking  []struct {
-		Company string `json:"company"`
-		Number  string `json:"number"`
-		URL     string `json:"url"`
-	} `json:"trackingInfo"`
-} {
-	for i := range remote.Fulfillments.Nodes {
-		if remote.Fulfillments.Nodes[i].ID == id {
-			return &remote.Fulfillments.Nodes[i]
+func findFulfillmentByID(remote *shopifyFulfillmentSnapshot, id string) *shopifyFulfillment {
+	for i := range remote.Fulfillments {
+		if remote.Fulfillments[i].ID == id {
+			return &remote.Fulfillments[i]
 		}
 	}
 	return nil
 }
 
-func fulfillmentTrackingMatches(item *struct {
-	ID        string `json:"id"`
-	Status    string `json:"status"`
-	CreatedAt string `json:"createdAt"`
-	Tracking  []struct {
-		Company string `json:"company"`
-		Number  string `json:"number"`
-		URL     string `json:"url"`
-	} `json:"trackingInfo"`
-}, input ShopifyFulfillmentRequest) bool {
+func findLatestSuccessfulFulfillment(remote *shopifyFulfillmentSnapshot) *shopifyFulfillment {
+	var latest *shopifyFulfillment
+	for i := range remote.Fulfillments {
+		item := &remote.Fulfillments[i]
+		if !fulfillmentGIDPattern.MatchString(item.ID) || !strings.EqualFold(item.Status, "SUCCESS") {
+			continue
+		}
+		if latest == nil || item.CreatedAt > latest.CreatedAt {
+			latest = item
+		}
+	}
+	return latest
+}
+
+func remoteFulfillmentCanBeRecovered(core coreFulfillmentOrder, remote *shopifyFulfillmentSnapshot, location string) bool {
+	return remote != nil && strings.EqualFold(remote.DisplayStatus, "FULFILLED") &&
+		findLatestSuccessfulFulfillment(remote) != nil && remoteFulfillmentConfirmsCompleteOrder(core, remote, location)
+}
+
+func fulfillmentTrackingMatches(item *shopifyFulfillment, input ShopifyFulfillmentRequest) bool {
 	for _, tracking := range item.Tracking {
 		if strings.EqualFold(strings.TrimSpace(tracking.Company), input.TrackingCompany) &&
 			strings.TrimSpace(tracking.Number) == input.TrackingNumber && (input.TrackingURL == "" || tracking.URL == input.TrackingURL) {

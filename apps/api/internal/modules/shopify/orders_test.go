@@ -83,9 +83,10 @@ func TestShopifyOrderReadbackNormalizesBuyerAndRecipientSeparately(t *testing.T)
 	node.BillingAddress = &shopifyOrderAddress{Name: "Billing Name", Phone: "billing-phone"}
 	node.ShippingAddress = &shopifyOrderAddress{Name: "Recipient Name", Phone: "recipient-phone",
 		Address1: "12 Main", City: "Hanoi", Country: "Vietnam"}
-	node.ShippingLines.Nodes = append(node.ShippingLines.Nodes, struct {
-		Title string `json:"title"`
-	}{Title: "Express"})
+	node.ShippingLines = &struct {
+		Nodes []shopifyOrderShippingLine `json:"nodes"`
+	}{}
+	node.ShippingLines.Nodes = append(node.ShippingLines.Nodes, shopifyOrderShippingLine{Title: "Express"})
 	if err := json.Unmarshal([]byte(`{"pageInfo":{"hasNextPage":false},"nodes":[{"sku":"SKU-1","quantity":1,"variant":{"id":"gid://shopify/ProductVariant/456"}}]}`), &node.LineItems); err != nil {
 		t.Fatal(err)
 	}

@@ -51,7 +51,7 @@ async function renderLive(order: unknown = apiOrder()) {
 }
 
 describe('OrderDetailPage · live API', () => {
-  it('requires Shopify handover preflight and confirmation before either mutation', async () => {
+  it('requires Shopify handover preflight and confirmation before queuing fulfillment', async () => {
     useAuth.mockReturnValue({ user: { role: 'ADMIN' } });
     getShopifyFulfillmentStatus.mockResolvedValue({
       order_id: '00000000-0000-4000-8000-00000000000a',
@@ -64,7 +64,6 @@ describe('OrderDetailPage · live API', () => {
     });
     getShopifyStatus.mockResolvedValue({ write_enabled: true });
     transitionOrder.mockResolvedValue(apiOrder({ status: 'shipped', channel_code: 'shopify' }));
-    createShopifyFulfillment.mockResolvedValue({ record_state: 'succeeded' });
     await renderLive(apiOrder({ status: 'packed', channel_code: 'shopify' }));
 
     fireEvent.click(screen.getAllByRole('button', { name: 'Bàn giao vận chuyển' })[0]!);
@@ -72,16 +71,43 @@ describe('OrderDetailPage · live API', () => {
     await waitFor(() => expect(within(dialog).getByText(/FulfillmentOrder:/)).toBeInTheDocument());
     expect(transitionOrder).not.toHaveBeenCalled();
     expect(createShopifyFulfillment).not.toHaveBeenCalled();
-    fireEvent.change(within(dialog).getByLabelText('Đơn vị vận chuyển'), { target: { value: 'DHL' } });
-    fireEvent.change(within(dialog).getByLabelText('Mã vận đơn'), { target: { value: 'TRACK-123' } });
+    expect(within(dialog).queryByLabelText('Đơn vị vận chuyển')).not.toBeInTheDocument();
+    expect(within(dialog).queryByLabelText('Mã vận đơn')).not.toBeInTheDocument();
     fireEvent.click(within(dialog).getByRole('button', { name: 'Xác nhận và gửi Shopify' }));
-    await waitFor(() => expect(createShopifyFulfillment).toHaveBeenCalledWith(
-      '00000000-0000-4000-8000-00000000000a',
-      { tracking_company: 'DHL', tracking_number: 'TRACK-123' },
-    ));
-    expect(transitionOrder).toHaveBeenCalledWith(
+    await waitFor(() => expect(transitionOrder).toHaveBeenCalledWith(
       '00000000-0000-4000-8000-00000000000a', { status: 'shipped' }, expect.any(String),
-    );
+    ));
+    expect(createShopifyFulfillment).not.toHaveBeenCalled();
+  });
+
+  it('reconciles an already fulfilled Shopify order without creating a second fulfillment', async () => {
+    useAuth.mockReturnValue({ user: { role: 'ADMIN' } });
+    getShopifyFulfillmentStatus.mockResolvedValue({
+      order_id: '00000000-0000-4000-8000-00000000000a',
+      shopify_order_id: 'gid://shopify/Order/123',
+      core_status: 'packed', core_fulfillment_status: 'shipped',
+      shopify_fulfillment_status: 'FULFILLED',
+      fulfillment_order_ids: ['gid://shopify/FulfillmentOrder/456'],
+      handover_eligible: false, fulfillment_recovery_eligible: true,
+      handover_blocked_reason: 'SHOPIFY_ORDER_ALREADY_FULFILLED',
+      sync_state: 'conflict', permission_verified: false,
+    });
+    getShopifyStatus.mockResolvedValue({ write_enabled: true });
+    transitionOrder.mockResolvedValue(apiOrder({ status: 'shipped', channel_code: 'shopify' }));
+    await renderLive(apiOrder({ status: 'packed', channel_code: 'shopify' }));
+
+    fireEvent.click(screen.getAllByRole('button', { name: 'Bàn giao vận chuyển' })[0]!);
+    const dialog = screen.getByRole('dialog', { name: 'Xác nhận bàn giao vận chuyển Shopify' });
+    await waitFor(() => expect(within(dialog).getByRole('status')).toHaveTextContent('không gửi thêm fulfillment'));
+    const reconcile = within(dialog).getByRole('button', { name: 'Đối soát fulfillment đã có' });
+    expect(reconcile).toBeEnabled();
+    expect(within(dialog).getByRole('status')).toHaveTextContent('không gửi thêm fulfillment');
+    fireEvent.click(reconcile);
+
+    await waitFor(() => expect(transitionOrder).toHaveBeenCalledWith(
+      '00000000-0000-4000-8000-00000000000a', { status: 'shipped' }, expect.any(String),
+    ));
+    expect(createShopifyFulfillment).not.toHaveBeenCalled();
   });
 
   it('renders the live order with its lines and total', async () => {
@@ -139,7 +165,29 @@ describe('OrderDetailPage · live API', () => {
     expect(createShopifyFulfillment).not.toHaveBeenCalled();
   });
 
-  it('confirms recovery tracking before creating Shopify fulfillment', async () => {
+  it('allows administrators to reconcile a verified existing fulfillment for a shipped order', async () => {
+    useAuth.mockReturnValue({ user: { role: 'ADMIN' } });
+    getShopifyFulfillmentStatus.mockResolvedValue({
+      order_id: '00000000-0000-4000-8000-00000000000a',
+      shopify_order_id: 'gid://shopify/Order/123',
+      core_status: 'shipped', core_fulfillment_status: 'shipped',
+      shopify_fulfillment_status: 'FULFILLED', eligible: false,
+      handover_eligible: false, fulfillment_recovery_eligible: true,
+      sync_state: 'conflict', permission_verified: false,
+    });
+    getShopifyStatus.mockResolvedValue({ write_enabled: false });
+    createShopifyFulfillment.mockResolvedValue({ record_state: 'succeeded' });
+    await renderLive(apiOrder({ channel_code: 'shopify', status: 'shipped', fulfillment_status: 'shipped' }));
+
+    const panel = screen.getByLabelText('Shopify fulfillment');
+    fireEvent.click(await within(panel).findByRole('button', { name: 'Đối soát fulfillment đã có' }));
+    await waitFor(() => expect(createShopifyFulfillment).toHaveBeenCalledWith(
+      '00000000-0000-4000-8000-00000000000a', {},
+    ));
+    expect(transitionOrder).not.toHaveBeenCalled();
+  });
+
+  it('confirms an optional-tracking Shopify fulfillment before creating it', async () => {
     useAuth.mockReturnValue({ user: { role: 'ADMIN' } });
     getShopifyFulfillmentStatus.mockResolvedValue({
       order_id: '00000000-0000-4000-8000-00000000000a',
@@ -154,12 +202,14 @@ describe('OrderDetailPage · live API', () => {
     await renderLive(apiOrder({ channel_code: 'shopify', status: 'shipped', fulfillment_status: 'shipped' }));
     const panel = screen.getByLabelText('Shopify fulfillment');
     await within(panel).findByRole('button', { name: 'Kiểm tra trước khi gửi' });
-    fireEvent.change(within(panel).getByLabelText('Đơn vị vận chuyển'), { target: { value: 'DHL' } });
-    fireEvent.change(within(panel).getByLabelText('Mã vận đơn'), { target: { value: 'TRACK-123' } });
+    expect(within(panel).queryByLabelText('Đơn vị vận chuyển')).not.toBeInTheDocument();
+    expect(within(panel).queryByLabelText('Mã vận đơn')).not.toBeInTheDocument();
     fireEvent.click(within(panel).getByRole('button', { name: 'Kiểm tra trước khi gửi' }));
     expect(createShopifyFulfillment).not.toHaveBeenCalled();
     fireEvent.click(within(panel).getByRole('button', { name: 'Xác nhận tạo fulfillment Shopify' }));
-    await waitFor(() => expect(createShopifyFulfillment).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(createShopifyFulfillment).toHaveBeenCalledWith(
+      '00000000-0000-4000-8000-00000000000a', {},
+    ));
   });
 
   it('requires an explicit confirmation and records manual payment with a stable key', async () => {

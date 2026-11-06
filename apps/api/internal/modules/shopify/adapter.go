@@ -329,19 +329,19 @@ func (a *ShopifyAdapter) Channel(ctx context.Context, channelID string) (string,
 	if connection.ChannelID != channelID {
 		return "", &syncing.RefusedError{Channel: "shopify", Reason: "Shopify channel does not match the verified store"}
 	}
-	var status, environment, lastError string
-	if err := a.repo.pool.QueryRow(ctx, `SELECT status,environment,COALESCE(last_error,'') FROM channels WHERE id=$1::uuid AND code='shopify'`, channelID).
-		Scan(&status, &environment, &lastError); err != nil {
+	var status, environment string
+	if err := a.repo.pool.QueryRow(ctx, `SELECT status,environment FROM channels WHERE id=$1::uuid AND code='shopify'`, channelID).
+		Scan(&status, &environment); err != nil {
 		return "", err
 	}
 	if environment != "sandbox" {
 		return "", &syncing.RefusedError{Channel: "shopify", Reason: "Shopify channel is not connected to its Dev Store"}
 	}
 	if status != "connected" {
-		// A previous version marked the channel as disconnected when the shared GraphQL
-		// coordinator only deferred a request. Reverify that known transient failure before
-		// allowing the queued product or inventory operation to proceed.
-		if status != "error" || lastError != shopifyGraphQLRequestDeferredReason {
+		// A failed inventory or product request can mark a valid connection as errored.
+		// Recover by verifying the shop identity and scopes instead of waiting for an
+		// operator to open the channel page and press the connection check.
+		if status != "error" {
 			return "", &syncing.RefusedError{Channel: "shopify", Reason: "Shopify channel is not connected to its Dev Store"}
 		}
 		if err := a.Verify(ctx); err != nil {

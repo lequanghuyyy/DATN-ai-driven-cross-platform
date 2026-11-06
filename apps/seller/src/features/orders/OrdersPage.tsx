@@ -86,6 +86,22 @@ export function OrdersPage({ mode }: { mode: DemoMode }) {
   }, [page.revalidate]);
   useRealtimeRefresh(['orders'], refreshOrders, { pollWhileDegradedMs: 15_000 });
 
+  // Imported marketplace orders can arrive through the server recovery poll even when
+  // the live feed is unavailable in this browser session. Refresh the visible list.
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') refreshOrders();
+    }, 20_000);
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') refreshOrders();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [refreshOrders]);
+
   const isApi = page.source === 'api';
   const loading = page.loading;
   // Only the fixture's OWN failure is fatal. When the API failed and the fixture answered,

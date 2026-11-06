@@ -14265,20 +14265,14 @@
       },
       "ShopifyFulfillmentRequest": {
         "type": "object",
-        "required": [
-          "tracking_company",
-          "tracking_number"
-        ],
         "additionalProperties": false,
         "properties": {
           "tracking_company": {
             "type": "string",
-            "minLength": 1,
             "maxLength": 128
           },
           "tracking_number": {
             "type": "string",
-            "minLength": 1,
             "maxLength": 128
           },
           "tracking_url": {
@@ -14299,6 +14293,7 @@
           "shopify_fulfillment_status",
           "eligible",
           "handover_eligible",
+          "fulfillment_recovery_eligible",
           "progress_eligible",
           "progress_synchronized",
           "progress_attempt_count",
@@ -14323,6 +14318,14 @@
           "shopify_fulfillment_status": {
             "type": "string"
           },
+          "shopify_delivery_status": {
+            "type": "string",
+            "enum": ["DELIVERED"]
+          },
+          "shopify_shipment_status": {
+            "type": "string",
+            "enum": ["IN_TRANSIT"]
+          },
           "eligible": {
             "type": "boolean"
           },
@@ -14334,6 +14337,9 @@
           },
           "handover_blocked_reason": {
             "type": "string"
+          },
+          "fulfillment_recovery_eligible": {
+            "type": "boolean"
           },
           "progress_eligible": {
             "type": "boolean"

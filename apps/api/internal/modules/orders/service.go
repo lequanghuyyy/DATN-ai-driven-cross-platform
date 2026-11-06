@@ -609,12 +609,12 @@ func (s *Service) Transition(ctx context.Context, orderID, key string, input Tra
 	if err != nil {
 		return Order{}, err
 	}
-	if input.Status == "confirmed" && order.ChannelCode == "shopify" {
-		// The request and Core transition commit together. A lost HTTP response or a
-		// Shopify outage cannot leave a confirmed order without a retryable request.
-		if _, err := tx.Exec(ctx, `INSERT INTO shopify_order_progress_jobs(order_id,shopify_order_id)
-			VALUES ($1::uuid,CASE WHEN $2::text ~ '^gid://shopify/Order/[1-9][0-9]*$' THEN $2::text ELSE NULL END)
-			ON CONFLICT (order_id) DO NOTHING`, order.ID, order.ExternalID); err != nil {
+	if order.ChannelCode == "shopify" && input.Status != "cancelled" {
+		externalID := ""
+		if order.ExternalID != nil {
+			externalID = *order.ExternalID
+		}
+		if err := enqueueShopifyOrderSync(ctx, tx, order.ID, externalID, input.Status); err != nil {
 			return Order{}, err
 		}
 	}
@@ -687,6 +687,18 @@ func (s *Service) Transition(ctx context.Context, orderID, key string, input Tra
 		return Order{}, err
 	}
 	return replayed, nil
+}
+
+// enqueueShopifyOrderSync commits the remote request with the local state change. A newer
+// transition replaces an unfinished request; the worker reads Shopify before any write.
+func enqueueShopifyOrderSync(ctx context.Context, tx pgx.Tx, orderID, externalID, status string) error {
+	_, err := tx.Exec(ctx, `INSERT INTO shopify_order_progress_jobs(order_id,shopify_order_id,target_status)
+		VALUES ($1::uuid,CASE WHEN $2::text ~ '^gid://shopify/Order/[1-9][0-9]*$' THEN $2::text ELSE NULL END,$3)
+		ON CONFLICT (order_id) DO UPDATE SET
+			target_status=EXCLUDED.target_status,shopify_order_id=COALESCE(EXCLUDED.shopify_order_id,shopify_order_progress_jobs.shopify_order_id),
+			state='pending',attempt_count=0,next_attempt_at=clock_timestamp(),lease_until=NULL,
+			safe_error_code=NULL,verified_at=NULL,updated_at=clock_timestamp()`, orderID, externalID, status)
+	return err
 }
 
 // transitionTx applies a transition inside a caller-owned transaction. Inbound cancellation
@@ -1788,8 +1800,7 @@ VALUES($1::uuid,'manual','confirmed',$2,$3,clock_timestamp(),$4::uuid,$5) ON CON
 }
 
 // BulkShip applies the single allowed batch move (packed -> shipped) atomically. Orders are
-// locked by UUID order, and no stock or outbox rows are touched because fulfillment records
-// a manual handoff only.
+// locked by UUID order. Shopify orders enqueue their fulfillment request in the same transaction.
 func (s *Service) BulkShip(ctx context.Context, key string, input BulkShipRequest) (BulkShipResult, error) {
 	if s == nil || s.pool == nil {
 		return BulkShipResult{}, ErrUnavailable
@@ -1901,6 +1912,15 @@ WHERE id=ANY($1::uuid[]) AND status='packed' RETURNING id::text`, input.OrderIDs
 	for _, id := range movedIDs {
 		if _, err = tx.Exec(ctx, `INSERT INTO order_status_history(order_id,from_status,to_status,actor_user_id) VALUES($1::uuid,'packed','shipped',$2::uuid)`, id, strings.ToLower(principal.ID)); err != nil {
 			return BulkShipResult{}, err
+		}
+		var channelCode, externalID string
+		if err = tx.QueryRow(ctx, `SELECT channel_code,COALESCE(external_id,'') FROM orders WHERE id=$1::uuid`, id).Scan(&channelCode, &externalID); err != nil {
+			return BulkShipResult{}, err
+		}
+		if channelCode == "shopify" {
+			if err = enqueueShopifyOrderSync(ctx, tx, id, externalID, "shipped"); err != nil {
+				return BulkShipResult{}, err
+			}
 		}
 	}
 	result := BulkShipResult{Orders: make([]Order, 0, len(movedIDs))}

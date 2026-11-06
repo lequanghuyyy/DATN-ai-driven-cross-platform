@@ -18,7 +18,7 @@ import (
 )
 
 const (
-	shopifyOrderPollInterval = 2 * time.Minute
+	shopifyOrderPollInterval = 20 * time.Second
 	shopifyOrderPollOverlap  = 10 * time.Minute
 	shopifyOrderPollLookback = 30 * 24 * time.Hour
 	shopifyOrderPollPageSize = 5
@@ -150,7 +150,7 @@ func (p *ShopifyOrderPoller) PollChannel(ctx context.Context, channelID string) 
 func (p *ShopifyOrderPoller) pollTargets(ctx context.Context) ([]shopifyOrderPollTarget, error) {
 	rows, err := p.Pool.Query(ctx, `SELECT c.id::text,c.shop_id::text,s.shop_domain,s.currency,sh.currency
 		FROM shopify_connections s JOIN channels c ON c.id=s.channel_id JOIN shops sh ON sh.id=s.shop_id
-		WHERE c.code='shopify' AND c.environment='sandbox' AND c.status='connected'
+		WHERE c.code='shopify' AND c.environment='sandbox' AND c.status IN ('connected','error')
 		AND s.partner_development=true ORDER BY s.connected_at`)
 	if err != nil {
 		return nil, err

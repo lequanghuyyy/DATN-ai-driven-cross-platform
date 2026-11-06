@@ -19,7 +19,7 @@ const fulfillmentEligibilityFixture = `{
       "lineItem":{"sku":"SKU-1","variant":{"id":"gid://shopify/ProductVariant/234"}}
     }]}
   }]},
-  "fulfillments":{"nodes":[]}
+  "fulfillments":[]
 }`
 
 func fulfillmentEligibilityInput(t *testing.T) (shopifyFulfillmentService, coreFulfillmentOrder, *shopifyFulfillmentSnapshot) {
@@ -102,5 +102,60 @@ func TestShopifyFulfillmentRecoveryRequiresFullOrderReadback(t *testing.T) {
 	remote.FulfillmentOrders.Nodes[0].LineItems.Nodes[0].TotalQuantity = 1
 	if remoteFulfillmentConfirmsCompleteOrder(core, remote, "gid://shopify/Location/789") {
 		t.Fatal("partial fulfillment read-back was accepted as a complete order")
+	}
+}
+
+func TestRemoteFulfillmentCanBeRecoveredOnlyWithVerifiedCompleteFulfillment(t *testing.T) {
+	prepare := func() (coreFulfillmentOrder, *shopifyFulfillmentSnapshot) {
+		_, core, remote := fulfillmentEligibilityInput(t)
+		remote.DisplayStatus = "FULFILLED"
+		remote.FulfillmentOrders.Nodes[0].Status = "CLOSED"
+		remote.FulfillmentOrders.Nodes[0].LineItems.Nodes[0].RemainingQuantity = 0
+		remote.Fulfillments = []shopifyFulfillment{{ID: "gid://shopify/Fulfillment/1001", Status: "SUCCESS"}}
+		return core, remote
+	}
+	core, remote := prepare()
+	location := "gid://shopify/Location/789"
+	if !remoteFulfillmentCanBeRecovered(core, remote, location) {
+		t.Fatal("complete successful remote fulfillment was not marked recoverable")
+	}
+
+	t.Run("no successful fulfillment record", func(t *testing.T) {
+		core, remote := prepare()
+		remote.Fulfillments = nil
+		if remoteFulfillmentCanBeRecovered(core, remote, location) {
+			t.Fatal("fulfilled status alone was enough to recover without a successful fulfillment")
+		}
+	})
+	t.Run("quantity mismatch", func(t *testing.T) {
+		core, remote := prepare()
+		remote.FulfillmentOrders.Nodes[0].LineItems.Nodes[0].TotalQuantity = 1
+		if remoteFulfillmentCanBeRecovered(core, remote, location) {
+			t.Fatal("incomplete line quantities were accepted for recovery")
+		}
+	})
+	t.Run("location mismatch", func(t *testing.T) {
+		core, remote := prepare()
+		if remoteFulfillmentCanBeRecovered(core, remote, "gid://shopify/Location/999") {
+			t.Fatal("fulfillment at a different Shopify location was accepted")
+		}
+	})
+}
+
+func TestShopifyFulfillmentMutationOmitsOptionalTracking(t *testing.T) {
+	lines := []map[string]any{{"fulfillmentOrderId": "gid://shopify/FulfillmentOrder/456"}}
+	input := shopifyFulfillmentMutationInput(lines, ShopifyFulfillmentRequest{})
+	if _, ok := input["trackingInfo"]; ok {
+		t.Fatal("trackingInfo was sent when no shipping details were provided")
+	}
+	if input["notifyCustomer"] != false || input["lineItemsByFulfillmentOrder"] == nil {
+		t.Fatalf("required fulfillment fields are missing: %#v", input)
+	}
+
+	input = shopifyFulfillmentMutationInput(lines, ShopifyFulfillmentRequest{
+		TrackingCompany: "DHL", TrackingNumber: "TRACK-123",
+	})
+	if _, ok := input["trackingInfo"]; !ok {
+		t.Fatal("trackingInfo was omitted when shipping details were provided")
 	}
 }

@@ -30,8 +30,9 @@ const (
 // ClientError is deliberately classified from status/code only. Shopify response bodies can
 // contain merchant data, so they are never copied into logs, API responses, or stored errors.
 type ClientError struct {
-	Code      string
-	Retryable bool
+	Code        string
+	ShopifyCode string
+	Retryable   bool
 }
 
 func (e *ClientError) Error() string {
@@ -492,7 +493,7 @@ func (c *APIClient) graphqlObservedWithPolicy(ctx context.Context, query string,
 		outcome := "succeeded"
 		throttleRetryAfter := ""
 		for _, apiErr := range envelope.Errors {
-			observation.Errors = append(observation.Errors, GraphQLErrorEvidence{Code: safeErrorCode(apiErr.Extensions.Code)})
+			observation.Errors = append(observation.Errors, GraphQLErrorEvidence{Code: shopifyGraphQLErrorCode(apiErr)})
 			if apiErr.Extensions.Code == "THROTTLED" {
 				outcome = "throttled"
 				throttleRetryAfter = throttleDelay(envelope.Extensions.Cost).String()
@@ -541,7 +542,7 @@ func (c *APIClient) graphqlObservedWithPolicy(ctx context.Context, query string,
 			if notFoundOnly {
 				return envelope.Data, observation, nil
 			}
-			code := envelope.Errors[0].Extensions.Code
+			code := shopifyGraphQLErrorCode(envelope.Errors[0])
 			if code == "THROTTLED" {
 				delay := throttleDelay(envelope.Extensions.Cost)
 				return nil, observation, &syncing.DeferredError{Reason: "Shopify GraphQL cost throttle deferred the request", RetryAfter: delay}
@@ -552,7 +553,7 @@ func (c *APIClient) graphqlObservedWithPolicy(ctx context.Context, query string,
 			if code == "CHANGE_FROM_QUANTITY_STALE" {
 				return nil, observation, &ClientError{Code: "CAS_CONFLICT"}
 			}
-			return nil, observation, &ClientError{Code: "API_REJECTED"}
+			return nil, observation, &ClientError{Code: "API_REJECTED", ShopifyCode: safeErrorCode(code)}
 		}
 		if len(envelope.Data) == 0 || string(envelope.Data) == "null" {
 			return nil, observation, &ClientError{Code: "API_REJECTED"}
@@ -646,6 +647,38 @@ func safeErrorCode(value string) string {
 		return "UNKNOWN"
 	}
 	return value
+}
+
+// Shopify doesn't attach extensions.code to every GraphQL execution error. Keep
+// only a fixed, non-sensitive classification from the message so the fulfillment
+// ledger can explain why the remote write failed without retaining Shopify text.
+func shopifyGraphQLErrorCode(apiErr graphQLError) string {
+	if code := safeErrorCode(apiErr.Extensions.Code); code != "UNKNOWN" {
+		return code
+	}
+	message := strings.ToLower(apiErr.Message)
+	switch {
+	case strings.Contains(message, "access denied"), strings.Contains(message, "not authorized"):
+		return "ACCESS_DENIED"
+	case strings.Contains(message, "fulfill_and_ship_orders"),
+		strings.Contains(message, "permission to fulfill"),
+		strings.Contains(message, "permission to mark"):
+		return "FULFILLMENT_PERMISSION_REQUIRED"
+	case strings.Contains(message, "was provided invalid value"),
+		strings.Contains(message, "invalid value for variable"),
+		strings.Contains(message, "variable $fulfillment"):
+		return "GRAPHQL_INPUT_INVALID"
+	case strings.Contains(message, "fulfillment order") && strings.Contains(message, "location"):
+		return "FULFILLMENT_LOCATION_REJECTED"
+	case strings.Contains(message, "fulfillment order") &&
+		(strings.Contains(message, "closed") || strings.Contains(message, "already fulfilled") || strings.Contains(message, "not open")):
+		return "FULFILLMENT_ORDER_NOT_OPEN"
+	case strings.Contains(message, "fulfillment order line item"),
+		strings.Contains(message, "line item") && strings.Contains(message, "fulfill"):
+		return "FULFILLMENT_LINE_ITEMS_REJECTED"
+	default:
+		return "GRAPHQL_ERROR"
+	}
 }
 
 func (c *APIClient) query(ctx context.Context, query string, variables any, target any) error {

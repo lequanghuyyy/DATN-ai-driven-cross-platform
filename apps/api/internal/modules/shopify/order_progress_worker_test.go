@@ -64,8 +64,8 @@ func TestShopifyLifecycleCompatibilityDoesNotEquateFulfilledWithDelivered(t *tes
 		{"packed", "IN_PROGRESS", "verified", "", "in_sync"},
 		{"shipped", "IN_PROGRESS", "verified", "", "pending"},
 		{"shipped", "PARTIALLY_FULFILLED", "verified", "", "conflict"},
-		{"shipped", "FULFILLED", "verified", "", "in_sync"},
-		{"delivered", "FULFILLED", "verified", "succeeded", "not_applicable"},
+		{"shipped", "FULFILLED", "verified", "", "pending"},
+		{"delivered", "FULFILLED", "verified", "succeeded", "pending"},
 		{"cancelled", "UNFULFILLED", "", "", "not_applicable"},
 	} {
 		view := ShopifyFulfillmentView{CoreStatus: tc.core, ShopifyFulfillment: tc.remote,
@@ -74,6 +74,12 @@ func TestShopifyLifecycleCompatibilityDoesNotEquateFulfilledWithDelivered(t *tes
 			t.Errorf("%s/%s: got %s, want %s", tc.core, tc.remote, got, tc.want)
 		}
 	}
+	if got := evaluateShopifyOrderSync(ShopifyFulfillmentView{CoreStatus: "delivered", ShopifyFulfillment: "FULFILLED", ShopifyDeliveryStatus: "DELIVERED"}); got != "in_sync" {
+		t.Fatalf("verified delivery event was %s, want in_sync", got)
+	}
+	if got := evaluateShopifyOrderSync(ShopifyFulfillmentView{CoreStatus: "shipped", ShopifyFulfillment: "FULFILLED", ShopifyShipmentStatus: "IN_TRANSIT"}); got != "in_sync" {
+		t.Fatalf("verified shipment event was %s, want in_sync", got)
+	}
 	if got := evaluateShopifyOrderSync(ShopifyFulfillmentView{CoreStatus: "confirmed", ProgressState: "failed",
 		ProgressAttemptCount: 2, RemoteReadError: "REMOTE_TIMEOUT"}); got != "pending" {
 		t.Fatalf("temporary outage with retry scheduled was %s, want pending", got)
@@ -81,5 +87,27 @@ func TestShopifyLifecycleCompatibilityDoesNotEquateFulfilledWithDelivered(t *tes
 	if got := evaluateShopifyOrderSync(ShopifyFulfillmentView{CoreStatus: "confirmed", ProgressState: "blocked",
 		RemoteReadError: "MISSING_SCOPE"}); got != "blocked" {
 		t.Fatalf("missing scope was %s, want blocked", got)
+	}
+}
+
+func TestShipmentMilestonesRequireRemoteEvidence(t *testing.T) {
+	remote := &shopifyFulfillmentSnapshot{DisplayStatus: "FULFILLED", Fulfillments: []shopifyFulfillment{{ID: "gid://shopify/Fulfillment/1", Status: "SUCCESS"}}}
+	if allFulfillmentsInTransit(remote) || allFulfillmentsDelivered(remote) {
+		t.Fatal("a created fulfillment was mistaken for a shipment milestone")
+	}
+	remote.Fulfillments[0].InTransitAt = "2026-11-06T10:00:00Z"
+	if !allFulfillmentsInTransit(remote) || allFulfillmentsDelivered(remote) {
+		t.Fatal("in-transit evidence was not distinguished from delivery")
+	}
+	remote.Fulfillments[0].DeliveredAt = "2026-11-06T11:00:00Z"
+	if !allFulfillmentsDelivered(remote) {
+		t.Fatal("delivered evidence was not recognized")
+	}
+	remote.Fulfillments[0].DeliveredAt = ""
+	remote.Fulfillments[0].Events.Nodes = append(remote.Fulfillments[0].Events.Nodes, struct {
+		Status string `json:"status"`
+	}{Status: "DELIVERED"})
+	if !allFulfillmentsDelivered(remote) {
+		t.Fatal("delivery event did not recover a lost mutation acknowledgement")
 	}
 }

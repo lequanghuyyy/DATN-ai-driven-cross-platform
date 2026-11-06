@@ -400,7 +400,9 @@ func (a *ShopifyAdapter) VerifyCapabilities(ctx context.Context) (VerificationRe
 		{key: "webhook_app_uninstalled", operation: "APP_UNINSTALLED → durable receipt and disconnected channel state"},
 		{key: "fulfillment_read", operation: "Order.fulfillmentOrders and Order.fulfillments bounded read-back with Core line-item and location validation", required: []string{"read_merchant_managed_fulfillment_orders"}},
 		{key: "fulfillment_progress_write", operation: "Core confirmed → fulfillmentOrderReportProgress for exact mapped merchant-managed fulfillment order lines → independent read-back; also requires fulfill_and_ship_orders user permission", required: []string{"read_merchant_managed_fulfillment_orders", "write_merchant_managed_fulfillment_orders"}},
-		{key: "fulfillment_write", operation: "Administrator-approved fulfillmentCreate with operator-provided tracking → independent fulfillment read-back; also requires fulfill_and_ship_orders user permission", required: []string{"write_merchant_managed_fulfillment_orders"}},
+		{key: "fulfillment_write", operation: "Core shipped → fulfillmentCreate with optional tracking → independent fulfillment read-back; also requires fulfill_and_ship_orders user permission", required: []string{"write_merchant_managed_fulfillment_orders"}},
+		{key: "shipment_event_write", operation: "Core shipped → fulfillmentEventCreate(IN_TRANSIT) → independent fulfillment read-back; also requires fulfill_and_ship_orders user permission", required: []string{"write_fulfillments"}},
+		{key: "delivery_event_write", operation: "Core delivered → fulfillmentEventCreate(DELIVERED) → independent fulfillment read-back; also requires fulfill_and_ship_orders user permission", required: []string{"write_fulfillments"}},
 	}
 	evidence := make(map[string]*CapabilityEvidence, len(defs))
 	for _, def := range defs {

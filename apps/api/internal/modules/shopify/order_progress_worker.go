@@ -51,7 +51,7 @@ func (w *ShopifyOrderProgressWorker) Step(ctx context.Context) error {
 		return err
 	}
 	for i := 0; i < 20; i++ {
-		var orderID string
+		var orderID, targetStatus string
 		err := w.Pool.QueryRow(ctx, `WITH due AS (
 			SELECT order_id FROM shopify_order_progress_jobs
 			WHERE ((state IN ('pending','failed') AND next_attempt_at <= clock_timestamp())
@@ -61,23 +61,34 @@ func (w *ShopifyOrderProgressWorker) Step(ctx context.Context) error {
 		) UPDATE shopify_order_progress_jobs j
 		SET state='processing',attempt_count=j.attempt_count+1,
 			lease_until=clock_timestamp()+interval '2 minutes',updated_at=clock_timestamp()
-		FROM due WHERE j.order_id=due.order_id RETURNING j.order_id::text`, progressMaxAutomaticAttempts).Scan(&orderID)
+		FROM due WHERE j.order_id=due.order_id RETURNING j.order_id::text,j.target_status`, progressMaxAutomaticAttempts).Scan(&orderID, &targetStatus)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil
 		}
 		if err != nil {
 			return err
 		}
-		w.process(ctx, orderID)
+		w.process(ctx, orderID, targetStatus)
 	}
 	return nil
 }
 
-func (w *ShopifyOrderProgressWorker) process(parent context.Context, orderID string) {
+func (w *ShopifyOrderProgressWorker) process(parent context.Context, orderID, targetStatus string) {
 	ctx, cancel := context.WithTimeout(parent, 30*time.Second)
 	defer cancel()
 	service := shopifyFulfillmentService{Pool: w.Pool, Adapter: w.Adapter, Location: w.Location}
-	view, err := service.ReportProgress(ctx, orderID)
+	var view ShopifyFulfillmentView
+	var err error
+	switch targetStatus {
+	case "confirmed", "packed":
+		view, err = service.ReportProgress(ctx, orderID)
+	case "shipped":
+		view, err = service.MarkInTransit(ctx, orderID)
+	case "delivered":
+		view, err = service.MarkDelivered(ctx, orderID)
+	default:
+		err = &ClientError{Code: "ORDER_STATUS_INVALID"}
+	}
 	// Complete with a fresh context even when Shopify exhausted the request timeout.
 	finishCtx, finishCancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer finishCancel()
@@ -87,7 +98,7 @@ func (w *ShopifyOrderProgressWorker) process(parent context.Context, orderID str
 			state='verified',lease_until=NULL,safe_error_code=NULL,
 			shopify_order_id=$2,fulfillment_order_ids=$3::jsonb,observed_status=$4,
 			verified_at=clock_timestamp(),updated_at=clock_timestamp()
-			WHERE order_id=$1::uuid AND state='processing'`, orderID, view.ShopifyOrderID, string(ids), view.ShopifyFulfillment)
+			WHERE order_id=$1::uuid AND state='processing' AND target_status=$5`, orderID, view.ShopifyOrderID, string(ids), view.ShopifyFulfillment, targetStatus)
 		if updateErr != nil && w.Logger != nil {
 			w.Logger.Warn("Shopify progress verification could not be saved", "error_code", "PROGRESS_LEDGER_WRITE_FAILED")
 		}
@@ -106,11 +117,11 @@ func (w *ShopifyOrderProgressWorker) process(parent context.Context, orderID str
 			next_attempt_at=clock_timestamp()+greatest($3::double precision*interval '1 second',
 				least(interval '30 minutes',interval '10 seconds'*power(2,least(attempt_count-1,10)))),
 			updated_at=clock_timestamp()
-			WHERE order_id=$1::uuid AND state='processing'`, orderID, code, retryAfterSeconds)
+			WHERE order_id=$1::uuid AND state='processing' AND target_status=$4`, orderID, code, retryAfterSeconds, targetStatus)
 	} else {
 		_, err = w.Pool.Exec(finishCtx, `UPDATE shopify_order_progress_jobs SET
 			state=$2,lease_until=NULL,safe_error_code=$3,updated_at=clock_timestamp()
-			WHERE order_id=$1::uuid AND state='processing'`, orderID, state, code)
+			WHERE order_id=$1::uuid AND state='processing' AND target_status=$4`, orderID, state, code, targetStatus)
 	}
 	if err != nil && w.Logger != nil {
 		w.Logger.Warn("Shopify progress failure could not be saved", "error_code", "PROGRESS_LEDGER_WRITE_FAILED")
@@ -131,8 +142,14 @@ func progressFailureDisposition(err error) (string, bool) {
 	}
 	var clientErr *ClientError
 	if errors.As(err, &clientErr) {
+		if clientErr.ShopifyCode == "INTERNAL_SERVER_ERROR" || clientErr.ShopifyCode == "SERVICE_UNAVAILABLE" {
+			return "failed", true
+		}
 		if clientErr.Retryable || clientErr.Code == "RATE_LIMITED" || clientErr.Code == "TEMPORARY" ||
 			clientErr.Code == "FULFILLMENT_PROGRESS_READBACK_MISMATCH" || clientErr.Code == "ORDER_PROGRESS_ALREADY_PROCESSING" {
+			return "failed", true
+		}
+		if clientErr.Code == "FULFILLMENT_ALREADY_PROCESSING" || clientErr.Code == "FULFILLMENT_READBACK_MISMATCH" {
 			return "failed", true
 		}
 		if clientErr.Code == "FULFILLMENT_LINE_MAPPING_CONFLICT" || clientErr.Code == "FULFILLMENT_QUANTITY_MISMATCH" ||
@@ -149,10 +166,10 @@ func (w *ShopifyOrderProgressWorker) Retry(ctx context.Context, orderID string) 
 	if !productUUIDPattern.MatchString(orderID) {
 		return &ClientError{Code: "ORDER_ID_INVALID"}
 	}
-	command, err := w.Pool.Exec(ctx, `INSERT INTO shopify_order_progress_jobs(order_id)
-		SELECT id FROM orders WHERE id=$1::uuid AND channel_code='shopify' AND status IN ('confirmed','packed')
+	command, err := w.Pool.Exec(ctx, `INSERT INTO shopify_order_progress_jobs(order_id,target_status)
+		SELECT id,status FROM orders WHERE id=$1::uuid AND channel_code='shopify' AND status IN ('confirmed','packed','shipped','delivered')
 		ON CONFLICT(order_id) DO UPDATE SET state='pending',next_attempt_at=clock_timestamp(),
-			attempt_count=0,safe_error_code=NULL,lease_until=NULL,verified_at=NULL,
+			target_status=EXCLUDED.target_status,attempt_count=0,safe_error_code=NULL,lease_until=NULL,verified_at=NULL,
 			updated_at=clock_timestamp()
 		WHERE shopify_order_progress_jobs.state IN ('failed','blocked','conflict','verified')`, orderID)
 	if err != nil {

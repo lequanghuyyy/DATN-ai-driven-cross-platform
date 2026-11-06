@@ -5235,8 +5235,8 @@ export interface components {
             total: number;
         };
         ShopifyFulfillmentRequest: {
-            tracking_company: string;
-            tracking_number: string;
+            tracking_company?: string;
+            tracking_number?: string;
             /** Format: uri */
             tracking_url?: string;
         };
@@ -5247,10 +5247,15 @@ export interface components {
             core_status: string;
             core_fulfillment_status: string;
             shopify_fulfillment_status: string;
+            /** @enum {string} */
+            shopify_delivery_status?: "DELIVERED";
+            /** @enum {string} */
+            shopify_shipment_status?: "IN_TRANSIT";
             eligible: boolean;
             blocked_reason?: string;
             handover_eligible: boolean;
             handover_blocked_reason?: string;
+            fulfillment_recovery_eligible: boolean;
             progress_eligible: boolean;
             progress_synchronized: boolean;
             progress_blocked_reason?: string;
