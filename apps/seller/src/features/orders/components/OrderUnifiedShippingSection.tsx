@@ -83,47 +83,30 @@ export function OrderUnifiedShippingSection({ order }: { order: OrderApiRow }) {
         ) : null}
 
         {/* Carrier and Tracking Grid */}
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        {shipping?.carrier || shipping?.tracking_number || trackingUrl ? <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {/* Hãng vận chuyển */}
-          <div className="rounded-control bg-surface-container-low p-3.5">
+          {shipping?.carrier ? <div className="rounded-control bg-surface-container-low p-3.5">
             <span className="block font-body text-caption text-graphite">Hãng vận chuyển</span>
             <div className="mt-1 flex items-center gap-1.5 font-body text-body-sm font-semibold text-on-surface">
-              {shipping?.carrier ? (
-                <>
-                  <span>{shipping.carrier}</span>
-                  <CopyButton text={shipping.carrier} label="Sao chép tên hãng vận chuyển" />
-                </>
-              ) : (
-                <span className="italic font-normal text-graphite/70">
-                  {isPos ? 'Bán tại quầy' : 'Chưa có thông tin'}
-                </span>
-              )}
+              <span>{shipping.carrier}</span>
+              <CopyButton text={shipping.carrier} label="Sao chép tên hãng vận chuyển" />
             </div>
-          </div>
+          </div> : null}
 
           {/* Mã vận đơn (Tracking Number) */}
-          <div className="rounded-control bg-surface-container-low p-3.5">
+          {shipping?.tracking_number ? <div className="rounded-control bg-surface-container-low p-3.5">
             <span className="block font-body text-caption text-graphite">Mã vận đơn (Tracking Number)</span>
             <div className="mt-1 flex items-center gap-1.5 font-mono text-body-sm font-semibold text-on-surface">
-              {shipping?.tracking_number ? (
-                <>
-                  <span className="break-all">{shipping.tracking_number}</span>
-                  <CopyButton text={shipping.tracking_number} label="Sao chép mã vận đơn" />
-                </>
-              ) : (
-                <span className="italic font-normal font-body text-graphite/70">
-                  {isPos ? 'Không áp dụng' : 'Chưa có mã vận đơn'}
-                </span>
-              )}
+              <span className="break-all">{shipping.tracking_number}</span>
+              <CopyButton text={shipping.tracking_number} label="Sao chép mã vận đơn" />
             </div>
-          </div>
+          </div> : null}
 
           {/* Tracking URL */}
-          <div className="rounded-control bg-surface-container-low p-3.5">
+          {trackingUrl ? <div className="rounded-control bg-surface-container-low p-3.5">
             <span className="block font-body text-caption text-graphite">Đường dẫn tra cứu vận đơn</span>
             <div className="mt-1 font-body text-body-sm">
-              {trackingUrl ? (
-                <a
+              <a
                   href={trackingUrl}
                   target="_blank"
                   rel="noopener noreferrer"
@@ -134,14 +117,9 @@ export function OrderUnifiedShippingSection({ order }: { order: OrderApiRow }) {
                     open_in_new
                   </span>
                 </a>
-              ) : (
-                <span className="italic text-graphite/70">
-                  {isPos ? 'Không áp dụng' : shipping?.tracking_url ? 'Đường dẫn nguồn không hợp lệ' : 'Chưa có đường dẫn'}
-                </span>
-              )}
             </div>
-          </div>
-        </div>
+          </div> : null}
+        </div> : null}
 
         {/* Milestone Dates */}
         <dl className="grid grid-cols-2 gap-3 border-t border-outline-variant/40 pt-4 font-body text-caption sm:grid-cols-4">

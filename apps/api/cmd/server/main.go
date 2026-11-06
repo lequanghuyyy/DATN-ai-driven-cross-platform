@@ -204,6 +204,8 @@ func run(logger *slog.Logger) error {
 		Interval: 5 * time.Second, Batch: 20, Logger: logger}
 	shopifyLifecycleWorker := &shopify.ShopifyLifecycleWorker{Pool: pool, Adapter: shopifyAdapter,
 		Interval: 5 * time.Second, Batch: 20, Logger: logger}
+	shopifyProgressWorker := &shopify.ShopifyOrderProgressWorker{Pool: pool, Adapter: shopifyAdapter,
+		Location: cfg.Shopify.LocationGID, Logger: logger}
 	if cfg.Shopify.Enabled && deps.Inbound != nil {
 		if deps.OrderPollers == nil {
 			deps.OrderPollers = make(map[string]channels.OrderPoller)
@@ -237,6 +239,16 @@ func run(logger *slog.Logger) error {
 		}()
 		defer func() { <-productSyncDone }()
 	}
+	if cfg.Shopify.Enabled && cfg.Shopify.WriteEnabled {
+		progressDone := make(chan struct{})
+		go func() {
+			defer close(progressDone)
+			if err := shopifyProgressWorker.Run(signals); err != nil && !errors.Is(err, context.Canceled) {
+				logger.Warn("Shopify order progress worker stopped", "error_code", shopify.ShopifyOrderPollErrorCode(err))
+			}
+		}()
+		defer func() { <-progressDone }()
+	}
 	if cfg.Shopify.Enabled && (cfg.Shopify.PublicationWriteEnabled || cfg.Shopify.InventoryActivationEnabled) {
 		lifecycleDone := make(chan struct{})
 		go func() {
@@ -249,7 +261,8 @@ func run(logger *slog.Logger) error {
 	}
 	deps.Shopify = &shopify.IntegrationHandler{Config: cfg.Shopify, Repo: shopifyRepo, Adapter: shopifyAdapter,
 		Worker: shopifyWebhookWorker, OrderPoller: shopifyOrderPoller, ProductWorker: shopifyProductSyncWorker, LifecycleWorker: shopifyLifecycleWorker,
-		Webhook: shopify.WebhookHandler{Config: cfg.Shopify, Repo: shopifyRepo, Pool: pool}, Timeout: 15 * time.Second}
+		ProgressWorker: shopifyProgressWorker,
+		Webhook:        shopify.WebhookHandler{Config: cfg.Shopify, Repo: shopifyRepo, Pool: pool}, Timeout: 15 * time.Second}
 	deps.Publications = publications.NewService(pool, cfg.Shopify.Enabled && cfg.Shopify.ProductWriteEnabled,
 		cfg.Shopify.Enabled && cfg.Shopify.PublicationWriteEnabled,
 		cfg.Shopify.Enabled && cfg.Shopify.InventoryActivationEnabled)

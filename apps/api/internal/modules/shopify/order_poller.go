@@ -246,16 +246,72 @@ func (p *ShopifyOrderPoller) pollChannel(ctx context.Context, target shopifyOrde
 	if err := p.retryQuarantined(ctx, target); err != nil {
 		return count, err
 	}
+	if err := p.revisitImportedOrders(ctx, target); err != nil {
+		return count, err
+	}
 	if err := p.savePollSuccess(ctx, target.ChannelID, to, now); err != nil {
 		return count, err
 	}
 	return count, nil
 }
 
+// Revisit a bounded set of imported orders whose buyer data is still missing.
+// Updated-at polling cannot find them after its overlap window expires, including
+// when Shopify grants protected-data access without changing the order itself.
+func (p *ShopifyOrderPoller) revisitImportedOrders(ctx context.Context, target shopifyOrderPollTarget) error {
+	rows, err := p.Pool.Query(ctx, `SELECT r.external_order_id,r.last_modified_at FROM shopify_order_poll_receipts r
+		JOIN orders o ON o.id=r.core_order_id AND o.shop_id=$2::uuid AND o.channel_id=r.channel_id AND o.external_id=r.external_order_id
+		JOIN order_external_snapshots s ON s.order_id=o.id
+		WHERE r.channel_id=$1::uuid AND r.ingestion_status='imported'
+		AND s.external_created_at>=clock_timestamp()-interval '60 days'
+		AND r.last_seen_at<clock_timestamp()-interval '30 minutes'
+		AND (NULLIF(BTRIM(o.customer_name),'') IS NULL OR NULLIF(BTRIM(o.customer_phone),'') IS NULL
+			OR NULLIF(BTRIM(o.customer_email),'') IS NULL OR NULLIF(BTRIM(o.recipient_name),'') IS NULL
+			OR NULLIF(BTRIM(o.recipient_phone),'') IS NULL OR NULLIF(BTRIM(o.delivery_address),'') IS NULL)
+		ORDER BY r.last_seen_at,r.external_order_id LIMIT 5`, target.ChannelID, target.ShopID)
+	if err != nil {
+		return err
+	}
+	type candidate struct {
+		id       string
+		modified time.Time
+	}
+	var candidates []candidate
+	for rows.Next() {
+		var item candidate
+		if err := rows.Scan(&item.id, &item.modified); err != nil {
+			rows.Close()
+			return err
+		}
+		candidates = append(candidates, item)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return err
+	}
+	rows.Close()
+	for _, item := range candidates {
+		order, err := p.Client.OrderByID(ctx, item.id)
+		if err != nil {
+			return err
+		}
+		if order.UpdatedAt.Before(item.modified) {
+			return &ClientError{Code: "STALE_REMOTE_READ"}
+		}
+		if err := p.ingestOrder(ctx, target, order); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func (p *ShopifyOrderPoller) ingestOrder(ctx context.Context, target shopifyOrderPollTarget, order ShopifyOrderRecord) error {
 	claimed, err := p.claimOrderReceipt(ctx, target.ChannelID, order)
-	if err != nil || !claimed {
+	if err != nil {
 		return err
+	}
+	if !claimed {
+		return p.enrichImportedOrder(ctx, target, order)
 	}
 	if err := p.savePolledExternalOrderStatus(ctx, target.ChannelID, order); err != nil {
 		finishErr := p.finishOrderReceipt(ctx, target.ChannelID, order, "failed", "EXTERNAL_STATUS_SAVE_FAILED", "")
@@ -267,6 +323,45 @@ func (p *ShopifyOrderPoller) ingestOrder(ctx context.Context, target shopifyOrde
 	}
 	if status == "failed" {
 		return &ClientError{Code: code}
+	}
+	return nil
+}
+
+// The recovery cursor revisits imported orders even when Shopify's updatedAt has
+// not changed. That permits a later protected-data grant to fill missing contact
+// fields without claiming another import receipt or touching stock.
+func (p *ShopifyOrderPoller) enrichImportedOrder(ctx context.Context, target shopifyOrderPollTarget, order ShopifyOrderRecord) error {
+	if !order.hasContactData() {
+		return nil
+	}
+	var imported bool
+	if err := p.Pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM shopify_order_poll_receipts
+		WHERE channel_id=$1::uuid AND external_order_id=$2 AND ingestion_status='imported' AND core_order_id IS NOT NULL)`,
+		target.ChannelID, order.ID).Scan(&imported); err != nil {
+		return err
+	}
+	if !imported {
+		return nil
+	}
+	contact := order
+	contact.LineItems = nil
+	contact.HasMoreLineItems = false
+	return p.receiveCustomerEnrichment(ctx, target, contact)
+}
+
+func (p *ShopifyOrderPoller) receiveCustomerEnrichment(ctx context.Context, target shopifyOrderPollTarget, order ShopifyOrderRecord) error {
+	raw, err := order.webhookPayload()
+	if err != nil {
+		return err
+	}
+	result, err := p.Inbound.Receive(ctx, ShopifyOrderAdapter{ShopID: target.ShopID, ChannelID: target.ChannelID,
+		Topic: "orders/updated", EventID: shopifyOrderEventID(target.ChannelID, order, "customer"),
+		Source: "polling", CustomerOnly: true}, raw)
+	if err != nil {
+		return err
+	}
+	if result.Status != orders.InboundProcessed {
+		return &ClientError{Code: "ORDER_CUSTOMER_ENRICHMENT_FAILED"}
 	}
 	return nil
 }
@@ -338,6 +433,9 @@ func (p *ShopifyOrderPoller) receiveOrder(ctx context.Context, target shopifyOrd
 func shopifyOrderEventID(channelID string, order ShopifyOrderRecord, kind string) string {
 	value := channelID + "\x00" + order.ID + "\x00" + order.UpdatedAt.UTC().Format(time.RFC3339Nano) +
 		"\x00" + kind + "\x00" + order.FinancialStatus + "\x00" + order.FulfillmentStatus
+	// PCD approval can expose contact fields without advancing updatedAt. A distinct
+	// observation must not conflict with the earlier immutable inbound event.
+	value += "\x00" + order.contactFingerprint()
 	hash := sha256.Sum256([]byte(value))
 	return "shopify_poll_" + hex.EncodeToString(hash[:24])
 }

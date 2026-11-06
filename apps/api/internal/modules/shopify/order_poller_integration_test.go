@@ -90,6 +90,99 @@ func TestShopifyOrderPollerRetriesAfterNullCheckpointAndWorkerRestart(t *testing
 	}
 }
 
+func TestShopifyPollerEnrichesImportedOrderWithoutMovingInventory(t *testing.T) {
+	db := integrationDatabase(t)
+	ctx := context.Background()
+	stamp := time.Now().UTC().Add(-time.Minute).Truncate(time.Second)
+	target := shopifyOrderPollTarget{ShopID: integrationShopID, ChannelID: integrationChannelID,
+		ShopCurrency: "VND", CoreCurrency: "VND"}
+	poller := &ShopifyOrderPoller{Pool: db.Pool, Inbound: orders.NewInboundService(db.Pool)}
+	base := ShopifyOrderRecord{ID: "gid://shopify/Order/1050", CreatedAt: stamp.Add(-time.Hour),
+		UpdatedAt: stamp, CurrencyCode: "VND", FinancialStatus: "PAID", FulfillmentStatus: "UNFULFILLED",
+		LineItems: []ShopifyOrderLine{{SKU: "SHOE-001-BLK-41", VariantID: "gid://shopify/ProductVariant/7001", Quantity: 2}}}
+	if err := poller.ingestOrder(ctx, target, base); err != nil {
+		t.Fatal(err)
+	}
+	var orderID string
+	if err := db.Pool.QueryRow(ctx, `SELECT id::text FROM orders WHERE shop_id=$1::uuid AND channel_id=$2::uuid AND external_id=$3`,
+		integrationShopID, integrationChannelID, base.ID).Scan(&orderID); err != nil {
+		t.Fatal(err)
+	}
+	// A merchant edit wins over a later Shopify observation.
+	if _, err := db.Pool.Exec(ctx, `UPDATE orders SET customer_phone='manual-phone' WHERE id=$1::uuid`, orderID); err != nil {
+		t.Fatal(err)
+	}
+	enriched := base
+	enriched.CustomerFirstName, enriched.CustomerLastName = "Lan", "Nguyen"
+	enriched.CustomerEmail, enriched.CustomerPhone = "lan@example.test", "remote-phone"
+	enriched.ShippingAddress = &shopifyOrderAddress{Name: "Nguoi Nhan", Phone: "recipient-phone",
+		Address1: "12 Main", City: "Hanoi", Country: "Vietnam"}
+	enriched.ShippingMethod = "Express"
+	if _, err := db.Pool.Exec(ctx, `UPDATE shopify_order_poll_receipts SET last_seen_at=clock_timestamp()-interval '31 minutes'
+		WHERE channel_id=$1::uuid AND external_order_id=$2`, integrationChannelID, base.ID); err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Path == "/admin/oauth/access_token" {
+			_, _ = fmt.Fprint(w, `{"access_token":"safe-test-token","scope":"read_orders,read_customers","expires_in":3600}`)
+			return
+		}
+		_, _ = fmt.Fprintf(w, `{"data":{"node":{"id":"gid://shopify/Order/1050","createdAt":%q,"updatedAt":%q,
+			"currencyCode":"VND","displayFinancialStatus":"PAID","displayFulfillmentStatus":"UNFULFILLED",
+			"customer":{"firstName":"Lan","lastName":"Nguyen","email":"lan@example.test","phone":"remote-phone"},
+			"shippingAddress":{"name":"Nguoi Nhan","phone":"recipient-phone","address1":"12 Main","city":"Hanoi","country":"Vietnam"},
+			"shippingLines":{"nodes":[{"title":"Express"}]},
+			"lineItems":{"pageInfo":{"hasNextPage":false},"nodes":[{"sku":"SHOE-001-BLK-41","quantity":2,"variant":{"id":"gid://shopify/ProductVariant/7001"}}]}}}}`,
+			base.CreatedAt.Format(time.RFC3339Nano), base.UpdatedAt.Format(time.RFC3339Nano))
+	}))
+	t.Cleanup(server.Close)
+	poller.Client = newOrderPollerTestClient(server)
+	if err := poller.revisitImportedOrders(ctx, target); err != nil {
+		t.Fatal(err)
+	}
+	if err := poller.ingestOrder(ctx, target, enriched); err != nil {
+		t.Fatal(err)
+	}
+	var name, phone, email, recipient, recipientPhone, address, method string
+	if err := db.Pool.QueryRow(ctx, `SELECT customer_name,customer_phone,customer_email,recipient_name,recipient_phone,delivery_address,delivery_method
+		FROM orders WHERE id=$1::uuid`, orderID).Scan(&name, &phone, &email, &recipient, &recipientPhone, &address, &method); err != nil {
+		t.Fatal(err)
+	}
+	if name != "Lan Nguyen" || phone != "manual-phone" || email != "lan@example.test" || recipient != "Nguoi Nhan" ||
+		recipientPhone != "recipient-phone" || address != "12 Main, Hanoi, Vietnam" || method != "Express" {
+		t.Fatalf("enriched contact fields = %q/%q/%q/%q/%q/%q/%q", name, phone, email, recipient, recipientPhone, address, method)
+	}
+	var orderCount, onHand, eventCount int
+	if err := db.Pool.QueryRow(ctx, `SELECT count(*) FROM orders WHERE shop_id=$1::uuid AND channel_id=$2::uuid AND external_id=$3`,
+		integrationShopID, integrationChannelID, base.ID).Scan(&orderCount); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Pool.QueryRow(ctx, `SELECT on_hand FROM inventory_balances WHERE variant_id=$1::uuid`, integrationVariantID).Scan(&onHand); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Pool.QueryRow(ctx, `SELECT count(*) FROM inbound_order_events WHERE shop_id=$1::uuid AND channel_id=$2::uuid AND external_order_id=$3`,
+		integrationShopID, integrationChannelID, base.ID).Scan(&eventCount); err != nil {
+		t.Fatal(err)
+	}
+	if orderCount != 1 || onHand != 18 || eventCount != 2 {
+		t.Fatalf("orders/on_hand/events = %d/%d/%d", orderCount, onHand, eventCount)
+	}
+	stale := enriched
+	stale.UpdatedAt = stamp.Add(-time.Second)
+	stale.Note = "stale note"
+	if err := poller.receiveCustomerEnrichment(ctx, target, stale); err != nil {
+		t.Fatal(err)
+	}
+	var note pgtype.Text
+	if err := db.Pool.QueryRow(ctx, `SELECT delivery_note FROM orders WHERE id=$1::uuid`, orderID).Scan(&note); err != nil {
+		t.Fatal(err)
+	}
+	if note.Valid {
+		t.Fatalf("stale observation filled delivery_note: %q", note.String)
+	}
+}
+
 func TestShopifyOrderPollerDoesNotAdvanceCheckpointWhenSecondPageFails(t *testing.T) {
 	db := integrationDatabase(t)
 	ctx := context.Background()

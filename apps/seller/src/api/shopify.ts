@@ -137,9 +137,19 @@ export interface ShopifyFulfillmentView {
   shopify_fulfillment_status: string;
   eligible: boolean;
   blocked_reason?: string;
+  handover_eligible: boolean;
+  handover_blocked_reason?: string;
   progress_eligible: boolean;
   progress_synchronized: boolean;
   progress_blocked_reason?: string;
+  progress_state?: string;
+  progress_attempt_count: number;
+  progress_error_code?: string;
+  progress_next_attempt_at?: string;
+  progress_verified_at?: string;
+  fulfillment_order_ids?: string[];
+  sync_state: string;
+  remote_read_error?: string;
   tracking_company?: string;
   tracking_number?: string;
   tracking_url?: string;
@@ -290,13 +300,12 @@ export async function getShopifyFulfillmentStatus(orderId: string, signal?: Abor
   return data as unknown as ShopifyFulfillmentView;
 }
 
-export async function reportShopifyOrderProgress(orderId: string): Promise<ShopifyFulfillmentView> {
+export async function reportShopifyOrderProgress(orderId: string): Promise<void> {
   const client = createApiClient();
-  const { data, error, response } = await client.POST('/api/v1/integrations/shopify/orders/{orderId}/progress', {
+  const { error, response } = await client.POST('/api/v1/integrations/shopify/orders/{orderId}/progress', {
     params: { path: { orderId } },
   });
-  if (!response.ok || !data) return throwRequestError(response, error);
-  return data as unknown as ShopifyFulfillmentView;
+  if (!response.ok) return throwRequestError(response, error);
 }
 
 export async function createShopifyFulfillment(orderId: string, input: { tracking_company: string; tracking_number: string; tracking_url?: string }): Promise<ShopifyFulfillmentView> {

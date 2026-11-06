@@ -2337,7 +2337,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Report a confirmed Core order as in progress in Shopify and verify the read-back */
+        /** Queue a retry of a confirmed Core order's Shopify progress request */
         post: operations["reportShopifyOrderProgress"];
         delete?: never;
         options?: never;
@@ -5249,9 +5249,23 @@ export interface components {
             shopify_fulfillment_status: string;
             eligible: boolean;
             blocked_reason?: string;
+            handover_eligible: boolean;
+            handover_blocked_reason?: string;
             progress_eligible: boolean;
             progress_synchronized: boolean;
             progress_blocked_reason?: string;
+            /** @enum {string} */
+            progress_state?: "pending" | "processing" | "verified" | "failed" | "blocked" | "conflict";
+            progress_attempt_count: number;
+            progress_error_code?: string;
+            /** Format: date-time */
+            progress_next_attempt_at?: string;
+            /** Format: date-time */
+            progress_verified_at?: string;
+            fulfillment_order_ids?: string[];
+            /** @enum {string} */
+            sync_state: "in_sync" | "pending" | "failed" | "blocked" | "conflict" | "not_applicable";
+            remote_read_error?: string;
             tracking_company?: string;
             tracking_number?: string;
             /** Format: uri */
@@ -13675,14 +13689,24 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Shopify progress mutation independently read back and verified */
-            200: {
+            /** @description Durable progress request queued; the worker verifies Shopify by read-back */
+            202: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ShopifyFulfillmentView"];
+                    "application/json": {
+                        /** @enum {string} */
+                        status?: "pending";
+                    };
                 };
+            };
+            /** @description Invalid Core order ID */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Unauthenticated */
             401: {
@@ -13691,43 +13715,22 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Admin role, CSRF token or Shopify scope required */
+            /** @description Admin role or CSRF token required */
             403: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
             };
-            /** @description Core or Shopify order not found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Order progress is not eligible or Shopify already has a hold */
+            /** @description No retryable progress request exists for this order */
             409: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
             };
-            /** @description Shopify progress mutation or read-back failed */
-            502: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Shopify fulfillment unavailable */
+            /** @description Progress queue or Shopify write configuration unavailable */
             503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Shopify progress mutation timed out */
-            504: {
                 headers: {
                     [name: string]: unknown;
                 };

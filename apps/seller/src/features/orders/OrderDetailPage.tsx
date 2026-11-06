@@ -13,6 +13,8 @@ import { getOrder, type DemoMode } from '../../mocks/mock-api';
 import { useRealtimeRefresh } from '../realtime/RealtimeProvider';
 import { useApiPage } from '../shared/useApiPage';
 import { ApiRequestError } from '../../core/api-error';
+import { createShopifyFulfillment, getShopifyFulfillmentStatus, type ShopifyFulfillmentView } from '../../api/shopify';
+import { useAuth } from '../auth/AuthProvider';
 import { OrderDetailPanel } from './components/OrderDetailPanel';
 import { OrderDetailHeader } from './components/OrderDetailHeader';
 import { OrderOverviewTab } from './components/OrderOverviewTab';
@@ -61,6 +63,7 @@ const DETAIL_TABS = [
 ];
 
 export function OrderDetailPage({ id, mode }: { id: string; mode: DemoMode }) {
+  const auth = useAuth();
   const loadFixture = useMemo(() => getOrder, []);
   const page = useApiPage<ReturnType<typeof toOrderApiRow>, Order>(
     async (_cursor, signal) => {
@@ -85,6 +88,12 @@ export function OrderDetailPage({ id, mode }: { id: string; mode: DemoMode }) {
   const [activeTab, setActiveTab] = useState<DetailTab>('overview');
   const [busy, setBusy] = useState(false);
   const [transitionError, setTransitionError] = useState<unknown>(null);
+  const [handoverOpen, setHandoverOpen] = useState(false);
+  const [handoverLoading, setHandoverLoading] = useState(false);
+  const [handoverView, setHandoverView] = useState<ShopifyFulfillmentView | null>(null);
+  const [handoverError, setHandoverError] = useState('');
+  const [carrier, setCarrier] = useState('');
+  const [trackingNumber, setTrackingNumber] = useState('');
   const transitionKeys = useRef(new Map<string, string>());
 
   const transitionKeyFor = (target: ApiOrderTransitionTarget, reason = '') => {
@@ -112,6 +121,20 @@ export function OrderDetailPage({ id, mode }: { id: string; mode: DemoMode }) {
   // Primary Lifecycle Transition
   const handleNextAction = async (target: ApiOrderTransitionTarget) => {
     if (!row) return;
+    if (target === 'shipped' && row.channelCode === 'shopify') {
+      setHandoverOpen(true);
+      setHandoverLoading(true);
+      setHandoverError('');
+      setHandoverView(null);
+      try {
+        setHandoverView(await getShopifyFulfillmentStatus(row.id));
+      } catch (cause) {
+        setHandoverError(cause instanceof Error ? cause.message : 'Không thể kiểm tra điều kiện Shopify.');
+      } finally {
+        setHandoverLoading(false);
+      }
+      return;
+    }
     setBusy(true);
     setTransitionError(null);
     try {
@@ -121,17 +144,35 @@ export function OrderDetailPage({ id, mode }: { id: string; mode: DemoMode }) {
       await page.revalidate();
       page.refresh();
     } catch (error) {
-      if (error instanceof ApiRequestError && error.code === 'SHOPIFY_ORDER_PROGRESS_SYNC_PENDING') {
-        // Core committed the confirmation before Shopify rejected or timed out. Refresh the
-        // order so the page doesn't keep showing the old lifecycle while the panel is retried.
-        try {
-          await page.revalidate();
-          page.refresh();
-        } catch {
-          // Keep the synchronization error visible even if the follow-up read also fails.
-        }
-      }
       setTransitionError(error instanceof ApiRequestError ? error : new Error((error as Error).message));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const confirmShopifyHandover = async () => {
+    if (!row || !handoverView?.handover_eligible || !carrier.trim() || !trackingNumber.trim() || busy) return;
+    setBusy(true);
+    setHandoverError('');
+    let coreCommitted = false;
+    try {
+      await transitionOrder(row.id, { status: 'shipped' }, transitionKeyFor('shipped'));
+      coreCommitted = true;
+      await createShopifyFulfillment(row.id, {
+        tracking_company: carrier.trim(), tracking_number: trackingNumber.trim(),
+      });
+      transitionKeys.current.delete(`${id}:shipped:`);
+      setHandoverOpen(false);
+      await page.revalidate();
+      page.refresh();
+    } catch (cause) {
+      if (coreCommitted) {
+        setHandoverOpen(false);
+        setTransitionError(new Error(`OctoFlow đã bàn giao đơn. Shopify chưa xác minh fulfillment: ${cause instanceof Error ? cause.message : 'lỗi kết nối'}. Mở phần Shopify fulfillment để kiểm tra và thử lại an toàn với cùng tracking.`));
+        try { await page.revalidate(); page.refresh(); } catch { /* Keep the Core commit message visible. */ }
+      } else {
+        setHandoverError(cause instanceof Error ? cause.message : 'Không thể bàn giao đơn tại OctoFlow.');
+      }
     } finally {
       setBusy(false);
     }
@@ -282,6 +323,7 @@ export function OrderDetailPage({ id, mode }: { id: string; mode: DemoMode }) {
                   setPaymentNote('');
                   setPaymentModalOpen(true);
                 }}
+                onShopifyUpdated={() => { page.revalidate(); page.refresh(); }}
                 busy={busy}
               />
             ) : null}
@@ -294,6 +336,31 @@ export function OrderDetailPage({ id, mode }: { id: string; mode: DemoMode }) {
               <OrderReturnsTab order={row} />
             ) : null}
           </div>
+
+          <Modal
+            open={handoverOpen}
+            onClose={() => { if (!busy) setHandoverOpen(false); }}
+            title="Xác nhận bàn giao vận chuyển Shopify"
+            description="Bước này chuyển đơn OctoFlow sang Đang giao, sau đó tạo fulfillment Shopify với thông tin vận chuyển bạn cung cấp."
+            footer={<div className="flex justify-end gap-2">
+              <Button variant="secondary" size="sm" disabled={busy} onClick={() => setHandoverOpen(false)}>Quay lại</Button>
+              <Button size="sm" loading={busy} disabled={busy || handoverLoading || !handoverView?.handover_eligible || !carrier.trim() || !trackingNumber.trim() || auth?.user?.role !== 'ADMIN'} onClick={() => void confirmShopifyHandover()}>Xác nhận và gửi Shopify</Button>
+            </div>}
+          >
+            <div className="grid gap-3 text-sm text-on-surface">
+              <p>Đơn <strong>{row.reference}</strong> · Shopify fulfillment: <strong>{handoverView?.shopify_fulfillment_status || 'đang kiểm tra'}</strong></p>
+              <ul className="rounded-control bg-surface-container-low p-3">
+                {row.items.map((item) => <li key={item.variantId}>{item.name} ({item.sku}) × {item.quantity}</li>)}
+              </ul>
+              {handoverLoading ? <LoadingState label="Đang xác minh đơn, location, dòng hàng và quyền Shopify…" /> : null}
+              {handoverView?.fulfillment_order_ids?.length ? <p className="break-all text-xs text-graphite">FulfillmentOrder: {handoverView.fulfillment_order_ids.join(', ')}</p> : null}
+              {handoverView && !handoverView.handover_eligible ? <p role="alert" className="text-danger">Chưa thể bàn giao lên Shopify: {handoverView.handover_blocked_reason || handoverView.remote_read_error || 'không đủ điều kiện'}. Kiểm tra kết nối, quyền, location và dòng hàng.</p> : null}
+              {handoverError ? <p role="alert" className="text-danger">{handoverError}</p> : null}
+              <label className="grid gap-1">Đơn vị vận chuyển<input required maxLength={128} className="rounded-control border border-outline-variant p-2" value={carrier} onChange={(event) => setCarrier(event.target.value)} disabled={busy} /></label>
+              <label className="grid gap-1">Mã vận đơn<input required maxLength={128} className="rounded-control border border-outline-variant p-2 font-mono" value={trackingNumber} onChange={(event) => setTrackingNumber(event.target.value)} disabled={busy} /></label>
+              <p className="text-xs text-graphite">Sau khi xác nhận, Shopify được đọc lại độc lập. Nếu kết nối gián đoạn, đơn OctoFlow vẫn ở trạng thái Đang giao và có thể khôi phục trong phần Shopify fulfillment.</p>
+            </div>
+          </Modal>
 
           {/* Modal 1: Dedicated Cancellation Modal with ATS Inventory Warning */}
           <Modal
