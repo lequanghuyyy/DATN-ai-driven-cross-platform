@@ -1,7 +1,8 @@
 <?php
 /**
- * Allow only the local OctoFlow WooCommerce webhook endpoint through WordPress's
- * SSRF-safe HTTP URL validation. This is for the Compose development store only.
+ * Allow only the local OctoFlow WooCommerce webhook and signed product-media endpoints
+ * through WordPress's SSRF-safe HTTP URL validation. This is for the Compose development
+ * store only.
  */
 
 add_filter(
@@ -18,16 +19,26 @@ add_filter(
 			8080 !== ( $parts['port'] ?? 0 ) ||
 			isset( $parts['user'] ) ||
 			isset( $parts['pass'] ) ||
-			isset( $parts['query'] ) ||
 			isset( $parts['fragment'] )
 		) {
 			return false;
 		}
 
-		return 1 === preg_match(
-			'#^/api/v1/webhooks/woocommerce/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$#i',
-			$parts['path'] ?? ''
+		$path = $parts['path'] ?? '';
+		if ( 1 === preg_match( '#^/api/v1/webhooks/woocommerce/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$#i', $path ) ) {
+			return ! isset( $parts['query'] );
+		}
+
+		$is_product_media_path = 1 === preg_match(
+			'#^/api/v1/integrations/woocommerce/product-media/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}[.](?:jpg|png)$#i',
+			$path
 		);
+		$is_signed_media_query = 1 === preg_match(
+			'/^expires=[1-9][0-9]*&signature=[0-9a-f]{64}$/',
+			$parts['query'] ?? ''
+		);
+
+		return $is_product_media_path && $is_signed_media_query;
 	},
 	10,
 	3

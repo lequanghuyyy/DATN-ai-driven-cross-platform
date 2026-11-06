@@ -64,13 +64,13 @@ func TestWooVariationAttributeFallbackKeepsDuplicateCoreCombinationsDistinct(t *
 
 func TestWooSignedMediaURLIsScopedToCoreMediaAndExpires(t *testing.T) {
 	productID, mediaID := "10000000-0000-4000-8000-000000000021", "30000000-0000-4000-8000-000000000022"
-	urlValue, err := wooSignedMediaURL("https://api.example.test/prefix/api/v1/webhooks/woocommerce", "test-webhook-secret", productID, mediaID,
+	urlValue, err := wooSignedMediaURL("https://api.example.test/prefix/api/v1/webhooks/woocommerce", "test-webhook-secret", productID, mediaID, "image/jpeg",
 		time.Unix(1_800_000_000, 0).UTC())
 	if err != nil {
 		t.Fatal(err)
 	}
 	parsed, err := url.Parse(urlValue)
-	if err != nil || parsed.Path != "/prefix/api/v1/integrations/woocommerce/product-media/"+productID+"/"+mediaID {
+	if err != nil || parsed.Path != "/prefix/api/v1/integrations/woocommerce/product-media/"+productID+"/"+mediaID+".jpg" {
 		t.Fatalf("unexpected signed image path: %s, %v", urlValue, err)
 	}
 	if parsed.Query().Get("signature") != wooMediaSignature("test-webhook-secret", productID, mediaID, parsed.Query().Get("expires")) {

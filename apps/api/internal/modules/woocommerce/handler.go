@@ -335,11 +335,19 @@ func (h Handler) ProductMedia(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	productID, mediaID := strings.ToLower(chi.URLParam(r, "productId")), strings.ToLower(chi.URLParam(r, "mediaId"))
+	productID := strings.ToLower(chi.URLParam(r, "productId"))
+	mediaPath := strings.ToLower(chi.URLParam(r, "mediaId"))
+	extension := ""
+	if strings.HasSuffix(mediaPath, ".jpg") {
+		extension = ".jpg"
+	} else if strings.HasSuffix(mediaPath, ".png") {
+		extension = ".png"
+	}
+	mediaID := strings.TrimSuffix(mediaPath, extension)
 	expiresText, signature := r.URL.Query().Get("expires"), r.URL.Query().Get("signature")
 	expires, err := strconv.ParseInt(expiresText, 10, 64)
 	now := time.Now().UTC()
-	if err != nil || !isUUID(productID) || !isUUID(mediaID) || len(signature) != 64 || expires < now.Unix() || expires > now.Add(wooMediaURLTTL+time.Minute).Unix() {
+	if err != nil || extension == "" || !isUUID(productID) || !isUUID(mediaID) || len(signature) != 64 || expires < now.Unix() || expires > now.Add(wooMediaURLTTL+time.Minute).Unix() {
 		http.NotFound(w, r)
 		return
 	}
@@ -355,7 +363,8 @@ func (h Handler) ProductMedia(w http.ResponseWriter, r *http.Request) {
 	var contentType string
 	var content []byte
 	err = h.Service.Repo.pool.QueryRow(ctx, `SELECT mime_type,image_data FROM product_media WHERE product_id=$1::uuid AND id=$2::uuid`, productID, mediaID).Scan(&contentType, &content)
-	if err != nil || len(content) == 0 || len(content) > 5<<20 || (contentType != "image/jpeg" && contentType != "image/png") {
+	contentExtension, validContentType := wooMediaFileExtension(contentType)
+	if err != nil || len(content) == 0 || len(content) > 5<<20 || !validContentType || contentExtension != extension {
 		http.NotFound(w, r)
 		return
 	}

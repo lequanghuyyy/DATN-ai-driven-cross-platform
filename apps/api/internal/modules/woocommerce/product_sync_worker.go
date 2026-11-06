@@ -61,6 +61,7 @@ type wooCoreMedia struct {
 	ID       string
 	Position int
 	Primary  bool
+	MimeType string
 }
 
 type wooCoreProduct struct {
@@ -354,13 +355,13 @@ func (w *WooProductSyncWorker) loadProduct(ctx context.Context, channelID, produ
 	}
 	rows.Close()
 	product.Media = make([]wooCoreMedia, 0)
-	mediaRows, err := tx.Query(ctx, `SELECT id::text,position,is_primary FROM product_media WHERE product_id=$1::uuid ORDER BY position,id`, productID)
+	mediaRows, err := tx.Query(ctx, `SELECT id::text,position,is_primary,mime_type FROM product_media WHERE product_id=$1::uuid ORDER BY position,id`, productID)
 	if err != nil {
 		return wooCoreProduct{}, err
 	}
 	for mediaRows.Next() {
 		var item wooCoreMedia
-		if err := mediaRows.Scan(&item.ID, &item.Position, &item.Primary); err != nil {
+		if err := mediaRows.Scan(&item.ID, &item.Position, &item.Primary, &item.MimeType); err != nil {
 			mediaRows.Close()
 			return wooCoreProduct{}, err
 		}
@@ -628,7 +629,7 @@ func (w *WooProductSyncWorker) imagePayload(ctx context.Context, product wooCore
 		if old, ok := byID[media.ID]; ok && old.ID > 0 {
 			result = append(result, map[string]any{"id": old.ID, "alt": marker})
 		} else {
-			imageURL, err := wooSignedMediaURL(w.Config.CallbackURL, w.Config.WebhookSecret, product.ID, media.ID, time.Now().UTC().Add(wooMediaURLTTL))
+			imageURL, err := wooSignedMediaURL(w.Config.CallbackURL, w.Config.WebhookSecret, product.ID, media.ID, media.MimeType, time.Now().UTC().Add(wooMediaURLTTL))
 			if err != nil {
 				return nil, err
 			}
@@ -652,8 +653,12 @@ func (w *WooProductSyncWorker) imagePayload(ctx context.Context, product wooCore
 	return result, nil
 }
 
-func wooSignedMediaURL(callbackURL, secret, productID, mediaID string, expires time.Time) (string, error) {
+func wooSignedMediaURL(callbackURL, secret, productID, mediaID, mimeType string, expires time.Time) (string, error) {
 	if strings.TrimSpace(secret) == "" || !isUUID(productID) || !isUUID(mediaID) {
+		return "", &ClientError{Code: "MEDIA_URL_UNAVAILABLE"}
+	}
+	extension, ok := wooMediaFileExtension(mimeType)
+	if !ok {
 		return "", &ClientError{Code: "MEDIA_URL_UNAVAILABLE"}
 	}
 	u, err := url.Parse(callbackURL)
@@ -667,12 +672,23 @@ func wooSignedMediaURL(callbackURL, secret, productID, mediaID string, expires t
 	} else {
 		path = ""
 	}
-	u.Path = strings.TrimSuffix(path, "/") + "/api/v1/integrations/woocommerce/product-media/" + strings.ToLower(productID) + "/" + strings.ToLower(mediaID)
+	u.Path = strings.TrimSuffix(path, "/") + "/api/v1/integrations/woocommerce/product-media/" + strings.ToLower(productID) + "/" + strings.ToLower(mediaID) + extension
 	u.RawPath = ""
 	exp := strconv.FormatInt(expires.UTC().Unix(), 10)
 	query := url.Values{"expires": {exp}, "signature": {wooMediaSignature(secret, productID, mediaID, exp)}}
 	u.RawQuery = query.Encode()
 	return u.String(), nil
+}
+
+func wooMediaFileExtension(mimeType string) (string, bool) {
+	switch strings.ToLower(strings.TrimSpace(mimeType)) {
+	case "image/jpeg":
+		return ".jpg", true
+	case "image/png":
+		return ".png", true
+	default:
+		return "", false
+	}
 }
 
 func wooMediaSignature(secret, productID, mediaID, expires string) string {
