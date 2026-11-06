@@ -315,6 +315,11 @@ func (w *WebhookWorker) process(ctx context.Context, receipt webhookReceipt) {
 				w.finish(ctx, receipt, "failed", "Shopify order snapshot could not be normalized", true)
 				return
 			}
+			orderPayload, readErr = mergeShopifyOrderContact(orderPayload, receipt.Payload)
+			if readErr != nil {
+				w.finish(ctx, receipt, "dead", "Shopify order update failed validation", false)
+				return
+			}
 			orderEventID = shopifyWebhookOrderEventID(receipt.ChannelID, order)
 			if err := w.saveObservedOrderExternalStatus(ctx, receipt, order); err != nil {
 				w.finish(ctx, receipt, "failed", "Shopify order status could not be saved", true)
@@ -349,6 +354,45 @@ func (w *WebhookWorker) process(ctx context.Context, receipt webhookReceipt) {
 		w.finish(ctx, receipt, "quarantined", truncateMessage(reason, 500), false)
 	default:
 		w.finish(ctx, receipt, "failed", "Core returned an unknown inbound event state", true)
+	}
+}
+
+// A GraphQL read-back verifies fulfillment, but protected fields can be redacted there
+// even when the original webhook supplied them. Keep only missing contact fields.
+func mergeShopifyOrderContact(readback, webhook []byte) ([]byte, error) {
+	var current, original map[string]any
+	if err := json.Unmarshal(readback, &current); err != nil {
+		return nil, err
+	}
+	if err := json.Unmarshal(webhook, &original); err != nil {
+		return nil, err
+	}
+	for _, key := range []string{"customer", "email", "contact_email", "phone", "billing_address", "shipping_address"} {
+		mergeMissingShopifyField(current, original, key)
+	}
+	return json.Marshal(current)
+}
+
+func mergeMissingShopifyField(current, original map[string]any, key string) {
+	old := original[key]
+	if old == nil {
+		return
+	}
+	if oldMap, ok := old.(map[string]any); ok {
+		newMap, ok := current[key].(map[string]any)
+		if !ok {
+			newMap = make(map[string]any)
+			current[key] = newMap
+		}
+		for child := range oldMap {
+			mergeMissingShopifyField(newMap, oldMap, child)
+		}
+		return
+	}
+	if value, ok := old.(string); ok && strings.TrimSpace(value) != "" {
+		if current[key] == nil || strings.TrimSpace(fmt.Sprint(current[key])) == "" {
+			current[key] = value
+		}
 	}
 }
 
@@ -426,11 +470,12 @@ func nullableTime(value time.Time) any {
 }
 
 type ShopifyOrderAdapter struct {
-	ShopID    string
-	ChannelID string
-	Topic     string
-	EventID   string
-	Source    string
+	ShopID       string
+	ChannelID    string
+	Topic        string
+	EventID      string
+	Source       string
+	CustomerOnly bool
 }
 
 // Shopify's fulfillment display state is not the same as the top-level order or payment
@@ -466,6 +511,7 @@ type shopifyOrderPayload struct {
 	OrderNumber       json.RawMessage        `json:"order_number"`
 	Email             string                 `json:"email"`
 	ContactEmail      string                 `json:"contact_email"`
+	Phone             string                 `json:"phone"`
 	Note              string                 `json:"note"`
 	CreatedAt         string                 `json:"created_at"`
 	UpdatedAt         string                 `json:"updated_at"`
@@ -548,7 +594,7 @@ func (a ShopifyOrderAdapter) Normalize(raw []byte) (orders.CanonicalOrderEvent, 
 	if a.Topic == "orders/updated" && payload.UpdatedAt != "" {
 		eventType, rawTimestamp = orders.InboundUpdated, payload.UpdatedAt
 	}
-	if a.Topic == "orders/cancelled" || payload.CancelledAt != "" {
+	if !a.CustomerOnly && (a.Topic == "orders/cancelled" || payload.CancelledAt != "") {
 		eventType, rawTimestamp = orders.InboundCancelled, payload.CancelledAt
 	}
 	if a.Topic != "orders/create" && a.Topic != "orders/cancelled" && a.Topic != "orders/updated" {
@@ -565,10 +611,13 @@ func (a ShopifyOrderAdapter) Normalize(raw []byte) (orders.CanonicalOrderEvent, 
 		customerEmail = strings.TrimSpace(payload.Customer.Email)
 	}
 	if customerEmail == "" {
-		customerEmail = strings.TrimSpace(payload.Email)
+		customerEmail = strings.TrimSpace(payload.ContactEmail)
 	}
 	if customerEmail == "" {
-		customerEmail = strings.TrimSpace(payload.ContactEmail)
+		customerEmail = strings.TrimSpace(payload.Email)
+	}
+	if customerPhone == "" {
+		customerPhone = strings.TrimSpace(payload.Phone)
 	}
 	if customerName == "" && payload.BillingAddress != nil {
 		customerName = strings.TrimSpace(payload.BillingAddress.Name)
@@ -596,12 +645,6 @@ func (a ShopifyOrderAdapter) Normalize(raw []byte) (orders.CanonicalOrderEvent, 
 		}
 		deliveryAddress = strings.Join(addrParts, ", ")
 	}
-	if recipientName == "" {
-		recipientName = customerName
-	}
-	if recipientPhone == "" {
-		recipientPhone = customerPhone
-	}
 
 	deliveryMethod := ""
 	if len(payload.ShippingLines) > 0 {
@@ -628,7 +671,7 @@ func (a ShopifyOrderAdapter) Normalize(raw []byte) (orders.CanonicalOrderEvent, 
 		RecipientName: recipientName, RecipientPhone: recipientPhone,
 		DeliveryAddress: deliveryAddress, DeliveryNote: deliveryNote, DeliveryMethod: deliveryMethod,
 	}
-	if eventType == orders.InboundUpdated {
+	if eventType == orders.InboundUpdated && !a.CustomerOnly {
 		event.LifecycleTarget = shopifyCoreLifecycleTarget(fulfillmentStatus)
 	}
 	if payload.UpdatedAt != "" {

@@ -4,6 +4,7 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/json"
 	"testing"
 	"time"
 
@@ -78,5 +79,36 @@ func TestShopifyOrderUpdateIsMarkedWithoutInventingSupportedStatus(t *testing.T)
 	event, err = adapter.Normalize(cancel)
 	if err != nil || event.EventType != orders.InboundCancelled {
 		t.Fatalf("cancelled order update = %#v, %v", event, err)
+	}
+}
+
+func TestShopifyReadbackKeepsMissingWebhookContactWithoutReplacingNewValues(t *testing.T) {
+	readback := []byte(`{"id":"gid://shopify/Order/1050","customer":{"first_name":"Current","phone":""},"email":"","shipping_address":null}`)
+	webhook := []byte(`{"id":1050,"customer":{"first_name":"Old","last_name":"Buyer","phone":"buyer-phone"},"contact_email":"buyer@example.test","shipping_address":{"name":"Recipient","phone":"recipient-phone"}}`)
+	merged, err := mergeShopifyOrderContact(readback, webhook)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var payload shopifyOrderPayload
+	if err := json.Unmarshal(merged, &payload); err != nil {
+		t.Fatal(err)
+	}
+	if payload.Customer == nil || payload.Customer.FirstName != "Current" || payload.Customer.LastName != "Buyer" ||
+		payload.Customer.Phone != "buyer-phone" || payload.ContactEmail != "buyer@example.test" ||
+		payload.ShippingAddress == nil || payload.ShippingAddress.Name != "Recipient" {
+		t.Fatalf("contact merge lost available fields: %+v", payload)
+	}
+}
+
+func TestShopifyCustomerOnlyUpdateDoesNotAdvanceFulfillment(t *testing.T) {
+	adapter := ShopifyOrderAdapter{ShopID: "00000000-0000-4000-8000-000000000001",
+		ChannelID: "00000000-0000-4000-8000-000000000002", Topic: "orders/updated",
+		EventID: "contact-update", Source: "polling", CustomerOnly: true}
+	event, err := adapter.Normalize([]byte(`{"id":1050,"created_at":"2026-11-01T08:00:00Z","updated_at":"2026-11-01T08:05:00Z","cancelled_at":"2026-11-01T08:05:00Z","currency":"VND","fulfillment_status":"fulfilled","customer":{"first_name":"Buyer"}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if event.EventType != orders.InboundUpdated || event.LifecycleTarget != "" || event.CustomerName != "Buyer" {
+		t.Fatalf("customer-only update changed lifecycle: %+v", event)
 	}
 }

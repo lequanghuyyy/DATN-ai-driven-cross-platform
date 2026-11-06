@@ -84,7 +84,8 @@ function SaleDocument({ order }: { order: OrderApiRow }) {
     <div className="mt-4 grid grid-cols-2 gap-x-6 gap-y-1 text-sm">
       <p>Ngày đặt: <strong>{formatOrderTime(order.placedAt)}</strong></p>
       <p>Nguồn đơn: <strong>{channelName(order.channelCode)}</strong></p>
-      {(order.customerName || order.recipientName) ? <p>Khách / người nhận: <strong>{order.recipientName || order.customerName}</strong></p> : null}
+      {order.customerName ? <p>Khách hàng: <strong>{order.customerName}</strong></p> : null}
+      {order.recipientName ? <p>Người nhận: <strong>{order.recipientName}</strong></p> : null}
       {order.externalId ? <p>Mã đơn nguồn: <strong>{order.externalSnapshot?.external_order_number ?? order.externalId}</strong></p> : null}
     </div>
     <ItemTable order={order} includePrices />
@@ -128,8 +129,8 @@ function PackingDocument({ order }: { order: OrderApiRow }) {
       <p>Ngày tạo đơn: <strong>{formatOrderTime(order.placedAt)}</strong></p>
       <p>Kênh bán: <strong>{channelName(order.channelCode)}</strong></p>
       <p>Trạng thái xử lý: <strong>{apiStatusPresentation[order.status].label}</strong></p>
-      {(order.recipientName || order.customerName) ? <p>Người nhận: <strong>{order.recipientName || order.customerName}</strong></p> : null}
-      {order.recipientPhone || order.customerPhone ? <p className="col-span-2">Điện thoại: <strong>{order.recipientPhone || order.customerPhone}</strong></p> : null}
+      {(order.recipientName || (order.channelCode === 'pos' && order.customerName)) ? <p>Người nhận: <strong>{order.recipientName || order.customerName}</strong></p> : null}
+      {(order.recipientPhone || (order.channelCode === 'pos' && order.customerPhone)) ? <p className="col-span-2">Điện thoại: <strong>{order.recipientPhone || order.customerPhone}</strong></p> : null}
       {order.deliveryAddress ? <p className="col-span-2">Địa chỉ giao: <strong>{order.deliveryAddress}</strong></p> : null}
     </div>
     <ItemTable order={order} includePrices={false} />

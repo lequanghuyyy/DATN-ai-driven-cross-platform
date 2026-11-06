@@ -269,7 +269,7 @@ export function OrderOverviewTab({
             <div className="grid grid-cols-[80px_1fr] items-baseline gap-2">
               <dt className="text-graphite">Họ tên:</dt>
               <dd className="font-semibold text-on-surface">
-                {order.customerName ? order.customerName : <span className="italic font-normal text-graphite/70">Khách lẻ tại quầy</span>}
+                {order.customerName ? order.customerName : <span className="italic font-normal text-graphite/70">{isPos ? 'Khách lẻ tại quầy' : 'Chưa có thông tin khách hàng'}</span>}
               </dd>
             </div>
 
@@ -317,7 +317,7 @@ export function OrderOverviewTab({
             <div className="grid grid-cols-[80px_1fr] items-baseline gap-2">
               <dt className="text-graphite">Người nhận:</dt>
               <dd className="font-semibold text-on-surface">
-                {order.recipientName || order.customerName || (
+                {order.recipientName || (isPos ? order.customerName : null) || (
                   <span className="italic font-normal text-graphite/70">
                     {isPos ? 'Khách mua tại quầy' : 'Chưa có thông tin'}
                   </span>
@@ -328,13 +328,13 @@ export function OrderOverviewTab({
             <div className="grid grid-cols-[80px_1fr] items-baseline gap-2">
               <dt className="text-graphite">Số ĐT:</dt>
               <dd className="font-mono text-on-surface">
-                {order.recipientPhone || order.customerPhone ? (
+                {order.recipientPhone || (isPos && order.customerPhone) ? (
                   <div className="flex items-center gap-1">
                     <span className="font-medium text-on-surface">
-                      {order.recipientPhone || order.customerPhone}
+                      {order.recipientPhone || (isPos ? order.customerPhone : null)}
                     </span>
                     <CopyButton
-                      text={order.recipientPhone || order.customerPhone || ''}
+                      text={order.recipientPhone || (isPos ? order.customerPhone : null) || ''}
                       label="Sao chép số điện thoại người nhận"
                     />
                   </div>
@@ -347,7 +347,7 @@ export function OrderOverviewTab({
             <div className="grid grid-cols-[80px_1fr] items-baseline gap-2">
               <dt className="text-graphite">Hình thức:</dt>
               <dd className="font-medium text-on-surface">
-                {order.deliveryMethod || (isPos ? 'Mua tại quầy' : 'Giao hàng tận nơi')}
+                {order.deliveryMethod || (isPos ? 'Mua tại quầy' : 'Chưa có thông tin')}
               </dd>
             </div>
 

@@ -1521,9 +1521,6 @@ func enrichDeliveryFromInboundPayload(raw []byte, order *Order) {
 				rName = strings.TrimSpace(strings.TrimSpace(snap.ShippingAddress.FirstName) + " " + strings.TrimSpace(snap.ShippingAddress.LastName))
 			}
 		}
-		if rName == "" && order.CustomerName != nil {
-			rName = *order.CustomerName
-		}
 		if rName != "" {
 			order.RecipientName = &rName
 		}
@@ -1536,9 +1533,6 @@ func enrichDeliveryFromInboundPayload(raw []byte, order *Order) {
 		}
 		if rPhone == "" && snap.ShippingAddress != nil {
 			rPhone = strings.TrimSpace(snap.ShippingAddress.Phone)
-		}
-		if rPhone == "" && order.CustomerPhone != nil {
-			rPhone = *order.CustomerPhone
 		}
 		if rPhone != "" {
 			order.RecipientPhone = &rPhone
