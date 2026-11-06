@@ -77,6 +77,18 @@ export function presentApiError(error: unknown): ErrorPresentation {
       title: 'Không thể hủy đơn sàn trực tiếp',
       detail: 'Đơn hàng từ sàn thương mại điện tử đang hoạt động hoặc có vận chuyển đang xử lý. Vui lòng hủy đơn trên sàn trước để đảm bảo đồng bộ tồn kho.',
     },
+    SHOPIFY_ORDER_PROGRESS_SYNC_PENDING: {
+      title: 'OctoFlow đã xác nhận, Shopify đang chờ đồng bộ',
+      detail: 'Đơn đã chuyển sang trạng thái xác nhận trong OctoFlow, nhưng Shopify chưa xác nhận “Đang thực hiện”. Thử đồng bộ lại trong phần Shopify fulfillment; thao tác dùng cùng mã idempotency và không tạo đơn mới.',
+    },
+    SHOPIFY_ORDER_ON_HOLD: {
+      title: 'Đơn đang tạm dừng trên Shopify',
+      detail: 'Gỡ trạng thái tạm dừng trong Shopify trước khi đồng bộ tiến độ xử lý.',
+    },
+    ORDER_PROGRESS_WRITE_DISABLED: {
+      title: 'Đồng bộ trạng thái Shopify đang tắt',
+      detail: 'Bật SHOPIFY_WRITE_ENABLED và cấp quyền fulfillment cho ứng dụng Shopify rồi thử lại.',
+    },
     IDEMPOTENCY_CONFLICT: { title: 'Yêu cầu trùng khác nội dung', detail: 'Yêu cầu này trùng với một lần bán trước nhưng nội dung khác. Tải lại đơn cũ trước khi bán tiếp để không bán hai lần.' },
     // Distinct from IDEMPOTENCY_CONFLICT on purpose: here the KEY is fine and the RECEIPT NUMBER
     // is taken, so the fix is to mint a new reference, not to reload an order. Telling a cashier

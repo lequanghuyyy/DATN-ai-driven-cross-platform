@@ -98,6 +98,24 @@ func (w *WebhookWorker) saveOrderExternalStatus(ctx context.Context, receipt web
 	return err
 }
 
+func (w *WebhookWorker) saveObservedOrderExternalStatus(ctx context.Context, receipt webhookReceipt, order ShopifyOrderRecord) error {
+	var cancelled any
+	if order.CancelledAt != nil {
+		cancelled = order.CancelledAt.UTC()
+	}
+	_, err := w.Pool.Exec(ctx, `INSERT INTO shopify_order_external_status
+		(channel_id,external_order_id,payment_status,fulfillment_status,cancelled_at,source,topic,event_id,event_timestamp)
+		VALUES($1::uuid,$2,$3,$4,$5,'webhook','orders/updated',$6,$7)
+		ON CONFLICT(channel_id,external_order_id) DO UPDATE SET payment_status=EXCLUDED.payment_status,
+		fulfillment_status=EXCLUDED.fulfillment_status,cancelled_at=EXCLUDED.cancelled_at,
+		source=EXCLUDED.source,topic=EXCLUDED.topic,event_id=EXCLUDED.event_id,
+		event_timestamp=EXCLUDED.event_timestamp,observed_at=clock_timestamp()
+		WHERE shopify_order_external_status.event_timestamp<=EXCLUDED.event_timestamp`,
+		receipt.ChannelID, order.ID, order.FinancialStatus, order.FulfillmentStatus, cancelled,
+		shopifyWebhookOrderEventID(receipt.ChannelID, order), order.UpdatedAt.UTC())
+	return err
+}
+
 func webhookReceiptErrorCode(state, message string) string {
 	if state == "processed" {
 		return ""

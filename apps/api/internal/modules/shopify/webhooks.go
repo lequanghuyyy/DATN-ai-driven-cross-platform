@@ -264,6 +264,8 @@ func (w *WebhookWorker) process(ctx context.Context, receipt webhookReceipt) {
 			return
 		}
 	}
+	orderPayload := receipt.Payload
+	orderEventID := receipt.EventID
 	if receipt.Topic == "orders/updated" {
 		var update struct {
 			ID          json.RawMessage `json:"id"`
@@ -278,10 +280,46 @@ func (w *WebhookWorker) process(ctx context.Context, receipt webhookReceipt) {
 			return
 		}
 		if strings.TrimSpace(update.CancelledAt) == "" {
-			// Keep the verified webhook and its payload for audit, but do not turn an
-			// update into a second Core order creation or inventory deduction.
-			w.finish(ctx, receipt, "processed", "Order update captured; no supported Core transition was applied", false)
-			return
+			// Shopify's REST webhook fulfillment_status doesn't expose the full FulfillmentOrder
+			// display state. Read the current GraphQL Order snapshot instead, which includes
+			// IN_PROGRESS, ON_HOLD and the complete mapped line set.
+			orderID, _ := shopifyGID(update.ID, "Order")
+			order, readErr := w.Client.OrderByID(ctx, orderID)
+			if readErr != nil {
+				w.finish(ctx, receipt, "failed", "Shopify order status could not be verified", true)
+				return
+			}
+			metadata, metaErr := parseShopifyOrderWebhookMetadata(receipt.Payload)
+			if metaErr != nil {
+				w.finish(ctx, receipt, "dead", "Shopify order update failed validation", false)
+				return
+			}
+			if order.UpdatedAt.Before(metadata.UpdatedAt) {
+				w.finish(ctx, receipt, "failed", "Shopify order read-back is older than the webhook", true)
+				return
+			}
+			target := shopifyCoreLifecycleTarget(order.FulfillmentStatus)
+			if target != "" &&
+				(order.HasMoreLineItems || len(order.LineItems) == 0 || len(order.LineItems) > 100) {
+				w.finish(ctx, receipt, "quarantined", "Shopify order lines were unavailable; Core progress was not changed", false)
+				return
+			}
+			if target == "" {
+				// No Core lifecycle transition is inferred from holds, partial fulfillment, or
+				// other Shopify states. Keep only the state watermark in the inbound snapshot.
+				order.LineItems = nil
+				order.HasMoreLineItems = false
+			}
+			orderPayload, readErr = order.webhookPayload()
+			if readErr != nil {
+				w.finish(ctx, receipt, "failed", "Shopify order snapshot could not be normalized", true)
+				return
+			}
+			orderEventID = shopifyWebhookOrderEventID(receipt.ChannelID, order)
+			if err := w.saveObservedOrderExternalStatus(ctx, receipt, order); err != nil {
+				w.finish(ctx, receipt, "failed", "Shopify order status could not be saved", true)
+				return
+			}
 		}
 	}
 	if receipt.ShopCurrency != "VND" || strings.TrimSpace(receipt.CoreCurrency) != "VND" {
@@ -289,8 +327,8 @@ func (w *WebhookWorker) process(ctx context.Context, receipt webhookReceipt) {
 		return
 	}
 	adapter := ShopifyOrderAdapter{ShopID: receipt.ShopID, ChannelID: receipt.ChannelID,
-		Topic: receipt.Topic, EventID: receipt.EventID}
-	result, err := w.Inbound.Receive(ctx, adapter, receipt.Payload)
+		Topic: receipt.Topic, EventID: orderEventID}
+	result, err := w.Inbound.Receive(ctx, adapter, orderPayload)
 	if err != nil {
 		if errors.Is(err, orders.ErrValidation) || errors.Is(err, orders.ErrInboundConflict) || errors.Is(err, orders.ErrInboundSourceNotFound) {
 			w.finish(ctx, receipt, "dead", "Shopify order event was rejected by Core validation", false)
@@ -395,6 +433,21 @@ type ShopifyOrderAdapter struct {
 	Source    string
 }
 
+// Shopify's fulfillment display state is not the same as the top-level order or payment
+// state. Only these complete-order states map to the Core preparation/shipment lifecycle.
+// On hold and partial fulfillment remain Shopify evidence; they are not inferred as a Core
+// transition because Core does not model fulfillment holds or partial shipments.
+func shopifyCoreLifecycleTarget(fulfillmentStatus string) string {
+	switch strings.ToUpper(strings.TrimSpace(fulfillmentStatus)) {
+	case "IN_PROGRESS":
+		return "confirmed"
+	case "FULFILLED":
+		return "shipped"
+	default:
+		return ""
+	}
+}
+
 type shopifyRefundPayload struct {
 	ID           json.RawMessage `json:"id"`
 	CreatedAt    string          `json:"created_at"`
@@ -493,7 +546,7 @@ func (a ShopifyOrderAdapter) Normalize(raw []byte) (orders.CanonicalOrderEvent, 
 	}
 	eventType, rawTimestamp := orders.InboundCreated, payload.CreatedAt
 	if a.Topic == "orders/updated" && payload.UpdatedAt != "" {
-		rawTimestamp = payload.UpdatedAt
+		eventType, rawTimestamp = orders.InboundUpdated, payload.UpdatedAt
 	}
 	if a.Topic == "orders/cancelled" || payload.CancelledAt != "" {
 		eventType, rawTimestamp = orders.InboundCancelled, payload.CancelledAt
@@ -574,6 +627,9 @@ func (a ShopifyOrderAdapter) Normalize(raw []byte) (orders.CanonicalOrderEvent, 
 		CustomerName: customerName, CustomerPhone: customerPhone, CustomerEmail: customerEmail,
 		RecipientName: recipientName, RecipientPhone: recipientPhone,
 		DeliveryAddress: deliveryAddress, DeliveryNote: deliveryNote, DeliveryMethod: deliveryMethod,
+	}
+	if eventType == orders.InboundUpdated {
+		event.LifecycleTarget = shopifyCoreLifecycleTarget(fulfillmentStatus)
 	}
 	if payload.UpdatedAt != "" {
 		if parsed, parseErr := time.Parse(time.RFC3339Nano, payload.UpdatedAt); parseErr == nil {

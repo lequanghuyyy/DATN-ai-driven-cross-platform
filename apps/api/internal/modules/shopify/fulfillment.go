@@ -31,6 +31,9 @@ type ShopifyFulfillmentView struct {
 	ShopifyFulfillment     string     `json:"shopify_fulfillment_status"`
 	Eligible               bool       `json:"eligible"`
 	BlockedReason          string     `json:"blocked_reason,omitempty"`
+	ProgressEligible       bool       `json:"progress_eligible"`
+	ProgressSynchronized   bool       `json:"progress_synchronized"`
+	ProgressBlockedReason  string     `json:"progress_blocked_reason,omitempty"`
 	TrackingCompany        string     `json:"tracking_company,omitempty"`
 	TrackingNumber         string     `json:"tracking_number,omitempty"`
 	TrackingURL            string     `json:"tracking_url,omitempty"`
@@ -134,6 +137,13 @@ const shopifyFulfillmentCreateMutation = `mutation OctoFlowFulfillmentCreate($fu
   }
 }`
 
+const shopifyFulfillmentOrderReportProgressMutation = `mutation OctoFlowFulfillmentOrderReportProgress($id: ID!, $progressReport: FulfillmentOrderReportProgressInput) {
+  fulfillmentOrderReportProgress(id: $id, progressReport: $progressReport) {
+    fulfillmentOrder { id status }
+    userErrors { field message }
+  }
+}`
+
 type fulfillmentMutationResponse struct {
 	FulfillmentCreate struct {
 		Fulfillment *struct {
@@ -149,6 +159,19 @@ type fulfillmentMutationResponse struct {
 			Code string `json:"code"`
 		} `json:"userErrors"`
 	} `json:"fulfillmentCreate"`
+}
+
+type fulfillmentProgressMutationResponse struct {
+	FulfillmentOrderReportProgress struct {
+		FulfillmentOrder *struct {
+			ID     string `json:"id"`
+			Status string `json:"status"`
+		} `json:"fulfillmentOrder"`
+		UserErrors []struct {
+			Field   []string `json:"field"`
+			Message string   `json:"message"`
+		} `json:"userErrors"`
+	} `json:"fulfillmentOrderReportProgress"`
 }
 
 type shopifyFulfillmentService struct {
@@ -314,6 +337,12 @@ func (s shopifyFulfillmentService) Read(ctx context.Context, orderID string) (Sh
 	} else {
 		view.Eligible = true
 	}
+	if _, synchronized, reason := s.checkProgressEligible(core, remote); reason != "" {
+		view.ProgressBlockedReason = reason
+	} else {
+		view.ProgressEligible = !synchronized
+		view.ProgressSynchronized = synchronized
+	}
 	var verifiedAt pgtype.Timestamptz
 	var state, company, number, trackingURL, errorCode, remoteID, remoteStatus string
 	err = s.Pool.QueryRow(ctx, `SELECT state,tracking_company,tracking_number,COALESCE(tracking_url,''),COALESCE(safe_error_code,''),
@@ -333,6 +362,164 @@ func (s shopifyFulfillmentService) Read(ctx context.Context, orderID string) (Sh
 	}
 	return view, nil
 }
+
+// ReportProgress mirrors Core's confirmation to Shopify's fulfillment pipeline. The
+// read-before-write and independent read-back make a retry safe even if Shopify applied the
+// mutation but OctoFlow lost its acknowledgement.
+func (s shopifyFulfillmentService) ReportProgress(ctx context.Context, orderID string) (ShopifyFulfillmentView, error) {
+	if s.Adapter == nil || s.Pool == nil || !s.Adapter.config.WriteEnabled {
+		return ShopifyFulfillmentView{}, &ClientError{Code: "ORDER_PROGRESS_WRITE_DISABLED"}
+	}
+	core, err := s.coreOrder(ctx, orderID)
+	if err != nil {
+		return ShopifyFulfillmentView{}, err
+	}
+	if core.Status != "confirmed" && core.Status != "packed" {
+		return ShopifyFulfillmentView{}, &ClientError{Code: "CORE_ORDER_NOT_CONFIRMED"}
+	}
+	if _, err := s.Adapter.Channel(ctx, core.ChannelID); err != nil {
+		return ShopifyFulfillmentView{}, err
+	}
+	if err := s.Adapter.client.requireScopes(ctx, "read_merchant_managed_fulfillment_orders", "write_merchant_managed_fulfillment_orders"); err != nil {
+		return ShopifyFulfillmentView{}, err
+	}
+	conn, err := s.Pool.Acquire(ctx)
+	if err != nil {
+		return ShopifyFulfillmentView{}, err
+	}
+	lockKey := "shopify-order-progress:" + core.OrderID
+	var locked bool
+	if err := conn.QueryRow(ctx, `SELECT pg_try_advisory_lock(hashtextextended($1, 202610))`, lockKey).Scan(&locked); err != nil {
+		conn.Release()
+		return ShopifyFulfillmentView{}, err
+	}
+	if !locked {
+		conn.Release()
+		return ShopifyFulfillmentView{}, &ClientError{Code: "ORDER_PROGRESS_ALREADY_PROCESSING"}
+	}
+	defer func() {
+		_, _ = conn.Exec(context.Background(), `SELECT pg_advisory_unlock(hashtextextended($1, 202610))`, lockKey)
+		conn.Release()
+	}()
+
+	remote, err := s.readRemote(ctx, core.ShopifyOrderID)
+	if err != nil {
+		return ShopifyFulfillmentView{}, err
+	}
+	openIDs, synchronized, reason := s.checkProgressEligible(core, remote)
+	if reason != "" {
+		return ShopifyFulfillmentView{}, &ClientError{Code: reason}
+	}
+	if !synchronized {
+		for _, fulfillmentOrderID := range openIDs {
+			var response fulfillmentProgressMutationResponse
+			err := s.Adapter.client.mutation(ctx, shopifyFulfillmentOrderReportProgressMutation,
+				map[string]any{"id": fulfillmentOrderID, "progressReport": map[string]any{"reasonNotes": "Order confirmed in OctoFlow"}},
+				false, &response)
+			payload := response.FulfillmentOrderReportProgress
+			if err != nil {
+				// Recover a lost acknowledgement from current Shopify state before asking the
+				// seller to retry. Reporting progress is an idempotent state transition.
+				readback, readErr := s.readRemote(ctx, core.ShopifyOrderID)
+				if readErr == nil && progressReadbackMatches(openIDs, readback) {
+					remote = readback
+					break
+				}
+				return ShopifyFulfillmentView{}, err
+			}
+			if len(payload.UserErrors) > 0 || payload.FulfillmentOrder == nil ||
+				payload.FulfillmentOrder.ID != fulfillmentOrderID || payload.FulfillmentOrder.Status != "IN_PROGRESS" {
+				return ShopifyFulfillmentView{}, &ClientError{Code: "FULFILLMENT_PROGRESS_REJECTED"}
+			}
+		}
+		remote, err = s.readRemote(ctx, core.ShopifyOrderID)
+		if err != nil {
+			return ShopifyFulfillmentView{}, err
+		}
+		if !progressReadbackMatches(openIDs, remote) {
+			return ShopifyFulfillmentView{}, &ClientError{Code: "FULFILLMENT_PROGRESS_READBACK_MISMATCH"}
+		}
+	}
+	view := ShopifyFulfillmentView{OrderID: core.OrderID, ShopifyOrderID: core.ShopifyOrderID,
+		CoreStatus: core.Status, CoreFulfillmentStatus: core.FulfillmentStatus,
+		ShopifyFulfillment: remote.DisplayStatus, ProgressSynchronized: true,
+		PermissionVerified: true, VerifiedAt: timePointer(time.Now().UTC())}
+	return view, nil
+}
+
+func (s shopifyFulfillmentService) checkProgressEligible(core coreFulfillmentOrder, remote *shopifyFulfillmentSnapshot) ([]string, bool, string) {
+	if core.Status != "confirmed" && core.Status != "packed" {
+		return nil, false, "CORE_ORDER_NOT_CONFIRMED"
+	}
+	if core.Status == "cancelled" || strings.TrimSpace(remote.CancelledAt) != "" {
+		return nil, false, "ORDER_CANCELLED"
+	}
+	if len(remote.FulfillmentOrders.Nodes) == 0 {
+		return nil, false, "FULFILLMENT_ORDER_MISSING"
+	}
+	wanted := make(map[string]int64, len(core.Lines))
+	for _, line := range core.Lines {
+		wanted[line.ShopifyVariantID] += line.Quantity
+	}
+	observed := make(map[string]int64, len(wanted))
+	openIDs := make([]string, 0, len(remote.FulfillmentOrders.Nodes))
+	for _, fulfillmentOrder := range remote.FulfillmentOrders.Nodes {
+		switch fulfillmentOrder.Status {
+		case "OPEN":
+			openIDs = append(openIDs, fulfillmentOrder.ID)
+		case "IN_PROGRESS":
+		case "ON_HOLD":
+			return nil, false, "SHOPIFY_ORDER_ON_HOLD"
+		default:
+			return nil, false, "FULFILLMENT_STATUS_NOT_OPEN"
+		}
+		for _, item := range fulfillmentOrder.LineItems.Nodes {
+			if item.TotalQuantity < 1 || item.RemainingQuantity != item.TotalQuantity || item.LineItem.Variant == nil ||
+				!variantGIDPattern.MatchString(item.LineItem.Variant.ID) {
+				return nil, false, "FULFILLMENT_LINES_NOT_COMPLETE"
+			}
+			variantID := item.LineItem.Variant.ID
+			if _, mapped := wanted[variantID]; !mapped {
+				return nil, false, "FULFILLMENT_LINE_MAPPING_CONFLICT"
+			}
+			observed[variantID] += item.TotalQuantity
+		}
+	}
+	for variantID, quantity := range wanted {
+		if observed[variantID] != quantity {
+			return nil, false, "FULFILLMENT_QUANTITY_MISMATCH"
+		}
+	}
+	if remote.DisplayStatus == "ON_HOLD" {
+		return nil, false, "SHOPIFY_ORDER_ON_HOLD"
+	}
+	if len(openIDs) == 0 {
+		return nil, true, ""
+	}
+	return openIDs, false, ""
+}
+
+func progressReadbackMatches(openIDs []string, remote *shopifyFulfillmentSnapshot) bool {
+	if remote == nil || remote.DisplayStatus != "IN_PROGRESS" {
+		return false
+	}
+	wanted := make(map[string]struct{}, len(openIDs))
+	for _, id := range openIDs {
+		wanted[id] = struct{}{}
+	}
+	found := make(map[string]struct{}, len(wanted))
+	for _, fulfillmentOrder := range remote.FulfillmentOrders.Nodes {
+		if _, ok := wanted[fulfillmentOrder.ID]; ok {
+			if fulfillmentOrder.Status != "IN_PROGRESS" {
+				return false
+			}
+			found[fulfillmentOrder.ID] = struct{}{}
+		}
+	}
+	return len(found) == len(wanted)
+}
+
+func timePointer(value time.Time) *time.Time { return &value }
 
 func (s shopifyFulfillmentService) Create(ctx context.Context, orderID string, input ShopifyFulfillmentRequest) (ShopifyFulfillmentView, error) {
 	input.TrackingCompany = strings.TrimSpace(input.TrackingCompany)

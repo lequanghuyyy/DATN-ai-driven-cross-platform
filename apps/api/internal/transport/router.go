@@ -267,6 +267,7 @@ func NewWithConfig(h health.Handler, cfg RouterConfig, logger *slog.Logger, depe
 		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/integrations/shopify/reconciliation-evidence", deps.Shopify.ShopifyReconciliationEvidence)
 		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/integrations/shopify/orders/receipts/{receiptId}/reprocess", deps.Shopify.RequeueWebhook)
 		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/integrations/shopify/orders/{orderId}/fulfillment", deps.Shopify.ShopifyFulfillmentStatus)
+		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/integrations/shopify/orders/{orderId}/progress", deps.Shopify.ReportShopifyOrderProgress)
 		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/integrations/shopify/orders/{orderId}/fulfillment", deps.Shopify.CreateShopifyFulfillment)
 		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/integrations/shopify/mappings/import", deps.Shopify.ImportMappings)
 		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/integrations/shopify/orders/reconcile", deps.Shopify.ReconcileOrders)
@@ -389,7 +390,8 @@ func NewWithConfig(h health.Handler, cfg RouterConfig, logger *slog.Logger, depe
 		bulk, _ := deps.Orders.(orders.BulkWriter)
 		returns, _ := deps.Orders.(orders.ReturnManager)
 		records, _ := deps.Orders.(orders.OperationalRecordManager)
-		handler := orders.Handler{Service: deps.Orders, History: history, Payments: payments, Exporter: exporter, Bulk: bulk, Returns: returns, OperationalRecords: records, Timeout: h.Timeout}
+		handler := orders.Handler{Service: deps.Orders, History: history, Payments: payments, Exporter: exporter, Bulk: bulk, Returns: returns, OperationalRecords: records,
+			TransitionSync: deps.Shopify, TransitionSyncTimeout: 12 * time.Second, Timeout: h.Timeout}
 		r.With(security.Authenticate, staffOrAdmin, security.CSRF).Post("/api/v1/orders", handler.Create)
 		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/orders", handler.List)
 		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/orders/export", handler.ExportCSV)

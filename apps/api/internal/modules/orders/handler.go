@@ -54,15 +54,21 @@ type ReturnReceiverWithQuantities interface {
 	ReceiveReturnWithInput(context.Context, string, string, ReturnReceiveRequest) (OrderReturn, error)
 }
 
+type TransitionSyncer interface {
+	SyncOrderTransition(context.Context, Order) error
+}
+
 type Handler struct {
-	Service            Commands
-	History            HistoryReader
-	Payments           PaymentWriter
-	Exporter           Exporter
-	Bulk               BulkWriter
-	Returns            ReturnManager
-	OperationalRecords OperationalRecordManager
-	Timeout            time.Duration
+	Service               Commands
+	History               HistoryReader
+	Payments              PaymentWriter
+	Exporter              Exporter
+	Bulk                  BulkWriter
+	Returns               ReturnManager
+	OperationalRecords    OperationalRecordManager
+	TransitionSync        TransitionSyncer
+	TransitionSyncTimeout time.Duration
+	Timeout               time.Duration
 }
 
 func (h Handler) ConfirmPayment(w http.ResponseWriter, r *http.Request) {
@@ -514,6 +520,19 @@ func (h Handler) Update(w http.ResponseWriter, r *http.Request) {
 	case err != nil:
 		fail(503, "ORDERS_UNAVAILABLE", "Storage unavailable; retry only with the same idempotency key")
 	default:
+		if h.TransitionSync != nil && input.Status == "confirmed" && order.ChannelCode == "shopify" {
+			timeout := h.TransitionSyncTimeout
+			if timeout <= 0 {
+				timeout = 12 * time.Second
+			}
+			syncCtx, syncCancel := context.WithTimeout(r.Context(), timeout)
+			syncErr := h.TransitionSync.SyncOrderTransition(syncCtx, order)
+			syncCancel()
+			if syncErr != nil {
+				fail(502, "SHOPIFY_ORDER_PROGRESS_SYNC_PENDING", "Đơn đã được xác nhận ở OctoFlow nhưng Shopify chưa xác nhận trạng thái đang thực hiện. Kiểm tra kết nối và quyền Shopify, rồi thử đồng bộ lại trong phần Shopify fulfillment.")
+				return
+			}
+		}
 		_ = httpjson.Encode(w, order)
 	}
 }

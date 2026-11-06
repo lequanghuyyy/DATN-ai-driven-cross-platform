@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { EmptyState, ErrorState, LoadingState } from '../../components/common/ScreenState';
 import { Button } from '../../components/ui/Button';
 import { Modal } from '../../components/ui/Modal';
@@ -85,6 +85,19 @@ export function OrderDetailPage({ id, mode }: { id: string; mode: DemoMode }) {
   const [activeTab, setActiveTab] = useState<DetailTab>('overview');
   const [busy, setBusy] = useState(false);
   const [transitionError, setTransitionError] = useState<unknown>(null);
+  const transitionKeys = useRef(new Map<string, string>());
+
+  const transitionKeyFor = (target: ApiOrderTransitionTarget, reason = '') => {
+    const signature = `${id}:${target}:${reason.trim()}`;
+    const existing = transitionKeys.current.get(signature);
+    if (existing) return existing;
+    const randomPart = typeof crypto !== 'undefined' && 'randomUUID' in crypto
+      ? crypto.randomUUID()
+      : `${Date.now()}`;
+    const next = `order-step-${id}-${target}-${randomPart}`;
+    transitionKeys.current.set(signature, next);
+    return next;
+  };
 
   // Cancellation Modal States
   const [cancelModalOpen, setCancelModalOpen] = useState(false);
@@ -102,11 +115,22 @@ export function OrderDetailPage({ id, mode }: { id: string; mode: DemoMode }) {
     setBusy(true);
     setTransitionError(null);
     try {
-      const idempotencyKey = `order-step-${row.id}-${target}-${Date.now()}`;
+      const idempotencyKey = transitionKeyFor(target);
       await transitionOrder(row.id, { status: target }, idempotencyKey);
+      transitionKeys.current.delete(`${id}:${target}:`);
       await page.revalidate();
       page.refresh();
     } catch (error) {
+      if (error instanceof ApiRequestError && error.code === 'SHOPIFY_ORDER_PROGRESS_SYNC_PENDING') {
+        // Core committed the confirmation before Shopify rejected or timed out. Refresh the
+        // order so the page doesn't keep showing the old lifecycle while the panel is retried.
+        try {
+          await page.revalidate();
+          page.refresh();
+        } catch {
+          // Keep the synchronization error visible even if the follow-up read also fails.
+        }
+      }
       setTransitionError(error instanceof ApiRequestError ? error : new Error((error as Error).message));
     } finally {
       setBusy(false);
@@ -130,8 +154,9 @@ export function OrderDetailPage({ id, mode }: { id: string; mode: DemoMode }) {
     setCancelReasonError('');
     setTransitionError(null);
     try {
-      const idempotencyKey = `order-cancel-${row.id}-${Date.now()}`;
+      const idempotencyKey = transitionKeyFor('cancelled', trimmed);
       await transitionOrder(row.id, { status: 'cancelled', reason: trimmed }, idempotencyKey);
+      transitionKeys.current.delete(`${id}:cancelled:${trimmed}`);
       setCancelModalOpen(false);
       setCancelReason('');
       await page.revalidate();

@@ -22,6 +22,7 @@ import (
 
 const (
 	InboundCreated                   = "created"
+	InboundUpdated                   = "updated"
 	InboundCancelled                 = "cancelled"
 	InboundPaymentObserved           = "payment_observed"
 	InboundProcessed                 = "processed"
@@ -36,6 +37,8 @@ const (
 	reasonCancellationStateConflict  = "cancellation_state_conflict"
 	reasonExternalOrderConflict      = "external_order_conflict"
 	reasonCancellationReplay         = "cancellation_replay"
+	reasonOrderUpdateBeforeCreation  = "order_update_before_creation"
+	reasonOrderProgressConflict      = "order_progress_conflict"
 )
 
 // eBay Fulfillment order IDs can contain "!" (for example legacy listing/order segments).
@@ -50,6 +53,7 @@ type CanonicalOrderEvent struct {
 	ExternalOrderID     string               `json:"external_order_id"`
 	EventID             string               `json:"event_id"`
 	EventType           string               `json:"event_type"`
+	LifecycleTarget     string               `json:"lifecycle_target,omitempty"`
 	ExternalStatus      string               `json:"external_status"`
 	Source              string               `json:"source,omitempty"`
 	EventTimestamp      time.Time            `json:"event_timestamp"`
@@ -163,7 +167,7 @@ func validateInboundEvent(event CanonicalOrderEvent) error {
 	if !validUUID(event.ShopID) || !validUUID(event.ChannelID) ||
 		!inboundIdentifier.MatchString(event.ExternalOrderID) ||
 		!inboundIdentifier.MatchString(event.EventID) ||
-		event.EventType != InboundCreated && event.EventType != InboundCancelled && event.EventType != InboundPaymentObserved ||
+		event.EventType != InboundCreated && event.EventType != InboundUpdated && event.EventType != InboundCancelled && event.EventType != InboundPaymentObserved ||
 		event.ExternalStatus == "" || len(event.ExternalStatus) > 64 ||
 		!inboundCurrency.MatchString(event.Currency) || event.Currency != strings.ToUpper(event.Currency) || event.EventTimestamp.IsZero() ||
 		event.EventTimestamp.After(time.Now().Add(24*time.Hour)) {
@@ -195,6 +199,13 @@ func validateInboundEvent(event CanonicalOrderEvent) error {
 		return ErrValidation
 	}
 	if event.EventType == InboundCreated && len(event.Lines) == 0 {
+		return ErrValidation
+	}
+	if event.EventType == InboundUpdated && event.LifecycleTarget != "" &&
+		(event.LifecycleTarget != "confirmed" && event.LifecycleTarget != "shipped" || len(event.Lines) == 0) {
+		return ErrValidation
+	}
+	if event.EventType != InboundUpdated && event.LifecycleTarget != "" {
 		return ErrValidation
 	}
 	if event.EventType == InboundPaymentObserved && event.PaymentStatus == "" && event.AmountPaid == nil && event.AmountDue == nil && len(event.Refunds) == 0 {
@@ -348,6 +359,9 @@ func (s *InboundService) processInboundTx(ctx context.Context, tx pgx.Tx, q *dbg
 	if event.EventType == InboundCancelled {
 		return s.processInboundCancellation(ctx, tx, q, event, eventRowID)
 	}
+	if event.EventType == InboundUpdated {
+		return s.processInboundOrderUpdate(ctx, tx, q, event, eventRowID)
+	}
 	if event.EventType == InboundPaymentObserved {
 		return s.processInboundPaymentObservation(ctx, tx, q, event, eventRowID)
 	}
@@ -366,6 +380,10 @@ func (s *InboundService) processInboundTx(ctx context.Context, tx pgx.Tx, q *dbg
 	}
 	var order Order
 	if errors.Is(err, pgx.ErrNoRows) {
+		if event.EventType == InboundUpdated {
+			return s.updateInbound(ctx, q, eventRowID, InboundQuarantined, reasonOrderUpdateBeforeCreation,
+				"order progress arrived before its Core order; it will be retried after order creation", nil, nil)
+		}
 		lines := make([]Line, 0, len(mapped))
 		for _, line := range mapped {
 			lines = append(lines, Line{SKU: line.sku, Quantity: line.quantity})
@@ -406,8 +424,174 @@ func (s *InboundService) processInboundTx(ctx context.Context, tx pgx.Tx, q *dbg
 			return InboundResult{}, err
 		}
 	}
+	if event.EventType == InboundCreated {
+		order, err = s.processPendingOrderUpdates(ctx, tx, q, identity, order)
+		if err != nil {
+			return InboundResult{}, err
+		}
+	}
 	result.OrderID = order.ID
 	return result, nil
+}
+
+func (s *InboundService) processInboundOrderUpdate(ctx context.Context, tx pgx.Tx, q *dbgen.Queries, event CanonicalOrderEvent, eventRowID string) (InboundResult, error) {
+	identity := dbgen.GetInboundOrderParams{ShopID: event.ShopID, ChannelID: event.ChannelID, ExternalOrderID: event.ExternalOrderID}
+	existing, err := q.GetInboundOrder(ctx, identity)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return s.updateInbound(ctx, q, eventRowID, InboundQuarantined, reasonOrderUpdateBeforeCreation,
+			"order progress arrived before its Core order; it will be retried after order creation", nil, nil)
+	}
+	if err != nil {
+		return InboundResult{}, err
+	}
+	order, err := s.orderFromID(ctx, q, existing.OID)
+	if err != nil {
+		return InboundResult{}, err
+	}
+	if event.LifecycleTarget == "" {
+		// Statuses such as Shopify On hold have no Core lifecycle equivalent. Still persist
+		// their timestamp as external evidence so a delayed older progress event cannot move
+		// Core forward after Shopify has already changed again.
+		if err := persistExternalSnapshot(ctx, tx, order, event); err != nil {
+			return InboundResult{}, err
+		}
+		return s.updateInbound(ctx, q, eventRowID, InboundProcessed, "", "", nil, &order)
+	}
+	mapped, missing, reason, err := s.resolveInboundLines(ctx, q, event)
+	if err != nil {
+		return InboundResult{}, err
+	}
+	if len(missing) > 0 {
+		return s.updateInbound(ctx, q, eventRowID, InboundQuarantined, reasonMappingMissing, reason, missing, nil)
+	}
+	if !s.inboundOrderMatches(ctx, q, order.ID, mapped) {
+		return s.updateInbound(ctx, q, eventRowID, InboundConflict, reasonExternalOrderConflict,
+			"external order update does not match the imported Core order lines", nil, nil)
+	}
+	order, conflict, err := s.applyObservedLifecycle(ctx, tx, q, order, event)
+	if err != nil {
+		return InboundResult{}, err
+	}
+	if conflict {
+		return s.updateInbound(ctx, q, eventRowID, InboundQuarantined, reasonOrderProgressConflict,
+			"Shopify fulfillment progress conflicts with the terminal Core order state", nil, nil)
+	}
+	if err := persistExternalSnapshot(ctx, tx, order, event); err != nil {
+		return InboundResult{}, err
+	}
+	return s.updateInbound(ctx, q, eventRowID, InboundProcessed, "", "", nil, &order)
+}
+
+// applyObservedLifecycle only advances a Core order after the complete Shopify line set has
+// already been mapped and matched. Confirmation and shipment do not touch inventory; order
+// creation remains the one and only inbound stock deduction.
+func (s *InboundService) applyObservedLifecycle(ctx context.Context, tx pgx.Tx, q *dbgen.Queries, order Order, event CanonicalOrderEvent) (Order, bool, error) {
+	if event.LifecycleTarget == "" {
+		return order, false, nil
+	}
+	observedAt := event.EventTimestamp.UTC()
+	if event.ExternalUpdatedAt != nil {
+		observedAt = event.ExternalUpdatedAt.UTC()
+	}
+	var latest pgtype.Timestamptz
+	err := tx.QueryRow(ctx, `SELECT external_updated_at FROM order_external_snapshots WHERE order_id=$1::uuid`, order.ID).Scan(&latest)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return Order{}, false, err
+	}
+	if latest.Valid && observedAt.Before(latest.Time) {
+		// Webhooks and polling overlap. Older observations remain in the inbound ledger but
+		// cannot overwrite a newer Core lifecycle decision.
+		return order, false, nil
+	}
+	var latestShopify pgtype.Timestamptz
+	err = tx.QueryRow(ctx, `SELECT event_timestamp FROM shopify_order_external_status
+		WHERE channel_id=$1::uuid AND external_order_id=$2`, event.ChannelID, event.ExternalOrderID).Scan(&latestShopify)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return Order{}, false, err
+	}
+	if latestShopify.Valid && observedAt.Before(latestShopify.Time) {
+		// The Shopify status ledger also records updates with no Core equivalent, including
+		// holds. Use it as a watermark across webhook and polling delivery order.
+		return order, false, nil
+	}
+	current, err := q.GetOrderStatus(ctx, order.ID)
+	if err != nil {
+		return Order{}, false, err
+	}
+	if current == "cancelled" {
+		return order, true, nil
+	}
+	var steps []string
+	switch event.LifecycleTarget {
+	case "confirmed":
+		if current == "placed" {
+			steps = []string{"confirmed"}
+		}
+	case "shipped":
+		switch current {
+		case "placed":
+			steps = []string{"confirmed", "packed", "shipped"}
+		case "confirmed":
+			steps = []string{"packed", "shipped"}
+		case "packed":
+			steps = []string{"shipped"}
+		}
+	default:
+		return Order{}, false, ErrValidation
+	}
+	service := NewService(s.pool)
+	for _, step := range steps {
+		order, err = service.transitionTx(ctx, tx, q, order.ID, TransitionRequest{Status: step})
+		if err != nil {
+			return Order{}, false, err
+		}
+	}
+	return order, false, nil
+}
+
+func (s *InboundService) processPendingOrderUpdates(ctx context.Context, tx pgx.Tx, q *dbgen.Queries, identity dbgen.GetInboundOrderParams, order Order) (Order, error) {
+	rows, err := tx.Query(ctx, `SELECT id::text, payload FROM inbound_order_events
+		WHERE shop_id=$1::uuid AND channel_id=$2::uuid AND external_order_id=$3
+		  AND event_type='updated' AND status='quarantined' AND reason_code=$4
+		ORDER BY event_timestamp,id FOR UPDATE`, identity.ShopID, identity.ChannelID, identity.ExternalOrderID, reasonOrderUpdateBeforeCreation)
+	if err != nil {
+		return Order{}, err
+	}
+	type pendingUpdate struct {
+		id      string
+		payload []byte
+	}
+	pending := make([]pendingUpdate, 0)
+	for rows.Next() {
+		var item pendingUpdate
+		if err := rows.Scan(&item.id, &item.payload); err != nil {
+			rows.Close()
+			return Order{}, err
+		}
+		pending = append(pending, item)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return Order{}, err
+	}
+	rows.Close()
+	for _, item := range pending {
+		var event CanonicalOrderEvent
+		if err := json.Unmarshal(item.payload, &event); err != nil {
+			return Order{}, ErrInboundConflict
+		}
+		result, err := s.processInboundOrderUpdate(ctx, tx, q, event, item.id)
+		if err != nil {
+			return Order{}, err
+		}
+		if result.Status == InboundProcessed {
+			order, err = s.orderFromID(ctx, q, result.OrderID)
+			if err != nil {
+				return Order{}, err
+			}
+		}
+	}
+	return order, nil
 }
 
 func (s *InboundService) processInboundPaymentObservation(ctx context.Context, tx pgx.Tx, q *dbgen.Queries, event CanonicalOrderEvent, eventRowID string) (InboundResult, error) {

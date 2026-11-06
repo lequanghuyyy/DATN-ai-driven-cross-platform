@@ -306,14 +306,24 @@ func (p *ShopifyOrderPoller) processOrder(ctx context.Context, target shopifyOrd
 		return classifyPollInboundError(err)
 	}
 	status, code, coreID = statusFromShopifyInbound(createdResult)
-	if status != "imported" || order.CancelledAt == nil {
+	if status != "imported" {
 		return status, code, coreID
 	}
-	cancelledResult, err := p.receiveOrder(ctx, target, order, "orders/cancelled", "cancelled")
-	if err != nil {
-		return classifyPollInboundError(err)
+	if order.CancelledAt != nil {
+		cancelledResult, err := p.receiveOrder(ctx, target, order, "orders/cancelled", "cancelled")
+		if err != nil {
+			return classifyPollInboundError(err)
+		}
+		return statusFromShopifyInbound(cancelledResult)
 	}
-	return statusFromShopifyInbound(cancelledResult)
+	if shopifyCoreLifecycleTarget(order.FulfillmentStatus) != "" {
+		updatedResult, err := p.receiveOrder(ctx, target, order, "orders/updated", "updated")
+		if err != nil {
+			return classifyPollInboundError(err)
+		}
+		return statusFromShopifyInbound(updatedResult)
+	}
+	return status, code, coreID
 }
 
 func (p *ShopifyOrderPoller) receiveOrder(ctx context.Context, target shopifyOrderPollTarget, order ShopifyOrderRecord, topic, kind string) (orders.InboundResult, error) {
@@ -326,9 +336,20 @@ func (p *ShopifyOrderPoller) receiveOrder(ctx context.Context, target shopifyOrd
 }
 
 func shopifyOrderEventID(channelID string, order ShopifyOrderRecord, kind string) string {
-	value := channelID + "\x00" + order.ID + "\x00" + order.UpdatedAt.UTC().Format(time.RFC3339Nano) + "\x00" + kind
+	value := channelID + "\x00" + order.ID + "\x00" + order.UpdatedAt.UTC().Format(time.RFC3339Nano) +
+		"\x00" + kind + "\x00" + order.FinancialStatus + "\x00" + order.FulfillmentStatus
 	hash := sha256.Sum256([]byte(value))
 	return "shopify_poll_" + hex.EncodeToString(hash[:24])
+}
+
+func shopifyWebhookOrderEventID(channelID string, order ShopifyOrderRecord) string {
+	value := channelID + "\x00" + order.ID + "\x00" + order.UpdatedAt.UTC().Format(time.RFC3339Nano) +
+		"\x00" + order.FinancialStatus + "\x00" + order.FulfillmentStatus
+	if order.CancelledAt != nil {
+		value += "\x00" + order.CancelledAt.UTC().Format(time.RFC3339Nano)
+	}
+	hash := sha256.Sum256([]byte(value))
+	return "shopify_update_" + hex.EncodeToString(hash[:24])
 }
 
 func statusFromShopifyInbound(result orders.InboundResult) (status, code, coreID string) {

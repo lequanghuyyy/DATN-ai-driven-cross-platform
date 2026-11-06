@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
-import { createShopifyFulfillment, getShopifyFulfillmentStatus, getShopifyStatus, type ShopifyFulfillmentView } from '../../../api/shopify';
+import { createShopifyFulfillment, getShopifyFulfillmentStatus, getShopifyStatus, reportShopifyOrderProgress, type ShopifyFulfillmentView } from '../../../api/shopify';
 import { useAuth } from '../../auth/AuthProvider';
 import { ErrorState, LoadingState } from '../../../components/common/ScreenState';
 import { StatusBadge } from '../../../components/common/StatusBadge';
@@ -18,11 +18,13 @@ export function ShopifyFulfillmentPanel({ orderId }: { orderId: string }) {
   const canManage = auth?.user?.role === 'ADMIN';
   const [view, setView] = useState<ShopifyFulfillmentView | null>(null);
   const [shopDomain, setShopDomain] = useState('');
+  const [writeEnabled, setWriteEnabled] = useState(false);
   const [company, setCompany] = useState('');
   const [number, setNumber] = useState('');
   const [trackingURL, setTrackingURL] = useState('');
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
+  const [progressSubmitting, setProgressSubmitting] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [refresh, setRefresh] = useState(0);
 
@@ -37,7 +39,10 @@ export function ShopifyFulfillmentPanel({ orderId }: { orderId: string }) {
       if (controller.signal.aborted) return;
       if (fulfillment.status === 'fulfilled') setView(fulfillment.value);
       else setError(fulfillment.reason);
-      if (status.status === 'fulfilled') setShopDomain(status.value.shop_domain ?? '');
+      if (status.status === 'fulfilled') {
+        setShopDomain(status.value.shop_domain ?? '');
+        setWriteEnabled(status.value.write_enabled);
+      }
     }).finally(() => {
       if (!controller.signal.aborted) setLoading(false);
     });
@@ -61,6 +66,18 @@ export function ShopifyFulfillmentPanel({ orderId }: { orderId: string }) {
     }
   };
 
+  const reportProgress = async () => {
+    setProgressSubmitting(true);
+    setError(null);
+    try {
+      setView(await reportShopifyOrderProgress(orderId));
+    } catch (cause) {
+      setError(cause);
+    } finally {
+      setProgressSubmitting(false);
+    }
+  };
+
   const numericOrderID = view?.shopify_order_id.split('/').pop();
   const shopifyURL = shopDomain.endsWith('.myshopify.com') && numericOrderID && /^\d+$/.test(numericOrderID)
     ? `https://${shopDomain}/admin/orders/${numericOrderID}` : undefined;
@@ -81,6 +98,12 @@ export function ShopifyFulfillmentPanel({ orderId }: { orderId: string }) {
         {view.remote_fulfillment_id ? <div><dt className="text-graphite">Shopify Fulfillment GID</dt><dd className="mt-1 break-all font-mono text-on-surface">{view.remote_fulfillment_id}</dd></div> : null}
         {view.verified_at ? <div><dt className="text-graphite">Shopify read-back</dt><dd className="mt-1 text-on-surface">{timestamp(view.verified_at)}</dd></div> : null}
       </dl>
+      {view.progress_synchronized ? <p className="rounded-control bg-success/10 p-3 text-xs text-on-surface">Shopify đã xác nhận đơn đang được xử lý. Đây là trạng thái fulfillment; chưa có nghĩa đơn đã giao cho khách.</p> : null}
+      {canManage && view.progress_eligible ? <div className="grid gap-2 rounded-control bg-surface-container-low p-3">
+        <p className="text-xs leading-5 text-graphite">Đồng bộ bước “Xác nhận đơn” sang trạng thái “Đang thực hiện” của Shopify. Việc này không tạo fulfillment và không đánh dấu đã giao hàng.</p>
+        {writeEnabled ? <Button type="button" size="sm" loading={progressSubmitting} onClick={() => void reportProgress()}>Đồng bộ trạng thái xác nhận</Button> : <p className="text-xs text-danger">Bật SHOPIFY_WRITE_ENABLED và cấp quyền fulfillment của Shopify để đồng bộ trạng thái.</p>}
+      </div> : null}
+      {view.progress_blocked_reason === 'SHOPIFY_ORDER_ON_HOLD' ? <p className="rounded-control bg-warning/10 p-3 text-xs text-on-surface">Đơn đang tạm dừng trên Shopify. Hãy gỡ trạng thái tạm dừng ở Shopify rồi thử đồng bộ lại; OctoFlow không tự gỡ hold.</p> : null}
       {view.record_state === 'succeeded' && shopifyURL ? <a className="text-xs font-semibold text-secondary underline" href={shopifyURL} target="_blank" rel="noreferrer">Mở đơn hàng trên Shopify</a> : null}
       {canManage && view.eligible && view.record_state !== 'succeeded' ? <form className="grid gap-3 rounded-control bg-surface-container-low p-3 sm:grid-cols-2" onSubmit={(event) => void submit(event)}>
         <label className="grid gap-1 text-xs font-semibold text-on-surface">Đơn vị vận chuyển<input required maxLength={128} className="rounded-control border border-outline-variant bg-surface p-2 text-xs" value={company} onChange={(event) => setCompany(event.target.value)} /></label>

@@ -528,7 +528,7 @@ func (s *Service) Transition(ctx context.Context, orderID, key string, input Tra
 				) OR EXISTS (
 					SELECT 1 FROM inbound_order_events
 					WHERE internal_order_id = $1::uuid
-					  AND (event_type = 'cancelled' OR topic IN ('orders/cancelled', 'order.cancelled'))
+					  AND event_type = 'cancelled'
 				)
 			`, strings.ToLower(orderID)).Scan(&remoteCancelled)
 			if err != nil {
@@ -1173,7 +1173,7 @@ func enrichMarketplaceCancellationGuard(ctx context.Context, db dbgen.DBTX, orde
 			) OR EXISTS (
 				SELECT 1 FROM inbound_order_events
 				WHERE internal_order_id = $1::uuid
-				  AND (event_type = 'cancelled' OR topic IN ('orders/cancelled', 'order.cancelled'))
+				  AND event_type = 'cancelled'
 			)
 		`, order.ID).Scan(&remoteCancelled)
 		if err == nil && remoteCancelled {

@@ -8051,6 +8051,56 @@
         }
       }
     },
+    "/api/v1/integrations/shopify/orders/{orderId}/progress": {
+      "post": {
+        "operationId": "reportShopifyOrderProgress",
+        "summary": "Report a confirmed Core order as in progress in Shopify and verify the read-back",
+        "parameters": [
+          {
+            "name": "orderId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Shopify progress mutation independently read back and verified",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShopifyFulfillmentView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "description": "Admin role, CSRF token or Shopify scope required"
+          },
+          "404": {
+            "description": "Core or Shopify order not found"
+          },
+          "409": {
+            "description": "Order progress is not eligible or Shopify already has a hold"
+          },
+          "502": {
+            "description": "Shopify progress mutation or read-back failed"
+          },
+          "503": {
+            "description": "Shopify fulfillment unavailable"
+          },
+          "504": {
+            "description": "Shopify progress mutation timed out"
+          }
+        }
+      }
+    },
     "/api/v1/integrations/shopify/webhook-receipts/{receiptId}/reprocess": {
       "post": {
         "operationId": "reprocessShopifyWebhook",
@@ -14251,6 +14301,8 @@
           "core_fulfillment_status",
           "shopify_fulfillment_status",
           "eligible",
+          "progress_eligible",
+          "progress_synchronized",
           "permission_verified"
         ],
         "properties": {
@@ -14275,6 +14327,15 @@
             "type": "boolean"
           },
           "blocked_reason": {
+            "type": "string"
+          },
+          "progress_eligible": {
+            "type": "boolean"
+          },
+          "progress_synchronized": {
+            "type": "boolean"
+          },
+          "progress_blocked_reason": {
             "type": "string"
           },
           "tracking_company": {

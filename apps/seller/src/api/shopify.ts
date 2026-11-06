@@ -137,6 +137,9 @@ export interface ShopifyFulfillmentView {
   shopify_fulfillment_status: string;
   eligible: boolean;
   blocked_reason?: string;
+  progress_eligible: boolean;
+  progress_synchronized: boolean;
+  progress_blocked_reason?: string;
   tracking_company?: string;
   tracking_number?: string;
   tracking_url?: string;
@@ -282,6 +285,15 @@ export async function getShopifyFulfillmentStatus(orderId: string, signal?: Abor
   const client = createApiClient();
   const { data, error, response } = await client.GET('/api/v1/integrations/shopify/orders/{orderId}/fulfillment', {
     params: { path: { orderId } }, signal, cache: 'no-store',
+  });
+  if (!response.ok || !data) return throwRequestError(response, error);
+  return data as unknown as ShopifyFulfillmentView;
+}
+
+export async function reportShopifyOrderProgress(orderId: string): Promise<ShopifyFulfillmentView> {
+  const client = createApiClient();
+  const { data, error, response } = await client.POST('/api/v1/integrations/shopify/orders/{orderId}/progress', {
+    params: { path: { orderId } },
   });
   if (!response.ok || !data) return throwRequestError(response, error);
   return data as unknown as ShopifyFulfillmentView;

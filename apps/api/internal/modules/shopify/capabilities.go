@@ -396,9 +396,10 @@ func (a *ShopifyAdapter) VerifyCapabilities(ctx context.Context) (VerificationRe
 		{key: "webhook_delivery", operation: "POST configured HTTPS receiver /api/v1/webhooks/shopify (real Shopify delivery proof)", required: []string{"read_orders"}},
 		{key: "webhook_product_update", operation: "PRODUCTS_CREATE / PRODUCTS_UPDATE / PRODUCTS_DELETE → durable receipt, HMAC validation and bounded read-back drift evidence; Core remains authoritative", required: []string{"read_products"}},
 		{key: "webhook_inventory_update", operation: "INVENTORY_LEVELS_UPDATE / INVENTORY_ITEMS_UPDATE → durable receipt, HMAC validation and allocation comparison; Core stock is never overwritten", required: []string{"read_inventory"}},
-		{key: "webhook_orders_update", operation: "ORDERS_UPDATED → durable Shopify webhook receipt; cancellation only is applied to Core", required: []string{"read_orders"}},
+		{key: "webhook_orders_update", operation: "ORDERS_UPDATED → durable receipt; fully mapped IN_PROGRESS/FULFILLED states advance the Core lifecycle without another stock deduction; On hold remains Shopify evidence", required: []string{"read_orders"}},
 		{key: "webhook_app_uninstalled", operation: "APP_UNINSTALLED → durable receipt and disconnected channel state"},
 		{key: "fulfillment_read", operation: "Order.fulfillmentOrders and Order.fulfillments bounded read-back with Core line-item and location validation", required: []string{"read_merchant_managed_fulfillment_orders"}},
+		{key: "fulfillment_progress_write", operation: "Core confirmed → fulfillmentOrderReportProgress for exact mapped merchant-managed fulfillment order lines → independent read-back; also requires fulfill_and_ship_orders user permission", required: []string{"read_merchant_managed_fulfillment_orders", "write_merchant_managed_fulfillment_orders"}},
 		{key: "fulfillment_write", operation: "Administrator-approved fulfillmentCreate with operator-provided tracking → independent fulfillment read-back; also requires fulfill_and_ship_orders user permission", required: []string{"write_merchant_managed_fulfillment_orders"}},
 	}
 	evidence := make(map[string]*CapabilityEvidence, len(defs))

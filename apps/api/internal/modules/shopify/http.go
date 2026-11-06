@@ -396,6 +396,22 @@ func (h IntegrationHandler) ShopifyFulfillmentStatus(w http.ResponseWriter, r *h
 	writeJSON(w, http.StatusOK, view)
 }
 
+func (h IntegrationHandler) ReportShopifyOrderProgress(w http.ResponseWriter, r *http.Request) {
+	if h.Adapter == nil || h.Repo == nil || h.Repo.pool == nil || !h.Config.Enabled {
+		httpjson.WriteError(w, http.StatusServiceUnavailable, "SHOPIFY_FULFILLMENT_UNAVAILABLE", "Shopify fulfillment is unavailable")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), h.timeout())
+	defer cancel()
+	service := shopifyFulfillmentService{Pool: h.Repo.pool, Adapter: h.Adapter, Location: h.Config.LocationGID}
+	view, err := service.ReportProgress(ctx, chi.URLParam(r, "orderId"))
+	if err != nil {
+		h.writeFulfillmentError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, view)
+}
+
 func (h IntegrationHandler) CreateShopifyFulfillment(w http.ResponseWriter, r *http.Request) {
 	if h.Adapter == nil || h.Repo == nil || h.Repo.pool == nil || !h.Config.Enabled {
 		httpjson.WriteError(w, http.StatusServiceUnavailable, "SHOPIFY_FULFILLMENT_UNAVAILABLE", "Shopify fulfillment is unavailable")
@@ -444,7 +460,9 @@ func (h IntegrationHandler) writeFulfillmentError(w http.ResponseWriter, err err
 			"SHOPIFY_ORDER_ALREADY_FULFILLED", "FULFILLMENT_ORDER_MISSING", "FULFILLMENT_LOCATION_MISMATCH",
 			"FULFILLMENT_REMOTE_LINE_INVALID", "FULFILLMENT_LINE_MAPPING_CONFLICT", "FULFILLMENT_QUANTITY_MISMATCH",
 			"FULFILLMENT_NO_REMAINING_ITEMS", "FULFILLMENT_REMOTE_STATE_NOT_SUCCESS", "FULFILLMENT_REMOTE_ORDER_INCOMPLETE",
-			"FULFILLMENT_CREATE_REJECTED":
+			"FULFILLMENT_CREATE_REJECTED", "CORE_ORDER_NOT_CONFIRMED", "SHOPIFY_ORDER_ON_HOLD",
+			"FULFILLMENT_STATUS_NOT_OPEN", "FULFILLMENT_LINES_NOT_COMPLETE", "ORDER_PROGRESS_ALREADY_PROCESSING",
+			"ORDER_PROGRESS_WRITE_DISABLED", "FULFILLMENT_PROGRESS_REJECTED", "FULFILLMENT_PROGRESS_READBACK_MISMATCH":
 			status = http.StatusConflict
 		case "MISSING_SCOPE", "AUTH_REJECTED", "SHOP_NOT_PERMITTED":
 			status = http.StatusForbidden
@@ -453,7 +471,16 @@ func (h IntegrationHandler) writeFulfillmentError(w http.ResponseWriter, err err
 	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
 		status = http.StatusGatewayTimeout
 	}
-	httpjson.WriteError(w, status, code, "Shopify fulfillment could not be completed")
+	message := "Shopify fulfillment state could not be reconciled"
+	switch code {
+	case "SHOPIFY_ORDER_ON_HOLD":
+		message = "Đơn đang tạm dừng trên Shopify. Gỡ trạng thái tạm dừng bên Shopify rồi thử đồng bộ lại."
+	case "ORDER_PROGRESS_WRITE_DISABLED":
+		message = "Đồng bộ trạng thái đơn Shopify đang tắt. Bật SHOPIFY_WRITE_ENABLED và cấp quyền fulfillment cần thiết."
+	case "FULFILLMENT_PROGRESS_READBACK_MISMATCH":
+		message = "Shopify chưa xác nhận trạng thái đang thực hiện khi OctoFlow đọc lại. Có thể thử đồng bộ lại an toàn."
+	}
+	httpjson.WriteError(w, status, code, message)
 }
 
 func (h IntegrationHandler) RequeueWebhook(w http.ResponseWriter, r *http.Request) {
