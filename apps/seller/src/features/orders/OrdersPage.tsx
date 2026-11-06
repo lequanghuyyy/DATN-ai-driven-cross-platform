@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { href, navigate } from '../../app/routes';
 import { EmptyState, ErrorState, LoadingState } from '../../components/common/ScreenState';
 import { Button } from '../../components/ui/Button';
+import { listChannels } from '../../api/channels';
 import { exportOrdersCSV, listOrders, type OrderExportQuery, type OrderMetrics } from '../../api/orders';
 import { getOrders, type DemoMode } from '../../mocks/mock-api';
 import { useRealtimeRefresh } from '../realtime/RealtimeProvider';
@@ -15,7 +16,7 @@ import { OrderMetricsGrid } from './components/OrderMetricsGrid';
 import { OrdersHeader } from './components/OrdersHeader';
 import { OrdersLedger } from './components/OrdersLedger';
 import { OrderStatusTabs, type OrderStatusTab, type OrderStatusTabApi } from './components/OrderStatusTabs';
-import { filterOrderApiRows, toOrderApiRow, type OrderApiRow } from './order.api';
+import { channelName, filterOrderApiRows, toOrderApiRow, type OrderApiRow } from './order.api';
 import type { Order, OrderFilters } from './order.types';
 import { filterOrders, initialOrderFilters } from './order.utils';
 
@@ -35,6 +36,7 @@ export function OrdersPage({ mode }: { mode: DemoMode }) {
   const [activeId, setActiveId] = useState<string>();
   const [serverQuery, setServerQuery] = useState('');
   const [apiMetrics, setApiMetrics] = useState<OrderMetrics | null>(null);
+  const [channelOptions, setChannelOptions] = useState<Array<{ code: string; label: string }>>(() => [{ code: 'pos', label: channelName('pos') }]);
   const [previewRevision, setPreviewRevision] = useState(0);
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState<string | null>(null);
@@ -103,6 +105,34 @@ export function OrdersPage({ mode }: { mode: DemoMode }) {
   }, [refreshOrders]);
 
   const isApi = page.source === 'api';
+  // The filter must describe the shop's current connections, not a catalogue of every
+  // marketplace the product could theoretically support. Walk the bounded channel pages so a
+  // channel that has no orders yet is still offered, and keep POS because it is the built-in
+  // till rather than an external connection.
+  useEffect(() => {
+    if (!isApi) return;
+    const controller = new AbortController();
+    const options = new Map<string, { code: string; label: string }>();
+    options.set('pos', { code: 'pos', label: channelName('pos') });
+    const applyOptions = () => {
+      if (controller.signal.aborted) return;
+      setChannelOptions([...options.values()].sort((left, right) => left.label.localeCompare(right.label, 'vi')));
+    };
+    void (async () => {
+      let cursor: string | null = null;
+      do {
+        const response = await listChannels({ limit: 100, ...(cursor === null ? {} : { cursor }) }, controller.signal);
+        if (controller.signal.aborted) return;
+        for (const channel of response.items) {
+          if (channel.status !== 'connected' || options.has(channel.code)) continue;
+          options.set(channel.code, { code: channel.code, label: channel.name || channelName(channel.code) });
+        }
+        cursor = response.nextCursor;
+      } while (cursor !== null);
+      applyOptions();
+    })().catch(applyOptions);
+    return () => controller.abort();
+  }, [isApi]);
   const loading = page.loading;
   // Only the fixture's OWN failure is fatal. When the API failed and the fixture answered,
   // the fallback is on screen and a page-level error block would contradict the numbers
@@ -137,8 +167,6 @@ export function OrdersPage({ mode }: { mode: DemoMode }) {
     const all = Object.values(counts).reduce((sum, count) => sum + count, 0);
     return { ...counts, all: page.statusCounts ? all : page.totalCount ?? filteredApi.length };
   }, [filteredApi.length, page.statusCounts, page.totalCount]);
-
-  const apiChannels = useMemo(() => [...new Set(['pos', 'shopee', 'tiktok', 'lazada', 'web', ...apiRows.map((order) => order.channelCode)])].sort(), [apiRows]);
 
   const toggleOrder = useCallback((id: string) => setSelectedIds((current) => {
     const next = new Set(current);
@@ -191,7 +219,7 @@ export function OrdersPage({ mode }: { mode: DemoMode }) {
       onApiChange={setApiStatus}
       apiCounts={apiStatusCounts}
     />
-    <OrderFiltersPanel filters={filters} onChange={setFilters} isApi={isApi} channels={apiChannels} apiFilters={apiFilters} onApiChange={setApiFilters} />
+    <OrderFiltersPanel filters={filters} onChange={setFilters} isApi={isApi} channels={channelOptions} apiFilters={apiFilters} onApiChange={setApiFilters} />
     <div className="flex flex-wrap items-center justify-between gap-3"><p className="font-body text-body-sm text-graphite"><strong className="text-on-surface">{matchingCount}</strong> đơn hàng phù hợp</p>{filtersActive ? <Button variant="ghost" size="sm" onClick={resetFilters}>Đặt lại bộ lọc</Button> : null}</div>
     {exportError ? <p role="alert" className="rounded-control bg-error-container px-4 py-3 font-body text-body-sm text-on-error-container">Xuất CSV thất bại: {exportError}</p> : null}
     {bulkNotice ? <p role="status" className="rounded-control bg-secondary-fixed px-4 py-3 font-body text-body-sm text-on-surface">{bulkNotice}</p> : null}

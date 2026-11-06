@@ -90,6 +90,17 @@ export function POSPage({ mode, userId, canDiscount = false }: { mode: DemoMode;
   const [discountReason, setDiscountReason] = useState('');
   const [mobilePane, setMobilePane] = useState<'catalog' | 'cart'>('catalog');
   const confirmLock = useRef(false);
+  const checkoutRef = useRef<HTMLDivElement>(null);
+  const scrollToCheckoutAfterAdd = useRef(false);
+
+  useEffect(() => {
+    if (!scrollToCheckoutAfterAdd.current) return;
+    scrollToCheckoutAfterAdd.current = false;
+    const target = checkoutRef.current;
+    if (!target || typeof target.scrollIntoView !== 'function') return;
+    const frame = window.requestAnimationFrame(() => target.scrollIntoView({ behavior: 'smooth', block: 'end' }));
+    return () => window.cancelAnimationFrame(frame);
+  }, [cart]);
 
   useEffect(() => {
     if (attempt.pendingCart) setCart(attempt.pendingCart);
@@ -195,6 +206,8 @@ export function POSPage({ mode, userId, canDiscount = false }: { mode: DemoMode;
     setCartError(null);
     setSale(null);
     attempt.reset();
+    scrollToCheckoutAfterAdd.current = true;
+    setMobilePane('cart');
     setCart((current) => {
       const currentLine = current.find((item) => item.sku === product.sku);
       if (currentLine) {
@@ -427,6 +440,7 @@ export function POSPage({ mode, userId, canDiscount = false }: { mode: DemoMode;
                   setCart((current) => current.filter((item) => item.sku !== sku));
                 }}
                 onClear={clearCart}
+                checkoutRef={checkoutRef}
               />
             </div>
           </div>

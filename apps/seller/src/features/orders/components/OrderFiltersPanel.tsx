@@ -1,4 +1,3 @@
-import { channelName } from '../order.api';
 import { Card } from '../../../components/ui/Card';
 import { Input } from '../../../components/ui/Input';
 import { Select } from '../../../components/ui/Select';
@@ -21,8 +20,8 @@ export function OrderFiltersPanel({ filters, onChange, isApi, channels, apiFilte
      * is the most misleading control a screen can have.
      */
     isApi?: boolean;
-    /** Channel codes actually present in the loaded page, so the list cannot promise a filter that returns nothing. */
-    channels?: readonly string[];
+    /** Channels that currently have a live connection, so the list cannot promise a filter that returns nothing. */
+    channels?: readonly { code: string; label: string }[];
     apiFilters?: ApiOrderFilters;
     onApiChange?: (filters: ApiOrderFilters) => void;
   }) {
@@ -32,13 +31,13 @@ export function OrderFiltersPanel({ filters, onChange, isApi, channels, apiFilte
         <Input label="Tìm kiếm đơn hàng" value={filters.query} onChange={(event) => onChange({ ...filters, query: event.target.value })} placeholder="Mã đơn, mã đơn trên kênh, khách hàng…" leading={<span className="material-symbols-outlined text-xl">search</span>} />
         <Select label="Kênh" value={filters.channel} onChange={(event) => onChange({ ...filters, channel: event.target.value as OrderFilters['channel'] })}>
           <option value="all">Tất cả kênh</option>
-          {(channels ?? []).map((code) => <option key={code} value={code}>{channelName(code)}</option>)}
+          {(channels ?? []).map((channel) => <option key={channel.code} value={channel.code}>{channel.label}</option>)}
         </Select>
         <Select label="Trạng thái giao hàng" value={apiFilters?.fulfillment ?? 'all'} onChange={(event) => onApiChange?.({ ...(apiFilters ?? { fulfillment: 'all', placedFrom: '', placedTo: '' }), fulfillment: event.target.value })}>
           <option value="all">Tất cả trạng thái</option><option value="pending">Chờ xử lý</option><option value="picking">Đang lấy hàng</option><option value="shipped">Đang giao</option><option value="delivered">Đã giao</option><option value="returned">Đã trả hàng</option>
         </Select>
         <Input type="date" label="Từ ngày (UTC)" value={apiFilters?.placedFrom ?? ''} max={apiFilters?.placedTo || undefined} onChange={(event) => onApiChange?.({ ...(apiFilters ?? { fulfillment: 'all', placedFrom: '', placedTo: '' }), placedFrom: event.target.value })} />
-        <Input type="date" label="Đến ngày (UTC)" hint="Bao gồm trọn ngày UTC đã chọn." value={apiFilters?.placedTo ?? ''} min={apiFilters?.placedFrom || undefined} onChange={(event) => onApiChange?.({ ...(apiFilters ?? { fulfillment: 'all', placedFrom: '', placedTo: '' }), placedTo: event.target.value })} />
+        <Input type="date" label="Đến ngày (UTC)" value={apiFilters?.placedTo ?? ''} min={apiFilters?.placedFrom || undefined} onChange={(event) => onApiChange?.({ ...(apiFilters ?? { fulfillment: 'all', placedFrom: '', placedTo: '' }), placedTo: event.target.value })} />
       </Card>
     );
   }
