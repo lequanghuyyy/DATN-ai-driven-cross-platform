@@ -305,6 +305,8 @@ func parseScopes(raw string) map[string]struct{} {
 }
 
 type graphQLError struct {
+	Message    string `json:"message"`
+	Path       []any  `json:"path"`
 	Extensions struct {
 		Code string `json:"code"`
 	} `json:"extensions"`
@@ -322,11 +324,13 @@ type graphQLCost struct {
 
 // APIObservation is safe to persist: Shopify response messages and data are intentionally omitted.
 type APIObservation struct {
-	HTTPStatus int                    `json:"http_status,omitempty"`
-	RequestID  string                 `json:"request_id,omitempty"`
-	Errors     []GraphQLErrorEvidence `json:"errors,omitempty"`
-	RateLimit  RateLimitObservation   `json:"rate_limit"`
-	RetryAfter string                 `json:"retry_after,omitempty"`
+	HTTPStatus            int                    `json:"http_status,omitempty"`
+	RequestID             string                 `json:"request_id,omitempty"`
+	Errors                []GraphQLErrorEvidence `json:"errors,omitempty"`
+	ProtectedDataRedacted bool                   `json:"protected_data_redacted,omitempty"`
+	RedactedOrderIndexes  []int                  `json:"-"`
+	RateLimit             RateLimitObservation   `json:"rate_limit"`
+	RetryAfter            string                 `json:"retry_after,omitempty"`
 }
 
 type GraphQLErrorEvidence struct {
@@ -362,6 +366,10 @@ func (c *APIClient) graphqlObserved(ctx context.Context, query string, variables
 }
 
 func (c *APIClient) graphqlObservedWithNotFoundPolicy(ctx context.Context, query string, variables any, retrySafe, allowNotFound bool) (json.RawMessage, APIObservation, error) {
+	return c.graphqlObservedWithPolicy(ctx, query, variables, retrySafe, allowNotFound, false)
+}
+
+func (c *APIClient) graphqlObservedWithPolicy(ctx context.Context, query string, variables any, retrySafe, allowNotFound, allowProtectedRedaction bool) (json.RawMessage, APIObservation, error) {
 	observation := APIObservation{RateLimit: documentedRateLimitObservation()}
 	operationName := graphqlOperationName(query)
 	if phase, ok := ctx.Value(shopifyMetricPhaseKey{}).(string); ok && phase != "" {
@@ -501,6 +509,28 @@ func (c *APIClient) graphqlObservedWithNotFoundPolicy(ctx context.Context, query
 			}
 		}
 		if len(envelope.Errors) > 0 {
+			if allowProtectedRedaction && len(envelope.Data) > 0 && strings.TrimSpace(string(envelope.Data)) != "null" {
+				redactedOnly := true
+				for _, apiErr := range envelope.Errors {
+					if !isProtectedOrderRedaction(apiErr) {
+						redactedOnly = false
+						break
+					}
+				}
+				if redactedOnly {
+					observation.ProtectedDataRedacted = true
+					for _, apiErr := range envelope.Errors {
+						for i, segment := range apiErr.Path {
+							if segment == "nodes" && i+1 < len(apiErr.Path) {
+								if index, ok := apiErr.Path[i+1].(float64); ok && index >= 0 && index == float64(int(index)) {
+									observation.RedactedOrderIndexes = append(observation.RedactedOrderIndexes, int(index))
+								}
+							}
+						}
+					}
+					return envelope.Data, observation, nil
+				}
+			}
 			notFoundOnly := allowNotFound && len(envelope.Data) > 0 && strings.TrimSpace(string(envelope.Data)) != "null"
 			for _, apiErr := range envelope.Errors {
 				if apiErr.Extensions.Code != "NOT_FOUND" {
@@ -533,6 +563,39 @@ func (c *APIClient) graphqlObservedWithNotFoundPolicy(ctx context.Context, query
 		return nil, observation, lastErr
 	}
 	return nil, observation, &ClientError{Code: "TEMPORARY", Retryable: true}
+}
+
+// Only field-level protected-data errors in an otherwise usable order response are
+// allowed. A missing read_orders scope or an unrelated GraphQL failure still fails.
+func isProtectedOrderRedaction(apiErr graphQLError) bool {
+	if len(apiErr.Path) < 2 {
+		return false
+	}
+	protectedField := false
+	for _, segment := range apiErr.Path {
+		field, ok := segment.(string)
+		if !ok {
+			continue
+		}
+		switch field {
+		case "customer", "email", "phone", "shippingAddress", "billingAddress":
+			protectedField = true
+		}
+	}
+	message := strings.ToLower(apiErr.Message)
+	return protectedField && (apiErr.Extensions.Code == "ACCESS_DENIED" ||
+		strings.Contains(message, "not approved") || strings.Contains(message, "protected customer data"))
+}
+
+func (c *APIClient) queryProtectedOrder(ctx context.Context, query string, variables any, target any) (APIObservation, error) {
+	data, observation, err := c.graphqlObservedWithPolicy(ctx, query, variables, true, false, true)
+	if err != nil {
+		return observation, err
+	}
+	if err := json.Unmarshal(data, target); err != nil {
+		return observation, &ClientError{Code: "API_REJECTED"}
+	}
+	return observation, nil
 }
 
 func rateLimitObservation(cost graphQLCost) RateLimitObservation {

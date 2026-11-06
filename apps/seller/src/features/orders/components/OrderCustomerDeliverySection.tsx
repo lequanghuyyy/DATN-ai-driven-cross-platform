@@ -55,7 +55,7 @@ export function OrderCustomerDeliverySection({
                 {customerName ? (
                   customerName
                 ) : (
-                  <span className="italic text-graphite/70">Chưa có thông tin</span>
+                  <span className="italic text-graphite/70">{isPos ? 'Khách lẻ tại quầy' : 'Chưa có thông tin khách hàng'}</span>
                 )}
               </dd>
             </div>
