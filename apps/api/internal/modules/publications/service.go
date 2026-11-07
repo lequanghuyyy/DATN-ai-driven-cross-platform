@@ -255,7 +255,8 @@ func (s *Service) preflight(ctx context.Context, q queryer, productID string, in
 			}
 		}
 	}
-	if input.Operation != OperationUnpublish && (productStatus == "archived" || !productActive) {
+	if input.Operation != OperationUnpublish && (productStatus == "archived" || !productActive ||
+		input.Operation == OperationDraft && productStatus != "active") {
 		result.addIssue("PRODUCT_NOT_PUBLISHABLE", "Restore or activate this product before sending it to a sales channel.", "product_id")
 	}
 	if productCurrency != shopCurrency {
@@ -280,6 +281,36 @@ func (s *Service) preflight(ctx context.Context, q queryer, productID string, in
 	}
 	if invalidVariants > 0 {
 		result.addIssue("PRODUCT_VARIANTS_INCOMPLETE", "Complete each variant SKU, color, size, and non-negative price before exporting.", "variants")
+	}
+	if channelCode == "shopify" && (input.Operation == OperationDraft || input.Operation == OperationCatalogSync) {
+		var imageCount, missingChannelPrices int64
+		if err := q.QueryRow(ctx, `SELECT count(*) FROM product_media WHERE product_id=$1::uuid`, productID).Scan(&imageCount); err != nil {
+			return Preview{}, err
+		}
+		if imageCount == 0 {
+			result.addIssue("PRODUCT_IMAGE_REQUIRED", "Add a product image before exporting to Shopify.", "media")
+		}
+		if err := q.QueryRow(ctx, `SELECT count(*) FROM product_variants v
+			LEFT JOIN channel_variant_prices cp ON cp.channel_id=$2::uuid AND cp.variant_id=v.id
+			WHERE v.product_id=$1::uuid AND (cp.override_amount IS NULL OR cp.currency<>$3
+				OR cp.override_amount<=0 OR cp.override_amount<>trunc(cp.override_amount))`,
+			productID, input.ChannelID, productCurrency).Scan(&missingChannelPrices); err != nil {
+			return Preview{}, err
+		}
+		if missingChannelPrices > 0 {
+			result.addIssue("SHOPIFY_CHANNEL_PRICE_REQUIRED", "Save a positive VND Shopify price for every variant before exporting.", "prices")
+		}
+		if input.Operation == OperationCatalogSync {
+			var hasRemoteDraft bool
+			if err := q.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM channel_product_publications
+				WHERE channel_id=$1::uuid AND product_id=$2::uuid AND remote_product_id IS NOT NULL)`,
+				input.ChannelID, productID).Scan(&hasRemoteDraft); err != nil {
+				return Preview{}, err
+			}
+			if !hasRemoteDraft {
+				result.addIssue("SHOPIFY_DRAFT_REQUIRED", "Create the Shopify draft before requesting a catalog update.", "operation")
+			}
+		}
 	}
 	var remoteProducts, duplicateRemoteVariants int64
 	var remoteOwnershipConflict bool

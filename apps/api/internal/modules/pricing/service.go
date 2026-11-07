@@ -136,16 +136,16 @@ func (s *Service) Set(ctx context.Context, productID, channelID, variantID, requ
 			return ChannelVariantPrice{}, ErrConflict
 		}
 		var replay ChannelVariantPrice
-		replayErr := tx.QueryRow(ctx, `SELECT c.id::text,c.code,v.id::text,v.sku,p.currency,$4,$5,$5,$6::bigint
+		replayErr := tx.QueryRow(ctx, `SELECT c.id::text,c.code,v.id::text,v.sku,p.currency,$4,$5,$5,$6::bigint,cp.sync_state
 			FROM channels c JOIN product_variants v ON v.product_id=$1::uuid JOIN products p ON p.id=v.product_id
+			JOIN channel_variant_prices cp ON cp.channel_id=c.id AND cp.variant_id=v.id
 			WHERE c.id=$2::uuid AND v.id=$3::uuid`, productID, channelID, variantID, savedCurrency, savedAmount, savedRevision).
-			Scan(&replay.ChannelID, &replay.ChannelCode, &replay.VariantID, &replay.SKU, &replay.CoreCurrency, &replay.Currency, &replay.OverrideAmount, &replay.DesiredAmount, &replay.Revision)
+			Scan(&replay.ChannelID, &replay.ChannelCode, &replay.VariantID, &replay.SKU, &replay.CoreCurrency, &replay.Currency, &replay.OverrideAmount, &replay.DesiredAmount, &replay.Revision, &replay.SyncState)
 		if replayErr != nil {
 			return ChannelVariantPrice{}, replayErr
 		}
 		canonicalAmount := normalizeAmount(savedAmount)
 		replay.OverrideAmount, replay.DesiredAmount = &canonicalAmount, canonicalAmount
-		replay.SyncState = "syncing"
 		if err := tx.Commit(ctx); err != nil {
 			return ChannelVariantPrice{}, err
 		}
@@ -209,7 +209,11 @@ func (s *Service) Set(ctx context.Context, productID, channelID, variantID, requ
 	if err := queuePriceSync(ctx, tx, old.ChannelCode, channelID, productID, variantID, old.SKU, in.Currency, in.Amount, revision, requestKey, strings.ToLower(principal.ID)); err != nil {
 		return ChannelVariantPrice{}, err
 	}
-	old.Currency, old.OverrideAmount, old.DesiredAmount, old.Revision, old.SyncState = in.Currency, &in.Amount, in.Amount, revision, "syncing"
+	old.Currency, old.OverrideAmount, old.DesiredAmount, old.Revision = in.Currency, &in.Amount, in.Amount, revision
+	if err := tx.QueryRow(ctx, `SELECT sync_state FROM channel_variant_prices
+		WHERE channel_id=$1::uuid AND variant_id=$2::uuid`, channelID, variantID).Scan(&old.SyncState); err != nil {
+		return ChannelVariantPrice{}, err
+	}
 	if err := tx.Commit(ctx); err != nil {
 		return ChannelVariantPrice{}, err
 	}
@@ -275,7 +279,10 @@ func queuePriceSync(ctx context.Context, tx pgx.Tx, channelCode, channelID, prod
 	default:
 		return ErrInvalid
 	}
-	_, err := tx.Exec(ctx, `UPDATE channel_variant_prices SET sync_state='syncing',updated_at=clock_timestamp()
-		WHERE channel_id=$1::uuid AND variant_id=$2::uuid AND revision=$3`, channelID, variantID, revision)
+	_, err := tx.Exec(ctx, `UPDATE channel_variant_prices SET sync_state=CASE
+		WHEN $4='shopify' AND NOT EXISTS(SELECT 1 FROM channel_product_publications pub
+			WHERE pub.channel_id=$1::uuid AND pub.product_id=$5::uuid AND pub.remote_product_id IS NOT NULL)
+			THEN 'pending' ELSE 'syncing' END,updated_at=clock_timestamp()
+		WHERE channel_id=$1::uuid AND variant_id=$2::uuid AND revision=$3`, channelID, variantID, revision, channelCode, productID)
 	return err
 }

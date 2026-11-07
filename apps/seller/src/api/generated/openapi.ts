@@ -3853,9 +3853,20 @@ export interface components {
             size: string;
             /**
              * Format: int64
-             * @description Integer minor units of the shop currency (VND, whose minor unit is the dong). Optional: a variant created without a price cannot be sold through POST /api/v1/orders until a price is set.
+             * @description Integer minor units of the shop currency (VND, whose minor unit is the dong).
              */
             price_minor?: number;
+            barcode?: string;
+        };
+        CreateProductDraftVariantRequest: {
+            sku: string;
+            color: string;
+            size: string;
+            /**
+             * Format: int64
+             * @description Required integer price in VND for this product variant.
+             */
+            price_minor: number;
             barcode?: string;
         };
         CreateProductRequest: {
@@ -3887,7 +3898,7 @@ export interface components {
              * @enum {string}
              */
             currency: "VND";
-            variants: components["schemas"]["CreateProductVariantRequest"][];
+            variants: components["schemas"]["CreateProductDraftVariantRequest"][];
         };
         UpdateProductCatalogRequest: {
             name: string;

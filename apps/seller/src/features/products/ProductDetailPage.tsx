@@ -28,7 +28,6 @@ import { ProductPublicationPanel } from './components/ProductPublicationPanel';
 import { WooCommerceProductPanel } from './components/WooCommerceProductPanel';
 import { EbayProductPanel } from './components/EbayProductPanel';
 import { ChannelPriceManager } from './components/ChannelPriceManager';
-import { ShopifyProductExportPanel } from './components/ShopifyProductExportPanel';
 
 type ApiProductTab = 'product' | 'operations';
 const apiProductTabs: readonly TabItem<ApiProductTab>[] = [
@@ -97,7 +96,7 @@ export function ProductDetailPage({ id, mode, canManageCatalog = false }: { id: 
           </div>
         </OperationDisclosure>
         <OperationDisclosure title="Kết nối sàn" description="Shopify, WooCommerce và eBay">
-          <div className="grid gap-5">{canManageCatalog ? <ShopifyProductExportPanel product={apiProduct} /> : null}<WooCommerceProductPanel product={apiProduct} canWrite={canManageCatalog} /><EbayProductPanel product={apiProduct} canWrite={canManageCatalog} /></div>
+          <div className="grid gap-5"><WooCommerceProductPanel product={apiProduct} canWrite={canManageCatalog} /><EbayProductPanel product={apiProduct} canWrite={canManageCatalog} /></div>
         </OperationDisclosure>
         <OperationDisclosure title="Vòng đời và tác vụ danh mục" description="Trạng thái, thêm SKU và nhập CSV">
           <div className="grid gap-5">

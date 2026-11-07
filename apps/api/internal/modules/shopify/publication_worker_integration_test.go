@@ -4,6 +4,7 @@ package shopify
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -11,6 +12,36 @@ import (
 )
 
 const shopifyIntegrationProductID = "10000000-0000-4000-8000-000000000001"
+
+func TestProductSyncWorkerBlocksFirstRemoteWriteWithoutDraftRequest(t *testing.T) {
+	db := integrationDatabase(t)
+	ctx := context.Background()
+	var version int64
+	if err := db.Pool.QueryRow(ctx, `SELECT shopify_sync_version FROM products WHERE id=$1::uuid`, shopifyIntegrationProductID).Scan(&version); err != nil {
+		t.Fatal(err)
+	}
+	var jobID string
+	if err := db.Pool.QueryRow(ctx, `INSERT INTO shopify_product_sync_jobs(channel_id,product_id,product_version,state,attempt_count,lease_until)
+		VALUES($1::uuid,$2::uuid,$3,'processing',1,clock_timestamp()+interval '2 minutes') RETURNING id::text`,
+		integrationChannelID, shopifyIntegrationProductID, version).Scan(&jobID); err != nil {
+		t.Fatal(err)
+	}
+	adapter := &ShopifyAdapter{repo: NewRepository(db.Pool)}
+	adapter.config.ShopDomain = integrationDomain
+	worker := &ShopifyProductSyncWorker{Pool: db.Pool, Adapter: adapter}
+	if err := worker.process(ctx, shopifyProductSyncJob{ID: jobID, ChannelID: integrationChannelID,
+		ProductID: shopifyIntegrationProductID, Version: version, Attempt: 1}); !errors.Is(err, ErrDraftConfirmationRequired) {
+		t.Fatalf("unconfirmed first Shopify write = %v, want draft confirmation required", err)
+	}
+	var state, code string
+	if err := db.Pool.QueryRow(ctx, `SELECT state,COALESCE(safe_error_code,'') FROM shopify_product_sync_jobs WHERE id=$1::uuid`, jobID).
+		Scan(&state, &code); err != nil {
+		t.Fatal(err)
+	}
+	if state != "blocked" || code != "DRAFT_CONFIRMATION_REQUIRED" {
+		t.Fatalf("unconfirmed job state=%q code=%q", state, code)
+	}
+}
 
 func TestShopifyProductExportPersistsExactMappingWithoutPublishingOrInventoryChange(t *testing.T) {
 	db := integrationDatabase(t)

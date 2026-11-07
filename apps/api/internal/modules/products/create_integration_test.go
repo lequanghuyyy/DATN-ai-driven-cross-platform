@@ -16,7 +16,7 @@ func TestCreateProductIsAtomicDraftIdempotentAndAuditedOnce(t *testing.T) {
 		Brand: "Northline", Description: "Created through the product endpoint",
 		Variants: []CreateVariantRequest{
 			{SKU: "CREATE-001-BLK-41", Color: "BLACK", Size: "41", PriceMinor: &price, Barcode: &barcode},
-			{SKU: "CREATE-001-WHT-42", Color: "WHITE", Size: "42"},
+			{SKU: "CREATE-001-WHT-42", Color: "WHITE", Size: "42", PriceMinor: &price},
 		},
 	}
 
@@ -66,9 +66,10 @@ func TestCreateProductIsAtomicDraftIdempotentAndAuditedOnce(t *testing.T) {
 
 func TestCreateProductDuplicateMasterOrVariantRollsBack(t *testing.T) {
 	d, service := variantFixture(t)
+	price := int64(1000)
 	request := CreateProductRequest{
 		Name: "Duplicate", MasterSKU: "SHOE-001", Category: "FOOTWEAR",
-		Variants: []CreateVariantRequest{{SKU: "CREATE-DUP-1", Color: "BLACK", Size: "50"}},
+		Variants: []CreateVariantRequest{{SKU: "CREATE-DUP-1", Color: "BLACK", Size: "50", PriceMinor: &price}},
 	}
 	if _, err := service.Create(context.Background(), "duplicate-master", request); err != ErrProductConflict {
 		t.Fatalf("duplicate master SKU = %v, want ErrProductConflict", err)

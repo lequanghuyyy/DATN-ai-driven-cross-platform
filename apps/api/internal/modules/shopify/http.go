@@ -248,6 +248,8 @@ func (h IntegrationHandler) PushProduct(w http.ResponseWriter, r *http.Request) 
 		fail(http.StatusConflict, "SHOPIFY_PRODUCT_WRITE_DISABLED", "Shopify product export is disabled in the backend")
 	case errors.Is(err, ErrProductNotFound):
 		fail(http.StatusNotFound, "PRODUCT_NOT_FOUND", "Core product was not found")
+	case errors.Is(err, ErrDraftConfirmationRequired):
+		fail(http.StatusConflict, "SHOPIFY_DRAFT_REQUIRED", "Create and verify the Shopify draft before requesting a product sync")
 	case errors.Is(err, ErrShopifyNotConnected), errors.Is(err, ErrShopMappingConflict), errors.Is(err, ErrCoreShopUnavailable):
 		fail(http.StatusConflict, "SHOPIFY_NOT_VERIFIED", "Verify the connected Shopify Dev Store before exporting a product")
 	case err != nil:

@@ -3,7 +3,12 @@
 package publications
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"image"
+	"image/png"
 	"os"
 	"testing"
 
@@ -63,6 +68,23 @@ func publicationFixture(t *testing.T) (*testdb.Database, *Service, context.Conte
 		VALUES($1::uuid,'publication-admin@example.test',repeat('x',32),'ADMIN')`, publicationActorID); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := db.Pool.Exec(ctx, `INSERT INTO channel_variant_prices
+		(channel_id,product_id,variant_id,currency,override_amount,desired_amount)
+		SELECT $1::uuid,v.product_id,v.id,'VND',v.price_minor,v.price_minor
+		FROM product_variants v WHERE v.product_id=$2::uuid`, publicationChannelID, publicationProductID); err != nil {
+		t.Fatal(err)
+	}
+	var imageBytes bytes.Buffer
+	if err := png.Encode(&imageBytes, image.NewNRGBA(image.Rect(0, 0, 1, 1))); err != nil {
+		t.Fatal(err)
+	}
+	digest := sha256.Sum256(imageBytes.Bytes())
+	if _, err := db.Pool.Exec(ctx, `INSERT INTO product_media
+		(product_id,position,is_primary,mime_type,byte_size,sha256,image_data,created_by)
+		VALUES($1::uuid,0,true,'image/png',$2,$3,$4,$5::uuid)`, publicationProductID,
+		imageBytes.Len(), hex.EncodeToString(digest[:]), imageBytes.Bytes(), publicationActorID); err != nil {
+		t.Fatal(err)
+	}
 	var balanceVersion int64
 	if err := db.Pool.QueryRow(ctx, `SELECT version FROM inventory_balances WHERE variant_id=$1::uuid`, publicationVariantID).Scan(&balanceVersion); err != nil {
 		t.Fatal(err)
@@ -73,6 +95,44 @@ func publicationFixture(t *testing.T) (*testdb.Database, *Service, context.Conte
 		t.Fatal(err)
 	}
 	return db, NewService(db.Pool, true), auth.WithPrincipal(ctx, principal), balanceVersion
+}
+
+func TestShopifyDraftPreviewRequiresActiveProductImageAndSavedChannelPrices(t *testing.T) {
+	db, service, ctx, _ := publicationFixture(t)
+	var version int64
+	if err := db.Pool.QueryRow(ctx, `SELECT shopify_sync_version FROM products WHERE id=$1::uuid`, publicationProductID).Scan(&version); err != nil {
+		t.Fatal(err)
+	}
+	input := ActionInput{ChannelID: publicationChannelID, Operation: OperationDraft, ExpectedProductVersion: version}
+	assertIssue := func(code string) {
+		t.Helper()
+		input.ExpectedProductVersion = version
+		preview, err := service.Preview(ctx, publicationProductID, input)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, issue := range preview.Issues {
+			if issue.Code == code {
+				return
+			}
+		}
+		t.Fatalf("draft preview issues=%+v; missing %s", preview.Issues, code)
+	}
+	if _, err := db.Pool.Exec(ctx, `DELETE FROM product_media WHERE product_id=$1::uuid`, publicationProductID); err != nil {
+		t.Fatal(err)
+	}
+	assertIssue("PRODUCT_IMAGE_REQUIRED")
+	if _, err := db.Pool.Exec(ctx, `DELETE FROM channel_variant_prices WHERE channel_id=$1::uuid AND product_id=$2::uuid`, publicationChannelID, publicationProductID); err != nil {
+		t.Fatal(err)
+	}
+	assertIssue("SHOPIFY_CHANNEL_PRICE_REQUIRED")
+	if _, err := db.Pool.Exec(ctx, `UPDATE products SET status='draft',is_active=false WHERE id=$1::uuid`, publicationProductID); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Pool.QueryRow(ctx, `SELECT shopify_sync_version FROM products WHERE id=$1::uuid`, publicationProductID).Scan(&version); err != nil {
+		t.Fatal(err)
+	}
+	assertIssue("PRODUCT_NOT_PUBLISHABLE")
 }
 
 func TestDraftPublicationIsVersionedIdempotentAndKeepsStateDimensionsSeparate(t *testing.T) {

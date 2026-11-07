@@ -69,7 +69,7 @@ export function ChannelPriceManager({ productId, canWrite }: { productId: string
   return <Card className="grid min-w-0 gap-4 p-5">
     <header>
       <h2 className="font-display text-lg font-bold text-on-surface">Giá riêng theo kênh</h2>
-      <p className="mt-1 max-w-3xl text-body-sm text-graphite">Giá nhập theo đúng currency của kênh. Không tự quy đổi. Sau khi lưu, hệ thống tạo job đồng bộ; trạng thái chỉ thành công sau khi worker đọc lại giá remote.</p>
+      <p className="mt-1 max-w-3xl text-body-sm text-graphite">Giá nhập theo đúng currency của kênh. Không tự quy đổi. Với Shopify, hãy lưu giá từng SKU trước khi tạo bản nháp; hệ thống chỉ gửi giá lên Shopify sau khi bạn xác nhận tạo bản nháp.</p>
     </header>
     {loading ? <LoadingState label="Đang tải giá theo kênh…" /> : null}
     {!loading && error ? <ErrorState error={error} retry={() => void load()} /> : null}
@@ -87,7 +87,7 @@ export function ChannelPriceManager({ productId, canWrite }: { productId: string
           <Input label="Giá kênh" inputMode="decimal" value={draft.amount} disabled={!canWrite || isBusy || fallbackCurrencyBlocked} onChange={(event) => setDrafts((current) => ({ ...current, [key]: { ...draft, amount: event.target.value } }))} placeholder="Nhập giá" />
           <Input label="Currency" value={draft.currency} disabled={!canWrite || isBusy || fallbackCurrencyBlocked} onChange={(event) => setDrafts((current) => ({ ...current, [key]: { ...draft, currency: event.target.value.toUpperCase() } }))} maxLength={3} />
           <Input label="Lý do thay đổi" value={draft.reason} disabled={!canWrite || isBusy || fallbackCurrencyBlocked} onChange={(event) => setDrafts((current) => ({ ...current, [key]: { ...draft, reason: event.target.value } }))} placeholder="Ví dụ: giá campaign" maxLength={500} />
-          <div className="grid gap-2 lg:justify-items-end"><StatusBadge tone={priceTone(row.sync_state)}>{row.write_enabled ? (stateLabel[row.sync_state] ?? row.sync_state) : 'Ghi kênh đang tắt'}</StatusBadge>{row.last_error_code ? <code className="text-caption text-error">{row.last_error_code}</code> : null}<Button size="sm" disabled={!canWrite || !row.write_enabled || isBusy || fallbackCurrencyBlocked || !draft.amount.trim() || !draft.reason.trim()} loading={isBusy} onClick={() => void save(row)}>Lưu và đồng bộ</Button></div>
+          <div className="grid gap-2 lg:justify-items-end"><StatusBadge tone={priceTone(row.sync_state)}>{row.write_enabled ? priceStateLabel(row) : 'Ghi kênh đang tắt'}</StatusBadge>{row.last_error_code ? <code className="text-caption text-error">{row.last_error_code}</code> : null}<Button size="sm" disabled={!canWrite || !row.write_enabled || isBusy || fallbackCurrencyBlocked || !draft.amount.trim() || !draft.reason.trim()} loading={isBusy} onClick={() => void save(row)}>{row.channel_code === 'shopify' ? 'Lưu giá kênh' : 'Lưu và đồng bộ'}</Button></div>
           {fallbackCurrencyBlocked ? <p className="text-caption text-error lg:col-span-full">Currency của kênh chưa khớp với Core; không thể đồng bộ giá này an toàn.</p> : null}
           {row.last_verified_amount ? <p className="text-caption text-graphite lg:col-span-full">Đã xác minh remote: <strong className="font-mono text-on-surface">{row.last_verified_amount} {row.currency}</strong>{row.last_verified_at ? ` · ${formatDate(row.last_verified_at)}` : ''}</p> : null}
         </article>;
@@ -98,6 +98,10 @@ export function ChannelPriceManager({ productId, canWrite }: { productId: string
 }
 
 function priceKey(row: ChannelVariantPrice) { return `${row.channel_id}:${row.variant_id}`; }
+function priceStateLabel(row: ChannelVariantPrice) {
+  if (row.channel_code === 'shopify' && row.sync_state === 'pending' && !row.last_pushed_amount) return 'Chờ tạo bản nháp';
+  return stateLabel[row.sync_state] ?? row.sync_state;
+}
 function priceTone(state: string): 'neutral' | 'success' | 'warning' | 'danger' {
   if (state === 'verified') return 'success';
   if (state === 'failed' || state === 'drifted' || state === 'blocked') return 'danger';

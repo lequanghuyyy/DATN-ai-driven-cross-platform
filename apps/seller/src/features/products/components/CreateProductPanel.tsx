@@ -58,7 +58,8 @@ function validate(form: FormState): string | null {
     if (!CODE_PATTERN.test(sku) || sku.length > 64) return `${row}SKU không đúng định dạng hoặc dài quá 64 ký tự.`;
     if (!CODE_PATTERN.test(color) || color.length > 64) return `${row}màu phải dùng mã A-Z/0-9 và tối đa 64 ký tự.`;
     if (!CODE_PATTERN.test(size) || size.length > 32) return `${row}kích cỡ phải dùng mã A-Z/0-9 và tối đa 32 ký tự.`;
-    if (variant.price && (!/^\d+$/.test(variant.price) || !Number.isSafeInteger(Number(variant.price)))) return `${row}giá phải là số nguyên không âm.`;
+    if (!variant.price.trim()) return `${row}giá bán là bắt buộc.`;
+    if (!/^\d+$/.test(variant.price) || !Number.isSafeInteger(Number(variant.price))) return `${row}giá phải là số nguyên không âm.`;
     if (barcode && !/^\d{8,14}$/.test(barcode)) return `${row}barcode phải có từ 8 đến 14 chữ số.`;
     if (seenSKUs.has(sku)) return `${row}SKU bị trùng với một biến thể khác.`;
     if (seenAttributes.has(`${color}\0${size}`)) return `${row}cặp màu và kích cỡ bị trùng.`;
@@ -88,7 +89,7 @@ export function CreateProductPanel({ onClose, onCreated }: { onClose: () => void
     const input: CreateProductInput = {
       name: form.name.trim(), master_sku: form.masterSku.trim(), category: form.category.trim(), currency: 'VND', variants: form.variants.map((formVariant) => ({
         sku: formVariant.sku.trim(), color: formVariant.color.trim(), size: formVariant.size.trim(),
-        ...(formVariant.price ? { price_minor: Number(formVariant.price) } : {}),
+        price_minor: Number(formVariant.price),
         ...(formVariant.barcode.trim() ? { barcode: formVariant.barcode.trim() } : {}),
       })),
       ...(form.brand.trim() ? { brand: form.brand.trim() } : {}),
@@ -152,7 +153,7 @@ export function CreateProductPanel({ onClose, onCreated }: { onClose: () => void
             <Input label="SKU" maxLength={64} value={variant.sku} onChange={(event) => setForm((current) => ({ ...current, variants: current.variants.map((item, itemIndex) => itemIndex === index ? { ...item, sku: event.target.value } : item) }))} />
             <Input label="Màu" maxLength={64} value={variant.color} onChange={(event) => setForm((current) => ({ ...current, variants: current.variants.map((item, itemIndex) => itemIndex === index ? { ...item, color: event.target.value } : item) }))} />
             <Input label="Kích cỡ" maxLength={32} value={variant.size} onChange={(event) => setForm((current) => ({ ...current, variants: current.variants.map((item, itemIndex) => itemIndex === index ? { ...item, size: event.target.value } : item) }))} />
-            <Input label="Giá VND (không bắt buộc)" inputMode="numeric" value={variant.price} onChange={(event) => setForm((current) => ({ ...current, variants: current.variants.map((item, itemIndex) => itemIndex === index ? { ...item, price: event.target.value } : item) }))} />
+            <Input label="Giá bán (VND)" type="number" min={0} step={1} inputMode="numeric" required value={variant.price} onChange={(event) => setForm((current) => ({ ...current, variants: current.variants.map((item, itemIndex) => itemIndex === index ? { ...item, price: event.target.value } : item) }))} />
             <Input label="Barcode (không bắt buộc)" inputMode="numeric" maxLength={14} value={variant.barcode} onChange={(event) => setForm((current) => ({ ...current, variants: current.variants.map((item, itemIndex) => itemIndex === index ? { ...item, barcode: event.target.value } : item) }))} />
             {form.variants.length > 1 ? <Button type="button" size="sm" variant="ghost" onClick={() => setForm((current) => ({ ...current, variants: current.variants.filter((_, itemIndex) => itemIndex !== index) }))}>Xóa biến thể {index + 1}</Button> : null}
           </fieldset>

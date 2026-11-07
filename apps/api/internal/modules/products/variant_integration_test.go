@@ -237,8 +237,8 @@ func TestUpdateVariantPriceAuditsVersionActorAndShopifyJobWithoutMovingInventory
 		WHERE product_id=$1::uuid AND product_version=$2`, productA, versionAfter).Scan(&queued); err != nil {
 		t.Fatal(err)
 	}
-	if queued != 1 {
-		t.Fatalf("Shopify product jobs at revision %d = %d, want 1", versionAfter, queued)
+	if queued != 0 {
+		t.Fatalf("Shopify product jobs at revision %d = %d before explicit draft, want 0", versionAfter, queued)
 	}
 	stalePrice := int64(123)
 	if _, err := service.UpdateVariant(ctx, productA, variantA, "price-stale", UpdateVariantRequest{

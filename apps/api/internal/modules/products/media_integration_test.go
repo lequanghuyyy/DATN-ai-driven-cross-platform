@@ -99,7 +99,7 @@ func TestProductMediaUploadOrderDeleteAuditAndSyncDoNotMoveInventory(t *testing.
 	if err := d.Pool.QueryRow(ctx, `SELECT version FROM inventory_balances WHERE variant_id=$1::uuid`, variantA).Scan(&currentBalanceVersion); err != nil {
 		t.Fatal(err)
 	}
-	if auditCount != 5 || syncCount != 1 || currentBalanceVersion != balanceVersion {
+	if auditCount != 5 || syncCount != 0 || currentBalanceVersion != balanceVersion {
 		t.Fatalf("audit rows=%d sync jobs=%d balance revision=%d -> %d", auditCount, syncCount, balanceVersion, currentBalanceVersion)
 	}
 }

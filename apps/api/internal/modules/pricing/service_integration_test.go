@@ -43,7 +43,7 @@ func channelPriceFixture(t *testing.T) (*testdb.Database, context.Context) {
 	return db, auth.WithPrincipal(ctx, principal)
 }
 
-func TestSetChannelPriceQueuesVersionedShopifySyncWithoutMovingInventory(t *testing.T) {
+func TestSetChannelPriceWaitsForFirstShopifyDraftWithoutMovingInventory(t *testing.T) {
 	db, ctx := channelPriceFixture(t)
 	service := NewService(db.Pool).WithWriteAvailability(true, true, true)
 	var beforeVersion, balanceVersion int64
@@ -54,8 +54,8 @@ func TestSetChannelPriceQueuesVersionedShopifySyncWithoutMovingInventory(t *test
 	if err != nil {
 		t.Fatal(err)
 	}
-	if result.SyncState != "syncing" || result.Revision != 1 {
-		t.Fatalf("result = %+v; want revision 1 queued for sync", result)
+	if result.SyncState != "pending" || result.Revision != 1 {
+		t.Fatalf("result = %+v; want revision 1 pending until the draft is created", result)
 	}
 	var afterVersion, afterBalanceVersion int64
 	var jobs, audits int
@@ -71,7 +71,7 @@ func TestSetChannelPriceQueuesVersionedShopifySyncWithoutMovingInventory(t *test
 	if err := db.Pool.QueryRow(ctx, `SELECT count(*) FROM channel_variant_price_audit WHERE request_key='price-request-1'`).Scan(&audits); err != nil {
 		t.Fatal(err)
 	}
-	if afterVersion != beforeVersion+1 || jobs != 1 || audits != 1 {
+	if afterVersion != beforeVersion+1 || jobs != 0 || audits != 1 {
 		t.Fatalf("version %d→%d, queued jobs=%d, audit rows=%d", beforeVersion, afterVersion, jobs, audits)
 	}
 	if afterBalanceVersion != balanceVersion {

@@ -266,7 +266,7 @@ func (h Handler) Create(w http.ResponseWriter, r *http.Request) {
 	detail, err := h.Writer.Create(ctx, keys[0], input)
 	switch {
 	case errors.Is(err, ErrValidation):
-		fail(400, "VALIDATION_ERROR", "Product fields must match the catalogue schema and at least one variant is required")
+		fail(400, "VALIDATION_ERROR", "Product fields must match the catalogue schema; include a non-negative price for every variant")
 	case errors.Is(err, ErrProductConflict):
 		fail(409, "PRODUCT_CONFLICT", "The master SKU, variant SKU, barcode, or color and size already exists")
 	case errors.Is(err, ErrIdempotencyConflict):

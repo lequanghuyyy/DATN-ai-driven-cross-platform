@@ -21,13 +21,14 @@ func TestCreateAndUpdateMarketplaceCatalogFieldsRevisionAuditAndQueue(t *testing
 		VALUES('catalog-test.myshopify.com','gid://shopify/Shop/9902','50000000-0000-4000-8000-000000000008','50000000-0000-4000-8000-000000000009','Catalog Test','VND','2026-10',true,'Development')`)
 
 	weight := int64(850)
+	price := int64(125000)
 	created, err := service.Create(ctx, "catalog-create", CreateProductRequest{
 		Name: "Tee", MasterSKU: "CATALOG-TEE", Category: "Clothing", Currency: "VND",
 		ProductCatalogFields: ProductCatalogFields{
 			ShortDescription: "Cotton shirt", Attributes: map[string]string{"material": "cotton"},
 			WeightGrams: &weight, Condition: "new",
 		},
-		Variants: []CreateVariantRequest{{SKU: "CATALOG-TEE-BLK-M", Color: "BLACK", Size: "M"}},
+		Variants: []CreateVariantRequest{{SKU: "CATALOG-TEE-BLK-M", Color: "BLACK", Size: "M", PriceMinor: &price}},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -71,8 +72,8 @@ func TestCreateAndUpdateMarketplaceCatalogFieldsRevisionAuditAndQueue(t *testing
 	if err := d.Pool.QueryRow(ctx, `SELECT count(*) FROM shopify_product_sync_jobs WHERE product_id=$1::uuid AND product_version=$2`, created.ID, updated.ProductVersion).Scan(&queued); err != nil {
 		t.Fatal(err)
 	}
-	if queued != 1 {
-		t.Fatalf("product sync jobs at revision %d = %d, want 1", updated.ProductVersion, queued)
+	if queued != 0 {
+		t.Fatalf("product sync jobs at revision %d = %d before explicit Shopify draft, want 0", updated.ProductVersion, queued)
 	}
 	var afterBalanceVersion int64
 	if err := d.Pool.QueryRow(ctx, `SELECT version FROM inventory_balances WHERE variant_id=$1::uuid`, created.Variants[0].ID).Scan(&afterBalanceVersion); err != nil {

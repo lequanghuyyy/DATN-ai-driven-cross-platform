@@ -49,6 +49,7 @@ const operationLabels: Record<PublicationActionInput['operation'], string> = {
 };
 function defaultOperation(channel: ProductChannelPublication, draftOnly: boolean): PublicationActionInput['operation'] {
   if (draftOnly) return 'draft';
+  if (channel.channel_code === 'shopify' && !channel.remote_product_id) return 'draft';
   if (channel.catalog_sync_state !== 'verified') return 'catalog_sync';
   return channel.mapping_state !== 'mapped' ? 'inventory_activate' : 'publish';
 }
@@ -69,10 +70,13 @@ const publicationIssueMessages: Record<string, string> = {
   SHOPIFY_PUBLICATION_SCOPE_MISSING: 'OctoFlow chưa có bằng chứng mới nhất về quyền write_publications của cửa hàng này. Sau khi cấp quyền trong Shopify Admin, vào Cài đặt kênh Shopify, chạy “Xác minh quyền (chỉ đọc)” rồi thử lại.',
   SHOPIFY_PUBLICATION_REQUIRED: 'Hãy chọn nơi khách mua hàng đang có trong cửa hàng Shopify.',
   SHOPIFY_INVENTORY_SCOPE_MISSING: 'Cửa hàng chưa cấp đủ quyền đọc và cập nhật tồn kho. Hãy kiểm tra quyền kết nối và địa điểm quản lý hàng.',
-  PRODUCT_NOT_PUBLISHABLE: 'Sản phẩm đang ngừng kinh doanh. Hãy mở lại sản phẩm trong OctoFlow trước khi đăng.',
+  PRODUCT_NOT_PUBLISHABLE: 'Hãy chuyển sản phẩm sang Đang bán trong mục Vòng đời và tác vụ danh mục trước khi tạo bản nháp Shopify.',
   CURRENCY_MISMATCH: 'Đơn vị tiền tệ của sản phẩm cần khớp với cửa hàng bán.',
   PRODUCT_VARIANTS_REQUIRED: 'Sản phẩm chưa có mẫu mã kèm SKU hợp lệ. Hãy thêm ít nhất một mẫu mã trước khi đăng.',
   PRODUCT_VARIANTS_INCOMPLETE: 'Một số mẫu mã còn thiếu SKU, màu sắc, kích cỡ hoặc giá hợp lệ. Hãy hoàn thiện thông tin rồi thử lại.',
+  PRODUCT_IMAGE_REQUIRED: 'Hãy thêm ít nhất một ảnh sản phẩm trong OctoFlow trước khi tạo bản nháp Shopify.',
+  SHOPIFY_CHANNEL_PRICE_REQUIRED: 'Hãy lưu giá Shopify lớn hơn 0 cho từng SKU trong mục Giá riêng theo kênh trước khi tạo bản nháp.',
+  SHOPIFY_DRAFT_REQUIRED: 'Hãy tạo bản nháp Shopify trước khi cập nhật thông tin sản phẩm trên kênh.',
   MAPPING_CONFLICT: 'Thông tin liên kết sản phẩm trên kênh đang bị trùng hoặc xung đột. Hãy kiểm tra phần ghép SKU.',
   REMOTE_OWNERSHIP_CONFLICT: 'Mã sản phẩm đã lưu trên kênh không khớp với sản phẩm này. Hãy đối soát liên kết trước khi gửi lại.',
   SHOPIFY_CATALOG_NOT_VERIFIED: 'Chưa xác minh được sản phẩm trên Shopify. Hãy gửi thông tin sản phẩm trước, sau đó kiểm tra lại sản phẩm trên cửa hàng.',

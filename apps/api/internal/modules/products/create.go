@@ -82,6 +82,9 @@ func (r CreateProductRequest) normalized() (CreateProductRequest, error) {
 			return r, err
 		}
 		*variant = normalized
+		if variant.PriceMinor == nil {
+			return r, ErrValidation
+		}
 		attributes := variant.Color + "\x00" + variant.Size
 		if seenSKU[variant.SKU] || seenAttributes[attributes] {
 			return r, ErrProductConflict

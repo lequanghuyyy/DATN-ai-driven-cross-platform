@@ -576,6 +576,7 @@ describe('ProductDetailPage · CSV import', () => {
   it('runs a dry run before it will let anything be committed', async () => {
     importProductsMock.mockResolvedValue({ batch_id: 'b-1', dry_run: true, created: 1, attached: 0, unchanged: 0, rejected: 0, problems: [], imported_at: '2026-10-13T00:00:00Z' });
     render(<ProductDetailPage id={pid} mode="default" canManageCatalog />);
+    await openOperations('Vòng đời và tác vụ danh mục');
     await waitFor(() => expect(screen.getByLabelText('Nhập danh mục bằng CSV')).toBeInTheDocument());
 
     const panel = within(screen.getByLabelText('Nhập danh mục bằng CSV'));
@@ -593,6 +594,7 @@ describe('ProductDetailPage · CSV import', () => {
   it('invalidates the dry run when the CSV is edited, forcing a re-check', async () => {
     importProductsMock.mockResolvedValue({ batch_id: 'b-3', dry_run: true, created: 1, attached: 0, unchanged: 0, rejected: 0, problems: [], imported_at: '2026-10-13T00:00:00Z' });
     render(<ProductDetailPage id={pid} mode="default" canManageCatalog />);
+    await openOperations('Vòng đời và tác vụ danh mục');
     await waitFor(() => expect(screen.getByLabelText('Nhập danh mục bằng CSV')).toBeInTheDocument());
 
     const panel = within(screen.getByLabelText('Nhập danh mục bằng CSV'));
@@ -621,6 +623,7 @@ describe('ProductDetailPage · CSV import', () => {
       return new Promise((resolve) => { resolveDryRun = resolve; });
     });
     render(<ProductDetailPage id={pid} mode="default" canManageCatalog />);
+    await openOperations('Vòng đời và tác vụ danh mục');
     await waitFor(() => expect(screen.getByLabelText('Nhập danh mục bằng CSV')).toBeInTheDocument());
 
     const panel = within(screen.getByLabelText('Nhập danh mục bằng CSV'));
@@ -648,6 +651,7 @@ describe('ProductDetailPage · CSV import', () => {
       imported_at: '2026-10-13T00:00:00Z',
     });
     render(<ProductDetailPage id={pid} mode="default" canManageCatalog />);
+    await openOperations('Vòng đời và tác vụ danh mục');
     await waitFor(() => expect(screen.getByLabelText('Nhập danh mục bằng CSV')).toBeInTheDocument());
 
     const panel = within(screen.getByLabelText('Nhập danh mục bằng CSV'));
@@ -661,6 +665,7 @@ describe('ProductDetailPage · CSV import', () => {
 
   it('says the file is all-or-nothing before anyone clicks', async () => {
     render(<ProductDetailPage id={pid} mode="default" canManageCatalog />);
+    await openOperations('Vòng đời và tác vụ danh mục');
     await waitFor(() => expect(screen.getByLabelText('Nhập danh mục bằng CSV')).toBeInTheDocument());
     const panel = screen.getByLabelText('Nhập danh mục bằng CSV');
     expect(panel).toHaveTextContent('cả tệp không được ghi');

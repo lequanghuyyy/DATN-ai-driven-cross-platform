@@ -22,6 +22,8 @@ const (
 	shopifyProductSyncMaxAttempts = 8
 )
 
+var ErrDraftConfirmationRequired = errors.New("create the Shopify draft before syncing this product")
+
 type ShopifyProductSyncWorker struct {
 	Pool     *pgxpool.Pool
 	Adapter  *ShopifyAdapter
@@ -232,6 +234,18 @@ func (w *ShopifyProductSyncWorker) process(ctx context.Context, job shopifyProdu
 	connection, err := w.Adapter.repo.ConnectionByDomain(ctx, w.Adapter.config.ShopDomain)
 	if err == nil && connection.ChannelID != job.ChannelID {
 		err = &ClientError{Code: "CHANNEL_MAPPING_CONFLICT"}
+	}
+	if err == nil {
+		var authorized bool
+		err = w.Pool.QueryRow(ctx, `SELECT
+			EXISTS(SELECT 1 FROM channel_product_publications pub
+				WHERE pub.channel_id=$1::uuid AND pub.product_id=$2::uuid AND pub.remote_product_id IS NOT NULL)
+			OR EXISTS(SELECT 1 FROM channel_publication_requests req
+				WHERE req.shopify_product_sync_job_id=$3::uuid AND req.operation='draft'
+				AND req.state<>'preflight_failed')`, job.ChannelID, job.ProductID, job.ID).Scan(&authorized)
+		if err == nil && !authorized {
+			err = ErrDraftConfirmationRequired
+		}
 	}
 	var result ProductPushResult
 	if err == nil {
@@ -593,6 +607,7 @@ func productSyncOutcome(err error, attempt int) (state, code string, retryAfter 
 		return "superseded", "NEWER_CORE_REVISION", 0
 	}
 	if errors.Is(err, ErrProductInvalid) || errors.Is(err, ErrProductWriteDisabled) ||
+		errors.Is(err, ErrDraftConfirmationRequired) ||
 		errors.Is(err, ErrCurrencyMismatch) || errors.Is(err, ErrShopifyNotConnected) ||
 		errors.Is(err, ErrShopMappingConflict) || errors.Is(err, ErrCoreShopUnavailable) {
 		return "blocked", shopifyProductSyncErrorCode(err), 0
@@ -633,6 +648,9 @@ func shopifyProductSyncErrorCode(err error) string {
 	}
 	if errors.Is(err, ErrProductInvalid) {
 		return "CORE_PRODUCT_NOT_READY"
+	}
+	if errors.Is(err, ErrDraftConfirmationRequired) {
+		return "DRAFT_CONFIRMATION_REQUIRED"
 	}
 	if errors.Is(err, ErrProductWriteDisabled) {
 		return "PRODUCT_SYNC_DISABLED"
@@ -678,7 +696,13 @@ func (w *ShopifyProductSyncWorker) Retry(ctx context.Context, jobID string) erro
 	}
 	result, err := w.Pool.Exec(ctx, `UPDATE shopify_product_sync_jobs SET state='pending',safe_error_code=NULL,
 		attempt_count=0,next_attempt_at=clock_timestamp(),finished_at=NULL,verified_at=NULL,lease_until=NULL,updated_at=clock_timestamp()
-		WHERE id=$1::uuid AND state IN ('failed','conflict','blocked')`, jobID)
+		WHERE id=$1::uuid AND state IN ('failed','conflict','blocked')
+		AND (EXISTS(SELECT 1 FROM channel_product_publications pub
+			WHERE pub.channel_id=shopify_product_sync_jobs.channel_id
+			AND pub.product_id=shopify_product_sync_jobs.product_id AND pub.remote_product_id IS NOT NULL)
+		OR EXISTS(SELECT 1 FROM channel_publication_requests req
+			WHERE req.shopify_product_sync_job_id=shopify_product_sync_jobs.id
+			AND req.operation='draft' AND req.state<>'preflight_failed'))`, jobID)
 	if err != nil {
 		return err
 	}
@@ -709,6 +733,15 @@ func (w *ShopifyProductSyncWorker) Request(ctx context.Context, productID string
 	}
 	if err != nil {
 		return ShopifyProductSyncRequest{}, err
+	}
+	var hasRemoteDraft bool
+	if err := w.Pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM channel_product_publications
+		WHERE channel_id=$1::uuid AND product_id=$2::uuid AND remote_product_id IS NOT NULL)`,
+		connection.ChannelID, productID).Scan(&hasRemoteDraft); err != nil {
+		return ShopifyProductSyncRequest{}, err
+	}
+	if !hasRemoteDraft {
+		return ShopifyProductSyncRequest{}, ErrDraftConfirmationRequired
 	}
 	var request ShopifyProductSyncRequest
 	err = w.Pool.QueryRow(ctx, `INSERT INTO shopify_product_sync_jobs(channel_id,product_id,product_version)
