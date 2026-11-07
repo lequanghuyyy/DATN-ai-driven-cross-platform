@@ -64,10 +64,11 @@ const (
 // The JSON field names are the API's, not Go's, because these bytes are persisted and
 // returned to a client as-is. Renaming them is a breaking change to stored history.
 type Snapshot struct {
-	OnHand          int64 `json:"on_hand"`
-	Reserved        int64 `json:"reserved"`
-	SafetyBuffer    int64 `json:"safety_buffer"`
-	AvailableToSell int64 `json:"available_to_sell"`
+	OnHand          int64  `json:"on_hand"`
+	Reserved        int64  `json:"reserved"`
+	SafetyBuffer    int64  `json:"safety_buffer"`
+	AvailableToSell int64  `json:"available_to_sell"`
+	PreviewTarget   *int64 `json:"preview_target,omitempty"`
 }
 
 // Event is one stock change, addressed to nobody in particular.

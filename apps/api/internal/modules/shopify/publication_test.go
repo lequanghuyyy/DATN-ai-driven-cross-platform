@@ -13,6 +13,46 @@ import (
 const lifecycleTestProductID = "gid://shopify/Product/7001"
 const lifecycleTestPublicationID = "gid://shopify/Publication/7002"
 
+func TestPublishSafetyChecksRemoteMappingPolicyAndStock(t *testing.T) {
+	item := lifecycleInventoryMapping{SKU: "SKU-1", ShopifyVariantID: "gid://shopify/ProductVariant/1", InventoryItemID: "gid://shopify/InventoryItem/1"}
+	makeProduct := func() sandboxShopProduct {
+		var product sandboxShopProduct
+		variant := sandboxProductVariant{ID: item.ShopifyVariantID, SKU: item.SKU, InventoryPolicy: "DENY"}
+		variant.InventoryItem.ID = item.InventoryItemID
+		variant.InventoryItem.Tracked = true
+		variant.InventoryItem.InventoryLevels.Nodes = []InventoryLevel{{Location: Location{ID: "gid://shopify/Location/1", IsActive: true}, Quantities: []InventoryQuantity{{Name: "available", Quantity: 0}}}}
+		product.Variants.Nodes = []sandboxProductVariant{variant}
+		return product
+	}
+	for _, test := range []struct {
+		name, code string
+		change     func(*sandboxShopProduct)
+	}{
+		{name: "safe", change: func(*sandboxShopProduct) {}},
+		{name: "overselling", code: "SHOPIFY_OVERSALE_POLICY", change: func(p *sandboxShopProduct) { p.Variants.Nodes[0].InventoryPolicy = "CONTINUE" }},
+		{name: "existing stock", code: "SHOPIFY_EXISTING_STOCK_REQUIRES_REVIEW", change: func(p *sandboxShopProduct) {
+			p.Variants.Nodes[0].InventoryItem.InventoryLevels.Nodes[0].Quantities[0].Quantity = 5
+		}},
+		{name: "wrong mapping", code: "MAPPING_CONFLICT", change: func(p *sandboxShopProduct) { p.Variants.Nodes[0].InventoryItem.ID = "gid://shopify/InventoryItem/2" }},
+		{name: "tracking lost", code: "SHOPIFY_MAPPING_NOT_READY", change: func(p *sandboxShopProduct) { p.Variants.Nodes[0].InventoryItem.Tracked = false }},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			product := makeProduct()
+			test.change(&product)
+			err := validateRemotePublishSafety(product, []lifecycleInventoryMapping{item}, true)
+			if test.code == "" && err != nil {
+				t.Fatal(err)
+			}
+			if test.code != "" {
+				clientErr, ok := err.(*ClientError)
+				if !ok || clientErr.Code != test.code {
+					t.Fatalf("error = %v, want %s", err, test.code)
+				}
+			}
+		})
+	}
+}
+
 func TestListPublicationsRequiresReadScopeAndReturnsSelectedTargets(t *testing.T) {
 	client := testClient(roundTripFunc(func(request *http.Request) (*http.Response, error) {
 		if request.URL.Path == "/admin/oauth/access_token" {

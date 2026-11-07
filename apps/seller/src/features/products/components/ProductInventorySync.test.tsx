@@ -11,9 +11,17 @@ vi.mock('../../../api/channel-operations', () => api);
 
 const row = {
   listing_id: '40000000-0000-4000-8000-000000000001', sku: 'GYM-1', on_hand: 3, reserved: 0,
-  safety_buffer: 0, available_to_sell: 3, target_quantity: 3, reported_quantity: null,
-  has_baseline: false, ready: true,
+  safety_buffer: 0, available_to_sell: 3, has_balance: true, target_quantity: null, preview_quantity: 3,
+  preview_delta: null, core_version: 1, reported_quantity: null,
+  has_baseline: false, ready: true, write_enabled: true,
 };
+
+async function confirmInventory() {
+  fireEvent.click(await screen.findByRole('button', { name: 'Gửi tồn từng SKU lên Shopify' }));
+  expect(await screen.findByRole('dialog', { name: 'Xem trước tồn Shopify' })).toHaveTextContent('Dự kiến Shopify: 3');
+  expect(api.resyncChannelListing).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'Xác nhận gửi tồn' }));
+}
 
 beforeEach(() => {
   window.history.replaceState({}, '', '/channels/30000000-0000-4000-8000-000000000001?tab=products');
@@ -22,10 +30,27 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
 
 describe('ProductInventorySync', () => {
+  it('shows the weighted preview and a trusted delta without changing the recorded target', async () => {
+    api.getProductChannelInventory.mockResolvedValue([{ ...row, available_to_sell: 80, preview_quantity: 40, reported_quantity: 10, preview_delta: 30 }]);
+    render(<ProductInventorySync channelId="channel-1" productId="product-1" canWrite />);
+    expect(await screen.findByRole('columnheader', { name: 'Dự kiến Shopify' })).toBeInTheDocument();
+    expect(screen.getByText('+30')).toBeInTheDocument();
+    expect(screen.getByText('Chưa ghi')).toBeInTheDocument();
+    expect(api.resyncChannelListing).not.toHaveBeenCalled();
+  });
+
+  it('explains why an unknown allocation cannot be sent', async () => {
+    api.getProductChannelInventory.mockResolvedValue([{ ...row, ready: false, preview_quantity: null, preview_issue: 'MAPPING_INVALID' }]);
+    render(<ProductInventorySync channelId="channel-1" productId="product-1" canWrite />);
+    expect(await screen.findByText('SKU chưa được ghép và xác minh.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Gửi tồn từng SKU lên Shopify' })).toBeDisabled();
+    expect(screen.queryByText('0')).not.toBeInTheDocument();
+  });
+
   it('explains a missing order poll and does not queue an unsafe inventory increase', async () => {
     api.reconcileChannelListing.mockResolvedValue({ error_code: 'ORDER_POLL_REQUIRED', remote_quantity: 0 });
     render(<ProductInventorySync channelId="channel-1" productId="product-1" canWrite />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Gửi tồn từng SKU lên Shopify' }));
+    await confirmInventory();
     await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Chưa kiểm tra xong đơn Shopify gần đây'));
     expect(api.resyncChannelListing).not.toHaveBeenCalled();
     expect(window.location.pathname).toBe('/channels/30000000-0000-4000-8000-000000000001');
@@ -34,7 +59,7 @@ describe('ProductInventorySync', () => {
   it('explains the protected customer data blocker instead of a generic webhook error', async () => {
     api.reconcileChannelListing.mockResolvedValue({ error_code: 'ORDER_WEBHOOKS_PCD_REQUIRED', remote_quantity: 0 });
     render(<ProductInventorySync channelId="channel-1" productId="product-1" canWrite />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Gửi tồn từng SKU lên Shopify' }));
+    await confirmInventory();
     await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Protected Customer Data'));
     expect(api.resyncChannelListing).not.toHaveBeenCalled();
   });
@@ -42,16 +67,17 @@ describe('ProductInventorySync', () => {
   it('reads the baseline before queuing and shows a later worker block on the same screen', async () => {
     api.reconcileChannelListing.mockResolvedValue({ error_code: '', remote_quantity: 0 });
     api.resyncChannelListing.mockResolvedValue({ job_id: 'job-1', status: 'queued' });
-    api.getProductChannelInventory.mockResolvedValueOnce([row]).mockResolvedValue([{
+    api.getProductChannelInventory.mockResolvedValueOnce([row]).mockResolvedValueOnce([row]).mockResolvedValue([{
       ...row, reported_quantity: 0, has_baseline: true, latest_sync_status: 'BLOCKED',
       latest_sync_error_code: 'WRITE_INVENTORY_SCOPE_REQUIRED', latest_sync_job_id: 'job-1',
       latest_job_id: 'job-1', latest_job_status: 'dead',
     }]);
     render(<ProductInventorySync channelId="channel-1" productId="product-1" canWrite />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Gửi tồn từng SKU lên Shopify' }));
+    await confirmInventory();
     await waitFor(() => expect(screen.getByText(/thiếu quyền ghi tồn/)).toBeInTheDocument());
     expect(api.reconcileChannelListing).toHaveBeenCalledWith('channel-1', row.listing_id);
     expect(api.resyncChannelListing).toHaveBeenCalledOnce();
+    expect(api.resyncChannelListing).toHaveBeenCalledWith('channel-1', row.listing_id, expect.any(String), { quantity: 3, version: 1 });
     expect(window.location.pathname).toBe('/channels/30000000-0000-4000-8000-000000000001');
   });
 

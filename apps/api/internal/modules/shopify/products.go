@@ -45,6 +45,9 @@ type InventoryItem struct {
 }
 
 type InventoryLevelConnection struct {
+	PageInfo struct {
+		HasNextPage bool `json:"hasNextPage"`
+	} `json:"pageInfo"`
 	Nodes []InventoryLevel `json:"nodes"`
 }
 

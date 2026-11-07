@@ -75,7 +75,8 @@ func (s *Service) List(ctx context.Context, productID string) (PublicationCollec
 			COALESCE((c.status='connected' AND c.code='shopify' AND c.environment='sandbox' AND $3::boolean
 				AND EXISTS(SELECT 1 FROM shopify_connections sc WHERE sc.channel_id=c.id)), false),
 			COALESCE((c.status='connected' AND c.code='shopify' AND c.environment='sandbox' AND $4::boolean
-				AND pub.catalog_sync_state='verified' AND pub.mapping_state='mapped' AND pub.publication_state<>'published'
+				AND $5::boolean AND pub.catalog_sync_state='verified' AND pub.mapping_state IN ('mapped','verification_pending','verified')
+				AND map.variant_count>0 AND map.mapped_variants=map.variant_count AND pub.publication_state<>'published'
 				AND EXISTS(SELECT 1 FROM shopify_connections sc WHERE sc.channel_id=c.id)), false),
 			COALESCE((c.status='connected' AND c.code='shopify' AND c.environment='sandbox' AND pub.publication_state='published'
 				AND pub.remote_publication_id IS NOT NULL AND $4::boolean
@@ -240,7 +241,10 @@ func (s *Service) preflight(ctx context.Context, q queryer, productID string, in
 		}
 	}
 	if channelCode == "shopify" && input.Operation == OperationPublish {
-		for _, capability := range []string{"inventory_read", "location_read"} {
+		if !s.shopifyInventoryActivationEnabled {
+			result.addIssue("SHOPIFY_INVENTORY_ACTIVATION_DISABLED", "Enable confirmed Shopify inventory activation before publishing.", "mapping")
+		}
+		for _, capability := range []string{"inventory_read", "inventory_activation_write", "location_read"} {
 			var status pgtype.Text
 			err := q.QueryRow(ctx, `SELECT cap.verification_status FROM shopify_api_capabilities cap
 				JOIN shopify_api_verification_runs run ON run.id=cap.run_id
@@ -346,15 +350,10 @@ func (s *Service) preflight(ctx context.Context, q queryer, productID string, in
 			result.addIssue("SHOPIFY_CATALOG_NOT_VERIFIED", "Export and independently verify this product on Shopify before continuing.", "mapping")
 		}
 		switch input.Operation {
-		case OperationPublish:
-			if mappingState != "mapped" {
-				result.addIssue("SHOPIFY_MAPPING_NOT_READY", "Activate tracking and verify the configured location for every variant before publishing.", "mapping")
+		case OperationPublish, OperationInventoryActivate:
+			if input.Operation == OperationPublish && (mappingState == "conflict" || mappingState == "unmapped") {
+				result.addIssue("MAPPING_CONFLICT", "Resolve the SKU mapping before publishing.", "mapping")
 			}
-		case OperationUnpublish:
-			if publicationState != "published" || remotePublicationID == "" || input.PublicationID != remotePublicationID {
-				result.addIssue("SHOPIFY_PUBLICATION_NOT_OWNED", "Select the publication currently managed by OctoFlow before unpublishing.", "publication_id")
-			}
-		case OperationInventoryActivate:
 			var total, mapped int64
 			if err := q.QueryRow(ctx, `SELECT count(*),count(*) FILTER (WHERE l.external_product_id=$2
 				AND l.external_variant_id IS NOT NULL AND l.external_inventory_item_id IS NOT NULL
@@ -365,6 +364,10 @@ func (s *Service) preflight(ctx context.Context, q queryer, productID string, in
 			}
 			if total == 0 || total != mapped {
 				result.addIssue("SHOPIFY_INVENTORY_MAPPING_REQUIRED", "Export the product first and verify a unique Shopify InventoryItem ID for every Core SKU.", "mapping")
+			}
+		case OperationUnpublish:
+			if publicationState != "published" || remotePublicationID == "" || input.PublicationID != remotePublicationID {
+				result.addIssue("SHOPIFY_PUBLICATION_NOT_OWNED", "Select the publication currently managed by OctoFlow before unpublishing.", "publication_id")
 			}
 		}
 	}

@@ -229,6 +229,7 @@ const inventoryItemReadQuery = `query OctoFlowInventoryItemAtLocation($id: ID!) 
     ... on InventoryItem {
       id tracked
       inventoryLevels(first: 100) {
+        pageInfo { hasNextPage }
         nodes { location { id isActive } quantities(names: ["available", "on_hand"]) { name quantity } }
       }
     }
@@ -254,6 +255,9 @@ type inventoryLevelReadback struct {
 	ID      string `json:"id"`
 	Tracked bool   `json:"tracked"`
 	Levels  struct {
+		PageInfo struct {
+			HasNextPage bool `json:"hasNextPage"`
+		} `json:"pageInfo"`
 		Nodes []struct {
 			Location   Location            `json:"location"`
 			Quantities []InventoryQuantity `json:"quantities"`
@@ -283,6 +287,9 @@ func (c *APIClient) InventoryReady(ctx context.Context, inventoryItemID, locatio
 	}
 	if response.Node == nil || response.Node.ID != inventoryItemID {
 		return false, false, &ClientError{Code: "PRODUCT_READBACK_INVALID"}
+	}
+	if response.Node.Levels.PageInfo.HasNextPage {
+		return false, false, &ClientError{Code: "INCOMPLETE_PAGINATION"}
 	}
 	for _, level := range response.Node.Levels.Nodes {
 		if level.Location.ID != locationID {
@@ -325,6 +332,9 @@ func (c *APIClient) EnsureInventoryReady(ctx context.Context, inventoryItemID, l
 		}
 		if response.Node == nil || response.Node.ID != inventoryItemID {
 			return inventoryLevelReadback{}, &ClientError{Code: "PRODUCT_READBACK_INVALID"}
+		}
+		if response.Node.Levels.PageInfo.HasNextPage {
+			return inventoryLevelReadback{}, &ClientError{Code: "INCOMPLETE_PAGINATION"}
 		}
 		return *response.Node, nil
 	}

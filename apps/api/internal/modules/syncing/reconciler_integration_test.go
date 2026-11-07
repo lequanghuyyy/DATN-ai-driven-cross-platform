@@ -360,6 +360,75 @@ func TestManualInventoryResyncIsIdempotentAndTargetsOnlyTheRequestedListing(t *t
 	}
 }
 
+func TestInventoryPreviewUsesDispatcherAllocationAndStopsChangedTarget(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+	ensureResyncTestActor(t, h)
+	mustExec(t, h.db, `UPDATE channel_listings l SET external_sku=v.sku,
+		external_inventory_item_id='gid://shopify/InventoryItem/' || CASE WHEN l.channel_id=$2::uuid THEN '1' ELSE '2' END,
+		external_location_id='gid://shopify/Location/1',inventory_tracking_enabled=true,quantity_basis='ats',external_verified_at=clock_timestamp()
+		FROM product_variants v WHERE l.variant_id=v.id AND v.id=$1::uuid`, v41, channelA)
+	policy, err := NewQuotaPolicy(map[string]int64{"shop-a": 2, "shop-b": 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeRouter := NewAdapterRouter(h.pool, h.simulator, h.simulator, nil)
+	service := NewInventoryResyncService(h.pool, writeRouter).WithAllocation(policy)
+	var productID, listingID, otherListingID string
+	if err := h.pool.QueryRow(ctx, `SELECT product_id::text FROM product_variants WHERE id=$1::uuid`, v41).Scan(&productID); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.pool.QueryRow(ctx, `SELECT id::text FROM channel_listings WHERE channel_id=$1::uuid AND variant_id=$2::uuid`, channelA, v41).Scan(&listingID); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.pool.QueryRow(ctx, `SELECT id::text FROM channel_listings WHERE channel_id=$1::uuid AND variant_id=$2::uuid`, channelB, v41).Scan(&otherListingID); err != nil {
+		t.Fatal(err)
+	}
+	before := int64(-1)
+	if err := h.pool.QueryRow(ctx, `SELECT COALESCE(target_quantity,-1) FROM channel_listings WHERE id=$1::uuid`, listingID).Scan(&before); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := service.ProductInventory(ctx, channelA, productID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var preview *ProductInventoryRow
+	for i := range rows {
+		if rows[i].ListingID == listingID {
+			preview = &rows[i]
+		}
+	}
+	if preview == nil || preview.PreviewQuantity == nil {
+		t.Fatalf("preview missing: %+v", rows)
+	}
+	want, err := policy.Allocate(preview.AvailableToSell, []AllocationListing{{ID: listingID, ChannelCode: "shop-a"}, {ID: otherListingID, ChannelCode: "shop-b"}})
+	if err != nil || *preview.PreviewQuantity != want[listingID] {
+		t.Fatalf("preview=%+v want=%v err=%v", preview, want, err)
+	}
+	var after int64
+	if err := h.pool.QueryRow(ctx, `SELECT COALESCE(target_quantity,-1) FROM channel_listings WHERE id=$1::uuid`, listingID).Scan(&after); err != nil {
+		t.Fatal(err)
+	}
+	if after != before {
+		t.Fatalf("read-only preview changed target %d -> %d", before, after)
+	}
+	request, err := service.RequestInventoryResync(ctx, channelA, listingID, "preview-changed-target", resyncTestActorID, ResyncExpectation{Quantity: *preview.PreviewQuantity, CoreVersion: preview.CoreVersion})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mustExec(t, h.db, `UPDATE channel_listings SET listed=false WHERE channel_id=$1::uuid AND variant_id=$2::uuid`, channelB, v41)
+	if _, err := NewDispatcher(h.pool, writeRouter, nil).WithAllocation(policy).Step(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var status string
+	if err := h.pool.QueryRow(ctx, `SELECT status FROM sync_jobs WHERE id=$1::uuid`, request.JobID).Scan(&status); err != nil {
+		t.Fatal(err)
+	}
+	if status != "superseded" {
+		t.Fatalf("changed allocation job=%s, want superseded", status)
+	}
+}
+
 func TestManualInventoryResyncSupersedesWhenCoreVersionChangesBeforeDispatch(t *testing.T) {
 	h := newHarness(t)
 	ctx := context.Background()
