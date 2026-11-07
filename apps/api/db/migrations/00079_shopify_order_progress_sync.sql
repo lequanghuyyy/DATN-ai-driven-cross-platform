@@ -1,5 +1,6 @@
 -- Distinguish a Shopify order update from its creation in the durable inbound ledger.
 -- A pending update is retried only after the corresponding Core order is present.
+-- +goose Up
 ALTER TABLE inbound_order_events
     DROP CONSTRAINT inbound_order_events_event_type_check,
     ADD CONSTRAINT inbound_order_events_event_type_check

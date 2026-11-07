@@ -14,6 +14,7 @@ import { ChannelInventoryOperations, ChannelOrderIngestion, ChannelActivityHisto
 import { ChannelProductsWorkspace } from './components/ChannelProductsWorkspace';
 import { ChannelSettingsTab } from './components/ChannelSettingsTab';
 import { ShopifyCapabilityPanel } from './components/ShopifyCapabilityPanel';
+import { WooCommerceSettingsPanel } from './components/WooCommerceSettingsPanel';
 import type { SalesChannel } from './channel.types';
 import { AuthContext } from '../auth/AuthProvider';
 import type { Order as FixtureOrder } from '../orders/order.types';
@@ -180,7 +181,13 @@ export function ChannelDetailPage({ id, mode }: { id: string; mode: DemoMode }) 
       {!fixture && currentChannel && activeTab === 'inventory' ? <ChannelInventoryOperations key={`${currentChannel.id}:${attempt}`} channel={currentChannel} canManage={canManage} focusListingId={focusListingId} /> : null}
       {!fixture && currentChannel && activeTab === 'orders' ? <ChannelOrderIngestion key={`${currentChannel.id}:${attempt}`} channel={currentChannel} canManage={canManage} /> : null}
       {!fixture && currentChannel && activeTab === 'history' ? <ChannelActivityHistory key={`${currentChannel.id}:${attempt}`} channel={currentChannel} /> : null}
-      {!fixture && currentChannel && activeTab === 'settings' ? <div className="grid gap-5"><ChannelSettingsTab key={`${currentChannel.id}:${attempt}`} channel={currentChannel} canManage={canManage} status={shopifyStatus} statusLoading={shopifyStatusLoading} statusError={shopifyStatusError} onStatusChange={setShopifyStatus} onUpdated={refresh} />{currentChannel.code === 'shopify' ? <ShopifyCapabilityPanel channelId={currentChannel.id} canManage={canManage} /> : null}<ChannelCapabilitiesSettings channel={currentChannel} /></div> : null}
+      {!fixture && currentChannel && activeTab === 'settings' ? <div className="grid gap-5">
+        {currentChannel.code === 'woocommerce'
+          ? <WooCommerceSettingsPanel key={`${currentChannel.id}:${attempt}`} channel={currentChannel} canManage={canManage} onUpdated={refresh} />
+          : <ChannelSettingsTab key={`${currentChannel.id}:${attempt}`} channel={currentChannel} canManage={canManage} status={shopifyStatus} statusLoading={shopifyStatusLoading} statusError={shopifyStatusError} onStatusChange={setShopifyStatus} onUpdated={refresh} />}
+        {currentChannel.code === 'shopify' ? <ShopifyCapabilityPanel channelId={currentChannel.id} canManage={canManage} /> : null}
+        <ChannelCapabilitiesSettings channel={currentChannel} />
+      </div> : null}
     </div>
   </ChannelWorkspaceFrame>;
 }

@@ -227,19 +227,19 @@ func (w *WooProductSyncWorker) process(ctx context.Context, job wooProductJob) e
 		return w.finishError(ctx, job, err, "conflict")
 	}
 	if job.Operation == string(WooProductPublish) {
-		if !w.Config.InventoryWriteEnabled || !w.inventoryAlreadyActivated(ctx, job.ChannelID, job.ProductID, product) {
-			return w.finishError(ctx, job, &ClientError{Code: "INVENTORY_ACTIVATION_REQUIRED"}, "blocked")
+		if !w.Config.InventoryWriteEnabled {
+			return w.finishError(ctx, job, ErrProductActionDisabled, "blocked")
 		}
 	}
 	result, err := w.syncRemoteProduct(ctx, job, product)
 	if err != nil {
 		return w.finishError(ctx, job, err, "")
 	}
-	if job.Operation == string(WooProductInventoryActivate) {
+	if job.Operation == string(WooProductInventoryActivate) || job.Operation == string(WooProductPublish) {
 		if !w.Config.InventoryWriteEnabled {
 			return w.finishError(ctx, job, ErrProductActionDisabled, "blocked")
 		}
-		result, err = w.activateRemoteInventory(ctx, product, result)
+		result, err = w.activateRemoteInventory(ctx, product, result, job.Operation == string(WooProductPublish))
 		if err != nil {
 			return w.finishError(ctx, job, err, "")
 		}
@@ -422,15 +422,6 @@ func acquireWooProductLock(ctx context.Context, pool *pgxpool.Pool, productID st
 		_, _ = conn.Exec(context.Background(), `SELECT pg_advisory_unlock(hashtextextended($1,202610))`, "woocommerce-product-sync:"+productID)
 		conn.Release()
 	}, nil
-}
-
-func (w *WooProductSyncWorker) inventoryAlreadyActivated(ctx context.Context, channelID, productID string, product wooCoreProduct) bool {
-	var ready bool
-	return w.Pool.QueryRow(ctx, `SELECT COALESCE(pub.inventory_activation_state='active',false)
-		AND (SELECT count(*) FROM channel_listings l WHERE l.channel_id=pub.channel_id AND l.variant_id IN
-			(SELECT id FROM product_variants WHERE product_id=pub.product_id) AND l.woocommerce_stock_managed=true)=$3
-		FROM woocommerce_product_publications pub WHERE pub.channel_id=$1::uuid AND pub.product_id=$2::uuid`,
-		channelID, productID, len(product.Variants)).Scan(&ready) == nil && ready
 }
 
 func (w *WooProductSyncWorker) syncRemoteProduct(ctx context.Context, job wooProductJob, product wooCoreProduct) (wooProductSyncResult, error) {
@@ -967,11 +958,11 @@ func wooIsNotFound(err error) bool {
 	return errors.As(err, &clientErr) && clientErr.Code == "NOT_FOUND"
 }
 
-func (w *WooProductSyncWorker) activateRemoteInventory(ctx context.Context, product wooCoreProduct, result wooProductSyncResult) (wooProductSyncResult, error) {
+func (w *WooProductSyncWorker) activateRemoteInventory(ctx context.Context, product wooCoreProduct, result wooProductSyncResult, resetStock bool) (wooProductSyncResult, error) {
 	if len(result.Variants) == 1 && result.Variants[0].VariationID == 0 {
 		item := result.Parent
 		payload := map[string]any{"manage_stock": true, "backorders": "no"}
-		if item.ManageStock != StockManaged || item.StockQuantity == nil {
+		if resetStock || item.ManageStock != StockManaged || item.StockQuantity == nil {
 			payload["stock_quantity"] = 0
 		}
 		if _, err := w.Client.UpdateProduct(ctx, item.ID, payload); err != nil {
@@ -995,7 +986,7 @@ func (w *WooProductSyncWorker) activateRemoteInventory(ctx context.Context, prod
 			return wooProductSyncResult{}, err
 		}
 		payload := map[string]any{"manage_stock": true, "backorders": "no"}
-		if item.ManageStock != StockManaged || item.StockQuantity == nil {
+		if resetStock || item.ManageStock != StockManaged || item.StockQuantity == nil {
 			payload["stock_quantity"] = 0
 		}
 		if _, err := w.Client.UpdateVariation(ctx, variant.ProductID, variant.VariationID, payload); err != nil {
@@ -1031,7 +1022,7 @@ func (w *WooProductSyncWorker) finishSuccess(ctx context.Context, job wooProduct
 	var oldActivation string
 	_ = tx.QueryRow(ctx, `SELECT inventory_activation_state FROM woocommerce_product_publications WHERE channel_id=$1::uuid AND product_id=$2::uuid`, job.ChannelID, job.ProductID).Scan(&oldActivation)
 	activationState := "inactive"
-	if job.Operation == string(WooProductInventoryActivate) || oldActivation == "active" && result.InventoryOn {
+	if job.Operation == string(WooProductInventoryActivate) || job.Operation == string(WooProductPublish) && result.InventoryOn || oldActivation == "active" && result.InventoryOn {
 		activationState = "active"
 	} else if oldActivation == "active" && !result.InventoryOn {
 		activationState = "conflict"
@@ -1044,6 +1035,19 @@ func (w *WooProductSyncWorker) finishSuccess(ctx context.Context, job wooProduct
 	if err := persistWooListings(ctx, tx, job, product, result, listed); err != nil {
 		_ = tx.Rollback(ctx)
 		return w.finishError(ctx, job, err, "conflict")
+	}
+	if listed && job.Operation == string(WooProductPublish) {
+		// Listing a product does not change its Core balance, so stock change events
+		// alone would leave WooCommerce at its safe initial quantity indefinitely.
+		_, err := tx.Exec(ctx, `INSERT INTO sync_events(channel_id,variant_id,sku,operation,source,before,after,version,correlation_id)
+			SELECT $1::uuid,v.id,v.sku,'listed','admin',stock.snapshot,stock.snapshot,b.version,$2::uuid
+			FROM product_variants v JOIN inventory_balances b ON b.variant_id=v.id
+			CROSS JOIN LATERAL (SELECT jsonb_build_object('on_hand',b.on_hand,'reserved',b.reserved,
+				'safety_buffer',b.safety_buffer,'available_to_sell',b.on_hand-b.reserved-b.safety_buffer) AS snapshot) stock
+			WHERE v.product_id=$3::uuid AND v.is_active AND b.version>0`, job.ChannelID, job.ID, job.ProductID)
+		if err != nil {
+			return err
+		}
 	}
 	if _, err := tx.Exec(ctx, `INSERT INTO woocommerce_product_publications(
 		channel_id,product_id,remote_product_id,product_version,publication_state,mapping_state,catalog_sync_state,

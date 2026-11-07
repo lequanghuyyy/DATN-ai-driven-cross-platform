@@ -39,6 +39,9 @@ func TestWooProductLifecycleQueuesVersionedIdempotentJobsAndProtectsMigrationHis
 		VALUES($1::uuid,$2::uuid,'LIFECYCLE-001','BLACK','M',true,100000)`, variantID, productID); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := db.Pool.Exec(ctx, `INSERT INTO inventory_balances(variant_id,on_hand) VALUES($1::uuid,5)`, variantID); err != nil {
+		t.Fatal(err)
+	}
 	var version int64
 	if err := db.Pool.QueryRow(ctx, `SELECT shopify_sync_version FROM products WHERE id=$1::uuid`, productID).Scan(&version); err != nil {
 		t.Fatal(err)
@@ -78,6 +81,26 @@ func TestWooProductLifecycleQueuesVersionedIdempotentJobsAndProtectsMigrationHis
 				return
 			}
 			_ = json.NewEncoder(w).Encode(remoteProduct)
+		case r.Method == http.MethodPut && r.URL.Path == "/wp-json/wc/v3/products/501":
+			if remoteProduct == nil {
+				http.NotFound(w, r)
+				return
+			}
+			var payload map[string]any
+			if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+				http.Error(w, "invalid JSON", http.StatusBadRequest)
+				return
+			}
+			if payload["status"] == "publish" &&
+				(remoteProduct["manage_stock"] != true || remoteProduct["stock_quantity"] != float64(0) || remoteProduct["backorders"] != "no") {
+				t.Error("published before stock management was verified")
+				http.Error(w, "stock management required", http.StatusConflict)
+				return
+			}
+			for key, value := range payload {
+				remoteProduct[key] = value
+			}
+			_ = json.NewEncoder(w).Encode(remoteProduct)
 		default:
 			http.NotFound(w, r)
 		}
@@ -87,7 +110,7 @@ func TestWooProductLifecycleQueuesVersionedIdempotentJobsAndProtectsMigrationHis
 		t.Fatal(err)
 	}
 	lifecycle := NewWooProductLifecycle(config.WooCommerceConfig{
-		Enabled: true, AppEnvironment: "development", BaseURL: server.URL, ProductWriteEnabled: true,
+		Enabled: true, AppEnvironment: "development", BaseURL: server.URL, ProductWriteEnabled: true, InventoryWriteEnabled: true,
 	}, db.Pool)
 	admin := auth.WithPrincipal(ctx, auth.Principal{User: auth.User{ID: actorID, Role: auth.RoleAdmin}})
 	input := WooProductActionInput{Operation: WooProductSync, ExpectedProductVersion: version}
@@ -141,8 +164,49 @@ func TestWooProductLifecycleQueuesVersionedIdempotentJobsAndProtectsMigrationHis
 	if listed || stockManaged {
 		t.Fatalf("new Draft listing should not enable stock delivery: listed=%t stock managed=%t", listed, stockManaged)
 	}
+	if _, err := client.UpdateProduct(ctx, 501, map[string]any{"manage_stock": true, "stock_quantity": 10, "backorders": "no"}); err != nil {
+		t.Fatalf("simulate stale stock on WooCommerce Draft: %v", err)
+	}
+	publish, err := lifecycle.Queue(admin, productID, "woo-product-publish", WooProductActionInput{
+		Operation: WooProductPublish, ExpectedProductVersion: version, Confirm: true,
+	})
+	if err != nil {
+		t.Fatalf("publish mapped Draft without a separate inventory action: %v", err)
+	}
+	worker.Config.InventoryWriteEnabled = true
+	processed, err = worker.Step(ctx)
+	if err != nil || processed != 1 {
+		t.Fatalf("publish worker Step processed=%d err=%v", processed, err)
+	}
+	publish, err = lifecycle.job(ctx, publish.ID)
+	if err != nil || publish.State != "succeeded" {
+		t.Fatalf("publish job = %+v, err=%v", publish, err)
+	}
+	if err := db.Pool.QueryRow(ctx, `SELECT publication_state,inventory_activation_state FROM woocommerce_product_publications
+		WHERE product_id=$1::uuid`, productID).Scan(&publication, &activation); err != nil {
+		t.Fatal(err)
+	}
+	if publication != "published" || activation != "active" {
+		t.Fatalf("published product state publication=%s inventory=%s", publication, activation)
+	}
+	if err := db.Pool.QueryRow(ctx, `SELECT listed,woocommerce_stock_managed FROM channel_listings
+		WHERE channel_id=(SELECT channel_id FROM woocommerce_product_publications WHERE product_id=$1::uuid) AND variant_id=$2::uuid`, productID, variantID).Scan(&listed, &stockManaged); err != nil {
+		t.Fatal(err)
+	}
+	if !listed || !stockManaged {
+		t.Fatalf("published listing must enable stock delivery: listed=%t stock managed=%t", listed, stockManaged)
+	}
+	var listingEvents int
+	if err := db.Pool.QueryRow(ctx, `SELECT count(*) FROM sync_events WHERE channel_id=(SELECT channel_id FROM woocommerce_product_publications
+		WHERE product_id=$1::uuid) AND variant_id=$2::uuid AND operation='listed' AND source='admin'
+		AND after->>'available_to_sell'='5'`, productID, variantID).Scan(&listingEvents); err != nil {
+		t.Fatal(err)
+	}
+	if listingEvents != 1 {
+		t.Fatalf("publish should queue one Core inventory delivery, got %d", listingEvents)
+	}
 	state, err := lifecycle.State(ctx, productID)
-	if err != nil || !state.ChannelConnected || state.LatestJob == nil || state.LatestJob.ID != job.ID {
+	if err != nil || !state.ChannelConnected || state.LatestJob == nil || state.LatestJob.ID != publish.ID {
 		t.Fatalf("lifecycle state = %+v, err=%v", state, err)
 	}
 	if err := db.MigrateTo(db.MigrationDir, 58); err == nil {

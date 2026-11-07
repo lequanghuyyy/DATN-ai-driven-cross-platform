@@ -190,13 +190,11 @@ func (s *WooProductLifecycle) Queue(ctx context.Context, productID, idempotencyK
 		if !s.Config.InventoryWriteEnabled {
 			return WooProductSyncJob{}, ErrProductActionDisabled
 		}
-		var activated bool
-		if err := tx.QueryRow(ctx, `SELECT COALESCE(inventory_activation_state='active',false)
-			AND (SELECT count(*) FROM product_variants v JOIN channel_listings l ON l.variant_id=v.id
-				WHERE v.product_id=pub.product_id AND l.channel_id=pub.channel_id AND l.woocommerce_stock_managed=true)=$3
-			FROM woocommerce_product_publications pub WHERE pub.channel_id=$1::uuid AND pub.product_id=$2::uuid`, channelID, productID, variants).Scan(&activated); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		var mapped bool
+		if err := tx.QueryRow(ctx, `SELECT remote_product_id IS NOT NULL AND mapping_state='mapped'
+			FROM woocommerce_product_publications WHERE channel_id=$1::uuid AND product_id=$2::uuid`, channelID, productID).Scan(&mapped); err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return WooProductSyncJob{}, err
-		} else if !activated {
+		} else if !mapped {
 			return WooProductSyncJob{}, ErrProductActionNotReady
 		}
 	}

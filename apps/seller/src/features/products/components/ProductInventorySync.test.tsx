@@ -54,4 +54,13 @@ describe('ProductInventorySync', () => {
     expect(api.resyncChannelListing).toHaveBeenCalledOnce();
     expect(window.location.pathname).toBe('/channels/30000000-0000-4000-8000-000000000001');
   });
+
+  it('keeps WooCommerce draft SKU actions unavailable until the listing is published', async () => {
+    api.getProductChannelInventory.mockResolvedValue([{ ...row, listed: false, ready: false }]);
+    render(<ProductInventorySync channelId="woo-channel" productId="product-1" channelName="WooCommerce" requireListedForActions canWrite />);
+    expect(await screen.findByText('Bản nháp chưa mở bán. Sau khi đăng bán, làm mới để đọc và đồng bộ tồn.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Đọc và xác minh tồn' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Gửi tồn từng SKU lên WooCommerce' })).toBeDisabled();
+    expect(api.reconcileChannelListing).not.toHaveBeenCalled();
+  });
 });
