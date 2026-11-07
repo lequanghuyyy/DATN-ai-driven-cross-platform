@@ -400,6 +400,9 @@ func (d *Dispatcher) deliver(ctx context.Context, event dbgen.ClaimSyncEventsRow
 			}
 			target := targets[listing.ID]
 			if resyncListingID != "" {
+				if after.PreviewTarget != nil && target != *after.PreviewTarget {
+					return d.finishJob(ctx, job.ID, "superseded", "preview target changed before delivery", event)
+				}
 				err = recordResyncListingTarget(ctx, d.pool, listing.ChannelID, listing.ID, target, event.Version)
 			} else {
 				_, err = d.queries.RecordListingTarget(ctx, dbgen.RecordListingTargetParams{

@@ -36,9 +36,6 @@ const actionGroups: { title: string; description: string; actions: { value: Publ
   { title: 'Thông tin sản phẩm', description: 'Tạo hoặc cập nhật bản nháp, gồm cả giá bán.', actions: [
     { value: 'draft', label: 'Tạo bản nháp' }, { value: 'catalog_sync', label: 'Cập nhật thông tin và giá' },
   ] },
-  { title: 'Tồn kho', description: 'Chuẩn bị theo dõi tồn kho cho từng mẫu mã tại địa điểm Shopify.', actions: [
-    { value: 'inventory_activate', label: 'Bật theo dõi tồn kho' },
-  ] },
   { title: 'Bán hàng', description: 'Chọn nơi bán trên Shopify rồi mở hoặc ngừng bán.', actions: [
     { value: 'publish', label: 'Đăng bán' }, { value: 'unpublish', label: 'Ngừng bán' },
   ] },
@@ -51,7 +48,7 @@ function defaultOperation(channel: ProductChannelPublication, draftOnly: boolean
   if (draftOnly) return 'draft';
   if (channel.channel_code === 'shopify' && !channel.remote_product_id) return 'draft';
   if (channel.catalog_sync_state !== 'verified') return 'catalog_sync';
-  return channel.mapping_state !== 'mapped' ? 'inventory_activate' : 'publish';
+  return 'publish';
 }
 const connectionLabels: Record<string, string> = { connected: 'Đã kết nối', disconnected: 'Chưa kết nối', error: 'Cần xử lý', syncing: 'Đang kết nối' };
 const requestStateLabels: Record<string, string> = {
@@ -80,7 +77,8 @@ const publicationIssueMessages: Record<string, string> = {
   MAPPING_CONFLICT: 'Thông tin liên kết sản phẩm trên kênh đang bị trùng hoặc xung đột. Hãy kiểm tra phần ghép SKU.',
   REMOTE_OWNERSHIP_CONFLICT: 'Mã sản phẩm đã lưu trên kênh không khớp với sản phẩm này. Hãy đối soát liên kết trước khi gửi lại.',
   SHOPIFY_CATALOG_NOT_VERIFIED: 'Chưa xác minh được sản phẩm trên Shopify. Hãy gửi thông tin sản phẩm trước, sau đó kiểm tra lại sản phẩm trên cửa hàng.',
-  SHOPIFY_MAPPING_NOT_READY: 'Chưa sẵn sàng đăng bán: cần bật theo dõi tồn kho và xác minh địa điểm quản lý hàng cho từng mẫu mã.',
+  SHOPIFY_MAPPING_NOT_READY: 'Chưa sẵn sàng đăng bán: kiểm tra liên kết SKU, mã tồn và địa điểm Shopify.',
+  SHOPIFY_INVENTORY_ACTIVATION_DISABLED: 'Máy chủ chưa bật chức năng chuẩn bị tồn Shopify khi đăng bán.',
   SHOPIFY_PUBLICATION_NOT_OWNED: 'Hãy chọn nơi đăng bán hiện do OctoFlow quản lý trước khi ngừng bán.',
   SHOPIFY_INVENTORY_MAPPING_REQUIRED: 'Chưa liên kết được mã hàng tồn kho cho từng SKU. Hãy gửi sản phẩm lên Shopify và xác minh các mã hàng trước.',
   PRODUCT_PUBLIC_IMAGE_URL_REQUIRED: 'Ảnh sản phẩm cần có đường dẫn HTTPS công khai trước khi đăng lên eBay.',
@@ -89,6 +87,9 @@ const publicationIssueMessages: Record<string, string> = {
 
 const publicationFailureMessages: Record<string, string> = {
   PRODUCT_SET_METAFIELD_MISMATCH: 'Shopify từ chối mã định danh sản phẩm trong dữ liệu gửi lên.',
+  SHOPIFY_OVERSALE_POLICY: 'Shopify đang cho bán tiếp khi hết hàng. Tắt tùy chọn này cho mọi SKU rồi đăng bán lại.',
+  SHOPIFY_EXISTING_STOCK_REQUIRES_REVIEW: 'Shopify đang có tồn khác 0. Kiểm tra tồn và đơn đang mở trên Shopify; chỉ đăng lại khi số tồn đã được xử lý an toàn. OctoFlow không tự đặt lại về 0.',
+  SHOPIFY_INVENTORY_ACTIVATION_DISABLED: 'Máy chủ chưa bật chức năng chuẩn bị tồn Shopify khi đăng bán.',
 };
 
 function publicationFailureMessage(code: string): string {
@@ -457,12 +458,12 @@ export function ProductPublicationPanel({ productId, productVersion, canWrite, c
               </div> : null}
 
               {processing ? <div role="status" className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-badge-info-text/20 bg-badge-info-bg p-3 text-sm text-badge-info-text">
-                <span>Yêu cầu đang xử lý. Có thể xem lịch sử; thao tác mới sẽ mở lại khi lần gửi này hoàn tất.</span>
+                <span>{history?.requests.some((request) => request.operation === 'publish' && ['queued', 'publishing'].includes(request.state)) ? 'Đang kiểm tra sản phẩm, chuẩn bị theo dõi tồn kho, xác minh Shopify và đăng bán.' : 'Yêu cầu đang xử lý trên kênh; xem lịch sử để biết tiến trình và lỗi.'}</span>
                 <Button size="sm" variant="secondary" disabled={isBusy} onClick={() => void refreshProgress(channel)}>Làm mới tiến trình</Button>
               </div> : null}
 
               <section className="grid gap-3 rounded-lg bg-channel-paper p-4" aria-label={`Thao tác với ${channel.channel_name}`}>
-                {draftOnly ? <p className="text-sm font-semibold text-on-surface">Tạo bản nháp</p> : <div className="grid gap-3 lg:grid-cols-3" aria-label={`Nhóm thao tác cho ${channel.channel_name}`}>
+                {draftOnly ? <p className="text-sm font-semibold text-on-surface">Tạo bản nháp</p> : <div className="grid gap-3 lg:grid-cols-2" aria-label={`Nhóm thao tác cho ${channel.channel_name}`}>
                   {actionGroups.map((group) => <div key={group.title} className="grid content-start gap-3 rounded-lg border border-sandstone bg-pure-white p-3">
                     <div><h4 className="text-sm font-semibold text-on-surface">{group.title}</h4><p className="mt-1 text-xs leading-5 text-graphite">{group.description}</p></div>
                     <div className="grid gap-2" role="group" aria-label={group.title}>
@@ -471,7 +472,6 @@ export function ProductPublicationPanel({ productId, productVersion, canWrite, c
                         setSelectedOperations((current) => ({ ...current, [channel.channel_id]: action.value }));
                       }} className={`min-h-10 rounded-control border px-3 py-2 text-left text-xs font-semibold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-octo-ember ${selectedOperation === action.value ? 'border-carbon bg-carbon text-pure-white' : 'border-outline-variant bg-warm-alabaster text-on-surface hover:border-carbon'}`}>{action.label}</button>)}
                     </div>
-                    {group.title === 'Tồn kho' && channel.channel_code === 'shopify' ? <a className="text-xs font-semibold text-octo-ember underline underline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-octo-ember" href={`/channels/${channel.channel_id}?tab=inventory`}>Xem và đồng bộ số lượng theo SKU</a> : null}
                   </div>)}
                 </div>}
                 <div className="grid gap-3 md:grid-cols-[minmax(12rem,1fr)_auto] md:items-end">
@@ -565,7 +565,7 @@ function confirmationTitle(confirmation: PublicationConfirmation) {
 function confirmationMessage(operation: PublicationActionInput['operation']) {
   const messages: Record<PublicationActionInput['operation'], string> = {
     draft: 'Sản phẩm sẽ được tạo trên kênh ở trạng thái bản nháp. Khách hàng chưa thể mua sản phẩm này.',
-    publish: 'Sản phẩm sẽ được mở bán trên nơi bán đã chọn sau khi kênh xác nhận. Hãy kiểm tra lại thông tin trước khi tiếp tục.',
+    publish: 'OctoFlow sẽ tự chuẩn bị theo dõi tồn kho, xác minh Shopify rồi mở bán. Tồn được phân bổ sẽ được gửi riêng khi bạn xác nhận.',
     unpublish: 'Sản phẩm sẽ ngừng được bán trên kênh. Thông tin sản phẩm và tồn kho trong OctoFlow vẫn được giữ nguyên.',
     catalog_sync: 'OctoFlow sẽ gửi lại thông tin sản phẩm. Nếu sản phẩm đã bị xóa trên Shopify, một bản nháp mới sẽ được tạo và mã SKU sẽ được xác minh lại. Tồn kho Core không đổi.',
     price_sync: 'Giá bán hiện tại sẽ được cập nhật trên kênh sau khi xác nhận.',

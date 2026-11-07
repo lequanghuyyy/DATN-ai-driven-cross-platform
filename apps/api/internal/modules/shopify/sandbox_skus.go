@@ -13,6 +13,7 @@ import (
 type sandboxProductVariant struct {
 	ID              string           `json:"id"`
 	SKU             string           `json:"sku"`
+	InventoryPolicy string           `json:"inventoryPolicy"`
 	Price           string           `json:"price"`
 	Barcode         string           `json:"barcode"`
 	SelectedOptions []selectedOption `json:"selectedOptions"`
@@ -49,8 +50,8 @@ const sandboxProductByIdentifierQuery = `query OctoFlowSandboxProductByIdentifie
     id title status
     catalogMetadata: metafield(namespace: "octoflow", key: "catalog_metadata") { value }
     variants(first: 250) { pageInfo { hasNextPage endCursor } nodes {
-      id sku price barcode selectedOptions { name value }
-      inventoryItem { id tracked inventoryLevels(first: 100) { nodes { location { id name isActive } quantities(names: ["available"]) { name quantity } } } }
+		id sku price barcode inventoryPolicy selectedOptions { name value }
+		inventoryItem { id tracked inventoryLevels(first: 100) { pageInfo { hasNextPage } nodes { location { id name isActive } quantities(names: ["available"]) { name quantity } } } }
     } }
   }
 }`

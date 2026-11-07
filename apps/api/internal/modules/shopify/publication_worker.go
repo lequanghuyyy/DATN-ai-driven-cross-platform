@@ -197,8 +197,11 @@ func (w *ShopifyLifecycleWorker) process(ctx context.Context, job shopifyLifecyc
 		if !publicationGIDPattern.MatchString(job.PublicationID) {
 			return w.completeErr(ctx, job, &ClientError{Code: "PUBLICATION_NOT_FOUND"})
 		}
-		if mappingState != "mapped" {
-			return w.completeErr(ctx, job, &ClientError{Code: "SHOPIFY_MAPPING_NOT_READY"})
+		if mappingState == "conflict" || mappingState == "unmapped" {
+			return w.completeErr(ctx, job, &ClientError{Code: "MAPPING_CONFLICT"})
+		}
+		if !w.Adapter.config.InventoryActivationEnabled || !locationGIDPattern.MatchString(w.Adapter.config.LocationGID) {
+			return w.completeErr(ctx, job, &ClientError{Code: "SHOPIFY_INVENTORY_ACTIVATION_DISABLED"})
 		}
 		publications, err := w.Adapter.client.ListPublications(ctx)
 		if err != nil {
@@ -214,7 +217,37 @@ func (w *ShopifyLifecycleWorker) process(ctx context.Context, job shopifyLifecyc
 		if !found {
 			return w.completeErr(ctx, job, &ClientError{Code: "PUBLICATION_NOT_FOUND"})
 		}
+		items, err := w.inventoryMappings(ctx, job, remoteProductID)
+		if err != nil {
+			return w.completeErr(ctx, job, err)
+		}
+		if err := validateRemotePublishSafety(*owned.Product, items, false); err != nil {
+			return w.completeErr(ctx, job, err)
+		}
+		for _, item := range items {
+			tracked, level, err := w.Adapter.client.EnsureInventoryReady(ctx, item.InventoryItemID, w.Adapter.config.LocationGID, job.CorrelationID)
+			if err != nil {
+				return w.completeErr(ctx, job, err)
+			}
+			if !tracked || !level {
+				return w.completeErr(ctx, job, &ClientError{Code: "PRODUCT_READBACK_MISMATCH"})
+			}
+		}
+		if err := w.persistActivatedMappings(ctx, job, remoteProductID, items); err != nil {
+			return w.completeErr(ctx, job, err)
+		}
 		if err := w.validatePublishMappings(ctx, job, remoteProductID); err != nil {
+			return w.completeErr(ctx, job, err)
+		}
+		// Re-read policy and stock after preparation; publication must never expose an
+		// untracked or overselling variant changed by another Shopify actor.
+		if err := w.Adapter.client.query(ctx, sandboxProductByIdentifierQuery, map[string]any{"identifier": identifier}, &owned); err != nil {
+			return w.completeErr(ctx, job, err)
+		}
+		if owned.Product == nil || owned.Product.ID != remoteProductID {
+			return w.completeErr(ctx, job, &ClientError{Code: "REMOTE_OWNERSHIP_CONFLICT"})
+		}
+		if err := validateRemotePublishSafety(*owned.Product, items, true); err != nil {
 			return w.completeErr(ctx, job, err)
 		}
 		if err := w.Adapter.client.PublishProduct(ctx, remoteProductID, job.PublicationID); err != nil {
@@ -264,6 +297,40 @@ func (w *ShopifyLifecycleWorker) process(ctx context.Context, job shopifyLifecyc
 }
 
 type lifecycleInventoryMapping struct{ VariantID, SKU, ShopifyVariantID, InventoryItemID string }
+
+func validateRemotePublishSafety(product sandboxShopProduct, items []lifecycleInventoryMapping, requireTracked bool) error {
+	if product.Variants.PageInfo.HasNextPage || len(product.Variants.Nodes) != len(items) {
+		return &ClientError{Code: "MAPPING_CONFLICT"}
+	}
+	mapped := make(map[string]lifecycleInventoryMapping, len(items))
+	for _, item := range items {
+		mapped[item.SKU] = item
+	}
+	for _, variant := range product.Variants.Nodes {
+		item, ok := mapped[variant.SKU]
+		if !ok || variant.ID != item.ShopifyVariantID || variant.InventoryItem.ID != item.InventoryItemID {
+			return &ClientError{Code: "MAPPING_CONFLICT"}
+		}
+		if variant.InventoryPolicy != "DENY" {
+			return &ClientError{Code: "SHOPIFY_OVERSALE_POLICY"}
+		}
+		if requireTracked && !variant.InventoryItem.Tracked {
+			return &ClientError{Code: "SHOPIFY_MAPPING_NOT_READY"}
+		}
+		if variant.InventoryItem.InventoryLevels.PageInfo.HasNextPage {
+			return &ClientError{Code: "INCOMPLETE_PAGINATION"}
+		}
+		for _, level := range variant.InventoryItem.InventoryLevels.Nodes {
+			if !locationGIDPattern.MatchString(level.Location.ID) || len(level.Quantities) != 1 || level.Quantities[0].Name != "available" {
+				return &ClientError{Code: "PRODUCT_READBACK_INVALID"}
+			}
+			if level.Quantities[0].Quantity != 0 {
+				return &ClientError{Code: "SHOPIFY_EXISTING_STOCK_REQUIRES_REVIEW"}
+			}
+		}
+	}
+	return nil
+}
 
 func (w *ShopifyLifecycleWorker) inventoryMappings(ctx context.Context, job shopifyLifecycleJob, remoteProductID string) ([]lifecycleInventoryMapping, error) {
 	rows, err := w.Pool.Query(ctx, `SELECT v.id::text,v.sku,COALESCE(l.external_variant_id,''),COALESCE(l.external_inventory_item_id,''),

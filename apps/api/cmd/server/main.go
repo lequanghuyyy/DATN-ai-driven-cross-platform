@@ -396,9 +396,10 @@ func run(logger *slog.Logger) error {
 		manualReconciliation.BatchSize = 1
 		deps.SyncInventory = manualReconciliation
 	}
+	deps.SyncInventoryResync = syncing.NewInventoryResyncService(pool, nil).WithAllocation(allocation)
 	if cfg.InventorySyncMode == "eda" && cfg.SyncInterval > 0 {
 		if capability, ok := delivery.(syncing.InventoryWriteCapability); ok {
-			deps.SyncInventoryResync = syncing.NewInventoryResyncService(pool, capability)
+			deps.SyncInventoryResync = syncing.NewInventoryResyncService(pool, capability).WithAllocation(allocation)
 		}
 	}
 	if cfg.InventorySyncMode != "disabled" {

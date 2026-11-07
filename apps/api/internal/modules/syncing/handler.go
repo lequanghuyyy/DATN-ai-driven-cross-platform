@@ -36,7 +36,7 @@ type InventoryReconciler interface {
 }
 
 type InventoryResyncer interface {
-	RequestInventoryResync(context.Context, string, string, string, string) (InventoryResyncRequest, error)
+	RequestInventoryResync(context.Context, string, string, string, string, ...ResyncExpectation) (InventoryResyncRequest, error)
 	ProductInventory(context.Context, string, string) ([]ProductInventoryRow, error)
 }
 
@@ -114,10 +114,21 @@ func (h Handler) RequestInventoryResync(w http.ResponseWriter, r *http.Request) 
 		fail(http.StatusBadRequest, "VALIDATION_ERROR", "A valid Idempotency-Key is required")
 		return
 	}
+	var expected []ResyncExpectation
+	quantityHeader, versionHeader := r.Header.Get("X-Preview-Quantity"), r.Header.Get("X-Preview-Version")
+	if quantityHeader != "" || versionHeader != "" {
+		quantity, quantityErr := strconv.ParseInt(quantityHeader, 10, 64)
+		version, versionErr := strconv.ParseInt(versionHeader, 10, 64)
+		if quantityErr != nil || versionErr != nil || quantity < 0 || version < 1 {
+			fail(http.StatusBadRequest, "VALIDATION_ERROR", "A valid preview quantity and Core version are required")
+			return
+		}
+		expected = append(expected, ResyncExpectation{Quantity: quantity, CoreVersion: version})
+	}
 	ctx, cancel := h.context(r)
 	defer cancel()
 	request, err := h.InventoryWriter.RequestInventoryResync(ctx, chi.URLParam(r, "channelId"),
-		chi.URLParam(r, "listingId"), key, principal.User.ID)
+		chi.URLParam(r, "listingId"), key, principal.User.ID, expected...)
 	switch {
 	case errors.Is(err, ErrValidation):
 		fail(http.StatusBadRequest, "VALIDATION_ERROR", "Invalid channel, listing, actor or idempotency key")

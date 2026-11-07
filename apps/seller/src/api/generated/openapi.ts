@@ -4737,6 +4737,13 @@ export interface components {
             /** Format: int64 */
             target_quantity: number | null;
             /** Format: int64 */
+            preview_quantity: number | null;
+            /** Format: int64 */
+            preview_delta: number | null;
+            preview_issue?: string;
+            /** Format: int64 */
+            core_version: number;
+            /** Format: int64 */
             reported_quantity: number | null;
             has_baseline: boolean;
             latest_sync_status?: string;
@@ -9700,6 +9707,10 @@ export interface operations {
             query?: never;
             header: {
                 "Idempotency-Key": string;
+                /** @description The quantity explicitly confirmed by the seller; send together with X-Preview-Version. */
+                "X-Preview-Quantity"?: number;
+                /** @description The Core version returned by the read-only inventory preview. */
+                "X-Preview-Version"?: number;
                 "X-CSRF-Token": string;
             };
             path: {

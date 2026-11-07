@@ -53,7 +53,8 @@ export type ProductInventoryRow = {
   issue_reason?: string;
   external_sku?: string; external_product_id?: string; external_variant_id?: string; external_inventory_item_id?: string; external_location_id?: string;
   listed: boolean; inventory_tracking_enabled: boolean; quantity_basis?: '' | 'ats' | 'legacy'; mapping_verified_at?: string; target_at?: string; reported_at?: string;
-  target_quantity: number | null; reported_quantity: number | null; has_baseline: boolean;
+  target_quantity: number | null; preview_quantity: number | null; preview_issue?: string; preview_delta: number | null; core_version: number;
+  reported_quantity: number | null; has_baseline: boolean;
   latest_sync_status?: string; latest_sync_verified_at?: string; latest_sync_attempt_at?: string; latest_sync_error_code?: string;
   blocking_order_reference?: string;
   latest_sync_job_id?: string; latest_job_id?: string; latest_job_status?: string;
@@ -103,7 +104,15 @@ export async function reconcileChannelListing(channelId: string, listingId: stri
   const client = createApiClient();
   return requestData<InventoryReconciliation>(await client.POST('/api/v1/channels/{channelId}/inventory/{listingId}/reconcile', { params: { path: { channelId, listingId } }, cache: 'no-store' }), 'Không thể đối soát listing.');
 }
-export async function resyncChannelListing(channelId: string, listingId: string, key: string) {
+export async function resyncChannelListing(channelId: string, listingId: string, key: string, expected?: { quantity: number; version: number }) {
+  if (expected) {
+    const response = await apiFetch(`/api/v1/channels/${encodeURIComponent(channelId)}/inventory/${encodeURIComponent(listingId)}/resync`, {
+      method: 'POST', cache: 'no-store', headers: { 'Idempotency-Key': key, 'X-CSRF-Token': runtimeCSRF() ?? '', 'X-Preview-Quantity': String(expected.quantity), 'X-Preview-Version': String(expected.version) },
+    });
+    const body = await response.json() as InventoryResyncReceipt | { error?: unknown };
+    if (!response.ok) throw new ApiRequestError(parseApiError(body), response.status);
+    return body as InventoryResyncReceipt;
+  }
   const client = createApiClient();
   return requestData<InventoryResyncReceipt>(await client.POST('/api/v1/channels/{channelId}/inventory/{listingId}/resync', { params: { path: { channelId, listingId }, header: { 'Idempotency-Key': key, 'X-CSRF-Token': runtimeCSRF() ?? '' } }, cache: 'no-store' }), 'Không thể yêu cầu đồng bộ lại tồn kho.');
 }

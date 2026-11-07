@@ -3593,6 +3593,8 @@
           { "name": "channelId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
           { "name": "listingId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
           { "name": "Idempotency-Key", "in": "header", "required": true, "schema": { "type": "string", "maxLength": 128 } },
+          { "name": "X-Preview-Quantity", "in": "header", "required": false, "description": "The quantity explicitly confirmed by the seller; send together with X-Preview-Version.", "schema": { "type": "integer", "format": "int64", "minimum": 0 } },
+          { "name": "X-Preview-Version", "in": "header", "required": false, "description": "The Core version returned by the read-only inventory preview.", "schema": { "type": "integer", "format": "int64", "minimum": 1 } },
           { "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }
         ],
         "responses": { "202": { "description": "Resync accepted; remote success remains pending worker verification", "content": { "application/json": { "schema": { "type": "object" } } } }, "400": { "description": "Invalid identity or idempotency key" }, "403": { "description": "Administrator permission or CSRF token required" }, "404": { "description": "Verified listing not found" }, "409": { "description": "Listing is stale or already has an active/recent resync" }, "503": { "description": "Inventory writes or dispatcher unavailable" } }
@@ -12834,7 +12836,7 @@
       },
       "ProductChannelInventoryRow": {
         "type": "object",
-        "required": ["listing_id", "sku", "has_balance", "on_hand", "reserved", "safety_buffer", "available_to_sell", "channel_code", "channel_name", "shop_name", "channel_status", "mapping_status", "listed", "inventory_tracking_enabled", "target_quantity", "reported_quantity", "has_baseline", "write_enabled", "ready"],
+        "required": ["listing_id", "sku", "has_balance", "on_hand", "reserved", "safety_buffer", "available_to_sell", "channel_code", "channel_name", "shop_name", "channel_status", "mapping_status", "listed", "inventory_tracking_enabled", "target_quantity", "preview_quantity", "preview_delta", "core_version", "reported_quantity", "has_baseline", "write_enabled", "ready"],
         "properties": {
           "listing_id": { "type": "string" },
           "sku": { "type": "string" },
@@ -12861,6 +12863,10 @@
           "target_at": { "type": "string", "format": "date-time" },
           "reported_at": { "type": "string", "format": "date-time" },
           "target_quantity": { "type": "integer", "format": "int64", "nullable": true },
+          "preview_quantity": { "type": "integer", "format": "int64", "nullable": true },
+          "preview_delta": { "type": "integer", "format": "int64", "nullable": true },
+          "preview_issue": { "type": "string" },
+          "core_version": { "type": "integer", "format": "int64" },
           "reported_quantity": { "type": "integer", "format": "int64", "nullable": true },
           "has_baseline": { "type": "boolean" },
           "latest_sync_status": { "type": "string" },
