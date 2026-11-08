@@ -27,9 +27,11 @@ import { Card } from '../../../components/ui/Card';
 import { Input } from '../../../components/ui/Input';
 import { Modal } from '../../../components/ui/Modal';
 import { Select } from '../../../components/ui/Select';
+import type { ProductInventoryRow } from '../../../api/channel-operations';
 import type { ProductApiDetail } from '../product.detail.api';
 import { newIdempotencyKey } from '../product.write';
 import { productWriteErrorForCode, productWriteErrorMessage } from '../product.write.messages';
+import { ProductInventorySync } from './ProductInventorySync';
 
 type Action = EbayProductAction['operation'] | 'create_location' | 'enable_location' | null;
 type EbayFormDraft = {
@@ -65,6 +67,7 @@ export function EbayProductPanel({ product, canWrite, initialChannelId, wizardMo
   const [channelId, setChannelId] = useState('');
   const [state, setState] = useState<EbayProductPublicationState | null>(null);
   const [jobs, setJobs] = useState<EbayProductSyncJob[]>([]);
+  const [inventoryRows, setInventoryRows] = useState<ProductInventoryRow[]>([]);
   const [locations, setLocations] = useState<EbayInventoryLocation[]>([]);
   const [policies, setPolicies] = useState<EbayPolicies | null>(null);
   const [treeId, setTreeId] = useState('');
@@ -145,6 +148,10 @@ export function EbayProductPanel({ product, canWrite, initialChannelId, wizardMo
     }
   }, [channelId, marketplace, product.id]);
 
+  const receiveInventoryRows = useCallback((next: ProductInventoryRow[]) => {
+    setInventoryRows((current) => current === next ? current : next);
+  }, []);
+
   useEffect(() => {
     if (!draftStorageKey || loading) return;
     const draft: EbayFormDraft = {
@@ -156,7 +163,7 @@ export function EbayProductPanel({ product, canWrite, initialChannelId, wizardMo
 
   useEffect(() => {
     const controller = new AbortController();
-    setLoading(true); setError(null); setState(null); setJobs([]); setNotice(null);
+    setLoading(true); setError(null); setState(null); setJobs([]); setNotice(null); setInventoryRows([]);
     void getEbayStatus(controller.signal).then((next) => {
       if (controller.signal.aborted) return;
       setStatus(next);
@@ -304,6 +311,12 @@ export function EbayProductPanel({ product, canWrite, initialChannelId, wizardMo
   };
 
   const latest = jobs[0];
+  const inventoryWriteEnabled = Boolean(status?.inventory_write_enabled && state?.inventory_write_enabled);
+  const sellerEligible = Boolean(status?.enabled && status.product_publish_enabled && state?.product_publish_enabled);
+  const hasPublishJob = jobs.some((job) => job.operation === 'publish');
+  const inventoryRelevant = Boolean(!wizardMode && channelId && (state?.publication_state === 'published' || hasPublishJob));
+  const listedInventoryRows = inventoryRows.filter((row) => row.listed);
+  const inventoryVerified = listedInventoryRows.length > 0 && listedInventoryRows.every((row) => row.latest_sync_status === 'VERIFIED');
   const actionTitle = pending === 'create_location' ? 'Thêm địa điểm gửi hàng trên eBay?'
     : pending === 'enable_location' ? 'Bật địa điểm gửi hàng?'
       : pending === 'draft' ? 'Tạo hoặc cập nhật bản nháp eBay?'
@@ -327,6 +340,17 @@ export function EbayProductPanel({ product, canWrite, initialChannelId, wizardMo
       {!wizardMode ? <><Fact label="Listing ID" value={state.remote_listing_id || 'Chưa có'} mono /><Fact label="Phiên bản Core" value={String(state.product_version)} /><Fact label="Tiền tệ eBay" value={state.price_currency || currency || 'Chưa chọn'} /><Fact label="Quyền ghi" value={state.product_publish_enabled ? 'Đã bật' : 'Chưa bật'} /></> : <Fact label="Tiền tệ giá" value={state.price_currency || currency || expectedCurrency || 'Chưa chọn'} />}
     </dl> : null}
     {state?.last_error_code && !wizardMode ? <p className="text-xs text-error">Không thể hoàn tất thao tác gần nhất. Hãy kiểm tra thông tin cấu hình.</p> : null}
+
+    {inventoryRelevant ? <section className="grid gap-3 rounded-lg border border-outline-variant/60 bg-surface-container-low p-3" aria-label="Phân bổ và tồn kho eBay sau khi đăng">
+      <div>
+        <h3 className="text-sm font-semibold text-on-surface">Phân bổ và tồn kho sau khi đăng</h3>
+        <p className="mt-1 text-xs leading-5 text-graphite">Offer đã đăng chưa đủ để kết luận tồn đã sẵn sàng. OctoFlow chỉ xác nhận khi eBay đọc lại đúng số lượng cho từng SKU; mapping, số thực tế và lỗi đồng bộ nằm trong phần chi tiết.</p>
+      </div>
+      {!sellerEligible ? <p role="alert" className="rounded-control border border-badge-blocked-text/25 bg-badge-blocked-bg px-3 py-2 text-xs leading-5 text-badge-blocked-text">Tài khoản eBay chưa đủ điều kiện đăng bán (seller eligibility). Kiểm tra marketplace, tài khoản seller và quyền Inventory trong Cài đặt kênh eBay.</p> : null}
+      {!inventoryWriteEnabled ? <p role="alert" className="rounded-control border border-badge-blocked-text/25 bg-badge-blocked-bg px-3 py-2 text-xs leading-5 text-badge-blocked-text">eBay chưa cấp quyền ghi tồn (inventory_write_enabled). OctoFlow sẽ không gửi số lượng cho tới khi quyền này được bật và xác minh lại trong Cài đặt kênh.</p> : null}
+      {state?.publication_state === 'published' && !inventoryVerified ? <p role="status" className="rounded-control border border-badge-info-text/20 bg-badge-info-bg px-3 py-2 text-xs leading-5 text-badge-info-text">Listing đã được đăng nhưng tồn chưa được xác minh cho mọi SKU đang bán. Chưa coi luồng đăng là hoàn tất; xem trạng thái từng SKU bên dưới.</p> : null}
+      <ProductInventorySync channelId={channelId} productId={product.id} channelName="eBay" requireListedForActions canWrite={canWrite && inventoryWriteEnabled && !busy} onRowsChange={receiveInventoryRows} />
+    </section> : null}
 
     {channelId ? <div className="grid gap-5 border-t border-outline-variant/50 pt-4">
       <section className="grid gap-3">

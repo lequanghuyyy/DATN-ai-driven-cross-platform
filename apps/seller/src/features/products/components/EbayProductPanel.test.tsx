@@ -10,6 +10,7 @@ const api = vi.hoisted(() => ({
   createEbayInventoryLocation: vi.fn(), setEbayInventoryLocationEnabled: vi.fn(), queueEbayProductAction: vi.fn(),
 }));
 vi.mock('../../../api/ebay', () => ({ ...api }));
+vi.mock('./ProductInventorySync', () => ({ ProductInventorySync: ({ channelName }: { channelName?: string }) => <div>Mock tồn kho {channelName}</div> }));
 
 const product: ProductApiDetail = {
   id: '10000000-0000-4000-8000-000000000001', productVersion: 3, name: 'Test shoe', category: 'FOOTWEAR', brand: 'OctoFlow',
@@ -53,6 +54,15 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
 
 describe('EbayProductPanel', () => {
+  it('shows allocation progress and missing inventory permission after an offer is published', async () => {
+    api.getEbayProductState.mockResolvedValue(state({ publication_state: 'published', mapping_state: 'verified', catalog_sync_state: 'verified' }));
+    render(<EbayProductPanel product={product} canWrite />);
+    expect(await screen.findByRole('heading', { name: 'Phân bổ và tồn kho sau khi đăng' })).toBeInTheDocument();
+    expect(screen.getByText(/chưa cấp quyền ghi tồn/)).toBeInTheDocument();
+    expect(screen.getByText(/Listing đã được đăng nhưng tồn chưa được xác minh/)).toBeInTheDocument();
+    expect(screen.getByText('Mock tồn kho eBay')).toBeInTheDocument();
+  });
+
   it('keeps Core VND price out of the marketplace price input', async () => {
     render(<EbayProductPanel product={product} canWrite />);
     const price = await screen.findByRole('spinbutton');

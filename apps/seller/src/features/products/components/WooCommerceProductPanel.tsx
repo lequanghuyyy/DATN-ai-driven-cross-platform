@@ -188,6 +188,15 @@ export function WooCommerceProductPanel({ product, canWrite, wizardMode = false,
     : inventoryActivation === 'activation_pending' || activatingInventory ? 'warning'
       : ['activation_failed', 'conflict'].includes(inventoryActivation) || state?.publication_state === 'published' ? 'danger'
         : 'neutral';
+  const inventoryJob = jobs.find((job) => ['publish', 'inventory_activate'].includes(job.operation));
+  const inventorySyncLabel = inventoryJob ? wooStateLabel(inventoryJob.state)
+    : inventoryActivation === 'active' ? 'Chờ xác minh từng SKU'
+      : 'Chưa đồng bộ';
+  const showInventorySync = !wizardMode && Boolean(channelId) && (
+    state?.publication_state === 'published' ||
+    ['active', 'activation_pending', 'activation_failed', 'conflict'].includes(inventoryActivation) ||
+    jobs.some((job) => job.operation === 'publish' && ['failed', 'conflict', 'blocked'].includes(job.state))
+  );
 
   return <Card className="grid gap-4 p-5" aria-label="Thông tin sản phẩm WooCommerce">
     <header className="flex flex-wrap items-center justify-between gap-3 border-b border-outline-variant/50 pb-4">
@@ -205,12 +214,13 @@ export function WooCommerceProductPanel({ product, canWrite, wizardMode = false,
     {notice ? <p role="status" className="rounded-control bg-badge-progress-bg px-3 py-2 text-sm text-badge-progress-text">{notice}</p> : null}
 
     {state ? <>
-      <dl className="grid gap-2 border-b border-outline-variant/50 pb-3 sm:grid-cols-3">
+      <dl className="grid gap-2 border-b border-outline-variant/50 pb-3 sm:grid-cols-2 xl:grid-cols-4">
         <PublicationStatus label="Ghép mã sản phẩm" value={mappingLabels[state.mapping_state] ?? 'Đang cập nhật'} state={state.mapping_state} />
         <PublicationStatus label="Thông tin và giá" value={syncLabels[state.catalog_sync_state] ?? 'Đang cập nhật'} state={state.catalog_sync_state} />
-        <PublicationStatus label="Tồn kho trên kênh" value={inventoryLabel} state={inventoryTone === 'success' ? 'active' : inventoryTone === 'warning' ? 'activation_pending' : inventoryTone === 'danger' ? 'activation_failed' : 'inactive'} />
+        <PublicationStatus label="Theo dõi tồn" value={inventoryLabel} state={inventoryTone === 'success' ? 'active' : inventoryTone === 'warning' ? 'activation_pending' : inventoryTone === 'danger' ? 'activation_failed' : 'inactive'} />
+        <PublicationStatus label="Đồng bộ tồn theo SKU" value={inventorySyncLabel} state={inventoryJob?.state ?? (inventoryActivation === 'active' ? 'verification_pending' : 'not_synced')} />
       </dl>
-      <p className="text-caption leading-5 text-graphite">Ghép mã liên kết SKU Core với WooCommerce; thông tin và giá là kết quả đồng bộ gần nhất. WooCommerce bật theo dõi tồn khi đăng bán, sau đó OctoFlow đọc lại từng SKU.</p>
+      <p className="text-caption leading-5 text-graphite">Ghép mã liên kết SKU Core với WooCommerce; thông tin và giá là kết quả đồng bộ gần nhất. OctoFlow tự bật theo dõi tồn khi đăng bán rồi đọc lại từng SKU; bạn không cần bật thủ công.</p>
 
       {!wizardMode ? <section className="grid gap-3 rounded-lg bg-channel-paper p-4" aria-label="Thao tác WooCommerce">
         <div className="grid gap-3 lg:grid-cols-3">
@@ -220,7 +230,7 @@ export function WooCommerceProductPanel({ product, canWrite, wizardMode = false,
           </ActionCard>
 
           <ActionCard title="Tồn kho" description="Theo dõi số lượng của từng SKU trên WooCommerce.">
-            <p className="text-xs leading-5 text-graphite">Khi đăng bán, OctoFlow bật theo dõi với số lượng an toàn 0, xác minh rồi đồng bộ tồn Core.</p>
+            <p className="text-xs leading-5 text-graphite">{inventoryActivation === 'active' ? 'WooCommerce đã bật theo dõi tồn. OctoFlow tiếp tục đọc lại từng SKU để xác minh.' : 'Khi đăng bán, OctoFlow tự bật theo dõi với số lượng an toàn 0, xác minh rồi đồng bộ tồn Core. Không cần thao tác thủ công.'}</p>
             {channelId ? <a className="text-xs font-semibold text-octo-ember underline underline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-octo-ember" href={`/channels/${channelId}?tab=inventory`}>Xem và đồng bộ số lượng theo SKU</a> : null}
           </ActionCard>
 
@@ -235,7 +245,9 @@ export function WooCommerceProductPanel({ product, canWrite, wizardMode = false,
         {mapped && product.status !== 'active' ? <p className="text-xs leading-5 text-graphite">Sản phẩm Core cần ở trạng thái đang hoạt động trước khi đăng bán.</p> : null}
       </section> : <p className="border-t border-outline-variant/50 pt-3 text-xs leading-5 text-graphite">Sản phẩm mới được tạo dưới dạng bản nháp. Tồn kho Core không thay đổi.</p>}
 
-      {!wizardMode && channelId ? <ProductInventorySync key={`${product.id}:${state.publication_state}:${state.inventory_activation_state}`} channelId={channelId} productId={product.id} channelName="WooCommerce" requireListedForActions canWrite={canWrite && state.inventory_write_enabled && !loading && !busy && !inProgress} /> : null}
+      {state.publication_state === 'published' && inventoryActivation !== 'active' ? <p role="alert" className="rounded-control border border-badge-blocked-text/25 bg-badge-blocked-bg px-3 py-2 text-xs leading-5 text-badge-blocked-text">Sản phẩm đã đăng nhưng WooCommerce chưa xác minh theo dõi tồn. Kiểm tra quyền cập nhật tồn và thử lại tác vụ tồn kho trước khi coi luồng đăng là hoàn tất.</p> : null}
+      {state.publication_state === 'published' ? <p role="status" className="text-xs leading-5 text-graphite">Số lượng trên cửa hàng có thể khác hạn mức phân bổ chung của Core. Phần bên dưới chỉ rõ hạn mức, số WooCommerce đọc lại, chênh lệch và cách đồng bộ lại nếu cần.</p> : null}
+      {showInventorySync && channelId ? <ProductInventorySync key={`${product.id}:${state.publication_state}:${state.inventory_activation_state}:${inventoryJob?.state ?? ''}`} channelId={channelId} productId={product.id} channelName="WooCommerce" requireListedForActions canWrite={canWrite && state.inventory_write_enabled && !loading && !busy && !inProgress} /> : null}
     </> : loading ? <p role="status" className="text-sm text-graphite">Đang tải trạng thái WooCommerce…</p> : null}
 
     {latest && (wizardMode || inProgress || latest.safe_error_code || state?.last_error_code) ? <section aria-label="Tác vụ WooCommerce gần nhất" className="grid gap-2 rounded-control bg-surface-container-low p-3">

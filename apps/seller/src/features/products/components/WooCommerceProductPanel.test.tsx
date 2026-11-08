@@ -106,6 +106,14 @@ describe('WooCommerceProductPanel', () => {
     expect(screen.getByText('Đồng bộ thông tin sản phẩm')).toBeInTheDocument();
   });
 
+  it('shows allocation status after publication and warns when stock tracking is not verified', async () => {
+    api.getWooCommerceProductState.mockResolvedValue(state({ publication_state: 'published', inventory_activation_state: 'inactive' }));
+    render(<WooCommerceProductPanel product={product} canWrite />);
+    expect(await screen.findByText('Đồng bộ tồn theo SKU')).toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent('Sản phẩm đã đăng nhưng WooCommerce chưa xác minh theo dõi tồn');
+    expect(screen.getByText(/Số lượng trên cửa hàng có thể khác hạn mức phân bổ chung của Core/)).toBeInTheDocument();
+  });
+
   it('loads WooCommerce state before enabling the draft wizard submit action', async () => {
     const onDraftSubmitReady = vi.fn();
     render(<WooCommerceProductPanel product={product} canWrite wizardMode onDraftSubmitReady={onDraftSubmitReady} />);
