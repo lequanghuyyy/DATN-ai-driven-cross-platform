@@ -194,6 +194,7 @@ WHERE id = (SELECT id FROM sync_job_attempts
 -- Which channels currently carry this SKU. The dispatcher's fan-out list.
 SELECT l.id::text AS id, l.channel_id::text AS channel_id, c.code AS channel_code,
        c.environment, l.external_sku, l.pushed_version, l.target_version,l.target_quantity,
+       l.allocation_state,
        COALESCE(l.target_allocation_revision,0)::bigint AS target_allocation_revision,
        COALESCE(s.current_revision,0)::bigint AS current_allocation_revision,
        COALESCE(s.core_version,0)::bigint AS current_core_version
@@ -202,7 +203,7 @@ JOIN channels c ON c.id = l.channel_id
 JOIN product_variants v ON v.id = l.variant_id
 LEFT JOIN variant_allocation_state s ON s.variant_id=l.variant_id
 WHERE l.variant_id = sqlc.arg(variant_id)::text::uuid
-  AND l.listed AND l.allocation_state IN ('participating','leaving') AND v.is_active
+  AND l.listed AND l.allocation_state IN ('participating','joining','leaving') AND v.is_active
   AND NOT EXISTS (SELECT 1 FROM allocation_plans p WHERE p.variant_id=l.variant_id
       AND p.status IN ('applying','paused','blocked'))
 ORDER BY c.code, l.id;
@@ -223,7 +224,7 @@ JOIN product_variants v ON v.id = l.variant_id
 JOIN inventory_balances b ON b.variant_id = l.variant_id
 JOIN variant_allocation_state s ON s.variant_id=l.variant_id
 WHERE (sqlc.narg(variant_id)::text::uuid IS NULL OR l.variant_id=sqlc.narg(variant_id)::text::uuid)
-  AND l.listed AND l.allocation_state IN ('participating','leaving') AND v.is_active
+  AND l.listed AND l.allocation_state='participating' AND v.is_active
   AND s.core_version=b.version AND l.target_version=b.version
   AND l.target_allocation_revision=s.current_revision AND l.target_quantity IS NOT NULL
   AND (l.pushed_version<b.version OR l.pushed_allocation_revision<s.current_revision)
@@ -240,7 +241,7 @@ FROM inventory_balances b,variant_allocation_state s
 WHERE channel_listings.id = sqlc.arg(listing_id)::text::uuid
   AND b.variant_id=channel_listings.variant_id AND s.variant_id=channel_listings.variant_id
   AND channel_listings.listed
-  AND channel_listings.allocation_state IN ('participating','leaving')
+  AND channel_listings.allocation_state='participating'
   AND b.version=sqlc.arg(target_version)::bigint AND s.core_version=b.version
   AND s.current_revision=sqlc.arg(allocation_revision)::bigint
   AND channel_listings.target_quantity=sqlc.arg(target_quantity)::bigint

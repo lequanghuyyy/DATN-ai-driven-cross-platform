@@ -185,6 +185,9 @@ func (o *AllocationOrchestrator) StartAllocation(ctx context.Context, planID str
 			FROM allocation_plan_items i WHERE i.plan_id=$1::uuid AND l.id=i.listing_id`, planID); err != nil {
 			return err
 		}
+		if err := updateAllocationPublicationState(ctx, tx, planID, "syncing"); err != nil {
+			return err
+		}
 		if _, err := tx.Exec(ctx, `UPDATE allocation_plans SET status='applying',execution_phase='checking_conditions',
 			started_at=COALESCE(started_at,clock_timestamp()),finished_at=NULL,last_error=NULL,updated_at=clock_timestamp()
 			WHERE id=$1::uuid AND status='projected'`, planID); err != nil {
@@ -735,6 +738,9 @@ func (o *AllocationOrchestrator) pauseAllocationPlan(ctx context.Context, planID
 	if tag.RowsAffected() == 0 {
 		return nil
 	}
+	if err := updateAllocationPublicationState(ctx, o.pool, planID, "verification_pending"); err != nil {
+		return err
+	}
 	return errAllocationPlanStopped
 }
 
@@ -746,6 +752,9 @@ func (o *AllocationOrchestrator) blockAllocationPlan(ctx context.Context, planID
 	}
 	if tag.RowsAffected() == 0 {
 		return nil
+	}
+	if err := updateAllocationPublicationState(ctx, o.pool, planID, "blocked"); err != nil {
+		return err
 	}
 	return errAllocationPlanStopped
 }
@@ -1128,6 +1137,9 @@ func (o *AllocationOrchestrator) finalVerifyPlan(ctx context.Context, verifyVari
 	if _, err := tx.Exec(ctx, `UPDATE allocation_plans SET status='superseded',execution_phase='blocked',
 		last_error='A newer allocation plan completed',finished_at=clock_timestamp(),updated_at=clock_timestamp()
 		WHERE variant_id=$1::uuid AND id<>$2::uuid AND status='projected'`, plan.variantID, plan.id); err != nil {
+		return err
+	}
+	if err := updateAllocationPublicationState(ctx, tx, plan.id, "verified"); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)

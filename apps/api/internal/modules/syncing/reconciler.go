@@ -133,7 +133,7 @@ func snapshotATSFromValues(onHand, reserved, buffer, version int64) (int64, erro
 func (r *Reconciler) listCandidates(ctx context.Context) ([]reconciliationCandidate, error) {
 	rows, err := r.pool.Query(ctx, `WITH selected AS (
 		SELECT DISTINCT l.variant_id,v.sku FROM channel_listings l JOIN product_variants v ON v.id=l.variant_id
-		WHERE l.listed AND l.allocation_state IN ('participating','leaving') AND v.is_active
+		WHERE l.listed AND l.allocation_state='participating' AND v.is_active
 		AND EXISTS(SELECT 1 FROM inventory_balances b JOIN variant_allocation_state s ON s.variant_id=b.variant_id
 			WHERE b.variant_id=l.variant_id AND b.version=COALESCE(s.core_version,0))
 		AND NOT EXISTS (SELECT 1 FROM allocation_plans p WHERE p.variant_id=l.variant_id AND p.status IN ('applying','paused','blocked'))
@@ -144,7 +144,7 @@ func (r *Reconciler) listCandidates(ctx context.Context) ([]reconciliationCandid
 		COALESCE(l.target_allocation_revision,0),COALESCE(s.current_revision,0),COALESCE(s.core_version,0),
 		l.target_quantity,l.pushed_quantity,l.reported_quantity,l.reported_at
 	FROM selected s JOIN channel_listings l ON l.variant_id=s.variant_id AND l.listed
-		AND l.allocation_state IN ('participating','leaving')
+		AND l.allocation_state='participating'
 		AND NOT EXISTS (SELECT 1 FROM allocation_plans p WHERE p.variant_id=l.variant_id AND p.status IN ('applying','paused','blocked'))
 	JOIN channels c ON c.id=l.channel_id JOIN product_variants v ON v.id=l.variant_id
 	JOIN inventory_balances b ON b.variant_id=l.variant_id
@@ -626,7 +626,7 @@ func (r *Reconciler) refreshCandidate(ctx context.Context, listingID string) (re
 		FROM channel_listings l JOIN channels c ON c.id=l.channel_id JOIN product_variants v ON v.id=l.variant_id
 		JOIN inventory_balances b ON b.variant_id=l.variant_id JOIN variant_allocation_state s ON s.variant_id=l.variant_id
 		WHERE l.variant_id=(SELECT variant_id FROM channel_listings WHERE id=$1::uuid)
-		AND l.listed AND l.allocation_state IN ('participating','leaving') AND v.is_active ORDER BY c.code,l.id`, listingID)
+		AND l.listed AND l.allocation_state='participating' AND v.is_active ORDER BY c.code,l.id`, listingID)
 	if err != nil {
 		return reconciliationCandidate{}, nil, err
 	}

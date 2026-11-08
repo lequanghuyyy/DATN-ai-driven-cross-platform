@@ -109,6 +109,9 @@ func (o *AllocationOrchestrator) startOrScheduleCoreSync(ctx context.Context) (i
 			_, updateErr := o.pool.Exec(ctx, `UPDATE allocation_plans SET status='blocked',execution_phase='blocked',
 				last_error='CORE_SYNC_NOT_EXECUTABLE',finished_at=clock_timestamp(),updated_at=clock_timestamp()
 				WHERE id=$1::uuid AND status='projected'`, planID)
+			if updateErr == nil {
+				updateErr = updateAllocationPublicationState(ctx, o.pool, planID, "blocked")
+			}
 			return 1, updateErr
 		}
 		if startErr != nil {
@@ -129,9 +132,10 @@ func (o *AllocationOrchestrator) scheduleCoreSync(ctx context.Context) (int, err
 		JOIN product_variants v ON v.id=b.variant_id AND v.is_active
 		JOIN products p ON p.id=v.product_id AND p.status='active'
 		LEFT JOIN variant_allocation_state s ON s.variant_id=b.variant_id
-		WHERE COALESCE(s.core_version,0)<b.version
+		WHERE (COALESCE(s.core_version,0)<b.version OR EXISTS(SELECT 1 FROM channel_listings pending
+			WHERE pending.variant_id=b.variant_id AND pending.listed AND pending.allocation_state IN ('joining','leaving')))
 		  AND EXISTS(SELECT 1 FROM channel_listings l WHERE l.variant_id=b.variant_id AND l.listed
-			AND l.allocation_state IN ('participating','leaving'))
+			AND l.allocation_state IN ('participating','joining','leaving'))
 		  AND NOT EXISTS(SELECT 1 FROM allocation_plans x WHERE x.variant_id=b.variant_id
 			AND x.status IN ('applying','paused','blocked'))
 		  AND NOT EXISTS(SELECT 1 FROM allocation_plans x WHERE x.variant_id=b.variant_id
@@ -152,7 +156,9 @@ func (o *AllocationOrchestrator) scheduleCoreSync(ctx context.Context) (int, err
 	}
 	listingIDs := make([]string, 0, len(listings))
 	for _, listing := range listings {
-		listingIDs = append(listingIDs, listing.ID)
+		if listing.AllocationState != "leaving" {
+			listingIDs = append(listingIDs, listing.ID)
+		}
 	}
 	service := NewInventoryResyncService(o.pool, o.capability).
 		WithAllocation(o.policy).WithAllocationCapability(o.capability)
@@ -187,7 +193,7 @@ func (o *AllocationOrchestrator) prepareCoreSyncPreview(ctx context.Context, pre
 			Scan(&liveCoreVersion, &oldCoreVersion, &currentRevision); err != nil {
 			return err
 		}
-		if liveCoreVersion != preview.CoreVersion || currentRevision != preview.BaseAllocationRevision || oldCoreVersion >= liveCoreVersion {
+		if liveCoreVersion != preview.CoreVersion || currentRevision != preview.BaseAllocationRevision || oldCoreVersion > liveCoreVersion {
 			_, err := tx.Exec(ctx, `UPDATE allocation_plans SET status='superseded',execution_phase='blocked',
 				last_error='Core or allocation state changed during automatic plan creation',finished_at=clock_timestamp(),updated_at=clock_timestamp()
 				WHERE id=$1::uuid AND status='projected'`, preview.ID)
@@ -198,75 +204,91 @@ func (o *AllocationOrchestrator) prepareCoreSyncPreview(ctx context.Context, pre
 		}
 		baseRevision = currentRevision
 
-		policy, err := NewQuotaPolicy(preview.Policy.Weights)
-		if err != nil {
-			return err
-		}
-		currentTargets := make([]coreAllocationTarget, 0, len(preview.Items))
+		membershipChanged := false
 		for _, item := range preview.Items {
-			if !item.WillParticipate {
-				continue
-			}
-			row := coreAllocationTarget{listingID: item.ListingID, channelID: item.ChannelID, channelCode: item.ChannelCode,
-				currentValid: item.CurrentTargetQuantity != nil}
-			if item.CurrentTargetQuantity != nil {
-				row.current = *item.CurrentTargetQuantity
-			}
-			currentTargets = append(currentTargets, row)
+			membershipChanged = membershipChanged || item.PlannedState == "joining" || item.PlannedState == "leaving"
 		}
-		if len(currentTargets) == 0 {
-			return ErrInconsistent
-		}
+		allocationRevision := baseRevision
+		planKind := "core_sync"
+		changed := false
+		var proposed map[string]int64
+		if membershipChanged {
+			proposed = make(map[string]int64, len(preview.Items))
+			for _, item := range preview.Items {
+				proposed[item.ListingID] = item.ProposedQuantity
+				changed = changed || item.CurrentTargetQuantity == nil || *item.CurrentTargetQuantity != item.ProposedQuantity
+			}
+			allocationRevision = preview.AllocationRevision
+			planKind = "core_reallocation"
+		} else {
+			policy, err := NewQuotaPolicy(preview.Policy.Weights)
+			if err != nil {
+				return err
+			}
+			currentTargets := make([]coreAllocationTarget, 0, len(preview.Items))
+			for _, item := range preview.Items {
+				if !item.WillParticipate {
+					continue
+				}
+				row := coreAllocationTarget{listingID: item.ListingID, channelID: item.ChannelID, channelCode: item.ChannelCode,
+					currentValid: item.CurrentTargetQuantity != nil}
+				if item.CurrentTargetQuantity != nil {
+					row.current = *item.CurrentTargetQuantity
+				}
+				currentTargets = append(currentTargets, row)
+			}
+			if len(currentTargets) == 0 {
+				return ErrInconsistent
+			}
 
-		// Attribute imported sales to the listing channel from which they were sold. The
-		// reservation id on a sold outbox row resolves to the durable order line quantity.
-		rows, err := tx.Query(ctx, `SELECT e.channel_id::text,COALESCE(sum(oi.quantity),0)::bigint
+			// Attribute imported sales to the listing channel from which they were sold. The
+			// reservation id on a sold outbox row resolves to the durable order line quantity.
+			rows, err := tx.Query(ctx, `SELECT e.channel_id::text,COALESCE(sum(oi.quantity),0)::bigint
 			FROM sync_events e JOIN order_items oi ON oi.reservation_id=e.correlation_id
 			WHERE e.variant_id=$1::uuid AND e.operation='sold' AND e.source='orders'
 			  AND e.channel_id IS NOT NULL AND e.version>$2 AND e.version<=$3
 			GROUP BY e.channel_id`, variantID, oldCoreVersion, liveCoreVersion)
-		if err != nil {
-			return err
-		}
-		soldByChannel := map[string]int64{}
-		for rows.Next() {
-			var channelID string
-			var quantity int64
-			if err := rows.Scan(&channelID, &quantity); err != nil {
+			if err != nil {
+				return err
+			}
+			soldByChannel := map[string]int64{}
+			for rows.Next() {
+				var channelID string
+				var quantity int64
+				if err := rows.Scan(&channelID, &quantity); err != nil {
+					rows.Close()
+					return err
+				}
+				if quantity > 0 {
+					soldByChannel[channelID] += quantity
+				}
+			}
+			if err := rows.Err(); err != nil {
 				rows.Close()
 				return err
 			}
-			if quantity > 0 {
-				soldByChannel[channelID] += quantity
-			}
-		}
-		if err := rows.Err(); err != nil {
 			rows.Close()
-			return err
-		}
-		rows.Close()
 
-		proposed, changed, err := calculateCoreSyncTargets(preview.AvailableToSell, currentTargets, soldByChannel, policy)
-		if err != nil {
-			return err
-		}
-		allocationRevision := baseRevision
-		planKind := "core_sync"
-		if changed {
-			allocationRevision = preview.AllocationRevision
-			planKind = "core_reallocation"
-		}
-		for _, item := range currentTargets {
-			quantity := proposed[item.listingID]
-			var delta any
-			basis := "unknown"
-			if item.currentValid {
-				value := quantity - item.current
-				delta, basis = value, "target"
-			}
-			if _, err := tx.Exec(ctx, `UPDATE allocation_plan_items SET proposed_quantity=$3,delta=$4,delta_basis=$5
-				WHERE plan_id=$1::uuid AND listing_id=$2::uuid`, preview.ID, item.listingID, quantity, delta, basis); err != nil {
+			proposed, changed, err = calculateCoreSyncTargets(preview.AvailableToSell, currentTargets, soldByChannel, policy)
+			if err != nil {
 				return err
+			}
+			if changed {
+				allocationRevision = preview.AllocationRevision
+				planKind = "core_reallocation"
+			}
+			for _, item := range currentTargets {
+				quantity := proposed[item.listingID]
+				var delta any
+				basis := "unknown"
+				if item.currentValid {
+					value := quantity - item.current
+					delta, basis = value, "target"
+				}
+				if _, err := tx.Exec(ctx, `UPDATE allocation_plan_items SET proposed_quantity=$3,delta=$4,delta_basis=$5
+					WHERE plan_id=$1::uuid AND listing_id=$2::uuid`, preview.ID, item.listingID, quantity, delta, basis); err != nil {
+					return err
+				}
 			}
 		}
 		if _, err := tx.Exec(ctx, `UPDATE allocation_plans SET plan_kind=$2,allocation_revision=$3,

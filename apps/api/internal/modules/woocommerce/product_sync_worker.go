@@ -21,6 +21,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/config"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/syncing"
 )
 
 const (
@@ -226,6 +227,41 @@ func (w *WooProductSyncWorker) process(ctx context.Context, job wooProductJob) e
 	if err := validateWooCoreProduct(product); err != nil {
 		return w.finishError(ctx, job, err, "conflict")
 	}
+	if job.Operation == string(WooProductDraft) {
+		remote, found, err := w.findOwnedProduct(ctx, job, product)
+		if err != nil {
+			return w.finishError(ctx, job, err, "")
+		}
+		listed, err := w.hasListedProductListings(ctx, job, product)
+		if err != nil {
+			return w.finishError(ctx, job, err, "")
+		}
+		if (found && remote.Status == "publish") || listed {
+			if found && remote.Status == "publish" {
+				complete, checkErr := w.allListingsPresent(ctx, job, product)
+				if checkErr != nil {
+					return w.finishError(ctx, job, checkErr, "")
+				}
+				if !complete {
+					return w.finishError(ctx, job, &ClientError{Code: "PUBLISHED_LISTING_MAPPING_INCOMPLETE"}, "conflict")
+				}
+			}
+			ready, err := syncing.RequestProductAllocationWithdrawal(ctx, w.Pool, job.ChannelID, job.ProductID)
+			if err != nil {
+				return err
+			}
+			if !ready {
+				return w.deferDraftForAllocation(ctx, job)
+			}
+			ready, err = syncing.ProductAllocationWithdrawalReady(ctx, w.Pool, job.ChannelID, job.ProductID)
+			if err != nil {
+				return err
+			}
+			if !ready {
+				return w.deferDraftForAllocation(ctx, job)
+			}
+		}
+	}
 	if job.Operation == string(WooProductPublish) {
 		if !w.Config.InventoryWriteEnabled {
 			return w.finishError(ctx, job, ErrProductActionDisabled, "blocked")
@@ -235,11 +271,16 @@ func (w *WooProductSyncWorker) process(ctx context.Context, job wooProductJob) e
 	if err != nil {
 		return w.finishError(ctx, job, err, "")
 	}
+	if job.Operation == string(WooProductSync) && result.Parent.Status == "publish" && !result.InventoryOn {
+		return w.finishError(ctx, job, &ClientError{Code: "INVENTORY_TRACKING_DRIFT"}, "conflict")
+	}
+	wasAlreadyPublished := false
 	if job.Operation == string(WooProductInventoryActivate) || job.Operation == string(WooProductPublish) {
 		if !w.Config.InventoryWriteEnabled {
 			return w.finishError(ctx, job, ErrProductActionDisabled, "blocked")
 		}
-		result, err = w.activateRemoteInventory(ctx, product, result, job.Operation == string(WooProductPublish))
+		wasAlreadyPublished = job.Operation == string(WooProductPublish) && result.Parent.Status == "publish"
+		result, err = w.activateRemoteInventory(ctx, product, result, job.Operation == string(WooProductPublish) && !wasAlreadyPublished)
 		if err != nil {
 			return w.finishError(ctx, job, err, "")
 		}
@@ -248,13 +289,18 @@ func (w *WooProductSyncWorker) process(ctx context.Context, job wooProductJob) e
 		if !result.InventoryOn {
 			return w.finishError(ctx, job, &ClientError{Code: "INVENTORY_TRACKING_DRIFT"}, "conflict")
 		}
-		result.Parent, err = w.Client.UpdateProduct(ctx, result.Parent.ID, map[string]any{"status": "publish"})
-		if err == nil {
-			result.Parent, err = w.Client.GetProduct(ctx, result.Parent.ID)
+		if !wasAlreadyPublished {
+			result.Parent, err = w.Client.UpdateProduct(ctx, result.Parent.ID, map[string]any{"status": "publish"})
+			if err == nil {
+				result.Parent, err = w.Client.GetProduct(ctx, result.Parent.ID)
+			}
+			if err == nil {
+				result, err = w.verifyPublishedAtZero(ctx, result)
+			}
 		}
 		if err != nil || result.Parent.Status != "publish" {
 			if err == nil {
-				err = &ClientError{Code: "PRODUCT_READBACK_MISMATCH"}
+				err = &ClientError{Code: "PUBLISH_READBACK_MISMATCH"}
 			}
 			return w.finishError(ctx, job, err, "")
 		}
@@ -271,6 +317,15 @@ func (w *WooProductSyncWorker) process(ctx context.Context, job wooProductJob) e
 	}
 	if wooPublicationState(result.Parent.Status) == "conflict" {
 		return w.finishError(ctx, job, &ClientError{Code: "PRODUCT_STATUS_CONFLICT"}, "conflict")
+	}
+	if result.Parent.Status == "publish" && result.InventoryOn {
+		complete, checkErr := w.allListingsParticipating(ctx, job, product)
+		if checkErr != nil {
+			return w.finishError(ctx, job, checkErr, "")
+		}
+		if !complete && !wooVariantStocksAreZero(result) {
+			return w.finishError(ctx, job, &ClientError{Code: "PUBLISHED_LISTING_REQUIRES_REVIEW"}, "conflict")
+		}
 	}
 	return w.finishSuccess(ctx, job, product, result)
 }
@@ -961,6 +1016,12 @@ func wooIsNotFound(err error) bool {
 func (w *WooProductSyncWorker) activateRemoteInventory(ctx context.Context, product wooCoreProduct, result wooProductSyncResult, resetStock bool) (wooProductSyncResult, error) {
 	if len(result.Variants) == 1 && result.Variants[0].VariationID == 0 {
 		item := result.Parent
+		if item.StockQuantity != nil && *item.StockQuantity > 0 && (resetStock || item.ManageStock != StockManaged) {
+			return wooProductSyncResult{}, &ClientError{Code: "EXISTING_STOCK_REQUIRES_REVIEW"}
+		}
+		if result.Parent.Status == "publish" && item.StockQuantity == nil {
+			return wooProductSyncResult{}, &ClientError{Code: "EXISTING_STOCK_REQUIRES_REVIEW"}
+		}
 		payload := map[string]any{"manage_stock": true, "backorders": "no"}
 		if resetStock || item.ManageStock != StockManaged || item.StockQuantity == nil {
 			payload["stock_quantity"] = 0
@@ -979,12 +1040,24 @@ func (w *WooProductSyncWorker) activateRemoteInventory(ctx context.Context, prod
 		result.Variants[0].StockQuantity = item.StockQuantity
 		return result, nil
 	}
+	remoteItems := make([]WooProduct, len(result.Variants))
 	for i := range result.Variants {
 		variant := result.Variants[i]
 		item, err := w.Client.GetVariation(ctx, variant.ProductID, variant.VariationID)
 		if err != nil {
 			return wooProductSyncResult{}, err
 		}
+		if item.StockQuantity != nil && *item.StockQuantity > 0 && (resetStock || item.ManageStock != StockManaged) {
+			return wooProductSyncResult{}, &ClientError{Code: "EXISTING_STOCK_REQUIRES_REVIEW"}
+		}
+		if result.Parent.Status == "publish" && item.StockQuantity == nil {
+			return wooProductSyncResult{}, &ClientError{Code: "EXISTING_STOCK_REQUIRES_REVIEW"}
+		}
+		remoteItems[i] = item
+	}
+	for i := range result.Variants {
+		variant := result.Variants[i]
+		item := remoteItems[i]
 		payload := map[string]any{"manage_stock": true, "backorders": "no"}
 		if resetStock || item.ManageStock != StockManaged || item.StockQuantity == nil {
 			payload["stock_quantity"] = 0
@@ -1003,6 +1076,92 @@ func (w *WooProductSyncWorker) activateRemoteInventory(ctx context.Context, prod
 	}
 	result.InventoryOn = true
 	return result, nil
+}
+
+func (w *WooProductSyncWorker) verifyPublishedAtZero(ctx context.Context, result wooProductSyncResult) (wooProductSyncResult, error) {
+	if !result.InventoryOn || len(result.Variants) == 0 {
+		return wooProductSyncResult{}, &ClientError{Code: "PUBLISH_READBACK_MISMATCH"}
+	}
+	if len(result.Variants) == 1 && result.Variants[0].VariationID == 0 {
+		item, err := w.Client.GetProduct(ctx, result.Parent.ID)
+		if err != nil {
+			return wooProductSyncResult{}, err
+		}
+		if item.Status != "publish" || item.ManageStock != StockManaged || item.StockQuantity == nil || *item.StockQuantity != 0 || item.Backorders != "no" {
+			return wooProductSyncResult{}, &ClientError{Code: "PUBLISH_READBACK_MISMATCH"}
+		}
+		result.Parent = item
+		result.Variants[0].StockQuantity = item.StockQuantity
+		return result, nil
+	}
+	for i := range result.Variants {
+		variant := result.Variants[i]
+		item, err := w.Client.GetVariation(ctx, variant.ProductID, variant.VariationID)
+		if err != nil {
+			return wooProductSyncResult{}, err
+		}
+		if item.ManageStock != StockManaged || item.StockQuantity == nil || *item.StockQuantity != 0 || item.Backorders != "no" {
+			return wooProductSyncResult{}, &ClientError{Code: "PUBLISH_READBACK_MISMATCH"}
+		}
+		result.Variants[i].StockQuantity = item.StockQuantity
+	}
+	return result, nil
+}
+
+func wooVariantStocksAreZero(result wooProductSyncResult) bool {
+	if len(result.Variants) == 0 {
+		return false
+	}
+	for _, variant := range result.Variants {
+		if variant.StockQuantity == nil || *variant.StockQuantity != 0 {
+			return false
+		}
+	}
+	return true
+}
+
+func (w *WooProductSyncWorker) allListingsParticipating(ctx context.Context, job wooProductJob, product wooCoreProduct) (bool, error) {
+	var active, participating int64
+	err := w.Pool.QueryRow(ctx, `SELECT count(*) FILTER (WHERE v.is_active),
+		count(*) FILTER (WHERE v.is_active AND l.listed AND l.allocation_state='participating')
+		FROM product_variants v LEFT JOIN channel_listings l ON l.variant_id=v.id AND l.channel_id=$1::uuid
+		WHERE v.product_id=$2::uuid`, job.ChannelID, product.ID).Scan(&active, &participating)
+	if err != nil {
+		return false, err
+	}
+	return active > 0 && active == participating, nil
+}
+
+func (w *WooProductSyncWorker) allListingsPresent(ctx context.Context, job wooProductJob, product wooCoreProduct) (bool, error) {
+	var active, listed int64
+	err := w.Pool.QueryRow(ctx, `SELECT count(*) FILTER (WHERE v.is_active),
+		count(*) FILTER (WHERE v.is_active AND l.listed)
+		FROM product_variants v LEFT JOIN channel_listings l ON l.variant_id=v.id AND l.channel_id=$1::uuid
+		WHERE v.product_id=$2::uuid`, job.ChannelID, product.ID).Scan(&active, &listed)
+	if err != nil {
+		return false, err
+	}
+	return active > 0 && active == listed, nil
+}
+
+func (w *WooProductSyncWorker) hasListedProductListings(ctx context.Context, job wooProductJob, product wooCoreProduct) (bool, error) {
+	var listed bool
+	err := w.Pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM channel_listings l JOIN product_variants v ON v.id=l.variant_id
+		WHERE l.channel_id=$1::uuid AND v.product_id=$2::uuid AND l.listed)`, job.ChannelID, product.ID).Scan(&listed)
+	return listed, err
+}
+
+func (w *WooProductSyncWorker) deferDraftForAllocation(ctx context.Context, job wooProductJob) error {
+	if _, err := w.Pool.Exec(ctx, `UPDATE woocommerce_product_sync_jobs SET state='pending',attempt_count=GREATEST(0,attempt_count-1),
+		lease_until=NULL,next_attempt_at=clock_timestamp()+interval '5 seconds',finished_at=NULL,
+		safe_error_code='ALLOCATION_REBALANCING',updated_at=clock_timestamp() WHERE id=$1::uuid AND state='processing'`, job.ID); err != nil {
+		return err
+	}
+	_, err := w.Pool.Exec(ctx, `UPDATE woocommerce_product_publications SET inventory_sync_state=CASE
+		WHEN inventory_sync_state IN ('blocked','conflict','sync_failed') THEN inventory_sync_state ELSE 'syncing' END,
+		last_error_code='ALLOCATION_REBALANCING',updated_at=clock_timestamp() WHERE channel_id=$1::uuid AND product_id=$2::uuid`,
+		job.ChannelID, job.ProductID)
+	return err
 }
 
 func (w *WooProductSyncWorker) finishSuccess(ctx context.Context, job wooProductJob, product wooCoreProduct, result wooProductSyncResult) error {
@@ -1051,13 +1210,16 @@ func (w *WooProductSyncWorker) finishSuccess(ctx context.Context, job wooProduct
 	}
 	if _, err := tx.Exec(ctx, `INSERT INTO woocommerce_product_publications(
 		channel_id,product_id,remote_product_id,product_version,publication_state,mapping_state,catalog_sync_state,
-		inventory_activation_state,last_error_code,updated_at)
-		VALUES($1::uuid,$2::uuid,$3,$4,$5,$6,'verified',$7,NULL,clock_timestamp())
+		inventory_activation_state,inventory_sync_state,last_error_code,updated_at)
+		VALUES($1::uuid,$2::uuid,$3,$4,$5,$6,'verified',$7,CASE WHEN $8 THEN 'sync_pending' ELSE 'not_synced' END,NULL,clock_timestamp())
 		ON CONFLICT(channel_id,product_id) DO UPDATE SET remote_product_id=EXCLUDED.remote_product_id,
 		product_version=EXCLUDED.product_version,publication_state=EXCLUDED.publication_state,
 		mapping_state=EXCLUDED.mapping_state,catalog_sync_state='verified',inventory_activation_state=EXCLUDED.inventory_activation_state,
+		inventory_sync_state=CASE WHEN $8 AND EXISTS(SELECT 1 FROM channel_listings WHERE channel_id=$1::uuid AND listed
+			AND allocation_state='joining' AND variant_id IN (SELECT id FROM product_variants WHERE product_id=$2::uuid))
+			THEN 'sync_pending' ELSE woocommerce_product_publications.inventory_sync_state END,
 		last_error_code=NULL,updated_at=clock_timestamp()`, job.ChannelID, job.ProductID, result.Parent.ID, job.Version,
-		publicationState, result.MappingState, activationState); err != nil {
+		publicationState, result.MappingState, activationState, listed); err != nil {
 		return err
 	}
 	updated, err := tx.Exec(ctx, `UPDATE woocommerce_product_sync_jobs SET state='succeeded',safe_error_code=NULL,
@@ -1102,11 +1264,13 @@ func persistWooListings(ctx context.Context, tx pgx.Tx, job wooProductJob, produ
 		}
 		tag, err := tx.Exec(ctx, `INSERT INTO channel_listings(
 			channel_id,variant_id,external_sku,external_product_id,external_variant_id,listed,
-			quantity_basis,woocommerce_stock_managed,external_verified_at,reported_quantity,reported_on_hand,reported_at)
-			VALUES($1::uuid,$2::uuid,$3,$4,$5,$6,'ats',$7,clock_timestamp(),$8::bigint,$8::bigint,CASE WHEN $8::bigint IS NOT NULL THEN clock_timestamp() ELSE NULL END)
+			allocation_state,quantity_basis,woocommerce_stock_managed,external_verified_at,reported_quantity,reported_on_hand,reported_at)
+			VALUES($1::uuid,$2::uuid,$3,$4,$5,$6,CASE WHEN $6 THEN 'joining' ELSE 'excluded' END,'ats',$7,clock_timestamp(),$8::bigint,$8::bigint,CASE WHEN $8::bigint IS NOT NULL THEN clock_timestamp() ELSE NULL END)
 			ON CONFLICT(channel_id,variant_id) DO UPDATE SET external_sku=EXCLUDED.external_sku,
 			external_product_id=EXCLUDED.external_product_id,external_variant_id=EXCLUDED.external_variant_id,
-			listed=EXCLUDED.listed,quantity_basis='ats',woocommerce_stock_managed=EXCLUDED.woocommerce_stock_managed,
+			listed=EXCLUDED.listed,allocation_state=CASE WHEN NOT EXCLUDED.listed THEN 'excluded'
+				WHEN channel_listings.allocation_state='participating' THEN 'participating' ELSE 'joining' END,
+			quantity_basis='ats',woocommerce_stock_managed=EXCLUDED.woocommerce_stock_managed,
 			external_verified_at=clock_timestamp(),
 		reported_on_hand=CASE WHEN EXCLUDED.listed THEN COALESCE(EXCLUDED.reported_on_hand,channel_listings.reported_on_hand) ELSE NULL END,
 		reported_quantity=CASE WHEN EXCLUDED.listed THEN COALESCE(EXCLUDED.reported_quantity,channel_listings.reported_quantity) ELSE NULL END,
@@ -1199,16 +1363,20 @@ func (w *WooProductSyncWorker) finishError(ctx context.Context, job wooProductJo
 			}
 		}
 		if _, err := tx.Exec(ctx, `INSERT INTO woocommerce_product_publications(channel_id,product_id,remote_product_id,product_version,
-			publication_state,mapping_state,catalog_sync_state,inventory_activation_state,last_error_code,updated_at)
-			VALUES($1::uuid,$2,$3,$4,$5,$6,$7,$8,$9,clock_timestamp())
+			publication_state,mapping_state,catalog_sync_state,inventory_activation_state,inventory_sync_state,last_error_code,updated_at)
+			VALUES($1::uuid,$2,$3,$4,CASE WHEN $12='EXISTING_STOCK_REQUIRES_REVIEW' THEN 'draft'
+				WHEN $12 IN ('PUBLISHED_LISTING_REQUIRES_REVIEW','PUBLISHED_LISTING_MAPPING_INCOMPLETE','INVENTORY_TRACKING_DRIFT','PUBLISH_READBACK_MISMATCH') THEN 'published' ELSE $5 END,$6,$7,$8,
+				CASE WHEN $12 IN ('EXISTING_STOCK_REQUIRES_REVIEW','PUBLISHED_LISTING_REQUIRES_REVIEW','PUBLISHED_LISTING_MAPPING_INCOMPLETE','INVENTORY_TRACKING_DRIFT','PUBLISH_READBACK_MISMATCH') THEN 'conflict' ELSE 'not_synced' END,$9,clock_timestamp())
 			ON CONFLICT(channel_id,product_id) DO UPDATE SET
-			publication_state=CASE WHEN $10 THEN EXCLUDED.publication_state ELSE woocommerce_product_publications.publication_state END,
+			publication_state=CASE WHEN $10 THEN woocommerce_product_publications.publication_state ELSE EXCLUDED.publication_state END,
 			mapping_state=CASE WHEN $10 THEN EXCLUDED.mapping_state ELSE woocommerce_product_publications.mapping_state END,
 			catalog_sync_state=EXCLUDED.catalog_sync_state,
 			inventory_activation_state=CASE WHEN $11 THEN EXCLUDED.inventory_activation_state ELSE woocommerce_product_publications.inventory_activation_state END,
+			inventory_sync_state=CASE WHEN $12 IN ('EXISTING_STOCK_REQUIRES_REVIEW','PUBLISHED_LISTING_REQUIRES_REVIEW','PUBLISHED_LISTING_MAPPING_INCOMPLETE','INVENTORY_TRACKING_DRIFT','PUBLISH_READBACK_MISMATCH')
+				THEN 'conflict' ELSE woocommerce_product_publications.inventory_sync_state END,
 			last_error_code=EXCLUDED.last_error_code,updated_at=clock_timestamp()`, job.ChannelID, job.ProductID, remoteID, job.Version,
 			pubState, mappingState, catalogState, activation, code, job.Operation == string(WooProductPublish) || job.Operation == string(WooProductDraft),
-			job.Operation == string(WooProductInventoryActivate)); err != nil {
+			job.Operation == string(WooProductInventoryActivate), code); err != nil {
 			return errors.Join(cause, err)
 		}
 	}

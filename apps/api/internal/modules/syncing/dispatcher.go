@@ -934,15 +934,8 @@ func recordListingPush(ctx context.Context, pool *pgxpool.Pool, listingID string
 			return err
 		}
 	}
-	if req.ChannelCode == "shopify" {
-		_, err := tx.Exec(ctx, `UPDATE channel_product_publications pub SET inventory_sync_state=CASE WHEN EXISTS (
-			SELECT 1 FROM product_variants v LEFT JOIN channel_listings l ON l.variant_id=v.id AND l.channel_id=pub.channel_id
-			LEFT JOIN inventory_balances b ON b.variant_id=v.id WHERE v.product_id=pub.product_id AND
-			(l.id IS NULL OR b.version IS NULL OR l.target_quantity IS NULL OR l.pushed_version<>b.version
-			OR l.reported_quantity IS DISTINCT FROM l.target_quantity)) THEN 'sync_pending' ELSE 'verified' END,
-			updated_at=clock_timestamp()
-			WHERE pub.channel_id=$1::uuid AND pub.product_id=(SELECT v.product_id FROM product_variants v WHERE v.id=$2::uuid)`, req.ChannelID, req.VariantID)
-		if err != nil {
+	if req.ChannelCode == "shopify" || req.ChannelCode == "ebay" || req.ChannelCode == "woocommerce" {
+		if err := refreshProductInventorySyncState(ctx, tx, req.ChannelCode, req.ChannelID, req.VariantID); err != nil {
 			return err
 		}
 	}

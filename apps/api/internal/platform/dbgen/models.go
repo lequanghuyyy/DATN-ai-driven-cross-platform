@@ -484,6 +484,7 @@ type EbayProductPublication struct {
 	LastErrorCode         pgtype.Text        `json:"last_error_code"`
 	UpdatedAt             pgtype.Timestamptz `json:"updated_at"`
 	CreatedAt             pgtype.Timestamptz `json:"created_at"`
+	InventorySyncState    string             `json:"inventory_sync_state"`
 }
 
 type EbayProductSKUClaim struct {
@@ -1656,6 +1657,7 @@ type WoocommerceProductPublication struct {
 	InventoryActivationState string             `json:"inventory_activation_state"`
 	LastErrorCode            pgtype.Text        `json:"last_error_code"`
 	UpdatedAt                pgtype.Timestamptz `json:"updated_at"`
+	InventorySyncState       string             `json:"inventory_sync_state"`
 }
 
 type WoocommerceProductSyncJob struct {
