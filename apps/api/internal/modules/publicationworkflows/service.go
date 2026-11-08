@@ -72,6 +72,25 @@ func (s *Service) Create(ctx context.Context, productID, requestKey string, inpu
 		return Detail{}, ErrInvalid
 	}
 	input = canonicalCreateInput(input)
+	fingerprint, err := workflowFingerprint(productID, input)
+	if err != nil {
+		return Detail{}, err
+	}
+	// A replay returns the durable result even when the product or channel readiness
+	// has changed since the original request. The transaction below repeats this
+	// check to cover a concurrent first request.
+	var existingID, existingFingerprint string
+	err = s.pool.QueryRow(ctx, `SELECT id::text,fingerprint FROM channel_publication_workflows WHERE request_key=$1`, requestKey).
+		Scan(&existingID, &existingFingerprint)
+	if err == nil {
+		if existingFingerprint != fingerprint {
+			return Detail{}, ErrIdempotencyConflict
+		}
+		return s.Get(ctx, productID, existingID)
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return Detail{}, err
+	}
 	projection, err := s.Preview(ctx, productID, PreviewInput{ExpectedProductVersion: input.ExpectedProductVersion,
 		VariantIDs: input.VariantIDs, Channels: input.Channels})
 	if err != nil {
@@ -79,10 +98,6 @@ func (s *Service) Create(ctx context.Context, productID, requestKey string, inpu
 	}
 	if !projection.CanStart {
 		return Detail{}, ErrBlocked
-	}
-	fingerprint, err := workflowFingerprint(productID, input)
-	if err != nil {
-		return Detail{}, err
 	}
 	selectionJSON, err := json.Marshal(input)
 	if err != nil {
@@ -102,7 +117,6 @@ func (s *Service) Create(ctx context.Context, productID, requestKey string, inpu
 		return Detail{}, err
 	}
 	defer func() { _ = tx.Rollback(context.Background()) }()
-	var existingID, existingFingerprint string
 	err = tx.QueryRow(ctx, `SELECT id::text,fingerprint FROM channel_publication_workflows WHERE request_key=$1`, requestKey).
 		Scan(&existingID, &existingFingerprint)
 	if err == nil {
@@ -394,10 +408,24 @@ func (s *Service) Retry(ctx context.Context, productID, workflowID, channelID, r
 		WHERE workflow_id=$1::uuid AND channel_id=$2::uuid`, workflowID, channelID, resetState, draftVerified); err != nil {
 		return Detail{}, err
 	}
-	if _, err := tx.Exec(ctx, `UPDATE channel_publication_workflow_variants SET allocation_generation=allocation_generation+1,
-		allocation_plan_id=NULL,allocation_state='pending',last_error_code=NULL,last_error_message=NULL,updated_at=clock_timestamp()
-		WHERE workflow_id=$1::uuid`, workflowID); err != nil {
+	// The previous generation may have completed and advanced the allocation
+	// revision. Rebase every selected SKU on the current Core snapshot before
+	// planning for the retried channel; never reuse the old plan's baseline.
+	tag, err := tx.Exec(ctx, `UPDATE channel_publication_workflow_variants v SET allocation_generation=allocation_generation+1,
+		allocation_plan_id=NULL,allocation_state='pending',on_hand=b.on_hand,reserved=b.reserved,
+		safety_buffer=b.safety_buffer,available_to_sell=b.on_hand-b.reserved-b.safety_buffer,
+		core_version=b.version,allocation_revision=COALESCE((SELECT current_revision FROM variant_allocation_state
+			WHERE variant_id=v.variant_id),0),last_error_code=NULL,last_error_message=NULL,updated_at=clock_timestamp()
+		FROM inventory_balances b WHERE v.workflow_id=$1::uuid AND b.variant_id=v.variant_id`, workflowID)
+	if err != nil {
 		return Detail{}, err
+	}
+	var variantCount int64
+	if err := tx.QueryRow(ctx, `SELECT count(*) FROM channel_publication_workflow_variants WHERE workflow_id=$1::uuid`, workflowID).Scan(&variantCount); err != nil {
+		return Detail{}, err
+	}
+	if tag.RowsAffected() != variantCount {
+		return Detail{}, ErrConflict
 	}
 	if _, err := tx.Exec(ctx, `UPDATE channel_publication_workflows SET state='publishing',finished_at=NULL,last_error_code=NULL,
 		lease_until=NULL,updated_at=clock_timestamp() WHERE id=$1::uuid`, workflowID); err != nil {

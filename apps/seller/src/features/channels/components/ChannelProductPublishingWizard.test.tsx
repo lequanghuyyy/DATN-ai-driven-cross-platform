@@ -1,10 +1,12 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Channel } from '../../../api/channels';
+import type { ChannelProduct } from '../../../api/channel-operations';
 import { ChannelProductPublishingWizard } from './ChannelProductPublishingWizard';
 
-const api = vi.hoisted(() => ({ listChannelProducts: vi.fn(), getProduct: vi.fn(), listProductMedia: vi.fn(), getProductMediaContent: vi.fn(), getChannelPrices: vi.fn(), getProductPublicationHistory: vi.fn() }));
+const api = vi.hoisted(() => ({ listChannelProducts: vi.fn(), getProduct: vi.fn(), listProductMedia: vi.fn(), getProductMediaContent: vi.fn(), getChannelPrices: vi.fn(), getProductPublicationHistory: vi.fn(), listPublicationWorkflows: vi.fn(), getPublicationWorkflow: vi.fn() }));
 vi.mock('../../../api/channel-operations', () => ({ listChannelProducts: api.listChannelProducts }));
+vi.mock('../../../api/publication-workflows', () => ({ listPublicationWorkflows: api.listPublicationWorkflows, getPublicationWorkflow: api.getPublicationWorkflow }));
 vi.mock('../../../api/products', () => ({
   getProduct: api.getProduct,
   listProductMedia: api.listProductMedia,
@@ -42,6 +44,7 @@ beforeEach(() => {
   Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, value: vi.fn() });
   api.getChannelPrices.mockResolvedValue({ prices: [{ channel_id: channel.id, variant_id: '20000000-0000-4000-8000-000000000001', currency: 'VND', override_amount: '350000' }] });
   api.getProductPublicationHistory.mockResolvedValue({ requests: [{ id: 'request-1', state: 'draft', issues: [], last_error_code: '' }] });
+  api.listPublicationWorkflows.mockResolvedValue({ items: [] });
 });
 afterEach(() => { cleanup(); sessionStorage.clear(); vi.clearAllMocks(); });
 
@@ -73,5 +76,21 @@ describe('ChannelProductPublishingWizard', () => {
     fireEvent.click(screen.getByRole('checkbox', { name: /Điều phối đăng và phân bổ tồn theo một quy trình/ }));
     expect(await screen.findByText('Mỗi mẫu mã đã lưu giá Shopify')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Tiếp tục' })).toBeDisabled();
+  });
+
+  it('restores the saved workflow and shows allocation recovery after reopening', async () => {
+    api.listPublicationWorkflows.mockResolvedValue({ items: [{ id: 'workflow-1', state: 'blocked', channels: [{ channel_id: channel.id }] }] });
+    api.getPublicationWorkflow.mockResolvedValue({
+      id: 'workflow-1', product_id: candidate.product_id, product_version: 4, state: 'blocked', can_retry: false,
+      channels: [{ channel_id: channel.id, channel_code: 'shopify', channel_name: 'Shopify', state: 'published', last_error_code: '', last_error_message: '' }],
+      variants: [{ variant_id: '20000000-0000-4000-8000-000000000001', sku: 'GIAY-001-41', allocation_state: 'blocked', available_to_sell: 7, core_version: 10, allocation_revision: 2, allocation_plan_id: 'plan-1', last_error_code: 'ALLOCATION_PAUSED', last_error_message: '' }],
+      events: [],
+    });
+    render(<ChannelProductPublishingWizard channel={channel} open canWrite initialProduct={candidate as ChannelProduct} onClose={vi.fn()} onCompleted={vi.fn()} />);
+
+    expect(await screen.findByText(/Workflow workflow-1/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'trang phân bổ tồn' })).toHaveAttribute('href', `/products/${candidate.product_id}?tab=operations&allocation=1`);
+    fireEvent.click(screen.getByRole('button', { name: 'Tạo quy trình mới' }));
+    expect(screen.queryByText(/Workflow workflow-1/)).not.toBeInTheDocument();
   });
 });

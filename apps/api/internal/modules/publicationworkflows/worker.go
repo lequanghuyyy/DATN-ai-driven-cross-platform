@@ -527,7 +527,14 @@ func (s *Service) advanceVariantAllocation(ctx context.Context, workflow workflo
 				"allocation_revision": execution.AllocationRevision, "steps": execution.Steps,
 			})
 			return "verified", nil
-		case "blocked", "failed", "superseded":
+		case "paused", "blocked":
+			code := "ALLOCATION_" + strings.ToUpper(execution.Status)
+			if err := s.setVariantState(ctx, workflow.id, variant.id, "blocked", code); err != nil {
+				return "", err
+			}
+			_ = s.event(ctx, workflow.id, "", "allocation_blocked", "Allocation stopped after remote state changed or a safety check failed; review the plan before creating a new one.", map[string]any{"variant_id": variant.id, "plan_id": variant.planID, "execution": execution})
+			return "blocked", nil
+		case "failed", "superseded":
 			code := "ALLOCATION_" + strings.ToUpper(execution.Status)
 			if err := s.setVariantState(ctx, workflow.id, variant.id, "failed", code); err != nil {
 				return "", err

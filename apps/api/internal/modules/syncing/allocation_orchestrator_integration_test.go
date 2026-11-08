@@ -71,7 +71,7 @@ func prepareAllocationOrchestratorHarness(t *testing.T, includeWooCommerce bool)
 			VALUES($1::uuid,$2::uuid,'woocommerce','WooCommerce','marketplace','simulated','connected')`, channelC, shopID)
 		mustExec(t, h.db, `INSERT INTO channel_listings(channel_id,variant_id,external_sku,external_product_id,
 			external_variant_id,external_verified_at,listed,quantity_basis,woocommerce_stock_managed,allocation_state)
-			VALUES($1::uuid,$2::uuid,$3,'allocation-product','allocation-variant',clock_timestamp(),true,'ats',true,'excluded')`, channelC, v41, sku41)
+			VALUES($1::uuid,$2::uuid,$3,'allocation-product','wc:v:402:502',clock_timestamp(),true,'ats',true,'excluded')`, channelC, v41, sku41)
 		var listingID string
 		if err := h.pool.QueryRow(ctx, `SELECT id::text FROM channel_listings WHERE channel_id=$1::uuid AND variant_id=$2::uuid`, channelC, v41).Scan(&listingID); err != nil {
 			t.Fatal(err)
@@ -123,6 +123,17 @@ func TestAllocationOrchestratorPersistsReduceBeforeIncreaseAndResumesAfterRestar
 	orchestrator := NewAllocationOrchestrator(h.pool, adapter, adapter, nil, nil)
 	if _, err := orchestrator.StartAllocation(ctx, preview.ID); err != nil {
 		t.Fatal(err)
+	}
+	if _, err := orchestrator.Step(ctx); err != nil {
+		t.Fatalf("prepare execution steps: %v", err)
+	}
+	var pendingUnobserved int
+	if err := h.pool.QueryRow(ctx, `SELECT count(*) FROM allocation_execution_steps
+		WHERE plan_id=$1::uuid AND status='pending' AND observed_quantity IS NULL`, preview.ID).Scan(&pendingUnobserved); err != nil {
+		t.Fatal(err)
+	}
+	if pendingUnobserved == 0 {
+		t.Fatal("the first execution step must exercise a pending NULL observation")
 	}
 	for i := 0; i < 3; i++ {
 		if _, err := orchestrator.Step(ctx); err != nil {

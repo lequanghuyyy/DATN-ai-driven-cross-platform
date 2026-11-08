@@ -21,7 +21,7 @@ import { productWriteErrorMessage } from '../../products/product.write.messages'
 import type { PublicationPreview, PublicationRequestResult } from '../../../api/products';
 import { listShopifyPublications, type ShopifyPublicationOption } from '../../../api/shopify';
 import type { EbayProductSpec } from '../../../api/ebay';
-import { createPublicationWorkflow, getPublicationWorkflow, previewPublicationWorkflow, retryPublicationWorkflowChannel, type PublicationWorkflowChannelSelection, type PublicationWorkflowDetail, type PublicationWorkflowPreview } from '../../../api/publication-workflows';
+import { createPublicationWorkflow, getPublicationWorkflow, listPublicationWorkflows, previewPublicationWorkflow, retryPublicationWorkflowChannel, type PublicationWorkflowChannelSelection, type PublicationWorkflowDetail, type PublicationWorkflowPreview } from '../../../api/publication-workflows';
 import { newIdempotencyKey } from '../../products/product.write';
 
 type Step = 1 | 2 | 3 | 4 | 5;
@@ -58,6 +58,7 @@ export function ChannelProductPublishingWizard({
   const [workflow, setWorkflow] = useState<PublicationWorkflowDetail | null>(null);
   const [workflowLoading, setWorkflowLoading] = useState(false);
   const [workflowError, setWorkflowError] = useState('');
+  const dismissedWorkflowIDs = useRef(new Set<string>());
   const [filter, setFilter] = useState<ChannelProductState>('not_published');
   const [query, setQuery] = useState('');
   const [products, setProducts] = useState<ChannelProduct[]>([]);
@@ -196,6 +197,21 @@ export function ChannelProductPublishingWizard({
     };
   }, [channel.code, open, selected]);
 
+  useEffect(() => {
+    if (!open || !workflowMode || !selected?.product_id || workflow) return;
+    const controller = new AbortController();
+    const productId = selected.product_id;
+    void listPublicationWorkflows(productId, controller.signal).then(async (result) => {
+      const latest = result.items.find((item) => item.channels.some((entry) => entry.channel_id === channel.id) && !dismissedWorkflowIDs.current.has(item.id));
+      if (!latest || controller.signal.aborted) return;
+      const saved = await getPublicationWorkflow(productId, latest.id, controller.signal);
+      if (!controller.signal.aborted) { setWorkflow(saved); setStep(5); }
+    }).catch((cause: unknown) => {
+      if (!controller.signal.aborted) setWorkflowError(productWriteErrorMessage(cause, 'Không thể tải tiến trình đăng đa kênh đã lưu.'));
+    });
+    return () => controller.abort();
+  }, [channel.id, open, selected?.product_id, workflow, workflowMode]);
+
   const channelOptions = useMemo(() => {
     const values = new Map(availableChannels.map((item) => [item.id, item]));
     values.set(channel.id, channel);
@@ -272,6 +288,7 @@ export function ChannelProductPublishingWizard({
     onClose();
   };
   const finish = () => {
+    if (workflow) dismissedWorkflowIDs.current.add(workflow.id);
     sessionStorage.removeItem(cachedKey);
     onCompleted();
     setSelected(null); setReceipt(null); setWorkflow(null); setWorkflowPreview(null); setProgress(null); setProgressError(''); setStep(1); setQuery('');
@@ -541,8 +558,9 @@ export function ChannelProductPublishingWizard({
         {workflowError ? <p role="alert" className="rounded-lg border border-badge-error-text/20 bg-badge-error-bg p-3 text-sm text-badge-error-text">{workflowError}</p> : null}
         <div className="grid gap-3">{workflow.channels.map((item) => <article key={item.channel_id} className="grid gap-2 rounded-lg border border-outline-variant bg-pure-white p-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-start"><div><div className="flex flex-wrap items-center gap-2"><h4 className="font-semibold text-on-surface">{item.channel_name}</h4><StatusBadge tone={['verified', 'published'].includes(item.state) ? 'success' : ['failed', 'blocked'].includes(item.state) ? 'danger' : 'warning'}>{workflowStateLabel(item.state)}</StatusBadge></div><p className="mt-1 text-xs text-graphite">{item.channel_code} · {item.last_error_code || item.last_error_message || 'Đang theo dõi xác minh từ connector'}</p>{item.draft_job_id || item.draft_request_id ? <p className="mt-1 break-all font-mono text-[11px] text-graphite">Tác vụ nháp: {item.draft_job_id || item.draft_request_id}</p> : null}</div>{workflow.can_retry && ['failed', 'blocked'].includes(item.state) ? <Button size="sm" variant="secondary" loading={workflowLoading} disabled={workflowLoading} onClick={() => void retryWorkflow(item.channel_id)}>Thử lại kênh này</Button> : null}</article>)}</div>
         <div className="grid gap-2 rounded-lg border border-sandstone bg-warm-alabaster p-4"><h4 className="text-sm font-semibold text-on-surface">Phân bổ từng SKU</h4>{workflow.variants.map((variant) => <div key={variant.variant_id} className="rounded-lg bg-pure-white p-3"><div className="flex flex-wrap items-center justify-between gap-2"><strong className="font-mono text-xs text-on-surface">{variant.sku}</strong><StatusBadge tone={variant.allocation_state === 'completed' || variant.allocation_state === 'verified' ? 'success' : ['failed', 'blocked'].includes(variant.allocation_state) ? 'danger' : 'warning'}>{workflowStateLabel(variant.allocation_state)}</StatusBadge></div><p className="mt-1 text-xs text-graphite">ATS {variant.available_to_sell} · Core v{variant.core_version} · Allocation r{variant.allocation_revision}{variant.allocation_plan_id ? ` · plan ${variant.allocation_plan_id}` : ''}</p>{variant.last_error_code || variant.last_error_message ? <p className="mt-1 text-xs text-badge-blocked-text">{variant.last_error_code} {variant.last_error_message}</p> : null}</div>)}</div>
+        {workflow.state === 'blocked' && workflow.variants.some((variant) => variant.allocation_state === 'blocked') ? <p role="alert" className="rounded-lg border border-badge-blocked-text/25 bg-badge-blocked-bg p-3 text-sm leading-5 text-badge-blocked-text">Kế hoạch phân bổ đã dừng để bảo vệ tồn kho. Kiểm tra tồn thực tế và nguyên nhân trong <a className="font-semibold underline" href={`/products/${detail.id}?tab=operations&allocation=1`}>trang phân bổ tồn</a>, rồi tạo kế hoạch mới từ dữ liệu hiện tại.</p> : null}
         <details className="rounded-lg border border-outline-variant p-3"><summary className="cursor-pointer text-sm font-semibold text-on-surface">Lịch sử workflow · {workflow.events.length} sự kiện</summary><ol className="mt-3 grid gap-2">{workflow.events.map((event) => <li key={event.id} className="border-l-2 border-outline-variant pl-3"><p className="text-xs font-semibold text-on-surface">{event.event_type}</p><p className="text-xs leading-5 text-graphite">{event.message} · {new Date(event.created_at).toLocaleString('vi-VN')}</p></li>)}</ol></details>
-        {['completed', 'partial_failure', 'failed', 'blocked'].includes(workflow.state) ? <div className="flex justify-end border-t border-outline-variant/60 pt-4"><Button variant="secondary" onClick={finish}>{workflow.state === 'completed' ? 'Hoàn tất' : 'Đóng tiến trình'}</Button></div> : <p role="status" className="text-xs text-graphite">Trang sẽ tự cập nhật tiến trình định kỳ. Chưa thể đánh dấu hoàn tất trước khi connector và phân bổ được xác minh.</p>}
+        {['completed', 'partial_failure', 'failed', 'blocked'].includes(workflow.state) ? <div className="flex flex-wrap justify-end gap-2 border-t border-outline-variant/60 pt-4"><Button variant="secondary" onClick={() => { dismissedWorkflowIDs.current.add(workflow.id); setWorkflow(null); setWorkflowPreview(null); setStep(2); }}>Tạo quy trình mới</Button><Button variant="secondary" onClick={finish}>{workflow.state === 'completed' ? 'Hoàn tất' : 'Đóng tiến trình'}</Button></div> : <p role="status" className="text-xs text-graphite">Trang sẽ tự cập nhật tiến trình định kỳ. Chưa thể đánh dấu hoàn tất trước khi connector và phân bổ được xác minh.</p>}
       </section> : null}
 
       {receipt && detail ? <ProgressTracker channel={channel} productId={detail.id} receipt={receipt} setProgress={setProgress} setProgressError={setProgressError}>

@@ -121,11 +121,11 @@ func (o *AllocationOrchestrator) StartAllocation(ctx context.Context, planID str
 		}
 		defer func() { _ = tx.Rollback(context.Background()) }()
 		var status, planKind string
-		var baseRevision, currentRevision, planCoreVersion, liveCoreVersion int64
+		var baseRevision, allocationRevision, currentRevision, planCoreVersion, liveCoreVersion int64
 		var canExecute bool
-		if err := tx.QueryRow(ctx, `SELECT status,base_allocation_revision,can_execute,plan_kind,core_version
+		if err := tx.QueryRow(ctx, `SELECT status,base_allocation_revision,allocation_revision,can_execute,plan_kind,core_version
 			FROM allocation_plans WHERE id=$1::uuid AND variant_id=$2::uuid FOR UPDATE`, planID, variantID).
-			Scan(&status, &baseRevision, &canExecute, &planKind, &planCoreVersion); err != nil {
+			Scan(&status, &baseRevision, &allocationRevision, &canExecute, &planKind, &planCoreVersion); err != nil {
 			return err
 		}
 		if status == "applying" {
@@ -155,6 +155,16 @@ func (o *AllocationOrchestrator) StartAllocation(ctx context.Context, planID str
 			startErr = ErrAllocationPlanConflict
 			return nil
 		}
+		var newerOpen bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM allocation_plans
+			WHERE variant_id=$1::uuid AND id<>$2::uuid AND allocation_revision >= $3
+			AND status IN ('applying','paused','blocked'))`, variantID, planID, allocationRevision).Scan(&newerOpen); err != nil {
+			return err
+		}
+		if newerOpen {
+			startErr = ErrAllocationPlanConflict
+			return nil
+		}
 		if planKind == "core_sync" || planKind == "core_reallocation" {
 			var anotherOpen bool
 			if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM allocation_plans
@@ -169,12 +179,14 @@ func (o *AllocationOrchestrator) StartAllocation(ctx context.Context, planID str
 		if _, err := tx.Exec(ctx, `UPDATE allocation_execution_steps SET status='superseded',lease_token=NULL,lease_until=NULL,
 			last_error='A newer allocation plan was activated',updated_at=clock_timestamp()
 			WHERE plan_id IN (SELECT id FROM allocation_plans WHERE variant_id=$1::uuid AND id<>$2::uuid
-				AND status IN ('applying','paused','blocked')) AND status NOT IN ('verified','superseded')`, variantID, planID); err != nil {
+				AND allocation_revision < $3 AND status IN ('applying','paused','blocked'))
+				AND status NOT IN ('verified','superseded')`, variantID, planID, allocationRevision); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `UPDATE allocation_plans SET status='superseded',execution_phase='blocked',
 			last_error='A newer allocation plan was activated',finished_at=clock_timestamp(),updated_at=clock_timestamp()
-			WHERE variant_id=$1::uuid AND id<>$2::uuid AND status IN ('applying','paused','blocked','projected')`, variantID, planID); err != nil {
+			WHERE variant_id=$1::uuid AND id<>$2::uuid AND allocation_revision < $3
+			AND status IN ('applying','paused','blocked','projected')`, variantID, planID, allocationRevision); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `UPDATE channel_listings l SET allocation_state=CASE
@@ -400,8 +412,8 @@ type allocationRunItem struct {
 
 type allocationRunStep struct {
 	id, listingID, direction, status string
-	before, target, observed         int64
-	observedValid, ready             bool
+	before, target                   int64
+	ready                            bool
 	attempts                         int32
 }
 
@@ -768,7 +780,7 @@ func (o *AllocationOrchestrator) setPlanPhase(ctx context.Context, planID, phase
 func (o *AllocationOrchestrator) nextAllocationStep(ctx context.Context, planID, direction string) (allocationRunStep, bool, error) {
 	var step allocationRunStep
 	err := o.pool.QueryRow(ctx, `SELECT s.id::text,s.listing_id::text,s.direction,s.status,s.before_quantity,
-		s.target_quantity,s.observed_quantity,s.attempt_count,(s.next_attempt_at<=clock_timestamp()
+		s.target_quantity,s.attempt_count,(s.next_attempt_at<=clock_timestamp()
 			AND (s.lease_until IS NULL OR s.lease_until<clock_timestamp()))
 		FROM allocation_execution_steps s JOIN channel_listings l ON l.id=s.listing_id
 		JOIN channels c ON c.id=l.channel_id
@@ -776,14 +788,13 @@ func (o *AllocationOrchestrator) nextAllocationStep(ctx context.Context, planID,
 		ORDER BY CASE WHEN s.next_attempt_at<=clock_timestamp()
 			AND (s.lease_until IS NULL OR s.lease_until<clock_timestamp()) THEN 0 ELSE 1 END,c.code,l.id LIMIT 1`, planID, direction).
 		Scan(&step.id, &step.listingID, &step.direction, &step.status, &step.before, &step.target,
-			&step.observed, &step.attempts, &step.ready)
+			&step.attempts, &step.ready)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return allocationRunStep{}, false, nil
 	}
 	if err != nil {
 		return allocationRunStep{}, false, err
 	}
-	step.observedValid = true
 	return step, true, nil
 }
 
@@ -987,18 +998,17 @@ func retryDelay(attempt int32) time.Duration {
 
 func (o *AllocationOrchestrator) verifyDirection(ctx context.Context, plan allocationPlanRun, items []allocationRunItem, direction string) error {
 	rows, err := o.pool.Query(ctx, `SELECT id::text,listing_id::text,direction,status,before_quantity,target_quantity,
-		observed_quantity,attempt_count FROM allocation_execution_steps WHERE plan_id=$1::uuid AND direction=$2 ORDER BY listing_id`, plan.id, direction)
+		attempt_count FROM allocation_execution_steps WHERE plan_id=$1::uuid AND direction=$2 ORDER BY listing_id`, plan.id, direction)
 	if err != nil {
 		return err
 	}
 	var steps []allocationRunStep
 	for rows.Next() {
 		var step allocationRunStep
-		if err := rows.Scan(&step.id, &step.listingID, &step.direction, &step.status, &step.before, &step.target, &step.observed, &step.attempts); err != nil {
+		if err := rows.Scan(&step.id, &step.listingID, &step.direction, &step.status, &step.before, &step.target, &step.attempts); err != nil {
 			rows.Close()
 			return err
 		}
-		step.observedValid = true
 		steps = append(steps, step)
 	}
 	if err := rows.Err(); err != nil {
@@ -1117,7 +1127,7 @@ func (o *AllocationOrchestrator) finalVerifyPlan(ctx context.Context, verifyVari
 		return err
 	}
 	updated, err := tx.Exec(ctx, `UPDATE variant_allocation_state SET current_revision=$2,
-		core_version=$4,next_revision=GREATEST(next_revision,$2+1),updated_at=clock_timestamp()
+		core_version=$4,next_revision=GREATEST(next_revision,$2::bigint+1),updated_at=clock_timestamp()
 		WHERE variant_id=$1::uuid AND current_revision=$3`, plan.variantID, plan.allocationRevision, plan.baseRevision, plan.coreVersion)
 	if err != nil {
 		return err

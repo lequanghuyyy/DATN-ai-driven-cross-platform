@@ -143,7 +143,7 @@ func (r *Reconciler) listCandidates(ctx context.Context) ([]reconciliationCandid
 		b.on_hand,b.reserved,b.safety_buffer,b.version,l.pushed_version,l.target_version,
 		COALESCE(l.target_allocation_revision,0),COALESCE(s.current_revision,0),COALESCE(s.core_version,0),
 		l.target_quantity,l.pushed_quantity,l.reported_quantity,l.reported_at
-	FROM selected s JOIN channel_listings l ON l.variant_id=s.variant_id AND l.listed
+	FROM selected sel JOIN channel_listings l ON l.variant_id=sel.variant_id AND l.listed
 		AND l.allocation_state='participating'
 		AND NOT EXISTS (SELECT 1 FROM allocation_plans p WHERE p.variant_id=l.variant_id AND p.status IN ('applying','paused','blocked'))
 	JOIN channels c ON c.id=l.channel_id JOIN product_variants v ON v.id=l.variant_id

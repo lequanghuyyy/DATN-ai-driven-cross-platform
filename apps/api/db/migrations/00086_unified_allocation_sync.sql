@@ -7,7 +7,7 @@ ALTER TABLE variant_allocation_state
 ALTER TABLE allocation_plans
     ADD COLUMN plan_kind varchar(20) NOT NULL DEFAULT 'reallocation'
         CHECK (plan_kind IN ('reallocation','core_sync','core_reallocation')),
-    DROP CONSTRAINT allocation_plans_allocation_revision_check,
+    DROP CONSTRAINT allocation_plans_check,
     ADD CONSTRAINT allocation_plans_revision_kind_check CHECK (
         (plan_kind='reallocation' AND allocation_revision > base_allocation_revision) OR
         (plan_kind IN ('core_sync','core_reallocation') AND allocation_revision >= base_allocation_revision)
@@ -34,7 +34,7 @@ END $$;
 DROP INDEX allocation_plans_variant_snapshot_revision;
 ALTER TABLE allocation_plans
     DROP CONSTRAINT allocation_plans_revision_kind_check,
-    ADD CONSTRAINT allocation_plans_allocation_revision_check CHECK (allocation_revision > base_allocation_revision),
+    ADD CONSTRAINT allocation_plans_check CHECK (allocation_revision > base_allocation_revision),
     DROP COLUMN plan_kind;
 ALTER TABLE allocation_plans
     ADD CONSTRAINT allocation_plans_variant_id_allocation_revision_key UNIQUE (variant_id,allocation_revision);
