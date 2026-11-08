@@ -165,6 +165,63 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/inventory/allocations/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create an immutable allocation preview for one Core variant
+         * @description Persists a projected plan and its listing targets without writing channel inventory or creating sync jobs.
+         */
+        post: operations["previewInventoryAllocation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/inventory/allocations/{planId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read durable allocation execution status and evidence */
+        get: operations["getInventoryAllocationExecution"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/inventory/allocations/{planId}/execute": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Queue a projected allocation plan for safe rebalancing
+         * @description Idempotently activates the plan. A durable worker completes all verified decreases before sending increases.
+         */
+        post: operations["executeInventoryAllocation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/inventory/{sku}": {
         parameters: {
             query?: never;
@@ -1526,6 +1583,81 @@ export interface paths {
          * @description Preflights the current Core revision and saves an audited, idempotent request. Shopify publish, unpublish, and inventory activation require confirmation. Inventory activation starts at zero and does not set Core stock.
          */
         post: operations["createProductPublicationRequest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/products/{productId}/publication-workflows": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read multi-channel publication workflow history */
+        get: operations["listProductPublicationWorkflows"];
+        put?: never;
+        /**
+         * Publish a product across selected channels
+         * @description Saves one durable workflow after a read-only allocation preview. Existing connector workers publish at zero stock; the allocation orchestrator distributes inventory only after independent connector verification.
+         */
+        post: operations["createProductPublicationWorkflow"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/products/{productId}/publication-workflows/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Preview multi-channel publication and inventory allocation
+         * @description Read-only calculation. Does not create allocation plans or sync jobs, call marketplace write APIs, or change stock.
+         */
+        post: operations["previewProductPublicationWorkflow"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/products/{productId}/publication-workflows/{workflowId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read one publication workflow and its channel progress */
+        get: operations["getProductPublicationWorkflow"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/products/{productId}/publication-workflows/{workflowId}/channels/{channelId}/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Retry one failed channel without republishing completed channels */
+        post: operations["retryPublicationWorkflowChannel"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3922,6 +4054,237 @@ export interface components {
             /** Format: int64 */
             expected_product_version: number;
             reason?: string;
+        };
+        PublicationWorkflowChannelSelection: {
+            /** Format: uuid */
+            channel_id: string;
+            publication_id?: string;
+            ebay_spec?: components["schemas"]["EbayProductSpec"];
+        };
+        PublicationWorkflowPreviewRequest: {
+            /** Format: int64 */
+            expected_product_version: number;
+            variant_ids: string[];
+            channels: components["schemas"]["PublicationWorkflowChannelSelection"][];
+        };
+        PublicationWorkflowCreateRequest: {
+            /** Format: int64 */
+            expected_product_version: number;
+            variant_ids: string[];
+            channels: components["schemas"]["PublicationWorkflowChannelSelection"][];
+            /** @enum {boolean} */
+            confirm: true;
+        };
+        PublicationWorkflowRetryRequest: {
+            /** @enum {boolean} */
+            confirm: true;
+        };
+        PublicationWorkflowBlocker: {
+            code: string;
+            message: string;
+            /** Format: uuid */
+            channel_id?: string;
+            /** Format: uuid */
+            variant_id?: string;
+        };
+        PublicationWorkflowVariantPreview: {
+            /** Format: uuid */
+            variant_id: string;
+            sku: string;
+            color?: string;
+            size?: string;
+            /** Format: int64 */
+            on_hand: number;
+            /** Format: int64 */
+            reserved: number;
+            /** Format: int64 */
+            safety_buffer: number;
+            /** Format: int64 */
+            available_to_sell: number;
+            /** Format: int64 */
+            core_version: number;
+            /** Format: int64 */
+            allocation_revision: number;
+            sellable: boolean;
+            selected: boolean;
+            issues: components["schemas"]["PublicationWorkflowBlocker"][];
+        };
+        PublicationWorkflowChannelPreview: {
+            /** Format: uuid */
+            channel_id: string;
+            channel_code: string;
+            channel_name: string;
+            environment: string;
+            channel_status: string;
+            connection_verified: boolean;
+            inventory_write_enabled: boolean;
+            publication_id?: string;
+            ebay_spec?: components["schemas"]["EbayProductSpec"];
+            already_listed: boolean;
+            mapping_state: string;
+            publication_state: string;
+            ready: boolean;
+            issues: components["schemas"]["PublicationWorkflowBlocker"][];
+        };
+        PublicationWorkflowAllocationItem: {
+            listing_id: string;
+            /** Format: uuid */
+            channel_id: string;
+            channel_code: string;
+            external_sku: string;
+            existing: boolean;
+            selected: boolean;
+            already_listed: boolean;
+            participating: boolean;
+            eligible: boolean;
+            /** Format: int64 */
+            current_target?: number;
+            /** Format: int64 */
+            proposed_target: number;
+            /** Format: int64 */
+            delta?: number;
+            change: string;
+            issues: string[];
+            required_changes: string[];
+        };
+        PublicationWorkflowAllocation: {
+            /** Format: uuid */
+            variant_id: string;
+            sku: string;
+            /** Format: int64 */
+            available_to_sell: number;
+            policy_type: string;
+            weights: {
+                [key: string]: number;
+            };
+            items: components["schemas"]["PublicationWorkflowAllocationItem"][];
+            can_execute: boolean;
+            issues: string[];
+        };
+        PublicationWorkflowPreview: {
+            /** Format: uuid */
+            product_id: string;
+            product_name: string;
+            currency: string;
+            /** Format: int64 */
+            product_version: number;
+            selected_variant_ids: string[];
+            variants: components["schemas"]["PublicationWorkflowVariantPreview"][];
+            channels: components["schemas"]["PublicationWorkflowChannelPreview"][];
+            allocations: components["schemas"]["PublicationWorkflowAllocation"][];
+            blockers: components["schemas"]["PublicationWorkflowBlocker"][];
+            can_start: boolean;
+        };
+        PublicationWorkflowChannelState: {
+            /** Format: uuid */
+            channel_id: string;
+            channel_code: string;
+            channel_name: string;
+            position: number;
+            state: string;
+            configuration: components["schemas"]["PublicationWorkflowChannelSelection"];
+            /** Format: uuid */
+            draft_request_id?: string;
+            draft_job_id?: string;
+            /** Format: uuid */
+            publish_request_id?: string;
+            publish_job_id?: string;
+            attempt_count: number;
+            last_error_code?: string;
+            last_error_message?: string;
+            /** Format: date-time */
+            started_at?: string;
+            /** Format: date-time */
+            prepared_at?: string;
+            /** Format: date-time */
+            published_at?: string;
+            /** Format: date-time */
+            verified_at?: string;
+            /** Format: date-time */
+            finished_at?: string;
+        };
+        PublicationWorkflowVariantState: {
+            /** Format: uuid */
+            variant_id: string;
+            sku: string;
+            /** Format: int64 */
+            on_hand: number;
+            /** Format: int64 */
+            reserved: number;
+            /** Format: int64 */
+            safety_buffer: number;
+            /** Format: int64 */
+            available_to_sell: number;
+            /** Format: int64 */
+            core_version: number;
+            /** Format: int64 */
+            allocation_revision: number;
+            policy_type: string;
+            weights: {
+                [key: string]: number;
+            };
+            /** Format: uuid */
+            allocation_plan_id?: string;
+            allocation_state: string;
+            last_error_code?: string;
+            last_error_message?: string;
+        };
+        PublicationWorkflowEvent: {
+            /** Format: int64 */
+            id: number;
+            /** Format: uuid */
+            channel_id?: string;
+            /** Format: uuid */
+            variant_id?: string;
+            event_type: string;
+            message: string;
+            evidence: {
+                [key: string]: unknown;
+            };
+            /** Format: date-time */
+            created_at: string;
+        };
+        PublicationWorkflowDetail: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            product_id: string;
+            /** Format: int64 */
+            product_version: number;
+            state: string;
+            selected_variant_ids: string[];
+            blockers: components["schemas"]["PublicationWorkflowBlocker"][];
+            attempts: number;
+            last_error_code?: string;
+            /** Format: date-time */
+            started_at?: string;
+            /** Format: date-time */
+            finished_at?: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+            variants: components["schemas"]["PublicationWorkflowVariantState"][];
+            channels: components["schemas"]["PublicationWorkflowChannelState"][];
+            events: components["schemas"]["PublicationWorkflowEvent"][];
+            can_retry: boolean;
+        };
+        PublicationWorkflowSummary: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            product_id: string;
+            /** Format: int64 */
+            product_version: number;
+            state: string;
+            channels: components["schemas"]["PublicationWorkflowChannelState"][];
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        PublicationWorkflowList: {
+            items: components["schemas"]["PublicationWorkflowSummary"][];
         };
         PublicationPreflightIssue: {
             code: string;
@@ -6828,6 +7191,123 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
+        };
+    };
+    previewInventoryAllocation: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required for unsafe cookie-authenticated requests; ignored for native bearer sessions. */
+                "X-CSRF-Token"?: components["parameters"]["CSRFToken"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    variant_id: string;
+                    listing_ids: string[];
+                    weights?: {
+                        [key: string]: number;
+                    };
+                };
+            };
+        };
+        responses: {
+            /** @description Persisted projected allocation plan */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["WriteBadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            503: components["responses"]["WriteUnavailable"];
+        };
+    };
+    getInventoryAllocationExecution: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                planId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Plan status, current phase, and per-listing execution evidence */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": Record<string, never>;
+                };
+            };
+            400: components["responses"]["WriteBadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            /** @description ALLOCATION_PLAN_NOT_FOUND */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            503: components["responses"]["WriteUnavailable"];
+        };
+    };
+    executeInventoryAllocation: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required for unsafe cookie-authenticated requests; ignored for native bearer sessions. */
+                "X-CSRF-Token"?: components["parameters"]["CSRFToken"];
+            };
+            path: {
+                planId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Plan accepted for durable execution */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": Record<string, never>;
+                };
+            };
+            400: components["responses"]["WriteBadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description ALLOCATION_PLAN_NOT_FOUND */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description ALLOCATION_PLAN_BLOCKED or ALLOCATION_PLAN_STALE */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            503: components["responses"]["WriteUnavailable"];
         };
     };
     getInventoryBySKU: {
@@ -10989,6 +11469,182 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PublicationRequestResult"];
+                };
+            };
+            400: components["responses"]["WriteValidation"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["WriteNotFound"];
+            409: components["responses"]["WriteConflict"];
+            503: components["responses"]["WriteUnavailable"];
+        };
+    };
+    listProductPublicationWorkflows: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                productId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Publication workflow history */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicationWorkflowList"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            /** @description Product not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            503: components["responses"]["WriteUnavailable"];
+        };
+    };
+    createProductPublicationWorkflow: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Required for unsafe cookie-authenticated requests; ignored for native bearer sessions. */
+                "X-CSRF-Token"?: components["parameters"]["CSRFToken"];
+                "Idempotency-Key": string;
+            };
+            path: {
+                productId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PublicationWorkflowCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description Durable workflow accepted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicationWorkflowDetail"];
+                };
+            };
+            400: components["responses"]["WriteValidation"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["WriteNotFound"];
+            /** @description Readiness, stale product version, active workflow, or idempotency conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            503: components["responses"]["WriteUnavailable"];
+        };
+    };
+    previewProductPublicationWorkflow: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required for unsafe cookie-authenticated requests; ignored for native bearer sessions. */
+                "X-CSRF-Token"?: components["parameters"]["CSRFToken"];
+            };
+            path: {
+                productId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PublicationWorkflowPreviewRequest"];
+            };
+        };
+        responses: {
+            /** @description Current and proposed listing targets */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicationWorkflowPreview"];
+                };
+            };
+            400: components["responses"]["WriteValidation"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["WriteNotFound"];
+            409: components["responses"]["WriteConflict"];
+            503: components["responses"]["WriteUnavailable"];
+        };
+    };
+    getProductPublicationWorkflow: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                productId: string;
+                workflowId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Workflow state, allocation plans, events, and retryability */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicationWorkflowDetail"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["WriteNotFound"];
+            503: components["responses"]["WriteUnavailable"];
+        };
+    };
+    retryPublicationWorkflowChannel: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Required for unsafe cookie-authenticated requests; ignored for native bearer sessions. */
+                "X-CSRF-Token"?: components["parameters"]["CSRFToken"];
+                "Idempotency-Key": string;
+            };
+            path: {
+                productId: string;
+                workflowId: string;
+                channelId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PublicationWorkflowRetryRequest"];
+            };
+        };
+        responses: {
+            /** @description Failed channel retry accepted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicationWorkflowDetail"];
                 };
             };
             400: components["responses"]["WriteValidation"];

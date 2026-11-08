@@ -22,6 +22,13 @@ func allocationPolicyForVariant(ctx context.Context, pool *pgxpool.Pool, variant
 	return allocationPolicyForVariantQuery(ctx, pool, variantID, fallback)
 }
 
+// PolicyForVariant resolves the same quota policy the allocation runtime uses: the latest
+// completed plan weights for the variant when a revision exists, otherwise the configured
+// fallback. A publication preview must show the weight that execution would actually use.
+func PolicyForVariant(ctx context.Context, pool *pgxpool.Pool, variantID string, fallback *QuotaPolicy) (*QuotaPolicy, error) {
+	return allocationPolicyForVariant(ctx, pool, variantID, fallback)
+}
+
 type allocationPolicyQuery interface {
 	QueryRow(context.Context, string, ...any) pgx.Row
 }

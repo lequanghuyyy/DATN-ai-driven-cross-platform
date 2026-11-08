@@ -24,6 +24,7 @@ import (
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/pricing"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/products"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/publications"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/publicationworkflows"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/receiving"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/reports"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/reservations"
@@ -268,6 +269,7 @@ func run(logger *slog.Logger) error {
 		cfg.Shopify.Enabled && cfg.Shopify.InventoryActivationEnabled)
 	ebayClient := ebay.NewClient(cfg.Ebay)
 	ebayRepo := ebay.NewRepository(pool, cfg.Ebay.TokenEncryptionKey)
+	ebayProductLifecycle := ebay.NewProductLifecycle(cfg.Ebay, pool)
 	frontendOrigin := ""
 	if len(cfg.WebOrigins) > 0 {
 		frontendOrigin = cfg.WebOrigins[0]
@@ -406,8 +408,9 @@ func run(logger *slog.Logger) error {
 		}
 	}
 	deps.SyncInventoryResync = resyncService
+	var allocationOrchestrator *syncing.AllocationOrchestrator
 	if delivery != nil && stockReader != nil {
-		allocationOrchestrator := syncing.NewAllocationOrchestrator(pool, delivery, stockReader, allocation, logger).
+		allocationOrchestrator = syncing.NewAllocationOrchestrator(pool, delivery, stockReader, allocation, logger).
 			WithCoreSync(cfg.InventorySyncMode != "disabled")
 		deps.SyncAllocation = allocationOrchestrator
 		allocationCtx, cancelAllocation := context.WithCancel(context.Background())
@@ -420,6 +423,22 @@ func run(logger *slog.Logger) error {
 		}()
 		defer func() { cancelAllocation(); <-allocationDone }()
 	}
+	var inventoryWriteCapability syncing.InventoryWriteCapability
+	if capability, ok := delivery.(syncing.InventoryWriteCapability); ok {
+		inventoryWriteCapability = capability
+	}
+	publicationWorkflowService := publicationworkflows.NewService(pool, allocation, deps.Publications,
+		ebayProductLifecycle, woocommerceLifecycle, resyncService, allocationOrchestrator).
+		WithInventoryWriteCapability(inventoryWriteCapability)
+	deps.PublicationWorkflows = publicationWorkflowService
+	publicationWorkflowDone := make(chan struct{})
+	go func() {
+		defer close(publicationWorkflowDone)
+		if err := publicationWorkflowService.Run(signals); err != nil && !errors.Is(err, context.Canceled) {
+			logger.Error("multi-channel publication workflow worker stopped", "error", err.Error())
+		}
+	}()
+	defer func() { <-publicationWorkflowDone }()
 	if cfg.InventorySyncMode != "disabled" {
 		var runWorker func(context.Context) error
 		switch cfg.InventorySyncMode {

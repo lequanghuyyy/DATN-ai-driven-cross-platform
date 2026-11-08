@@ -50,6 +50,7 @@ describe('ChannelProductPublishingWizard', () => {
     render(<ChannelProductPublishingWizard channel={channel} open canWrite onClose={vi.fn()} onCompleted={vi.fn()} />);
 
     fireEvent.click(await screen.findByRole('button', { name: /Giày thể thao ABC/ }));
+    fireEvent.click(screen.getByRole('checkbox', { name: /Điều phối đăng và phân bổ tồn theo một quy trình/ }));
     expect(await screen.findByRole('heading', { name: 'Kiểm tra sản phẩm trước khi đăng' })).toBeInTheDocument();
     expect(screen.getByText(/Có thể bán trong Core: 0/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Tiếp tục' }));
@@ -69,6 +70,7 @@ describe('ChannelProductPublishingWizard', () => {
     api.getChannelPrices.mockResolvedValue({ prices: [] });
     render(<ChannelProductPublishingWizard channel={channel} open canWrite onClose={vi.fn()} onCompleted={vi.fn()} />);
     fireEvent.click(await screen.findByRole('button', { name: /Giày thể thao ABC/ }));
+    fireEvent.click(screen.getByRole('checkbox', { name: /Điều phối đăng và phân bổ tồn theo một quy trình/ }));
     expect(await screen.findByText('Mỗi mẫu mã đã lưu giá Shopify')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Tiếp tục' })).toBeDisabled();
   });

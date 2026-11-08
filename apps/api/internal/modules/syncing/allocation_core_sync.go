@@ -136,6 +136,9 @@ func (o *AllocationOrchestrator) scheduleCoreSync(ctx context.Context) (int, err
 			WHERE pending.variant_id=b.variant_id AND pending.listed AND pending.allocation_state IN ('joining','leaving')))
 		  AND EXISTS(SELECT 1 FROM channel_listings l WHERE l.variant_id=b.variant_id AND l.listed
 			AND l.allocation_state IN ('participating','joining','leaving'))
+		  AND NOT EXISTS(SELECT 1 FROM channel_publication_workflows workflow
+			JOIN product_variants selected ON selected.product_id=workflow.product_id
+			WHERE selected.id=b.variant_id AND workflow.state IN ('queued','preparing','publishing','allocating'))
 		  AND NOT EXISTS(SELECT 1 FROM allocation_plans x WHERE x.variant_id=b.variant_id
 			AND x.status IN ('applying','paused','blocked'))
 		  AND NOT EXISTS(SELECT 1 FROM allocation_plans x WHERE x.variant_id=b.variant_id

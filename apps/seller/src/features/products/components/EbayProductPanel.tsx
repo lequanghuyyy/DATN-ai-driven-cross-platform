@@ -54,12 +54,13 @@ const currencyByMarketplace: Record<string, string> = {
   EBAY_PH: 'PHP', EBAY_PL: 'PLN', EBAY_TW: 'TWD',
 };
 
-export function EbayProductPanel({ product, canWrite, initialChannelId, wizardMode = false, onDraftReadinessChange, onDraftSubmitReady, onDraftQueued }: {
+export function EbayProductPanel({ product, canWrite, initialChannelId, wizardMode = false, onDraftReadinessChange, onWorkflowConfigurationChange, onDraftSubmitReady, onDraftQueued }: {
   product: ProductApiDetail;
   canWrite: boolean;
   initialChannelId?: string;
   wizardMode?: boolean;
   onDraftReadinessChange?: (ready: boolean, reason?: string) => void;
+  onWorkflowConfigurationChange?: (channelId: string, spec: EbayProductSpec, ready: boolean, reason?: string) => void;
   onDraftSubmitReady?: (submit: (() => Promise<void>) | null) => void;
   onDraftQueued?: (job: EbayProductSyncJob) => void;
 }) {
@@ -213,15 +214,13 @@ export function EbayProductPanel({ product, canWrite, initialChannelId, wizardMo
   const featureReady = canWrite && Boolean(status?.enabled && status.product_publish_enabled && state?.product_publish_enabled && connection?.connection_status === 'connected') && !loading && !busy;
   const mapped = state?.mapping_state === 'verified';
   const location = locations.find((item) => item.merchantLocationKey === locationKey);
-  const formSpec = (): EbayProductSpec => {
-    return {
+  const formSpec = useMemo<EbayProductSpec>(() => ({
       category_id: categoryId.trim(), condition, condition_description: conditionDescription.trim(),
       aspects, variation_aspects: variationAspects,
       image_urls: images.split(/\r?\n/).map((line) => line.trim()).filter(Boolean), merchant_location_key: locationKey,
       payment_policy_id: paymentPolicyId, fulfillment_policy_id: fulfillmentPolicyId, return_policy_id: returnPolicyId,
       price_currency: selectedCurrency, prices: Object.fromEntries(activeVariants.map((variant) => [variant.sku, (prices[variant.sku] ?? '').trim()])),
-    };
-  };
+    }), [activeVariants, aspects, categoryId, condition, conditionDescription, fulfillmentPolicyId, images, locationKey, paymentPolicyId, prices, returnPolicyId, selectedCurrency, variationAspects]);
   const catalogReady = (() => {
     if (!activeVariants.length || !expectedCurrency || selectedCurrency !== expectedCurrency || !categoryId || !categoryAspects || categoryAspectsLoading || categoryAspectsError || !location || location.merchantLocationStatus !== 'ENABLED' ||
       !paymentPolicyId || !fulfillmentPolicyId || !returnPolicyId) return false;
@@ -247,12 +246,17 @@ export function EbayProductPanel({ product, canWrite, initialChannelId, wizardMo
                 : state?.publication_state === 'published' ? 'Sản phẩm đã có listing. Hãy quản lý listing hiện tại để tránh tạo trùng.'
                   : '';
 
+  useEffect(() => {
+    if (wizardMode) onWorkflowConfigurationChange?.(channelId, formSpec, featureReady && catalogReady,
+      catalogReady ? undefined : draftBlocker || 'Hoàn tất thông tin bắt buộc riêng của eBay.');
+  }, [catalogReady, channelId, draftBlocker, featureReady, formSpec, onWorkflowConfigurationChange, wizardMode]);
+
   const submitDraft = async () => {
     if (!canDraft || !channelId) return;
     setBusy(true); setError(null); setNotice(null);
     try {
       const queued = await queueEbayProductAction(channelId, product.id, {
-        operation: 'draft', expected_product_version: product.productVersion, confirm: true, spec: formSpec(),
+        operation: 'draft', expected_product_version: product.productVersion, confirm: true, spec: formSpec,
       }, newIdempotencyKey('ebay-product-draft'));
       setNotice('Đã tiếp nhận yêu cầu tạo bản nháp. eBay sẽ được đọc lại trước khi xác nhận hoàn tất.');
       onDraftQueued?.(queued);
@@ -298,8 +302,8 @@ export function EbayProductPanel({ product, canWrite, initialChannelId, wizardMo
         setNotice('Đã bật và xác minh địa điểm gửi hàng.'); setPending(null); await refresh(); return;
       }
       const spec = action === 'publish' || action === 'withdraw' ? undefined
-      : action === 'price_sync' ? { price_currency: selectedCurrency, prices: formSpec().prices }
-          : formSpec();
+      : action === 'price_sync' ? { price_currency: selectedCurrency, prices: formSpec.prices }
+          : formSpec;
       const input: EbayProductAction = { operation: action, expected_product_version: product.productVersion, confirm: true, ...(spec ? { spec } : {}) };
       const queued = await queueEbayProductAction(channelId, product.id, input, newIdempotencyKey(`ebay-product-${action}`));
       setNotice(`Đã tiếp nhận yêu cầu ${action === 'draft' ? 'tạo bản nháp' : action === 'publish' ? 'đăng bán' : action === 'withdraw' ? 'tạm dừng listing' : 'cập nhật sản phẩm'}. eBay sẽ được đọc lại trước khi xác nhận hoàn tất.`);

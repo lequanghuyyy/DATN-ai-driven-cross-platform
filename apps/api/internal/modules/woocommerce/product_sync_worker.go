@@ -1065,13 +1065,14 @@ func (w *WooProductSyncWorker) activateRemoteInventory(ctx context.Context, prod
 		if _, err := w.Client.UpdateVariation(ctx, variant.ProductID, variant.VariationID, payload); err != nil {
 			return wooProductSyncResult{}, err
 		}
-		item, err = w.Client.GetVariation(ctx, variant.ProductID, variant.VariationID)
-		if err != nil || item.ManageStock != StockManaged || item.StockQuantity == nil || item.Backorders != "no" {
+		updated, err := w.Client.GetVariation(ctx, variant.ProductID, variant.VariationID)
+		if err != nil || updated.ManageStock != StockManaged || updated.StockQuantity == nil || updated.Backorders != "no" {
 			if err == nil {
 				err = &ClientError{Code: "INVENTORY_READBACK_MISMATCH"}
 			}
 			return wooProductSyncResult{}, err
 		}
+		item = updated
 		result.Variants[i].StockQuantity = item.StockQuantity
 	}
 	result.InventoryOn = true

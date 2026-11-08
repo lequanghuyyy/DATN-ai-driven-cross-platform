@@ -19,6 +19,7 @@ import (
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/pricing"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/products"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/publications"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/publicationworkflows"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/receiving"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/reports"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/reservations"
@@ -266,36 +267,37 @@ func allModules() *Dependencies {
 	reservationService := reservations.NewService(nil)
 	syncHub := syncing.NewHub()
 	return &Dependencies{
-		Inventory:           inventory.NewRepository(nil),
-		InventoryList:       inventory.NewRepository(nil),
-		InventoryExport:     inventory.NewExportService(nil),
-		Adjust:              inventory.NewAdjustService(nil),
-		BulkAdjust:          inventory.NewBulkAdjustService(nil),
-		InventoryLedger:     inventory.NewRepository(nil),
-		InventoryMovements:  inventory.NewMovementRepository(nil),
-		InventoryReceipts:   receiving.NewService(nil),
-		Reservations:        reservationService,
-		ReservationReads:    reservationService,
-		Products:            products.NewRepository(nil),
-		ProductWrites:       products.NewService(nil),
-		ChannelPrices:       pricing.NewService(nil),
-		ProductMedia:        products.NewMediaService(nil),
-		Publications:        publications.NewService(nil, false),
-		Orders:              orders.NewService(nil),
-		OrderLoad:           orderload.NewService(nil, nil, "development", true),
-		Receiving:           receiving.NewService(nil),
-		Channels:            channels.NewRepository(nil),
-		Sync:                syncing.NewRepository(nil),
-		SyncInventoryResync: syncing.NewInventoryResyncService(nil, nil),
-		SyncAllocation:      syncing.NewAllocationOrchestrator(nil, nil, nil, nil, nil),
-		SyncRetry:           syncing.NewRepository(nil),
-		SyncHistory:         syncing.NewRepository(nil),
-		Reports:             reports.NewService(nil),
-		AI:                  aimod.NewService(nil, nil, 0),
-		Shopify:             &shopify.IntegrationHandler{Repo: shopify.NewRepository(nil)},
-		Ebay:                &ebay.Integration{Repo: ebay.NewRepository(nil, nil)},
-		WooCommerce:         &woocommerce.Handler{Service: woocommerce.NewService(config.WooCommerceConfig{}, nil, nil)},
-		SyncHub:             syncHub,
+		Inventory:            inventory.NewRepository(nil),
+		InventoryList:        inventory.NewRepository(nil),
+		InventoryExport:      inventory.NewExportService(nil),
+		Adjust:               inventory.NewAdjustService(nil),
+		BulkAdjust:           inventory.NewBulkAdjustService(nil),
+		InventoryLedger:      inventory.NewRepository(nil),
+		InventoryMovements:   inventory.NewMovementRepository(nil),
+		InventoryReceipts:    receiving.NewService(nil),
+		Reservations:         reservationService,
+		ReservationReads:     reservationService,
+		Products:             products.NewRepository(nil),
+		ProductWrites:        products.NewService(nil),
+		ChannelPrices:        pricing.NewService(nil),
+		ProductMedia:         products.NewMediaService(nil),
+		Publications:         publications.NewService(nil, false),
+		PublicationWorkflows: publicationworkflows.NewService(nil, nil, nil, nil, nil, nil, nil),
+		Orders:               orders.NewService(nil),
+		OrderLoad:            orderload.NewService(nil, nil, "development", true),
+		Receiving:            receiving.NewService(nil),
+		Channels:             channels.NewRepository(nil),
+		Sync:                 syncing.NewRepository(nil),
+		SyncInventoryResync:  syncing.NewInventoryResyncService(nil, nil),
+		SyncAllocation:       syncing.NewAllocationOrchestrator(nil, nil, nil, nil, nil),
+		SyncRetry:            syncing.NewRepository(nil),
+		SyncHistory:          syncing.NewRepository(nil),
+		Reports:              reports.NewService(nil),
+		AI:                   aimod.NewService(nil, nil, 0),
+		Shopify:              &shopify.IntegrationHandler{Repo: shopify.NewRepository(nil)},
+		Ebay:                 &ebay.Integration{Repo: ebay.NewRepository(nil, nil)},
+		WooCommerce:          &woocommerce.Handler{Service: woocommerce.NewService(config.WooCommerceConfig{}, nil, nil)},
+		SyncHub:              syncHub,
 		// The simulator is wired here because cmd/server attaches it outside production and
 		// these fixtures describe a non-production deployment. Its two routes are
 		// development-only in the contract, and this is the router they belong to.

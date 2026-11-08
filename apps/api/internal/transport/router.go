@@ -23,6 +23,7 @@ import (
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/pricing"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/products"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/publications"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/publicationworkflows"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/receiving"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/reports"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/reservations"
@@ -84,14 +85,15 @@ type Dependencies struct {
 	// ProductWrites is a SEPARATE field for the same reason ReservationReads is: a catalogue
 	// nobody may edit is a legitimate deployment to run, and collapsing reads and writes into
 	// one field would make "the shop can look but not restock the shelf" inexpressible.
-	ProductWrites products.Writer
-	ProductMedia  products.MediaWriter
-	ChannelPrices *pricing.Service
-	Publications  *publications.Service
-	Orders        orders.Commands
-	Inbound       orders.InboundCommands
-	Receiving     receiving.Commands
-	Auth          auth.Manager
+	ProductWrites        products.Writer
+	ProductMedia         products.MediaWriter
+	ChannelPrices        *pricing.Service
+	Publications         *publications.Service
+	PublicationWorkflows *publicationworkflows.Service
+	Orders               orders.Commands
+	Inbound              orders.InboundCommands
+	Receiving            receiving.Commands
+	Auth                 auth.Manager
 	// Channels, Sync, AI and Reports are the analytics side of the shop. Each keeps the same
 	// separation the core uses: a read dependency that is always wired, and write-shaped
 	// surfaces (the simulator's fault switch) behind their own optional field.
@@ -239,6 +241,14 @@ func NewWithConfig(h health.Handler, cfg RouterConfig, logger *slog.Logger, depe
 		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/products/{productId}/publications/preview", publicationHandler.Preview)
 		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/products/{productId}/publications", publicationHandler.Create)
 		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/products/{productId}/publications/{channelId}/retry", publicationHandler.Retry)
+	}
+	if deps.PublicationWorkflows != nil {
+		workflowHandler := publicationworkflows.Handler{Service: deps.PublicationWorkflows, Timeout: h.Timeout}
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/products/{productId}/publication-workflows", workflowHandler.List)
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/products/{productId}/publication-workflows/{workflowId}", workflowHandler.Get)
+		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/products/{productId}/publication-workflows/preview", workflowHandler.Preview)
+		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/products/{productId}/publication-workflows", workflowHandler.Create)
+		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/products/{productId}/publication-workflows/{workflowId}/channels/{channelId}/retry", workflowHandler.Retry)
 	}
 	if deps.Channels != nil {
 		handler := channels.Handler{Reader: deps.Channels, Pollers: deps.OrderPollers, PollRequests: deps.OrderPollRequests, Timeout: h.Timeout}

@@ -18,6 +18,12 @@ type AllocationPreviewRequest struct {
 	VariantID  string           `json:"variant_id"`
 	ListingIDs []string         `json:"listing_ids"`
 	Weights    map[string]int64 `json:"weights,omitempty"`
+	// WorkflowID tags the persisted plan with the coordinated publication workflow that asked
+	// for it. It is optional: interactive allocation keeps its original untagged behaviour.
+	WorkflowID string `json:"workflow_id,omitempty"`
+	// WorkflowGeneration makes plan creation idempotent across worker restarts while allowing
+	// an explicit retry to create a later immutable plan for the same workflow and variant.
+	WorkflowGeneration int `json:"workflow_generation,omitempty"`
 }
 
 type AllocationPolicySnapshot struct {
@@ -89,7 +95,14 @@ func (s *InventoryResyncService) PreviewAllocation(ctx context.Context, request 
 	if !uuidPattern.MatchString(request.VariantID) || request.ListingIDs == nil || len(request.ListingIDs) > 500 {
 		return AllocationPlanPreview{}, ErrValidation
 	}
+	if request.WorkflowID != "" && !uuidPattern.MatchString(request.WorkflowID) {
+		return AllocationPlanPreview{}, ErrValidation
+	}
+	if request.WorkflowGeneration < 1 {
+		request.WorkflowGeneration = 1
+	}
 	request.VariantID = strings.ToLower(request.VariantID)
+	request.WorkflowID = strings.ToLower(request.WorkflowID)
 	requested := make(map[string]bool, len(request.ListingIDs))
 	for _, id := range request.ListingIDs {
 		if !uuidPattern.MatchString(id) {
@@ -388,10 +401,10 @@ func (s *InventoryResyncService) PreviewAllocation(ctx context.Context, request 
 	}
 	var createdAt time.Time
 	err = tx.QueryRow(ctx, `INSERT INTO allocation_plans
-		(variant_id,core_version,base_allocation_revision,allocation_revision,available_to_sell,policy_type,policy_weights,status,can_execute,issues)
-		VALUES($1::uuid,$2,$3,$4,$5,$6,$7::jsonb,'projected',$8,$9::jsonb)
+		(variant_id,core_version,base_allocation_revision,allocation_revision,available_to_sell,policy_type,policy_weights,status,can_execute,issues,publication_workflow_id,publication_workflow_generation)
+		VALUES($1::uuid,$2,$3,$4,$5,$6,$7::jsonb,'projected',$8,$9::jsonb,NULLIF($10,'')::uuid,$11)
 		RETURNING id::text,created_at`, request.VariantID, plan.CoreVersion, baseRevision, allocationRevision,
-		plan.AvailableToSell, policyType, weightsJSON, plan.CanExecute, issuesJSON).Scan(&plan.ID, &createdAt)
+		plan.AvailableToSell, policyType, weightsJSON, plan.CanExecute, issuesJSON, request.WorkflowID, request.WorkflowGeneration).Scan(&plan.ID, &createdAt)
 	if err != nil {
 		return AllocationPlanPreview{}, err
 	}
