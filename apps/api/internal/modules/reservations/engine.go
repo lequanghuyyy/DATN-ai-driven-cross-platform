@@ -36,6 +36,9 @@ type TxEngine struct {
 	// cashier's side and "orders" from the sync layer's, and attributing both to the
 	// reservation hides where a channel-side problem actually came from.
 	Source string
+	// ChannelID attributes an imported marketplace sale to its source listing. A blank value
+	// is correct for POS and Core-originated reservations, where no marketplace owns the sale.
+	ChannelID string
 	// skuFor caches the variant->SKU resolution within one engine instance, i.e. within
 	// one transaction. An order touching two lines of one SKU, or the sweeper releasing a
 	// batch, would otherwise ask the database the same question once per line.
@@ -337,6 +340,7 @@ func (e *TxEngine) recordBalances(ctx context.Context, variantID, operation, sou
 		return inventory.ErrInconsistent
 	}
 	return e.Events.Record(ctx, outbox.Event{
+		ChannelID: e.ChannelID,
 		VariantID: variantID, SKU: sku, Operation: operation, Source: source,
 		Before: outbox.Snapshot{
 			OnHand: before.OnHand, Reserved: before.Reserved,

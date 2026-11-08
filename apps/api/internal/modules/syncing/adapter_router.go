@@ -31,7 +31,7 @@ type RepairCapability interface {
 // decision. Adapters must independently read remote stock before they can approve a repair.
 type ReconciliationSnapshot struct {
 	ChannelID, ListingID, VariantID, ExternalSKU, ExternalVariantID string
-	CoreVersion, Target, ReportedQuantity                           int64
+	CoreVersion, AllocationRevision, Target, ReportedQuantity       int64
 	HasReported                                                     bool
 	ReportedAt                                                      time.Time
 	Observed                                                        ChannelStockSnapshot
@@ -43,7 +43,6 @@ type ReconciliationDecision struct {
 }
 
 type ReconciliationCapability interface {
-	RecordReconciliationTarget(context.Context, ReconciliationSnapshot) error
 	BeforeReconciliationRepair(context.Context, ReconciliationSnapshot) (ReconciliationDecision, error)
 	RecordReconciliationObservation(context.Context, ReconciliationSnapshot) error
 }

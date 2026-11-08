@@ -40,7 +40,8 @@ func allocationPolicyForVariantQuery(ctx context.Context, query allocationPolicy
 	}
 	var raw []byte
 	err = query.QueryRow(ctx, `SELECT policy_weights FROM allocation_plans
-		WHERE variant_id=$1::uuid AND allocation_revision=$2 AND status='completed'`, variantID, revision).Scan(&raw)
+		WHERE variant_id=$1::uuid AND allocation_revision=$2 AND status='completed'
+		ORDER BY core_version DESC,created_at DESC LIMIT 1`, variantID, revision).Scan(&raw)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrInconsistent
 	}

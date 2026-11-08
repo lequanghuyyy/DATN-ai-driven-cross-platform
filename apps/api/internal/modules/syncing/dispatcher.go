@@ -38,13 +38,14 @@ type PushRequest struct {
 	// OnHand is the same push's gross on_hand, carried only so channel_listings can be
 	// dual-written with the number its legacy column always held. Nothing derives Quantity
 	// from it, and nothing compares the channel's answer against it.
-	OnHand        int64
-	Version       int64
-	EventID       string
-	JobID         string
-	AttemptCount  int32
-	CorrelationID string
-	ChannelCode   string
+	OnHand             int64
+	Version            int64
+	AllocationRevision int64
+	EventID            string
+	JobID              string
+	AttemptCount       int32
+	CorrelationID      string
+	ChannelCode        string
 	// Repair permits a conditional same-version correction after an independent read-back
 	// has confirmed drift. Normal outbox/poll pushes never set it.
 	Repair bool
@@ -345,6 +346,25 @@ func (d *Dispatcher) deliverUnderVariantLease(ctx context.Context, event dbgen.C
 	if err != nil {
 		return d.dead(ctx, event, "", "event snapshot is unreadable")
 	}
+	if event.Operation != outbox.OpResync {
+		var approvedCoreVersion int64
+		var hasParticipants bool
+		if err := d.pool.QueryRow(ctx, `SELECT COALESCE(s.core_version,0),EXISTS(SELECT 1 FROM channel_listings l
+			WHERE l.variant_id=b.variant_id AND l.listed AND l.allocation_state IN ('participating','leaving'))
+			FROM inventory_balances b
+			LEFT JOIN variant_allocation_state s ON s.variant_id=b.variant_id WHERE b.variant_id=$1::uuid`, event.VariantID).Scan(&approvedCoreVersion, &hasParticipants); err != nil {
+			return err
+		}
+		if !hasParticipants {
+			return d.delivered(ctx, event)
+		}
+		if approvedCoreVersion < event.Version {
+			return d.deferEvent(ctx, event, &DeferredError{Reason: "waiting for the current allocation plan", RetryAfter: 2 * time.Second}, 2*time.Second)
+		}
+		// Core outbox rows wake the durable allocation planner; they are never independent
+		// quota decisions or direct connector writes. The plan execution owns the read-back.
+		return d.delivered(ctx, event)
+	}
 	listings, err := d.queries.ListListingsForVariant(ctx, event.VariantID)
 	if err != nil {
 		return err
@@ -376,19 +396,6 @@ func (d *Dispatcher) deliverUnderVariantLease(ctx context.Context, event dbgen.C
 		return d.delivered(ctx, event)
 	}
 	eventID := uuidText(event.EventID.Bytes[:])
-	allocationListings := make([]AllocationListing, 0, len(listings))
-	for _, listing := range listings {
-		allocationListings = append(allocationListings, AllocationListing{ID: listing.ID, ChannelCode: listing.ChannelCode})
-	}
-	policy, err := allocationPolicyForVariant(ctx, d.pool, event.VariantID, d.policy)
-	if err != nil {
-		return d.retryEvent(ctx, event, err)
-	}
-	targets, err := policy.Allocate(after.AvailableToSell, allocationListings)
-	if err != nil {
-		return d.dead(ctx, event, "", err.Error())
-	}
-
 	var retryCause error
 	var retryDelay time.Duration
 	retryable, blocked := false, false
@@ -422,15 +429,20 @@ func (d *Dispatcher) deliverUnderVariantLease(ctx context.Context, event dbgen.C
 					return block(&RefusedError{Channel: listing.ChannelCode, Reason: "inventory writes are disabled for this connector"})
 				}
 			}
-			target := targets[listing.ID]
+			if !listing.TargetQuantity.Valid || listing.TargetVersion != event.Version ||
+				listing.TargetAllocationRevision != listing.CurrentAllocationRevision || listing.CurrentCoreVersion != event.Version {
+				return d.finishJob(ctx, job.ID, "superseded", "listing has no approved target for this Core and allocation revision", event)
+			}
+			target := listing.TargetQuantity.Int64
 			if resyncListingID != "" {
 				if after.PreviewTarget != nil && target != *after.PreviewTarget {
 					return d.finishJob(ctx, job.ID, "superseded", "preview target changed before delivery", event)
 				}
-				err = recordResyncListingTarget(ctx, d.pool, listing.ChannelID, listing.ID, target, event.Version)
+				err = recordResyncListingTarget(ctx, d.pool, listing.ChannelID, listing.ID, target, event.Version, listing.CurrentAllocationRevision)
 			} else {
 				_, err = d.queries.RecordListingTarget(ctx, dbgen.RecordListingTargetParams{
 					ListingID: listing.ID, TargetQuantity: target, TargetVersion: event.Version,
+					AllocationRevision: listing.CurrentAllocationRevision,
 				})
 			}
 			if errors.Is(err, pgx.ErrNoRows) {
@@ -451,7 +463,8 @@ func (d *Dispatcher) deliverUnderVariantLease(ctx context.Context, event dbgen.C
 			}
 			req := PushRequest{ChannelID: listing.ChannelID, ListingID: listing.ID, VariantID: event.VariantID,
 				SKU: event.SKU, ExternalSKU: listing.ExternalSKU, Quantity: target, OnHand: after.OnHand,
-				Version: event.Version, EventID: eventID, JobID: job.ID, AttemptCount: job.Attempts, ChannelCode: listing.ChannelCode}
+				Version: event.Version, AllocationRevision: listing.CurrentAllocationRevision,
+				EventID: eventID, JobID: job.ID, AttemptCount: job.Attempts, ChannelCode: listing.ChannelCode}
 			if event.CorrelationID.Valid {
 				req.CorrelationID = uuidText(event.CorrelationID.Bytes[:])
 			}
@@ -579,19 +592,18 @@ func (d *Dispatcher) deliverUnderVariantLease(ctx context.Context, event dbgen.C
 
 // recordResyncListingTarget permits an explicit same-version repair for a drifted listing,
 // while atomically checking that the Core snapshot and verified mapping are still current.
-func recordResyncListingTarget(ctx context.Context, pool *pgxpool.Pool, channelID, listingID string, target, version int64) error {
-	return pool.QueryRow(ctx, `UPDATE channel_listings l
-		SET target_quantity=$2,target_version=$3,
-			target_allocation_revision=COALESCE((SELECT current_revision FROM variant_allocation_state s WHERE s.variant_id=l.variant_id),0),
-			target_at=clock_timestamp(),updated_at=clock_timestamp()
-		FROM inventory_balances b,product_variants v,channels c
+func recordResyncListingTarget(ctx context.Context, pool *pgxpool.Pool, channelID, listingID string, target, version, allocationRevision int64) error {
+	return pool.QueryRow(ctx, `SELECT l.id::text FROM channel_listings l
+		JOIN inventory_balances b ON b.variant_id=l.variant_id
+		JOIN product_variants v ON v.id=l.variant_id JOIN channels c ON c.id=l.channel_id
+		JOIN variant_allocation_state s ON s.variant_id=l.variant_id
 		WHERE l.id=$1::uuid AND l.channel_id=$4::uuid AND c.id=l.channel_id AND c.status='connected'
-		AND b.variant_id=l.variant_id AND v.id=l.variant_id
 		AND l.listed AND l.allocation_state IN ('participating','leaving') AND v.is_active
 		AND l.external_verified_at IS NOT NULL AND l.quantity_basis='ats'
 		AND NOT EXISTS (SELECT 1 FROM allocation_plans p WHERE p.variant_id=l.variant_id AND p.status IN ('applying','paused','blocked'))
-		AND b.version=$3 AND l.target_version <= $3 AND l.pushed_version <= $3
-		RETURNING l.id::text`, listingID, target, version, channelID).Scan(new(string))
+		AND b.version=$3 AND s.core_version=$3 AND s.current_revision=$5
+		AND l.target_quantity=$2 AND l.target_version=$3 AND l.target_allocation_revision=$5
+		AND l.pushed_version <= $3`, listingID, target, version, channelID, allocationRevision).Scan(new(string))
 }
 
 // rejectResync closes the already-created queued job and event when the exact target can no
@@ -875,10 +887,8 @@ func recordListingPush(ctx context.Context, pool *pgxpool.Pool, listingID string
 	defer func() { _ = tx.Rollback(context.Background()) }()
 	queries := dbgen.New(tx)
 	_, err = queries.RecordListingPush(ctx, dbgen.RecordListingPushParams{
-		ListingID:      listingID,
-		PushedVersion:  version,
-		PushedQuantity: req.Quantity,
-		PushedOnHand:   req.OnHand,
+		ListingID: listingID, PushedVersion: version, PushedQuantity: req.Quantity,
+		PushedOnHand: req.OnHand, AllocationRevision: req.AllocationRevision,
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return errListingVersionSuperseded
@@ -887,9 +897,8 @@ func recordListingPush(ctx context.Context, pool *pgxpool.Pool, listingID string
 		return err
 	}
 	_, err = queries.RecordListingReport(ctx, dbgen.RecordListingReportParams{
-		ListingID:        listingID,
-		ReportedQuantity: result.Reported,
-		ReportVersion:    version,
+		ListingID: listingID, ReportedQuantity: result.Reported,
+		ReportVersion: version, AllocationRevision: req.AllocationRevision,
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return errListingVersionSuperseded

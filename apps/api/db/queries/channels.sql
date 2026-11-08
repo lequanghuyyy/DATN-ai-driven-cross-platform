@@ -188,18 +188,24 @@ RETURNING id::text AS id, channel_id::text AS channel_id, variant_id::text AS va
 -- dual-written with the same push's gross on_hand so a reader that only knows the old column
 -- still sees the number it always did; quantity_basis='ats' marks which of the two the
 -- comparison must use. Neither is the channel's answer — that is RecordListingReport.
-UPDATE channel_listings
+UPDATE channel_listings l
 SET pushed_version = sqlc.arg(pushed_version)::bigint,
-    pushed_allocation_revision = target_allocation_revision,
+    pushed_allocation_revision = sqlc.arg(allocation_revision)::bigint,
     pushed_quantity = sqlc.arg(pushed_quantity)::bigint,
     pushed_on_hand = sqlc.arg(pushed_on_hand)::bigint,
     quantity_basis = 'ats',
     pushed_at = clock_timestamp(),
     updated_at = clock_timestamp()
-WHERE id = sqlc.arg(listing_id)::text::uuid
-  AND pushed_version <= sqlc.arg(pushed_version)::bigint
-  AND target_version <= sqlc.arg(pushed_version)::bigint
-RETURNING id::text AS id, channel_id::text AS channel_id, variant_id::text AS variant_id,
+FROM inventory_balances b,variant_allocation_state s
+WHERE l.id = sqlc.arg(listing_id)::text::uuid
+  AND b.variant_id=l.variant_id AND b.version=sqlc.arg(pushed_version)::bigint
+  AND s.variant_id=l.variant_id AND s.current_revision=sqlc.arg(allocation_revision)::bigint
+  AND s.core_version=b.version
+  AND l.target_allocation_revision=s.current_revision
+  AND l.target_version=b.version
+  AND l.target_quantity=sqlc.arg(pushed_quantity)::bigint
+  AND l.pushed_version<=b.version AND l.pushed_allocation_revision<=s.current_revision
+RETURNING l.id::text AS id, l.channel_id::text AS channel_id, l.variant_id::text AS variant_id,
     pushed_version, pushed_quantity, pushed_on_hand;
 
 -- name: RecordListingReport :one
@@ -214,6 +220,10 @@ SET reported_quantity = sqlc.arg(reported_quantity)::bigint,
 WHERE id = sqlc.arg(listing_id)::text::uuid
   AND quantity_basis = 'ats'
   AND pushed_version = sqlc.arg(report_version)::bigint
+  AND pushed_allocation_revision = sqlc.arg(allocation_revision)::bigint
+  AND target_allocation_revision = sqlc.arg(allocation_revision)::bigint
+  AND EXISTS (SELECT 1 FROM variant_allocation_state s WHERE s.variant_id=channel_listings.variant_id
+      AND s.current_revision=sqlc.arg(allocation_revision)::bigint AND s.core_version=sqlc.arg(report_version)::bigint)
 RETURNING id::text AS id, channel_id::text AS channel_id, variant_id::text AS variant_id,
     reported_quantity, reported_at;
 

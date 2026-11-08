@@ -407,7 +407,8 @@ func run(logger *slog.Logger) error {
 	}
 	deps.SyncInventoryResync = resyncService
 	if delivery != nil && stockReader != nil {
-		allocationOrchestrator := syncing.NewAllocationOrchestrator(pool, delivery, stockReader, allocation, logger)
+		allocationOrchestrator := syncing.NewAllocationOrchestrator(pool, delivery, stockReader, allocation, logger).
+			WithCoreSync(cfg.InventorySyncMode != "disabled")
 		deps.SyncAllocation = allocationOrchestrator
 		allocationCtx, cancelAllocation := context.WithCancel(context.Background())
 		allocationDone := make(chan struct{})

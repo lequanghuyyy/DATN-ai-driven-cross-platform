@@ -5,12 +5,109 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"reflect"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/dbgen"
 )
+
+func TestCoreSyncPreservesUnaffectedListingsForAccountedSale(t *testing.T) {
+	policy, err := NewQuotaPolicy(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	current := []coreAllocationTarget{
+		{listingID: "shopify-listing", channelID: "shopify", channelCode: "shopify", current: 3, currentValid: true},
+		{listingID: "ebay-listing", channelID: "ebay", channelCode: "ebay", current: 2, currentValid: true},
+		{listingID: "woo-listing", channelID: "woo", channelCode: "woocommerce", current: 2, currentValid: true},
+	}
+	got, changed, err := calculateCoreSyncTargets(6, current, map[string]int64{"shopify": 1}, policy)
+	if err != nil || !changed {
+		t.Fatalf("calculate targets = %v, changed=%t, err=%v", got, changed, err)
+	}
+	want := map[string]int64{"shopify-listing": 2, "ebay-listing": 2, "woo-listing": 2}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("targets=%v, want %v", got, want)
+	}
+	var total int64
+	for _, quantity := range got {
+		if quantity < 0 {
+			t.Fatalf("negative target quantity in %v", got)
+		}
+		total += quantity
+	}
+	if total > 6 {
+		t.Fatalf("targets total %d exceeds ATS 6", total)
+	}
+}
+
+func TestCoreSyncAllocatesRestockAfterAccountingForSales(t *testing.T) {
+	policy, err := NewQuotaPolicy(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	current := []coreAllocationTarget{
+		{listingID: "shopify-listing", channelID: "shopify", channelCode: "shopify", current: 3, currentValid: true},
+		{listingID: "ebay-listing", channelID: "ebay", channelCode: "ebay", current: 2, currentValid: true},
+		{listingID: "woo-listing", channelID: "woo", channelCode: "woocommerce", current: 2, currentValid: true},
+	}
+	got, changed, err := calculateCoreSyncTargets(8, current, map[string]int64{"shopify": 1}, policy)
+	if err != nil || !changed {
+		t.Fatalf("changed=%v err=%v, want an updated plan", changed, err)
+	}
+	if got["shopify-listing"]+got["ebay-listing"]+got["woo-listing"] != 8 {
+		t.Fatalf("restock allocation %+v totals less than ATS 8", got)
+	}
+	if got["shopify-listing"] != 3 {
+		t.Fatalf("shopify target %d, want sale-adjusted 3 after allocating two new units", got["shopify-listing"])
+	}
+}
+
+func TestCoreSyncAddsOnlyNewATSAndKeepsUnspecifiedWeightsZero(t *testing.T) {
+	policy, err := NewQuotaPolicy(map[string]int64{"shopify": 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	current := []coreAllocationTarget{
+		{listingID: "shopify-listing", channelID: "shopify", channelCode: "shopify", current: 1, currentValid: true},
+		{listingID: "ebay-listing", channelID: "ebay", channelCode: "ebay", current: 1, currentValid: true},
+	}
+	got, changed, err := calculateCoreSyncTargets(6, current, nil, policy)
+	if err != nil || !changed {
+		t.Fatalf("calculate targets = %v, changed=%t, err=%v", got, changed, err)
+	}
+	if got["shopify-listing"] != 5 || got["ebay-listing"] != 1 {
+		t.Fatalf("missing channel weight was not preserved as zero: %v", got)
+	}
+}
+
+func TestCoreSyncShrinksUnsafeTargetsWithoutIncreasingAnyListing(t *testing.T) {
+	policy, err := NewQuotaPolicy(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	current := []coreAllocationTarget{
+		{listingID: "shopify-listing", channelID: "shopify", channelCode: "shopify", current: 3, currentValid: true},
+		{listingID: "ebay-listing", channelID: "ebay", channelCode: "ebay", current: 2, currentValid: true},
+		{listingID: "woo-listing", channelID: "woo", channelCode: "woocommerce", current: 2, currentValid: true},
+	}
+	got, changed, err := calculateCoreSyncTargets(6, current, nil, policy)
+	if err != nil || !changed {
+		t.Fatalf("calculate targets = %v, changed=%t, err=%v", got, changed, err)
+	}
+	var total int64
+	for _, item := range current {
+		if got[item.listingID] > item.current {
+			t.Fatalf("unsafe shrink increased listing %s from %d to %d", item.listingID, item.current, got[item.listingID])
+		}
+		total += got[item.listingID]
+	}
+	if total > 6 {
+		t.Fatalf("targets total %d exceeds ATS 6", total)
+	}
+}
 
 func TestQuotaAllocationExampleAndInputOrder(t *testing.T) {
 	policy, err := NewQuotaPolicy(map[string]int64{"shopee": 35, "tiktok": 25, "pos-web": 20})

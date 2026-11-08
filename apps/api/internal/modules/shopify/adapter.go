@@ -382,14 +382,15 @@ func (a *ShopifyAdapter) Push(ctx context.Context, req syncing.PushRequest) (syn
 		return evidenceResult("UNVERIFIED", "ORDER_STATE_UNAVAILABLE"), err
 	}
 	defer func() { _ = guardTx.Rollback(context.Background()) }()
-	core, targetVersion, pushed, ats, targetQuantity, err := a.repo.CoreSnapshot(ctx, req.ListingID)
+	core, targetVersion, pushed, ats, targetQuantity, targetRevision, currentRevision, allocationCoreVersion, err := a.repo.CoreSnapshot(ctx, req.ListingID)
 	if err != nil {
 		return evidenceResult("UNVERIFIED", "CORE_SNAPSHOT_UNAVAILABLE"), err
 	}
 	if core < 1 || targetVersion < 0 || pushed < 0 || req.Version < core || req.Version < targetVersion || req.Version < pushed {
 		return evidenceResult("SUPERSEDED", "VERSION_SUPERSEDED"), &syncing.SupersededError{Channel: "shopify", Reason: "a newer Core inventory version already exists"}
 	}
-	if req.Version != core || targetVersion != core || targetQuantity < 0 || req.Quantity != targetQuantity || req.Quantity > ats {
+	if req.Version != core || targetVersion != core || targetQuantity < 0 || req.Quantity != targetQuantity || req.Quantity > ats ||
+		targetRevision != req.AllocationRevision || currentRevision != req.AllocationRevision || allocationCoreVersion != req.Version {
 		return blockedEvidenceResult("ALLOCATION_INVALID"), &syncing.RefusedError{Channel: "shopify", Reason: "Shopify target is not a current Core allocation"}
 	}
 	before, err := a.readStockRecordPhase(ctx, record, "preflight")
@@ -565,11 +566,12 @@ func (a *ShopifyAdapter) verifyCurrentMappingAndVersion(ctx context.Context, ori
 		latest.ChannelStatus != "connected" || latest.ChannelCode != "shopify" || latest.Environment != "sandbox" {
 		return &syncing.SupersededError{Channel: "shopify", Reason: "Shopify mapping identity changed during delivery"}
 	}
-	core, targetVersion, _, ats, target, err := a.repo.CoreSnapshot(ctx, req.ListingID)
+	core, targetVersion, _, ats, target, targetRevision, currentRevision, allocationCoreVersion, err := a.repo.CoreSnapshot(ctx, req.ListingID)
 	if err != nil {
 		return err
 	}
-	if core != req.Version || targetVersion != req.Version || target != req.Quantity || req.Quantity > ats {
+	if core != req.Version || targetVersion != req.Version || target != req.Quantity || req.Quantity > ats ||
+		targetRevision != req.AllocationRevision || currentRevision != req.AllocationRevision || allocationCoreVersion != req.Version {
 		return &syncing.SupersededError{Channel: "shopify", Reason: "Core inventory version or allocation changed during delivery"}
 	}
 	return nil
@@ -772,11 +774,18 @@ func (a *ShopifyAdapter) CoreCurrency(ctx context.Context) (string, error) {
 	return strings.TrimSpace(currency), err
 }
 
-func (r *Repository) CoreSnapshot(ctx context.Context, listingID string) (coreVersion, targetVersion, pushedVersion, ats, targetQuantity int64, err error) {
+func (r *Repository) CoreSnapshot(ctx context.Context, listingID string) (coreVersion, targetVersion, pushedVersion, ats, targetQuantity,
+	targetAllocationRevision, currentAllocationRevision, allocationCoreVersion int64, err error) {
 	err = r.pool.QueryRow(ctx, `SELECT b.version,l.target_version,l.pushed_version,
-		(b.on_hand-b.reserved-b.safety_buffer)::bigint,COALESCE(l.target_quantity,-1)
-		FROM channel_listings l JOIN inventory_balances b ON b.variant_id=l.variant_id WHERE l.id=$1::uuid`, listingID).
-		Scan(&coreVersion, &targetVersion, &pushedVersion, &ats, &targetQuantity)
+		(b.on_hand-b.reserved-b.safety_buffer)::bigint,COALESCE(l.target_quantity,-1),l.target_allocation_revision,
+		COALESCE((SELECT p.allocation_revision FROM allocation_plans p WHERE p.variant_id=l.variant_id
+			AND p.status='applying' AND p.core_version=b.version ORDER BY p.started_at DESC LIMIT 1),s.current_revision,0),
+		COALESCE((SELECT p.core_version FROM allocation_plans p WHERE p.variant_id=l.variant_id
+			AND p.status='applying' AND p.core_version=b.version ORDER BY p.started_at DESC LIMIT 1),s.core_version,0)
+		FROM channel_listings l JOIN inventory_balances b ON b.variant_id=l.variant_id
+		LEFT JOIN variant_allocation_state s ON s.variant_id=l.variant_id WHERE l.id=$1::uuid`, listingID).
+		Scan(&coreVersion, &targetVersion, &pushedVersion, &ats, &targetQuantity,
+			&targetAllocationRevision, &currentAllocationRevision, &allocationCoreVersion)
 	if errors.Is(err, pgx.ErrNoRows) {
 		err = ErrShopifyListing
 	}

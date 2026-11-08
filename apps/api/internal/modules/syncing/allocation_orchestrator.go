@@ -62,15 +62,16 @@ type AllocationExecutionStep struct {
 }
 
 type AllocationOrchestrator struct {
-	pool        *pgxpool.Pool
-	deliverer   Deliverer
-	reader      StockReader
-	capability  InventoryWriteCapability
-	policy      *QuotaPolicy
-	logger      *slog.Logger
-	Interval    time.Duration
-	Lease       time.Duration
-	MaxAttempts int32
+	pool            *pgxpool.Pool
+	deliverer       Deliverer
+	reader          StockReader
+	capability      InventoryWriteCapability
+	policy          *QuotaPolicy
+	logger          *slog.Logger
+	Interval        time.Duration
+	Lease           time.Duration
+	MaxAttempts     int32
+	coreSyncEnabled bool
 }
 
 func NewAllocationOrchestrator(pool *pgxpool.Pool, deliverer Deliverer, reader StockReader, policy *QuotaPolicy, logger *slog.Logger) *AllocationOrchestrator {
@@ -82,7 +83,17 @@ func NewAllocationOrchestrator(pool *pgxpool.Pool, deliverer Deliverer, reader S
 	}
 	capability, _ := deliverer.(InventoryWriteCapability)
 	return &AllocationOrchestrator{pool: pool, deliverer: deliverer, reader: reader, capability: capability,
-		policy: policy, logger: logger, Interval: 2 * time.Second, Lease: 30 * time.Second, MaxAttempts: 8}
+		policy: policy, logger: logger, Interval: 2 * time.Second, Lease: 30 * time.Second, MaxAttempts: 8, coreSyncEnabled: true}
+}
+
+// WithCoreSync controls automatic Core-change plans independently from explicit allocation
+// plans. The server disables this when INVENTORY_SYNC_MODE=disabled while keeping explicit
+// allocation execution available to administrative workflows.
+func (o *AllocationOrchestrator) WithCoreSync(enabled bool) *AllocationOrchestrator {
+	if o != nil {
+		o.coreSyncEnabled = enabled
+	}
+	return o
 }
 
 // StartAllocation accepts an immutable preview exactly once. The variant lease orders this
@@ -109,12 +120,12 @@ func (o *AllocationOrchestrator) StartAllocation(ctx context.Context, planID str
 			return err
 		}
 		defer func() { _ = tx.Rollback(context.Background()) }()
-		var status string
-		var baseRevision, currentRevision int64
+		var status, planKind string
+		var baseRevision, currentRevision, planCoreVersion, liveCoreVersion int64
 		var canExecute bool
-		if err := tx.QueryRow(ctx, `SELECT status,base_allocation_revision,can_execute
+		if err := tx.QueryRow(ctx, `SELECT status,base_allocation_revision,can_execute,plan_kind,core_version
 			FROM allocation_plans WHERE id=$1::uuid AND variant_id=$2::uuid FOR UPDATE`, planID, variantID).
-			Scan(&status, &baseRevision, &canExecute); err != nil {
+			Scan(&status, &baseRevision, &canExecute, &planKind, &planCoreVersion); err != nil {
 			return err
 		}
 		if status == "applying" {
@@ -136,6 +147,24 @@ func (o *AllocationOrchestrator) StartAllocation(ctx context.Context, planID str
 		if currentRevision != baseRevision {
 			startErr = ErrAllocationPlanConflict
 			return nil
+		}
+		if err := tx.QueryRow(ctx, `SELECT version FROM inventory_balances WHERE variant_id=$1::uuid`, variantID).Scan(&liveCoreVersion); err != nil {
+			return err
+		}
+		if liveCoreVersion != planCoreVersion {
+			startErr = ErrAllocationPlanConflict
+			return nil
+		}
+		if planKind == "core_sync" || planKind == "core_reallocation" {
+			var anotherOpen bool
+			if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM allocation_plans
+				WHERE variant_id=$1::uuid AND id<>$2::uuid AND status IN ('applying','paused','blocked'))`, variantID, planID).Scan(&anotherOpen); err != nil {
+				return err
+			}
+			if anotherOpen {
+				startErr = ErrAllocationPlanConflict
+				return nil
+			}
 		}
 		if _, err := tx.Exec(ctx, `UPDATE allocation_execution_steps SET status='superseded',lease_token=NULL,lease_until=NULL,
 			last_error='A newer allocation plan was activated',updated_at=clock_timestamp()
@@ -283,7 +312,10 @@ func (o *AllocationOrchestrator) Step(ctx context.Context) (int, error) {
 					AND s.next_attempt_at<=clock_timestamp() AND (s.lease_until IS NULL OR s.lease_until<clock_timestamp())))))
 		ORDER BY started_at,id LIMIT 1`).Scan(&planID, &variantID)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return 0, nil
+		if !o.coreSyncEnabled {
+			return 0, nil
+		}
+		return o.startOrScheduleCoreSync(ctx)
 	}
 	if err != nil {
 		return 0, err
@@ -487,6 +519,15 @@ func (o *AllocationOrchestrator) preparePlan(ctx context.Context, verifyLease fu
 		}
 		if item.reported.Valid {
 			if snapshot.Quantity != item.reported.Int64 {
+				if snapshot.Quantity < item.reported.Int64 && snapshot.Quantity == item.proposed {
+					accounted, accountErr := o.coreSaleDecreaseMatches(ctx, plan, item, item.reported.Int64-snapshot.Quantity)
+					if accountErr != nil {
+						return accountErr
+					}
+					if accounted {
+						continue
+					}
+				}
 				return o.pauseAllocationPlan(ctx, plan.id, "REMOTE_CHANGED_AFTER_PREVIEW", "Remote inventory changed after the plan preview; refresh the plan")
 			}
 		} else if item.plannedState != "joining" || snapshot.Quantity != 0 {
@@ -527,6 +568,25 @@ func (o *AllocationOrchestrator) preparePlan(ctx context.Context, verifyLease fu
 		return err
 	}
 	return tx.Commit(ctx)
+}
+
+func (o *AllocationOrchestrator) coreSaleDecreaseMatches(ctx context.Context, plan allocationPlanRun, item allocationRunItem, decrease int64) (bool, error) {
+	if decrease < 1 || item.channelID == "" {
+		return false, nil
+	}
+	var previousCoreVersion int64
+	if err := o.pool.QueryRow(ctx, `SELECT COALESCE(core_version,0) FROM variant_allocation_state WHERE variant_id=$1::uuid`, plan.variantID).Scan(&previousCoreVersion); err != nil {
+		return false, err
+	}
+	if previousCoreVersion >= plan.coreVersion {
+		return false, nil
+	}
+	var accounted int64
+	err := o.pool.QueryRow(ctx, `SELECT COALESCE(sum(oi.quantity),0)::bigint
+		FROM sync_events e JOIN order_items oi ON oi.reservation_id=e.correlation_id
+		WHERE e.variant_id=$1::uuid AND e.channel_id=$2::uuid AND e.operation='sold' AND e.source='orders'
+		  AND e.version>$3 AND e.version<=$4`, plan.variantID, item.channelID, previousCoreVersion, plan.coreVersion).Scan(&accounted)
+	return err == nil && accounted == decrease, err
 }
 
 func (o *AllocationOrchestrator) validateAllocationPlan(ctx context.Context, plan allocationPlanRun) ([]allocationRunItem, error) {
@@ -785,7 +845,8 @@ func (o *AllocationOrchestrator) processAllocationStep(ctx context.Context, veri
 	}
 	request := PushRequest{ChannelID: item.channelID, ListingID: item.listingID, VariantID: plan.variantID,
 		SKU: item.canonicalSKU, ExternalSKU: item.externalSKU, Quantity: step.target, OnHand: plan.onHand,
-		Version: plan.coreVersion, EventID: step.id, AttemptCount: attempt, ChannelCode: item.channelCode}
+		Version: plan.coreVersion, AllocationRevision: plan.allocationRevision,
+		EventID: step.id, AttemptCount: attempt, ChannelCode: item.channelCode}
 	var pushResult PushResult
 	var pushErr error
 	err = withListingLease(ctx, o.pool, item.listingID, func(verifyListing func(context.Context) error) error {
@@ -1047,8 +1108,8 @@ func (o *AllocationOrchestrator) finalVerifyPlan(ctx context.Context, verifyVari
 		return err
 	}
 	updated, err := tx.Exec(ctx, `UPDATE variant_allocation_state SET current_revision=$2,
-		next_revision=GREATEST(next_revision,$2+1),updated_at=clock_timestamp()
-		WHERE variant_id=$1::uuid AND current_revision=$3`, plan.variantID, plan.allocationRevision, plan.baseRevision)
+		core_version=$4,next_revision=GREATEST(next_revision,$2+1),updated_at=clock_timestamp()
+		WHERE variant_id=$1::uuid AND current_revision=$3`, plan.variantID, plan.allocationRevision, plan.baseRevision, plan.coreVersion)
 	if err != nil {
 		return err
 	}

@@ -31,6 +31,7 @@ type inventoryListing struct {
 	listed, variantActive, tracking                                                 bool
 	trackingKnown, verified                                                         bool
 	coreVersion, targetVersion, pushedVersion, targetQuantity                       int64
+	targetAllocationRevision, currentAllocationRevision, allocationCoreVersion      int64
 	reportedQuantity                                                                *int64
 	onHand, reserved, safetyBuffer, ats                                             int64
 }
@@ -192,16 +193,23 @@ func (a *InventoryAdapter) loadListing(ctx context.Context, listingID string) (i
 	err := a.pool.QueryRow(ctx, `SELECT l.id::text,l.channel_id::text,c.code,c.environment,c.status,w.connection_status,w.store_origin,
 		v.sku,l.external_sku,COALESCE(l.external_product_id,''),COALESCE(l.external_variant_id,''),v.id::text,l.quantity_basis,
 		l.listed,v.is_active,p.status,COALESCE(l.woocommerce_stock_managed,false),l.woocommerce_stock_managed IS NOT NULL,
-		l.external_verified_at IS NOT NULL,b.version,l.target_version,l.pushed_version,COALESCE(l.target_quantity,-1),l.reported_quantity,
+		l.external_verified_at IS NOT NULL,b.version,l.target_version,l.pushed_version,COALESCE(l.target_quantity,-1),
+		l.target_allocation_revision,
+		COALESCE((SELECT plan.allocation_revision FROM allocation_plans plan WHERE plan.variant_id=l.variant_id
+			AND plan.status='applying' AND plan.core_version=b.version ORDER BY plan.started_at DESC LIMIT 1),s.current_revision,0),
+		COALESCE((SELECT plan.core_version FROM allocation_plans plan WHERE plan.variant_id=l.variant_id
+			AND plan.status='applying' AND plan.core_version=b.version ORDER BY plan.started_at DESC LIMIT 1),s.core_version,0),l.reported_quantity,
 		b.on_hand,b.reserved,b.safety_buffer,(b.on_hand::bigint-b.reserved::bigint-b.safety_buffer::bigint)
 		FROM channel_listings l JOIN channels c ON c.id=l.channel_id JOIN woocommerce_connections w ON w.channel_id=c.id AND w.shop_id=c.shop_id
 		JOIN product_variants v ON v.id=l.variant_id JOIN products p ON p.id=v.product_id JOIN inventory_balances b ON b.variant_id=v.id
+		LEFT JOIN variant_allocation_state s ON s.variant_id=l.variant_id
 		WHERE l.id=$1::uuid AND c.code='woocommerce' AND c.type='website' AND c.environment='development' AND w.store_origin=$2`,
 		listingID, a.client.origin.String()).Scan(&state.listingID, &state.channelID, &state.channelCode, &state.environment,
 		&state.channelStatus, &state.connectionStatus, &state.storeOrigin, &state.coreSKU, &state.externalSKU,
 		&state.externalProductID, &state.externalVariantID, &state.variantID, &state.quantityBasis, &state.listed,
 		&state.variantActive, &state.productStatus, &state.tracking, &state.trackingKnown, &state.verified, &state.coreVersion,
-		&state.targetVersion, &state.pushedVersion, &state.targetQuantity, &reported, &state.onHand, &state.reserved, &state.safetyBuffer, &state.ats)
+		&state.targetVersion, &state.pushedVersion, &state.targetQuantity, &state.targetAllocationRevision,
+		&state.currentAllocationRevision, &state.allocationCoreVersion, &reported, &state.onHand, &state.reserved, &state.safetyBuffer, &state.ats)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return inventoryListing{}, syncing.ErrNotFound
 	}
@@ -221,6 +229,8 @@ func validWooPushState(s inventoryListing, req syncing.PushRequest) bool {
 		s.listed && s.variantActive && s.productStatus == "active" && s.quantityBasis == "ats" &&
 		s.externalSKU == req.ExternalSKU && s.coreSKU == req.SKU && s.trackingKnown && s.tracking && s.verified &&
 		s.coreVersion == req.Version && s.targetVersion == req.Version && s.targetQuantity == req.Quantity &&
+		s.targetAllocationRevision == req.AllocationRevision && s.currentAllocationRevision == req.AllocationRevision &&
+		s.allocationCoreVersion == req.Version &&
 		s.pushedVersion <= req.Version && req.Quantity >= 0 && req.Quantity <= s.ats && req.OnHand == s.onHand &&
 		s.reserved <= s.onHand && s.safetyBuffer <= s.onHand-s.reserved
 }
@@ -273,30 +283,6 @@ func wooRemoteRevision(modified time.Time, quantity int64) int64 {
 	return int64(h.Sum64() & 0x7fffffffffffffff)
 }
 
-func (a *InventoryAdapter) RecordReconciliationTarget(ctx context.Context, snapshot syncing.ReconciliationSnapshot) error {
-	if a == nil || a.pool == nil {
-		return syncing.ErrUnavailable
-	}
-	result, err := a.pool.Exec(ctx, `UPDATE channel_listings l SET target_quantity=$4,target_version=$3,
-		target_allocation_revision=COALESCE((SELECT current_revision FROM variant_allocation_state s WHERE s.variant_id=l.variant_id),0),
-		target_at=clock_timestamp(),updated_at=clock_timestamp()
-		FROM channels c,inventory_balances b,woocommerce_connections w
-		WHERE l.id=$1::uuid AND l.channel_id=$2::uuid AND c.id=l.channel_id AND c.code='woocommerce' AND c.type='website' AND c.environment='development'
-		AND c.status='connected' AND w.channel_id=c.id AND w.shop_id=c.shop_id AND w.connection_status='connected'
-		AND l.listed AND l.quantity_basis='ats' AND l.woocommerce_stock_managed=true AND l.external_verified_at IS NOT NULL
-		AND l.external_sku=$5 AND l.external_variant_id=$6
-		AND l.target_version<=$3 AND b.variant_id=l.variant_id AND b.version=$3
-		AND b.on_hand::bigint-b.reserved::bigint-b.safety_buffer::bigint >= $4`,
-		snapshot.ListingID, snapshot.ChannelID, snapshot.CoreVersion, snapshot.Target, snapshot.ExternalSKU, snapshot.ExternalVariantID)
-	if err != nil {
-		return err
-	}
-	if result.RowsAffected() != 1 {
-		return syncing.ErrInconsistent
-	}
-	return nil
-}
-
 func (a *InventoryAdapter) BeforeReconciliationRepair(ctx context.Context, snapshot syncing.ReconciliationSnapshot) (syncing.ReconciliationDecision, error) {
 	if a == nil || a.pool == nil {
 		return syncing.ReconciliationDecision{}, syncing.ErrUnavailable
@@ -304,11 +290,13 @@ func (a *InventoryAdapter) BeforeReconciliationRepair(ctx context.Context, snaps
 	var eligible bool
 	err := a.pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM channel_listings l JOIN channels c ON c.id=l.channel_id
 		JOIN woocommerce_connections w ON w.channel_id=c.id AND w.shop_id=c.shop_id JOIN inventory_balances b ON b.variant_id=l.variant_id
+		JOIN variant_allocation_state s ON s.variant_id=l.variant_id
 		WHERE l.id=$1::uuid AND l.channel_id=$2::uuid AND l.listed AND l.quantity_basis='ats' AND l.woocommerce_stock_managed=true
 		AND l.external_verified_at IS NOT NULL AND l.external_sku=$5 AND l.external_variant_id=$6
 		AND l.target_version=$3 AND l.target_quantity=$4 AND b.version=$3
+		AND l.target_allocation_revision=$7 AND s.current_revision=$7 AND s.core_version=$3
 		AND c.code='woocommerce' AND c.type='website' AND c.environment='development' AND c.status='connected' AND w.connection_status='connected')`,
-		snapshot.ListingID, snapshot.ChannelID, snapshot.CoreVersion, snapshot.Target, snapshot.ExternalSKU, snapshot.ExternalVariantID).Scan(&eligible)
+		snapshot.ListingID, snapshot.ChannelID, snapshot.CoreVersion, snapshot.Target, snapshot.ExternalSKU, snapshot.ExternalVariantID, snapshot.AllocationRevision).Scan(&eligible)
 	if err != nil {
 		return syncing.ReconciliationDecision{}, err
 	}
@@ -381,12 +369,13 @@ func (a *InventoryAdapter) RecordReconciliationObservation(ctx context.Context, 
 	}
 	result, err := a.pool.Exec(ctx, `UPDATE channel_listings l SET reported_quantity=$3,reported_on_hand=$3,reported_at=clock_timestamp(),
 		woocommerce_remote_revision=$4,woocommerce_remote_observed_at=$5,updated_at=clock_timestamp()
-		FROM channels c,inventory_balances b WHERE l.id=$1::uuid AND c.id=l.channel_id AND b.variant_id=l.variant_id
+		FROM channels c,inventory_balances b,variant_allocation_state s WHERE l.id=$1::uuid AND c.id=l.channel_id AND b.variant_id=l.variant_id AND s.variant_id=l.variant_id
 		AND c.code='woocommerce' AND c.environment='development' AND l.channel_id=$2::uuid
 		AND l.listed AND l.quantity_basis='ats' AND l.woocommerce_stock_managed=true AND l.external_verified_at IS NOT NULL
-		AND l.external_sku=$6 AND l.external_variant_id=$7 AND l.target_version=$8 AND l.target_quantity=$9 AND b.version=$8`,
+		AND l.external_sku=$6 AND l.external_variant_id=$7 AND l.target_version=$8 AND l.target_quantity=$9 AND b.version=$8
+		AND s.core_version=$8 AND s.current_revision=$10 AND l.target_allocation_revision=$10`,
 		snapshot.ListingID, snapshot.ChannelID, snapshot.Observed.Quantity, snapshot.Observed.RemoteRevision,
-		snapshot.Observed.ObservedAt, snapshot.ExternalSKU, snapshot.ExternalVariantID, snapshot.CoreVersion, snapshot.Target)
+		snapshot.Observed.ObservedAt, snapshot.ExternalSKU, snapshot.ExternalVariantID, snapshot.CoreVersion, snapshot.Target, snapshot.AllocationRevision)
 	if err != nil {
 		return err
 	}

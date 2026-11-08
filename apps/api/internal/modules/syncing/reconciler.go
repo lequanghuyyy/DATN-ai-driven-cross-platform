@@ -58,6 +58,7 @@ func (r *Reconciler) valid() bool {
 type reconciliationCandidate struct {
 	listingID, channelID, channelCode, environment, variantID, sku, externalSKU, externalVariantID, basis string
 	onHand, reserved, buffer, coreVersion, pushedVersion, targetVersion                                   int64
+	targetAllocationRevision, currentAllocationRevision, allocationCoreVersion                            int64
 	target, pushed, reported                                                                              pgtype.Int8
 	reportedAt                                                                                            pgtype.Timestamptz
 }
@@ -91,38 +92,25 @@ func (r *Reconciler) Step(ctx context.Context) (int, error) {
 	}
 	for _, variantID := range order {
 		group := groups[variantID]
-		allocListings := make([]AllocationListing, 0, len(group))
-		for _, row := range group {
-			allocListings = append(allocListings, AllocationListing{ID: row.listingID, ChannelCode: row.channelCode})
-		}
-		ats, calcErr := snapshotATSFromValues(group[0].onHand, group[0].reserved, group[0].buffer, group[0].coreVersion)
-		if calcErr != nil {
-			status = "partial"
-			r.logger.Warn("invalid core snapshot during reconciliation", "variant_id", variantID, "error", calcErr)
-			continue
-		}
-		policy, policyErr := allocationPolicyForVariant(ctx, r.pool, variantID, r.policy)
-		if policyErr != nil {
-			status = "partial"
-			continue
-		}
-		targets, calcErr := policy.Allocate(ats, allocListings)
-		if calcErr != nil {
-			status = "partial"
-			continue
-		}
 		for _, candidate := range group {
+			if !candidate.target.Valid {
+				status = "partial"
+				if err := r.saveAttempt(ctx, runID, candidate, 0, "allocation_target_missing", "skip", nil, nil, 0, "no approved target exists for the current allocation revision"); err != nil {
+					status = "partial"
+				}
+				continue
+			}
 			if !r.channelAvailable(ctx, candidate) {
 				state := "channel_unavailable"
 				if capability, capabilityErr := r.reconciliationCapability(ctx, candidate.channelID); capabilityErr == nil && capability != nil {
 					state = "connection_unavailable"
 				}
-				if err := r.saveAttempt(ctx, runID, candidate, targets[candidate.listingID], state, "skip", nil, nil, 0, "adapter unavailable for "+candidate.environment); err != nil {
+				if err := r.saveAttempt(ctx, runID, candidate, candidate.target.Int64, state, "skip", nil, nil, 0, "adapter unavailable for "+candidate.environment); err != nil {
 					status = "partial"
 				}
 				continue
 			}
-			fixed, repairErr := r.reconcileOne(ctx, runID, candidate, targets[candidate.listingID], false)
+			fixed, repairErr := r.reconcileOne(ctx, runID, candidate, candidate.target.Int64, false)
 			if fixed {
 				repaired++
 			}
@@ -146,17 +134,22 @@ func (r *Reconciler) listCandidates(ctx context.Context) ([]reconciliationCandid
 	rows, err := r.pool.Query(ctx, `WITH selected AS (
 		SELECT DISTINCT l.variant_id,v.sku FROM channel_listings l JOIN product_variants v ON v.id=l.variant_id
 		WHERE l.listed AND l.allocation_state IN ('participating','leaving') AND v.is_active
+		AND EXISTS(SELECT 1 FROM inventory_balances b JOIN variant_allocation_state s ON s.variant_id=b.variant_id
+			WHERE b.variant_id=l.variant_id AND b.version=COALESCE(s.core_version,0))
 		AND NOT EXISTS (SELECT 1 FROM allocation_plans p WHERE p.variant_id=l.variant_id AND p.status IN ('applying','paused','blocked'))
 		ORDER BY v.sku,l.variant_id LIMIT $1
 	)
 	SELECT l.id::text,c.id::text,c.code,c.environment,l.variant_id::text,v.sku,l.external_sku,COALESCE(l.external_variant_id,''),l.quantity_basis,
 		b.on_hand,b.reserved,b.safety_buffer,b.version,l.pushed_version,l.target_version,
+		COALESCE(l.target_allocation_revision,0),COALESCE(s.current_revision,0),COALESCE(s.core_version,0),
 		l.target_quantity,l.pushed_quantity,l.reported_quantity,l.reported_at
 	FROM selected s JOIN channel_listings l ON l.variant_id=s.variant_id AND l.listed
 		AND l.allocation_state IN ('participating','leaving')
 		AND NOT EXISTS (SELECT 1 FROM allocation_plans p WHERE p.variant_id=l.variant_id AND p.status IN ('applying','paused','blocked'))
 	JOIN channels c ON c.id=l.channel_id JOIN product_variants v ON v.id=l.variant_id
-	JOIN inventory_balances b ON b.variant_id=l.variant_id WHERE v.is_active
+	JOIN inventory_balances b ON b.variant_id=l.variant_id
+	JOIN variant_allocation_state s ON s.variant_id=l.variant_id
+	WHERE v.is_active AND s.core_version=b.version
 	ORDER BY v.sku,c.code,l.id`, r.BatchSize)
 	if err != nil {
 		return nil, err
@@ -165,7 +158,9 @@ func (r *Reconciler) listCandidates(ctx context.Context) ([]reconciliationCandid
 	out := []reconciliationCandidate{}
 	for rows.Next() {
 		var x reconciliationCandidate
-		if err := rows.Scan(&x.listingID, &x.channelID, &x.channelCode, &x.environment, &x.variantID, &x.sku, &x.externalSKU, &x.externalVariantID, &x.basis, &x.onHand, &x.reserved, &x.buffer, &x.coreVersion, &x.pushedVersion, &x.targetVersion, &x.target, &x.pushed, &x.reported, &x.reportedAt); err != nil {
+		if err := rows.Scan(&x.listingID, &x.channelID, &x.channelCode, &x.environment, &x.variantID, &x.sku, &x.externalSKU, &x.externalVariantID, &x.basis, &x.onHand, &x.reserved, &x.buffer, &x.coreVersion, &x.pushedVersion, &x.targetVersion,
+			&x.targetAllocationRevision, &x.currentAllocationRevision, &x.allocationCoreVersion,
+			&x.target, &x.pushed, &x.reported, &x.reportedAt); err != nil {
 			return nil, err
 		}
 		out = append(out, x)
@@ -180,56 +175,26 @@ func (r *Reconciler) reconcileOne(ctx context.Context, runID string, old reconci
 		if err != nil || open {
 			return err
 		}
-		policy, err := allocationPolicyForVariant(ctx, r.pool, old.variantID, r.policy)
-		if err != nil {
-			return err
-		}
 		return withListingLease(ctx, r.pool, old.listingID, func(verify func(context.Context) error) error {
 			if err := verifyVariant(ctx); err != nil {
 				return err
 			}
-			current, all, err := r.refreshCandidate(ctx, old.listingID)
+			current, _, err := r.refreshCandidate(ctx, old.listingID)
 			if err != nil {
 				return err
 			}
-			ats, err := snapshotATSFromValues(current.onHand, current.reserved, current.buffer, current.coreVersion)
-			if err != nil {
+			if _, err := snapshotATSFromValues(current.onHand, current.reserved, current.buffer, current.coreVersion); err != nil {
 				return err
 			}
-			listings := make([]AllocationListing, 0, len(all))
-			for _, item := range all {
-				listings = append(listings, AllocationListing{ID: item.listingID, ChannelCode: item.channelCode})
+			if !current.target.Valid || current.targetVersion != current.coreVersion ||
+				current.targetAllocationRevision != current.currentAllocationRevision || current.allocationCoreVersion != current.coreVersion {
+				return r.saveAttempt(ctx, runID, current, target, "allocation_target_stale", "skip", nil, nil, 0,
+					"the current allocation plan does not cover this Core version and allocation revision")
 			}
-			targets, err := policy.Allocate(ats, listings)
-			if err != nil {
-				return err
-			}
-			target = targets[current.listingID]
+			target = current.target.Int64
 			capability, capabilityErr := r.reconciliationCapability(ctx, current.channelID)
 			if capabilityErr != nil {
 				return r.saveAttempt(ctx, runID, current, target, "channel_unavailable", "capability", nil, nil, 0, "channel adapter capability is unavailable")
-			}
-			if current.channelCode == "ebay" && current.environment == "sandbox" {
-				// Persist the Core ATS allocation for display and comparison only. This does not
-				// enqueue or perform an eBay mutation; the adapter's Push remains hard-blocked.
-				if err := verify(ctx); err != nil {
-					return err
-				}
-				if err := recordEbayAllocation(ctx, r.pool, current.listingID, current.coreVersion, target); errors.Is(err, errListingVersionSuperseded) {
-					return r.saveAttempt(ctx, runID, current, target, staleReconciliationState(capability), "skip", nil, nil, 0, "Core snapshot changed before allocation was recorded")
-				} else if err != nil {
-					return err
-				}
-			}
-			if capability != nil {
-				if err := verify(ctx); err != nil {
-					return err
-				}
-				if err := capability.RecordReconciliationTarget(ctx, reconciliationSnapshot(current, target, ChannelStockSnapshot{})); errors.Is(err, ErrInconsistent) {
-					return r.saveAttempt(ctx, runID, current, target, staleReconciliationState(capability), "skip", nil, nil, 0, "Core snapshot changed before allocation was recorded")
-				} else if err != nil {
-					return err
-				}
 			}
 			if !r.channelAvailable(ctx, current) {
 				return r.saveAttempt(ctx, runID, current, target, "channel_unavailable", "skip", nil, nil, 0, "adapter unavailable for "+current.environment)
@@ -273,7 +238,7 @@ func (r *Reconciler) reconcileOne(ctx context.Context, runID string, old reconci
 					}
 				}
 				if current.channelCode == "ebay" && current.environment == "sandbox" {
-					if err := recordEbayObservation(ctx, r.pool, current.listingID, current.externalSKU, observed.Quantity); err != nil {
+					if err := recordEbayObservation(ctx, r.pool, current.listingID, current.externalSKU, observed.Quantity, current.coreVersion, current.currentAllocationRevision); err != nil {
 						return err
 					}
 				}
@@ -353,7 +318,7 @@ func (r *Reconciler) reconcileOne(ctx context.Context, runID string, old reconci
 			if current.channelCode == "ebay" && current.environment == "sandbox" {
 				// Save the independent observation only after using the previous value to check for
 				// an unaccounted remote sale.
-				if err := recordEbayObservation(ctx, r.pool, current.listingID, current.externalSKU, observed.Quantity); err != nil {
+				if err := recordEbayObservation(ctx, r.pool, current.listingID, current.externalSKU, observed.Quantity, current.coreVersion, current.currentAllocationRevision); err != nil {
 					return err
 				}
 			}
@@ -390,7 +355,7 @@ func (r *Reconciler) reconcileOne(ctx context.Context, runID string, old reconci
 			if err != nil {
 				return err
 			}
-			request := PushRequest{ChannelID: current.channelID, ListingID: current.listingID, VariantID: current.variantID, SKU: current.sku, ExternalSKU: current.externalSKU, Quantity: target, OnHand: current.onHand, Version: current.coreVersion, EventID: attemptID, Repair: true, ExpectedRemoteRevision: observed.RemoteRevision, AttemptCount: 1, ChannelCode: current.channelCode}
+			request := PushRequest{ChannelID: current.channelID, ListingID: current.listingID, VariantID: current.variantID, SKU: current.sku, ExternalSKU: current.externalSKU, Quantity: target, OnHand: current.onHand, Version: current.coreVersion, AllocationRevision: current.currentAllocationRevision, EventID: attemptID, Repair: true, ExpectedRemoteRevision: observed.RemoteRevision, AttemptCount: 1, ChannelCode: current.channelCode}
 			if err := verifyVariant(ctx); err != nil {
 				_ = r.finishAttempt(ctx, attemptID, staleReconciliationState(capability), nil, err.Error())
 				return err
@@ -486,18 +451,20 @@ func (r *Reconciler) recordShopifyBaseline(ctx context.Context, current reconcil
 	// A baseline is only a read-only observation. The guarded Push checks pending
 	// order scope again before any write that could increase sellable inventory.
 	result, err := r.pool.Exec(ctx, `UPDATE channel_listings l SET reported_quantity=$3,reported_at=clock_timestamp(),updated_at=clock_timestamp()
-		FROM channels c,shopify_connections s,product_variants v,products product,inventory_balances b
+		FROM channels c,shopify_connections s,product_variants v,products product,inventory_balances b,variant_allocation_state a
 		WHERE l.id=$1::uuid AND l.channel_id=$2::uuid AND c.id=l.channel_id AND c.code='shopify'
 		AND c.environment='sandbox' AND c.status='connected' AND s.channel_id=c.id AND s.webhook_status='configured'
 		AND v.id=l.variant_id AND v.is_active AND product.id=v.product_id AND product.status='active'
-		AND b.variant_id=v.id AND b.version=$4 AND l.listed AND l.allocation_state IN ('participating','leaving') AND l.quantity_basis='ats'
+		AND b.variant_id=v.id AND b.version=$4 AND a.variant_id=v.id AND a.core_version=$4 AND a.current_revision=$5
+		AND l.target_version=$4 AND l.target_allocation_revision=$5
+		AND l.listed AND l.allocation_state IN ('participating','leaving') AND l.quantity_basis='ats'
 		AND l.external_verified_at IS NOT NULL AND l.external_sku=v.sku
 		AND l.external_inventory_item_id IS NOT NULL AND l.external_location_id IS NOT NULL
 		AND l.inventory_tracking_enabled AND l.reported_at IS NULL AND l.reported_quantity IS NULL
 		AND EXISTS(SELECT 1 FROM shopify_order_poll_cursors p WHERE p.channel_id=c.id
 			AND p.last_successful_poll_at >= clock_timestamp()-interval '5 minutes' AND p.last_error_code IS NULL)
 		`,
-		current.listingID, current.channelID, observed.Quantity, current.coreVersion)
+		current.listingID, current.channelID, observed.Quantity, current.coreVersion, current.currentAllocationRevision)
 	if err != nil {
 		return "", err
 	}
@@ -517,7 +484,7 @@ func (r *Reconciler) ReconcileListing(ctx context.Context, channelID, listingID 
 	if !uuidPattern.MatchString(channelID) || !uuidPattern.MatchString(listingID) {
 		return ReconciliationResult{}, ErrValidation
 	}
-	candidate, all, err := r.refreshCandidate(ctx, listingID)
+	candidate, _, err := r.refreshCandidate(ctx, listingID)
 	if errors.Is(err, ErrNotFound) {
 		return ReconciliationResult{}, ErrNotFound
 	}
@@ -531,19 +498,15 @@ func (r *Reconciler) ReconcileListing(ctx context.Context, channelID, listingID 
 	if err != nil {
 		return ReconciliationResult{}, err
 	}
-	listings := make([]AllocationListing, 0, len(all))
-	for _, row := range all {
-		listings = append(listings, AllocationListing{ID: row.listingID, ChannelCode: row.channelCode})
-	}
-	targets, err := r.policy.Allocate(ats, listings)
-	if err != nil {
-		return ReconciliationResult{}, err
+	if !candidate.target.Valid || candidate.targetVersion != candidate.coreVersion ||
+		candidate.targetAllocationRevision != candidate.currentAllocationRevision || candidate.allocationCoreVersion != candidate.coreVersion {
+		return ReconciliationResult{}, ErrAllocationPlanConflict
 	}
 	var runID string
 	if err := r.pool.QueryRow(ctx, `INSERT INTO reconciliation_runs DEFAULT VALUES RETURNING id::text`).Scan(&runID); err != nil {
 		return ReconciliationResult{}, err
 	}
-	_, reconcileErr := r.reconcileOne(ctx, runID, candidate, targets[listingID], true)
+	_, reconcileErr := r.reconcileOne(ctx, runID, candidate, candidate.target.Int64, true)
 	runState := "succeeded"
 	if reconcileErr != nil {
 		runState = "partial"
@@ -628,30 +591,14 @@ func staleReconciliationState(capability ReconciliationCapability) string {
 	return "stale_snapshot"
 }
 
-func recordEbayAllocation(ctx context.Context, pool *pgxpool.Pool, listingID string, version, target int64) error {
-	result, err := pool.Exec(ctx, `UPDATE channel_listings l
-		SET target_quantity=$3,target_version=$2,
-			target_allocation_revision=COALESCE((SELECT current_revision FROM variant_allocation_state s WHERE s.variant_id=l.variant_id),0),
-			target_at=clock_timestamp(),updated_at=clock_timestamp()
-		FROM channels c,inventory_balances b
-		WHERE l.id=$1::uuid AND c.id=l.channel_id AND c.code='ebay' AND c.environment='sandbox'
-		AND l.listed AND l.allocation_state IN ('participating','leaving') AND l.quantity_basis='ats' AND l.target_version <= $2
-		AND b.variant_id=l.variant_id AND b.version=$2`, listingID, version, target)
-	if err != nil {
-		return err
-	}
-	if result.RowsAffected() != 1 {
-		return errListingVersionSuperseded
-	}
-	return nil
-}
-
-func recordEbayObservation(ctx context.Context, pool *pgxpool.Pool, listingID, externalSKU string, quantity int64) error {
+func recordEbayObservation(ctx context.Context, pool *pgxpool.Pool, listingID, externalSKU string, quantity, version, allocationRevision int64) error {
 	result, err := pool.Exec(ctx, `UPDATE channel_listings l
 		SET reported_quantity=$3,reported_at=clock_timestamp(),updated_at=clock_timestamp()
-		FROM channels c
+		FROM channels c,inventory_balances b,variant_allocation_state s
 		WHERE l.id=$1::uuid AND c.id=l.channel_id AND c.code='ebay' AND c.environment='sandbox'
-		AND l.listed AND l.allocation_state IN ('participating','leaving') AND l.quantity_basis='ats' AND l.external_sku=$2`, listingID, externalSKU, quantity)
+		AND b.variant_id=l.variant_id AND b.version=$4 AND s.variant_id=l.variant_id AND s.current_revision=$5 AND s.core_version=$4
+		AND l.target_version=$4 AND l.target_allocation_revision=$5
+		AND l.listed AND l.allocation_state IN ('participating','leaving') AND l.quantity_basis='ats' AND l.external_sku=$2`, listingID, externalSKU, quantity, version, allocationRevision)
 	if err != nil {
 		return err
 	}
@@ -673,9 +620,12 @@ func verifiedReconciliationResult(before, after ChannelStockSnapshot, acknowledg
 
 func (r *Reconciler) refreshCandidate(ctx context.Context, listingID string) (reconciliationCandidate, []reconciliationCandidate, error) {
 	rows, err := r.pool.Query(ctx, `SELECT l.id::text,c.id::text,c.code,c.environment,l.variant_id::text,v.sku,l.external_sku,COALESCE(l.external_variant_id,''),l.quantity_basis,
-		b.on_hand,b.reserved,b.safety_buffer,b.version,l.pushed_version,l.target_version,l.target_quantity,l.pushed_quantity,l.reported_quantity,l.reported_at
+		b.on_hand,b.reserved,b.safety_buffer,b.version,l.pushed_version,l.target_version,
+		COALESCE(l.target_allocation_revision,0),COALESCE(s.current_revision,0),COALESCE(s.core_version,0),
+		l.target_quantity,l.pushed_quantity,l.reported_quantity,l.reported_at
 		FROM channel_listings l JOIN channels c ON c.id=l.channel_id JOIN product_variants v ON v.id=l.variant_id
-		JOIN inventory_balances b ON b.variant_id=l.variant_id WHERE l.variant_id=(SELECT variant_id FROM channel_listings WHERE id=$1::uuid)
+		JOIN inventory_balances b ON b.variant_id=l.variant_id JOIN variant_allocation_state s ON s.variant_id=l.variant_id
+		WHERE l.variant_id=(SELECT variant_id FROM channel_listings WHERE id=$1::uuid)
 		AND l.listed AND l.allocation_state IN ('participating','leaving') AND v.is_active ORDER BY c.code,l.id`, listingID)
 	if err != nil {
 		return reconciliationCandidate{}, nil, err
@@ -685,7 +635,9 @@ func (r *Reconciler) refreshCandidate(ctx context.Context, listingID string) (re
 	var selected reconciliationCandidate
 	for rows.Next() {
 		var x reconciliationCandidate
-		if err := rows.Scan(&x.listingID, &x.channelID, &x.channelCode, &x.environment, &x.variantID, &x.sku, &x.externalSKU, &x.externalVariantID, &x.basis, &x.onHand, &x.reserved, &x.buffer, &x.coreVersion, &x.pushedVersion, &x.targetVersion, &x.target, &x.pushed, &x.reported, &x.reportedAt); err != nil {
+		if err := rows.Scan(&x.listingID, &x.channelID, &x.channelCode, &x.environment, &x.variantID, &x.sku, &x.externalSKU, &x.externalVariantID, &x.basis, &x.onHand, &x.reserved, &x.buffer, &x.coreVersion, &x.pushedVersion, &x.targetVersion,
+			&x.targetAllocationRevision, &x.currentAllocationRevision, &x.allocationCoreVersion,
+			&x.target, &x.pushed, &x.reported, &x.reportedAt); err != nil {
 			return selected, nil, err
 		}
 		all = append(all, x)
@@ -758,7 +710,8 @@ func (r *Reconciler) repairPolicy(ctx context.Context, channelID string) (enable
 func reconciliationSnapshot(candidate reconciliationCandidate, target int64, observed ChannelStockSnapshot) ReconciliationSnapshot {
 	snapshot := ReconciliationSnapshot{ChannelID: candidate.channelID, ListingID: candidate.listingID, VariantID: candidate.variantID,
 		ExternalSKU: candidate.externalSKU, ExternalVariantID: candidate.externalVariantID, CoreVersion: candidate.coreVersion,
-		Target: target, Observed: observed}
+		AllocationRevision: candidate.currentAllocationRevision,
+		Target:             target, Observed: observed}
 	if candidate.reported.Valid {
 		snapshot.HasReported = true
 		snapshot.ReportedQuantity = candidate.reported.Int64
