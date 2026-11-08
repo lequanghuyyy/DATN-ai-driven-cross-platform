@@ -101,6 +101,7 @@ type Dependencies struct {
 	SyncHistory         syncing.HistoryReader
 	SyncInventory       syncing.InventoryReconciler
 	SyncInventoryResync syncing.InventoryResyncer
+	SyncAllocation      syncing.AllocationExecutor
 	SyncHub             *syncing.Hub
 	Simulator           *syncing.Simulator
 	OrderPollers        map[string]channels.OrderPoller
@@ -331,8 +332,17 @@ func NewWithConfig(h health.Handler, cfg RouterConfig, logger *slog.Logger, depe
 		r.Post("/api/v1/webhooks/woocommerce/{channelId}", deps.WooCommerce.Webhook)
 	}
 	if deps.Sync != nil {
+		allocationPreview, _ := deps.SyncInventoryResync.(syncing.AllocationPreviewer)
 		handler := syncing.Handler{Reader: deps.Sync, Retryer: deps.SyncRetry, History: deps.SyncHistory, Inventory: deps.SyncInventory,
-			InventoryWriter: deps.SyncInventoryResync, Hub: deps.SyncHub, Timeout: h.Timeout}
+			InventoryWriter: deps.SyncInventoryResync, Allocation: allocationPreview, AllocationRun: deps.SyncAllocation,
+			Hub: deps.SyncHub, Timeout: h.Timeout}
+		if allocationPreview != nil {
+			r.With(security.Authenticate, staffOrAdmin, security.CSRF).Post("/api/v1/inventory/allocations/preview", handler.PreviewAllocation)
+		}
+		if deps.SyncAllocation != nil {
+			r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/inventory/allocations/{planId}", handler.ReadAllocationExecution)
+			r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/inventory/allocations/{planId}/execute", handler.StartAllocation)
+		}
 		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/channels/{channelId}/inventory/{listingId}/reconcile", handler.ReconcileListing)
 		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/channels/{channelId}/inventory/{listingId}/resync", handler.RequestInventoryResync)
 		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/channels/{channelId}/products/{productId}/inventory", handler.ProductInventory)

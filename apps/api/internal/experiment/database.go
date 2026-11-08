@@ -208,21 +208,25 @@ func (d *database) seedShop(ctx context.Context) error {
 		  VALUES ($1::uuid, $2::uuid, $3, 'Experiment Channel B', 'marketplace', 'simulated', 'connected')
 		  ON CONFLICT (id) DO UPDATE SET code = EXCLUDED.code, environment = 'simulated', status = 'connected'`,
 			[]any{ChannelBID, ShopID, "exp-shop-b"}},
-		{`INSERT INTO channel_listings (channel_id, variant_id, external_sku, listed, quantity_basis)
-		  VALUES ($1::uuid, $2::uuid, $3, true, 'ats')
-		  ON CONFLICT (channel_id, variant_id) DO UPDATE SET external_sku = EXCLUDED.external_sku, listed = true, quantity_basis = 'ats'`,
+		{`INSERT INTO channel_listings (channel_id, variant_id, external_sku, listed, quantity_basis, allocation_state)
+		  VALUES ($1::uuid, $2::uuid, $3, true, 'ats', 'participating')
+		  ON CONFLICT (channel_id, variant_id) DO UPDATE SET external_sku = EXCLUDED.external_sku, listed = true,
+		  quantity_basis = 'ats', allocation_state = 'participating'`,
 			[]any{ChannelAID, Variant41, externalA41}},
-		{`INSERT INTO channel_listings (channel_id, variant_id, external_sku, listed, quantity_basis)
-		  VALUES ($1::uuid, $2::uuid, $3, true, 'ats')
-		  ON CONFLICT (channel_id, variant_id) DO UPDATE SET external_sku = EXCLUDED.external_sku, listed = true, quantity_basis = 'ats'`,
+		{`INSERT INTO channel_listings (channel_id, variant_id, external_sku, listed, quantity_basis, allocation_state)
+		  VALUES ($1::uuid, $2::uuid, $3, true, 'ats', 'participating')
+		  ON CONFLICT (channel_id, variant_id) DO UPDATE SET external_sku = EXCLUDED.external_sku, listed = true,
+		  quantity_basis = 'ats', allocation_state = 'participating'`,
 			[]any{ChannelAID, Variant42, externalA42}},
-		{`INSERT INTO channel_listings (channel_id, variant_id, external_sku, listed, quantity_basis)
-		  VALUES ($1::uuid, $2::uuid, $3, true, 'ats')
-		  ON CONFLICT (channel_id, variant_id) DO UPDATE SET external_sku = EXCLUDED.external_sku, listed = true, quantity_basis = 'ats'`,
+		{`INSERT INTO channel_listings (channel_id, variant_id, external_sku, listed, quantity_basis, allocation_state)
+		  VALUES ($1::uuid, $2::uuid, $3, true, 'ats', 'participating')
+		  ON CONFLICT (channel_id, variant_id) DO UPDATE SET external_sku = EXCLUDED.external_sku, listed = true,
+		  quantity_basis = 'ats', allocation_state = 'participating'`,
 			[]any{ChannelBID, Variant41, externalB41}},
-		{`INSERT INTO channel_listings (channel_id, variant_id, external_sku, listed, quantity_basis)
-		  VALUES ($1::uuid, $2::uuid, $3, true, 'ats')
-		  ON CONFLICT (channel_id, variant_id) DO UPDATE SET external_sku = EXCLUDED.external_sku, listed = true, quantity_basis = 'ats'`,
+		{`INSERT INTO channel_listings (channel_id, variant_id, external_sku, listed, quantity_basis, allocation_state)
+		  VALUES ($1::uuid, $2::uuid, $3, true, 'ats', 'participating')
+		  ON CONFLICT (channel_id, variant_id) DO UPDATE SET external_sku = EXCLUDED.external_sku, listed = true,
+		  quantity_basis = 'ats', allocation_state = 'participating'`,
 			[]any{ChannelBID, Variant42, externalB42}},
 	}
 	for _, statement := range statements {

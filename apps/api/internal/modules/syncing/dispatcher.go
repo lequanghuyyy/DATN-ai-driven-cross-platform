@@ -324,6 +324,23 @@ func (d *Dispatcher) claim(ctx context.Context) ([]dbgen.ClaimSyncEventsRow, err
 }
 
 func (d *Dispatcher) deliver(ctx context.Context, event dbgen.ClaimSyncEventsRow) error {
+	variantID := event.VariantID
+	return withAllocationVariantLease(ctx, d.pool, variantID, func(verifyVariant func(context.Context) error) error {
+		if err := verifyVariant(ctx); err != nil {
+			return err
+		}
+		open, err := allocationVariantOpen(ctx, d.pool, variantID)
+		if err != nil {
+			return err
+		}
+		if open {
+			return d.deferEvent(ctx, event, &DeferredError{Reason: "allocation plan owns this variant", RetryAfter: 5 * time.Second}, 5*time.Second)
+		}
+		return d.deliverUnderVariantLease(ctx, event, verifyVariant)
+	})
+}
+
+func (d *Dispatcher) deliverUnderVariantLease(ctx context.Context, event dbgen.ClaimSyncEventsRow, verifyVariant func(context.Context) error) error {
 	after, err := outbox.DecodeSnapshot(event.After)
 	if err != nil {
 		return d.dead(ctx, event, "", "event snapshot is unreadable")
@@ -363,7 +380,11 @@ func (d *Dispatcher) deliver(ctx context.Context, event dbgen.ClaimSyncEventsRow
 	for _, listing := range listings {
 		allocationListings = append(allocationListings, AllocationListing{ID: listing.ID, ChannelCode: listing.ChannelCode})
 	}
-	targets, err := d.policy.Allocate(after.AvailableToSell, allocationListings)
+	policy, err := allocationPolicyForVariant(ctx, d.pool, event.VariantID, d.policy)
+	if err != nil {
+		return d.retryEvent(ctx, event, err)
+	}
+	targets, err := policy.Allocate(after.AvailableToSell, allocationListings)
 	if err != nil {
 		return d.dead(ctx, event, "", err.Error())
 	}
@@ -376,6 +397,9 @@ func (d *Dispatcher) deliver(ctx context.Context, event dbgen.ClaimSyncEventsRow
 			continue
 		}
 		listingErr := withListingLease(ctx, d.pool, listing.ID, func(verifyLease func(context.Context) error) error {
+			if err := verifyVariant(ctx); err != nil {
+				return err
+			}
 			job, err := d.startJob(ctx, listing.ChannelID, eventID)
 			if errors.Is(err, pgx.ErrNoRows) {
 				status, statusErr := d.jobStatus(ctx, listing.ChannelID, eventID)
@@ -459,6 +483,9 @@ func (d *Dispatcher) deliver(ctx context.Context, event dbgen.ClaimSyncEventsRow
 			if err := verifyLease(ctx); err != nil {
 				return fail(fmt.Errorf("listing lease lost before channel push: %w", err))
 			}
+			if err := verifyVariant(ctx); err != nil {
+				return fail(fmt.Errorf("variant allocation lease lost before channel push: %w", err))
+			}
 			result, pushErr := d.deliverer.Push(ctx, req)
 			if pushErr != nil {
 				if evidenceErr := recordAttemptEvidence(ctx, d.pool, req, result, pushErr); evidenceErr != nil {
@@ -493,6 +520,9 @@ func (d *Dispatcher) deliver(ctx context.Context, event dbgen.ClaimSyncEventsRow
 			}
 			if err := verifyLease(ctx); err != nil {
 				return fail(fmt.Errorf("listing lease lost before recording acknowledgement: %w", err))
+			}
+			if err := verifyVariant(ctx); err != nil {
+				return fail(fmt.Errorf("variant allocation lease lost before recording acknowledgement: %w", err))
 			}
 			if err := d.recordPush(ctx, listing.ID, event, req, result); errors.Is(err, errListingVersionSuperseded) {
 				if err := d.finishJob(ctx, job.ID, "superseded", "newer listing version already pushed", event); err != nil {
@@ -551,11 +581,15 @@ func (d *Dispatcher) deliver(ctx context.Context, event dbgen.ClaimSyncEventsRow
 // while atomically checking that the Core snapshot and verified mapping are still current.
 func recordResyncListingTarget(ctx context.Context, pool *pgxpool.Pool, channelID, listingID string, target, version int64) error {
 	return pool.QueryRow(ctx, `UPDATE channel_listings l
-		SET target_quantity=$2,target_version=$3,target_at=clock_timestamp(),updated_at=clock_timestamp()
+		SET target_quantity=$2,target_version=$3,
+			target_allocation_revision=COALESCE((SELECT current_revision FROM variant_allocation_state s WHERE s.variant_id=l.variant_id),0),
+			target_at=clock_timestamp(),updated_at=clock_timestamp()
 		FROM inventory_balances b,product_variants v,channels c
 		WHERE l.id=$1::uuid AND l.channel_id=$4::uuid AND c.id=l.channel_id AND c.status='connected'
 		AND b.variant_id=l.variant_id AND v.id=l.variant_id
-		AND l.listed AND v.is_active AND l.external_verified_at IS NOT NULL AND l.quantity_basis='ats'
+		AND l.listed AND l.allocation_state IN ('participating','leaving') AND v.is_active
+		AND l.external_verified_at IS NOT NULL AND l.quantity_basis='ats'
+		AND NOT EXISTS (SELECT 1 FROM allocation_plans p WHERE p.variant_id=l.variant_id AND p.status IN ('applying','paused','blocked'))
 		AND b.version=$3 AND l.target_version <= $3 AND l.pushed_version <= $3
 		RETURNING l.id::text`, listingID, target, version, channelID).Scan(new(string))
 }

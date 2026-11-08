@@ -190,6 +190,7 @@ RETURNING id::text AS id, channel_id::text AS channel_id, variant_id::text AS va
 -- comparison must use. Neither is the channel's answer — that is RecordListingReport.
 UPDATE channel_listings
 SET pushed_version = sqlc.arg(pushed_version)::bigint,
+    pushed_allocation_revision = target_allocation_revision,
     pushed_quantity = sqlc.arg(pushed_quantity)::bigint,
     pushed_on_hand = sqlc.arg(pushed_on_hand)::bigint,
     quantity_basis = 'ats',
@@ -231,7 +232,7 @@ SELECT l.id::text AS id, l.channel_id::text AS channel_id, l.variant_id::text AS
 FROM channel_listings l
 JOIN product_variants v ON v.id = l.variant_id
 JOIN inventory_balances b ON b.variant_id = l.variant_id
-WHERE l.listed
+WHERE l.listed AND l.allocation_state IN ('participating','leaving')
   AND (
     (l.quantity_basis = 'ats' AND (
          l.reported_quantity IS NULL

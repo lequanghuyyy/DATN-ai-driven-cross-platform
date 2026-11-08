@@ -101,7 +101,12 @@ func (r *Reconciler) Step(ctx context.Context) (int, error) {
 			r.logger.Warn("invalid core snapshot during reconciliation", "variant_id", variantID, "error", calcErr)
 			continue
 		}
-		targets, calcErr := r.policy.Allocate(ats, allocListings)
+		policy, policyErr := allocationPolicyForVariant(ctx, r.pool, variantID, r.policy)
+		if policyErr != nil {
+			status = "partial"
+			continue
+		}
+		targets, calcErr := policy.Allocate(ats, allocListings)
 		if calcErr != nil {
 			status = "partial"
 			continue
@@ -140,12 +145,16 @@ func snapshotATSFromValues(onHand, reserved, buffer, version int64) (int64, erro
 func (r *Reconciler) listCandidates(ctx context.Context) ([]reconciliationCandidate, error) {
 	rows, err := r.pool.Query(ctx, `WITH selected AS (
 		SELECT DISTINCT l.variant_id,v.sku FROM channel_listings l JOIN product_variants v ON v.id=l.variant_id
-		WHERE l.listed AND v.is_active ORDER BY v.sku,l.variant_id LIMIT $1
+		WHERE l.listed AND l.allocation_state IN ('participating','leaving') AND v.is_active
+		AND NOT EXISTS (SELECT 1 FROM allocation_plans p WHERE p.variant_id=l.variant_id AND p.status IN ('applying','paused','blocked'))
+		ORDER BY v.sku,l.variant_id LIMIT $1
 	)
 	SELECT l.id::text,c.id::text,c.code,c.environment,l.variant_id::text,v.sku,l.external_sku,COALESCE(l.external_variant_id,''),l.quantity_basis,
 		b.on_hand,b.reserved,b.safety_buffer,b.version,l.pushed_version,l.target_version,
 		l.target_quantity,l.pushed_quantity,l.reported_quantity,l.reported_at
 	FROM selected s JOIN channel_listings l ON l.variant_id=s.variant_id AND l.listed
+		AND l.allocation_state IN ('participating','leaving')
+		AND NOT EXISTS (SELECT 1 FROM allocation_plans p WHERE p.variant_id=l.variant_id AND p.status IN ('applying','paused','blocked'))
 	JOIN channels c ON c.id=l.channel_id JOIN product_variants v ON v.id=l.variant_id
 	JOIN inventory_balances b ON b.variant_id=l.variant_id WHERE v.is_active
 	ORDER BY v.sku,c.code,l.id`, r.BatchSize)
@@ -166,93 +175,190 @@ func (r *Reconciler) listCandidates(ctx context.Context) ([]reconciliationCandid
 
 func (r *Reconciler) reconcileOne(ctx context.Context, runID string, old reconciliationCandidate, target int64, readOnly bool) (bool, error) {
 	var repaired bool
-	err := withListingLease(ctx, r.pool, old.listingID, func(verify func(context.Context) error) error {
-		current, all, err := r.refreshCandidate(ctx, old.listingID)
+	err := withAllocationVariantLease(ctx, r.pool, old.variantID, func(verifyVariant func(context.Context) error) error {
+		open, err := allocationVariantOpen(ctx, r.pool, old.variantID)
+		if err != nil || open {
+			return err
+		}
+		policy, err := allocationPolicyForVariant(ctx, r.pool, old.variantID, r.policy)
 		if err != nil {
 			return err
 		}
-		ats, err := snapshotATSFromValues(current.onHand, current.reserved, current.buffer, current.coreVersion)
-		if err != nil {
-			return err
-		}
-		listings := make([]AllocationListing, 0, len(all))
-		for _, item := range all {
-			listings = append(listings, AllocationListing{ID: item.listingID, ChannelCode: item.channelCode})
-		}
-		targets, err := r.policy.Allocate(ats, listings)
-		if err != nil {
-			return err
-		}
-		target = targets[current.listingID]
-		capability, capabilityErr := r.reconciliationCapability(ctx, current.channelID)
-		if capabilityErr != nil {
-			return r.saveAttempt(ctx, runID, current, target, "channel_unavailable", "capability", nil, nil, 0, "channel adapter capability is unavailable")
-		}
-		if current.channelCode == "ebay" && current.environment == "sandbox" {
-			// Persist the Core ATS allocation for display and comparison only. This does not
-			// enqueue or perform an eBay mutation; the adapter's Push remains hard-blocked.
-			if err := verify(ctx); err != nil {
+		return withListingLease(ctx, r.pool, old.listingID, func(verify func(context.Context) error) error {
+			if err := verifyVariant(ctx); err != nil {
 				return err
 			}
-			if err := recordEbayAllocation(ctx, r.pool, current.listingID, current.coreVersion, target); errors.Is(err, errListingVersionSuperseded) {
-				return r.saveAttempt(ctx, runID, current, target, staleReconciliationState(capability), "skip", nil, nil, 0, "Core snapshot changed before allocation was recorded")
-			} else if err != nil {
+			current, all, err := r.refreshCandidate(ctx, old.listingID)
+			if err != nil {
 				return err
 			}
-		}
-		if capability != nil {
-			if err := verify(ctx); err != nil {
+			ats, err := snapshotATSFromValues(current.onHand, current.reserved, current.buffer, current.coreVersion)
+			if err != nil {
 				return err
 			}
-			if err := capability.RecordReconciliationTarget(ctx, reconciliationSnapshot(current, target, ChannelStockSnapshot{})); errors.Is(err, ErrInconsistent) {
-				return r.saveAttempt(ctx, runID, current, target, staleReconciliationState(capability), "skip", nil, nil, 0, "Core snapshot changed before allocation was recorded")
-			} else if err != nil {
+			listings := make([]AllocationListing, 0, len(all))
+			for _, item := range all {
+				listings = append(listings, AllocationListing{ID: item.listingID, ChannelCode: item.channelCode})
+			}
+			targets, err := policy.Allocate(ats, listings)
+			if err != nil {
 				return err
 			}
-		}
-		if !r.channelAvailable(ctx, current) {
-			return r.saveAttempt(ctx, runID, current, target, "channel_unavailable", "skip", nil, nil, 0, "adapter unavailable for "+current.environment)
-		}
-		observed, readErr := r.reader.ReadStock(ctx, current.listingID)
-		if readErr != nil {
-			var deferred *DeferredError
-			if errors.As(readErr, &deferred) {
-				return r.saveAttempt(ctx, runID, current, target, "deferred", "defer_rate_limit", nil, nil, 0, deferred.Error())
+			target = targets[current.listingID]
+			capability, capabilityErr := r.reconciliationCapability(ctx, current.channelID)
+			if capabilityErr != nil {
+				return r.saveAttempt(ctx, runID, current, target, "channel_unavailable", "capability", nil, nil, 0, "channel adapter capability is unavailable")
 			}
-			state := "unverified"
-			if !errors.Is(readErr, ErrNotFound) {
-				state = "channel_unavailable"
-			}
-			if capability != nil {
-				state = "connection_unavailable"
-				var statusError interface{ StatusCode() int }
-				var refused *RefusedError
-				if errors.As(readErr, &statusError) {
-					switch statusError.StatusCode() {
-					case 401, 403:
-						state = "unauthorized"
-					case 404:
-						state = "remote_missing"
-					}
-				} else if errors.As(readErr, &refused) {
-					state = "mapping_conflict"
+			if current.channelCode == "ebay" && current.environment == "sandbox" {
+				// Persist the Core ATS allocation for display and comparison only. This does not
+				// enqueue or perform an eBay mutation; the adapter's Push remains hard-blocked.
+				if err := verify(ctx); err != nil {
+					return err
 				}
-			}
-			_ = r.saveAttempt(ctx, runID, current, target, state, "read", nil, nil, 0, readErr.Error())
-			return readErr
-		}
-		if observed.ListingID != current.listingID || observed.Quantity < 0 {
-			_ = r.saveAttempt(ctx, runID, current, target, "unverified", "read", &observed, nil, 0, "adapter returned an invalid snapshot")
-			return ErrInconsistent
-		}
-		if readOnly {
-			if capability != nil {
-				if err := capability.RecordReconciliationObservation(ctx, reconciliationSnapshot(current, target, observed)); err != nil {
+				if err := recordEbayAllocation(ctx, r.pool, current.listingID, current.coreVersion, target); errors.Is(err, errListingVersionSuperseded) {
+					return r.saveAttempt(ctx, runID, current, target, staleReconciliationState(capability), "skip", nil, nil, 0, "Core snapshot changed before allocation was recorded")
+				} else if err != nil {
 					return err
 				}
 			}
+			if capability != nil {
+				if err := verify(ctx); err != nil {
+					return err
+				}
+				if err := capability.RecordReconciliationTarget(ctx, reconciliationSnapshot(current, target, ChannelStockSnapshot{})); errors.Is(err, ErrInconsistent) {
+					return r.saveAttempt(ctx, runID, current, target, staleReconciliationState(capability), "skip", nil, nil, 0, "Core snapshot changed before allocation was recorded")
+				} else if err != nil {
+					return err
+				}
+			}
+			if !r.channelAvailable(ctx, current) {
+				return r.saveAttempt(ctx, runID, current, target, "channel_unavailable", "skip", nil, nil, 0, "adapter unavailable for "+current.environment)
+			}
+			observed, readErr := r.reader.ReadStock(ctx, current.listingID)
+			if readErr != nil {
+				var deferred *DeferredError
+				if errors.As(readErr, &deferred) {
+					return r.saveAttempt(ctx, runID, current, target, "deferred", "defer_rate_limit", nil, nil, 0, deferred.Error())
+				}
+				state := "unverified"
+				if !errors.Is(readErr, ErrNotFound) {
+					state = "channel_unavailable"
+				}
+				if capability != nil {
+					state = "connection_unavailable"
+					var statusError interface{ StatusCode() int }
+					var refused *RefusedError
+					if errors.As(readErr, &statusError) {
+						switch statusError.StatusCode() {
+						case 401, 403:
+							state = "unauthorized"
+						case 404:
+							state = "remote_missing"
+						}
+					} else if errors.As(readErr, &refused) {
+						state = "mapping_conflict"
+					}
+				}
+				_ = r.saveAttempt(ctx, runID, current, target, state, "read", nil, nil, 0, readErr.Error())
+				return readErr
+			}
+			if observed.ListingID != current.listingID || observed.Quantity < 0 {
+				_ = r.saveAttempt(ctx, runID, current, target, "unverified", "read", &observed, nil, 0, "adapter returned an invalid snapshot")
+				return ErrInconsistent
+			}
+			if readOnly {
+				if capability != nil {
+					if err := capability.RecordReconciliationObservation(ctx, reconciliationSnapshot(current, target, observed)); err != nil {
+						return err
+					}
+				}
+				if current.channelCode == "ebay" && current.environment == "sandbox" {
+					if err := recordEbayObservation(ctx, r.pool, current.listingID, current.externalSKU, observed.Quantity); err != nil {
+						return err
+					}
+				}
+				if err := verify(ctx); err != nil {
+					return err
+				}
+				fresh, _, err := r.refreshCandidate(ctx, current.listingID)
+				if err != nil {
+					return err
+				}
+				if fresh.coreVersion != current.coreVersion || fresh.targetVersion > current.coreVersion {
+					return r.saveAttempt(ctx, runID, current, target, staleReconciliationState(capability), "skip", &observed, nil, 0, "Core snapshot changed during read-back")
+				}
+				if current.channelCode == "shopify" && (!current.reported.Valid || !current.reportedAt.Valid) {
+					if code, err := r.recordShopifyBaseline(ctx, current, observed); err != nil {
+						return err
+					} else if code != "" {
+						return r.saveAttempt(ctx, runID, current, target, "unverified", "baseline_check", &observed, &observed, 0, code)
+					}
+				}
+				state := "in_sync"
+				if observed.Quantity != target {
+					state = "channel_drift"
+				}
+				return r.saveAttempt(ctx, runID, current, target, state, "read_only", &observed, &observed, 0, "")
+			}
+			if capability != nil {
+				decision, decisionErr := capability.BeforeReconciliationRepair(ctx, reconciliationSnapshot(current, target, observed))
+				if decisionErr != nil {
+					return decisionErr
+				}
+				if !decision.Continue {
+					state, action := decision.State, decision.Action
+					if state == "" {
+						state = "deferred"
+					}
+					if action == "" {
+						action = "defer_inbound"
+					}
+					return r.saveAttempt(ctx, runID, current, target, state, action, &observed, nil, 0, decision.Reason)
+				}
+			} else if current.channelCode == "shopify" {
+				// ShopifyAdapter.Push evaluates the exact pending variant under its
+				// inventory write lock after the remote read. A channel-wide check here
+				// would defer unrelated products before that decision is possible.
+			} else if pending, err := r.hasPendingInbound(ctx, current.channelID); err != nil {
+				return err
+			} else if pending {
+				return r.saveAttempt(ctx, runID, current, target, "deferred", "defer_inbound", &observed, nil, 0, "channel has an unresolved inbound order event")
+			}
+			// Shopify reduces available inventory when a storefront order is created. A decrease
+			// without a matching processed Core order must not be repaired upward. Once an inbound
+			// order for this exact variant accounts for the decrease, the fresh Core allocation can
+			// safely correct rounding or quota drift.
+			if current.channelCode == "shopify" && current.reported.Valid && observed.Quantity < current.reported.Int64 {
+				accounted, accountErr := r.shopifyDecreaseAccounted(ctx, current, current.reported.Int64-observed.Quantity)
+				if accountErr != nil {
+					return accountErr
+				}
+				if accounted {
+					// Continue through the normal fresh-version and CAS guarded repair path.
+				} else {
+					return r.saveAttempt(ctx, runID, current, target, "deferred", "defer_inbound", &observed, nil, 0,
+						"Shopify available quantity decreased without a matching processed Core order; inventory repair is deferred")
+				}
+			}
+			if current.channelCode == "ebay" && current.environment == "sandbox" && current.reported.Valid && observed.Quantity < current.reported.Int64 {
+				accounted, accountErr := r.ebayDecreaseAccounted(ctx, current, current.reported.Int64-observed.Quantity)
+				if accountErr != nil {
+					return accountErr
+				}
+				if !accounted {
+					return r.saveAttempt(ctx, runID, current, target, "deferred", "defer_inbound", &observed, nil, 0,
+						"eBay remote quantity decreased without a matching imported Core order; inventory repair is deferred")
+				}
+			}
 			if current.channelCode == "ebay" && current.environment == "sandbox" {
+				// Save the independent observation only after using the previous value to check for
+				// an unaccounted remote sale.
 				if err := recordEbayObservation(ctx, r.pool, current.listingID, current.externalSKU, observed.Quantity); err != nil {
+					return err
+				}
+			}
+			if capability != nil {
+				if err := capability.RecordReconciliationObservation(ctx, reconciliationSnapshot(current, target, observed)); err != nil {
 					return err
 				}
 			}
@@ -266,166 +372,90 @@ func (r *Reconciler) reconcileOne(ctx context.Context, runID string, old reconci
 			if fresh.coreVersion != current.coreVersion || fresh.targetVersion > current.coreVersion {
 				return r.saveAttempt(ctx, runID, current, target, staleReconciliationState(capability), "skip", &observed, nil, 0, "Core snapshot changed during read-back")
 			}
-			if current.channelCode == "shopify" && (!current.reported.Valid || !current.reportedAt.Valid) {
-				if code, err := r.recordShopifyBaseline(ctx, current, observed); err != nil {
-					return err
-				} else if code != "" {
-					return r.saveAttempt(ctx, runID, current, target, "unverified", "baseline_check", &observed, &observed, 0, code)
+			if enabled, required := r.repairPolicy(ctx, current.channelID); required && !enabled {
+				state := "channel_drift"
+				if observed.Quantity == target {
+					state = "in_sync"
 				}
+				return r.saveAttempt(ctx, runID, current, target, state, "read_only", &observed, &observed, 0, "adapter write capability is disabled")
 			}
-			state := "in_sync"
-			if observed.Quantity != target {
-				state = "channel_drift"
-			}
-			return r.saveAttempt(ctx, runID, current, target, state, "read_only", &observed, &observed, 0, "")
-		}
-		if capability != nil {
-			decision, decisionErr := capability.BeforeReconciliationRepair(ctx, reconciliationSnapshot(current, target, observed))
-			if decisionErr != nil {
-				return decisionErr
-			}
-			if !decision.Continue {
-				state, action := decision.State, decision.Action
-				if state == "" {
-					state = "deferred"
-				}
-				if action == "" {
-					action = "defer_inbound"
-				}
-				return r.saveAttempt(ctx, runID, current, target, state, action, &observed, nil, 0, decision.Reason)
-			}
-		} else if current.channelCode == "shopify" {
-			// ShopifyAdapter.Push evaluates the exact pending variant under its
-			// inventory write lock after the remote read. A channel-wide check here
-			// would defer unrelated products before that decision is possible.
-		} else if pending, err := r.hasPendingInbound(ctx, current.channelID); err != nil {
-			return err
-		} else if pending {
-			return r.saveAttempt(ctx, runID, current, target, "deferred", "defer_inbound", &observed, nil, 0, "channel has an unresolved inbound order event")
-		}
-		// Shopify reduces available inventory when a storefront order is created. A decrease
-		// without a matching processed Core order must not be repaired upward. Once an inbound
-		// order for this exact variant accounts for the decrease, the fresh Core allocation can
-		// safely correct rounding or quota drift.
-		if current.channelCode == "shopify" && current.reported.Valid && observed.Quantity < current.reported.Int64 {
-			accounted, accountErr := r.shopifyDecreaseAccounted(ctx, current, current.reported.Int64-observed.Quantity)
-			if accountErr != nil {
-				return accountErr
-			}
-			if accounted {
-				// Continue through the normal fresh-version and CAS guarded repair path.
-			} else {
-				return r.saveAttempt(ctx, runID, current, target, "deferred", "defer_inbound", &observed, nil, 0,
-					"Shopify available quantity decreased without a matching processed Core order; inventory repair is deferred")
-			}
-		}
-		if current.channelCode == "ebay" && current.environment == "sandbox" && current.reported.Valid && observed.Quantity < current.reported.Int64 {
-			accounted, accountErr := r.ebayDecreaseAccounted(ctx, current, current.reported.Int64-observed.Quantity)
-			if accountErr != nil {
-				return accountErr
-			}
-			if !accounted {
-				return r.saveAttempt(ctx, runID, current, target, "deferred", "defer_inbound", &observed, nil, 0,
-					"eBay remote quantity decreased without a matching imported Core order; inventory repair is deferred")
-			}
-		}
-		if current.channelCode == "ebay" && current.environment == "sandbox" {
-			// Save the independent observation only after using the previous value to check for
-			// an unaccounted remote sale.
-			if err := recordEbayObservation(ctx, r.pool, current.listingID, current.externalSKU, observed.Quantity); err != nil {
-				return err
-			}
-		}
-		if capability != nil {
-			if err := capability.RecordReconciliationObservation(ctx, reconciliationSnapshot(current, target, observed)); err != nil {
-				return err
-			}
-		}
-		if err := verify(ctx); err != nil {
-			return err
-		}
-		fresh, _, err := r.refreshCandidate(ctx, current.listingID)
-		if err != nil {
-			return err
-		}
-		if fresh.coreVersion != current.coreVersion || fresh.targetVersion > current.coreVersion {
-			return r.saveAttempt(ctx, runID, current, target, staleReconciliationState(capability), "skip", &observed, nil, 0, "Core snapshot changed during read-back")
-		}
-		if enabled, required := r.repairPolicy(ctx, current.channelID); required && !enabled {
-			state := "channel_drift"
 			if observed.Quantity == target {
-				state = "in_sync"
-			}
-			return r.saveAttempt(ctx, runID, current, target, state, "read_only", &observed, &observed, 0, "adapter write capability is disabled")
-		}
-		if observed.Quantity == target {
-			state := "in_sync"
-			if fresh.pushedVersion < fresh.coreVersion {
-				state = "behind_core"
-			}
-			return r.saveAttempt(ctx, runID, fresh, target, state, "none", &observed, &observed, 0, "")
-		}
-		attemptID, err := r.startAttempt(ctx, runID, current, target, &observed)
-		if err != nil {
-			return err
-		}
-		request := PushRequest{ChannelID: current.channelID, ListingID: current.listingID, VariantID: current.variantID, SKU: current.sku, ExternalSKU: current.externalSKU, Quantity: target, OnHand: current.onHand, Version: current.coreVersion, EventID: attemptID, Repair: true, ExpectedRemoteRevision: observed.RemoteRevision, AttemptCount: 1, ChannelCode: current.channelCode}
-		result, pushErr := r.deliverer.Push(ctx, request)
-		if pushErr != nil || !result.Accepted {
-			if evidenceErr := recordAttemptEvidence(ctx, r.pool, request, result, pushErr); evidenceErr != nil {
-				return evidenceErr
-			}
-			var deferred *DeferredError
-			if errors.As(pushErr, &deferred) {
-				return r.finishAttempt(ctx, attemptID, "deferred", &observed, deferred.Error())
-			}
-			// A timeout can follow a successful remote write. Read-back decides the result;
-			// a missing/failed observation remains failed and is never recorded as success.
-			after, readAfterErr := r.reader.ReadStock(ctx, current.listingID)
-			if readAfterErr == nil && after.Quantity == target {
-				if err := recordListingPush(ctx, r.pool, current.listingID, current.coreVersion, request, verifiedReconciliationResult(observed, after, result.MutationAcknowledged, result.IdempotencyReference)); err != nil {
-					return err
+				state := "in_sync"
+				if fresh.pushedVersion < fresh.coreVersion {
+					state = "behind_core"
 				}
-				repaired = true
-				_ = r.finishAttempt(ctx, attemptID, "recovered", &after, "")
-				return nil
+				return r.saveAttempt(ctx, runID, fresh, target, state, "none", &observed, &observed, 0, "")
 			}
-			cause := pushErr
-			if cause == nil {
-				cause = errors.New(result.Message)
+			attemptID, err := r.startAttempt(ctx, runID, current, target, &observed)
+			if err != nil {
+				return err
 			}
-			if readAfterErr != nil {
-				cause = errors.Join(cause, readAfterErr)
+			request := PushRequest{ChannelID: current.channelID, ListingID: current.listingID, VariantID: current.variantID, SKU: current.sku, ExternalSKU: current.externalSKU, Quantity: target, OnHand: current.onHand, Version: current.coreVersion, EventID: attemptID, Repair: true, ExpectedRemoteRevision: observed.RemoteRevision, AttemptCount: 1, ChannelCode: current.channelCode}
+			if err := verifyVariant(ctx); err != nil {
+				_ = r.finishAttempt(ctx, attemptID, staleReconciliationState(capability), nil, err.Error())
+				return err
 			}
-			_ = r.finishAttempt(ctx, attemptID, "delivery_failed", nil, cause.Error())
-			return cause
-		}
-		if err := verify(ctx); err != nil {
-			_ = r.finishAttempt(ctx, attemptID, staleReconciliationState(capability), nil, err.Error())
-			return err
-		}
-		after, readErr := r.reader.ReadStock(ctx, current.listingID)
-		if readErr != nil {
-			_ = r.finishAttempt(ctx, attemptID, "unverified", nil, readErr.Error())
-			return readErr
-		}
-		latest, _, err := r.refreshCandidate(ctx, current.listingID)
-		if err != nil {
-			return err
-		}
-		if latest.coreVersion != current.coreVersion {
-			_ = r.finishAttempt(ctx, attemptID, staleReconciliationState(capability), &after, "Core changed during repair")
-			return errors.New("Core changed during repair")
-		}
-		if after.Quantity != target {
-			_ = r.finishAttempt(ctx, attemptID, "delivery_failed", &after, "read-back did not match expected target")
-			return errors.New("corrective read-back did not match target")
-		}
-		if err := recordListingPush(ctx, r.pool, current.listingID, current.coreVersion, request, verifiedReconciliationResult(observed, after, result.MutationAcknowledged, result.IdempotencyReference)); err != nil {
-			return err
-		}
-		repaired = true
-		return r.finishAttempt(ctx, attemptID, "recovered", &after, "")
+			result, pushErr := r.deliverer.Push(ctx, request)
+			if pushErr != nil || !result.Accepted {
+				if evidenceErr := recordAttemptEvidence(ctx, r.pool, request, result, pushErr); evidenceErr != nil {
+					return evidenceErr
+				}
+				var deferred *DeferredError
+				if errors.As(pushErr, &deferred) {
+					return r.finishAttempt(ctx, attemptID, "deferred", &observed, deferred.Error())
+				}
+				// A timeout can follow a successful remote write. Read-back decides the result;
+				// a missing/failed observation remains failed and is never recorded as success.
+				after, readAfterErr := r.reader.ReadStock(ctx, current.listingID)
+				if readAfterErr == nil && after.Quantity == target {
+					if err := recordListingPush(ctx, r.pool, current.listingID, current.coreVersion, request, verifiedReconciliationResult(observed, after, result.MutationAcknowledged, result.IdempotencyReference)); err != nil {
+						return err
+					}
+					repaired = true
+					_ = r.finishAttempt(ctx, attemptID, "recovered", &after, "")
+					return nil
+				}
+				cause := pushErr
+				if cause == nil {
+					cause = errors.New(result.Message)
+				}
+				if readAfterErr != nil {
+					cause = errors.Join(cause, readAfterErr)
+				}
+				_ = r.finishAttempt(ctx, attemptID, "delivery_failed", nil, cause.Error())
+				return cause
+			}
+			if err := verify(ctx); err != nil {
+				_ = r.finishAttempt(ctx, attemptID, staleReconciliationState(capability), nil, err.Error())
+				return err
+			}
+			if err := verifyVariant(ctx); err != nil {
+				_ = r.finishAttempt(ctx, attemptID, staleReconciliationState(capability), nil, err.Error())
+				return err
+			}
+			after, readErr := r.reader.ReadStock(ctx, current.listingID)
+			if readErr != nil {
+				_ = r.finishAttempt(ctx, attemptID, "unverified", nil, readErr.Error())
+				return readErr
+			}
+			latest, _, err := r.refreshCandidate(ctx, current.listingID)
+			if err != nil {
+				return err
+			}
+			if latest.coreVersion != current.coreVersion {
+				_ = r.finishAttempt(ctx, attemptID, staleReconciliationState(capability), &after, "Core changed during repair")
+				return errors.New("Core changed during repair")
+			}
+			if after.Quantity != target {
+				_ = r.finishAttempt(ctx, attemptID, "delivery_failed", &after, "read-back did not match expected target")
+				return errors.New("corrective read-back did not match target")
+			}
+			if err := recordListingPush(ctx, r.pool, current.listingID, current.coreVersion, request, verifiedReconciliationResult(observed, after, result.MutationAcknowledged, result.IdempotencyReference)); err != nil {
+				return err
+			}
+			repaired = true
+			return r.finishAttempt(ctx, attemptID, "recovered", &after, "")
+		})
 	})
 	return repaired, err
 }
@@ -460,7 +490,7 @@ func (r *Reconciler) recordShopifyBaseline(ctx context.Context, current reconcil
 		WHERE l.id=$1::uuid AND l.channel_id=$2::uuid AND c.id=l.channel_id AND c.code='shopify'
 		AND c.environment='sandbox' AND c.status='connected' AND s.channel_id=c.id AND s.webhook_status='configured'
 		AND v.id=l.variant_id AND v.is_active AND product.id=v.product_id AND product.status='active'
-		AND b.variant_id=v.id AND b.version=$4 AND l.listed AND l.quantity_basis='ats'
+		AND b.variant_id=v.id AND b.version=$4 AND l.listed AND l.allocation_state IN ('participating','leaving') AND l.quantity_basis='ats'
 		AND l.external_verified_at IS NOT NULL AND l.external_sku=v.sku
 		AND l.external_inventory_item_id IS NOT NULL AND l.external_location_id IS NOT NULL
 		AND l.inventory_tracking_enabled AND l.reported_at IS NULL AND l.reported_quantity IS NULL
@@ -600,10 +630,12 @@ func staleReconciliationState(capability ReconciliationCapability) string {
 
 func recordEbayAllocation(ctx context.Context, pool *pgxpool.Pool, listingID string, version, target int64) error {
 	result, err := pool.Exec(ctx, `UPDATE channel_listings l
-		SET target_quantity=$3,target_version=$2,target_at=clock_timestamp(),updated_at=clock_timestamp()
+		SET target_quantity=$3,target_version=$2,
+			target_allocation_revision=COALESCE((SELECT current_revision FROM variant_allocation_state s WHERE s.variant_id=l.variant_id),0),
+			target_at=clock_timestamp(),updated_at=clock_timestamp()
 		FROM channels c,inventory_balances b
 		WHERE l.id=$1::uuid AND c.id=l.channel_id AND c.code='ebay' AND c.environment='sandbox'
-		AND l.listed AND l.quantity_basis='ats' AND l.target_version <= $2
+		AND l.listed AND l.allocation_state IN ('participating','leaving') AND l.quantity_basis='ats' AND l.target_version <= $2
 		AND b.variant_id=l.variant_id AND b.version=$2`, listingID, version, target)
 	if err != nil {
 		return err
@@ -619,7 +651,7 @@ func recordEbayObservation(ctx context.Context, pool *pgxpool.Pool, listingID, e
 		SET reported_quantity=$3,reported_at=clock_timestamp(),updated_at=clock_timestamp()
 		FROM channels c
 		WHERE l.id=$1::uuid AND c.id=l.channel_id AND c.code='ebay' AND c.environment='sandbox'
-		AND l.listed AND l.quantity_basis='ats' AND l.external_sku=$2`, listingID, externalSKU, quantity)
+		AND l.listed AND l.allocation_state IN ('participating','leaving') AND l.quantity_basis='ats' AND l.external_sku=$2`, listingID, externalSKU, quantity)
 	if err != nil {
 		return err
 	}
@@ -644,7 +676,7 @@ func (r *Reconciler) refreshCandidate(ctx context.Context, listingID string) (re
 		b.on_hand,b.reserved,b.safety_buffer,b.version,l.pushed_version,l.target_version,l.target_quantity,l.pushed_quantity,l.reported_quantity,l.reported_at
 		FROM channel_listings l JOIN channels c ON c.id=l.channel_id JOIN product_variants v ON v.id=l.variant_id
 		JOIN inventory_balances b ON b.variant_id=l.variant_id WHERE l.variant_id=(SELECT variant_id FROM channel_listings WHERE id=$1::uuid)
-		AND l.listed AND v.is_active ORDER BY c.code,l.id`, listingID)
+		AND l.listed AND l.allocation_state IN ('participating','leaving') AND v.is_active ORDER BY c.code,l.id`, listingID)
 	if err != nil {
 		return reconciliationCandidate{}, nil, err
 	}
@@ -686,13 +718,17 @@ func (r *Reconciler) shopifyDecreaseAccounted(ctx context.Context, c reconciliat
 func (r *Reconciler) hasPendingInbound(ctx context.Context, channelID string) (bool, error) {
 	var pending bool
 	err := r.pool.QueryRow(ctx, `SELECT
-		EXISTS(SELECT 1 FROM inbound_order_events WHERE channel_id=$1::uuid AND status IN ('received','quarantined'))
+		EXISTS(SELECT 1 FROM inbound_order_events WHERE channel_id=$1::uuid AND status IN ('received','quarantined','rejected','conflict'))
 		OR EXISTS(SELECT 1 FROM shopify_webhook_receipts WHERE channel_id=$1::uuid
 			AND topic IN ('orders/create','orders/cancelled') AND state <> 'processed')
 		OR EXISTS(SELECT 1 FROM shopify_order_poll_receipts WHERE channel_id=$1::uuid AND ingestion_status <> 'imported')
 		OR EXISTS(SELECT 1 FROM ebay_order_poll_cursors WHERE channel_id=$1::uuid AND last_error_code IS NOT NULL)
 		OR EXISTS(SELECT 1 FROM ebay_order_receipts WHERE channel_id=$1::uuid AND ingestion_status IN ('processing','failed','quarantined'))
-		OR EXISTS(SELECT 1 FROM ebay_order_poll_failures WHERE channel_id=$1::uuid AND recovery_status <> 'resolved')`, channelID).Scan(&pending)
+		OR EXISTS(SELECT 1 FROM ebay_order_poll_failures WHERE channel_id=$1::uuid AND recovery_status <> 'resolved')
+		OR EXISTS(SELECT 1 FROM woocommerce_webhook_receipts WHERE channel_id=$1::uuid AND state <> 'processed')
+		OR EXISTS(SELECT 1 FROM woocommerce_order_poll_receipts WHERE channel_id=$1::uuid
+			AND ingestion_status IN ('processing','quarantined','failed','dead','observed'))
+		OR EXISTS(SELECT 1 FROM woocommerce_order_poll_cursors WHERE channel_id=$1::uuid AND last_error_code IS NOT NULL)`, channelID).Scan(&pending)
 	return pending, err
 }
 

@@ -1,0 +1,270 @@
+//go:build integration
+
+package syncing
+
+import (
+	"context"
+	"errors"
+	"sync"
+	"testing"
+)
+
+type allocationTestAdapter struct {
+	base        *Simulator
+	failChannel string
+	mu          sync.Mutex
+	pushed      []string
+}
+
+func (a *allocationTestAdapter) Channel(ctx context.Context, channelID string) (string, error) {
+	return a.base.Channel(ctx, channelID)
+}
+
+func (a *allocationTestAdapter) Push(ctx context.Context, request PushRequest) (PushResult, error) {
+	a.mu.Lock()
+	a.pushed = append(a.pushed, request.ChannelID)
+	a.mu.Unlock()
+	if request.ChannelID == a.failChannel {
+		return PushResult{}, errors.New("allocation test write failed")
+	}
+	return a.base.Push(ctx, request)
+}
+
+func (a *allocationTestAdapter) ReadStock(ctx context.Context, listingID string) (ChannelStockSnapshot, error) {
+	return a.base.ReadStock(ctx, listingID)
+}
+
+func (a *allocationTestAdapter) InventoryWriteEnabled(context.Context, string) bool { return true }
+
+func (a *allocationTestAdapter) pushes() []string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return append([]string(nil), a.pushed...)
+}
+
+func prepareAllocationOrchestratorHarness(t *testing.T, includeWooCommerce bool) (*harness, *allocationTestAdapter, map[string]string) {
+	t.Helper()
+	h := newHarness(t)
+	ctx := context.Background()
+	mustExec(t, h.db, `UPDATE inventory_balances SET on_hand=7,reserved=0,safety_buffer=0 WHERE variant_id=$1::uuid`, v41)
+	mustExec(t, h.db, `UPDATE channels SET code=CASE id WHEN $1::uuid THEN 'shopify' ELSE 'ebay' END WHERE id IN ($1::uuid,$2::uuid)`, channelA, channelB)
+	mustExec(t, h.db, `UPDATE channel_listings SET external_sku=$2,external_product_id='allocation-product',
+		external_variant_id='allocation-variant',external_verified_at=clock_timestamp(),quantity_basis='ats',listed=true,
+		allocation_state='participating'
+		WHERE channel_id=$1::uuid AND variant_id=$3::uuid`, channelA, sku41, v41)
+	mustExec(t, h.db, `UPDATE channel_listings SET external_sku=$2,external_product_id='allocation-product',
+		external_variant_id='allocation-variant',external_offer_id='allocation-offer',external_marketplace_id='EBAY_US',
+		merchant_location_key='allocation-location',external_verified_at=clock_timestamp(),quantity_basis='ats',listed=true,
+		allocation_state='excluded' WHERE channel_id=$1::uuid AND variant_id=$3::uuid`, channelB, sku41, v41)
+	mustExec(t, h.db, `UPDATE channel_listings SET external_inventory_item_id='gid://shopify/InventoryItem/101',
+		external_location_id='gid://shopify/Location/201',inventory_tracking_enabled=true WHERE channel_id=$1::uuid AND variant_id=$2::uuid`, channelA, v41)
+	listings := map[string]string{}
+	for _, channelID := range []string{channelA, channelB} {
+		var listingID string
+		if err := h.pool.QueryRow(ctx, `SELECT id::text FROM channel_listings WHERE channel_id=$1::uuid AND variant_id=$2::uuid`, channelID, v41).Scan(&listingID); err != nil {
+			t.Fatal(err)
+		}
+		listings[channelID] = listingID
+	}
+	if includeWooCommerce {
+		mustExec(t, h.db, `INSERT INTO channels(id,shop_id,code,name,type,environment,status)
+			VALUES($1::uuid,$2::uuid,'woocommerce','WooCommerce','marketplace','simulated','connected')`, channelC, shopID)
+		mustExec(t, h.db, `INSERT INTO channel_listings(channel_id,variant_id,external_sku,external_product_id,
+			external_variant_id,external_verified_at,listed,quantity_basis,woocommerce_stock_managed,allocation_state)
+			VALUES($1::uuid,$2::uuid,$3,'allocation-product','allocation-variant',clock_timestamp(),true,'ats',true,'excluded')`, channelC, v41, sku41)
+		var listingID string
+		if err := h.pool.QueryRow(ctx, `SELECT id::text FROM channel_listings WHERE channel_id=$1::uuid AND variant_id=$2::uuid`, channelC, v41).Scan(&listingID); err != nil {
+			t.Fatal(err)
+		}
+		listings[channelC] = listingID
+	}
+	if err := h.simulator.Report(ctx, channelA, sku41, 7); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.simulator.Report(ctx, channelB, sku41, 0); err != nil {
+		t.Fatal(err)
+	}
+	if includeWooCommerce {
+		if err := h.simulator.Report(ctx, channelC, sku41, 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	adapter := &allocationTestAdapter{base: h.simulator}
+	return h, adapter, listings
+}
+
+func previewAllocationOrFail(t *testing.T, h *harness, adapter *allocationTestAdapter, listingIDs []string) AllocationPlanPreview {
+	t.Helper()
+	policy, err := NewQuotaPolicy(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	service := NewInventoryResyncService(h.pool, adapter).WithAllocation(policy)
+	preview, err := service.PreviewAllocation(context.Background(), AllocationPreviewRequest{VariantID: v41, ListingIDs: listingIDs})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !preview.CanExecute {
+		t.Fatalf("preview is not executable: %+v", preview.Issues)
+	}
+	return preview
+}
+
+func TestAllocationOrchestratorPersistsReduceBeforeIncreaseAndResumesAfterRestart(t *testing.T) {
+	h, adapter, listings := prepareAllocationOrchestratorHarness(t, true)
+	ctx := context.Background()
+	preview := previewAllocationOrFail(t, h, adapter, []string{listings[channelA], listings[channelB], listings[channelC]})
+	want := map[string]int64{listings[channelA]: 2, listings[channelB]: 3, listings[channelC]: 2}
+	for _, item := range preview.Items {
+		if item.WillParticipate && item.ProposedQuantity != want[item.ListingID] {
+			t.Fatalf("preview target for %s = %d, want %d", item.ChannelCode, item.ProposedQuantity, want[item.ListingID])
+		}
+	}
+	orchestrator := NewAllocationOrchestrator(h.pool, adapter, adapter, nil, nil)
+	if _, err := orchestrator.StartAllocation(ctx, preview.ID); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 3; i++ {
+		if _, err := orchestrator.Step(ctx); err != nil {
+			t.Fatalf("step before restart %d: %v", i, err)
+		}
+	}
+	remoteShopify, err := h.simulator.ReadStock(ctx, listings[channelA])
+	if err != nil || remoteShopify.Quantity != 2 {
+		t.Fatalf("Shopify decrease before restart = %+v, %v", remoteShopify, err)
+	}
+	remoteEbay, err := h.simulator.ReadStock(ctx, listings[channelB])
+	if err != nil || remoteEbay.Quantity != 0 {
+		t.Fatalf("eBay increased before decrease verification: %+v, %v", remoteEbay, err)
+	}
+
+	// A fresh service instance represents a restarted worker. It reads the persisted phase and
+	// step evidence instead of rebuilding the allocation from the original request.
+	restarted := NewAllocationOrchestrator(h.pool, adapter, adapter, nil, nil)
+	for i := 0; i < 30; i++ {
+		if _, err := restarted.Step(ctx); err != nil {
+			t.Fatalf("step after restart %d: %v", i, err)
+		}
+		execution, err := restarted.GetAllocationExecution(ctx, preview.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if execution.Status == "completed" {
+			break
+		}
+		if i == 29 {
+			t.Fatalf("allocation did not complete after restart: %+v", execution)
+		}
+	}
+	if got, wantOrder := adapter.pushes(), []string{channelA, channelB, channelC}; len(got) != len(wantOrder) || got[0] != wantOrder[0] || got[1] != wantOrder[1] || got[2] != wantOrder[2] {
+		t.Fatalf("push order = %v, want decrease Shopify before eBay and WooCommerce increases %v", got, wantOrder)
+	}
+	for channelID, listingID := range listings {
+		remote, err := h.simulator.ReadStock(ctx, listingID)
+		if err != nil || remote.Quantity != want[listingID] {
+			t.Fatalf("remote stock for %s = %+v, %v; want %d", channelID, remote, err, want[listingID])
+		}
+	}
+	execution, err := restarted.GetAllocationExecution(ctx, preview.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if execution.Status != "completed" || execution.Phase != "completed" || len(execution.Steps) != 3 {
+		t.Fatalf("completed execution lacks persisted step state: %+v", execution)
+	}
+	for _, step := range execution.Steps {
+		if step.Status != "verified" || step.FinalVerifiedAt == "" || step.FinalObservedQuantity == nil || *step.FinalObservedQuantity != want[step.ListingID] {
+			t.Fatalf("step lacks final read-back evidence: %+v", step)
+		}
+	}
+	var coreVersion int64
+	if err := h.pool.QueryRow(ctx, `SELECT version FROM inventory_balances WHERE variant_id=$1::uuid`, v41).Scan(&coreVersion); err != nil {
+		t.Fatal(err)
+	}
+	if coreVersion != preview.CoreVersion {
+		t.Fatalf("allocation changed physical Core version: %d -> %d", preview.CoreVersion, coreVersion)
+	}
+}
+
+func TestAllocationOrchestratorBlocksIncreaseWhenDecreaseFails(t *testing.T) {
+	h, adapter, listings := prepareAllocationOrchestratorHarness(t, false)
+	adapter.failChannel = channelA
+	preview := previewAllocationOrFail(t, h, adapter, []string{listings[channelA], listings[channelB]})
+	orchestrator := NewAllocationOrchestrator(h.pool, adapter, adapter, nil, nil)
+	if _, err := orchestrator.StartAllocation(context.Background(), preview.ID); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 2; i++ {
+		if _, err := orchestrator.Step(context.Background()); err != nil {
+			t.Fatalf("step %d: %v", i, err)
+		}
+	}
+	execution, err := orchestrator.GetAllocationExecution(context.Background(), preview.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if execution.Status != "applying" || len(execution.Steps) != 2 || execution.Steps[0].Direction != "decrease" || execution.Steps[0].Status != "awaiting_verification" {
+		t.Fatalf("failed decrease was not left awaiting verification: %+v", execution)
+	}
+	if pushes := adapter.pushes(); len(pushes) != 1 || pushes[0] != channelA {
+		t.Fatalf("an increase ran after the decrease failed: push order %v", pushes)
+	}
+	remoteEbay, readErr := h.simulator.ReadStock(context.Background(), listings[channelB])
+	if readErr != nil || remoteEbay.Quantity != 0 {
+		t.Fatalf("eBay quantity changed after decrease failure: %+v, %v", remoteEbay, readErr)
+	}
+}
+
+func TestAllocationOrchestratorPausesForUnimportedWooCommerceOrder(t *testing.T) {
+	h, adapter, listings := prepareAllocationOrchestratorHarness(t, true)
+	preview := previewAllocationOrFail(t, h, adapter, []string{listings[channelA], listings[channelB], listings[channelC]})
+	mustExec(t, h.db, `INSERT INTO inbound_order_events
+		(shop_id,channel_id,external_order_id,external_event_id,event_type,external_status,event_timestamp,currency,payload,payload_fingerprint,status)
+		VALUES ($1::uuid,$2::uuid,'pending-woo-order','pending-woo-event','created','processing',clock_timestamp(),'VND','{}'::jsonb,repeat('0',64),'received')`, shopID, channelC)
+	orchestrator := NewAllocationOrchestrator(h.pool, adapter, adapter, nil, nil)
+	if _, err := orchestrator.StartAllocation(context.Background(), preview.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := orchestrator.Step(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	execution, err := orchestrator.GetAllocationExecution(context.Background(), preview.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if execution.Status != "paused" || execution.LastError == "" || len(adapter.pushes()) != 0 {
+		t.Fatalf("pending WooCommerce order did not stop the plan before writes: status=%s error=%q pushes=%v",
+			execution.Status, execution.LastError, adapter.pushes())
+	}
+}
+
+func TestStartingANewerAllocationSupersedesTheOlderPlanForThatVariant(t *testing.T) {
+	h, adapter, listings := prepareAllocationOrchestratorHarness(t, false)
+	ids := []string{listings[channelA], listings[channelB]}
+	older := previewAllocationOrFail(t, h, adapter, ids)
+	newer := previewAllocationOrFail(t, h, adapter, ids)
+	orchestrator := NewAllocationOrchestrator(h.pool, adapter, adapter, nil, nil)
+	if _, err := orchestrator.StartAllocation(context.Background(), older.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := orchestrator.StartAllocation(context.Background(), newer.ID); err != nil {
+		t.Fatal(err)
+	}
+	oldExecution, err := orchestrator.GetAllocationExecution(context.Background(), older.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	newExecution, err := orchestrator.GetAllocationExecution(context.Background(), newer.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var openPlans int64
+	if err := h.pool.QueryRow(context.Background(), `SELECT count(*) FROM allocation_plans
+		WHERE variant_id=$1::uuid AND status IN ('applying','paused','blocked')`, v41).Scan(&openPlans); err != nil {
+		t.Fatal(err)
+	}
+	if oldExecution.Status != "superseded" || newExecution.Status != "applying" || openPlans != 1 || len(adapter.pushes()) != 0 {
+		t.Fatalf("same-variant plans overlap or overwrite: older=%s newer=%s open=%d pushes=%v",
+			oldExecution.Status, newExecution.Status, openPlans, adapter.pushes())
+	}
+}

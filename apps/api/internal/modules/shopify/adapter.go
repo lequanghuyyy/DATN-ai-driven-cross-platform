@@ -474,8 +474,15 @@ func (a *ShopifyAdapter) Push(ctx context.Context, req syncing.PushRequest) (syn
 		a.recordFailure(ctx, err)
 		return blockedEvidenceResult("WRITE_INVENTORY_SCOPE_REQUIRED"), &syncing.RefusedError{Channel: "shopify", Reason: err.Error()}
 	}
+	idempotencyScope := req.EventID
+	if idempotencyScope == "" {
+		idempotencyScope = req.JobID
+	}
+	if idempotencyScope == "" {
+		idempotencyScope = req.CorrelationID
+	}
 	key := stableIdempotencyKey("octoflow-shopify", req.ChannelID, req.ListingID,
-		fmt.Sprint(req.Version), fmt.Sprint(req.Quantity), fmt.Sprint(req.Repair))
+		fmt.Sprint(req.Version), fmt.Sprint(req.Quantity), fmt.Sprint(req.Repair), idempotencyScope)
 	reference := "octoflow://sync/" + req.ListingID + "/" + fmt.Sprint(req.Version)
 	mutationErr := a.setQuantity(ctx, record, req.Quantity, before.Quantity, key, reference)
 	if mutationErr != nil {

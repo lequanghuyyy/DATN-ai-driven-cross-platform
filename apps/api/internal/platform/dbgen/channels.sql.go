@@ -475,7 +475,7 @@ SELECT l.id::text AS id, l.channel_id::text AS channel_id, l.variant_id::text AS
 FROM channel_listings l
 JOIN product_variants v ON v.id = l.variant_id
 JOIN inventory_balances b ON b.variant_id = l.variant_id
-WHERE l.listed
+WHERE l.listed AND l.allocation_state IN ('participating','leaving')
   AND (
     (l.quantity_basis = 'ats' AND (
          l.reported_quantity IS NULL
@@ -555,6 +555,7 @@ func (q *Queries) ListDriftedListings(ctx context.Context) ([]ListDriftedListing
 const recordListingPush = `-- name: RecordListingPush :one
 UPDATE channel_listings
 SET pushed_version = $1::bigint,
+    pushed_allocation_revision = target_allocation_revision,
     pushed_quantity = $2::bigint,
     pushed_on_hand = $3::bigint,
     quantity_basis = 'ats',

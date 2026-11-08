@@ -322,6 +322,78 @@
         }
       }
     },
+    "/api/v1/inventory/allocations/preview": {
+      "post": {
+        "operationId": "previewInventoryAllocation",
+        "summary": "Create an immutable allocation preview for one Core variant",
+        "description": "Persists a projected plan and its listing targets without writing channel inventory or creating sync jobs.",
+        "parameters": [
+          { "$ref": "#/components/parameters/CSRFToken" }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["variant_id", "listing_ids"],
+                "properties": {
+                  "variant_id": { "type": "string", "format": "uuid" },
+                  "listing_ids": { "type": "array", "maxItems": 500, "items": { "type": "string", "format": "uuid" } },
+                  "weights": { "type": "object", "additionalProperties": { "type": "integer", "minimum": 1 } }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": { "description": "Persisted projected allocation plan" },
+          "400": { "$ref": "#/components/responses/WriteBadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "503": { "$ref": "#/components/responses/WriteUnavailable" }
+        }
+      }
+    },
+    "/api/v1/inventory/allocations/{planId}": {
+      "get": {
+        "operationId": "getInventoryAllocationExecution",
+        "summary": "Read durable allocation execution status and evidence",
+        "parameters": [
+          { "name": "planId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }
+        ],
+        "responses": {
+          "200": {
+            "description": "Plan status, current phase, and per-listing execution evidence",
+            "content": { "application/json": { "schema": { "type": "object" } } }
+          },
+          "400": { "$ref": "#/components/responses/WriteBadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "404": { "description": "ALLOCATION_PLAN_NOT_FOUND", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "503": { "$ref": "#/components/responses/WriteUnavailable" }
+        }
+      }
+    },
+    "/api/v1/inventory/allocations/{planId}/execute": {
+      "post": {
+        "operationId": "executeInventoryAllocation",
+        "summary": "Queue a projected allocation plan for safe rebalancing",
+        "description": "Idempotently activates the plan. A durable worker completes all verified decreases before sending increases.",
+        "parameters": [
+          { "name": "planId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
+          { "$ref": "#/components/parameters/CSRFToken" }
+        ],
+        "responses": {
+          "202": { "description": "Plan accepted for durable execution", "content": { "application/json": { "schema": { "type": "object" } } } },
+          "400": { "$ref": "#/components/responses/WriteBadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "description": "ALLOCATION_PLAN_NOT_FOUND", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "409": { "description": "ALLOCATION_PLAN_BLOCKED or ALLOCATION_PLAN_STALE", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "503": { "$ref": "#/components/responses/WriteUnavailable" }
+        }
+      }
+    },
     "/api/v1/inventory/{sku}": {
       "get": {
         "operationId": "getInventoryBySKU",

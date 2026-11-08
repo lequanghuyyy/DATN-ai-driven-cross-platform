@@ -1,0 +1,454 @@
+package syncing
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
+)
+
+// AllocationPreviewRequest describes the complete listing set the caller wants to allocate.
+// A nil Weights map uses the configured policy; an empty map explicitly requests equal shares.
+type AllocationPreviewRequest struct {
+	VariantID  string           `json:"variant_id"`
+	ListingIDs []string         `json:"listing_ids"`
+	Weights    map[string]int64 `json:"weights,omitempty"`
+}
+
+type AllocationPolicySnapshot struct {
+	Type    string           `json:"type"`
+	Weights map[string]int64 `json:"weights"`
+}
+
+type AllocationPlanItem struct {
+	ListingID                string   `json:"listing_id"`
+	ChannelID                string   `json:"channel_id"`
+	ChannelCode              string   `json:"channel_code"`
+	ExternalSKU              string   `json:"external_sku"`
+	CurrentAllocationState   string   `json:"current_allocation_state"`
+	PlannedState             string   `json:"planned_state"`
+	CurrentlyParticipating   bool     `json:"currently_participating"`
+	WillParticipate          bool     `json:"will_participate"`
+	PlatformProductExists    bool     `json:"platform_product_exists"`
+	Published                bool     `json:"published"`
+	PublicationState         string   `json:"publication_state"`
+	InventoryTrackingReady   bool     `json:"inventory_tracking_ready"`
+	InventoryWriteEnabled    bool     `json:"inventory_write_enabled"`
+	MappingVerified          bool     `json:"mapping_verified"`
+	ReadyToSell              bool     `json:"ready_to_sell"`
+	CurrentTargetQuantity    *int64   `json:"current_target_quantity"`
+	TargetAllocationRevision int64    `json:"target_allocation_revision"`
+	ReportedQuantity         *int64   `json:"reported_quantity"`
+	ReportedAt               string   `json:"reported_at,omitempty"`
+	ProposedQuantity         int64    `json:"proposed_quantity"`
+	Delta                    *int64   `json:"delta"`
+	DeltaBasis               string   `json:"delta_basis"`
+	Change                   string   `json:"change"`
+	CanExecute               bool     `json:"can_execute"`
+	Issues                   []string `json:"issues"`
+	reportedAt               pgtype.Timestamptz
+}
+
+type AllocationPlanPreview struct {
+	ID                     string                   `json:"id"`
+	VariantID              string                   `json:"variant_id"`
+	SKU                    string                   `json:"sku"`
+	AvailableToSell        int64                    `json:"available_to_sell"`
+	CoreVersion            int64                    `json:"core_version"`
+	BaseAllocationRevision int64                    `json:"base_allocation_revision"`
+	AllocationRevision     int64                    `json:"allocation_revision"`
+	Policy                 AllocationPolicySnapshot `json:"policy"`
+	Status                 string                   `json:"status"`
+	CanExecute             bool                     `json:"can_execute"`
+	Issues                 []string                 `json:"issues"`
+	Items                  []AllocationPlanItem     `json:"items"`
+	CreatedAt              string                   `json:"created_at"`
+}
+
+type allocationPreviewListing struct {
+	id, channelID, channelCode, externalSKU                                               string
+	state, publicationState, channelStatus, quantityBasis                                 string
+	latestVerification                                                                    string
+	listed, currentlyParticipating, platformProductExists, trackingReady, mappingVerified bool
+	variantActive, productActive, hasBalance                                              bool
+	onHand, reserved, safetyBuffer, coreVersion, targetVersion, pushedVersion             int64
+	targetAllocationRevision, pushedAllocationRevision                                    int64
+	currentTarget, reported                                                               pgtype.Int8
+	reportedAt                                                                            pgtype.Timestamptz
+}
+
+func (s *InventoryResyncService) PreviewAllocation(ctx context.Context, request AllocationPreviewRequest) (AllocationPlanPreview, error) {
+	if s == nil || s.pool == nil {
+		return AllocationPlanPreview{}, ErrResyncUnavailable
+	}
+	if !uuidPattern.MatchString(request.VariantID) || request.ListingIDs == nil || len(request.ListingIDs) > 500 {
+		return AllocationPlanPreview{}, ErrValidation
+	}
+	request.VariantID = strings.ToLower(request.VariantID)
+	requested := make(map[string]bool, len(request.ListingIDs))
+	for _, id := range request.ListingIDs {
+		if !uuidPattern.MatchString(id) {
+			return AllocationPlanPreview{}, ErrValidation
+		}
+		id = strings.ToLower(id)
+		if requested[id] {
+			return AllocationPlanPreview{}, ErrValidation
+		}
+		requested[id] = true
+	}
+
+	policy := s.policy
+	if request.Weights != nil {
+		var err error
+		policy, err = NewQuotaPolicy(request.Weights)
+		if err != nil {
+			return AllocationPlanPreview{}, err
+		}
+	}
+	if policy == nil {
+		policy, _ = NewQuotaPolicy(nil)
+	}
+
+	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead})
+	if err != nil {
+		return AllocationPlanPreview{}, err
+	}
+	defer func() { _ = tx.Rollback(context.Background()) }()
+
+	var baseRevision int64
+	err = tx.QueryRow(ctx, `SELECT current_revision FROM variant_allocation_state WHERE variant_id=$1::uuid`, request.VariantID).Scan(&baseRevision)
+	if errors.Is(err, pgx.ErrNoRows) {
+		baseRevision, err = 0, nil
+	}
+	if err != nil {
+		return AllocationPlanPreview{}, err
+	}
+	if request.Weights == nil {
+		policy, err = allocationPolicyForVariantQuery(ctx, tx, request.VariantID, policy)
+		if err != nil {
+			return AllocationPlanPreview{}, err
+		}
+	}
+	weights := policy.Weights()
+	policyType := "equal"
+	if len(weights) > 0 {
+		policyType = "weighted"
+	}
+
+	rows, err := tx.Query(ctx, `SELECT v.id::text,v.sku,v.is_active,(p.status='active'),
+		(b.variant_id IS NOT NULL),COALESCE(b.on_hand,0),COALESCE(b.reserved,0),COALESCE(b.safety_buffer,0),COALESCE(b.version,0),
+		COALESCE(l.id::text,''),COALESCE(l.channel_id::text,''),COALESCE(c.code,''),COALESCE(l.external_sku,''),
+		COALESCE(l.listed,false),COALESCE(l.allocation_state,'excluded'),
+		COALESCE(l.quantity_basis,''),
+		COALESCE(c.status,'disconnected'),
+		COALESCE(sp.publication_state,wp.publication_state,ep.publication_state,
+			CASE WHEN l.listed THEN 'published'
+			     WHEN NULLIF(l.external_product_id,'') IS NOT NULL OR NULLIF(l.external_offer_id,'') IS NOT NULL OR NULLIF(l.external_listing_id,'') IS NOT NULL THEN 'draft'
+			     ELSE 'not_exported' END),
+		CASE c.code
+			WHEN 'shopify' THEN COALESCE(l.inventory_tracking_enabled AND l.external_inventory_item_id IS NOT NULL AND l.external_location_id IS NOT NULL,false)
+			WHEN 'woocommerce' THEN COALESCE(l.woocommerce_stock_managed,false)
+			WHEN 'ebay' THEN l.external_offer_id IS NOT NULL AND l.external_marketplace_id IS NOT NULL AND l.merchant_location_key IS NOT NULL
+			ELSE false END,
+		(NULLIF(l.external_product_id,'') IS NOT NULL OR NULLIF(l.external_offer_id,'') IS NOT NULL OR NULLIF(l.external_listing_id,'') IS NOT NULL),
+		(l.external_verified_at IS NOT NULL AND l.external_sku=v.sku
+			AND (NULLIF(l.external_product_id,'') IS NOT NULL OR NULLIF(l.external_offer_id,'') IS NOT NULL OR NULLIF(l.external_listing_id,'') IS NOT NULL)
+			AND NOT EXISTS (
+				SELECT 1 FROM shopify_mapping_issues i WHERE i.channel_id=l.channel_id AND i.external_variant_id=l.external_variant_id
+				UNION ALL SELECT 1 FROM woocommerce_mapping_issues i WHERE i.channel_id=l.channel_id AND i.external_variant_id=l.external_variant_id
+				UNION ALL SELECT 1 FROM ebay_mapping_issues i WHERE i.channel_id=l.channel_id
+					AND i.inventory_item_sku=l.external_sku AND i.marketplace_id=l.external_marketplace_id)),
+		l.target_quantity,COALESCE(l.target_allocation_revision,0),
+		l.reported_quantity,l.reported_at,COALESCE(l.target_version,0),COALESCE(l.pushed_version,0),
+		COALESCE(l.pushed_allocation_revision,0),COALESCE(ev.verification_status,'')
+	FROM product_variants v JOIN products p ON p.id=v.product_id
+	LEFT JOIN inventory_balances b ON b.variant_id=v.id
+	LEFT JOIN channel_listings l ON l.variant_id=v.id
+	LEFT JOIN channels c ON c.id=l.channel_id
+	LEFT JOIN channel_product_publications sp ON sp.channel_id=l.channel_id AND sp.product_id=v.product_id AND c.code='shopify'
+	LEFT JOIN woocommerce_product_publications wp ON wp.channel_id=l.channel_id AND wp.product_id=v.product_id AND c.code='woocommerce'
+	LEFT JOIN ebay_product_publications ep ON ep.channel_id=l.channel_id AND ep.product_id=v.product_id AND c.code='ebay'
+	LEFT JOIN LATERAL (SELECT verification_status FROM channel_sync_evidence e WHERE e.listing_id=l.id ORDER BY e.id DESC LIMIT 1) ev ON true
+	WHERE v.id=$1::uuid ORDER BY c.code,l.id`, request.VariantID)
+	if err != nil {
+		return AllocationPlanPreview{}, err
+	}
+	defer rows.Close()
+
+	var plan AllocationPlanPreview
+	var listings []allocationPreviewListing
+	for rows.Next() {
+		var item allocationPreviewListing
+		var variantID, sku string
+		if err := rows.Scan(&variantID, &sku, &item.variantActive, &item.productActive, &item.hasBalance,
+			&item.onHand, &item.reserved, &item.safetyBuffer, &item.coreVersion,
+			&item.id, &item.channelID, &item.channelCode, &item.externalSKU,
+			&item.listed, &item.state, &item.quantityBasis, &item.channelStatus, &item.publicationState,
+			&item.trackingReady, &item.platformProductExists, &item.mappingVerified,
+			&item.currentTarget, &item.targetAllocationRevision,
+			&item.reported, &item.reportedAt, &item.targetVersion, &item.pushedVersion,
+			&item.pushedAllocationRevision, &item.latestVerification); err != nil {
+			return AllocationPlanPreview{}, err
+		}
+		if variantID != request.VariantID {
+			return AllocationPlanPreview{}, ErrInconsistent
+		}
+		if plan.VariantID == "" {
+			plan.VariantID, plan.SKU = variantID, sku
+			plan.CoreVersion = item.coreVersion
+			plan.CanExecute = true
+			if item.hasBalance && item.coreVersion > 0 && item.onHand >= 0 && item.reserved >= 0 && item.safetyBuffer >= 0 &&
+				item.reserved <= item.onHand && item.safetyBuffer <= item.onHand-item.reserved {
+				plan.AvailableToSell = item.onHand - item.reserved - item.safetyBuffer
+			} else if !item.hasBalance || item.coreVersion < 1 {
+				plan.Issues = append(plan.Issues, "CORE_BALANCE_MISSING")
+				plan.CanExecute = false
+			} else {
+				plan.Issues = append(plan.Issues, "CORE_BALANCE_INVALID")
+				plan.CanExecute = false
+			}
+			if !item.variantActive || !item.productActive {
+				plan.Issues = append(plan.Issues, "CORE_VARIANT_INACTIVE")
+				plan.CanExecute = false
+			}
+		}
+		if item.id == "" {
+			continue
+		}
+		item.currentlyParticipating = item.state == "participating" || item.state == "leaving"
+		listings = append(listings, item)
+	}
+	if err := rows.Err(); err != nil {
+		return AllocationPlanPreview{}, err
+	}
+	if plan.VariantID == "" {
+		return AllocationPlanPreview{}, ErrNotFound
+	}
+	for id := range requested {
+		found := false
+		for _, listing := range listings {
+			if listing.id == id {
+				found = true
+				break
+			}
+		}
+		if !found {
+			return AllocationPlanPreview{}, ErrNotFound
+		}
+	}
+
+	participants := make([]AllocationListing, 0, len(requested))
+	for _, listing := range listings {
+		if requested[listing.id] {
+			participants = append(participants, AllocationListing{ID: listing.id, ChannelCode: listing.channelCode})
+		}
+	}
+	targets, err := policy.Allocate(plan.AvailableToSell, participants)
+	if err != nil {
+		return AllocationPlanPreview{}, err
+	}
+	coreCanExecute := plan.CanExecute
+
+	items := make([]AllocationPlanItem, 0, len(listings))
+	for _, listing := range listings {
+		willParticipate := requested[listing.id]
+		if !willParticipate && !listing.currentlyParticipating && listing.state != "joining" {
+			continue
+		}
+		previewCapability := s.previewCapability
+		if previewCapability == nil {
+			previewCapability = s.capability
+		}
+		item := AllocationPlanItem{
+			ListingID: listing.id, ChannelID: listing.channelID, ChannelCode: listing.channelCode,
+			ExternalSKU: listing.externalSKU, CurrentAllocationState: listing.state,
+			CurrentlyParticipating: listing.currentlyParticipating, WillParticipate: willParticipate,
+			PlatformProductExists: listing.platformProductExists, PublicationState: listing.publicationState,
+			Published:              listing.publicationState == "published",
+			InventoryTrackingReady: listing.trackingReady,
+			InventoryWriteEnabled:  previewCapability != nil && previewCapability.InventoryWriteEnabled(ctx, listing.channelID),
+			MappingVerified:        listing.mappingVerified,
+			CurrentTargetQuantity:  nullableInt64(listing.currentTarget), TargetAllocationRevision: listing.targetAllocationRevision,
+			ReportedQuantity: nullableInt64(listing.reported),
+			Issues:           []string{}, reportedAt: listing.reportedAt,
+		}
+		if listing.reportedAt.Valid {
+			item.ReportedAt = listing.reportedAt.Time.UTC().Format(time.RFC3339Nano)
+		}
+		switch {
+		case willParticipate && listing.currentlyParticipating:
+			item.PlannedState = "continuing"
+		case willParticipate:
+			item.PlannedState = "joining"
+		case listing.currentlyParticipating:
+			item.PlannedState = "leaving"
+		default:
+			item.PlannedState = "excluded"
+		}
+		if willParticipate {
+			item.ProposedQuantity = targets[listing.id]
+		}
+		baseline, deltaBasis := int64(0), "unknown"
+		if listing.currentTarget.Valid {
+			baseline, deltaBasis = listing.currentTarget.Int64, "target"
+		} else if listing.reported.Valid {
+			baseline, deltaBasis = listing.reported.Int64, "reported"
+		}
+		item.DeltaBasis = deltaBasis
+		if deltaBasis != "unknown" {
+			delta := item.ProposedQuantity - baseline
+			item.Delta = &delta
+			item.Change = "unchanged"
+			if delta > 0 {
+				item.Change = "increase"
+			} else if delta < 0 {
+				item.Change = "decrease"
+			}
+		} else {
+			item.Change = "unknown"
+		}
+		reportedFresh := false
+		if listing.reportedAt.Valid {
+			age := time.Since(listing.reportedAt.Time)
+			reportedFresh = age >= 0 && age <= 5*time.Minute
+		}
+		item.ReadyToSell = item.Published && listing.currentlyParticipating &&
+			listing.trackingReady && listing.mappingVerified && listing.quantityBasis == "ats" && listing.hasBalance &&
+			listing.coreVersion > 0 && listing.targetVersion == listing.coreVersion && listing.pushedVersion == listing.coreVersion &&
+			listing.targetAllocationRevision == baseRevision && listing.pushedAllocationRevision == baseRevision &&
+			listing.currentTarget.Valid && listing.reported.Valid && reportedFresh && listing.currentTarget.Int64 == listing.reported.Int64 &&
+			listing.latestVerification == "VERIFIED"
+
+		if listing.currentlyParticipating || willParticipate {
+			if listing.channelStatus != "connected" {
+				item.Issues = append(item.Issues, "CHANNEL_UNAVAILABLE")
+			}
+			if !listing.platformProductExists || !listing.mappingVerified {
+				item.Issues = append(item.Issues, "MAPPING_INVALID")
+			}
+			if !listing.trackingReady {
+				item.Issues = append(item.Issues, "TRACKING_NOT_READY")
+			}
+			if !item.Published {
+				item.Issues = append(item.Issues, "PUBLICATION_NOT_READY")
+			}
+			if !item.InventoryWriteEnabled {
+				item.Issues = append(item.Issues, "INVENTORY_WRITE_DISABLED")
+			}
+			if !listing.variantActive || !listing.productActive {
+				item.Issues = append(item.Issues, "CORE_VARIANT_INACTIVE")
+			}
+		}
+		item.CanExecute = coreCanExecute && len(item.Issues) == 0
+		if !item.CanExecute {
+			plan.CanExecute = false
+		}
+		for _, issue := range item.Issues {
+			plan.Issues = appendUnique(plan.Issues, issue)
+		}
+		items = append(items, item)
+	}
+	sort.Slice(items, func(i, j int) bool {
+		if items[i].ChannelCode != items[j].ChannelCode {
+			return items[i].ChannelCode < items[j].ChannelCode
+		}
+		if items[i].ChannelID != items[j].ChannelID {
+			return items[i].ChannelID < items[j].ChannelID
+		}
+		return items[i].ListingID < items[j].ListingID
+	})
+	plan.Issues = sortedUnique(plan.Issues)
+	plan.Items = items
+	plan.Policy = AllocationPolicySnapshot{Type: policyType, Weights: weights}
+	plan.Status = "projected"
+
+	var allocationRevision int64
+	err = tx.QueryRow(ctx, `INSERT INTO variant_allocation_state(variant_id,current_revision,next_revision)
+		VALUES($1::uuid,0,2)
+		ON CONFLICT (variant_id) DO UPDATE SET
+			next_revision=GREATEST(variant_allocation_state.next_revision,variant_allocation_state.current_revision+1)+1,
+			updated_at=clock_timestamp()
+		RETURNING current_revision,next_revision-1`, request.VariantID).Scan(&baseRevision, &allocationRevision)
+	if err != nil {
+		return AllocationPlanPreview{}, err
+	}
+	plan.BaseAllocationRevision, plan.AllocationRevision = baseRevision, allocationRevision
+	weightsJSON, err := json.Marshal(weights)
+	if err != nil {
+		return AllocationPlanPreview{}, err
+	}
+	issuesJSON, err := json.Marshal(plan.Issues)
+	if err != nil {
+		return AllocationPlanPreview{}, err
+	}
+	var createdAt time.Time
+	err = tx.QueryRow(ctx, `INSERT INTO allocation_plans
+		(variant_id,core_version,base_allocation_revision,allocation_revision,available_to_sell,policy_type,policy_weights,status,can_execute,issues)
+		VALUES($1::uuid,$2,$3,$4,$5,$6,$7::jsonb,'projected',$8,$9::jsonb)
+		RETURNING id::text,created_at`, request.VariantID, plan.CoreVersion, baseRevision, allocationRevision,
+		plan.AvailableToSell, policyType, weightsJSON, plan.CanExecute, issuesJSON).Scan(&plan.ID, &createdAt)
+	if err != nil {
+		return AllocationPlanPreview{}, err
+	}
+	plan.CreatedAt = createdAt.UTC().Format(time.RFC3339Nano)
+	for _, item := range items {
+		itemIssues, err := json.Marshal(item.Issues)
+		if err != nil {
+			return AllocationPlanPreview{}, err
+		}
+		_, err = tx.Exec(ctx, `INSERT INTO allocation_plan_items
+			(plan_id,listing_id,channel_id,channel_code,external_sku,current_allocation_state,planned_state,
+			 currently_participating,will_participate,platform_product_exists,published,publication_state,inventory_tracking_ready,inventory_write_enabled,
+			 mapping_verified,ready_to_sell,current_target_quantity,current_target_allocation_revision,reported_quantity,reported_at,
+			 proposed_quantity,delta,delta_basis,can_execute,issues)
+			VALUES($1::uuid,$2::uuid,$3::uuid,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25::jsonb)`,
+			plan.ID, item.ListingID, item.ChannelID, item.ChannelCode, item.ExternalSKU,
+			item.CurrentAllocationState, item.PlannedState, item.CurrentlyParticipating, item.WillParticipate,
+			item.PlatformProductExists, item.Published, item.PublicationState, item.InventoryTrackingReady,
+			item.InventoryWriteEnabled, item.MappingVerified, item.ReadyToSell, item.CurrentTargetQuantity,
+			item.TargetAllocationRevision, item.ReportedQuantity, item.reportedAt,
+			item.ProposedQuantity, item.Delta, item.DeltaBasis, item.CanExecute, itemIssues)
+		if err != nil {
+			return AllocationPlanPreview{}, err
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return AllocationPlanPreview{}, err
+	}
+	return plan, nil
+}
+
+func nullableInt64(value pgtype.Int8) *int64 {
+	if !value.Valid {
+		return nil
+	}
+	copy := value.Int64
+	return &copy
+}
+
+func appendUnique(values []string, value string) []string {
+	for _, existing := range values {
+		if existing == value {
+			return values
+		}
+	}
+	return append(values, value)
+}
+
+func sortedUnique(values []string) []string {
+	seen := make(map[string]bool, len(values))
+	result := make([]string, 0, len(values))
+	for _, value := range values {
+		if !seen[value] {
+			seen[value] = true
+			result = append(result, value)
+		}
+	}
+	sort.Strings(result)
+	return result
+}

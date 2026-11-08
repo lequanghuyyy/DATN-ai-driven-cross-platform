@@ -89,6 +89,8 @@ FROM sync_events
 WHERE state IN ('pending','failed')
   AND next_attempt_at <= clock_timestamp()
   AND (lease_until IS NULL OR lease_until < clock_timestamp())
+  AND NOT EXISTS (SELECT 1 FROM allocation_plans p WHERE p.variant_id=sync_events.variant_id
+      AND p.status IN ('applying','paused','blocked'))
 ORDER BY id
 FOR UPDATE SKIP LOCKED
 LIMIT sqlc.arg(batch_size)::integer;
@@ -195,7 +197,10 @@ SELECT l.id::text AS id, l.channel_id::text AS channel_id, c.code AS channel_cod
 FROM channel_listings l
 JOIN channels c ON c.id = l.channel_id
 JOIN product_variants v ON v.id = l.variant_id
-WHERE l.variant_id = sqlc.arg(variant_id)::text::uuid AND l.listed AND v.is_active
+WHERE l.variant_id = sqlc.arg(variant_id)::text::uuid
+  AND l.listed AND l.allocation_state IN ('participating','leaving') AND v.is_active
+  AND NOT EXISTS (SELECT 1 FROM allocation_plans p WHERE p.variant_id=l.variant_id
+      AND p.status IN ('applying','paused','blocked'))
 ORDER BY c.code, l.id;
 
 -- name: ListPollingCandidates :many
@@ -210,7 +215,10 @@ FROM channel_listings l
 JOIN channels c ON c.id = l.channel_id
 JOIN product_variants v ON v.id = l.variant_id
 JOIN inventory_balances b ON b.variant_id = l.variant_id
-WHERE l.listed AND v.is_active
+WHERE (sqlc.narg(variant_id)::text::uuid IS NULL OR l.variant_id=sqlc.narg(variant_id)::text::uuid)
+  AND l.listed AND l.allocation_state IN ('participating','leaving') AND v.is_active
+  AND NOT EXISTS (SELECT 1 FROM allocation_plans p WHERE p.variant_id=l.variant_id
+      AND p.status IN ('applying','paused','blocked'))
 ORDER BY l.variant_id, c.code, l.id;
 
 -- name: RecordListingTarget :one
@@ -219,12 +227,16 @@ ORDER BY l.variant_id, c.code, l.id;
 UPDATE channel_listings
 SET target_quantity = sqlc.arg(target_quantity)::bigint,
     target_version = sqlc.arg(target_version)::bigint,
+    target_allocation_revision = COALESCE((SELECT current_revision FROM variant_allocation_state s WHERE s.variant_id=channel_listings.variant_id),0),
     target_at = clock_timestamp(),
     updated_at = clock_timestamp()
 WHERE id = sqlc.arg(listing_id)::text::uuid
   AND listed
+  AND allocation_state IN ('participating','leaving')
   AND target_version <= sqlc.arg(target_version)::bigint
   AND pushed_version < sqlc.arg(target_version)::bigint
+  AND NOT EXISTS (SELECT 1 FROM allocation_plans p WHERE p.variant_id=channel_listings.variant_id
+      AND p.status IN ('applying','paused','blocked'))
 RETURNING id::text AS id, target_quantity, target_version, target_at;
 
 -- name: StartPollAttempt :one

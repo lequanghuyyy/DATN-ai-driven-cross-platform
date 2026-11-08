@@ -70,45 +70,69 @@ func (p *Poller) Step(ctx context.Context) (int, error) {
 	if p == nil || p.pool == nil || p.deliverer == nil || p.policy == nil {
 		return 0, ErrUnavailable
 	}
-	rows, err := p.queries.ListPollingCandidates(ctx)
+	rows, err := p.queries.ListPollingCandidates(ctx, pgtype.Text{})
 	if err != nil {
 		return 0, err
 	}
 	processed := 0
-	for first := 0; first < len(rows); {
-		last := first + 1
-		for last < len(rows) && rows[last].VariantID == rows[first].VariantID {
-			last++
+	seenVariants := map[string]bool{}
+	for _, candidate := range rows {
+		if seenVariants[candidate.VariantID] {
+			continue
 		}
-		group := rows[first:last]
-		listings := make([]AllocationListing, 0, len(group))
-		for _, row := range group {
-			listings = append(listings, AllocationListing{ID: row.ListingID, ChannelCode: row.ChannelCode})
-		}
-		globalATS, err := snapshotATS(group[0])
-		if err != nil {
-			return processed, err
-		}
-		targets, err := p.policy.Allocate(globalATS, listings)
-		if err != nil {
-			return processed, err
-		}
-		for _, row := range group {
-			didProcess, err := p.pushCandidate(ctx, row, targets[row.ListingID])
-			if didProcess {
-				processed++
+		seenVariants[candidate.VariantID] = true
+		variantID := candidate.VariantID
+		err := withAllocationVariantLease(ctx, p.pool, variantID, func(verifyVariant func(context.Context) error) error {
+			if err := verifyVariant(ctx); err != nil {
+				return err
 			}
+			open, err := allocationVariantOpen(ctx, p.pool, variantID)
+			if err != nil || open {
+				return err
+			}
+			group, err := p.queries.ListPollingCandidates(ctx, pgtype.Text{String: variantID, Valid: true})
+			if err != nil || len(group) == 0 {
+				return err
+			}
+			listings := make([]AllocationListing, 0, len(group))
+			for _, row := range group {
+				listings = append(listings, AllocationListing{ID: row.ListingID, ChannelCode: row.ChannelCode})
+			}
+			globalATS, err := snapshotATS(group[0])
 			if err != nil {
-				if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-					return processed, err
-				}
-				p.logger.Warn("inventory polling delivery failed",
-					"listing_id", row.ListingID, "channel", row.ChannelCode,
-					"snapshot_version", row.Version, "target_quantity", targets[row.ListingID],
-					"error", err)
+				return err
 			}
+			policy, err := allocationPolicyForVariant(ctx, p.pool, variantID, p.policy)
+			if err != nil {
+				return err
+			}
+			targets, err := policy.Allocate(globalATS, listings)
+			if err != nil {
+				return err
+			}
+			for _, row := range group {
+				didProcess, err := p.pushCandidateWithVariant(ctx, row, targets[row.ListingID], verifyVariant)
+				if didProcess {
+					processed++
+				}
+				if err != nil {
+					if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+						return err
+					}
+					p.logger.Warn("inventory polling delivery failed",
+						"listing_id", row.ListingID, "channel", row.ChannelCode,
+						"snapshot_version", row.Version, "target_quantity", targets[row.ListingID],
+						"error", err)
+				}
+			}
+			return nil
+		})
+		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			return processed, err
 		}
-		first = last
+		if err != nil {
+			return processed, err
+		}
 	}
 	return processed, nil
 }
@@ -122,16 +146,25 @@ func snapshotATS(row dbgen.ListPollingCandidatesRow) (int64, error) {
 }
 
 func (p *Poller) pushCandidate(ctx context.Context, row dbgen.ListPollingCandidatesRow, target int64) (bool, error) {
+	return p.pushCandidateWithVariant(ctx, row, target, nil)
+}
+
+func (p *Poller) pushCandidateWithVariant(ctx context.Context, row dbgen.ListPollingCandidatesRow, target int64, verifyVariant func(context.Context) error) (bool, error) {
 	processed := false
 	err := withListingLease(ctx, p.pool, row.ListingID, func(verifyLease func(context.Context) error) error {
 		var err error
-		processed, err = p.pushCandidateUnderLease(ctx, row, target, verifyLease)
+		processed, err = p.pushCandidateUnderLeaseWithVariant(ctx, row, target, verifyLease, verifyVariant)
 		return err
 	})
 	return processed, err
 }
 
 func (p *Poller) pushCandidateUnderLease(ctx context.Context, row dbgen.ListPollingCandidatesRow, target int64, verifyLease func(context.Context) error) (bool, error) {
+	return p.pushCandidateUnderLeaseWithVariant(ctx, row, target, verifyLease, nil)
+}
+
+func (p *Poller) pushCandidateUnderLeaseWithVariant(ctx context.Context, row dbgen.ListPollingCandidatesRow, target int64,
+	verifyLease, verifyVariant func(context.Context) error) (bool, error) {
 	attempt, err := p.queries.StartPollAttempt(ctx, dbgen.StartPollAttemptParams{
 		ListingID: row.ListingID, ChannelID: row.ChannelID, VariantID: row.VariantID,
 		SnapshotVersion: row.Version, TargetQuantity: target,
@@ -155,6 +188,11 @@ func (p *Poller) pushCandidateUnderLease(ctx context.Context, row dbgen.ListPoll
 		})
 		return true, err
 	}
+	if verifyVariant != nil {
+		if err := verifyVariant(ctx); err != nil {
+			return true, finishFailure(err)
+		}
+	}
 	_, err = p.queries.RecordListingTarget(ctx, dbgen.RecordListingTargetParams{
 		ListingID: row.ListingID, TargetQuantity: target, TargetVersion: row.Version,
 	})
@@ -172,6 +210,11 @@ func (p *Poller) pushCandidateUnderLease(ctx context.Context, row dbgen.ListPoll
 	}
 	if err := verifyLease(ctx); err != nil {
 		return true, finishFailure(fmt.Errorf("listing lease lost before channel push: %w", err))
+	}
+	if verifyVariant != nil {
+		if err := verifyVariant(ctx); err != nil {
+			return true, finishFailure(fmt.Errorf("variant allocation lease lost before channel push: %w", err))
+		}
 	}
 	req := PushRequest{
 		ChannelID: row.ChannelID, ListingID: row.ListingID, VariantID: row.VariantID,
@@ -208,6 +251,11 @@ func (p *Poller) pushCandidateUnderLease(ctx context.Context, row dbgen.ListPoll
 	}
 	if err := verifyLease(ctx); err != nil {
 		return true, finishFailure(fmt.Errorf("listing lease lost before recording acknowledgement: %w", err))
+	}
+	if verifyVariant != nil {
+		if err := verifyVariant(ctx); err != nil {
+			return true, finishFailure(fmt.Errorf("variant allocation lease lost before recording acknowledgement: %w", err))
+		}
 	}
 	if err = recordListingPush(ctx, p.pool, row.ListingID, row.Version, req, result); errors.Is(err, errListingVersionSuperseded) {
 		_, finishErr := p.queries.FinishPollAttempt(ctx, dbgen.FinishPollAttemptParams{

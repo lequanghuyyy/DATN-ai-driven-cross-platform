@@ -277,7 +277,9 @@ func (a *InventoryAdapter) RecordReconciliationTarget(ctx context.Context, snaps
 	if a == nil || a.pool == nil {
 		return syncing.ErrUnavailable
 	}
-	result, err := a.pool.Exec(ctx, `UPDATE channel_listings l SET target_quantity=$4,target_version=$3,target_at=clock_timestamp(),updated_at=clock_timestamp()
+	result, err := a.pool.Exec(ctx, `UPDATE channel_listings l SET target_quantity=$4,target_version=$3,
+		target_allocation_revision=COALESCE((SELECT current_revision FROM variant_allocation_state s WHERE s.variant_id=l.variant_id),0),
+		target_at=clock_timestamp(),updated_at=clock_timestamp()
 		FROM channels c,inventory_balances b,woocommerce_connections w
 		WHERE l.id=$1::uuid AND l.channel_id=$2::uuid AND c.id=l.channel_id AND c.code='woocommerce' AND c.type='website' AND c.environment='development'
 		AND c.status='connected' AND w.channel_id=c.id AND w.shop_id=c.shop_id AND w.connection_status='connected'

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/auth"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/inventory"
@@ -196,8 +197,8 @@ func newHarness(t *testing.T) *harness {
 // once could only ever produce one shape of data.
 func listOne(t *testing.T, d *testdb.Database, channelID, variantID, externalSKU string) {
 	t.Helper()
-	mustExec(t, d, `INSERT INTO channel_listings (channel_id,variant_id,external_sku,listed)
-		VALUES ($1,$2::uuid,$3,true)`, channelID, variantID, externalSKU)
+	mustExec(t, d, `INSERT INTO channel_listings (channel_id,variant_id,external_sku,listed,allocation_state)
+		VALUES ($1,$2::uuid,$3,true,'participating')`, channelID, variantID, externalSKU)
 }
 
 func listBoth(t *testing.T, d *testdb.Database, variantID, sku, externalA, externalB string) {
@@ -1018,7 +1019,7 @@ func TestPollingRejectsStaleSnapshotVersion(t *testing.T) {
 	if _, err := poller.Step(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	rows, err := dbgen.New(h.pool).ListPollingCandidates(context.Background())
+	rows, err := dbgen.New(h.pool).ListPollingCandidates(context.Background(), pgtype.Text{})
 	if err != nil {
 		t.Fatal(err)
 	}

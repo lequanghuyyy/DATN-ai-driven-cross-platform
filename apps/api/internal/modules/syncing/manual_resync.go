@@ -22,9 +22,10 @@ type InventoryWriteCapability interface {
 }
 
 type InventoryResyncService struct {
-	pool       *pgxpool.Pool
-	capability InventoryWriteCapability
-	policy     *QuotaPolicy
+	pool              *pgxpool.Pool
+	capability        InventoryWriteCapability
+	previewCapability InventoryWriteCapability
+	policy            *QuotaPolicy
 }
 
 type ResyncExpectation struct{ Quantity, CoreVersion int64 }
@@ -49,6 +50,7 @@ type ProductInventoryRow struct {
 	ExternalInventoryID    string `json:"external_inventory_item_id,omitempty"`
 	ExternalLocationID     string `json:"external_location_id,omitempty"`
 	Listed                 bool   `json:"listed"`
+	AllocationState        string `json:"allocation_state"`
 	InventoryTracked       bool   `json:"inventory_tracking_enabled"`
 	QuantityBasis          string `json:"quantity_basis,omitempty"`
 	MappingVerifiedAt      string `json:"mapping_verified_at,omitempty"`
@@ -87,10 +89,10 @@ func (s *InventoryResyncService) ProductInventory(ctx context.Context, channelID
 		COALESCE(j.id::text,''),COALESCE(j.status,''),
 		COALESCE(c.code,''),COALESCE(c.name,''),COALESCE(sh.name,''),COALESCE(c.status,''),
 		COALESCE(l.external_sku,''),COALESCE(l.external_product_id,''),COALESCE(l.external_variant_id,''),
-		COALESCE(l.external_inventory_item_id,''),COALESCE(l.external_location_id,''),COALESCE(l.listed,false),
+		COALESCE(l.external_inventory_item_id,''),COALESCE(l.external_location_id,''),COALESCE(l.listed,false),COALESCE(l.allocation_state,'excluded'),
 		COALESCE(l.inventory_tracking_enabled,false),COALESCE(l.quantity_basis,''),
 		l.external_verified_at,l.target_at,l.reported_at,e.verified_at,e.created_at,
-		COALESCE(l.listed AND l.inventory_tracking_enabled AND l.external_verified_at IS NOT NULL
+		COALESCE(l.listed AND l.allocation_state='participating' AND l.inventory_tracking_enabled AND l.external_verified_at IS NOT NULL
 			AND l.external_sku=v.sku AND l.external_inventory_item_id IS NOT NULL AND l.external_location_id IS NOT NULL
 			AND l.quantity_basis='ats' AND v.is_active AND p.status='active' AND c.status='connected' AND b.version>0
 			AND b.reserved<=b.on_hand AND b.safety_buffer<=b.on_hand-b.reserved
@@ -132,7 +134,7 @@ func (s *InventoryResyncService) ProductInventory(ctx context.Context, channelID
 			&item.LatestSyncStatus, &item.LatestSyncErrorCode, &item.BlockingOrderReference, &item.LatestSyncJobID, &item.LatestJobID, &item.LatestJobStatus,
 			&item.ChannelCode, &item.ChannelName, &item.ShopName, &item.ChannelStatus,
 			&item.ExternalSKU, &item.ExternalProductID, &item.ExternalVariantID, &item.ExternalInventoryID, &item.ExternalLocationID,
-			&item.Listed, &item.InventoryTracked, &item.QuantityBasis,
+			&item.Listed, &item.AllocationState, &item.InventoryTracked, &item.QuantityBasis,
 			&mappingVerifiedAt, &targetAt, &reportedAt, &syncVerifiedAt, &syncAttemptAt, &item.Ready, &item.MappingIssueReason); err != nil {
 			return nil, err
 		}
@@ -182,6 +184,8 @@ func (s *InventoryResyncService) ProductInventory(ctx context.Context, channelID
 			item.PreviewIssue = "MAPPING_INVALID"
 		case !item.Listed:
 			item.PreviewIssue = "LISTING_NOT_ACTIVE"
+		case item.AllocationState != "participating":
+			item.PreviewIssue = "LISTING_NOT_IN_ALLOCATION"
 		case item.ChannelStatus != "connected":
 			item.PreviewIssue = "CHANNEL_UNAVAILABLE"
 		case !item.InventoryTracked:
@@ -203,7 +207,12 @@ func (s *InventoryResyncService) ProductInventory(ctx context.Context, channelID
 			for _, listing := range listings {
 				participants = append(participants, AllocationListing{ID: listing.ID, ChannelCode: listing.ChannelCode})
 			}
-			targets, err := s.policy.Allocate(item.AvailableToSell, participants)
+			policy, policyErr := allocationPolicyForVariant(ctx, s.pool, variantIDs[index], s.policy)
+			if policyErr != nil {
+				item.PreviewIssue = "ALLOCATION_INVALID"
+				continue
+			}
+			targets, err := policy.Allocate(item.AvailableToSell, participants)
 			if err != nil {
 				item.PreviewIssue = "ALLOCATION_INVALID"
 			} else if quantity, ok := targets[item.ListingID]; !ok {
@@ -228,6 +237,13 @@ func NewInventoryResyncService(pool *pgxpool.Pool, capability InventoryWriteCapa
 
 func (s *InventoryResyncService) WithAllocation(policy *QuotaPolicy) *InventoryResyncService {
 	s.policy = policy
+	return s
+}
+
+// WithAllocationCapability supplies the connector's current write gate to previews without
+// enabling the separate event-based manual resync route outside EDA mode.
+func (s *InventoryResyncService) WithAllocationCapability(capability InventoryWriteCapability) *InventoryResyncService {
+	s.previewCapability = capability
 	return s
 }
 
@@ -281,6 +297,14 @@ func (s *InventoryResyncService) RequestInventoryResync(ctx context.Context, cha
 	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1,0))`, listingID); err != nil {
 		return InventoryResyncRequest{}, err
 	}
+	var allocationActive bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM channel_listings l JOIN allocation_plans p ON p.variant_id=l.variant_id
+		WHERE l.id=$1::uuid AND p.status IN ('applying','paused','blocked'))`, listingID).Scan(&allocationActive); err != nil {
+		return InventoryResyncRequest{}, err
+	}
+	if allocationActive {
+		return InventoryResyncRequest{}, ErrResyncConflict
+	}
 
 	var channelStatus, sku, externalSKU, quantityBasis string
 	var variantID string
@@ -294,7 +318,7 @@ func (s *InventoryResyncService) RequestInventoryResync(ctx context.Context, cha
 		FROM channel_listings l JOIN channels c ON c.id=l.channel_id
 		JOIN product_variants v ON v.id=l.variant_id
 		JOIN inventory_balances b ON b.variant_id=v.id
-		WHERE l.id=$1::uuid AND l.channel_id=$2::uuid AND l.listed AND v.is_active
+		WHERE l.id=$1::uuid AND l.channel_id=$2::uuid AND l.listed AND l.allocation_state='participating' AND v.is_active
 		AND l.external_verified_at IS NOT NULL AND b.version>0
 		FOR UPDATE OF l,b`, listingID, channelID).
 		Scan(&channelStatus, &sku, &externalSKU, &quantityBasis, &variantID, &onHand, &reserved, &buffer, &version, &hasMappingIssue)
@@ -334,11 +358,15 @@ func (s *InventoryResyncService) RequestInventoryResync(ctx context.Context, cha
 		if err != nil {
 			return InventoryResyncRequest{}, err
 		}
+		policy, err := allocationPolicyForVariantQuery(ctx, tx, variantID, s.policy)
+		if err != nil {
+			return InventoryResyncRequest{}, err
+		}
 		participants := make([]AllocationListing, 0, len(listings))
 		for _, listing := range listings {
 			participants = append(participants, AllocationListing{ID: listing.ID, ChannelCode: listing.ChannelCode})
 		}
-		targets, err := s.policy.Allocate(ats, participants)
+		targets, err := policy.Allocate(ats, participants)
 		if err != nil {
 			return InventoryResyncRequest{}, err
 		}

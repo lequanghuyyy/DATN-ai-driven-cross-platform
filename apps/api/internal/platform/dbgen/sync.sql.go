@@ -97,6 +97,8 @@ FROM sync_events
 WHERE state IN ('pending','failed')
   AND next_attempt_at <= clock_timestamp()
   AND (lease_until IS NULL OR lease_until < clock_timestamp())
+  AND NOT EXISTS (SELECT 1 FROM allocation_plans p WHERE p.variant_id=sync_events.variant_id
+      AND p.status IN ('applying','paused','blocked'))
 ORDER BY id
 FOR UPDATE SKIP LOCKED
 LIMIT $1::integer
@@ -521,7 +523,10 @@ SELECT l.id::text AS id, l.channel_id::text AS channel_id, c.code AS channel_cod
 FROM channel_listings l
 JOIN channels c ON c.id = l.channel_id
 JOIN product_variants v ON v.id = l.variant_id
-WHERE l.variant_id = $1::text::uuid AND l.listed AND v.is_active
+WHERE l.variant_id = $1::text::uuid
+  AND l.listed AND l.allocation_state IN ('participating','leaving') AND v.is_active
+  AND NOT EXISTS (SELECT 1 FROM allocation_plans p WHERE p.variant_id=l.variant_id
+      AND p.status IN ('applying','paused','blocked'))
 ORDER BY c.code, l.id
 `
 
@@ -573,7 +578,10 @@ FROM channel_listings l
 JOIN channels c ON c.id = l.channel_id
 JOIN product_variants v ON v.id = l.variant_id
 JOIN inventory_balances b ON b.variant_id = l.variant_id
-WHERE l.listed AND v.is_active
+WHERE ($1::text::uuid IS NULL OR l.variant_id=$1::text::uuid)
+  AND l.listed AND l.allocation_state IN ('participating','leaving') AND v.is_active
+  AND NOT EXISTS (SELECT 1 FROM allocation_plans p WHERE p.variant_id=l.variant_id
+      AND p.status IN ('applying','paused','blocked'))
 ORDER BY l.variant_id, c.code, l.id
 `
 
@@ -597,8 +605,8 @@ type ListPollingCandidatesRow struct {
 // One statement gives a polling step a committed PostgreSQL snapshot of the core balances,
 // canonical-to-external mappings and publication versions. Unlisted/inactive mappings never
 // become candidates, so polling cannot make an invalid listing sellable by accident.
-func (q *Queries) ListPollingCandidates(ctx context.Context) ([]ListPollingCandidatesRow, error) {
-	rows, err := q.db.Query(ctx, listPollingCandidates)
+func (q *Queries) ListPollingCandidates(ctx context.Context, variantID pgtype.Text) ([]ListPollingCandidatesRow, error) {
+	rows, err := q.db.Query(ctx, listPollingCandidates, variantID)
 	if err != nil {
 		return nil, err
 	}
@@ -887,12 +895,16 @@ const recordListingTarget = `-- name: RecordListingTarget :one
 UPDATE channel_listings
 SET target_quantity = $1::bigint,
     target_version = $2::bigint,
+    target_allocation_revision = COALESCE((SELECT current_revision FROM variant_allocation_state s WHERE s.variant_id=channel_listings.variant_id),0),
     target_at = clock_timestamp(),
     updated_at = clock_timestamp()
 WHERE id = $3::text::uuid
   AND listed
+  AND allocation_state IN ('participating','leaving')
   AND target_version <= $2::bigint
   AND pushed_version < $2::bigint
+  AND NOT EXISTS (SELECT 1 FROM allocation_plans p WHERE p.variant_id=channel_listings.variant_id
+      AND p.status IN ('applying','paused','blocked'))
 RETURNING id::text AS id, target_quantity, target_version, target_at
 `
 
