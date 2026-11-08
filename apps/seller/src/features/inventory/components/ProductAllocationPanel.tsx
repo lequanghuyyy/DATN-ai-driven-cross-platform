@@ -1,0 +1,695 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ApiRequestError, presentApiError } from '../../../core/api-error';
+import {
+  executeAllocation,
+  getAllocationExecution,
+  previewAllocation,
+  type AllocationExecution,
+  type AllocationExecutionStep,
+  type AllocationPlanItem,
+  type AllocationPlanPreview,
+  type AllocationPreviewInput,
+} from '../../../api/allocations';
+import type { ProductInventoryRow } from '../../../api/channel-operations';
+import { ChannelBrandIcon } from '../../../components/common/ChannelBrandIcon';
+import { StatusBadge } from '../../../components/common/StatusBadge';
+import { EmptyState, ErrorState, LoadingState } from '../../../components/common/ScreenState';
+import { Button } from '../../../components/ui/Button';
+import { Card } from '../../../components/ui/Card';
+import { Checkbox } from '../../../components/ui/Checkbox';
+import { Input } from '../../../components/ui/Input';
+import { Modal } from '../../../components/ui/Modal';
+import { Select } from '../../../components/ui/Select';
+import { variantLabel, type ProductApiDetail } from '../../products/product.detail.api';
+import { useProductChannelAllocations } from '../hooks/useProductChannelAllocations';
+import {
+  allocationDateTime,
+  allocationDirectionLabel,
+  allocationIssueMessage,
+  allocationPhaseLabel,
+  allocationPlanStatusLabel,
+  allocationPlanStatusTone,
+  allocationQuantity,
+  allocationRuntimeError,
+  allocationStepStatusLabel,
+  allocationStepStatusTone,
+  channelCodeLabel,
+  summarizeAllocationPreview,
+  type AllocationPreviewSummary,
+  type StatusTone,
+} from '../allocation.presentation';
+
+type PolicyMode = 'current' | 'equal' | 'weighted';
+type BusyAction = 'preview' | 'execute' | 'progress' | null;
+
+const allocationErrorMessages: Record<string, string> = {
+  ALLOCATION_PLAN_BLOCKED: 'Kế hoạch còn điều kiện chưa đạt nên máy chủ chưa cho thực thi.',
+  ALLOCATION_PLAN_STALE: 'Kế hoạch đã cũ hoặc dữ liệu đã thay đổi. Hãy xem trước lại.',
+  ALLOCATION_PLAN_NOT_FOUND: 'Không tìm thấy kế hoạch phân bổ.',
+  ALLOCATION_INPUT_NOT_FOUND: 'Không tìm thấy biến thể hoặc một listing đã chọn.',
+  ALLOCATION_PREVIEW_FAILED: 'Máy chủ chưa thể tạo kế hoạch xem trước.',
+  ALLOCATION_PREVIEW_UNAVAILABLE: 'Chức năng xem trước phân bổ chưa sẵn sàng.',
+  ALLOCATION_EXECUTION_FAILED: 'Máy chủ chưa thể nhận kế hoạch thực thi.',
+  ALLOCATION_EXECUTION_UNAVAILABLE: 'Chức năng thực thi phân bổ chưa sẵn sàng.',
+  QUOTA_EXCEEDS_ATS: 'Tổng quota vượt quá Core ATS nên máy chủ đã chặn kế hoạch.',
+};
+
+function presentAllocationError(cause: unknown, fallback: string): string {
+  if (!(cause instanceof ApiRequestError)) return cause instanceof Error ? cause.message : fallback;
+  const mapped = allocationErrorMessages[cause.code];
+  if (mapped) return mapped;
+  const presentation = presentApiError(cause);
+  return presentation.requestId ? `${presentation.detail} (Mã yêu cầu: ${presentation.requestId})` : presentation.detail;
+}
+
+const connectionLabels: Record<string, string> = {
+  connected: 'Đã kết nối',
+  disconnected: 'Chưa kết nối',
+  error: 'Kết nối cần xử lý',
+  syncing: 'Đang kết nối',
+};
+
+function connectionTone(status: string): StatusTone {
+  if (status === 'connected') return 'success';
+  if (status === 'error') return 'danger';
+  if (status === 'syncing') return 'warning';
+  return 'neutral';
+}
+
+const syncLabels: Record<string, string> = {
+  VERIFIED: 'Đã xác minh',
+  MISMATCH: 'Có chênh lệch',
+  UNVERIFIED: 'Chưa xác minh',
+  DEFERRED: 'Tạm hoãn',
+  SUPERSEDED: 'Có yêu cầu mới hơn',
+  BLOCKED: 'Bị chặn',
+  queued: 'Đang chờ đồng bộ',
+  running: 'Đang đồng bộ',
+};
+
+function syncTone(status?: string): StatusTone {
+  if (status === 'VERIFIED') return 'success';
+  if (status === 'MISMATCH' || status === 'BLOCKED') return 'danger';
+  if (status === 'DEFERRED' || status === 'UNVERIFIED' || status === 'SUPERSEDED' || status === 'queued' || status === 'running') return 'warning';
+  return 'neutral';
+}
+
+const syncErrorMessages: Record<string, string> = {
+  CHANNEL_DISCONNECTED: 'Kết nối kênh chưa sẵn sàng.',
+  INVENTORY_WRITE_DISABLED: 'Kênh chưa cho phép ghi tồn từ Core.',
+  MAPPING_NOT_VERIFIED: 'Mapping chưa được xác minh.',
+  LISTING_NOT_READY: 'Listing chưa đủ điều kiện đồng bộ tồn.',
+  RATE_LIMITED: 'Nền tảng đang giới hạn yêu cầu. Hãy thử lại sau.',
+  ALLOCATION_INVALID: 'Quota phân bổ đã thay đổi; cần đồng bộ lại.',
+  REMOTE_CHANGED: 'Tồn trên kênh đã thay đổi ngoài Core.',
+};
+
+function syncErrorMessage(code?: string): string {
+  if (!code) return 'Lần xử lý gần nhất không có mã lỗi.';
+  return syncErrorMessages[code] ?? 'Lần xử lý gần nhất có lỗi. Mở kênh để xem chi tiết.';
+}
+
+const mappingIssueMessages: Record<string, string> = {
+  missing_sku: 'Listing chưa có SKU trên kênh.',
+  invalid_external_id: 'ID listing không hợp lệ.',
+  duplicate_shopify_sku: 'Có nhiều listing dùng cùng SKU.',
+  duplicate_shopify_variant_id: 'ID biến thể trên kênh bị trùng.',
+  core_sku_missing: 'SKU chưa tồn tại trong Core.',
+  core_sku_duplicate: 'SKU Core bị trùng.',
+  inventory_item_missing: 'Chưa có mã mặt hàng tồn kho trên kênh.',
+  inventory_not_tracked: 'Listing chưa bật theo dõi tồn.',
+  location_missing: 'Chưa xác định được vị trí tồn của listing.',
+  mapping_conflict: 'Mapping đang xung đột với listing khác.',
+  product_not_active: 'Sản phẩm trên kênh chưa hoạt động.',
+  core_product_not_active: 'Sản phẩm Core chưa hoạt động.',
+  stale_shopify_listing: 'Listing đã cũ; cần xác minh lại.',
+};
+
+function mappingIssueMessage(reason?: string): string | null {
+  if (!reason) return null;
+  return mappingIssueMessages[reason] ?? 'Mapping cần được kiểm tra trong phần Channels.';
+}
+
+function participationView(item: AllocationPlanItem | undefined, row: ProductInventoryRow | undefined): { label: string; tone: StatusTone } {
+  if (item) {
+    if (item.planned_state === 'continuing') return { label: 'Tiếp tục tham gia', tone: 'success' };
+    if (item.planned_state === 'joining') return { label: 'Sẽ tham gia', tone: 'warning' };
+    if (item.planned_state === 'leaving' || (item.currently_participating && !item.will_participate)) return { label: 'Sẽ rời phân bổ', tone: 'danger' };
+    return { label: 'Không tham gia', tone: 'neutral' };
+  }
+  if (!row?.listing_id) return { label: 'Chưa có listing', tone: 'neutral' };
+  if (row.allocation_state === 'participating') return { label: 'Đang tham gia', tone: 'success' };
+  if (row.allocation_state === 'joining') return { label: 'Đang chuyển vào', tone: 'warning' };
+  if (row.allocation_state === 'leaving') return { label: 'Đang chuyển ra', tone: 'danger' };
+  return { label: 'Không tham gia', tone: 'neutral' };
+}
+
+function signedDelta(value: number | null | undefined): string {
+  if (value === null || value === undefined) return 'Chưa xác định';
+  if (value === 0) return '0';
+  return value > 0 ? `+${value.toLocaleString('vi-VN')}` : `−${Math.abs(value).toLocaleString('vi-VN')}`;
+}
+
+function policyLabel(preview: AllocationPlanPreview): string {
+  const entries = Object.entries(preview.policy.weights);
+  if (preview.policy.type === 'equal' || entries.length === 0) return 'Chia đều';
+  return `Theo trọng số: ${entries.map(([code, weight]) => `${channelCodeLabel(code)} ${weight.toLocaleString('vi-VN')}`).join(' · ')}`;
+}
+
+function Stat({ detail, label, tone = 'default', value }: { detail?: string; label: string; tone?: 'default' | 'danger' | 'success'; value: string }) {
+  return <div className="min-w-0 rounded-control bg-surface-container-low px-3 py-2">
+    <dt className="font-body text-caption text-graphite">{label}</dt>
+    <dd className={`mt-1 font-display text-lg font-bold tabular-nums ${tone === 'danger' ? 'text-error' : tone === 'success' ? 'text-emerald-800' : 'text-on-surface'}`}>{value}</dd>
+    {detail ? <p className="mt-1 font-body text-[11px] leading-4 text-graphite">{detail}</p> : null}
+  </div>;
+}
+
+function ChangeList({ changes, title }: { changes: { item: AllocationPlanItem; amount: number }[]; title: string }) {
+  return <section className="grid gap-2" aria-label={title}>
+    <h3 className="font-body text-sm font-semibold text-on-surface">{title}</h3>
+    <ul className="grid gap-1.5">
+      {changes.map(({ item, amount }) => <li key={item.listing_id} className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 rounded-control border border-outline-variant/50 px-3 py-2 font-body text-body-sm">
+        <span className="min-w-0"><strong className="text-on-surface">{channelCodeLabel(item.channel_code)}</strong>{item.planned_state === 'leaving' ? <span className="ml-2 text-caption text-graphite">rời phân bổ</span> : null}</span>
+        <span className="tabular-nums text-on-surface-variant">{allocationQuantity(item.current_target_quantity)} → {allocationQuantity(item.proposed_quantity)} <span className={item.delta !== null && item.delta < 0 ? 'font-semibold text-error' : 'font-semibold text-emerald-800'}>({amount.toLocaleString('vi-VN')})</span></span>
+      </li>)}
+    </ul>
+  </section>;
+}
+
+function PreviewSummaryDetails({ preview, summary }: { preview: AllocationPlanPreview; summary: AllocationPreviewSummary }) {
+  return <div className="grid gap-4">
+    <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+      <Stat label="Kênh giảm" value={summary.decreases.length.toLocaleString('vi-VN')} />
+      <Stat label="Kênh tăng" value={summary.increases.length.toLocaleString('vi-VN')} />
+      <Stat label="Tổng thu hồi" value={summary.reclaimed.toLocaleString('vi-VN')} detail="Tổng số lượng giảm" />
+      <Stat label="Tổng cấp mới" value={summary.granted.toLocaleString('vi-VN')} detail="Tổng số lượng tăng" />
+    </dl>
+
+    {summary.decreases.length > 0 ? <ChangeList title="Giảm quota theo kênh" changes={summary.decreases} /> : <p className="font-body text-body-sm text-graphite">Không có kênh nào giảm quota.</p>}
+    {summary.increases.length > 0 ? <ChangeList title="Tăng quota theo kênh" changes={summary.increases} /> : <p className="font-body text-body-sm text-graphite">Không có kênh nào tăng quota.</p>}
+    {summary.unquantified.length > 0 ? <section className="grid gap-2" aria-label="Chênh lệch chưa xác định">
+      <h3 className="font-body text-sm font-semibold text-on-surface">Chênh lệch chưa xác định</h3>
+      <ul className="grid gap-1.5">{summary.unquantified.map((item) => <li key={item.listing_id} className="rounded-control border border-amber-200 bg-amber-50 px-3 py-2 font-body text-body-sm text-amber-950">{channelCodeLabel(item.channel_code)} chưa có mốc quota hiện tại. Máy chủ sẽ đọc lại tồn trước khi ghi.</li>)}</ul>
+    </section> : null}
+
+    {preview.issues.length > 0 ? <section className="grid gap-2" aria-label="Điểm chặn của kế hoạch">
+      <h3 className="font-body text-sm font-semibold text-error">Điểm chặn</h3>
+      <ul className="grid gap-1.5">{preview.issues.map((code) => <li key={code} className="rounded-control border border-error/20 bg-error-container/40 px-3 py-2 font-body text-body-sm text-error">{allocationIssueMessage(code)} <code className="ml-1 break-all font-mono text-[11px]">{code}</code></li>)}</ul>
+    </section> : null}
+
+    {summary.blockedItems.length > 0 ? <section className="grid gap-2" aria-label="Kênh cần xử lý">
+      <h3 className="font-body text-sm font-semibold text-error">Kênh cần xử lý</h3>
+      <ul className="grid gap-1.5">{summary.blockedItems.map((item) => <li key={item.listing_id} className="rounded-control border border-error/20 bg-error-container/40 px-3 py-2 font-body text-body-sm text-error">
+        <strong>{channelCodeLabel(item.channel_code)}</strong>
+        <span className="mt-1 block">{item.issues.length > 0 ? item.issues.map((code) => allocationIssueMessage(code)).join(' ') : 'Listing chưa đủ điều kiện thực thi.'}</span>
+      </li>)}</ul>
+    </section> : null}
+
+    {summary.reliabilityWarnings.length > 0 ? <section className="grid gap-2" aria-label="Cảnh báo độ tin cậy tồn kho">
+      <h3 className="font-body text-sm font-semibold text-amber-900">Cảnh báo tồn kho chưa đủ tin cậy</h3>
+      <ul className="grid gap-1.5">{summary.reliabilityWarnings.map(({ item, reasons }) => <li key={item.listing_id} className="rounded-control border border-amber-200 bg-amber-50 px-3 py-2 font-body text-body-sm text-amber-950"><strong>{channelCodeLabel(item.channel_code)}</strong><span className="mt-1 block">{reasons.join(' ')}</span></li>)}</ul>
+      <p className="font-body text-caption leading-5 text-graphite">Máy chủ đọc lại tồn từng kênh trước khi ghi. Cảnh báo này không thay thế bước xác minh đó.</p>
+    </section> : null}
+
+    {summary.projectedTotal > preview.available_to_sell ? <p role="alert" className="rounded-control border border-error/20 bg-error-container/40 px-3 py-2 font-body text-body-sm text-error">Tổng quota dự kiến {summary.projectedTotal.toLocaleString('vi-VN')} vượt Core ATS {preview.available_to_sell.toLocaleString('vi-VN')}. Không thể xác nhận.</p> : null}
+  </div>;
+}
+
+function AllocationStep({ step }: { step: AllocationExecutionStep }) {
+  const error = allocationRuntimeError(step.last_error);
+  const finalError = allocationRuntimeError(step.final_verification_error);
+  const observed = step.final_observed_quantity ?? step.observed_quantity ?? null;
+  return <article className="grid min-w-0 gap-2 rounded-control border border-outline-variant/60 bg-pure-white p-3">
+    <header className="flex flex-wrap items-center justify-between gap-2">
+      <div className="flex min-w-0 items-center gap-2">
+        <strong className="font-body text-body-sm text-on-surface">{channelCodeLabel(step.channel_code)}</strong>
+        <span className="font-body text-caption text-graphite">{allocationDirectionLabel(step.direction)}</span>
+      </div>
+      <StatusBadge tone={allocationStepStatusTone(step.status)}>{allocationStepStatusLabel(step.status)}</StatusBadge>
+    </header>
+    <dl className="grid grid-cols-2 gap-x-3 gap-y-2 font-body text-caption sm:grid-cols-4">
+      <div><dt className="text-graphite">Trước</dt><dd className="mt-0.5 font-semibold tabular-nums text-on-surface">{allocationQuantity(step.before_quantity)}</dd></div>
+      <div><dt className="text-graphite">Mục tiêu</dt><dd className="mt-0.5 font-semibold tabular-nums text-on-surface">{allocationQuantity(step.target_quantity)}</dd></div>
+      <div><dt className="text-graphite">Kênh báo gần nhất</dt><dd className="mt-0.5 font-semibold tabular-nums text-on-surface">{allocationQuantity(observed)}</dd></div>
+      <div><dt className="text-graphite">Số lần thử</dt><dd className="mt-0.5 font-semibold tabular-nums text-on-surface">{step.attempt_count.toLocaleString('vi-VN')}</dd></div>
+    </dl>
+    <p className="font-body text-caption text-graphite">Xác minh lúc: {allocationDateTime(step.verified_at)} {step.final_verified_at ? `· Xác minh cuối: ${allocationDateTime(step.final_verified_at)}` : ''}</p>
+    {error ? <p role="status" className="rounded-control bg-amber-50 px-2 py-1.5 font-body text-caption text-amber-950">{error.message} {error.detail ? <span className="block break-words">{error.detail}</span> : null} <code className="break-all font-mono text-[11px]">{error.code}</code></p> : null}
+    {finalError ? <p role="status" className="rounded-control bg-error-container/40 px-2 py-1.5 font-body text-caption text-error">{finalError.message} <code className="break-all font-mono text-[11px]">{finalError.code}</code></p> : null}
+  </article>;
+}
+
+export function ProductAllocationPanel({ product, canExecute }: { product: ProductApiDetail; canExecute: boolean }) {
+  const { entries, error: loadError, loading, refresh, refreshing } = useProductChannelAllocations(product.id);
+  const [variantId, setVariantId] = useState(product.variants[0]?.id ?? '');
+  const variant = product.variants.find((item) => item.id === variantId) ?? product.variants[0];
+  const [selectedOverride, setSelectedOverride] = useState<Set<string> | null>(null);
+  const [policyMode, setPolicyMode] = useState<PolicyMode>('current');
+  const [weightInputs, setWeightInputs] = useState<Record<string, string>>({});
+  const [preview, setPreview] = useState<AllocationPlanPreview | null>(null);
+  const [execution, setExecution] = useState<AllocationExecution | null>(null);
+  const [busy, setBusy] = useState<BusyAction>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [progressError, setProgressError] = useState<string | null>(null);
+  const [confirmationOpen, setConfirmationOpen] = useState(false);
+  const refreshedPlanRef = useRef('');
+  const previewRunRef = useRef(0);
+
+  const channelViews = useMemo(() => entries.map((entry) => {
+    const row = variant ? entry.rows.find((item) => item.sku === variant.sku) : undefined;
+    return { channel: entry.channel, error: entry.error, row };
+  }), [entries, variant]);
+
+  const availableListingIds = useMemo(() => channelViews.flatMap((view) => view.row?.listing_id ? [view.row.listing_id] : []), [channelViews]);
+  const selectedListingIds = useMemo(
+    () => selectedOverride === null ? availableListingIds : availableListingIds.filter((id) => selectedOverride.has(id)),
+    [availableListingIds, selectedOverride],
+  );
+
+  const selectedListingIdSet = useMemo(() => new Set(selectedListingIds), [selectedListingIds]);
+  const weightCodes = useMemo(() => {
+    const codes = new Set<string>();
+    for (const view of channelViews) {
+      const row = view.row;
+      if (!row?.listing_id || !selectedListingIdSet.has(row.listing_id)) continue;
+      codes.add(row.channel_code);
+    }
+    return [...codes].sort();
+  }, [channelViews, selectedListingIdSet]);
+
+  const parsedWeights = useMemo(() => {
+    if (policyMode !== 'weighted' || weightCodes.length === 0) return null;
+    const weights: Record<string, number> = {};
+    let total = 0;
+    for (const code of weightCodes) {
+      const value = Number(weightInputs[code] ?? '1');
+      if (!Number.isInteger(value) || value <= 0 || value > 1_000_000 || total + value > 1_000_000) return null;
+      weights[code] = value;
+      total += value;
+    }
+    return weights;
+  }, [policyMode, weightCodes, weightInputs]);
+
+  const weightIsValid = policyMode !== 'weighted' || parsedWeights !== null;
+
+  const transitionSignals = useMemo(() => {
+    const signals: { channel: string; reason: string }[] = [];
+    for (const view of channelViews) {
+      const row = view.row;
+      if (!row?.listing_id) continue;
+      const reasons: string[] = [];
+      if (row.allocation_state === 'joining') reasons.push('listing đang chuyển vào phân bổ');
+      if (row.allocation_state === 'leaving') reasons.push('listing đang chuyển ra khỏi phân bổ');
+      if (row.latest_job_status === 'queued' || row.latest_job_status === 'running') reasons.push('đang có lần đồng bộ tồn chưa xong');
+      const participating = ['participating', 'joining', 'leaving'].includes(row.allocation_state) || row.target_quantity !== null;
+      if (participating && row.target_quantity !== null && row.target_version !== row.core_version) reasons.push('phiên bản quota chưa khớp phiên bản tồn Core');
+      if (participating && row.target_quantity !== null && row.current_allocation_revision > 0 && row.target_allocation_revision !== row.current_allocation_revision) reasons.push('phiên bản phân bổ của listing chưa khớp Core');
+      if (participating && row.allocation_core_version > 0 && row.allocation_core_version !== row.core_version) reasons.push('phiên bản tồn Core của phân bổ chưa được cập nhật');
+      if (reasons.length > 0) signals.push({ channel: row.channel_name || channelCodeLabel(row.channel_code), reason: reasons.join('; ') });
+    }
+    return signals;
+  }, [channelViews]);
+
+  const applying = execution?.status === 'applying';
+  const locked = applying || transitionSignals.length > 0;
+
+  const currentTotal = useMemo(() => channelViews.reduce((total, view) => total + (view.row?.target_quantity ?? 0), 0), [channelViews]);
+  const previewByListing = useMemo(() => new Map((preview?.items ?? []).map((item) => [item.listing_id, item])), [preview]);
+  const summary = useMemo(() => preview ? summarizeAllocationPreview(preview) : null, [preview]);
+  const projectedTotal = preview ? preview.items.reduce((total, item) => item.will_participate ? total + item.proposed_quantity : total, 0) : null;
+  const coreAts = variant?.availableToSell ?? 0;
+  const unallocated = coreAts - currentTotal;
+  const allocationStatus = useMemo((): { label: string; tone: StatusTone } => {
+    if (execution) return { label: allocationPlanStatusLabel(execution.status), tone: allocationPlanStatusTone(execution.status) };
+    if (loading) return { label: 'Đang tải dữ liệu', tone: 'neutral' };
+    if (transitionSignals.length > 0) return { label: 'Đang chuyển đổi', tone: 'warning' };
+    if (preview) return preview.can_execute ? { label: 'Sẵn sàng áp dụng', tone: 'success' } : { label: 'Có điểm chặn', tone: 'danger' };
+    if (currentTotal > coreAts) return { label: 'Vượt Core ATS', tone: 'danger' };
+    if (currentTotal === 0) return { label: 'Chưa phân bổ', tone: 'neutral' };
+    if (currentTotal === coreAts) return { label: 'Đã phân bổ đủ', tone: 'success' };
+    return { label: 'Phân bổ một phần', tone: 'warning' };
+  }, [coreAts, currentTotal, execution, loading, preview, transitionSignals.length]);
+
+  const invalidatePreview = useCallback(() => {
+    previewRunRef.current += 1;
+    setPreview(null);
+    setConfirmationOpen(false);
+    setError(null);
+    setNotice(null);
+    setProgressError(null);
+  }, []);
+
+  const changeVariant = (id: string) => {
+    previewRunRef.current += 1;
+    setVariantId(id);
+    setSelectedOverride(null);
+    setPreview(null);
+    setExecution(null);
+    setConfirmationOpen(false);
+    setError(null);
+    setNotice(null);
+    setProgressError(null);
+    refreshedPlanRef.current = '';
+  };
+
+  const toggleListing = (listingId: string, checked: boolean) => {
+    if (locked) return;
+    const next = new Set(selectedListingIds);
+    if (checked) next.add(listingId); else next.delete(listingId);
+    setSelectedOverride(next);
+    invalidatePreview();
+  };
+
+  const changePolicy = (mode: PolicyMode) => {
+    setPolicyMode(mode);
+    invalidatePreview();
+  };
+
+  const changeWeight = (code: string, value: string) => {
+    setWeightInputs((current) => ({ ...current, [code]: value }));
+    invalidatePreview();
+  };
+
+  const refreshData = () => {
+    invalidatePreview();
+    refresh();
+  };
+
+  const canPreview = Boolean(variant && !loading && availableListingIds.length > 0 && selectedListingIds.length > 0 && !locked && busy === null && weightIsValid);
+  const canConfirmPlan = Boolean(preview && summary && canExecute && preview.can_execute && preview.issues.length === 0 && summary.blockedItems.length === 0 && !summary.exceedsAts && !locked && busy !== 'execute' && execution?.plan_id !== preview.id);
+
+  const runPreview = async () => {
+    if (!variant || !canPreview) return;
+    const run = previewRunRef.current + 1;
+    previewRunRef.current = run;
+    setBusy('preview');
+    setError(null);
+    setNotice(null);
+    setProgressError(null);
+    try {
+      const input: AllocationPreviewInput = { variant_id: variant.id, listing_ids: selectedListingIds };
+      if (policyMode === 'equal') input.weights = {};
+      if (policyMode === 'weighted' && parsedWeights) input.weights = parsedWeights;
+      const plan = await previewAllocation(input);
+      // A variant change, policy edit, or channel refresh while this request was in flight
+      // makes the answer describe a plan the seller is no longer looking at.
+      if (previewRunRef.current !== run) return;
+      setPreview(plan);
+      setExecution(null);
+      setConfirmationOpen(false);
+      setNotice('Đã lưu kế hoạch dự kiến trên máy chủ. Chưa có số lượng nào được gửi lên kênh.');
+    } catch (cause: unknown) {
+      if (previewRunRef.current === run) setError(presentAllocationError(cause, 'Không thể xem trước phân bổ.'));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const confirmExecute = async () => {
+    if (!preview || !canConfirmPlan) return;
+    setBusy('execute');
+    setError(null);
+    setNotice(null);
+    setProgressError(null);
+    try {
+      const started = await executeAllocation(preview.id);
+      setExecution(started);
+      setConfirmationOpen(false);
+      setNotice('Máy chủ đã tiếp nhận kế hoạch. Chỉ khi trạng thái là “Hoàn tất” thì các kênh mới được coi là đã xác minh.');
+      refresh();
+    } catch (cause: unknown) {
+      setError(presentAllocationError(cause, 'Không thể bắt đầu áp dụng kế hoạch.'));
+      setConfirmationOpen(false);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const refreshProgress = async () => {
+    if (!execution) return;
+    setBusy('progress');
+    try {
+      const next = await getAllocationExecution(execution.plan_id);
+      setExecution(next);
+      setProgressError(null);
+    } catch (cause: unknown) {
+      setProgressError(presentAllocationError(cause, 'Chưa đọc được tiến trình phân bổ.'));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  useEffect(() => {
+    if (!execution || execution.status !== 'applying') return;
+    let cancelled = false;
+    let timer = 0;
+    const poll = async () => {
+      try {
+        const next = await getAllocationExecution(execution.plan_id);
+        if (cancelled) return;
+        setExecution(next);
+        setProgressError(null);
+      } catch (cause: unknown) {
+        if (!cancelled) setProgressError(presentAllocationError(cause, 'Chưa đọc được tiến trình phân bổ.'));
+      }
+      if (!cancelled) timer = window.setTimeout(() => void poll(), 2500);
+    };
+    timer = window.setTimeout(() => void poll(), 1200);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [execution?.plan_id, execution?.status]);
+
+  useEffect(() => {
+    if (!execution || execution.status === 'applying') return;
+    if (refreshedPlanRef.current === execution.plan_id) return;
+    refreshedPlanRef.current = execution.plan_id;
+    refresh();
+  }, [execution, refresh]);
+
+  if (product.variants.length === 0) {
+    return <EmptyState title="Chưa có biến thể" detail="Thêm ít nhất một SKU trước khi phân bổ tồn kho theo kênh." />;
+  }
+
+  if (loading && entries.length === 0) return <LoadingState label="Đang tải listing và quota theo kênh…" />;
+  if (loadError && entries.length === 0) return <ErrorState error={loadError} retry={refresh} />;
+
+  return <section role="region" aria-label="Phân bổ tồn đa kênh" className="grid min-w-0 gap-4">
+    <header className="flex flex-wrap items-start justify-between gap-3 border-b border-outline-variant/60 pb-4">
+      <div>
+        <p className="font-body text-caption font-semibold uppercase tracking-[0.12em] text-octo-ember">PHÂN BỔ TỒN KHO</p>
+        <h2 className="mt-1 font-display text-xl font-bold text-on-surface">Quota theo kênh bán</h2>
+        <p className="mt-1 max-w-2xl font-body text-body-sm leading-6 text-graphite">Máy chủ tính quota từ Core ATS và chính sách bạn chọn. Xem trước chỉ lưu kế hoạch dự kiến; chưa gửi số lượng lên sàn.</p>
+      </div>
+      <StatusBadge tone={allocationStatus.tone}>{allocationStatus.label}</StatusBadge>
+    </header>
+
+    {loadError && entries.length > 0 ? <div role="status" className="flex flex-wrap items-center justify-between gap-3 rounded-control border border-amber-300 bg-amber-50 px-4 py-3 font-body text-body-sm text-amber-950"><span>Không thể làm mới danh sách kênh. Dữ liệu đã tải trước đó vẫn hiển thị.</span><Button size="sm" variant="secondary" onClick={refreshData} loading={refreshing}>Thử tải lại</Button></div> : null}
+    {error ? <p role="alert" className="rounded-control border border-error/20 bg-error-container/40 px-4 py-3 font-body text-body-sm text-error">{error}</p> : null}
+    {notice ? <p role="status" className="rounded-control border border-badge-progress-text/15 bg-badge-progress-bg px-4 py-3 font-body text-body-sm text-badge-progress-text">{notice}</p> : null}
+
+    <Card className="grid gap-4 p-5">
+      <div className="grid gap-3 lg:grid-cols-[minmax(14rem,22rem)_auto] lg:items-end lg:justify-between">
+        <Select label="Biến thể (SKU)" value={variant?.id ?? ''} disabled={loading || applying || busy === 'execute'} onChange={(event) => changeVariant(event.target.value)}>
+          {product.variants.map((item) => <option key={item.id} value={item.id}>{item.sku} · {variantLabel(item)}</option>)}
+        </Select>
+        <Button variant="secondary" onClick={refreshData} loading={loading || refreshing} disabled={applying || busy === 'execute'}>Làm mới dữ liệu kênh</Button>
+      </div>
+
+      {variant ? <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4" aria-label={`Tổng quan phân bổ ${variant.sku}`}>
+        <Stat label="Tồn kho thực tế" value={allocationQuantity(variant.onHand)} detail="Core ghi nhận" />
+        <Stat label="Đang giữ" value={allocationQuantity(variant.reserved)} detail="Reservation đang hoạt động" />
+        <Stat label="Tồn đệm an toàn" value={allocationQuantity(variant.safetyBuffer)} detail="Không đưa vào quota" />
+        <Stat label="Core ATS" value={allocationQuantity(variant.availableToSell)} detail="Tồn kho − đang giữ − tồn đệm" tone="success" />
+        <Stat label="Tổng quota hiện tại" value={allocationQuantity(currentTotal)} detail="Tổng quota listing Core đang giữ" />
+        <Stat label="Tổng quota dự kiến" value={projectedTotal === null ? '—' : allocationQuantity(projectedTotal)} detail={projectedTotal === null ? 'Chưa có kế hoạch xem trước' : 'Theo kế hoạch đang xem trước'} />
+        <Stat label="Chưa phân bổ" value={allocationQuantity(unallocated)} detail="Core ATS − tổng quota hiện tại" tone={unallocated < 0 ? 'danger' : 'default'} />
+        <Stat label="Trạng thái phân bổ" value={allocationStatus.label} detail={preview ? policyLabel(preview) : 'Theo dữ liệu listing hiện tại'} />
+      </dl> : null}
+    </Card>
+
+    {locked ? <div role="status" className="grid gap-2 rounded-control border border-amber-300 bg-amber-50 px-4 py-3 font-body text-body-sm text-amber-950">
+      <strong>{applying ? 'Kế hoạch đang được áp dụng; tạm khóa thay đổi.' : 'Có thay đổi chưa hoàn tất trên kênh hoặc quota; tạm khóa tính lại phân bổ.'}</strong>
+      {transitionSignals.length > 0 ? <ul className="grid gap-1">{transitionSignals.map((signal, index) => <li key={`${signal.channel}-${index}`}>{signal.channel}: {signal.reason}.</li>)}</ul> : null}
+      <div><Button size="sm" variant="secondary" onClick={refreshData} loading={loading || refreshing} disabled={applying}>Làm mới đến khi ổn định</Button></div>
+    </div> : null}
+
+    <Card className="grid gap-4 p-5">
+      <fieldset className="grid gap-3">
+        <legend className="font-body text-sm font-semibold text-on-surface">Chính sách phân bổ</legend>
+        <div className="grid gap-2 sm:grid-cols-3">
+          {([
+            { value: 'current', label: 'Theo chính sách hiện tại', description: 'Dùng trọng số của kế hoạch đã hoàn tất gần nhất; nếu chưa có, chia đều.' },
+            { value: 'equal', label: 'Chia đều', description: 'Chia Core ATS đều cho các kênh được chọn.' },
+            { value: 'weighted', label: 'Theo trọng số', description: 'Máy chủ chia theo trọng số từng kênh; kênh không có trọng số nhận 0.' },
+          ] as const).map((option) => <label key={option.value} className={`grid cursor-pointer gap-1 rounded-control border px-3 py-3 font-body text-body-sm transition-colors focus-within:outline focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-primary ${policyMode === option.value ? 'border-carbon bg-carbon text-pure-white' : 'border-outline-variant bg-warm-alabaster text-on-surface hover:border-carbon'}`}>
+            <span className="flex items-center gap-2"><input type="radio" name="allocation-policy" value={option.value} checked={policyMode === option.value} disabled={locked || busy !== null} onChange={() => changePolicy(option.value)} className="size-4 accent-current" /> <strong>{option.label}</strong></span>
+            <span className={`text-caption leading-5 ${policyMode === option.value ? 'text-pure-white/75' : 'text-graphite'}`}>{option.description}</span>
+          </label>)}
+        </div>
+      </fieldset>
+
+      {policyMode === 'weighted' ? <div className="grid gap-3 rounded-control border border-outline-variant/60 bg-surface-container-low p-3">
+        <div><h3 className="font-body text-sm font-semibold text-on-surface">Trọng số từng kênh</h3><p className="mt-1 font-body text-caption text-graphite">Số nguyên dương. Tổng trọng số không quá 1.000.000. Kênh không được chọn sẽ không tham gia.</p></div>
+        {weightCodes.length === 0 ? <p className="font-body text-caption text-graphite">Chọn ít nhất một kênh để nhập trọng số.</p> : <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          {weightCodes.map((code) => <Input key={code} label={`Trọng số ${channelCodeLabel(code)}`} type="number" min={1} max={1_000_000} step={1} value={weightInputs[code] ?? '1'} disabled={locked || busy !== null} onChange={(event) => changeWeight(code, event.target.value)} hint={weightIsValid ? undefined : 'Trọng số phải là số nguyên dương và tổng không quá 1.000.000.'} />)}
+        </div>}
+      </div> : null}
+
+      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-outline-variant/50 pt-3">
+        <p className="max-w-xl font-body text-caption leading-5 text-graphite">Không thể nhập trực tiếp số lượng quota. Chỉ trọng số được gửi; máy chủ tự chia và chặn tổng quota vượt Core ATS.</p>
+        <div className="flex flex-wrap items-center gap-2">
+          {selectedListingIds.length === 0 && availableListingIds.length > 0 ? <span className="font-body text-caption text-amber-900">Chọn ít nhất một kênh tham gia.</span> : null}
+          <Button onClick={() => void runPreview()} loading={busy === 'preview'} disabled={!canPreview}>Xem trước phân bổ</Button>
+        </div>
+      </div>
+    </Card>
+
+    <section className="grid gap-3" aria-label="Danh sách kênh tham gia phân bổ">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div><h3 className="font-display text-lg font-bold text-on-surface">Kênh bán</h3><p className="mt-1 font-body text-caption text-graphite">Bỏ chọn một kênh để đưa quota của kênh đó về 0 theo kế hoạch mới.</p></div>
+        <StatusBadge tone="neutral">{availableListingIds.length.toLocaleString('vi-VN')} listing</StatusBadge>
+      </div>
+      {channelViews.length === 0 ? <EmptyState title="Chưa có kênh bán" detail="Kết nối Shopify, WooCommerce hoặc eBay và mapping SKU trước khi phân bổ." /> : <div className="grid gap-3">
+        {channelViews.map(({ channel, error: rowError, row }) => {
+          const item = row?.listing_id ? previewByListing.get(row.listing_id) : undefined;
+          const participation = participationView(item, row);
+          const selected = row?.listing_id ? selectedListingIds.includes(row.listing_id) : false;
+          const current = item?.current_target_quantity ?? row?.target_quantity ?? null;
+          const projected = item ? (item.will_participate ? item.proposed_quantity : 0) : null;
+          const reported = item?.reported_quantity ?? row?.reported_quantity ?? null;
+          const verifiedAt = item?.reported_at ?? row?.latest_sync_verified_at ?? row?.reported_at;
+          const delta = item?.delta ?? null;
+          const connection = row?.channel_status || channel.status;
+          const mappingIssue = mappingIssueMessage(row?.issue_reason);
+          return <article key={channel.id} className="grid min-w-0 gap-3 rounded-lg border border-outline-variant/70 bg-pure-white p-4 sm:p-5" aria-label={`Kênh ${channel.name}`}>
+            <header className="flex flex-wrap items-start justify-between gap-3">
+              <div className="flex min-w-0 items-center gap-3">
+                <span className="grid size-10 shrink-0 place-items-center rounded-control bg-surface-container-low"><ChannelBrandIcon code={channel.code} /></span>
+                <div className="min-w-0">
+                  <strong className="block truncate font-display text-base font-bold text-on-surface">{row?.channel_name || channel.name}</strong>
+                  <span className="block truncate font-body text-caption text-graphite">{row?.shop_name || channel.environment || 'Tài khoản chưa có tên hiển thị'}</span>
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <StatusBadge tone={connectionTone(connection)}>{connectionLabels[connection] ?? 'Trạng thái kết nối chưa rõ'}</StatusBadge>
+                <StatusBadge tone={participation.tone}>{participation.label}</StatusBadge>
+              </div>
+            </header>
+
+            {rowError ? <p role="status" className="rounded-control bg-amber-50 px-3 py-2 font-body text-caption text-amber-950">{rowError}</p> : null}
+
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-control bg-surface-container-low px-3 py-2">
+              <Checkbox
+                label={`Cho ${row?.channel_name || channel.name} tham gia phân bổ`}
+                description={row?.listing_id ? 'Kênh được chọn sẽ nhận quota theo chính sách; bỏ chọn sẽ thu hồi quota hiện tại.' : 'Kênh này chưa có listing đã mapping cho SKU đang chọn.'}
+                checked={selected}
+                disabled={!row?.listing_id || locked || busy !== null}
+                onChange={(event) => row?.listing_id ? toggleListing(row.listing_id, event.target.checked) : undefined}
+              />
+              <StatusBadge tone={row ? (row.listed ? 'success' : 'neutral') : 'warning'}>{row ? (row.listed ? 'Đã đăng bán' : 'Chưa đăng') : 'Chưa tải listing'}</StatusBadge>
+            </div>
+
+            {row ? <dl className="grid grid-cols-2 gap-x-4 gap-y-3 rounded-control border border-outline-variant/50 p-3 font-body text-caption sm:grid-cols-4">
+              <div><dt className="text-graphite">Quota hiện tại</dt><dd className="mt-1 font-mono font-bold text-on-surface">{allocationQuantity(current)}</dd></div>
+              <div><dt className="text-graphite">Quota dự kiến</dt><dd className="mt-1 font-mono font-bold text-on-surface">{projected === null ? '—' : allocationQuantity(projected)}</dd></div>
+              <div><dt className="text-graphite">Kênh báo gần nhất</dt><dd className="mt-1 font-mono font-bold text-on-surface">{allocationQuantity(reported)}</dd></div>
+              <div><dt className="text-graphite">Xác minh lúc</dt><dd className="mt-1 font-semibold text-on-surface">{allocationDateTime(verifiedAt)}</dd></div>
+              <div><dt className="text-graphite">Chênh lệch dự kiến</dt><dd className="mt-1 font-semibold tabular-nums text-on-surface">{delta === null ? 'Chưa có kế hoạch' : `${signedDelta(delta)} · ${item?.delta_basis === 'reported' ? 'so với kênh báo' : item?.delta_basis === 'target' ? 'so với quota hiện tại' : 'chưa rõ mốc'}`}</dd></div>
+              <div><dt className="text-graphite">Mapping</dt><dd className="mt-1 font-semibold text-on-surface">{row.mapping_status === 'verified' ? 'Đã xác minh' : row.mapping_status === 'needs_attention' ? 'Cần xử lý' : row.mapping_status === 'stale' ? 'Đã cũ' : 'Chưa xác minh'}</dd></div>
+              <div><dt className="text-graphite">Theo dõi tồn</dt><dd className="mt-1 font-semibold text-on-surface">{row.inventory_tracking_enabled ? 'Đã bật' : 'Chưa bật'}</dd></div>
+              <div><dt className="text-graphite">Quyền ghi tồn</dt><dd className="mt-1 font-semibold text-on-surface">{row.write_enabled ? 'Sẵn sàng' : 'Chưa sẵn sàng'}</dd></div>
+            </dl> : null}
+
+            {row ? <div className="grid gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-body text-caption text-graphite">Đồng bộ tồn gần nhất: {syncLabels[row.latest_job_status ?? ''] ?? syncLabels[row.latest_sync_status ?? ''] ?? 'Chưa có lần xử lý'}</span>
+                <StatusBadge tone={syncTone(row.latest_job_status || row.latest_sync_status)}>{syncLabels[row.latest_job_status ?? ''] ?? syncLabels[row.latest_sync_status ?? ''] ?? 'Chưa có lần xử lý'}</StatusBadge>
+              </div>
+              {row.latest_sync_error_code ? <div className="rounded-control border border-amber-200 bg-amber-50 px-3 py-2 font-body text-caption text-amber-950"><p>{syncErrorMessage(row.latest_sync_error_code)}</p><code className="mt-1 block break-all font-mono text-[11px]">Mã lỗi: {row.latest_sync_error_code}</code></div> : null}
+              {row.blocking_order_reference ? <p className="font-body text-caption text-amber-900">Đơn đang chặn: <code className="break-all font-mono">{row.blocking_order_reference}</code></p> : null}
+              {mappingIssue ? <p className="rounded-control bg-amber-50 px-3 py-2 font-body text-caption text-amber-950">{mappingIssue}</p> : null}
+              {item && item.issues.length > 0 ? <ul className="grid gap-1">{item.issues.map((code) => <li key={code} className="rounded-control bg-error-container/40 px-3 py-2 font-body text-caption text-error">{allocationIssueMessage(code)} <code className="ml-1 break-all font-mono text-[11px]">{code}</code></li>)}</ul> : null}
+            </div> : null}
+
+            <details className="font-body text-caption text-graphite">
+              <summary className="w-fit cursor-pointer underline decoration-outline-variant underline-offset-2">Chi tiết listing</summary>
+              <dl className="mt-2 grid gap-x-4 gap-y-1 sm:grid-cols-2">
+                <div><dt className="inline">SKU Core: </dt><dd className="inline font-mono text-on-surface">{row?.sku || variant?.sku || '—'}</dd></div>
+                <div><dt className="inline">SKU trên kênh: </dt><dd className="inline break-all font-mono text-on-surface">{row?.external_sku || '—'}</dd></div>
+                <div><dt className="inline">Listing ID: </dt><dd className="inline break-all font-mono text-on-surface">{row?.listing_id || 'Chưa có'}</dd></div>
+                <div><dt className="inline">Variant ID trên kênh: </dt><dd className="inline break-all font-mono text-on-surface">{row?.external_variant_id || '—'}</dd></div>
+                <div><dt className="inline">Lần đăng bán gần nhất: </dt><dd className="inline font-mono text-on-surface">{row?.latest_sync_attempt_at ? allocationDateTime(row.latest_sync_attempt_at) : '—'}</dd></div>
+                <div><dt className="inline">Phiên bản Core của listing: </dt><dd className="inline font-mono text-on-surface">{row ? `${row.target_version}/${row.core_version}` : '—'}</dd></div>
+              </dl>
+            </details>
+          </article>;
+        })}
+      </div>}
+    </section>
+
+    {preview && summary ? <Card className="grid gap-4 p-5" aria-label="Kết quả xem trước phân bổ">
+      <header className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <p className="font-body text-caption font-semibold uppercase tracking-[0.12em] text-octo-ember">KẾ HOẠCH DỰ KIẾN</p>
+          <h3 className="mt-1 font-display text-lg font-bold text-on-surface">Xem trước phân bổ {preview.sku}</h3>
+          <p className="mt-1 font-body text-caption text-graphite">Core ATS {allocationQuantity(preview.available_to_sell)} · {policyLabel(preview)} · Tạo lúc {allocationDateTime(preview.created_at)}</p>
+        </div>
+        <StatusBadge tone={preview.can_execute ? 'success' : 'danger'}>{preview.can_execute ? 'Đủ điều kiện' : 'Có điểm chặn'}</StatusBadge>
+      </header>
+      <p className="rounded-control bg-surface-container-low px-3 py-2 font-body text-body-sm leading-6 text-graphite">Khi áp dụng, OctoFlow giảm quota và đọc lại từng kênh trước, chỉ sau khi xác minh mới tăng phần còn lại. Nếu dữ liệu kênh thay đổi, kế hoạch dừng thay vì ghi đè.</p>
+      <PreviewSummaryDetails preview={preview} summary={summary} />
+      <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-outline-variant/50 pt-3">
+        <p className="max-w-xl font-body text-caption leading-5 text-graphite">{canExecute ? 'Chỉ sau khi bạn xác nhận trong hộp thoại, máy chủ mới bắt đầu gửi thay đổi lên kênh.' : 'Chỉ ADMIN được xác nhận áp dụng kế hoạch. Bạn vẫn có thể xem trước và kiểm tra điểm chặn.'}</p>
+        <Button onClick={() => setConfirmationOpen(true)} disabled={busy !== null || Boolean(execution && execution.plan_id === preview.id)}>{execution?.plan_id === preview.id ? 'Kế hoạch đã được gửi' : 'Xác nhận áp dụng'}</Button>
+      </footer>
+    </Card> : null}
+
+    {execution ? <Card className="grid gap-4 p-5" aria-label="Tiến trình phân bổ">
+      <header className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <p className="font-body text-caption font-semibold uppercase tracking-[0.12em] text-octo-ember">TIẾN TRÌNH MÁY CHỦ</p>
+          <h3 className="mt-1 font-display text-lg font-bold text-on-surface">{allocationPhaseLabel(execution.phase)}</h3>
+          <p className="mt-1 font-body text-caption text-graphite">Kế hoạch {execution.plan_id.slice(0, 8)} · Bắt đầu {allocationDateTime(execution.started_at ?? execution.created_at)} {execution.finished_at ? `· Kết thúc ${allocationDateTime(execution.finished_at)}` : ''}</p>
+        </div>
+        <StatusBadge tone={allocationPlanStatusTone(execution.status)}>{allocationPlanStatusLabel(execution.status)}</StatusBadge>
+      </header>
+
+      {execution.status === 'applying' ? <p role="status" className="rounded-control border border-badge-info-text/20 bg-badge-info-bg px-3 py-2 font-body text-body-sm text-badge-info-text">Máy chủ vẫn đang áp dụng và xác minh từng kênh. Kế hoạch chỉ hoàn tất khi trạng thái chuyển thành “Hoàn tất”.</p> : null}
+      {execution.status === 'completed' ? <p role="status" className="rounded-control border border-emerald-300 bg-emerald-50 px-3 py-2 font-body text-body-sm text-emerald-950">Máy chủ đã xác minh tất cả bước và đánh dấu kế hoạch hoàn tất.</p> : null}
+      {execution.status === 'paused' || execution.status === 'blocked' || execution.status === 'superseded' ? <p role="alert" className="rounded-control border border-amber-300 bg-amber-50 px-3 py-2 font-body text-body-sm text-amber-950">Kế hoạch đã dừng trước khi hoàn tất. Xem lỗi bên dưới, làm mới dữ liệu kênh và tạo kế hoạch mới nếu cần.</p> : null}
+
+      {execution.last_error ? (() => {
+        const runtime = allocationRuntimeError(execution.last_error);
+        return runtime ? <div role="alert" className="rounded-control border border-error/20 bg-error-container/40 px-3 py-2 font-body text-body-sm text-error"><strong>{runtime.message}</strong>{runtime.detail ? <p className="mt-1">{runtime.detail}</p> : null}<code className="mt-1 block break-all font-mono text-[11px]">{runtime.code}</code></div> : null;
+      })() : null}
+      {progressError ? <p role="status" className="rounded-control border border-amber-300 bg-amber-50 px-3 py-2 font-body text-caption text-amber-950">{progressError} Trạng thái bên dưới là lần đọc thành công gần nhất.</p> : null}
+
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="font-body text-caption text-graphite">{execution.steps.length > 0 ? `Đã xác minh ${execution.steps.filter((step) => step.status === 'verified').length.toLocaleString('vi-VN')}/${execution.steps.length.toLocaleString('vi-VN')} bước.` : 'Máy chủ chưa tạo bước thực thi; đang kiểm tra điều kiện và đọc lại tồn.'}</p>
+        <Button size="sm" variant="secondary" onClick={() => void refreshProgress()} loading={busy === 'progress'} disabled={busy === 'execute'}>Làm mới tiến trình</Button>
+      </div>
+
+      {execution.steps.length > 0 ? <div className="grid gap-2">{execution.steps.map((step) => <AllocationStep key={step.id} step={step} />)}</div> : null}
+    </Card> : null}
+
+    <Modal
+      open={confirmationOpen}
+      onClose={() => { if (busy !== 'execute') setConfirmationOpen(false); }}
+      title="Áp dụng kế hoạch phân bổ?"
+      description="Kế hoạch đã được máy chủ tính từ Core ATS. Chưa có thay đổi nào được gửi lên kênh cho tới khi bạn xác nhận."
+      footer={<>
+        <Button variant="ghost" disabled={busy === 'execute'} onClick={() => setConfirmationOpen(false)}>Quay lại</Button>
+        <Button loading={busy === 'execute'} disabled={!canConfirmPlan} onClick={() => void confirmExecute()}>Xác nhận áp dụng</Button>
+      </>}
+    >
+      {preview && summary ? <div className="grid gap-4">
+        <p className="font-body text-body-sm leading-6 text-graphite">OctoFlow giảm quota và đọc lại từng kênh trước, sau đó mới tăng phần còn lại. Nếu dữ liệu kênh thay đổi, kế hoạch dừng thay vì ghi đè.</p>
+        <PreviewSummaryDetails preview={preview} summary={summary} />
+        {!canConfirmPlan ? <p role="status" className="rounded-control border border-amber-300 bg-amber-50 px-3 py-2 font-body text-body-sm text-amber-950">{!canExecute ? 'Chỉ ADMIN được xác nhận áp dụng kế hoạch.' : locked ? 'Có thay đổi chưa hoàn tất nên chưa thể áp dụng kế hoạch.' : summary.blockedItems.length > 0 || preview.issues.length > 0 || !preview.can_execute ? 'Kế hoạch còn điểm chặn; xử lý các mục ở trên rồi xem trước lại.' : summary.exceedsAts ? 'Tổng quota dự kiến vượt Core ATS.' : 'Kế hoạch chưa sẵn sàng để xác nhận.'}</p> : null}
+      </div> : null}
+    </Modal>
+  </section>;
+}

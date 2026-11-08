@@ -28,12 +28,23 @@ import { ProductPublicationPanel } from './components/ProductPublicationPanel';
 import { WooCommerceProductPanel } from './components/WooCommerceProductPanel';
 import { EbayProductPanel } from './components/EbayProductPanel';
 import { ChannelPriceManager } from './components/ChannelPriceManager';
+import { ProductAllocationPanel } from '../inventory/components/ProductAllocationPanel';
 
 type ApiProductTab = 'product' | 'operations';
 const apiProductTabs: readonly TabItem<ApiProductTab>[] = [
   { value: 'product', label: 'Thông tin sản phẩm' },
   { value: 'operations', label: 'Kênh bán & quản lý' },
 ];
+
+/** The inventory detail screen links straight to allocation, so the tab must honour it. */
+function readApiProductTab(): ApiProductTab {
+  const params = new URLSearchParams(window.location.search);
+  return params.get('tab') === 'operations' || params.get('allocation') === '1' ? 'operations' : 'product';
+}
+
+function readAllocationDeepLink(): boolean {
+  return new URLSearchParams(window.location.search).get('allocation') === '1';
+}
 
 export function ProductDetailPage({ id, mode, canManageCatalog = false }: { id: string; mode: DemoMode; canManageCatalog?: boolean }) {
   const loadFixture = useMemo(() => getProduct, []);
@@ -48,7 +59,8 @@ export function ProductDetailPage({ id, mode, canManageCatalog = false }: { id: 
      { requestKey: id, fallbackOnError: false, getRowKey: (row) => row.id, pendingUntilResolved: true },
   );
   const [activeTab, setActiveTab] = useState<ProductDetailTab>('variants');
-  const [activeApiTab, setActiveApiTab] = useState<ApiProductTab>('product');
+  const [activeApiTab, setActiveApiTab] = useState<ApiProductTab>(readApiProductTab);
+  const [allocationDeepLink] = useState(readAllocationDeepLink);
   const [editingVariantId, setEditingVariantId] = useState<string | null>(null);
   const system = useSystemSnapshot();
   const canWrite = canManageCatalog && system.snapshot?.system.catalog_write_available === true;
@@ -98,6 +110,9 @@ export function ProductDetailPage({ id, mode, canManageCatalog = false }: { id: 
         <OperationDisclosure title="Kết nối sàn" description="Shopify, WooCommerce và eBay">
           <div className="grid gap-5"><WooCommerceProductPanel product={apiProduct} canWrite={canManageCatalog} /><EbayProductPanel product={apiProduct} canWrite={canManageCatalog} /></div>
         </OperationDisclosure>
+        <OperationDisclosure title="Phân bổ tồn đa kênh" description="Quota theo kênh, xem trước và tiến trình áp dụng" defaultOpen={allocationDeepLink}>
+          <ProductAllocationPanel product={apiProduct} canExecute={canManageCatalog} />
+        </OperationDisclosure>
         <OperationDisclosure title="Vòng đời và tác vụ danh mục" description="Trạng thái, thêm SKU và nhập CSV">
           <div className="grid gap-5">
             <ProductLifecycle productId={id} status={apiProduct.status} availableToSell={apiProduct.availableToSell} canWrite={canWrite} disabledReason={disabledReason} onTransitioned={page.refresh} />
@@ -130,9 +145,9 @@ export function ProductDetailPage({ id, mode, canManageCatalog = false }: { id: 
   </>);
 }
 
-function OperationDisclosure({ title, description, children }: { title: string; description: string; children: React.ReactNode }) {
-  const [open, setOpen] = useState(false);
-  return <details onToggle={(event) => setOpen(event.currentTarget.open)} className="rounded-card border border-outline-variant bg-pure-white p-4 open:bg-surface-container-low">
+function OperationDisclosure({ title, description, defaultOpen = false, children }: { title: string; description: string; defaultOpen?: boolean; children: React.ReactNode }) {
+  const [open, setOpen] = useState(defaultOpen);
+  return <details open={open} onToggle={(event) => setOpen(event.currentTarget.open)} className="rounded-card border border-outline-variant bg-pure-white p-4 open:bg-surface-container-low">
     <summary className="flex cursor-pointer flex-wrap items-baseline gap-x-3 gap-y-1 rounded-control font-display text-lg font-bold text-on-surface focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary">
       {title}<span className="font-body text-caption font-normal text-graphite">{description}</span>
     </summary>
