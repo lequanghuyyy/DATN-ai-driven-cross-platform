@@ -59,6 +59,9 @@ export type ProductInventoryRow = {
   latest_sync_status?: string; latest_sync_verified_at?: string; latest_sync_attempt_at?: string; latest_sync_error_code?: string;
   blocking_order_reference?: string;
   latest_sync_job_id?: string; latest_job_id?: string; latest_job_status?: string;
+  allocation_plan_status?: string;
+  allocation_plan_id?: string;
+  allocation_plan_error?: string;
   write_enabled: boolean; ready: boolean;
 };
 export async function getProductChannelInventory(channelId: string, productId: string, signal?: AbortSignal): Promise<ProductInventoryRow[]> {

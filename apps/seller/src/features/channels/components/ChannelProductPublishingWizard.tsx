@@ -269,15 +269,18 @@ export function ChannelProductPublishingWizard({
     const withPrice = requiredVariants.filter((item) => {
       const channelPrice = pricesByVariant.get(item.id);
       if (channel.code !== 'shopify') return item.priceMinor !== null && item.priceMinor > 0;
-      if (channelPrice?.override_amount === undefined) return false;
+      if (channelPrice?.currency !== undefined && channelPrice.currency !== detail.currency) return false;
+      if (channelPrice?.override_amount === undefined) {
+        return detail.currency === 'VND' && item.priceMinor !== null && Number.isSafeInteger(item.priceMinor) && item.priceMinor > 0;
+      }
       const amount = Number(channelPrice.override_amount);
-      return channelPrice.currency === detail.currency && Number.isSafeInteger(amount) && amount > 0;
+      return detail.currency === 'VND' && Number.isSafeInteger(amount) && amount > 0;
     }).length;
     return [
       { label: 'Sản phẩm đang được kinh doanh', ok: detail.status === 'active', note: detail.status === 'active' ? 'Đã sẵn sàng' : 'Cần mở lại sản phẩm trong OctoFlow' },
       { label: 'Có mẫu mã đang hoạt động', ok: variants.length > 0, note: `${variants.length} mẫu mã` },
       { label: 'Mỗi mẫu mã có mã SKU', ok: withSku === requiredVariants.length && requiredVariants.length > 0, note: `${withSku}/${requiredVariants.length} mẫu mã` },
-      { label: channel.code === 'shopify' ? 'Mỗi mẫu mã đã lưu giá Shopify' : 'Mỗi mẫu mã có giá bán', ok: withPrice === requiredVariants.length && requiredVariants.length > 0, note: `${withPrice}/${requiredVariants.length} mẫu mã · ${detail.currency}` },
+      { label: channel.code === 'shopify' ? 'Mỗi SKU có giá Shopify (giá riêng hoặc Core)' : 'Mỗi mẫu mã có giá bán', ok: withPrice === requiredVariants.length && requiredVariants.length > 0, note: `${withPrice}/${requiredVariants.length} mẫu mã · ${detail.currency}` },
       { label: 'Có ảnh sản phẩm', ok: media.length > 0, note: media.length ? `${media.length} ảnh trong Core` : 'Chưa thêm ảnh' },
     ];
   }, [channel.code, channel.id, channelPrices, detail, media.length]);
@@ -470,7 +473,7 @@ export function ChannelProductPublishingWizard({
             {manageMode ? <p role="status" className="rounded-lg border border-badge-info-text/20 bg-badge-info-bg p-3 text-sm leading-5 text-badge-info-text">Sản phẩm này đã có liên kết trên kênh. Dùng phần quản lý để cập nhật trạng thái, tránh tạo listing trùng.</p> : null}
             {selected.state === 'syncing' ? <p role="status" className="rounded-lg border border-badge-info-text/20 bg-badge-info-bg p-3 text-sm leading-5 text-badge-info-text">Sản phẩm đang được cập nhật. Mở phần quản lý để xem tiến trình và lịch sử thao tác.</p> : null}
             {selected.mapping_state === 'conflict' ? <p role="alert" className="rounded-lg border border-badge-blocked-text/25 bg-badge-blocked-bg p-3 text-sm leading-5 text-badge-blocked-text">Sản phẩm trên kênh có liên kết chưa rõ. Hãy kiểm tra liên kết trước khi gửi để tránh ghi đè hoặc tạo bản trùng.</p> : null}
-            {!workflowMode && !manageMode && checks.length > 0 && !checksReady ? <p role="status" className="text-sm leading-5 text-badge-blocked-text">Hoàn tất các mục đang cảnh báo trước khi tiếp tục. {channel.code === 'shopify' ? <a className="font-semibold underline" href={`/products/${detail.id}`}>Mở sản phẩm để thêm ảnh, chuyển sang Đang bán và lưu giá Shopify</a> : null}</p> : null}
+            {!workflowMode && !manageMode && checks.length > 0 && !checksReady ? <p role="status" className="text-sm leading-5 text-badge-blocked-text">Hoàn tất các mục đang cảnh báo trước khi tiếp tục. {channel.code === 'shopify' ? <a className="font-semibold underline" href={`/products/${detail.id}`}>Mở sản phẩm để thêm ảnh, chuyển sang Đang bán và kiểm tra giá Core hoặc giá riêng</a> : null}</p> : null}
             <WizardFooter onBack={() => { setSelected(null); setReceipt(null); setWorkflow(null); setWorkflowPreview(null); setStep(1); }} onNext={() => setStep(3)} nextLabel={workflowMode ? 'Thiết lập thông tin kênh' : manageMode ? 'Quản lý sản phẩm trên kênh' : 'Tiếp tục'} nextDisabled={loadingDetail || !detail || Boolean(detailError) || (workflowMode ? !selectedVariantIDs.length || !chosenChannels.length : !manageMode && (!checksReady || selected.state === 'syncing' || selected.mapping_state === 'conflict'))} />
           </> : null}
         </section> : null}
@@ -658,7 +661,7 @@ function shopifyIssueText(code: string) {
     PRODUCT_VARIANTS_REQUIRED: 'Thêm ít nhất một mẫu mã có thể bán trước khi tạo bản nháp.',
     PRODUCT_VARIANTS_INCOMPLETE: 'Một số mẫu mã còn thiếu SKU hoặc giá.',
     PRODUCT_IMAGE_REQUIRED: 'Hãy thêm ít nhất một ảnh sản phẩm trước khi tạo bản nháp Shopify.',
-    SHOPIFY_CHANNEL_PRICE_REQUIRED: 'Hãy lưu giá Shopify cho từng SKU trước khi tạo bản nháp.',
+    SHOPIFY_CHANNEL_PRICE_REQUIRED: 'Giá hiệu lực của từng SKU cần lớn hơn 0; Shopify có thể dùng giá Core hoặc giá riêng theo kênh.',
     SHOPIFY_DRAFT_REQUIRED: 'Hãy tạo bản nháp Shopify trước khi đồng bộ danh mục.',
   };
   return messages[code] ?? 'Thông tin hoặc quyền của cửa hàng chưa đáp ứng yêu cầu tạo sản phẩm.';

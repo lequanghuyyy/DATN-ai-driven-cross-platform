@@ -219,7 +219,7 @@ describe('ProductAllocationPanel', () => {
     expect(previewCard).toHaveTextContent('2');
     expect(executeAllocation).not.toHaveBeenCalled();
 
-    fireEvent.click(within(previewCard).getByRole('button', { name: 'Xác nhận áp dụng' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Xác nhận áp dụng SHOE-001-BLK-41' }));
     const dialog = await screen.findByRole('dialog', { name: 'Áp dụng kế hoạch phân bổ?' });
     expect(executeAllocation).not.toHaveBeenCalled();
 
@@ -280,13 +280,47 @@ describe('ProductAllocationPanel', () => {
     expect(previewAllocation.mock.calls.every(([input]) => !('quantities' in input) && !('items' in input))).toBe(true);
   });
 
-  it('locks recalculation while a listing is still joining allocation', async () => {
-    mockLoaded(inventoryRow({ allocation_state: 'joining' }));
+  it('locks recalculation while a joining allocation plan is actively applying', async () => {
+    mockLoaded(inventoryRow({ allocation_state: 'joining', allocation_plan_status: 'applying' }));
     render(<ProductAllocationPanel product={product} canExecute />);
 
-    expect(await screen.findByText(/listing đang chuyển vào phân bổ/)).toBeInTheDocument();
+    expect(await screen.findByText(/kế hoạch phân bổ đang được xử lý/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Xem trước phân bổ' })).toBeDisabled();
     expect(previewAllocation).not.toHaveBeenCalled();
+  });
+
+  it('restores an applying plan from server state after the page reloads', async () => {
+    mockLoaded(inventoryRow({
+      allocation_state: 'joining',
+      allocation_plan_status: 'applying',
+      allocation_plan_id: applyingExecution.plan_id,
+    }));
+    getAllocationExecution.mockResolvedValue(applyingExecution);
+    render(<ProductAllocationPanel product={product} canExecute />);
+
+    expect(await screen.findByLabelText('Tiến trình phân bổ')).toHaveTextContent('Đang áp dụng');
+    expect(getAllocationExecution).toHaveBeenCalledWith(applyingExecution.plan_id);
+    expect(executeAllocation).not.toHaveBeenCalled();
+  });
+
+  it('lets the seller create a new preview when a joining plan has stopped', async () => {
+    previewAllocation.mockResolvedValue(preview());
+    mockLoaded(inventoryRow({
+      allocation_state: 'joining',
+      allocation_plan_status: 'blocked',
+      allocation_plan_error: 'CHANNEL_REFUSED: Shopify upward inventory write is blocked until a verified remote quantity baseline exists',
+    }));
+    render(<ProductAllocationPanel product={product} canExecute />);
+
+    expect(await screen.findByText(/Kế hoạch trước đã bị chặn/)).toBeInTheDocument();
+    expect(screen.getByText(/Chưa có mốc tồn Shopify đã xác minh/)).toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: /Chia đều/ })).toBeEnabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Xem trước phân bổ' }));
+
+    await waitFor(() => expect(previewAllocation).toHaveBeenCalledWith({
+      variant_id: 'v-1',
+      listing_ids: ['60000000-0000-4000-8000-000000000001'],
+    }));
   });
 
   it('shows the server refusal when quota would exceed Core ATS', async () => {

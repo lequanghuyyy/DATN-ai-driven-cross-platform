@@ -52,6 +52,7 @@ function rowStatus(row: ProductInventoryRow, channelName: string, requireListedF
   if (row.latest_job_status === 'queued') return 'Đã tiếp nhận yêu cầu; đang chờ worker.';
   if (row.latest_job_status === 'running') return `Đang đồng bộ; chờ đọc lại từ ${channelName}.`;
   if (row.latest_job_status === 'superseded') return 'Mục tiêu đã thay đổi; làm mới phần xem trước rồi gửi lại.';
+  if (row.allocation_state === 'joining') return 'SKU đang chờ áp dụng kế hoạch phân bổ. Chọn SKU trong “Phân bổ tồn đa kênh”, xem trước rồi xác nhận áp dụng.';
   if (row.latest_sync_error_code === 'BASELINE_REQUIRED' && row.has_baseline) return 'Đã có mốc tồn; gửi lại để tiếp tục.';
   if (row.latest_sync_error_code === 'ORDER_EVENT_PENDING' || row.latest_sync_error_code === 'ORDER_SCOPE_UNKNOWN') {
     const order = row.blocking_order_reference ? ` (${row.blocking_order_reference})` : '';
@@ -71,6 +72,7 @@ function previewProblem(row: ProductInventoryRow, channelName: string): string {
     case 'CORE_BALANCE_MISSING': return 'Chưa có dữ liệu tồn Core hợp lệ.';
     case 'MAPPING_INVALID': return 'SKU chưa được ghép và xác minh.';
     case 'LISTING_NOT_ACTIVE': return 'Listing chưa mở bán hoặc không còn đủ điều kiện phân bổ.';
+    case 'LISTING_NOT_IN_ALLOCATION': return 'Chưa áp dụng kế hoạch phân bổ cho SKU này.';
     case 'CHANNEL_UNAVAILABLE': return `Cửa hàng ${channelName} chưa kết nối.`;
     case 'TRACKING_NOT_READY': return `SKU chưa bật theo dõi tồn trên ${channelName}.`;
     case 'LOCATION_MISSING': return `Chưa xác minh địa điểm quản lý tồn ${channelName}.`;
@@ -92,6 +94,7 @@ const formatTime = (value?: string | null) => {
 
 type VerificationTone = 'neutral' | 'success' | 'warning' | 'danger';
 function verification(row: ProductInventoryRow): { label: string; tone: VerificationTone } {
+  if (row.allocation_state === 'joining') return { label: 'Chờ áp dụng quota', tone: 'warning' };
   if (row.latest_sync_error_code) return { label: 'Có lỗi', tone: 'danger' };
   switch (row.latest_sync_status) {
     case 'VERIFIED': return { label: 'Đã xác minh', tone: 'success' };
@@ -243,6 +246,7 @@ export function ProductInventorySync({ channelId, productId, canWrite, channelNa
     void refresh(undefined, true);
   };
   const readyCount = rows.filter((row) => row.ready && row.write_enabled && (!requireListedForActions || row.listed) && (channelName !== 'Shopify' || row.preview_quantity != null)).length;
+  const joiningCount = rows.filter((row) => row.listed && row.allocation_state === 'joining').length;
   const attentionNotes = [
     summary.errors ? `${summary.errors} SKU có lỗi đồng bộ cần xử lý.` : '',
     summary.mismatched ? `${summary.mismatched} SKU lệch giữa phân bổ dự kiến và số ${channelName} đọc lại.` : '',
@@ -253,12 +257,12 @@ export function ProductInventorySync({ channelId, productId, canWrite, channelNa
     <div className="flex flex-wrap items-start justify-between gap-3">
       <div>
         <h4 className="text-sm font-semibold text-on-surface">Tồn kho và phân bổ</h4>
-        <p className="mt-1 text-xs leading-5 text-graphite">Core ATS được chia cho {channelName} theo hạn mức chung của sản phẩm. “Mục tiêu đã ghi” là kết quả worker đã lưu; “Dự kiến {channelName}” là phân bổ mới nhất từ Core và có thể khác.</p>
       </div>
       <Button size="sm" variant="ghost" disabled={loading || sending} onClick={() => void refresh()}>Làm mới</Button>
     </div>
     {loading ? <p role="status" className="text-sm text-graphite">Đang tải tồn kho…</p> : null}
     {error ? <p role="alert" className="text-xs leading-5 text-error">{error}</p> : null}
+    {joiningCount > 0 ? <p role="status" className="rounded-control border border-amber-300 bg-amber-50 px-3 py-2 text-xs leading-5 text-amber-950">{joiningCount} SKU đang chờ áp dụng quota. Xem trước chỉ tính số dự kiến; chọn từng SKU và xác nhận áp dụng trong <a className="font-semibold underline underline-offset-2" href="?tab=operations&amp;allocation=1">Phân bổ tồn đa kênh</a> để bắt đầu gửi tồn.</p> : null}
     {!loading ? <dl className="grid grid-cols-2 gap-2 rounded-lg bg-surface-container-low p-3 sm:grid-cols-3 xl:grid-cols-6">
       <SummaryMetric label="Core có thể bán" value={amount(summary.coreATS, 'Chưa có tồn')} hint="Tổng ATS của các SKU" />
       <SummaryMetric label={`Dự kiến ${channelName}`} value={amount(summary.projected, 'Chưa xác định')} hint={summary.projected == null ? 'Xem lý do bên dưới' : 'Phân bổ mới nhất từ Core'} />
@@ -302,7 +306,7 @@ export function ProductInventorySync({ channelId, productId, canWrite, channelNa
             <td className="py-2 text-right tabular-nums">{row.preview_delta == null ? 'Chưa xác minh' : signed(row.preview_delta)}</td>
             <td className="px-2 py-2"><StatusBadge tone={verified.tone}>{verified.label}</StatusBadge>{row.latest_sync_verified_at ? <span className="mt-1 block text-graphite">{formatTime(row.latest_sync_verified_at)}</span> : null}{row.latest_sync_error_code ? <code className="mt-1 block break-all font-mono text-[10px] text-error">{row.latest_sync_error_code}</code> : null}</td>
             <td className="max-w-[300px] px-3 py-2 leading-5">{rowStatus(row, channelName, requireListedForActions)}</td>
-            <td className="py-2 text-right"><div className="inline-flex flex-wrap justify-end gap-1"><Button size="sm" variant="ghost" loading={auditing === row.listing_id} disabled={!row.listing_id || (requireListedForActions && !row.listed) || Boolean(auditing) || sending} onClick={() => void audit(row)}>Đọc và xác minh tồn</Button><Button size="sm" variant="secondary" disabled={sendDisabled} onClick={() => void (channelName === 'Shopify' ? openPreview(row) : send([row]))}>Gửi SKU</Button></div></td>
+            <td className="py-2 text-right"><div className="inline-flex flex-wrap justify-end gap-1">{row.allocation_state === 'joining' ? <a className="px-2 py-1.5 font-semibold text-octo-ember underline underline-offset-2" href="?tab=operations&amp;allocation=1">Mở phân bổ</a> : <><Button size="sm" variant="ghost" loading={auditing === row.listing_id} disabled={!row.listing_id || (requireListedForActions && !row.listed) || Boolean(auditing) || sending} onClick={() => void audit(row)}>Đọc và xác minh tồn</Button><Button size="sm" variant="secondary" disabled={sendDisabled} onClick={() => void (channelName === 'Shopify' ? openPreview(row) : send([row]))}>Gửi SKU</Button></>}</div></td>
           </tr>;
         })}</tbody>
       </table>

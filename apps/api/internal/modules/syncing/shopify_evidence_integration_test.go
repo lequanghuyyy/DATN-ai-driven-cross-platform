@@ -124,6 +124,10 @@ func TestShopifyReadOnlyBaselineRequiresOrderRecoveryAndCurrentMapping(t *testin
 	if err := h.pool.QueryRow(ctx, `SELECT version FROM inventory_balances WHERE variant_id=$1::uuid`, v41).Scan(&version); err != nil {
 		t.Fatal(err)
 	}
+	mustExec(t, h.db, `INSERT INTO variant_allocation_state(variant_id,current_revision,next_revision,core_version)
+		VALUES($1::uuid,0,1,$2) ON CONFLICT(variant_id) DO UPDATE SET core_version=EXCLUDED.core_version`, v41, version)
+	mustExec(t, h.db, `UPDATE channel_listings SET target_quantity=2,target_version=$2,target_allocation_revision=0,target_at=clock_timestamp()
+		WHERE id=$1::uuid`, listingID, version)
 	r := NewReconciler(h.pool, h.simulator, h.simulator, nil, nil)
 	candidate := reconciliationCandidate{listingID: listingID, channelID: channelID, channelCode: "shopify", coreVersion: version}
 	observed := ChannelStockSnapshot{ListingID: listingID, Quantity: 2}

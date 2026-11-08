@@ -413,6 +413,8 @@ func (w *ShopifyLifecycleWorker) enableListings(ctx context.Context, job shopify
 	defer func() { _ = tx.Rollback(context.Background()) }()
 	updated, err := tx.Exec(ctx, `UPDATE channel_listings l SET listed=true,allocation_state=CASE
 		WHEN l.allocation_state='participating' THEN 'participating' ELSE 'joining' END,
+		reported_quantity=CASE WHEN l.allocation_state='participating' THEN l.reported_quantity ELSE 0 END,
+		reported_at=CASE WHEN l.allocation_state='participating' THEN l.reported_at ELSE clock_timestamp() END,
 		external_verified_at=clock_timestamp(),updated_at=clock_timestamp()
 		FROM product_variants v WHERE l.channel_id=$1::uuid AND l.variant_id=v.id AND v.product_id=$2::uuid
 		AND l.external_product_id=$3 AND l.inventory_tracking_enabled=true AND l.external_location_id=$4 AND l.external_sku=v.sku`,

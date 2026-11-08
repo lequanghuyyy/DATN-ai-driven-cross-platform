@@ -73,7 +73,7 @@ const publicationIssueMessages: Record<string, string> = {
   PRODUCT_VARIANTS_REQUIRED: 'Sản phẩm chưa có mẫu mã kèm SKU hợp lệ. Hãy thêm ít nhất một mẫu mã trước khi đăng.',
   PRODUCT_VARIANTS_INCOMPLETE: 'Một số mẫu mã còn thiếu SKU, màu sắc, kích cỡ hoặc giá hợp lệ. Hãy hoàn thiện thông tin rồi thử lại.',
   PRODUCT_IMAGE_REQUIRED: 'Hãy thêm ít nhất một ảnh sản phẩm trong OctoFlow trước khi tạo bản nháp Shopify.',
-  SHOPIFY_CHANNEL_PRICE_REQUIRED: 'Hãy lưu giá Shopify lớn hơn 0 cho từng SKU trong mục Giá riêng theo kênh trước khi tạo bản nháp.',
+  SHOPIFY_CHANNEL_PRICE_REQUIRED: 'Giá hiệu lực của từng SKU cần lớn hơn 0; Shopify có thể dùng giá Core hoặc giá riêng theo kênh.',
   SHOPIFY_DRAFT_REQUIRED: 'Hãy tạo bản nháp Shopify trước khi cập nhật thông tin sản phẩm trên kênh.',
   MAPPING_CONFLICT: 'Thông tin liên kết sản phẩm trên kênh đang bị trùng hoặc xung đột. Hãy kiểm tra phần ghép SKU.',
   REMOTE_OWNERSHIP_CONFLICT: 'Mã sản phẩm đã lưu trên kênh không khớp với sản phẩm này. Hãy đối soát liên kết trước khi gửi lại.',
@@ -245,6 +245,27 @@ export function ProductPublicationPanel({ productId, productVersion, canWrite, c
   };
 
   const channels = useMemo(() => (collection?.channels ?? []).filter((channel) => !channelFilter || channel.channel_id === channelFilter), [channelFilter, collection]);
+  const hasProcessingPublication = channels.some((channel) => channel.channel_code === 'shopify' && ['queued', 'publishing', 'sync_pending', 'verification_pending'].includes(channel.publication_state));
+  useEffect(() => {
+    if (!hasProcessingPublication) return;
+    const controller = new AbortController();
+    let active = true;
+    let inFlight = false;
+    const poll = async () => {
+      if (inFlight || controller.signal.aborted) return;
+      inFlight = true;
+      try {
+        await refresh(controller.signal);
+      } catch (cause) {
+        if (active && !controller.signal.aborted) setStatusLoadError(userError(cause, 'Không thể tự làm mới tiến trình. Hãy thử tải lại.'));
+      } finally {
+        inFlight = false;
+      }
+    };
+    void poll();
+    const timer = window.setInterval(() => void poll(), 2000);
+    return () => { active = false; controller.abort(); window.clearInterval(timer); };
+  }, [hasProcessingPublication, refresh]);
   useEffect(() => {
     if (!readOnlyWhileProcessing || !channelFilter) return;
     let cancelled = false;
@@ -372,14 +393,17 @@ export function ProductPublicationPanel({ productId, productVersion, canWrite, c
       );
       const latestRequest = sameVersionRequests[0];
       if (latestRequest && ['queued', 'publishing', 'sync_pending'].includes(latestRequest.state)) {
+        setNotice('Đã có yêu cầu tạo bản nháp đang xử lý; OctoFlow không gửi yêu cầu trùng.');
         onDraftQueued?.({ id: latestRequest.id, state: latestRequest.state });
         return;
       }
       if (latestRequest && ['verified', 'draft'].includes(latestRequest.state)) {
+        setNotice('Bản nháp đã được tạo cho phiên bản này. Chọn “Cập nhật thông tin và giá” nếu muốn gửi thay đổi; OctoFlow không tạo bản nháp trùng.');
         onDraftQueued?.({ id: latestRequest.id, state: latestRequest.state });
         return;
       }
       if (latestRequest?.state === 'conflict') {
+        setNotice('Yêu cầu tạo bản nháp đang có xung đột. Hãy xem lịch sử đăng sản phẩm trước khi thử lại.');
         onDraftQueued?.({ id: latestRequest.id, state: latestRequest.state });
         return;
       }
@@ -397,7 +421,7 @@ export function ProductPublicationPanel({ productId, productVersion, canWrite, c
         delete next[`${channel.channel_id}:draft`];
         return next;
       });
-      setNotice(result.state === 'preflight_failed' ? 'Yêu cầu đã nhận nhưng còn điều kiện cần xử lý.' : 'Đã gửi yêu cầu tạo bản nháp.');
+      setNotice(result.state === 'preflight_failed' ? 'Yêu cầu đã nhận nhưng còn điều kiện cần xử lý.' : ['queued', 'publishing', 'sync_pending'].includes(result.state) ? 'Đã gửi yêu cầu tạo bản nháp.' : 'Bản nháp đã được tạo và xác minh trên Shopify.');
       onDraftQueued?.(result);
       await refresh();
     } catch (cause) {
@@ -486,13 +510,15 @@ export function ProductPublicationPanel({ productId, productVersion, canWrite, c
           const selectedPublicationID = selectedPublicationIDs[channel.channel_id] ?? '';
           const selectedPublicationAvailable = shopifyPublications.some((publication) => publication.id === selectedPublicationID);
           const history = histories[channel.channel_id];
-          const processing = readOnlyWhileProcessing && (!history || history.requests.some((request) => ['queued', 'publishing', 'sync_pending'].includes(request.state)));
           const isBusy = busyChannel === channel.channel_id;
+          const channelIsProcessing = channel.channel_code === 'shopify' && ['queued', 'publishing', 'sync_pending', 'verification_pending'].includes(channel.publication_state);
+          const processing = channelIsProcessing || (readOnlyWhileProcessing && (!history || history.requests.some((request) => ['queued', 'publishing', 'sync_pending'].includes(request.state))));
+          const showWorkingIndicator = processing;
           const previewTone = selectedPreview?.ready ? 'success' : selectedPreview?.supported ? 'danger' : 'neutral';
           const showPublication = channel.channel_code === 'shopify' && ['publish', 'unpublish'].includes(selectedOperation);
           const channelInventory = inventoryRows[channel.channel_id] ?? [];
           const progressStages = channel.channel_code === 'shopify' ? shopifyProgressStages(channel, channelInventory) : [];
-          const showProgress = channel.channel_code === 'shopify' && !draftOnly && !['not_exported', 'draft', 'unpublished'].includes(channel.publication_state);
+          const showProgress = channel.channel_code === 'shopify' && !draftOnly && channel.publication_state === 'published' && !processing;
           const canCreateSelectedDraft = selectedOperation !== 'draft' || channel.can_create_draft;
           const canConfirm = Boolean(selectedPreview?.supported && selectedPreview.ready && canWrite && canCreateSelectedDraft && !isBusy && !processing);
           return (
@@ -514,21 +540,21 @@ export function ProductPublicationPanel({ productId, productVersion, canWrite, c
                 <PublicationStatus label="Tồn kho trên kênh" state={channel.inventory_sync_state} labels={syncLabels} />
               </dl>
 
-              <p className="text-caption leading-5 text-graphite">
-                Ghép mã là liên kết SKU Core với Shopify; thông tin và giá là kết quả đồng bộ catalog gần nhất. Tồn kho trên kênh lấy từ hạn mức phân bổ chung của sản phẩm, nên điều chỉnh cho Shopify cũng làm thay đổi phần chia cho eBay và WooCommerce.
-              </p>
-
               {showProgress ? <section className="grid gap-2 rounded-lg border border-outline-variant/60 bg-surface-container-low p-3" aria-label={`Tiến trình đăng bán ${channel.channel_name}`}>
                 <div className="flex flex-wrap items-baseline justify-between gap-2">
                   <h4 className="font-body text-sm font-semibold text-on-surface">Tiến trình đăng bán</h4>
-                  <p className="text-caption text-graphite">Các bước được suy ra từ trạng thái Shopify và số tồn đã đọc lại; bước sau chỉ hoàn tất khi có bằng chứng.</p>
                 </div>
                 <ol className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">{progressStages.map((stage, index) => <li key={stage.label} className={`flex min-w-0 items-start gap-2 rounded-control border bg-pure-white p-2.5 ${stage.state === 'error' ? 'border-error/30' : stage.state === 'done' ? 'border-badge-progress-text/25' : 'border-outline-variant/60'}`}>
-                  <span aria-hidden="true" className={`material-symbols-outlined mt-0.5 text-base ${stage.state === 'done' ? 'text-badge-progress-text' : stage.state === 'error' ? 'text-error' : stage.state === 'active' ? 'text-badge-blocked-text' : 'text-graphite'}`}>{stage.state === 'done' ? 'check_circle' : stage.state === 'error' ? 'error' : stage.state === 'active' ? 'progress_activity' : 'radio_button_unchecked'}</span>
+                  <span aria-hidden="true" className={`material-symbols-outlined mt-0.5 text-base ${stage.state === 'done' ? 'text-badge-progress-text' : stage.state === 'error' ? 'text-error' : stage.state === 'active' ? 'text-badge-blocked-text motion-safe:animate-spin' : 'text-graphite'}`}>{stage.state === 'done' ? 'check_circle' : stage.state === 'error' ? 'error' : stage.state === 'active' ? 'progress_activity' : 'radio_button_unchecked'}</span>
                   <div className="min-w-0 flex-1"><p className="text-xs font-semibold text-on-surface">Bước {index + 1} · {stage.label}</p><p className="mt-0.5 text-caption leading-4 text-graphite">{stage.detail}</p></div>
                   <StatusBadge tone={publishStageTone[stage.state]}>{publishStageLabel[stage.state]}</StatusBadge>
                 </li>)}</ol>
               </section> : null}
+
+              {showWorkingIndicator ? <div role="status" aria-live="polite" className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-badge-info-text/20 bg-badge-info-bg p-3 text-sm text-badge-info-text">
+                <span className="flex min-w-0 items-start gap-2"><span aria-hidden="true" className="material-symbols-outlined motion-safe:animate-spin">progress_activity</span><span><strong className="block">Đang xử lý yêu cầu trên Shopify</strong><span className="mt-0.5 block">{channel.publication_state === 'queued' ? 'Yêu cầu đang chờ worker tiếp nhận.' : channel.publication_state === 'sync_pending' ? 'Lần gửi chưa hoàn tất; hệ thống đang tự thử lại.' : channel.publication_state === 'verification_pending' ? 'Đang đọc lại kết quả từ Shopify.' : 'Shopify đang tạo hoặc cập nhật sản phẩm.'} Trạng thái tự làm mới; không cần gửi lại.</span></span></span>
+                <Button size="sm" variant="secondary" disabled={isBusy} loading={isBusy} onClick={() => void refreshProgress(channel)}>Làm mới tiến trình</Button>
+              </div> : null}
 
               {channel.last_error_code ? <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-control bg-error-container/40 px-3 py-3 font-body text-caption text-error">
                 <div className="grid gap-1">
@@ -539,11 +565,6 @@ export function ProductPublicationPanel({ productId, productVersion, canWrite, c
                 <Button size="sm" variant="secondary" onClick={() => void toggleHistory(channel)}>Xem lần xử lý</Button>
               </div> : null}
 
-              {processing ? <div role="status" className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-badge-info-text/20 bg-badge-info-bg p-3 text-sm text-badge-info-text">
-                <span>Yêu cầu đang được xử lý tự động; tiến trình chỉ hoàn tất khi Shopify đọc lại đúng trạng thái và số tồn.</span>
-                <Button size="sm" variant="secondary" disabled={isBusy} onClick={() => void refreshProgress(channel)}>Làm mới tiến trình</Button>
-              </div> : null}
-
               <section className="grid gap-3 rounded-lg bg-channel-paper p-4" aria-label={`Thao tác với ${channel.channel_name}`}>
                 {draftOnly ? <p className="text-sm font-semibold text-on-surface">Tạo bản nháp</p> : <div className="grid gap-3 lg:grid-cols-2" aria-label={`Nhóm thao tác cho ${channel.channel_name}`}>
                   {actionGroups.map((group) => <div key={group.title} className="grid content-start gap-3 rounded-lg border border-sandstone bg-pure-white p-3">
@@ -552,7 +573,7 @@ export function ProductPublicationPanel({ productId, productVersion, canWrite, c
                       {group.actions.map((action) => <button key={action.value} type="button" aria-pressed={selectedOperation === action.value} onClick={() => {
                         setError(null);
                         setSelectedOperations((current) => ({ ...current, [channel.channel_id]: action.value }));
-                      }} className={`min-h-10 rounded-control border px-3 py-2 text-left text-xs font-semibold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-octo-ember ${selectedOperation === action.value ? 'border-carbon bg-carbon text-pure-white' : 'border-outline-variant bg-warm-alabaster text-on-surface hover:border-carbon'}`}>{action.label}</button>)}
+                      }} disabled={processing} className={`min-h-10 rounded-control border px-3 py-2 text-left text-xs font-semibold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-octo-ember disabled:cursor-not-allowed disabled:opacity-50 ${selectedOperation === action.value ? 'border-carbon bg-carbon text-pure-white' : 'border-outline-variant bg-warm-alabaster text-on-surface hover:border-carbon'}`}>{action.label}</button>)}
                     </div>
                   </div>)}
                 </div>}
@@ -574,7 +595,7 @@ export function ProductPublicationPanel({ productId, productVersion, canWrite, c
                     {publicationsError ? <div className="flex flex-wrap items-center gap-2 text-caption leading-5 text-badge-blocked-text"><span role="alert">{publicationsError}</span><Button size="sm" variant="ghost" disabled={publicationsLoading} onClick={() => setPublicationsAttempt((value) => value + 1)}>Thử tải lại</Button></div> : null}
                     {!publicationsLoading && !publicationsError && shopifyPublications.length === 0 ? <p role="status" className="text-caption leading-5 text-graphite">Shopify chưa trả về nơi bán khả dụng. Kiểm tra quyền read_publications của app và trạng thái các kênh trong Shopify.</p> : null}
                   </div> : <p className="self-center text-xs leading-5 text-graphite">{selectedOperation === 'inventory_activate' ? 'Bật theo dõi cho từng mẫu mã tại địa điểm Shopify. Số lượng ban đầu là 0.' : selectedOperation === 'catalog_sync' ? 'Cập nhật mô tả, mẫu mã và giá từ Core.' : 'Kiểm tra điều kiện trước khi gửi.'}</p>}
-                  <Button size="sm" variant="secondary" disabled={isBusy || (showPublication && (publicationsLoading || Boolean(publicationsError) || !selectedPublicationAvailable))} loading={isBusy} onClick={() => void runPreview(channel, selectedOperation)}>
+                  <Button size="sm" variant="secondary" disabled={isBusy || processing || (showPublication && (publicationsLoading || Boolean(publicationsError) || !selectedPublicationAvailable))} loading={isBusy} onClick={() => void runPreview(channel, selectedOperation)}>
                     Kiểm tra điều kiện
                   </Button>
                 </div>

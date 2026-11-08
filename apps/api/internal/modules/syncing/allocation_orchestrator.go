@@ -509,21 +509,40 @@ func (o *AllocationOrchestrator) preparePlan(ctx context.Context, verifyLease fu
 			return err
 		}
 		var snapshot ChannelStockSnapshot
+		identityMismatch, invalidQuantity := false, false
 		err := withListingLease(ctx, o.pool, item.listingID, func(verifyListing func(context.Context) error) error {
 			if err := verifyListing(ctx); err != nil {
 				return err
 			}
 			var readErr error
 			snapshot, readErr = o.reader.ReadStock(ctx, item.listingID)
-			return readErr
+			if readErr != nil {
+				return readErr
+			}
+			if snapshot.ListingID != "" && snapshot.ListingID != item.listingID {
+				identityMismatch = true
+				return nil
+			}
+			if snapshot.Quantity < 0 {
+				invalidQuantity = true
+				return nil
+			}
+			if item.plannedState == "joining" && item.channelCode == "shopify" && snapshot.Quantity == 0 && !item.reported.Valid {
+				if snapshot.ListingID != item.listingID {
+					identityMismatch = true
+					return nil
+				}
+				return o.recordShopifyJoiningBaseline(ctx, plan, item)
+			}
+			return nil
 		})
 		if err != nil {
 			return o.pauseAllocationPlan(ctx, plan.id, "REMOTE_READ_UNVERIFIED", "A listing could not be read independently before allocation")
 		}
-		if snapshot.ListingID != "" && snapshot.ListingID != item.listingID {
+		if identityMismatch {
 			return o.blockAllocationPlan(ctx, plan.id, "REMOTE_IDENTITY_MISMATCH", "The adapter returned inventory for a different listing")
 		}
-		if snapshot.Quantity < 0 {
+		if invalidQuantity {
 			return o.blockAllocationPlan(ctx, plan.id, "REMOTE_QUANTITY_INVALID", "A channel returned a negative inventory quantity")
 		}
 		observed[item.listingID] = snapshot
@@ -583,6 +602,48 @@ func (o *AllocationOrchestrator) preparePlan(ctx context.Context, verifyLease fu
 		return err
 	}
 	return tx.Commit(ctx)
+}
+
+// recordShopifyJoiningBaseline saves the zero quantity observed by the allocation
+// preflight for a newly published listing. A joining listing has never received Core
+// inventory, so an independently verified zero cannot represent a sale that Core missed.
+// The adapter still requires configured order webhooks and checks pending inbound orders
+// before it can increase the quantity.
+func (o *AllocationOrchestrator) recordShopifyJoiningBaseline(ctx context.Context, plan allocationPlanRun, item allocationRunItem) error {
+	tag, err := o.pool.Exec(ctx, `UPDATE channel_listings l SET reported_quantity=0,reported_at=clock_timestamp(),updated_at=clock_timestamp()
+		FROM channels c,product_variants v,products product,inventory_balances b,variant_allocation_state a,allocation_plans p
+		WHERE l.id=$1::uuid AND l.variant_id=$2::uuid AND l.channel_id=$3::uuid
+		AND c.id=l.channel_id AND c.code='shopify' AND c.environment='sandbox' AND c.status='connected'
+		AND v.id=l.variant_id AND v.is_active AND product.id=v.product_id AND product.status='active'
+		AND l.listed AND l.allocation_state='joining' AND l.inventory_tracking_enabled
+		AND l.external_verified_at IS NOT NULL AND l.external_sku=v.sku
+		AND l.external_inventory_item_id IS NOT NULL AND l.external_location_id IS NOT NULL AND l.quantity_basis='ats'
+		AND l.pushed_quantity IS NULL AND l.pushed_at IS NULL
+		AND b.variant_id=v.id AND b.version=$4 AND a.variant_id=v.id AND a.current_revision=$5
+		AND p.id=$6::uuid AND p.variant_id=v.id AND p.status='applying' AND p.core_version=$4 AND p.base_allocation_revision=$5
+		AND p.allocation_revision=$7 AND l.target_version<=$4 AND l.target_allocation_revision<=$7
+		AND l.reported_quantity IS NULL AND l.reported_at IS NULL
+		AND EXISTS(SELECT 1 FROM allocation_plan_items i WHERE i.plan_id=p.id AND i.listing_id=l.id
+			AND i.planned_state='joining' AND i.proposed_quantity=$8)`,
+		item.listingID, plan.variantID, item.channelID, plan.coreVersion, plan.baseRevision, plan.id, plan.allocationRevision, item.proposed)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 1 {
+		return nil
+	}
+	var baselineMatches bool
+	err = o.pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM channel_listings l JOIN channels c ON c.id=l.channel_id
+		WHERE l.id=$1::uuid AND l.variant_id=$2::uuid AND l.channel_id=$3::uuid AND c.code='shopify'
+		AND l.listed AND l.allocation_state='joining' AND l.reported_quantity=0 AND l.reported_at IS NOT NULL)`,
+		item.listingID, plan.variantID, item.channelID).Scan(&baselineMatches)
+	if err != nil {
+		return err
+	}
+	if !baselineMatches {
+		return ErrAllocationPlanConflict
+	}
+	return nil
 }
 
 func (o *AllocationOrchestrator) coreSaleDecreaseMatches(ctx context.Context, plan allocationPlanRun, item allocationRunItem, decrease int64) (bool, error) {

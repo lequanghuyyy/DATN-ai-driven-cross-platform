@@ -74,6 +74,9 @@ type ProductInventoryRow struct {
 	LatestSyncJobID           string `json:"latest_sync_job_id,omitempty"`
 	LatestJobID               string `json:"latest_job_id,omitempty"`
 	LatestJobStatus           string `json:"latest_job_status,omitempty"`
+	AllocationPlanStatus      string `json:"allocation_plan_status,omitempty"`
+	AllocationPlanID          string `json:"allocation_plan_id,omitempty"`
+	AllocationPlanError       string `json:"allocation_plan_error,omitempty"`
 	WriteEnabled              bool   `json:"write_enabled"`
 	Ready                     bool   `json:"ready"`
 }
@@ -91,6 +94,9 @@ func (s *InventoryResyncService) ProductInventory(ctx context.Context, channelID
 		l.reported_quantity,COALESCE(l.reported_at IS NOT NULL AND l.reported_quantity IS NOT NULL,false),
 		COALESCE(e.verification_status,''),COALESCE(e.error_code,''),COALESCE(e.blocking_order_reference,''),COALESCE(e.job_id::text,''),
 		COALESCE(j.id::text,''),COALESCE(j.status,''),
+		COALESCE(allocation_plan.status,''),
+		COALESCE(allocation_plan.id::text,''),
+		COALESCE(allocation_plan.last_error,''),
 		COALESCE(c.code,''),COALESCE(c.name,''),COALESCE(sh.name,''),COALESCE(c.status,''),
 		COALESCE(l.external_sku,''),COALESCE(l.external_product_id,''),COALESCE(l.external_variant_id,''),
 		COALESCE(l.external_inventory_item_id,''),COALESCE(l.external_location_id,''),COALESCE(l.listed,false),COALESCE(l.allocation_state,'excluded'),
@@ -115,6 +121,8 @@ func (s *InventoryResyncService) ProductInventory(ctx context.Context, channelID
 		LEFT JOIN LATERAL (SELECT jobs.id,jobs.status FROM sync_events events
 			JOIN sync_jobs jobs ON jobs.event_id=events.event_id AND jobs.channel_id=events.channel_id
 			WHERE events.target_listing_id=l.id AND events.operation='resync' ORDER BY events.id DESC LIMIT 1) j ON true
+		LEFT JOIN LATERAL (SELECT id,status,last_error FROM allocation_plans WHERE variant_id=v.id
+			AND status IN ('applying','paused','blocked') ORDER BY updated_at DESC,created_at DESC,id DESC LIMIT 1) allocation_plan ON true
 		LEFT JOIN LATERAL (
 			SELECT issue.reason FROM (
 				SELECT reason,1 AS priority FROM shopify_mapping_issues WHERE channel_id=$1::uuid AND external_variant_id=l.external_variant_id
@@ -140,6 +148,9 @@ func (s *InventoryResyncService) ProductInventory(ctx context.Context, channelID
 			&item.TargetQuantity, &item.TargetVersion, &item.TargetAllocationRevision, &item.CurrentAllocationRevision, &item.AllocationCoreVersion,
 			&item.ReportedQuantity, &item.HasBaseline,
 			&item.LatestSyncStatus, &item.LatestSyncErrorCode, &item.BlockingOrderReference, &item.LatestSyncJobID, &item.LatestJobID, &item.LatestJobStatus,
+			&item.AllocationPlanStatus,
+			&item.AllocationPlanID,
+			&item.AllocationPlanError,
 			&item.ChannelCode, &item.ChannelName, &item.ShopName, &item.ChannelStatus,
 			&item.ExternalSKU, &item.ExternalProductID, &item.ExternalVariantID, &item.ExternalInventoryID, &item.ExternalLocationID,
 			&item.Listed, &item.AllocationState, &item.InventoryTracked, &item.QuantityBasis,

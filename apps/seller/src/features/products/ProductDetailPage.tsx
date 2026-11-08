@@ -101,16 +101,20 @@ export function ProductDetailPage({ id, mode, canManageCatalog = false }: { id: 
         <ProductMediaManager product={apiProduct} canWrite={canWrite} disabledReason={disabledReason} onUpdated={page.refresh} />
       </div> : null}
       {activeApiTab === 'operations' ? <div id="api-product-panel-operations" role="tabpanel" aria-labelledby="api-product-tab-operations" className="grid gap-4">
-        <OperationDisclosure title="Giá và hiện diện trên kênh" description="Giá riêng, đăng bán, đồng bộ và lịch sử">
+        <OperationDisclosure id="product-channel-publication" title="Giá và hiện diện trên kênh" description="Shopify · Giá riêng, đăng bán, đồng bộ và lịch sử">
           <div className="grid gap-5">
             <ChannelPriceManager productId={id} canWrite={canManageCatalog} />
             <ProductPublicationPanel productId={id} productVersion={apiProduct.productVersion} canWrite={canManageCatalog} />
           </div>
         </OperationDisclosure>
-        <OperationDisclosure title="Kết nối sàn" description="Shopify, WooCommerce và eBay">
-          <div className="grid gap-5"><WooCommerceProductPanel product={apiProduct} canWrite={canManageCatalog} /><EbayProductPanel product={apiProduct} canWrite={canManageCatalog} /></div>
+        <OperationDisclosure title="Kết nối sàn" description="WooCommerce và eBay">
+          <div className="grid gap-5">
+            <p className="rounded-lg border border-outline-variant bg-pure-white p-3 text-sm leading-5 text-graphite">Shopify chưa bị gỡ. Quản lý Shopify nằm trong mục “Giá và hiện diện trên kênh” để tập trung giá, bản nháp, đăng bán và đồng bộ. <a className="font-semibold text-octo-ember underline underline-offset-2" href="#product-channel-publication">Đi tới mục Shopify</a></p>
+            <WooCommerceProductPanel product={apiProduct} canWrite={canManageCatalog} />
+            <EbayProductPanel product={apiProduct} canWrite={canManageCatalog} />
+          </div>
         </OperationDisclosure>
-        <OperationDisclosure title="Phân bổ tồn đa kênh" description="Quota theo kênh, xem trước và tiến trình áp dụng" defaultOpen={allocationDeepLink}>
+        <OperationDisclosure title="Phân bổ tồn đa kênh" description="" defaultOpen={allocationDeepLink}>
           <ProductAllocationPanel product={apiProduct} canExecute={canManageCatalog} />
         </OperationDisclosure>
         <OperationDisclosure title="Vòng đời và tác vụ danh mục" description="Trạng thái, thêm SKU và nhập CSV">
@@ -145,11 +149,11 @@ export function ProductDetailPage({ id, mode, canManageCatalog = false }: { id: 
   </>);
 }
 
-function OperationDisclosure({ title, description, defaultOpen = false, children }: { title: string; description: string; defaultOpen?: boolean; children: React.ReactNode }) {
+function OperationDisclosure({ id, title, description, defaultOpen = false, children }: { id?: string; title: string; description: string; defaultOpen?: boolean; children: React.ReactNode }) {
   const [open, setOpen] = useState(defaultOpen);
-  return <details open={open} onToggle={(event) => setOpen(event.currentTarget.open)} className="rounded-card border border-outline-variant bg-pure-white p-4 open:bg-surface-container-low">
+  return <details id={id} open={open} onToggle={(event) => setOpen(event.currentTarget.open)} className="rounded-card border border-outline-variant bg-pure-white p-4 open:bg-surface-container-low">
     <summary className="flex cursor-pointer flex-wrap items-baseline gap-x-3 gap-y-1 rounded-control font-display text-lg font-bold text-on-surface focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary">
-      {title}<span className="font-body text-caption font-normal text-graphite">{description}</span>
+      {title}{description ? <span className="font-body text-caption font-normal text-graphite">{description}</span> : null}
     </summary>
     {open ? <div className="mt-4">{children}</div> : null}
   </details>;

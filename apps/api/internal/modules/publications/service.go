@@ -92,7 +92,7 @@ func (s *Service) List(ctx context.Context, productID string) (PublicationCollec
 						l.target_version IS DISTINCT FROM b.version OR l.target_allocation_revision IS DISTINCT FROM s.current_revision OR
 						s.core_version IS DISTINCT FROM b.version OR l.pushed_quantity IS DISTINCT FROM l.target_quantity OR
 						l.reported_quantity IS DISTINCT FROM l.target_quantity OR l.reported_at IS NULL OR l.pushed_version IS DISTINCT FROM b.version OR
-						l.pushed_allocation_revision IS DISTINCT FROM s.current_revision))),false),
+						l.pushed_allocation_revision IS DISTINCT FROM s.current_revision)),false),
 			$2,
 			COALESCE(pub.remote_product_id,job.remote_product_id,wp.remote_product_id::text,''),
 			COALESCE(pub.remote_listing_id,ep.remote_listing_id,''),
@@ -331,13 +331,16 @@ func (s *Service) preflight(ctx context.Context, q queryer, productID string, in
 		}
 		if err := q.QueryRow(ctx, `SELECT count(*) FROM product_variants v
 			LEFT JOIN channel_variant_prices cp ON cp.channel_id=$2::uuid AND cp.variant_id=v.id
-			WHERE v.product_id=$1::uuid AND (cp.override_amount IS NULL OR cp.currency<>$3
-				OR cp.override_amount<=0 OR cp.override_amount<>trunc(cp.override_amount))`,
+			WHERE v.product_id=$1::uuid AND (
+				COALESCE(cp.override_amount,v.price_minor::numeric) IS NULL
+				OR COALESCE(cp.override_amount,v.price_minor::numeric)<=0
+				OR COALESCE(cp.override_amount,v.price_minor::numeric)<>trunc(COALESCE(cp.override_amount,v.price_minor::numeric))
+				OR (cp.override_amount IS NOT NULL AND cp.currency<>$3))`,
 			productID, input.ChannelID, productCurrency).Scan(&missingChannelPrices); err != nil {
 			return Preview{}, err
 		}
 		if missingChannelPrices > 0 {
-			result.addIssue("SHOPIFY_CHANNEL_PRICE_REQUIRED", "Save a positive VND Shopify price for every variant before exporting.", "prices")
+			result.addIssue("SHOPIFY_CHANNEL_PRICE_REQUIRED", "Every Shopify variant must resolve to a positive VND price from its channel override or Core price.", "prices")
 		}
 		if input.Operation == OperationCatalogSync {
 			var hasRemoteDraft bool

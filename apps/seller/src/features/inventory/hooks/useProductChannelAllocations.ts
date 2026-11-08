@@ -79,7 +79,9 @@ export function useProductChannelAllocations(productId: string) {
   }, [attempt, productId]);
 
   useEffect(() => {
-    if (!entries.some((entry) => entry.rows.some((row) => ['queued', 'running'].includes(row.latest_job_status ?? '')))) return;
+    if (!entries.some((entry) => entry.rows.some((row) =>
+      ['queued', 'running'].includes(row.latest_job_status ?? '') || row.allocation_plan_status === 'applying',
+    ))) return;
     const timer = window.setInterval(() => setAttempt((value) => value + 1), 3000);
     return () => window.clearInterval(timer);
   }, [entries]);

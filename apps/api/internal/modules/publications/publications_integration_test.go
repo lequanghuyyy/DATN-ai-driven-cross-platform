@@ -97,7 +97,7 @@ func publicationFixture(t *testing.T) (*testdb.Database, *Service, context.Conte
 	return db, NewService(db.Pool, true), auth.WithPrincipal(ctx, principal), balanceVersion
 }
 
-func TestShopifyDraftPreviewRequiresActiveProductImageAndSavedChannelPrices(t *testing.T) {
+func TestShopifyDraftPreviewRequiresActiveProductImageAndPositiveEffectivePrice(t *testing.T) {
 	db, service, ctx, _ := publicationFixture(t)
 	var version int64
 	if err := db.Pool.QueryRow(ctx, `SELECT shopify_sync_version FROM products WHERE id=$1::uuid`, publicationProductID).Scan(&version); err != nil {
@@ -123,6 +123,21 @@ func TestShopifyDraftPreviewRequiresActiveProductImageAndSavedChannelPrices(t *t
 	}
 	assertIssue("PRODUCT_IMAGE_REQUIRED")
 	if _, err := db.Pool.Exec(ctx, `DELETE FROM channel_variant_prices WHERE channel_id=$1::uuid AND product_id=$2::uuid`, publicationChannelID, publicationProductID); err != nil {
+		t.Fatal(err)
+	}
+	preview, err := service.Preview(ctx, publicationProductID, input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, issue := range preview.Issues {
+		if issue.Code == "SHOPIFY_CHANNEL_PRICE_REQUIRED" {
+			t.Fatalf("positive Core price should be used when no channel override exists: %+v", preview.Issues)
+		}
+	}
+	if _, err := db.Pool.Exec(ctx, `UPDATE product_variants SET price_minor=0 WHERE id=$1::uuid`, publicationVariantID); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Pool.QueryRow(ctx, `SELECT shopify_sync_version FROM products WHERE id=$1::uuid`, publicationProductID).Scan(&version); err != nil {
 		t.Fatal(err)
 	}
 	assertIssue("SHOPIFY_CHANNEL_PRICE_REQUIRED")

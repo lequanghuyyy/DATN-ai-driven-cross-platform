@@ -69,7 +69,6 @@ export function ChannelPriceManager({ productId, canWrite }: { productId: string
   return <Card className="grid min-w-0 gap-4 p-5">
     <header>
       <h2 className="font-display text-lg font-bold text-on-surface">Giá riêng theo kênh</h2>
-      <p className="mt-1 max-w-3xl text-body-sm text-graphite">Giá nhập theo đúng currency của kênh. Không tự quy đổi. Với Shopify, hãy lưu giá từng SKU trước khi tạo bản nháp; hệ thống chỉ gửi giá lên Shopify sau khi bạn xác nhận tạo bản nháp.</p>
     </header>
     {loading ? <LoadingState label="Đang tải giá theo kênh…" /> : null}
     {!loading && error ? <ErrorState error={error} retry={() => void load()} /> : null}

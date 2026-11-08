@@ -42,7 +42,7 @@ beforeEach(() => {
   api.getProductMediaContent.mockResolvedValue(new Blob(['image']));
   Object.defineProperty(URL, 'createObjectURL', { configurable: true, value: vi.fn(() => 'blob:product-image') });
   Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, value: vi.fn() });
-  api.getChannelPrices.mockResolvedValue({ prices: [{ channel_id: channel.id, variant_id: '20000000-0000-4000-8000-000000000001', currency: 'VND', override_amount: '350000' }] });
+  api.getChannelPrices.mockResolvedValue({ prices: [] });
   api.getProductPublicationHistory.mockResolvedValue({ requests: [{ id: 'request-1', state: 'draft', issues: [], last_error_code: '' }] });
   api.listPublicationWorkflows.mockResolvedValue({ items: [] });
 });
@@ -69,13 +69,13 @@ describe('ChannelProductPublishingWizard', () => {
     expect(api.getProductPublicationHistory).toHaveBeenCalledWith(candidate.product_id, channel.id);
   });
 
-  it('blocks continuing until every Shopify SKU has a saved channel price', async () => {
+  it('allows the Core price when a Shopify channel override is not configured', async () => {
     api.getChannelPrices.mockResolvedValue({ prices: [] });
     render(<ChannelProductPublishingWizard channel={channel} open canWrite onClose={vi.fn()} onCompleted={vi.fn()} />);
     fireEvent.click(await screen.findByRole('button', { name: /Giày thể thao ABC/ }));
     fireEvent.click(screen.getByRole('checkbox', { name: /Điều phối đăng và phân bổ tồn theo một quy trình/ }));
-    expect(await screen.findByText('Mỗi mẫu mã đã lưu giá Shopify')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Tiếp tục' })).toBeDisabled();
+    expect(await screen.findByText('Mỗi SKU có giá Shopify (giá riêng hoặc Core)')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Tiếp tục' })).toBeEnabled();
   });
 
   it('restores the saved workflow and shows allocation recovery after reopening', async () => {

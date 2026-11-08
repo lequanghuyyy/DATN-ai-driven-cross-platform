@@ -16,6 +16,15 @@ type allocationTestAdapter struct {
 	pushed      []string
 }
 
+type allocationSnapshotReader struct {
+	listingID string
+	quantity  int64
+}
+
+func (r allocationSnapshotReader) ReadStock(context.Context, string) (ChannelStockSnapshot, error) {
+	return ChannelStockSnapshot{ListingID: r.listingID, Quantity: r.quantity}, nil
+}
+
 func (a *allocationTestAdapter) Channel(ctx context.Context, channelID string) (string, error) {
 	return a.base.Channel(ctx, channelID)
 }
@@ -91,6 +100,43 @@ func prepareAllocationOrchestratorHarness(t *testing.T, includeWooCommerce bool)
 	}
 	adapter := &allocationTestAdapter{base: h.simulator}
 	return h, adapter, listings
+}
+
+func TestAllocationPreflightPersistsVerifiedZeroForNewShopifyListing(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+	mustExec(t, h.db, `UPDATE channel_listings SET listed=false,allocation_state='excluded' WHERE variant_id=$1::uuid`, v41)
+	mustExec(t, h.db, `INSERT INTO channels(id,shop_id,code,name,type,environment,status)
+		VALUES($1::uuid,$2::uuid,'shopify','Shopify sandbox','website','sandbox','connected')`, channelC, shopID)
+	mustExec(t, h.db, `UPDATE inventory_balances SET on_hand=7,reserved=0,safety_buffer=0 WHERE variant_id=$1::uuid`, v41)
+	mustExec(t, h.db, `INSERT INTO channel_listings(channel_id,variant_id,external_sku,external_product_id,external_variant_id,
+		external_inventory_item_id,external_location_id,inventory_tracking_enabled,external_verified_at,quantity_basis,listed,allocation_state)
+		VALUES($1::uuid,$2::uuid,$3,'gid://shopify/Product/71','gid://shopify/ProductVariant/72',
+		'gid://shopify/InventoryItem/73','gid://shopify/Location/74',true,clock_timestamp(),'ats',true,'joining')`, channelC, v41, sku41)
+	var listingID string
+	if err := h.pool.QueryRow(ctx, `SELECT id::text FROM channel_listings WHERE channel_id=$1::uuid AND variant_id=$2::uuid`, channelC, v41).Scan(&listingID); err != nil {
+		t.Fatal(err)
+	}
+	adapter := &allocationTestAdapter{base: h.simulator}
+	preview := previewAllocationOrFail(t, h, adapter, []string{listingID})
+	orchestrator := NewAllocationOrchestrator(h.pool, adapter, allocationSnapshotReader{listingID: listingID}, nil, nil)
+	if _, err := orchestrator.StartAllocation(ctx, preview.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := orchestrator.Step(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var reported int64
+	var reportedAt bool
+	var status, phase string
+	if err := h.pool.QueryRow(ctx, `SELECT l.reported_quantity,l.reported_at IS NOT NULL,p.status,p.execution_phase
+		FROM channel_listings l JOIN allocation_plans p ON p.variant_id=l.variant_id
+		WHERE l.id=$1::uuid AND p.id=$2::uuid`, listingID, preview.ID).Scan(&reported, &reportedAt, &status, &phase); err != nil {
+		t.Fatal(err)
+	}
+	if reported != 0 || !reportedAt || status != "applying" || phase != "decreasing" {
+		t.Fatalf("preflight did not persist its verified Shopify zero baseline before allocation: reported=%d reportedAt=%v status=%s phase=%s", reported, reportedAt, status, phase)
+	}
 }
 
 func previewAllocationOrFail(t *testing.T, h *harness, adapter *allocationTestAdapter, listingIDs []string) AllocationPlanPreview {
