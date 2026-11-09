@@ -19,6 +19,7 @@ import { getChannelPrices, type ChannelVariantPrice } from '../../../api/product
 import { productWriteErrorForCode, productWriteErrorMessage } from '../product.write.messages';
 import type { ProductApiDetail } from '../product.detail.api';
 import { ProductInventorySync } from './ProductInventorySync';
+import { ProductChannelActionCard, ProductChannelNotice, ProductChannelProgressNotice, ProductChannelStatusGrid } from './ProductChannelUi';
 
 type Operation = WooCommerceProductAction['operation'];
 type PendingAction = Operation | 'retry' | null;
@@ -164,8 +165,8 @@ export function WooCommerceProductPanel({ product, canWrite, wizardMode = false,
           expected_product_version: product.productVersion,
           ...(confirm ? { confirm: true } : {}),
         }, newIdempotencyKey(`woo-product-${action}`));
-        setNotice(action === 'publish' ? 'Đã gửi yêu cầu đăng bán. OctoFlow đang bật quản lý tồn kho và xác minh trên WooCommerce.' :
-          `Đã xếp tác vụ ${queued.operation} cho phiên bản Core ${queued.product_version}.`);
+        setNotice(action === 'publish' ? 'Đã tiếp nhận yêu cầu đăng bán. OctoFlow đang bật và xác minh quản lý tồn kho; trạng thái tự cập nhật.' :
+          `Đã tiếp nhận yêu cầu ${action === 'sync' ? (mapped ? 'cập nhật thông tin và giá' : 'tạo bản nháp') : queued.operation} trên WooCommerce. Trạng thái tự cập nhật; không gửi lại.`);
         if (wizardMode && action === 'sync') onDraftQueued?.(queued);
       }
       setPending(null);
@@ -217,37 +218,40 @@ export function WooCommerceProductPanel({ product, canWrite, wizardMode = false,
           <p className="mt-1 font-body text-caption text-graphite">{state?.channel_connected ? 'Đã kết nối' : loading ? 'Đang kiểm tra kết nối' : 'Chưa kết nối'}</p>
         </div>
       </div>
-      <StatusBadge tone={state ? stateTone(state.publication_state) : 'neutral'}>{state ? publicationLabels[state.publication_state] ?? 'Đang cập nhật' : 'Đang tải trạng thái'}</StatusBadge>
+      <div className="flex items-center gap-2">
+        <StatusBadge tone={state ? stateTone(state.publication_state) : 'neutral'}>{state ? publicationLabels[state.publication_state] ?? 'Đang cập nhật' : 'Đang tải trạng thái'}</StatusBadge>
+        <Button variant="secondary" size="sm" loading={loading} disabled={busy} onClick={() => void refresh()}>Làm mới</Button>
+      </div>
     </header>
 
-    {error ? <p role="alert" className="rounded-control bg-error-container/40 px-3 py-2 text-sm text-error">{error}</p> : null}
-    {notice ? <p role="status" className="rounded-control bg-badge-progress-bg px-3 py-2 text-sm text-badge-progress-text">{notice}</p> : null}
+    {error ? <ProductChannelNotice kind="error">{error}</ProductChannelNotice> : null}
+    {notice ? <ProductChannelNotice kind="success">{notice}</ProductChannelNotice> : null}
 
     {state ? <>
-      <dl className="grid gap-2 border-b border-outline-variant/50 pb-3 sm:grid-cols-2 xl:grid-cols-4">
-        <PublicationStatus label="Ghép mã sản phẩm" value={mappingLabels[state.mapping_state] ?? 'Đang cập nhật'} state={state.mapping_state} />
-        <PublicationStatus label="Thông tin và giá" value={syncLabels[state.catalog_sync_state] ?? 'Đang cập nhật'} state={state.catalog_sync_state} />
-        <PublicationStatus label="Theo dõi tồn" value={inventoryLabel} state={inventoryTone === 'success' ? 'active' : inventoryTone === 'warning' ? 'activation_pending' : inventoryTone === 'danger' ? 'activation_failed' : 'inactive'} />
-        <PublicationStatus label="Đồng bộ tồn theo SKU" value={inventorySyncLabel} state={inventoryJob?.state ?? (inventoryActivation === 'active' ? 'verification_pending' : 'not_synced')} />
-      </dl>
+      <ProductChannelStatusGrid items={[
+        { label: 'Ghép mã sản phẩm', value: mappingLabels[state.mapping_state] ?? 'Đang cập nhật', tone: stateTone(state.mapping_state) },
+        { label: 'Thông tin và giá', value: syncLabels[state.catalog_sync_state] ?? 'Đang cập nhật', tone: stateTone(state.catalog_sync_state) },
+        { label: 'Theo dõi tồn', value: inventoryLabel, tone: inventoryTone },
+        { label: 'Đồng bộ tồn theo SKU', value: inventorySyncLabel, tone: stateTone(inventoryJob?.state ?? (inventoryActivation === 'active' ? 'verification_pending' : 'not_synced')) },
+      ]} />
       <p className="text-caption leading-5 text-graphite">Ghép mã liên kết SKU Core với WooCommerce; thông tin và giá là kết quả đồng bộ gần nhất. OctoFlow tự bật theo dõi tồn khi đăng bán rồi đọc lại từng SKU; bạn không cần bật thủ công.</p>
 
       {!wizardMode ? <section className="grid gap-3 rounded-lg bg-channel-paper p-4" aria-label="Thao tác WooCommerce">
         <div className="grid gap-3 lg:grid-cols-3">
-          <ActionCard title="Thông tin sản phẩm" description="Tạo bản nháp hoặc cập nhật thông tin và giá trên WooCommerce.">
+          <ProductChannelActionCard title="Thông tin sản phẩm" description="Tạo bản nháp hoặc cập nhật thông tin và giá trên WooCommerce.">
             <Button className="w-full justify-start" variant={!mapped ? 'primary' : 'secondary'} disabled={!canCreateDraft} loading={busy && !mapped} onClick={() => void execute('sync')}>{needsRecovery ? 'Kiểm tra lại bản nháp' : 'Tạo bản nháp'}</Button>
             <Button className="w-full justify-start" variant="secondary" disabled={!canUpdateCatalog} loading={busy && mapped} onClick={() => void execute('sync')}>Cập nhật thông tin và giá</Button>
-          </ActionCard>
+          </ProductChannelActionCard>
 
-          <ActionCard title="Tồn kho" description="Theo dõi số lượng của từng SKU trên WooCommerce.">
+          <ProductChannelActionCard title="Tồn kho" description="Theo dõi số lượng của từng SKU trên WooCommerce.">
             <p className="text-xs leading-5 text-graphite">{inventoryActivation === 'active' ? 'WooCommerce đã bật theo dõi tồn. OctoFlow tiếp tục đọc lại từng SKU để xác minh.' : 'Khi đăng bán, OctoFlow tự bật theo dõi với số lượng an toàn 0, xác minh rồi đồng bộ tồn Core. Không cần thao tác thủ công.'}</p>
             {channelId ? <a className="text-xs font-semibold text-octo-ember underline underline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-octo-ember" href={`/channels/${channelId}?tab=inventory`}>Xem và đồng bộ số lượng theo SKU</a> : null}
-          </ActionCard>
+          </ProductChannelActionCard>
 
-          <ActionCard title="Bán hàng" description="Đăng sản phẩm lên WooCommerce hoặc ngừng bán và chuyển lại thành bản nháp.">
+          <ProductChannelActionCard title="Bán hàng" description="Đăng sản phẩm lên WooCommerce hoặc ngừng bán và chuyển lại thành bản nháp.">
             <Button className="w-full justify-start" disabled={!canPublish} onClick={() => setPending('publish')}>Đăng bán</Button>
             <Button className="w-full justify-start" variant="secondary" disabled={!canUnpublish} onClick={() => setPending('draft')}>Ngừng bán</Button>
-          </ActionCard>
+          </ProductChannelActionCard>
         </div>
         {blockReason ? <p className="text-xs leading-5 text-graphite">{blockReason}</p> : null}
         {mapped && state.publication_state !== 'published' && !state.inventory_write_enabled ? <p className="text-xs leading-5 text-error">Kết nối WooCommerce cần bật quyền cập nhật tồn kho trước khi đăng bán.</p> : null}
@@ -260,9 +264,11 @@ export function WooCommerceProductPanel({ product, canWrite, wizardMode = false,
       {showInventorySync && channelId ? <ProductInventorySync key={`${product.id}:${state.publication_state}:${state.inventory_activation_state}:${inventoryJob?.state ?? ''}`} channelId={channelId} productId={product.id} channelName="WooCommerce" requireListedForActions canWrite={canWrite && state.inventory_write_enabled && !loading && !busy && !inProgress} /> : null}
     </> : loading ? <p role="status" className="text-sm text-graphite">Đang tải trạng thái WooCommerce…</p> : null}
 
+    {inProgress && latest ? <ProductChannelProgressNotice channelName="WooCommerce" detail={latest.operation === 'publish' ? 'Đang mở bán và xác minh quản lý tồn kho.' : `${wooOperationLabel(latest.operation)} đang được đồng bộ.`} refreshing={loading} onRefresh={() => void refresh()} /> : null}
+
     {latest && (wizardMode || inProgress || latest.safe_error_code || state?.last_error_code) ? <section aria-label="Tác vụ WooCommerce gần nhất" className="grid gap-2 rounded-control bg-surface-container-low p-3">
       <div className="flex flex-wrap items-center gap-2"><strong className="text-sm text-on-surface">{wooOperationLabel(latest.operation)}</strong><StatusBadge tone={latestTone}>{wooStateLabel(latest.state)}</StatusBadge></div>
-      <p className="text-xs text-graphite">{inProgress ? 'Tác vụ đang chạy tự động, không cần ai duyệt.' : `Lần thử ${latest.attempt_count}`} · Cập nhật {formatDate(latest.updated_at)}</p>
+      <p className="text-xs text-graphite">{inProgress ? 'Đang chờ xác minh trên WooCommerce.' : `Lần thử ${latest.attempt_count}`} · Cập nhật {formatDate(latest.updated_at)}</p>
       {latest.safe_error_code ? <p className="text-xs leading-5 text-error">{wooJobError(latest.safe_error_code, ready)}</p> : null}
       {latest.safe_error_code && !wizardMode ? <Button size="sm" variant="secondary" className="justify-self-start" onClick={() => setHistoryOpen(true)}>Xem lần xử lý</Button> : null}
     </section> : null}
@@ -287,20 +293,6 @@ export function WooCommerceProductPanel({ product, canWrite, wizardMode = false,
       <p className="text-sm leading-6 text-graphite">{pending === 'publish' ? 'OctoFlow sẽ cập nhật thông tin, bật quản lý tồn kho và đặt số lượng bán tạm trên WooCommerce về 0 để tránh bán vượt tồn. Sau khi đọc lại và xác minh, sản phẩm được mở bán; số lượng Core sẽ được đồng bộ tiếp theo.' : pending === 'draft' ? 'Sản phẩm sẽ ngừng bán trên WooCommerce và chuyển về bản nháp.' : 'Tác vụ lỗi sẽ được xếp lại bằng một khóa yêu cầu mới.'}</p>
     </Modal>
   </Card>;
-}
-
-function PublicationStatus({ label, value, state }: { label: string; value: string; state: string }) {
-  return <div className="flex items-center justify-between gap-2 sm:block">
-    <dt className="font-body text-caption text-graphite">{label}</dt>
-    <dd className="mt-1"><StatusBadge tone={stateTone(state)}>{value}</StatusBadge></dd>
-  </div>;
-}
-
-function ActionCard({ title, description, children }: { title: string; description: string; children: React.ReactNode }) {
-  return <div className="grid content-start gap-3 rounded-lg border border-sandstone bg-pure-white p-3">
-    <div><h3 className="text-sm font-semibold text-on-surface">{title}</h3><p className="mt-1 text-xs leading-5 text-graphite">{description}</p></div>
-    <div className="grid gap-2">{children}</div>
-  </div>;
 }
 
 function wooOperationLabel(operation: string) {

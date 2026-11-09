@@ -102,17 +102,18 @@ export function ProductDetailPage({ id, mode, canManageCatalog = false }: { id: 
         <ProductMediaManager product={apiProduct} canWrite={canWrite} disabledReason={disabledReason} onUpdated={page.refresh} />
       </div> : null}
       {activeApiTab === 'operations' ? <div id="api-product-panel-operations" role="tabpanel" aria-labelledby="api-product-tab-operations" className="grid gap-4">
-        <OperationDisclosure id="product-channel-publication" title="Giá và hiện diện trên kênh" description="Shopify · Giá riêng, đăng bán, đồng bộ và lịch sử">
+        <OperationDisclosure id="product-channel-publication" title="Giá và hiện diện trên kênh" description="">
           <div className="grid gap-5">
-            <ChannelPriceManager productId={id} canWrite={canManageCatalog} onSaved={() => setChannelPriceRevision((revision) => revision + 1)} />
-            <ProductPublicationPanel productId={id} productVersion={apiProduct.productVersion} canWrite={canManageCatalog} />
-          </div>
-        </OperationDisclosure>
-        <OperationDisclosure title="Kết nối sàn" description="WooCommerce và eBay">
-          <div className="grid gap-5">
-            <p className="rounded-lg border border-outline-variant bg-pure-white p-3 text-sm leading-5 text-graphite">Shopify chưa bị gỡ. Quản lý Shopify nằm trong mục “Giá và hiện diện trên kênh” để tập trung giá, bản nháp, đăng bán và đồng bộ. <a className="font-semibold text-octo-ember underline underline-offset-2" href="#product-channel-publication">Đi tới mục Shopify</a></p>
-            <WooCommerceProductPanel product={apiProduct} canWrite={canManageCatalog} priceRefreshKey={channelPriceRevision} />
-            <EbayProductPanel product={apiProduct} canWrite={canManageCatalog} />
+            <ChannelPriceManager productId={id} canWrite={canManageCatalog} channelCodes={['shopify', 'woocommerce']} onSaved={() => setChannelPriceRevision((revision) => revision + 1)} />
+            <OperationDisclosure title="Shopify" description="Đăng bán, đồng bộ và lịch sử" defaultOpen>
+              <ProductPublicationPanel productId={id} productVersion={apiProduct.productVersion} canWrite={canManageCatalog} channelCodeFilter="shopify" />
+            </OperationDisclosure>
+            <OperationDisclosure title="WooCommerce" description="Thông tin sản phẩm, bán hàng và tồn kho">
+              <WooCommerceProductPanel product={apiProduct} canWrite={canManageCatalog} priceRefreshKey={channelPriceRevision} />
+            </OperationDisclosure>
+            <OperationDisclosure title="eBay" description="Thông tin listing, giá marketplace và lịch sử">
+              <EbayProductPanel product={apiProduct} canWrite={canManageCatalog} />
+            </OperationDisclosure>
           </div>
         </OperationDisclosure>
         <OperationDisclosure title="Phân bổ tồn đa kênh" description="" defaultOpen={allocationDeepLink}>

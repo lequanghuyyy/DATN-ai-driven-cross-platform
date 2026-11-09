@@ -13,7 +13,7 @@ const stateLabel: Record<string, string> = {
 };
 const channelLabel: Record<string, string> = { shopify: 'Shopify', ebay: 'eBay', woocommerce: 'WooCommerce' };
 
-export function ChannelPriceManager({ productId, canWrite, onSaved }: { productId: string; canWrite: boolean; onSaved?: () => void }) {
+export function ChannelPriceManager({ productId, canWrite, channelCodes, onSaved }: { productId: string; canWrite: boolean; channelCodes?: readonly string[]; onSaved?: () => void }) {
   const [rows, setRows] = useState<ChannelVariantPrice[]>([]);
   const [drafts, setDrafts] = useState<Record<string, { amount: string; currency: string; reason: string }>>({});
   const [loading, setLoading] = useState(true);
@@ -66,6 +66,7 @@ export function ChannelPriceManager({ productId, canWrite, onSaved }: { productI
       setBusyKey('');
     }
   };
+  const visibleRows = channelCodes ? rows.filter((row) => channelCodes.includes(row.channel_code)) : rows;
 
   return <Card className="grid min-w-0 gap-4 p-5">
     <header>
@@ -74,9 +75,10 @@ export function ChannelPriceManager({ productId, canWrite, onSaved }: { productI
     {loading ? <LoadingState label="Đang tải giá theo kênh…" /> : null}
     {!loading && error ? <ErrorState error={error} retry={() => void load()} /> : null}
     {!loading && !error && rows.length === 0 ? <EmptyState title="Chưa có kênh đang kết nối" detail="Kết nối một kênh bán để xem hoặc đặt giá riêng theo SKU." /> : null}
+    {!loading && !error && rows.length > 0 && visibleRows.length === 0 ? <p className="text-body-sm text-graphite">Giá marketplace eBay được quản lý trong panel eBay.</p> : null}
     {message ? <p className="rounded-control bg-badge-progress-bg px-3 py-2 text-body-sm text-badge-progress-text" role="status">{message}</p> : null}
     <div className="grid gap-3">
-      {rows.map((row) => {
+      {visibleRows.map((row) => {
         const key = priceKey(row);
         const draft = drafts[key] ?? { amount: '', currency: row.currency, reason: '' };
         const isBusy = busyKey === key;

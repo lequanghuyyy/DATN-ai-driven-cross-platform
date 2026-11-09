@@ -22,6 +22,7 @@ import {
   type EbayStatus,
 } from '../../../api/ebay';
 import { StatusBadge } from '../../../components/common/StatusBadge';
+import { ChannelBrandIcon } from '../../../components/common/ChannelBrandIcon';
 import { Button } from '../../../components/ui/Button';
 import { Card } from '../../../components/ui/Card';
 import { Input } from '../../../components/ui/Input';
@@ -32,6 +33,7 @@ import type { ProductApiDetail } from '../product.detail.api';
 import { newIdempotencyKey } from '../product.write';
 import { productWriteErrorForCode, productWriteErrorMessage } from '../product.write.messages';
 import { ProductInventorySync } from './ProductInventorySync';
+import { ProductChannelActionCard, ProductChannelNotice, ProductChannelProgressNotice, ProductChannelStatusGrid } from './ProductChannelUi';
 
 type Action = EbayProductAction['operation'] | 'create_location' | 'enable_location' | null;
 type EbayFormDraft = {
@@ -94,8 +96,11 @@ export function EbayProductPanel({ product, canWrite, initialChannelId, wizardMo
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [progressError, setProgressError] = useState<string | null>(null);
+  const [progressRefreshing, setProgressRefreshing] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [pending, setPending] = useState<Action>(null);
+  const [historyOpen, setHistoryOpen] = useState(false);
 
   const activeVariants = useMemo(() => product.variants.filter((variant) => variant.isActive && variant.variantIsActive && variant.sku.trim()), [product.variants]);
   const connection = status?.connections.find((item) => item.channel_id === channelId);
@@ -149,6 +154,22 @@ export function EbayProductPanel({ product, canWrite, initialChannelId, wizardMo
     }
   }, [channelId, marketplace, product.id]);
 
+  const refreshProgress = useCallback(async (signal?: AbortSignal, silent = false) => {
+    if (!channelId) return;
+    if (!silent) setProgressRefreshing(true);
+    try {
+      const [nextState, nextJobs] = await Promise.all([
+        getEbayProductState(channelId, product.id, signal),
+        getEbayProductJobs(channelId, product.id, signal),
+      ]);
+      if (!signal?.aborted) { setState(nextState); setJobs(nextJobs); setProgressError(null); }
+    } catch (cause) {
+      if (!signal?.aborted) setProgressError(productWriteErrorMessage(cause, 'Không thể tự làm mới tiến trình eBay.'));
+    } finally {
+      if (!signal?.aborted && !silent) setProgressRefreshing(false);
+    }
+  }, [channelId, product.id]);
+
   const receiveInventoryRows = useCallback((next: ProductInventoryRow[]) => {
     setInventoryRows((current) => current === next ? current : next);
   }, []);
@@ -180,6 +201,8 @@ export function EbayProductPanel({ product, canWrite, initialChannelId, wizardMo
   useEffect(() => {
     if (!channelId) { setLoading(false); return; }
     const controller = new AbortController();
+    setHistoryOpen(false);
+    setProgressError(null);
     void refresh(controller.signal);
     return () => controller.abort();
   }, [channelId, product.productVersion, refresh]);
@@ -306,7 +329,7 @@ export function EbayProductPanel({ product, canWrite, initialChannelId, wizardMo
           : formSpec;
       const input: EbayProductAction = { operation: action, expected_product_version: product.productVersion, confirm: true, ...(spec ? { spec } : {}) };
       const queued = await queueEbayProductAction(channelId, product.id, input, newIdempotencyKey(`ebay-product-${action}`));
-      setNotice(`Đã tiếp nhận yêu cầu ${action === 'draft' ? 'tạo bản nháp' : action === 'publish' ? 'đăng bán' : action === 'withdraw' ? 'tạm dừng listing' : 'cập nhật sản phẩm'}. eBay sẽ được đọc lại trước khi xác nhận hoàn tất.`);
+      setNotice(`Đã tiếp nhận yêu cầu ${operationLabel(action).toLocaleLowerCase('vi')} trên eBay. Trạng thái tự cập nhật; không gửi lại.`);
       if (action === 'draft') onDraftQueued?.(queued);
       setPending(null); await refresh();
     } catch (cause) {
@@ -315,12 +338,29 @@ export function EbayProductPanel({ product, canWrite, initialChannelId, wizardMo
   };
 
   const latest = jobs[0];
+  const inProgress = Boolean(latest && ['pending', 'processing', 'retrying'].includes(latest.state));
   const inventoryWriteEnabled = Boolean(status?.inventory_write_enabled && state?.inventory_write_enabled);
   const sellerEligible = Boolean(status?.enabled && status.product_publish_enabled && state?.product_publish_enabled);
   const hasPublishJob = jobs.some((job) => job.operation === 'publish');
   const inventoryRelevant = Boolean(!wizardMode && channelId && (state?.publication_state === 'published' || hasPublishJob));
   const listedInventoryRows = inventoryRows.filter((row) => row.listed);
   const inventoryVerified = listedInventoryRows.length > 0 && listedInventoryRows.every((row) => row.latest_sync_status === 'VERIFIED');
+  const connectionName = connection?.seller_username || connection?.display_name || connection?.seller_user_id || 'eBay Sandbox';
+
+  useEffect(() => {
+    if (wizardMode || !channelId || !inProgress) return;
+    const controller = new AbortController();
+    let inFlight = false;
+    const poll = async () => {
+      if (inFlight || controller.signal.aborted) return;
+      inFlight = true;
+      try { await refreshProgress(controller.signal, true); }
+      finally { inFlight = false; }
+    };
+    void poll();
+    const timer = window.setInterval(() => void poll(), 3000);
+    return () => { controller.abort(); window.clearInterval(timer); };
+  }, [channelId, inProgress, refreshProgress, wizardMode]);
   const actionTitle = pending === 'create_location' ? 'Thêm địa điểm gửi hàng trên eBay?'
     : pending === 'enable_location' ? 'Bật địa điểm gửi hàng?'
       : pending === 'draft' ? 'Tạo hoặc cập nhật bản nháp eBay?'
@@ -330,29 +370,46 @@ export function EbayProductPanel({ product, canWrite, initialChannelId, wizardMo
               : 'Tạm dừng listing eBay?';
 
   return <Card className="grid gap-4 p-5" aria-label="Thông tin sản phẩm eBay">
-    <header className="flex flex-wrap items-start justify-between gap-3">
-      <div><p className="font-body text-caption font-semibold uppercase tracking-[0.13em] text-graphite">eBay · Môi trường thử nghiệm</p><h2 className="mt-1 font-display text-lg font-bold text-on-surface">Thông tin bán hàng eBay</h2><p className="mt-1 max-w-3xl text-sm leading-6 text-graphite">Giá được thiết lập riêng theo tiền tệ của marketplace. Tạo bản nháp không thay đổi tồn kho Core.</p></div>
-      <Button variant="secondary" size="sm" loading={loading} disabled={!channelId || busy} onClick={() => void refresh()}>Làm mới</Button>
+    <header className="flex flex-wrap items-center justify-between gap-3 border-b border-outline-variant/50 pb-4">
+      <div className="flex min-w-0 items-center gap-3">
+        <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-channel-paper text-carbon"><ChannelBrandIcon code="ebay" /></span>
+        <div className="min-w-0"><h2 className="truncate font-body text-base font-semibold text-on-surface">Thông tin bán hàng eBay</h2><p className="mt-1 font-body text-caption text-graphite">{connectionName} · {connection?.connection_status === 'connected' ? 'Đã kết nối' : loading ? 'Đang kiểm tra kết nối' : 'Chưa kết nối'} · Sandbox</p></div>
+      </div>
+      <div className="flex items-center gap-2">
+        <StatusBadge tone={state ? tone(state.publication_state) : 'neutral'}>{state ? label(state.publication_state) : 'Đang tải trạng thái'}</StatusBadge>
+        <Button variant="secondary" size="sm" loading={loading} disabled={busy || !channelId} onClick={() => void refresh()}>Làm mới</Button>
+      </div>
     </header>
+    <p className="text-sm leading-6 text-graphite">Giá được thiết lập riêng theo tiền tệ của marketplace. Tạo bản nháp không thay đổi tồn kho Core.</p>
     {status?.connections.length ? <Select label="Tài khoản và marketplace" value={channelId} onChange={(event) => setChannelId(event.target.value)}>
       {status.connections.map((item) => <option key={item.channel_id} value={item.channel_id}>{item.seller_username || item.display_name || item.seller_user_id} · {item.marketplace_id} · {item.connection_status === 'connected' ? 'Đã kết nối' : 'Chưa kết nối'}</option>)}
-    </Select> : <p className="rounded-control bg-surface-container-low p-3 text-sm text-graphite">Chưa kết nối eBay Sandbox. Kết nối tài khoản trong trang Kênh bán trước khi tạo listing.</p>}
-    {error ? <p role="alert" className="rounded-control border border-error/40 bg-error/5 p-3 text-sm text-error">{error}</p> : null}
-    {notice ? <p role="status" className="rounded-control bg-emerald-50 p-3 text-sm text-emerald-800">{notice}</p> : null}
-    {state ? <dl className="grid gap-3 rounded-control border border-outline-variant/50 p-3 sm:grid-cols-2 xl:grid-cols-4">
-      <Fact label="Marketplace" value={marketplace || '—'} /><Fact label="Trạng thái bán" value={label(state.publication_state)} /><Fact label="Liên kết SKU" value={label(state.mapping_state)} /><Fact label="Cập nhật thông tin" value={label(state.catalog_sync_state)} />
-      {!wizardMode ? <><Fact label="Listing ID" value={state.remote_listing_id || 'Chưa có'} mono /><Fact label="Phiên bản Core" value={String(state.product_version)} /><Fact label="Tiền tệ eBay" value={state.price_currency || currency || 'Chưa chọn'} /><Fact label="Quyền ghi" value={state.product_publish_enabled ? 'Đã bật' : 'Chưa bật'} /></> : <Fact label="Tiền tệ giá" value={state.price_currency || currency || expectedCurrency || 'Chưa chọn'} />}
-    </dl> : null}
-    {state?.last_error_code && !wizardMode ? <p className="text-xs text-error">Không thể hoàn tất thao tác gần nhất. Hãy kiểm tra thông tin cấu hình.</p> : null}
+    </Select> : <ProductChannelNotice kind="info">Chưa kết nối eBay Sandbox. Kết nối tài khoản trong trang Kênh bán trước khi tạo listing.</ProductChannelNotice>}
+    {error ? <ProductChannelNotice kind="error">{error}</ProductChannelNotice> : null}
+    {notice ? <ProductChannelNotice kind="success">{notice}</ProductChannelNotice> : null}
+    {progressError ? <ProductChannelNotice kind="error">{progressError}</ProductChannelNotice> : null}
+    {state ? <>
+      <ProductChannelStatusGrid items={[
+        { label: 'Ghép mã sản phẩm', value: label(state.mapping_state), tone: tone(state.mapping_state) },
+        { label: 'Thông tin và giá', value: label(state.catalog_sync_state), tone: tone(state.catalog_sync_state) },
+        { label: 'Điều kiện bán', value: sellerEligible ? 'Đủ điều kiện' : 'Cần kiểm tra', tone: sellerEligible ? 'success' : 'warning' },
+        { label: 'Quyền ghi tồn', value: inventoryWriteEnabled ? 'Đã bật' : 'Chưa bật', tone: inventoryWriteEnabled ? 'success' : 'warning' },
+      ]} />
+      <dl className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
+        <Fact label="Marketplace" value={marketplace || '—'} /><Fact label="Listing ID" value={state.remote_listing_id || 'Chưa có'} mono />
+        <Fact label="Phiên bản Core" value={String(state.product_version)} /><Fact label={wizardMode ? 'Tiền tệ giá' : 'Tiền tệ eBay'} value={state.price_currency || currency || expectedCurrency || 'Chưa chọn'} />
+      </dl>
+    </> : null}
+    {state?.last_error_code && !wizardMode ? <ProductChannelNotice kind="error">Không thể hoàn tất thao tác gần nhất. Hãy kiểm tra cấu hình eBay.</ProductChannelNotice> : null}
+    {inProgress && latest ? <ProductChannelProgressNotice channelName="eBay" detail={`${operationLabel(latest.operation)} đang được xử lý.`} refreshing={progressRefreshing} onRefresh={() => void refreshProgress()} /> : null}
 
     {inventoryRelevant ? <section className="grid gap-3 rounded-lg border border-outline-variant/60 bg-surface-container-low p-3" aria-label="Phân bổ và tồn kho eBay sau khi đăng">
       <div>
         <h3 className="text-sm font-semibold text-on-surface">Phân bổ và tồn kho sau khi đăng</h3>
         <p className="mt-1 text-xs leading-5 text-graphite">Offer đã đăng chưa đủ để kết luận tồn đã sẵn sàng. OctoFlow chỉ xác nhận khi eBay đọc lại đúng số lượng cho từng SKU; mapping, số thực tế và lỗi đồng bộ nằm trong phần chi tiết.</p>
       </div>
-      {!sellerEligible ? <p role="alert" className="rounded-control border border-badge-blocked-text/25 bg-badge-blocked-bg px-3 py-2 text-xs leading-5 text-badge-blocked-text">Tài khoản eBay chưa đủ điều kiện đăng bán (seller eligibility). Kiểm tra marketplace, tài khoản seller và quyền Inventory trong Cài đặt kênh eBay.</p> : null}
-      {!inventoryWriteEnabled ? <p role="alert" className="rounded-control border border-badge-blocked-text/25 bg-badge-blocked-bg px-3 py-2 text-xs leading-5 text-badge-blocked-text">eBay chưa cấp quyền ghi tồn (inventory_write_enabled). OctoFlow sẽ không gửi số lượng cho tới khi quyền này được bật và xác minh lại trong Cài đặt kênh.</p> : null}
-      {state?.publication_state === 'published' && !inventoryVerified ? <p role="status" className="rounded-control border border-badge-info-text/20 bg-badge-info-bg px-3 py-2 text-xs leading-5 text-badge-info-text">Listing đã được đăng nhưng tồn chưa được xác minh cho mọi SKU đang bán. Chưa coi luồng đăng là hoàn tất; xem trạng thái từng SKU bên dưới.</p> : null}
+      {!sellerEligible ? <ProductChannelNotice kind="warning">Tài khoản eBay chưa đủ điều kiện đăng bán (seller eligibility). Kiểm tra marketplace, tài khoản seller và quyền Inventory trong Cài đặt kênh eBay.</ProductChannelNotice> : null}
+      {!inventoryWriteEnabled ? <ProductChannelNotice kind="warning">eBay chưa cấp quyền ghi tồn (inventory_write_enabled). OctoFlow sẽ không gửi số lượng cho tới khi quyền này được bật và xác minh lại trong Cài đặt kênh.</ProductChannelNotice> : null}
+      {state?.publication_state === 'published' && !inventoryVerified ? <ProductChannelNotice kind="info">Listing đã được đăng nhưng tồn chưa được xác minh cho mọi SKU đang bán. Chưa coi luồng đăng là hoàn tất; xem trạng thái từng SKU bên dưới.</ProductChannelNotice> : null}
       <ProductInventorySync channelId={channelId} productId={product.id} channelName="eBay" requireListedForActions canWrite={canWrite && inventoryWriteEnabled && !busy} onRowsChange={receiveInventoryRows} />
     </section> : null}
 
@@ -377,7 +434,7 @@ export function EbayProductPanel({ product, canWrite, initialChannelId, wizardMo
         <Select label="Tình trạng" value={condition} onChange={(event) => setCondition(event.target.value)}><option value="NEW">Mới</option><option value="LIKE_NEW">Gần như mới</option><option value="USED_EXCELLENT">Đã dùng · rất tốt</option><option value="USED_VERY_GOOD">Đã dùng · tốt</option><option value="USED_GOOD">Đã dùng · khá</option><option value="USED_ACCEPTABLE">Đã dùng · chấp nhận được</option><option value="FOR_PARTS_OR_NOT_WORKING">Hỏng / lấy linh kiện</option></Select>
         {condition !== 'NEW' ? <Input label="Mô tả tình trạng" value={conditionDescription} onChange={(event) => setConditionDescription(event.target.value)} /> : null}
         <label className="grid gap-2 text-sm font-semibold text-on-surface">URL ảnh HTTPS công khai, mỗi dòng một URL<textarea value={images} onChange={(event) => setImages(event.target.value)} rows={3} className="min-h-24 w-full rounded-control border border-outline-variant bg-pure-white p-3 text-sm font-normal focus:border-carbon focus:outline-none focus:ring-2 focus:ring-carbon/20" placeholder="https://cdn.example.com/giay.jpg" /></label>
-        {hasInvalidImageURL ? <p role="alert" className="text-xs leading-5 text-badge-blocked-text">Đường dẫn ảnh phải là HTTPS công khai. OctoFlow không nhận localhost, địa chỉ nội bộ hoặc tên miền thử nghiệm; eBay sẽ kiểm tra khả năng truy cập khi tạo bản nháp.</p> : null}
+        {hasInvalidImageURL ? <ProductChannelNotice kind="error">Đường dẫn ảnh phải là HTTPS công khai. OctoFlow không nhận localhost, địa chỉ nội bộ hoặc tên miền thử nghiệm; eBay sẽ kiểm tra khả năng truy cập khi tạo bản nháp.</ProductChannelNotice> : null}
         {categoryAspects && requiredAspects.length === 0 ? <p className="rounded-control bg-surface-container-low p-3 text-xs leading-5 text-graphite">Danh mục này không yêu cầu thêm thuộc tính. Nếu marketplace bổ sung yêu cầu, hãy kiểm tra lại danh mục trước khi tạo bản nháp.</p> : null}
         {activeVariants.length > 1 ? <fieldset className="grid gap-3 rounded-control border border-outline-variant/50 p-3"><legend className="px-1 text-sm font-semibold text-on-surface">Ghép thuộc tính với các mẫu mã</legend><p className="text-xs leading-5 text-graphite">OctoFlow tự nhận màu sắc hoặc kích cỡ có sẵn trong Core. Hãy kiểm tra lại các thông tin đã ghép.</p>{variantAxisAspects.map((aspect) => {
           const axis = variantAxis(aspect.localizedAspectName);
@@ -417,18 +474,38 @@ export function EbayProductPanel({ product, canWrite, initialChannelId, wizardMo
       </section>
     </div> : null}
 
-    {latest ? <section className="grid gap-2 rounded-control bg-surface-container-low p-3"><div className="flex flex-wrap items-center gap-2"><strong className="text-sm text-on-surface">{operationLabel(latest.operation)}</strong><StatusBadge tone={tone(latest.state)}>{label(latest.state)}</StatusBadge></div>{!wizardMode ? <p className="text-xs text-graphite">Phiên bản Core {latest.product_version} · lần thử {latest.attempt_count} · {formatDate(latest.updated_at)}</p> : null}{latest.safe_error_code ? <p className="text-xs leading-5 text-error">{productWriteErrorForCode(latest.safe_error_code) ?? 'Thao tác chưa được xác minh. Hãy kiểm tra lại listing và trạng thái kết nối.'}</p> : null}{['conflict', 'blocked'].includes(latest.state) ? <p className="text-xs leading-5 text-graphite">Thao tác chưa được gửi lại vì kết quả ghi trên kênh chưa rõ. Hãy tải lại trạng thái listing trước khi thử thao tác tiếp theo.</p> : null}</section> : null}
-    {jobs.length > 1 ? <details className="text-xs text-graphite"><summary className="cursor-pointer font-semibold">Lịch sử cập nhật ({jobs.length})</summary><ul className="mt-2 grid gap-2">{jobs.slice(1).map((job) => <li key={job.id} className="flex flex-wrap items-center gap-2"><span>{operationLabel(job.operation)}</span><StatusBadge tone={tone(job.state)}>{label(job.state)}</StatusBadge>{job.safe_error_code ? <span>{productWriteErrorForCode(job.safe_error_code) ?? 'Thao tác chưa được xác minh.'}</span> : null}</li>)}</ul></details> : null}
+    {latest ? <section aria-label="Tác vụ eBay gần nhất" className="grid gap-2 rounded-control bg-surface-container-low p-3"><div className="flex flex-wrap items-center gap-2"><strong className="text-sm text-on-surface">{operationLabel(latest.operation)}</strong><StatusBadge tone={tone(latest.state)}>{label(latest.state)}</StatusBadge></div>{!wizardMode ? <p className="text-xs text-graphite">Phiên bản Core {latest.product_version} · lần thử {latest.attempt_count} · {formatDate(latest.updated_at)}</p> : null}{latest.safe_error_code ? <><ProductChannelNotice kind="error">{productWriteErrorForCode(latest.safe_error_code) ?? 'Thao tác chưa được xác minh. Hãy kiểm tra lại listing và trạng thái kết nối.'}</ProductChannelNotice>{!wizardMode ? <Button size="sm" variant="secondary" className="justify-self-start" onClick={() => setHistoryOpen(true)}>Xem lần xử lý</Button> : null}</> : null}{['conflict', 'blocked'].includes(latest.state) ? <p className="text-xs leading-5 text-graphite">Thao tác chưa được gửi lại vì kết quả ghi trên kênh chưa rõ. Hãy tải lại trạng thái listing trước khi thử thao tác tiếp theo.</p> : null}</section> : null}
+    {!wizardMode ? <>
+      <footer className="flex items-center justify-between gap-3 border-t border-outline-variant/50 pt-3">
+        <span className="text-xs text-graphite">{jobs.length} thao tác</span>
+        <Button size="sm" variant="ghost" aria-expanded={historyOpen} aria-controls={`ebay-product-history-${product.id}`} disabled={busy} onClick={() => setHistoryOpen((open) => !open)}>{historyOpen ? 'Ẩn lịch sử' : 'Xem lịch sử'}</Button>
+      </footer>
+      {historyOpen ? <section id={`ebay-product-history-${product.id}`} className="grid gap-3" aria-label="Lịch sử đăng eBay">
+        <h3 className="font-body text-sm font-semibold text-on-surface">Lịch sử thao tác</h3>
+        {jobs.length === 0 ? <p className="rounded-lg bg-surface-container-low p-3 text-body-sm text-graphite">Chưa có thao tác nào.</p> : null}
+        {jobs.map((job) => <article key={job.id} className="grid gap-2 rounded-lg border border-outline-variant/50 p-3">
+          <div className="flex flex-wrap items-center gap-2"><strong className="font-body text-body-sm text-on-surface">{operationLabel(job.operation)}</strong><StatusBadge tone={tone(job.state)}>{label(job.state)}</StatusBadge></div>
+          <p className="text-caption text-graphite">{formatDate(job.created_at)} · {job.attempt_count} lần thử · phiên bản Core {job.product_version}</p>
+          {job.safe_error_code ? <ProductChannelNotice kind="error">{productWriteErrorForCode(job.safe_error_code) ?? 'Thao tác chưa được xác minh.'} <code className="break-all font-mono">Mã lỗi: {job.safe_error_code}</code></ProductChannelNotice> : null}
+        </article>)}
+      </section> : null}
+    </> : null}
     {!status?.product_publish_enabled && !wizardMode ? <p className="text-xs leading-5 text-graphite">Tài khoản hiện chưa cho phép OctoFlow tạo hoặc cập nhật sản phẩm trên eBay.</p> : null}
-    {!wizardMode ? <div className="flex flex-wrap gap-2 border-t border-outline-variant/50 pt-4">
-      <Button size="sm" disabled={!canDraft} onClick={() => setPending('draft')}>Tạo / cập nhật bản nháp</Button>
-      <Button size="sm" variant="secondary" disabled={!canSync} onClick={() => setPending('sync')}>Đồng bộ catalogue</Button>
-      <Button size="sm" variant="secondary" disabled={!canPriceSync} onClick={() => setPending('price_sync')}>Đồng bộ giá</Button>
-      <Button size="sm" variant="secondary" disabled={!canPublish} onClick={() => setPending('publish')}>Đăng bán</Button>
-      {state?.publication_state === 'published' ? <Button size="sm" variant="danger" disabled={!canWithdraw} onClick={() => setPending('withdraw')}>Tạm dừng listing</Button> : null}
-    </div> : <p className="border-t border-outline-variant/50 pt-3 text-xs leading-5 text-graphite">Cấu hình này chỉ được gửi khi bạn xác nhận tạo bản nháp ở bước tiếp theo.</p>}
+    {!wizardMode ? <section className="grid gap-3 rounded-lg bg-channel-paper p-4" aria-label="Thao tác eBay">
+      <div className="grid gap-3 lg:grid-cols-2">
+        <ProductChannelActionCard title="Thông tin sản phẩm" description="Tạo bản nháp hoặc cập nhật thông tin và giá trên eBay.">
+          <Button className="w-full justify-start" disabled={!canDraft} onClick={() => setPending('draft')}>Tạo / cập nhật bản nháp</Button>
+          <Button className="w-full justify-start" variant="secondary" disabled={!canSync} onClick={() => setPending('sync')}>Cập nhật thông tin và giá</Button>
+          <Button className="w-full justify-start" variant="secondary" disabled={!canPriceSync} onClick={() => setPending('price_sync')}>Cập nhật giá theo SKU</Button>
+        </ProductChannelActionCard>
+        <ProductChannelActionCard title="Bán hàng" description="Đăng listing lên eBay hoặc tạm dừng bán.">
+          <Button className="w-full justify-start" disabled={!canPublish} onClick={() => setPending('publish')}>Đăng bán</Button>
+          {state?.publication_state === 'published' ? <Button className="w-full justify-start" variant="danger" disabled={!canWithdraw} onClick={() => setPending('withdraw')}>Ngừng bán</Button> : null}
+        </ProductChannelActionCard>
+      </div>
+    </section> : <p className="border-t border-outline-variant/50 pt-3 text-xs leading-5 text-graphite">Cấu hình này chỉ được gửi khi bạn xác nhận tạo bản nháp ở bước tiếp theo.</p>}
       {categoryAspectsLoading ? <p role="status" className="text-xs leading-5 text-graphite">Đang tải các thuộc tính bắt buộc của danh mục eBay…</p> : null}
-      {categoryAspectsError ? <p role="alert" className="rounded-control bg-amber-50 p-3 text-xs leading-5 text-amber-900">Chưa đọc được yêu cầu của danh mục này từ eBay. Hãy chọn lại danh mục hoặc tải lại trạng thái trước khi tạo bản nháp.</p> : null}
+      {categoryAspectsError ? <ProductChannelNotice kind="warning">Chưa đọc được yêu cầu của danh mục này từ eBay. Hãy chọn lại danh mục hoặc tải lại trạng thái trước khi tạo bản nháp.</ProductChannelNotice> : null}
       {!catalogReady ? <p className="text-xs leading-5 text-graphite">Cần danh mục đã kiểm tra, ảnh HTTPS công khai, địa điểm gửi đang bật, ba chính sách, currency đúng marketplace và giá riêng cho từng SKU. Ảnh phải truy cập được từ Internet; eBay sẽ kiểm tra lại khi nhận bản nháp.</p> : null}
 
     <Modal open={pending !== null} onClose={() => { if (!busy) setPending(null); }} title={actionTitle} description="Yêu cầu được gửi qua kết nối eBay hiện có và chỉ hoàn tất sau khi đọc lại trạng thái." footer={<><Button variant="ghost" disabled={busy} onClick={() => setPending(null)}>Hủy</Button><Button loading={busy} variant={pending === 'withdraw' ? 'danger' : 'primary'} onClick={() => void execute(pending)}>Xác nhận</Button></>}>

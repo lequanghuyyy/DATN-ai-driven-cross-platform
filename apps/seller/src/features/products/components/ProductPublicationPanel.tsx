@@ -20,6 +20,7 @@ import { ChannelBrandIcon } from '../../../components/common/ChannelBrandIcon';
 import { Modal } from '../../../components/ui/Modal';
 import { newIdempotencyKey } from '../product.write';
 import { ProductInventorySync } from './ProductInventorySync';
+import { ProductChannelActionCard, ProductChannelNotice, ProductChannelProgressNotice, ProductChannelStatusGrid } from './ProductChannelUi';
 
 const publicationLabels: Record<string, string> = {
   not_exported: 'Chưa gửi', draft: 'Bản nháp', preflight_failed: 'Kiểm tra chưa đạt', queued: 'Đang chờ gửi',
@@ -178,11 +179,12 @@ const publishStageLabel: Record<PublishStageState, string> = {
   done: 'Hoàn tất', active: 'Đang chạy', pending: 'Chưa bắt đầu', error: 'Cần xử lý',
 };
 
-export function ProductPublicationPanel({ productId, productVersion, canWrite, channelFilter, draftOnly = false, wizardMode = false, readOnlyWhileProcessing = false, onDraftPreview, onDraftSubmitReady, onDraftQueued }: {
+export function ProductPublicationPanel({ productId, productVersion, canWrite, channelFilter, channelCodeFilter, draftOnly = false, wizardMode = false, readOnlyWhileProcessing = false, onDraftPreview, onDraftSubmitReady, onDraftQueued }: {
   productId: string;
   productVersion: number;
   canWrite: boolean;
   channelFilter?: string;
+  channelCodeFilter?: string;
   draftOnly?: boolean;
   wizardMode?: boolean;
   readOnlyWhileProcessing?: boolean;
@@ -244,7 +246,9 @@ export function ProductPublicationPanel({ productId, productVersion, canWrite, c
     }
   };
 
-  const channels = useMemo(() => (collection?.channels ?? []).filter((channel) => !channelFilter || channel.channel_id === channelFilter), [channelFilter, collection]);
+  const channels = useMemo(() => (collection?.channels ?? []).filter((channel) =>
+    (!channelFilter || channel.channel_id === channelFilter) && (!channelCodeFilter || channel.channel_code === channelCodeFilter)),
+  [channelCodeFilter, channelFilter, collection]);
   const hasProcessingPublication = channels.some((channel) => channel.channel_code === 'shopify' && ['queued', 'publishing', 'sync_pending', 'verification_pending'].includes(channel.publication_state));
   useEffect(() => {
     if (!hasProcessingPublication) return;
@@ -497,9 +501,9 @@ export function ProductPublicationPanel({ productId, productVersion, canWrite, c
         {channels.length ? <StatusBadge tone="neutral">{channels.length} {channels.length === 1 ? 'kênh' : 'kênh'}</StatusBadge> : null}
       </header>
 
-      {error ? <p role="alert" className="rounded-lg border border-error/20 bg-error-container/40 px-4 py-3 font-body text-body-sm text-error">{error}</p> : null}
-      {statusLoadError ? <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-error/20 bg-error-container/40 px-4 py-3 font-body text-body-sm text-error"><span>{statusLoadError}</span><Button size="sm" variant="secondary" onClick={() => void retryStatusLoad()}>Tải lại trạng thái</Button></div> : null}
-      {notice ? <p role="status" className="rounded-lg border border-badge-progress-text/15 bg-badge-progress-bg px-4 py-3 font-body text-body-sm text-badge-progress-text">{notice}</p> : null}
+      {error ? <ProductChannelNotice kind="error">{error}</ProductChannelNotice> : null}
+      {statusLoadError ? <ProductChannelNotice kind="error"><div className="flex flex-wrap items-center justify-between gap-3"><span>{statusLoadError}</span><Button size="sm" variant="secondary" onClick={() => void retryStatusLoad()}>Tải lại trạng thái</Button></div></ProductChannelNotice> : null}
+      {notice ? <ProductChannelNotice kind="success">{notice}</ProductChannelNotice> : null}
       {!collection && !error && !statusLoadError ? <p className="font-body text-body-sm text-graphite">Đang tải trạng thái đăng bán…</p> : null}
       {collection && channels.length === 0 ? <p className="rounded-lg border border-sandstone bg-channel-paper p-4 font-body text-body-sm text-graphite">Sản phẩm chưa có kênh đăng bán.</p> : null}
 
@@ -534,11 +538,11 @@ export function ProductPublicationPanel({ productId, productVersion, canWrite, c
                 <StatusBadge tone={tone(channel.publication_state)}>{publicationLabels[channel.publication_state] ?? 'Đang cập nhật'}</StatusBadge>
               </header>
 
-              <dl className="grid gap-2 border-y border-outline-variant/50 py-3 sm:grid-cols-3">
-                <PublicationStatus label="Ghép mã sản phẩm" state={channel.mapping_state} labels={mappingLabels} />
-                <PublicationStatus label="Thông tin và giá" state={channel.catalog_sync_state} labels={syncLabels} />
-                <PublicationStatus label="Tồn kho trên kênh" state={channel.inventory_sync_state} labels={syncLabels} />
-              </dl>
+              <ProductChannelStatusGrid items={[
+                { label: 'Ghép mã sản phẩm', value: mappingLabels[channel.mapping_state] ?? 'Đang cập nhật', tone: tone(channel.mapping_state) },
+                { label: 'Thông tin và giá', value: syncLabels[channel.catalog_sync_state] ?? 'Đang cập nhật', tone: tone(channel.catalog_sync_state) },
+                { label: 'Tồn kho trên kênh', value: syncLabels[channel.inventory_sync_state] ?? 'Đang cập nhật', tone: tone(channel.inventory_sync_state) },
+              ]} />
 
               {showProgress ? <section className="grid gap-2 rounded-lg border border-outline-variant/60 bg-surface-container-low p-3" aria-label={`Tiến trình đăng bán ${channel.channel_name}`}>
                 <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -551,31 +555,27 @@ export function ProductPublicationPanel({ productId, productVersion, canWrite, c
                 </li>)}</ol>
               </section> : null}
 
-              {showWorkingIndicator ? <div role="status" aria-live="polite" className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-badge-info-text/20 bg-badge-info-bg p-3 text-sm text-badge-info-text">
-                <span className="flex min-w-0 items-start gap-2"><span aria-hidden="true" className="material-symbols-outlined motion-safe:animate-spin">progress_activity</span><span><strong className="block">Đang xử lý yêu cầu trên Shopify</strong><span className="mt-0.5 block">{channel.publication_state === 'queued' ? 'Yêu cầu đang chờ worker tiếp nhận.' : channel.publication_state === 'sync_pending' ? 'Lần gửi chưa hoàn tất; hệ thống đang tự thử lại.' : channel.publication_state === 'verification_pending' ? 'Đang đọc lại kết quả từ Shopify.' : 'Shopify đang tạo hoặc cập nhật sản phẩm.'} Trạng thái tự làm mới; không cần gửi lại.</span></span></span>
-                <Button size="sm" variant="secondary" disabled={isBusy} loading={isBusy} onClick={() => void refreshProgress(channel)}>Làm mới tiến trình</Button>
-              </div> : null}
+              {showWorkingIndicator ? <ProductChannelProgressNotice channelName={channel.channel_name} refreshing={isBusy} onRefresh={() => void refreshProgress(channel)} detail={channel.publication_state === 'queued' ? 'Yêu cầu đang chờ worker tiếp nhận.' : channel.publication_state === 'sync_pending' ? 'Lần gửi chưa hoàn tất; hệ thống đang tự thử lại.' : channel.publication_state === 'verification_pending' ? 'Đang đọc lại kết quả từ Shopify.' : 'Shopify đang tạo hoặc cập nhật sản phẩm.'} /> : null}
 
-              {channel.last_error_code ? <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-control bg-error-container/40 px-3 py-3 font-body text-caption text-error">
+              {channel.last_error_code ? <ProductChannelNotice kind="error"><div className="flex flex-wrap items-center justify-between gap-3 text-caption">
                 <div className="grid gap-1">
                   <strong>Lần gửi gần nhất chưa hoàn tất.</strong>
                   <span>{publicationFailureMessage(channel.last_error_code)}</span>
                   <code className="break-all font-mono">Mã lỗi: {channel.last_error_code}</code>
                 </div>
                 <Button size="sm" variant="secondary" onClick={() => void toggleHistory(channel)}>Xem lần xử lý</Button>
-              </div> : null}
+              </div></ProductChannelNotice> : null}
 
               <section className="grid gap-3 rounded-lg bg-channel-paper p-4" aria-label={`Thao tác với ${channel.channel_name}`}>
                 {draftOnly ? <p className="text-sm font-semibold text-on-surface">Tạo bản nháp</p> : <div className="grid gap-3 lg:grid-cols-2" aria-label={`Nhóm thao tác cho ${channel.channel_name}`}>
-                  {actionGroups.map((group) => <div key={group.title} className="grid content-start gap-3 rounded-lg border border-sandstone bg-pure-white p-3">
-                    <div><h4 className="text-sm font-semibold text-on-surface">{group.title}</h4><p className="mt-1 text-xs leading-5 text-graphite">{group.description}</p></div>
+                  {actionGroups.map((group) => <ProductChannelActionCard key={group.title} title={group.title} description={group.description}>
                     <div className="grid gap-2" role="group" aria-label={group.title}>
                       {group.actions.map((action) => <button key={action.value} type="button" aria-pressed={selectedOperation === action.value} onClick={() => {
                         setError(null);
                         setSelectedOperations((current) => ({ ...current, [channel.channel_id]: action.value }));
                       }} disabled={processing} className={`min-h-10 rounded-control border px-3 py-2 text-left text-xs font-semibold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-octo-ember disabled:cursor-not-allowed disabled:opacity-50 ${selectedOperation === action.value ? 'border-carbon bg-carbon text-pure-white' : 'border-outline-variant bg-warm-alabaster text-on-surface hover:border-carbon'}`}>{action.label}</button>)}
                     </div>
-                  </div>)}
+                  </ProductChannelActionCard>)}
                 </div>}
                 <div className="grid gap-3 md:grid-cols-[minmax(12rem,1fr)_auto] md:items-end">
                   {showPublication ? <div className="grid gap-1.5">
@@ -676,11 +676,4 @@ function confirmationMessage(operation: PublicationActionInput['operation']) {
     inventory_activate: 'Bật theo dõi số lượng cho sản phẩm trên kênh. Số lượng ban đầu theo connector là 0.',
   };
   return messages[operation];
-}
-
-function PublicationStatus({ label, state, labels }: { label: string; state: string; labels: Record<string, string> }) {
-  return <div className="flex items-center justify-between gap-2 sm:block">
-    <dt className="font-body text-caption text-graphite">{label}</dt>
-    <dd className="mt-1"><StatusBadge tone={tone(state)}>{labels[state] ?? 'Đang cập nhật'}</StatusBadge></dd>
-  </div>;
 }
