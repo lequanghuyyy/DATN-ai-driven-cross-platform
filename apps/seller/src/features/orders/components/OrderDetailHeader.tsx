@@ -73,7 +73,6 @@ export function OrderDetailHeader({
   const canCancel = guard
     ? guard.can_cancel
     : order.status === 'placed' || order.status === 'confirmed' || order.status === 'packed';
-  const blockedReason = guard?.blocked_reason;
 
   return (
     <header className="relative grid gap-5 rounded-lg border border-metric-ink bg-channel-paper p-5 shadow-metric sm:p-7">
@@ -189,7 +188,7 @@ export function OrderDetailHeader({
               size="md"
               disabled={busy || !canCancel}
               onClick={onOpenCancelModal}
-              title={canCancel ? 'Hủy đơn hàng này' : (blockedReason ?? 'Không thể hủy đơn')}
+              title={canCancel ? 'Hủy đơn hàng này' : 'Không thể hủy đơn'}
               className={`font-medium ${
                 canCancel
                   ? 'text-danger hover:bg-danger/10'
@@ -276,17 +275,6 @@ export function OrderDetailHeader({
           </div>
         ) : null}
 
-        {/* Warning if cancellation is blocked on a marketplace order */}
-        {!canCancel && blockedReason && order.status !== 'delivered' && order.status !== 'cancelled' ? (
-          <div className="mt-3 flex items-start gap-2 rounded-control bg-surface-container-high/70 p-2.5 font-body text-caption text-graphite">
-            <span className="material-symbols-outlined text-[16px] text-graphite shrink-0 mt-0.5" aria-hidden="true">
-              shield
-            </span>
-            <span>
-              <strong>Chốt chặn an toàn hủy đơn:</strong> {blockedReason}
-            </span>
-          </div>
-        ) : null}
       </div>
     </header>
   );

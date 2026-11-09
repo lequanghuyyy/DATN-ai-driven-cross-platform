@@ -184,7 +184,7 @@ function ChangeList({ changes, title }: { changes: { item: AllocationPlanItem; a
     <ul className="grid gap-1.5">
       {changes.map(({ item, amount }) => <li key={item.listing_id} className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 rounded-control border border-outline-variant/50 px-3 py-2 font-body text-body-sm">
         <span className="min-w-0"><strong className="text-on-surface">{channelCodeLabel(item.channel_code)}</strong>{item.planned_state === 'leaving' ? <span className="ml-2 text-caption text-graphite">rời phân bổ</span> : null}</span>
-        <span className="tabular-nums text-on-surface-variant">{allocationQuantity(item.current_target_quantity)} → {allocationQuantity(item.proposed_quantity)} <span className={item.delta !== null && item.delta < 0 ? 'font-semibold text-error' : 'font-semibold text-emerald-800'}>({amount.toLocaleString('vi-VN')})</span></span>
+        <span className="tabular-nums text-on-surface-variant">{allocationQuantity(item.current_target_quantity ?? 0)} → {allocationQuantity(item.proposed_quantity)} <span className={item.delta !== null && item.delta < 0 ? 'font-semibold text-error' : 'font-semibold text-emerald-800'}>({amount.toLocaleString('vi-VN')})</span></span>
       </li>)}
     </ul>
   </section>;
@@ -199,7 +199,7 @@ function ChannelQuantityPreview({ item }: { item: AllocationPlanItem }) {
     </div>
     <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4">
       <Stat label="Kênh báo gần nhất" value={allocationQuantity(item.reported_quantity)} detail={item.reported_at ? allocationDateTime(item.reported_at) : 'Chưa có lần đọc lại'} />
-      <Stat label="Quota hiện tại" value={item.current_target_quantity === null ? 'Chưa có quota' : allocationQuantity(item.current_target_quantity)} />
+      <Stat label="Quota hiện tại" value={allocationQuantity(item.current_target_quantity ?? 0)} />
       <Stat label="Quota sau áp dụng" value={allocationQuantity(item.will_participate ? item.proposed_quantity : 0)} detail={item.will_participate ? undefined : 'Listing được đưa khỏi phân bổ'} />
       <Stat label="Thay đổi" value={item.delta === null ? 'Chưa xác định' : signedDelta(item.delta)} detail={`So với ${deltaBasis}`} tone={item.delta !== null && item.delta < 0 ? 'danger' : 'default'} />
     </dl>
@@ -216,7 +216,7 @@ function PreviewSummaryDetails({ preview, summary }: { preview: AllocationPlanPr
     </dl>
 
     <section className="grid gap-2" aria-label="Số lượng tồn dự kiến theo kênh">
-      <div><h3 className="font-body text-sm font-semibold text-on-surface">Số lượng theo từng kênh</h3><p className="mt-1 font-body text-caption leading-5 text-graphite">Kênh báo là lần đọc gần nhất; quota dự kiến là lượng Core sẽ áp dụng sau khi xác nhận.</p></div>
+      <div><h3 className="font-body text-sm font-semibold text-on-surface">Số lượng theo từng kênh</h3></div>
       {preview.available_to_sell === 0 ? <p role="status" className="rounded-control border border-amber-200 bg-amber-50 px-3 py-2 font-body text-caption text-amber-950">Core ATS hiện bằng 0 nên quota dự kiến của các kênh là 0. Kiểm tra tồn Core nếu bạn dự kiến có hàng sẵn để phân bổ.</p> : null}
       <div className="grid gap-2">{preview.items.map((item) => <ChannelQuantityPreview key={item.listing_id} item={item} />)}</div>
     </section>
@@ -239,12 +239,6 @@ function PreviewSummaryDetails({ preview, summary }: { preview: AllocationPlanPr
         <strong>{channelCodeLabel(item.channel_code)}</strong>
         <span className="mt-1 block">{item.issues.length > 0 ? item.issues.map((code) => allocationIssueMessage(code)).join(' ') : 'Listing chưa đủ điều kiện thực thi.'}</span>
       </li>)}</ul>
-    </section> : null}
-
-    {summary.reliabilityWarnings.length > 0 ? <section className="grid gap-2" aria-label="Cảnh báo độ tin cậy tồn kho">
-      <h3 className="font-body text-sm font-semibold text-amber-900">Cảnh báo tồn kho chưa đủ tin cậy</h3>
-      <ul className="grid gap-1.5">{summary.reliabilityWarnings.map(({ item, reasons }) => <li key={item.listing_id} className="rounded-control border border-amber-200 bg-amber-50 px-3 py-2 font-body text-body-sm text-amber-950"><strong>{channelCodeLabel(item.channel_code)}</strong><span className="mt-1 block">{reasons.join(' ')}</span></li>)}</ul>
-      <p className="font-body text-caption leading-5 text-graphite">Máy chủ đọc lại tồn từng kênh trước khi ghi. Cảnh báo này không thay thế bước xác minh đó.</p>
     </section> : null}
 
     {summary.projectedTotal > preview.available_to_sell ? <p role="alert" className="rounded-control border border-error/20 bg-error-container/40 px-3 py-2 font-body text-body-sm text-error">Tổng quota dự kiến {summary.projectedTotal.toLocaleString('vi-VN')} vượt Core ATS {preview.available_to_sell.toLocaleString('vi-VN')}. Không thể xác nhận.</p> : null}
@@ -549,7 +543,6 @@ export function ProductAllocationPanel({ product, canExecute, onRefreshProduct }
       <div>
         <p className="font-body text-caption font-semibold uppercase tracking-[0.12em] text-octo-ember">PHÂN BỔ TỒN KHO</p>
         <h2 className="mt-1 font-display text-xl font-bold text-on-surface">Quota theo kênh bán</h2>
-        <p className="mt-1 max-w-2xl font-body text-body-sm leading-6 text-graphite">Mỗi SKU có kế hoạch riêng. Chọn SKU, xem trước quota, rồi xác nhận áp dụng để máy chủ gửi tồn lên kênh.</p>
       </div>
       <StatusBadge tone={allocationStatus.tone}>{allocationStatus.label}</StatusBadge>
     </header>
@@ -617,7 +610,6 @@ export function ProductAllocationPanel({ product, canExecute, onRefreshProduct }
       </div> : null}
 
       <div className="flex flex-wrap items-center justify-between gap-3 border-t border-outline-variant/50 pt-3">
-        <p className="max-w-xl font-body text-caption leading-5 text-graphite">Không thể nhập trực tiếp số lượng quota. Chỉ trọng số được gửi; máy chủ tự chia và chặn tổng quota vượt Core ATS.</p>
         <div className="flex flex-wrap items-center gap-2">
           {selectedListingIds.length === 0 && availableListingIds.length > 0 ? <span className="font-body text-caption text-amber-900">Chọn ít nhất một kênh tham gia.</span> : null}
           <Button onClick={() => void runPreview()} loading={busy === 'preview'} disabled={!canPreview}>Xem trước phân bổ</Button>
@@ -628,7 +620,7 @@ export function ProductAllocationPanel({ product, canExecute, onRefreshProduct }
 
     <section className="grid gap-3" aria-label="Danh sách kênh tham gia phân bổ">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div><h3 className="font-display text-lg font-bold text-on-surface">Kênh bán</h3><p className="mt-1 font-body text-caption text-graphite">Bỏ chọn một kênh để đưa quota của kênh đó về 0 theo kế hoạch mới.</p></div>
+        <div><h3 className="font-display text-lg font-bold text-on-surface">Kênh bán</h3></div>
         <StatusBadge tone="neutral">{availableListingIds.length.toLocaleString('vi-VN')} listing</StatusBadge>
       </div>
       {channelViews.length === 0 ? <EmptyState title="Chưa có kênh bán" detail="Kết nối Shopify, WooCommerce hoặc eBay và mapping SKU trước khi phân bổ." /> : <div className="grid gap-3">
@@ -636,7 +628,7 @@ export function ProductAllocationPanel({ product, canExecute, onRefreshProduct }
           const item = row?.listing_id ? previewByListing.get(row.listing_id) : undefined;
           const participation = participationView(item, row);
           const selected = row?.listing_id ? selectedListingIds.includes(row.listing_id) : false;
-          const current = item?.current_target_quantity ?? row?.target_quantity ?? null;
+          const current = item?.current_target_quantity ?? row?.target_quantity ?? 0;
           const projected = item ? (item.will_participate ? item.proposed_quantity : 0) : null;
           const reported = item?.reported_quantity ?? row?.reported_quantity ?? null;
           const verifiedAt = item?.reported_at ?? row?.latest_sync_verified_at ?? row?.reported_at;
@@ -672,7 +664,7 @@ export function ProductAllocationPanel({ product, canExecute, onRefreshProduct }
             </div>
 
             {row ? <dl className="grid grid-cols-2 gap-x-4 gap-y-3 rounded-control border border-outline-variant/50 p-3 font-body text-caption sm:grid-cols-4">
-              <div><dt className="text-graphite">Quota hiện tại</dt><dd className="mt-1 font-mono font-bold text-on-surface">{current === null ? 'Chưa có quota' : allocationQuantity(current)}</dd></div>
+              <div><dt className="text-graphite">Quota hiện tại</dt><dd className="mt-1 font-mono font-bold text-on-surface">{allocationQuantity(current)}</dd></div>
               <div><dt className="text-graphite">Quota theo kế hoạch</dt><dd className="mt-1 font-mono font-bold text-on-surface">{projected === null ? '—' : allocationQuantity(projected)}</dd></div>
               <div><dt className="text-graphite">Tồn kênh đọc gần nhất</dt><dd className="mt-1 font-mono font-bold text-on-surface">{reported === null ? 'Chưa đọc' : allocationQuantity(reported)}</dd></div>
               <div><dt className="text-graphite">Xác minh lúc</dt><dd className="mt-1 font-semibold text-on-surface">{allocationDateTime(verifiedAt)}</dd></div>
@@ -718,7 +710,6 @@ export function ProductAllocationPanel({ product, canExecute, onRefreshProduct }
         </div>
         <StatusBadge tone={preview.can_execute ? 'success' : 'danger'}>{preview.can_execute ? 'Đủ điều kiện' : 'Có điểm chặn'}</StatusBadge>
       </header>
-      <p className="rounded-control bg-surface-container-low px-3 py-2 font-body text-body-sm leading-6 text-graphite">Khi áp dụng, OctoFlow giảm quota và đọc lại từng kênh trước, chỉ sau khi xác minh mới tăng phần còn lại. Nếu dữ liệu kênh thay đổi, kế hoạch dừng thay vì ghi đè.</p>
       <PreviewSummaryDetails preview={preview} summary={summary} />
       <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-outline-variant/50 pt-3">
         <p className="max-w-xl font-body text-caption leading-5 text-graphite">{canExecute ? 'Chỉ sau khi bạn xác nhận trong hộp thoại, máy chủ mới bắt đầu gửi thay đổi lên kênh.' : 'Chỉ ADMIN được xác nhận áp dụng kế hoạch. Bạn vẫn có thể xem trước và kiểm tra điểm chặn.'}</p>
@@ -758,14 +749,12 @@ export function ProductAllocationPanel({ product, canExecute, onRefreshProduct }
       open={confirmationOpen}
       onClose={() => { if (busy !== 'execute') setConfirmationOpen(false); }}
       title="Áp dụng kế hoạch phân bổ?"
-      description="Kế hoạch đã được máy chủ tính từ Core ATS. Chưa có thay đổi nào được gửi lên kênh cho tới khi bạn xác nhận."
       footer={<>
         <Button variant="ghost" disabled={busy === 'execute'} onClick={() => setConfirmationOpen(false)}>Quay lại</Button>
         <Button loading={busy === 'execute'} disabled={!canConfirmPlan} onClick={() => void confirmExecute()}>Xác nhận áp dụng</Button>
       </>}
     >
       {preview && summary ? <div className="grid gap-4">
-        <p className="font-body text-body-sm leading-6 text-graphite">OctoFlow giảm quota và đọc lại từng kênh trước, sau đó mới tăng phần còn lại. Nếu dữ liệu kênh thay đổi, kế hoạch dừng thay vì ghi đè.</p>
         <PreviewSummaryDetails preview={preview} summary={summary} />
         {!canConfirmPlan ? <p role="status" className="rounded-control border border-amber-300 bg-amber-50 px-3 py-2 font-body text-body-sm text-amber-950">{!canExecute ? 'Chỉ ADMIN được xác nhận áp dụng kế hoạch.' : locked ? 'Có thay đổi chưa hoàn tất nên chưa thể áp dụng kế hoạch.' : summary.blockedItems.length > 0 || preview.issues.length > 0 || !preview.can_execute ? 'Kế hoạch còn điểm chặn; xử lý các mục ở trên rồi xem trước lại.' : summary.exceedsAts ? 'Tổng quota dự kiến vượt Core ATS.' : 'Kế hoạch chưa sẵn sàng để xác nhận.'}</p> : null}
       </div> : null}

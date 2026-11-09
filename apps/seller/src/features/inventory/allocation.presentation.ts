@@ -167,45 +167,14 @@ export interface AllocationPreviewSummary {
   projectedTotal: number;
   exceedsAts: boolean;
   blockedItems: AllocationPlanItem[];
-  reliabilityWarnings: { item: AllocationPlanItem; reasons: string[] }[];
 }
 
-const REPORTED_QUANTITY_MAX_AGE_MS = 5 * 60 * 1000;
-
-function reliabilityReasons(item: AllocationPlanItem, now: number): string[] {
-  if (!item.currently_participating && !item.will_participate) return [];
-  const reasons: string[] = [];
-  if (item.reported_quantity === null) {
-    reasons.push('Chưa có số lượng gần nhất do kênh báo.');
-  } else if (!item.reported_at) {
-    reasons.push('Chưa có thời điểm xác minh số lượng kênh báo.');
-  } else {
-    const reportedAt = Date.parse(item.reported_at);
-    if (!Number.isFinite(reportedAt)) {
-      reasons.push('Thời điểm xác minh số lượng kênh báo không hợp lệ.');
-    } else if (now - reportedAt > REPORTED_QUANTITY_MAX_AGE_MS) {
-      reasons.push('Số lượng kênh báo đã cũ hơn 5 phút.');
-    }
-  }
-  if (item.reported_quantity !== null && item.current_target_quantity !== null && item.reported_quantity !== item.current_target_quantity) {
-    reasons.push('Kênh báo khác quota hiện tại; máy chủ sẽ đọc lại trước khi ghi.');
-  }
-  if (item.delta_basis === 'unknown') {
-    reasons.push('Chưa xác định được mốc so sánh quota hiện tại.');
-  }
-  if (!item.ready_to_sell) {
-    reasons.push('Listing chưa có đủ bằng chứng đọc lại đầy đủ.');
-  }
-  return reasons;
-}
-
-export function summarizeAllocationPreview(preview: AllocationPlanPreview, now: number = Date.now()): AllocationPreviewSummary {
+export function summarizeAllocationPreview(preview: AllocationPlanPreview): AllocationPreviewSummary {
   const decreases: AllocationChange[] = [];
   const increases: AllocationChange[] = [];
   const unchanged: AllocationPlanItem[] = [];
   const unquantified: AllocationPlanItem[] = [];
   const blockedItems: AllocationPlanItem[] = [];
-  const reliabilityWarnings: { item: AllocationPlanItem; reasons: string[] }[] = [];
   let projectedTotal = 0;
 
   for (const item of preview.items) {
@@ -220,8 +189,6 @@ export function summarizeAllocationPreview(preview: AllocationPlanPreview, now: 
       unchanged.push(item);
     }
     if (!item.can_execute || item.issues.length > 0) blockedItems.push(item);
-    const reasons = reliabilityReasons(item, now);
-    if (reasons.length > 0) reliabilityWarnings.push({ item, reasons });
   }
 
   return {
@@ -234,6 +201,5 @@ export function summarizeAllocationPreview(preview: AllocationPlanPreview, now: 
     projectedTotal,
     exceedsAts: projectedTotal > preview.available_to_sell,
     blockedItems,
-    reliabilityWarnings,
   };
 }

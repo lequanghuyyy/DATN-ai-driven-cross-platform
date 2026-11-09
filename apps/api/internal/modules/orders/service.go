@@ -423,6 +423,9 @@ func (s *Service) Transition(ctx context.Context, orderID, key string, input Tra
 		_ = tx.Rollback(cleanup)
 	}()
 	q := dbgen.New(tx)
+	if err := lockOrderLifecycle(ctx, tx, strings.ToLower(orderID)); err != nil {
+		return Order{}, err
+	}
 	// Same claim-first discipline as Create: a unique conflict waits for the winner, so a
 	// committed status change can never exist without its stock movement.
 	claimed, err := q.ClaimInventoryCommand(ctx, dbgen.ClaimInventoryCommandParams{
@@ -626,6 +629,11 @@ func (s *Service) Transition(ctx context.Context, orderID, key string, input Tra
 			return Order{}, err
 		}
 	}
+	if order.ChannelCode == "woocommerce" && input.Status != "cancelled" {
+		if err := enqueueWooCommerceOrderSync(ctx, tx, order.ID, input.Status); err != nil {
+			return Order{}, err
+		}
+	}
 
 	if input.Status == "cancelled" {
 		var recorder outbox.Recorder = outbox.NewSQLRecorder(q)
@@ -710,11 +718,45 @@ func enqueueShopifyOrderSync(ctx context.Context, tx pgx.Tx, orderID, externalID
 	return err
 }
 
+// lockOrderLifecycle serializes a Core transition with its channel progress worker. The
+// worker holds the matching session lock only while it reads, writes, and verifies remotely.
+func lockOrderLifecycle(ctx context.Context, tx pgx.Tx, orderID string) error {
+	_, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('order-lifecycle:'||$1,202611))`, orderID)
+	return err
+}
+
+func enqueueWooCommerceOrderSync(ctx context.Context, tx pgx.Tx, orderID, status string) error {
+	command, err := tx.Exec(ctx, `INSERT INTO woocommerce_order_lifecycle_jobs
+		(order_id,channel_id,shop_id,external_order_id,target_status,state,safe_error_code)
+		SELECT o.id,o.channel_id,o.shop_id,
+			CASE WHEN o.external_id ~ '^[1-9][0-9]*$' THEN o.external_id END,$2,
+			CASE WHEN o.external_id ~ '^[1-9][0-9]*$' THEN 'pending' ELSE 'blocked' END,
+			CASE WHEN o.external_id ~ '^[1-9][0-9]*$' THEN NULL ELSE 'REMOTE_ORDER_ID_INVALID' END
+		FROM orders o WHERE o.id=$1::uuid AND o.channel_code='woocommerce'
+		  AND o.channel_id IS NOT NULL AND o.shop_id IS NOT NULL
+		ON CONFLICT(order_id) DO UPDATE SET channel_id=EXCLUDED.channel_id,shop_id=EXCLUDED.shop_id,
+			external_order_id=EXCLUDED.external_order_id,target_status=EXCLUDED.target_status,
+			operation_id=gen_random_uuid(),revision=woocommerce_order_lifecycle_jobs.revision+1,
+			state=EXCLUDED.state,attempt_count=0,next_attempt_at=clock_timestamp(),lease_token=NULL,lease_until=NULL,
+			safe_error_code=EXCLUDED.safe_error_code,observed_status=NULL,observed_fulfillment_status=NULL,
+			verified_at=NULL,updated_at=clock_timestamp()`, orderID, status)
+	if err != nil {
+		return err
+	}
+	if command.RowsAffected() != 1 {
+		return inventory.ErrInconsistent
+	}
+	return nil
+}
+
 // transitionTx applies a transition inside a caller-owned transaction. Inbound cancellation
 // events use this same state machine and outbox path; they use the inbound event ledger as their
 // idempotency boundary instead of inventory_commands.
 func (s *Service) transitionTx(ctx context.Context, tx pgx.Tx, q *dbgen.Queries, orderID string, input TransitionRequest) (Order, error) {
 	orderID = strings.ToLower(orderID)
+	if err := lockOrderLifecycle(ctx, tx, orderID); err != nil {
+		return Order{}, err
+	}
 	var err error
 	stock := map[string]int64{}
 	var lockedBalances map[string]inventory.Balance
@@ -1809,7 +1851,7 @@ VALUES($1::uuid,'manual','confirmed',$2,$3,clock_timestamp(),$4::uuid,$5) ON CON
 }
 
 // BulkShip applies the single allowed batch move (packed -> shipped) atomically. Orders are
-// locked by UUID order. Shopify orders enqueue their fulfillment request in the same transaction.
+// locked by UUID order. Marketplace progress jobs commit with the same transaction.
 func (s *Service) BulkShip(ctx context.Context, key string, input BulkShipRequest) (BulkShipResult, error) {
 	if s == nil || s.pool == nil {
 		return BulkShipResult{}, ErrUnavailable
@@ -1868,6 +1910,11 @@ ON CONFLICT(operation,request_key) DO NOTHING RETURNING 1`, key, hash).Scan(&cla
 	}
 	if err != nil {
 		return BulkShipResult{}, err
+	}
+	for _, id := range input.OrderIDs {
+		if err = lockOrderLifecycle(ctx, tx, id); err != nil {
+			return BulkShipResult{}, err
+		}
 	}
 	rows, err := tx.Query(ctx, `SELECT id::text,status FROM orders WHERE id=ANY($1::uuid[]) ORDER BY id FOR UPDATE`, input.OrderIDs)
 	if err != nil {
@@ -1928,6 +1975,10 @@ WHERE id=ANY($1::uuid[]) AND status='packed' RETURNING id::text`, input.OrderIDs
 		}
 		if channelCode == "shopify" {
 			if err = enqueueShopifyOrderSync(ctx, tx, id, externalID, "shipped"); err != nil {
+				return BulkShipResult{}, err
+			}
+		} else if channelCode == "woocommerce" {
+			if err = enqueueWooCommerceOrderSync(ctx, tx, id, "shipped"); err != nil {
 				return BulkShipResult{}, err
 			}
 		}

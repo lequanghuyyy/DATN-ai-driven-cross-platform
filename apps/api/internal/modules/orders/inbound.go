@@ -202,7 +202,8 @@ func validateInboundEvent(event CanonicalOrderEvent) error {
 		return ErrValidation
 	}
 	if event.EventType == InboundUpdated && event.LifecycleTarget != "" &&
-		(event.LifecycleTarget != "confirmed" && event.LifecycleTarget != "shipped" || len(event.Lines) == 0) {
+		(event.LifecycleTarget != "confirmed" && event.LifecycleTarget != "packed" &&
+			event.LifecycleTarget != "shipped" && event.LifecycleTarget != "delivered" || len(event.Lines) == 0) {
 		return ErrValidation
 	}
 	if event.EventType != InboundUpdated && event.LifecycleTarget != "" {
@@ -570,16 +571,18 @@ func (s *InboundService) applyObservedLifecycle(ctx context.Context, tx pgx.Tx, 
 		// cannot overwrite a newer Core lifecycle decision.
 		return order, false, nil
 	}
-	var latestShopify pgtype.Timestamptz
-	err = tx.QueryRow(ctx, `SELECT event_timestamp FROM shopify_order_external_status
-		WHERE channel_id=$1::uuid AND external_order_id=$2`, event.ChannelID, event.ExternalOrderID).Scan(&latestShopify)
-	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-		return Order{}, false, err
-	}
-	if latestShopify.Valid && observedAt.Before(latestShopify.Time) {
-		// The Shopify status ledger also records updates with no Core equivalent, including
-		// holds. Use it as a watermark across webhook and polling delivery order.
-		return order, false, nil
+	if order.ChannelCode == "shopify" {
+		var latestShopify pgtype.Timestamptz
+		err = tx.QueryRow(ctx, `SELECT event_timestamp FROM shopify_order_external_status
+			WHERE channel_id=$1::uuid AND external_order_id=$2`, event.ChannelID, event.ExternalOrderID).Scan(&latestShopify)
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return Order{}, false, err
+		}
+		if latestShopify.Valid && observedAt.Before(latestShopify.Time) {
+			// Shopify also emits states without a Core equivalent, so its dedicated ledger
+			// remains a second watermark for that channel. WooCommerce uses its snapshot.
+			return order, false, nil
+		}
 	}
 	current, err := q.GetOrderStatus(ctx, order.ID)
 	if err != nil {
@@ -588,23 +591,26 @@ func (s *InboundService) applyObservedLifecycle(ctx context.Context, tx pgx.Tx, 
 	if current == "cancelled" {
 		return order, true, nil
 	}
-	var steps []string
-	switch event.LifecycleTarget {
-	case "confirmed":
-		if current == "placed" {
-			steps = []string{"confirmed"}
+	stepsByStatus := []string{"confirmed", "packed", "shipped", "delivered"}
+	currentIndex, targetIndex := -1, -1
+	if current == "placed" {
+		currentIndex = 0
+	} else {
+		for index, step := range stepsByStatus {
+			if current == step {
+				currentIndex = index + 1
+			}
+			if event.LifecycleTarget == step {
+				targetIndex = index + 1
+			}
 		}
-	case "shipped":
-		switch current {
-		case "placed":
-			steps = []string{"confirmed", "packed", "shipped"}
-		case "confirmed":
-			steps = []string{"packed", "shipped"}
-		case "packed":
-			steps = []string{"shipped"}
-		}
-	default:
+	}
+	if targetIndex < 0 {
 		return Order{}, false, ErrValidation
+	}
+	var steps []string
+	for index := currentIndex; index < targetIndex; index++ {
+		steps = append(steps, stepsByStatus[index])
 	}
 	service := NewService(s.pool)
 	for _, step := range steps {

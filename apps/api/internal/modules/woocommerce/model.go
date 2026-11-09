@@ -8,15 +8,16 @@ import (
 )
 
 var (
-	ErrDisabled         = errors.New("WooCommerce connector is disabled")
-	ErrNotConnected     = errors.New("WooCommerce store is not connected")
-	ErrStoreConflict    = errors.New("WooCommerce store is mapped to a different internal shop")
-	ErrCoreShop         = errors.New("exactly one VND OctoFlow shop is required")
-	ErrUnavailable      = errors.New("WooCommerce integration is unavailable")
-	ErrCurrency         = errors.New("WooCommerce store currency must be VND")
-	ErrInvalidEndpoint  = errors.New("WooCommerce endpoint is not permitted")
-	ErrWebhookInvalid   = errors.New("WooCommerce webhook request is invalid")
-	ErrWebhookSignature = errors.New("WooCommerce webhook signature is invalid")
+	ErrDisabled            = errors.New("WooCommerce connector is disabled")
+	ErrNotConnected        = errors.New("WooCommerce store is not connected")
+	ErrStoreConflict       = errors.New("WooCommerce store is mapped to a different internal shop")
+	ErrCoreShop            = errors.New("exactly one VND OctoFlow shop is required")
+	ErrUnavailable         = errors.New("WooCommerce integration is unavailable")
+	ErrCurrency            = errors.New("WooCommerce store currency must be VND")
+	ErrInvalidEndpoint     = errors.New("WooCommerce endpoint is not permitted")
+	ErrWebhookInvalid      = errors.New("WooCommerce webhook request is invalid")
+	ErrWebhookSignature    = errors.New("WooCommerce webhook signature is invalid")
+	ErrOrderLifecycleRetry = errors.New("WooCommerce order lifecycle job is not retryable")
 )
 
 // ClientError exposes a fixed code and HTTP status only. Upstream response bodies, URLs,

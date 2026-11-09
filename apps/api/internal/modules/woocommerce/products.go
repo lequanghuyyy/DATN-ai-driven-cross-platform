@@ -188,6 +188,18 @@ type WooOrderNote struct {
 	CreatedAt time.Time `json:"date_created_gmt"`
 }
 
+type WooOrderMetaData struct {
+	ID    int64           `json:"id,omitempty"`
+	Key   string          `json:"key"`
+	Value json.RawMessage `json:"value"`
+}
+
+type WooOrderMetaDataUpdate struct {
+	ID    int64  `json:"id,omitempty"`
+	Key   string `json:"key"`
+	Value string `json:"value"`
+}
+
 func (note *WooOrderNote) UnmarshalJSON(raw []byte) error {
 	type noteAlias WooOrderNote
 	wire := struct {
@@ -231,6 +243,7 @@ type WooOrder struct {
 	FeeLines        []WooOrderFeeLine      `json:"fee_lines"`
 	Refunds         []WooOrderRefund       `json:"refunds"`
 	Notes           []WooOrderNote         `json:"-"`
+	MetaData        []WooOrderMetaData     `json:"meta_data"`
 	TransactionID   string                 `json:"transaction_id"`
 }
 
@@ -494,6 +507,60 @@ func (c *APIClient) GetOrder(ctx context.Context, orderID int64) (WooOrder, erro
 		return WooOrder{}, &ClientError{Code: "INVALID_RESPONSE"}
 	}
 	return order, nil
+}
+
+// UpdateOrderLifecycle writes only WooCommerce's fulfillment status and OctoFlow-owned
+// metadata. Payment fields, line items, and stock flags are intentionally not accepted.
+func (c *APIClient) UpdateOrderLifecycle(ctx context.Context, orderID int64, status string, metadata []WooOrderMetaDataUpdate) (WooOrder, error) {
+	if orderID < 1 || (status != "" && status != "processing" && status != "completed") || len(metadata) == 0 {
+		return WooOrder{}, &ClientError{Code: "INVALID_REQUEST"}
+	}
+	for _, item := range metadata {
+		if item.Key != "octoflow_fulfillment_status" && item.Key != "octoflow_operation_id" && item.Key != "octoflow_order_revision" {
+			return WooOrder{}, &ClientError{Code: "INVALID_REQUEST"}
+		}
+	}
+	body := struct {
+		Status   string                   `json:"status,omitempty"`
+		MetaData []WooOrderMetaDataUpdate `json:"meta_data"`
+	}{Status: status, MetaData: metadata}
+	encoded, err := json.Marshal(body)
+	if err != nil {
+		return WooOrder{}, &ClientError{Code: "INVALID_REQUEST"}
+	}
+	var updated WooOrder
+	_, err = c.putJSON(ctx, []string{"orders", strconv.FormatInt(orderID, 10)}, encoded, &updated)
+	if err != nil {
+		return WooOrder{}, err
+	}
+	if updated.ID != orderID {
+		return WooOrder{}, &ClientError{Code: "INVALID_RESPONSE"}
+	}
+	return updated, nil
+}
+
+// CreateInternalOrderNote always sets customer_note=false so an operational update is not
+// sent to the customer as an order note.
+func (c *APIClient) CreateInternalOrderNote(ctx context.Context, orderID int64, note string) (WooOrderNote, error) {
+	if orderID < 1 || strings.TrimSpace(note) == "" || len(note) > 500 {
+		return WooOrderNote{}, &ClientError{Code: "INVALID_REQUEST"}
+	}
+	body, err := json.Marshal(struct {
+		Note         string `json:"note"`
+		CustomerNote bool   `json:"customer_note"`
+	}{Note: note})
+	if err != nil {
+		return WooOrderNote{}, &ClientError{Code: "INVALID_REQUEST"}
+	}
+	var created WooOrderNote
+	_, err = c.postPath(ctx, []string{"orders", strconv.FormatInt(orderID, 10), "notes"}, body, &created)
+	if err != nil {
+		return WooOrderNote{}, err
+	}
+	if created.ID < 1 || created.Customer {
+		return WooOrderNote{}, &ClientError{Code: "INVALID_RESPONSE"}
+	}
+	return created, nil
 }
 
 // ListOrderNotes reads optional WooCommerce order notes. It is used only by the

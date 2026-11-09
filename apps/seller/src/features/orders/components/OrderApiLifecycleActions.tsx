@@ -106,7 +106,6 @@ export function OrderApiLifecycleActions({
   // Cancellation guard from read model or fallback
   const guard = order.cancellationGuard;
   const canCancel = guard ? guard.can_cancel : (order.status === 'placed' || order.status === 'confirmed' || order.status === 'packed');
-  const blockedReason = guard?.blocked_reason;
 
   const move = async (toStatus: ApiOrderTransitionTarget, withReason?: string) => {
     setBusy(true);
@@ -268,7 +267,7 @@ export function OrderApiLifecycleActions({
               <p className="mt-0.5 font-body text-caption text-graphite">
                 {canCancel
                   ? 'Chỉ thực hiện khi khách yêu cầu hủy hoặc không thể giao dịch.'
-                  : (blockedReason || 'Không thể hủy đơn hàng ở bước hiện tại.')}
+                  : 'Không thể hủy đơn hàng ở trạng thái hiện tại.'}
               </p>
             </div>
             <div>
@@ -283,17 +282,6 @@ export function OrderApiLifecycleActions({
             </div>
           </div>
 
-          {/* Explanation if disabled */}
-          {!canCancel && blockedReason ? (
-            <div className="mt-3 flex items-start gap-2 rounded-control bg-surface-container-high/60 p-2.5 font-body text-[12px] text-graphite">
-              <span className="material-symbols-outlined text-[16px] text-graphite shrink-0 mt-0.5" aria-hidden="true">
-                info
-              </span>
-              <span>
-                <strong>Lý do chặn hủy:</strong> {blockedReason}
-              </span>
-            </div>
-          ) : null}
         </div>
       ) : null}
 

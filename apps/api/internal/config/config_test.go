@@ -60,6 +60,10 @@ func TestWooCommerceDevelopmentConfigRequiresServerSecretsAndSafeHTTPHost(t *tes
 	if err != nil || !productWrites.WooCommerce.ProductWriteEnabled {
 		t.Fatalf("verified development WooCommerce product writes were not enabled: config=%+v err=%v", productWrites.WooCommerce, err)
 	}
+	orderWrites, err := load(map[string]string{"WOOCOMMERCE_ORDER_WRITE_ENABLED": "true"})
+	if err != nil || !orderWrites.WooCommerce.OrderWriteEnabled {
+		t.Fatalf("development WooCommerce order lifecycle writes were not enabled: config=%+v err=%v", orderWrites.WooCommerce, err)
+	}
 	for _, key := range []string{"WOOCOMMERCE_BASE_URL", "WOOCOMMERCE_CONSUMER_KEY", "WOOCOMMERCE_CONSUMER_SECRET", "WOOCOMMERCE_WEBHOOK_SECRET", "WOOCOMMERCE_CALLBACK_URL"} {
 		if _, err := load(map[string]string{key: ""}); err == nil {
 			t.Errorf("missing %s was accepted", key)
@@ -71,7 +75,8 @@ func TestWooCommerceDevelopmentConfigRequiresServerSecretsAndSafeHTTPHost(t *tes
 		{"WOOCOMMERCE_BASE_URL": "http://user:password@wordpress"},
 		{"WOOCOMMERCE_BASE_URL": "http://wordpress?target=metadata"},
 		{"WOOCOMMERCE_CALLBACK_URL": "http://attacker.invalid/callback"},
-		{"WOOCOMMERCE_ORDER_WRITE_ENABLED": "true"},
+		{"WOOCOMMERCE_ORDER_WRITE_ENABLED": "true", "WOOCOMMERCE_ENABLED": "false"},
+		{"WOOCOMMERCE_ORDER_WRITE_ENABLED": "true", "APP_ENV": "production"},
 		{"APP_ENV": "production"},
 		{"WOOCOMMERCE_DEVELOPMENT_INTERNAL_URL": "http://attacker.invalid"},
 		{"WOOCOMMERCE_DEVELOPMENT_INTERNAL_URL": "https://wordpress"},

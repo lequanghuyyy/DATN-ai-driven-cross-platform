@@ -1556,7 +1556,7 @@ export interface paths {
         put?: never;
         /**
          * Queue a versioned WooCommerce product action
-         * @description Requires ADMIN, X-CSRF-Token, Idempotency-Key, and confirmation for draft, publish, or inventory activation. Product creation starts as Draft and never sends Core stock. Inventory activation explicitly enables tracking from a verified zero baseline. WooCommerce order writes are not supported.
+         * @description Requires ADMIN, X-CSRF-Token, Idempotency-Key, and confirmation for draft, publish, or inventory activation. Product creation starts as Draft and never sends Core stock. Inventory activation explicitly enables tracking from a verified zero baseline. Order lifecycle writes are handled separately through the verified order progress workflow.
          */
         post: operations["queueWooCommerceProductAction"];
         delete?: never;
@@ -3134,6 +3134,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/orders/{orderId}/woocommerce-lifecycle": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read WooCommerce lifecycle sync status for a Core order
+         * @description Reads the current WooCommerce order status and the durable write/read-back result. Requires STAFF or ADMIN.
+         */
+        get: operations["getWooCommerceOrderLifecycle"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/orders/{orderId}/woocommerce-lifecycle/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Retry a WooCommerce lifecycle write
+         * @description Retries the current Core fulfillment step with the original operation ID. Requires STAFF or ADMIN and X-CSRF-Token.
+         */
+        post: operations["retryWooCommerceOrderLifecycle"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/channels/{channelId}/woocommerce/webhook-receipts": {
         parameters: {
             query?: never;
@@ -3506,6 +3546,26 @@ export interface components {
             order: components["schemas"]["WooCommerceRemoteOrder"];
             notes: components["schemas"]["WooCommerceOrderNote"][];
             notes_available: boolean;
+        };
+        WooCommerceOrderLifecycleView: {
+            /** Format: uuid */
+            order_id: string;
+            /** @enum {string} */
+            core_status: "placed" | "confirmed" | "packed" | "shipped" | "delivered" | "cancelled";
+            woocommerce_status?: string;
+            /** @enum {string} */
+            remote_read_state: "live" | "last_verified" | "unavailable";
+            /** @enum {string} */
+            sync_state: "pending" | "processing" | "verified" | "failed" | "blocked" | "conflict" | "not_eligible" | "superseded" | "not_required" | "not_tracked";
+            attempt_count: number;
+            error_code?: string;
+            /** Format: date-time */
+            last_verified_at?: string;
+            /** Format: date-time */
+            last_attempt_at?: string;
+            /** Format: date-time */
+            remote_read_at?: string;
+            can_retry: boolean;
         };
         WooCommerceOrderReceipt: {
             external_order_id: string;
@@ -16210,6 +16270,82 @@ export interface operations {
                 content?: never;
             };
             /** @description WooCommerce order detail unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getWooCommerceOrderLifecycle: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orderId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Core and WooCommerce lifecycle status */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WooCommerceOrderLifecycleView"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            /** @description WooCommerce Core order not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Lifecycle status unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    retryWooCommerceOrderLifecycle: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required for unsafe cookie-authenticated requests; ignored for native bearer sessions. */
+                "X-CSRF-Token"?: components["parameters"]["CSRFToken"];
+            };
+            path: {
+                orderId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Lifecycle sync retry queued */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description Current lifecycle state is not retryable */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Lifecycle sync queue unavailable */
             503: {
                 headers: {
                     [name: string]: unknown;

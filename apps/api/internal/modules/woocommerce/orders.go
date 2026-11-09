@@ -630,6 +630,15 @@ func (w *OrderWorker) ingest(ctx context.Context, target orderTarget, order WooO
 		return "quarantined", "INVALID_ORDER_AMOUNT", nil
 	}
 	eventType := orders.InboundCreated
+	if order.Status == "on-hold" || order.Status == "processing" || order.Status == "completed" {
+		exists, err := w.hasCoreOrder(ctx, target, order.ID)
+		if err != nil {
+			return "failed", "CORE_ORDER_LOOKUP_FAILED", err
+		}
+		if exists {
+			eventType = orders.InboundUpdated
+		}
+	}
 	reason := ""
 	switch order.Status {
 	case "on-hold", "processing", "completed":
@@ -704,6 +713,9 @@ func (w *OrderWorker) ingest(ctx context.Context, target orderTarget, order WooO
 		RecipientName: recipName, RecipientPhone: recipPhone,
 		DeliveryAddress: delivAddr, DeliveryNote: strings.TrimSpace(order.CustomerNote), DeliveryMethod: delivMethod}
 	event.ExternalOrderNumber = strconv.FormatInt(order.ID, 10)
+	if eventType == orders.InboundUpdated {
+		event.LifecycleTarget = wooObservedLifecycleTarget(order)
+	}
 	event.ExternalCreatedAt, event.ExternalUpdatedAt = &order.DateCreatedGMT, &order.DateModifiedGMT
 	event.ExternalRevision = order.DateModifiedGMT.UTC().Format(time.RFC3339Nano)
 	if order.Status == "refunded" {
@@ -774,6 +786,23 @@ func (w *OrderWorker) ingest(ctx context.Context, target orderTarget, order WooO
 	default:
 		return "failed", "ORDER_PROCESSING_FAILED", errors.New("Core inbound order was not processed")
 	}
+}
+
+func wooObservedLifecycleTarget(order WooOrder) string {
+	status := wooOrderMetaValue(order, "octoflow_fulfillment_status")
+	operationID := wooOrderMetaValue(order, "octoflow_operation_id")
+	if isUUID(operationID) {
+		switch status {
+		case "confirmed", "packed", "shipped", "delivered":
+			return status
+		}
+	}
+	// WooCommerce processing means payment has been received and the order is ready for
+	// fulfillment. Completed alone is not enough to infer that delivery happened.
+	if order.Status == "processing" {
+		return "confirmed"
+	}
+	return ""
 }
 
 func wooExternalAmount(value string) *string {

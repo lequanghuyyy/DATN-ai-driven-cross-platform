@@ -324,7 +324,12 @@ func parseWooCommerceConfig(get func(string) string, appEnv string) (WooCommerce
 		return c, fmt.Errorf("WOOCOMMERCE_ORDER_IMPORT_ENABLED must be true or false")
 	}
 	if c.OrderWriteEnabled {
-		return c, fmt.Errorf("WooCommerce order writes are not supported and must remain false")
+		if !c.Enabled {
+			return c, fmt.Errorf("WOOCOMMERCE_ORDER_WRITE_ENABLED requires WOOCOMMERCE_ENABLED=true")
+		}
+		if appEnv == "production" {
+			return c, fmt.Errorf("WooCommerce order lifecycle writes are limited to the development store")
+		}
 	}
 	c.BaseURL = strings.TrimRight(strings.TrimSpace(get("WOOCOMMERCE_BASE_URL")), "/")
 	c.DevelopmentInternalURL = strings.TrimRight(strings.TrimSpace(get("WOOCOMMERCE_DEVELOPMENT_INTERNAL_URL")), "/")

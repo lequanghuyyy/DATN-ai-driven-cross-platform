@@ -285,7 +285,19 @@ func run(logger *slog.Logger) error {
 	}
 	woocommerceService := woocommerce.NewService(cfg.WooCommerce, woocommerceRepo, woocommerceClient)
 	woocommerceLifecycle := woocommerce.NewWooProductLifecycle(cfg.WooCommerce, pool)
-	deps.WooCommerce = &woocommerce.Handler{Service: woocommerceService, Lifecycle: woocommerceLifecycle, Timeout: 25 * time.Second}
+	woocommerceOrderLifecycle := &woocommerce.WooOrderLifecycleWorker{Config: cfg.WooCommerce, Pool: pool, Client: woocommerceClient, Logger: logger}
+	deps.WooCommerce = &woocommerce.Handler{Service: woocommerceService, Lifecycle: woocommerceLifecycle,
+		OrderLifecycle: woocommerceOrderLifecycle, Timeout: 25 * time.Second}
+	if cfg.WooCommerce.Enabled && cfg.WooCommerce.OrderWriteEnabled {
+		lifecycleWorkerDone := make(chan struct{})
+		go func() {
+			defer close(lifecycleWorkerDone)
+			if err := woocommerceOrderLifecycle.Run(signals); err != nil && !errors.Is(err, context.Canceled) {
+				logger.Warn("WooCommerce order lifecycle worker stopped", "error_code", woocommerce.WooOrderLifecycleErrorCode(err))
+			}
+		}()
+		defer func() { <-lifecycleWorkerDone }()
+	}
 	woocommerceProductWorker := &woocommerce.WooProductSyncWorker{Config: cfg.WooCommerce, Pool: pool, Client: woocommerceClient,
 		Interval: 5 * time.Second, Batch: 20, Logger: logger}
 	if cfg.WooCommerce.Enabled && cfg.WooCommerce.ProductWriteEnabled {

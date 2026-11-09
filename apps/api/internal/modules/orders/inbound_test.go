@@ -47,6 +47,20 @@ func TestInboundValidationRequiresCancellationReasonAndExternalMappingIdentifier
 	}
 }
 
+func TestInboundValidationAcceptsWooFulfillmentEvidenceStages(t *testing.T) {
+	for _, status := range []string{"confirmed", "packed", "shipped", "delivered"} {
+		event := CanonicalOrderEvent{
+			ShopID: "10000000-0000-4000-8000-0000000000f1", ChannelID: "30000000-0000-4000-8000-000000000001",
+			ExternalOrderID: "901", EventID: "EV-" + status, EventType: InboundUpdated,
+			LifecycleTarget: status, ExternalStatus: "completed", EventTimestamp: nowForInboundTest(), Currency: "VND",
+			Lines: []CanonicalOrderLine{{ExternalListingID: "SKU-1", Quantity: 1}},
+		}
+		if err := validateInboundEvent(event); err != nil {
+			t.Errorf("%s evidence was rejected: %v", status, err)
+		}
+	}
+}
+
 func TestInboundValidationRetainsExternalMarketplaceCurrency(t *testing.T) {
 	event := CanonicalOrderEvent{
 		ShopID: "10000000-0000-4000-8000-0000000000f1", ChannelID: "30000000-0000-4000-8000-000000000001",

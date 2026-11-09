@@ -75,7 +75,7 @@ export function presentApiError(error: unknown): ErrorPresentation {
     STATE_CONFLICT: { title: 'Dữ liệu đã thay đổi', detail: 'Mã đã tồn tại hoặc trạng thái hiện tại không cho phép thao tác này. Hãy tải lại rồi thử lại.' },
     MARKETPLACE_CANCELLATION_BLOCKED: {
       title: 'Không thể hủy đơn sàn trực tiếp',
-      detail: 'Đơn hàng từ sàn thương mại điện tử đang hoạt động hoặc có vận chuyển đang xử lý. Vui lòng hủy đơn trên sàn trước để đảm bảo đồng bộ tồn kho.',
+      detail: 'Thao tác hủy không được hỗ trợ ở trạng thái hiện tại.',
     },
     SHOPIFY_ORDER_PROGRESS_SYNC_PENDING: {
       title: 'OctoFlow đã xác nhận, Shopify đang chờ đồng bộ',

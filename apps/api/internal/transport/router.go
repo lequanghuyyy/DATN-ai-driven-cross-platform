@@ -334,6 +334,8 @@ func NewWithConfig(h health.Handler, cfg RouterConfig, logger *slog.Logger, depe
 		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/integrations/woocommerce/mappings/issues", deps.WooCommerce.MappingIssues)
 		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/channels/{channelId}/woocommerce/orders", deps.WooCommerce.Orders)
 		r.With(security.Authenticate, adminOnly).Get("/api/v1/channels/{channelId}/woocommerce/orders/{externalOrderId}", deps.WooCommerce.OrderDetail)
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/orders/{orderId}/woocommerce-lifecycle", deps.WooCommerce.OrderLifecycleStatus)
+		r.With(security.Authenticate, staffOrAdmin, security.CSRF).Post("/api/v1/orders/{orderId}/woocommerce-lifecycle/retry", deps.WooCommerce.RetryOrderLifecycle)
 		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/channels/{channelId}/woocommerce/webhook-receipts", deps.WooCommerce.WebhookReceipts)
 		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/channels/{channelId}/woocommerce/retry-audit", deps.WooCommerce.RetryAudit)
 		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/channels/{channelId}/woocommerce/webhook-health", deps.WooCommerce.WebhookHealth)

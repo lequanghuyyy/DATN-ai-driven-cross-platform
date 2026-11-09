@@ -15,6 +15,7 @@ export type WooCommerceProductAction = components['schemas']['WooCommerceProduct
 export type WooCommerceProductSyncJob = components['schemas']['WooCommerceProductSyncJob'];
 export type WooCommerceProductPublicationState = components['schemas']['WooCommerceProductPublicationState'];
 export type WooCommerceOrderDetail = components['schemas']['WooCommerceOrderDetail'];
+export type WooCommerceOrderLifecycle = components['schemas']['WooCommerceOrderLifecycleView'];
 
 export class WooCommerceApiError extends ApiRequestError {
   constructor(value: unknown, status = 0) {
@@ -100,6 +101,21 @@ export async function getWooCommerceOrderDetail(channelId: string, externalOrder
   });
   if (!response.ok || !data) return requestError(response, error);
   return data;
+}
+
+export async function getWooCommerceOrderLifecycle(orderId: string, signal?: AbortSignal): Promise<WooCommerceOrderLifecycle> {
+  const { data, error, response } = await createApiClient().GET('/api/v1/orders/{orderId}/woocommerce-lifecycle', {
+    params: { path: { orderId } }, signal, cache: 'no-store',
+  });
+  if (!response.ok || !data) return requestError(response, error);
+  return data;
+}
+
+export async function retryWooCommerceOrderLifecycle(orderId: string): Promise<void> {
+  const { error, response } = await createApiClient().POST('/api/v1/orders/{orderId}/woocommerce-lifecycle/retry', {
+    params: { path: { orderId } }, cache: 'no-store',
+  });
+  if (!response.ok) return requestError(response, error);
 }
 
 export async function getWooCommerceProductState(productId: string, signal?: AbortSignal): Promise<WooCommerceProductPublicationState> {

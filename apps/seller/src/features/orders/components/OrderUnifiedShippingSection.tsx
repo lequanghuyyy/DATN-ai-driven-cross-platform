@@ -41,9 +41,6 @@ export function OrderUnifiedShippingSection({ order }: { order: OrderApiRow }) {
           <h3 id="shipping-fulfillment-heading" className="font-display text-base font-bold text-on-surface">
             Vận chuyển & Bàn giao thực tế
           </h3>
-          <p className="mt-0.5 font-body text-caption text-graphite">
-            Thông tin theo dõi vận chuyển đa kênh, tách biệt trạng thái xử lý đơn và trạng thái giao hàng thực tế.
-          </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <StatusBadge tone={deliveryStatusMeta.tone}>

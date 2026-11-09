@@ -7,6 +7,7 @@ import { OrderFinancialPaymentSection } from './OrderFinancialPaymentSection';
 import { OrderUnifiedShippingSection } from './OrderUnifiedShippingSection';
 import { ShopifyFulfillmentPanel } from './ShopifyFulfillmentPanel';
 import { EbayFulfillmentPanel } from './EbayFulfillmentPanel';
+import { WooCommerceOrderLifecyclePanel } from './WooCommerceOrderLifecyclePanel';
 import { formatOrderTime } from '../order.utils';
 import {
   channelName,
@@ -107,7 +108,6 @@ export function OrderOverviewTab({
   const canCancel = guard
     ? guard.can_cancel
     : order.status === 'placed' || order.status === 'confirmed' || order.status === 'packed';
-  const blockedReason = guard?.blocked_reason;
 
   return (
     <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-12">
@@ -224,7 +224,7 @@ export function OrderOverviewTab({
               <span>
                 {canCancel
                   ? 'Nếu khách hàng đổi ý hoặc không thể xử lý đơn:'
-                  : (blockedReason || 'Không thể hủy đơn ở bước này.')}
+                  : 'Không thể hủy đơn ở trạng thái hiện tại.'}
               </span>
               {canCancel ? (
                 <button
@@ -385,6 +385,8 @@ export function OrderOverviewTab({
         {order.channelCode === 'shopify' ? (
           <ShopifyFulfillmentPanel orderId={order.id} coreStatus={order.status} onUpdated={onShopifyUpdated} />
         ) : null}
+
+        {order.channelCode === 'woocommerce' ? <WooCommerceOrderLifecyclePanel orderId={order.id} /> : null}
 
         {order.channelCode === 'ebay' && order.channelId && order.externalId ? (
           <EbayFulfillmentPanel

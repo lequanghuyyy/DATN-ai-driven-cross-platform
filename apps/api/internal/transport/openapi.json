@@ -5072,7 +5072,7 @@
       "post": {
         "operationId": "queueWooCommerceProductAction",
         "summary": "Queue a versioned WooCommerce product action",
-        "description": "Requires ADMIN, X-CSRF-Token, Idempotency-Key, and confirmation for draft, publish, or inventory activation. Product creation starts as Draft and never sends Core stock. Inventory activation explicitly enables tracking from a verified zero baseline. WooCommerce order writes are not supported.",
+        "description": "Requires ADMIN, X-CSRF-Token, Idempotency-Key, and confirmation for draft, publish, or inventory activation. Product creation starts as Draft and never sends Core stock. Inventory activation explicitly enables tracking from a verified zero baseline. Order lifecycle writes are handled separately through the verified order progress workflow.",
         "parameters": [
           { "$ref": "#/components/parameters/CSRFToken" },
           { "name": "productId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
@@ -10108,6 +10108,37 @@
         }
       }
     },
+    "/api/v1/orders/{orderId}/woocommerce-lifecycle": {
+      "get": {
+        "operationId": "getWooCommerceOrderLifecycle",
+        "summary": "Read WooCommerce lifecycle sync status for a Core order",
+        "description": "Reads the current WooCommerce order status and the durable write/read-back result. Requires STAFF or ADMIN.",
+        "security": [{ "cookieSession": [], "bearerSession": [] }],
+        "parameters": [{ "name": "orderId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }],
+        "responses": {
+          "200": { "description": "Core and WooCommerce lifecycle status", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/WooCommerceOrderLifecycleView" } } } },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "404": { "description": "WooCommerce Core order not found" },
+          "503": { "description": "Lifecycle status unavailable" }
+        }
+      }
+    },
+    "/api/v1/orders/{orderId}/woocommerce-lifecycle/retry": {
+      "post": {
+        "operationId": "retryWooCommerceOrderLifecycle",
+        "summary": "Retry a WooCommerce lifecycle write",
+        "description": "Retries the current Core fulfillment step with the original operation ID. Requires STAFF or ADMIN and X-CSRF-Token.",
+        "security": [{ "cookieSession": [], "bearerSession": [] }],
+        "parameters": [{ "name": "orderId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }, { "$ref": "#/components/parameters/CSRFToken" }],
+        "responses": {
+          "202": { "description": "Lifecycle sync retry queued" },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "409": { "description": "Current lifecycle state is not retryable" },
+          "503": { "description": "Lifecycle sync queue unavailable" }
+        }
+      }
+    },
     "/api/v1/channels/{channelId}/woocommerce/webhook-receipts": {
       "get": {
         "operationId": "listWooCommerceWebhookReceipts",
@@ -10354,6 +10385,24 @@
           "order": { "$ref": "#/components/schemas/WooCommerceRemoteOrder" },
           "notes": { "type": "array", "items": { "$ref": "#/components/schemas/WooCommerceOrderNote" } },
           "notes_available": { "type": "boolean" }
+        },
+        "additionalProperties": false
+      },
+      "WooCommerceOrderLifecycleView": {
+        "type": "object",
+        "required": ["order_id", "core_status", "remote_read_state", "sync_state", "attempt_count", "can_retry"],
+        "properties": {
+          "order_id": { "type": "string", "format": "uuid" },
+          "core_status": { "type": "string", "enum": ["placed", "confirmed", "packed", "shipped", "delivered", "cancelled"] },
+          "woocommerce_status": { "type": "string" },
+          "remote_read_state": { "type": "string", "enum": ["live", "last_verified", "unavailable"] },
+          "sync_state": { "type": "string", "enum": ["pending", "processing", "verified", "failed", "blocked", "conflict", "not_eligible", "superseded", "not_required", "not_tracked"] },
+          "attempt_count": { "type": "integer", "minimum": 0 },
+          "error_code": { "type": "string" },
+          "last_verified_at": { "type": "string", "format": "date-time" },
+          "last_attempt_at": { "type": "string", "format": "date-time" },
+          "remote_read_at": { "type": "string", "format": "date-time" },
+          "can_retry": { "type": "boolean" }
         },
         "additionalProperties": false
       },

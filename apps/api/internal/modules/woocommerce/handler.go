@@ -13,14 +13,16 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/jackc/pgx/v5"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/auth"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/httpjson"
 )
 
 type Handler struct {
-	Service   *Service
-	Lifecycle *WooProductLifecycle
-	Timeout   time.Duration
+	Service        *Service
+	Lifecycle      *WooProductLifecycle
+	OrderLifecycle *WooOrderLifecycleWorker
+	Timeout        time.Duration
 }
 
 func (h Handler) Status(w http.ResponseWriter, r *http.Request) {
@@ -155,6 +157,50 @@ func (h Handler) OrderDetail(w http.ResponseWriter, r *http.Request) {
 	}
 	response := map[string]any{"order": order, "notes": notes, "notes_available": notesErr == nil}
 	_ = httpjson.Encode(w, response)
+}
+
+func (h Handler) OrderLifecycleStatus(w http.ResponseWriter, r *http.Request) {
+	if h.OrderLifecycle == nil {
+		httpjson.WriteError(w, http.StatusServiceUnavailable, "WOOCOMMERCE_ORDER_LIFECYCLE_UNAVAILABLE", "WooCommerce order lifecycle status is unavailable")
+		return
+	}
+	ctx, cancel := h.context(r)
+	defer cancel()
+	view, err := h.OrderLifecycle.ReadStatus(ctx, chi.URLParam(r, "orderId"))
+	if errors.Is(err, pgx.ErrNoRows) {
+		httpjson.WriteError(w, http.StatusNotFound, "WOOCOMMERCE_ORDER_NOT_FOUND", "WooCommerce order was not found")
+		return
+	}
+	if err != nil {
+		httpjson.WriteError(w, http.StatusServiceUnavailable, "WOOCOMMERCE_ORDER_LIFECYCLE_UNAVAILABLE", "WooCommerce order lifecycle status could not be read")
+		return
+	}
+	_ = httpjson.Encode(w, view)
+}
+
+func (h Handler) RetryOrderLifecycle(w http.ResponseWriter, r *http.Request) {
+	if h.OrderLifecycle == nil || !emptyBody(w, r) {
+		if h.OrderLifecycle == nil {
+			httpjson.WriteError(w, http.StatusServiceUnavailable, "WOOCOMMERCE_ORDER_LIFECYCLE_UNAVAILABLE", "WooCommerce order lifecycle is unavailable")
+		}
+		return
+	}
+	ctx, cancel := h.context(r)
+	defer cancel()
+	err := h.OrderLifecycle.Retry(ctx, chi.URLParam(r, "orderId"))
+	if errors.Is(err, ErrOrderLifecycleRetry) {
+		httpjson.WriteError(w, http.StatusConflict, "WOOCOMMERCE_ORDER_LIFECYCLE_NOT_RETRYABLE", "This WooCommerce lifecycle update cannot be retried in its current state")
+		return
+	}
+	if errors.Is(err, ErrUnavailable) {
+		httpjson.WriteError(w, http.StatusServiceUnavailable, "WOOCOMMERCE_ORDER_LIFECYCLE_DISABLED", "WooCommerce order updates are not enabled")
+		return
+	}
+	if err != nil {
+		httpjson.WriteError(w, http.StatusServiceUnavailable, "WOOCOMMERCE_ORDER_LIFECYCLE_UNAVAILABLE", "WooCommerce order lifecycle retry could not be queued")
+		return
+	}
+	w.WriteHeader(http.StatusAccepted)
 }
 
 func (h Handler) WebhookReceipts(w http.ResponseWriter, r *http.Request) {
