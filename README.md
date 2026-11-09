@@ -120,6 +120,7 @@ npm run test:e2e
 
 ## Tài liệu
 
+- [Hồ sơ bàn giao nghiệp vụ BA/PM](docs/business-handover/README.md) — mục tiêu, vai trò, hành trình, quy tắc, trạng thái chức năng và nghiệm thu, không yêu cầu kiến thức công nghệ.
 - [Software Requirements Specification (SRS)](docs/SRS.md) — mục tiêu, actor, yêu cầu chức năng/phi chức năng, quy tắc nghiệp vụ và tiêu chí nghiệm thu.
 - [Hướng dẫn phát triển](docs/DEVELOPMENT.md) — cấu trúc code, quy ước đóng góp và an toàn dữ liệu.
 - [Database và migration](apps/api/db/README.md) — migration, seed và kiểm thử database.

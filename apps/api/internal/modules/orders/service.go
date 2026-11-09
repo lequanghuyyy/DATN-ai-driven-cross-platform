@@ -155,6 +155,13 @@ func (s *Service) sell(ctx context.Context, tx pgx.Tx, q *dbgen.Queries, input C
 	return s.sellWithIdentity(ctx, tx, q, input, pgtype.Text{}, pgtype.Text{}, outbox.SourcePOS, requestKey)
 }
 
+func channelIDForOrder(order Order) string {
+	if order.ChannelID == nil {
+		return ""
+	}
+	return *order.ChannelID
+}
+
 func (s *Service) sellWithIdentity(ctx context.Context, tx pgx.Tx, q *dbgen.Queries, input CreateRequest, shopID, channelID pgtype.Text, source, requestKey string) (Order, error) {
 	// Resolve SKUs to variants WITHOUT locking. Balances are locked afterwards in a
 	// single ascending sweep; locking here would be a second, unordered lock pass.
@@ -239,6 +246,7 @@ func (s *Service) sellWithIdentity(ctx context.Context, tx pgx.Tx, q *dbgen.Quer
 	}
 	engine := reservations.NewTxEngineRecording(q, recorder)
 	engine.Source = source
+	engine.ChannelID = channelID.String
 	variantIDs := make([]string, 0, len(resolved))
 	for _, l := range resolved {
 		variantIDs = append(variantIDs, l.variantID)
@@ -651,6 +659,7 @@ func (s *Service) Transition(ctx context.Context, orderID, key string, input Tra
 				AvailableToSell: row.OnHand - row.Reserved - row.SafetyBuffer,
 			}
 			event := outbox.Event{
+				ChannelID:     channelIDForOrder(order),
 				VariantID:     vID,
 				SKU:           skuMap[vID],
 				Operation:     outbox.OpRestored,

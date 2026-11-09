@@ -80,23 +80,27 @@ type EbayProductJob struct {
 }
 
 type EbayProductPublicationState struct {
-	ChannelID             string          `json:"channel_id"`
-	ProductID             string          `json:"product_id"`
-	ProductVersion        int64           `json:"product_version"`
-	MarketplaceID         string          `json:"marketplace_id"`
-	PublicationState      string          `json:"publication_state"`
-	MappingState          string          `json:"mapping_state"`
-	CatalogSyncState      string          `json:"catalog_sync_state"`
-	InventoryItemGroupKey string          `json:"inventory_item_group_key,omitempty"`
-	RemoteListingID       string          `json:"remote_listing_id,omitempty"`
-	CategoryID            string          `json:"category_id,omitempty"`
-	MerchantLocationKey   string          `json:"merchant_location_key,omitempty"`
-	PriceCurrency         string          `json:"price_currency,omitempty"`
-	LastErrorCode         string          `json:"last_error_code,omitempty"`
-	Configuration         EbayProductSpec `json:"configuration"`
-	ChannelConnected      bool            `json:"channel_connected"`
-	ProductPublishEnabled bool            `json:"product_publish_enabled"`
-	InventoryWriteEnabled bool            `json:"inventory_write_enabled"`
+	ChannelID              string          `json:"channel_id"`
+	ProductID              string          `json:"product_id"`
+	ProductVersion         int64           `json:"product_version"`
+	MarketplaceID          string          `json:"marketplace_id"`
+	PublicationState       string          `json:"publication_state"`
+	MappingState           string          `json:"mapping_state"`
+	CatalogSyncState       string          `json:"catalog_sync_state"`
+	InventorySyncState     string          `json:"inventory_sync_state"`
+	AllocationStates       []string        `json:"allocation_states"`
+	InventoryTrackingReady bool            `json:"inventory_tracking_ready"`
+	ReadyToSell            bool            `json:"ready_to_sell"`
+	InventoryItemGroupKey  string          `json:"inventory_item_group_key,omitempty"`
+	RemoteListingID        string          `json:"remote_listing_id,omitempty"`
+	CategoryID             string          `json:"category_id,omitempty"`
+	MerchantLocationKey    string          `json:"merchant_location_key,omitempty"`
+	PriceCurrency          string          `json:"price_currency,omitempty"`
+	LastErrorCode          string          `json:"last_error_code,omitempty"`
+	Configuration          EbayProductSpec `json:"configuration"`
+	ChannelConnected       bool            `json:"channel_connected"`
+	ProductPublishEnabled  bool            `json:"product_publish_enabled"`
+	InventoryWriteEnabled  bool            `json:"inventory_write_enabled"`
 }
 
 type EbayProductLifecycle struct {
@@ -124,12 +128,29 @@ func (s *EbayProductLifecycle) State(ctx context.Context, channelID, productID s
 		return EbayProductPublicationState{}, ErrProductLifecycleInvalid
 	}
 	state := EbayProductPublicationState{ChannelID: strings.ToLower(channelID), ProductID: strings.ToLower(productID), MarketplaceID: s.Config.MarketplaceID,
-		PublicationState: "not_exported", MappingState: "unmapped", CatalogSyncState: "not_synced",
+		PublicationState: "not_exported", MappingState: "unmapped", CatalogSyncState: "not_synced", InventorySyncState: "not_synced",
 		ProductPublishEnabled: s.Config.Enabled && s.Config.ProductPublishEnabled && s.Config.AppEnvironment != "production",
 		InventoryWriteEnabled: s.Config.Enabled && s.Config.InventoryWriteEnabled}
 	var raw []byte
 	err := s.Pool.QueryRow(ctx, `SELECT p.shopify_sync_version,COALESCE(pub.publication_state,'not_exported'),
-		COALESCE(pub.mapping_state,'unmapped'),COALESCE(pub.catalog_sync_state,'not_synced'),
+		COALESCE(pub.mapping_state,'unmapped'),COALESCE(pub.catalog_sync_state,'not_synced'),COALESCE(pub.inventory_sync_state,'not_synced'),
+		COALESCE((SELECT array_agg(DISTINCT l.allocation_state::text ORDER BY l.allocation_state::text)
+			FROM channel_listings l JOIN product_variants v ON v.id=l.variant_id
+			WHERE l.channel_id=c.id AND v.product_id=p.id AND l.listed),ARRAY[]::text[]),
+		(EXISTS(SELECT 1 FROM product_variants v WHERE v.product_id=p.id AND v.is_active) AND NOT EXISTS(
+			SELECT 1 FROM product_variants v WHERE v.product_id=p.id AND v.is_active AND NOT EXISTS(
+				SELECT 1 FROM channel_listings l WHERE l.channel_id=c.id AND l.variant_id=v.id
+				AND l.external_offer_id IS NOT NULL AND l.external_marketplace_id IS NOT NULL AND l.merchant_location_key IS NOT NULL))),
+		(COALESCE(pub.publication_state='published' AND pub.inventory_sync_state='verified',false) AND NOT EXISTS(
+			SELECT 1 FROM product_variants v LEFT JOIN channel_listings l ON l.variant_id=v.id AND l.channel_id=c.id
+			LEFT JOIN inventory_balances b ON b.variant_id=v.id LEFT JOIN variant_allocation_state s ON s.variant_id=v.id
+			WHERE v.product_id=p.id AND v.is_active AND (l.id IS NULL OR NOT l.listed OR l.allocation_state<>'participating'
+				OR l.external_offer_id IS NULL OR l.external_marketplace_id IS NULL OR l.merchant_location_key IS NULL
+				OR b.variant_id IS NULL OR s.variant_id IS NULL OR l.target_quantity IS NULL
+				OR l.target_version IS DISTINCT FROM b.version OR l.target_allocation_revision IS DISTINCT FROM s.current_revision
+				OR s.core_version IS DISTINCT FROM b.version OR l.pushed_quantity IS DISTINCT FROM l.target_quantity
+				OR l.reported_quantity IS DISTINCT FROM l.target_quantity OR l.reported_at IS NULL OR l.pushed_version IS DISTINCT FROM b.version
+				OR l.pushed_allocation_revision IS DISTINCT FROM s.current_revision))),
 		COALESCE(pub.inventory_item_group_key,''),COALESCE(pub.remote_listing_id,''),COALESCE(pub.category_id,''),
 		COALESCE(pub.merchant_location_key,''),COALESCE(pub.price_currency,''),COALESCE(pub.last_error_code,''),
 		COALESCE(pub.configuration,'{}'::jsonb),
@@ -138,7 +159,8 @@ func (s *EbayProductLifecycle) State(ctx context.Context, channelID, productID s
 		JOIN ebay_connections e ON e.channel_id=c.id AND e.shop_id=c.shop_id
 		LEFT JOIN ebay_product_publications pub ON pub.channel_id=c.id AND pub.product_id=p.id
 		WHERE p.id=$1::uuid AND e.marketplace_id=$3`, state.ProductID, state.ChannelID, strings.ToUpper(s.Config.MarketplaceID)).Scan(
-		&state.ProductVersion, &state.PublicationState, &state.MappingState, &state.CatalogSyncState,
+		&state.ProductVersion, &state.PublicationState, &state.MappingState, &state.CatalogSyncState, &state.InventorySyncState,
+		&state.AllocationStates, &state.InventoryTrackingReady, &state.ReadyToSell,
 		&state.InventoryItemGroupKey, &state.RemoteListingID, &state.CategoryID, &state.MerchantLocationKey,
 		&state.PriceCurrency, &state.LastErrorCode, &raw, &state.ChannelConnected)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -364,8 +386,8 @@ func (s *EbayProductLifecycle) Queue(ctx context.Context, channelID, productID, 
 		}
 		if _, err := tx.Exec(ctx, `INSERT INTO ebay_product_publications(channel_id,product_id,product_version,publication_state,mapping_state,catalog_sync_state,
 			inventory_item_group_key,marketplace_id,category_id,merchant_location_key,price_currency,configuration,last_error_code)
-			VALUES($1::uuid,$2::uuid,$3,'sync_pending','verification_pending','sync_pending',NULLIF($4,''),$5,$6,$7,$8,$9::jsonb,NULL)
-			ON CONFLICT(channel_id,product_id) DO UPDATE SET product_version=EXCLUDED.product_version,publication_state='sync_pending',
+			VALUES($1::uuid,$2::uuid,$3,'not_exported','verification_pending','sync_pending',NULLIF($4,''),$5,$6,$7,$8,$9::jsonb,NULL)
+			ON CONFLICT(channel_id,product_id) DO UPDATE SET product_version=EXCLUDED.product_version,
 			mapping_state='verification_pending',catalog_sync_state='sync_pending',inventory_item_group_key=EXCLUDED.inventory_item_group_key,
 			marketplace_id=EXCLUDED.marketplace_id,category_id=EXCLUDED.category_id,merchant_location_key=EXCLUDED.merchant_location_key,
 			price_currency=EXCLUDED.price_currency,configuration=EXCLUDED.configuration,last_error_code=NULL,updated_at=clock_timestamp()`,

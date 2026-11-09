@@ -43,7 +43,7 @@ export function ChannelProductsTab({ channel, mappings, issues, summary, totalCo
   return <div className="grid min-w-0 gap-5">
     <header className="flex flex-wrap items-end justify-between gap-3">
       <div><h2 className="font-display text-xl font-bold text-on-surface">Sản phẩm</h2><p className="mt-1 text-sm text-graphite">{summary.product_count.toLocaleString('vi-VN')} sản phẩm · {summary.variant_count.toLocaleString('vi-VN')} mẫu mã trên {channel.name}{issueCount ? ` · ${issueCount} cần kiểm tra` : ''}</p></div>
-      <Button variant="secondary" size="sm" onClick={onRefresh} loading={loading} leadingIcon={<span className="material-symbols-outlined text-base" aria-hidden="true">refresh</span>}>Làm mới</Button>
+      {channel.code !== 'woocommerce' ? <Button variant="secondary" size="sm" onClick={onRefresh} loading={loading} leadingIcon={<span className="material-symbols-outlined text-base" aria-hidden="true">refresh</span>}>Làm mới</Button> : null}
     </header>
 
     <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4" aria-label="Tóm tắt sản phẩm và tồn kho">

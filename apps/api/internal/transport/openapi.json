@@ -322,6 +322,78 @@
         }
       }
     },
+    "/api/v1/inventory/allocations/preview": {
+      "post": {
+        "operationId": "previewInventoryAllocation",
+        "summary": "Create an immutable allocation preview for one Core variant",
+        "description": "Persists a projected plan and its listing targets without writing channel inventory or creating sync jobs.",
+        "parameters": [
+          { "$ref": "#/components/parameters/CSRFToken" }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["variant_id", "listing_ids"],
+                "properties": {
+                  "variant_id": { "type": "string", "format": "uuid" },
+                  "listing_ids": { "type": "array", "maxItems": 500, "items": { "type": "string", "format": "uuid" } },
+                  "weights": { "type": "object", "additionalProperties": { "type": "integer", "minimum": 1 } }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": { "description": "Persisted projected allocation plan" },
+          "400": { "$ref": "#/components/responses/WriteBadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "503": { "$ref": "#/components/responses/WriteUnavailable" }
+        }
+      }
+    },
+    "/api/v1/inventory/allocations/{planId}": {
+      "get": {
+        "operationId": "getInventoryAllocationExecution",
+        "summary": "Read durable allocation execution status and evidence",
+        "parameters": [
+          { "name": "planId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }
+        ],
+        "responses": {
+          "200": {
+            "description": "Plan status, current phase, and per-listing execution evidence",
+            "content": { "application/json": { "schema": { "type": "object" } } }
+          },
+          "400": { "$ref": "#/components/responses/WriteBadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "404": { "description": "ALLOCATION_PLAN_NOT_FOUND", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "503": { "$ref": "#/components/responses/WriteUnavailable" }
+        }
+      }
+    },
+    "/api/v1/inventory/allocations/{planId}/execute": {
+      "post": {
+        "operationId": "executeInventoryAllocation",
+        "summary": "Queue a projected allocation plan for safe rebalancing",
+        "description": "Idempotently activates the plan. A durable worker completes all verified decreases before sending increases.",
+        "parameters": [
+          { "name": "planId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
+          { "$ref": "#/components/parameters/CSRFToken" }
+        ],
+        "responses": {
+          "202": { "description": "Plan accepted for durable execution", "content": { "application/json": { "schema": { "type": "object" } } } },
+          "400": { "$ref": "#/components/responses/WriteBadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "description": "ALLOCATION_PLAN_NOT_FOUND", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "409": { "description": "ALLOCATION_PLAN_BLOCKED or ALLOCATION_PLAN_STALE", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "503": { "$ref": "#/components/responses/WriteUnavailable" }
+        }
+      }
+    },
     "/api/v1/inventory/{sku}": {
       "get": {
         "operationId": "getInventoryBySKU",
@@ -5043,6 +5115,99 @@
         "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/PublicationActionRequest" } } } },
         "responses": {
           "202": { "description": "Queued connector work or audited preflight refusal", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/PublicationRequestResult" } } } },
+          "400": { "$ref": "#/components/responses/WriteValidation" },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/WriteNotFound" },
+          "409": { "$ref": "#/components/responses/WriteConflict" },
+          "503": { "$ref": "#/components/responses/WriteUnavailable" }
+        }
+      }
+    },
+    "/api/v1/products/{productId}/publication-workflows": {
+      "get": {
+        "operationId": "listProductPublicationWorkflows",
+        "summary": "Read multi-channel publication workflow history",
+        "parameters": [{ "name": "productId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }],
+        "responses": {
+          "200": { "description": "Publication workflow history", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/PublicationWorkflowList" } } } },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "404": { "description": "Product not found", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "503": { "$ref": "#/components/responses/WriteUnavailable" }
+        }
+      },
+      "post": {
+        "operationId": "createProductPublicationWorkflow",
+        "summary": "Publish a product across selected channels",
+        "description": "Saves one durable workflow after a read-only allocation preview. Existing connector workers publish at zero stock; the allocation orchestrator distributes inventory only after independent connector verification.",
+        "parameters": [
+          { "$ref": "#/components/parameters/CSRFToken" },
+          { "name": "productId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
+          { "name": "Idempotency-Key", "in": "header", "required": true, "schema": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[A-Za-z0-9._:-]{1,128}$" } }
+        ],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/PublicationWorkflowCreateRequest" } } } },
+        "responses": {
+          "202": { "description": "Durable workflow accepted", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/PublicationWorkflowDetail" } } } },
+          "400": { "$ref": "#/components/responses/WriteValidation" },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/WriteNotFound" },
+          "409": { "description": "Readiness, stale product version, active workflow, or idempotency conflict", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "503": { "$ref": "#/components/responses/WriteUnavailable" }
+        }
+      }
+    },
+    "/api/v1/products/{productId}/publication-workflows/preview": {
+      "post": {
+        "operationId": "previewProductPublicationWorkflow",
+        "summary": "Preview multi-channel publication and inventory allocation",
+        "description": "Read-only calculation. Does not create allocation plans or sync jobs, call marketplace write APIs, or change stock.",
+        "parameters": [
+          { "$ref": "#/components/parameters/CSRFToken" },
+          { "name": "productId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }
+        ],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/PublicationWorkflowPreviewRequest" } } } },
+        "responses": {
+          "200": { "description": "Current and proposed listing targets", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/PublicationWorkflowPreview" } } } },
+          "400": { "$ref": "#/components/responses/WriteValidation" },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/WriteNotFound" },
+          "409": { "$ref": "#/components/responses/WriteConflict" },
+          "503": { "$ref": "#/components/responses/WriteUnavailable" }
+        }
+      }
+    },
+    "/api/v1/products/{productId}/publication-workflows/{workflowId}": {
+      "get": {
+        "operationId": "getProductPublicationWorkflow",
+        "summary": "Read one publication workflow and its channel progress",
+        "parameters": [
+          { "name": "productId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
+          { "name": "workflowId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }
+        ],
+        "responses": {
+          "200": { "description": "Workflow state, allocation plans, events, and retryability", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/PublicationWorkflowDetail" } } } },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "404": { "$ref": "#/components/responses/WriteNotFound" },
+          "503": { "$ref": "#/components/responses/WriteUnavailable" }
+        }
+      }
+    },
+    "/api/v1/products/{productId}/publication-workflows/{workflowId}/channels/{channelId}/retry": {
+      "post": {
+        "operationId": "retryPublicationWorkflowChannel",
+        "summary": "Retry one failed channel without republishing completed channels",
+        "parameters": [
+          { "$ref": "#/components/parameters/CSRFToken" },
+          { "name": "productId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
+          { "name": "workflowId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
+          { "name": "channelId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
+          { "name": "Idempotency-Key", "in": "header", "required": true, "schema": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[A-Za-z0-9._:-]{1,128}$" } }
+        ],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/PublicationWorkflowRetryRequest" } } } },
+        "responses": {
+          "202": { "description": "Failed channel retry accepted", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/PublicationWorkflowDetail" } } } },
           "400": { "$ref": "#/components/responses/WriteValidation" },
           "401": { "$ref": "#/components/responses/Unauthenticated" },
           "403": { "$ref": "#/components/responses/Forbidden" },
@@ -10100,12 +10265,15 @@
       },
       "WooCommerceProductPublicationState": {
         "type": "object",
-        "required": ["product_id", "product_version", "publication_state", "mapping_state", "catalog_sync_state", "inventory_activation_state", "channel_connected", "product_write_enabled", "inventory_write_enabled"],
+        "required": ["product_id", "product_version", "publication_state", "mapping_state", "catalog_sync_state", "inventory_activation_state", "inventory_sync_state", "allocation_states", "inventory_tracking_ready", "ready_to_sell", "channel_connected", "product_write_enabled", "inventory_write_enabled"],
         "properties": {
           "product_id": { "type": "string", "format": "uuid" }, "product_version": { "type": "integer", "format": "int64" },
           "remote_product_id": { "type": "integer", "format": "int64", "minimum": 1 },
           "publication_state": { "type": "string" }, "mapping_state": { "type": "string" }, "catalog_sync_state": { "type": "string" },
-          "inventory_activation_state": { "type": "string" }, "last_error_code": { "type": "string" },
+          "inventory_activation_state": { "type": "string" }, "inventory_sync_state": { "type": "string" },
+          "allocation_states": { "type": "array", "items": { "type": "string" } },
+          "inventory_tracking_ready": { "type": "boolean" }, "ready_to_sell": { "type": "boolean" },
+          "last_error_code": { "type": "string" },
           "latest_job": { "$ref": "#/components/schemas/WooCommerceProductSyncJob" },
           "channel_connected": { "type": "boolean" }, "product_write_enabled": { "type": "boolean" }, "inventory_write_enabled": { "type": "boolean" }
         },
@@ -11376,6 +11544,188 @@
           "expected_product_version": { "type": "integer", "format": "int64", "minimum": 1 },
           "reason": { "type": "string", "maxLength": 500 }
         }
+      },
+      "PublicationWorkflowChannelSelection": {
+        "type": "object",
+        "required": ["channel_id"],
+        "properties": {
+          "channel_id": { "type": "string", "format": "uuid" },
+          "publication_id": { "type": "string", "pattern": "^gid://shopify/Publication/[1-9][0-9]*$" },
+          "ebay_spec": { "$ref": "#/components/schemas/EbayProductSpec" }
+        },
+        "additionalProperties": false
+      },
+      "PublicationWorkflowPreviewRequest": {
+        "type": "object",
+        "required": ["expected_product_version", "variant_ids", "channels"],
+        "properties": {
+          "expected_product_version": { "type": "integer", "format": "int64", "minimum": 1 },
+          "variant_ids": { "type": "array", "minItems": 1, "maxItems": 100, "uniqueItems": true, "items": { "type": "string", "format": "uuid" } },
+          "channels": { "type": "array", "minItems": 1, "maxItems": 3, "uniqueItems": true, "items": { "$ref": "#/components/schemas/PublicationWorkflowChannelSelection" } }
+        },
+        "additionalProperties": false
+      },
+      "PublicationWorkflowCreateRequest": {
+        "type": "object",
+        "required": ["expected_product_version", "variant_ids", "channels", "confirm"],
+        "properties": {
+          "expected_product_version": { "type": "integer", "format": "int64", "minimum": 1 },
+          "variant_ids": { "type": "array", "minItems": 1, "maxItems": 100, "uniqueItems": true, "items": { "type": "string", "format": "uuid" } },
+          "channels": { "type": "array", "minItems": 1, "maxItems": 3, "items": { "$ref": "#/components/schemas/PublicationWorkflowChannelSelection" } },
+          "confirm": { "type": "boolean", "enum": [true] }
+        },
+        "additionalProperties": false
+      },
+      "PublicationWorkflowRetryRequest": {
+        "type": "object",
+        "required": ["confirm"],
+        "properties": { "confirm": { "type": "boolean", "enum": [true] } },
+        "additionalProperties": false
+      },
+      "PublicationWorkflowBlocker": {
+        "type": "object",
+        "required": ["code", "message"],
+        "properties": {
+          "code": { "type": "string" }, "message": { "type": "string" },
+          "channel_id": { "type": "string", "format": "uuid" }, "variant_id": { "type": "string", "format": "uuid" }
+        },
+        "additionalProperties": false
+      },
+      "PublicationWorkflowVariantPreview": {
+        "type": "object",
+        "required": ["variant_id", "sku", "on_hand", "reserved", "safety_buffer", "available_to_sell", "core_version", "allocation_revision", "sellable", "selected", "issues"],
+        "properties": {
+          "variant_id": { "type": "string", "format": "uuid" }, "sku": { "type": "string" },
+          "color": { "type": "string" }, "size": { "type": "string" },
+          "on_hand": { "type": "integer", "format": "int64", "minimum": 0 }, "reserved": { "type": "integer", "format": "int64", "minimum": 0 },
+          "safety_buffer": { "type": "integer", "format": "int64", "minimum": 0 }, "available_to_sell": { "type": "integer", "format": "int64", "minimum": 0 },
+          "core_version": { "type": "integer", "format": "int64", "minimum": 0 }, "allocation_revision": { "type": "integer", "format": "int64", "minimum": 0 },
+          "sellable": { "type": "boolean" }, "selected": { "type": "boolean" }, "issues": { "type": "array", "items": { "$ref": "#/components/schemas/PublicationWorkflowBlocker" } }
+        },
+        "additionalProperties": false
+      },
+      "PublicationWorkflowChannelPreview": {
+        "type": "object",
+        "required": ["channel_id", "channel_code", "channel_name", "environment", "channel_status", "connection_verified", "inventory_write_enabled", "already_listed", "mapping_state", "publication_state", "ready", "issues"],
+        "properties": {
+          "channel_id": { "type": "string", "format": "uuid" }, "channel_code": { "type": "string" }, "channel_name": { "type": "string" },
+          "environment": { "type": "string" }, "channel_status": { "type": "string" }, "connection_verified": { "type": "boolean" },
+          "inventory_write_enabled": { "type": "boolean" }, "publication_id": { "type": "string" }, "ebay_spec": { "$ref": "#/components/schemas/EbayProductSpec" },
+          "already_listed": { "type": "boolean" }, "mapping_state": { "type": "string" }, "publication_state": { "type": "string" },
+          "ready": { "type": "boolean" }, "issues": { "type": "array", "items": { "$ref": "#/components/schemas/PublicationWorkflowBlocker" } }
+        },
+        "additionalProperties": false
+      },
+      "PublicationWorkflowAllocationItem": {
+        "type": "object",
+        "required": ["listing_id", "channel_id", "channel_code", "external_sku", "existing", "selected", "already_listed", "participating", "eligible", "proposed_target", "change", "issues", "required_changes"],
+        "properties": {
+          "listing_id": { "type": "string" }, "channel_id": { "type": "string", "format": "uuid" }, "channel_code": { "type": "string" },
+          "external_sku": { "type": "string" }, "existing": { "type": "boolean" }, "selected": { "type": "boolean" },
+          "already_listed": { "type": "boolean" }, "participating": { "type": "boolean" }, "eligible": { "type": "boolean" },
+          "current_target": { "type": "integer", "format": "int64", "minimum": 0 }, "proposed_target": { "type": "integer", "format": "int64", "minimum": 0 },
+          "delta": { "type": "integer", "format": "int64" }, "change": { "type": "string" }, "issues": { "type": "array", "items": { "type": "string" } },
+          "required_changes": { "type": "array", "items": { "type": "string" } }
+        },
+        "additionalProperties": false
+      },
+      "PublicationWorkflowAllocation": {
+        "type": "object",
+        "required": ["variant_id", "sku", "available_to_sell", "policy_type", "weights", "items", "can_execute", "issues"],
+        "properties": {
+          "variant_id": { "type": "string", "format": "uuid" }, "sku": { "type": "string" },
+          "available_to_sell": { "type": "integer", "format": "int64", "minimum": 0 }, "policy_type": { "type": "string" },
+          "weights": { "type": "object", "additionalProperties": { "type": "integer", "format": "int64" } },
+          "items": { "type": "array", "items": { "$ref": "#/components/schemas/PublicationWorkflowAllocationItem" } },
+          "can_execute": { "type": "boolean" }, "issues": { "type": "array", "items": { "type": "string" } }
+        },
+        "additionalProperties": false
+      },
+      "PublicationWorkflowPreview": {
+        "type": "object",
+        "required": ["product_id", "product_name", "currency", "product_version", "selected_variant_ids", "variants", "channels", "allocations", "blockers", "can_start"],
+        "properties": {
+          "product_id": { "type": "string", "format": "uuid" }, "product_name": { "type": "string" }, "currency": { "type": "string" },
+          "product_version": { "type": "integer", "format": "int64", "minimum": 1 },
+          "selected_variant_ids": { "type": "array", "items": { "type": "string", "format": "uuid" } },
+          "variants": { "type": "array", "items": { "$ref": "#/components/schemas/PublicationWorkflowVariantPreview" } },
+          "channels": { "type": "array", "items": { "$ref": "#/components/schemas/PublicationWorkflowChannelPreview" } },
+          "allocations": { "type": "array", "items": { "$ref": "#/components/schemas/PublicationWorkflowAllocation" } },
+          "blockers": { "type": "array", "items": { "$ref": "#/components/schemas/PublicationWorkflowBlocker" } }, "can_start": { "type": "boolean" }
+        },
+        "additionalProperties": false
+      },
+      "PublicationWorkflowChannelState": {
+        "type": "object",
+        "required": ["channel_id", "channel_code", "channel_name", "position", "state", "configuration", "attempt_count"],
+        "properties": {
+          "channel_id": { "type": "string", "format": "uuid" }, "channel_code": { "type": "string" }, "channel_name": { "type": "string" },
+          "position": { "type": "integer", "minimum": 1 }, "state": { "type": "string" },
+          "configuration": { "$ref": "#/components/schemas/PublicationWorkflowChannelSelection" },
+          "draft_request_id": { "type": "string", "format": "uuid" }, "draft_job_id": { "type": "string" },
+          "publish_request_id": { "type": "string", "format": "uuid" }, "publish_job_id": { "type": "string" },
+          "attempt_count": { "type": "integer", "minimum": 0 }, "last_error_code": { "type": "string" }, "last_error_message": { "type": "string" },
+          "started_at": { "type": "string", "format": "date-time" }, "prepared_at": { "type": "string", "format": "date-time" },
+          "published_at": { "type": "string", "format": "date-time" }, "verified_at": { "type": "string", "format": "date-time" }, "finished_at": { "type": "string", "format": "date-time" }
+        },
+        "additionalProperties": false
+      },
+      "PublicationWorkflowVariantState": {
+        "type": "object",
+        "required": ["variant_id", "sku", "on_hand", "reserved", "safety_buffer", "available_to_sell", "core_version", "allocation_revision", "policy_type", "weights", "allocation_state"],
+        "properties": {
+          "variant_id": { "type": "string", "format": "uuid" }, "sku": { "type": "string" }, "on_hand": { "type": "integer", "format": "int64" },
+          "reserved": { "type": "integer", "format": "int64" }, "safety_buffer": { "type": "integer", "format": "int64" }, "available_to_sell": { "type": "integer", "format": "int64" },
+          "core_version": { "type": "integer", "format": "int64" }, "allocation_revision": { "type": "integer", "format": "int64" },
+          "policy_type": { "type": "string" }, "weights": { "type": "object", "additionalProperties": { "type": "integer", "format": "int64" } },
+          "allocation_plan_id": { "type": "string", "format": "uuid" }, "allocation_state": { "type": "string" },
+          "last_error_code": { "type": "string" }, "last_error_message": { "type": "string" }
+        },
+        "additionalProperties": false
+      },
+      "PublicationWorkflowEvent": {
+        "type": "object",
+        "required": ["id", "event_type", "message", "evidence", "created_at"],
+        "properties": {
+          "id": { "type": "integer", "format": "int64" }, "channel_id": { "type": "string", "format": "uuid" },
+          "variant_id": { "type": "string", "format": "uuid" }, "event_type": { "type": "string" }, "message": { "type": "string" },
+          "evidence": { "type": "object", "additionalProperties": true }, "created_at": { "type": "string", "format": "date-time" }
+        },
+        "additionalProperties": false
+      },
+      "PublicationWorkflowDetail": {
+        "type": "object",
+        "required": ["id", "product_id", "product_version", "state", "selected_variant_ids", "blockers", "attempts", "created_at", "updated_at", "variants", "channels", "events", "can_retry"],
+        "properties": {
+          "id": { "type": "string", "format": "uuid" }, "product_id": { "type": "string", "format": "uuid" },
+          "product_version": { "type": "integer", "format": "int64" }, "state": { "type": "string" },
+          "selected_variant_ids": { "type": "array", "items": { "type": "string", "format": "uuid" } },
+          "blockers": { "type": "array", "items": { "$ref": "#/components/schemas/PublicationWorkflowBlocker" } },
+          "attempts": { "type": "integer", "minimum": 0 }, "last_error_code": { "type": "string" },
+          "started_at": { "type": "string", "format": "date-time" }, "finished_at": { "type": "string", "format": "date-time" },
+          "created_at": { "type": "string", "format": "date-time" }, "updated_at": { "type": "string", "format": "date-time" },
+          "variants": { "type": "array", "items": { "$ref": "#/components/schemas/PublicationWorkflowVariantState" } },
+          "channels": { "type": "array", "items": { "$ref": "#/components/schemas/PublicationWorkflowChannelState" } },
+          "events": { "type": "array", "items": { "$ref": "#/components/schemas/PublicationWorkflowEvent" } }, "can_retry": { "type": "boolean" }
+        },
+        "additionalProperties": false
+      },
+      "PublicationWorkflowSummary": {
+        "type": "object",
+        "required": ["id", "product_id", "product_version", "state", "channels", "created_at", "updated_at"],
+        "properties": {
+          "id": { "type": "string", "format": "uuid" }, "product_id": { "type": "string", "format": "uuid" },
+          "product_version": { "type": "integer", "format": "int64" }, "state": { "type": "string" },
+          "channels": { "type": "array", "items": { "$ref": "#/components/schemas/PublicationWorkflowChannelState" } },
+          "created_at": { "type": "string", "format": "date-time" }, "updated_at": { "type": "string", "format": "date-time" }
+        },
+        "additionalProperties": false
+      },
+      "PublicationWorkflowList": {
+        "type": "object",
+        "required": ["items"],
+        "properties": { "items": { "type": "array", "items": { "$ref": "#/components/schemas/PublicationWorkflowSummary" } } },
+        "additionalProperties": false
       },
       "PublicationPreflightIssue": {
         "type": "object",

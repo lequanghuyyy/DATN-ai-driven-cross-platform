@@ -113,7 +113,7 @@ func TestWooProductLifecycleQueuesVersionedIdempotentJobsAndProtectsMigrationHis
 		Enabled: true, AppEnvironment: "development", BaseURL: server.URL, ProductWriteEnabled: true, InventoryWriteEnabled: true,
 	}, db.Pool)
 	admin := auth.WithPrincipal(ctx, auth.Principal{User: auth.User{ID: actorID, Role: auth.RoleAdmin}})
-	input := WooProductActionInput{Operation: WooProductSync, ExpectedProductVersion: version}
+	input := WooProductActionInput{Operation: WooProductDraft, ExpectedProductVersion: version, Confirm: true}
 	job, err := lifecycle.Queue(admin, productID, "woo-product-create", input)
 	if err != nil {
 		t.Fatal(err)
@@ -123,8 +123,8 @@ func TestWooProductLifecycleQueuesVersionedIdempotentJobsAndProtectsMigrationHis
 		t.Fatalf("idempotent replay = %+v, err=%v; original job=%+v", replayed, err, job)
 	}
 	changed := input
-	changed.Operation = WooProductDraft
-	changed.Confirm = true
+	changed.Operation = WooProductSync
+	changed.Confirm = false
 	if _, err := lifecycle.Queue(admin, productID, "woo-product-create", changed); !errors.Is(err, ErrProductActionConflict) {
 		t.Fatalf("reusing an idempotency key for another operation = %v, want conflict", err)
 	}
@@ -208,6 +208,26 @@ func TestWooProductLifecycleQueuesVersionedIdempotentJobsAndProtectsMigrationHis
 	state, err := lifecycle.State(ctx, productID)
 	if err != nil || !state.ChannelConnected || state.LatestJob == nil || state.LatestJob.ID != publish.ID {
 		t.Fatalf("lifecycle state = %+v, err=%v", state, err)
+	}
+	if _, err := db.Pool.Exec(ctx, `UPDATE channel_listings SET listed=false WHERE channel_id=(
+		SELECT channel_id FROM woocommerce_product_publications WHERE product_id=$1::uuid) AND variant_id=$2::uuid`, productID, variantID); err != nil {
+		t.Fatal(err)
+	}
+	unlinkedDraft, err := lifecycle.Queue(admin, productID, "woo-unlinked-published-draft", input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	processed, err = worker.Step(ctx)
+	if err == nil || processed != 1 {
+		t.Fatalf("unlinked draft worker Step processed=%d err=%v, want one rejected action", processed, err)
+	}
+	unlinkedDraft, err = lifecycle.job(ctx, unlinkedDraft.ID)
+	if err != nil || unlinkedDraft.State != "conflict" || unlinkedDraft.SafeErrorCode != "PUBLISHED_PRODUCT_REQUIRES_REVIEW" || remoteProduct["status"] != "publish" {
+		t.Fatalf("unlinked published product was changed by a draft action: job=%+v remote=%v err=%v", unlinkedDraft, remoteProduct["status"], err)
+	}
+	if err := db.Pool.QueryRow(ctx, `SELECT publication_state,mapping_state FROM woocommerce_product_publications
+		WHERE product_id=$1::uuid`, productID).Scan(&publication, &mapping); err != nil || publication != "published" || mapping != "conflict" {
+		t.Fatalf("unlinked published state publication=%s mapping=%s err=%v", publication, mapping, err)
 	}
 	if err := db.MigrateTo(db.MigrationDir, 58); err == nil {
 		t.Fatal("migration 00059 rolled back after a durable product job was recorded")

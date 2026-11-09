@@ -28,12 +28,23 @@ import { ProductPublicationPanel } from './components/ProductPublicationPanel';
 import { WooCommerceProductPanel } from './components/WooCommerceProductPanel';
 import { EbayProductPanel } from './components/EbayProductPanel';
 import { ChannelPriceManager } from './components/ChannelPriceManager';
+import { ProductAllocationPanel } from '../inventory/components/ProductAllocationPanel';
 
 type ApiProductTab = 'product' | 'operations';
 const apiProductTabs: readonly TabItem<ApiProductTab>[] = [
   { value: 'product', label: 'Thông tin sản phẩm' },
   { value: 'operations', label: 'Kênh bán & quản lý' },
 ];
+
+/** The inventory detail screen links straight to allocation, so the tab must honour it. */
+function readApiProductTab(): ApiProductTab {
+  const params = new URLSearchParams(window.location.search);
+  return params.get('tab') === 'operations' || params.get('allocation') === '1' ? 'operations' : 'product';
+}
+
+function readAllocationDeepLink(): boolean {
+  return new URLSearchParams(window.location.search).get('allocation') === '1';
+}
 
 export function ProductDetailPage({ id, mode, canManageCatalog = false }: { id: string; mode: DemoMode; canManageCatalog?: boolean }) {
   const loadFixture = useMemo(() => getProduct, []);
@@ -48,8 +59,10 @@ export function ProductDetailPage({ id, mode, canManageCatalog = false }: { id: 
      { requestKey: id, fallbackOnError: false, getRowKey: (row) => row.id, pendingUntilResolved: true },
   );
   const [activeTab, setActiveTab] = useState<ProductDetailTab>('variants');
-  const [activeApiTab, setActiveApiTab] = useState<ApiProductTab>('product');
+  const [activeApiTab, setActiveApiTab] = useState<ApiProductTab>(readApiProductTab);
+  const [allocationDeepLink] = useState(readAllocationDeepLink);
   const [editingVariantId, setEditingVariantId] = useState<string | null>(null);
+  const [channelPriceRevision, setChannelPriceRevision] = useState(0);
   const system = useSystemSnapshot();
   const canWrite = canManageCatalog && system.snapshot?.system.catalog_write_available === true;
   const disabledReason = !canManageCatalog ? 'Chỉ ADMIN được quản lý danh mục.'
@@ -89,14 +102,22 @@ export function ProductDetailPage({ id, mode, canManageCatalog = false }: { id: 
         <ProductMediaManager product={apiProduct} canWrite={canWrite} disabledReason={disabledReason} onUpdated={page.refresh} />
       </div> : null}
       {activeApiTab === 'operations' ? <div id="api-product-panel-operations" role="tabpanel" aria-labelledby="api-product-tab-operations" className="grid gap-4">
-        <OperationDisclosure title="Giá và hiện diện trên kênh" description="Giá riêng, đăng bán, đồng bộ và lịch sử">
+        <OperationDisclosure id="product-channel-publication" title="Giá và hiện diện trên kênh" description="">
           <div className="grid gap-5">
-            <ChannelPriceManager productId={id} canWrite={canManageCatalog} />
-            <ProductPublicationPanel productId={id} productVersion={apiProduct.productVersion} canWrite={canManageCatalog} />
+            <ChannelPriceManager productId={id} canWrite={canManageCatalog} channelCodes={['shopify', 'woocommerce']} onSaved={() => setChannelPriceRevision((revision) => revision + 1)} />
+            <OperationDisclosure title="Shopify" description="Đăng bán, đồng bộ và lịch sử" defaultOpen>
+              <ProductPublicationPanel productId={id} productVersion={apiProduct.productVersion} canWrite={canManageCatalog} channelCodeFilter="shopify" />
+            </OperationDisclosure>
+            <OperationDisclosure title="WooCommerce" description="Thông tin sản phẩm, bán hàng và tồn kho">
+              <WooCommerceProductPanel product={apiProduct} canWrite={canManageCatalog} priceRefreshKey={channelPriceRevision} />
+            </OperationDisclosure>
+            <OperationDisclosure title="eBay" description="Thông tin listing, giá marketplace và lịch sử">
+              <EbayProductPanel product={apiProduct} canWrite={canManageCatalog} />
+            </OperationDisclosure>
           </div>
         </OperationDisclosure>
-        <OperationDisclosure title="Kết nối sàn" description="Shopify, WooCommerce và eBay">
-          <div className="grid gap-5"><WooCommerceProductPanel product={apiProduct} canWrite={canManageCatalog} /><EbayProductPanel product={apiProduct} canWrite={canManageCatalog} /></div>
+        <OperationDisclosure title="Phân bổ tồn đa kênh" description="" defaultOpen={allocationDeepLink}>
+          <ProductAllocationPanel product={apiProduct} canExecute={canManageCatalog} onRefreshProduct={page.revalidate} />
         </OperationDisclosure>
         <OperationDisclosure title="Vòng đời và tác vụ danh mục" description="Trạng thái, thêm SKU và nhập CSV">
           <div className="grid gap-5">
@@ -130,11 +151,11 @@ export function ProductDetailPage({ id, mode, canManageCatalog = false }: { id: 
   </>);
 }
 
-function OperationDisclosure({ title, description, children }: { title: string; description: string; children: React.ReactNode }) {
-  const [open, setOpen] = useState(false);
-  return <details onToggle={(event) => setOpen(event.currentTarget.open)} className="rounded-card border border-outline-variant bg-pure-white p-4 open:bg-surface-container-low">
+function OperationDisclosure({ id, title, description, defaultOpen = false, children }: { id?: string; title: string; description: string; defaultOpen?: boolean; children: React.ReactNode }) {
+  const [open, setOpen] = useState(defaultOpen);
+  return <details id={id} open={open} onToggle={(event) => setOpen(event.currentTarget.open)} className="rounded-card border border-outline-variant bg-pure-white p-4 open:bg-surface-container-low">
     <summary className="flex cursor-pointer flex-wrap items-baseline gap-x-3 gap-y-1 rounded-control font-display text-lg font-bold text-on-surface focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary">
-      {title}<span className="font-body text-caption font-normal text-graphite">{description}</span>
+      {title}{description ? <span className="font-body text-caption font-normal text-graphite">{description}</span> : null}
     </summary>
     {open ? <div className="mt-4">{children}</div> : null}
   </details>;

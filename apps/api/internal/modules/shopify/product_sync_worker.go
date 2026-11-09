@@ -525,10 +525,9 @@ func persistProductExportMappings(ctx context.Context, tx pgx.Tx, job shopifyPro
 		}
 	}
 	seenSKU, seenVariant := make(map[string]struct{}), make(map[string]struct{})
-	fullyReady := locationGIDPattern.MatchString(locationGID)
 	for _, remote := range result.Variants {
 		coreID, exists := coreBySKU[remote.SKU]
-		if !exists || !variantGIDPattern.MatchString(remote.VariantID) || !inventoryGIDPattern.MatchString(remote.InventoryItemID) {
+		if !exists || !variantGIDPattern.MatchString(remote.VariantID) {
 			return "conflict", &ClientError{Code: "MAPPING_CONFLICT"}
 		}
 		if _, duplicate := seenSKU[remote.SKU]; duplicate {
@@ -539,11 +538,8 @@ func persistProductExportMappings(ctx context.Context, tx pgx.Tx, job shopifyPro
 		}
 		seenSKU[remote.SKU], seenVariant[remote.VariantID] = struct{}{}, struct{}{}
 		var inventoryItem, configuredLocation, tracking any
-		if locationGIDPattern.MatchString(locationGID) {
+		if inventoryGIDPattern.MatchString(remote.InventoryItemID) && locationGIDPattern.MatchString(locationGID) {
 			inventoryItem, configuredLocation, tracking = remote.InventoryItemID, locationGID, remote.InventoryTracked
-		}
-		if !remote.InventoryTracked || !remote.ConfiguredLocationHasLevel || !locationGIDPattern.MatchString(locationGID) {
-			fullyReady = false
 		}
 		inserted, err := mappingTx.Exec(ctx, `INSERT INTO channel_listings(
 			channel_id,variant_id,external_sku,external_product_id,external_variant_id,
@@ -578,10 +574,7 @@ func persistProductExportMappings(ctx context.Context, tx pgx.Tx, job shopifyPro
 	if err := mappingTx.Commit(ctx); err != nil {
 		return "", err
 	}
-	if fullyReady {
-		return "mapped", nil
-	}
-	return "verification_pending", nil
+	return "mapped", nil
 }
 
 func publicationAttemptState(requestState string) string {

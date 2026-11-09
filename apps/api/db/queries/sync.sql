@@ -89,6 +89,8 @@ FROM sync_events
 WHERE state IN ('pending','failed')
   AND next_attempt_at <= clock_timestamp()
   AND (lease_until IS NULL OR lease_until < clock_timestamp())
+  AND NOT EXISTS (SELECT 1 FROM allocation_plans p WHERE p.variant_id=sync_events.variant_id
+      AND p.status IN ('applying','paused','blocked'))
 ORDER BY id
 FOR UPDATE SKIP LOCKED
 LIMIT sqlc.arg(batch_size)::integer;
@@ -191,11 +193,19 @@ WHERE id = (SELECT id FROM sync_job_attempts
 -- name: ListListingsForVariant :many
 -- Which channels currently carry this SKU. The dispatcher's fan-out list.
 SELECT l.id::text AS id, l.channel_id::text AS channel_id, c.code AS channel_code,
-       c.environment, l.external_sku, l.pushed_version, l.target_version
+       c.environment, l.external_sku, l.pushed_version, l.target_version,l.target_quantity,
+       l.allocation_state,
+       COALESCE(l.target_allocation_revision,0)::bigint AS target_allocation_revision,
+       COALESCE(s.current_revision,0)::bigint AS current_allocation_revision,
+       COALESCE(s.core_version,0)::bigint AS current_core_version
 FROM channel_listings l
 JOIN channels c ON c.id = l.channel_id
 JOIN product_variants v ON v.id = l.variant_id
-WHERE l.variant_id = sqlc.arg(variant_id)::text::uuid AND l.listed AND v.is_active
+LEFT JOIN variant_allocation_state s ON s.variant_id=l.variant_id
+WHERE l.variant_id = sqlc.arg(variant_id)::text::uuid
+  AND l.listed AND l.allocation_state IN ('participating','joining','leaving') AND v.is_active
+  AND NOT EXISTS (SELECT 1 FROM allocation_plans p WHERE p.variant_id=l.variant_id
+      AND p.status IN ('applying','paused','blocked'))
 ORDER BY c.code, l.id;
 
 -- name: ListPollingCandidates :many
@@ -205,27 +215,42 @@ ORDER BY c.code, l.id;
 SELECT l.id::text AS listing_id, l.channel_id::text AS channel_id,
        c.code AS channel_code, c.environment, l.variant_id::text AS variant_id,
        v.sku, l.external_sku, b.on_hand, b.reserved, b.safety_buffer,
-       b.version, b.updated_at, l.pushed_version, l.target_version
+       b.version, b.updated_at, l.pushed_version, l.target_version,l.target_quantity,
+       l.target_allocation_revision,COALESCE(s.current_revision,0)::bigint AS current_allocation_revision,
+       COALESCE(s.core_version,0)::bigint AS allocation_core_version
 FROM channel_listings l
 JOIN channels c ON c.id = l.channel_id
 JOIN product_variants v ON v.id = l.variant_id
 JOIN inventory_balances b ON b.variant_id = l.variant_id
-WHERE l.listed AND v.is_active
+JOIN variant_allocation_state s ON s.variant_id=l.variant_id
+WHERE (sqlc.narg(variant_id)::text::uuid IS NULL OR l.variant_id=sqlc.narg(variant_id)::text::uuid)
+  AND l.listed AND l.allocation_state='participating' AND v.is_active
+  AND s.core_version=b.version AND l.target_version=b.version
+  AND l.target_allocation_revision=s.current_revision AND l.target_quantity IS NOT NULL
+  AND (l.pushed_version<b.version OR l.pushed_allocation_revision<s.current_revision)
+  AND NOT EXISTS (SELECT 1 FROM allocation_plans p WHERE p.variant_id=l.variant_id
+      AND p.status IN ('applying','paused','blocked'))
 ORDER BY l.variant_id, c.code, l.id;
 
 -- name: RecordListingTarget :one
 -- Equal versions are allowed so a failed adapter call can be retried next cycle. Older
 -- snapshots and versions already pushed are refused before the adapter is called.
 UPDATE channel_listings
-SET target_quantity = sqlc.arg(target_quantity)::bigint,
-    target_version = sqlc.arg(target_version)::bigint,
-    target_at = clock_timestamp(),
-    updated_at = clock_timestamp()
-WHERE id = sqlc.arg(listing_id)::text::uuid
-  AND listed
-  AND target_version <= sqlc.arg(target_version)::bigint
-  AND pushed_version < sqlc.arg(target_version)::bigint
-RETURNING id::text AS id, target_quantity, target_version, target_at;
+SET target_at = target_at
+FROM inventory_balances b,variant_allocation_state s
+WHERE channel_listings.id = sqlc.arg(listing_id)::text::uuid
+  AND b.variant_id=channel_listings.variant_id AND s.variant_id=channel_listings.variant_id
+  AND channel_listings.listed
+  AND channel_listings.allocation_state='participating'
+  AND b.version=sqlc.arg(target_version)::bigint AND s.core_version=b.version
+  AND s.current_revision=sqlc.arg(allocation_revision)::bigint
+  AND channel_listings.target_quantity=sqlc.arg(target_quantity)::bigint
+  AND channel_listings.target_version=b.version
+  AND channel_listings.target_allocation_revision=s.current_revision
+  AND (channel_listings.pushed_version < b.version OR channel_listings.pushed_allocation_revision < s.current_revision)
+  AND NOT EXISTS (SELECT 1 FROM allocation_plans p WHERE p.variant_id=channel_listings.variant_id
+      AND p.status IN ('applying','paused','blocked'))
+RETURNING channel_listings.id::text AS id, target_quantity, target_version, target_at;
 
 -- name: StartPollAttempt :one
 INSERT INTO inventory_poll_attempts

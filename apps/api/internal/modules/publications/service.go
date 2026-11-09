@@ -50,28 +50,56 @@ func (s *Service) List(ctx context.Context, productID string) (PublicationCollec
 	}
 	rows, err := s.pool.Query(ctx, `
 		SELECT c.id::text,c.code,c.name,c.environment,c.status,
-			COALESCE(CASE WHEN pub.product_version=$2 THEN pub.publication_state END,
+			COALESCE(CASE c.code
+				WHEN 'shopify' THEN CASE WHEN pub.product_version=$2 THEN pub.publication_state END
+				WHEN 'ebay' THEN CASE WHEN ep.product_version=$2 THEN ep.publication_state END
+				WHEN 'woocommerce' THEN CASE WHEN wp.product_version=$2 THEN wp.publication_state END END,
 				CASE job.state WHEN 'pending' THEN 'queued' WHEN 'retrying' THEN 'sync_pending'
 					WHEN 'processing' THEN 'publishing' WHEN 'succeeded' THEN 'draft'
 					WHEN 'failed' THEN 'sync_failed' WHEN 'conflict' THEN 'conflict'
-				WHEN 'blocked' THEN 'blocked' ELSE COALESCE(pub.publication_state,'not_exported') END),
-			COALESCE(pub.mapping_state,
+				WHEN 'blocked' THEN 'blocked' ELSE CASE c.code
+					WHEN 'shopify' THEN COALESCE(pub.publication_state,'not_exported')
+					WHEN 'ebay' THEN COALESCE(ep.publication_state,'not_exported')
+					WHEN 'woocommerce' THEN COALESCE(wp.publication_state,'not_exported')
+					ELSE 'not_exported' END END),
+			COALESCE(CASE c.code WHEN 'shopify' THEN pub.mapping_state WHEN 'ebay' THEN ep.mapping_state WHEN 'woocommerce' THEN wp.mapping_state END,
 				CASE WHEN map.mapped_variants=0 THEN 'unmapped'
 					WHEN map.remote_products>1 OR map.duplicate_remote_variants>0 THEN 'conflict'
 					WHEN map.mapped_variants=map.variant_count THEN 'mapped'
 					ELSE 'verification_pending' END),
-			COALESCE(CASE WHEN pub.product_version=$2 THEN pub.catalog_sync_state END,
+			COALESCE(CASE c.code
+				WHEN 'shopify' THEN CASE WHEN pub.product_version=$2 THEN pub.catalog_sync_state END
+				WHEN 'ebay' THEN CASE WHEN ep.product_version=$2 THEN ep.catalog_sync_state END
+				WHEN 'woocommerce' THEN CASE WHEN wp.product_version=$2 THEN wp.catalog_sync_state END END,
 				CASE job.state WHEN 'pending' THEN 'sync_pending' WHEN 'retrying' THEN 'sync_pending'
 					WHEN 'processing' THEN 'syncing' WHEN 'succeeded' THEN 'verified'
 					WHEN 'failed' THEN 'sync_failed' WHEN 'conflict' THEN 'conflict'
-				WHEN 'blocked' THEN 'blocked' ELSE CASE WHEN pub.product_version<$2 THEN 'sync_pending' ELSE 'not_synced' END END),
-			COALESCE(pub.inventory_sync_state,'not_synced'),
+				WHEN 'blocked' THEN 'blocked' ELSE CASE c.code WHEN 'shopify' THEN CASE WHEN pub.product_version<$2 THEN 'sync_pending' ELSE 'not_synced' END
+					WHEN 'ebay' THEN COALESCE(ep.catalog_sync_state,'not_synced') WHEN 'woocommerce' THEN COALESCE(wp.catalog_sync_state,'not_synced') ELSE 'not_synced' END END),
+			COALESCE(CASE c.code WHEN 'shopify' THEN pub.inventory_sync_state WHEN 'ebay' THEN ep.inventory_sync_state WHEN 'woocommerce' THEN wp.inventory_sync_state END,'not_synced'),
+			COALESCE((SELECT array_agg(DISTINCT l.allocation_state::text ORDER BY l.allocation_state::text)
+				FROM channel_listings l JOIN product_variants v ON v.id=l.variant_id
+				WHERE l.channel_id=c.id AND v.product_id=$1::uuid AND l.listed),ARRAY[]::text[]),
+			COALESCE(map.variant_count>0 AND map.tracking_ready_variants=map.variant_count,false),
+			COALESCE((CASE c.code WHEN 'shopify' THEN pub.publication_state='published' AND pub.inventory_sync_state='verified'
+				WHEN 'ebay' THEN ep.publication_state='published' AND ep.inventory_sync_state='verified'
+				WHEN 'woocommerce' THEN wp.publication_state='published' AND wp.inventory_sync_state='verified' ELSE false END) AND
+				map.variant_count>0 AND map.tracking_ready_variants=map.variant_count AND NOT EXISTS (
+					SELECT 1 FROM product_variants v LEFT JOIN channel_listings l ON l.variant_id=v.id AND l.channel_id=c.id
+					LEFT JOIN inventory_balances b ON b.variant_id=v.id LEFT JOIN variant_allocation_state s ON s.variant_id=v.id
+					WHERE v.product_id=$1::uuid AND v.is_active AND (l.id IS NULL OR NOT l.listed OR l.allocation_state<>'participating'
+						OR b.variant_id IS NULL OR s.variant_id IS NULL OR l.target_quantity IS NULL OR
+						l.target_version IS DISTINCT FROM b.version OR l.target_allocation_revision IS DISTINCT FROM s.current_revision OR
+						s.core_version IS DISTINCT FROM b.version OR l.pushed_quantity IS DISTINCT FROM l.target_quantity OR
+						l.reported_quantity IS DISTINCT FROM l.target_quantity OR l.reported_at IS NULL OR l.pushed_version IS DISTINCT FROM b.version OR
+						l.pushed_allocation_revision IS DISTINCT FROM s.current_revision)),false),
 			$2,
-			COALESCE(pub.remote_product_id,job.remote_product_id,''),
-			COALESCE(pub.remote_listing_id,''),
+			COALESCE(pub.remote_product_id,job.remote_product_id,wp.remote_product_id::text,''),
+			COALESCE(pub.remote_listing_id,ep.remote_listing_id,''),
 			COALESCE(pub.remote_publication_id,''),
-			COALESCE(CASE WHEN pub.product_version=$2 THEN pub.last_error_code END,job.safe_error_code,''),
-			CASE WHEN pub.updated_at IS NOT NULL THEN pub.updated_at ELSE COALESCE(job.updated_at,c.updated_at) END,
+			COALESCE(CASE c.code WHEN 'shopify' THEN CASE WHEN pub.product_version=$2 THEN pub.last_error_code END
+				WHEN 'ebay' THEN ep.last_error_code WHEN 'woocommerce' THEN wp.last_error_code END,job.safe_error_code,''),
+			COALESCE(pub.updated_at,ep.updated_at,wp.updated_at,job.updated_at,c.updated_at),
 			COALESCE((c.status='connected' AND c.code='shopify' AND c.environment='sandbox' AND $3::boolean
 				AND EXISTS(SELECT 1 FROM shopify_connections sc WHERE sc.channel_id=c.id)), false),
 			COALESCE((c.status='connected' AND c.code='shopify' AND c.environment='sandbox' AND $4::boolean
@@ -87,6 +115,8 @@ func (s *Service) List(ctx context.Context, productID string) (PublicationCollec
 		FROM channels c
 		JOIN shops sh ON sh.id=c.shop_id
 		LEFT JOIN channel_product_publications pub ON pub.channel_id=c.id AND pub.product_id=$1::uuid
+		LEFT JOIN ebay_product_publications ep ON ep.channel_id=c.id AND ep.product_id=$1::uuid
+		LEFT JOIN woocommerce_product_publications wp ON wp.channel_id=c.id AND wp.product_id=$1::uuid
 		LEFT JOIN LATERAL (
 			SELECT j.product_version,j.state,j.remote_product_id,j.safe_error_code,j.updated_at
 			FROM shopify_product_sync_jobs j
@@ -96,10 +126,15 @@ func (s *Service) List(ctx context.Context, productID string) (PublicationCollec
 		LEFT JOIN LATERAL (
 			SELECT count(v.id)::bigint AS variant_count,
 				count(l.id) FILTER (WHERE l.external_product_id IS NOT NULL AND l.external_variant_id IS NOT NULL)::bigint AS mapped_variants,
+				count(l.id) FILTER (WHERE CASE c.code
+					WHEN 'shopify' THEN COALESCE(l.inventory_tracking_enabled AND l.external_inventory_item_id IS NOT NULL AND l.external_location_id IS NOT NULL,false)
+					WHEN 'ebay' THEN l.external_offer_id IS NOT NULL AND l.external_marketplace_id IS NOT NULL AND l.merchant_location_key IS NOT NULL
+					WHEN 'woocommerce' THEN COALESCE(l.woocommerce_stock_managed,false)
+					ELSE false END)::bigint AS tracking_ready_variants,
 				count(DISTINCT l.external_product_id) FILTER (WHERE l.external_product_id IS NOT NULL)::bigint AS remote_products,
 			(count(l.external_variant_id)-count(DISTINCT l.external_variant_id))::bigint AS duplicate_remote_variants
 			FROM product_variants v LEFT JOIN channel_listings l ON l.variant_id=v.id AND l.channel_id=c.id
-			WHERE v.product_id=$1::uuid
+			WHERE v.product_id=$1::uuid AND v.is_active
 		) map ON true
 		WHERE c.type IN ('marketplace','website')
 		ORDER BY c.code,c.id`, productID, version, s.shopifyDraftEnabled,
@@ -114,7 +149,7 @@ func (s *Service) List(ctx context.Context, productID string) (PublicationCollec
 		var updated time.Time
 		if err := rows.Scan(&item.ChannelID, &item.ChannelCode, &item.ChannelName, &item.Environment,
 			&item.ConnectionState, &item.PublicationState, &item.MappingState, &item.CatalogSyncState,
-			&item.InventorySyncState, &item.ProductVersion, &item.RemoteProductID, &item.RemoteListingID,
+			&item.InventorySyncState, &item.AllocationStates, &item.InventoryTrackingReady, &item.ReadyToSell, &item.ProductVersion, &item.RemoteProductID, &item.RemoteListingID,
 			&item.RemotePublicationID, &item.LastErrorCode, &updated, &item.CanCreateDraft,
 			&item.CanPublish, &item.CanUnpublish, &item.CanActivateInventory); err != nil {
 			return PublicationCollection{}, err
@@ -296,13 +331,16 @@ func (s *Service) preflight(ctx context.Context, q queryer, productID string, in
 		}
 		if err := q.QueryRow(ctx, `SELECT count(*) FROM product_variants v
 			LEFT JOIN channel_variant_prices cp ON cp.channel_id=$2::uuid AND cp.variant_id=v.id
-			WHERE v.product_id=$1::uuid AND (cp.override_amount IS NULL OR cp.currency<>$3
-				OR cp.override_amount<=0 OR cp.override_amount<>trunc(cp.override_amount))`,
+			WHERE v.product_id=$1::uuid AND (
+				COALESCE(cp.override_amount,v.price_minor::numeric) IS NULL
+				OR COALESCE(cp.override_amount,v.price_minor::numeric)<=0
+				OR COALESCE(cp.override_amount,v.price_minor::numeric)<>trunc(COALESCE(cp.override_amount,v.price_minor::numeric))
+				OR (cp.override_amount IS NOT NULL AND cp.currency<>$3))`,
 			productID, input.ChannelID, productCurrency).Scan(&missingChannelPrices); err != nil {
 			return Preview{}, err
 		}
 		if missingChannelPrices > 0 {
-			result.addIssue("SHOPIFY_CHANNEL_PRICE_REQUIRED", "Save a positive VND Shopify price for every variant before exporting.", "prices")
+			result.addIssue("SHOPIFY_CHANNEL_PRICE_REQUIRED", "Every Shopify variant must resolve to a positive VND price from its channel override or Core price.", "prices")
 		}
 		if input.Operation == OperationCatalogSync {
 			var hasRemoteDraft bool
@@ -484,6 +522,14 @@ func (s *Service) Create(ctx context.Context, productID, requestKey string, inpu
 	catalogState := "not_synced"
 	lastError := ""
 	attemptCount := 0
+	if input.Operation == OperationPublish || input.Operation == OperationUnpublish {
+		publicationState = "not_exported"
+		err := tx.QueryRow(ctx, `SELECT publication_state FROM channel_product_publications WHERE channel_id=$1::uuid AND product_id=$2::uuid`,
+			input.ChannelID, productID).Scan(&publicationState)
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return RequestResult{}, err
+		}
+	}
 	if preview.Ready && (input.Operation == OperationDraft || input.Operation == OperationCatalogSync) {
 		var id, state string
 		var attempts int
@@ -508,9 +554,7 @@ func (s *Service) Create(ctx context.Context, productID, requestKey string, inpu
 		}
 	} else if preview.Ready && (input.Operation == OperationPublish || input.Operation == OperationUnpublish || input.Operation == OperationInventoryActivate) {
 		requestState = "queued"
-		if input.Operation == OperationPublish || input.Operation == OperationUnpublish {
-			publicationState = "queued"
-		} else {
+		if input.Operation == OperationInventoryActivate {
 			_ = tx.QueryRow(ctx, `SELECT publication_state FROM channel_product_publications WHERE channel_id=$1::uuid AND product_id=$2::uuid`, input.ChannelID, productID).Scan(&publicationState)
 			if publicationState == "" {
 				publicationState = "not_exported"
@@ -553,7 +597,7 @@ func (s *Service) Create(ctx context.Context, productID, requestKey string, inpu
 		VALUES($1::uuid,$2::uuid,$3,CASE WHEN $8='catalog_sync' THEN 'verification_pending' ELSE 'unmapped' END,$4,'not_synced',$5,
 			(SELECT remote_product_id FROM shopify_product_sync_jobs WHERE id=$6::uuid),NULL,NULLIF($7,''))
 		ON CONFLICT(channel_id,product_id) DO UPDATE SET
-			publication_state=CASE WHEN $8='inventory_activate' THEN channel_product_publications.publication_state ELSE EXCLUDED.publication_state END,
+			publication_state=CASE WHEN $8 IN ('publish','unpublish','inventory_activate') THEN channel_product_publications.publication_state ELSE EXCLUDED.publication_state END,
 			mapping_state=CASE WHEN EXCLUDED.mapping_state='unmapped' THEN channel_product_publications.mapping_state ELSE EXCLUDED.mapping_state END,
 			catalog_sync_state=CASE WHEN EXCLUDED.catalog_sync_state='not_synced' THEN channel_product_publications.catalog_sync_state ELSE EXCLUDED.catalog_sync_state END,
 			product_version=EXCLUDED.product_version,

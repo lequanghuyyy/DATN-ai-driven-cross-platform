@@ -56,6 +56,7 @@ func (a *InventoryAdapter) Push(ctx context.Context, req syncing.PushRequest) (s
 	if req.Quantity < 0 || req.Quantity > math.MaxInt32 || !state.Listed || state.ExternalSKU != req.ExternalSKU || state.CanonicalSKU != req.SKU || state.OfferID == "" ||
 		state.MarketplaceID != a.config.MarketplaceID || state.LocationKey == "" || state.SellerID == "" ||
 		state.Version != req.Version || state.TargetVersion != req.Version || state.TargetQuantity != req.Quantity ||
+		state.TargetAllocationRevision != req.AllocationRevision || state.CurrentAllocationRevision != req.AllocationRevision || state.AllocationCoreVersion != req.Version ||
 		state.PushedVersion > req.Version || state.OnHand != req.OnHand || req.Quantity > state.ATS {
 		result.EvidenceErrorCode = "STALE_OR_INCOMPLETE_MAPPING"
 		return result, &syncing.SupersededError{Reason: "eBay listing mapping, allocation, or Core inventory version changed before the write"}
@@ -188,6 +189,7 @@ type ebayPushState struct {
 	ListingID, ChannelID, CanonicalSKU, ExternalSKU, OfferID, ExternalListingID, MarketplaceID, LocationKey, SellerID string
 	Listed                                                                                                            bool
 	Version, PushedVersion, TargetVersion, TargetQuantity, ReportedQuantity                                           int64
+	TargetAllocationRevision, CurrentAllocationRevision, AllocationCoreVersion                                        int64
 	OnHand, Reserved, SafetyBuffer                                                                                    int64
 	ATS                                                                                                               int64
 }
@@ -198,15 +200,22 @@ func (a *InventoryAdapter) loadPushState(ctx context.Context, req syncing.PushRe
 		COALESCE(l.external_offer_id,''),COALESCE(l.external_listing_id,''),COALESCE(l.external_marketplace_id,''),
 		COALESCE(l.merchant_location_key,''),e.seller_user_id,l.listed,b.version,b.on_hand,b.reserved,b.safety_buffer,
 		l.pushed_version,l.target_version,COALESCE(l.target_quantity,-1),COALESCE(l.reported_quantity,-1),
+		l.target_allocation_revision,
+		COALESCE((SELECT plan.allocation_revision FROM allocation_plans plan WHERE plan.variant_id=l.variant_id
+			AND plan.status='applying' AND plan.core_version=b.version ORDER BY plan.started_at DESC LIMIT 1),s.current_revision,0),
+		COALESCE((SELECT plan.core_version FROM allocation_plans plan WHERE plan.variant_id=l.variant_id
+			AND plan.status='applying' AND plan.core_version=b.version ORDER BY plan.started_at DESC LIMIT 1),s.core_version,0),
 		GREATEST(0,b.on_hand::bigint-b.reserved::bigint-b.safety_buffer::bigint)
 		FROM channel_listings l JOIN channels c ON c.id=l.channel_id
 		JOIN ebay_connections e ON e.channel_id=c.id JOIN product_variants v ON v.id=l.variant_id
 		JOIN inventory_balances b ON b.variant_id=v.id JOIN products p ON p.id=v.product_id
+		LEFT JOIN variant_allocation_state s ON s.variant_id=v.id
 		WHERE l.id=$1::uuid AND l.channel_id=$2::uuid AND l.variant_id=$3::uuid AND c.code='ebay' AND c.environment='sandbox'
 		AND p.is_active=true AND v.is_active=true`, req.ListingID, req.ChannelID, req.VariantID).
 		Scan(&state.ListingID, &state.ChannelID, &state.CanonicalSKU, &state.ExternalSKU, &state.OfferID, &state.ExternalListingID,
 			&state.MarketplaceID, &state.LocationKey, &state.SellerID, &state.Listed, &state.Version, &state.OnHand, &state.Reserved,
-			&state.SafetyBuffer, &state.PushedVersion, &state.TargetVersion, &state.TargetQuantity, &state.ReportedQuantity, &state.ATS)
+			&state.SafetyBuffer, &state.PushedVersion, &state.TargetVersion, &state.TargetQuantity, &state.ReportedQuantity,
+			&state.TargetAllocationRevision, &state.CurrentAllocationRevision, &state.AllocationCoreVersion, &state.ATS)
 	return state, err
 }
 
@@ -228,6 +237,7 @@ func (a *InventoryAdapter) assertCurrentState(ctx context.Context, req syncing.P
 	current, err := a.loadPushState(ctx, req)
 	if err != nil || current.Version != req.Version || current.Version != old.Version || current.ATS < req.Quantity ||
 		current.TargetVersion != req.Version || current.TargetQuantity != req.Quantity || current.OnHand != req.OnHand ||
+		current.TargetAllocationRevision != req.AllocationRevision || current.CurrentAllocationRevision != req.AllocationRevision || current.AllocationCoreVersion != req.Version ||
 		current.Reserved != old.Reserved || current.SafetyBuffer != old.SafetyBuffer || current.PushedVersion != old.PushedVersion ||
 		current.CanonicalSKU != old.CanonicalSKU || current.OfferID != old.OfferID ||
 		current.ExternalSKU != old.ExternalSKU || current.ExternalListingID != old.ExternalListingID ||

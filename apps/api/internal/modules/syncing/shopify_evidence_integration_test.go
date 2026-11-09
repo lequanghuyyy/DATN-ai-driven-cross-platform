@@ -31,9 +31,9 @@ func TestShopifyVerificationEvidenceCommitsAtomicallyWithListingState(t *testing
 		VALUES($1,$2,'shopify','Shopify sandbox','website','sandbox','connected')`, channelID, shopID)
 	mustExec(t, h.db, `INSERT INTO channel_listings(id,channel_id,variant_id,external_sku,external_product_id,
 		external_variant_id,external_inventory_item_id,external_location_id,inventory_tracking_enabled,listed,
-		quantity_basis,target_quantity,target_version,target_at)
+		quantity_basis,target_quantity,target_version,target_at,allocation_state)
 		SELECT $1,$2,$3,'SHOE-001-BLK-41','gid://shopify/Product/71','gid://shopify/ProductVariant/72',
-		'gid://shopify/InventoryItem/73','gid://shopify/Location/74',true,true,'ats',6,b.version,clock_timestamp()
+		'gid://shopify/InventoryItem/73','gid://shopify/Location/74',true,true,'ats',6,b.version,clock_timestamp(),'participating'
 		FROM inventory_balances b WHERE b.variant_id=$3`, listingID, channelID, v41)
 	var version int64
 	if err := h.pool.QueryRow(ctx, `SELECT version FROM inventory_balances WHERE variant_id=$1::uuid`, v41).Scan(&version); err != nil {
@@ -117,13 +117,17 @@ func TestShopifyReadOnlyBaselineRequiresOrderRecoveryAndCurrentMapping(t *testin
 		VALUES('baseline-test.myshopify.com','gid://shopify/Shop/71',$1,$2,'Baseline Test','VND','2026-10')`, shopID, channelID)
 	mustExec(t, h.db, `INSERT INTO channel_listings(id,channel_id,variant_id,external_sku,external_product_id,
 		external_variant_id,external_inventory_item_id,external_location_id,inventory_tracking_enabled,listed,
-		quantity_basis,external_verified_at)
+		quantity_basis,external_verified_at,allocation_state)
 		VALUES($1,$2,$3,'SHOE-001-BLK-41','gid://shopify/Product/71','gid://shopify/ProductVariant/72',
-		'gid://shopify/InventoryItem/73','gid://shopify/Location/74',true,true,'ats',clock_timestamp())`, listingID, channelID, v41)
+		'gid://shopify/InventoryItem/73','gid://shopify/Location/74',true,true,'ats',clock_timestamp(),'participating')`, listingID, channelID, v41)
 	var version int64
 	if err := h.pool.QueryRow(ctx, `SELECT version FROM inventory_balances WHERE variant_id=$1::uuid`, v41).Scan(&version); err != nil {
 		t.Fatal(err)
 	}
+	mustExec(t, h.db, `INSERT INTO variant_allocation_state(variant_id,current_revision,next_revision,core_version)
+		VALUES($1::uuid,0,1,$2) ON CONFLICT(variant_id) DO UPDATE SET core_version=EXCLUDED.core_version`, v41, version)
+	mustExec(t, h.db, `UPDATE channel_listings SET target_quantity=2,target_version=$2,target_allocation_revision=0,target_at=clock_timestamp()
+		WHERE id=$1::uuid`, listingID, version)
 	r := NewReconciler(h.pool, h.simulator, h.simulator, nil, nil)
 	candidate := reconciliationCandidate{listingID: listingID, channelID: channelID, channelCode: "shopify", coreVersion: version}
 	observed := ChannelStockSnapshot{ListingID: listingID, Quantity: 2}

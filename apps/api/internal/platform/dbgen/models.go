@@ -42,6 +42,81 @@ type AiForecastRun struct {
 	CreatedAt             pgtype.Timestamptz `json:"created_at"`
 }
 
+type AllocationExecutionStep struct {
+	ID                     pgtype.UUID        `json:"id"`
+	PlanID                 pgtype.UUID        `json:"plan_id"`
+	ListingID              pgtype.UUID        `json:"listing_id"`
+	Direction              string             `json:"direction"`
+	Status                 string             `json:"status"`
+	BeforeQuantity         int64              `json:"before_quantity"`
+	TargetQuantity         int64              `json:"target_quantity"`
+	ObservedQuantity       pgtype.Int8        `json:"observed_quantity"`
+	FinalObservedQuantity  pgtype.Int8        `json:"final_observed_quantity"`
+	AttemptCount           int32              `json:"attempt_count"`
+	LeaseToken             pgtype.UUID        `json:"lease_token"`
+	LeaseUntil             pgtype.Timestamptz `json:"lease_until"`
+	NextAttemptAt          pgtype.Timestamptz `json:"next_attempt_at"`
+	LastError              pgtype.Text        `json:"last_error"`
+	FinalVerificationError pgtype.Text        `json:"final_verification_error"`
+	Evidence               []byte             `json:"evidence"`
+	StartedAt              pgtype.Timestamptz `json:"started_at"`
+	VerifiedAt             pgtype.Timestamptz `json:"verified_at"`
+	FinalVerifiedAt        pgtype.Timestamptz `json:"final_verified_at"`
+	CreatedAt              pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt              pgtype.Timestamptz `json:"updated_at"`
+}
+
+type AllocationPlan struct {
+	ID                     pgtype.UUID        `json:"id"`
+	VariantID              pgtype.UUID        `json:"variant_id"`
+	CoreVersion            int64              `json:"core_version"`
+	BaseAllocationRevision int64              `json:"base_allocation_revision"`
+	AllocationRevision     int64              `json:"allocation_revision"`
+	AvailableToSell        int64              `json:"available_to_sell"`
+	PolicyType             string             `json:"policy_type"`
+	PolicyWeights          []byte             `json:"policy_weights"`
+	Status                 string             `json:"status"`
+	CanExecute             bool               `json:"can_execute"`
+	Issues                 []byte             `json:"issues"`
+	CreatedAt              pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt              pgtype.Timestamptz `json:"updated_at"`
+	ExecutionPhase         string             `json:"execution_phase"`
+	StartedAt              pgtype.Timestamptz `json:"started_at"`
+	FinishedAt             pgtype.Timestamptz `json:"finished_at"`
+	LastError              pgtype.Text        `json:"last_error"`
+	PlanKind               string             `json:"plan_kind"`
+}
+
+type AllocationPlanItem struct {
+	PlanID                          pgtype.UUID        `json:"plan_id"`
+	ListingID                       pgtype.UUID        `json:"listing_id"`
+	ChannelID                       pgtype.UUID        `json:"channel_id"`
+	ChannelCode                     string             `json:"channel_code"`
+	ExternalSKU                     string             `json:"external_sku"`
+	CurrentAllocationState          string             `json:"current_allocation_state"`
+	PlannedState                    string             `json:"planned_state"`
+	CurrentlyParticipating          bool               `json:"currently_participating"`
+	WillParticipate                 bool               `json:"will_participate"`
+	PlatformProductExists           bool               `json:"platform_product_exists"`
+	Published                       bool               `json:"published"`
+	PublicationState                string             `json:"publication_state"`
+	InventoryTrackingReady          bool               `json:"inventory_tracking_ready"`
+	InventoryWriteEnabled           bool               `json:"inventory_write_enabled"`
+	MappingVerified                 bool               `json:"mapping_verified"`
+	ReadyToSell                     bool               `json:"ready_to_sell"`
+	CurrentTargetQuantity           pgtype.Int8        `json:"current_target_quantity"`
+	CurrentTargetAllocationRevision int64              `json:"current_target_allocation_revision"`
+	ReportedQuantity                pgtype.Int8        `json:"reported_quantity"`
+	ReportedAt                      pgtype.Timestamptz `json:"reported_at"`
+	ProposedQuantity                int64              `json:"proposed_quantity"`
+	Delta                           pgtype.Int8        `json:"delta"`
+	DeltaBasis                      string             `json:"delta_basis"`
+	CanExecute                      bool               `json:"can_execute"`
+	Issues                          []byte             `json:"issues"`
+	PreflightObservedQuantity       pgtype.Int8        `json:"preflight_observed_quantity"`
+	PreflightObservedAt             pgtype.Timestamptz `json:"preflight_observed_at"`
+}
+
 type AuthSession struct {
 	ID         pgtype.UUID        `json:"id"`
 	UserID     pgtype.UUID        `json:"user_id"`
@@ -100,6 +175,9 @@ type ChannelListing struct {
 	WoocommerceRemoteObservedAt pgtype.Timestamptz `json:"woocommerce_remote_observed_at"`
 	EbayPriceValue              pgtype.Numeric     `json:"ebay_price_value"`
 	EbayPriceCurrency           pgtype.Text        `json:"ebay_price_currency"`
+	AllocationState             string             `json:"allocation_state"`
+	TargetAllocationRevision    int64              `json:"target_allocation_revision"`
+	PushedAllocationRevision    int64              `json:"pushed_allocation_revision"`
 }
 
 type ChannelOrderPollRequest struct {
@@ -191,32 +269,33 @@ type ChannelPublicationRequest struct {
 }
 
 type ChannelSyncEvidence struct {
-	ID                   int64              `json:"id"`
-	ShopID               pgtype.UUID        `json:"shop_id"`
-	ChannelID            pgtype.UUID        `json:"channel_id"`
-	ListingID            pgtype.UUID        `json:"listing_id"`
-	VariantID            pgtype.UUID        `json:"variant_id"`
-	ChannelCode          string             `json:"channel_code"`
-	CanonicalSKU         string             `json:"canonical_sku"`
-	CoreVersion          int64              `json:"core_version"`
-	TargetVersion        int64              `json:"target_version"`
-	RequestedAvailable   int64              `json:"requested_available"`
-	RemoteBefore         pgtype.Int8        `json:"remote_before"`
-	MutationAcknowledged bool               `json:"mutation_acknowledged"`
-	RemoteAfter          pgtype.Int8        `json:"remote_after"`
-	RemoteStatesBefore   []byte             `json:"remote_states_before"`
-	RemoteStatesAfter    []byte             `json:"remote_states_after"`
-	VerificationStatus   string             `json:"verification_status"`
-	VerifiedAt           pgtype.Timestamptz `json:"verified_at"`
-	AttemptCount         int32              `json:"attempt_count"`
-	ErrorCode            pgtype.Text        `json:"error_code"`
-	EventID              pgtype.Text        `json:"event_id"`
-	JobID                pgtype.UUID        `json:"job_id"`
-	CorrelationID        pgtype.Text        `json:"correlation_id"`
-	IdempotencyReference pgtype.Text        `json:"idempotency_reference"`
-	CreatedAt            pgtype.Timestamptz `json:"created_at"`
-	RemoteRequestID      pgtype.Text        `json:"remote_request_id"`
-	RemoteHttpStatus     pgtype.Int4        `json:"remote_http_status"`
+	ID                     int64              `json:"id"`
+	ShopID                 pgtype.UUID        `json:"shop_id"`
+	ChannelID              pgtype.UUID        `json:"channel_id"`
+	ListingID              pgtype.UUID        `json:"listing_id"`
+	VariantID              pgtype.UUID        `json:"variant_id"`
+	ChannelCode            string             `json:"channel_code"`
+	CanonicalSKU           string             `json:"canonical_sku"`
+	CoreVersion            int64              `json:"core_version"`
+	TargetVersion          int64              `json:"target_version"`
+	RequestedAvailable     int64              `json:"requested_available"`
+	RemoteBefore           pgtype.Int8        `json:"remote_before"`
+	MutationAcknowledged   bool               `json:"mutation_acknowledged"`
+	RemoteAfter            pgtype.Int8        `json:"remote_after"`
+	RemoteStatesBefore     []byte             `json:"remote_states_before"`
+	RemoteStatesAfter      []byte             `json:"remote_states_after"`
+	VerificationStatus     string             `json:"verification_status"`
+	VerifiedAt             pgtype.Timestamptz `json:"verified_at"`
+	AttemptCount           int32              `json:"attempt_count"`
+	ErrorCode              pgtype.Text        `json:"error_code"`
+	EventID                pgtype.Text        `json:"event_id"`
+	JobID                  pgtype.UUID        `json:"job_id"`
+	CorrelationID          pgtype.Text        `json:"correlation_id"`
+	IdempotencyReference   pgtype.Text        `json:"idempotency_reference"`
+	CreatedAt              pgtype.Timestamptz `json:"created_at"`
+	RemoteRequestID        pgtype.Text        `json:"remote_request_id"`
+	RemoteHttpStatus       pgtype.Int4        `json:"remote_http_status"`
+	BlockingOrderReference pgtype.Text        `json:"blocking_order_reference"`
 }
 
 type ChannelVariantPrice struct {
@@ -405,6 +484,7 @@ type EbayProductPublication struct {
 	LastErrorCode         pgtype.Text        `json:"last_error_code"`
 	UpdatedAt             pgtype.Timestamptz `json:"updated_at"`
 	CreatedAt             pgtype.Timestamptz `json:"created_at"`
+	InventorySyncState    string             `json:"inventory_sync_state"`
 }
 
 type EbayProductSKUClaim struct {
@@ -1175,8 +1255,8 @@ type ShopifyFulfillmentRecord struct {
 	ChannelID           pgtype.UUID        `json:"channel_id"`
 	OrderID             pgtype.UUID        `json:"order_id"`
 	ShopifyOrderID      string             `json:"shopify_order_id"`
-	TrackingCompany     string             `json:"tracking_company"`
-	TrackingNumber      string             `json:"tracking_number"`
+	TrackingCompany     pgtype.Text        `json:"tracking_company"`
+	TrackingNumber      pgtype.Text        `json:"tracking_number"`
 	TrackingUrl         pgtype.Text        `json:"tracking_url"`
 	State               string             `json:"state"`
 	AttemptCount        int32              `json:"attempt_count"`
@@ -1277,6 +1357,23 @@ type ShopifyOrderPollReceipt struct {
 	CreatedAt            pgtype.Timestamptz `json:"created_at"`
 	ProcessedAt          pgtype.Timestamptz `json:"processed_at"`
 	ProcessingDurationMs pgtype.Int8        `json:"processing_duration_ms"`
+	LineScope            []byte             `json:"line_scope"`
+}
+
+type ShopifyOrderProgressJob struct {
+	OrderID             pgtype.UUID        `json:"order_id"`
+	State               string             `json:"state"`
+	AttemptCount        int32              `json:"attempt_count"`
+	NextAttemptAt       pgtype.Timestamptz `json:"next_attempt_at"`
+	LeaseUntil          pgtype.Timestamptz `json:"lease_until"`
+	SafeErrorCode       pgtype.Text        `json:"safe_error_code"`
+	ShopifyOrderID      pgtype.Text        `json:"shopify_order_id"`
+	FulfillmentOrderIds []byte             `json:"fulfillment_order_ids"`
+	ObservedStatus      pgtype.Text        `json:"observed_status"`
+	VerifiedAt          pgtype.Timestamptz `json:"verified_at"`
+	CreatedAt           pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt           pgtype.Timestamptz `json:"updated_at"`
+	TargetStatus        string             `json:"target_status"`
 }
 
 type ShopifyProductSyncJob struct {
@@ -1449,6 +1546,14 @@ type User struct {
 	UpdatedAt    pgtype.Timestamptz `json:"updated_at"`
 }
 
+type VariantAllocationState struct {
+	VariantID       pgtype.UUID        `json:"variant_id"`
+	CurrentRevision int64              `json:"current_revision"`
+	NextRevision    int64              `json:"next_revision"`
+	UpdatedAt       pgtype.Timestamptz `json:"updated_at"`
+	CoreVersion     int64              `json:"core_version"`
+}
+
 // Append-only history of product_variants attribute changes. Written in the same transaction as the change itself.
 type VariantUpdateAudit struct {
 	ID        pgtype.UUID        `json:"id"`
@@ -1552,6 +1657,7 @@ type WoocommerceProductPublication struct {
 	InventoryActivationState string             `json:"inventory_activation_state"`
 	LastErrorCode            pgtype.Text        `json:"last_error_code"`
 	UpdatedAt                pgtype.Timestamptz `json:"updated_at"`
+	InventorySyncState       string             `json:"inventory_sync_state"`
 }
 
 type WoocommerceProductSyncJob struct {

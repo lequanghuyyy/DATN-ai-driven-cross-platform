@@ -87,9 +87,10 @@ func SeedDemo(ctx context.Context, pool *pgxpool.Pool, environment string) (stri
 	written := 0
 	for _, listing := range demoListings {
 		tag, err := tx.Exec(ctx,
-			`INSERT INTO channel_listings (channel_id, variant_id, external_sku, listed)
-			 VALUES ($1,$2::uuid,$3,true)
-			 ON CONFLICT (channel_id, variant_id) DO UPDATE SET external_sku = EXCLUDED.external_sku`,
+			`INSERT INTO channel_listings (channel_id, variant_id, external_sku, listed, allocation_state)
+			 VALUES ($1,$2::uuid,$3,true,'participating')
+			 ON CONFLICT (channel_id, variant_id) DO UPDATE SET external_sku = EXCLUDED.external_sku,
+			 allocation_state='participating'`,
 			listing.channelID, listing.variantID, listing.external)
 		if err != nil {
 			return "", err

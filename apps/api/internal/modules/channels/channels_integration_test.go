@@ -57,8 +57,8 @@ func mustExec(t *testing.T, d *testdb.Database, sql string, args ...any) {
 
 func mapSKU(t *testing.T, d *testdb.Database, channelID, variantID, externalSKU string, listed bool) {
 	t.Helper()
-	mustExec(t, d, `INSERT INTO channel_listings (channel_id,variant_id,external_sku,listed)
-		VALUES ($1,$2::uuid,$3,$4)`, channelID, variantID, externalSKU, listed)
+	mustExec(t, d, `INSERT INTO channel_listings (channel_id,variant_id,external_sku,listed,allocation_state)
+		VALUES ($1,$2::uuid,$3,$4,CASE WHEN $4 THEN 'participating' ELSE 'excluded' END)`, channelID, variantID, externalSKU, listed)
 }
 
 // The environment column is the machine-checkable version of "a simulator is not a sandbox".

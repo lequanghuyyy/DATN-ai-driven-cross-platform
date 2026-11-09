@@ -475,7 +475,7 @@ SELECT l.id::text AS id, l.channel_id::text AS channel_id, l.variant_id::text AS
 FROM channel_listings l
 JOIN product_variants v ON v.id = l.variant_id
 JOIN inventory_balances b ON b.variant_id = l.variant_id
-WHERE l.listed
+WHERE l.listed AND l.allocation_state IN ('participating','leaving')
   AND (
     (l.quantity_basis = 'ats' AND (
          l.reported_quantity IS NULL
@@ -553,25 +553,33 @@ func (q *Queries) ListDriftedListings(ctx context.Context) ([]ListDriftedListing
 }
 
 const recordListingPush = `-- name: RecordListingPush :one
-UPDATE channel_listings
+UPDATE channel_listings l
 SET pushed_version = $1::bigint,
-    pushed_quantity = $2::bigint,
-    pushed_on_hand = $3::bigint,
+    pushed_allocation_revision = $2::bigint,
+    pushed_quantity = $3::bigint,
+    pushed_on_hand = $4::bigint,
     quantity_basis = 'ats',
     pushed_at = clock_timestamp(),
     updated_at = clock_timestamp()
-WHERE id = $4::text::uuid
-  AND pushed_version <= $1::bigint
-  AND target_version <= $1::bigint
-RETURNING id::text AS id, channel_id::text AS channel_id, variant_id::text AS variant_id,
+FROM inventory_balances b,variant_allocation_state s
+WHERE l.id = $5::text::uuid
+  AND b.variant_id=l.variant_id AND b.version=$1::bigint
+  AND s.variant_id=l.variant_id AND s.current_revision=$2::bigint
+  AND s.core_version=b.version
+  AND l.target_allocation_revision=s.current_revision
+  AND l.target_version=b.version
+  AND l.target_quantity=$3::bigint
+  AND l.pushed_version<=b.version AND l.pushed_allocation_revision<=s.current_revision
+RETURNING l.id::text AS id, l.channel_id::text AS channel_id, l.variant_id::text AS variant_id,
     pushed_version, pushed_quantity, pushed_on_hand
 `
 
 type RecordListingPushParams struct {
-	PushedVersion  int64  `json:"pushed_version"`
-	PushedQuantity int64  `json:"pushed_quantity"`
-	PushedOnHand   int64  `json:"pushed_on_hand"`
-	ListingID      string `json:"listing_id"`
+	PushedVersion      int64  `json:"pushed_version"`
+	AllocationRevision int64  `json:"allocation_revision"`
+	PushedQuantity     int64  `json:"pushed_quantity"`
+	PushedOnHand       int64  `json:"pushed_on_hand"`
+	ListingID          string `json:"listing_id"`
 }
 
 type RecordListingPushRow struct {
@@ -595,6 +603,7 @@ type RecordListingPushRow struct {
 func (q *Queries) RecordListingPush(ctx context.Context, arg RecordListingPushParams) (RecordListingPushRow, error) {
 	row := q.db.QueryRow(ctx, recordListingPush,
 		arg.PushedVersion,
+		arg.AllocationRevision,
 		arg.PushedQuantity,
 		arg.PushedOnHand,
 		arg.ListingID,
@@ -619,14 +628,19 @@ SET reported_quantity = $1::bigint,
 WHERE id = $2::text::uuid
   AND quantity_basis = 'ats'
   AND pushed_version = $3::bigint
+  AND pushed_allocation_revision = $4::bigint
+  AND target_allocation_revision = $4::bigint
+  AND EXISTS (SELECT 1 FROM variant_allocation_state s WHERE s.variant_id=channel_listings.variant_id
+      AND s.current_revision=$4::bigint AND s.core_version=$3::bigint)
 RETURNING id::text AS id, channel_id::text AS channel_id, variant_id::text AS variant_id,
     reported_quantity, reported_at
 `
 
 type RecordListingReportParams struct {
-	ReportedQuantity int64  `json:"reported_quantity"`
-	ListingID        string `json:"listing_id"`
-	ReportVersion    int64  `json:"report_version"`
+	ReportedQuantity   int64  `json:"reported_quantity"`
+	ListingID          string `json:"listing_id"`
+	ReportVersion      int64  `json:"report_version"`
+	AllocationRevision int64  `json:"allocation_revision"`
 }
 
 type RecordListingReportRow struct {
@@ -642,7 +656,12 @@ type RecordListingReportRow struct {
 // accept a write and still hold a different number, and copying the acknowledgement over the
 // pushed figure would make the drift detector mark its own homework.
 func (q *Queries) RecordListingReport(ctx context.Context, arg RecordListingReportParams) (RecordListingReportRow, error) {
-	row := q.db.QueryRow(ctx, recordListingReport, arg.ReportedQuantity, arg.ListingID, arg.ReportVersion)
+	row := q.db.QueryRow(ctx, recordListingReport,
+		arg.ReportedQuantity,
+		arg.ListingID,
+		arg.ReportVersion,
+		arg.AllocationRevision,
+	)
 	var i RecordListingReportRow
 	err := row.Scan(
 		&i.ID,

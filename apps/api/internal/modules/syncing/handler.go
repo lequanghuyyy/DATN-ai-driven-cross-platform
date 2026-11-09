@@ -40,6 +40,15 @@ type InventoryResyncer interface {
 	ProductInventory(context.Context, string, string) ([]ProductInventoryRow, error)
 }
 
+type AllocationPreviewer interface {
+	PreviewAllocation(context.Context, AllocationPreviewRequest) (AllocationPlanPreview, error)
+}
+
+type AllocationExecutor interface {
+	StartAllocation(context.Context, string) (AllocationExecution, error)
+	GetAllocationExecution(context.Context, string) (AllocationExecution, error)
+}
+
 func (h Handler) ProductInventory(w http.ResponseWriter, r *http.Request) {
 	if h.InventoryWriter == nil {
 		httpjson.WriteError(w, 503, "INVENTORY_RESYNC_UNAVAILABLE", "Inventory is unavailable")
@@ -64,8 +73,93 @@ type Handler struct {
 	History         HistoryReader
 	Inventory       InventoryReconciler
 	InventoryWriter InventoryResyncer
+	Allocation      AllocationPreviewer
+	AllocationRun   AllocationExecutor
 	Hub             *Hub
 	Timeout         time.Duration
+}
+
+func (h Handler) StartAllocation(w http.ResponseWriter, r *http.Request) {
+	fail := func(status int, code, message string) { httpjson.WriteError(w, status, code, message) }
+	if h.AllocationRun == nil {
+		fail(http.StatusServiceUnavailable, "ALLOCATION_EXECUTION_UNAVAILABLE", "Allocation execution is unavailable")
+		return
+	}
+	principal, ok := auth.PrincipalFromContext(r.Context())
+	if !ok {
+		fail(http.StatusUnauthorized, "UNAUTHENTICATED", "Authentication is required")
+		return
+	}
+	if principal.Role != auth.RoleAdmin {
+		fail(http.StatusForbidden, "FORBIDDEN", "Only administrators can execute an allocation plan")
+		return
+	}
+	ctx, cancel := h.context(r)
+	defer cancel()
+	result, err := h.AllocationRun.StartAllocation(ctx, chi.URLParam(r, "planId"))
+	switch {
+	case errors.Is(err, ErrValidation):
+		fail(http.StatusBadRequest, "VALIDATION_ERROR", "Allocation plan id is invalid")
+	case errors.Is(err, ErrNotFound):
+		fail(http.StatusNotFound, "ALLOCATION_PLAN_NOT_FOUND", "Allocation plan was not found")
+	case errors.Is(err, ErrAllocationPlanBlocked):
+		fail(http.StatusConflict, "ALLOCATION_PLAN_BLOCKED", "The allocation plan has unresolved prerequisites")
+	case errors.Is(err, ErrAllocationPlanConflict):
+		fail(http.StatusConflict, "ALLOCATION_PLAN_STALE", "The allocation plan is stale or no longer executable")
+	case err != nil:
+		fail(http.StatusServiceUnavailable, "ALLOCATION_EXECUTION_FAILED", "The allocation plan could not be queued")
+	default:
+		w.WriteHeader(http.StatusAccepted)
+		_ = httpjson.Encode(w, result)
+	}
+}
+
+func (h Handler) ReadAllocationExecution(w http.ResponseWriter, r *http.Request) {
+	fail := func(status int, code, message string) { httpjson.WriteError(w, status, code, message) }
+	if h.AllocationRun == nil {
+		fail(http.StatusServiceUnavailable, "ALLOCATION_EXECUTION_UNAVAILABLE", "Allocation execution is unavailable")
+		return
+	}
+	ctx, cancel := h.context(r)
+	defer cancel()
+	result, err := h.AllocationRun.GetAllocationExecution(ctx, chi.URLParam(r, "planId"))
+	switch {
+	case errors.Is(err, ErrValidation):
+		fail(http.StatusBadRequest, "VALIDATION_ERROR", "Allocation plan id is invalid")
+	case errors.Is(err, ErrNotFound):
+		fail(http.StatusNotFound, "ALLOCATION_PLAN_NOT_FOUND", "Allocation plan was not found")
+	case err != nil:
+		fail(http.StatusServiceUnavailable, "ALLOCATION_EXECUTION_UNAVAILABLE", "Allocation execution state is unavailable")
+	default:
+		_ = httpjson.Encode(w, result)
+	}
+}
+
+func (h Handler) PreviewAllocation(w http.ResponseWriter, r *http.Request) {
+	fail := func(status int, code, message string) { httpjson.WriteError(w, status, code, message) }
+	if h.Allocation == nil {
+		fail(http.StatusServiceUnavailable, "ALLOCATION_PREVIEW_UNAVAILABLE", "Allocation preview is unavailable")
+		return
+	}
+	var request AllocationPreviewRequest
+	if !httpjson.Object(w, r, &request, map[string]bool{
+		"variant_id": true, "listing_ids": true, "weights": true,
+	}, fail) {
+		return
+	}
+	ctx, cancel := h.context(r)
+	defer cancel()
+	plan, err := h.Allocation.PreviewAllocation(ctx, request)
+	switch {
+	case errors.Is(err, ErrValidation):
+		fail(http.StatusBadRequest, "VALIDATION_ERROR", "Provide a valid variant, listing set, and allocation policy")
+	case errors.Is(err, ErrNotFound):
+		fail(http.StatusNotFound, "ALLOCATION_INPUT_NOT_FOUND", "The Core variant or one of its listings was not found")
+	case err != nil:
+		fail(http.StatusServiceUnavailable, "ALLOCATION_PREVIEW_FAILED", "Allocation preview could not be saved")
+	default:
+		_ = httpjson.Encode(w, plan)
+	}
 }
 
 func (h Handler) ReconcileListing(w http.ResponseWriter, r *http.Request) {

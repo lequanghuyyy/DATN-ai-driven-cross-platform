@@ -12,6 +12,7 @@ afterEach(() => {
   createProductPublicationMock.mockReset();
   getProductPublicationHistoryMock.mockReset();
   retryProductPublicationMock.mockReset();
+  allocationPanelMock.mockReset();
   window.history.replaceState({}, '', '/products/product-runner-001');
 });
 
@@ -97,6 +98,13 @@ const { getProductFromApi, transitionProductMock, updateVariantMock, updateProdu
   createProductPublicationMock: vi.fn(),
   getProductPublicationHistoryMock: vi.fn(),
   retryProductPublicationMock: vi.fn(),
+}));
+const allocationPanelMock = vi.hoisted(() => vi.fn());
+vi.mock('../inventory/components/ProductAllocationPanel', () => ({
+  ProductAllocationPanel: (props: { product: { id: string }; canExecute: boolean }) => {
+    allocationPanelMock(props);
+    return null;
+  },
 }));
 const shopifyAPI = vi.hoisted(() => ({
   getShopifyStatus: vi.fn().mockResolvedValue({ enabled: false, connected: false, currency_compatible: false, product_write_enabled: false }),
@@ -195,6 +203,19 @@ async function openVariantEditor(sku: string) {
 }
 
 describe('ProductDetailPage · live API', () => {
+  it('opens the allocation workspace from an operations deep link', async () => {
+    const pid = '10000000-0000-4000-8000-000000000001';
+    apiResolves(apiDetail());
+    window.history.replaceState({}, '', `/products/${pid}?tab=operations&allocation=1`);
+    render(<ProductDetailPage id={pid} mode="default" canManageCatalog />);
+
+    await waitFor(() => expect(allocationPanelMock).toHaveBeenCalledWith({
+      product: expect.objectContaining({ id: pid }),
+      canExecute: true,
+    }));
+    expect(screen.getByRole('tab', { name: 'Kênh bán & quản lý' })).toHaveAttribute('aria-selected', 'true');
+  });
+
   it('updates marketplace metadata against the product revision', async () => {
     apiResolves(apiDetail());
     updateProductCatalogMock.mockResolvedValue(apiDetail({ product_version: 8, weight_grams: 900 }));

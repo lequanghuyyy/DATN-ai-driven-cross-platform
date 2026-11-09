@@ -40,10 +40,10 @@ export function ChannelProductsWorkspace({ channel, canManage, onSettings }: { c
   const [managedProduct, setManagedProduct] = useState<ChannelProduct | null>(null);
   const [wizardSession, setWizardSession] = useState(0);
 
-  const loadPage = useCallback(async (signal?: AbortSignal, append = false) => {
-    if (append) setLoadingMore(true); else setLoading(true);
-    if (!append) { cursorRef.current = ''; setCursor(''); setProducts([]); }
-    setError(undefined);
+  const loadPage = useCallback(async (signal?: AbortSignal, append = false, quiet = false) => {
+    if (append) setLoadingMore(true); else if (!quiet) setLoading(true);
+    if (!append && !quiet) { cursorRef.current = ''; setCursor(''); setProducts([]); }
+    if (!quiet) setError(undefined);
     try {
       const page = await listChannelProducts(channel.id, {
         state: filter,
@@ -56,31 +56,33 @@ export function ChannelProductsWorkspace({ channel, canManage, onSettings }: { c
       cursorRef.current = page.next_cursor ?? '';
       setCursor(page.next_cursor ?? '');
       setTotal(page.total_count);
+      setError(undefined);
     } catch (cause) {
-      if (!signal?.aborted) setError(cause);
+      if (!signal?.aborted && !quiet) setError(cause);
     } finally {
-      if (!signal?.aborted) { setLoading(false); setLoadingMore(false); }
+      if (!signal?.aborted && !quiet) { setLoading(false); setLoadingMore(false); }
     }
   }, [channel.id, filter, query]);
 
   useEffect(() => {
     const controller = new AbortController();
     void loadPage(controller.signal);
-    return () => controller.abort();
-  }, [loadPage, refreshToken]);
+    const timer = channel.code === 'woocommerce' ? window.setInterval(() => { void loadPage(controller.signal, false, true); }, 15000) : undefined;
+    return () => { controller.abort(); if (timer) window.clearInterval(timer); };
+  }, [channel.code, loadPage, refreshToken]);
 
   useEffect(() => {
     const controller = new AbortController();
-    void Promise.all(statStates.map(async (state) => {
+    const readCounts = () => { void Promise.all(statStates.map(async (state) => {
       const page = await listChannelProducts(channel.id, { state, limit: 1 }, controller.signal);
       return [state, page.total_count] as const;
     })).then((entries) => {
       if (!controller.signal.aborted) setCounts(Object.fromEntries(entries));
-    }).catch(() => {
-      if (!controller.signal.aborted) setCounts({});
-    });
-    return () => controller.abort();
-  }, [channel.id, refreshToken]);
+    }).catch(() => {}); };
+    readCounts();
+    const timer = channel.code === 'woocommerce' ? window.setInterval(readCounts, 15000) : undefined;
+    return () => { controller.abort(); if (timer) window.clearInterval(timer); };
+  }, [channel.code, channel.id, refreshToken]);
 
   useEffect(() => {
     setCoreHasProducts(null);
@@ -111,7 +113,7 @@ export function ChannelProductsWorkspace({ channel, canManage, onSettings }: { c
     <header className="flex flex-wrap items-end justify-between gap-4 rounded-lg border border-metric-ink bg-channel-paper p-5 shadow-metric sm:p-6">
       <div className="max-w-2xl"><p className="font-body text-[10px] font-bold uppercase tracking-[.16em] text-octo-ember">DANH MỤC · KÊNH BÁN</p><h2 className="mt-1 font-display text-2xl font-extrabold tracking-[-.035em] text-on-surface sm:text-3xl">Sản phẩm trên {channel.name}</h2><p className="mt-2 text-sm leading-5 text-graphite">Theo dõi sản phẩm đã gửi lên kênh và thêm sản phẩm từ danh mục OctoFlow.</p></div>
       <div className="flex flex-wrap items-center gap-2"><StatusBadge tone={channel.status === 'connected' ? 'success' : channel.status === 'error' ? 'danger' : 'warning'}>{connectionLabel(channel.status)}</StatusBadge><StatusBadge tone="neutral">{environmentLabel(channel.environment)}</StatusBadge></div>
-      <div className="flex w-full flex-wrap gap-2 sm:w-auto"><Button disabled={!canManage || channel.status !== 'connected'} onClick={openAdd} leadingIcon={<span className="material-symbols-outlined text-base" aria-hidden="true">add</span>}>Thêm sản phẩm từ OctoFlow</Button><Button variant="secondary" onClick={() => setRefreshToken((value) => value + 1)} loading={loading} leadingIcon={<span className="material-symbols-outlined text-base" aria-hidden="true">refresh</span>}>Làm mới trạng thái</Button></div>
+      <div className="flex w-full flex-wrap gap-2 sm:w-auto"><Button disabled={!canManage || channel.status !== 'connected'} onClick={openAdd} leadingIcon={<span className="material-symbols-outlined text-base" aria-hidden="true">add</span>}>Thêm sản phẩm từ OctoFlow</Button>{channel.code !== 'woocommerce' ? <Button variant="secondary" onClick={() => setRefreshToken((value) => value + 1)} loading={loading} leadingIcon={<span className="material-symbols-outlined text-base" aria-hidden="true">refresh</span>}>Làm mới trạng thái</Button> : null}</div>
       {channel.status !== 'connected' && onSettings ? <Button variant="secondary" onClick={onSettings}>Đi đến cài đặt kết nối</Button> : null}
       {channel.last_sync ? <p className="w-full text-xs text-graphite">Cập nhật gần nhất: {formatTime(channel.last_sync)}</p> : null}
     </header>
@@ -141,11 +143,11 @@ export function ChannelProductsWorkspace({ channel, canManage, onSettings }: { c
           <td className="px-3 py-4 text-sm tabular-nums text-on-surface">{product.eligible_variant_count}/{product.variant_count}<span className="mt-1 block text-xs text-graphite">mẫu mã sẵn sàng</span></td>
           <td className="px-3 py-4"><StatusBadge tone={statusTone(product.state)}>{productStateLabel(product.state)}</StatusBadge>{product.listing_count ? <span className="mt-1 block text-xs text-graphite">{product.listing_count} listing</span> : null}</td>
           <td className="px-3 py-4 text-xs leading-5 text-graphite">Ghép SKU: {mappingLabel(product.mapping_state)}<br/>Giá trên kênh: <ChannelProductPrice productId={product.product_id} channelId={channel.id} variantCount={product.variant_count} /><br/>Đồng bộ giá: {syncLabel(product.price_sync_state)}</td>
-          <td className="px-3 py-4 text-xs leading-5 text-graphite">Danh mục: {syncLabel(product.catalog_sync_state)}<br/>Tồn kho: {syncLabel(product.inventory_sync_state)}<br/>{product.last_successful_sync_at ? formatTime(product.last_successful_sync_at) : 'Chưa xác minh'}{product.last_error_code ? <span className="mt-1 block text-badge-blocked-text">{productIssueMessage(product.last_error_code)}</span> : null}</td>
+          <td className="px-3 py-4 text-xs leading-5 text-graphite">Danh mục: {syncLabel(product.catalog_sync_state)}<br/>Tồn kho: {syncLabel(product.inventory_sync_state)}<br/>{product.last_successful_sync_at ? formatTime(product.last_successful_sync_at) : 'Chưa xác minh'}{product.last_error_code ? <span className="mt-1 block text-badge-blocked-text">{productIssueMessage(product.last_error_code)}</span> : null}<a className="mt-1 inline-block font-semibold text-octo-ember underline underline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-octo-ember" href={`/products/${product.product_id}?tab=operations&allocation=1`}>Xem phân bổ tồn</a></td>
           <td className="px-5 py-4 text-right"><Button size="sm" variant="secondary" onClick={() => openManage(product)}>{productActionLabel(product)}</Button></td>
         </tr>)}</tbody>
       </table></div>
-      <div className="grid divide-y divide-outline-variant/50 md:hidden">{products.map((product) => <article key={product.product_id} className="grid gap-3 p-4"><div className="flex min-w-0 items-start justify-between gap-3"><div className="flex min-w-0 items-center gap-3"><ChannelProductImage productId={product.product_id} className="size-12" /><div className="min-w-0"><strong className="block break-words text-sm font-semibold text-on-surface">{product.name}</strong><span className="mt-1 block break-all font-mono text-xs text-graphite">{product.master_sku || 'Chưa có SKU'}</span></div></div><StatusBadge tone={statusTone(product.state)}>{productStateLabel(product.state)}</StatusBadge></div><p className="text-xs leading-5 text-graphite">{product.eligible_variant_count}/{product.variant_count} mẫu mã sẵn sàng · Ghép SKU {mappingLabel(product.mapping_state)}</p><p className="text-xs text-graphite">Giá đã xác minh: <ChannelProductPrice productId={product.product_id} channelId={channel.id} variantCount={product.variant_count} /></p><p className="text-xs text-graphite">Danh mục {syncLabel(product.catalog_sync_state)} · Giá {syncLabel(product.price_sync_state)} · Tồn kho {syncLabel(product.inventory_sync_state)}</p>{product.last_error_code ? <p className="text-xs leading-5 text-badge-blocked-text">{productIssueMessage(product.last_error_code)}</p> : null}<Button size="sm" variant="secondary" className="justify-self-start" onClick={() => openManage(product)}>{productActionLabel(product)}</Button></article>)}</div>
+      <div className="grid divide-y divide-outline-variant/50 md:hidden">{products.map((product) => <article key={product.product_id} className="grid gap-3 p-4"><div className="flex min-w-0 items-start justify-between gap-3"><div className="flex min-w-0 items-center gap-3"><ChannelProductImage productId={product.product_id} className="size-12" /><div className="min-w-0"><strong className="block break-words text-sm font-semibold text-on-surface">{product.name}</strong><span className="mt-1 block break-all font-mono text-xs text-graphite">{product.master_sku || 'Chưa có SKU'}</span></div></div><StatusBadge tone={statusTone(product.state)}>{productStateLabel(product.state)}</StatusBadge></div><p className="text-xs leading-5 text-graphite">{product.eligible_variant_count}/{product.variant_count} mẫu mã sẵn sàng · Ghép SKU {mappingLabel(product.mapping_state)}</p><p className="text-xs text-graphite">Giá đã xác minh: <ChannelProductPrice productId={product.product_id} channelId={channel.id} variantCount={product.variant_count} /></p><p className="text-xs text-graphite">Danh mục {syncLabel(product.catalog_sync_state)} · Giá {syncLabel(product.price_sync_state)} · Tồn kho {syncLabel(product.inventory_sync_state)}</p>{product.last_error_code ? <p className="text-xs leading-5 text-badge-blocked-text">{productIssueMessage(product.last_error_code)}</p> : null}<a className="justify-self-start text-xs font-semibold text-octo-ember underline underline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-octo-ember" href={`/products/${product.product_id}?tab=operations&allocation=1`}>Xem phân bổ tồn</a><Button size="sm" variant="secondary" className="justify-self-start" onClick={() => openManage(product)}>{productActionLabel(product)}</Button></article>)}</div>
       <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-outline-variant/60 px-5 py-3 text-xs text-graphite"><span>Đang hiển thị {products.length} / {total.toLocaleString('vi-VN')} sản phẩm</span>{cursor ? <Button size="sm" variant="ghost" loading={loadingMore} onClick={() => void loadPage(undefined, true)}>Xem thêm</Button> : null}</footer>
     </Card> : null}
 
@@ -177,6 +179,10 @@ function productIssueMessage(code: string) {
     CHANNEL_NOT_CONNECTED: 'Kênh chưa kết nối hoặc chưa được xác minh.',
     CHANNEL_CONNECTION_ERROR: 'Kết nối kênh đang gặp sự cố. Hãy kiểm tra kết nối.',
     MAPPING_CONFLICT: 'Liên kết SKU đang có xung đột. Cần kiểm tra trước khi đồng bộ tiếp.',
+    PUBLISHED_PRODUCT_REQUIRES_REVIEW: 'Sản phẩm vẫn đang bán trên WooCommerce nhưng liên kết SKU chưa được xác minh. Kiểm tra trên cửa hàng trước khi tạo bản nháp.',
+    PUBLISHED_LISTING_MAPPING_INCOMPLETE: 'Sản phẩm đang bán nhưng một số SKU chưa có listing đã xác minh.',
+    PRODUCT_OWNERSHIP_CONFLICT: 'Sản phẩm WooCommerce cùng mã định danh không thuộc liên kết OctoFlow hiện tại.',
+    PRODUCT_MAPPING_TARGET_MISSING: 'ID sản phẩm WooCommerce đã lưu không còn tồn tại; kiểm tra trước khi tạo lại để tránh trùng.',
     REMOTE_OWNERSHIP_CONFLICT: 'Không thể xác minh sản phẩm này đang thuộc đúng liên kết trên kênh.',
     PRODUCT_PUBLIC_IMAGE_URL_REQUIRED: 'Ảnh cần có đường dẫn công khai để kênh có thể đọc.',
     PRODUCT_VARIANTS_INCOMPLETE: 'Một số mẫu mã còn thiếu SKU hoặc giá.',

@@ -121,7 +121,7 @@ type WooOrderLineItem struct {
 	Name        string            `json:"name"`
 	SKU         string            `json:"sku"`
 	Quantity    int64             `json:"quantity"`
-	Price       string            `json:"price"`
+	Price       json.Number       `json:"price"`
 	Subtotal    string            `json:"subtotal"`
 	SubtotalTax string            `json:"subtotal_tax"`
 	Total       string            `json:"total"`
@@ -326,7 +326,7 @@ func (c *APIClient) GetProduct(ctx context.Context, productID int64) (WooProduct
 		return WooProduct{}, &ClientError{Code: "INVALID_ENDPOINT"}
 	}
 	var product WooProduct
-	_, err := c.getPath(ctx, []string{"products", strconv.FormatInt(productID, 10)}, nil, &product)
+	_, err := c.getPath(ctx, []string{"products", strconv.FormatInt(productID, 10)}, url.Values{"context": {"edit"}}, &product)
 	if err != nil {
 		return WooProduct{}, err
 	}

@@ -13,7 +13,7 @@ const stateLabel: Record<string, string> = {
 };
 const channelLabel: Record<string, string> = { shopify: 'Shopify', ebay: 'eBay', woocommerce: 'WooCommerce' };
 
-export function ChannelPriceManager({ productId, canWrite }: { productId: string; canWrite: boolean }) {
+export function ChannelPriceManager({ productId, canWrite, channelCodes, onSaved }: { productId: string; canWrite: boolean; channelCodes?: readonly string[]; onSaved?: () => void }) {
   const [rows, setRows] = useState<ChannelVariantPrice[]>([]);
   const [drafts, setDrafts] = useState<Record<string, { amount: string; currency: string; reason: string }>>({});
   const [loading, setLoading] = useState(true);
@@ -58,6 +58,7 @@ export function ChannelPriceManager({ productId, canWrite }: { productId: string
       }, newIdempotencyKey(`channel-price-${row.variant_id}`));
       setMessage(`Đã lưu giá ${draft.amount} ${draft.currency} cho ${row.sku} · ${channelLabel[row.channel_code] ?? row.channel_code}.`);
       await load();
+      onSaved?.();
       setDrafts((current) => ({ ...current, [key]: { ...current[key]!, reason: '' } }));
     } catch (reason) {
       setError(reason);
@@ -65,18 +66,19 @@ export function ChannelPriceManager({ productId, canWrite }: { productId: string
       setBusyKey('');
     }
   };
+  const visibleRows = channelCodes ? rows.filter((row) => channelCodes.includes(row.channel_code)) : rows;
 
   return <Card className="grid min-w-0 gap-4 p-5">
     <header>
       <h2 className="font-display text-lg font-bold text-on-surface">Giá riêng theo kênh</h2>
-      <p className="mt-1 max-w-3xl text-body-sm text-graphite">Giá nhập theo đúng currency của kênh. Không tự quy đổi. Với Shopify, hãy lưu giá từng SKU trước khi tạo bản nháp; hệ thống chỉ gửi giá lên Shopify sau khi bạn xác nhận tạo bản nháp.</p>
     </header>
     {loading ? <LoadingState label="Đang tải giá theo kênh…" /> : null}
     {!loading && error ? <ErrorState error={error} retry={() => void load()} /> : null}
     {!loading && !error && rows.length === 0 ? <EmptyState title="Chưa có kênh đang kết nối" detail="Kết nối một kênh bán để xem hoặc đặt giá riêng theo SKU." /> : null}
+    {!loading && !error && rows.length > 0 && visibleRows.length === 0 ? <p className="text-body-sm text-graphite">Giá marketplace eBay được quản lý trong panel eBay.</p> : null}
     {message ? <p className="rounded-control bg-badge-progress-bg px-3 py-2 text-body-sm text-badge-progress-text" role="status">{message}</p> : null}
     <div className="grid gap-3">
-      {rows.map((row) => {
+      {visibleRows.map((row) => {
         const key = priceKey(row);
         const draft = drafts[key] ?? { amount: '', currency: row.currency, reason: '' };
         const isBusy = busyKey === key;
@@ -99,6 +101,8 @@ export function ChannelPriceManager({ productId, canWrite }: { productId: string
 
 function priceKey(row: ChannelVariantPrice) { return `${row.channel_id}:${row.variant_id}`; }
 function priceStateLabel(row: ChannelVariantPrice) {
+  if (row.last_error_code === 'CORE_PRICE_MISSING' && row.override_amount && Number(row.override_amount) > 0) return 'Chờ thử lại';
+  if (row.last_error_code === 'CORE_PRICE_MISSING' || row.last_error_code === 'CORE_PRICE_INVALID') return 'Giá chưa hợp lệ';
   if (row.channel_code === 'shopify' && row.sync_state === 'pending' && !row.last_pushed_amount) return 'Chờ tạo bản nháp';
   return stateLabel[row.sync_state] ?? row.sync_state;
 }

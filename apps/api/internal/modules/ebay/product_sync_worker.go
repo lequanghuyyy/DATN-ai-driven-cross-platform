@@ -16,6 +16,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/config"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/syncing"
 )
 
 const (
@@ -226,6 +227,20 @@ func (w *EbayProductSyncWorker) process(ctx context.Context, job ebayProductJob)
 	}
 	var listingID string
 	if job.Operation == string(EbayProductWithdraw) {
+		ready, err := syncing.RequestProductAllocationWithdrawal(ctx, w.Pool, job.ChannelID, job.ProductID)
+		if err != nil {
+			return err
+		}
+		if !ready {
+			return w.deferForAllocation(ctx, job)
+		}
+		ready, err = syncing.ProductAllocationWithdrawalReady(ctx, w.Pool, job.ChannelID, job.ProductID)
+		if err != nil {
+			return err
+		}
+		if !ready {
+			return w.deferForAllocation(ctx, job)
+		}
 		listingID, err = w.withdraw(ctx, job, token, product, spec)
 	} else {
 		if job.Operation != string(EbayProductPriceSync) {
@@ -795,6 +810,9 @@ func (w *EbayProductSyncWorker) publish(ctx context.Context, job ebayProductJob,
 		if err != nil || offer.SKU != variant.SKU || offer.MarketplaceID != w.Config.MarketplaceID || offer.Status == "PUBLISHED" {
 			return "", &ebayLifecycleFailure{Code: "OFFER_NOT_PUBLISHABLE", State: "conflict"}
 		}
+		if err := w.verifyZeroStockBeforePublish(ctx, token, job, product, variant, offerID); err != nil {
+			return "", err
+		}
 	}
 	var result PublishOfferResult
 	var err error
@@ -817,22 +835,104 @@ func (w *EbayProductSyncWorker) publish(ctx context.Context, job ebayProductJob,
 			return "", e
 		}
 		remote, _, e := w.Client.GetOffer(ctx, token, offerID)
-		if e != nil || remote.SKU != variant.SKU || remote.MarketplaceID != w.Config.MarketplaceID || remote.Listing.ListingID == "" || !strings.EqualFold(remote.Status, "PUBLISHED") {
+		item, _, itemErr := w.Client.GetInventoryItem(ctx, token, variant.SKU)
+		if e != nil || itemErr != nil || remote.SKU != variant.SKU || remote.MarketplaceID != w.Config.MarketplaceID ||
+			remote.Listing.ListingID == "" || !strings.EqualFold(remote.Status, "PUBLISHED") || remote.AvailableQuantity != 0 ||
+			item.SKU != variant.SKU || item.Availability.ShipToLocationAvailability.Quantity != 0 {
 			return "", &ebayLifecycleFailure{Code: "PUBLISH_READBACK_FAILED", State: "conflict"}
 		}
 	}
 	if result.ListingID == "" {
 		return "", &ebayLifecycleFailure{Code: "PUBLISH_LISTING_ID_MISSING", State: "conflict"}
 	}
-	if _, err := w.Pool.Exec(ctx, `UPDATE channel_listings SET listed=true,external_listing_id=$3,external_verified_at=clock_timestamp(),updated_at=clock_timestamp()
+	if _, err := w.Pool.Exec(ctx, `UPDATE channel_listings SET listed=true,allocation_state=CASE
+		WHEN allocation_state='participating' THEN 'participating' ELSE 'joining' END,
+		external_listing_id=$3,external_verified_at=clock_timestamp(),updated_at=clock_timestamp()
 		WHERE channel_id=$1::uuid AND variant_id IN (SELECT id FROM product_variants WHERE product_id=$2::uuid AND is_active)`, job.ChannelID, job.ProductID, result.ListingID); err != nil {
 		return "", err
 	}
-	if _, err := w.Pool.Exec(ctx, `UPDATE ebay_product_publications SET publication_state='published',mapping_state='verified',catalog_sync_state='verified',remote_listing_id=$3,
+	if _, err := w.Pool.Exec(ctx, `UPDATE ebay_product_publications SET publication_state='published',mapping_state='verified',catalog_sync_state='verified',
+		inventory_sync_state=CASE WHEN EXISTS(SELECT 1 FROM channel_listings WHERE channel_id=$1::uuid AND listed AND allocation_state='joining'
+			AND variant_id IN (SELECT id FROM product_variants WHERE product_id=$2::uuid)) THEN 'sync_pending' ELSE inventory_sync_state END,remote_listing_id=$3,
 		product_version=$4,last_error_code=NULL,updated_at=clock_timestamp() WHERE channel_id=$1::uuid AND product_id=$2::uuid`, job.ChannelID, job.ProductID, result.ListingID, product.Version); err != nil {
 		return "", err
 	}
 	return result.ListingID, nil
+}
+
+func (w *EbayProductSyncWorker) verifyZeroStockBeforePublish(ctx context.Context, token string, job ebayProductJob,
+	product ebayCoreProduct, variant ebayCoreVariant, targetOfferID string) error {
+	item, _, err := w.Client.GetInventoryItem(ctx, token, variant.SKU)
+	if err != nil || item.SKU != variant.SKU || item.Availability.ShipToLocationAvailability.Quantity < 0 {
+		return &ebayLifecycleFailure{Code: "INVENTORY_ITEM_READBACK_FAILED", State: "conflict"}
+	}
+	if item.Availability.ShipToLocationAvailability.Quantity != 0 {
+		return &ebayLifecycleFailure{Code: "EXISTING_STOCK_REQUIRES_REVIEW", State: "conflict"}
+	}
+	if len(product.Variants) > 1 {
+		var groupKey string
+		if err := w.Pool.QueryRow(ctx, `SELECT COALESCE(inventory_item_group_key,'') FROM ebay_product_publications
+			WHERE channel_id=$1::uuid AND product_id=$2::uuid`, job.ChannelID, job.ProductID).Scan(&groupKey); err != nil {
+			return err
+		}
+		expected := ebayGroupKey(product.ID, len(product.Variants))
+		found := false
+		for _, key := range item.GroupKeys {
+			found = found || key == expected
+		}
+		if groupKey != expected || !found {
+			return &ebayLifecycleFailure{Code: "INVENTORY_ITEM_GROUP_CONFLICT", State: "conflict"}
+		}
+	}
+	const limit, maxPages = 50, 20
+	var targetFound bool
+	for pageNo, offset := 0, 0; pageNo < maxPages; pageNo++ {
+		page, _, err := w.Client.GetOffers(ctx, token, variant.SKU, limit, offset)
+		if err != nil || page.Total < 0 || len(page.Offers) > limit || (page.Offset != 0 && page.Offset != offset) {
+			return &ebayLifecycleFailure{Code: "OFFER_SET_READBACK_FAILED", State: "conflict"}
+		}
+		if len(page.Offers) == 0 && page.Total > offset {
+			return &ebayLifecycleFailure{Code: "OFFER_SET_READBACK_FAILED", State: "conflict"}
+		}
+		for _, offer := range page.Offers {
+			if offer.SKU != variant.SKU || offer.AvailableQuantity < 0 {
+				return &ebayLifecycleFailure{Code: "OFFER_SET_READBACK_FAILED", State: "conflict"}
+			}
+			if strings.EqualFold(offer.Status, "PUBLISHED") || offer.AvailableQuantity > 0 {
+				return &ebayLifecycleFailure{Code: "SHARED_SKU_ALLOCATION_UNSAFE", State: "conflict"}
+			}
+			if offer.OfferID == targetOfferID {
+				if targetFound || offer.MarketplaceID != w.Config.MarketplaceID || offer.AvailableQuantity != 0 {
+					return &ebayLifecycleFailure{Code: "OFFER_NOT_PUBLISHABLE", State: "conflict"}
+				}
+				targetFound = true
+			}
+		}
+		offset += len(page.Offers)
+		if offset >= page.Total || len(page.Offers) < limit {
+			if !targetFound {
+				return &ebayLifecycleFailure{Code: "OFFER_NOT_PUBLISHABLE", State: "conflict"}
+			}
+			return nil
+		}
+		if pageNo+1 == maxPages {
+			return &ebayLifecycleFailure{Code: "OFFER_SET_READBACK_FAILED", State: "conflict"}
+		}
+	}
+	return &ebayLifecycleFailure{Code: "OFFER_SET_READBACK_FAILED", State: "conflict"}
+}
+
+func (w *EbayProductSyncWorker) deferForAllocation(ctx context.Context, job ebayProductJob) error {
+	if _, err := w.Pool.Exec(ctx, `UPDATE ebay_product_sync_jobs SET state='pending',attempt_count=GREATEST(0,attempt_count-1),
+		lease_until=NULL,next_attempt_at=clock_timestamp()+interval '5 seconds',finished_at=NULL,
+		safe_error_code='ALLOCATION_REBALANCING',updated_at=clock_timestamp() WHERE id=$1::uuid`, job.ID); err != nil {
+		return err
+	}
+	_, err := w.Pool.Exec(ctx, `UPDATE ebay_product_publications SET inventory_sync_state=CASE
+		WHEN inventory_sync_state IN ('blocked','conflict','sync_failed') THEN inventory_sync_state ELSE 'syncing' END,
+		last_error_code='ALLOCATION_REBALANCING',updated_at=clock_timestamp() WHERE channel_id=$1::uuid AND product_id=$2::uuid`,
+		job.ChannelID, job.ProductID)
+	return err
 }
 
 func (w *EbayProductSyncWorker) withdraw(ctx context.Context, job ebayProductJob, token string, product ebayCoreProduct, spec EbayProductSpec) (string, error) {
@@ -861,7 +961,7 @@ func (w *EbayProductSyncWorker) withdraw(ctx context.Context, job ebayProductJob
 			return "", &ebayLifecycleFailure{Code: "WITHDRAW_READBACK_FAILED", State: "conflict"}
 		}
 	}
-	if _, err := w.Pool.Exec(ctx, `UPDATE channel_listings SET listed=false,pushed_on_hand=NULL,pushed_at=NULL,reported_on_hand=NULL,reported_at=NULL,external_verified_at=clock_timestamp(),updated_at=clock_timestamp()
+	if _, err := w.Pool.Exec(ctx, `UPDATE channel_listings SET listed=false,allocation_state='excluded',pushed_on_hand=NULL,pushed_at=NULL,reported_on_hand=NULL,reported_at=NULL,external_verified_at=clock_timestamp(),updated_at=clock_timestamp()
 		WHERE channel_id=$1::uuid AND variant_id IN (SELECT id FROM product_variants WHERE product_id=$2::uuid)`, job.ChannelID, job.ProductID); err != nil {
 		return "", err
 	}
@@ -952,7 +1052,29 @@ func (w *EbayProductSyncWorker) finishError(ctx context.Context, job ebayProduct
 	}
 	publicationState := map[string]string{"conflict": "conflict", "blocked": "blocked", "failed": "sync_failed", "retrying": "sync_pending", "superseded": "sync_failed"}[state]
 	if publicationState != "" {
-		_, _ = w.Pool.Exec(ctx, `UPDATE ebay_product_publications SET publication_state=$3,last_error_code=$4,updated_at=clock_timestamp() WHERE channel_id=$1::uuid AND product_id=$2::uuid`, job.ChannelID, job.ProductID, publicationState, failure.Code)
+		if job.Operation == string(EbayProductPublish) || job.Operation == string(EbayProductWithdraw) {
+			inventoryState := ""
+			switch failure.Code {
+			case "EXISTING_STOCK_REQUIRES_REVIEW", "SHARED_SKU_ALLOCATION_UNSAFE", "OFFER_NOT_PUBLISHABLE",
+				"INVENTORY_ITEM_READBACK_FAILED", "INVENTORY_ITEM_GROUP_CONFLICT", "OFFER_SET_READBACK_FAILED",
+				"PUBLISH_OUTCOME_UNKNOWN", "PUBLISH_READBACK_FAILED", "PUBLISH_LISTING_ID_MISSING",
+				"WITHDRAW_OUTCOME_UNKNOWN", "WITHDRAW_READBACK_FAILED":
+				inventoryState = "conflict"
+			}
+			_, _ = w.Pool.Exec(ctx, `UPDATE ebay_product_publications SET inventory_sync_state=CASE
+				WHEN NULLIF($3,'') IS NULL THEN inventory_sync_state ELSE $3 END,
+				last_error_code=$4,updated_at=clock_timestamp() WHERE channel_id=$1::uuid AND product_id=$2::uuid`,
+				job.ChannelID, job.ProductID, inventoryState, failure.Code)
+		} else {
+			switch failure.Code {
+			case "EXISTING_STOCK_REQUIRES_REVIEW", "SHARED_SKU_ALLOCATION_UNSAFE", "OFFER_NOT_PUBLISHABLE",
+				"INVENTORY_ITEM_READBACK_FAILED", "INVENTORY_ITEM_GROUP_CONFLICT", "OFFER_SET_READBACK_FAILED":
+				_, _ = w.Pool.Exec(ctx, `UPDATE ebay_product_publications SET inventory_sync_state='conflict',last_error_code=$3,updated_at=clock_timestamp()
+				WHERE channel_id=$1::uuid AND product_id=$2::uuid`, job.ChannelID, job.ProductID, failure.Code)
+			default:
+				_, _ = w.Pool.Exec(ctx, `UPDATE ebay_product_publications SET publication_state=$3,last_error_code=$4,updated_at=clock_timestamp() WHERE channel_id=$1::uuid AND product_id=$2::uuid`, job.ChannelID, job.ProductID, publicationState, failure.Code)
+			}
+		}
 	}
 	return cause
 }

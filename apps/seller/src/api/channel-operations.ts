@@ -52,12 +52,16 @@ export type ProductInventoryRow = {
   mapping_status: 'unmapped' | 'unverified' | 'verified' | 'needs_attention' | 'stale';
   issue_reason?: string;
   external_sku?: string; external_product_id?: string; external_variant_id?: string; external_inventory_item_id?: string; external_location_id?: string;
-  listed: boolean; inventory_tracking_enabled: boolean; quantity_basis?: '' | 'ats' | 'legacy'; mapping_verified_at?: string; target_at?: string; reported_at?: string;
-  target_quantity: number | null; preview_quantity: number | null; preview_issue?: string; preview_delta: number | null; core_version: number;
+  listed: boolean; allocation_state: string; inventory_tracking_enabled: boolean; quantity_basis?: '' | 'ats' | 'legacy'; mapping_verified_at?: string; target_at?: string; reported_at?: string;
+  target_quantity: number | null; preview_quantity: number | null; preview_issue?: string; preview_delta: number | null;
+  target_version: number; target_allocation_revision: number; current_allocation_revision: number; allocation_core_version: number; core_version: number;
   reported_quantity: number | null; has_baseline: boolean;
   latest_sync_status?: string; latest_sync_verified_at?: string; latest_sync_attempt_at?: string; latest_sync_error_code?: string;
   blocking_order_reference?: string;
   latest_sync_job_id?: string; latest_job_id?: string; latest_job_status?: string;
+  allocation_plan_status?: string;
+  allocation_plan_id?: string;
+  allocation_plan_error?: string;
   write_enabled: boolean; ready: boolean;
 };
 export async function getProductChannelInventory(channelId: string, productId: string, signal?: AbortSignal): Promise<ProductInventoryRow[]> {

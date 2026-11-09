@@ -37,6 +37,18 @@ func NewQuotaPolicy(weights map[string]int64) (*QuotaPolicy, error) {
 	return policy, nil
 }
 
+// Weights returns a copy so a saved allocation plan cannot be changed through policy state.
+func (p *QuotaPolicy) Weights() map[string]int64 {
+	weights := make(map[string]int64)
+	if p == nil {
+		return weights
+	}
+	for channel, weight := range p.weights {
+		weights[channel] = weight
+	}
+	return weights
+}
+
 // Allocate uses largest remainder apportionment. It is deterministic under input reordering,
 // never returns a negative target, and never allocates more than globalATS.
 func (p *QuotaPolicy) Allocate(globalATS int64, listings []AllocationListing) (map[string]int64, error) {
