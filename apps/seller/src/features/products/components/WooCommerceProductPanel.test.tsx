@@ -24,7 +24,8 @@ const product: ProductApiDetail = {
 
 const state = (overrides: Partial<WooCommerceProductPublicationState> = {}): WooCommerceProductPublicationState => ({
   product_id: product.id, product_version: product.productVersion, publication_state: 'draft', mapping_state: 'mapped',
-  catalog_sync_state: 'verified', inventory_activation_state: 'inactive', remote_product_id: 81,
+  catalog_sync_state: 'verified', inventory_activation_state: 'inactive', inventory_sync_state: 'not_synced',
+  allocation_states: [], inventory_tracking_ready: false, ready_to_sell: false, remote_product_id: 81,
   channel_connected: true, product_write_enabled: true, inventory_write_enabled: true, ...overrides,
 });
 
@@ -33,7 +34,7 @@ beforeEach(() => {
   api.getWooCommerceProductJobs.mockResolvedValue([]);
   api.getWooCommerceProductState.mockResolvedValue(state());
   api.getChannelPrices.mockResolvedValue({ product_id: product.id, prices: [] });
-  api.queueWooCommerceProductAction.mockResolvedValue({ id: 'job-1', operation: 'sync', product_version: 3 });
+  api.queueWooCommerceProductAction.mockResolvedValue({ id: 'job-1', operation: 'draft', product_version: 3 });
   api.retryWooCommerceProductJob.mockResolvedValue({ id: 'job-retry', operation: 'inventory_activate', product_version: 3 });
 });
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
@@ -57,10 +58,12 @@ describe('WooCommerceProductPanel', () => {
     const create = await screen.findByRole('button', { name: 'Tạo bản nháp' });
     await waitFor(() => expect(create).toBeEnabled());
     expect(screen.getByText(/Lần thử trước chưa dùng được giá riêng đã lưu/)).toBeInTheDocument();
-    fireEvent.click(create);
+    fireEvent.click(screen.getByRole('button', { name: 'Kiểm tra điều kiện' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Xác nhận tạo bản nháp' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Xác nhận' }));
     await waitFor(() => expect(api.queueWooCommerceProductAction).toHaveBeenCalledWith(product.id, {
-      operation: 'sync', expected_product_version: 3,
-    }, expect.stringMatching(/^woo-product-sync-/)));
+      operation: 'draft', expected_product_version: 3, confirm: true,
+    }, expect.stringMatching(/^woo-product-draft-/)));
   });
 
   it('queues catalog sync without stock fields after connection and readiness checks pass', async () => {
@@ -68,6 +71,9 @@ describe('WooCommerceProductPanel', () => {
     const sync = await screen.findByRole('button', { name: 'Cập nhật thông tin và giá' });
     await waitFor(() => expect(sync).toBeEnabled());
     fireEvent.click(sync);
+    fireEvent.click(screen.getByRole('button', { name: 'Kiểm tra điều kiện' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Xác nhận cập nhật thông tin và giá' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Xác nhận' }));
     await waitFor(() => expect(api.queueWooCommerceProductAction).toHaveBeenCalledWith(product.id, {
       operation: 'sync', expected_product_version: 3,
     }, expect.stringMatching(/^woo-product-sync-/)));
@@ -78,7 +84,9 @@ describe('WooCommerceProductPanel', () => {
     const publish = await screen.findByRole('button', { name: 'Đăng bán' });
     await waitFor(() => expect(publish).toBeEnabled());
     fireEvent.click(publish);
-    expect(await screen.findByRole('dialog', { name: 'Đăng sản phẩm lên WooCommerce?' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Kiểm tra điều kiện' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Xác nhận đăng bán' }));
+    expect(await screen.findByRole('dialog', { name: 'Đăng bán sản phẩm?' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Xác nhận' }));
     await waitFor(() => expect(api.queueWooCommerceProductAction).toHaveBeenCalledWith(product.id, {
       operation: 'publish', expected_product_version: 3, confirm: true,
@@ -88,7 +96,10 @@ describe('WooCommerceProductPanel', () => {
   it('blocks publish until the Core product is active', async () => {
     render(<WooCommerceProductPanel product={{ ...product, status: 'draft' }} canWrite />);
     const publish = await screen.findByRole('button', { name: 'Đăng bán' });
-    await waitFor(() => expect(publish).toBeDisabled());
+    fireEvent.click(publish);
+    fireEvent.click(screen.getByRole('button', { name: 'Kiểm tra điều kiện' }));
+    expect(screen.getByText('Sản phẩm Core cần ở trạng thái đang hoạt động trước khi đăng bán.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Xác nhận đăng bán' })).not.toBeInTheDocument();
     expect(api.queueWooCommerceProductAction).not.toHaveBeenCalled();
   });
 
@@ -99,31 +110,32 @@ describe('WooCommerceProductPanel', () => {
     }]);
     render(<WooCommerceProductPanel product={product} canWrite />);
     expect(await screen.findByText('Đang chờ đồng bộ')).toBeInTheDocument();
-    expect(screen.getByText('Tác vụ đang chạy tự động, không cần ai duyệt.', { exact: false })).toBeInTheDocument();
+    expect(screen.getByText(/Trạng thái tự cập nhật; không cần gửi lại/)).toBeInTheDocument();
     expect(screen.queryByText('Chờ duyệt')).not.toBeInTheDocument();
   });
 
-  it('offers to verify an existing draft when its mapping is in conflict', async () => {
+  it('checks an unlinked draft conflict before retrying the draft', async () => {
     api.getWooCommerceProductState.mockResolvedValue(state({
       remote_product_id: undefined, publication_state: 'conflict', mapping_state: 'conflict', catalog_sync_state: 'conflict',
     }));
     render(<WooCommerceProductPanel product={product} canWrite />);
-    const recover = await screen.findByRole('button', { name: 'Kiểm tra lại bản nháp' });
-    await waitFor(() => expect(recover).toBeEnabled());
-    fireEvent.click(recover);
+    await screen.findByRole('button', { name: 'Tạo bản nháp' });
+    fireEvent.click(screen.getByRole('button', { name: 'Kiểm tra điều kiện' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Xác nhận tạo bản nháp' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Xác nhận' }));
     await waitFor(() => expect(api.queueWooCommerceProductAction).toHaveBeenCalledWith(product.id, {
-      operation: 'sync', expected_product_version: 3,
-    }, expect.stringMatching(/^woo-product-sync-/)));
+      operation: 'draft', expected_product_version: 3, confirm: true,
+    }, expect.stringMatching(/^woo-product-draft-/)));
   });
 
-  it('shows the SKU inventory link and the same expandable history pattern as Shopify', async () => {
+  it('shows the same expandable history pattern as Shopify without a manual refresh', async () => {
     api.getWooCommerceProductJobs.mockResolvedValue([{
       id: 'job-sync', product_id: product.id, product_version: 3, operation: 'sync',
       state: 'succeeded', attempt_count: 1, created_at: '2026-11-07T04:06:00Z', updated_at: '2026-11-07T04:06:00Z',
     }]);
     render(<WooCommerceProductPanel product={product} canWrite />);
-    const inventoryLink = await screen.findByRole('link', { name: 'Xem và đồng bộ số lượng theo SKU' });
-    expect(inventoryLink).toHaveAttribute('href', '/channels/30000000-0000-4000-8000-000000000001?tab=inventory');
+    await screen.findByText('Tồn kho trên kênh');
+    expect(screen.queryByRole('button', { name: /Làm mới/ })).not.toBeInTheDocument();
     const history = screen.getByRole('button', { name: 'Xem lịch sử' });
     expect(history).toHaveAttribute('aria-expanded', 'false');
     fireEvent.click(history);
@@ -135,15 +147,36 @@ describe('WooCommerceProductPanel', () => {
   it('shows allocation status after publication and warns when stock tracking is not verified', async () => {
     api.getWooCommerceProductState.mockResolvedValue(state({ publication_state: 'published', inventory_activation_state: 'inactive' }));
     render(<WooCommerceProductPanel product={product} canWrite />);
-    expect(await screen.findByText('Đồng bộ tồn theo SKU')).toBeInTheDocument();
+    expect(await screen.findByText('Tồn kho trên kênh')).toBeInTheDocument();
     expect(screen.getByRole('alert')).toHaveTextContent('Sản phẩm đã đăng nhưng WooCommerce chưa xác minh theo dõi tồn');
     expect(screen.getByText(/Số lượng trên cửa hàng có thể khác hạn mức phân bổ chung của Core/)).toBeInTheDocument();
   });
 
-  it('loads WooCommerce state before enabling the draft wizard submit action', async () => {
+  it('explains a published unlinked conflict and does not offer another draft', async () => {
+    api.getWooCommerceProductState.mockResolvedValue(state({
+      remote_product_id: undefined, publication_state: 'published', mapping_state: 'conflict',
+      catalog_sync_state: 'conflict', last_error_code: 'PUBLISHED_PRODUCT_REQUIRES_REVIEW',
+    }));
+    render(<WooCommerceProductPanel product={product} canWrite />);
+    expect(await screen.findByText(/WooCommerce đã có sản phẩm đang bán cùng mã định danh/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Kiểm tra điều kiện' }));
+    expect(screen.getByText(/Sản phẩm đã có trên WooCommerce/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Xác nhận tạo bản nháp' })).not.toBeInTheDocument();
+    expect(api.queueWooCommerceProductAction).not.toHaveBeenCalled();
+  });
+
+  it('checks WooCommerce state before the wizard submits an explicit draft action', async () => {
     const onDraftSubmitReady = vi.fn();
+    api.getWooCommerceProductState.mockResolvedValue(state({ remote_product_id: undefined, publication_state: 'not_exported', mapping_state: 'unmapped', catalog_sync_state: 'not_synced' }));
     render(<WooCommerceProductPanel product={product} canWrite wizardMode onDraftSubmitReady={onDraftSubmitReady} />);
+    await screen.findByRole('button', { name: 'Kiểm tra điều kiện' });
+    expect(onDraftSubmitReady).toHaveBeenLastCalledWith(null);
+    fireEvent.click(screen.getByRole('button', { name: 'Kiểm tra điều kiện' }));
     await waitFor(() => expect(onDraftSubmitReady).toHaveBeenLastCalledWith(expect.any(Function)));
     expect(api.getWooCommerceProductState).toHaveBeenCalledWith(product.id, expect.any(AbortSignal));
+    await onDraftSubmitReady.mock.lastCall?.[0]();
+    expect(api.queueWooCommerceProductAction).toHaveBeenCalledWith(product.id, {
+      operation: 'draft', expected_product_version: 3, confirm: true,
+    }, expect.stringMatching(/^woo-product-draft-/));
   });
 });

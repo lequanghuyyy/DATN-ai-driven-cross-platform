@@ -94,7 +94,8 @@ describe('ProductInventorySync', () => {
   it('keeps WooCommerce draft SKU actions unavailable until the listing is published', async () => {
     api.getProductChannelInventory.mockResolvedValue([{ ...row, listed: false, ready: false }]);
     render(<ProductInventorySync channelId="woo-channel" productId="product-1" channelName="WooCommerce" requireListedForActions canWrite />);
-    expect(await screen.findByText('Bản nháp chưa mở bán. Sau khi đăng bán, làm mới để đọc và đồng bộ tồn.')).toBeInTheDocument();
+    expect(await screen.findByText('Bản nháp chưa mở bán. Sau khi đăng bán, hệ thống sẽ tự đọc lại tồn.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Làm mới' })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Xem chi tiết SKU' }));
     expect(screen.getByRole('button', { name: 'Đọc và xác minh tồn' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Đồng bộ lại tồn WooCommerce' })).toBeDisabled();

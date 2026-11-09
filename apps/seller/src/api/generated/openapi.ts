@@ -3386,6 +3386,10 @@ export interface components {
             mapping_state: string;
             catalog_sync_state: string;
             inventory_activation_state: string;
+            inventory_sync_state: string;
+            allocation_states: string[];
+            inventory_tracking_ready: boolean;
+            ready_to_sell: boolean;
             last_error_code?: string;
             latest_job?: components["schemas"]["WooCommerceProductSyncJob"];
             channel_connected: boolean;

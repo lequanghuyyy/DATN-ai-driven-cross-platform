@@ -746,12 +746,12 @@ func (o *AllocationOrchestrator) validateAllocationPlan(ctx context.Context, pla
 		if pending {
 			return nil, o.blockAllocationPlan(ctx, plan.id, "CHANNEL_UNAVAILABLE", "A channel connection is unavailable")
 		}
-		pending, err = (&Reconciler{pool: o.pool}).hasPendingInbound(ctx, item.channelID)
+		pending, err = (&Reconciler{pool: o.pool}).hasPendingInboundForListing(ctx, item.listingID)
 		if err != nil {
 			return nil, err
 		}
 		if pending {
-			return nil, o.pauseAllocationPlan(ctx, plan.id, "INBOUND_ORDERS_PENDING", "A channel has an unresolved order event; wait for Core ingestion and preview again")
+			return nil, o.pauseAllocationPlan(ctx, plan.id, "INBOUND_ORDERS_PENDING", "A planned listing has a matching unresolved order line; resolve it and preview again")
 		}
 		items = append(items, item)
 		targetTotal += item.proposed

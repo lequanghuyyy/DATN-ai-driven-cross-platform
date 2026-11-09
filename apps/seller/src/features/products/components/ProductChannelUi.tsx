@@ -18,7 +18,7 @@ export function ProductChannelNotice({ kind, children }: { kind: MessageKind; ch
 }
 
 export function ProductChannelProgressNotice({ channelName, detail, refreshing, onRefresh }: {
-  channelName: string; detail: string; refreshing: boolean; onRefresh: () => void;
+  channelName: string; detail: string; refreshing?: boolean; onRefresh?: () => void;
 }) {
   return <ProductChannelNotice kind="info">
     <div className="flex flex-wrap items-center justify-between gap-3">
@@ -26,7 +26,7 @@ export function ProductChannelProgressNotice({ channelName, detail, refreshing, 
         <span aria-hidden="true" className="material-symbols-outlined motion-safe:animate-spin">progress_activity</span>
         <span><strong className="block">Đang xử lý yêu cầu trên {channelName}</strong><span className="mt-0.5 block">{detail} Trạng thái tự cập nhật; không cần gửi lại.</span></span>
       </span>
-      <Button size="sm" variant="secondary" disabled={refreshing} loading={refreshing} onClick={onRefresh}>Làm mới tiến trình</Button>
+      {onRefresh ? <Button size="sm" variant="secondary" disabled={refreshing} loading={refreshing} onClick={onRefresh}>Làm mới tiến trình</Button> : null}
     </div>
   </ProductChannelNotice>;
 }

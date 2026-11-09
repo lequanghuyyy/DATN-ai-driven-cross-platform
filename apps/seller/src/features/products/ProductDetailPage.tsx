@@ -117,7 +117,7 @@ export function ProductDetailPage({ id, mode, canManageCatalog = false }: { id: 
           </div>
         </OperationDisclosure>
         <OperationDisclosure title="Phân bổ tồn đa kênh" description="" defaultOpen={allocationDeepLink}>
-          <ProductAllocationPanel product={apiProduct} canExecute={canManageCatalog} />
+          <ProductAllocationPanel product={apiProduct} canExecute={canManageCatalog} onRefreshProduct={page.revalidate} />
         </OperationDisclosure>
         <OperationDisclosure title="Vòng đời và tác vụ danh mục" description="Trạng thái, thêm SKU và nhập CSV">
           <div className="grid gap-5">

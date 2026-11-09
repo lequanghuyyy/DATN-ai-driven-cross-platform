@@ -95,7 +95,7 @@ const issueMessages: Record<string, string> = {
   LISTING_MAPPING_CHANGED: 'Mapping kênh hoặc SKU bên ngoài đã thay đổi sau khi xem trước.',
   LISTING_NOT_READY: 'Mapping, trạng thái đăng bán hoặc theo dõi tồn của một listing đã thay đổi.',
   CHANNEL_UNAVAILABLE_EXECUTION: 'Kết nối kênh không còn sẵn sàng.',
-  INBOUND_ORDERS_PENDING: 'Một kênh còn đơn hàng chưa được Core xử lý. Hãy đợi rồi xem trước lại.',
+  INBOUND_ORDERS_PENDING: 'Đơn đang chờ có dòng hàng thuộc SKU này chưa được Core xử lý; kế hoạch chưa thể xác nhận.',
   PLAN_LISTING_SET_CHANGED: 'Danh sách listing trong kế hoạch không còn khớp với sản phẩm.',
   LISTINGS_MISSING: 'Kế hoạch không còn listing nào được mapping.',
   QUOTA_EXCEEDS_ATS: 'Tổng quota vượt quá Core ATS. Máy chủ đã chặn kế hoạch.',

@@ -236,6 +236,18 @@ func (w *WooProductSyncWorker) process(ctx context.Context, job wooProductJob) e
 		if err != nil {
 			return w.finishError(ctx, job, err, "")
 		}
+		if found && remote.Status == "publish" {
+			var mapped bool
+			mappingErr := w.Pool.QueryRow(ctx, `SELECT COALESCE(remote_product_id=$3 AND mapping_state='mapped',false)
+				FROM woocommerce_product_publications WHERE channel_id=$1::uuid AND product_id=$2::uuid`,
+				job.ChannelID, job.ProductID, remote.ID).Scan(&mapped)
+			if mappingErr != nil && !errors.Is(mappingErr, pgx.ErrNoRows) {
+				return w.finishError(ctx, job, mappingErr, "")
+			}
+			if !mapped || !listed {
+				return w.finishError(ctx, job, &ClientError{Code: "PUBLISHED_PRODUCT_REQUIRES_REVIEW"}, "conflict")
+			}
+		}
 		if (found && remote.Status == "publish") || listed {
 			if found && remote.Status == "publish" {
 				complete, checkErr := w.allListingsPresent(ctx, job, product)
@@ -1375,15 +1387,15 @@ func (w *WooProductSyncWorker) finishError(ctx context.Context, job wooProductJo
 		if _, err := tx.Exec(ctx, `INSERT INTO woocommerce_product_publications(channel_id,product_id,remote_product_id,product_version,
 			publication_state,mapping_state,catalog_sync_state,inventory_activation_state,inventory_sync_state,last_error_code,updated_at)
 			VALUES($1::uuid,$2,$3,$4,CASE WHEN $12='EXISTING_STOCK_REQUIRES_REVIEW' THEN 'draft'
-				WHEN $12 IN ('PUBLISHED_LISTING_REQUIRES_REVIEW','PUBLISHED_LISTING_MAPPING_INCOMPLETE','INVENTORY_TRACKING_DRIFT','PUBLISH_READBACK_MISMATCH') THEN 'published' ELSE $5 END,$6,$7,$8,
-				CASE WHEN $12 IN ('EXISTING_STOCK_REQUIRES_REVIEW','PUBLISHED_LISTING_REQUIRES_REVIEW','PUBLISHED_LISTING_MAPPING_INCOMPLETE','INVENTORY_TRACKING_DRIFT','PUBLISH_READBACK_MISMATCH') THEN 'conflict' ELSE 'not_synced' END,$9,clock_timestamp())
+				WHEN $12 IN ('PUBLISHED_PRODUCT_REQUIRES_REVIEW','PUBLISHED_LISTING_REQUIRES_REVIEW','PUBLISHED_LISTING_MAPPING_INCOMPLETE','INVENTORY_TRACKING_DRIFT','PUBLISH_READBACK_MISMATCH') THEN 'published' ELSE $5 END,$6,$7,$8,
+				CASE WHEN $12 IN ('EXISTING_STOCK_REQUIRES_REVIEW','PUBLISHED_PRODUCT_REQUIRES_REVIEW','PUBLISHED_LISTING_REQUIRES_REVIEW','PUBLISHED_LISTING_MAPPING_INCOMPLETE','INVENTORY_TRACKING_DRIFT','PUBLISH_READBACK_MISMATCH') THEN 'conflict' ELSE 'not_synced' END,$9,clock_timestamp())
 			ON CONFLICT(channel_id,product_id) DO UPDATE SET
-			publication_state=CASE WHEN $10 THEN woocommerce_product_publications.publication_state ELSE EXCLUDED.publication_state END,
+			publication_state=CASE WHEN $10 AND $12<>'PUBLISHED_PRODUCT_REQUIRES_REVIEW' THEN woocommerce_product_publications.publication_state ELSE EXCLUDED.publication_state END,
 			mapping_state=CASE WHEN $10 OR ($13 AND woocommerce_product_publications.remote_product_id IS NULL)
 				THEN EXCLUDED.mapping_state ELSE woocommerce_product_publications.mapping_state END,
 			catalog_sync_state=EXCLUDED.catalog_sync_state,
 			inventory_activation_state=CASE WHEN $11 THEN EXCLUDED.inventory_activation_state ELSE woocommerce_product_publications.inventory_activation_state END,
-			inventory_sync_state=CASE WHEN $12 IN ('EXISTING_STOCK_REQUIRES_REVIEW','PUBLISHED_LISTING_REQUIRES_REVIEW','PUBLISHED_LISTING_MAPPING_INCOMPLETE','INVENTORY_TRACKING_DRIFT','PUBLISH_READBACK_MISMATCH')
+			inventory_sync_state=CASE WHEN $12 IN ('EXISTING_STOCK_REQUIRES_REVIEW','PUBLISHED_PRODUCT_REQUIRES_REVIEW','PUBLISHED_LISTING_REQUIRES_REVIEW','PUBLISHED_LISTING_MAPPING_INCOMPLETE','INVENTORY_TRACKING_DRIFT','PUBLISH_READBACK_MISMATCH')
 				THEN 'conflict' ELSE woocommerce_product_publications.inventory_sync_state END,
 			last_error_code=EXCLUDED.last_error_code,updated_at=clock_timestamp()`, job.ChannelID, job.ProductID, remoteID, job.Version,
 			pubState, mappingState, catalogState, activation, code, job.Operation == string(WooProductPublish) || job.Operation == string(WooProductDraft),

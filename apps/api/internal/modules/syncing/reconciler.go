@@ -284,10 +284,10 @@ func (r *Reconciler) reconcileOne(ctx context.Context, runID string, old reconci
 				// ShopifyAdapter.Push evaluates the exact pending variant under its
 				// inventory write lock after the remote read. A channel-wide check here
 				// would defer unrelated products before that decision is possible.
-			} else if pending, err := r.hasPendingInbound(ctx, current.channelID); err != nil {
+			} else if pending, err := r.hasPendingInboundForListing(ctx, current.listingID); err != nil {
 				return err
 			} else if pending {
-				return r.saveAttempt(ctx, runID, current, target, "deferred", "defer_inbound", &observed, nil, 0, "channel has an unresolved inbound order event")
+				return r.saveAttempt(ctx, runID, current, target, "deferred", "defer_inbound", &observed, nil, 0, "listing has a matching unresolved inbound order line")
 			}
 			// Shopify reduces available inventory when a storefront order is created. A decrease
 			// without a matching processed Core order must not be repaired upward. Once an inbound
@@ -667,20 +667,62 @@ func (r *Reconciler) shopifyDecreaseAccounted(ctx context.Context, c reconciliat
 	return accounted, err
 }
 
-func (r *Reconciler) hasPendingInbound(ctx context.Context, channelID string) (bool, error) {
+// HasPendingInboundForListing only blocks a listing when an unresolved inbound order
+// contains that listing's external variant ID or SKU. A channel-level pending order for
+// another product must not freeze allocation for every SKU in the shop.
+func HasPendingInboundForListing(ctx context.Context, pool *pgxpool.Pool, listingID string) (bool, error) {
+	if pool == nil || !uuidPattern.MatchString(listingID) {
+		return false, ErrValidation
+	}
+	return (&Reconciler{pool: pool}).hasPendingInboundForListing(ctx, listingID)
+}
+
+func (r *Reconciler) hasPendingInboundForListing(ctx context.Context, listingID string) (bool, error) {
+	if r == nil || r.pool == nil || !uuidPattern.MatchString(listingID) {
+		return false, ErrValidation
+	}
+	var pending, found bool
+	err := r.pool.QueryRow(ctx, `WITH target AS (
+		SELECT l.channel_id,NULLIF(l.external_variant_id,'') AS external_variant_id,
+			NULLIF(l.external_sku,'') AS external_sku,NULLIF(v.sku,'') AS canonical_sku
+		FROM channel_listings l JOIN product_variants v ON v.id=l.variant_id
+		WHERE l.id=$1::uuid
+	)
+	SELECT EXISTS (
+		SELECT 1 FROM inbound_order_events e CROSS JOIN target t
+		CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(e.payload->'lines')='array'
+			THEN e.payload->'lines' ELSE '[]'::jsonb END) line
+		WHERE e.channel_id=t.channel_id AND e.status IN ('received','quarantined','rejected','conflict')
+		AND ((t.external_variant_id IS NOT NULL AND line->>'external_variant_id'=t.external_variant_id)
+			OR (t.external_sku IS NOT NULL AND upper(btrim(line->>'sku'))=upper(t.external_sku))
+			OR (t.canonical_sku IS NOT NULL AND upper(btrim(line->>'sku'))=upper(t.canonical_sku)))
+	), EXISTS(SELECT 1 FROM target)`, listingID).Scan(&pending, &found)
+	if err != nil {
+		return false, err
+	}
+	if !found {
+		return false, ErrNotFound
+	}
+	return pending, nil
+}
+
+func (r *Reconciler) hasPendingInboundForProduct(ctx context.Context, channelID, productID string) (bool, error) {
+	if r == nil || r.pool == nil || !uuidPattern.MatchString(channelID) || !uuidPattern.MatchString(productID) {
+		return false, ErrValidation
+	}
 	var pending bool
-	err := r.pool.QueryRow(ctx, `SELECT
-		EXISTS(SELECT 1 FROM inbound_order_events WHERE channel_id=$1::uuid AND status IN ('received','quarantined','rejected','conflict'))
-		OR EXISTS(SELECT 1 FROM shopify_webhook_receipts WHERE channel_id=$1::uuid
-			AND topic IN ('orders/create','orders/cancelled') AND state <> 'processed')
-		OR EXISTS(SELECT 1 FROM shopify_order_poll_receipts WHERE channel_id=$1::uuid AND ingestion_status <> 'imported')
-		OR EXISTS(SELECT 1 FROM ebay_order_poll_cursors WHERE channel_id=$1::uuid AND last_error_code IS NOT NULL)
-		OR EXISTS(SELECT 1 FROM ebay_order_receipts WHERE channel_id=$1::uuid AND ingestion_status IN ('processing','failed','quarantined'))
-		OR EXISTS(SELECT 1 FROM ebay_order_poll_failures WHERE channel_id=$1::uuid AND recovery_status <> 'resolved')
-		OR EXISTS(SELECT 1 FROM woocommerce_webhook_receipts WHERE channel_id=$1::uuid AND state <> 'processed')
-		OR EXISTS(SELECT 1 FROM woocommerce_order_poll_receipts WHERE channel_id=$1::uuid
-			AND ingestion_status IN ('processing','quarantined','failed','dead','observed'))
-		OR EXISTS(SELECT 1 FROM woocommerce_order_poll_cursors WHERE channel_id=$1::uuid AND last_error_code IS NOT NULL)`, channelID).Scan(&pending)
+	err := r.pool.QueryRow(ctx, `SELECT EXISTS (
+		SELECT 1 FROM inbound_order_events e
+		JOIN channel_listings l ON l.channel_id=e.channel_id
+		JOIN product_variants v ON v.id=l.variant_id
+		CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(e.payload->'lines')='array'
+			THEN e.payload->'lines' ELSE '[]'::jsonb END) line
+		WHERE e.channel_id=$1::uuid AND v.product_id=$2::uuid
+		AND e.status IN ('received','quarantined','rejected','conflict')
+		AND ((NULLIF(l.external_variant_id,'') IS NOT NULL AND line->>'external_variant_id'=l.external_variant_id)
+			OR (NULLIF(l.external_sku,'') IS NOT NULL AND upper(btrim(line->>'sku'))=upper(l.external_sku))
+			OR (NULLIF(v.sku,'') IS NOT NULL AND upper(btrim(line->>'sku'))=upper(v.sku)))
+	)`, channelID, productID).Scan(&pending)
 	return pending, err
 }
 

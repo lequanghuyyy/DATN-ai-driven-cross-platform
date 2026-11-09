@@ -164,7 +164,7 @@ func ProductAllocationWithdrawalReady(ctx context.Context, pool *pgxpool.Pool, c
 	if !safe {
 		return false, nil
 	}
-	pending, err := (&Reconciler{pool: pool}).hasPendingInbound(ctx, channelID)
+	pending, err := (&Reconciler{pool: pool}).hasPendingInboundForProduct(ctx, channelID, productID)
 	if err != nil {
 		return false, err
 	}

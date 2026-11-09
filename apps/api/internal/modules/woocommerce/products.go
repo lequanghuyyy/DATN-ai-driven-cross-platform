@@ -326,7 +326,7 @@ func (c *APIClient) GetProduct(ctx context.Context, productID int64) (WooProduct
 		return WooProduct{}, &ClientError{Code: "INVALID_ENDPOINT"}
 	}
 	var product WooProduct
-	_, err := c.getPath(ctx, []string{"products", strconv.FormatInt(productID, 10)}, nil, &product)
+	_, err := c.getPath(ctx, []string{"products", strconv.FormatInt(productID, 10)}, url.Values{"context": {"edit"}}, &product)
 	if err != nil {
 		return WooProduct{}, err
 	}

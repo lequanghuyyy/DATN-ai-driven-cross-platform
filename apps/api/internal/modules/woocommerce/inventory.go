@@ -79,12 +79,12 @@ func (a *InventoryAdapter) Push(ctx context.Context, req syncing.PushRequest) (s
 		result.EvidenceErrorCode = "MAPPING_OR_VERSION_INVALID"
 		return result, &syncing.RefusedError{Channel: "woocommerce", Reason: "WooCommerce listing mapping, inventory tracking, or Core allocation is not currently verified"}
 	}
-	if pending, err := a.hasPendingInbound(ctx, req.ChannelID); err != nil {
+	if pending, err := a.hasPendingInbound(ctx, req.ListingID); err != nil {
 		result.EvidenceErrorCode = "ORDER_STATE_UNAVAILABLE"
 		return result, err
 	} else if pending {
 		result.VerificationStatus, result.EvidenceErrorCode = "DEFERRED", "ORDER_INGESTION_PENDING"
-		return result, &syncing.DeferredError{Reason: "WooCommerce inventory delivery is deferred while inbound orders are unresolved", RetryAfter: 30 * time.Second}
+		return result, &syncing.DeferredError{Reason: "WooCommerce inventory delivery is deferred while an order line for this listing is unresolved", RetryAfter: 30 * time.Second}
 	}
 	before, err := a.readRemote(ctx, state)
 	if err != nil {
@@ -396,13 +396,8 @@ func (a *InventoryAdapter) assertCurrent(ctx context.Context, old inventoryListi
 	return nil
 }
 
-func (a *InventoryAdapter) hasPendingInbound(ctx context.Context, channelID string) (bool, error) {
-	var pending bool
-	err := a.pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM inbound_order_events WHERE channel_id=$1::uuid AND status IN ('received','quarantined'))
-		OR EXISTS(SELECT 1 FROM woocommerce_webhook_receipts WHERE channel_id=$1::uuid AND state IN ('received','processing','failed','quarantined','dead'))
-		OR EXISTS(SELECT 1 FROM woocommerce_order_poll_receipts WHERE channel_id=$1::uuid AND ingestion_status IN ('processing','failed','quarantined','dead','observed'))
-		OR EXISTS(SELECT 1 FROM woocommerce_order_poll_cursors WHERE channel_id=$1::uuid AND last_error_code IS NOT NULL)`, channelID).Scan(&pending)
-	return pending, err
+func (a *InventoryAdapter) hasPendingInbound(ctx context.Context, listingID string) (bool, error) {
+	return syncing.HasPendingInboundForListing(ctx, a.pool, listingID)
 }
 
 func (a *InventoryAdapter) decreaseAccountedByOrders(ctx context.Context, state inventoryListing, decrease int64) (bool, error) {

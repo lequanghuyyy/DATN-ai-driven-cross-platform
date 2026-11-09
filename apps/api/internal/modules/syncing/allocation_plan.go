@@ -357,6 +357,13 @@ func (s *InventoryResyncService) PreviewAllocation(ctx context.Context, request 
 				item.Issues = append(item.Issues, "CORE_VARIANT_INACTIVE")
 			}
 		}
+		pendingInbound, err := (&Reconciler{pool: s.pool}).hasPendingInboundForListing(ctx, item.ListingID)
+		if err != nil {
+			return AllocationPlanPreview{}, err
+		}
+		if pendingInbound {
+			item.Issues = append(item.Issues, "INBOUND_ORDERS_PENDING")
+		}
 		item.CanExecute = coreCanExecute && len(item.Issues) == 0
 		if !item.CanExecute {
 			plan.CanExecute = false

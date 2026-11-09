@@ -4,9 +4,10 @@ import type { Channel } from '../../../api/channels';
 import type { ChannelProduct } from '../../../api/channel-operations';
 import { ChannelProductPublishingWizard } from './ChannelProductPublishingWizard';
 
-const api = vi.hoisted(() => ({ listChannelProducts: vi.fn(), getProduct: vi.fn(), listProductMedia: vi.fn(), getProductMediaContent: vi.fn(), getChannelPrices: vi.fn(), getProductPublicationHistory: vi.fn(), listPublicationWorkflows: vi.fn(), getPublicationWorkflow: vi.fn() }));
+const api = vi.hoisted(() => ({ listChannelProducts: vi.fn(), getProduct: vi.fn(), listProductMedia: vi.fn(), getProductMediaContent: vi.fn(), getChannelPrices: vi.fn(), getProductPublicationHistory: vi.fn(), getWooCommerceProductJobs: vi.fn(), getWooCommerceProductState: vi.fn(), listPublicationWorkflows: vi.fn(), getPublicationWorkflow: vi.fn() }));
 vi.mock('../../../api/channel-operations', () => ({ listChannelProducts: api.listChannelProducts }));
 vi.mock('../../../api/publication-workflows', () => ({ listPublicationWorkflows: api.listPublicationWorkflows, getPublicationWorkflow: api.getPublicationWorkflow }));
+vi.mock('../../../api/woocommerce', () => ({ getWooCommerceProductJobs: api.getWooCommerceProductJobs, getWooCommerceProductState: api.getWooCommerceProductState }));
 vi.mock('../../../api/products', () => ({
   getProduct: api.getProduct,
   listProductMedia: api.listProductMedia,
@@ -21,7 +22,13 @@ vi.mock('../../products/components/ProductPublicationPanel', () => ({
   }}>Kiểm tra điều kiện mẫu</button>,
 }));
 vi.mock('../../products/components/EbayProductPanel', () => ({ EbayProductPanel: () => null }));
-vi.mock('../../products/components/WooCommerceProductPanel', () => ({ WooCommerceProductPanel: () => null }));
+vi.mock('../../products/components/WooCommerceProductPanel', () => ({
+  wooJobError: (code: string) => code,
+  WooCommerceProductPanel: (props: { onDraftReadinessChange?: (ready: boolean) => void; onDraftSubmitReady?: (submit: () => Promise<void>) => void; onDraftQueued?: (result: { id: string; state: string }) => void }) => <button type="button" onClick={() => {
+    props.onDraftReadinessChange?.(true);
+    props.onDraftSubmitReady?.(async () => { props.onDraftQueued?.({ id: 'woo-job-1', state: 'pending' }); });
+  }}>Kiểm tra WooCommerce mẫu</button>,
+}));
 
 const channel = { id: '30000000-0000-4000-8000-000000000001', code: 'shopify', name: 'Shopify', type: 'website', environment: 'sandbox', status: 'connected' } as Channel;
 const candidate = {
@@ -44,6 +51,8 @@ beforeEach(() => {
   Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, value: vi.fn() });
   api.getChannelPrices.mockResolvedValue({ prices: [] });
   api.getProductPublicationHistory.mockResolvedValue({ requests: [{ id: 'request-1', state: 'draft', issues: [], last_error_code: '' }] });
+  api.getWooCommerceProductJobs.mockResolvedValue([{ id: 'woo-job-1', state: 'succeeded' }]);
+  api.getWooCommerceProductState.mockResolvedValue({ publication_state: 'draft' });
   api.listPublicationWorkflows.mockResolvedValue({ items: [] });
 });
 afterEach(() => { cleanup(); sessionStorage.clear(); vi.clearAllMocks(); });
@@ -56,7 +65,7 @@ describe('ChannelProductPublishingWizard', () => {
     fireEvent.click(screen.getByRole('checkbox', { name: /Điều phối đăng và phân bổ tồn theo một quy trình/ }));
     expect(await screen.findByRole('heading', { name: 'Kiểm tra sản phẩm trước khi đăng' })).toBeInTheDocument();
     expect(screen.getByText(/Có thể bán trong Core: 0/)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Tiếp tục' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Tiếp tục' }));
 
     fireEvent.click(await screen.findByRole('button', { name: 'Kiểm tra điều kiện mẫu' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Tiếp tục xác nhận' }));
@@ -95,6 +104,21 @@ describe('ChannelProductPublishingWizard', () => {
 
     expect(await screen.findByText('Mỗi SKU có giá WooCommerce (giá riêng hoặc Core)')).toBeInTheDocument();
     await waitFor(() => expect(screen.getByRole('button', { name: 'Tiếp tục' })).toBeEnabled());
+  });
+
+  it('does not report a WooCommerce draft when the readback is still published', async () => {
+    const wooChannel = { ...channel, code: 'woocommerce', name: 'WooCommerce', environment: 'development' } as Channel;
+    api.getWooCommerceProductState.mockResolvedValue({ publication_state: 'published' });
+    render(<ChannelProductPublishingWizard channel={wooChannel} open canWrite onClose={vi.fn()} onCompleted={vi.fn()} />);
+    fireEvent.click(await screen.findByRole('button', { name: /Giày thể thao ABC/ }));
+    fireEvent.click(screen.getByRole('checkbox', { name: /Điều phối đăng và phân bổ tồn theo một quy trình/ }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Tiếp tục' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Kiểm tra WooCommerce mẫu' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Tiếp tục xác nhận' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Tạo bản nháp trên WooCommerce' }));
+    expect(await screen.findByText(/Sản phẩm vẫn đang bán trên WooCommerce/)).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Chưa thể hoàn tất' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Đã tạo và xác minh bản nháp' })).not.toBeInTheDocument();
   });
 
   it('restores the saved workflow and shows allocation recovery after reopening', async () => {

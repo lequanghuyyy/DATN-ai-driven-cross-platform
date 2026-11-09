@@ -10265,12 +10265,15 @@
       },
       "WooCommerceProductPublicationState": {
         "type": "object",
-        "required": ["product_id", "product_version", "publication_state", "mapping_state", "catalog_sync_state", "inventory_activation_state", "channel_connected", "product_write_enabled", "inventory_write_enabled"],
+        "required": ["product_id", "product_version", "publication_state", "mapping_state", "catalog_sync_state", "inventory_activation_state", "inventory_sync_state", "allocation_states", "inventory_tracking_ready", "ready_to_sell", "channel_connected", "product_write_enabled", "inventory_write_enabled"],
         "properties": {
           "product_id": { "type": "string", "format": "uuid" }, "product_version": { "type": "integer", "format": "int64" },
           "remote_product_id": { "type": "integer", "format": "int64", "minimum": 1 },
           "publication_state": { "type": "string" }, "mapping_state": { "type": "string" }, "catalog_sync_state": { "type": "string" },
-          "inventory_activation_state": { "type": "string" }, "last_error_code": { "type": "string" },
+          "inventory_activation_state": { "type": "string" }, "inventory_sync_state": { "type": "string" },
+          "allocation_states": { "type": "array", "items": { "type": "string" } },
+          "inventory_tracking_ready": { "type": "boolean" }, "ready_to_sell": { "type": "boolean" },
+          "last_error_code": { "type": "string" },
           "latest_job": { "$ref": "#/components/schemas/WooCommerceProductSyncJob" },
           "channel_connected": { "type": "boolean" }, "product_write_enabled": { "type": "boolean" }, "inventory_write_enabled": { "type": "boolean" }
         },

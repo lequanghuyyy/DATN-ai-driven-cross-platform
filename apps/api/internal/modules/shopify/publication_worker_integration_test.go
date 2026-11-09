@@ -179,7 +179,7 @@ func TestProductSyncWorkerKeepsPublicationAndInventoryEvidenceSeparate(t *testin
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := recordPublicationOutcome(ctx, tx, job, "succeeded", "", "gid://shopify/Product/8001", version, &now, "verification_pending"); err != nil {
+	if err := recordPublicationOutcome(ctx, tx, job, "succeeded", "", "gid://shopify/Product/8001", version, &now, "mapped"); err != nil {
 		_ = tx.Rollback(ctx)
 		t.Fatal(err)
 	}
@@ -192,7 +192,7 @@ func TestProductSyncWorkerKeepsPublicationAndInventoryEvidenceSeparate(t *testin
 		Scan(&publicationState, &mappingState, &catalogState, &inventoryState, &remoteID); err != nil {
 		t.Fatal(err)
 	}
-	if publicationState != "draft" || mappingState != "verification_pending" || catalogState != "verified" || inventoryState != "not_synced" || remoteID != "gid://shopify/Product/8001" {
+	if publicationState != "draft" || mappingState != "mapped" || catalogState != "verified" || inventoryState != "not_synced" || remoteID != "gid://shopify/Product/8001" {
 		t.Fatalf("worker collapsed publication dimensions: publication=%s mapping=%s catalog=%s inventory=%s remote=%s",
 			publicationState, mappingState, catalogState, inventoryState, remoteID)
 	}

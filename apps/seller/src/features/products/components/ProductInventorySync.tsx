@@ -61,7 +61,7 @@ function rowStatus(row: ProductInventoryRow, channelName: string, requireListedF
   if (row.latest_sync_error_code) return issue[row.latest_sync_error_code] ?? `Lần gửi chưa hoàn tất (${row.latest_sync_error_code}). Xem Tồn kho của kênh để kiểm tra.`;
   if (row.latest_job_status === 'dead' || row.latest_job_status === 'failed') return 'Đồng bộ thất bại; kiểm tra trạng thái kênh và thử lại.';
   if (row.latest_job_status === 'succeeded' && row.latest_sync_status === 'VERIFIED') return `Đã gửi và đọc lại từ ${channelName}.`;
-  if (requireListedForActions && !row.listed) return 'Bản nháp chưa mở bán. Sau khi đăng bán, làm mới để đọc và đồng bộ tồn.';
+  if (requireListedForActions && !row.listed) return channelName === 'WooCommerce' ? 'Bản nháp chưa mở bán. Sau khi đăng bán, hệ thống sẽ tự đọc lại tồn.' : 'Bản nháp chưa mở bán. Sau khi đăng bán, làm mới để đọc và đồng bộ tồn.';
   if (!row.write_enabled) return `Chức năng ghi tồn ${channelName} chưa bật; vẫn có thể xem số dự kiến.`;
   if (row.ready && !row.has_baseline) return `Cần đọc mốc tồn ${channelName} trước khi tăng tồn. Nút gửi sẽ kiểm tra bước này.`;
   return row.ready ? 'Sẵn sàng gửi.' : 'Cần ghép SKU, bật theo dõi tồn và kết nối kênh.';
@@ -155,12 +155,13 @@ function summarize(rows: ProductInventoryRow[]): InventorySummary {
   };
 }
 
-export function ProductInventorySync({ channelId, productId, canWrite, channelName = 'Shopify', requireListedForActions = false, onRowsChange }: {
+export function ProductInventorySync({ channelId, productId, canWrite, channelName = 'Shopify', requireListedForActions = false, autoRefresh = channelName === 'WooCommerce', onRowsChange }: {
   channelId: string;
   productId: string;
   canWrite: boolean;
   channelName?: string;
   requireListedForActions?: boolean;
+  autoRefresh?: boolean;
   onRowsChange?: (rows: ProductInventoryRow[]) => void;
 }) {
   const [rows, setRows] = useState<ProductInventoryRow[]>([]);
@@ -177,15 +178,16 @@ export function ProductInventorySync({ channelId, productId, canWrite, channelNa
     if (!quiet) setLoading(true);
     if (!quiet) setError('');
     try { const next = await getProductChannelInventory(channelId, productId, signal); if (!signal?.aborted) setRows(next); return next; }
-    catch { if (!signal?.aborted) setError('Không thể tải trạng thái tồn theo SKU. Hãy thử làm mới.'); }
+    catch { if (!signal?.aborted) setError(autoRefresh ? 'Không thể tải trạng thái tồn theo SKU. Hệ thống sẽ tự thử lại.' : 'Không thể tải trạng thái tồn theo SKU. Hãy thử làm mới.'); }
     finally { if (!signal?.aborted && !quiet) setLoading(false); }
-  }, [channelId, productId]);
+  }, [autoRefresh, channelId, productId]);
   useEffect(() => { const controller = new AbortController(); void refresh(controller.signal); return () => controller.abort(); }, [refresh]);
   useEffect(() => {
-    if (!rows.some((row) => ['queued', 'running', 'failed'].includes(row.latest_job_status ?? ''))) return;
-    const timer = window.setInterval(() => void refresh(undefined, true), 3000);
+    const pending = rows.some((row) => ['queued', 'running', 'failed'].includes(row.latest_job_status ?? ''));
+    if (!pending && !autoRefresh) return;
+    const timer = window.setInterval(() => void refresh(undefined, true), pending ? 3000 : 15000);
     return () => window.clearInterval(timer);
-  }, [refresh, rows]);
+  }, [autoRefresh, refresh, rows]);
   useEffect(() => { onRowsChange?.(rows); }, [onRowsChange, rows]);
 
   const summary = useMemo(() => summarize(rows), [rows]);
@@ -258,7 +260,7 @@ export function ProductInventorySync({ channelId, productId, canWrite, channelNa
       <div>
         <h4 className="text-sm font-semibold text-on-surface">Tồn kho và phân bổ</h4>
       </div>
-      <Button size="sm" variant="ghost" disabled={loading || sending} onClick={() => void refresh()}>Làm mới</Button>
+      {!autoRefresh ? <Button size="sm" variant="ghost" disabled={loading || sending} onClick={() => void refresh()}>Làm mới</Button> : null}
     </div>
     {loading ? <p role="status" className="text-sm text-graphite">Đang tải tồn kho…</p> : null}
     {error ? <p role="alert" className="text-xs leading-5 text-error">{error}</p> : null}
@@ -280,7 +282,7 @@ export function ProductInventorySync({ channelId, productId, canWrite, channelNa
       <ul className="mt-1 list-disc pl-5">{summary.missingTargets.map((row) => <li key={row.listing_id}><code className="font-mono text-on-surface">{row.sku}</code>: {previewProblem(row, channelName)}</li>)}</ul>
     </div> : null}
     {!loading && rows.length === 0 ? <p className="text-xs text-graphite">Sản phẩm chưa có SKU.</p> : null}
-    {!loading && rows.length > 0 && !summary.hasListedRows ? <p className="text-xs leading-5 text-graphite">{requireListedForActions ? 'Bản nháp chưa mở bán. Sau khi đăng bán, làm mới để đọc và đồng bộ tồn.' : `Listing chưa mở bán. Phân bổ và đồng bộ tồn chỉ được xác minh sau khi sản phẩm được đăng bán trên ${channelName}.`}</p> : null}
+    {!loading && rows.length > 0 && !summary.hasListedRows ? <p className="text-xs leading-5 text-graphite">{requireListedForActions ? channelName === 'WooCommerce' ? 'Bản nháp chưa mở bán. Sau khi đăng bán, hệ thống sẽ tự đọc lại tồn.' : 'Bản nháp chưa mở bán. Sau khi đăng bán, làm mới để đọc và đồng bộ tồn.' : `Listing chưa mở bán. Phân bổ và đồng bộ tồn chỉ được xác minh sau khi sản phẩm được đăng bán trên ${channelName}.`}</p> : null}
     {message ? <p role="status" className="text-xs leading-5 text-on-surface">{message}</p> : null}
     <div className="flex flex-wrap items-center justify-between gap-2 border-t border-outline-variant/50 pt-3">
       <p className="text-xs leading-5 text-graphite">{readyCount}/{rows.length} SKU sẵn sàng đồng bộ tồn. Kết quả chỉ hoàn tất sau khi {channelName} được đọc lại.</p>
