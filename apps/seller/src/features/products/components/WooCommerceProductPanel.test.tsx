@@ -6,9 +6,10 @@ import { WooCommerceProductPanel } from './WooCommerceProductPanel';
 
 const api = vi.hoisted(() => ({
   getWooCommerceProductJobs: vi.fn(), getWooCommerceProductState: vi.fn(), queueWooCommerceProductAction: vi.fn(),
-  retryWooCommerceProductJob: vi.fn(), getWooCommerceStatus: vi.fn(),
+  retryWooCommerceProductJob: vi.fn(), getWooCommerceStatus: vi.fn(), getChannelPrices: vi.fn(),
 }));
 vi.mock('../../../api/woocommerce', () => ({ ...api }));
+vi.mock('../../../api/products', () => ({ getChannelPrices: api.getChannelPrices }));
 vi.mock('./ProductInventorySync', () => ({ ProductInventorySync: () => null }));
 
 const product: ProductApiDetail = {
@@ -31,12 +32,37 @@ beforeEach(() => {
   api.getWooCommerceStatus.mockResolvedValue({ channel_id: '30000000-0000-4000-8000-000000000001', store_name: 'WooCommerce Local' });
   api.getWooCommerceProductJobs.mockResolvedValue([]);
   api.getWooCommerceProductState.mockResolvedValue(state());
+  api.getChannelPrices.mockResolvedValue({ product_id: product.id, prices: [] });
   api.queueWooCommerceProductAction.mockResolvedValue({ id: 'job-1', operation: 'sync', product_version: 3 });
   api.retryWooCommerceProductJob.mockResolvedValue({ id: 'job-retry', operation: 'inventory_activate', product_version: 3 });
 });
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
 
 describe('WooCommerceProductPanel', () => {
+  it('uses a WooCommerce channel price when the Core SKU has no price', async () => {
+    const withoutCorePrice = { ...product, variants: [{ ...product.variants[0]!, priceMinor: null }] };
+    api.getWooCommerceProductState.mockResolvedValue(state({ remote_product_id: undefined, publication_state: 'blocked', mapping_state: 'unmapped' }));
+    api.getWooCommerceProductJobs.mockResolvedValue([{
+      id: 'old-price-job', product_id: product.id, product_version: 3, operation: 'sync',
+      state: 'conflict', safe_error_code: 'CORE_PRICE_MISSING', attempt_count: 1,
+      created_at: '2026-11-07T04:06:00Z', updated_at: '2026-11-07T04:06:00Z',
+    }]);
+    api.getChannelPrices.mockResolvedValue({ product_id: product.id, prices: [{
+      channel_id: '30000000-0000-4000-8000-000000000001', channel_code: 'woocommerce',
+      variant_id: product.variants[0]!.id, sku: product.variants[0]!.sku, core_currency: 'VND', currency: 'VND',
+      override_amount: '100000', desired_amount: '100000', revision: 1, sync_state: 'pending', write_enabled: true,
+    }] });
+    render(<WooCommerceProductPanel product={withoutCorePrice} canWrite />);
+
+    const create = await screen.findByRole('button', { name: 'Tạo bản nháp' });
+    await waitFor(() => expect(create).toBeEnabled());
+    expect(screen.getByText(/Lần thử trước chưa dùng được giá riêng đã lưu/)).toBeInTheDocument();
+    fireEvent.click(create);
+    await waitFor(() => expect(api.queueWooCommerceProductAction).toHaveBeenCalledWith(product.id, {
+      operation: 'sync', expected_product_version: 3,
+    }, expect.stringMatching(/^woo-product-sync-/)));
+  });
+
   it('queues catalog sync without stock fields after connection and readiness checks pass', async () => {
     render(<WooCommerceProductPanel product={product} canWrite />);
     const sync = await screen.findByRole('button', { name: 'Cập nhật thông tin và giá' });

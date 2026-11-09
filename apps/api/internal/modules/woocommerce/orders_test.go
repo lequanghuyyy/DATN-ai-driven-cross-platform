@@ -2,11 +2,25 @@ package woocommerce
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"testing"
 	"time"
 )
+
+func TestWooOrderAcceptsNumericLinePrice(t *testing.T) {
+	for _, price := range []string{`100000`, `"100000"`} {
+		payload := `{"id":18,"date_created_gmt":"2026-10-30T09:26:08","date_modified_gmt":"2026-10-30T09:26:09","line_items":[{"id":1,"price":` + price + `}]}`
+		var order WooOrder
+		if err := json.Unmarshal([]byte(payload), &order); err != nil {
+			t.Fatalf("line price %s rejected: %v", price, err)
+		}
+		if got := order.LineItems[0].Price.String(); got != "100000" {
+			t.Fatalf("line price = %q, want 100000", got)
+		}
+	}
+}
 
 func TestWooOrderRetryClassification(t *testing.T) {
 	tests := []struct {

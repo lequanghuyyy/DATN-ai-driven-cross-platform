@@ -13,7 +13,7 @@ const stateLabel: Record<string, string> = {
 };
 const channelLabel: Record<string, string> = { shopify: 'Shopify', ebay: 'eBay', woocommerce: 'WooCommerce' };
 
-export function ChannelPriceManager({ productId, canWrite }: { productId: string; canWrite: boolean }) {
+export function ChannelPriceManager({ productId, canWrite, onSaved }: { productId: string; canWrite: boolean; onSaved?: () => void }) {
   const [rows, setRows] = useState<ChannelVariantPrice[]>([]);
   const [drafts, setDrafts] = useState<Record<string, { amount: string; currency: string; reason: string }>>({});
   const [loading, setLoading] = useState(true);
@@ -58,6 +58,7 @@ export function ChannelPriceManager({ productId, canWrite }: { productId: string
       }, newIdempotencyKey(`channel-price-${row.variant_id}`));
       setMessage(`Đã lưu giá ${draft.amount} ${draft.currency} cho ${row.sku} · ${channelLabel[row.channel_code] ?? row.channel_code}.`);
       await load();
+      onSaved?.();
       setDrafts((current) => ({ ...current, [key]: { ...current[key]!, reason: '' } }));
     } catch (reason) {
       setError(reason);
@@ -98,6 +99,8 @@ export function ChannelPriceManager({ productId, canWrite }: { productId: string
 
 function priceKey(row: ChannelVariantPrice) { return `${row.channel_id}:${row.variant_id}`; }
 function priceStateLabel(row: ChannelVariantPrice) {
+  if (row.last_error_code === 'CORE_PRICE_MISSING' && row.override_amount && Number(row.override_amount) > 0) return 'Chờ thử lại';
+  if (row.last_error_code === 'CORE_PRICE_MISSING' || row.last_error_code === 'CORE_PRICE_INVALID') return 'Giá chưa hợp lệ';
   if (row.channel_code === 'shopify' && row.sync_state === 'pending' && !row.last_pushed_amount) return 'Chờ tạo bản nháp';
   return stateLabel[row.sync_state] ?? row.sync_state;
 }

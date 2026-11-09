@@ -752,7 +752,7 @@ func (w *OrderWorker) ingest(ctx context.Context, target orderTarget, order WooO
 			identity = fmt.Sprintf("wc:v:%d:%d", line.ProductID, line.VariationID)
 		}
 		canonicalLine := orders.CanonicalOrderLine{ExternalLineID: strconv.FormatInt(line.ID, 10), ExternalProductID: strconv.FormatInt(line.ProductID, 10), ExternalListingID: line.SKU, ExternalVariantID: identity, SKU: line.SKU, ProductName: line.Name, Quantity: line.Quantity,
-			OriginalUnitPrice: wooExternalAmount(line.Price), DiscountTotal: wooLineDiscount(line.Subtotal, line.Total), FinalLineTotal: wooExternalAmount(line.Total), TaxTotal: wooExternalAmount(line.TotalTax)}
+			OriginalUnitPrice: wooExternalAmount(line.Price.String()), DiscountTotal: wooLineDiscount(line.Subtotal, line.Total), FinalLineTotal: wooExternalAmount(line.Total), TaxTotal: wooExternalAmount(line.TotalTax)}
 		// Woo's per-line price is catalogue price; keep the observed line total in its own field.
 		event.Lines = append(event.Lines, canonicalLine)
 	}

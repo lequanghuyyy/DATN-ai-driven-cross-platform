@@ -15,6 +15,7 @@ import { Button } from '../../../components/ui/Button';
 import { Card } from '../../../components/ui/Card';
 import { Modal } from '../../../components/ui/Modal';
 import { newIdempotencyKey } from '../product.write';
+import { getChannelPrices, type ChannelVariantPrice } from '../../../api/products';
 import { productWriteErrorForCode, productWriteErrorMessage } from '../product.write.messages';
 import type { ProductApiDetail } from '../product.detail.api';
 import { ProductInventorySync } from './ProductInventorySync';
@@ -45,10 +46,11 @@ function stateTone(value: string): 'neutral' | 'success' | 'warning' | 'danger' 
   return 'neutral';
 }
 
-export function WooCommerceProductPanel({ product, canWrite, wizardMode = false, onDraftReadinessChange, onDraftSubmitReady, onDraftQueued }: {
+export function WooCommerceProductPanel({ product, canWrite, wizardMode = false, priceRefreshKey, onDraftReadinessChange, onDraftSubmitReady, onDraftQueued }: {
   product: ProductApiDetail;
   canWrite: boolean;
   wizardMode?: boolean;
+  priceRefreshKey?: number;
   onDraftReadinessChange?: (ready: boolean, reason?: string) => void;
   onDraftSubmitReady?: (submit: (() => Promise<void>) | null) => void;
   onDraftQueued?: (job: WooCommerceProductSyncJob) => void;
@@ -57,6 +59,7 @@ export function WooCommerceProductPanel({ product, canWrite, wizardMode = false,
   const [channelId, setChannelId] = useState<string | null>(null);
   const [storeLabel, setStoreLabel] = useState('WooCommerce');
   const [jobs, setJobs] = useState<WooCommerceProductSyncJob[]>([]);
+  const [prices, setPrices] = useState<ChannelVariantPrice[]>([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -67,11 +70,12 @@ export function WooCommerceProductPanel({ product, canWrite, wizardMode = false,
   const refresh = useCallback(async (signal?: AbortSignal, silent = false) => {
     if (!silent) { setLoading(true); setError(null); }
     try {
-      const [nextState, nextJobs] = await Promise.all([
+      const [nextState, nextJobs, nextPrices] = await Promise.all([
         getWooCommerceProductState(product.id, signal),
         getWooCommerceProductJobs(product.id, signal),
+        getChannelPrices(product.id, signal).then((result) => result.prices),
       ]);
-      if (!signal?.aborted) { setState(nextState); setJobs(nextJobs); }
+      if (!signal?.aborted) { setState(nextState); setJobs(nextJobs); setPrices(nextPrices); }
     } catch (cause) {
       if (!signal?.aborted) setError(productWriteErrorMessage(cause, 'Không tải được trạng thái WooCommerce.'));
     } finally {
@@ -84,7 +88,7 @@ export function WooCommerceProductPanel({ product, canWrite, wizardMode = false,
     setState(null); setJobs([]); setNotice(null); setPending(null); setHistoryOpen(false);
     void refresh(controller.signal);
     return () => controller.abort();
-  }, [refresh, product.productVersion]);
+  }, [refresh, product.productVersion, priceRefreshKey]);
 
   useEffect(() => {
     if (wizardMode) return;
@@ -112,8 +116,14 @@ export function WooCommerceProductPanel({ product, canWrite, wizardMode = false,
     return () => { controller.abort(); window.clearInterval(timer); };
   }, [inProgress, latest?.id, refresh]);
 
+  const wooPrices = new Map(prices.filter((row) => row.channel_code === 'woocommerce').map((row) => [row.variant_id, row]));
   const ready = product.currency === 'VND' && product.status !== 'archived' && product.variants.length > 0 &&
-    product.variants.every((variant) => variant.isActive && variant.priceMinor !== null && variant.sku.trim().length > 0);
+    product.variants.every((variant) => {
+      const channelPrice = wooPrices.get(variant.id);
+      const amount = channelPrice?.override_amount == null ? variant.priceMinor : Number(channelPrice.override_amount);
+      return variant.isActive && variant.sku.trim().length > 0 && amount !== null && Number.isSafeInteger(amount) && amount > 0 &&
+        (channelPrice?.override_amount == null || channelPrice.currency === product.currency);
+    });
   const writable = canWrite && Boolean(state?.channel_connected && state.product_write_enabled) && ready && !loading && !busy && !inProgress;
   const mapped = Boolean(state?.remote_product_id && state.mapping_state === 'mapped');
   const needsRecovery = !mapped && (state?.mapping_state === 'conflict' || state?.publication_state === 'conflict');
@@ -124,7 +134,7 @@ export function WooCommerceProductPanel({ product, canWrite, wizardMode = false,
   const canUnpublish = writable && mapped && state?.publication_state === 'published';
 
   const draftBlocker = !canWrite ? 'Bạn không có quyền quản lý sản phẩm trên kênh này.'
-    : !ready ? 'Sản phẩm cần mẫu mã đang hoạt động, SKU và giá cho từng mẫu mã.'
+    : !ready ? 'Mỗi SKU cần giá Core hoặc giá riêng WooCommerce lớn hơn 0, đúng tiền VND.'
       : loading ? 'Đang kiểm tra kết nối WooCommerce.'
         : error ? 'Không đọc được trạng thái WooCommerce. Hãy tải lại rồi kiểm tra lại.'
           : !state?.channel_connected ? 'WooCommerce chưa được kết nối hoặc xác minh.'
@@ -170,7 +180,7 @@ export function WooCommerceProductPanel({ product, canWrite, wizardMode = false,
   const submit = () => void execute(pending);
 
   const blockReason = !canWrite ? 'Tài khoản của bạn chưa có quyền quản lý sản phẩm trên WooCommerce.'
-    : !ready ? 'Sản phẩm cần tiền VND, mẫu mã đang hoạt động, SKU và giá cho từng mẫu mã.'
+    : !ready ? 'Mỗi SKU cần giá Core hoặc giá riêng WooCommerce lớn hơn 0, đúng tiền VND.'
       : loading ? 'Đang đọc trạng thái WooCommerce.'
         : error ? 'Không xác minh được trạng thái WooCommerce.'
           : !state?.channel_connected ? 'Hãy kết nối và xác minh đúng cửa hàng WooCommerce.'
@@ -253,7 +263,7 @@ export function WooCommerceProductPanel({ product, canWrite, wizardMode = false,
     {latest && (wizardMode || inProgress || latest.safe_error_code || state?.last_error_code) ? <section aria-label="Tác vụ WooCommerce gần nhất" className="grid gap-2 rounded-control bg-surface-container-low p-3">
       <div className="flex flex-wrap items-center gap-2"><strong className="text-sm text-on-surface">{wooOperationLabel(latest.operation)}</strong><StatusBadge tone={latestTone}>{wooStateLabel(latest.state)}</StatusBadge></div>
       <p className="text-xs text-graphite">{inProgress ? 'Tác vụ đang chạy tự động, không cần ai duyệt.' : `Lần thử ${latest.attempt_count}`} · Cập nhật {formatDate(latest.updated_at)}</p>
-      {latest.safe_error_code ? <p className="text-xs leading-5 text-error">{wooJobError(latest.safe_error_code)}</p> : null}
+      {latest.safe_error_code ? <p className="text-xs leading-5 text-error">{wooJobError(latest.safe_error_code, ready)}</p> : null}
       {latest.safe_error_code && !wizardMode ? <Button size="sm" variant="secondary" className="justify-self-start" onClick={() => setHistoryOpen(true)}>Xem lần xử lý</Button> : null}
     </section> : null}
 
@@ -267,7 +277,7 @@ export function WooCommerceProductPanel({ product, canWrite, wizardMode = false,
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2"><strong className="font-body text-body-sm text-on-surface">{wooOperationLabel(job.operation)}</strong><StatusBadge tone={stateTone(job.state)}>{wooStateLabel(job.state)}</StatusBadge></div>
           <p className="mt-1 text-caption text-graphite">{formatDate(job.created_at)} · {job.attempt_count} lần thử</p>
-          {job.safe_error_code ? <p className="mt-1 text-caption leading-5 text-error">{wooJobError(job.safe_error_code)} <code className="break-all font-mono">Mã lỗi: {job.safe_error_code}</code></p> : null}
+          {job.safe_error_code ? <p className="mt-1 text-caption leading-5 text-error">{wooJobError(job.safe_error_code, ready)} <code className="break-all font-mono">Mã lỗi: {job.safe_error_code}</code></p> : null}
         </div>
         {job.id === latest?.id && retryable && canWrite ? <Button size="sm" variant="secondary" disabled={busy} onClick={() => setPending('retry')}>Thử lại</Button> : null}
       </article>)}
@@ -299,7 +309,12 @@ function wooOperationLabel(operation: string) {
 
 function wooStateLabel(state: string) { return jobLabels[state] ?? 'Đang cập nhật'; }
 
-function wooJobError(code: string): string {
+function wooJobError(code: string, priceReady = false): string {
+  if (code === 'CORE_PRICE_MISSING') return priceReady
+    ? 'Lần thử trước chưa dùng được giá riêng đã lưu. Hãy tạo lại bản nháp để máy chủ kiểm tra và đồng bộ giá.'
+    : 'SKU chưa có giá Core hoặc giá riêng WooCommerce. Sau khi lưu giá, hãy tạo lại bản nháp.';
+  if (code === 'CORE_PRICE_INVALID') return 'Giá hiệu lực của SKU phải là số nguyên dương. Kiểm tra giá Core hoặc giá riêng WooCommerce.';
+  if (code === 'CURRENCY_MISMATCH') return 'Giá riêng WooCommerce cần dùng cùng tiền VND với sản phẩm và cửa hàng.';
   if (code === 'PRODUCT_READBACK_MISMATCH') return 'Thông tin đọc lại từ WooCommerce chưa khớp. Hãy kiểm tra lại bản nháp để xác minh liên kết.';
   if (code === 'UPSTREAM_HTTP_ERROR') return 'WooCommerce chưa hoàn tất yêu cầu. Kiểm tra kết nối cửa hàng rồi thử đồng bộ lại.';
   if (code === 'INVENTORY_READBACK_MISMATCH' || code === 'INVENTORY_TRACKING_DRIFT') return 'WooCommerce chưa xác nhận quản lý tồn kho. Sản phẩm chưa được mở bán; hãy kiểm tra lại trước khi thử lại.';

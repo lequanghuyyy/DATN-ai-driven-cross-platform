@@ -385,22 +385,28 @@ func (w *WooProductSyncWorker) loadProduct(ctx context.Context, channelID, produ
 			rows.Close()
 			return wooCoreProduct{}, err
 		}
-		if price == nil {
+		if price == nil && overrideAmount == "" {
 			rows.Close()
 			return wooCoreProduct{}, &ClientError{Code: "CORE_PRICE_MISSING"}
 		}
-		item.Price = *price
+		if price != nil {
+			item.Price = *price
+		}
 		if overrideAmount != "" {
 			if overrideCurrency != product.Currency {
 				rows.Close()
 				return wooCoreProduct{}, &ClientError{Code: "CURRENCY_MISMATCH"}
 			}
 			amount, ok := new(big.Rat).SetString(overrideAmount)
-			if !ok || !amount.IsInt() || amount.Sign() < 0 || !amount.Num().IsInt64() {
+			if !ok || !amount.IsInt() || amount.Sign() <= 0 || !amount.Num().IsInt64() {
 				rows.Close()
 				return wooCoreProduct{}, &ClientError{Code: "CORE_PRICE_INVALID"}
 			}
 			item.Price = amount.Num().Int64()
+		}
+		if item.Price <= 0 {
+			rows.Close()
+			return wooCoreProduct{}, &ClientError{Code: "CORE_PRICE_INVALID"}
 		}
 		product.Variants = append(product.Variants, item)
 	}
@@ -440,7 +446,7 @@ func validateWooCoreProduct(product wooCoreProduct) error {
 	seenSKU := make(map[string]struct{}, len(product.Variants))
 	seenID := make(map[string]struct{}, len(product.Variants))
 	for _, variant := range product.Variants {
-		if !isUUID(variant.ID) || strings.TrimSpace(variant.SKU) == "" || len([]rune(variant.SKU)) > 128 || variant.Price < 0 {
+		if !isUUID(variant.ID) || strings.TrimSpace(variant.SKU) == "" || len([]rune(variant.SKU)) > 128 || variant.Price <= 0 {
 			return &ClientError{Code: "CORE_VARIANT_NOT_READY"}
 		}
 		if _, exists := seenSKU[variant.SKU]; exists {
@@ -1301,9 +1307,12 @@ func persistWooListings(ctx context.Context, tx pgx.Tx, job wooProductJob, produ
 
 func (w *WooProductSyncWorker) finishError(ctx context.Context, job wooProductJob, cause error, forcedState string) error {
 	code := wooProductErrorCode(cause)
+	priceBlocked := code == "CORE_PRICE_MISSING" || code == "CORE_PRICE_INVALID" || code == "CURRENCY_MISMATCH"
 	state := forcedState
 	if state == "" {
-		if wooProductErrorIsTransient(cause, code) && job.Attempt < wooProductSyncMaxAttempts {
+		if priceBlocked {
+			state = "blocked"
+		} else if wooProductErrorIsTransient(cause, code) && job.Attempt < wooProductSyncMaxAttempts {
 			state = "retrying"
 		} else if wooProductErrorIsTransient(cause, code) {
 			state = "failed"
@@ -1370,14 +1379,15 @@ func (w *WooProductSyncWorker) finishError(ctx context.Context, job wooProductJo
 				CASE WHEN $12 IN ('EXISTING_STOCK_REQUIRES_REVIEW','PUBLISHED_LISTING_REQUIRES_REVIEW','PUBLISHED_LISTING_MAPPING_INCOMPLETE','INVENTORY_TRACKING_DRIFT','PUBLISH_READBACK_MISMATCH') THEN 'conflict' ELSE 'not_synced' END,$9,clock_timestamp())
 			ON CONFLICT(channel_id,product_id) DO UPDATE SET
 			publication_state=CASE WHEN $10 THEN woocommerce_product_publications.publication_state ELSE EXCLUDED.publication_state END,
-			mapping_state=CASE WHEN $10 THEN EXCLUDED.mapping_state ELSE woocommerce_product_publications.mapping_state END,
+			mapping_state=CASE WHEN $10 OR ($13 AND woocommerce_product_publications.remote_product_id IS NULL)
+				THEN EXCLUDED.mapping_state ELSE woocommerce_product_publications.mapping_state END,
 			catalog_sync_state=EXCLUDED.catalog_sync_state,
 			inventory_activation_state=CASE WHEN $11 THEN EXCLUDED.inventory_activation_state ELSE woocommerce_product_publications.inventory_activation_state END,
 			inventory_sync_state=CASE WHEN $12 IN ('EXISTING_STOCK_REQUIRES_REVIEW','PUBLISHED_LISTING_REQUIRES_REVIEW','PUBLISHED_LISTING_MAPPING_INCOMPLETE','INVENTORY_TRACKING_DRIFT','PUBLISH_READBACK_MISMATCH')
 				THEN 'conflict' ELSE woocommerce_product_publications.inventory_sync_state END,
 			last_error_code=EXCLUDED.last_error_code,updated_at=clock_timestamp()`, job.ChannelID, job.ProductID, remoteID, job.Version,
 			pubState, mappingState, catalogState, activation, code, job.Operation == string(WooProductPublish) || job.Operation == string(WooProductDraft),
-			job.Operation == string(WooProductInventoryActivate), code); err != nil {
+			job.Operation == string(WooProductInventoryActivate), code, priceBlocked); err != nil {
 			return errors.Join(cause, err)
 		}
 	}

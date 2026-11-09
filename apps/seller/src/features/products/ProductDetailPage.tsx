@@ -62,6 +62,7 @@ export function ProductDetailPage({ id, mode, canManageCatalog = false }: { id: 
   const [activeApiTab, setActiveApiTab] = useState<ApiProductTab>(readApiProductTab);
   const [allocationDeepLink] = useState(readAllocationDeepLink);
   const [editingVariantId, setEditingVariantId] = useState<string | null>(null);
+  const [channelPriceRevision, setChannelPriceRevision] = useState(0);
   const system = useSystemSnapshot();
   const canWrite = canManageCatalog && system.snapshot?.system.catalog_write_available === true;
   const disabledReason = !canManageCatalog ? 'Chỉ ADMIN được quản lý danh mục.'
@@ -103,14 +104,14 @@ export function ProductDetailPage({ id, mode, canManageCatalog = false }: { id: 
       {activeApiTab === 'operations' ? <div id="api-product-panel-operations" role="tabpanel" aria-labelledby="api-product-tab-operations" className="grid gap-4">
         <OperationDisclosure id="product-channel-publication" title="Giá và hiện diện trên kênh" description="Shopify · Giá riêng, đăng bán, đồng bộ và lịch sử">
           <div className="grid gap-5">
-            <ChannelPriceManager productId={id} canWrite={canManageCatalog} />
+            <ChannelPriceManager productId={id} canWrite={canManageCatalog} onSaved={() => setChannelPriceRevision((revision) => revision + 1)} />
             <ProductPublicationPanel productId={id} productVersion={apiProduct.productVersion} canWrite={canManageCatalog} />
           </div>
         </OperationDisclosure>
         <OperationDisclosure title="Kết nối sàn" description="WooCommerce và eBay">
           <div className="grid gap-5">
             <p className="rounded-lg border border-outline-variant bg-pure-white p-3 text-sm leading-5 text-graphite">Shopify chưa bị gỡ. Quản lý Shopify nằm trong mục “Giá và hiện diện trên kênh” để tập trung giá, bản nháp, đăng bán và đồng bộ. <a className="font-semibold text-octo-ember underline underline-offset-2" href="#product-channel-publication">Đi tới mục Shopify</a></p>
-            <WooCommerceProductPanel product={apiProduct} canWrite={canManageCatalog} />
+            <WooCommerceProductPanel product={apiProduct} canWrite={canManageCatalog} priceRefreshKey={channelPriceRevision} />
             <EbayProductPanel product={apiProduct} canWrite={canManageCatalog} />
           </div>
         </OperationDisclosure>

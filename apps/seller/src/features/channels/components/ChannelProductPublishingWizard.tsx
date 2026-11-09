@@ -173,7 +173,7 @@ export function ChannelProductPublishingWizard({
     setSubmitError('');
     submitRef.current = null;
     void Promise.all([getProduct(selected.product_id, controller.signal), listProductMedia(selected.product_id, controller.signal),
-      channel.code === 'shopify' ? getChannelPrices(selected.product_id, controller.signal) : Promise.resolve(null)])
+      channel.code === 'shopify' || channel.code === 'woocommerce' ? getChannelPrices(selected.product_id, controller.signal) : Promise.resolve(null)])
       .then(async ([raw, mediaResult, priceResult]) => {
         if (controller.signal.aborted) return;
         const nextDetail = toProductApiDetail(raw);
@@ -268,7 +268,7 @@ export function ChannelProductPublishingWizard({
     const pricesByVariant = new Map(channelPrices.filter((item) => item.channel_id === channel.id).map((item) => [item.variant_id, item]));
     const withPrice = requiredVariants.filter((item) => {
       const channelPrice = pricesByVariant.get(item.id);
-      if (channel.code !== 'shopify') return item.priceMinor !== null && item.priceMinor > 0;
+      if (channel.code !== 'shopify' && channel.code !== 'woocommerce') return item.priceMinor !== null && item.priceMinor > 0;
       if (channelPrice?.currency !== undefined && channelPrice.currency !== detail.currency) return false;
       if (channelPrice?.override_amount === undefined) {
         return detail.currency === 'VND' && item.priceMinor !== null && Number.isSafeInteger(item.priceMinor) && item.priceMinor > 0;
@@ -280,7 +280,7 @@ export function ChannelProductPublishingWizard({
       { label: 'Sản phẩm đang được kinh doanh', ok: detail.status === 'active', note: detail.status === 'active' ? 'Đã sẵn sàng' : 'Cần mở lại sản phẩm trong OctoFlow' },
       { label: 'Có mẫu mã đang hoạt động', ok: variants.length > 0, note: `${variants.length} mẫu mã` },
       { label: 'Mỗi mẫu mã có mã SKU', ok: withSku === requiredVariants.length && requiredVariants.length > 0, note: `${withSku}/${requiredVariants.length} mẫu mã` },
-      { label: channel.code === 'shopify' ? 'Mỗi SKU có giá Shopify (giá riêng hoặc Core)' : 'Mỗi mẫu mã có giá bán', ok: withPrice === requiredVariants.length && requiredVariants.length > 0, note: `${withPrice}/${requiredVariants.length} mẫu mã · ${detail.currency}` },
+      { label: channel.code === 'shopify' ? 'Mỗi SKU có giá Shopify (giá riêng hoặc Core)' : channel.code === 'woocommerce' ? 'Mỗi SKU có giá WooCommerce (giá riêng hoặc Core)' : 'Mỗi mẫu mã có giá bán', ok: withPrice === requiredVariants.length && requiredVariants.length > 0, note: `${withPrice}/${requiredVariants.length} mẫu mã · ${detail.currency}` },
       { label: 'Có ảnh sản phẩm', ok: media.length > 0, note: media.length ? `${media.length} ảnh trong Core` : 'Chưa thêm ảnh' },
     ];
   }, [channel.code, channel.id, channelPrices, detail, media.length]);

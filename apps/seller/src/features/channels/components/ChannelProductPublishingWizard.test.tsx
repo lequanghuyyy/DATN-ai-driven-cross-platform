@@ -78,6 +78,25 @@ describe('ChannelProductPublishingWizard', () => {
     expect(screen.getByRole('button', { name: 'Tiếp tục' })).toBeEnabled();
   });
 
+  it('accepts a WooCommerce channel price when Core price is missing', async () => {
+    const wooChannel = { ...channel, code: 'woocommerce', name: 'WooCommerce', environment: 'development' } as Channel;
+    api.getProduct.mockResolvedValueOnce({
+      id: candidate.product_id, product_version: 4, name: candidate.name, category: candidate.category, brand: candidate.brand,
+      currency: 'VND', status: 'active', variant_count: 1, on_hand: 0, reserved: 0, safety_buffer: 0, available_to_sell: 0,
+      variants: [{ id: '20000000-0000-4000-8000-000000000001', sku: 'GIAY-001-41', color: 'Đen', size: '41', price_minor: null, is_active: true, variant_is_active: true }],
+    });
+    api.getChannelPrices.mockResolvedValue({ prices: [{
+      channel_id: wooChannel.id, variant_id: '20000000-0000-4000-8000-000000000001',
+      currency: 'VND', override_amount: '100000',
+    }] });
+    render(<ChannelProductPublishingWizard channel={wooChannel} open canWrite onClose={vi.fn()} onCompleted={vi.fn()} />);
+    fireEvent.click(await screen.findByRole('button', { name: /Giày thể thao ABC/ }));
+    fireEvent.click(screen.getByRole('checkbox', { name: /Điều phối đăng và phân bổ tồn theo một quy trình/ }));
+
+    expect(await screen.findByText('Mỗi SKU có giá WooCommerce (giá riêng hoặc Core)')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Tiếp tục' })).toBeEnabled());
+  });
+
   it('restores the saved workflow and shows allocation recovery after reopening', async () => {
     api.listPublicationWorkflows.mockResolvedValue({ items: [{ id: 'workflow-1', state: 'blocked', channels: [{ channel_id: channel.id }] }] });
     api.getPublicationWorkflow.mockResolvedValue({

@@ -91,8 +91,13 @@ func (s *WooProductLifecycle) State(ctx context.Context, productID string) (WooP
 		CatalogSyncState: "not_synced", InventoryActivationState: "inactive", InventorySyncState: "not_synced", ProductWriteEnabled: s.Config.Enabled && s.Config.ProductWriteEnabled,
 		InventoryWriteEnabled: s.Config.Enabled && s.Config.InventoryWriteEnabled}
 	err := s.Pool.QueryRow(ctx, `SELECT p.shopify_sync_version,
-		COALESCE(pub.remote_product_id,0),COALESCE(pub.publication_state,'not_exported'),
-		COALESCE(pub.mapping_state,'unmapped'),COALESCE(pub.catalog_sync_state,'not_synced'),
+		COALESCE(pub.remote_product_id,0),
+		CASE WHEN pub.remote_product_id IS NULL AND pub.last_error_code IN ('CORE_PRICE_MISSING','CORE_PRICE_INVALID','CURRENCY_MISMATCH')
+			THEN 'blocked' ELSE COALESCE(pub.publication_state,'not_exported') END,
+		CASE WHEN pub.remote_product_id IS NULL AND pub.last_error_code IN ('CORE_PRICE_MISSING','CORE_PRICE_INVALID','CURRENCY_MISMATCH')
+			THEN 'unmapped' ELSE COALESCE(pub.mapping_state,'unmapped') END,
+		CASE WHEN pub.remote_product_id IS NULL AND pub.last_error_code IN ('CORE_PRICE_MISSING','CORE_PRICE_INVALID','CURRENCY_MISMATCH')
+			THEN 'blocked' ELSE COALESCE(pub.catalog_sync_state,'not_synced') END,
 		COALESCE(pub.inventory_activation_state,'inactive'),COALESCE(pub.inventory_sync_state,'not_synced'),COALESCE(pub.last_error_code,''),
 		COALESCE((SELECT array_agg(DISTINCT l.allocation_state::text ORDER BY l.allocation_state::text)
 			FROM channel_listings l JOIN product_variants v ON v.id=l.variant_id
@@ -194,9 +199,13 @@ func (s *WooProductLifecycle) Queue(ctx context.Context, productID, idempotencyK
 	if err != nil {
 		return WooProductSyncJob{}, err
 	}
-	err = tx.QueryRow(ctx, `SELECT count(v.id)::bigint,count(v.price_minor)::bigint,
+	err = tx.QueryRow(ctx, `SELECT count(v.id)::bigint,
+		count(v.id) FILTER (WHERE COALESCE(cp.override_amount,v.price_minor::numeric)>0
+			AND COALESCE(cp.override_amount,v.price_minor::numeric)=trunc(COALESCE(cp.override_amount,v.price_minor::numeric))
+			AND (cp.override_amount IS NULL OR cp.currency=$3))::bigint,
 		count(v.id) FILTER (WHERE v.is_active)::bigint,count(DISTINCT v.sku)::bigint
-		FROM product_variants v WHERE v.product_id=$1::uuid`, productID).
+		FROM product_variants v LEFT JOIN channel_variant_prices cp ON cp.variant_id=v.id AND cp.channel_id=$2::uuid
+		WHERE v.product_id=$1::uuid`, productID, channelID, currency).
 		Scan(&variants, &priced, &active, &uniqueSKU)
 	if err != nil {
 		return WooProductSyncJob{}, err

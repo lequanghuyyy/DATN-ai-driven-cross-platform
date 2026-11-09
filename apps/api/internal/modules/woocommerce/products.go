@@ -121,7 +121,7 @@ type WooOrderLineItem struct {
 	Name        string            `json:"name"`
 	SKU         string            `json:"sku"`
 	Quantity    int64             `json:"quantity"`
-	Price       string            `json:"price"`
+	Price       json.Number       `json:"price"`
 	Subtotal    string            `json:"subtotal"`
 	SubtotalTax string            `json:"subtotal_tax"`
 	Total       string            `json:"total"`
