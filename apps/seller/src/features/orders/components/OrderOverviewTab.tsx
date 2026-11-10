@@ -240,12 +240,12 @@ export function OrderOverviewTab({
           ) : null}
         </Card>
 
+        <OrderFinancialPaymentSection order={order} onOpenPaymentModal={onOpenPaymentModal} busy={busy} />
+
         {/* 2. Danh sách sản phẩm (Order Items Table) */}
         <OrderItemsTable
           items={order.items}
         />
-
-        <OrderFinancialPaymentSection order={order} onOpenPaymentModal={onOpenPaymentModal} busy={busy} />
       </div>
 
       {/* =========================================================================
@@ -386,7 +386,7 @@ export function OrderOverviewTab({
           <ShopifyFulfillmentPanel orderId={order.id} coreStatus={order.status} onUpdated={onShopifyUpdated} />
         ) : null}
 
-        {order.channelCode === 'woocommerce' ? <WooCommerceOrderLifecyclePanel orderId={order.id} /> : null}
+        {order.channelCode === 'woocommerce' ? <WooCommerceOrderLifecyclePanel orderId={order.id} coreStatus={order.status} /> : null}
 
         {order.channelCode === 'ebay' && order.channelId && order.externalId ? (
           <EbayFulfillmentPanel

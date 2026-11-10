@@ -68,6 +68,22 @@ export function OrderDetailHeader({
     apiFulfillmentLabels[order.fulfillmentStatus];
   const deliveryStatusTone =
     unifiedShippingStatusLabels[deliveryStatusKey]?.tone ?? 'neutral';
+  const channelOrder = !isPos && Boolean(order.channelId || order.externalId);
+  const manualWooPayment = order.channelCode === 'woocommerce' ? order.paymentObservations.find((entry) =>
+    entry.source === 'manual' && entry.external_status === 'paid') : undefined;
+  const externalPayment = order.paymentObservations.find((entry) => entry.source === 'webhook' || entry.source === 'polling');
+  const externalPaymentStatus = (manualWooPayment?.external_status ?? externalPayment?.external_status ?? order.externalSnapshot?.payment_status ?? '').toLowerCase();
+  const paymentBadge = !channelOrder
+    ? { label: paymentLabel(order.paymentStatus), tone: order.paymentStatus === 'paid' ? 'success' as const : order.paymentStatus === 'pending' ? 'warning' as const : 'danger' as const }
+    : manualWooPayment
+    ? { label: 'Đã nhận tiền · nhân viên xác nhận', tone: 'success' as const }
+    : ['paid', 'success', 'succeeded'].includes(externalPaymentStatus)
+    ? { label: 'Nền tảng ghi nhận đã thanh toán', tone: 'success' as const }
+    : ['pending', 'on-hold', 'unpaid', 'authorized'].includes(externalPaymentStatus)
+    ? { label: externalPaymentStatus === 'on-hold' ? 'Chờ xác nhận đã nhận tiền' : 'Chờ thanh toán', tone: 'warning' as const }
+    : ['failed', 'failure'].includes(externalPaymentStatus)
+    ? { label: 'Thanh toán lỗi', tone: 'danger' as const }
+    : { label: externalPaymentStatus || 'Chưa có dữ liệu thanh toán', tone: 'neutral' as const };
 
   const guard = order.cancellationGuard;
   const canCancel = guard
@@ -222,19 +238,9 @@ export function OrderDetailHeader({
 
           {/* 2. Payment Status */}
           <div className="flex flex-col gap-1 rounded-control bg-pure-white/90 p-3 border border-outline-variant/50">
-            <span className="font-body text-caption text-graphite">2. Thanh toán Core</span>
+            <span className="font-body text-caption text-graphite">{channelOrder ? '2. Thanh toán nguồn' : '2. Thanh toán Core'}</span>
             <div className="flex items-center gap-1.5 mt-0.5">
-              <StatusBadge
-                tone={
-                  order.paymentStatus === 'paid'
-                    ? 'success'
-                    : order.paymentStatus === 'pending'
-                    ? 'warning'
-                    : 'danger'
-                }
-              >
-                {paymentLabel(order.paymentStatus)}
-              </StatusBadge>
+              <StatusBadge tone={paymentBadge.tone}>{paymentBadge.label}</StatusBadge>
             </div>
           </div>
 

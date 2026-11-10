@@ -259,16 +259,18 @@ type ExternalOrderLine struct {
 	ObservedAt        time.Time `json:"observed_at"`
 }
 type PaymentObservation struct {
-	Source              string    `json:"source"`
-	ExternalStatus      *string   `json:"external_status,omitempty"`
-	PaymentMethod       *string   `json:"payment_method,omitempty"`
-	Provider            *string   `json:"provider,omitempty"`
-	Currency            string    `json:"currency"`
-	AmountPaid          *string   `json:"amount_paid,omitempty"`
-	AmountDue           *string   `json:"amount_due,omitempty"`
-	ObservedAt          time.Time `json:"observed_at"`
-	ActorEmail          *string   `json:"actor_email,omitempty"`
-	EvidenceFingerprint string    `json:"evidence_fingerprint"`
+	Source               string    `json:"source"`
+	ExternalStatus       *string   `json:"external_status,omitempty"`
+	PaymentMethod        *string   `json:"payment_method,omitempty"`
+	Provider             *string   `json:"provider,omitempty"`
+	Currency             string    `json:"currency"`
+	AmountPaid           *string   `json:"amount_paid,omitempty"`
+	AmountDue            *string   `json:"amount_due,omitempty"`
+	TransactionReference *string   `json:"transaction_reference,omitempty"`
+	Note                 string    `json:"note,omitempty"`
+	ObservedAt           time.Time `json:"observed_at"`
+	ActorEmail           *string   `json:"actor_email,omitempty"`
+	EvidenceFingerprint  string    `json:"evidence_fingerprint"`
 }
 
 type RefundObservation struct {

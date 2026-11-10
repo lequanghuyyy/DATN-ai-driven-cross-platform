@@ -206,6 +206,25 @@ export async function confirmOrderPayment(orderId: string, note: string, idempot
   return data;
 }
 
+export async function confirmWooOrderPayment(
+  orderId: string,
+  input: { transaction_reference: string; note?: string },
+  idempotencyKey: string,
+): Promise<components['schemas']['WooCommerceOrderPaymentConfirmation']> {
+  const client = createApiClient();
+  const { data, error, response } = await client.POST('/api/v1/orders/{orderId}/woocommerce-payment/confirm', {
+    params: { path: { orderId }, header: { 'Idempotency-Key': idempotencyKey } },
+    body: input,
+    cache: 'no-store',
+  });
+  if (!response.ok) {
+    if (error && typeof error === 'object') throw new ApiRequestError(parseApiError(error), response.status);
+    throw new Error('Không thể xác nhận thanh toán WooCommerce.');
+  }
+  if (!data) throw new Error('Phản hồi xác nhận thanh toán WooCommerce không hợp lệ.');
+  return data;
+}
+
 export type BulkShipResult = components['schemas']['BulkShipResult'];
 
 export async function bulkShipOrders(orderIds: string[], idempotencyKey: string): Promise<BulkShipResult> {

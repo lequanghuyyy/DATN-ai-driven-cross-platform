@@ -104,8 +104,8 @@ services:
       EBAY_INVENTORY_WRITE_ENABLED: ${EBAY_INVENTORY_WRITE_ENABLED:-false}
       EBAY_PRODUCT_PUBLISH_ENABLED: ${EBAY_PRODUCT_PUBLISH_ENABLED:-false}
       EBAY_ORDER_WRITE_ENABLED: ${EBAY_ORDER_WRITE_ENABLED:-false}
-      # WooCommerce credentials stay inside the API container's server environment. Order
-      # lifecycle writes are opt-in for the verified development store and never touch payment or stock.
+      # WooCommerce credentials stay inside the API container. Lifecycle progress and staff-confirmed
+      # BACS payment completion are separate opt-in writes for the verified development store.
       WOOCOMMERCE_ENABLED: ${WOOCOMMERCE_ENABLED:-false}
       WOOCOMMERCE_BASE_URL: ${WOOCOMMERCE_BASE_URL:-http://localhost:8090}
       WOOCOMMERCE_DEVELOPMENT_INTERNAL_URL: ${WOOCOMMERCE_DEVELOPMENT_INTERNAL_URL-http://wordpress}

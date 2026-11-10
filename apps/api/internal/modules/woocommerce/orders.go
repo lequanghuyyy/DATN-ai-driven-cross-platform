@@ -633,10 +633,12 @@ func (w *OrderWorker) processPolled(ctx context.Context, target orderTarget, ord
 			 woocommerce_order_poll_receipts.currency IS DISTINCT FROM EXCLUDED.currency OR
 			 woocommerce_order_poll_receipts.external_total IS DISTINCT FROM EXCLUDED.external_total OR
 			 woocommerce_order_poll_receipts.line_items_sha256 IS DISTINCT FROM EXCLUDED.line_items_sha256))
+		OR EXISTS (SELECT 1 FROM orders o JOIN order_external_snapshots snapshot ON snapshot.order_id=o.id
+			WHERE o.channel_id=$1::uuid AND o.external_id=$2 AND COALESCE(snapshot.payment_method,'') IS DISTINCT FROM $8)
 		OR (woocommerce_order_poll_receipts.ingestion_status IN ('quarantined','failed') AND woocommerce_order_poll_receipts.automatic_attempt_count<12 AND COALESCE(woocommerce_order_poll_receipts.next_retry_at,'epoch'::timestamptz)<=clock_timestamp())
 		OR (woocommerce_order_poll_receipts.ingestion_status='processing' AND woocommerce_order_poll_receipts.processing_started_at<clock_timestamp()-interval '2 minutes')
 		RETURNING automatic_attempt_count`, target.ChannelID, strconv.FormatInt(order.ID, 10), order.DateModifiedGMT, order.Status,
-		strings.ToUpper(order.Currency), normalizedTotal, hex.EncodeToString(lineHash[:])).Scan(&attemptCount)
+		strings.ToUpper(order.Currency), normalizedTotal, hex.EncodeToString(lineHash[:]), wooOrderPaymentMethod(order)).Scan(&attemptCount)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
 	}
@@ -821,10 +823,7 @@ func (w *OrderWorker) ingest(ctx context.Context, target orderTarget, order WooO
 		feeParts = append(feeParts, fee.Total)
 	}
 	event.ItemsSubtotal, event.ExtraCharges = wooSumAmounts(subtotalParts), wooSumAmounts(feeParts)
-	event.PaymentMethod = strings.TrimSpace(order.PaymentMethod)
-	if event.PaymentMethod == "" {
-		event.PaymentMethod = strings.TrimSpace(order.PaymentTitle)
-	}
+	event.PaymentMethod = wooOrderPaymentMethod(order)
 	for index, refund := range order.Refunds {
 		refundID := strconv.FormatInt(refund.ID, 10)
 		if refund.ID < 1 {
@@ -882,12 +881,26 @@ func wooObservedLifecycleTarget(order WooOrder) string {
 			return status
 		}
 	}
+	if wooOrderMetaValue(order, "octoflow_payment_operation_id") != "" {
+		return ""
+	}
 	// WooCommerce processing means payment has been received and the order is ready for
 	// fulfillment. Completed alone is not enough to infer that delivery happened.
 	if order.Status == "processing" {
 		return "confirmed"
 	}
 	return ""
+}
+
+func wooOrderPaymentMethod(order WooOrder) string {
+	method := strings.TrimSpace(order.PaymentMethod)
+	if strings.EqualFold(method, "bacs") && strings.Contains(strings.ToLower(strings.TrimSpace(order.PaymentTitle)), "no payment") {
+		return "bacs_no_payment_test"
+	}
+	if method == "" {
+		return strings.TrimSpace(order.PaymentTitle)
+	}
+	return method
 }
 
 func wooExternalAmount(value string) *string {
@@ -955,9 +968,11 @@ func (wooCanonicalAdapter) Normalize(raw []byte) (orders.CanonicalOrderEvent, er
 
 func wooOrderEventID(channelID string, order WooOrder, source, eventType string) string {
 	identityJSON, _ := json.Marshal(struct {
-		Lines   []WooOrderLineItem `json:"lines"`
-		Refunds []WooOrderRefund   `json:"refunds"`
-	}{order.LineItems, order.Refunds})
+		Lines         []WooOrderLineItem `json:"lines"`
+		Refunds       []WooOrderRefund   `json:"refunds"`
+		PaymentMethod string             `json:"payment_method"`
+		PaymentTitle  string             `json:"payment_method_title"`
+	}{order.LineItems, order.Refunds, order.PaymentMethod, order.PaymentTitle})
 	lineHash := sha256.Sum256(identityJSON)
 	value := channelID + "\x00" + strconv.FormatInt(order.ID, 10) + "\x00" + order.DateModifiedGMT.UTC().Format(time.RFC3339Nano) + "\x00" + order.Status + "\x00" + eventType + "\x00" + source + "\x00" + hex.EncodeToString(lineHash[:])
 	hash := sha256.Sum256([]byte(value))

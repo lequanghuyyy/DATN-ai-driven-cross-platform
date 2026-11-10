@@ -11,13 +11,6 @@ const posMethodLabels: Record<string, string> = {
   cod: 'Thu hộ khi giao',
 };
 
-const sourceLabels: Record<string, string> = {
-  webhook: 'Webhook từ nền tảng',
-  polling: 'Đồng bộ API từ nền tảng',
-  simulator: 'Mô phỏng',
-  manual: 'Nhân viên Core',
-};
-
 function platformPaymentLabel(value: string | null | undefined): string {
   if (!value) return 'Chưa có trạng thái thanh toán từ nền tảng';
   const normalized = value.trim().toLowerCase();
@@ -67,17 +60,23 @@ export function OrderFinancialPaymentSection({
   const external = order.externalSnapshot;
   const posPayment = order.posPayment;
   const isPos = Boolean(posPayment) || order.channelCode === 'pos';
+  const isWooCommerce = order.channelCode === 'woocommerce';
   const isMarketplace = !isPos && Boolean(external || order.channelId || order.externalId);
   const latestExternalPayment = order.paymentObservations.find((entry) => entry.source === 'webhook' || entry.source === 'polling');
+  const wooManualPayment = isWooCommerce ? order.paymentObservations.find((entry) =>
+    entry.source === 'manual' && entry.external_status === 'paid') : undefined;
   const latestManualPayment = order.paymentObservations.find((entry) => entry.source === 'manual' && entry.amount_paid != null);
-  const marketStatus = latestExternalPayment?.external_status ?? external?.payment_status;
-  const marketPaid = latestExternalPayment ? latestExternalPayment.amount_paid : external?.amount_paid;
-  const marketDue = latestExternalPayment ? latestExternalPayment.amount_due : external?.amount_due;
-  const marketObservedAt = latestExternalPayment?.observed_at ?? external?.payment_observed_at;
-  const marketEvidenceSource = latestExternalPayment?.source ?? external?.payment_observation_source;
-  const marketMethod = latestExternalPayment ? latestExternalPayment.payment_method : external?.payment_method;
+  const marketStatus = wooManualPayment?.external_status ?? latestExternalPayment?.external_status ?? external?.payment_status;
+  const marketPaid = wooManualPayment?.amount_paid ?? (latestExternalPayment ? latestExternalPayment.amount_paid : external?.amount_paid);
+  const marketDue = wooManualPayment?.amount_due ?? (latestExternalPayment ? latestExternalPayment.amount_due : external?.amount_due);
+  const marketMethod = wooManualPayment?.payment_method ?? (latestExternalPayment ? latestExternalPayment.payment_method : external?.payment_method);
   const marketProvider = latestExternalPayment ? latestExternalPayment.provider : external?.payment_provider;
-  const canConfirmPayment = !isMarketplace && !order.channelId && order.paymentStatus === 'pending' && order.status !== 'cancelled';
+  const sourceSaysPaid = ['paid', 'success', 'succeeded'].includes((latestExternalPayment?.external_status ?? external?.payment_status ?? '').toLowerCase());
+  const wooStatus = external?.external_status?.toLowerCase();
+  const canConfirmWooPayment = isWooCommerce && !wooManualPayment && !sourceSaysPaid && order.status !== 'cancelled' &&
+    (!wooStatus || ['pending', 'on-hold', 'processing', 'failed'].includes(wooStatus));
+  const canConfirmPayment = canConfirmWooPayment || (!isMarketplace && !order.channelId && order.paymentStatus === 'pending' && order.status !== 'cancelled');
+  const showWooPaymentAction = canConfirmWooPayment;
   const coreStatusTone = order.paymentStatus === 'paid' ? 'success' : order.paymentStatus === 'pending' ? 'warning' : 'neutral';
   const manualConfirmation = order.manualPaymentConfirmation;
 
@@ -89,7 +88,7 @@ export function OrderFinancialPaymentSection({
           <h3 className="mt-0.5 font-display text-base font-bold text-on-surface">Thanh toán đơn hàng</h3>
         </div>
         {isMarketplace ? (
-          <StatusBadge tone={paymentTone(marketStatus)}>{platformPaymentLabel(marketStatus)}</StatusBadge>
+          <StatusBadge tone={paymentTone(marketStatus)}>{wooManualPayment ? 'Đã nhận tiền · nhân viên xác nhận' : platformPaymentLabel(marketStatus)}</StatusBadge>
         ) : (
           <StatusBadge tone={coreStatusTone}>{paymentLabel(order.paymentStatus)}</StatusBadge>
         )}
@@ -125,19 +124,18 @@ export function OrderFinancialPaymentSection({
           </section>
 
           <section className="grid gap-2 border-t border-outline-variant/50 pt-3" aria-label="Bằng chứng thanh toán nền tảng">
-            <h4 className="font-body text-caption font-semibold text-on-surface">Thanh toán do nền tảng quan sát</h4>
+            <h4 className="font-body text-caption font-semibold text-on-surface">Bằng chứng thanh toán</h4>
             <dl className="grid gap-x-6 sm:grid-cols-2">
-              <Amount label="Nền tảng ghi nhận đã thu" value={marketPaid == null ? null : `${marketPaid} ${latestExternalPayment?.currency ?? external.currency}`} />
+              <Amount label={wooManualPayment ? 'Nhân viên OctoFlow ghi nhận đã nhận' : 'Nền tảng ghi nhận đã thu'} value={marketPaid == null ? null : `${marketPaid} ${wooManualPayment?.currency ?? latestExternalPayment?.currency ?? external.currency}`} />
               <Amount label="Còn phải thu theo nguồn" value={marketDue == null ? null : `${marketDue} ${latestExternalPayment?.currency ?? external.currency}`} />
-              <Amount label="Phương thức" value={marketMethod} />
+              <Amount label="Phương thức" value={marketMethod === 'bacs_no_payment_test' ? 'Offline test (mô phỏng)' : marketMethod} />
               <Amount label="Nhà cung cấp thanh toán" value={marketProvider} />
               <Amount label="Trạng thái quyết toán từ nguồn" value={external.settlement_status ?? null} />
+              {wooManualPayment ? <Amount label="Mã giao dịch / tham chiếu" value={wooManualPayment.transaction_reference} /> : null}
+              {wooManualPayment ? <Amount label="Người ghi nhận" value={wooManualPayment.actor_email} /> : null}
             </dl>
-            <p className="font-body text-caption text-graphite">
-              Nguồn bằng chứng: <strong className="text-on-surface">{marketEvidenceSource ? sourceLabels[marketEvidenceSource] ?? marketEvidenceSource : sourceLabels[external.source] ?? external.source}</strong>
-              {marketObservedAt ? <> · Quan sát lúc: <strong className="text-on-surface">{formatOrderTime(marketObservedAt)}</strong></> : ' · Thời điểm thanh toán chưa được nguồn cung cấp'}
-            </p>
-            <p className="font-body text-caption text-graphite">Trạng thái “đã thanh toán” của nền tảng không xác minh tiền đã được quyết toán vào tài khoản người bán.</p>
+            {wooManualPayment?.note ? <p className="font-body text-caption text-graphite">Ghi chú đối chiếu: <strong className="text-on-surface">{wooManualPayment.note}</strong></p> : null}
+            {wooManualPayment ? <p className="font-body text-caption text-graphite">OctoFlow đã ghi nhận thanh toán thủ công và cập nhật WooCommerce sang Processing.</p> : null}
           </section>
         </>
       ) : isPos ? (
@@ -174,10 +172,10 @@ export function OrderFinancialPaymentSection({
         </section>
       )}
 
-      {canConfirmPayment && onOpenPaymentModal ? (
+      {(canConfirmPayment || showWooPaymentAction) && onOpenPaymentModal ? (
         <div className="flex flex-wrap items-center justify-between gap-3 border-t border-outline-variant/50 pt-3">
-          <p className="max-w-2xl font-body text-caption text-graphite">Chỉ ghi nhận sau khi nhân viên đã nhận tiền. Thao tác lưu xác nhận thủ công và không thay đổi trạng thái giao hàng.</p>
-          <Button size="sm" variant="secondary" onClick={onOpenPaymentModal} disabled={busy}>Ghi nhận đã thu tiền</Button>
+          <p className="max-w-2xl font-body text-caption text-graphite">{canConfirmWooPayment ? 'Ghi nhận thanh toán cho đơn WooCommerce; OctoFlow sẽ lưu người xác nhận và mã tham chiếu, rồi cập nhật WooCommerce sang Processing mà không đổi tiến trình giao hàng.' : 'Chỉ ghi nhận sau khi nhân viên đã nhận tiền. Thao tác lưu xác nhận thủ công và không thay đổi trạng thái giao hàng.'}</p>
+          <Button size="sm" variant="secondary" onClick={onOpenPaymentModal} disabled={busy}>{canConfirmWooPayment ? 'Ghi nhận đã nhận tiền' : 'Ghi nhận đã thu tiền'}</Button>
         </div>
       ) : null}
     </Card>
