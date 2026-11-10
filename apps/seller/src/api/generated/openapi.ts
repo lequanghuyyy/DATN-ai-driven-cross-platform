@@ -3174,6 +3174,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/orders/{orderId}/woocommerce-payment/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Record manual payment receipt for a WooCommerce order
+         * @description Staff records a payment confirmation for an unpaid WooCommerce order of any payment method, including the local payment simulator. OctoFlow stores the actor, transaction/reference value, and optional note, calls WooCommerce payment completion, verifies the returned order, and does not change Core fulfillment progress.
+         */
+        post: operations["confirmWooCommerceOrderPayment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/channels/{channelId}/woocommerce/webhook-receipts": {
         parameters: {
             query?: never;
@@ -3553,6 +3573,7 @@ export interface components {
             /** @enum {string} */
             core_status: "placed" | "confirmed" | "packed" | "shipped" | "delivered" | "cancelled";
             woocommerce_status?: string;
+            woocommerce_fulfillment_status?: string;
             /** @enum {string} */
             remote_read_state: "live" | "last_verified" | "unavailable";
             /** @enum {string} */
@@ -3566,6 +3587,15 @@ export interface components {
             /** Format: date-time */
             remote_read_at?: string;
             can_retry: boolean;
+        };
+        WooCommerceOrderPaymentConfirmation: {
+            /** Format: uuid */
+            order_id: string;
+            /** @enum {string} */
+            woocommerce_status: "processing";
+            transaction_reference: string;
+            /** Format: date-time */
+            confirmed_at: string;
         };
         WooCommerceOrderReceipt: {
             external_order_id: string;
@@ -4805,6 +4835,8 @@ export interface components {
             currency: string;
             amount_paid?: string | null;
             amount_due?: string | null;
+            transaction_reference?: string | null;
+            note?: string;
             /** Format: date-time */
             observed_at: string;
             actor_email?: string | null;
@@ -16346,6 +16378,78 @@ export interface operations {
                 content?: never;
             };
             /** @description Lifecycle sync queue unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    confirmWooCommerceOrderPayment: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Required for unsafe cookie-authenticated requests; ignored for native bearer sessions. */
+                "X-CSRF-Token"?: components["parameters"]["CSRFToken"];
+                "Idempotency-Key": string;
+            };
+            path: {
+                orderId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    transaction_reference: string;
+                    note?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Verified WooCommerce payment confirmation */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WooCommerceOrderPaymentConfirmation"];
+                };
+            };
+            /** @description Invalid transaction reference or idempotency key */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description WooCommerce order not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Order is not eligible or the idempotency key conflicts */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description WooCommerce update or read-back failed */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description WooCommerce order writes are unavailable */
             503: {
                 headers: {
                     [name: string]: unknown;

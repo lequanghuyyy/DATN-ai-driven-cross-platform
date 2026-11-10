@@ -203,6 +203,49 @@ func (h Handler) RetryOrderLifecycle(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusAccepted)
 }
 
+func (h Handler) ConfirmOrderPayment(w http.ResponseWriter, r *http.Request) {
+	if h.OrderLifecycle == nil {
+		httpjson.WriteError(w, http.StatusServiceUnavailable, "WOOCOMMERCE_ORDER_PAYMENT_UNAVAILABLE", "WooCommerce payment confirmation is unavailable")
+		return
+	}
+	keys := r.Header.Values("Idempotency-Key")
+	if len(keys) != 1 || !validWooPaymentKey(keys[0]) {
+		httpjson.WriteError(w, http.StatusBadRequest, "VALIDATION_ERROR", "Supply one valid Idempotency-Key")
+		return
+	}
+	var input WooOrderPaymentConfirmRequest
+	if !httpjson.Object(w, r, &input, map[string]bool{"transaction_reference": true, "note": true}, func(status int, code, message string) {
+		httpjson.WriteError(w, status, code, message)
+	}) {
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 14*time.Second)
+	defer cancel()
+	result, err := h.OrderLifecycle.ConfirmPayment(ctx, chi.URLParam(r, "orderId"), keys[0], input)
+	switch {
+	case errors.Is(err, ErrWooPaymentInvalid):
+		httpjson.WriteError(w, http.StatusBadRequest, "VALIDATION_ERROR", "Provide a transaction reference (up to 128 characters) and an optional note (up to 500 characters)")
+	case errors.Is(err, ErrWooPaymentUnauthorized):
+		httpjson.WriteError(w, http.StatusForbidden, "FORBIDDEN", "A signed-in staff member is required")
+	case errors.Is(err, pgx.ErrNoRows):
+		httpjson.WriteError(w, http.StatusNotFound, "WOOCOMMERCE_ORDER_NOT_FOUND", "WooCommerce order was not found")
+	case errors.Is(err, ErrWooPaymentNotEligible):
+		httpjson.WriteError(w, http.StatusConflict, "WOOCOMMERCE_PAYMENT_NOT_ELIGIBLE", "Only eligible unpaid WooCommerce orders can be confirmed here")
+	case errors.Is(err, ErrWooPaymentBusy):
+		httpjson.WriteError(w, http.StatusConflict, "WOOCOMMERCE_ORDER_BUSY", "This order is being updated; retry shortly")
+	case errors.Is(err, ErrWooPaymentReplay):
+		httpjson.WriteError(w, http.StatusConflict, "IDEMPOTENCY_CONFLICT", "This Idempotency-Key was already used for a different confirmation")
+	case errors.Is(err, ErrWooPaymentReadback):
+		httpjson.WriteError(w, http.StatusBadGateway, "WOOCOMMERCE_PAYMENT_READBACK_FAILED", "WooCommerce did not confirm the paid Processing status; retry with the same key")
+	case errors.Is(err, ErrUnavailable):
+		httpjson.WriteError(w, http.StatusServiceUnavailable, "WOOCOMMERCE_ORDER_PAYMENT_DISABLED", "WooCommerce order writes are not enabled")
+	case err != nil:
+		httpjson.WriteError(w, http.StatusBadGateway, "WOOCOMMERCE_PAYMENT_SYNC_FAILED", "Payment confirmation could not be verified in WooCommerce; retry with the same key")
+	default:
+		_ = httpjson.Encode(w, result)
+	}
+}
+
 func (h Handler) WebhookReceipts(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := h.context(r)
 	defer cancel()

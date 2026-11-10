@@ -17,17 +17,18 @@ import (
 const wooLifecycleMaxAttempts = 8
 
 type WooCommerceOrderLifecycleView struct {
-	OrderID           string     `json:"order_id"`
-	CoreStatus        string     `json:"core_status"`
-	WooCommerceStatus string     `json:"woocommerce_status,omitempty"`
-	RemoteReadState   string     `json:"remote_read_state"`
-	SyncState         string     `json:"sync_state"`
-	AttemptCount      int        `json:"attempt_count"`
-	ErrorCode         string     `json:"error_code,omitempty"`
-	LastVerifiedAt    *time.Time `json:"last_verified_at,omitempty"`
-	LastAttemptAt     *time.Time `json:"last_attempt_at,omitempty"`
-	RemoteReadAt      *time.Time `json:"remote_read_at,omitempty"`
-	CanRetry          bool       `json:"can_retry"`
+	OrderID                      string     `json:"order_id"`
+	CoreStatus                   string     `json:"core_status"`
+	WooCommerceStatus            string     `json:"woocommerce_status,omitempty"`
+	WooCommerceFulfillmentStatus string     `json:"woocommerce_fulfillment_status,omitempty"`
+	RemoteReadState              string     `json:"remote_read_state"`
+	SyncState                    string     `json:"sync_state"`
+	AttemptCount                 int        `json:"attempt_count"`
+	ErrorCode                    string     `json:"error_code,omitempty"`
+	LastVerifiedAt               *time.Time `json:"last_verified_at,omitempty"`
+	LastAttemptAt                *time.Time `json:"last_attempt_at,omitempty"`
+	RemoteReadAt                 *time.Time `json:"remote_read_at,omitempty"`
+	CanRetry                     bool       `json:"can_retry"`
 }
 
 type wooLifecyclePlan struct {
@@ -53,7 +54,7 @@ func planWooOrderLifecycle(coreStatus string, remote WooOrder) wooLifecyclePlan 
 		switch remote.Status {
 		case "pending", "on-hold":
 			if remote.DatePaidGMT.IsZero() {
-				plan.state, plan.errorCode = "not_eligible", "PAYMENT_NOT_CONFIRMED"
+				plan.errorCode = "PAYMENT_NOT_CONFIRMED"
 			} else {
 				plan.status = "processing"
 			}
@@ -69,7 +70,11 @@ func planWooOrderLifecycle(coreStatus string, remote WooOrder) wooLifecyclePlan 
 		case "completed":
 			plan.state, plan.errorCode = "not_eligible", "REMOTE_COMPLETED_AHEAD"
 		case "pending", "on-hold":
-			plan.state, plan.errorCode = "not_eligible", "REMOTE_NOT_READY_FOR_FULFILLMENT"
+			if remote.DatePaidGMT.IsZero() {
+				plan.errorCode = "PAYMENT_NOT_CONFIRMED"
+			} else {
+				plan.status = "processing"
+			}
 		default:
 			plan.state, plan.errorCode = "not_eligible", "REMOTE_STATUS_UNSUPPORTED"
 		}
@@ -78,7 +83,7 @@ func planWooOrderLifecycle(coreStatus string, remote WooOrder) wooLifecyclePlan 
 		case "completed":
 		case "pending", "on-hold":
 			if remote.DatePaidGMT.IsZero() {
-				plan.state, plan.errorCode = "not_eligible", "PAYMENT_NOT_CONFIRMED"
+				plan.errorCode = "PAYMENT_NOT_CONFIRMED"
 			} else {
 				plan.status = "completed"
 			}
@@ -457,12 +462,14 @@ func (w *WooOrderLifecycleWorker) ReadStatus(ctx context.Context, orderID string
 	if err != nil {
 		return WooCommerceOrderLifecycleView{}, err
 	}
+	view.WooCommerceFulfillmentStatus = observedFulfillment
 	view.LastVerifiedAt, view.LastAttemptAt = verifiedAt, attemptedAt
 	if connectionMatches && w.Client != nil && w.Client.origin != nil && wooIDPattern.MatchString(externalID) {
 		remoteID, _ := strconv.ParseInt(externalID, 10, 64)
 		remote, readErr := w.Client.GetOrder(ctx, remoteID)
 		if readErr == nil && remote.ID == remoteID {
 			view.WooCommerceStatus = remote.Status
+			view.WooCommerceFulfillmentStatus = wooOrderMetaValue(remote, "octoflow_fulfillment_status")
 			view.RemoteReadState = "live"
 			now := time.Now().UTC()
 			view.RemoteReadAt = &now

@@ -4,6 +4,7 @@ import { ErrorState, LoadingState } from '../../../components/common/ScreenState
 import { StatusBadge } from '../../../components/common/StatusBadge';
 import { Button } from '../../../components/ui/Button';
 import { Card } from '../../../components/ui/Card';
+import type { ApiOrderStatus } from '../order.api';
 
 const coreStatusLabels: Record<string, string> = {
   placed: 'Mới đặt', confirmed: 'Đã xác nhận', packed: 'Đã đóng gói', shipped: 'Đang giao',
@@ -15,6 +16,10 @@ const wooStatusLabels: Record<string, string> = {
   cancelled: 'Đã hủy', refunded: 'Đã hoàn tiền', failed: 'Thanh toán thất bại', trash: 'Thùng rác',
 };
 
+const fulfillmentStatusLabels: Record<string, string> = {
+  confirmed: 'Đã xác nhận', packed: 'Đã đóng gói', shipped: 'Đang giao', delivered: 'Đã giao',
+};
+
 const syncLabels: Record<string, string> = {
   pending: 'Chờ đồng bộ', processing: 'Đang đồng bộ', verified: 'Đã xác minh', failed: 'Lỗi đồng bộ',
   blocked: 'Cần xử lý', conflict: 'Xung đột', not_eligible: 'Chưa đủ điều kiện cập nhật',
@@ -22,7 +27,7 @@ const syncLabels: Record<string, string> = {
 };
 
 const errorLabels: Record<string, string> = {
-  PAYMENT_NOT_CONFIRMED: 'WooCommerce chưa xác nhận thanh toán. OctoFlow giữ nguyên trạng thái và thông tin thanh toán trên WooCommerce.',
+  PAYMENT_NOT_CONFIRMED: 'Mốc xử lý đã được đồng bộ riêng. WooCommerce vẫn giữ trạng thái thanh toán hiện tại vì đơn chưa được xác nhận đã trả tiền.',
   REMOTE_NOT_READY_FOR_FULFILLMENT: 'WooCommerce chưa ở trạng thái sẵn sàng xử lý. OctoFlow giữ nguyên đơn và chưa ghi nhận bước đóng gói hoặc giao hàng.',
   REMOTE_COMPLETED_AHEAD: 'WooCommerce đã hoàn tất trước bước hiện tại của OctoFlow. Hệ thống giữ nguyên trạng thái WooCommerce.',
   REMOTE_ORDER_TERMINAL: 'Đơn WooCommerce đã hủy, hoàn tiền hoặc thất bại. OctoFlow không ghi đè trạng thái này.',
@@ -59,7 +64,7 @@ function reasonLabel(code?: string): string {
   return errorLabels[code] ?? `Cần kiểm tra lại trạng thái trên WooCommerce (${code}).`;
 }
 
-export function WooCommerceOrderLifecyclePanel({ orderId }: { orderId: string }) {
+export function WooCommerceOrderLifecyclePanel({ orderId, coreStatus }: { orderId: string; coreStatus: ApiOrderStatus }) {
   const [view, setView] = useState<WooCommerceOrderLifecycle | null>(null);
   const [loading, setLoading] = useState(true);
   const [retrying, setRetrying] = useState(false);
@@ -82,7 +87,7 @@ export function WooCommerceOrderLifecyclePanel({ orderId }: { orderId: string })
       if (!controller.signal.aborted) setLoading(false);
     });
     return () => controller.abort();
-  }, [orderId, refresh]);
+  }, [orderId, coreStatus, refresh]);
 
   const retry = async () => {
     setRetrying(true);
@@ -101,7 +106,7 @@ export function WooCommerceOrderLifecyclePanel({ orderId }: { orderId: string })
     <header className="flex items-center justify-between gap-3">
       <div>
         <h2 className="font-display text-base font-bold text-on-surface">Trạng thái WooCommerce</h2>
-        <p className="mt-0.5 text-xs text-graphite">Tiến trình nội bộ và trạng thái đơn trên cửa hàng được theo dõi riêng.</p>
+        <p className="mt-0.5 text-xs text-graphite">Trạng thái thanh toán WooCommerce và tiến trình giao hàng OctoFlow được theo dõi riêng.</p>
       </div>
       <Button size="sm" variant="ghost" disabled={loading || retrying} onClick={() => setRefresh((value) => value + 1)}>
         Đọc lại
@@ -110,9 +115,10 @@ export function WooCommerceOrderLifecyclePanel({ orderId }: { orderId: string })
     {loading && !view ? <LoadingState label="Đang đọc trạng thái WooCommerce…" /> : null}
     {!loading && error && !view ? <ErrorState error={error} retry={() => setRefresh((value) => value + 1)} /> : null}
     {view ? <>
-      <dl className="grid gap-3 text-xs sm:grid-cols-3">
+      <dl className="grid gap-3 text-xs sm:grid-cols-2 xl:grid-cols-4">
         <div><dt className="text-graphite">Xử lý OctoFlow</dt><dd className="mt-1 font-semibold text-on-surface">{coreStatusLabels[view.core_status] ?? view.core_status}</dd></div>
         <div><dt className="text-graphite">Trạng thái WooCommerce</dt><dd className="mt-1 font-semibold text-on-surface">{wooStatusLabels[view.woocommerce_status ?? ''] ?? view.woocommerce_status ?? 'Chưa đọc được'}</dd></div>
+        <div><dt className="text-graphite">Tiến trình trên WooCommerce</dt><dd className="mt-1 font-semibold text-on-surface">{fulfillmentStatusLabels[view.woocommerce_fulfillment_status ?? ''] ?? 'Chưa đồng bộ'}</dd></div>
         <div><dt className="text-graphite">Đồng bộ</dt><dd className="mt-1"><StatusBadge tone={syncTone(view.sync_state)}>{syncLabels[view.sync_state] ?? view.sync_state}</StatusBadge></dd></div>
       </dl>
       {view.error_code ? <p role="status" className="rounded-control bg-surface-container-low px-3 py-2 text-xs leading-5 text-on-surface">{reasonLabel(view.error_code)}</p> : null}

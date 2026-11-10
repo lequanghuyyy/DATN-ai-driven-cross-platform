@@ -10139,6 +10139,45 @@
         }
       }
     },
+    "/api/v1/orders/{orderId}/woocommerce-payment/confirm": {
+      "post": {
+        "operationId": "confirmWooCommerceOrderPayment",
+        "summary": "Record manual payment receipt for a WooCommerce order",
+        "description": "Staff records a payment confirmation for an unpaid WooCommerce order of any payment method, including the local payment simulator. OctoFlow stores the actor, transaction/reference value, and optional note, calls WooCommerce payment completion, verifies the returned order, and does not change Core fulfillment progress.",
+        "security": [{ "cookieSession": [], "bearerSession": [] }],
+        "parameters": [
+          { "name": "orderId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
+          { "$ref": "#/components/parameters/CSRFToken" },
+          { "name": "Idempotency-Key", "in": "header", "required": true, "schema": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[A-Za-z0-9._:-]{1,128}$" } }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["transaction_reference"],
+                "additionalProperties": false,
+                "properties": {
+                  "transaction_reference": { "type": "string", "minLength": 1, "maxLength": 128 },
+                  "note": { "type": "string", "maxLength": 500 }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": { "description": "Verified WooCommerce payment confirmation", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/WooCommerceOrderPaymentConfirmation" } } } },
+          "400": { "description": "Invalid transaction reference or idempotency key", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "description": "WooCommerce order not found" },
+          "409": { "description": "Order is not eligible or the idempotency key conflicts" },
+          "502": { "description": "WooCommerce update or read-back failed" },
+          "503": { "description": "WooCommerce order writes are unavailable" }
+        }
+      }
+    },
     "/api/v1/channels/{channelId}/woocommerce/webhook-receipts": {
       "get": {
         "operationId": "listWooCommerceWebhookReceipts",
@@ -10395,6 +10434,7 @@
           "order_id": { "type": "string", "format": "uuid" },
           "core_status": { "type": "string", "enum": ["placed", "confirmed", "packed", "shipped", "delivered", "cancelled"] },
           "woocommerce_status": { "type": "string" },
+          "woocommerce_fulfillment_status": { "type": "string" },
           "remote_read_state": { "type": "string", "enum": ["live", "last_verified", "unavailable"] },
           "sync_state": { "type": "string", "enum": ["pending", "processing", "verified", "failed", "blocked", "conflict", "not_eligible", "superseded", "not_required", "not_tracked"] },
           "attempt_count": { "type": "integer", "minimum": 0 },
@@ -10403,6 +10443,17 @@
           "last_attempt_at": { "type": "string", "format": "date-time" },
           "remote_read_at": { "type": "string", "format": "date-time" },
           "can_retry": { "type": "boolean" }
+        },
+        "additionalProperties": false
+      },
+      "WooCommerceOrderPaymentConfirmation": {
+        "type": "object",
+        "required": ["order_id", "woocommerce_status", "transaction_reference", "confirmed_at"],
+        "properties": {
+          "order_id": { "type": "string", "format": "uuid" },
+          "woocommerce_status": { "type": "string", "enum": ["processing"] },
+          "transaction_reference": { "type": "string" },
+          "confirmed_at": { "type": "string", "format": "date-time" }
         },
         "additionalProperties": false
       },
@@ -12487,7 +12538,7 @@
         "type":"object","required":["external_line_id","quantity","currency","source","observed_at"],"properties":{"external_line_id":{"type":"string"},"external_product_id":{"type":"string","nullable":true},"external_variant_id":{"type":"string","nullable":true},"sku":{"type":"string","nullable":true},"product_name":{"type":"string","nullable":true},"quantity":{"type":"integer","minimum":1},"currency":{"type":"string"},"original_unit_price":{"type":"string","nullable":true},"discount_total":{"type":"string","nullable":true},"final_line_total":{"type":"string","nullable":true},"tax_total":{"type":"string","nullable":true},"source":{"type":"string"},"revision":{"type":"string","nullable":true},"observed_at":{"type":"string","format":"date-time"}}
       },
       "PaymentObservation": {
-        "type":"object","required":["source","currency","observed_at","evidence_fingerprint"],"properties":{"source":{"type":"string","enum":["webhook","polling","manual"]},"external_status":{"type":"string","nullable":true},"payment_method":{"type":"string","nullable":true},"provider":{"type":"string","nullable":true},"currency":{"type":"string"},"amount_paid":{"type":"string","nullable":true},"amount_due":{"type":"string","nullable":true},"observed_at":{"type":"string","format":"date-time"},"actor_email":{"type":"string","nullable":true},"evidence_fingerprint":{"type":"string"}}
+        "type":"object","required":["source","currency","observed_at","evidence_fingerprint"],"properties":{"source":{"type":"string","enum":["webhook","polling","manual"]},"external_status":{"type":"string","nullable":true},"payment_method":{"type":"string","nullable":true},"provider":{"type":"string","nullable":true},"currency":{"type":"string"},"amount_paid":{"type":"string","nullable":true},"amount_due":{"type":"string","nullable":true},"transaction_reference":{"type":"string","nullable":true},"note":{"type":"string"},"observed_at":{"type":"string","format":"date-time"},"actor_email":{"type":"string","nullable":true},"evidence_fingerprint":{"type":"string"}}
       },
       "POSPaymentDetails": {
         "type":"object","required":["method","currency","amount_due_minor","created_at"],"properties":{"method":{"type":"string","enum":["cash","bank_transfer","cod"]},"currency":{"type":"string"},"amount_due_minor":{"type":"integer","format":"int64","minimum":0},"cash_received_minor":{"type":"integer","format":"int64","minimum":0,"nullable":true},"change_minor":{"type":"integer","format":"int64","minimum":0,"nullable":true},"recorded_by_email":{"type":"string","nullable":true},"created_at":{"type":"string","format":"date-time"}}

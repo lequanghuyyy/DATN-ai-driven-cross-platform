@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { EmptyState, ErrorState, LoadingState } from '../../components/common/ScreenState';
 import { Button } from '../../components/ui/Button';
+import { Checkbox } from '../../components/ui/Checkbox';
 import { Modal } from '../../components/ui/Modal';
 import { Tabs } from '../../components/ui/Tabs';
 import {
   confirmOrderPayment,
+  confirmWooOrderPayment,
   getOrder as getOrderFromApi,
   transitionOrder,
   type Order as ApiOrder,
@@ -115,6 +117,9 @@ export function OrderDetailPage({ id, mode }: { id: string; mode: DemoMode }) {
   const [paymentModalOpen, setPaymentModalOpen] = useState(false);
   const [printKind, setPrintKind] = useState<OrderPrintKind | null>(null);
   const [paymentNote, setPaymentNote] = useState('');
+  const [paymentTransactionReference, setPaymentTransactionReference] = useState('');
+  const [paymentReceivedChecked, setPaymentReceivedChecked] = useState(false);
+  const wooPaymentKey = useRef<string | null>(null);
 
   // Primary Lifecycle Transition
   const handleNextAction = async (target: ApiOrderTransitionTarget) => {
@@ -202,13 +207,28 @@ export function OrderDetailPage({ id, mode }: { id: string; mode: DemoMode }) {
   // Confirm Manual Payment
   const handleConfirmPayment = async () => {
     if (!row) return;
+    const isWooCommerce = row.channelCode === 'woocommerce';
+    if (isWooCommerce && (!paymentTransactionReference.trim() || !paymentReceivedChecked)) return;
     setBusy(true);
     setTransitionError(null);
     try {
-      const idempotencyKey = `payment-manual-${row.id}-${Date.now()}`;
-      await confirmOrderPayment(row.id, paymentNote.trim(), idempotencyKey);
+      if (isWooCommerce) {
+        const randomPart = typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `${Date.now()}`;
+        const idempotencyKey = wooPaymentKey.current ?? `woo-payment-${row.id}-${randomPart}`;
+        wooPaymentKey.current = idempotencyKey;
+        await confirmWooOrderPayment(row.id, {
+          transaction_reference: paymentTransactionReference.trim(),
+          note: paymentNote.trim(),
+        }, idempotencyKey);
+        wooPaymentKey.current = null;
+      } else {
+        const idempotencyKey = `payment-manual-${row.id}-${Date.now()}`;
+        await confirmOrderPayment(row.id, paymentNote.trim(), idempotencyKey);
+      }
       setPaymentModalOpen(false);
       setPaymentNote('');
+      setPaymentTransactionReference('');
+      setPaymentReceivedChecked(false);
       await page.revalidate();
       page.refresh();
     } catch (error) {
@@ -310,7 +330,11 @@ export function OrderDetailPage({ id, mode }: { id: string; mode: DemoMode }) {
                   setCancelModalOpen(true);
                 }}
                 onOpenPaymentModal={() => {
+                  setTransitionError(null);
                   setPaymentNote('');
+                  setPaymentTransactionReference('');
+                  setPaymentReceivedChecked(false);
+                  wooPaymentKey.current = null;
                   setPaymentModalOpen(true);
                 }}
                 onShopifyUpdated={() => { page.revalidate(); page.refresh(); }}
@@ -451,31 +475,65 @@ export function OrderDetailPage({ id, mode }: { id: string; mode: DemoMode }) {
           <Modal
             open={paymentModalOpen}
             onClose={() => {
-              if (!busy) setPaymentModalOpen(false);
+              if (!busy) {
+                setPaymentModalOpen(false);
+                wooPaymentKey.current = null;
+              }
             }}
-            title="Xác nhận thanh toán thủ công"
-            description="Xác nhận thủ công của nhân viên sau khi đã nhận tiền. Thao tác này không xác minh ngân hàng hoặc cổng thanh toán và không thay đổi trạng thái giao hàng."
+            title={row.channelCode === 'woocommerce' ? 'Ghi nhận WooCommerce đã nhận tiền' : 'Xác nhận thanh toán thủ công'}
+            description={row.channelCode === 'woocommerce'
+              ? 'Xác nhận khi đã ghi nhận khoản thanh toán của đơn, bao gồm giao dịch mô phỏng. OctoFlow lưu người xác nhận và mã tham chiếu, sau đó cập nhật WooCommerce sang Processing mà không đổi tiến trình đơn.'
+              : 'Xác nhận thủ công của nhân viên sau khi đã nhận tiền. Thao tác này không xác minh ngân hàng hoặc cổng thanh toán và không thay đổi trạng thái giao hàng.'}
             footer={
               <div className="flex flex-wrap justify-end gap-2.5">
                 <Button variant="secondary" size="sm" disabled={busy} onClick={() => setPaymentModalOpen(false)}>
                   Quay lại
                 </Button>
-                <Button variant="primary" size="sm" loading={busy} onClick={handleConfirmPayment}>
-                  Xác nhận đã thu tiền
+                <Button variant="primary" size="sm" loading={busy}
+                  disabled={busy || (row.channelCode === 'woocommerce' && (!paymentTransactionReference.trim() || !paymentReceivedChecked))}
+                  onClick={handleConfirmPayment}>
+                  {row.channelCode === 'woocommerce' ? 'Xác nhận đã nhận tiền' : 'Xác nhận đã thu tiền'}
                 </Button>
               </div>
             }
           >
             <div className="grid gap-3">
+              {transitionError ? <p role="alert" aria-live="polite" className="rounded-control border border-danger/40 bg-danger/10 p-3 font-body text-caption text-danger">
+                {transitionError instanceof Error ? transitionError.message : 'Không thể xác nhận khoản thanh toán.'}
+              </p> : null}
               <div className="rounded-control bg-surface-container-low p-3 font-body text-caption text-graphite">
-                Tổng đơn Core để đối chiếu: <strong className="font-display text-base font-bold text-channel-accent">{row.totalFormatted}</strong>
+                {row.channelCode === 'woocommerce' ? 'Tổng đơn WooCommerce cần đối chiếu: ' : 'Tổng đơn Core để đối chiếu: '}
+                <strong className="font-display text-base font-bold text-channel-accent">{row.channelCode === 'woocommerce'
+                  ? `${row.externalSnapshot?.marketplace_total ?? 'Chưa có tổng nguồn'} ${row.externalSnapshot?.currency ?? row.currency}`
+                  : row.totalFormatted}</strong>
               </div>
+              {row.channelCode === 'woocommerce' ? <>
+                <label htmlFor={`woo-transaction-reference-${row.id}`} className="grid gap-1.5 font-body text-caption font-semibold text-on-surface">
+                  Mã giao dịch / tham chiếu <span className="text-danger">*</span>
+                  <input
+                    id={`woo-transaction-reference-${row.id}`}
+                    value={paymentTransactionReference}
+                    onChange={(event) => { setPaymentTransactionReference(event.target.value); wooPaymentKey.current = null; }}
+                    maxLength={128}
+                    required
+                    disabled={busy}
+                    className="rounded-control border border-outline-variant bg-pure-white px-3 py-2.5 text-sm font-normal text-on-surface outline-none focus:border-channel-accent focus:ring-1 focus:ring-channel-accent"
+                    placeholder="Nhập mã giao dịch hoặc mã mô phỏng"
+                  />
+                </label>
+                <Checkbox
+                  checked={paymentReceivedChecked}
+                  disabled={busy}
+                  onChange={(event) => { setPaymentReceivedChecked(event.target.checked); wooPaymentKey.current = null; }}
+                  label="Tôi xác nhận đã ghi nhận đủ tiền cho đơn hàng này"
+                />
+              </> : null}
               <label className="grid gap-1.5 font-body text-caption font-semibold text-on-surface">
                 Ghi chú thanh toán (tùy chọn)
                 <textarea
                   maxLength={500}
                   value={paymentNote}
-                  onChange={(e) => setPaymentNote(e.target.value)}
+                  onChange={(e) => { setPaymentNote(e.target.value); wooPaymentKey.current = null; }}
                   disabled={busy}
                   rows={3}
                   className="rounded-control border border-outline-variant bg-pure-white p-3 text-sm font-normal text-on-surface outline-none focus:border-channel-accent focus:ring-1 focus:ring-channel-accent"

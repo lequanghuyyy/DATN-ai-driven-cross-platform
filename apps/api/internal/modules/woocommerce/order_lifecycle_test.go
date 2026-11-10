@@ -15,14 +15,14 @@ func TestWooOrderLifecycleMappingKeepsPaymentSeparate(t *testing.T) {
 		name, coreStatus, wooStatus, wantState, wantError, wantStatus string
 		paid                                                          time.Time
 	}{
-		{"confirmed unpaid hold", "confirmed", "on-hold", "not_eligible", "PAYMENT_NOT_CONFIRMED", "", time.Time{}},
+		{"confirmed unpaid hold", "confirmed", "on-hold", "verified", "PAYMENT_NOT_CONFIRMED", "", time.Time{}},
 		{"confirmed paid hold", "confirmed", "on-hold", "verified", "", "processing", paidAt},
-		{"packed while payment is pending", "packed", "pending", "not_eligible", "REMOTE_NOT_READY_FOR_FULFILLMENT", "", time.Time{}},
-		{"shipped while order is held", "shipped", "on-hold", "not_eligible", "REMOTE_NOT_READY_FOR_FULFILLMENT", "", paidAt},
+		{"packed while payment is pending", "packed", "pending", "verified", "PAYMENT_NOT_CONFIRMED", "", time.Time{}},
+		{"shipped while order is held", "shipped", "on-hold", "verified", "", "processing", paidAt},
 		{"packed preserves processing", "packed", "processing", "verified", "", "", time.Time{}},
 		{"shipped preserves completed", "shipped", "completed", "not_eligible", "REMOTE_COMPLETED_AHEAD", "", time.Time{}},
 		{"delivered completes processing", "delivered", "processing", "verified", "", "completed", time.Time{}},
-		{"delivered cannot change unpaid hold", "delivered", "on-hold", "not_eligible", "PAYMENT_NOT_CONFIRMED", "", time.Time{}},
+		{"delivered cannot change unpaid hold", "delivered", "on-hold", "verified", "PAYMENT_NOT_CONFIRMED", "", time.Time{}},
 		{"terminal remote conflicts", "delivered", "refunded", "conflict", "REMOTE_ORDER_TERMINAL", "", time.Time{}},
 	}
 	for _, tc := range cases {

@@ -539,6 +539,55 @@ func (c *APIClient) UpdateOrderLifecycle(ctx context.Context, orderID int64, sta
 	return updated, nil
 }
 
+// UpdateOrderPayment records an explicitly confirmed payment for any WooCommerce method.
+// set_paid follows WooCommerce's payment-complete path, while the metadata keeps payment
+// separate from OctoFlow's fulfillment lifecycle inference.
+func (c *APIClient) UpdateOrderPayment(ctx context.Context, orderID int64, transactionID string, metadata []WooOrderMetaDataUpdate) (WooOrder, error) {
+	if orderID < 1 || strings.TrimSpace(transactionID) == "" || len(transactionID) > 128 || len(metadata) != 1 || metadata[0].Key != "octoflow_payment_operation_id" {
+		return WooOrder{}, &ClientError{Code: "INVALID_REQUEST"}
+	}
+	body := struct {
+		Status        string                   `json:"status"`
+		SetPaid       bool                     `json:"set_paid"`
+		TransactionID string                   `json:"transaction_id"`
+		MetaData      []WooOrderMetaDataUpdate `json:"meta_data"`
+	}{Status: "processing", SetPaid: true, TransactionID: transactionID, MetaData: metadata}
+	encoded, err := json.Marshal(body)
+	if err != nil {
+		return WooOrder{}, &ClientError{Code: "INVALID_REQUEST"}
+	}
+	var updated WooOrder
+	_, err = c.putJSON(ctx, []string{"orders", strconv.FormatInt(orderID, 10)}, encoded, &updated)
+	if err != nil {
+		return WooOrder{}, err
+	}
+	if updated.ID != orderID {
+		return WooOrder{}, &ClientError{Code: "INVALID_RESPONSE"}
+	}
+	return updated, nil
+}
+
+func (c *APIClient) UpdateOrderPaymentStatus(ctx context.Context, orderID int64) (WooOrder, error) {
+	if orderID < 1 {
+		return WooOrder{}, &ClientError{Code: "INVALID_REQUEST"}
+	}
+	encoded, err := json.Marshal(struct {
+		Status string `json:"status"`
+	}{Status: "processing"})
+	if err != nil {
+		return WooOrder{}, &ClientError{Code: "INVALID_REQUEST"}
+	}
+	var updated WooOrder
+	_, err = c.putJSON(ctx, []string{"orders", strconv.FormatInt(orderID, 10)}, encoded, &updated)
+	if err != nil {
+		return WooOrder{}, err
+	}
+	if updated.ID != orderID {
+		return WooOrder{}, &ClientError{Code: "INVALID_RESPONSE"}
+	}
+	return updated, nil
+}
+
 // CreateInternalOrderNote always sets customer_note=false so an operational update is not
 // sent to the customer as an order note.
 func (c *APIClient) CreateInternalOrderNote(ctx context.Context, orderID int64, note string) (WooOrderNote, error) {

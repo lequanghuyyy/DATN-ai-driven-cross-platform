@@ -57,6 +57,24 @@ Refunds are observed only; no automatic refund is issued. Core totals use Core p
 
 The `modified_after` plus `dates_are_gmt=true` combination was checked against the live local store with the read-only test. See the [official Orders API v3](https://developer.woocommerce.com/docs/apis/rest-api/v3/orders/) and [acceptance results](woocommerce-acceptance.md).
 
+## Order fulfillment status mapping
+
+WooCommerce's standard order statuses are payment/order states (`pending`, `on-hold`, `processing`, `completed`, `cancelled`, `refunded`, `failed`, and `trash`). It has no standard `packed` or `shipped` state. OctoFlow therefore stores its fulfillment milestone in the OctoFlow-owned `octoflow_fulfillment_status` order metadata and adds an internal order note for each verified transition.
+
+| OctoFlow milestone | WooCommerce native status | OctoFlow fulfillment metadata |
+|---|---|---|
+| Mới đặt | Keep the status received from WooCommerce. | No write. |
+| Đã xác nhận | Set `processing` only when WooCommerce has a paid date; otherwise preserve `pending` or `on-hold`. | `confirmed` |
+| Đã đóng gói | Preserve `processing`; set paid `pending`/`on-hold` to `processing`; preserve unpaid `pending`/`on-hold`. | `packed` |
+| Đang giao | Preserve `processing`; set paid `pending`/`on-hold` to `processing`; preserve unpaid `pending`/`on-hold`. | `shipped` |
+| Đã giao | Set `completed` from `processing`, or from `pending`/`on-hold` when a paid date exists; preserve an unpaid status. | `delivered` |
+
+This keeps fulfillment independent from payment: an OctoFlow confirmation never marks an order paid. The lifecycle panel shows both the WooCommerce native status and the synced fulfillment milestone. Cancelled, refunded, failed, trashed, and unsupported WooCommerce states are not overwritten. The status list and meanings follow the [official Orders API v3](https://developer.woocommerce.com/docs/apis/rest-api/v3/orders/) and [WooCommerce order status reference](https://woocommerce.github.io/code-reference/files/woocommerce-src-enums-orderstatus.html).
+
+## Manual payment confirmation
+
+Staff can use **Ghi nhận đã nhận tiền** for an unpaid WooCommerce order regardless of payment method, including the local **Offline test order (no payment)** simulator. The confirmation records the staff member, a transaction/reference value, and an optional note, then calls WooCommerce's Orders API with `set_paid=true` and verifies the resulting `processing` status and paid date. In the project simulator, staff treat this action as the simulated payment receipt. The action does not advance the Core order lifecycle; `processing` is tagged as a payment-origin change so inbound polling/webhooks do not infer `Đã xác nhận` from it. WooCommerce's `set_paid` field runs its payment-complete path ([Orders API v3](https://github.com/woocommerce/woocommerce/blob/trunk/docs/apis/rest-api/v3/orders.mdx)).
+
 ## Inventory and reconciliation
 
 ```mermaid

@@ -1056,7 +1056,7 @@ FROM order_payment_confirmations c LEFT JOIN users u ON u.id=c.actor_user_id WHE
 			return queryErr
 		}
 	}
-	payments, queryErr := db.Query(ctx, `SELECT p.source,p.external_status,p.payment_method,p.provider,p.currency,p.amount_paid::text,p.amount_due::text,p.observed_at,u.email,p.evidence_fingerprint
+	payments, queryErr := db.Query(ctx, `SELECT p.source,p.external_status,p.payment_method,p.provider,p.currency,p.amount_paid::text,p.amount_due::text,p.transaction_reference,p.note,p.observed_at,u.email,p.evidence_fingerprint
 FROM order_payment_observations p LEFT JOIN users u ON u.id=p.actor_user_id WHERE p.order_id=$1::uuid ORDER BY p.observed_at DESC,p.id DESC LIMIT 100`, order.ID)
 	if queryErr != nil {
 		return queryErr
@@ -1064,8 +1064,8 @@ FROM order_payment_observations p LEFT JOIN users u ON u.id=p.actor_user_id WHER
 	order.PaymentObservations = []PaymentObservation{}
 	for payments.Next() {
 		var p PaymentObservation
-		var status, method, paymentProvider, amountPaid, amountDue, actorEmail pgtype.Text
-		if queryErr = payments.Scan(&p.Source, &status, &method, &paymentProvider, &p.Currency, &amountPaid, &amountDue, &p.ObservedAt, &actorEmail, &p.EvidenceFingerprint); queryErr != nil {
+		var status, method, paymentProvider, amountPaid, amountDue, transactionReference, actorEmail pgtype.Text
+		if queryErr = payments.Scan(&p.Source, &status, &method, &paymentProvider, &p.Currency, &amountPaid, &amountDue, &transactionReference, &p.Note, &p.ObservedAt, &actorEmail, &p.EvidenceFingerprint); queryErr != nil {
 			payments.Close()
 			return queryErr
 		}
@@ -1074,6 +1074,7 @@ FROM order_payment_observations p LEFT JOIN users u ON u.id=p.actor_user_id WHER
 		p.Provider = textPointer(paymentProvider)
 		p.AmountPaid = textPointer(amountPaid)
 		p.AmountDue = textPointer(amountDue)
+		p.TransactionReference = textPointer(transactionReference)
 		p.ActorEmail = textPointer(actorEmail)
 		order.PaymentObservations = append(order.PaymentObservations, p)
 	}
