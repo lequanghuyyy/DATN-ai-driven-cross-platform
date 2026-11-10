@@ -418,16 +418,23 @@ func (w *OrderWorker) poll(ctx context.Context, target orderTarget) (int, error)
 		return 0, err
 	}
 	defer w.releasePollLease(context.Background(), target.ChannelID, leaseToken)
+	batch := w.Batch
+	if batch < 1 || batch > 100 {
+		batch = 20
+	}
+	count, err := w.retryDuePollReceipts(ctx, target, leaseToken, batch)
+	if err != nil {
+		return count, w.savePollError(ctx, target.ChannelID, leaseToken, safeOrderError(err), err)
+	}
 	var cursor pgtype.Timestamptz
 	if err := w.Pool.QueryRow(ctx, `SELECT last_modified_at FROM woocommerce_order_poll_cursors WHERE channel_id=$1::uuid`, target.ChannelID).Scan(&cursor); err != nil && !errors.Is(err, pgx.ErrNoRows) {
-		return 0, err
+		return count, err
 	}
 	from := time.Now().UTC().Add(-wooOrderPollLookback)
 	if cursor.Valid && cursor.Time.Add(-wooOrderPollOverlap).After(from) {
 		from = cursor.Time.Add(-wooOrderPollOverlap)
 	}
 	maxModified := time.Time{}
-	count := 0
 	for pageNo := 1; pageNo <= wooOrderPageLimit; pageNo++ {
 		if err := w.renewPollLease(ctx, target.ChannelID, leaseToken); err != nil {
 			return count, err
@@ -492,6 +499,73 @@ func (w *OrderWorker) poll(ctx context.Context, target orderTarget) (int, error)
 		err = errors.New("WooCommerce order poll lease was superseded")
 	}
 	return count, err
+}
+
+// Retry old failed or quarantined receipts by external ID. They may be older than the
+// incremental modified-time cursor after an operator fixes the reason for quarantine.
+func (w *OrderWorker) retryDuePollReceipts(ctx context.Context, target orderTarget, leaseToken string, batch int) (int, error) {
+	rows, err := w.Pool.Query(ctx, `SELECT external_order_id FROM woocommerce_order_poll_receipts
+		WHERE channel_id=$1::uuid AND automatic_attempt_count<$2 AND (
+			(ingestion_status IN ('failed','quarantined') AND COALESCE(next_retry_at,'epoch'::timestamptz)<=clock_timestamp())
+			OR (ingestion_status='processing' AND processing_started_at<clock_timestamp()-interval '2 minutes'))
+		ORDER BY COALESCE(next_retry_at,'epoch'::timestamptz),last_modified_at,external_order_id LIMIT $3`,
+		target.ChannelID, wooMaxAutoRetries, batch)
+	if err != nil {
+		return 0, err
+	}
+	ids := make([]string, 0, batch)
+	for rows.Next() {
+		var externalOrderID string
+		if err := rows.Scan(&externalOrderID); err != nil {
+			rows.Close()
+			return len(ids), err
+		}
+		ids = append(ids, externalOrderID)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return len(ids), err
+	}
+	rows.Close()
+
+	processed := 0
+	for _, externalOrderID := range ids {
+		if err := w.renewPollLease(ctx, target.ChannelID, leaseToken); err != nil {
+			return processed, err
+		}
+		orderID, err := strconv.ParseInt(externalOrderID, 10, 64)
+		if err != nil || orderID < 1 {
+			_, updateErr := w.Pool.Exec(ctx, `UPDATE woocommerce_order_poll_receipts SET ingestion_status='dead',
+				safe_error_code='INVALID_ORDER_ID',processing_started_at=NULL,next_retry_at=NULL,updated_at=clock_timestamp()
+				WHERE channel_id=$1::uuid AND external_order_id=$2 AND ingestion_status IN ('failed','quarantined','processing')`,
+				target.ChannelID, externalOrderID)
+			if updateErr != nil {
+				return processed, updateErr
+			}
+			processed++
+			continue
+		}
+		order, err := w.Client.GetOrder(ctx, orderID)
+		if err != nil {
+			var clientErr *ClientError
+			if errors.As(err, &clientErr) && clientErr.Code == "NOT_FOUND" {
+				if missingErr := w.markPollReceiptMissing(ctx, target.ChannelID, externalOrderID); missingErr != nil {
+					return processed, missingErr
+				}
+				processed++
+				continue
+			}
+			return processed, err
+		}
+		if order.ID != orderID || order.DateModifiedGMT.IsZero() {
+			return processed, &ClientError{Code: "INVALID_RESPONSE"}
+		}
+		if err := w.processPolled(ctx, target, order); err != nil {
+			return processed, err
+		}
+		processed++
+	}
+	return processed, nil
 }
 
 func (w *OrderWorker) acquirePollLease(ctx context.Context, channelID string) (string, bool, error) {
@@ -595,9 +669,20 @@ func (w *OrderWorker) processPolledMissing(ctx context.Context, target orderTarg
 		VALUES($1::uuid,$2,$3,$4,$5,$6::numeric,$7,'dead','REMOTE_ORDER_MISSING',1,1,clock_timestamp(),clock_timestamp())
 		ON CONFLICT(channel_id,external_order_id) DO UPDATE SET ingestion_status='dead',safe_error_code='REMOTE_ORDER_MISSING',
 		processing_started_at=NULL,next_retry_at=NULL,last_seen_at=clock_timestamp(),updated_at=clock_timestamp()
-		WHERE woocommerce_order_poll_receipts.last_modified_at<EXCLUDED.last_modified_at`, target.ChannelID,
+		WHERE woocommerce_order_poll_receipts.last_modified_at<EXCLUDED.last_modified_at
+		OR (woocommerce_order_poll_receipts.last_modified_at=EXCLUDED.last_modified_at AND
+			woocommerce_order_poll_receipts.ingestion_status IN ('failed','quarantined','processing'))`, target.ChannelID,
 		strconv.FormatInt(order.ID, 10), order.DateModifiedGMT, safeWooStatus(order.Status), safeCurrency(order.Currency),
 		normalizedTotal, hex.EncodeToString(lineHash[:]))
+	return err
+}
+
+func (w *OrderWorker) markPollReceiptMissing(ctx context.Context, channelID, externalOrderID string) error {
+	_, err := w.Pool.Exec(ctx, `UPDATE woocommerce_order_poll_receipts SET ingestion_status='dead',
+		safe_error_code='REMOTE_ORDER_MISSING',processing_started_at=NULL,next_retry_at=NULL,
+		last_seen_at=clock_timestamp(),updated_at=clock_timestamp()
+		WHERE channel_id=$1::uuid AND external_order_id=$2 AND ingestion_status IN ('failed','quarantined','processing')`,
+		channelID, externalOrderID)
 	return err
 }
 
