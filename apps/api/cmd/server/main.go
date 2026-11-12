@@ -119,6 +119,7 @@ func run(logger *slog.Logger) error {
 		WooCommerceOrderImport:    cfg.WooCommerce.Enabled && cfg.WooCommerce.OrderImportEnabled,
 		WooCommerceOrderWrite:     cfg.WooCommerce.Enabled && cfg.WooCommerce.OrderWriteEnabled,
 		LazadaOrderPolling:        cfg.Lazada.Enabled,
+		LazadaProductWrite:        cfg.Lazada.Enabled && cfg.Lazada.ProductWriteEnabled,
 	})
 	deps.Channels = channelRepository
 	deps.OrderPollRequests = channelRepository
@@ -294,6 +295,22 @@ func run(logger *slog.Logger) error {
 		pollDone := make(chan struct{})
 		go func() { defer close(pollDone); _ = lazadaPoller.Run(signals) }()
 		defer func() { <-pollDone }()
+
+		// Product creation is a remote side effect. It runs only when the product-write
+		// capability is explicitly enabled; the read-only order poller above stays separate.
+		publisher := &lazada.ProductPublisher{Pool: pool, Repo: deps.Lazada.Repo, Client: deps.Lazada.Client,
+			Config: cfg.Lazada, Interval: 10 * time.Second, Batch: 20, Logger: logger}
+		deps.Lazada.Publisher = publisher
+		if cfg.Lazada.ProductWriteEnabled {
+			publishDone := make(chan struct{})
+			go func() {
+				defer close(publishDone)
+				if err := publisher.Run(signals); err != nil && !errors.Is(err, context.Canceled) {
+					logger.Warn("Lazada product publish worker stopped", "error_code", lazada.PublishErrorCode(err))
+				}
+			}()
+			defer func() { <-publishDone }()
+		}
 	}
 	woocommerceRepo := woocommerce.NewRepository(pool)
 	var woocommerceClient *woocommerce.APIClient

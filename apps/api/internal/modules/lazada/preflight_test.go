@@ -15,7 +15,7 @@ func testProductSpec() (corePublicationProduct, ProductSpec) {
 		Variants: []corePublicationVariant{{ID: preflightVariantID, SKU: "TEST-SKU", Active: true, Price: &price}}}
 	spec := ProductSpec{CategoryID: "12345", BrandID: "1", BrandName: "Test brand", Images: []string{}, ExpectedCoreVersion: 3,
 		Attributes: map[string]string{},
-		SKUs:       []SKUSpec{{VariantID: preflightVariantID, PackageLength: "10.5", PackageWidth: "4", PackageHeight: "2", PackageWeight: "0.5", Attributes: map[string]string{}}}}
+		SKUs:       []SKUSpec{{VariantID: preflightVariantID, PackageLength: "10.5", PackageWidth: "4", PackageHeight: "2", PackageWeight: "0.5", PackageSource: "manual", Attributes: map[string]string{}}}}
 	return core, spec
 }
 
@@ -230,15 +230,25 @@ func testSKU() SKUSpec {
 
 func TestPreflightRequiresChannelPricePerVariant(t *testing.T) {
 	input := testPreflightInput()
+	input.Core.Variants[0].Price = nil
 	input.Prices = map[string]channelPrice{}
 	result := evaluatePreflight(input)
 	if !hasPreflightIssue(result, "CHANNEL_PRICE_REQUIRED", "price", preflightVariantID) {
-		t.Fatalf("missing channel price was accepted: %+v", result.Issues)
+		t.Fatalf("missing channel and Core price was accepted: %+v", result.Issues)
 	}
 	input.Prices[preflightVariantID] = channelPrice{Currency: "USD", Amount: "100000"}
 	result = evaluatePreflight(input)
 	if !hasPreflightIssue(result, "CHANNEL_PRICE_CURRENCY", "price", preflightVariantID) {
 		t.Fatalf("non-VND channel price was accepted: %+v", result.Issues)
+	}
+	input.Prices = map[string]channelPrice{}
+	input.Core.Variants[0].Price = testPrice(100000)
+	result = evaluatePreflight(input)
+	if !result.DataReady {
+		t.Fatalf("Core price fallback was not accepted: %+v", result.Issues)
+	}
+	if len(result.Prices) != 1 || result.Prices[0].Source != "core" {
+		t.Fatalf("Core price source was not reported: %+v", result.Prices)
 	}
 	for _, value := range []string{"0", "0.0000", "01", "1e3", "-1", "100000000000000"} {
 		if validChannelPrice(value) {
@@ -251,6 +261,8 @@ func TestPreflightRequiresChannelPricePerVariant(t *testing.T) {
 		}
 	}
 }
+
+func testPrice(value int64) *int64 { return &value }
 
 func TestPreflightReportsListingOwnershipConflicts(t *testing.T) {
 	input := testPreflightInput()

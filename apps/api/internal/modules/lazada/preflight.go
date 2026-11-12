@@ -63,6 +63,28 @@ type ProductPreflight struct {
 	PublishReady        bool             `json:"publish_ready"`
 	Images              ImageReadiness   `json:"images"`
 	Issues              []PreflightIssue `json:"issues"`
+	Prices              []PreflightPrice `json:"prices"`
+	SKUDetails          []PreflightSKU   `json:"sku_details"`
+	PublicationState    string           `json:"publication_state,omitempty"`
+	RemoteItemID        string           `json:"remote_item_id,omitempty"`
+}
+
+type PreflightPrice struct {
+	VariantID string `json:"variant_id"`
+	SKU       string `json:"sku"`
+	Amount    string `json:"amount"`
+	Currency  string `json:"currency"`
+	Source    string `json:"source"`
+}
+
+type PreflightSKU struct {
+	VariantID     string `json:"variant_id"`
+	SKU           string `json:"sku"`
+	Price         string `json:"price"`
+	Currency      string `json:"currency"`
+	PriceSource   string `json:"price_source"`
+	PackageSource string `json:"package_source,omitempty"`
+	PackageReady  bool   `json:"package_ready"`
 }
 
 type categoryNode struct {
@@ -142,6 +164,10 @@ type corePublicationProduct struct {
 	Attributes                          map[string]string
 	Active                              bool
 	Version                             int64
+	PackageWeightGrams                  int64
+	PackageLengthMM                     int64
+	PackageWidthMM                      int64
+	PackageHeightMM                     int64
 	Variants                            []corePublicationVariant
 }
 type corePublicationVariant struct {
@@ -153,6 +179,10 @@ type corePublicationVariant struct {
 type coreCatalogMetadata struct {
 	ShortDescription string            `json:"short_description"`
 	Attributes       map[string]string `json:"attributes"`
+	WeightGrams      int64             `json:"weight_grams"`
+	LengthMM         int64             `json:"length_mm"`
+	WidthMM          int64             `json:"width_mm"`
+	HeightMM         int64             `json:"height_mm"`
 }
 
 func (r *Repository) corePublicationProduct(ctx context.Context, productID string) (corePublicationProduct, error) {
@@ -172,6 +202,10 @@ func (r *Repository) corePublicationProduct(ctx context.Context, productID strin
 	}
 	product.ShortDescription = catalog.ShortDescription
 	product.Attributes = catalog.Attributes
+	product.PackageWeightGrams = catalog.WeightGrams
+	product.PackageLengthMM = catalog.LengthMM
+	product.PackageWidthMM = catalog.WidthMM
+	product.PackageHeightMM = catalog.HeightMM
 	if product.Attributes == nil {
 		product.Attributes = map[string]string{}
 	}
@@ -342,11 +376,33 @@ func (r *Repository) listingConflicts(ctx context.Context, channelID, productID 
 	return listingConflictIssues(listings, productID, skuToVariant), nil
 }
 
-func (r *Repository) productHasRemoteListing(ctx context.Context, channelID, productID string) (bool, error) {
-	var exists bool
-	err := r.pool.QueryRow(ctx, `SELECT EXISTS(
+func (r *Repository) productRemoteState(ctx context.Context, channelID, productID string) (string, string, bool, error) {
+	var state, remoteItem string
+	err := r.pool.QueryRow(ctx, `SELECT state,COALESCE(remote_item_id,'') FROM lazada_product_publications
+		WHERE channel_id=$1::uuid AND product_id=$2::uuid`, channelID, productID).Scan(&state, &remoteItem)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return "", "", false, err
+	}
+	if remoteItem != "" {
+		return state, remoteItem, true, nil
+	}
+	var shared bool
+	if err := r.pool.QueryRow(ctx, `SELECT EXISTS(
 		SELECT 1 FROM channel_product_publications
 		WHERE channel_id=$1::uuid AND product_id=$2::uuid AND COALESCE(remote_product_id,'')<>''
+	)`, channelID, productID).Scan(&shared); err != nil {
+		return state, remoteItem, false, err
+	}
+	return state, remoteItem, shared, nil
+}
+
+// productHasChannelListing catches mappings imported before this connector existed. A remote
+// listing is not free to recreate just because OctoFlow has no publication row for it.
+func (r *Repository) productHasChannelListing(ctx context.Context, channelID, productID string) (bool, error) {
+	var exists bool
+	err := r.pool.QueryRow(ctx, `SELECT EXISTS(
+		SELECT 1 FROM channel_listings cl JOIN product_variants v ON v.id=cl.variant_id
+		WHERE cl.channel_id=$1::uuid AND v.product_id=$2::uuid AND COALESCE(cl.external_product_id,'')<>''
 	)`, channelID, productID).Scan(&exists)
 	return exists, err
 }
@@ -438,11 +494,18 @@ func (r *Repository) PreflightProduct(ctx context.Context, channelID, productID 
 	if err != nil {
 		return ProductPreflight{}, err
 	}
-	hasRemoteListing, err := r.productHasRemoteListing(ctx, channelID, productID)
+	publicationState, remoteItemID, hasRemoteListing, err := r.productRemoteState(ctx, channelID, productID)
 	if err != nil {
 		return ProductPreflight{}, err
 	}
 	if hasRemoteListing {
+		listingIssues = append(listingIssues, PreflightIssue{Code: "LAZADA_LISTING_EXISTS", Field: "listing"})
+	}
+	hasChannelListing, err := r.productHasChannelListing(ctx, channelID, productID)
+	if err != nil {
+		return ProductPreflight{}, err
+	}
+	if hasChannelListing && !hasRemoteListing {
 		listingIssues = append(listingIssues, PreflightIssue{Code: "LAZADA_LISTING_EXISTS", Field: "listing"})
 	}
 
@@ -504,7 +567,9 @@ func (r *Repository) PreflightProduct(ctx context.Context, channelID, productID 
 			}
 		}
 	}
-	return evaluatePreflight(input), nil
+	result := evaluatePreflight(input)
+	result.PublicationState, result.RemoteItemID = publicationState, remoteItemID
+	return result, nil
 }
 
 func validPositiveMeasure(value string) bool {
@@ -571,7 +636,9 @@ func evaluatePreflight(input preflightInput) ProductPreflight {
 			add("CATEGORY_NOT_LEAF", "category_id", "")
 		}
 	}
-	if spec.BrandID != "" && (!validCategoryID(spec.BrandID) || strings.TrimSpace(spec.BrandName) == "") {
+	if strings.TrimSpace(spec.BrandID) == "" {
+		add("BRAND_REQUIRED", "brand_id", "")
+	} else if !validCategoryID(spec.BrandID) || strings.TrimSpace(spec.BrandName) == "" {
 		add("BRAND_INVALID", "brand_id", "")
 	}
 
@@ -592,10 +659,11 @@ func evaluatePreflight(input preflightInput) ProductPreflight {
 			add("SKU_SPEC_REQUIRED", "skus", variant.ID)
 			continue
 		}
-		for name, value := range map[string]string{"package_length": sku.PackageLength, "package_width": sku.PackageWidth, "package_height": sku.PackageHeight, "package_weight": sku.PackageWeight} {
-			if !validPositiveMeasure(value) {
-				add("PACKAGE_MEASURE_REQUIRED", name, variant.ID)
-			}
+		pkg, packageOK := resolvePublishPackage(core, sku)
+		if !packageOK {
+			add("PACKAGE_MEASURE_REQUIRED", "package", variant.ID)
+		} else if !packageValuesComplete(pkg.Length, pkg.Width, pkg.Height, pkg.Weight) {
+			add("PACKAGE_MEASURE_REQUIRED", "package", variant.ID)
 		}
 	}
 	if len(core.Variants) == 0 {
@@ -647,8 +715,8 @@ func evaluatePreflight(input preflightInput) ProductPreflight {
 				for _, variant := range core.Variants {
 					sku := byVariant[variant.ID]
 					value := effectiveSKUValue(variant, sku, attribute.Name)
-					if attribute.Name == "price" {
-						if price, ok := input.Prices[variant.ID]; ok {
+					if priceAttribute(attribute.Name) {
+						if price, ok := resolvePublishPrice(core, variant, input.Prices); ok {
 							value = price.Amount
 						}
 					}
@@ -663,7 +731,7 @@ func evaluatePreflight(input preflightInput) ProductPreflight {
 		if len(core.Variants) > 1 {
 			var saleProps []string
 			for _, attribute := range attrs {
-				if attribute.Type == "sku" && requiredFlag(attribute.SaleProp) {
+				if attribute.Type == "sku" && requiredFlag(attribute.SaleProp) && !isSpecialSKUAttribute(attribute.Name) {
 					saleProps = append(saleProps, attribute.Name)
 				}
 			}
@@ -709,12 +777,24 @@ func evaluatePreflight(input preflightInput) ProductPreflight {
 	}
 
 	for _, variant := range core.Variants {
-		price, ok := input.Prices[variant.ID]
-		if !ok || !validChannelPrice(strings.TrimSpace(price.Amount)) {
+		price, ok := resolvePublishPrice(core, variant, input.Prices)
+		if !ok {
 			add("CHANNEL_PRICE_REQUIRED", "price", variant.ID)
-		} else if price.Currency != "VND" {
+			continue
+		}
+		result.Prices = append(result.Prices, PreflightPrice{VariantID: variant.ID, SKU: variant.SKU,
+			Amount: price.Amount, Currency: price.Currency, Source: price.Source})
+		if price.Currency != "VND" {
 			add("CHANNEL_PRICE_CURRENCY", "price", variant.ID)
 		}
+		sku := byVariant[variant.ID]
+		pkg, packageOK := resolvePublishPackage(core, sku)
+		detail := PreflightSKU{VariantID: variant.ID, SKU: variant.SKU, Price: price.Amount,
+			Currency: price.Currency, PriceSource: price.Source, PackageReady: packageOK}
+		if packageOK {
+			detail.PackageSource = pkg.Source
+		}
+		result.SKUDetails = append(result.SKUDetails, detail)
 	}
 	dataIssues = append(dataIssues, input.ListingIssues...)
 

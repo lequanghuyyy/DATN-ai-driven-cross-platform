@@ -52,6 +52,21 @@ func (s *Service) List(ctx context.Context, productID string) (PublicationCollec
 		SELECT c.id::text,c.code,c.name,c.environment,CASE WHEN c.code='lazada' THEN COALESCE(lz.status,c.status) ELSE c.status END,
 			COALESCE(CASE c.code
 				WHEN 'shopify' THEN CASE WHEN pub.product_version=$2 THEN pub.publication_state END
+				WHEN 'lazada' THEN CASE lp.state
+					WHEN 'not_exported' THEN 'not_exported'
+					WHEN 'queued' THEN 'queued'
+					WHEN 'creating' THEN 'publishing'
+					WHEN 'create_submitted' THEN 'publishing'
+					WHEN 'mapping_verification_pending' THEN 'publishing'
+					WHEN 'qc_pending' THEN 'publishing'
+					WHEN 'qc_approved' THEN 'publishing'
+					WHEN 'qc_rejected' THEN 'sync_failed'
+					WHEN 'live' THEN 'published'
+					WHEN 'inactive' THEN 'unpublished'
+					WHEN 'blocked' THEN 'blocked'
+					WHEN 'failed' THEN 'sync_failed'
+					WHEN 'needs_reconciliation' THEN 'conflict'
+					WHEN 'superseded' THEN 'sync_failed' END
 				WHEN 'ebay' THEN CASE WHEN ep.product_version=$2 THEN ep.publication_state END
 				WHEN 'woocommerce' THEN CASE WHEN wp.product_version=$2 THEN wp.publication_state END END,
 				CASE job.state WHEN 'pending' THEN 'queued' WHEN 'retrying' THEN 'sync_pending'
@@ -62,13 +77,19 @@ func (s *Service) List(ctx context.Context, productID string) (PublicationCollec
 					WHEN 'ebay' THEN COALESCE(ep.publication_state,'not_exported')
 					WHEN 'woocommerce' THEN COALESCE(wp.publication_state,'not_exported')
 					ELSE 'not_exported' END END),
-			COALESCE(CASE c.code WHEN 'shopify' THEN pub.mapping_state WHEN 'ebay' THEN ep.mapping_state WHEN 'woocommerce' THEN wp.mapping_state END,
+			COALESCE(CASE c.code WHEN 'shopify' THEN pub.mapping_state WHEN 'lazada' THEN lp.mapping_state
+				WHEN 'ebay' THEN ep.mapping_state WHEN 'woocommerce' THEN wp.mapping_state END,
 				CASE WHEN map.mapped_variants=0 THEN 'unmapped'
 					WHEN map.remote_products>1 OR map.duplicate_remote_variants>0 THEN 'conflict'
 					WHEN map.mapped_variants=map.variant_count THEN 'mapped'
 					ELSE 'verification_pending' END),
 			COALESCE(CASE c.code
 				WHEN 'shopify' THEN CASE WHEN pub.product_version=$2 THEN pub.catalog_sync_state END
+				WHEN 'lazada' THEN CASE
+					WHEN lp.state='live' AND lp.mapping_state='mapped' THEN 'verified'
+					WHEN lp.state IN ('queued','creating','create_submitted','mapping_verification_pending','qc_pending','qc_approved') THEN 'syncing'
+					WHEN lp.state IN ('failed','blocked','needs_reconciliation','qc_rejected','superseded') THEN 'sync_failed'
+					ELSE 'not_synced' END
 				WHEN 'ebay' THEN CASE WHEN ep.product_version=$2 THEN ep.catalog_sync_state END
 				WHEN 'woocommerce' THEN CASE WHEN wp.product_version=$2 THEN wp.catalog_sync_state END END,
 				CASE job.state WHEN 'pending' THEN 'sync_pending' WHEN 'retrying' THEN 'sync_pending'
@@ -82,6 +103,8 @@ func (s *Service) List(ctx context.Context, productID string) (PublicationCollec
 				WHERE l.channel_id=c.id AND v.product_id=$1::uuid AND l.listed),ARRAY[]::text[]),
 			COALESCE(map.variant_count>0 AND map.tracking_ready_variants=map.variant_count,false),
 			COALESCE((CASE c.code WHEN 'shopify' THEN pub.publication_state='published' AND pub.inventory_sync_state='verified'
+				WHEN 'lazada' THEN lp.state='live' AND lp.mapping_state='mapped' AND lp.expected_sku_count>0
+					AND lp.verified_sku_count=lp.expected_sku_count
 				WHEN 'ebay' THEN ep.publication_state='published' AND ep.inventory_sync_state='verified'
 				WHEN 'woocommerce' THEN wp.publication_state='published' AND wp.inventory_sync_state='verified' ELSE false END) AND
 				map.variant_count>0 AND map.tracking_ready_variants=map.variant_count AND NOT EXISTS (
@@ -94,12 +117,13 @@ func (s *Service) List(ctx context.Context, productID string) (PublicationCollec
 						l.reported_quantity IS DISTINCT FROM l.target_quantity OR l.reported_at IS NULL OR l.pushed_version IS DISTINCT FROM b.version OR
 						l.pushed_allocation_revision IS DISTINCT FROM s.current_revision)),false),
 			$2,
-			COALESCE(pub.remote_product_id,job.remote_product_id,wp.remote_product_id::text,map.remote_product_ids,''),
+			COALESCE(lp.remote_item_id,pub.remote_product_id,job.remote_product_id,wp.remote_product_id::text,map.remote_product_ids,''),
 			COALESCE(pub.remote_listing_id,ep.remote_listing_id,''),
 			COALESCE(pub.remote_publication_id,''),
 			COALESCE(CASE c.code WHEN 'shopify' THEN CASE WHEN pub.product_version=$2 THEN pub.last_error_code END
+				WHEN 'lazada' THEN lp.last_error_code
 				WHEN 'ebay' THEN ep.last_error_code WHEN 'woocommerce' THEN wp.last_error_code END,job.safe_error_code,''),
-			COALESCE(pub.updated_at,ep.updated_at,wp.updated_at,job.updated_at,c.updated_at),
+			COALESCE(lp.updated_at,pub.updated_at,ep.updated_at,wp.updated_at,job.updated_at,c.updated_at),
 			COALESCE((c.status='connected' AND c.code='shopify' AND c.environment='sandbox' AND $3::boolean
 				AND EXISTS(SELECT 1 FROM shopify_connections sc WHERE sc.channel_id=c.id)), false),
 			COALESCE((c.status='connected' AND c.code='shopify' AND c.environment='sandbox' AND $4::boolean
@@ -116,6 +140,7 @@ func (s *Service) List(ctx context.Context, productID string) (PublicationCollec
 		JOIN shops sh ON sh.id=c.shop_id
 		LEFT JOIN lazada_connections lz ON lz.channel_id=c.id
 		LEFT JOIN channel_product_publications pub ON pub.channel_id=c.id AND pub.product_id=$1::uuid
+		LEFT JOIN lazada_product_publications lp ON lp.channel_id=c.id AND lp.product_id=$1::uuid
 		LEFT JOIN ebay_product_publications ep ON ep.channel_id=c.id AND ep.product_id=$1::uuid
 		LEFT JOIN woocommerce_product_publications wp ON wp.channel_id=c.id AND wp.product_id=$1::uuid
 		LEFT JOIN LATERAL (
