@@ -15,7 +15,9 @@ import { StatusBadge } from '../../../components/common/StatusBadge';
 import { ProductPublicationPanel } from '../../products/components/ProductPublicationPanel';
 import { EbayProductPanel } from '../../products/components/EbayProductPanel';
 import { WooCommerceProductPanel, wooJobError } from '../../products/components/WooCommerceProductPanel';
-import { LazadaProductPreflightPanel } from './LazadaProductPreflightPanel';
+import { LazadaProductPreflightPanel, type LazadaSetupSummary } from './LazadaProductPreflightPanel';
+import { LazadaPublicationPanel } from './LazadaPublicationPanel';
+import { lazadaPriceText } from './lazada-publish.messages';
 import { ChannelProductImage } from './ChannelProductImage';
 import { toProductApiDetail, type ProductApiDetail } from '../../products/product.detail.api';
 import { productWriteErrorMessage } from '../../products/product.write.messages';
@@ -78,6 +80,9 @@ export function ChannelProductPublishingWizard({
   const [preview, setPreview] = useState<PublicationPreview | null>(null);
   const [draftReady, setDraftReady] = useState(false);
   const [draftBlocker, setDraftBlocker] = useState('');
+  const [lazadaReady, setLazadaReady] = useState(false);
+  const [lazadaBlocker, setLazadaBlocker] = useState('');
+  const [lazadaSummary, setLazadaSummary] = useState<LazadaSetupSummary | null>(null);
   const [receipt, setReceipt] = useState<JobReceipt | null>(null);
   const [progress, setProgress] = useState<{ state: string; detail: string } | null>(null);
   const [progressError, setProgressError] = useState('');
@@ -170,6 +175,9 @@ export function ChannelProductPublishingWizard({
     setPreview(null);
     setDraftReady(false);
     setDraftBlocker('');
+    setLazadaReady(false);
+    setLazadaBlocker('');
+    setLazadaSummary(null);
     setProgress(null);
     setSubmitError('');
     submitRef.current = null;
@@ -308,7 +316,9 @@ export function ChannelProductPublishingWizard({
   };
 
   const stepThreeReady = channel.code === 'shopify' ? Boolean(preview?.supported && preview.ready)
-    : ['ebay', 'woocommerce'].includes(channel.code) ? draftReady : false;
+    : ['ebay', 'woocommerce'].includes(channel.code) ? draftReady
+      : channel.code === 'lazada' ? lazadaReady
+        : false;
   const manageMode = Boolean(selected && (selected.listing_count > 0 || selected.state !== 'not_published'));
   const workflowFlow = workflowMode;
   const workflowStepLabels = workflowFlow ? ['Chọn sản phẩm', 'Chọn SKU và kênh', 'Thông tin theo kênh', 'Xem trước phân bổ', 'Xác nhận'] : stepLabels;
@@ -510,21 +520,51 @@ export function ChannelProductPublishingWizard({
           {channel.code === 'shopify' ? <ProductPublicationPanel productId={detail.id} productVersion={detail.productVersion} canWrite={canWrite} channelFilter={channel.id} draftOnly={!manageMode} wizardMode={!manageMode} readOnlyWhileProcessing={selected.state === 'syncing'} onDraftPreview={setPreview} onDraftSubmitReady={(submit) => { submitRef.current = submit; }} onDraftQueued={(result: Pick<PublicationRequestResult, 'id' | 'state'>) => recordQueued({ id: result.id, state: result.state })} /> : null}
           {channel.code === 'ebay' ? <EbayProductPanel product={detail} canWrite={canWrite} initialChannelId={channel.id} wizardMode={!manageMode} onDraftReadinessChange={(ready, reason) => { setDraftReady(ready); setDraftBlocker(reason ?? ''); }} onDraftSubmitReady={(submit) => { submitRef.current = submit; }} onDraftQueued={(job: EbayProductSyncJob) => recordQueued({ id: job.id, state: job.state })} /> : null}
           {channel.code === 'woocommerce' ? <WooCommerceProductPanel product={detail} canWrite={canWrite} wizardMode={!manageMode} onDraftReadinessChange={(ready, reason) => { setDraftReady(ready); setDraftBlocker(reason ?? ''); }} onDraftSubmitReady={(submit) => { submitRef.current = submit; }} onDraftQueued={(job: WooCommerceProductSyncJob) => recordQueued({ id: job.id, state: job.state })} /> : null}
-          {channel.code === 'lazada' ? <LazadaProductPreflightPanel key={detail.id} channelId={channel.id} product={detail} canWrite={canWrite} /> : null}
+          {channel.code === 'lazada' ? <LazadaProductPreflightPanel
+            key={detail.id}
+            channelId={channel.id}
+            product={detail}
+            canWrite={canWrite}
+            onReadinessChange={(ready, blocker) => { setLazadaReady(ready); setLazadaBlocker(blocker ?? ''); }}
+            onSubmitReady={(submit) => { submitRef.current = submit; }}
+            onSummaryChange={setLazadaSummary}
+            onQueued={(result) => recordQueued({ id: result.job.id, state: result.job.state })}
+            onSaved={() => onCompleted()}
+          /> : null}
           {!['shopify', 'ebay', 'woocommerce', 'lazada'].includes(channel.code) ? <p className="rounded-lg border border-sandstone bg-warm-alabaster p-4 text-sm leading-5 text-graphite">Kênh này chưa có luồng tạo bản nháp đã xác minh.</p> : null}
-          {channel.code !== 'shopify' && !draftReady && draftBlocker ? <p role="status" className="text-sm leading-5 text-badge-blocked-text">{draftBlocker}</p> : null}
-          {channel.code === 'lazada' ? <div className="flex flex-wrap items-center justify-between gap-3 border-t border-outline-variant/60 pt-4"><Button variant="secondary" onClick={() => setStep(2)}>Quay lại sản phẩm</Button><span className="text-sm text-badge-blocked-text">BLOCKED_BY_PLATFORM_PERMISSION · Chưa có luồng tạo sản phẩm Lazada</span></div> : !manageMode ? <WizardFooter onBack={() => setStep(2)} onNext={() => setStep(4)} nextLabel="Tiếp tục xác nhận" nextDisabled={!stepThreeReady || !canWrite || !submitRef.current} /> : null}
+          {channel.code !== 'shopify' && channel.code !== 'lazada' && !draftReady && draftBlocker ? <p role="status" className="text-sm leading-5 text-badge-blocked-text">{draftBlocker}</p> : null}
+          {channel.code === 'lazada' && !lazadaReady && lazadaBlocker ? <p role="status" className="text-sm leading-5 text-badge-blocked-text">{lazadaBlocker}</p> : null}
+          {channel.code === 'lazada' ? <WizardFooter onBack={() => setStep(2)} onNext={() => setStep(4)} nextLabel={manageMode ? 'Tiếp tục cập nhật Lazada' : 'Tiếp tục xác nhận'} nextDisabled={!stepThreeReady || !canWrite || !submitRef.current} /> : !manageMode ? <WizardFooter onBack={() => setStep(2)} onNext={() => setStep(4)} nextLabel="Tiếp tục xác nhận" nextDisabled={!stepThreeReady || !canWrite || !submitRef.current} /> : null}
         </section> : null}
 
-        {step === 4 && !workflowMode && !receipt && detail ? <section className="grid gap-4" aria-label="Xác nhận tạo bản nháp">
-          <div><p className="font-body text-caption font-semibold uppercase tracking-[0.13em] text-octo-ember">BƯỚC 4</p><h3 className="mt-1 font-display text-xl font-bold text-on-surface">Xác nhận tạo bản nháp trên {channel.name}</h3></div>
-          <Card className="grid gap-4 border border-carbon bg-cream-paper p-4 shadow-[5px_5px_0_#000] sm:grid-cols-[72px_minmax(0,1fr)]">
+        {step === 4 && !workflowMode && !receipt && detail ? <section className="grid gap-4" aria-label={channel.code === 'lazada' ? 'Xác nhận đăng Lazada' : 'Xác nhận tạo bản nháp'}>
+          <div><p className="font-body text-caption font-semibold uppercase tracking-[0.13em] text-octo-ember">BƯỚC 4</p><h3 className="mt-1 font-display text-xl font-bold text-on-surface">{channel.code === 'lazada' ? manageMode ? 'Xác nhận cập nhật listing Lazada' : 'Xác nhận đăng sản phẩm lên Lazada' : `Xác nhận tạo bản nháp trên ${channel.name}`}</h3>{channel.code === 'lazada' ? <p className="mt-1 text-sm leading-5 text-graphite">Kiểm tra lần cuối thông tin Lazada. Yêu cầu chỉ được coi là tiếp nhận; trạng thái bán chỉ xác nhận sau khi Lazada duyệt và OctoFlow đọc lại.</p> : null}</div>
+          {channel.code === 'lazada' ? <Card className="grid gap-4 border border-carbon bg-cream-paper p-4 shadow-[5px_5px_0_#000] sm:grid-cols-[72px_minmax(0,1fr)]">
+            {imageURL ? <img src={imageURL} alt="" className="size-[72px] rounded-lg border border-outline-variant object-cover" /> : <span className="grid size-[72px] place-items-center rounded-lg border border-outline-variant bg-warm-alabaster"><span className="material-symbols-outlined" aria-hidden="true">inventory_2</span></span>}
+            <div className="min-w-0">
+              <h4 className="break-words font-display text-lg font-bold text-on-surface">{detail.name}</h4>
+              <p className="mt-1 text-sm text-graphite">{lazadaSummary?.skuCount ?? detail.variantCount} SKU · {lazadaSummary?.categoryPath || 'Chưa chọn ngành hàng Lazada'}</p>
+              <dl className="mt-3 grid gap-2 text-sm sm:grid-cols-2">
+                <div><dt className="text-xs text-graphite">Thương hiệu</dt><dd className="font-semibold text-on-surface">{lazadaSummary?.brandName || 'Chưa chọn'}</dd></div>
+                <div><dt className="text-xs text-graphite">Ảnh Lazada sẵn sàng</dt><dd className="font-semibold text-on-surface">{lazadaSummary?.imageReady ?? 0}/{lazadaSummary?.imageTotal ?? 0} ảnh</dd></div>
+                <div><dt className="text-xs text-graphite">Thao tác</dt><dd className="font-semibold text-on-surface">{lazadaSummary?.operation === 'update' ? 'Cập nhật listing hiện có' : 'Tạo sản phẩm mới'}</dd></div>
+                <div><dt className="text-xs text-graphite">Kiện hàng</dt><dd className="font-semibold text-on-surface">{lazadaSummary?.packageReady ? 'Đã đủ số đo từ Core hoặc thiết lập riêng' : 'Còn thiếu số đo kiện hàng'}</dd></div>
+                <div><dt className="text-xs text-graphite">Thuộc tính bắt buộc</dt><dd className="font-semibold text-on-surface">{lazadaSummary?.attributesReady ? 'Đã đủ ngành hàng, thương hiệu và thuộc tính' : 'Còn thiếu thông tin bắt buộc'}</dd></div>
+                <div><dt className="text-xs text-graphite">Thông tin Lazada override</dt><dd className="font-semibold text-on-surface">{lazadaSummary?.attributeOverrideCount ?? 0} thuộc tính · {lazadaSummary?.packageOverrideCount ?? 0} kiện hàng</dd></div>
+              </dl>
+              {lazadaSummary?.prices.length ? <div className="mt-3 grid gap-1 rounded-lg border border-outline-variant/60 bg-pure-white p-3">
+                <p className="text-xs font-semibold text-on-surface">Giá gửi Lazada</p>
+                {lazadaSummary.prices.map((price) => <div key={price.sku} className="flex flex-wrap items-center justify-between gap-2 text-xs"><span className="font-mono text-on-surface">{price.sku}</span><span className="tabular-nums text-graphite">{lazadaPriceText(price.amount, price.currency)}</span></div>)}
+              </div> : null}
+              <p className="mt-3 text-xs leading-5 text-graphite">Tạo listing mới không ghi tồn kho Lazada. Sản phẩm mới được gửi với số lượng 0; tồn chỉ đồng bộ khi chính sách tồn Lazada được mở.</p>
+            </div>
+          </Card> : <Card className="grid gap-4 border border-carbon bg-cream-paper p-4 shadow-[5px_5px_0_#000] sm:grid-cols-[72px_minmax(0,1fr)]">
             {imageURL ? <img src={imageURL} alt="" className="size-[72px] rounded-lg border border-outline-variant object-cover" /> : <span className="grid size-[72px] place-items-center rounded-lg border border-outline-variant bg-warm-alabaster"><span className="material-symbols-outlined" aria-hidden="true">inventory_2</span></span>}
             <div className="min-w-0"><h4 className="break-words font-display text-lg font-bold text-on-surface">{detail.name}</h4><p className="mt-1 text-sm text-graphite">{detail.variantCount} mẫu mã · Giá Core {detail.currency} · Trạng thái ban đầu: Bản nháp</p><p className="mt-2 text-xs leading-5 text-graphite">Sản phẩm chưa mở bán cho khách. Tồn vật lý trong OctoFlow không thay đổi; mọi lượng khởi tạo trên kênh tuân theo chính sách riêng của connector.</p></div>
-          </Card>
+          </Card>}
           {channel.code === 'shopify' && preview?.issues.length ? <div className="rounded-lg border border-sandstone bg-warm-alabaster p-3 text-sm leading-5 text-graphite">{preview.issues.map((issue, index) => <p key={`${issue.code}-${index}`}>{shopifyIssueText(issue.code)}</p>)}</div> : null}
           {submitError ? <p role="alert" className="rounded-lg border border-badge-error-text/20 bg-badge-error-bg p-3 text-sm text-badge-error-text">{submitError}</p> : null}
-          <div className="flex flex-col-reverse justify-between gap-2 border-t border-outline-variant/60 pt-4 sm:flex-row"><Button variant="secondary" onClick={() => setStep(3)} disabled={submitting}>Quay lại chỉnh sửa</Button><Button loading={submitting} disabled={!canWrite || !stepThreeReady || !submitRef.current} onClick={() => void requestConfirm()}>Tạo bản nháp trên {channel.name}</Button></div>
+          <div className="flex flex-col-reverse justify-between gap-2 border-t border-outline-variant/60 pt-4 sm:flex-row"><Button variant="secondary" onClick={() => setStep(3)} disabled={submitting}>Quay lại chỉnh sửa</Button><Button loading={submitting} disabled={!canWrite || !stepThreeReady || !submitRef.current || submitting} onClick={() => void requestConfirm()}>{channel.code === 'lazada' ? manageMode ? 'Xác nhận cập nhật Lazada' : 'Xác nhận đăng Lazada' : `Tạo bản nháp trên ${channel.name}`}</Button></div>
         </section> : null}
       </> : null}
 
@@ -568,7 +608,24 @@ export function ChannelProductPublishingWizard({
         {['completed', 'partial_failure', 'failed', 'blocked'].includes(workflow.state) ? <div className="flex flex-wrap justify-end gap-2 border-t border-outline-variant/60 pt-4"><Button variant="secondary" onClick={() => { dismissedWorkflowIDs.current.add(workflow.id); setWorkflow(null); setWorkflowPreview(null); setStep(2); }}>Tạo quy trình mới</Button><Button variant="secondary" onClick={finish}>{workflow.state === 'completed' ? 'Hoàn tất' : 'Đóng tiến trình'}</Button></div> : <p role="status" className="text-xs text-graphite">Trang sẽ tự cập nhật tiến trình định kỳ. Chưa thể đánh dấu hoàn tất trước khi connector và phân bổ được xác minh.</p>}
       </section> : null}
 
-      {receipt && detail ? <ProgressTracker channel={channel} productId={detail.id} receipt={receipt} setProgress={setProgress} setProgressError={setProgressError}>
+      {receipt && detail ? (channel.code === 'lazada' ? <section className="grid gap-4" aria-label="Tiến trình đăng Lazada">
+        <div>
+          <p className="font-body text-caption font-semibold uppercase tracking-[0.13em] text-octo-ember">TIẾN TRÌNH LAZADA</p>
+          <h3 className="mt-1 font-display text-xl font-bold text-on-surface">{detail.name}</h3>
+          <p className="mt-1 text-sm leading-5 text-graphite">Yêu cầu đã được tiếp nhận. OctoFlow đọc lại trạng thái từ Lazada; chỉ trạng thái “Đang bán” mới là đăng thành công.</p>
+        </div>
+        <LazadaPublicationPanel
+          channelId={channel.id}
+          productId={detail.id}
+          currency={detail.currency}
+          canWrite={canWrite}
+          onEditFields={() => { setReceipt(null); setStep(3); }}
+          refreshToken={0}
+        />
+        <div className="flex flex-col-reverse justify-end gap-2 border-t border-outline-variant/60 pt-4 sm:flex-row">
+          <Button variant="secondary" onClick={finish}>Về danh sách sản phẩm</Button>
+        </div>
+      </section> : <ProgressTracker channel={channel} productId={detail.id} receipt={receipt} setProgress={setProgress} setProgressError={setProgressError}>
         <Card className="grid gap-3 border border-carbon bg-cream-paper p-5 shadow-[5px_5px_0_#000]">
           <StatusBadge tone={isProgressSuccess(progress?.state) ? 'success' : ['failed', 'sync_failed', 'preflight_failed', 'conflict', 'blocked'].includes(progress?.state ?? '') ? 'danger' : 'warning'}>{progress ? progressStateLabel(progress.state) : 'Đang cập nhật'}</StatusBadge>
           <h3 className="font-display text-xl font-bold text-on-surface">{isDraftCreated(progress?.state) ? 'Đã tạo và xác minh bản nháp' : progress?.state === 'published' ? 'Kênh đã xác nhận trạng thái đang bán' : ['failed', 'sync_failed', 'preflight_failed', 'conflict', 'blocked'].includes(progress?.state ?? '') ? 'Chưa thể hoàn tất' : 'Đang tạo sản phẩm trên kênh'}</h3>
@@ -578,7 +635,7 @@ export function ChannelProductPublishingWizard({
           <p className="text-xs leading-5 text-graphite">Kết quả chỉ được xác nhận khi trạng thái từ connector đã được đọc lại. Tồn Core không bị thay đổi.</p>
           <div className="flex flex-wrap gap-2"><Button variant="secondary" size="sm" onClick={finish}>{progress && ['failed', 'sync_failed', 'preflight_failed', 'conflict', 'blocked'].includes(progress.state) ? 'Về danh sách để xử lý' : 'Về danh sách sản phẩm'}</Button></div>
         </Card>
-      </ProgressTracker> : null}
+      </ProgressTracker>) : null}
     </div>
   </Drawer>;
 }

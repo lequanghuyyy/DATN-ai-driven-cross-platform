@@ -180,7 +180,7 @@ export function ChannelDetailPage({ id, mode }: { id: string; mode: DemoMode }) 
       {fixture && currentFixture ? <FixtureTab tab={activeTab} channel={currentFixture} mode={mode} /> : null}
       {!fixture && currentChannel && activeTab === 'overview' ? <ChannelOverviewTab key={`${currentChannel.id}:${attempt}`} channel={currentChannel} shopifyStatus={shopifyStatus} mappings={mappings} issues={issues} issueCount={issueCount} onNavigate={selectTab} /> : null}
       {!fixture && currentChannel && activeTab === 'products' ? currentChannel.code === 'lazada'
-        ? <LazadaPanel key={`${currentChannel.id}:${attempt}`} channel={currentChannel} tab="products" canManage={canManage} onUpdated={refresh} />
+        ? <LazadaPanel key={`${currentChannel.id}:${attempt}`} channel={currentChannel} tab="products" canManage={canManage} onUpdated={refresh} onSettings={() => selectTab('settings')} />
         : <ChannelProductsWorkspace key={`${currentChannel.id}:${attempt}`} channel={currentChannel} canManage={canManage} onSettings={() => selectTab('settings')} /> : null}
       {!fixture && currentChannel && activeTab === 'inventory' ? <ChannelInventoryOperations key={`${currentChannel.id}:${attempt}`} channel={currentChannel} canManage={canManage} focusListingId={focusListingId} /> : null}
       {!fixture && currentChannel && activeTab === 'orders' ? currentChannel.code === 'lazada'

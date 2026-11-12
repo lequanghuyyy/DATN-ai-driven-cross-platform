@@ -45,12 +45,50 @@ export type LazadaProductImageState = {
   prepared: number; reused: number; failed: number;
   items: LazadaImageAsset[]; issues: Array<{ code: string; field: string; variant_id?: string }>;
 };
+export type LazadaPreflightPrice = { variant_id: string; sku: string; amount: string; currency: string; source: string };
+export type LazadaPreflightSKU = {
+  variant_id: string; sku: string; price: string; currency: string; price_source: string;
+  package_source?: string; package_ready: boolean;
+};
 export type LazadaProductPreflight = {
   product_id: string; product_version: number; category_id: string; skus: number;
   data_ready: boolean; media_ready: boolean; connection_ready: boolean; product_write_enabled: boolean; publish_ready: boolean;
   images: { core_images: number; product_images: number; variant_images: number; accepted: number; primary_ready: boolean; items: LazadaImageAsset[] };
   issues: Array<{ code: string; field: string; variant_id?: string }>;
+  prices?: LazadaPreflightPrice[];
+  sku_details?: LazadaPreflightSKU[];
+  publication_state?: string;
+  remote_item_id?: string;
 };
+export type LazadaPublishJob = {
+  id: string; channel_id: string; product_id: string; request_key: string; request_sha256: string;
+  product_version: number; spec_fingerprint: string; operation: 'create' | 'update' | 'reconcile' | string;
+  state: string; attempt_count: number; lease_until?: string; retry_after?: string; last_error_code?: string;
+  remote_item_id?: string; correlation_id: string; submitted_at?: string; verified_at?: string;
+  qc_checked_at?: string; created_at: string; updated_at: string;
+};
+export type LazadaPublishEvent = {
+  id: number; job_id: string; state: string; event_code: string;
+  detail: Record<string, unknown>; correlation_id: string; created_at: string;
+};
+export type LazadaPublicationSKU = {
+  variant_id: string; sku: string; seller_sku: string; shop_sku?: string; remote_sku_id?: string;
+  remote_status?: string; remote_qc_status?: string; remote_qc_reason_code?: string; remote_qc_reason?: string;
+  listed: boolean; core_price_minor?: number; lazada_price?: string; verified_price?: string;
+  price_sync_state?: string; remote_price?: string; price_verified: boolean; mapping_verified: boolean;
+};
+export type LazadaPublication = {
+  product_id: string; product_version: number; state: string; remote_item_id?: string;
+  remote_product_status?: string; mapping_state: string; price_state: string; qc_status?: string;
+  qc_reason_code?: string; qc_reason?: string; last_error_code?: string;
+  expected_sku_count: number; verified_sku_count: number;
+  verified_at?: string; qc_checked_at?: string; live_at?: string; updated_at?: string;
+  skus: LazadaPublicationSKU[]; latest_job?: LazadaPublishJob; history: LazadaPublishEvent[];
+  product_write_enabled: boolean; seller_model: string;
+  can_create: boolean; can_retry: boolean; can_update: boolean;
+};
+export type LazadaPublicationHistory = { jobs: LazadaPublishJob[]; events: LazadaPublishEvent[] };
+export type LazadaPublishResult = { job: LazadaPublishJob; publication: LazadaPublication };
 
 async function request<T>(path: string, method = 'GET', signal?: AbortSignal): Promise<T> {
   const response = await apiFetch(path, { method, signal, cache: 'no-store' });
@@ -109,3 +147,38 @@ export async function importLazadaMappings(channelId: string, fingerprint: strin
   if (!response.ok) { const body: unknown = await response.json().catch(() => null); throw new ApiRequestError(parseApiError(body), response.status); }
   return response.json() as Promise<LazadaMappingReport>;
 }
+
+async function publishRequest<T>(path: string, method: 'POST', idempotencyKey: string, body?: unknown): Promise<T> {
+  const headers: Record<string, string> = { 'Idempotency-Key': idempotencyKey };
+  if (body !== undefined) headers['Content-Type'] = 'application/json';
+  const response = await apiFetch(path, {
+    method, headers, cache: 'no-store', ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
+  if (!response.ok) {
+    const payload: unknown = await response.json().catch(() => null);
+    throw new ApiRequestError(parseApiError(payload), response.status);
+  }
+  return response.json() as Promise<T>;
+}
+
+export const getLazadaPublication = (channelId: string, productId: string, signal?: AbortSignal) =>
+  request<LazadaPublication>(`/api/v1/channels/${encodeURIComponent(channelId)}/lazada/products/${encodeURIComponent(productId)}/publication`, 'GET', signal);
+
+export const getLazadaPublicationHistory = (channelId: string, productId: string, signal?: AbortSignal) =>
+  request<LazadaPublicationHistory>(`/api/v1/channels/${encodeURIComponent(channelId)}/lazada/products/${encodeURIComponent(productId)}/publication/history`, 'GET', signal);
+
+export const publishLazadaProduct = (
+  channelId: string,
+  productId: string,
+  input: { operation?: 'create' | 'update'; expected_product_version?: number; expected_metadata_version?: number } = {},
+  idempotencyKey: string,
+) => publishRequest<LazadaPublishResult>(
+  `/api/v1/channels/${encodeURIComponent(channelId)}/lazada/products/${encodeURIComponent(productId)}/publish`,
+  'POST', idempotencyKey, input,
+);
+
+export const retryLazadaPublication = (channelId: string, productId: string, idempotencyKey: string) =>
+  publishRequest<LazadaPublishResult>(
+    `/api/v1/channels/${encodeURIComponent(channelId)}/lazada/products/${encodeURIComponent(productId)}/publication/retry`,
+    'POST', idempotencyKey, {},
+  );

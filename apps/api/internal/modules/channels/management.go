@@ -66,6 +66,12 @@ const channelProductCTE = `WITH product_rows AS (
              WHEN 'woocommerce' THEN COALESCE(woo.publication_state,CASE WHEN listings.listed_count>0 THEN 'published' WHEN listings.listing_count>0 THEN 'draft' ELSE 'not_exported' END)
              ELSE CASE WHEN listings.listed_count>0 THEN 'published' WHEN listings.listing_count>0 THEN 'draft' ELSE 'not_exported' END
            END AS publication_state,
+           CASE c.code
+             WHEN 'lazada' THEN CASE
+               WHEN COALESCE(listings.listing_count,0)=0 THEN ''
+               WHEN COALESCE(lz.remote_item_id,'')<>'' THEN 'octoflow'
+               ELSE 'imported' END
+             ELSE '' END AS listing_origin,
            CASE c.code WHEN 'shopify' THEN COALESCE(shopify.mapping_state,'unmapped')
              WHEN 'lazada' THEN COALESCE(lz.mapping_state,CASE WHEN listings.listing_count>0 THEN 'mapped' ELSE 'unmapped' END)
              WHEN 'ebay' THEN COALESCE(ebay.mapping_state,'unmapped')
@@ -224,7 +230,7 @@ func (r *Repository) Products(ctx context.Context, channelID string, params Prod
 		return ProductPage{}, err
 	}
 	query := channelProductCTE + `SELECT product_id,name,category,brand,master_sku,currency,core_status,product_version,
-        variant_count,eligible_variant_count,listing_count,publication_state,state,mapping_state,
+        variant_count,eligible_variant_count,listing_count,publication_state,listing_origin,state,mapping_state,
         CASE WHEN catalog_request_state<>'' THEN catalog_request_state ELSE connector_catalog_state END AS catalog_sync_state,
         CASE WHEN price_request_state<>'' THEN price_request_state ELSE 'not_synced' END AS price_sync_state,
         CASE WHEN inventory_request_state<>'' THEN inventory_request_state
@@ -248,7 +254,7 @@ func (r *Repository) Products(ctx context.Context, channelID string, params Prod
 		var lastActivity, lastSuccessful time.Time
 		if err := rows.Scan(&item.ID, &item.Name, &item.Category, &item.Brand, &item.MasterSKU, &item.Currency,
 			&item.CoreStatus, &item.ProductVersion, &item.VariantCount, &item.EligibleVariantCount, &item.ListingCount,
-			&item.PublicationState, &item.State, &item.MappingState, &item.CatalogSyncState, &item.PriceSyncState,
+			&item.PublicationState, &item.ListingOrigin, &item.State, &item.MappingState, &item.CatalogSyncState, &item.PriceSyncState,
 			&item.InventorySyncState, &item.LastErrorCode, &lastActivity, &lastSuccessful, &channelCode, &channelStatus); err != nil {
 			return ProductPage{}, err
 		}
@@ -304,6 +310,11 @@ func (r *Repository) productActions(channelCode, channelStatus, channelEnvironme
 		actions.Pause = productWrite
 		actions.MapSKU = connected && evidence["products_read"] == "VERIFIED"
 	case "lazada":
+		productWrite := featureExecutable(r.features.LazadaProductWrite, connected, evidence["products_write"])
+		actions.Draft = productWrite
+		actions.Publish = productWrite
+		actions.CatalogSync = productWrite
+		actions.PriceSync = productWrite
 		actions.MapSKU = connected && evidence["products_read"] == "VERIFIED"
 	default:
 		if channelEnvironment == EnvironmentSimulated {
