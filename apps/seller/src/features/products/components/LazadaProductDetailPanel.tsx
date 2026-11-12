@@ -76,6 +76,7 @@ export function LazadaProductDetailPanel({ product, canWrite }: { product: Produ
           channelId={channelId}
           product={product}
           canWrite={mayWrite}
+          writeBlockedReason={!canWrite ? 'Chỉ quản trị viên được cấu hình và đăng sản phẩm Lazada.' : !status?.product_write_enabled ? 'Máy chủ chưa bật quyền ghi sản phẩm Lazada.' : undefined}
           onReadinessChange={setPublishReady}
           onSubmitReady={(submit) => { submitRef.current = submit; }}
           onSummaryChange={setSummary}

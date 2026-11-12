@@ -99,13 +99,19 @@ function inherited(attribute: LazadaCategoryAttribute, product: ProductApiDetail
   return optionValue(attribute, value);
 }
 
-function brandRows(data: LazadaBrand[] | { brands?: LazadaBrand[]; brand_list?: LazadaBrand[] }): LazadaBrand[] {
-  const rows = Array.isArray(data) ? data : data?.brands ?? data?.brand_list ?? [];
+type BrandPage = LazadaBrand[] | { module?: LazadaBrand[]; brands?: LazadaBrand[]; brand_list?: LazadaBrand[]; total_record?: number };
+
+function brandPageRows(data: BrandPage): LazadaBrand[] {
+  return Array.isArray(data) ? data : data?.module ?? data?.brands ?? data?.brand_list ?? [];
+}
+
+function brandRows(data: BrandPage): LazadaBrand[] {
+  const rows = brandPageRows(data);
   return rows.filter((brand) => brand && typeof brand.name === 'string' && brand.name.trim() && (typeof brand.brand_id === 'string' || typeof brand.brand_id === 'number'));
 }
 
-function brandPageLength(data: LazadaBrand[] | { brands?: LazadaBrand[]; brand_list?: LazadaBrand[] }): number {
-  return (Array.isArray(data) ? data : data?.brands ?? data?.brand_list ?? []).length;
+function brandPageLength(data: BrandPage): number {
+  return brandPageRows(data).length;
 }
 
 function attributeName(attribute: LazadaCategoryAttribute): string {
@@ -129,8 +135,8 @@ function blockingIssues(result: LazadaProductPreflight, operation: 'create' | 'u
   });
 }
 
-function readinessFor(result: LazadaProductPreflight | null, canWrite: boolean): Readiness {
-  if (!canWrite) return { ready: false, blocker: 'Tài khoản của bạn không có quyền ghi sản phẩm Lazada.' };
+function readinessFor(result: LazadaProductPreflight | null, canWrite: boolean, writeBlockedReason?: string): Readiness {
+  if (!canWrite) return { ready: false, blocker: writeBlockedReason || 'Tài khoản của bạn không có quyền ghi sản phẩm Lazada.' };
   if (!result) return { ready: false, blocker: 'Bấm “Kiểm tra điều kiện đăng” để xác minh cấu hình trước khi tiếp tục.' };
   const operation: 'create' | 'update' = result.remote_item_id ? 'update' : 'create';
   if (!result.connection_ready) return { ready: false, blocker: issueTextFor(result.issues.find((issue) => issue.field === 'connection')?.code ?? 'CHANNEL_NOT_CONNECTED') };
@@ -145,6 +151,7 @@ export function LazadaProductPreflightPanel({
   channelId,
   product,
   canWrite = false,
+  writeBlockedReason,
   onReadinessChange,
   onSubmitReady,
   onQueued,
@@ -155,6 +162,7 @@ export function LazadaProductPreflightPanel({
   channelId: string;
   product: ProductApiDetail;
   canWrite?: boolean;
+  writeBlockedReason?: string;
   onReadinessChange?: (ready: boolean, blocker?: string) => void;
   onSubmitReady?: (submit: () => Promise<void>) => void;
   onQueued?: (result: LazadaPublishResult) => void;
@@ -238,8 +246,8 @@ export function LazadaProductPreflightPanel({
       const rows = brandRows(page);
       setBrands((current) => offset ? [...current, ...rows] : rows);
       setNextBrandOffset(offset + brandPageLength(page));
-      setBrandHasMore(brandPageLength(page) === 100);
-      if (!rows.length && !offset) setBrandError('Lazada chưa trả về thương hiệu dùng được cho gian hàng này.');
+      setBrandHasMore(brandPageLength(page) === 100 && (Array.isArray(page) || typeof page.total_record !== 'number' || offset + brandPageLength(page) < page.total_record));
+      if (!rows.length && !offset) setBrandError('Lazada trả về danh sách thương hiệu trống. Kiểm tra quyền GetBrandByPages của ứng dụng hoặc tình trạng thương hiệu trong Seller Center.');
     } catch (cause) {
       setBrandError(apiErrorText(cause, 'Chưa đọc được danh sách thương hiệu Lazada. Kiểm tra quyền Product API trong App Console.'));
     } finally {
@@ -298,7 +306,7 @@ export function LazadaProductPreflightPanel({
     return rows.slice(0, 30);
   }, [brandQuery, brands]);
 
-  const readiness = useMemo(() => readinessFor(result, canWrite), [canWrite, result]);
+  const readiness = useMemo(() => readinessFor(result, canWrite, writeBlockedReason), [canWrite, result, writeBlockedReason]);
   // Update is only real when the backend already knows the Lazada item id. Without it
   // a create is the only valid request, even when the screen was opened from a listed row.
   const selectedOperation = useMemo<'create' | 'update'>(() => (result?.remote_item_id ? 'update' : 'create'), [result?.remote_item_id]);
@@ -355,7 +363,7 @@ export function LazadaProductPreflightPanel({
       const nextOperation: 'create' | 'update' = next.remote_item_id ? 'update' : 'create';
       const blocking = blockingIssues(next, nextOperation);
       if (!next.connection_ready || !next.product_write_enabled || !next.media_ready || blocking.length) {
-        const blocker = readinessFor(next, canWrite).blocker;
+        const blocker = readinessFor(next, canWrite, writeBlockedReason).blocker;
         setError(blocker);
         throw new Error('LAZADA_NOT_READY');
       }
@@ -375,7 +383,7 @@ export function LazadaProductPreflightPanel({
       submitting.current = false;
       setPublishing(false);
     }
-  }, [canWrite, channelId, images, onQueued, onSaved, product.id]);
+  }, [canWrite, channelId, images, onQueued, onSaved, product.id, writeBlockedReason]);
   submitRef.current = submit;
 
   useEffect(() => {
@@ -540,7 +548,7 @@ export function LazadaProductPreflightPanel({
           <span className={asset.status === 'ready' ? 'text-badge-progress-text' : 'text-error'}>{imageStatusText[asset.status ?? 'missing']}{asset.error_code ? ` · ${issueTextFor(asset.error_code)}` : ''}</span>
         </li>;
       })}</ul> : !imageError ? <p className="text-xs text-graphite">Sản phẩm chưa có ảnh Core. Thêm ảnh trong trang sản phẩm trước khi đăng Lazada.</p> : null}
-      {images?.issues.length ? <p role="status" className="text-xs text-error">{images.issues.length} vấn đề ảnh cần xử lý trước khi đăng.</p> : null}
+      {images?.issues.length ? <ul role="status" className="grid gap-1 text-xs text-error">{images.issues.map((issue, index) => <li key={`${issue.code}:${issue.variant_id ?? ''}:${index}`}>{issueTextFor(issue.code)}</li>)}</ul> : null}
       {imageError ? <div role="alert" className="flex flex-wrap items-center justify-between gap-2 text-sm text-error"><span>{imageError}</span><Button size="sm" variant="secondary" onClick={() => setImageAttempt((value) => value + 1)}>Thử lại</Button></div> : null}
       <p className="text-xs leading-5 text-graphite">Ảnh chính và tối đa 8 ảnh mỗi nhóm được lấy từ Core (ảnh nguồn tối đa 5 MiB). UploadImage của Open Platform nhận JPG/PNG, ít nhất 330 × 330 px, tối đa 5000 × 5000 px và 3 MiB sau xử lý. OctoFlow tự thu nhỏ/nén ảnh khi cần; hãy kiểm tra ảnh không chứa nội dung nhạy cảm trước khi đăng.</p>
     </Card>
@@ -664,9 +672,9 @@ function AttributeField({ attribute, value, source, disabled, onChange }: { attr
   const label = `${attributeName(attribute)}${required(attribute.is_mandatory) ? ' *' : ''} · ${source}`;
   const kind = attribute.input_type.toLowerCase();
   const options = attribute.options?.filter((option) => option.en_name) ?? [];
-  if (kind === 'singleselect' && options.length) return <label className="grid gap-1 text-sm text-on-surface">{label}<select className="min-h-11 rounded-control border border-outline-variant bg-pure-white px-3 text-sm" value={value} disabled={disabled} onChange={(event) => onChange(event.target.value)}><option value="">Chọn giá trị Lazada</option>{options.map((option) => <option key={option.en_name} value={option.en_name}>{option.name || option.en_name}</option>)}</select><span className="text-[11px] text-graphite">Trường Lazada: {attribute.name}</span></label>;
-  if (kind === 'multiselect' && options.length) return <fieldset className="grid gap-1 text-sm text-on-surface"><legend>{label}</legend><div className="max-h-36 overflow-y-auto rounded-control border border-outline-variant p-2">{options.map((option) => <label key={option.en_name} className="flex items-center gap-2 py-1"><input type="checkbox" disabled={disabled} checked={value.split(',').map((part) => part.trim()).includes(option.en_name!)} onChange={(event) => { const parts = value.split(',').map((part) => part.trim()).filter(Boolean); onChange(event.target.checked ? [...parts, option.en_name!].join(',') : parts.filter((part) => part !== option.en_name).join(',')); }} />{option.name || option.en_name}</label>)}</div><span className="text-[11px] text-graphite">Trường Lazada: {attribute.name}</span></fieldset>;
-  if (kind === 'enuminput' && options.length) return <div><Input label={label} list={optionsId} value={value} disabled={disabled} onChange={(event) => onChange(event.target.value)} placeholder="Chọn hoặc nhập giá trị riêng" /><datalist id={optionsId}>{options.map((option) => <option key={option.en_name} value={option.en_name}>{option.name}</option>)}</datalist><span className="text-[11px] text-graphite">Trường Lazada: {attribute.name}</span></div>;
-  if (kind === 'multienuminput' && options.length) return <div className="grid gap-2"><Input label={label} value={value} disabled={disabled} onChange={(event) => onChange(event.target.value)} placeholder="Các giá trị cách nhau bằng dấu phẩy" /><div className="flex flex-wrap gap-1">{options.slice(0, 20).map((option) => <button key={option.en_name} type="button" disabled={disabled} className="rounded-control border border-outline-variant px-2 py-1 text-xs hover:bg-surface-container-low" onClick={() => { const parts = value.split(',').map((part) => part.trim()).filter(Boolean); if (!parts.includes(option.en_name!)) onChange([...parts, option.en_name!].join(',')); }}>{option.name || option.en_name}</button>)}</div><span className="text-[11px] text-graphite">Trường Lazada: {attribute.name}</span></div>;
-  return <div><Input label={label} type={kind === 'date' ? 'date' : 'text'} inputMode={kind === 'numeric' ? 'decimal' : undefined} value={value} disabled={disabled} onChange={(event) => onChange(event.target.value)} /><span className="text-[11px] text-graphite">Trường Lazada: {attribute.name}</span></div>;
+  if (kind === 'singleselect' && options.length) return <label className="grid gap-1 text-sm text-on-surface">{label}<select className="min-h-11 rounded-control border border-outline-variant bg-pure-white px-3 text-sm" value={value} disabled={disabled} onChange={(event) => onChange(event.target.value)}><option value="">Chọn giá trị Lazada</option>{options.map((option) => <option key={option.en_name} value={option.en_name}>{option.name || option.en_name}</option>)}</select></label>;
+  if (kind === 'multiselect' && options.length) return <fieldset className="grid gap-1 text-sm text-on-surface"><legend>{label}</legend><div className="max-h-36 overflow-y-auto rounded-control border border-outline-variant p-2">{options.map((option) => <label key={option.en_name} className="flex items-center gap-2 py-1"><input type="checkbox" disabled={disabled} checked={value.split(',').map((part) => part.trim()).includes(option.en_name!)} onChange={(event) => { const parts = value.split(',').map((part) => part.trim()).filter(Boolean); onChange(event.target.checked ? [...parts, option.en_name!].join(',') : parts.filter((part) => part !== option.en_name).join(',')); }} />{option.name || option.en_name}</label>)}</div></fieldset>;
+  if (kind === 'enuminput' && options.length) return <div><Input label={label} list={optionsId} value={value} disabled={disabled} onChange={(event) => onChange(event.target.value)} placeholder="Chọn hoặc nhập giá trị riêng" /><datalist id={optionsId}>{options.map((option) => <option key={option.en_name} value={option.en_name}>{option.name}</option>)}</datalist></div>;
+  if (kind === 'multienuminput' && options.length) return <div className="grid gap-2"><Input label={label} value={value} disabled={disabled} onChange={(event) => onChange(event.target.value)} placeholder="Các giá trị cách nhau bằng dấu phẩy" /><div className="flex flex-wrap gap-1">{options.slice(0, 20).map((option) => <button key={option.en_name} type="button" disabled={disabled} className="rounded-control border border-outline-variant px-2 py-1 text-xs hover:bg-surface-container-low" onClick={() => { const parts = value.split(',').map((part) => part.trim()).filter(Boolean); if (!parts.includes(option.en_name!)) onChange([...parts, option.en_name!].join(',')); }}>{option.name || option.en_name}</button>)}</div></div>;
+  return <Input label={label} type={kind === 'date' ? 'date' : 'text'} inputMode={kind === 'numeric' ? 'decimal' : undefined} value={value} disabled={disabled} onChange={(event) => onChange(event.target.value)} />;
 }

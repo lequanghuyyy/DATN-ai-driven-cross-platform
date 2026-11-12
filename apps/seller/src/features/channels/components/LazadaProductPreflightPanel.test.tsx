@@ -20,7 +20,7 @@ describe('LazadaProductPreflightPanel', () => {
       category_id: '', brand_id: '', attributes: {}, expected_core_version: 1, metadata_version: 0,
       skus: [{ variant_id: 'variant-1', attributes: {}, package_length: '', package_width: '', package_height: '', package_weight: '', package_content: '' }],
     }, core_version: 1, stale: false });
-    api.brands.mockResolvedValue({ data: [{ brand_id: 123, name: 'Octo' }] });
+    api.brands.mockResolvedValue({ data: { module: [{ brand_id: 123, name: 'Octo' }], total_record: 1 } });
     api.images.mockResolvedValue({ accepted: 0, product_images: 0, variant_images: 0, primary_ready: false, items: [], issues: [] });
     const product = {
       id: 'product-1', productVersion: 1, name: 'Áo', brand: 'Octo', category: 'Thời trang', description: '', shortDescription: '', attributes: {},
