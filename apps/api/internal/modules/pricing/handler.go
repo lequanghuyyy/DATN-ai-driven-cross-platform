@@ -27,10 +27,18 @@ func (h Handler) List(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	result, err := h.Service.List(ctx, chi.URLParam(r, "productId"))
 	if err != nil {
-		h.writeError(w, r, err)
+		h.writeListError(w, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, result)
+}
+
+func (h Handler) writeListError(w http.ResponseWriter, err error) {
+	if err == ErrInvalid {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": map[string]string{"code": "CHANNEL_PRICE_INVALID", "message": "Review the product ID."}})
+		return
+	}
+	writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": map[string]string{"code": "CHANNEL_PRICE_UNAVAILABLE", "message": "Could not load channel prices."}})
 }
 
 func (h Handler) Set(w http.ResponseWriter, r *http.Request) {

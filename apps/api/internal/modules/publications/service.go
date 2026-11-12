@@ -49,7 +49,7 @@ func (s *Service) List(ctx context.Context, productID string) (PublicationCollec
 		return PublicationCollection{}, err
 	}
 	rows, err := s.pool.Query(ctx, `
-		SELECT c.id::text,c.code,c.name,c.environment,c.status,
+		SELECT c.id::text,c.code,c.name,c.environment,CASE WHEN c.code='lazada' THEN COALESCE(lz.status,c.status) ELSE c.status END,
 			COALESCE(CASE c.code
 				WHEN 'shopify' THEN CASE WHEN pub.product_version=$2 THEN pub.publication_state END
 				WHEN 'ebay' THEN CASE WHEN ep.product_version=$2 THEN ep.publication_state END
@@ -94,7 +94,7 @@ func (s *Service) List(ctx context.Context, productID string) (PublicationCollec
 						l.reported_quantity IS DISTINCT FROM l.target_quantity OR l.reported_at IS NULL OR l.pushed_version IS DISTINCT FROM b.version OR
 						l.pushed_allocation_revision IS DISTINCT FROM s.current_revision)),false),
 			$2,
-			COALESCE(pub.remote_product_id,job.remote_product_id,wp.remote_product_id::text,''),
+			COALESCE(pub.remote_product_id,job.remote_product_id,wp.remote_product_id::text,map.remote_product_ids,''),
 			COALESCE(pub.remote_listing_id,ep.remote_listing_id,''),
 			COALESCE(pub.remote_publication_id,''),
 			COALESCE(CASE c.code WHEN 'shopify' THEN CASE WHEN pub.product_version=$2 THEN pub.last_error_code END
@@ -114,6 +114,7 @@ func (s *Service) List(ctx context.Context, productID string) (PublicationCollec
 				AND EXISTS(SELECT 1 FROM shopify_connections sc WHERE sc.channel_id=c.id)), false)
 		FROM channels c
 		JOIN shops sh ON sh.id=c.shop_id
+		LEFT JOIN lazada_connections lz ON lz.channel_id=c.id
 		LEFT JOIN channel_product_publications pub ON pub.channel_id=c.id AND pub.product_id=$1::uuid
 		LEFT JOIN ebay_product_publications ep ON ep.channel_id=c.id AND ep.product_id=$1::uuid
 		LEFT JOIN woocommerce_product_publications wp ON wp.channel_id=c.id AND wp.product_id=$1::uuid
@@ -132,6 +133,7 @@ func (s *Service) List(ctx context.Context, productID string) (PublicationCollec
 					WHEN 'woocommerce' THEN COALESCE(l.woocommerce_stock_managed,false)
 					ELSE false END)::bigint AS tracking_ready_variants,
 				count(DISTINCT l.external_product_id) FILTER (WHERE l.external_product_id IS NOT NULL)::bigint AS remote_products,
+				string_agg(DISTINCT l.external_product_id, ', ' ORDER BY l.external_product_id) FILTER (WHERE l.external_product_id IS NOT NULL) AS remote_product_ids,
 			(count(l.external_variant_id)-count(DISTINCT l.external_variant_id))::bigint AS duplicate_remote_variants
 			FROM product_variants v LEFT JOIN channel_listings l ON l.variant_id=v.id AND l.channel_id=c.id
 			WHERE v.product_id=$1::uuid AND v.is_active

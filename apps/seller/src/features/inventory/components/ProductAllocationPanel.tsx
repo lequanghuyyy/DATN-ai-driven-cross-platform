@@ -311,6 +311,9 @@ export function ProductAllocationPanel({ product, canExecute, onRefreshProduct }
     const row = variant ? entry.rows.find((item) => item.sku === variant.sku) : undefined;
     return { channel: entry.channel, error: entry.error, row };
   }), [entries, variant]);
+  const hasLazadaChannel = channelViews.some(({ channel }) => channel.code === 'lazada');
+  const lazadaListingExists = channelViews.some(({ channel, row }) => channel.code === 'lazada' && Boolean(row?.listing_id));
+  const lazadaRow = channelViews.find(({ channel }) => channel.code === 'lazada')?.row;
 
   const availableListingIds = useMemo(() => channelViews.flatMap((view) => view.row?.listing_id ? [view.row.listing_id] : []), [channelViews]);
   const selectedListingIds = useMemo(
@@ -628,6 +631,7 @@ export function ProductAllocationPanel({ product, canExecute, onRefreshProduct }
         <Stat label="Ngân sách dành cho online" value={posState || preview ? allocationQuantity(effectiveOnlineBudget) : '—'} detail="Backend tính sau khi dành quota POS" />
         <Stat label="Quota Shopify" value={allocationQuantity(targetForChannel('shopify'))} detail={preview ? 'Mục tiêu xem trước' : 'Target Core hiện tại'} />
         <Stat label="Quota WooCommerce" value={allocationQuantity(targetForChannel('woocommerce'))} detail={preview ? 'Mục tiêu xem trước' : 'Target Core hiện tại'} />
+        {hasLazadaChannel ? <Stat label="Quota Lazada" value={lazadaListingExists ? allocationQuantity(targetForChannel('lazada')) : '—'} detail={lazadaListingExists ? lazadaRow?.write_enabled ? (preview ? 'Mục tiêu xem trước' : 'Target Core hiện tại') : 'Đã có listing; ghi tồn Lazada chưa được cấp quyền' : 'Ghép SKU Lazada trước khi lập quota'} tone={lazadaListingExists && !lazadaRow?.write_enabled ? 'danger' : 'default'} /> : null}
         <Stat label="Tổng quota hiện tại" value={allocationQuantity(currentTotal)} detail="Tổng quota listing Core đang giữ" />
         <Stat label="Tổng quota dự kiến" value={projectedTotal === null ? '—' : allocationQuantity(projectedTotal)} detail={projectedTotal === null ? 'Chưa có kế hoạch xem trước' : 'Theo kế hoạch đang xem trước'} />
         <Stat label="Chưa phân bổ" value={allocationQuantity(unallocated)} detail="Ngân sách online − tổng target listing" tone={unallocated !== null && unallocated < 0 ? 'danger' : 'default'} />
@@ -703,7 +707,7 @@ export function ProductAllocationPanel({ product, canExecute, onRefreshProduct }
         <div><h3 className="font-display text-lg font-bold text-on-surface">Kênh bán</h3></div>
         <StatusBadge tone="neutral">{availableListingIds.length.toLocaleString('vi-VN')} listing</StatusBadge>
       </div>
-      {channelViews.length === 0 ? <EmptyState title="Chưa có kênh bán" detail="Kết nối Shopify, WooCommerce hoặc eBay và mapping SKU trước khi phân bổ." /> : <div className="grid gap-3">
+      {channelViews.length === 0 ? <EmptyState title="Chưa có kênh bán" detail="Kết nối kênh bán và mapping SKU trước khi phân bổ." /> : <div className="grid gap-3">
         {channelViews.map(({ channel, error: rowError, row }) => {
           const item = row?.listing_id ? previewByListing.get(row.listing_id) : undefined;
           const participation = participationView(item, row);
@@ -735,13 +739,15 @@ export function ProductAllocationPanel({ product, canExecute, onRefreshProduct }
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-control bg-surface-container-low px-3 py-2">
               <Checkbox
                 label={`Cho ${row?.channel_name || channel.name} tham gia phân bổ`}
-                description={row?.listing_id ? 'Kênh được chọn sẽ nhận quota theo chính sách; bỏ chọn sẽ thu hồi quota hiện tại.' : 'Kênh này chưa có listing đã mapping cho SKU đang chọn.'}
+                description={row?.listing_id ? 'Kênh được chọn sẽ nhận quota theo chính sách; bỏ chọn sẽ thu hồi quota hiện tại.' : channel.code === 'lazada' ? 'Đọc catalog và nhập mapping SKU Lazada trước khi lập quota cho SKU này.' : 'Kênh này chưa có listing đã mapping cho SKU đang chọn.'}
                 checked={selected}
                 disabled={!row?.listing_id || locked || busy !== null}
                 onChange={(event) => row?.listing_id ? toggleListing(row.listing_id, event.target.checked) : undefined}
               />
-              <StatusBadge tone={row ? (row.listed ? 'success' : 'neutral') : 'warning'}>{row ? (row.listed ? 'Đã đăng bán' : 'Chưa đăng') : 'Chưa tải listing'}</StatusBadge>
+              <StatusBadge tone={row ? (row.listed ? 'success' : 'neutral') : 'warning'}>{row ? (row.listed ? 'Đã đăng bán' : 'Chưa đăng') : rowError ? 'Chưa tải listing' : 'Chưa mapping SKU'}</StatusBadge>
             </div>
+
+            {!row && channel.code === 'lazada' && !rowError ? <p className="rounded-control border border-outline-variant/60 bg-surface-container-low px-3 py-2 font-body text-caption leading-5 text-graphite">Chưa có quota cho SKU này vì chưa có listing Lazada được mapping. Sau khi ghép đúng Seller SKU, target Lazada sẽ xuất hiện tại đây. Ghi tồn Lazada vẫn bị chặn cho tới khi quyền ghi và mô hình tồn được xác minh.</p> : null}
 
             {row ? <dl className="grid grid-cols-2 gap-x-4 gap-y-3 rounded-control border border-outline-variant/50 p-3 font-body text-caption sm:grid-cols-4">
               <div><dt className="text-graphite">Quota hiện tại</dt><dd className="mt-1 font-mono font-bold text-on-surface">{allocationQuantity(current)}</dd></div>

@@ -132,6 +132,7 @@ const channelLabels: Record<string, string> = {
   shopify: 'Shopify',
   woocommerce: 'WooCommerce',
   ebay: 'eBay',
+  lazada: 'Lazada',
 };
 
 export function channelCodeLabel(code: string): string {

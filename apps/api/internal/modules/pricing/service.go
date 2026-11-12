@@ -81,7 +81,7 @@ func (s *Service) List(ctx context.Context, productID string) (PriceList, error)
 		FROM product_variants v JOIN products p ON p.id=v.product_id
 		JOIN channels c ON c.status='connected'
 		LEFT JOIN channel_variant_prices cp ON cp.channel_id=c.id AND cp.variant_id=v.id
-		WHERE p.id=$1::uuid AND c.code IN ('shopify','ebay','woocommerce') ORDER BY c.code,v.sku`, result.ProductID)
+		WHERE p.id=$1::uuid AND c.code IN ('shopify','ebay','woocommerce','lazada') ORDER BY c.code,v.sku`, result.ProductID)
 	if err != nil {
 		return result, err
 	}
@@ -173,10 +173,13 @@ func (s *Service) Set(ctx context.Context, productID, channelID, variantID, requ
 	if old.ChannelCode != "ebay" && in.Currency != old.CoreCurrency {
 		return ChannelVariantPrice{}, ErrInvalid
 	}
-	if old.ChannelCode != "shopify" && old.ChannelCode != "woocommerce" && old.ChannelCode != "ebay" {
+	if old.ChannelCode != "shopify" && old.ChannelCode != "woocommerce" && old.ChannelCode != "ebay" && old.ChannelCode != "lazada" {
 		return ChannelVariantPrice{}, ErrInvalid
 	}
-	if !s.writeEnabled[old.ChannelCode] {
+	// Lazada prices may be configured and audited in OctoFlow, but this local
+	// override must not be mistaken for a remote write while Lazada price writes
+	// remain blocked by platform permissions.
+	if old.ChannelCode != "lazada" && !s.writeEnabled[old.ChannelCode] {
 		return ChannelVariantPrice{}, ErrDisabled
 	}
 	if in.ExpectedRevision != old.Revision {
@@ -276,13 +279,19 @@ func queuePriceSync(ctx context.Context, tx pgx.Tx, channelCode, channelID, prod
 		if err != nil {
 			return err
 		}
+	case "lazada":
+		// Intentionally do not enqueue a remote price write. Persist the local
+		// desired price and leave durable evidence that the platform action is blocked.
 	default:
 		return ErrInvalid
 	}
 	_, err := tx.Exec(ctx, `UPDATE channel_variant_prices SET sync_state=CASE
+		WHEN $4='lazada' THEN 'blocked'
 		WHEN $4='shopify' AND NOT EXISTS(SELECT 1 FROM channel_product_publications pub
 			WHERE pub.channel_id=$1::uuid AND pub.product_id=$5::uuid AND pub.remote_product_id IS NOT NULL)
-			THEN 'pending' ELSE 'syncing' END,updated_at=clock_timestamp()
+			THEN 'pending' ELSE 'syncing' END,
+		last_error_code=CASE WHEN $4='lazada' THEN 'BLOCKED_BY_PLATFORM_PERMISSION' ELSE NULL END,
+		updated_at=clock_timestamp()
 		WHERE channel_id=$1::uuid AND variant_id=$2::uuid AND revision=$3`, channelID, variantID, revision, channelCode, productID)
 	return err
 }

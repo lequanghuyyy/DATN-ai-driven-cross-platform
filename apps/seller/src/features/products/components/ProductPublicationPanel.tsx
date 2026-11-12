@@ -52,7 +52,7 @@ function defaultOperation(channel: ProductChannelPublication, draftOnly: boolean
   if (channel.catalog_sync_state !== 'verified') return 'catalog_sync';
   return 'publish';
 }
-const connectionLabels: Record<string, string> = { connected: 'Đã kết nối', disconnected: 'Chưa kết nối', error: 'Cần xử lý', syncing: 'Đang kết nối' };
+const connectionLabels: Record<string, string> = { connected: 'Đã kết nối', disconnected: 'Chưa kết nối', error: 'Cần xử lý', syncing: 'Đang kết nối', reauthorization_required: 'Cần kết nối lại' };
 const requestStateLabels: Record<string, string> = {
   queued: 'Đã tiếp nhận', publishing: 'Đang xử lý', published: 'Đang bán', unpublished: 'Đã ngừng bán',
   verified: 'Đã xác minh', completed: 'Hoàn tất', sync_pending: 'Đang đồng bộ', sync_failed: 'Đồng bộ thất bại',
@@ -505,12 +505,13 @@ export function ProductPublicationPanel({ productId, productVersion, canWrite, c
       {statusLoadError ? <ProductChannelNotice kind="error"><div className="flex flex-wrap items-center justify-between gap-3"><span>{statusLoadError}</span><Button size="sm" variant="secondary" onClick={() => void retryStatusLoad()}>Tải lại trạng thái</Button></div></ProductChannelNotice> : null}
       {notice ? <ProductChannelNotice kind="success">{notice}</ProductChannelNotice> : null}
       {!collection && !error && !statusLoadError ? <p className="font-body text-body-sm text-graphite">Đang tải trạng thái đăng bán…</p> : null}
-      {collection && channels.length === 0 ? <p className="rounded-lg border border-sandstone bg-channel-paper p-4 font-body text-body-sm text-graphite">Sản phẩm chưa có kênh đăng bán.</p> : null}
+      {collection && channels.length === 0 ? <p className="rounded-lg border border-sandstone bg-channel-paper p-4 font-body text-body-sm text-graphite">{channelCodeFilter === 'lazada' ? 'Chưa có gian hàng Lazada kết nối để hiển thị mapping sản phẩm.' : 'Sản phẩm chưa có kênh đăng bán.'}</p> : null}
 
       <div className="grid gap-4">
         {channels.map((channel) => {
           const selectedOperation = selectedOperations[channel.channel_id] ?? defaultOperation(channel, draftOnly);
           const selectedPreview = previews[`${channel.channel_id}:${selectedOperation}`];
+          const lazadaReadOnly = channel.channel_code === 'lazada';
           const selectedPublicationID = selectedPublicationIDs[channel.channel_id] ?? '';
           const selectedPublicationAvailable = shopifyPublications.some((publication) => publication.id === selectedPublicationID);
           const history = histories[channel.channel_id];
@@ -535,14 +536,20 @@ export function ProductPublicationPanel({ productId, productVersion, canWrite, c
                     <p className="mt-1 font-body text-caption text-graphite">{connectionLabels[channel.connection_state] ?? 'Trạng thái kết nối chưa rõ'}</p>
                   </div>
                 </div>
-                <StatusBadge tone={tone(channel.publication_state)}>{publicationLabels[channel.publication_state] ?? 'Đang cập nhật'}</StatusBadge>
+                <StatusBadge tone={tone(lazadaReadOnly ? channel.mapping_state : channel.publication_state)}>{lazadaReadOnly ? mappingLabels[channel.mapping_state] ?? 'Mapping chưa rõ' : publicationLabels[channel.publication_state] ?? 'Đang cập nhật'}</StatusBadge>
               </header>
 
-              <ProductChannelStatusGrid items={[
+              <ProductChannelStatusGrid items={lazadaReadOnly ? [
+                { label: 'Ghép SKU Lazada', value: mappingLabels[channel.mapping_state] ?? 'Đang cập nhật', tone: tone(channel.mapping_state) },
+                { label: 'Mã sản phẩm remote', value: channel.remote_product_id ? 'Đã nhận diện' : 'Chưa ghép', tone: channel.remote_product_id ? 'success' : 'neutral' },
+                { label: 'Đồng bộ tồn kho', value: channel.inventory_sync_state === 'verified' ? 'Đã xác minh' : 'Chưa đồng bộ', tone: channel.inventory_sync_state === 'verified' ? 'success' : 'neutral' },
+              ] : [
                 { label: 'Ghép mã sản phẩm', value: mappingLabels[channel.mapping_state] ?? 'Đang cập nhật', tone: tone(channel.mapping_state) },
                 { label: 'Thông tin và giá', value: syncLabels[channel.catalog_sync_state] ?? 'Đang cập nhật', tone: tone(channel.catalog_sync_state) },
                 { label: 'Tồn kho trên kênh', value: syncLabels[channel.inventory_sync_state] ?? 'Đang cập nhật', tone: tone(channel.inventory_sync_state) },
               ]} />
+
+              {lazadaReadOnly && channel.remote_product_id ? <p className="text-caption text-graphite">Mã sản phẩm Lazada: <code className="break-all font-mono text-on-surface">{channel.remote_product_id}</code></p> : null}
 
               {showProgress ? <section className="grid gap-2 rounded-lg border border-outline-variant/60 bg-surface-container-low p-3" aria-label={`Tiến trình đăng bán ${channel.channel_name}`}>
                 <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -566,7 +573,11 @@ export function ProductPublicationPanel({ productId, productVersion, canWrite, c
                 <Button size="sm" variant="secondary" onClick={() => void toggleHistory(channel)}>Xem lần xử lý</Button>
               </div></ProductChannelNotice> : null}
 
-              <section className="grid gap-3 rounded-lg bg-channel-paper p-4" aria-label={`Thao tác với ${channel.channel_name}`}>
+              {lazadaReadOnly ? <ProductChannelNotice kind="info">
+                {channel.mapping_state === 'unmapped'
+                  ? 'SKU của sản phẩm này chưa được ghép với SKU Lazada. Đọc catalog và nhập mapping chính xác từ trang Kênh bán → Lazada trước khi phân bổ tồn.'
+                  : `Mapping Lazada: ${mappingLabels[channel.mapping_state] ?? 'đang cập nhật'}. Đăng hoặc cập nhật listing từ trang chi tiết chưa được mở; form bên dưới chỉ kiểm tra điều kiện.`}
+              </ProductChannelNotice> : <section className="grid gap-3 rounded-lg bg-channel-paper p-4" aria-label={`Thao tác với ${channel.channel_name}`}>
                 {draftOnly ? <p className="text-sm font-semibold text-on-surface">Tạo bản nháp</p> : <div className="grid gap-3 lg:grid-cols-2" aria-label={`Nhóm thao tác cho ${channel.channel_name}`}>
                   {actionGroups.map((group) => <ProductChannelActionCard key={group.title} title={group.title} description={group.description}>
                     <div className="grid gap-2" role="group" aria-label={group.title}>
@@ -618,17 +629,17 @@ export function ProductPublicationPanel({ productId, productVersion, canWrite, c
                     <Button size="sm" disabled={!canConfirm} onClick={() => setConfirmation({ kind: 'action', channel, operation: selectedOperation })}>Xác nhận {operationLabels[selectedOperation].toLocaleLowerCase('vi')}</Button>
                   </div> : null}
                 </div> : null}
-              </section>
+              </section>}
 
               {!draftOnly && channel.channel_code === 'shopify' ? <ProductInventorySync channelId={channel.channel_id} productId={productId} canWrite={canWrite && !processing} onRowsChange={(rows) => receiveInventoryRows(channel.channel_id, rows)} /> : null}
 
-              <footer className="flex justify-end border-t border-outline-variant/50 pt-3">
+              {!lazadaReadOnly ? <footer className="flex justify-end border-t border-outline-variant/50 pt-3">
                 <Button size="sm" variant="ghost" aria-expanded={historyOpen[channel.channel_id] ?? false} disabled={isBusy} onClick={() => void toggleHistory(channel)}>
                   {historyOpen[channel.channel_id] ? 'Ẩn lịch sử' : 'Xem lịch sử'}
                 </Button>
-              </footer>
+              </footer> : null}
 
-              {historyOpen[channel.channel_id] ? <section className="grid gap-3" aria-label={`Lịch sử đăng ${channel.channel_name}`}>
+              {!lazadaReadOnly && historyOpen[channel.channel_id] ? <section className="grid gap-3" aria-label={`Lịch sử đăng ${channel.channel_name}`}>
                 <h4 className="font-body text-sm font-semibold text-on-surface">Lịch sử thao tác</h4>
                 {!history ? <p className="text-body-sm text-graphite">Đang tải lịch sử…</p> : history.requests.length === 0 ? <p className="rounded-lg bg-surface-container-low p-3 text-body-sm text-graphite">Chưa có thao tác nào.</p> : null}
                 {history?.requests.map((request) => <article key={request.id} className="grid gap-2 rounded-lg border border-outline-variant/50 p-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">

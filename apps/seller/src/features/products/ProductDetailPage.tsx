@@ -25,6 +25,7 @@ import { ProductCatalogEditor } from './components/ProductCatalogEditor';
 import { ProductPriceEditor } from './components/ProductPriceEditor';
 import { ProductMediaManager } from './components/ProductMediaManager';
 import { ProductPublicationPanel } from './components/ProductPublicationPanel';
+import { LazadaProductDetailPanel } from './components/LazadaProductDetailPanel';
 import { WooCommerceProductPanel } from './components/WooCommerceProductPanel';
 import { EbayProductPanel } from './components/EbayProductPanel';
 import { ChannelPriceManager } from './components/ChannelPriceManager';
@@ -104,7 +105,7 @@ export function ProductDetailPage({ id, mode, canManageCatalog = false }: { id: 
       {activeApiTab === 'operations' ? <div id="api-product-panel-operations" role="tabpanel" aria-labelledby="api-product-tab-operations" className="grid gap-4">
         <OperationDisclosure id="product-channel-publication" title="Giá và hiện diện trên kênh" description="">
           <div className="grid gap-5">
-            <ChannelPriceManager productId={id} canWrite={canManageCatalog} channelCodes={['shopify', 'woocommerce']} onSaved={() => setChannelPriceRevision((revision) => revision + 1)} />
+            <ChannelPriceManager productId={id} canWrite={canManageCatalog} channelCodes={['shopify', 'woocommerce', 'lazada']} onSaved={() => setChannelPriceRevision((revision) => revision + 1)} />
             <OperationDisclosure title="Shopify" description="Đăng bán, đồng bộ và lịch sử" defaultOpen>
               <ProductPublicationPanel productId={id} productVersion={apiProduct.productVersion} canWrite={canManageCatalog} channelCodeFilter="shopify" />
             </OperationDisclosure>
@@ -113,6 +114,9 @@ export function ProductDetailPage({ id, mode, canManageCatalog = false }: { id: 
             </OperationDisclosure>
             <OperationDisclosure title="eBay" description="Thông tin listing, giá marketplace và lịch sử">
               <EbayProductPanel product={apiProduct} canWrite={canManageCatalog} />
+            </OperationDisclosure>
+            <OperationDisclosure title="Lazada" description="SKU đã ghép và trạng thái gian hàng">
+              <LazadaProductDetailPanel product={apiProduct} canWrite={canManageCatalog} />
             </OperationDisclosure>
           </div>
         </OperationDisclosure>
