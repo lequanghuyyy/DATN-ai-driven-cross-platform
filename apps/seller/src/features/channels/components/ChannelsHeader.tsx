@@ -1,4 +1,5 @@
 import type { WooCommerceStatus } from '../../../api/woocommerce';
+import type { LazadaStatus } from '../../../api/lazada';
 import { PageIntroFrame } from '../../../components/common/PageIntroFrame';
 import { Button } from '../../../components/ui/Button';
 
@@ -15,6 +16,10 @@ export function ChannelsHeader({
   woocommerceConnecting,
   onConnectWooCommerce,
   onOpenWooCommerce,
+  lazadaStatus,
+  lazadaConnecting,
+  onConnectLazada,
+  onOpenLazada,
 }: {
   onRefresh: () => void;
   refreshing: boolean;
@@ -28,6 +33,10 @@ export function ChannelsHeader({
   woocommerceConnecting: boolean;
   onConnectWooCommerce: () => void;
   onOpenWooCommerce: () => void;
+  lazadaStatus: LazadaStatus | null;
+  lazadaConnecting: boolean;
+  onConnectLazada: () => void;
+  onOpenLazada: () => void;
 }) {
   const wooReady = !!woocommerceStatus?.enabled && !!woocommerceStatus.configured;
 
@@ -49,6 +58,10 @@ export function ChannelsHeader({
             {woocommerceStatus?.channel_id ? 'WooCommerce đã kết nối' : wooReady ? 'Kết nối website WooCommerce' : 'WooCommerce chưa bật'}
           </Button> : null}
           {woocommerceStatus?.channel_id ? <Button variant="ghost" onClick={onOpenWooCommerce}>Mở kênh website</Button> : null}
+          {canManage && lazadaStatus?.enabled ? <Button variant="secondary" loading={lazadaConnecting} loadingLabel="Đang mở Lazada…" onClick={onConnectLazada}>
+            {lazadaStatus.connection?.status === 'connected' ? 'Kết nối lại Lazada' : 'Kết nối Lazada VN'}
+          </Button> : null}
+          {lazadaStatus?.connection?.channel_id ? <Button variant="ghost" onClick={onOpenLazada}>Mở Lazada</Button> : null}
           <Button disabled title="Backend chưa có luồng tạo kênh chung. Dùng luồng kết nối riêng của nền tảng khi được hỗ trợ." leadingIcon={<span className="material-symbols-outlined text-lg" aria-hidden="true">add</span>}>
             Thêm kênh bán
           </Button>

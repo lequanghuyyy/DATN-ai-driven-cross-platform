@@ -126,6 +126,7 @@ npm run test:e2e
 - [Database và migration](apps/api/db/README.md) — migration, seed và kiểm thử database.
 - [Thiết kế Seller App](docs/seller-app-design.md) — bối cảnh thiết kế frontend.
 - [Tích hợp WooCommerce dev store](docs/integrations/woocommerce-development-store.md).
+- [Tích hợp Lazada Open Platform VN](docs/integrations/lazada-integration.md) — OAuth, catalog, mapping SKU, polling đơn và giới hạn quyền ghi hiện tại.
 - [Đặc tả inventory](docs/specs/inventory-lifecycle.md), [schema](docs/specs/inventory-schema.md), [reserve/confirm](docs/specs/reserve-confirm.md).
 
 ## Bảo mật và giới hạn môi trường

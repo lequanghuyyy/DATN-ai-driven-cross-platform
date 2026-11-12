@@ -150,6 +150,8 @@ func (r *Repository) orderPollEnabled(connector string) bool {
 		return r.features.EbayOrderPolling
 	case "woocommerce":
 		return r.features.WooCommerceOrderImport
+	case "lazada":
+		return r.features.LazadaOrderPolling
 	default:
 		return false
 	}

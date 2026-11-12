@@ -63,6 +63,14 @@ type Config struct {
 	Shopify          ShopifyConfig
 	Ebay             EbayConfig
 	WooCommerce      WooCommerceConfig
+	Lazada           LazadaConfig
+}
+
+// LazadaConfig contains server-only credentials. Never serialize or log it.
+type LazadaConfig struct {
+	Enabled, WriteEnabled, ProductWriteEnabled, OrderWriteEnabled bool
+	AppKey, AppSecret, CallbackURL, Country                       string
+	TokenEncryptionKey                                            []byte
 }
 
 // ShopifyConfig contains credentials only in process memory. Callers must never serialize or
@@ -295,6 +303,52 @@ func From(get func(string) string) (Config, error) {
 	c.WooCommerce, err = parseWooCommerceConfig(get, c.Env)
 	if err != nil {
 		return c, err
+	}
+	c.Lazada, err = parseLazadaConfig(get)
+	if err != nil {
+		return c, err
+	}
+	return c, nil
+}
+
+func parseLazadaConfig(get func(string) string) (LazadaConfig, error) {
+	c := LazadaConfig{AppKey: strings.TrimSpace(get("LAZADA_APP_KEY")), AppSecret: strings.TrimSpace(get("LAZADA_APP_SECRET")), CallbackURL: strings.TrimSpace(get("LAZADA_CALLBACK_URL")), Country: strings.ToLower(strings.TrimSpace(get("LAZADA_COUNTRY")))}
+	if c.Country == "" {
+		c.Country = "vn"
+	}
+	if c.Country != "vn" {
+		return c, fmt.Errorf("LAZADA_COUNTRY must be vn")
+	}
+	for _, flag := range []struct {
+		name   string
+		target *bool
+	}{{"LAZADA_ENABLED", &c.Enabled}, {"LAZADA_WRITE_ENABLED", &c.WriteEnabled}, {"LAZADA_PRODUCT_WRITE_ENABLED", &c.ProductWriteEnabled}, {"LAZADA_ORDER_WRITE_ENABLED", &c.OrderWriteEnabled}} {
+		value := strings.TrimSpace(get(flag.name))
+		if value == "" {
+			value = "false"
+		}
+		parsed, err := parseBool(value)
+		if err != nil {
+			return c, fmt.Errorf("%s must be true or false", flag.name)
+		}
+		*flag.target = parsed
+	}
+	if c.ProductWriteEnabled && !c.WriteEnabled || c.OrderWriteEnabled && !c.WriteEnabled || c.WriteEnabled && !c.Enabled {
+		return c, fmt.Errorf("Lazada write flags require LAZADA_ENABLED and LAZADA_WRITE_ENABLED")
+	}
+	key := strings.TrimSpace(get("LAZADA_TOKEN_ENCRYPTION_KEY"))
+	if key != "" {
+		decoded, err := base64.RawURLEncoding.DecodeString(key)
+		if err != nil || len(decoded) != 32 {
+			return c, fmt.Errorf("LAZADA_TOKEN_ENCRYPTION_KEY must be a base64url encoded 32-byte key")
+		}
+		c.TokenEncryptionKey = decoded
+	}
+	if c.Enabled {
+		u, err := url.Parse(c.CallbackURL)
+		if c.AppKey == "" || c.AppSecret == "" || len(c.TokenEncryptionKey) != 32 || err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || u.Path != "/api/v1/integrations/lazada/oauth/callback" {
+			return c, fmt.Errorf("LAZADA_ENABLED requires app credentials, a 32-byte encryption key, and the exact HTTPS callback URL")
+		}
 	}
 	return c, nil
 }

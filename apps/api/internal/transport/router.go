@@ -18,6 +18,7 @@ import (
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/channels"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/ebay"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/inventory"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/lazada"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/orderload"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/orders"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/pricing"
@@ -111,6 +112,7 @@ type Dependencies struct {
 	Shopify             *shopify.IntegrationHandler
 	Ebay                *ebay.Integration
 	WooCommerce         *woocommerce.Handler
+	Lazada              *lazada.Handler
 	OrderLoad           *orderload.Service
 	AI                  *ai.Service
 	Reports             *reports.Service
@@ -284,6 +286,22 @@ func NewWithConfig(h health.Handler, cfg RouterConfig, logger *slog.Logger, depe
 		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/integrations/shopify/orders/reconcile", deps.Shopify.ReconcileOrders)
 		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/integrations/shopify/webhook-receipts/{receiptId}/reprocess", deps.Shopify.RequeueWebhook)
 		r.Post("/api/v1/webhooks/shopify", deps.Shopify.Webhook.Receive)
+	}
+	if deps.Lazada != nil {
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/integrations/lazada/status", deps.Lazada.Status)
+		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/integrations/lazada/connect", deps.Lazada.Connect)
+		r.Get("/api/v1/integrations/lazada/oauth/callback", deps.Lazada.Callback)
+		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/channels/{channelId}/lazada/verify", deps.Lazada.Verify)
+		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/channels/{channelId}/lazada/disconnect", deps.Lazada.Disconnect)
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/channels/{channelId}/lazada/products", deps.Lazada.Catalog)
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/channels/{channelId}/lazada/products/{itemId}", deps.Lazada.Product)
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/channels/{channelId}/lazada/categories", deps.Lazada.CategoryTree)
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/channels/{channelId}/lazada/categories/{categoryId}/attributes", deps.Lazada.CategoryAttributes)
+		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/channels/{channelId}/lazada/products/{productId}/preflight", deps.Lazada.ProductPreflight)
+		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/channels/{channelId}/lazada/mappings/preview", deps.Lazada.PreviewMappings)
+		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/channels/{channelId}/lazada/mappings/import", deps.Lazada.ImportMappings)
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/channels/{channelId}/lazada/orders", deps.Lazada.Orders)
+		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/channels/{channelId}/lazada/orders/{orderId}/retry", deps.Lazada.RetryOrder)
 	}
 	if deps.Ebay != nil {
 		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/integrations/ebay/status", deps.Ebay.Status)

@@ -33,6 +33,7 @@ type RuntimeFeatures struct {
 	WooCommerceInventoryWrite bool
 	WooCommerceOrderImport    bool
 	WooCommerceOrderWrite     bool
+	LazadaOrderPolling        bool
 }
 
 var productStates = map[string]bool{
@@ -275,6 +276,8 @@ func (r *Repository) productActions(channelCode, channelStatus, channelEnvironme
 		actions.Inventory = featureExecutable(r.features.WooCommerceInventoryWrite, connected, evidence["inventory_write"])
 		actions.Pause = productWrite
 		actions.MapSKU = connected && evidence["products_read"] == "VERIFIED"
+	case "lazada":
+		actions.MapSKU = connected
 	default:
 		if channelEnvironment == EnvironmentSimulated {
 			actions.MapSKU = true
@@ -536,6 +539,36 @@ func (r *Repository) Settings(ctx context.Context, channelID string) (ConnectorS
 			"orders_read":     featureState(true, true, r.features.WooCommerceOrderImport, settings.ConnectionState, boolEvidence(readCapabilities["orders_read"])),
 			"order_import":    featureState(true, true, r.features.WooCommerceOrderImport, settings.ConnectionState, boolEvidence(readCapabilities["orders_read"])),
 			"fulfillment":     featureState(true, true, r.features.WooCommerceOrderWrite, settings.ConnectionState, "NOT_VERIFIED"),
+		}
+	case "lazada":
+		var seller, country, state string
+		var capabilities []byte
+		var verified pgtype.Timestamptz
+		err = r.db.QueryRow(ctx, `SELECT seller_id,country,status,capabilities,last_verified_at FROM lazada_connections WHERE channel_id=$1::uuid`, channelID).Scan(&seller, &country, &state, &capabilities, &verified)
+		if errors.Is(err, pgx.ErrNoRows) {
+			settings.ConnectionState = "disconnected"
+		} else if err != nil {
+			return ConnectorSettings{}, err
+		} else {
+			settings.ConnectionState = state
+			settings.ConnectorIdentity = map[string]any{"seller_id": seller, "country": country}
+			if verified.Valid {
+				settings.LastVerifiedAt = verified.Time.UTC().Format(time.RFC3339Nano)
+			}
+		}
+		var reads map[string]bool
+		if len(capabilities) > 0 {
+			if err = json.Unmarshal(capabilities, &reads); err != nil {
+				return ConnectorSettings{}, ErrInconsistent
+			}
+		}
+		settings.Capabilities = map[string]any{
+			"products_read":   featureState(true, true, true, settings.ConnectionState, boolEvidence(reads["products_read"])),
+			"orders_read":     featureState(true, true, r.features.LazadaOrderPolling, settings.ConnectionState, boolEvidence(reads["orders_read"])),
+			"order_polling":   featureState(true, true, r.features.LazadaOrderPolling, settings.ConnectionState, boolEvidence(reads["orders_read"])),
+			"product_write":   featureState(true, false, false, settings.ConnectionState, "BLOCKED_BY_PLATFORM_PERMISSION"),
+			"inventory_write": featureState(true, false, false, settings.ConnectionState, "BLOCKED_BY_PLATFORM_PERMISSION"),
+			"fulfillment":     featureState(true, false, false, settings.ConnectionState, "BLOCKED_BY_PLATFORM_PERMISSION"),
 		}
 	default:
 		settings.Capabilities = map[string]any{"catalog_read": featureState(false, false, false, channel.Status, "NOT_SUPPORTED")}

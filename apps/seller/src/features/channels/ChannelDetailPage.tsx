@@ -15,6 +15,8 @@ import { ChannelProductsWorkspace } from './components/ChannelProductsWorkspace'
 import { ChannelSettingsTab } from './components/ChannelSettingsTab';
 import { ShopifyCapabilityPanel } from './components/ShopifyCapabilityPanel';
 import { WooCommerceSettingsPanel } from './components/WooCommerceSettingsPanel';
+import { LazadaPanel } from './components/LazadaPanel';
+import { LazadaOrdersPanel } from './components/LazadaOrdersPanel';
 import type { SalesChannel } from './channel.types';
 import { AuthContext } from '../auth/AuthProvider';
 import type { Order as FixtureOrder } from '../orders/order.types';
@@ -177,12 +179,18 @@ export function ChannelDetailPage({ id, mode }: { id: string; mode: DemoMode }) 
     <div id={`channel-workspace-panel-${activeTab}`} role="tabpanel" tabIndex={0} aria-labelledby="channel-detail-title" className="min-w-0 outline-none">
       {fixture && currentFixture ? <FixtureTab tab={activeTab} channel={currentFixture} mode={mode} /> : null}
       {!fixture && currentChannel && activeTab === 'overview' ? <ChannelOverviewTab key={`${currentChannel.id}:${attempt}`} channel={currentChannel} shopifyStatus={shopifyStatus} mappings={mappings} issues={issues} issueCount={issueCount} onNavigate={selectTab} /> : null}
-      {!fixture && currentChannel && activeTab === 'products' ? <ChannelProductsWorkspace key={`${currentChannel.id}:${attempt}`} channel={currentChannel} canManage={canManage} onSettings={() => selectTab('settings')} /> : null}
+      {!fixture && currentChannel && activeTab === 'products' ? currentChannel.code === 'lazada'
+        ? <LazadaPanel key={`${currentChannel.id}:${attempt}`} channel={currentChannel} tab="products" canManage={canManage} onUpdated={refresh} />
+        : <ChannelProductsWorkspace key={`${currentChannel.id}:${attempt}`} channel={currentChannel} canManage={canManage} onSettings={() => selectTab('settings')} /> : null}
       {!fixture && currentChannel && activeTab === 'inventory' ? <ChannelInventoryOperations key={`${currentChannel.id}:${attempt}`} channel={currentChannel} canManage={canManage} focusListingId={focusListingId} /> : null}
-      {!fixture && currentChannel && activeTab === 'orders' ? <ChannelOrderIngestion key={`${currentChannel.id}:${attempt}`} channel={currentChannel} canManage={canManage} /> : null}
+      {!fixture && currentChannel && activeTab === 'orders' ? currentChannel.code === 'lazada'
+        ? <LazadaOrdersPanel key={`${currentChannel.id}:${attempt}`} channelId={currentChannel.id} canManage={canManage} connected={currentChannel.status === 'connected'} />
+        : <ChannelOrderIngestion key={`${currentChannel.id}:${attempt}`} channel={currentChannel} canManage={canManage} /> : null}
       {!fixture && currentChannel && activeTab === 'history' ? <ChannelActivityHistory key={`${currentChannel.id}:${attempt}`} channel={currentChannel} /> : null}
       {!fixture && currentChannel && activeTab === 'settings' ? <div className="grid gap-5">
-        {currentChannel.code === 'woocommerce'
+        {currentChannel.code === 'lazada'
+          ? <LazadaPanel key={`${currentChannel.id}:${attempt}`} channel={currentChannel} tab="settings" canManage={canManage} onUpdated={refresh} />
+          : currentChannel.code === 'woocommerce'
           ? <WooCommerceSettingsPanel key={`${currentChannel.id}:${attempt}`} channel={currentChannel} canManage={canManage} onUpdated={refresh} />
           : <ChannelSettingsTab key={`${currentChannel.id}:${attempt}`} channel={currentChannel} canManage={canManage} status={shopifyStatus} statusLoading={shopifyStatusLoading} statusError={shopifyStatusError} onStatusChange={setShopifyStatus} onUpdated={refresh} />}
         {currentChannel.code === 'shopify' ? <ShopifyCapabilityPanel channelId={currentChannel.id} canManage={canManage} /> : null}

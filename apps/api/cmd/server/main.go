@@ -19,6 +19,7 @@ import (
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/channels"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/ebay"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/inventory"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/lazada"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/orderload"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/orders"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/pricing"
@@ -117,6 +118,7 @@ func run(logger *slog.Logger) error {
 		WooCommerceInventoryWrite: cfg.WooCommerce.Enabled && cfg.WooCommerce.InventoryWriteEnabled,
 		WooCommerceOrderImport:    cfg.WooCommerce.Enabled && cfg.WooCommerce.OrderImportEnabled,
 		WooCommerceOrderWrite:     cfg.WooCommerce.Enabled && cfg.WooCommerce.OrderWriteEnabled,
+		LazadaOrderPolling:        cfg.Lazada.Enabled,
 	})
 	deps.Channels = channelRepository
 	deps.OrderPollRequests = channelRepository
@@ -275,6 +277,24 @@ func run(logger *slog.Logger) error {
 		frontendOrigin = cfg.WebOrigins[0]
 	}
 	deps.Ebay = &ebay.Integration{Config: cfg.Ebay, Repo: ebayRepo, Client: ebayClient, Pool: pool, Inbound: deps.Inbound, Timeout: 20 * time.Second, FrontendOrigin: frontendOrigin}
+	deps.Lazada = &lazada.Handler{Config: cfg.Lazada, Repo: lazada.NewRepository(pool, cfg.Lazada.TokenEncryptionKey), Client: lazada.NewClient(cfg.Lazada), FrontendOrigin: frontendOrigin}
+	if cfg.Lazada.Enabled {
+		lazadaInbound := deps.Inbound
+		if lazadaInbound == nil {
+			// Production keeps generic Core write routes closed; the authenticated
+			// connector worker still needs the shared transactional inbound service.
+			lazadaInbound = orders.NewInboundService(pool)
+		}
+		lazadaPoller := &lazada.OrderPoller{Pool: pool, Repo: deps.Lazada.Repo, Client: deps.Lazada.Client, Inbound: lazadaInbound, Interval: 15 * time.Minute}
+		deps.Lazada.OrderPoller = lazadaPoller
+		if deps.OrderPollers == nil {
+			deps.OrderPollers = make(map[string]channels.OrderPoller)
+		}
+		deps.OrderPollers["lazada"] = lazadaPoller
+		pollDone := make(chan struct{})
+		go func() { defer close(pollDone); _ = lazadaPoller.Run(signals) }()
+		defer func() { <-pollDone }()
+	}
 	woocommerceRepo := woocommerce.NewRepository(pool)
 	var woocommerceClient *woocommerce.APIClient
 	if cfg.WooCommerce.Enabled {
@@ -394,6 +414,11 @@ func run(logger *slog.Logger) error {
 	if cfg.WooCommerce.Enabled {
 		channelAdapters["woocommerce"] = syncing.AdapterPair{Environment: "development", Deliverer: woocommerceInventoryAdapter, Reader: woocommerceInventoryAdapter,
 			InventoryWriteEnabled: cfg.WooCommerce.InventoryWriteEnabled && cfg.Env != "production"}
+	}
+	if cfg.Lazada.Enabled {
+		lazadaInventoryAdapter := &lazada.InventoryAdapter{Pool: pool, Repo: deps.Lazada.Repo, Client: deps.Lazada.Client}
+		channelAdapters["lazada"] = syncing.AdapterPair{Environment: "production", Deliverer: lazadaInventoryAdapter, Reader: lazadaInventoryAdapter,
+			InventoryWriteEnabled: false}
 	}
 	newAdapterRouter := func(activeSimulator *syncing.Simulator) *syncing.AdapterRouter {
 		if len(channelAdapters) == 0 && activeSimulator == nil {

@@ -15,6 +15,7 @@ import { StatusBadge } from '../../../components/common/StatusBadge';
 import { ProductPublicationPanel } from '../../products/components/ProductPublicationPanel';
 import { EbayProductPanel } from '../../products/components/EbayProductPanel';
 import { WooCommerceProductPanel, wooJobError } from '../../products/components/WooCommerceProductPanel';
+import { LazadaProductPreflightPanel } from './LazadaProductPreflightPanel';
 import { ChannelProductImage } from './ChannelProductImage';
 import { toProductApiDetail, type ProductApiDetail } from '../../products/product.detail.api';
 import { productWriteErrorMessage } from '../../products/product.write.messages';
@@ -47,7 +48,7 @@ export function ChannelProductPublishingWizard({
   onCompleted: () => void;
 }) {
   const [step, setStep] = useState<Step>(initialProduct ? 2 : 1);
-  const [workflowMode, setWorkflowMode] = useState(true);
+  const [workflowMode, setWorkflowMode] = useState(channel.code !== 'lazada');
   const [availableChannels, setAvailableChannels] = useState<Channel[]>([]);
   const [selectedChannelIDs, setSelectedChannelIDs] = useState<string[]>([channel.id]);
   const [selectedVariantIDs, setSelectedVariantIDs] = useState<string[]>([]);
@@ -107,7 +108,7 @@ export function ChannelProductPublishingWizard({
 
   useEffect(() => {
     if (!open) return;
-    setWorkflowMode(true);
+    setWorkflowMode(channel.code !== 'lazada');
     setSelectedChannelIDs([channel.id]);
     setSelectedVariantIDs([]);
     setWorkflowConfigs({});
@@ -437,7 +438,7 @@ export function ChannelProductPublishingWizard({
       {selected && !receipt && !workflow && step >= 2 ? <>
         {step === 2 ? <section className="grid gap-4" aria-label="Kiểm tra thông tin sản phẩm">
           <div><p className="font-body text-caption font-semibold uppercase tracking-[0.13em] text-octo-ember">BƯỚC 2</p><h3 className="mt-1 font-display text-xl font-bold text-on-surface">{workflowMode ? 'Chọn SKU và kênh đăng bán' : 'Kiểm tra sản phẩm trước khi đăng'}</h3><p className="mt-1 text-sm leading-5 text-graphite">{workflowMode ? 'Chọn tối đa ba kênh. OctoFlow sẽ kiểm tra riêng quyền, kết nối và điều kiện của từng kênh.' : `${channel.name} sẽ nhận thông tin từ sản phẩm gốc trong OctoFlow. Kiểm tra giá, mẫu mã và ảnh trước khi tiếp tục.`}</p></div>
-          <label className="flex items-start gap-3 rounded-lg border border-outline-variant bg-pure-white p-3 text-sm leading-5"><input type="checkbox" checked={workflowMode} onChange={(event) => { setWorkflowMode(event.target.checked); setWorkflowPreview(null); setWorkflowConfigs({}); setSelectedChannelIDs(event.target.checked ? [channel.id] : [channel.id]); }} className="mt-1 size-4 accent-octo-ember" /><span><strong className="block text-on-surface">Điều phối đăng và phân bổ tồn theo một quy trình</strong><span className="text-graphite">Tắt lựa chọn này để tiếp tục luồng đăng một kênh hiện có.</span></span></label>
+          {channel.code !== 'lazada' ? <label className="flex items-start gap-3 rounded-lg border border-outline-variant bg-pure-white p-3 text-sm leading-5"><input type="checkbox" checked={workflowMode} onChange={(event) => { setWorkflowMode(event.target.checked); setWorkflowPreview(null); setWorkflowConfigs({}); setSelectedChannelIDs(event.target.checked ? [channel.id] : [channel.id]); }} className="mt-1 size-4 accent-octo-ember" /><span><strong className="block text-on-surface">Điều phối đăng và phân bổ tồn theo một quy trình</strong><span className="text-graphite">Tắt lựa chọn này để tiếp tục luồng đăng một kênh hiện có.</span></span></label> : null}
           {loadingDetail ? <LoadingState label="Đang đọc sản phẩm và ảnh từ OctoFlow…" /> : null}
           {detailError ? <ErrorState error={detailError} retry={() => setSelected({ ...selected })} /> : null}
           {detail ? <>
@@ -509,9 +510,10 @@ export function ChannelProductPublishingWizard({
           {channel.code === 'shopify' ? <ProductPublicationPanel productId={detail.id} productVersion={detail.productVersion} canWrite={canWrite} channelFilter={channel.id} draftOnly={!manageMode} wizardMode={!manageMode} readOnlyWhileProcessing={selected.state === 'syncing'} onDraftPreview={setPreview} onDraftSubmitReady={(submit) => { submitRef.current = submit; }} onDraftQueued={(result: Pick<PublicationRequestResult, 'id' | 'state'>) => recordQueued({ id: result.id, state: result.state })} /> : null}
           {channel.code === 'ebay' ? <EbayProductPanel product={detail} canWrite={canWrite} initialChannelId={channel.id} wizardMode={!manageMode} onDraftReadinessChange={(ready, reason) => { setDraftReady(ready); setDraftBlocker(reason ?? ''); }} onDraftSubmitReady={(submit) => { submitRef.current = submit; }} onDraftQueued={(job: EbayProductSyncJob) => recordQueued({ id: job.id, state: job.state })} /> : null}
           {channel.code === 'woocommerce' ? <WooCommerceProductPanel product={detail} canWrite={canWrite} wizardMode={!manageMode} onDraftReadinessChange={(ready, reason) => { setDraftReady(ready); setDraftBlocker(reason ?? ''); }} onDraftSubmitReady={(submit) => { submitRef.current = submit; }} onDraftQueued={(job: WooCommerceProductSyncJob) => recordQueued({ id: job.id, state: job.state })} /> : null}
-          {!['shopify', 'ebay', 'woocommerce'].includes(channel.code) ? <p className="rounded-lg border border-sandstone bg-warm-alabaster p-4 text-sm leading-5 text-graphite">Kênh này chưa có luồng tạo bản nháp đã xác minh.</p> : null}
+          {channel.code === 'lazada' ? <LazadaProductPreflightPanel key={detail.id} channelId={channel.id} product={detail} /> : null}
+          {!['shopify', 'ebay', 'woocommerce', 'lazada'].includes(channel.code) ? <p className="rounded-lg border border-sandstone bg-warm-alabaster p-4 text-sm leading-5 text-graphite">Kênh này chưa có luồng tạo bản nháp đã xác minh.</p> : null}
           {channel.code !== 'shopify' && !draftReady && draftBlocker ? <p role="status" className="text-sm leading-5 text-badge-blocked-text">{draftBlocker}</p> : null}
-          {!manageMode ? <WizardFooter onBack={() => setStep(2)} onNext={() => setStep(4)} nextLabel="Tiếp tục xác nhận" nextDisabled={!stepThreeReady || !canWrite || !submitRef.current} /> : null}
+          {channel.code === 'lazada' ? <div className="flex flex-wrap items-center justify-between gap-3 border-t border-outline-variant/60 pt-4"><Button variant="secondary" onClick={() => setStep(2)}>Quay lại sản phẩm</Button><span className="text-sm text-badge-blocked-text">BLOCKED_BY_PLATFORM_PERMISSION · Chưa có luồng tạo sản phẩm Lazada</span></div> : !manageMode ? <WizardFooter onBack={() => setStep(2)} onNext={() => setStep(4)} nextLabel="Tiếp tục xác nhận" nextDisabled={!stepThreeReady || !canWrite || !submitRef.current} /> : null}
         </section> : null}
 
         {step === 4 && !workflowMode && !receipt && detail ? <section className="grid gap-4" aria-label="Xác nhận tạo bản nháp">
