@@ -16,8 +16,8 @@ import (
 )
 
 const (
-	// Lazada accepts JPG/PNG up to 1 MB, 330x330 to 5000x5000, and at most 8 images per field.
-	maxLazadaImageBytes      = 1 << 20
+	// Open Platform UploadImage accepts JPG/PNG up to 3 MiB, 330x330 to 5000x5000.
+	maxLazadaImageBytes      = 3 << 20
 	minLazadaImageSide       = 330
 	maxLazadaImageSide       = 5000
 	maxLazadaImagePixels     = 25_000_000
@@ -590,7 +590,7 @@ func skuImageIssueCode(status string) string {
 
 // normalizeLazadaImage keeps a valid original when possible, otherwise downsizes and
 // re-encodes on a white background. It never mutates Core media and never returns more than
-// the Lazada 1 MB limit.
+// the Lazada Open Platform 3 MiB upload limit.
 func normalizeLazadaImage(data []byte) (normalizedImage, error) {
 	if len(data) == 0 || len(data) > maxCoreImageDecodeSource {
 		return normalizedImage{}, imageValidation("IMAGE_INVALID")

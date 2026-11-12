@@ -76,9 +76,6 @@ func (r *Repository) loadSpecification(ctx context.Context, channelID, productID
 		FROM lazada_product_specifications WHERE channel_id=$1::uuid AND product_id=$2::uuid`, channelID, productID).
 		Scan(&loaded.Spec.CategoryID, &loaded.Spec.CategoryPath, &loaded.Spec.BrandID, &loaded.Spec.BrandName, &attrs, &variants, &savedSnapshot, &loaded.Spec.ExpectedCoreVersion, &loaded.Spec.MetadataVersion)
 	if errors.Is(err, pgx.ErrNoRows) {
-		if strings.TrimSpace(loaded.CoreBrand) != "" {
-			_ = r.pool.QueryRow(ctx, `SELECT lazada_brand_id,lazada_brand_name FROM lazada_brand_mappings WHERE channel_id=$1::uuid AND core_brand=$2`, channelID, strings.ToLower(strings.TrimSpace(loaded.CoreBrand))).Scan(&loaded.Spec.BrandID, &loaded.Spec.BrandName)
-		}
 		return loaded, nil
 	}
 	if err != nil {

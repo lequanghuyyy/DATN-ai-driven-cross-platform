@@ -233,6 +233,7 @@ func buildProductAttributes(input publishBuildInput) (map[string]string, error) 
 		if value == "" {
 			value = effectiveNormalValue(core, spec, name)
 		}
+		value = normalizeAttributeOption(attribute, value)
 		if value == "" {
 			if requiredFlag(attribute.Mandatory) {
 				return nil, fmt.Errorf("%w: %s", ErrPublishPayload, name)
@@ -269,6 +270,7 @@ func buildVariantAttributes(variant corePublicationVariant, sku SKUSpec, attribu
 		if value == "" {
 			value = effectiveSKUValue(variant, sku, name)
 		}
+		value = normalizeAttributeOption(attribute, value)
 		if value == "" {
 			if requiredFlag(attribute.Mandatory) {
 				return nil, fmt.Errorf("%w: %s", ErrPublishPayload, name)

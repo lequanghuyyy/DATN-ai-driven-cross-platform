@@ -17,13 +17,14 @@ function leaves(nodes: LazadaCategory[], parent = '', output: Leaf[] = []): Leaf
 }
 
 const mandatory = (value: LazadaCategoryAttribute['is_mandatory']) => value === 1 || value === '1' || value === true;
-const fashionTerms = ['thời trang', 'quần áo', 'giày', 'dép', 'túi', 'phụ kiện', 'fashion', 'apparel', 'shoe', 'bag'];
-
-function suggestionScore(path: string, terms: string[]): number {
+function suggestionScore(path: string, categoryTerms: string[], nameTerms: string[]): number {
   const lower = path.toLocaleLowerCase('vi');
-  return terms.filter((term) => term.length >= 3 && lower.includes(term)).length * 2
-    + (fashionTerms.some((term) => lower.includes(term)) ? 1 : 0);
+  const leaf = lower.split(' › ').at(-1) ?? lower;
+  return categoryTerms.reduce((score, term) => score + (leaf.includes(term) ? 5 : lower.includes(term) ? 3 : 0), 0)
+    + nameTerms.reduce((score, term) => score + (leaf.includes(term) ? 2 : lower.includes(term) ? 1 : 0), 0);
 }
+
+const searchTerms = (value: string) => [...new Set(value.toLocaleLowerCase('vi').split(/[^\p{L}\p{N}]+/u).filter((term) => term.length >= 3))];
 
 export function LazadaCategoryPanel({ channelId, productId, productName, coreCategory, selectedCategoryId, onSelect, onAttributes }: {
   channelId: string; productId?: string; productName?: string; coreCategory?: string; selectedCategoryId?: string;
@@ -34,8 +35,8 @@ export function LazadaCategoryPanel({ channelId, productId, productName, coreCat
   const [treeLoading, setTreeLoading] = useState(true);
   const [treeError, setTreeError] = useState('');
   const [treeAttempt, setTreeAttempt] = useState(0);
-  const [query, setQuery] = useState(coreCategory ?? '');
-  const [debouncedQuery, setDebouncedQuery] = useState(coreCategory ?? '');
+  const [query, setQuery] = useState('');
+  const [debouncedQuery, setDebouncedQuery] = useState('');
   const [attributes, setAttributes] = useState<LazadaCategoryAttribute[]>([]);
   const [attributesLoading, setAttributesLoading] = useState(false);
   const [attributesError, setAttributesError] = useState('');
@@ -44,6 +45,7 @@ export function LazadaCategoryPanel({ channelId, productId, productName, coreCat
   const [suggestionError, setSuggestionError] = useState('');
   const attributeCache = useRef(new Map<string, LazadaCategoryAttribute[]>());
   const requestSeq = useRef(0);
+  const selectionSeq = useRef(0);
   const cacheKey = useCallback((categoryId: string) => `${channelId}:${categoryId}`, [channelId]);
 
   const options = useMemo(() => {
@@ -58,18 +60,28 @@ export function LazadaCategoryPanel({ channelId, productId, productName, coreCat
   const selected = selectedCategoryId ? byId.get(Number(selectedCategoryId)) : undefined;
   const filtered = useMemo(() => {
     const term = debouncedQuery.trim().toLocaleLowerCase('vi');
-    if (!term) return options.slice(0, 50);
-    return options.filter((item) => item.path.toLocaleLowerCase('vi').includes(term)).slice(0, 50);
+    if (!term) return [];
+    return options.filter((item) => item.path.toLocaleLowerCase('vi').includes(term)).slice(0, 20);
   }, [debouncedQuery, options]);
   const required = attributes.filter((item) => mandatory(item.is_mandatory));
-  const terms = useMemo(() => `${coreCategory ?? ''} ${productName ?? ''}`.toLocaleLowerCase('vi').split(/[^\p{L}\p{N}]+/u).filter((term) => term.length >= 3), [coreCategory, productName]);
+  const categoryTerms = useMemo(() => searchTerms(coreCategory ?? ''), [coreCategory]);
+  const nameTerms = useMemo(() => searchTerms(productName ?? ''), [productName]);
   const suggestedLeaves = useMemo(() => {
     const seen = new Set<number>();
     return suggested
       .filter((item) => byId.has(item.id) && !seen.has(item.id) && seen.add(item.id))
       .map((item) => byId.get(item.id)!)
-      .sort((a, b) => suggestionScore(b.path, terms) - suggestionScore(a.path, terms));
-  }, [byId, suggested, terms]);
+      .sort((a, b) => suggestionScore(b.path, categoryTerms, nameTerms) - suggestionScore(a.path, categoryTerms, nameTerms))
+      .slice(0, 8);
+  }, [byId, suggested, categoryTerms, nameTerms]);
+  const coreMatches = useMemo(() => {
+    if (!categoryTerms.length && !nameTerms.length) return [];
+    const suggestedIds = new Set(suggestedLeaves.map((item) => item.id));
+    return options.map((leaf) => ({ leaf, score: suggestionScore(leaf.path, categoryTerms, nameTerms) }))
+      .filter(({ leaf, score }) => score > 0 && !suggestedIds.has(leaf.id))
+      .sort((a, b) => b.score - a.score || a.leaf.path.length - b.leaf.path.length)
+      .slice(0, 8).map(({ leaf }) => leaf);
+  }, [categoryTerms, nameTerms, options, suggestedLeaves]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => setDebouncedQuery(query), 300);
@@ -149,19 +161,20 @@ export function LazadaCategoryPanel({ channelId, productId, productName, coreCat
   }, [cacheKey, onAttributes, readAttributes, selectedCategoryId]);
 
   const choose = async (leaf: Leaf) => {
+    const selection = ++selectionSeq.current;
     setAttributes([]);
     setAttributesError('');
     setSuggestionError('');
     onAttributes?.([]);
     try {
       const values = await readAttributes(String(leaf.id));
-      onSelect?.(String(leaf.id), leaf.path, values);
+      if (selection === selectionSeq.current) onSelect?.(String(leaf.id), leaf.path, values);
     } catch {
       // The inline attribute error explains the failure; do not select an unverified category.
     }
   };
 
-  const suggest = async () => {
+  const suggest = useCallback(async () => {
     if (!productId) return;
     setSuggesting(true);
     setSuggestionError('');
@@ -178,7 +191,11 @@ export function LazadaCategoryPanel({ channelId, productId, productName, coreCat
     } finally {
       setSuggesting(false);
     }
-  };
+  }, [channelId, productId]);
+
+  useEffect(() => {
+    if (!treeLoading && !treeError && options.length && productId) void suggest();
+  }, [options.length, productId, suggest, treeError, treeLoading]);
 
   return <Card className="grid gap-4 p-5">
     <div className="flex flex-wrap items-end justify-between gap-3">
@@ -198,8 +215,9 @@ export function LazadaCategoryPanel({ channelId, productId, productName, coreCat
 
     {!treeLoading && !treeError && options.length > 0 ? <div className="grid gap-3">
       <Input aria-label="Tìm ngành hàng Lazada" label="Tìm ngành hàng Lazada" placeholder="Tên hoặc đường dẫn ngành hàng" value={query} onChange={(event) => setQuery(event.target.value)} />
-      <p className="text-xs text-graphite">{options.length} ngành hàng cuối cùng · {filtered.length} kết quả đang hiển thị</p>
-      {filtered.length ? <div className="max-h-56 overflow-y-auto rounded-control border border-outline-variant/60">{filtered.map((leaf) => <button key={leaf.id} type="button" aria-pressed={selected?.id === leaf.id} className={`block w-full border-b border-outline-variant/40 px-3 py-2.5 text-left text-sm last:border-b-0 hover:bg-surface-container-low focus-visible:outline focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-octo-ember ${selected?.id === leaf.id ? 'bg-surface-container-low font-semibold' : ''}`} onClick={() => void choose(leaf)}>{leaf.path}</button>)}</div> : <p className="rounded-lg border border-outline-variant bg-warm-alabaster p-3 text-sm text-graphite">Không có ngành hàng cuối phù hợp. Thử từ khóa khác hoặc xóa bộ lọc.</p>}
+      {coreMatches.length && !query.trim() ? <div className="grid gap-2 rounded-lg border border-outline-variant bg-warm-alabaster p-3"><strong className="text-xs font-semibold text-on-surface">Ngành hàng gần với sản phẩm Core · chọn để xác nhận</strong>{coreMatches.map((leaf) => <button key={leaf.id} type="button" className="rounded-control border border-outline-variant bg-pure-white px-3 py-2 text-left text-sm hover:bg-surface-container-low focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-octo-ember" onClick={() => void choose(leaf)}>{leaf.path}</button>)}</div> : null}
+      <p className="text-xs text-graphite">Chỉ hiển thị ngành hàng cuối từ cây Lazada VN. {query.trim() ? `Đang hiển thị tối đa 20 kết quả cho “${query.trim()}”.` : 'Nhập tên hoặc đường dẫn để tìm trong toàn bộ cây ngành hàng.'}</p>
+      {filtered.length ? <div className="max-h-56 overflow-y-auto rounded-control border border-outline-variant/60">{filtered.map((leaf) => <button key={leaf.id} type="button" aria-pressed={selected?.id === leaf.id} className={`block w-full border-b border-outline-variant/40 px-3 py-2.5 text-left text-sm last:border-b-0 hover:bg-surface-container-low focus-visible:outline focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-octo-ember ${selected?.id === leaf.id ? 'bg-surface-container-low font-semibold' : ''}`} onClick={() => void choose(leaf)}>{leaf.path}</button>)}</div> : query.trim() && debouncedQuery === query ? <p className="rounded-lg border border-outline-variant bg-warm-alabaster p-3 text-sm text-graphite">Không có ngành hàng cuối phù hợp. Thử từ khóa khác.</p> : null}
     </div> : null}
 
     {selectedCategoryId ? <div className="grid gap-2 border-t border-outline-variant/50 pt-4">

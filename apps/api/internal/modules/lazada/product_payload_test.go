@@ -68,6 +68,28 @@ func payloadSKUs(t *testing.T, product map[string]any) []map[string]any {
 	return out
 }
 
+func TestLazadaOptionLabelsUseStableKeysInPreflightAndPayload(t *testing.T) {
+	var attribute categoryAttribute
+	if err := json.Unmarshal([]byte(`{"name":"material","attribute_type":"normal","input_type":"singleselect","is_mandatory":1,"options":[{"name":"Vải cotton","en_name":"Cotton"}]}`), &attribute); err != nil {
+		t.Fatal(err)
+	}
+	input := testPreflightInput()
+	input.Core.Attributes = map[string]string{}
+	input.Core.Attributes["material"] = "Vải cotton"
+	input.Category = testCategory(attribute)
+	if result := evaluatePreflight(input); hasPreflightIssue(result, "CATEGORY_ATTRIBUTE_INVALID", "material", "") || !result.DataReady {
+		t.Fatalf("localized Core option should validate against Lazada metadata: %+v", result.Issues)
+	}
+	publish := payloadInput(t)
+	publish.Core.Attributes = map[string]string{}
+	publish.Core.Attributes["material"] = "Vải cotton"
+	publish.CategoryAttributes = []categoryAttribute{attribute}
+	attributes := payloadJSON(t, publish)["Attributes"].(map[string]any)
+	if attributes["material"] != "Cotton" {
+		t.Fatalf("Lazada must receive en_name rather than localized label: %+v", attributes)
+	}
+}
+
 func TestBuildProductPayloadSingleSKUUsesSavedStateAndZeroQuantity(t *testing.T) {
 	input := payloadInput(t)
 	product := payloadJSON(t, input)

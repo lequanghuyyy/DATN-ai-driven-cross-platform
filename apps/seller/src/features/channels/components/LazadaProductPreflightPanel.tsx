@@ -253,18 +253,6 @@ export function LazadaProductPreflightPanel({
     if (loaded && spec.expected_core_version !== product.productVersion) setStale(true);
   }, [loaded, spec.expected_core_version, product.productVersion]);
 
-  useEffect(() => {
-    if (!loaded || !product.brand.trim() || spec.brand_id || brandHasMore || nextBrandOffset > 100 || brandsLoading) return;
-    const exact = brands.filter((brand) => brand.name.trim().toLocaleLowerCase('vi') === product.brand.trim().toLocaleLowerCase('vi'));
-    const brand = exact[0];
-    if (exact.length === 1 && brand) setSpec((current) => {
-      if (current.brand_id) return current;
-      const next = { ...current, brand_id: String(brand.brand_id), brand_name: brand.name };
-      specRef.current = next;
-      return next;
-    });
-  }, [brandHasMore, brands, brandsLoading, loaded, nextBrandOffset, product.brand, spec.brand_id]);
-
   const update = (next: LazadaProductSpec) => {
     specRef.current = next;
     setSpec(next);
@@ -280,9 +268,11 @@ export function LazadaProductPreflightPanel({
   });
 
   const normalFields = useMemo(() => attributes.filter((attribute) => attribute.attribute_type === 'normal' && !derived.has(attribute.name)
-    && (required(attribute.is_mandatory) || Boolean(inherited(attribute, product)) || spec.attributes[attribute.name] !== undefined)), [attributes, product, spec.attributes]);
+    && (required(attribute.is_mandatory) || Boolean(inherited(attribute, product)) || spec.attributes[attribute.name] !== undefined))
+    .sort((a, b) => Number(required(b.is_mandatory)) - Number(required(a.is_mandatory))), [attributes, product, spec.attributes]);
   const skuFields = useMemo(() => attributes.filter((attribute) => attribute.attribute_type === 'sku' && !derived.has(attribute.name)
-    && (required(attribute.is_mandatory) || (product.variants.length > 1 && required(attribute.is_sale_prop)) || spec.skus.some((sku) => sku.attributes[attribute.name] !== undefined))), [attributes, product.variants.length, spec.skus]);
+    && (required(attribute.is_mandatory) || (product.variants.length > 1 && required(attribute.is_sale_prop)) || spec.skus.some((sku) => sku.attributes[attribute.name] !== undefined)))
+    .sort((a, b) => Number(required(b.is_mandatory)) - Number(required(a.is_mandatory))), [attributes, product.variants.length, spec.skus]);
 
   const effective = useMemo<LazadaProductSpec>(() => ({
     ...spec,
@@ -503,7 +493,7 @@ export function LazadaProductPreflightPanel({
     <Card className="grid gap-4 p-4 sm:p-5">
       <div>
         <h3 className="font-display text-base font-bold text-on-surface">Thương hiệu và thuộc tính Lazada</h3>
-        <p className="mt-1 text-sm leading-5 text-graphite">OctoFlow dùng tên, mô tả và thuộc tính Core khi có thể. Chỉ giá trị bạn sửa mới được lưu thành override Lazada.</p>
+        <p className="mt-1 text-sm leading-5 text-graphite">OctoFlow dùng tên, mô tả và thuộc tính Core khi hợp lệ. Thương hiệu phải được bạn chọn từ danh sách Lazada; chất liệu, họa tiết và các trường bắt buộc khác phụ thuộc ngành hàng đã chọn.</p>
       </div>
 
       <div className="grid gap-2 rounded-lg border border-outline-variant/60 p-3">
@@ -511,17 +501,18 @@ export function LazadaProductPreflightPanel({
           <p className="text-sm font-semibold text-on-surface">Thương hiệu Lazada</p>
           {spec.brand_id ? <StatusBadge tone="success">Đã chọn thương hiệu</StatusBadge> : <StatusBadge tone={brandBlocked ? 'warning' : 'neutral'}>{brandBlocked ? 'Chưa chọn thương hiệu' : 'Đang xác minh'}</StatusBadge>}
         </div>
+        {product.brand ? <p className="text-xs text-graphite">Thương hiệu Core: <strong>{product.brand}</strong> · chỉ dùng để gợi ý tìm kiếm, không tự gửi sang Lazada.</p> : null}
         {spec.brand_id ? <div className="flex flex-wrap items-center justify-between gap-2 rounded-control bg-surface-container-low px-3 py-2">
           <strong className="text-sm text-on-surface">{spec.brand_name || 'Thương hiệu Lazada'}</strong>
           <Button size="sm" variant="ghost" disabled={!canWrite} onClick={() => update({ ...specRef.current, brand_id: '', brand_name: '' })}>Đổi thương hiệu</Button>
-        </div> : <Input label="Tìm thương hiệu Lazada" value={brandQuery} onChange={(event) => setBrandQuery(event.target.value)} placeholder={product.brand || 'Nhập tên thương hiệu'} disabled={!canWrite} />}
+        </div> : <div className="flex flex-wrap items-end gap-2"><div className="min-w-56 flex-1"><Input label="Tìm thương hiệu Lazada" value={brandQuery} onChange={(event) => setBrandQuery(event.target.value)} placeholder="Nhập tên thương hiệu" disabled={!canWrite} /></div>{brandQuery ? <Button size="sm" variant="ghost" onClick={() => setBrandQuery('')}>Xem danh sách</Button> : null}</div>}
         {!spec.brand_id && brandsLoading ? <p className="text-xs text-graphite">Đang tải thương hiệu từ Lazada…</p> : null}
         {!spec.brand_id && brandError ? <div role="alert" className="flex flex-wrap items-center justify-between gap-2 text-sm text-error"><span>{brandError}</span><Button size="sm" variant="secondary" onClick={() => setBrandAttempt((value) => value + 1)}>Thử lại</Button></div> : null}
         {!spec.brand_id && !brandsLoading && !brandError ? <div className="max-h-40 overflow-y-auto rounded-control border border-outline-variant/60">
           {filteredBrands.map((brand) => <button key={String(brand.brand_id)} type="button" disabled={!canWrite} className="block w-full border-b border-outline-variant/40 px-3 py-2 text-left text-sm hover:bg-surface-container-low focus-visible:outline focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-octo-ember" onClick={() => update({ ...specRef.current, brand_id: String(brand.brand_id), brand_name: brand.name })}>{brand.name}</button>)}
-          {!filteredBrands.length ? <p className="p-3 text-sm text-graphite">Không có thương hiệu phù hợp. Thử từ khóa khác hoặc kiểm tra quyền Product API.</p> : null}
+          {!filteredBrands.length ? <p className="p-3 text-sm text-graphite">Không có thương hiệu phù hợp trong danh sách đã tải. Thử từ khóa khác, xem toàn bộ hoặc tải thêm trang.</p> : null}
         </div> : null}
-        {!spec.brand_id && brandHasMore ? <Button size="sm" variant="secondary" className="justify-self-start" loading={brandsLoading} onClick={() => void loadBrands(nextBrandOffset)}>Tải thêm thương hiệu</Button> : null}
+        {!spec.brand_id && brandHasMore ? <Button size="sm" variant="secondary" className="justify-self-start" loading={brandsLoading} onClick={() => void loadBrands(nextBrandOffset)}>Tải thêm thương hiệu Lazada</Button> : null}
         {!spec.brand_id ? <p role="status" className="text-xs leading-5 text-badge-blocked-text">Cần chọn thương hiệu trước khi gửi Lazada.</p> : null}
       </div>
 
@@ -551,7 +542,7 @@ export function LazadaProductPreflightPanel({
       })}</ul> : !imageError ? <p className="text-xs text-graphite">Sản phẩm chưa có ảnh Core. Thêm ảnh trong trang sản phẩm trước khi đăng Lazada.</p> : null}
       {images?.issues.length ? <p role="status" className="text-xs text-error">{images.issues.length} vấn đề ảnh cần xử lý trước khi đăng.</p> : null}
       {imageError ? <div role="alert" className="flex flex-wrap items-center justify-between gap-2 text-sm text-error"><span>{imageError}</span><Button size="sm" variant="secondary" onClick={() => setImageAttempt((value) => value + 1)}>Thử lại</Button></div> : null}
-      <p className="text-xs leading-5 text-graphite">Ảnh được tải từ kho riêng của OctoFlow bằng UploadImage. Không cần nhập URL ảnh Lazada thủ công.</p>
+      <p className="text-xs leading-5 text-graphite">Ảnh chính và tối đa 8 ảnh mỗi nhóm được lấy từ Core (ảnh nguồn tối đa 5 MiB). UploadImage của Open Platform nhận JPG/PNG, ít nhất 330 × 330 px, tối đa 5000 × 5000 px và 3 MiB sau xử lý. OctoFlow tự thu nhỏ/nén ảnh khi cần; hãy kiểm tra ảnh không chứa nội dung nhạy cảm trước khi đăng.</p>
     </Card>
 
     <Card className="grid gap-3 p-4 sm:p-5">
@@ -600,9 +591,9 @@ export function LazadaProductPreflightPanel({
       </div>
     </Card> : null}
 
-    <details className="rounded-lg border border-outline-variant bg-pure-white p-4">
-      <summary className="cursor-pointer text-sm font-semibold text-on-surface">Thông tin Lazada nâng cao · kiện hàng và ghi đè</summary>
-      <div className="mt-4 grid gap-4">
+    <Card className="grid gap-4 p-4 sm:p-5">
+      <div><h3 className="font-display text-base font-bold text-on-surface">Kiện hàng Lazada</h3><p className="mt-1 text-sm text-graphite">Trọng lượng, dài, rộng và cao của kiện hàng là bắt buộc cho từng SKU.</p></div>
+      <div className="grid gap-4">
         <p className="text-xs leading-5 text-graphite">Mặc định OctoFlow dùng số đo kiện hàng từ Core khi đủ chiều dài, chiều rộng, chiều cao và trọng lượng. Chỉ nhập tại đây khi kiện thực tế khác Core.</p>
         {product.variants.map((variant) => {
           const sku = spec.skus.find((item) => item.variant_id === variant.id);
@@ -627,7 +618,7 @@ export function LazadaProductPreflightPanel({
           </div>;
         })}
       </div>
-    </details>
+    </Card>
 
     <div className="flex flex-col gap-3 rounded-lg border border-outline-variant bg-warm-alabaster p-4 sm:flex-row sm:items-center sm:justify-between">
       <div className="min-w-0">
@@ -670,7 +661,7 @@ function ReadinessRow({ label, ready }: { label: string; ready: boolean }) {
 
 function AttributeField({ attribute, value, source, disabled, onChange }: { attribute: LazadaCategoryAttribute; value: string; source: string; disabled: boolean; onChange: (value: string) => void }) {
   const optionsId = useId();
-  const label = `${attributeName(attribute)} · ${source}`;
+  const label = `${attributeName(attribute)}${required(attribute.is_mandatory) ? ' *' : ''} · ${source}`;
   const kind = attribute.input_type.toLowerCase();
   const options = attribute.options?.filter((option) => option.en_name) ?? [];
   if (kind === 'singleselect' && options.length) return <label className="grid gap-1 text-sm text-on-surface">{label}<select className="min-h-11 rounded-control border border-outline-variant bg-pure-white px-3 text-sm" value={value} disabled={disabled} onChange={(event) => onChange(event.target.value)}><option value="">Chọn giá trị Lazada</option>{options.map((option) => <option key={option.en_name} value={option.en_name}>{option.name || option.en_name}</option>)}</select><span className="text-[11px] text-graphite">Trường Lazada: {attribute.name}</span></label>;

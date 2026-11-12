@@ -114,7 +114,28 @@ type categoryAttribute struct {
 	SaleProp  json.RawMessage `json:"is_sale_prop"`
 	Options   []struct {
 		EnglishName string `json:"en_name"`
+		LocalName   string `json:"name"`
 	} `json:"options"`
+}
+
+// Lazada requires the stable en_name option key, even when Core stores a
+// localized label. Unknown values stay unchanged so validation reports them.
+func normalizeAttributeOption(attribute categoryAttribute, value string) string {
+	kind := strings.ToLower(attribute.InputType)
+	if kind != "singleselect" && kind != "multiselect" && kind != "enuminput" && kind != "multienuminput" {
+		return value
+	}
+	parts := strings.Split(value, ",")
+	for i, part := range parts {
+		candidate := strings.TrimSpace(part)
+		for _, option := range attribute.Options {
+			if option.EnglishName != "" && (strings.EqualFold(candidate, option.EnglishName) || strings.EqualFold(candidate, option.LocalName) && option.LocalName != "") {
+				parts[i] = option.EnglishName
+				break
+			}
+		}
+	}
+	return strings.Join(parts, ",")
 }
 
 func invalidAttributeValue(attribute categoryAttribute, value string) bool {
@@ -701,7 +722,7 @@ func evaluatePreflight(input preflightInput) ProductPreflight {
 				continue
 			}
 			if attribute.Type == "normal" {
-				value := effectiveNormalValue(core, spec, attribute.Name)
+				value := normalizeAttributeOption(attribute, effectiveNormalValue(core, spec, attribute.Name))
 				if value == "" && requiredFlag(attribute.Mandatory) {
 					if attribute.Name == "brand_id" || attribute.Name == "brand" {
 						add("BRAND_REQUIRED", "brand_id", "")
@@ -714,7 +735,7 @@ func evaluatePreflight(input preflightInput) ProductPreflight {
 			} else if attribute.Type == "sku" {
 				for _, variant := range core.Variants {
 					sku := byVariant[variant.ID]
-					value := effectiveSKUValue(variant, sku, attribute.Name)
+					value := normalizeAttributeOption(attribute, effectiveSKUValue(variant, sku, attribute.Name))
 					if priceAttribute(attribute.Name) {
 						if price, ok := resolvePublishPrice(core, variant, input.Prices); ok {
 							value = price.Amount

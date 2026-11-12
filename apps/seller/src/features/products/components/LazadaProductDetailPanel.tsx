@@ -1,10 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { getLazadaStatus, type LazadaStatus } from '../../../api/lazada';
 import { ErrorState, LoadingState } from '../../../components/common/ScreenState';
 import { Button } from '../../../components/ui/Button';
+import { Drawer } from '../../../components/ui/Drawer';
 import { ProductChannelNotice } from './ProductChannelUi';
 import { LazadaPublicationPanel } from '../../channels/components/LazadaPublicationPanel';
-import { LazadaProductPreflightPanel } from '../../channels/components/LazadaProductPreflightPanel';
+import { LazadaProductPreflightPanel, type LazadaSetupSummary } from '../../channels/components/LazadaProductPreflightPanel';
 import type { ProductApiDetail } from '../product.detail.api';
 
 export function LazadaProductDetailPanel({ product, canWrite }: { product: ProductApiDetail; canWrite: boolean }) {
@@ -14,6 +15,10 @@ export function LazadaProductDetailPanel({ product, canWrite }: { product: Produ
   const [attempt, setAttempt] = useState(0);
   const [setupOpen, setSetupOpen] = useState(false);
   const [refreshToken, setRefreshToken] = useState(0);
+  const [publishReady, setPublishReady] = useState(false);
+  const [publishing, setPublishing] = useState(false);
+  const [summary, setSummary] = useState<LazadaSetupSummary | null>(null);
+  const submitRef = useRef<(() => Promise<void>) | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -30,6 +35,13 @@ export function LazadaProductDetailPanel({ product, canWrite }: { product: Produ
   const channelId = status?.connection?.channel_id;
   const connected = Boolean(status?.enabled && status.configured && status.connection?.status === 'connected' && channelId);
   const mayWrite = canWrite && Boolean(status?.product_write_enabled);
+  const openSetup = () => { setPublishReady(false); setSetupOpen(true); };
+  const confirmPublish = async () => {
+    if (!publishReady || !submitRef.current || publishing) return;
+    setPublishing(true);
+    try { await submitRef.current(); } catch { /* The setup panel displays the actionable error. */ }
+    finally { setPublishing(false); }
+  };
 
   return <div className="grid gap-4">
     {loading ? <LoadingState label="Đang kiểm tra kết nối Lazada…" /> : null}
@@ -42,8 +54,8 @@ export function LazadaProductDetailPanel({ product, canWrite }: { product: Produ
         currency={product.currency}
         canWrite={mayWrite}
         refreshToken={refreshToken}
-        onEditFields={() => setSetupOpen(true)}
-        onStartPublish={() => setSetupOpen(true)}
+        onEditFields={openSetup}
+        onStartPublish={openSetup}
       />
       {!status?.product_write_enabled ? <ProductChannelNotice kind="warning">
         Đăng sản phẩm Lazada đang tắt trên server. Bạn vẫn xem được trạng thái và lịch sử; bật quyền ghi sản phẩm trước khi tạo hoặc cập nhật listing.
@@ -55,17 +67,26 @@ export function LazadaProductDetailPanel({ product, canWrite }: { product: Produ
             <h3 className="font-display text-lg font-bold text-on-surface">Thông tin riêng cho Lazada</h3>
             <p className="mt-1 text-sm leading-5 text-graphite">Ngành hàng, thương hiệu, thuộc tính, ảnh và kiện hàng được lưu riêng theo gian hàng. Dữ liệu Core không bị thay đổi.</p>
           </div>
-          <Button variant="secondary" size="sm" onClick={() => setSetupOpen((value) => !value)} aria-expanded={setupOpen}>{setupOpen ? 'Thu gọn thiết lập' : 'Thiết lập thông tin Lazada'}</Button>
+          <Button variant="secondary" size="sm" onClick={openSetup}>Thiết lập thông tin Lazada</Button>
         </div>
-        {setupOpen ? <LazadaProductPreflightPanel
+        <p className="rounded-lg border border-outline-variant bg-warm-alabaster p-4 text-sm leading-5 text-graphite">Mở thiết lập để chỉnh ngành hàng, chọn thương hiệu từ Lazada, bổ sung thuộc tính và số đo kiện hàng trước khi đăng.</p>
+      </section>
+      <Drawer open={setupOpen} onClose={() => { if (!publishing) setSetupOpen(false); }} title="Thông tin riêng cho Lazada" description="Chọn ngành hàng và thương hiệu Lazada, kiểm tra thuộc tính, ảnh và kiện hàng trước khi đăng." className="max-w-4xl">
+        <LazadaProductPreflightPanel
           channelId={channelId}
           product={product}
           canWrite={mayWrite}
+          onReadinessChange={setPublishReady}
+          onSubmitReady={(submit) => { submitRef.current = submit; }}
+          onSummaryChange={setSummary}
           onSaved={() => undefined}
           onQueued={() => { setSetupOpen(false); setRefreshToken((value) => value + 1); }}
-        /> : null}
-        {!setupOpen ? <p className="rounded-lg border border-outline-variant bg-warm-alabaster p-4 text-sm leading-5 text-graphite">Mở thiết lập để chỉnh ngành hàng, thương hiệu và các trường bắt buộc trước khi gửi hoặc cập nhật listing Lazada.</p> : null}
-      </section>
+        />
+        <div className="mt-5 flex flex-col-reverse items-start justify-between gap-3 border-t border-outline-variant/60 pt-4 sm:flex-row sm:items-center">
+          <Button variant="secondary" onClick={() => setSetupOpen(false)} disabled={publishing}>Quay lại sản phẩm</Button>
+          <div className="text-right"><p className="mb-2 text-xs text-graphite">{publishReady ? 'Đã kiểm tra điều kiện đăng.' : 'Lưu và kiểm tra điều kiện trước khi xác nhận.'}</p><Button disabled={!mayWrite || !publishReady || publishing} loading={publishing} onClick={() => void confirmPublish()}>{summary?.operation === 'update' ? 'Xác nhận cập nhật Lazada' : 'Xác nhận đăng Lazada'}</Button></div>
+        </div>
+      </Drawer>
     </> : null}
 
     {!loading && !error && status?.connection && !connected ? <ProductChannelNotice kind="warning">
