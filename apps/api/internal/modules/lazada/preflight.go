@@ -291,10 +291,10 @@ func effectiveSKUValue(variant corePublicationVariant, sku SKUSpec, name string)
 	case "package_content":
 		return strings.TrimSpace(sku.PackageContent)
 	}
-	if strings.Contains(key, "color") || strings.Contains(key, "colour") {
+	if key == "color" || key == "colour" || key == "color_family" || key == "colour_family" {
 		return strings.TrimSpace(variant.Color)
 	}
-	if strings.Contains(key, "size") {
+	if key == "size" || key == "size_name" {
 		return strings.TrimSpace(variant.Size)
 	}
 	return ""
@@ -313,7 +313,7 @@ func validChannelPrice(value string) bool {
 }
 
 func (r *Repository) channelPrices(ctx context.Context, channelID, productID string) (map[string]channelPrice, error) {
-	rows, err := r.pool.Query(ctx, `SELECT variant_id::text,currency,COALESCE(desired_amount,override_amount,'')::text
+	rows, err := r.pool.Query(ctx, `SELECT variant_id::text,currency,COALESCE(desired_amount,override_amount)::text
 		FROM channel_variant_prices WHERE channel_id=$1::uuid AND product_id=$2::uuid`, channelID, productID)
 	if err != nil {
 		return nil, err
@@ -722,6 +722,9 @@ func evaluatePreflight(input preflightInput) ProductPreflight {
 				continue
 			}
 			if attribute.Type == "normal" {
+				if attribute.Name == "brand" || attribute.Name == "brand_id" {
+					continue // The selected brand_id is validated above and sent without a deprecated brand name.
+				}
 				value := normalizeAttributeOption(attribute, effectiveNormalValue(core, spec, attribute.Name))
 				if value == "" && requiredFlag(attribute.Mandatory) {
 					if attribute.Name == "brand_id" || attribute.Name == "brand" {
@@ -733,6 +736,9 @@ func evaluatePreflight(input preflightInput) ProductPreflight {
 					add("CATEGORY_ATTRIBUTE_INVALID", attribute.Name, "")
 				}
 			} else if attribute.Type == "sku" {
+				if isSpecialSKUAttribute(attribute.Name) {
+					continue // Price, package, SKU identity and images have dedicated validation paths.
+				}
 				for _, variant := range core.Variants {
 					sku := byVariant[variant.ID]
 					value := normalizeAttributeOption(attribute, effectiveSKUValue(variant, sku, attribute.Name))

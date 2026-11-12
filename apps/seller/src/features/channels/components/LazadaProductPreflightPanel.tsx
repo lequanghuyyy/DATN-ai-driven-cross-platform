@@ -94,8 +94,8 @@ function inherited(attribute: LazadaCategoryAttribute, product: ProductApiDetail
   if (key === 'name') value = product.name;
   if (key === 'description') value = product.description;
   if (key === 'short_description') value = product.shortDescription;
-  if (variant && /color|colour/i.test(key)) value = variant.colorDescription || variant.color || value;
-  if (variant && /size/i.test(key)) value = variant.size || value;
+  if (variant && ['color', 'colour', 'color_family', 'colour_family'].includes(key.toLowerCase())) value = variant.colorDescription || variant.color || value;
+  if (variant && ['size', 'size_name'].includes(key.toLowerCase())) value = variant.size || value;
   return optionValue(attribute, value);
 }
 

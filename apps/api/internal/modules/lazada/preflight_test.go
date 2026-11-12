@@ -137,6 +137,28 @@ func TestPreflightRequiresVerifiedBrandWhenMandatory(t *testing.T) {
 	}
 }
 
+func TestPreflightUsesBrandIDAndCorePackageWithoutInventingImageAttributes(t *testing.T) {
+	input := testPreflightInput()
+	input.ProductWriteEnabled = true
+	input.Core.Variants[0].Color, input.Core.Variants[0].Size = "AZ", "24"
+	input.Core.PackageLengthMM, input.Core.PackageWidthMM = 120, 120
+	input.Core.PackageHeightMM, input.Core.PackageWeightGrams = 119, 120
+	input.Spec.SKUs[0] = SKUSpec{VariantID: preflightVariantID, Attributes: map[string]string{}}
+	input.Category = testCategory(
+		categoryAttribute{Name: "brand", Type: "normal", InputType: "singleSelect", Mandatory: json.RawMessage(`1`)},
+		categoryAttribute{Name: "Size_Chart_Image", Type: "sku", InputType: "img"},
+		categoryAttribute{Name: "color_thumbnail", Type: "sku", InputType: "img"},
+		categoryAttribute{Name: "package_weight", Type: "sku", InputType: "numeric", Mandatory: json.RawMessage(`1`)},
+		categoryAttribute{Name: "package_width", Type: "sku", InputType: "numeric", Mandatory: json.RawMessage(`1`)},
+		categoryAttribute{Name: "package_length", Type: "sku", InputType: "numeric", Mandatory: json.RawMessage(`1`)},
+		categoryAttribute{Name: "package_height", Type: "sku", InputType: "numeric", Mandatory: json.RawMessage(`1`)},
+	)
+	result := evaluatePreflight(input)
+	if !result.PublishReady {
+		t.Fatalf("selected brand and complete Core package must pass: %+v", result.Issues)
+	}
+}
+
 func TestPreflightChecksEachSKUAndCategoryAttributes(t *testing.T) {
 	input := testPreflightInput()
 	input.Category = testCategory(

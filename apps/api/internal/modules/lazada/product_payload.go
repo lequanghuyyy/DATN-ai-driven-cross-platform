@@ -229,6 +229,9 @@ func buildProductAttributes(input publishBuildInput) (map[string]string, error) 
 			continue
 		}
 		name := attribute.Name
+		if name == "brand" || name == "brand_id" {
+			continue
+		}
 		value := strings.TrimSpace(attributes[name])
 		if value == "" {
 			value = effectiveNormalValue(core, spec, name)

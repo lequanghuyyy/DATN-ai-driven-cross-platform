@@ -120,6 +120,37 @@ func TestBuildProductPayloadSingleSKUUsesSavedStateAndZeroQuantity(t *testing.T)
 	}
 }
 
+func TestBuildProductPayloadUsesBrandIDAndSkipsOptionalImageAttributes(t *testing.T) {
+	input := payloadInput(t)
+	input.Core.Variants[0].Color, input.Core.Variants[0].Size = "AZ", "24"
+	input.Core.PackageLengthMM, input.Core.PackageWidthMM = 120, 120
+	input.Core.PackageHeightMM, input.Core.PackageWeightGrams = 119, 120
+	input.Spec.SKUs[0] = SKUSpec{VariantID: preflightVariantID, Attributes: map[string]string{}}
+	input.CategoryAttributes = []categoryAttribute{
+		{Name: "brand", Type: "normal", InputType: "singleSelect", Mandatory: json.RawMessage(`1`)},
+		{Name: "Size_Chart_Image", Type: "sku", InputType: "img"},
+		{Name: "color_thumbnail", Type: "sku", InputType: "img"},
+	}
+	product := payloadJSON(t, input)
+	attributes := product["Attributes"].(map[string]any)
+	if attributes["brand_id"] != "1" {
+		t.Fatalf("selected brand_id missing: %+v", attributes)
+	}
+	if _, exists := attributes["brand"]; exists {
+		t.Fatalf("deprecated brand name must not be sent with brand_id: %+v", attributes)
+	}
+	sku := payloadSKUs(t, product)[0]
+	if sku["package_length"] != "12" || sku["package_height"] != "11.9" || sku["package_weight"] != "0.12" {
+		t.Fatalf("Core package measurements missing: %+v", sku)
+	}
+	if _, exists := sku["Size_Chart_Image"]; exists {
+		t.Fatalf("size must not be used as a size chart image: %+v", sku)
+	}
+	if _, exists := sku["color_thumbnail"]; exists {
+		t.Fatalf("color must not be used as a thumbnail image: %+v", sku)
+	}
+}
+
 func TestBuildProductPayloadMarketEaseUsesSupplyPrice(t *testing.T) {
 	input := payloadInput(t)
 	input.SellerModel = "market_ease"
