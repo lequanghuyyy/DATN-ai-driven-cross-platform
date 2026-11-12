@@ -2,9 +2,7 @@ package lazada
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
-	"io"
 	"net/http"
 	"time"
 
@@ -12,22 +10,12 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
+// ProductPreflight reads the persisted specification; the request body is intentionally
+// ignored so a caller cannot inject unsaved attributes, prices or image URLs.
 func (h Handler) ProductPreflight(w http.ResponseWriter, req *http.Request) {
-	var spec ProductSpec
-	decoder := json.NewDecoder(http.MaxBytesReader(w, req.Body, 64<<10))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&spec); err != nil {
-		h.fail(w, http.StatusBadRequest, "PRODUCT_SPEC_INVALID")
-		return
-	}
-	var extra any
-	if err := decoder.Decode(&extra); !errors.Is(err, io.EOF) {
-		h.fail(w, http.StatusBadRequest, "PRODUCT_SPEC_INVALID")
-		return
-	}
 	ctx, cancel := context.WithTimeout(req.Context(), 45*time.Second)
 	defer cancel()
-	result, err := h.Repo.PreflightProduct(ctx, chi.URLParam(req, "channelId"), chi.URLParam(req, "productId"), spec, h.Client)
+	result, err := h.Repo.PreflightProduct(ctx, chi.URLParam(req, "channelId"), chi.URLParam(req, "productId"), h.Client, h.Config.ProductWriteEnabled)
 	switch {
 	case errors.Is(err, ErrInvalidProductSpec):
 		h.fail(w, http.StatusBadRequest, "PRODUCT_SPEC_INVALID")

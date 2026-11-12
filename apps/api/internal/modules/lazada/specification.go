@@ -50,6 +50,61 @@ func changedCoreFields(before, current []byte) []string {
 	return changed
 }
 
+type persistedSpecification struct {
+	Spec          ProductSpec
+	CoreVersion   int64
+	CoreBrand     string
+	Found         bool
+	Stale         bool
+	ChangedFields []string
+}
+
+// loadSpecification reads the saved Lazada configuration without requiring a live connection
+// or a stored manual image URL. Preflight uses this loader so a disconnected channel still
+// reports useful data/media readiness instead of failing the whole request.
+func (r *Repository) loadSpecification(ctx context.Context, channelID, productID string) (persistedSpecification, error) {
+	var loaded persistedSpecification
+	if !productUUID.MatchString(channelID) || !productUUID.MatchString(productID) {
+		return loaded, ErrInvalidProductSpec
+	}
+	if err := r.pool.QueryRow(ctx, `SELECT shopify_sync_version,brand FROM products WHERE id=$1::uuid`, productID).Scan(&loaded.CoreVersion, &loaded.CoreBrand); err != nil {
+		return loaded, err
+	}
+	loaded.Spec = ProductSpec{Attributes: map[string]string{}, Images: []string{}, SKUs: []SKUSpec{}, ExpectedCoreVersion: loaded.CoreVersion}
+	var attrs, variants, savedSnapshot []byte
+	err := r.pool.QueryRow(ctx, `SELECT selected_category_id,selected_category_path,brand_id,brand_name,product_attributes,variant_specs,core_snapshot,expected_core_version,metadata_version
+		FROM lazada_product_specifications WHERE channel_id=$1::uuid AND product_id=$2::uuid`, channelID, productID).
+		Scan(&loaded.Spec.CategoryID, &loaded.Spec.CategoryPath, &loaded.Spec.BrandID, &loaded.Spec.BrandName, &attrs, &variants, &savedSnapshot, &loaded.Spec.ExpectedCoreVersion, &loaded.Spec.MetadataVersion)
+	if errors.Is(err, pgx.ErrNoRows) {
+		if strings.TrimSpace(loaded.CoreBrand) != "" {
+			_ = r.pool.QueryRow(ctx, `SELECT lazada_brand_id,lazada_brand_name FROM lazada_brand_mappings WHERE channel_id=$1::uuid AND core_brand=$2`, channelID, strings.ToLower(strings.TrimSpace(loaded.CoreBrand))).Scan(&loaded.Spec.BrandID, &loaded.Spec.BrandName)
+		}
+		return loaded, nil
+	}
+	if err != nil {
+		return loaded, err
+	}
+	loaded.Found = true
+	// The legacy images column is intentionally ignored: only lazada_image_mappings may
+	// supply Lazada URLs for private Core media.
+	loaded.Spec.Images = []string{}
+	if err = json.Unmarshal(attrs, &loaded.Spec.Attributes); err != nil {
+		return loaded, err
+	}
+	if err = json.Unmarshal(variants, &loaded.Spec.SKUs); err != nil {
+		return loaded, err
+	}
+	loaded.Stale = loaded.Spec.ExpectedCoreVersion != loaded.CoreVersion
+	if loaded.Stale {
+		var currentSnapshot []byte
+		if err = r.pool.QueryRow(ctx, coreSnapshotSQL, productID).Scan(&currentSnapshot); err != nil {
+			return loaded, err
+		}
+		loaded.ChangedFields = changedCoreFields(savedSnapshot, currentSnapshot)
+	}
+	return loaded, nil
+}
+
 func (r *Repository) Specification(ctx context.Context, channelID, productID string) (SpecificationState, error) {
 	var state SpecificationState
 	if !productUUID.MatchString(channelID) || !productUUID.MatchString(productID) {
@@ -58,41 +113,14 @@ func (r *Repository) Specification(ctx context.Context, channelID, productID str
 	if _, _, err := r.CountrySeller(ctx, channelID); err != nil {
 		return state, err
 	}
-	var coreBrand string
-	if err := r.pool.QueryRow(ctx, `SELECT shopify_sync_version,brand FROM products WHERE id=$1::uuid`, productID).Scan(&state.CoreVersion, &coreBrand); err != nil {
-		return state, err
-	}
-	var attrs, variants, images, savedSnapshot []byte
-	err := r.pool.QueryRow(ctx, `SELECT selected_category_id,selected_category_path,brand_id,brand_name,product_attributes,variant_specs,images,core_snapshot,expected_core_version,metadata_version
-		FROM lazada_product_specifications WHERE channel_id=$1::uuid AND product_id=$2::uuid`, channelID, productID).
-		Scan(&state.Spec.CategoryID, &state.Spec.CategoryPath, &state.Spec.BrandID, &state.Spec.BrandName, &attrs, &variants, &images, &savedSnapshot, &state.Spec.ExpectedCoreVersion, &state.Spec.MetadataVersion)
-	if errors.Is(err, pgx.ErrNoRows) {
-		state.Spec = ProductSpec{Attributes: map[string]string{}, Images: []string{}, SKUs: []SKUSpec{}, ExpectedCoreVersion: state.CoreVersion}
-		if strings.TrimSpace(coreBrand) != "" {
-			_ = r.pool.QueryRow(ctx, `SELECT lazada_brand_id,lazada_brand_name FROM lazada_brand_mappings WHERE channel_id=$1::uuid AND core_brand=$2`, channelID, strings.ToLower(strings.TrimSpace(coreBrand))).Scan(&state.Spec.BrandID, &state.Spec.BrandName)
-		}
-		return state, nil
-	}
+	loaded, err := r.loadSpecification(ctx, channelID, productID)
 	if err != nil {
 		return state, err
 	}
-	if err = json.Unmarshal(attrs, &state.Spec.Attributes); err != nil {
-		return state, err
-	}
-	if err = json.Unmarshal(variants, &state.Spec.SKUs); err != nil {
-		return state, err
-	}
-	if err = json.Unmarshal(images, &state.Spec.Images); err != nil {
-		return state, err
-	}
-	state.Stale = state.Spec.ExpectedCoreVersion != state.CoreVersion
-	if state.Stale {
-		var currentSnapshot []byte
-		if err = r.pool.QueryRow(ctx, coreSnapshotSQL, productID).Scan(&currentSnapshot); err != nil {
-			return state, err
-		}
-		state.ChangedFields = changedCoreFields(savedSnapshot, currentSnapshot)
-	}
+	state.Spec = loaded.Spec
+	state.CoreVersion = loaded.CoreVersion
+	state.Stale = loaded.Stale
+	state.ChangedFields = loaded.ChangedFields
 	return state, nil
 }
 
@@ -114,10 +142,13 @@ func findCategoryPath(nodes []categoryNode, id, parent string) (string, bool) {
 
 func (r *Repository) SaveSpecification(ctx context.Context, channelID, productID string, spec ProductSpec, client *Client) (SpecificationState, error) {
 	if !productUUID.MatchString(channelID) || !productUUID.MatchString(productID) || spec.ExpectedCoreVersion < 1 || spec.MetadataVersion < 0 ||
-		len(spec.SKUs) > 100 || len(spec.Images) > 8 || len(spec.Attributes) > 150 || len(spec.BrandID) > 40 || len(spec.BrandName) > 200 ||
+		len(spec.SKUs) > 100 || len(spec.Attributes) > 150 || len(spec.BrandID) > 40 || len(spec.BrandName) > 200 ||
 		(spec.CategoryID != "" && !validCategoryID(spec.CategoryID)) || (spec.BrandID != "" && (!validCategoryID(spec.BrandID) || strings.TrimSpace(spec.BrandName) == "")) {
 		return SpecificationState{}, ErrInvalidProductSpec
 	}
+	// Manual image URLs are not a trusted source. The field stays accepted for older clients
+	// but is always cleared; product media is prepared through the image pipeline instead.
+	spec.Images = []string{}
 	state, err := r.Specification(ctx, channelID, productID)
 	if err != nil {
 		return state, err

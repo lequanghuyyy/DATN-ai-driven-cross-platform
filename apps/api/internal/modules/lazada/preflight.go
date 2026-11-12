@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"net/url"
 	"regexp"
 	"strconv"
@@ -17,8 +16,12 @@ import (
 var productUUID = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
 var positiveMeasure = regexp.MustCompile(`^[0-9]+(\.[0-9]{1,2})?$`)
 var numericAttribute = regexp.MustCompile(`^-?[0-9]+(\.[0-9]+)?$`)
+var channelPricePattern = regexp.MustCompile(`^(0|[1-9][0-9]{0,13})(\.[0-9]{1,4})?$`)
 var ErrInvalidProductSpec = errors.New("invalid Lazada product specification")
 
+// ProductSpec is the seller-selected Lazada configuration. Images is retained only so an
+// older client can still send the field; the connector never persists or trusts manual image
+// URLs. Lazada images always come from private Core media through lazada_image_mappings.
 type ProductSpec struct {
 	CategoryID          string            `json:"category_id"`
 	CategoryPath        string            `json:"category_path,omitempty"`
@@ -49,13 +52,17 @@ type PreflightIssue struct {
 }
 
 type ProductPreflight struct {
-	ProductID      string           `json:"product_id"`
-	ProductVersion int64            `json:"product_version"`
-	CategoryID     string           `json:"category_id"`
-	SKUs           int              `json:"skus"`
-	DataReady      bool             `json:"data_ready"`
-	CanPublish     bool             `json:"can_publish"`
-	Issues         []PreflightIssue `json:"issues"`
+	ProductID           string           `json:"product_id"`
+	ProductVersion      int64            `json:"product_version"`
+	CategoryID          string           `json:"category_id"`
+	SKUs                int              `json:"skus"`
+	DataReady           bool             `json:"data_ready"`
+	MediaReady          bool             `json:"media_ready"`
+	ConnectionReady     bool             `json:"connection_ready"`
+	ProductWriteEnabled bool             `json:"product_write_enabled"`
+	PublishReady        bool             `json:"publish_ready"`
+	Images              ImageReadiness   `json:"images"`
+	Issues              []PreflightIssue `json:"issues"`
 }
 
 type categoryNode struct {
@@ -65,16 +72,16 @@ type categoryNode struct {
 	Children []categoryNode `json:"children"`
 }
 
-func categoryIsLeaf(nodes []categoryNode, id string) bool {
+func categoryLookup(nodes []categoryNode, id string) (bool, bool) {
 	for _, node := range nodes {
 		if string(node.ID) == id {
-			return node.Leaf
+			return true, node.Leaf
 		}
-		if categoryIsLeaf(node.Children, id) {
-			return true
+		if found, leaf := categoryLookup(node.Children, id); found {
+			return true, leaf
 		}
 	}
-	return false
+	return false, false
 }
 
 type categoryAttribute struct {
@@ -130,32 +137,52 @@ func requiredFlag(value json.RawMessage) bool {
 }
 
 type corePublicationProduct struct {
-	Name, Status, Currency string
-	Active                 bool
-	Version                int64
-	Variants               []corePublicationVariant
+	Name, Description, ShortDescription string
+	Status, Currency                    string
+	Attributes                          map[string]string
+	Active                              bool
+	Version                             int64
+	Variants                            []corePublicationVariant
 }
 type corePublicationVariant struct {
-	ID, SKU string
-	Active  bool
-	Price   *int64
+	ID, SKU, Color, Size string
+	Active               bool
+	Price                *int64
+}
+
+type coreCatalogMetadata struct {
+	ShortDescription string            `json:"short_description"`
+	Attributes       map[string]string `json:"attributes"`
 }
 
 func (r *Repository) corePublicationProduct(ctx context.Context, productID string) (corePublicationProduct, error) {
 	var product corePublicationProduct
-	err := r.pool.QueryRow(ctx, `SELECT name,status,is_active,currency,shopify_sync_version FROM products WHERE id=$1::uuid`, productID).
-		Scan(&product.Name, &product.Status, &product.Active, &product.Currency, &product.Version)
+	var metadata []byte
+	err := r.pool.QueryRow(ctx, `SELECT name,COALESCE(description,''),status,is_active,currency,shopify_sync_version,catalog_metadata
+		FROM products WHERE id=$1::uuid`, productID).
+		Scan(&product.Name, &product.Description, &product.Status, &product.Active, &product.Currency, &product.Version, &metadata)
 	if err != nil {
 		return product, err
 	}
-	rows, err := r.pool.Query(ctx, `SELECT id::text,sku,is_active,price_minor FROM product_variants WHERE product_id=$1::uuid ORDER BY sku,id`, productID)
+	var catalog coreCatalogMetadata
+	if len(metadata) > 0 {
+		if err := json.Unmarshal(metadata, &catalog); err != nil {
+			return product, err
+		}
+	}
+	product.ShortDescription = catalog.ShortDescription
+	product.Attributes = catalog.Attributes
+	if product.Attributes == nil {
+		product.Attributes = map[string]string{}
+	}
+	rows, err := r.pool.Query(ctx, `SELECT id::text,sku,color,size,is_active,price_minor FROM product_variants WHERE product_id=$1::uuid ORDER BY sku,id`, productID)
 	if err != nil {
 		return product, err
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var variant corePublicationVariant
-		if err := rows.Scan(&variant.ID, &variant.SKU, &variant.Active, &variant.Price); err != nil {
+		if err := rows.Scan(&variant.ID, &variant.SKU, &variant.Color, &variant.Size, &variant.Active, &variant.Price); err != nil {
 			return product, err
 		}
 		product.Variants = append(product.Variants, variant)
@@ -163,44 +190,321 @@ func (r *Repository) corePublicationProduct(ctx context.Context, productID strin
 	return product, rows.Err()
 }
 
-func (r *Repository) PreflightProduct(ctx context.Context, channelID, productID string, spec ProductSpec, client *Client) (ProductPreflight, error) {
-	if !productUUID.MatchString(productID) || len(spec.SKUs) > 100 || len(spec.Images) > 8 || len(spec.Attributes) > 150 || len(spec.CategoryID) > 18 {
+// effectiveNormalValue mirrors the seller form: a saved Lazada override wins, otherwise the
+// Core catalogue value is used. This keeps inherited values out of the saved override set.
+func effectiveNormalValue(core corePublicationProduct, spec ProductSpec, name string) string {
+	if value, ok := spec.Attributes[name]; ok && strings.TrimSpace(value) != "" {
+		return strings.TrimSpace(value)
+	}
+	key := strings.ToLower(name)
+	switch key {
+	case "name":
+		return strings.TrimSpace(core.Name)
+	case "description":
+		return strings.TrimSpace(core.Description)
+	case "short_description":
+		return strings.TrimSpace(core.ShortDescription)
+	case "brand_id":
+		return strings.TrimSpace(spec.BrandID)
+	case "brand":
+		return strings.TrimSpace(spec.BrandName)
+	}
+	for attrName, value := range core.Attributes {
+		if strings.ToLower(attrName) == key {
+			return strings.TrimSpace(value)
+		}
+	}
+	return ""
+}
+
+func effectiveSKUValue(variant corePublicationVariant, sku SKUSpec, name string) string {
+	if value, ok := sku.Attributes[name]; ok && strings.TrimSpace(value) != "" {
+		return strings.TrimSpace(value)
+	}
+	key := strings.ToLower(name)
+	switch key {
+	case "sellersku", "seller_sku":
+		return strings.TrimSpace(variant.SKU)
+	case "package_length":
+		return strings.TrimSpace(sku.PackageLength)
+	case "package_width":
+		return strings.TrimSpace(sku.PackageWidth)
+	case "package_height":
+		return strings.TrimSpace(sku.PackageHeight)
+	case "package_weight":
+		return strings.TrimSpace(sku.PackageWeight)
+	case "package_content":
+		return strings.TrimSpace(sku.PackageContent)
+	}
+	if strings.Contains(key, "color") || strings.Contains(key, "colour") {
+		return strings.TrimSpace(variant.Color)
+	}
+	if strings.Contains(key, "size") {
+		return strings.TrimSpace(variant.Size)
+	}
+	return ""
+}
+
+type channelPrice struct {
+	Currency string
+	Amount   string
+}
+
+func validChannelPrice(value string) bool {
+	if !channelPricePattern.MatchString(value) {
+		return false
+	}
+	return strings.Trim(value, "0.") != ""
+}
+
+func (r *Repository) channelPrices(ctx context.Context, channelID, productID string) (map[string]channelPrice, error) {
+	rows, err := r.pool.Query(ctx, `SELECT variant_id::text,currency,COALESCE(desired_amount,override_amount,'')::text
+		FROM channel_variant_prices WHERE channel_id=$1::uuid AND product_id=$2::uuid`, channelID, productID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	prices := map[string]channelPrice{}
+	for rows.Next() {
+		var variantID string
+		var price channelPrice
+		if err := rows.Scan(&variantID, &price.Currency, &price.Amount); err != nil {
+			return nil, err
+		}
+		prices[variantID] = price
+	}
+	return prices, rows.Err()
+}
+
+type listingRow struct {
+	VariantID       string
+	ProductID       string
+	ExternalSKU     string
+	ExternalProduct string
+}
+
+func listingConflictIssues(rows []listingRow, productID string, skuToVariant map[string]string) []PreflightIssue {
+	issues := []PreflightIssue{}
+	for _, row := range rows {
+		if row.ProductID == productID {
+			continue
+		}
+		variantID := row.VariantID
+		if mapped, ok := skuToVariant[row.ExternalSKU]; ok {
+			variantID = mapped
+		}
+		issues = append(issues, PreflightIssue{Code: "LISTING_OWNERSHIP_CONFLICT", Field: "listing", VariantID: variantID})
+	}
+	return issues
+}
+
+func (r *Repository) listingConflicts(ctx context.Context, channelID, productID string, variants []corePublicationVariant) ([]PreflightIssue, error) {
+	if len(variants) == 0 {
+		return []PreflightIssue{}, nil
+	}
+	ids := make([]string, 0, len(variants))
+	skus := make([]string, 0, len(variants))
+	skuToVariant := make(map[string]string, len(variants))
+	for _, variant := range variants {
+		ids = append(ids, variant.ID)
+		if variant.SKU != "" {
+			skus = append(skus, variant.SKU)
+			skuToVariant[variant.SKU] = variant.ID
+		}
+	}
+	rows, err := r.pool.Query(ctx, `SELECT cl.variant_id::text,p.id::text,cl.external_sku,COALESCE(cl.external_product_id,'')
+		FROM channel_listings cl
+		JOIN product_variants v ON v.id=cl.variant_id
+		JOIN products p ON p.id=v.product_id
+		WHERE cl.channel_id=$1::uuid AND (
+			cl.variant_id=ANY($2::uuid[]) OR cl.external_sku=ANY($3::text[]) OR (
+				COALESCE(cl.external_product_id,'')<>'' AND cl.external_product_id IN (
+					SELECT cl2.external_product_id FROM channel_listings cl2
+					WHERE cl2.channel_id=$1::uuid AND cl2.variant_id=ANY($2::uuid[]) AND cl2.external_product_id IS NOT NULL
+				)
+			)
+		)`, channelID, ids, skus)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	listings := []listingRow{}
+	for rows.Next() {
+		var row listingRow
+		if err := rows.Scan(&row.VariantID, &row.ProductID, &row.ExternalSKU, &row.ExternalProduct); err != nil {
+			return nil, err
+		}
+		listings = append(listings, row)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return listingConflictIssues(listings, productID, skuToVariant), nil
+}
+
+func (r *Repository) productHasRemoteListing(ctx context.Context, channelID, productID string) (bool, error) {
+	var exists bool
+	err := r.pool.QueryRow(ctx, `SELECT EXISTS(
+		SELECT 1 FROM channel_product_publications
+		WHERE channel_id=$1::uuid AND product_id=$2::uuid AND COALESCE(remote_product_id,'')<>''
+	)`, channelID, productID).Scan(&exists)
+	return exists, err
+}
+
+type channelConnectionState struct {
+	Status       string
+	Capabilities map[string]bool
+}
+
+func (r *Repository) channelConnectionState(ctx context.Context, channelID string) (channelConnectionState, error) {
+	var state channelConnectionState
+	var capabilities []byte
+	err := r.pool.QueryRow(ctx, `SELECT status,capabilities FROM lazada_connections WHERE channel_id=$1::uuid`, channelID).
+		Scan(&state.Status, &capabilities)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return state, nil
+	}
+	if err != nil {
+		return state, err
+	}
+	if len(capabilities) > 0 {
+		if err := json.Unmarshal(capabilities, &state.Capabilities); err != nil {
+			return state, err
+		}
+	}
+	return state, nil
+}
+
+type categoryVerification struct {
+	TreeChecked       bool
+	Found             bool
+	Leaf              bool
+	AttributesChecked bool
+	Attributes        []categoryAttribute
+}
+
+type preflightInput struct {
+	ProductID           string
+	Core                corePublicationProduct
+	Spec                ProductSpec
+	SpecStale           bool
+	Category            categoryVerification
+	Images              ProductImageState
+	Prices              map[string]channelPrice
+	ListingIssues       []PreflightIssue
+	ConnectionReady     bool
+	ConnectionIssues    []PreflightIssue
+	ProductWriteEnabled bool
+}
+
+func connectionIssueCode(err error) string {
+	var apiErr *APIError
+	if errors.As(err, &apiErr) {
+		switch apiErr.Code {
+		case "Forbidden", "InsufficientPermissions", "IllegalAccessToken", "InvalidAccessToken":
+			return "LAZADA_PRODUCT_API_FORBIDDEN"
+		case "ApiCallLimit", "901", "1000":
+			return "LAZADA_PRODUCT_API_THROTTLED"
+		}
+	}
+	return "LAZADA_PRODUCT_API_UNAVAILABLE"
+}
+
+// PreflightProduct evaluates the persisted configuration. It never trusts a request body and
+// never calls a product write endpoint. Remote category reads verify Product API permission;
+// when they fail the report stays useful, but connection_ready is false.
+func (r *Repository) PreflightProduct(ctx context.Context, channelID, productID string, client *Client, productWriteEnabled bool) (ProductPreflight, error) {
+	if !productUUID.MatchString(channelID) || !productUUID.MatchString(productID) {
 		return ProductPreflight{}, ErrInvalidProductSpec
 	}
-	token, err := r.AccessToken(ctx, channelID, client)
+	persisted, err := r.loadSpecification(ctx, channelID, productID)
 	if err != nil {
 		return ProductPreflight{}, err
 	}
 	core, err := r.corePublicationProduct(ctx, productID)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return ProductPreflight{}, err
-	}
 	if err != nil {
 		return ProductPreflight{}, err
 	}
-	result := evaluateProductSpec(productID, core, spec, nil, false)
-	if !validCategoryID(spec.CategoryID) {
-		return result, nil
-	}
-	var tree struct {
-		Data []categoryNode `json:"data"`
-	}
-	if err = client.Get(ctx, "/category/tree/get", token, url.Values{"language_code": {"vi_VN"}}, &tree); err != nil {
+	_, coreImages, mappings, err := r.loadProductImages(ctx, channelID, productID)
+	if err != nil {
 		return ProductPreflight{}, err
 	}
-	if tree.Data == nil {
-		return ProductPreflight{}, fmt.Errorf("Lazada category tree is incomplete")
-	}
-	var attributes struct {
-		Data []categoryAttribute `json:"data"`
-	}
-	if err = client.Get(ctx, "/category/attributes/get", token, url.Values{"language_code": {"vi_VN"}, "primary_category_id": {spec.CategoryID}}, &attributes); err != nil {
+	imageState := assembleImageState(productID, core.Version, coreImages, mappings)
+	prices, err := r.channelPrices(ctx, channelID, productID)
+	if err != nil {
 		return ProductPreflight{}, err
 	}
-	if attributes.Data == nil {
-		return ProductPreflight{}, fmt.Errorf("Lazada category attributes are incomplete")
+	listingIssues, err := r.listingConflicts(ctx, channelID, productID, core.Variants)
+	if err != nil {
+		return ProductPreflight{}, err
 	}
-	return evaluateProductSpec(productID, core, spec, attributes.Data, categoryIsLeaf(tree.Data, spec.CategoryID)), nil
+	hasRemoteListing, err := r.productHasRemoteListing(ctx, channelID, productID)
+	if err != nil {
+		return ProductPreflight{}, err
+	}
+	if hasRemoteListing {
+		listingIssues = append(listingIssues, PreflightIssue{Code: "LAZADA_LISTING_EXISTS", Field: "listing"})
+	}
+
+	input := preflightInput{
+		ProductID:           productID,
+		Core:                core,
+		Spec:                persisted.Spec,
+		SpecStale:           persisted.Stale,
+		Images:              imageState,
+		Prices:              prices,
+		ListingIssues:       listingIssues,
+		ProductWriteEnabled: productWriteEnabled,
+	}
+	connection, err := r.channelConnectionState(ctx, channelID)
+	if err != nil {
+		return ProductPreflight{}, err
+	}
+	if connection.Status != "connected" {
+		input.ConnectionIssues = append(input.ConnectionIssues, PreflightIssue{Code: "CHANNEL_NOT_CONNECTED", Field: "connection"})
+	} else if client == nil {
+		input.ConnectionIssues = append(input.ConnectionIssues, PreflightIssue{Code: "CHANNEL_NOT_CONFIGURED", Field: "connection"})
+	} else {
+		token, tokenErr := r.AccessToken(ctx, channelID, client)
+		if tokenErr != nil {
+			if !errors.Is(tokenErr, ErrNotConnected) {
+				return ProductPreflight{}, tokenErr
+			}
+			input.ConnectionIssues = append(input.ConnectionIssues, PreflightIssue{Code: "CHANNEL_TOKEN_UNAVAILABLE", Field: "connection"})
+		} else {
+			var tree struct {
+				Data []categoryNode `json:"data"`
+			}
+			if err := client.Get(ctx, "/category/tree/get", token, url.Values{"language_code": {"vi_VN"}}, &tree); err != nil {
+				input.ConnectionIssues = append(input.ConnectionIssues, PreflightIssue{Code: connectionIssueCode(err), Field: "connection"})
+			} else if tree.Data == nil {
+				input.ConnectionIssues = append(input.ConnectionIssues, PreflightIssue{Code: "LAZADA_PRODUCT_API_UNAVAILABLE", Field: "connection"})
+			} else {
+				input.Category.TreeChecked = true
+				apiReady := true
+				if validCategoryID(persisted.Spec.CategoryID) {
+					input.Category.Found, input.Category.Leaf = categoryLookup(tree.Data, persisted.Spec.CategoryID)
+					if input.Category.Found && input.Category.Leaf {
+						var attributes struct {
+							Data []categoryAttribute `json:"data"`
+						}
+						if err := client.Get(ctx, "/category/attributes/get", token, url.Values{"language_code": {"vi_VN"}, "primary_category_id": {persisted.Spec.CategoryID}}, &attributes); err != nil {
+							input.ConnectionIssues = append(input.ConnectionIssues, PreflightIssue{Code: connectionIssueCode(err), Field: "connection"})
+							apiReady = false
+						} else if attributes.Data == nil {
+							input.ConnectionIssues = append(input.ConnectionIssues, PreflightIssue{Code: "LAZADA_PRODUCT_API_UNAVAILABLE", Field: "connection"})
+							apiReady = false
+						} else {
+							input.Category.AttributesChecked = true
+							input.Category.Attributes = attributes.Data
+						}
+					}
+				}
+				input.ConnectionReady = apiReady
+			}
+		}
+	}
+	return evaluatePreflight(input), nil
 }
 
 func validPositiveMeasure(value string) bool {
@@ -227,38 +531,50 @@ func validLazadaImage(raw string) bool {
 	return host == "slatic.net" || strings.HasSuffix(host, ".slatic.net") || host == "laz-img-cdn.alicdn.com"
 }
 
-func evaluateProductSpec(productID string, core corePublicationProduct, spec ProductSpec, attributes []categoryAttribute, leaf bool) ProductPreflight {
-	result := ProductPreflight{ProductID: productID, ProductVersion: core.Version, CategoryID: spec.CategoryID, SKUs: len(core.Variants), Issues: []PreflightIssue{}}
+func evaluatePreflight(input preflightInput) ProductPreflight {
+	core, spec := input.Core, input.Spec
+	result := ProductPreflight{
+		ProductID:           input.ProductID,
+		ProductVersion:      core.Version,
+		CategoryID:          spec.CategoryID,
+		SKUs:                len(core.Variants),
+		ProductWriteEnabled: input.ProductWriteEnabled,
+		Issues:              []PreflightIssue{},
+		Images: ImageReadiness{
+			CoreImages:    len(input.Images.Items),
+			ProductImages: input.Images.ProductImages,
+			VariantImages: input.Images.VariantImages,
+			Accepted:      input.Images.Accepted,
+			PrimaryReady:  input.Images.PrimaryReady,
+			Items:         input.Images.Items,
+		},
+	}
+	dataIssues := []PreflightIssue{}
 	add := func(code, field, variantID string) {
-		result.Issues = append(result.Issues, PreflightIssue{Code: code, Field: field, VariantID: variantID})
+		dataIssues = append(dataIssues, PreflightIssue{Code: code, Field: field, VariantID: variantID})
 	}
 	if core.Status != "active" || !core.Active || core.Currency != "VND" || strings.TrimSpace(core.Name) == "" {
 		add("CORE_PRODUCT_NOT_READY", "product", "")
 	}
-	if spec.ExpectedCoreVersion > 0 && spec.ExpectedCoreVersion != core.Version {
+	if spec.ExpectedCoreVersion < 1 || spec.ExpectedCoreVersion != core.Version {
 		add("CORE_SPEC_STALE", "expected_core_version", "")
+	}
+	if input.SpecStale {
+		add("CORE_SPEC_STALE", "core_snapshot", "")
 	}
 	if !validCategoryID(spec.CategoryID) {
 		add("CATEGORY_REQUIRED", "category_id", "")
-	} else if !leaf {
-		add("CATEGORY_NOT_LEAF", "category_id", "")
-	}
-	// Brandless products are permitted only when the selected category does not require a brand.
-	for _, attribute := range attributes {
-		if (attribute.Name == "brand_id" || attribute.Name == "brand") && requiredFlag(attribute.Mandatory) && strings.TrimSpace(spec.BrandID) == "" {
-			add("BRAND_REQUIRED", "brand_id", "")
-			break
+	} else if input.Category.TreeChecked {
+		if !input.Category.Found {
+			add("CATEGORY_NOT_FOUND", "category_id", "")
+		} else if !input.Category.Leaf {
+			add("CATEGORY_NOT_LEAF", "category_id", "")
 		}
 	}
-	if len(spec.Images) == 0 {
-		add("LAZADA_IMAGE_REQUIRED", "images", "")
+	if spec.BrandID != "" && (!validCategoryID(spec.BrandID) || strings.TrimSpace(spec.BrandName) == "") {
+		add("BRAND_INVALID", "brand_id", "")
 	}
-	for _, image := range spec.Images {
-		if !validLazadaImage(image) {
-			add("LAZADA_IMAGE_INVALID", "images", "")
-			break
-		}
-	}
+
 	byVariant := make(map[string]SKUSpec, len(spec.SKUs))
 	for _, sku := range spec.SKUs {
 		if !productUUID.MatchString(sku.VariantID) || byVariant[sku.VariantID].VariantID != "" {
@@ -268,7 +584,7 @@ func evaluateProductSpec(productID string, core corePublicationProduct, spec Pro
 		byVariant[sku.VariantID] = sku
 	}
 	for _, variant := range core.Variants {
-		if !variant.Active || variant.Price == nil || *variant.Price <= 0 || strings.TrimSpace(variant.SKU) == "" {
+		if !variant.Active || strings.TrimSpace(variant.SKU) == "" {
 			add("CORE_VARIANT_NOT_READY", "skus", variant.ID)
 		}
 		sku, ok := byVariant[variant.ID]
@@ -288,122 +604,135 @@ func evaluateProductSpec(productID string, core corePublicationProduct, spec Pro
 	if len(byVariant) != len(core.Variants) {
 		add("SKU_SET_MISMATCH", "skus", "")
 	}
-	knownNormal, knownSKU := map[string]bool{}, map[string]bool{}
-	for _, attribute := range attributes {
-		if attribute.Type == "normal" {
-			knownNormal[attribute.Name] = true
-		}
-		if attribute.Type == "sku" {
-			knownSKU[attribute.Name] = true
-		}
-	}
-	for name := range spec.Attributes {
-		if !knownNormal[name] && name != "name" && name != "description" && name != "short_description" && name != "brand" && name != "brand_id" {
-			add("CATEGORY_ATTRIBUTE_UNKNOWN", name, "")
-		}
-	}
-	for _, sku := range spec.SKUs {
-		for name := range sku.Attributes {
-			if !knownSKU[name] {
-				add("SKU_ATTRIBUTE_UNKNOWN", name, sku.VariantID)
+
+	if input.Category.AttributesChecked {
+		attrs := input.Category.Attributes
+		knownNormal, knownSKU := map[string]bool{}, map[string]bool{}
+		for _, attribute := range attrs {
+			if attribute.Type == "normal" {
+				knownNormal[attribute.Name] = true
+			}
+			if attribute.Type == "sku" {
+				knownSKU[attribute.Name] = true
 			}
 		}
-	}
-	for _, attribute := range attributes {
-		if attribute.Name == "" {
-			continue
+		for name := range spec.Attributes {
+			if !knownNormal[name] && name != "name" && name != "description" && name != "short_description" && name != "brand" && name != "brand_id" {
+				add("CATEGORY_ATTRIBUTE_UNKNOWN", name, "")
+			}
 		}
-		if attribute.Type == "normal" {
-			value := strings.TrimSpace(spec.Attributes[attribute.Name])
-			if attribute.Name == "name" {
-				value = core.Name
-			}
-			if attribute.Name == "brand_id" {
-				value = spec.BrandID
-			}
-			if attribute.Name == "brand" {
-				value = spec.BrandName
-			}
-			if value == "" && requiredFlag(attribute.Mandatory) {
-				add("CATEGORY_ATTRIBUTE_REQUIRED", attribute.Name, "")
-			} else if value != "" && invalidAttributeValue(attribute, value) {
-				add("CATEGORY_ATTRIBUTE_INVALID", attribute.Name, "")
-			}
-		} else if attribute.Type == "sku" {
-			for _, variant := range core.Variants {
-				sku := byVariant[variant.ID]
-				value := strings.TrimSpace(sku.Attributes[attribute.Name])
-				switch attribute.Name {
-				case "price":
-					if variant.Price != nil && *variant.Price > 0 {
-						value = strconv.FormatInt(*variant.Price, 10)
-					}
-				case "SellerSku", "seller_sku":
-					value = variant.SKU
-				case "package_length":
-					value = sku.PackageLength
-				case "package_width":
-					value = sku.PackageWidth
-				case "package_height":
-					value = sku.PackageHeight
-				case "package_weight":
-					value = sku.PackageWeight
-				case "package_content":
-					value = sku.PackageContent
+		for _, sku := range spec.SKUs {
+			for name := range sku.Attributes {
+				if !knownSKU[name] {
+					add("SKU_ATTRIBUTE_UNKNOWN", name, sku.VariantID)
 				}
+			}
+		}
+		for _, attribute := range attrs {
+			if attribute.Name == "" {
+				continue
+			}
+			if attribute.Type == "normal" {
+				value := effectiveNormalValue(core, spec, attribute.Name)
 				if value == "" && requiredFlag(attribute.Mandatory) {
-					add("SKU_ATTRIBUTE_REQUIRED", attribute.Name, variant.ID)
+					if attribute.Name == "brand_id" || attribute.Name == "brand" {
+						add("BRAND_REQUIRED", "brand_id", "")
+					} else {
+						add("CATEGORY_ATTRIBUTE_REQUIRED", attribute.Name, "")
+					}
 				} else if value != "" && invalidAttributeValue(attribute, value) {
-					add("SKU_ATTRIBUTE_INVALID", attribute.Name, variant.ID)
+					add("CATEGORY_ATTRIBUTE_INVALID", attribute.Name, "")
 				}
-			}
-		}
-	}
-	if len(core.Variants) > 1 {
-		var saleProps []string
-		for _, attribute := range attributes {
-			if attribute.Type == "sku" && requiredFlag(attribute.SaleProp) {
-				saleProps = append(saleProps, attribute.Name)
-			}
-		}
-		if len(saleProps) == 0 {
-			add("SALE_PROP_UNAVAILABLE", "skus", "")
-		} else {
-			activeProps := map[string]bool{}
-			for _, sku := range spec.SKUs {
-				for _, name := range saleProps {
-					if strings.TrimSpace(sku.Attributes[name]) != "" {
-						activeProps[name] = true
+			} else if attribute.Type == "sku" {
+				for _, variant := range core.Variants {
+					sku := byVariant[variant.ID]
+					value := effectiveSKUValue(variant, sku, attribute.Name)
+					if attribute.Name == "price" {
+						if price, ok := input.Prices[variant.ID]; ok {
+							value = price.Amount
+						}
+					}
+					if value == "" && requiredFlag(attribute.Mandatory) {
+						add("SKU_ATTRIBUTE_REQUIRED", attribute.Name, variant.ID)
+					} else if value != "" && invalidAttributeValue(attribute, value) {
+						add("SKU_ATTRIBUTE_INVALID", attribute.Name, variant.ID)
 					}
 				}
 			}
-			seen := map[string]bool{}
-			for _, variant := range core.Variants {
-				sku, ok := byVariant[variant.ID]
-				if !ok {
-					continue
+		}
+		if len(core.Variants) > 1 {
+			var saleProps []string
+			for _, attribute := range attrs {
+				if attribute.Type == "sku" && requiredFlag(attribute.SaleProp) {
+					saleProps = append(saleProps, attribute.Name)
 				}
-				parts := make([]string, len(saleProps))
-				filled := false
-				missing := false
-				for i, name := range saleProps {
-					parts[i] = strings.TrimSpace(sku.Attributes[name])
-					filled = filled || parts[i] != ""
-					missing = missing || activeProps[name] && parts[i] == ""
+			}
+			if len(saleProps) == 0 {
+				add("SALE_PROP_UNAVAILABLE", "skus", "")
+			} else {
+				activeProps := map[string]bool{}
+				for _, variant := range core.Variants {
+					if sku, ok := byVariant[variant.ID]; ok {
+						for _, name := range saleProps {
+							if effectiveSKUValue(variant, sku, name) != "" {
+								activeProps[name] = true
+							}
+						}
+					}
 				}
-				if !filled || missing {
-					add("SALE_PROP_REQUIRED", "sale_prop", variant.ID)
-					continue
+				seen := map[string]bool{}
+				for _, variant := range core.Variants {
+					sku, ok := byVariant[variant.ID]
+					if !ok {
+						continue
+					}
+					parts := make([]string, len(saleProps))
+					filled := false
+					missing := false
+					for i, name := range saleProps {
+						parts[i] = effectiveSKUValue(variant, sku, name)
+						filled = filled || parts[i] != ""
+						missing = missing || activeProps[name] && parts[i] == ""
+					}
+					if !filled || missing {
+						add("SALE_PROP_REQUIRED", "sale_prop", variant.ID)
+						continue
+					}
+					key := strings.Join(parts, "\x00")
+					if seen[key] {
+						add("SALE_PROP_DUPLICATE", "sale_prop", variant.ID)
+					}
+					seen[key] = true
 				}
-				key := strings.Join(parts, "\x00")
-				if seen[key] {
-					add("SALE_PROP_DUPLICATE", "sale_prop", variant.ID)
-				}
-				seen[key] = true
 			}
 		}
 	}
-	result.DataReady = len(result.Issues) == 0
-	result.CanPublish = false // No Lazada product write is wired to the publication worker yet.
+
+	for _, variant := range core.Variants {
+		price, ok := input.Prices[variant.ID]
+		if !ok || !validChannelPrice(strings.TrimSpace(price.Amount)) {
+			add("CHANNEL_PRICE_REQUIRED", "price", variant.ID)
+		} else if price.Currency != "VND" {
+			add("CHANNEL_PRICE_CURRENCY", "price", variant.ID)
+		}
+	}
+	dataIssues = append(dataIssues, input.ListingIssues...)
+
+	mediaIssues := append([]PreflightIssue{}, input.Images.Issues...)
+	if !input.Images.Ready && len(mediaIssues) == 0 {
+		mediaIssues = append(mediaIssues, PreflightIssue{Code: "LAZADA_IMAGE_NOT_READY", Field: "images"})
+	}
+	connectionIssues := append([]PreflightIssue{}, input.ConnectionIssues...)
+	if !input.ConnectionReady && len(connectionIssues) == 0 {
+		connectionIssues = append(connectionIssues, PreflightIssue{Code: "CHANNEL_NOT_READY", Field: "connection"})
+	}
+
+	result.Issues = append(result.Issues, dataIssues...)
+	result.Issues = append(result.Issues, mediaIssues...)
+	result.Issues = append(result.Issues, connectionIssues...)
+	result.DataReady = len(dataIssues) == 0
+	result.MediaReady = input.Images.Ready && len(mediaIssues) == 0
+	result.ConnectionReady = input.ConnectionReady && len(connectionIssues) == 0
+	result.PublishReady = result.DataReady && result.MediaReady && result.ConnectionReady && result.ProductWriteEnabled
 	return result
 }

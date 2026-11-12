@@ -301,6 +301,8 @@ func NewWithConfig(h health.Handler, cfg RouterConfig, logger *slog.Logger, depe
 		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/channels/{channelId}/lazada/brands", deps.Lazada.Brands)
 		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/channels/{channelId}/lazada/products/{productId}/specification", deps.Lazada.GetSpecification)
 		r.With(security.Authenticate, adminOnly, security.CSRF).Put("/api/v1/channels/{channelId}/lazada/products/{productId}/specification", deps.Lazada.PutSpecification)
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/channels/{channelId}/lazada/products/{productId}/images", deps.Lazada.ProductImages)
+		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/channels/{channelId}/lazada/products/{productId}/images/prepare", deps.Lazada.PrepareProductImages)
 		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/channels/{channelId}/lazada/products/{productId}/preflight", deps.Lazada.ProductPreflight)
 		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/channels/{channelId}/lazada/mappings/preview", deps.Lazada.PreviewMappings)
 		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/channels/{channelId}/lazada/mappings/import", deps.Lazada.ImportMappings)

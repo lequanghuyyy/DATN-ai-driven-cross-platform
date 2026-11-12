@@ -1,6 +1,7 @@
 package lazada
 
 import (
+	"bytes"
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
@@ -9,7 +10,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"mime/multipart"
 	"net/http"
+	"net/textproto"
 	"net/url"
 	"sort"
 	"strconv"
@@ -35,10 +38,11 @@ type Client struct {
 	cfg               config.LazadaConfig
 	http              *http.Client
 	apiBase, authBase string
+	pollDelay         time.Duration
 }
 
 func NewClient(cfg config.LazadaConfig) *Client {
-	return &Client{cfg: cfg, http: &http.Client{Timeout: 15 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, apiBase: apiBase, authBase: authBase}
+	return &Client{cfg: cfg, http: &http.Client{Timeout: 15 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, apiBase: apiBase, authBase: authBase, pollDelay: 500 * time.Millisecond}
 }
 
 func (c *Client) AuthorizationURL(state string) string {
@@ -66,22 +70,32 @@ func sign(path string, params url.Values, secret string) string {
 	return strings.ToUpper(hex.EncodeToString(mac.Sum(nil)))
 }
 
-// call never exposes the signed URL, response body or tokens in returned errors.
-func (c *Client) call(ctx context.Context, base, method, path, token string, business url.Values, target any) error {
-	if c == nil || c.cfg.AppKey == "" || c.cfg.AppSecret == "" {
-		return ErrRemote
-	}
+// signedParams builds the authenticated parameter set. Byte-array parameters are deliberately
+// absent because Lazada excludes them from the signature.
+func (c *Client) signedParams(path, token string, business url.Values) (url.Values, error) {
 	params := url.Values{"app_key": {c.cfg.AppKey}, "timestamp": {strconv.FormatInt(time.Now().UnixMilli(), 10)}, "sign_method": {"sha256"}}
 	if token != "" {
 		params.Set("access_token", token)
 	}
 	for key, values := range business {
 		if len(values) != 1 || key == "sign" || key == "app_key" || key == "access_token" || key == "timestamp" || key == "sign_method" {
-			return ErrRemote
+			return nil, ErrRemote
 		}
 		params.Set(key, values[0])
 	}
 	params.Set("sign", sign(path, params, c.cfg.AppSecret))
+	return params, nil
+}
+
+// call never exposes the signed URL, response body or tokens in returned errors.
+func (c *Client) call(ctx context.Context, base, method, path, token string, business url.Values, target any) error {
+	if c == nil || c.cfg.AppKey == "" || c.cfg.AppSecret == "" {
+		return ErrRemote
+	}
+	params, err := c.signedParams(path, token, business)
+	if err != nil {
+		return err
+	}
 	var endpoint string
 	var body io.Reader
 	if method == http.MethodPost {
@@ -102,6 +116,10 @@ func (c *Client) call(ctx context.Context, base, method, path, token string, bus
 		return &APIError{Code: "TRANSPORT_ERROR", Retryable: true}
 	}
 	defer resp.Body.Close()
+	return c.readResponse(resp, target)
+}
+
+func (c *Client) readResponse(resp *http.Response, target any) error {
 	if resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= 500 {
 		return &APIError{Code: "THROTTLED_OR_UNAVAILABLE", Retryable: true}
 	}
@@ -123,19 +141,41 @@ func (c *Client) call(ctx context.Context, base, method, path, token string, bus
 	if code == "" {
 		return &APIError{Code: "INVALID_RESPONSE"}
 	}
-	if code != "" && code != "0" {
+	if code != "0" {
 		// The provider message may include request parameters or personal data; retain only a stable code.
 		if len(code) > 64 || strings.IndexFunc(code, func(r rune) bool {
 			return !(r >= 'A' && r <= 'Z' || r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '_')
 		}) >= 0 {
 			code = "API_REJECTED"
 		}
-		return &APIError{Code: code, Retryable: code == "ApiCallLimit" || code == "901"}
+		return &APIError{Code: code, Retryable: code == "ApiCallLimit" || code == "901" || code == "1000"}
 	}
 	if target != nil && json.Unmarshal(data, target) != nil {
 		return &APIError{Code: "INVALID_RESPONSE"}
 	}
 	return nil
+}
+
+func (c *Client) withRetry(ctx context.Context, attempt func() error) error {
+	var err error
+	for i := 0; i < 3; i++ {
+		err = attempt()
+		var apiErr *APIError
+		if err == nil || !errors.As(err, &apiErr) || !apiErr.Retryable || i == 2 {
+			return err
+		}
+		wait := time.Duration(250<<i) * time.Millisecond
+		timer := time.NewTimer(wait)
+		select {
+		case <-ctx.Done():
+			if !timer.Stop() {
+				<-timer.C
+			}
+			return ctx.Err()
+		case <-timer.C:
+		}
+	}
+	return err
 }
 
 type flexibleSeconds int64
@@ -211,23 +251,63 @@ func (c *Client) Refresh(ctx context.Context, token string) (Tokens, error) {
 	return tokens, nil
 }
 func (c *Client) Get(ctx context.Context, path, token string, query url.Values, target any) error {
-	var err error
-	for attempt := 0; attempt < 3; attempt++ {
-		err = c.call(ctx, c.apiBase, http.MethodGet, path, token, query, target)
-		var apiErr *APIError
-		if err == nil || !errors.As(err, &apiErr) || !apiErr.Retryable || attempt == 2 {
+	return c.withRetry(ctx, func() error {
+		return c.call(ctx, c.apiBase, http.MethodGet, path, token, query, target)
+	})
+}
+
+func (c *Client) Post(ctx context.Context, path, token string, business url.Values, target any) error {
+	return c.withRetry(ctx, func() error {
+		return c.call(ctx, c.apiBase, http.MethodPost, path, token, business, target)
+	})
+}
+
+// postMultipart keeps the image bytes out of the signature. Lazada signs the API path plus
+// ordinary parameters, and explicitly excludes byte-array parameters.
+func (c *Client) postMultipart(ctx context.Context, path, token string, business url.Values, field, filename, contentType string, data []byte, target any) error {
+	if c == nil || c.cfg.AppKey == "" || c.cfg.AppSecret == "" || len(data) == 0 || len(data) > 8<<20 {
+		return ErrRemote
+	}
+	return c.withRetry(ctx, func() error {
+		params, err := c.signedParams(path, token, business)
+		if err != nil {
 			return err
 		}
-		wait := time.Duration(250<<attempt) * time.Millisecond
-		timer := time.NewTimer(wait)
-		select {
-		case <-ctx.Done():
-			if !timer.Stop() {
-				<-timer.C
-			}
-			return ctx.Err()
-		case <-timer.C:
+		var body bytes.Buffer
+		writer := multipart.NewWriter(&body)
+		keys := make([]string, 0, len(params))
+		for key := range params {
+			keys = append(keys, key)
 		}
-	}
-	return err
+		sort.Strings(keys)
+		for _, key := range keys {
+			if err := writer.WriteField(key, params.Get(key)); err != nil {
+				return ErrRemote
+			}
+		}
+		header := make(textproto.MIMEHeader)
+		header.Set("Content-Disposition", fmt.Sprintf(`form-data; name=%q; filename=%q`, field, filename))
+		header.Set("Content-Type", contentType)
+		part, err := writer.CreatePart(header)
+		if err != nil {
+			return ErrRemote
+		}
+		if _, err = part.Write(data); err != nil {
+			return ErrRemote
+		}
+		if err = writer.Close(); err != nil {
+			return ErrRemote
+		}
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.apiBase+path, &body)
+		if err != nil {
+			return ErrRemote
+		}
+		req.Header.Set("Content-Type", writer.FormDataContentType())
+		resp, err := c.http.Do(req)
+		if err != nil {
+			return &APIError{Code: "TRANSPORT_ERROR", Retryable: true}
+		}
+		defer resp.Body.Close()
+		return c.readResponse(resp, target)
+	})
 }

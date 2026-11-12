@@ -28,15 +28,27 @@ export type LazadaOrderReceipt = {
   items: Array<{ order_item_id: string; sku_id: string; seller_sku: string; native_status: string }>;
 };
 export type LazadaProductSpec = {
-  category_id: string; category_path?: string; brand_id: string; brand_name?: string; attributes: Record<string, string>; images: string[];
+  category_id: string; category_path?: string; brand_id: string; brand_name?: string; attributes: Record<string, string>;
   expected_core_version?: number; metadata_version?: number;
   skus: Array<{ variant_id: string; attributes: Record<string, string>; package_length: string; package_width: string; package_height: string; package_weight: string; package_content: string; package_source?: 'manual' | 'core_confirmed' }>;
 };
 export type LazadaSpecificationState = { spec: LazadaProductSpec; core_version: number; stale: boolean; changed_fields?: string[] };
 export type LazadaBrand = { brand_id: number | string; name: string };
+export type LazadaImageAsset = {
+  core_media_id: string; variant_id?: string; scope: 'product' | 'variant'; position: number; is_primary: boolean;
+  mime_type: string; byte_size: number; status: 'missing' | 'ready' | 'stale' | 'failed' | 'invalid';
+  lazada_url?: string; error_code?: string; attempt_count: number; verified_at?: string;
+};
+export type LazadaProductImageState = {
+  product_id: string; product_version: number; ready: boolean; accepted: number; pending: number;
+  product_images: number; variant_images: number; primary_ready: boolean;
+  prepared: number; reused: number; failed: number;
+  items: LazadaImageAsset[]; issues: Array<{ code: string; field: string; variant_id?: string }>;
+};
 export type LazadaProductPreflight = {
   product_id: string; product_version: number; category_id: string; skus: number;
-  data_ready: boolean; can_publish: boolean;
+  data_ready: boolean; media_ready: boolean; connection_ready: boolean; product_write_enabled: boolean; publish_ready: boolean;
+  images: { core_images: number; product_images: number; variant_images: number; accepted: number; primary_ready: boolean; items: LazadaImageAsset[] };
   issues: Array<{ code: string; field: string; variant_id?: string }>;
 };
 
@@ -70,9 +82,17 @@ export async function saveLazadaSpecification(channelId: string, productId: stri
   if (!response.ok) { const body: unknown = await response.json().catch(() => null); throw new ApiRequestError(parseApiError(body), response.status); }
   return response.json() as Promise<LazadaSpecificationState>;
 }
-export async function preflightLazadaProduct(channelId: string, productId: string, spec: LazadaProductSpec): Promise<LazadaProductPreflight> {
+export const getLazadaProductImages = (channelId: string, productId: string) => request<LazadaProductImageState>(`/api/v1/channels/${encodeURIComponent(channelId)}/lazada/products/${encodeURIComponent(productId)}/images`);
+export async function prepareLazadaProductImages(channelId: string, productId: string): Promise<LazadaProductImageState> {
+  const response = await apiFetch(`/api/v1/channels/${encodeURIComponent(channelId)}/lazada/products/${encodeURIComponent(productId)}/images/prepare`, {
+    method: 'POST', cache: 'no-store',
+  });
+  if (!response.ok) { const body: unknown = await response.json().catch(() => null); throw new ApiRequestError(parseApiError(body), response.status); }
+  return response.json() as Promise<LazadaProductImageState>;
+}
+export async function preflightLazadaProduct(channelId: string, productId: string): Promise<LazadaProductPreflight> {
   const response = await apiFetch(`/api/v1/channels/${encodeURIComponent(channelId)}/lazada/products/${encodeURIComponent(productId)}/preflight`, {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(spec), cache: 'no-store',
+    method: 'POST', cache: 'no-store',
   });
   if (!response.ok) { const body: unknown = await response.json().catch(() => null); throw new ApiRequestError(parseApiError(body), response.status); }
   return response.json() as Promise<LazadaProductPreflight>;
