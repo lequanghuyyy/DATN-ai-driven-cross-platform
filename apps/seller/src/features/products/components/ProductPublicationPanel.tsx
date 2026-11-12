@@ -576,7 +576,7 @@ export function ProductPublicationPanel({ productId, productVersion, canWrite, c
               {lazadaReadOnly ? <ProductChannelNotice kind="info">
                 {channel.mapping_state === 'unmapped'
                   ? 'SKU của sản phẩm này chưa được ghép với SKU Lazada. Đọc catalog và nhập mapping chính xác từ trang Kênh bán → Lazada trước khi phân bổ tồn.'
-                  : `Mapping Lazada: ${mappingLabels[channel.mapping_state] ?? 'đang cập nhật'}. Đăng hoặc cập nhật listing từ trang chi tiết chưa được mở; form bên dưới chỉ kiểm tra điều kiện.`}
+                  : `Mapping Lazada: ${mappingLabels[channel.mapping_state] ?? 'đang cập nhật'}. Mở mục Lazada trong trang chi tiết để thiết lập và kiểm tra điều kiện đăng sản phẩm.`}
               </ProductChannelNotice> : <section className="grid gap-3 rounded-lg bg-channel-paper p-4" aria-label={`Thao tác với ${channel.channel_name}`}>
                 {draftOnly ? <p className="text-sm font-semibold text-on-surface">Tạo bản nháp</p> : <div className="grid gap-3 lg:grid-cols-2" aria-label={`Nhóm thao tác cho ${channel.channel_name}`}>
                   {actionGroups.map((group) => <ProductChannelActionCard key={group.title} title={group.title} description={group.description}>

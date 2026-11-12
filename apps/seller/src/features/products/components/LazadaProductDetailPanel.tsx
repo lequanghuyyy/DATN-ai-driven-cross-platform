@@ -3,7 +3,8 @@ import { getLazadaStatus, type LazadaStatus } from '../../../api/lazada';
 import { ErrorState, LoadingState } from '../../../components/common/ScreenState';
 import { Button } from '../../../components/ui/Button';
 import { Drawer } from '../../../components/ui/Drawer';
-import { ProductChannelNotice } from './ProductChannelUi';
+import { StatusBadge } from '../../../components/common/StatusBadge';
+import { ProductChannelActionCard, ProductChannelNotice } from './ProductChannelUi';
 import { LazadaPublicationPanel } from '../../channels/components/LazadaPublicationPanel';
 import { LazadaProductPreflightPanel, type LazadaSetupSummary } from '../../channels/components/LazadaProductPreflightPanel';
 import type { ProductApiDetail } from '../product.detail.api';
@@ -48,6 +49,10 @@ export function LazadaProductDetailPanel({ product, canWrite }: { product: Produ
     {!loading && error ? <ErrorState error={error} retry={() => setAttempt((value) => value + 1)} /> : null}
 
     {!loading && !error && connected && channelId ? <>
+      <header className="flex flex-wrap items-end justify-between gap-3 border-b border-outline-variant/60 pb-4">
+        <div><p className="font-body text-caption font-semibold uppercase tracking-[0.12em] text-octo-ember">HIỆN DIỆN TRÊN KÊNH</p><h2 className="mt-1 font-display text-xl font-bold text-on-surface">Đăng và đồng bộ</h2></div>
+        <StatusBadge tone="success">Lazada đã kết nối</StatusBadge>
+      </header>
       <LazadaPublicationPanel
         channelId={channelId}
         productId={product.id}
@@ -61,15 +66,10 @@ export function LazadaProductDetailPanel({ product, canWrite }: { product: Produ
         Đăng sản phẩm Lazada đang tắt trên server. Bạn vẫn xem được trạng thái và lịch sử; bật quyền ghi sản phẩm trước khi tạo hoặc cập nhật listing.
       </ProductChannelNotice> : null}
 
-      <section className="grid gap-3" aria-label="Thông tin sản phẩm Lazada">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <h3 className="font-display text-lg font-bold text-on-surface">Thông tin riêng cho Lazada</h3>
-            <p className="mt-1 text-sm leading-5 text-graphite">Ngành hàng, thương hiệu, thuộc tính, ảnh và kiện hàng được lưu riêng theo gian hàng. Dữ liệu Core không bị thay đổi.</p>
-          </div>
-          <Button variant="secondary" size="sm" onClick={openSetup}>Thiết lập thông tin Lazada</Button>
-        </div>
-        <p className="rounded-lg border border-outline-variant bg-warm-alabaster p-4 text-sm leading-5 text-graphite">Mở thiết lập để chỉnh ngành hàng, chọn thương hiệu từ Lazada, bổ sung thuộc tính và số đo kiện hàng trước khi đăng.</p>
+      <section className="grid gap-3 rounded-lg bg-channel-paper p-4" aria-label="Thao tác với Lazada">
+        <ProductChannelActionCard title="Thiết lập bán hàng" description="Ngành hàng, thương hiệu, thuộc tính, ảnh và kiện hàng được lưu riêng theo gian hàng Lazada.">
+          <Button variant="secondary" size="sm" className="justify-self-start" onClick={openSetup}>Thiết lập thông tin Lazada</Button>
+        </ProductChannelActionCard>
       </section>
       <Drawer open={setupOpen} onClose={() => { if (!publishing) setSetupOpen(false); }} title="Thông tin riêng cho Lazada" description="Chọn ngành hàng và thương hiệu Lazada, kiểm tra thuộc tính, ảnh và kiện hàng trước khi đăng." className="max-w-4xl">
         <LazadaProductPreflightPanel
