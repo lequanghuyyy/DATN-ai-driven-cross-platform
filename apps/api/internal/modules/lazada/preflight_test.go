@@ -71,6 +71,8 @@ func TestProductPreflightRequiresDistinctSalePropertiesForMultipleSKUs(t *testin
 	second := testSKU()
 	second.VariantID = secondID
 	spec.SKUs = append(spec.SKUs, second)
+	spec.SKUs[0].Attributes = map[string]string{}
+	spec.SKUs[1].Attributes = map[string]string{}
 	attrs := []categoryAttribute{{Name: "color_family", Type: "sku", SaleProp: json.RawMessage(`1`)}}
 	result := evaluateProductSpec(preflightProductID, core, spec, attrs, true)
 	if !hasPreflightIssue(result, "SALE_PROP_REQUIRED", "sale_prop", secondID) {
@@ -115,6 +117,7 @@ func TestProductPreflightValidatesMeasuresAndImages(t *testing.T) {
 func TestProductPreflightValidatesCategoryOptions(t *testing.T) {
 	core, spec := testProductSpec()
 	spec.Attributes = map[string]string{"material": "Unknown"}
+	spec.SKUs[0].Attributes = nil
 	var attribute categoryAttribute
 	if err := json.Unmarshal([]byte(`{"name":"material","attribute_type":"normal","input_type":"singleselect","is_mandatory":1,"options":[{"en_name":"Cotton"}]}`), &attribute); err != nil {
 		t.Fatal(err)

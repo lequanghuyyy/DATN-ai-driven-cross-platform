@@ -9,20 +9,26 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 )
 
 var productUUID = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
 var positiveMeasure = regexp.MustCompile(`^[0-9]+(\.[0-9]{1,2})?$`)
+var numericAttribute = regexp.MustCompile(`^-?[0-9]+(\.[0-9]+)?$`)
 var ErrInvalidProductSpec = errors.New("invalid Lazada product specification")
 
 type ProductSpec struct {
-	CategoryID string            `json:"category_id"`
-	BrandID    string            `json:"brand_id"`
-	Attributes map[string]string `json:"attributes"`
-	Images     []string          `json:"images"`
-	SKUs       []SKUSpec         `json:"skus"`
+	CategoryID          string            `json:"category_id"`
+	CategoryPath        string            `json:"category_path,omitempty"`
+	BrandID             string            `json:"brand_id"`
+	BrandName           string            `json:"brand_name,omitempty"`
+	Attributes          map[string]string `json:"attributes"`
+	Images              []string          `json:"images"`
+	SKUs                []SKUSpec         `json:"skus"`
+	ExpectedCoreVersion int64             `json:"expected_core_version,omitempty"`
+	MetadataVersion     int64             `json:"metadata_version,omitempty"`
 }
 
 type SKUSpec struct {
@@ -33,6 +39,7 @@ type SKUSpec struct {
 	PackageHeight  string            `json:"package_height"`
 	PackageWeight  string            `json:"package_weight"`
 	PackageContent string            `json:"package_content"`
+	PackageSource  string            `json:"package_source,omitempty"`
 }
 
 type PreflightIssue struct {
@@ -53,6 +60,7 @@ type ProductPreflight struct {
 
 type categoryNode struct {
 	ID       remoteID       `json:"category_id"`
+	Name     string         `json:"name"`
 	Leaf     bool           `json:"leaf"`
 	Children []categoryNode `json:"children"`
 }
@@ -84,12 +92,14 @@ func invalidAttributeValue(attribute categoryAttribute, value string) bool {
 	if value == "" {
 		return false
 	}
-	switch attribute.InputType {
-	case "", "text", "richText", "enuminput", "multienuminput":
+	switch strings.ToLower(attribute.InputType) {
+	case "", "text", "richtext", "enuminput", "multienuminput":
 		return false
-	case "numeric":
-		_, err := strconv.ParseFloat(value, 64)
+	case "date":
+		_, err := time.Parse("2006-01-02", value)
 		return err != nil
+	case "numeric":
+		return !numericAttribute.MatchString(value)
 	case "img":
 		return !validLazadaImage(value)
 	case "singleselect", "multiselect":
@@ -105,7 +115,7 @@ func invalidAttributeValue(attribute categoryAttribute, value string) bool {
 				return true
 			}
 		}
-		return attribute.InputType == "singleselect" && strings.Contains(value, ",")
+		return strings.EqualFold(attribute.InputType, "singleselect") && strings.Contains(value, ",")
 	default:
 		return true
 	}
@@ -197,8 +207,15 @@ func validPositiveMeasure(value string) bool {
 	if !positiveMeasure.MatchString(value) || len(value) > 12 {
 		return false
 	}
-	n, err := strconv.ParseFloat(value, 64)
-	return err == nil && n > 0 && n <= 100000
+	parts := strings.SplitN(value, ".", 2)
+	whole, err := strconv.ParseInt(parts[0], 10, 64)
+	if err != nil || whole > 100000 {
+		return false
+	}
+	if len(parts) == 1 {
+		return whole > 0
+	}
+	return (whole > 0 || strings.Trim(parts[1], "0") != "") && (whole < 100000 || strings.Trim(parts[1], "0") == "")
 }
 
 func validLazadaImage(raw string) bool {
@@ -218,13 +235,20 @@ func evaluateProductSpec(productID string, core corePublicationProduct, spec Pro
 	if core.Status != "active" || !core.Active || core.Currency != "VND" || strings.TrimSpace(core.Name) == "" {
 		add("CORE_PRODUCT_NOT_READY", "product", "")
 	}
+	if spec.ExpectedCoreVersion > 0 && spec.ExpectedCoreVersion != core.Version {
+		add("CORE_SPEC_STALE", "expected_core_version", "")
+	}
 	if !validCategoryID(spec.CategoryID) {
 		add("CATEGORY_REQUIRED", "category_id", "")
 	} else if !leaf {
 		add("CATEGORY_NOT_LEAF", "category_id", "")
 	}
-	if strings.TrimSpace(spec.BrandID) == "" {
-		add("BRAND_REQUIRED", "brand_id", "")
+	// Brandless products are permitted only when the selected category does not require a brand.
+	for _, attribute := range attributes {
+		if (attribute.Name == "brand_id" || attribute.Name == "brand") && requiredFlag(attribute.Mandatory) && strings.TrimSpace(spec.BrandID) == "" {
+			add("BRAND_REQUIRED", "brand_id", "")
+			break
+		}
 	}
 	if len(spec.Images) == 0 {
 		add("LAZADA_IMAGE_REQUIRED", "images", "")
@@ -264,8 +288,29 @@ func evaluateProductSpec(productID string, core corePublicationProduct, spec Pro
 	if len(byVariant) != len(core.Variants) {
 		add("SKU_SET_MISMATCH", "skus", "")
 	}
+	knownNormal, knownSKU := map[string]bool{}, map[string]bool{}
 	for _, attribute := range attributes {
-		if !requiredFlag(attribute.Mandatory) || attribute.Name == "" {
+		if attribute.Type == "normal" {
+			knownNormal[attribute.Name] = true
+		}
+		if attribute.Type == "sku" {
+			knownSKU[attribute.Name] = true
+		}
+	}
+	for name := range spec.Attributes {
+		if !knownNormal[name] && name != "name" && name != "description" && name != "short_description" && name != "brand" && name != "brand_id" {
+			add("CATEGORY_ATTRIBUTE_UNKNOWN", name, "")
+		}
+	}
+	for _, sku := range spec.SKUs {
+		for name := range sku.Attributes {
+			if !knownSKU[name] {
+				add("SKU_ATTRIBUTE_UNKNOWN", name, sku.VariantID)
+			}
+		}
+	}
+	for _, attribute := range attributes {
+		if attribute.Name == "" {
 			continue
 		}
 		if attribute.Type == "normal" {
@@ -273,12 +318,15 @@ func evaluateProductSpec(productID string, core corePublicationProduct, spec Pro
 			if attribute.Name == "name" {
 				value = core.Name
 			}
-			if attribute.Name == "brand_id" || attribute.Name == "brand" {
+			if attribute.Name == "brand_id" {
 				value = spec.BrandID
 			}
-			if value == "" {
+			if attribute.Name == "brand" {
+				value = spec.BrandName
+			}
+			if value == "" && requiredFlag(attribute.Mandatory) {
 				add("CATEGORY_ATTRIBUTE_REQUIRED", attribute.Name, "")
-			} else if invalidAttributeValue(attribute, value) {
+			} else if value != "" && invalidAttributeValue(attribute, value) {
 				add("CATEGORY_ATTRIBUTE_INVALID", attribute.Name, "")
 			}
 		} else if attribute.Type == "sku" {
@@ -292,8 +340,6 @@ func evaluateProductSpec(productID string, core corePublicationProduct, spec Pro
 					}
 				case "SellerSku", "seller_sku":
 					value = variant.SKU
-				case "quantity":
-					value = "0"
 				case "package_length":
 					value = sku.PackageLength
 				case "package_width":
@@ -305,9 +351,9 @@ func evaluateProductSpec(productID string, core corePublicationProduct, spec Pro
 				case "package_content":
 					value = sku.PackageContent
 				}
-				if value == "" {
+				if value == "" && requiredFlag(attribute.Mandatory) {
 					add("SKU_ATTRIBUTE_REQUIRED", attribute.Name, variant.ID)
-				} else if invalidAttributeValue(attribute, value) {
+				} else if value != "" && invalidAttributeValue(attribute, value) {
 					add("SKU_ATTRIBUTE_INVALID", attribute.Name, variant.ID)
 				}
 			}
@@ -323,6 +369,14 @@ func evaluateProductSpec(productID string, core corePublicationProduct, spec Pro
 		if len(saleProps) == 0 {
 			add("SALE_PROP_UNAVAILABLE", "skus", "")
 		} else {
+			activeProps := map[string]bool{}
+			for _, sku := range spec.SKUs {
+				for _, name := range saleProps {
+					if strings.TrimSpace(sku.Attributes[name]) != "" {
+						activeProps[name] = true
+					}
+				}
+			}
 			seen := map[string]bool{}
 			for _, variant := range core.Variants {
 				sku, ok := byVariant[variant.ID]
@@ -331,11 +385,13 @@ func evaluateProductSpec(productID string, core corePublicationProduct, spec Pro
 				}
 				parts := make([]string, len(saleProps))
 				filled := false
+				missing := false
 				for i, name := range saleProps {
 					parts[i] = strings.TrimSpace(sku.Attributes[name])
 					filled = filled || parts[i] != ""
+					missing = missing || activeProps[name] && parts[i] == ""
 				}
-				if !filled {
+				if !filled || missing {
 					add("SALE_PROP_REQUIRED", "sale_prop", variant.ID)
 					continue
 				}
