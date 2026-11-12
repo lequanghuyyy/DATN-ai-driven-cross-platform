@@ -23,6 +23,7 @@ export type AllocationExecutionPhase =
   | string;
 export type AllocationStepStatus = 'pending' | 'in_progress' | 'awaiting_verification' | 'verified' | 'superseded' | string;
 export type AllocationDirection = 'decrease' | 'increase' | 'unchanged' | string;
+export type POSMode = 'shared' | 'dedicated';
 
 export interface AllocationPolicySnapshot {
   type: AllocationPolicyType;
@@ -62,6 +63,18 @@ export interface AllocationPlanPreview {
   variant_id: string;
   sku: string;
   available_to_sell: number;
+  pos_mode?: POSMode;
+  desired_pos_mode?: POSMode;
+  desired_pos_quota?: number;
+  active_pos_quota?: number;
+  pos_remaining?: number;
+  current_pos_transition_state?: 'stable' | 'pending';
+  planned_pos_transition_state?: 'stable' | 'pending';
+  pos_quota_requested?: boolean;
+  pos_revision?: number;
+  planned_pos_remaining?: number;
+  online_budget?: number;
+  unallocated?: number;
   core_version: number;
   base_allocation_revision: number;
   allocation_revision: number;
@@ -111,6 +124,9 @@ export interface AllocationExecution {
 export interface AllocationPreviewInput {
   variant_id: string;
   listing_ids: string[];
+  pos_revision?: number;
+  desired_pos_mode?: POSMode;
+  desired_pos_quota?: number;
   /** Omit to use the saved policy. `{}` explicitly asks for equal shares. */
   weights?: Record<string, number>;
 }

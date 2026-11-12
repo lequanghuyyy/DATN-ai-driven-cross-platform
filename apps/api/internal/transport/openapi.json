@@ -11153,6 +11153,15 @@
             "minimum": 0,
             "maximum": 2147483647
           },
+          "pos_mode": { "type": "string", "enum": ["shared", "dedicated"], "description": "Effective POS mode. Shared mode uses Core ATS and is not protected from online over-publication." },
+          "desired_pos_mode": { "type": "string", "enum": ["shared", "dedicated"] },
+          "desired_pos_quota": { "type": "integer", "format": "int64", "minimum": 0 },
+          "active_pos_quota": { "type": "integer", "format": "int64", "minimum": 0 },
+          "pos_remaining": { "type": "integer", "format": "int64", "minimum": 0, "description": "Effective remaining POS grant. Does not imply any marketplace write has completed." },
+          "pos_revision": { "type": "integer", "format": "int64", "minimum": 1 },
+          "pos_transition_state": { "type": "string", "enum": ["stable", "pending"] },
+          "online_budget": { "type": "integer", "format": "int64", "minimum": 0, "description": "Backend-computed online allocation budget after the active or pending POS quota." },
+          "pos_sellable": { "type": "integer", "format": "int64", "minimum": 0, "description": "Backend-approved POS quantity; zero while quota transition is pending." },
           "version": {
             "type": "integer",
             "format": "int64",
@@ -11246,6 +11255,15 @@
                   "format": "int64",
                   "minimum": 0
                 },
+                "pos_mode": { "type": "string", "enum": ["shared", "dedicated"], "description": "Effective POS mode. Shared mode uses Core ATS and is not protected from online over-publication." },
+                "desired_pos_mode": { "type": "string", "enum": ["shared", "dedicated"] },
+                "desired_pos_quota": { "type": "integer", "format": "int64", "minimum": 0 },
+                "active_pos_quota": { "type": "integer", "format": "int64", "minimum": 0 },
+                "pos_remaining": { "type": "integer", "format": "int64", "minimum": 0, "description": "Effective remaining POS grant. Does not imply any marketplace write has completed." },
+                "pos_revision": { "type": "integer", "format": "int64", "minimum": 1 },
+                "pos_transition_state": { "type": "string", "enum": ["stable", "pending"] },
+                "online_budget": { "type": "integer", "format": "int64", "minimum": 0, "description": "Backend-computed online allocation budget after the active or pending POS quota." },
+                "pos_sellable": { "type": "integer", "format": "int64", "minimum": 0, "description": "Backend-approved POS quantity; zero while quota transition is pending." },
                 "version": {
                   "type": "integer",
                   "format": "int64",

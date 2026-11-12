@@ -511,7 +511,7 @@ func (r CreateRequest) normalized() (CreateRequest, error) {
 		if err := inventory.ValidateSKU(line.SKU); err != nil {
 			return r, ErrValidation
 		}
-		if line.Quantity < 1 {
+		if line.Quantity < 1 || line.Quantity > 1<<31-1 {
 			return r, ErrValidation
 		}
 		if _, seen := merged[line.SKU]; !seen {

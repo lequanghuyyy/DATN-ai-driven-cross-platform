@@ -16,6 +16,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/auth"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/inventory"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/posquota"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/reservations"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/cursor"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/dbgen"
@@ -63,6 +64,11 @@ func (s *Service) Create(ctx context.Context, key string, input CreateRequest) (
 	input, err := input.normalized()
 	if err != nil {
 		return Order{}, err
+	}
+	// This public endpoint is the till checkout. Marketplace imports use the private
+	// InboundService path, which supplies its own source identity.
+	if input.ChannelCode != "pos" {
+		return Order{}, ErrValidation
 	}
 	principal, authenticated := auth.PrincipalFromContext(ctx)
 	if input.DiscountMinor > 0 && (!authenticated || principal.Role != auth.RoleAdmin || !validUUID(principal.ID)) {
@@ -247,14 +253,47 @@ func (s *Service) sellWithIdentity(ctx context.Context, tx pgx.Tx, q *dbgen.Quer
 	engine := reservations.NewTxEngineRecording(q, recorder)
 	engine.Source = source
 	engine.ChannelID = channelID.String
+	isPOSSale := source == outbox.SourcePOS && input.ChannelCode == "pos"
 	variantIDs := make([]string, 0, len(resolved))
+	quantities := make(map[string]int64, len(resolved))
 	for _, l := range resolved {
 		variantIDs = append(variantIDs, l.variantID)
+		quantities[l.variantID] += l.quantity
 	}
 	// One ordered lock pass for the whole order, in ascending variant id. That single
 	// global order is what keeps two concurrent multi-line orders from deadlocking.
-	if _, err := engine.LockBalances(ctx, variantIDs); err != nil {
+	lockedBalances, err := engine.LockBalances(ctx, variantIDs)
+	if err != nil {
 		return Order{}, err
+	}
+	quotaVariantIDs := make([]string, 0, len(quantities))
+	for variantID := range quantities {
+		quotaVariantIDs = append(quotaVariantIDs, variantID)
+	}
+	sort.Strings(quotaVariantIDs)
+	if isPOSSale {
+		// Validate the whole cart before creating holds or selling any line. The balance
+		// locks are already held in the same order used by allocation workers; POS rows
+		// are then locked in that order too.
+		for _, variantID := range quotaVariantIDs {
+			balance, ok := lockedBalances[variantID]
+			if !ok {
+				return Order{}, inventory.ErrInconsistent
+			}
+			available, err := balance.AvailableToSell()
+			if err != nil {
+				return Order{}, err
+			}
+			if quantities[variantID] > available {
+				return Order{}, reservations.ErrInsufficientStock
+			}
+		}
+		quota := posquota.NewRepository(tx)
+		for _, variantID := range quotaVariantIDs {
+			if _, err := quota.CheckSale(ctx, variantID, quantities[variantID]); err != nil {
+				return Order{}, err
+			}
+		}
 	}
 
 	items := make([]Item, 0, len(resolved))
@@ -296,6 +335,14 @@ func (s *Service) sellWithIdentity(ctx context.Context, tx pgx.Tx, q *dbgen.Quer
 			Name: item.Name, Quantity: item.Quantity, UnitPriceMinor: item.UnitPriceMinor,
 			LineTotalMinor: item.LineTotalMinor.Int64,
 		})
+	}
+	if isPOSSale {
+		quota := posquota.NewRepository(tx)
+		for _, variantID := range quotaVariantIDs {
+			if _, err := quota.Consume(ctx, variantID, quantities[variantID], orderID); err != nil {
+				return Order{}, err
+			}
+		}
 	}
 	// The API does not promise request-line order, but create and read must return the same
 	// stable representation. order_items.id is a random UUID, so ordering a later read by id
@@ -619,6 +666,14 @@ func (s *Service) Transition(ctx context.Context, orderID, key string, input Tra
 	order, err := s.hydrate(ctx, q, tx, moved)
 	if err != nil {
 		return Order{}, err
+	}
+	if input.Status == "cancelled" && order.ChannelCode == "pos" {
+		quota := posquota.NewRepository(tx)
+		for _, item := range order.Items {
+			if _, err := quota.Restore(ctx, item.VariantID, int64(item.Quantity), order.ID); err != nil {
+				return Order{}, err
+			}
+		}
 	}
 	if order.ChannelCode == "shopify" && input.Status != "cancelled" {
 		externalID := ""

@@ -141,7 +141,7 @@ export function CurrentSalePanel({
             {stockReview.changes.map((change) => (
               <li className="min-w-0 rounded-control bg-pure-white/70 p-3 font-body text-caption text-on-surface" key={change.sku}>
                 <code className="block break-all font-mono font-bold">{change.sku}</code>
-                <span className="mt-1 block">Số lượng: {change.quantityBefore} → {change.quantityAfter} · tồn khả dụng: {change.availableBefore} → {change.availableAfter}</span>
+                <span className="mt-1 block">Số lượng: {change.quantityBefore} → {change.quantityAfter} · {change.availabilityLabel}: {change.availableBefore} → {change.availableAfter}</span>
                 <span className="mt-1 block">Đơn giá: {formatMinor(change.priceBeforeMinor, change.currencyBefore)} → {formatMinor(change.priceAfterMinor, change.currencyAfter)}</span>
                 <span className="mt-1 block">Thành tiền: {formatMinor(change.lineTotalBefore, change.currencyBefore)} → {formatMinor(change.lineTotalAfter, change.currencyAfter)}</span>
               </li>
@@ -233,6 +233,7 @@ export function CurrentSalePanel({
         <div className="rounded-control bg-error-container p-4 font-body text-caption text-on-error-container" role="alert">
           <strong className="block font-display text-base">Giao dịch bị từ chối.</strong>
           Không có đơn nào được tạo. Giỏ hàng được giữ lại để bạn kiểm tra và thử lại.
+          {saleError instanceof Error ? <p className="mt-2">{saleError.message}</p> : null}
           <Button className="mt-3" size="sm" variant="secondary" onClick={onDismissSaleError}>Đã hiểu</Button>
         </div>
       ) : null}

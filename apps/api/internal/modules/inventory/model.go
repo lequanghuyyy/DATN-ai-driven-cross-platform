@@ -49,6 +49,15 @@ type Snapshot struct {
 	Size           string     `json:"size"`
 	UpdatedAt      *time.Time `json:"updated_at,omitempty"`
 	Balance
-	AvailableToSell int64 `json:"available_to_sell"`
-	Version         int64 `json:"version"`
+	AvailableToSell int64  `json:"available_to_sell"`
+	Version         int64  `json:"version"`
+	POSMode         string `json:"pos_mode"`
+	DesiredPOSMode  string `json:"desired_pos_mode"`
+	DesiredPOSQuota int64  `json:"desired_pos_quota"`
+	ActivePOSQuota  int64  `json:"active_pos_quota"`
+	POSRemaining    int64  `json:"pos_remaining"`
+	POSRevision     int64  `json:"pos_revision"`
+	POSTransition   string `json:"pos_transition_state"`
+	OnlineBudget    int64  `json:"online_budget"`
+	POSSellable     int64  `json:"pos_sellable"`
 }

@@ -78,8 +78,9 @@ func TestPausedAllocationFinishesWorkflowAsBlocked(t *testing.T) {
 	const planID = "70000000-0000-4000-8000-000000000101"
 	if _, err := db.Pool.Exec(ctx, `INSERT INTO allocation_plans
 		(id,variant_id,core_version,base_allocation_revision,allocation_revision,available_to_sell,
+		 pos_revision,pos_remaining,online_budget,
 		 policy_type,status,can_execute,execution_phase)
-		VALUES ($1::uuid,$2::uuid,3,1,2,5,'equal','paused',true,'paused_data_changed')`, planID, workflowTestVariant); err != nil {
+		VALUES ($1::uuid,$2::uuid,3,1,2,5,1,0,5,'equal','paused',true,'paused_data_changed')`, planID, workflowTestVariant); err != nil {
 		t.Fatal(err)
 	}
 	for _, statement := range []string{

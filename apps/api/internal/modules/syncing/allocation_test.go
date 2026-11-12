@@ -109,6 +109,30 @@ func TestCoreSyncShrinksUnsafeTargetsWithoutIncreasingAnyListing(t *testing.T) {
 	}
 }
 
+func TestCoreSyncUsesOnlineBudgetAndKeepsSalesWithTheirChannel(t *testing.T) {
+	policy, err := NewQuotaPolicy(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	current := []coreAllocationTarget{
+		{listingID: "shopify-listing", channelID: "shopify", channelCode: "shopify", current: 10, currentValid: true},
+		{listingID: "woo-listing", channelID: "woo", channelCode: "woocommerce", current: 6, currentValid: true},
+	}
+
+	// Core ATS 18 after a two-unit POS sale, with POS remaining reduced by two.
+	// Online budget stays 16, so Core Sync must not publish those POS units.
+	got, changed, err := calculateCoreSyncTargets(16, current, nil, policy)
+	if err != nil || changed || got["shopify-listing"] != 10 || got["woo-listing"] != 6 {
+		t.Fatalf("POS sale targets=%v changed=%t err=%v, want unchanged 10/6", got, changed, err)
+	}
+
+	// A three-unit Shopify sale lowers online budget to 13 and is removed from Shopify first.
+	got, changed, err = calculateCoreSyncTargets(13, current, map[string]int64{"shopify": 3}, policy)
+	if err != nil || !changed || got["shopify-listing"] != 7 || got["woo-listing"] != 6 {
+		t.Fatalf("Shopify sale targets=%v changed=%t err=%v, want 7/6", got, changed, err)
+	}
+}
+
 func TestQuotaAllocationExampleAndInputOrder(t *testing.T) {
 	policy, err := NewQuotaPolicy(map[string]int64{"shopee": 35, "tiktok": 25, "pos-web": 20})
 	if err != nil {

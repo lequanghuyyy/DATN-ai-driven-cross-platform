@@ -11,6 +11,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/inventory"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/posquota"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/cursor"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/httpjson"
 )
@@ -112,6 +113,15 @@ func (h Handler) perform(w http.ResponseWriter, r *http.Request, confirm bool) {
 		writeError(w, 404, "RESERVATION_NOT_FOUND", "Reservation was not found")
 	case errors.Is(err, ErrInsufficientStock):
 		writeError(w, 409, "INSUFFICIENT_STOCK", "Available stock is insufficient")
+	case errors.Is(err, posquota.ErrTransitionPending):
+		writeError(w, 409, "POS_ALLOCATION_TRANSITIONING", "POS allocation is changing; wait for remote inventory verification")
+	case errors.Is(err, posquota.ErrCheckoutRequired):
+		writeError(w, 409, "POS_ORDER_REQUIRED", "Dedicated POS sales must use the order checkout endpoint")
+	case errors.Is(err, posquota.ErrOnlineBudgetConflict), errors.Is(err, posquota.ErrRemoteNotObserved),
+		errors.Is(err, posquota.ErrRevisionConflict), errors.Is(err, posquota.ErrNotFound):
+		writeError(w, 409, "POS_ALLOCATION_NOT_READY", "POS allocation is not safe to use yet; reconcile the inventory allocation")
+	case errors.Is(err, posquota.ErrInconsistent):
+		writeError(w, 503, "INVENTORY_INCONSISTENT", "POS allocation state needs reconciliation")
 	case errors.Is(err, ErrStateConflict):
 		writeError(w, 409, "STATE_CONFLICT", "State does not permit this operation")
 	case errors.Is(err, ErrIdempotencyConflict):

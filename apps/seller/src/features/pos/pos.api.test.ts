@@ -20,6 +20,15 @@ const row = (overrides: Partial<InventoryRow> = {}): InventoryRow => ({
   reserved: 3,
   safety_buffer: 2,
   available_to_sell: 7,
+  pos_mode: 'shared',
+  desired_pos_mode: 'shared',
+  desired_pos_quota: 0,
+  active_pos_quota: 0,
+  pos_remaining: 0,
+  pos_revision: 1,
+  pos_transition_state: 'stable',
+  online_budget: 7,
+  pos_sellable: 7,
   version: 4,
   ...overrides,
 });
@@ -42,13 +51,46 @@ describe('toPosProducts', () => {
     expect(products[1]).toMatchObject({ priceValue: null, priceDisplay: 'Chưa có giá' });
   });
 
-  it('reads available_to_sell instead of recomputing it', () => {
-    // Deliberately inconsistent: on_hand - reserved - safety_buffer is 7, and this row says 2.
-    // The screen must show what the API computed, so a disagreement here is a contract change
-    // and this test is the thing that catches it.
-    const [product] = toPosProducts([row({ available_to_sell: 2 })]);
+  it('uses the backend POS sellable quantity without recomputing it', () => {
+    // Deliberately inconsistent: Core ATS is 7 and POS sellable says 2. The POS must honor
+    // the backend field instead of recomputing its own limit from the Core balance.
+    const [product] = toPosProducts([row({ pos_sellable: 2 })]);
     expect(product?.ats).toBe(2);
     expect(product?.status).toBe('low');
+  });
+
+  it('uses backend POS sellable instead of Core ATS for Dedicated variants', () => {
+    const [product] = toPosProducts([row({
+      available_to_sell: 18,
+      pos_mode: 'dedicated',
+      desired_pos_mode: 'dedicated',
+      desired_pos_quota: 4,
+      active_pos_quota: 4,
+      pos_remaining: 2,
+      pos_revision: 7,
+      pos_transition_state: 'stable',
+      online_budget: 16,
+      pos_sellable: 2,
+    })]);
+
+    expect(product).toMatchObject({ coreAts: 18, ats: 2, posMode: 'dedicated', posRemaining: 2, status: 'low' });
+  });
+
+  it('fails closed in the catalog while a POS quota transition is pending', () => {
+    const [product] = toPosProducts([row({
+      available_to_sell: 18,
+      pos_mode: 'shared',
+      desired_pos_mode: 'dedicated',
+      desired_pos_quota: 4,
+      active_pos_quota: 0,
+      pos_remaining: 0,
+      pos_revision: 2,
+      pos_transition_state: 'pending',
+      online_budget: 14,
+      pos_sellable: 0,
+    })]);
+
+    expect(product).toMatchObject({ coreAts: 18, ats: 0, posTransitionState: 'pending', status: 'transitioning' });
   });
 
   it('prices the row from price_minor, not from any fixture', () => {
@@ -63,11 +105,16 @@ describe('toPosProducts', () => {
 
   it('labels a row out of stock at zero and low at the ledger threshold', () => {
     const products = toPosProducts([
-      row({ sku: 'A', available_to_sell: 0 }),
-      row({ sku: 'B', variant_id: 'v-b', available_to_sell: 10 }),
-      row({ sku: 'C', variant_id: 'v-c', available_to_sell: 11 }),
+      row({ sku: 'A', available_to_sell: 0, pos_sellable: 0 }),
+      row({ sku: 'B', variant_id: 'v-b', available_to_sell: 10, pos_sellable: 10 }),
+      row({ sku: 'C', variant_id: 'v-c', available_to_sell: 11, pos_sellable: 11 }),
     ]);
     expect(products.map((product) => product.status)).toEqual(['out', 'low', 'instock']);
+  });
+
+  it('locks the POS card when quota state is missing instead of assuming Shared', () => {
+    const [product] = toPosProducts([row({ pos_mode: undefined, pos_sellable: undefined })]);
+    expect(product).toMatchObject({ posMode: 'unknown', ats: 0, status: 'unavailable' });
   });
 
   it('borrows only the colour label from the fixture row of the same SKU', () => {
@@ -117,8 +164,8 @@ describe('checkout money and stock review', () => {
   it('proposes stock reductions without changing the cashier chosen cart', () => {
     const cart = [item({ sku: 'A', qty: 4, maxQty: 7 }), item({ sku: 'B', qty: 2, maxQty: 3 })];
     const review = reviewCartAvailability(cart, new Map([
-      ['A', row({ sku: 'A', available_to_sell: 2 })],
-      ['B', row({ sku: 'B', variant_id: 'v-b', available_to_sell: 3 })],
+      ['A', row({ sku: 'A', available_to_sell: 2, pos_sellable: 2 })],
+      ['B', row({ sku: 'B', variant_id: 'v-b', available_to_sell: 3, pos_sellable: 3 })],
     ]));
 
     expect(cart.map(({ sku, qty }) => [sku, qty])).toEqual([['A', 4], ['B', 2]]);
@@ -128,8 +175,27 @@ describe('checkout money and stock review', () => {
     expect(review?.totalAfter).toBe(1980000 + 1980000);
   });
 
+  it('reviews a Dedicated cart against backend POS remaining rather than Core ATS', () => {
+    const dedicated = row({
+      available_to_sell: 18,
+      pos_mode: 'dedicated',
+      desired_pos_mode: 'dedicated',
+      desired_pos_quota: 4,
+      active_pos_quota: 4,
+      pos_remaining: 2,
+      pos_revision: 2,
+      pos_transition_state: 'stable',
+      online_budget: 16,
+      pos_sellable: 2,
+    });
+    const review = reviewCartAvailability([item({ qty: 3, maxQty: 7 })], new Map([[dedicated.sku, dedicated]]));
+
+    expect(review?.proposedCart[0]).toMatchObject({ qty: 2, maxQty: 2 });
+    expect(review?.changes[0]).toMatchObject({ availableBefore: 7, availableAfter: 2, quantityAfter: 2 });
+  });
+
   it('returns an empty proposed cart when live availability reaches zero, for explicit review', () => {
-    const review = reviewCartAvailability([item({ sku: 'A', qty: 1 })], new Map([['A', row({ sku: 'A', available_to_sell: 0 })]]));
+    const review = reviewCartAvailability([item({ sku: 'A', qty: 1 })], new Map([['A', row({ sku: 'A', available_to_sell: 0, pos_sellable: 0 })]]));
     expect(review?.proposedCart).toEqual([]);
     expect(review?.changes[0]).toMatchObject({ quantityBefore: 1, quantityAfter: 0, availableAfter: 0 });
   });

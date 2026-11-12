@@ -19,6 +19,7 @@ export function ProductCatalogPanel({
   onSearchChange,
   onAdd,
   interactionDisabled = false,
+  canManageAllocation = false,
   hasMore,
   loadingMore,
   loadMoreError,
@@ -29,6 +30,7 @@ export function ProductCatalogPanel({
   onSearchChange: (value: string) => void;
   onAdd: (product: PosProductFixture) => void;
   interactionDisabled?: boolean;
+  canManageAllocation?: boolean;
   hasMore: boolean;
   loadingMore: boolean;
   loadMoreError: unknown;
@@ -102,7 +104,7 @@ export function ProductCatalogPanel({
 
       {filtered.length > 0 ? (
         <div className="grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-2">
-          {filtered.map((product) => <ProductCard key={product.id} product={product} onAdd={onAdd} interactionDisabled={interactionDisabled} />)}
+          {filtered.map((product) => <ProductCard key={product.id} product={product} onAdd={onAdd} interactionDisabled={interactionDisabled} canManageAllocation={canManageAllocation} />)}
         </div>
       ) : (
         <div className="rounded-card bg-surface-container-low p-6 font-body text-body-sm text-graphite">

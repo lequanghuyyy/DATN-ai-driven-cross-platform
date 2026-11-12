@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/posquota"
 )
 
 var (
@@ -122,10 +123,26 @@ func (o *AllocationOrchestrator) StartAllocation(ctx context.Context, planID str
 		defer func() { _ = tx.Rollback(context.Background()) }()
 		var status, planKind string
 		var baseRevision, allocationRevision, currentRevision, planCoreVersion, liveCoreVersion int64
+		var planPOSRevision, planPOSExpectedRevision, planPOSRemaining, planOnlineBudget, planPOSTargetQuota int64
+		var planPOSTargetMode string
+		var planPOSTargetExplicit bool
+		var planPOSActor pgtype.Text
 		var canExecute bool
-		if err := tx.QueryRow(ctx, `SELECT status,base_allocation_revision,allocation_revision,can_execute,plan_kind,core_version
+		var onHand, reserved, buffer int64
+		if err := tx.QueryRow(ctx, `SELECT on_hand,reserved,safety_buffer,version FROM inventory_balances
+			WHERE variant_id=$1::uuid FOR UPDATE`, variantID).Scan(&onHand, &reserved, &buffer, &liveCoreVersion); err != nil {
+			return err
+		}
+		ats, err := snapshotATSFromValues(onHand, reserved, buffer, liveCoreVersion)
+		if err != nil {
+			return err
+		}
+		if err := tx.QueryRow(ctx, `SELECT status,base_allocation_revision,allocation_revision,can_execute,plan_kind,core_version,
+			pos_revision,pos_expected_revision,pos_remaining,online_budget,pos_target_mode,pos_target_quota,pos_target_explicit,pos_actor_user_id::text
 			FROM allocation_plans WHERE id=$1::uuid AND variant_id=$2::uuid FOR UPDATE`, planID, variantID).
-			Scan(&status, &baseRevision, &allocationRevision, &canExecute, &planKind, &planCoreVersion); err != nil {
+			Scan(&status, &baseRevision, &allocationRevision, &canExecute, &planKind, &planCoreVersion,
+				&planPOSRevision, &planPOSExpectedRevision, &planPOSRemaining, &planOnlineBudget,
+				&planPOSTargetMode, &planPOSTargetQuota, &planPOSTargetExplicit, &planPOSActor); err != nil {
 			return err
 		}
 		if status == "applying" {
@@ -148,10 +165,61 @@ func (o *AllocationOrchestrator) StartAllocation(ctx context.Context, planID str
 			startErr = ErrAllocationPlanConflict
 			return nil
 		}
-		if err := tx.QueryRow(ctx, `SELECT version FROM inventory_balances WHERE variant_id=$1::uuid`, variantID).Scan(&liveCoreVersion); err != nil {
+		if liveCoreVersion != planCoreVersion {
+			startErr = ErrAllocationPlanConflict
+			return nil
+		}
+		quota, err := posquota.NewRepository(tx).Lock(ctx, variantID)
+		if err != nil {
 			return err
 		}
-		if liveCoreVersion != planCoreVersion {
+		if quota.Revision != planPOSExpectedRevision || planPOSRevision != planPOSExpectedRevision {
+			startErr = ErrAllocationPlanConflict
+			return nil
+		}
+		desired := quota
+		if planPOSTargetExplicit {
+			desired, err = quota.WithDesired(posquota.Mode(planPOSTargetMode), planPOSTargetQuota)
+			if err != nil {
+				startErr = ErrAllocationPlanConflict
+				return nil
+			}
+		} else if quota.DesiredMode != posquota.Mode(planPOSTargetMode) || quota.DesiredQuota != planPOSTargetQuota {
+			startErr = ErrAllocationPlanConflict
+			return nil
+		}
+		budget, err := desired.OnlineBudget(ats)
+		if err != nil || desired.PlanningRemaining() != planPOSRemaining || budget != planOnlineBudget {
+			startErr = ErrAllocationPlanConflict
+			return nil
+		}
+		var targetCount, targetTotal int64
+		if err := tx.QueryRow(ctx, `SELECT count(*),COALESCE(sum(proposed_quantity),0)::bigint
+			FROM allocation_plan_items WHERE plan_id=$1::uuid`, planID).Scan(&targetCount, &targetTotal); err != nil {
+			return err
+		}
+		if targetCount == 0 || targetTotal > planOnlineBudget {
+			startErr = ErrAllocationPlanBlocked
+			return nil
+		}
+		if planPOSTargetExplicit {
+			quotaRepo := posquota.NewRepository(tx)
+			quota, err = quotaRepo.SetDesired(ctx, variantID, quota.Revision, desired.DesiredMode,
+				desired.DesiredQuota, planID, planPOSActor.String)
+			if err != nil {
+				if errors.Is(err, posquota.ErrRevisionConflict) || errors.Is(err, posquota.ErrValidation) {
+					startErr = ErrAllocationPlanConflict
+					return nil
+				}
+				return err
+			}
+		}
+		updatedPlan, err := tx.Exec(ctx, `UPDATE allocation_plans SET pos_revision=$2,updated_at=clock_timestamp()
+			WHERE id=$1::uuid AND status='projected' AND pos_revision=$3 AND pos_expected_revision=$3`, planID, quota.Revision, planPOSExpectedRevision)
+		if err != nil {
+			return err
+		}
+		if updatedPlan.RowsAffected() != 1 {
 			startErr = ErrAllocationPlanConflict
 			return nil
 		}
@@ -398,8 +466,8 @@ func withAllocationVariantLease(ctx context.Context, pool *pgxpool.Pool, variant
 }
 
 type allocationPlanRun struct {
-	id, variantID, status, phase                               string
-	coreVersion, baseRevision, allocationRevision, ats, onHand int64
+	id, variantID, status, phase                                                                        string
+	coreVersion, baseRevision, allocationRevision, ats, onHand, posRevision, posRemaining, onlineBudget int64
 }
 
 type allocationRunItem struct {
@@ -488,10 +556,12 @@ func (o *AllocationOrchestrator) advancePlan(ctx context.Context, verifyLease fu
 func (o *AllocationOrchestrator) loadAllocationRun(ctx context.Context, planID string) (allocationPlanRun, error) {
 	var plan allocationPlanRun
 	err := o.pool.QueryRow(ctx, `SELECT p.id::text,p.variant_id::text,p.status,p.execution_phase,p.core_version,
-		p.base_allocation_revision,p.allocation_revision,p.available_to_sell,b.on_hand
+		p.base_allocation_revision,p.allocation_revision,p.available_to_sell,b.on_hand,
+		p.pos_revision,p.pos_remaining,p.online_budget
 		FROM allocation_plans p JOIN inventory_balances b ON b.variant_id=p.variant_id WHERE p.id=$1::uuid`, planID).
 		Scan(&plan.id, &plan.variantID, &plan.status, &plan.phase, &plan.coreVersion,
-			&plan.baseRevision, &plan.allocationRevision, &plan.ats, &plan.onHand)
+			&plan.baseRevision, &plan.allocationRevision, &plan.ats, &plan.onHand,
+			&plan.posRevision, &plan.posRemaining, &plan.onlineBudget)
 	return plan, err
 }
 
@@ -687,6 +757,14 @@ func (o *AllocationOrchestrator) validateAllocationPlan(ctx context.Context, pla
 	if coreVersion != plan.coreVersion || currentRevision != plan.baseRevision || ats != plan.ats {
 		return nil, o.pauseAllocationPlan(ctx, plan.id, "PLAN_STALE", "Core inventory or allocation revision changed; calculate a new plan")
 	}
+	quota, err := posquota.NewRepository(o.pool).Get(ctx, plan.variantID)
+	if err != nil {
+		return nil, err
+	}
+	budget, err := quota.OnlineBudget(ats)
+	if err != nil || quota.Revision != plan.posRevision || quota.PlanningRemaining() != plan.posRemaining || budget != plan.onlineBudget {
+		return nil, o.pauseAllocationPlan(ctx, plan.id, "POS_ALLOCATION_STALE", "POS quota changed; calculate a new allocation plan")
+	}
 	if !variantActive || !productActive {
 		return nil, o.blockAllocationPlan(ctx, plan.id, "CORE_VARIANT_INACTIVE", "Core variant or product is inactive")
 	}
@@ -769,8 +847,8 @@ func (o *AllocationOrchestrator) validateAllocationPlan(ctx context.Context, pla
 	if len(items) == 0 {
 		return nil, o.blockAllocationPlan(ctx, plan.id, "LISTINGS_MISSING", "The plan no longer has any mapped listings")
 	}
-	if targetTotal > plan.ats {
-		return nil, o.blockAllocationPlan(ctx, plan.id, "QUOTA_EXCEEDS_ATS", "The sum of listing targets exceeds Core ATS")
+	if targetTotal > plan.onlineBudget {
+		return nil, o.blockAllocationPlan(ctx, plan.id, "POS_BUDGET_EXCEEDED", "The sum of listing targets exceeds the POS-adjusted online budget")
 	}
 	return items, nil
 }
@@ -1013,8 +1091,9 @@ func (o *AllocationOrchestrator) recordAllocationTarget(ctx context.Context, pla
 		AND b.variant_id=l.variant_id AND b.version=$5 AND p.id=$7::uuid AND p.variant_id=l.variant_id
 		AND p.status='applying' AND p.core_version=$5 AND p.allocation_revision=$6
 		AND s.variant_id=l.variant_id AND s.current_revision=p.base_allocation_revision
+		AND EXISTS(SELECT 1 FROM variant_pos_allocations pos WHERE pos.variant_id=l.variant_id AND pos.revision=$8)
 		AND l.target_version<=$5 AND l.target_allocation_revision<=$6`,
-		item.listingID, plan.variantID, item.channelID, target, plan.coreVersion, plan.allocationRevision, plan.id)
+		item.listingID, plan.variantID, item.channelID, target, plan.coreVersion, plan.allocationRevision, plan.id, plan.posRevision)
 	if err != nil {
 		return err
 	}
@@ -1196,6 +1275,19 @@ func (o *AllocationOrchestrator) finalVerifyPlan(ctx context.Context, verifyVari
 	if updated.RowsAffected() != 1 {
 		return ErrAllocationPlanConflict
 	}
+	if _, err := posquota.NewRepository(tx).ApplyVerifiedPlan(ctx, plan.variantID, plan.id, plan.posRevision, plan.coreVersion); err != nil {
+		_ = tx.Rollback(ctx)
+		switch {
+		case errors.Is(err, posquota.ErrRevisionConflict):
+			return o.pauseAllocationPlan(ctx, plan.id, "POS_ALLOCATION_CHANGED", "POS quota changed before the allocation was committed")
+		case errors.Is(err, posquota.ErrCoreQuotaExceeded):
+			return o.pauseAllocationPlan(ctx, plan.id, "POS_QUOTA_EXCEEDS_CORE_ATS", "Reduce the desired POS quota before activating it")
+		case errors.Is(err, posquota.ErrOnlineBudgetConflict), errors.Is(err, posquota.ErrRemoteNotObserved):
+			return o.pauseAllocationPlan(ctx, plan.id, "POS_REMOTE_ALLOCATION_UNVERIFIED", "Online targets or remote observations do not fit the POS-adjusted budget")
+		default:
+			return err
+		}
+	}
 	completed, err := tx.Exec(ctx, `UPDATE allocation_plans SET status='completed',execution_phase='completed',
 		finished_at=clock_timestamp(),last_error=NULL,updated_at=clock_timestamp()
 		WHERE id=$1::uuid AND status='applying' AND core_version=$2`, plan.id, plan.coreVersion)
@@ -1245,9 +1337,10 @@ func (o *AllocationOrchestrator) persistAllocationVerification(ctx context.Conte
 		WHERE l.id=$1::uuid AND l.variant_id=$2::uuid AND l.channel_id=$3::uuid AND b.variant_id=l.variant_id AND b.version=$5
 		AND p.id=$9::uuid AND p.variant_id=l.variant_id AND p.status='applying' AND p.allocation_revision=$6
 		AND s.variant_id=l.variant_id AND s.current_revision=p.base_allocation_revision
+		AND EXISTS(SELECT 1 FROM variant_pos_allocations pos WHERE pos.variant_id=l.variant_id AND pos.revision=$10)
 		AND l.target_version<=$5 AND l.pushed_version<=$5`, item.listingID, plan.variantID, item.channelID,
 		target, plan.coreVersion, plan.allocationRevision,
-		after.Quantity, observedAt, plan.id)
+		after.Quantity, observedAt, plan.id, plan.posRevision)
 	if err != nil {
 		return err
 	}

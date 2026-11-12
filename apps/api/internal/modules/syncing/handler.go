@@ -11,6 +11,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/auth"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/posquota"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/cursor"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/httpjson"
 )
@@ -143,9 +144,18 @@ func (h Handler) PreviewAllocation(w http.ResponseWriter, r *http.Request) {
 	}
 	var request AllocationPreviewRequest
 	if !httpjson.Object(w, r, &request, map[string]bool{
-		"variant_id": true, "listing_ids": true, "weights": true,
+		"variant_id": true, "listing_ids": true, "weights": true, "pos_revision": true,
+		"desired_pos_mode": true, "desired_pos_quota": true,
 	}, fail) {
 		return
+	}
+	if request.DesiredPOSMode != nil || request.DesiredPOSQuota != nil {
+		principal, ok := auth.PrincipalFromContext(r.Context())
+		if !ok || principal.Role != auth.RoleAdmin {
+			fail(http.StatusForbidden, "FORBIDDEN", "Only administrators can change a POS quota")
+			return
+		}
+		request.ActorUserID = principal.User.ID
 	}
 	ctx, cancel := h.context(r)
 	defer cancel()
@@ -153,6 +163,12 @@ func (h Handler) PreviewAllocation(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case errors.Is(err, ErrValidation):
 		fail(http.StatusBadRequest, "VALIDATION_ERROR", "Provide a valid variant, listing set, and allocation policy")
+	case errors.Is(err, posquota.ErrValidation):
+		fail(http.StatusBadRequest, "VALIDATION_ERROR", "Provide a valid POS mode, quota, and revision")
+	case errors.Is(err, posquota.ErrRevisionConflict):
+		fail(http.StatusConflict, "POS_ALLOCATION_STALE", "The POS quota changed; refresh the allocation preview")
+	case errors.Is(err, posquota.ErrNotFound):
+		fail(http.StatusNotFound, "POS_ALLOCATION_NOT_FOUND", "The POS allocation was not found for this variant")
 	case errors.Is(err, ErrNotFound):
 		fail(http.StatusNotFound, "ALLOCATION_INPUT_NOT_FOUND", "The Core variant or one of its listings was not found")
 	case err != nil:

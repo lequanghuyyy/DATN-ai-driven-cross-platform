@@ -7,15 +7,17 @@ import type { Channel } from '../../../api/channels';
 import type { ProductApiDetail } from '../../products/product.detail.api';
 import { ProductAllocationPanel } from './ProductAllocationPanel';
 
-const { previewAllocation, executeAllocation, getAllocationExecution, useProductChannelAllocations } = vi.hoisted(() => ({
+const { previewAllocation, executeAllocation, getAllocationExecution, useProductChannelAllocations, usePOSAllocation } = vi.hoisted(() => ({
   previewAllocation: vi.fn(),
   executeAllocation: vi.fn(),
   getAllocationExecution: vi.fn(),
   useProductChannelAllocations: vi.fn(),
+  usePOSAllocation: vi.fn(),
 }));
 
 vi.mock('../../../api/allocations', () => ({ previewAllocation, executeAllocation, getAllocationExecution }));
 vi.mock('../hooks/useProductChannelAllocations', () => ({ useProductChannelAllocations }));
+vi.mock('../hooks/usePOSAllocation', () => ({ usePOSAllocation }));
 
 const product: ProductApiDetail = {
   id: '10000000-0000-4000-8000-000000000001',
@@ -177,6 +179,17 @@ const applyingExecution: AllocationExecution = {
 };
 
 const stableRefresh = vi.fn();
+const posSnapshot = {
+  pos_mode: 'shared' as const,
+  desired_pos_mode: 'shared' as const,
+  desired_pos_quota: 0,
+  active_pos_quota: 0,
+  pos_remaining: 0,
+  pos_revision: 1,
+  pos_transition_state: 'stable' as const,
+  pos_sellable: 7,
+  online_budget: 7,
+};
 
 function mockLoaded(row: ProductInventoryRow = inventoryRow()) {
   useProductChannelAllocations.mockReturnValue({
@@ -193,6 +206,8 @@ beforeEach(() => {
   executeAllocation.mockReset();
   getAllocationExecution.mockReset();
   useProductChannelAllocations.mockReset();
+  usePOSAllocation.mockReset();
+  usePOSAllocation.mockReturnValue({ snapshot: posSnapshot, loading: false, error: null, refresh: stableRefresh });
   stableRefresh.mockReset();
   mockLoaded();
 });
@@ -213,6 +228,9 @@ describe('ProductAllocationPanel', () => {
     await waitFor(() => expect(previewAllocation).toHaveBeenCalledWith({
       variant_id: 'v-1',
       listing_ids: ['60000000-0000-4000-8000-000000000001'],
+      pos_revision: 1,
+      desired_pos_mode: 'shared',
+      desired_pos_quota: 0,
     }));
     const previewCard = await screen.findByLabelText('Kết quả xem trước phân bổ');
     expect(previewCard).toHaveTextContent('Tổng thu hồi');
@@ -267,6 +285,9 @@ describe('ProductAllocationPanel', () => {
       variant_id: 'v-1',
       listing_ids: ['60000000-0000-4000-8000-000000000001'],
       weights: { shopify: 3 },
+      pos_revision: 1,
+      desired_pos_mode: 'shared',
+      desired_pos_quota: 0,
     }));
 
     fireEvent.click(screen.getByRole('radio', { name: /Chia đều/ }));
@@ -276,8 +297,38 @@ describe('ProductAllocationPanel', () => {
       variant_id: 'v-1',
       listing_ids: ['60000000-0000-4000-8000-000000000001'],
       weights: {},
+      pos_revision: 1,
+      desired_pos_mode: 'shared',
+      desired_pos_quota: 0,
     }));
     expect(previewAllocation.mock.calls.every(([input]) => !('quantities' in input) && !('items' in input))).toBe(true);
+  });
+
+  it('previews a Dedicated POS target with the current revision without granting it immediately', async () => {
+    previewAllocation.mockResolvedValue(preview({
+      desired_pos_mode: 'dedicated',
+      desired_pos_quota: 4,
+      planned_pos_transition_state: 'pending',
+      planned_pos_remaining: 4,
+      online_budget: 3,
+      unallocated: 0,
+    }));
+    render(<ProductAllocationPanel product={product} canExecute />);
+
+    fireEvent.change(screen.getByLabelText('Chế độ tồn POS mong muốn'), { target: { value: 'dedicated' } });
+    fireEvent.change(screen.getByLabelText('Quota POS mong muốn'), { target: { value: '4' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Xem trước phân bổ' }));
+
+    const previewCard = await screen.findByLabelText('Kết quả xem trước phân bổ');
+    await waitFor(() => expect(previewAllocation).toHaveBeenCalledWith(expect.objectContaining({
+      pos_revision: 1,
+      desired_pos_mode: 'dedicated',
+      desired_pos_quota: 4,
+    })));
+    expect(previewCard).toHaveTextContent('POS quota mới chỉ có hiệu lực sau khi plan hoàn tất');
+    expect(previewCard).toHaveTextContent('POS remaining hiện tại0');
+    expect(previewCard).toHaveTextContent('POS quota sau xác minh4');
+    expect(executeAllocation).not.toHaveBeenCalled();
   });
 
   it('locks recalculation while a joining allocation plan is actively applying', async () => {
@@ -320,6 +371,9 @@ describe('ProductAllocationPanel', () => {
     await waitFor(() => expect(previewAllocation).toHaveBeenCalledWith({
       variant_id: 'v-1',
       listing_ids: ['60000000-0000-4000-8000-000000000001'],
+      pos_revision: 1,
+      desired_pos_mode: 'shared',
+      desired_pos_quota: 0,
     }));
   });
 
@@ -333,7 +387,7 @@ describe('ProductAllocationPanel', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Xem trước phân bổ' }));
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('Tổng quota vượt quá Core ATS nên máy chủ đã chặn kế hoạch.');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Tổng quota listing vượt ngân sách online sau khi dành quota POS.');
     expect(executeAllocation).not.toHaveBeenCalled();
   });
 });

@@ -98,7 +98,8 @@ const issueMessages: Record<string, string> = {
   INBOUND_ORDERS_PENDING: 'Đơn đang chờ có dòng hàng thuộc SKU này chưa được Core xử lý; kế hoạch chưa thể xác nhận.',
   PLAN_LISTING_SET_CHANGED: 'Danh sách listing trong kế hoạch không còn khớp với sản phẩm.',
   LISTINGS_MISSING: 'Kế hoạch không còn listing nào được mapping.',
-  QUOTA_EXCEEDS_ATS: 'Tổng quota vượt quá Core ATS. Máy chủ đã chặn kế hoạch.',
+  QUOTA_EXCEEDS_ATS: 'Tổng quota listing vượt ngân sách online sau khi dành quota POS. Máy chủ đã chặn kế hoạch.',
+  POS_QUOTA_EXCEEDS_CORE_ATS: 'Quota POS mong muốn vượt Core ATS hiện tại. Kế hoạch bị chặn và quota POS chưa có hiệu lực.',
   REMOTE_CHANGED_DURING_PLAN: 'Tồn trên kênh thay đổi ngoài kế hoạch. Không tự động cấp lại.',
   INVALID_STEP_DIRECTION: 'Bước thực thi có hướng tăng/giảm không hợp lệ.',
   TARGET_WRITE_STALE: 'Phiên bản Core hoặc phiên bản phân bổ đã đổi trước khi ghi kênh.',
@@ -199,7 +200,7 @@ export function summarizeAllocationPreview(preview: AllocationPlanPreview): Allo
     reclaimed: decreases.reduce((total, change) => total + change.amount, 0),
     granted: increases.reduce((total, change) => total + change.amount, 0),
     projectedTotal,
-    exceedsAts: projectedTotal > preview.available_to_sell,
+    exceedsAts: projectedTotal > (preview.online_budget ?? preview.available_to_sell),
     blockedItems,
   };
 }

@@ -366,7 +366,13 @@ function isIdempotencyConflict(error: unknown): boolean {
 }
 
 function isStockConflict(error: unknown): boolean {
-  return error instanceof ApiRequestError && error.code === 'INSUFFICIENT_STOCK';
+  return error instanceof ApiRequestError && [
+    'INSUFFICIENT_STOCK',
+    'POS_QUOTA_INSUFFICIENT',
+    'POS_ALLOCATION_TRANSITIONING',
+    'POS_ALLOCATION_NOT_READY',
+    'STATE_CONFLICT',
+  ].includes(error.code);
 }
 
 function toSale(order: Order, reference: string): PosSale {

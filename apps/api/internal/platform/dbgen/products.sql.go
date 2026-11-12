@@ -440,10 +440,34 @@ SELECT v.id::text AS variant_id, v.product_id::text AS product_id, v.sku, v.colo
        COALESCE(b.safety_buffer, 0)::bigint AS safety_buffer,
        (COALESCE(b.on_hand, 0)::bigint - COALESCE(b.reserved, 0)::bigint
           - COALESCE(b.safety_buffer, 0)::bigint)::bigint AS available_to_sell,
-       COALESCE(b.version, 0)::bigint AS version
+       COALESCE(b.version, 0)::bigint AS version,
+       (pos.variant_id IS NOT NULL)::boolean AS has_pos_allocation,
+       COALESCE(pos.mode, '')::text AS pos_mode, COALESCE(pos.desired_mode, '')::text AS desired_pos_mode,
+       COALESCE(pos.desired_quota, 0)::bigint AS desired_pos_quota, COALESCE(pos.active_quota, 0)::bigint AS active_pos_quota,
+       COALESCE(pos.remaining_quota, 0)::bigint AS pos_remaining, COALESCE(pos.revision, 0)::bigint AS pos_revision,
+       COALESCE(pos.transition_state, '')::text AS pos_transition_state,
+       CASE WHEN pos.transition_state = 'pending' THEN
+              GREATEST(0::bigint,
+                (COALESCE(b.on_hand, 0)::bigint - COALESCE(b.reserved, 0)::bigint - COALESCE(b.safety_buffer, 0)::bigint)
+                - CASE WHEN pos.desired_mode = 'dedicated' THEN pos.desired_quota ELSE 0 END)
+            WHEN pos.mode = 'dedicated' THEN
+              GREATEST(0::bigint,
+                (COALESCE(b.on_hand, 0)::bigint - COALESCE(b.reserved, 0)::bigint - COALESCE(b.safety_buffer, 0)::bigint)
+                - pos.remaining_quota)
+            ELSE (COALESCE(b.on_hand, 0)::bigint - COALESCE(b.reserved, 0)::bigint
+                  - COALESCE(b.safety_buffer, 0)::bigint)
+       END::bigint AS online_budget,
+       CASE WHEN pos.transition_state <> 'stable' THEN 0
+            WHEN pos.mode = 'dedicated' THEN LEAST(pos.remaining_quota,
+              (COALESCE(b.on_hand, 0)::bigint - COALESCE(b.reserved, 0)::bigint
+                - COALESCE(b.safety_buffer, 0)::bigint))
+            ELSE (COALESCE(b.on_hand, 0)::bigint - COALESCE(b.reserved, 0)::bigint
+                  - COALESCE(b.safety_buffer, 0)::bigint)::bigint
+       END::bigint AS pos_sellable
 FROM product_variants v
 JOIN products p ON p.id = v.product_id
 LEFT JOIN inventory_balances b ON b.variant_id = v.id
+LEFT JOIN variant_pos_allocations pos ON pos.variant_id = v.id
 WHERE (v.sku, v.id) > ($1::text, $2::text::uuid)
   AND ($3::text IS NULL OR v.sku ILIKE '%' || $3::text || '%')
 ORDER BY v.sku, v.id
@@ -458,22 +482,32 @@ type ListInventoryRowsParams struct {
 }
 
 type ListInventoryRowsRow struct {
-	VariantID       string      `json:"variant_id"`
-	ProductID       string      `json:"product_id"`
-	SKU             string      `json:"sku"`
-	Color           string      `json:"color"`
-	Size            string      `json:"size"`
-	ProductName     string      `json:"product_name"`
-	Category        string      `json:"category"`
-	PriceMinor      pgtype.Int8 `json:"price_minor"`
-	Currency        string      `json:"currency"`
-	PrimaryMediaID  string      `json:"primary_media_id"`
-	HasBalance      bool        `json:"has_balance"`
-	OnHand          int64       `json:"on_hand"`
-	Reserved        int64       `json:"reserved"`
-	SafetyBuffer    int64       `json:"safety_buffer"`
-	AvailableToSell int64       `json:"available_to_sell"`
-	Version         int64       `json:"version"`
+	VariantID          string      `json:"variant_id"`
+	ProductID          string      `json:"product_id"`
+	SKU                string      `json:"sku"`
+	Color              string      `json:"color"`
+	Size               string      `json:"size"`
+	ProductName        string      `json:"product_name"`
+	Category           string      `json:"category"`
+	PriceMinor         pgtype.Int8 `json:"price_minor"`
+	Currency           string      `json:"currency"`
+	PrimaryMediaID     string      `json:"primary_media_id"`
+	HasBalance         bool        `json:"has_balance"`
+	OnHand             int64       `json:"on_hand"`
+	Reserved           int64       `json:"reserved"`
+	SafetyBuffer       int64       `json:"safety_buffer"`
+	AvailableToSell    int64       `json:"available_to_sell"`
+	Version            int64       `json:"version"`
+	HasPosAllocation   bool        `json:"has_pos_allocation"`
+	PosMode            string      `json:"pos_mode"`
+	DesiredPosMode     string      `json:"desired_pos_mode"`
+	DesiredPosQuota    int64       `json:"desired_pos_quota"`
+	ActivePosQuota     int64       `json:"active_pos_quota"`
+	PosRemaining       int64       `json:"pos_remaining"`
+	PosRevision        int64       `json:"pos_revision"`
+	PosTransitionState string      `json:"pos_transition_state"`
+	OnlineBudget       int64       `json:"online_budget"`
+	PosSellable        int64       `json:"pos_sellable"`
 }
 
 // Every variant gets a row. A missing balance is reported via has_balance so the caller
@@ -509,6 +543,16 @@ func (q *Queries) ListInventoryRows(ctx context.Context, arg ListInventoryRowsPa
 			&i.SafetyBuffer,
 			&i.AvailableToSell,
 			&i.Version,
+			&i.HasPosAllocation,
+			&i.PosMode,
+			&i.DesiredPosMode,
+			&i.DesiredPosQuota,
+			&i.ActivePosQuota,
+			&i.PosRemaining,
+			&i.PosRevision,
+			&i.PosTransitionState,
+			&i.OnlineBudget,
+			&i.PosSellable,
 		); err != nil {
 			return nil, err
 		}

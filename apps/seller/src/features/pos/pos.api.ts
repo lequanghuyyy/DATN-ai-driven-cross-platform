@@ -6,8 +6,8 @@ import type { CartItem, PosProductFixture } from './pos.types';
  * Turns `GET /api/v1/inventory` rows into POS products.
  *
  * `GET /api/v1/inventory` is the one list that carries everything a till needs at once: the
- * canonical SKU the order endpoint takes, the price, the currency, and all four stock
- * numbers including the `available_to_sell` that caps the cart. Reaching for
+ * canonical SKU the order endpoint takes, the price, the currency, Core balance values,
+ * and the backend-approved `pos_sellable` quantity that caps the cart. Reaching for
  * `GET /api/v1/products` instead would cost one request per product and still leave the
  * price behind, because `ProductSummary` has none.
  *
@@ -23,7 +23,16 @@ export function toPosProducts(rows: readonly InventoryRow[], fixtures: readonly 
     .filter((row) => Number.isSafeInteger(row.available_to_sell) && row.available_to_sell >= 0)
     .map((row) => {
       const fallback = fixtureBySku.get(row.sku);
-      const ats = row.available_to_sell;
+      const hasPOSMode = row.pos_mode === 'shared' || row.pos_mode === 'dedicated';
+      const posMode = hasPOSMode ? row.pos_mode! : 'unknown';
+      const coreAts = row.available_to_sell;
+      const hasPOSTransition = row.pos_transition_state === 'pending' || row.pos_transition_state === 'stable';
+      const posTransitionState = row.pos_transition_state === 'pending' ? 'pending' : 'stable';
+      const hasPOSSellable = Number.isSafeInteger(row.pos_sellable) && (row.pos_sellable ?? -1) >= 0;
+      // Never infer a Shared grant when quota state is absent. Old persisted carts and
+      // mismatched servers fail closed until the inventory API returns its POS snapshot.
+      const hasPOSState = hasPOSMode && hasPOSTransition && hasPOSSellable;
+      const ats = hasPOSState ? row.pos_sellable! : 0;
       const price = Number.isSafeInteger(row.price_minor) && (row.price_minor ?? -1) >= 0 ? row.price_minor! : null;
       const color = fallback?.color ?? row.color ?? '—';
       const size = fallback?.size ?? row.size ?? '—';
@@ -47,10 +56,20 @@ export function toPosProducts(rows: readonly InventoryRow[], fixtures: readonly 
         onHand: row.on_hand,
         reserved: row.reserved,
         buffer: row.safety_buffer,
+        coreAts,
+        posMode,
+        posRemaining: Number.isSafeInteger(row.pos_remaining) && (row.pos_remaining ?? -1) >= 0 ? row.pos_remaining! : 0,
+        posTransitionState,
         // READ, not computed. `on_hand - reserved - safety_buffer` is what the backend
         // already did; recomputing it here is the one thing this screen must never do.
         ats,
-        status: ats <= 0 ? 'out' : ats <= lowStockThreshold ? 'low' : 'instock',
+        status: !hasPOSState
+          ? 'unavailable'
+          : posTransitionState === 'pending'
+          ? 'transitioning'
+          : posMode === 'dedicated' && ats === 0 && coreAts > 0
+            ? 'pos-empty'
+            : ats <= 0 ? 'out' : ats <= lowStockThreshold ? 'low' : 'instock',
         imageAlt: `Ảnh minh hoạ ${row.product_name ?? row.sku} ${variant}`.trim(),
         currency: row.currency,
       };
@@ -104,6 +123,7 @@ export interface CartReviewChange {
   quantityAfter: number;
   availableBefore: number;
   availableAfter: number;
+  availabilityLabel: string;
   priceBeforeMinor: number;
   priceAfterMinor: number;
   currencyBefore: string;
@@ -121,7 +141,7 @@ export interface CartReview {
   currencyAfter: string;
 }
 
-/** Compare the cart with fresh server-owned price, currency, and available_to_sell values. */
+/** Compare the cart with fresh server-owned price, currency, Core ATS and POS sellable values. */
 export function reviewCartAvailability(
   items: readonly CartItem[],
   inventoryBySku: ReadonlyMap<string, InventoryRow>,
@@ -133,7 +153,10 @@ export function reviewCartAvailability(
   for (const item of items) {
     const snapshot = inventoryBySku.get(item.sku);
     if (!snapshot) return null;
-    const available = snapshot.available_to_sell;
+    if ((snapshot.pos_mode !== 'shared' && snapshot.pos_mode !== 'dedicated')
+      || (snapshot.pos_transition_state !== 'stable' && snapshot.pos_transition_state !== 'pending')
+      || !Number.isSafeInteger(snapshot.pos_sellable) || (snapshot.pos_sellable ?? -1) < 0) return null;
+    const available = snapshot.pos_sellable!;
     const price = snapshot.price_minor;
     if (!Number.isSafeInteger(available) || available < 0
       || !Number.isSafeInteger(price) || price === undefined || price === null || price < 0
@@ -146,6 +169,7 @@ export function reviewCartAvailability(
         quantityAfter,
         availableBefore: item.maxQty,
         availableAfter: available,
+        availabilityLabel: snapshot.pos_mode === 'dedicated' ? 'POS remaining' : 'Core ATS dùng chung',
         priceBeforeMinor: item.unitPrice,
         priceAfterMinor: price,
         currencyBefore: item.currency,

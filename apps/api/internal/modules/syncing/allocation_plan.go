@@ -10,14 +10,19 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/posquota"
 )
 
 // AllocationPreviewRequest describes the complete listing set the caller wants to allocate.
 // A nil Weights map uses the configured policy; an empty map explicitly requests equal shares.
 type AllocationPreviewRequest struct {
-	VariantID  string           `json:"variant_id"`
-	ListingIDs []string         `json:"listing_ids"`
-	Weights    map[string]int64 `json:"weights,omitempty"`
+	VariantID       string           `json:"variant_id"`
+	ListingIDs      []string         `json:"listing_ids"`
+	Weights         map[string]int64 `json:"weights,omitempty"`
+	POSRevision     *int64           `json:"pos_revision,omitempty"`
+	DesiredPOSMode  *posquota.Mode   `json:"desired_pos_mode,omitempty"`
+	DesiredPOSQuota *int64           `json:"desired_pos_quota,omitempty"`
+	ActorUserID     string           `json:"-"`
 	// WorkflowID tags the persisted plan with the coordinated publication workflow that asked
 	// for it. It is optional: interactive allocation keeps its original untagged behaviour.
 	WorkflowID string `json:"workflow_id,omitempty"`
@@ -65,6 +70,18 @@ type AllocationPlanPreview struct {
 	VariantID              string                   `json:"variant_id"`
 	SKU                    string                   `json:"sku"`
 	AvailableToSell        int64                    `json:"available_to_sell"`
+	POSMode                posquota.Mode            `json:"pos_mode"`
+	DesiredPOSMode         posquota.Mode            `json:"desired_pos_mode"`
+	DesiredPOSQuota        int64                    `json:"desired_pos_quota"`
+	ActivePOSQuota         int64                    `json:"active_pos_quota"`
+	POSRemaining           int64                    `json:"pos_remaining"`
+	CurrentPOSTransition   posquota.TransitionState `json:"current_pos_transition_state"`
+	PlannedPOSTransition   posquota.TransitionState `json:"planned_pos_transition_state"`
+	POSQuotaRequested      bool                     `json:"pos_quota_requested"`
+	POSRevision            int64                    `json:"pos_revision"`
+	PlannedPOSRemaining    int64                    `json:"planned_pos_remaining"`
+	OnlineBudget           int64                    `json:"online_budget"`
+	Unallocated            int64                    `json:"unallocated"`
 	CoreVersion            int64                    `json:"core_version"`
 	BaseAllocationRevision int64                    `json:"base_allocation_revision"`
 	AllocationRevision     int64                    `json:"allocation_revision"`
@@ -96,6 +113,12 @@ func (s *InventoryResyncService) PreviewAllocation(ctx context.Context, request 
 		return AllocationPlanPreview{}, ErrValidation
 	}
 	if request.WorkflowID != "" && !uuidPattern.MatchString(request.WorkflowID) {
+		return AllocationPlanPreview{}, ErrValidation
+	}
+	if (request.DesiredPOSMode == nil) != (request.DesiredPOSQuota == nil) ||
+		(request.POSRevision != nil && *request.POSRevision < 1) ||
+		(request.DesiredPOSMode != nil && (request.POSRevision == nil || !uuidPattern.MatchString(request.ActorUserID))) ||
+		(request.ActorUserID != "" && !uuidPattern.MatchString(request.ActorUserID)) {
 		return AllocationPlanPreview{}, ErrValidation
 	}
 	if request.WorkflowGeneration < 1 {
@@ -140,6 +163,21 @@ func (s *InventoryResyncService) PreviewAllocation(ctx context.Context, request 
 	}
 	if err != nil {
 		return AllocationPlanPreview{}, err
+	}
+	quota, err := posquota.NewRepository(tx).Get(ctx, request.VariantID)
+	if err != nil {
+		return AllocationPlanPreview{}, err
+	}
+	if request.POSRevision != nil && *request.POSRevision != quota.Revision {
+		return AllocationPlanPreview{}, posquota.ErrRevisionConflict
+	}
+	plannedQuota := quota
+	if request.DesiredPOSMode != nil {
+		desiredMode := posquota.Mode(strings.ToLower(strings.TrimSpace(string(*request.DesiredPOSMode))))
+		plannedQuota, err = quota.WithDesired(desiredMode, *request.DesiredPOSQuota)
+		if err != nil {
+			return AllocationPlanPreview{}, err
+		}
 	}
 	if request.Weights == nil {
 		policy, err = allocationPolicyForVariantQuery(ctx, tx, request.VariantID, policy)
@@ -214,10 +252,28 @@ func (s *InventoryResyncService) PreviewAllocation(ctx context.Context, request 
 		if plan.VariantID == "" {
 			plan.VariantID, plan.SKU = variantID, sku
 			plan.CoreVersion = item.coreVersion
+			plan.POSRevision = quota.Revision
+			plan.POSMode = quota.Mode
+			plan.DesiredPOSMode = plannedQuota.DesiredMode
+			plan.DesiredPOSQuota = plannedQuota.DesiredQuota
+			plan.ActivePOSQuota = quota.ActiveQuota
+			plan.POSRemaining = quota.RemainingQuota
+			plan.CurrentPOSTransition = quota.TransitionState
+			plan.PlannedPOSTransition = plannedQuota.TransitionState
+			plan.POSQuotaRequested = request.DesiredPOSMode != nil
+			plan.PlannedPOSRemaining = plannedQuota.PlanningRemaining()
 			plan.CanExecute = true
 			if item.hasBalance && item.coreVersion > 0 && item.onHand >= 0 && item.reserved >= 0 && item.safetyBuffer >= 0 &&
 				item.reserved <= item.onHand && item.safetyBuffer <= item.onHand-item.reserved {
 				plan.AvailableToSell = item.onHand - item.reserved - item.safetyBuffer
+				plan.OnlineBudget, err = plannedQuota.OnlineBudget(plan.AvailableToSell)
+				if err != nil {
+					return AllocationPlanPreview{}, err
+				}
+				if plannedQuota.TransitionState == posquota.Pending && plannedQuota.DesiredMode == posquota.Dedicated && plannedQuota.DesiredQuota > plan.AvailableToSell {
+					plan.Issues = append(plan.Issues, "POS_QUOTA_EXCEEDS_CORE_ATS")
+					plan.CanExecute = false
+				}
 			} else if !item.hasBalance || item.coreVersion < 1 {
 				plan.Issues = append(plan.Issues, "CORE_BALANCE_MISSING")
 				plan.CanExecute = false
@@ -261,7 +317,15 @@ func (s *InventoryResyncService) PreviewAllocation(ctx context.Context, request 
 			participants = append(participants, AllocationListing{ID: listing.id, ChannelCode: listing.channelCode})
 		}
 	}
-	targets, err := policy.Allocate(plan.AvailableToSell, participants)
+	targets, err := policy.Allocate(plan.OnlineBudget, participants)
+	if err != nil {
+		return AllocationPlanPreview{}, err
+	}
+	var allocatedOnline int64
+	for _, target := range targets {
+		allocatedOnline += target
+	}
+	plan.Unallocated, err = plannedQuota.Unallocated(plan.AvailableToSell, allocatedOnline)
 	if err != nil {
 		return AllocationPlanPreview{}, err
 	}
@@ -373,6 +437,10 @@ func (s *InventoryResyncService) PreviewAllocation(ctx context.Context, request 
 		}
 		items = append(items, item)
 	}
+	if len(items) == 0 {
+		plan.CanExecute = false
+		plan.Issues = appendUnique(plan.Issues, "NO_ONLINE_LISTINGS")
+	}
 	sort.Slice(items, func(i, j int) bool {
 		if items[i].ChannelCode != items[j].ChannelCode {
 			return items[i].ChannelCode < items[j].ChannelCode
@@ -408,10 +476,14 @@ func (s *InventoryResyncService) PreviewAllocation(ctx context.Context, request 
 	}
 	var createdAt time.Time
 	err = tx.QueryRow(ctx, `INSERT INTO allocation_plans
-		(variant_id,core_version,base_allocation_revision,allocation_revision,available_to_sell,policy_type,policy_weights,status,can_execute,issues,publication_workflow_id,publication_workflow_generation)
-		VALUES($1::uuid,$2,$3,$4,$5,$6,$7::jsonb,'projected',$8,$9::jsonb,NULLIF($10,'')::uuid,$11)
+		(variant_id,core_version,base_allocation_revision,allocation_revision,available_to_sell,pos_revision,pos_expected_revision,
+		 pos_remaining,online_budget,pos_target_mode,pos_target_quota,pos_target_explicit,pos_actor_user_id,
+		 policy_type,policy_weights,status,can_execute,issues,publication_workflow_id,publication_workflow_generation)
+		VALUES($1::uuid,$2,$3,$4,$5,$6,$6,$7,$8,$9,$10,$11,NULLIF($12,'')::uuid,$13,$14::jsonb,'projected',$15,$16::jsonb,NULLIF($17,'')::uuid,$18)
 		RETURNING id::text,created_at`, request.VariantID, plan.CoreVersion, baseRevision, allocationRevision,
-		plan.AvailableToSell, policyType, weightsJSON, plan.CanExecute, issuesJSON, request.WorkflowID, request.WorkflowGeneration).Scan(&plan.ID, &createdAt)
+		plan.AvailableToSell, plan.POSRevision, plan.PlannedPOSRemaining, plan.OnlineBudget,
+		string(plan.DesiredPOSMode), plan.DesiredPOSQuota, request.DesiredPOSMode != nil, request.ActorUserID,
+		policyType, weightsJSON, plan.CanExecute, issuesJSON, request.WorkflowID, request.WorkflowGeneration).Scan(&plan.ID, &createdAt)
 	if err != nil {
 		return AllocationPlanPreview{}, err
 	}

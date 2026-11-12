@@ -12,6 +12,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/inventory"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/posquota"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/reservations"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/cursor"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/httpjson"
@@ -374,6 +375,15 @@ func (h Handler) Create(w http.ResponseWriter, r *http.Request) {
 		fail(404, "SKU_NOT_FOUND", "A canonical SKU in this order was not found")
 	case errors.Is(err, reservations.ErrInsufficientStock):
 		fail(409, "INSUFFICIENT_STOCK", "Available stock is insufficient for one or more lines")
+	case errors.Is(err, posquota.ErrQuotaExceeded):
+		fail(409, "POS_QUOTA_INSUFFICIENT", "POS quota is insufficient for one or more lines")
+	case errors.Is(err, posquota.ErrTransitionPending):
+		fail(409, "POS_ALLOCATION_TRANSITIONING", "POS allocation is changing; wait for remote inventory verification")
+	case errors.Is(err, posquota.ErrOnlineBudgetConflict), errors.Is(err, posquota.ErrRemoteNotObserved),
+		errors.Is(err, posquota.ErrCoreQuotaExceeded), errors.Is(err, posquota.ErrRevisionConflict), errors.Is(err, posquota.ErrNotFound):
+		fail(409, "POS_ALLOCATION_NOT_READY", "POS allocation is not safe to use yet; reconcile the inventory allocation")
+	case errors.Is(err, posquota.ErrInconsistent):
+		fail(503, "INVENTORY_INCONSISTENT", "POS allocation state needs reconciliation")
 	case errors.Is(err, ErrStateConflict):
 		fail(409, "STATE_CONFLICT", "A line is inactive or has no price")
 	case errors.Is(err, ErrIdempotencyConflict):

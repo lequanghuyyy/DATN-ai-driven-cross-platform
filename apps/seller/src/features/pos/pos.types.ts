@@ -1,5 +1,6 @@
 export type PosSimMode = 'normal' | 'conflict' | 'network' | 'success';
-export type PosStockStatus = 'instock' | 'low' | 'out';
+export type PosStockStatus = 'instock' | 'low' | 'out' | 'pos-empty' | 'transitioning' | 'unavailable';
+export type PosInventoryMode = 'shared' | 'dedicated' | 'unknown';
 export type PosCategory = 'shoes' | 'bags' | 'apparel' | 'accessories';
 
 export interface PosProductFixture {
@@ -19,6 +20,10 @@ export interface PosProductFixture {
   onHand: number;
   reserved: number;
   buffer: number;
+  coreAts?: number;
+  posMode?: PosInventoryMode;
+  posRemaining?: number;
+  posTransitionState?: 'stable' | 'pending';
   ats: number;
   status: PosStockStatus;
   imageAlt: string;

@@ -39,8 +39,17 @@ type Row struct {
 	PriceMinor     *int64 `json:"price_minor"`
 	Currency       string `json:"currency"`
 	Balance
-	AvailableToSell int64 `json:"available_to_sell"`
-	Version         int64 `json:"version"`
+	AvailableToSell int64  `json:"available_to_sell"`
+	Version         int64  `json:"version"`
+	POSMode         string `json:"pos_mode"`
+	DesiredPOSMode  string `json:"desired_pos_mode"`
+	DesiredPOSQuota int64  `json:"desired_pos_quota"`
+	ActivePOSQuota  int64  `json:"active_pos_quota"`
+	POSRemaining    int64  `json:"pos_remaining"`
+	POSRevision     int64  `json:"pos_revision"`
+	POSTransition   string `json:"pos_transition_state"`
+	OnlineBudget    int64  `json:"online_budget"`
+	POSSellable     int64  `json:"pos_sellable"`
 }
 
 type ListParams struct {
@@ -98,7 +107,7 @@ func (r *Repository) List(ctx context.Context, page ListParams) (InventoryList, 
 		// A missing balance row is an integrity gap, not zero stock. The whole page fails
 		// rather than dropping the row — a client that silently lost one variant would
 		// still show it as sellable. See TestMissingBalanceIsNotFakeZeroStock.
-		if !row.HasBalance {
+		if !row.HasBalance || !row.HasPosAllocation {
 			return InventoryList{}, ErrInconsistent
 		}
 		b := Balance{OnHand: row.OnHand, Reserved: row.Reserved, SafetyBuffer: row.SafetyBuffer}
@@ -111,6 +120,9 @@ func (r *Repository) List(ctx context.Context, page ListParams) (InventoryList, 
 			ProductName: row.ProductName, Category: row.Category, PrimaryMediaID: row.PrimaryMediaID,
 			Color: row.Color, Size: row.Size, Currency: row.Currency, Balance: b,
 			AvailableToSell: ats, Version: row.Version,
+			POSMode: row.PosMode, DesiredPOSMode: row.DesiredPosMode, DesiredPOSQuota: row.DesiredPosQuota,
+			ActivePOSQuota: row.ActivePosQuota, POSRemaining: row.PosRemaining, POSRevision: row.PosRevision,
+			POSTransition: row.PosTransitionState, OnlineBudget: row.OnlineBudget, POSSellable: row.PosSellable,
 		}
 		if row.PriceMinor.Valid {
 			price := row.PriceMinor.Int64

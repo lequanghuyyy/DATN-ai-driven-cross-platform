@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ApiRequestError } from '../../core/api-error';
 import { href, navigate } from '../../app/routes';
 import { EmptyState, ErrorState, LoadingState } from '../../components/common/ScreenState';
 import { getInventoryRowBySku, listInventory } from '../../api/inventory';
@@ -54,7 +55,7 @@ function makePaymentInstruction(
   };
 }
 
-export function POSPage({ mode, userId, canDiscount = false }: { mode: DemoMode; userId: string; canDiscount?: boolean }) {
+export function POSPage({ mode, userId, canDiscount = false, canManageAllocation = false }: { mode: DemoMode; userId: string; canDiscount?: boolean; canManageAllocation?: boolean }) {
   const [search, setSearch] = useState('');
   const [serverSearch, setServerSearch] = useState('');
   useEffect(() => {
@@ -319,12 +320,12 @@ export function POSPage({ mode, userId, canDiscount = false }: { mode: DemoMode;
       return;
     }
     setSale(null);
-    setSaleError(outcome.error ?? new Error('Không xác định được kết quả giao dịch.'));
+    setSaleError(new Error(posSaleErrorMessage(outcome.error)));
     if (outcome.stockConflict) {
       page.revalidate();
       const review = await readFreshCartSnapshot(cart);
       if (review?.changes.length) setStockReview(review);
-      else if (review) setCartError('Máy chủ từ chối đơn do tồn kho thay đổi. Số lượng chưa được chỉnh sửa; kiểm tra tồn rồi thử lại.');
+      else if (review && !(outcome.error instanceof ApiRequestError)) setCartError('Máy chủ từ chối đơn do tồn kho thay đổi. Số lượng chưa được chỉnh sửa; kiểm tra tồn rồi thử lại.');
     }
   };
 
@@ -386,6 +387,7 @@ export function POSPage({ mode, userId, canDiscount = false }: { mode: DemoMode;
                 search={search}
                 onSearchChange={setSearch}
                 onAdd={addProduct}
+                canManageAllocation={canManageAllocation}
                 interactionDisabled={cartLocked || !canSell}
                 hasMore={page.hasMore}
                 loadingMore={page.loadingMore}
@@ -448,4 +450,22 @@ export function POSPage({ mode, userId, canDiscount = false }: { mode: DemoMode;
       ) : null}
     </section>
   );
+}
+
+function posSaleErrorMessage(error: unknown): string {
+  if (!(error instanceof ApiRequestError)) return 'Máy chủ chưa xác nhận giao dịch. Hãy kiểm tra trạng thái trước khi thử lại.';
+  switch (error.code) {
+    case 'POS_QUOTA_INSUFFICIENT':
+      return 'POS không còn đủ quota cho số lượng này. Tồn POS mới nhất đã được tải; hãy kiểm tra và xác nhận lại giỏ hàng.';
+    case 'POS_ALLOCATION_TRANSITIONING':
+      return 'SKU đang chuyển quota. POS tạm thời chưa thể bán; hãy đợi kênh online xác minh xong rồi tải lại tồn.';
+    case 'POS_ALLOCATION_NOT_READY':
+      return 'Quota POS chưa sẵn sàng hoặc trạng thái kênh chưa được xác minh. Hãy tải lại trạng thái phân bổ trước khi bán.';
+    case 'INSUFFICIENT_STOCK':
+      return 'Kho trung tâm không còn đủ Core ATS cho số lượng này. Giỏ chưa được bán; hãy kiểm tra lại số lượng.';
+    case 'STATE_CONFLICT':
+      return 'Giá hoặc trạng thái sản phẩm đã thay đổi. Giỏ chưa được bán; hãy kiểm tra lại dữ liệu mới nhất.';
+    default:
+      return 'Máy chủ từ chối giao dịch. Tải lại tồn và kiểm tra trạng thái mới nhất trước khi thử lại.';
+  }
 }

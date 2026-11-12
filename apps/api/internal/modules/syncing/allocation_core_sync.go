@@ -6,6 +6,7 @@ import (
 	"sort"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/posquota"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/dbgen"
 )
 
@@ -15,8 +16,8 @@ type coreAllocationTarget struct {
 	currentValid                      bool
 }
 
-func calculateCoreSyncTargets(ats int64, current []coreAllocationTarget, soldByChannel map[string]int64, policy *QuotaPolicy) (map[string]int64, bool, error) {
-	if ats < 0 || len(current) == 0 || policy == nil {
+func calculateCoreSyncTargets(onlineBudget int64, current []coreAllocationTarget, soldByChannel map[string]int64, policy *QuotaPolicy) (map[string]int64, bool, error) {
+	if onlineBudget < 0 || len(current) == 0 || policy == nil {
 		return nil, false, ErrInconsistent
 	}
 	allocListings := make([]AllocationListing, 0, len(current))
@@ -54,16 +55,16 @@ func calculateCoreSyncTargets(ats int64, current []coreAllocationTarget, soldByC
 	for _, quantity := range targets {
 		targetTotal += quantity
 	}
-	if ats > targetTotal {
-		increments, err := policy.Allocate(ats-targetTotal, allocListings)
+	if onlineBudget > targetTotal {
+		increments, err := policy.Allocate(onlineBudget-targetTotal, allocListings)
 		if err != nil {
 			return nil, false, err
 		}
 		for _, item := range current {
 			targets[item.listingID] += increments[item.listingID]
 		}
-	} else if targetTotal > ats {
-		caps, err := policy.Allocate(ats, allocListings)
+	} else if targetTotal > onlineBudget {
+		caps, err := policy.Allocate(onlineBudget, allocListings)
 		if err != nil {
 			return nil, false, err
 		}
@@ -83,7 +84,7 @@ func calculateCoreSyncTargets(ats int64, current []coreAllocationTarget, soldByC
 		total += quantity
 		changed = changed || !item.currentValid || quantity != item.current
 	}
-	if total > ats {
+	if total > onlineBudget {
 		return nil, false, ErrInconsistent
 	}
 	return targets, changed, nil
@@ -205,6 +206,21 @@ func (o *AllocationOrchestrator) prepareCoreSyncPreview(ctx context.Context, pre
 			}
 			return tx.Commit(ctx)
 		}
+		quota, err := posquota.NewRepository(tx).Lock(ctx, variantID)
+		if err != nil {
+			return err
+		}
+		budget, err := quota.OnlineBudget(preview.AvailableToSell)
+		if err != nil || quota.Revision != preview.POSRevision || quota.PlanningRemaining() != preview.PlannedPOSRemaining ||
+			budget != preview.OnlineBudget {
+			_, err := tx.Exec(ctx, `UPDATE allocation_plans SET status='superseded',execution_phase='blocked',
+				last_error='POS quota changed during automatic plan creation',finished_at=clock_timestamp(),updated_at=clock_timestamp()
+				WHERE id=$1::uuid AND status='projected'`, preview.ID)
+			if err != nil {
+				return err
+			}
+			return tx.Commit(ctx)
+		}
 		baseRevision = currentRevision
 
 		membershipChanged := false
@@ -272,7 +288,7 @@ func (o *AllocationOrchestrator) prepareCoreSyncPreview(ctx context.Context, pre
 			}
 			rows.Close()
 
-			proposed, changed, err = calculateCoreSyncTargets(preview.AvailableToSell, currentTargets, soldByChannel, policy)
+			proposed, changed, err = calculateCoreSyncTargets(preview.OnlineBudget, currentTargets, soldByChannel, policy)
 			if err != nil {
 				return err
 			}

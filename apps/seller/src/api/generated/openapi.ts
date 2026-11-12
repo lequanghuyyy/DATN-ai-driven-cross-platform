@@ -3911,6 +3911,36 @@ export interface components {
             safety_buffer: number;
             /** Format: int64 */
             available_to_sell: number;
+            /**
+             * @description Effective POS mode. Shared mode uses Core ATS and is not protected from online over-publication.
+             * @enum {string}
+             */
+            pos_mode?: "shared" | "dedicated";
+            /** @enum {string} */
+            desired_pos_mode?: "shared" | "dedicated";
+            /** Format: int64 */
+            desired_pos_quota?: number;
+            /** Format: int64 */
+            active_pos_quota?: number;
+            /**
+             * Format: int64
+             * @description Effective remaining POS grant. Does not imply any marketplace write has completed.
+             */
+            pos_remaining?: number;
+            /** Format: int64 */
+            pos_revision?: number;
+            /** @enum {string} */
+            pos_transition_state?: "stable" | "pending";
+            /**
+             * Format: int64
+             * @description Backend-computed online allocation budget after the active or pending POS quota.
+             */
+            online_budget?: number;
+            /**
+             * Format: int64
+             * @description Backend-approved POS quantity; zero while quota transition is pending.
+             */
+            pos_sellable?: number;
             /** Format: int64 */
             version: number;
             /**
@@ -3949,6 +3979,36 @@ export interface components {
                 safety_buffer: number;
                 /** Format: int64 */
                 available_to_sell: number;
+                /**
+                 * @description Effective POS mode. Shared mode uses Core ATS and is not protected from online over-publication.
+                 * @enum {string}
+                 */
+                pos_mode?: "shared" | "dedicated";
+                /** @enum {string} */
+                desired_pos_mode?: "shared" | "dedicated";
+                /** Format: int64 */
+                desired_pos_quota?: number;
+                /** Format: int64 */
+                active_pos_quota?: number;
+                /**
+                 * Format: int64
+                 * @description Effective remaining POS grant. Does not imply any marketplace write has completed.
+                 */
+                pos_remaining?: number;
+                /** Format: int64 */
+                pos_revision?: number;
+                /** @enum {string} */
+                pos_transition_state?: "stable" | "pending";
+                /**
+                 * Format: int64
+                 * @description Backend-computed online allocation budget after the active or pending POS quota.
+                 */
+                online_budget?: number;
+                /**
+                 * Format: int64
+                 * @description Backend-approved POS quantity; zero while quota transition is pending.
+                 */
+                pos_sellable?: number;
                 /** Format: int64 */
                 version: number;
             }[];
