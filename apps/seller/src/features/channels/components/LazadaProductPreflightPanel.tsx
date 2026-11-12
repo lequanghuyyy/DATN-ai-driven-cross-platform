@@ -485,7 +485,6 @@ export function LazadaProductPreflightPanel({
 
     <LazadaCategoryPanel
       channelId={channelId}
-      productId={product.id}
       productName={product.name}
       coreCategory={product.category}
       selectedCategoryId={spec.category_id}
@@ -554,10 +553,7 @@ export function LazadaProductPreflightPanel({
     </Card>
 
     <Card className="grid gap-3 p-4 sm:p-5">
-      <div>
-        <h3 className="font-display text-base font-bold text-on-surface">Biến thể và SKU</h3>
-        <p className="mt-1 text-sm leading-5 text-graphite">Giá và ảnh lấy từ Core hoặc giá riêng của kênh Lazada. Mỗi SKU được Lazada xác minh riêng sau khi gửi.</p>
-      </div>
+      <h3 className="font-display text-base font-bold text-on-surface">Biến thể và SKU</h3>
       <div className="overflow-x-auto rounded-lg border border-outline-variant/60">
         <table className="w-full min-w-[640px] text-left text-sm">
           <thead className="bg-surface-container-low text-xs text-graphite"><tr><th className="p-3">SKU Core</th><th className="p-3">Biến thể</th><th className="p-3">Giá dự kiến</th><th className="p-3">Ảnh</th><th className="p-3">Trạng thái</th></tr></thead>
@@ -602,7 +598,6 @@ export function LazadaProductPreflightPanel({
     <Card className="grid gap-4 p-4 sm:p-5">
       <div><h3 className="font-display text-base font-bold text-on-surface">Kiện hàng Lazada</h3><p className="mt-1 text-sm text-graphite">Trọng lượng, dài, rộng và cao của kiện hàng là bắt buộc cho từng SKU.</p></div>
       <div className="grid gap-4">
-        <p className="text-xs leading-5 text-graphite">Mặc định OctoFlow dùng số đo kiện hàng từ Core khi đủ chiều dài, chiều rộng, chiều cao và trọng lượng. Chỉ nhập tại đây khi kiện thực tế khác Core.</p>
         {product.variants.map((variant) => {
           const sku = spec.skus.find((item) => item.variant_id === variant.id);
           const core = corePackage(product);
@@ -619,7 +614,6 @@ export function LazadaProductPreflightPanel({
               <Input label="Nội dung kiện hàng" value={sku.package_content} placeholder={`${product.name}${variant.color ? ` · ${variant.color}` : ''}${variant.size ? ` · ${variant.size}` : ''}`} disabled={!canWrite} onChange={(event) => updateSKU(variant.id, { package_content: event.target.value, package_source: 'manual' })} />
             </div>
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <p className="text-xs text-graphite">Nguồn kiện hàng: {overridden ? sku.package_source === 'core_confirmed' ? 'Core đã xác nhận' : 'Nhập riêng cho Lazada' : 'Core tự động'}.</p>
               {overridden ? <Button size="sm" variant="ghost" disabled={!canWrite} onClick={() => applyCorePackage(variant.id)}>Dùng số đo Core tự động</Button> : null}
             </div>
             {overridden && sku.package_source === 'manual' ? <Button size="sm" variant="secondary" className="justify-self-start" disabled={!canWrite || !core.package_length || !core.package_width || !core.package_height || !core.package_weight} onClick={() => updateSKU(variant.id, { ...core, package_source: 'core_confirmed' })}>Xác nhận số đo Core là kiện hàng</Button> : null}

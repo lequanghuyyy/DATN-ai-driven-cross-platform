@@ -423,8 +423,8 @@ func (r *Repository) saveImageMapping(ctx context.Context, channelID, productID 
 	}
 	_, err := r.pool.Exec(ctx, `INSERT INTO lazada_image_mappings(channel_id,product_id,variant_id,core_media_id,core_checksum,media_scope,position,is_primary,
 		lazada_url,lazada_hash_code,status,error_code,attempt_count,last_attempt_at,verified_at)
-		VALUES($1::uuid,$2::uuid,NULLIF($3,'')::uuid,$4::uuid,$5,$6,$7,$8,$9,$10,$11,$12,1,clock_timestamp(),
-		CASE WHEN $11='ready' THEN clock_timestamp() ELSE NULL END)
+		VALUES($1::uuid,$2::uuid,NULLIF($3,'')::uuid,$4::uuid,$5,$6,$7,$8,$9,$10,$11::varchar(16),$12,1,clock_timestamp(),
+		CASE WHEN $11::varchar(16)='ready' THEN clock_timestamp() ELSE NULL END)
 		ON CONFLICT(channel_id,core_media_id) DO UPDATE SET
 		product_id=EXCLUDED.product_id,variant_id=EXCLUDED.variant_id,core_checksum=EXCLUDED.core_checksum,media_scope=EXCLUDED.media_scope,
 		position=EXCLUDED.position,is_primary=EXCLUDED.is_primary,lazada_url=EXCLUDED.lazada_url,lazada_hash_code=EXCLUDED.lazada_hash_code,
