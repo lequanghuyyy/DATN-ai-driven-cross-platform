@@ -187,12 +187,15 @@ func TestBuildProductPayloadMultiSKUCarriesSalePropsAndImages(t *testing.T) {
 	if len(skus) != 2 {
 		t.Fatalf("expected two remote SKUs: %+v", skus)
 	}
-	if skus[0]["color"] != "Red" || skus[0]["size"] != "M" {
-		t.Fatalf("Core colour/size not filled: %+v", skus[0])
+	if _, exists := skus[0]["color"]; exists {
+		t.Fatalf("sale property must not also appear at SKU root: %+v", skus[0])
 	}
-	var sale map[string]string
-	if err := json.Unmarshal([]byte(skus[0]["saleProp"].(string)), &sale); err != nil {
-		t.Fatalf("saleProp is not JSON: %+v", skus[0])
+	if _, exists := skus[0]["size"]; exists {
+		t.Fatalf("sale property must not also appear at SKU root: %+v", skus[0])
+	}
+	sale, ok := skus[0]["saleProp"].(map[string]any)
+	if !ok {
+		t.Fatalf("saleProp must be a JSON object: %+v", skus[0])
 	}
 	if sale["color"] != "Red" || sale["size"] != "M" {
 		t.Fatalf("saleProp missing variant values: %+v", sale)

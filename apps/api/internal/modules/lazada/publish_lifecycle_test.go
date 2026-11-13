@@ -49,7 +49,9 @@ func TestPublicationRetryOperationChoosesOnlySafeAction(t *testing.T) {
 		want string
 	}{
 		{name: "no prior request", view: PublicationView{State: "failed"}, want: publishOperationCreate},
-		{name: "submitted without item", view: PublicationView{State: "failed",
+		{name: "remote rejection without item", view: PublicationView{State: "failed",
+			LatestJob: &PublishJob{Operation: publishOperationCreate, SubmittedAt: &submitted}}, want: publishOperationCreate},
+		{name: "unknown outcome without item", view: PublicationView{State: "needs_reconciliation",
 			LatestJob: &PublishJob{Operation: publishOperationCreate, SubmittedAt: &submitted}}, want: publishOperationReconcile},
 		{name: "remote item", view: PublicationView{State: "needs_reconciliation", RemoteItemID: "12345"},
 			want: publishOperationReconcile},

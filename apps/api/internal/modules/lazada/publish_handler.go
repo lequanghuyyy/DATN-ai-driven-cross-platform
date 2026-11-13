@@ -198,6 +198,10 @@ func publicationRetryOperation(view PublicationView) string {
 			return publishOperationUpdate
 		}
 	}
+	if view.State == "failed" && view.RemoteItemID == "" {
+		// Failed create jobs have a known rejection or never reached the remote write.
+		return publishOperationCreate
+	}
 	if view.RemoteItemID != "" {
 		if view.LatestJob != nil && view.LatestJob.Operation == publishOperationUpdate {
 			// Updating an existing item is idempotent: it can never create a duplicate.

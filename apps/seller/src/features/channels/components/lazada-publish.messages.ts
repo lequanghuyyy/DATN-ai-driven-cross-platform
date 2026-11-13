@@ -56,6 +56,7 @@ export function lazadaPublicationIsSettled(state: string): boolean {
 }
 
 export const lazadaIssueText: Record<string, string> = {
+  '1001': 'Lazada từ chối cấu trúc dữ liệu sản phẩm. Hãy tải lại trạng thái và kiểm tra thông tin Lazada trước khi thử lại.',
   CORE_PRODUCT_NOT_READY: 'Sản phẩm Core phải đang bán, có tên và dùng VND.',
   CORE_VARIANT_NOT_READY: 'SKU Core cần mã và đang hoạt động.',
   CATEGORY_REQUIRED: 'Chọn ngành hàng Lazada.',

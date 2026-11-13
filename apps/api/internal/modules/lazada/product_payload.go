@@ -384,14 +384,12 @@ func buildProductPayload(input publishBuildInput) (createProductPayload, error) 
 			saleValues[name] = value
 		}
 		for name, value := range variantAttributes {
-			remote[name] = value
+			if _, isSaleProp := saleValues[name]; !isSaleProp {
+				remote[name] = value
+			}
 		}
 		if len(saleProps) > 0 {
-			encoded, err := json.Marshal(saleValues)
-			if err != nil {
-				return payload, fmt.Errorf("%w: SALE_PROP_INVALID", ErrPublishPayload)
-			}
-			remote["saleProp"] = string(encoded)
+			remote["saleProp"] = saleValues
 			keyParts := make([]string, 0, len(saleProps))
 			for _, name := range saleProps {
 				keyParts = append(keyParts, name+"="+saleValues[name])

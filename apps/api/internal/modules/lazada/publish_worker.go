@@ -936,7 +936,7 @@ func (p *ProductPublisher) processReconcile(ctx context.Context, job PublishJob)
 		return p.retryJob(ctx, job, "needs_reconciliation", publishAPIErrorCode(err), publishReconcileDelay, "RECONCILE_UNAVAILABLE")
 	}
 	if len(skus) == 0 {
-		return p.failJob(ctx, job, "failed", "SELLER_SKU_REQUIRED", "SELLER_SKU_REQUIRED")
+		return p.failJob(ctx, job, "blocked", "SELLER_SKU_REQUIRED", "SELLER_SKU_REQUIRED")
 	}
 	expected := map[string]bool{}
 	for _, sku := range skus {
