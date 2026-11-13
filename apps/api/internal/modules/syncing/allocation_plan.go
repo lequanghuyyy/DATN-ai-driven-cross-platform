@@ -23,6 +23,7 @@ type AllocationPreviewRequest struct {
 	DesiredPOSMode  *posquota.Mode   `json:"desired_pos_mode,omitempty"`
 	DesiredPOSQuota *int64           `json:"desired_pos_quota,omitempty"`
 	ActorUserID     string           `json:"-"`
+	Interactive     bool             `json:"-"`
 	// WorkflowID tags the persisted plan with the coordinated publication workflow that asked
 	// for it. It is optional: interactive allocation keeps its original untagged behaviour.
 	WorkflowID string `json:"workflow_id,omitempty"`
@@ -205,6 +206,7 @@ func (s *InventoryResyncService) PreviewAllocation(ctx context.Context, request 
 			WHEN 'shopify' THEN COALESCE(l.inventory_tracking_enabled AND l.external_inventory_item_id IS NOT NULL AND l.external_location_id IS NOT NULL,false)
 			WHEN 'woocommerce' THEN COALESCE(l.woocommerce_stock_managed,false)
 			WHEN 'ebay' THEN l.external_offer_id IS NOT NULL AND l.external_marketplace_id IS NOT NULL AND l.merchant_location_key IS NOT NULL
+			WHEN 'lazada' THEN COALESCE(l.external_verified_at IS NOT NULL AND l.external_product_id IS NOT NULL AND l.external_variant_id IS NOT NULL AND l.external_sku=v.sku AND l.quantity_basis='ats',false)
 			ELSE false END,
 		(NULLIF(l.external_product_id,'') IS NOT NULL OR NULLIF(l.external_offer_id,'') IS NOT NULL OR NULLIF(l.external_listing_id,'') IS NOT NULL),
 		(l.external_verified_at IS NOT NULL AND l.external_sku=v.sku
@@ -419,6 +421,26 @@ func (s *InventoryResyncService) PreviewAllocation(ctx context.Context, request 
 			}
 			if !listing.variantActive || !listing.productActive {
 				item.Issues = append(item.Issues, "CORE_VARIANT_INACTIVE")
+			}
+		}
+		if !request.Interactive && listing.channelCode == "lazada" && willParticipate &&
+			(!listing.reported.Valid && item.ProposedQuantity > 0 ||
+				listing.reported.Valid && item.ProposedQuantity > listing.reported.Int64) {
+			var recentOrderPoll bool
+			var orderPollError string
+			err := tx.QueryRow(ctx, `SELECT COALESCE(p.last_success_at >= clock_timestamp()-interval '20 minutes'
+				AND p.last_error_code IS NULL,false),COALESCE(p.last_error_code,'')
+				FROM channels c LEFT JOIN lazada_order_poll_checkpoints p ON p.channel_id=c.id
+				WHERE c.id=$1::uuid`, listing.channelID).Scan(&recentOrderPoll, &orderPollError)
+			if err != nil {
+				return AllocationPlanPreview{}, err
+			}
+			if !recentOrderPoll {
+				if strings.EqualFold(orderPollError, "SellerNotVerified") {
+					item.Issues = append(item.Issues, "LAZADA_SELLER_NOT_VERIFIED")
+				} else {
+					item.Issues = append(item.Issues, "LAZADA_ORDER_POLL_NOT_READY")
+				}
 			}
 		}
 		pendingInbound, err := (&Reconciler{pool: s.pool}).hasPendingInboundForListing(ctx, item.ListingID)

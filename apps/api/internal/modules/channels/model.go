@@ -279,6 +279,7 @@ type ChannelProduct struct {
 	EligibleVariantCount int64                `json:"eligible_variant_count"`
 	ListingCount         int64                `json:"listing_count"`
 	PublicationState     string               `json:"publication_state"`
+	ListingOrigin        string               `json:"listing_origin,omitempty"`
 	State                string               `json:"state"`
 	MappingState         string               `json:"mapping_state"`
 	CatalogSyncState     string               `json:"catalog_sync_state"`

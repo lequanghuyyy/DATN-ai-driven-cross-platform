@@ -25,6 +25,7 @@ type Handler struct {
 	Client         *Client
 	FrontendOrigin string
 	OrderPoller    *OrderPoller
+	Publisher      *ProductPublisher
 }
 
 func (h Handler) Status(w http.ResponseWriter, req *http.Request) {
@@ -35,7 +36,7 @@ func (h Handler) Status(w http.ResponseWriter, req *http.Request) {
 		h.fail(w, http.StatusServiceUnavailable, "STATUS_UNAVAILABLE")
 		return
 	}
-	h.write(w, map[string]any{"enabled": h.Config.Enabled, "configured": h.Config.Enabled && h.Client != nil, "country": h.Config.Country, "write_enabled": h.Config.WriteEnabled, "product_write_enabled": h.Config.ProductWriteEnabled, "order_write_enabled": h.Config.OrderWriteEnabled, "connection": connection})
+	h.write(w, map[string]any{"enabled": h.Config.Enabled, "configured": h.Config.Enabled && h.Client != nil, "country": h.Config.Country, "write_enabled": h.Config.WriteEnabled, "product_write_enabled": h.Config.ProductWriteEnabled, "inventory_write_enabled": h.Config.InventoryWriteEnabled, "order_write_enabled": h.Config.OrderWriteEnabled, "connection": connection})
 }
 
 func (h Handler) Connect(w http.ResponseWriter, req *http.Request) {
@@ -132,7 +133,11 @@ func (h Handler) Verify(w http.ResponseWriter, req *http.Request) {
 		h.fail(w, http.StatusServiceUnavailable, "VERIFY_SAVE_FAILED")
 		return
 	}
-	h.write(w, map[string]any{"status": "verified", "products_read": "VERIFIED", "seller_identity": "TOKEN_RESPONSE", "writes": "BLOCKED_BY_PLATFORM_PERMISSION"})
+	writes := "DISABLED"
+	if h.Config.ProductWriteEnabled {
+		writes = "CONFIGURED"
+	}
+	h.write(w, map[string]any{"status": "verified", "products_read": "VERIFIED", "seller_identity": "TOKEN_RESPONSE", "writes": writes})
 }
 
 func (h Handler) Disconnect(w http.ResponseWriter, req *http.Request) {

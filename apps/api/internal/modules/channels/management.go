@@ -34,6 +34,7 @@ type RuntimeFeatures struct {
 	WooCommerceOrderImport    bool
 	WooCommerceOrderWrite     bool
 	LazadaOrderPolling        bool
+	LazadaProductWrite        bool
 }
 
 var productStates = map[string]bool{
@@ -51,15 +52,37 @@ const channelProductCTE = `WITH product_rows AS (
            COALESCE(listings.listing_count,0)::bigint AS listing_count,
            CASE c.code
              WHEN 'shopify' THEN COALESCE(shopify.publication_state,CASE WHEN listings.listed_count>0 THEN 'published' WHEN listings.listing_count>0 THEN 'draft' ELSE 'not_exported' END)
+             WHEN 'lazada' THEN COALESCE(CASE lz.state
+               WHEN 'queued' THEN 'queued'
+               WHEN 'creating' THEN 'publishing' WHEN 'create_submitted' THEN 'publishing'
+               WHEN 'mapping_verification_pending' THEN 'publishing' WHEN 'qc_pending' THEN 'publishing'
+               WHEN 'qc_approved' THEN 'publishing' WHEN 'live' THEN 'published'
+               WHEN 'inactive' THEN 'unpublished' WHEN 'qc_rejected' THEN 'sync_failed'
+               WHEN 'failed' THEN 'sync_failed' WHEN 'blocked' THEN 'blocked'
+               WHEN 'needs_reconciliation' THEN 'conflict' WHEN 'superseded' THEN 'sync_failed'
+               ELSE CASE WHEN listings.listed_count>0 THEN 'published' WHEN listings.listing_count>0 THEN 'draft' ELSE 'not_exported' END END,
+               CASE WHEN listings.listed_count>0 THEN 'published' WHEN listings.listing_count>0 THEN 'draft' ELSE 'not_exported' END)
              WHEN 'ebay' THEN COALESCE(ebay.publication_state,CASE WHEN listings.listed_count>0 THEN 'published' WHEN listings.listing_count>0 THEN 'draft' ELSE 'not_exported' END)
              WHEN 'woocommerce' THEN COALESCE(woo.publication_state,CASE WHEN listings.listed_count>0 THEN 'published' WHEN listings.listing_count>0 THEN 'draft' ELSE 'not_exported' END)
              ELSE CASE WHEN listings.listed_count>0 THEN 'published' WHEN listings.listing_count>0 THEN 'draft' ELSE 'not_exported' END
            END AS publication_state,
+           CASE c.code
+             WHEN 'lazada' THEN CASE
+               WHEN COALESCE(listings.listing_count,0)=0 THEN ''
+               WHEN COALESCE(lz.remote_item_id,'')<>'' THEN 'octoflow'
+               ELSE 'imported' END
+             ELSE '' END AS listing_origin,
            CASE c.code WHEN 'shopify' THEN COALESCE(shopify.mapping_state,'unmapped')
+             WHEN 'lazada' THEN COALESCE(lz.mapping_state,CASE WHEN listings.listing_count>0 THEN 'mapped' ELSE 'unmapped' END)
              WHEN 'ebay' THEN COALESCE(ebay.mapping_state,'unmapped')
              WHEN 'woocommerce' THEN COALESCE(woo.mapping_state,'unmapped')
              ELSE CASE WHEN listings.listing_count>0 THEN 'mapped' ELSE 'unmapped' END END AS mapping_state,
            CASE c.code WHEN 'shopify' THEN COALESCE(shopify.catalog_sync_state,'not_synced')
+             WHEN 'lazada' THEN CASE
+               WHEN lz.state='live' AND lz.mapping_state='mapped' THEN 'verified'
+               WHEN lz.state IN ('queued','creating','create_submitted','mapping_verification_pending','qc_pending','qc_approved') THEN 'syncing'
+               WHEN lz.state IN ('failed','blocked','needs_reconciliation','qc_rejected','superseded') THEN 'sync_failed'
+               ELSE 'not_synced' END
              WHEN 'ebay' THEN COALESCE(ebay.catalog_sync_state,'not_synced')
              WHEN 'woocommerce' THEN COALESCE(woo.catalog_sync_state,'not_synced')
              ELSE 'not_synced' END AS connector_catalog_state,
@@ -68,10 +91,11 @@ const channelProductCTE = `WITH product_rows AS (
            COALESCE(inventory_request.state,'') AS inventory_request_state,
            COALESCE(inventory_evidence.verification_status,'') AS inventory_evidence_state,
            COALESCE(latest_request.last_error_code,
-                    CASE c.code WHEN 'shopify' THEN shopify.last_error_code WHEN 'ebay' THEN ebay.last_error_code
-                      WHEN 'woocommerce' THEN woo.last_error_code END,'') AS last_error_code,
+                    CASE c.code WHEN 'shopify' THEN shopify.last_error_code WHEN 'lazada' THEN lz.last_error_code
+                      WHEN 'ebay' THEN ebay.last_error_code WHEN 'woocommerce' THEN woo.last_error_code END,'') AS last_error_code,
            GREATEST(COALESCE(latest_request.updated_at,'epoch'::timestamptz),
-                    COALESCE(shopify.updated_at,'epoch'::timestamptz),COALESCE(ebay.updated_at,'epoch'::timestamptz),
+                    COALESCE(shopify.updated_at,'epoch'::timestamptz),COALESCE(lz.updated_at,'epoch'::timestamptz),
+                    COALESCE(ebay.updated_at,'epoch'::timestamptz),
                     COALESCE(woo.updated_at,'epoch'::timestamptz),COALESCE(inventory_evidence.created_at,'epoch'::timestamptz)) AS last_activity_at,
            COALESCE(successful_activity.last_success,'epoch'::timestamptz) AS last_successful_sync_at,
            c.code AS channel_code,c.status AS channel_status,
@@ -79,18 +103,23 @@ const channelProductCTE = `WITH product_rows AS (
              WHEN COALESCE(latest_request.state,'') IN ('queued','publishing','sync_pending','verification_pending') THEN 'syncing'
              WHEN COALESCE(latest_request.state,'') IN ('sync_failed','conflict','blocked','preflight_failed')
                OR COALESCE(shopify.publication_state,'') IN ('preflight_failed','sync_failed','conflict','blocked')
+               OR COALESCE(lz.state,'') IN ('failed','blocked','needs_reconciliation','qc_rejected','superseded')
                OR COALESCE(ebay.publication_state,'') IN ('sync_failed','conflict','blocked')
                OR COALESCE(woo.publication_state,'') IN ('sync_failed','conflict','blocked') THEN 'needs_attention'
+             WHEN COALESCE(lz.state,'') IN ('queued','creating','create_submitted','mapping_verification_pending','qc_pending','qc_approved') THEN 'syncing'
              WHEN CASE c.code WHEN 'shopify' THEN COALESCE(shopify.publication_state,'')
+                    WHEN 'lazada' THEN COALESCE(lz.state,'')
                     WHEN 'ebay' THEN COALESCE(ebay.publication_state,'')
                     WHEN 'woocommerce' THEN COALESCE(woo.publication_state,'') ELSE '' END IN ('draft') THEN 'draft'
              WHEN CASE c.code WHEN 'shopify' THEN COALESCE(shopify.publication_state,'')
+                    WHEN 'lazada' THEN CASE WHEN lz.state='live' THEN 'published' ELSE COALESCE(lz.state,'') END
                     WHEN 'ebay' THEN COALESCE(ebay.publication_state,'')
                     WHEN 'woocommerce' THEN COALESCE(woo.publication_state,'') ELSE '' END IN ('published','active','verified')
                     OR listings.listed_count>0 THEN 'active'
              WHEN CASE c.code WHEN 'shopify' THEN COALESCE(shopify.publication_state,'')
+                    WHEN 'lazada' THEN COALESCE(lz.state,'')
                     WHEN 'ebay' THEN COALESCE(ebay.publication_state,'')
-                    WHEN 'woocommerce' THEN COALESCE(woo.publication_state,'') ELSE '' END IN ('unpublished','private','stopped') THEN 'stopped'
+                    WHEN 'woocommerce' THEN COALESCE(woo.publication_state,'') ELSE '' END IN ('unpublished','private','stopped','inactive') THEN 'stopped'
              ELSE 'not_published'
            END AS normalized_state
     FROM channels c
@@ -107,6 +136,7 @@ const channelProductCTE = `WITH product_rows AS (
         WHERE l.channel_id=c.id AND v.product_id=p.id
     ) listings ON true
     LEFT JOIN channel_product_publications shopify ON c.code='shopify' AND shopify.channel_id=c.id AND shopify.product_id=p.id
+    LEFT JOIN lazada_product_publications lz ON c.code='lazada' AND lz.channel_id=c.id AND lz.product_id=p.id
     LEFT JOIN ebay_product_publications ebay ON c.code='ebay' AND ebay.channel_id=c.id AND ebay.product_id=p.id
     LEFT JOIN woocommerce_product_publications woo ON c.code='woocommerce' AND woo.channel_id=c.id AND woo.product_id=p.id
     LEFT JOIN LATERAL (SELECT r.state,r.last_error_code,r.updated_at FROM channel_publication_requests r
@@ -132,6 +162,9 @@ const channelProductCTE = `WITH product_rows AS (
                 WHERE channel_id=c.id AND product_id=p.id AND verified_at IS NOT NULL
             UNION ALL
             SELECT verified_at FROM ebay_product_sync_jobs
+                WHERE channel_id=c.id AND product_id=p.id AND verified_at IS NOT NULL
+            UNION ALL
+            SELECT verified_at FROM lazada_product_publish_jobs
                 WHERE channel_id=c.id AND product_id=p.id AND verified_at IS NOT NULL
             UNION ALL
             SELECT e.verified_at FROM channel_sync_evidence e
@@ -197,7 +230,7 @@ func (r *Repository) Products(ctx context.Context, channelID string, params Prod
 		return ProductPage{}, err
 	}
 	query := channelProductCTE + `SELECT product_id,name,category,brand,master_sku,currency,core_status,product_version,
-        variant_count,eligible_variant_count,listing_count,publication_state,state,mapping_state,
+        variant_count,eligible_variant_count,listing_count,publication_state,listing_origin,state,mapping_state,
         CASE WHEN catalog_request_state<>'' THEN catalog_request_state ELSE connector_catalog_state END AS catalog_sync_state,
         CASE WHEN price_request_state<>'' THEN price_request_state ELSE 'not_synced' END AS price_sync_state,
         CASE WHEN inventory_request_state<>'' THEN inventory_request_state
@@ -221,7 +254,7 @@ func (r *Repository) Products(ctx context.Context, channelID string, params Prod
 		var lastActivity, lastSuccessful time.Time
 		if err := rows.Scan(&item.ID, &item.Name, &item.Category, &item.Brand, &item.MasterSKU, &item.Currency,
 			&item.CoreStatus, &item.ProductVersion, &item.VariantCount, &item.EligibleVariantCount, &item.ListingCount,
-			&item.PublicationState, &item.State, &item.MappingState, &item.CatalogSyncState, &item.PriceSyncState,
+			&item.PublicationState, &item.ListingOrigin, &item.State, &item.MappingState, &item.CatalogSyncState, &item.PriceSyncState,
 			&item.InventorySyncState, &item.LastErrorCode, &lastActivity, &lastSuccessful, &channelCode, &channelStatus); err != nil {
 			return ProductPage{}, err
 		}
@@ -277,7 +310,12 @@ func (r *Repository) productActions(channelCode, channelStatus, channelEnvironme
 		actions.Pause = productWrite
 		actions.MapSKU = connected && evidence["products_read"] == "VERIFIED"
 	case "lazada":
-		actions.MapSKU = connected
+		productWrite := featureExecutable(r.features.LazadaProductWrite, connected, evidence["products_write"])
+		actions.Draft = productWrite
+		actions.Publish = productWrite
+		actions.CatalogSync = productWrite
+		actions.PriceSync = productWrite
+		actions.MapSKU = connected && evidence["products_read"] == "VERIFIED"
 	default:
 		if channelEnvironment == EnvironmentSimulated {
 			actions.MapSKU = true
@@ -566,7 +604,7 @@ func (r *Repository) Settings(ctx context.Context, channelID string) (ConnectorS
 			"products_read":   featureState(true, true, true, settings.ConnectionState, boolEvidence(reads["products_read"])),
 			"orders_read":     featureState(true, true, r.features.LazadaOrderPolling, settings.ConnectionState, boolEvidence(reads["orders_read"])),
 			"order_polling":   featureState(true, true, r.features.LazadaOrderPolling, settings.ConnectionState, boolEvidence(reads["orders_read"])),
-			"product_write":   featureState(true, false, false, settings.ConnectionState, "BLOCKED_BY_PLATFORM_PERMISSION"),
+			"product_write":   featureState(true, true, r.features.LazadaProductWrite, settings.ConnectionState, boolEvidence(reads["products_write"])),
 			"inventory_write": featureState(true, false, false, settings.ConnectionState, "BLOCKED_BY_PLATFORM_PERMISSION"),
 			"fulfillment":     featureState(true, false, false, settings.ConnectionState, "BLOCKED_BY_PLATFORM_PERMISSION"),
 		}
@@ -589,6 +627,10 @@ func (r *Repository) latestConnectorCapabilities(ctx context.Context, connector,
 	case "woocommerce":
 		query = `SELECT capability_key,CASE WHEN capabilities->capability_key='true'::jsonb THEN 'VERIFIED' ELSE 'NOT_VERIFIED' END
 			FROM woocommerce_connections CROSS JOIN (VALUES('products_read'),('orders_read')) AS capability(capability_key)
+			WHERE channel_id=$1::uuid`
+	case "lazada":
+		query = `SELECT capability_key,CASE WHEN capabilities->capability_key='true'::jsonb THEN 'VERIFIED' ELSE 'NOT_VERIFIED' END
+			FROM lazada_connections CROSS JOIN (VALUES('products_read'),('orders_read'),('products_write')) AS capability(capability_key)
 			WHERE channel_id=$1::uuid`
 	default:
 		return map[string]string{}, nil

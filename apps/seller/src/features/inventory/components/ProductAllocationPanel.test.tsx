@@ -377,6 +377,30 @@ describe('ProductAllocationPanel', () => {
     }));
   });
 
+  it('shows one plan error when multiple joining channels share a paused allocation', async () => {
+    const error = 'CHANNEL_SUPERSEDED: lazada: Lazada mapping or Core allocation changed before inventory delivery';
+    useProductChannelAllocations.mockReturnValue({
+      entries: [
+        { channel: { ...channel, code: 'lazada', name: 'Lazada VN' }, rows: [inventoryRow({
+          listing_id: '60000000-0000-4000-8000-000000000002', channel_code: 'lazada', channel_name: 'Lazada VN',
+          allocation_state: 'joining', allocation_plan_status: 'paused', allocation_plan_id: 'plan-1', allocation_plan_error: error,
+        })] },
+        { channel: { ...channel, id: '30000000-0000-4000-8000-000000000002', code: 'woocommerce', name: 'WooCommerce' }, rows: [inventoryRow({
+          listing_id: '60000000-0000-4000-8000-000000000003', channel_code: 'woocommerce', channel_name: 'WooCommerce',
+          allocation_state: 'joining', allocation_plan_status: 'paused', allocation_plan_id: 'plan-1', allocation_plan_error: error,
+        })] },
+      ],
+      error: null, loading: false, refreshing: false, refresh: stableRefresh,
+    });
+    render(<ProductAllocationPanel product={product} canExecute />);
+
+    const notice = (await screen.findByText(/Kế hoạch trước đã tạm dừng/)).closest('[role="status"]');
+    expect(notice).not.toBeNull();
+    expect(within(notice as HTMLElement).getAllByRole('listitem')).toHaveLength(1);
+    expect(within(notice as HTMLElement).getByText(/Kế hoạch SKU SHOE-001-BLK-41/)).toBeInTheDocument();
+    expect(within(notice as HTMLElement).getByText(/Hãy xem trước lại để tạo kế hoạch/)).toBeInTheDocument();
+  });
+
   it('shows the server refusal when quota would exceed Core ATS', async () => {
     previewAllocation.mockRejectedValue(new ApiRequestError({
       code: 'QUOTA_EXCEEDS_ATS',

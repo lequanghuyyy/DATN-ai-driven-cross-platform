@@ -10,7 +10,7 @@ export type ActivityDomain = 'catalog' | 'price' | 'inventory' | 'order';
 export type ChannelProduct = {
   product_id: string; name: string; category: string; brand: string; master_sku?: string; currency: string;
   core_status: string; product_version: number; variant_count: number; eligible_variant_count: number;
-  listing_count: number; publication_state: string; state: string; mapping_state: string; catalog_sync_state: string;
+  listing_count: number; publication_state: string; listing_origin?: 'octoflow' | 'imported' | ''; state: string; mapping_state: string; catalog_sync_state: string;
   price_sync_state: string; inventory_sync_state: string; last_successful_sync_at?: string; last_error_code?: string;
   last_activity_at?: string;
   actions: { preflight: boolean; draft: boolean; publish: boolean; map_sku: boolean; catalog_sync: boolean; price_sync: boolean; inventory_sync: boolean; pause: boolean; retry: boolean; history: boolean };

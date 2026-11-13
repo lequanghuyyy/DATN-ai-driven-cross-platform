@@ -112,6 +112,7 @@ services:
       LAZADA_TOKEN_ENCRYPTION_KEY: ${LAZADA_TOKEN_ENCRYPTION_KEY:-}
       LAZADA_WRITE_ENABLED: ${LAZADA_WRITE_ENABLED:-false}
       LAZADA_PRODUCT_WRITE_ENABLED: ${LAZADA_PRODUCT_WRITE_ENABLED:-false}
+      LAZADA_INVENTORY_WRITE_ENABLED: ${LAZADA_INVENTORY_WRITE_ENABLED:-false}
       LAZADA_ORDER_WRITE_ENABLED: ${LAZADA_ORDER_WRITE_ENABLED:-false}
       # WooCommerce credentials stay inside the API container. Lifecycle progress and staff-confirmed
       # BACS payment completion are separate opt-in writes for the verified development store.

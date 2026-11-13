@@ -880,6 +880,9 @@ func recordListingPush(ctx context.Context, pool *pgxpool.Pool, listingID string
 	if req.ChannelCode == "woocommerce" && (!result.Accepted || result.VerificationStatus != "VERIFIED" || result.Reported != req.Quantity || !result.RemoteBeforeKnown || !result.RemoteAfterKnown || result.VerifiedAt.IsZero()) {
 		return errors.New("WooCommerce listing push cannot be recorded without matching independent read-back")
 	}
+	if req.ChannelCode == "lazada" && (!result.Accepted || result.VerificationStatus != "VERIFIED" || result.Reported != req.Quantity || !result.RemoteBeforeKnown || !result.RemoteAfterKnown || result.VerifiedAt.IsZero()) {
+		return errors.New("Lazada listing push cannot be recorded without matching independent read-back")
+	}
 	tx, err := pool.Begin(ctx)
 	if err != nil {
 		return err
@@ -906,7 +909,7 @@ func recordListingPush(ctx context.Context, pool *pgxpool.Pool, listingID string
 	if err != nil {
 		return err
 	}
-	if req.ChannelCode == "shopify" || req.ChannelCode == "ebay" || req.ChannelCode == "woocommerce" {
+	if req.ChannelCode == "shopify" || req.ChannelCode == "ebay" || req.ChannelCode == "woocommerce" || req.ChannelCode == "lazada" {
 		beforeJSON, err := json.Marshal(nonNilQuantityMap(result.RemoteStatesBefore))
 		if err != nil {
 			return err
@@ -930,7 +933,7 @@ func recordListingPush(ctx context.Context, pool *pgxpool.Pool, listingID string
 			return err
 		}
 		if _, err := tx.Exec(ctx, `UPDATE channels SET status='connected',last_sync_at=clock_timestamp(),last_error=NULL,updated_at=clock_timestamp()
-			WHERE id=$1::uuid AND code=$2 AND ((code IN ('shopify','ebay') AND environment='sandbox') OR (code='woocommerce' AND environment='development'))`, req.ChannelID, req.ChannelCode); err != nil {
+			WHERE id=$1::uuid AND code=$2 AND ((code IN ('shopify','ebay') AND environment='sandbox') OR (code='woocommerce' AND environment='development') OR (code='lazada' AND environment='production'))`, req.ChannelID, req.ChannelCode); err != nil {
 			return err
 		}
 	}
@@ -943,7 +946,7 @@ func recordListingPush(ctx context.Context, pool *pgxpool.Pool, listingID string
 }
 
 func recordAttemptEvidence(ctx context.Context, pool *pgxpool.Pool, req PushRequest, result PushResult, cause error) error {
-	if (req.ChannelCode != "shopify" && req.ChannelCode != "ebay" && req.ChannelCode != "woocommerce") || !result.EvidenceAvailable {
+	if (req.ChannelCode != "shopify" && req.ChannelCode != "ebay" && req.ChannelCode != "woocommerce" && req.ChannelCode != "lazada") || !result.EvidenceAvailable {
 		return nil
 	}
 	status := result.VerificationStatus

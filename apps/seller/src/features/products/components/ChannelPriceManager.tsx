@@ -95,7 +95,6 @@ export function ChannelPriceManager({ productId, canWrite, channelCodes, onSaved
           <Input label="Lý do thay đổi" value={draft.reason} disabled={!canWrite || isBusy || fallbackCurrencyBlocked} onChange={(event) => setDrafts((current) => ({ ...current, [key]: { ...draft, reason: event.target.value } }))} placeholder="Ví dụ: giá campaign" maxLength={500} />
           <div className="grid gap-2 lg:justify-items-end">
             <StatusBadge tone={lazadaLocalOnly ? 'warning' : priceTone(row.sync_state)}>{lazadaLocalOnly ? 'Chưa gửi lên Lazada' : row.write_enabled ? priceStateLabel(row) : 'Ghi kênh đang tắt'}</StatusBadge>
-            {lazadaLocalOnly ? <p className="max-w-56 text-caption leading-5 text-graphite">Giá và lý do được lưu trong OctoFlow. Gửi giá lên Lazada đang bị khóa do chưa có quyền ghi đã xác minh.</p> : null}
             {!lazadaLocalOnly && row.last_error_code ? <code className="text-caption text-error">{row.last_error_code}</code> : null}
             <Button size="sm" disabled={!canWrite || (!lazadaLocalOnly && !row.write_enabled) || isBusy || fallbackCurrencyBlocked || !draft.amount.trim() || !draft.reason.trim()} loading={isBusy} onClick={() => void save(row)}>{lazadaLocalOnly ? 'Lưu giá riêng' : row.channel_code === 'shopify' ? 'Lưu giá kênh' : 'Lưu và đồng bộ'}</Button>
           </div>
