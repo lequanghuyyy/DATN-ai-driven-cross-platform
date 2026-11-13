@@ -52,6 +52,21 @@ func TestLoadListingUsesApplyingAllocationRevision(t *testing.T) {
 	if !validPushState(state, req) {
 		t.Fatalf("applying allocation was rejected: %+v", state)
 	}
+	if err := adapter.safeToIncrease(ctx, state, false); err == nil {
+		t.Fatal("automatic stock increase was allowed without a successful order poll")
+	}
+	if err := db.Pool.QueryRow(ctx, `INSERT INTO allocation_execution_steps(plan_id,listing_id,direction,before_quantity,target_quantity,status)
+		SELECT p.id,l.id,'increase',0,5,'in_progress' FROM allocation_plans p JOIN channel_listings l ON l.variant_id=p.variant_id
+		WHERE p.variant_id=$1::uuid AND l.id=$2::uuid RETURNING id::text`, variantID, listingID).Scan(&req.EventID); err != nil {
+		t.Fatal(err)
+	}
+	manual, err := adapter.manuallyConfirmedStep(ctx, req)
+	if err != nil || !manual {
+		t.Fatalf("interactive allocation step was not recognized: confirmed=%t err=%v", manual, err)
+	}
+	if err := adapter.safeToIncrease(ctx, state, manual); err != nil {
+		t.Fatalf("confirmed stock increase was blocked before Lazada adjustment: %v", err)
+	}
 	if _, err := db.Pool.Exec(ctx, `UPDATE allocation_plans SET status='paused',execution_phase='paused_data_changed' WHERE variant_id=$1::uuid`, variantID); err != nil {
 		t.Fatal(err)
 	}

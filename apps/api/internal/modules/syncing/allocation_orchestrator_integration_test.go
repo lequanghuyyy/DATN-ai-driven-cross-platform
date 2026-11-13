@@ -181,22 +181,32 @@ func TestAllocationPreflightEstablishesFirstZeroBaseline(t *testing.T) {
 				}
 				blocked, err := NewInventoryResyncService(h.pool, adapter).WithAllocation(policy).
 					PreviewAllocation(ctx, AllocationPreviewRequest{VariantID: v41, ListingIDs: []string{listingID}})
+				if err != nil || blocked.CanExecute || !slices.Contains(blocked.Issues, "LAZADA_ORDER_POLL_NOT_READY") {
+					t.Fatalf("automatic Lazada allocation was not blocked without an order poll: issues=%+v err=%v", blocked.Issues, err)
+				}
+				manual, err := NewInventoryResyncService(h.pool, adapter).WithAllocation(policy).
+					PreviewAllocation(ctx, AllocationPreviewRequest{VariantID: v41, ListingIDs: []string{listingID}, Interactive: true})
 				if err != nil {
 					t.Fatal(err)
 				}
-				if blocked.CanExecute || !slices.Contains(blocked.Issues, "LAZADA_ORDER_POLL_NOT_READY") {
-					t.Fatalf("Lazada stock increase was allowed without an order poll: %+v", blocked.Issues)
+				if !manual.CanExecute {
+					t.Fatalf("ADMIN-confirmed Lazada allocation was blocked without an order poll: %+v", manual.Issues)
 				}
 				mustExec(t, h.db, `INSERT INTO lazada_order_poll_checkpoints(channel_id,cursor_at,last_success_at)
 					VALUES($1::uuid,clock_timestamp(),NULL)`, channelC)
 				mustExec(t, h.db, `UPDATE lazada_order_poll_checkpoints SET last_error_code='SellerNotVerified' WHERE channel_id=$1::uuid`, channelC)
 				blocked, err = NewInventoryResyncService(h.pool, adapter).WithAllocation(policy).
 					PreviewAllocation(ctx, AllocationPreviewRequest{VariantID: v41, ListingIDs: []string{listingID}})
+				if err != nil || blocked.CanExecute || !slices.Contains(blocked.Issues, "LAZADA_SELLER_NOT_VERIFIED") {
+					t.Fatalf("automatic Lazada allocation hid seller verification error: issues=%+v err=%v", blocked.Issues, err)
+				}
+				manual, err = NewInventoryResyncService(h.pool, adapter).WithAllocation(policy).
+					PreviewAllocation(ctx, AllocationPreviewRequest{VariantID: v41, ListingIDs: []string{listingID}, Interactive: true})
 				if err != nil {
 					t.Fatal(err)
 				}
-				if blocked.CanExecute || !slices.Contains(blocked.Issues, "LAZADA_SELLER_NOT_VERIFIED") {
-					t.Fatalf("Lazada seller verification failure was hidden: %+v", blocked.Issues)
+				if !manual.CanExecute {
+					t.Fatalf("ADMIN-confirmed Lazada allocation was blocked by seller order verification: %+v", manual.Issues)
 				}
 				mustExec(t, h.db, `UPDATE lazada_order_poll_checkpoints SET last_success_at=clock_timestamp(),last_error_code=NULL
 					WHERE channel_id=$1::uuid`, channelC)

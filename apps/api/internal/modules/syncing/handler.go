@@ -157,6 +157,7 @@ func (h Handler) PreviewAllocation(w http.ResponseWriter, r *http.Request) {
 		}
 		request.ActorUserID = principal.User.ID
 	}
+	request.Interactive = true
 	ctx, cancel := h.context(r)
 	defer cancel()
 	plan, err := h.Allocation.PreviewAllocation(ctx, request)

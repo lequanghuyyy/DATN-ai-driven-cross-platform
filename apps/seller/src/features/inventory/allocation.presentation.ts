@@ -83,7 +83,7 @@ const issueMessages: Record<string, string> = {
   TRACKING_NOT_READY: 'Listing chưa bật theo dõi tồn kho.',
   PUBLICATION_NOT_READY: 'Listing chưa được đăng bán.',
   INVENTORY_WRITE_DISABLED: 'Kênh chưa cho phép ghi tồn từ Core.',
-  LAZADA_SELLER_NOT_VERIFIED: 'Lazada từ chối đọc đơn (SellerNotVerified). Kiểm tra trạng thái xác minh gian hàng trong Seller Center rồi xem trước lại.',
+  LAZADA_SELLER_NOT_VERIFIED: 'Lazada chặn API đọc đơn (SellerNotVerified). Seller Center có thể vẫn hiện listing và tồn, nhưng API seller đang báo gian hàng ACTIVE và verified=false. Hoàn tất yêu cầu mở bán/xác minh trên trang chủ Seller Center rồi xem trước lại; OctoFlow tạm chặn tăng tồn khi chưa đối soát được đơn.',
   LAZADA_ORDER_POLL_NOT_READY: 'OctoFlow chưa đọc đơn Lazada thành công gần đây. Chờ kết nối đọc đơn hoạt động rồi xem trước lại.',
   LISTING_REMOVED: 'Một listing trong kế hoạch không còn tồn tại.',
   INVALID_PHASE: 'Kế hoạch có bước thực thi không hợp lệ.',

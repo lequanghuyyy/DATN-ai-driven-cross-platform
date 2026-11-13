@@ -23,6 +23,7 @@ type AllocationPreviewRequest struct {
 	DesiredPOSMode  *posquota.Mode   `json:"desired_pos_mode,omitempty"`
 	DesiredPOSQuota *int64           `json:"desired_pos_quota,omitempty"`
 	ActorUserID     string           `json:"-"`
+	Interactive     bool             `json:"-"`
 	// WorkflowID tags the persisted plan with the coordinated publication workflow that asked
 	// for it. It is optional: interactive allocation keeps its original untagged behaviour.
 	WorkflowID string `json:"workflow_id,omitempty"`
@@ -422,7 +423,7 @@ func (s *InventoryResyncService) PreviewAllocation(ctx context.Context, request 
 				item.Issues = append(item.Issues, "CORE_VARIANT_INACTIVE")
 			}
 		}
-		if listing.channelCode == "lazada" && willParticipate &&
+		if !request.Interactive && listing.channelCode == "lazada" && willParticipate &&
 			(!listing.reported.Valid && item.ProposedQuantity > 0 ||
 				listing.reported.Valid && item.ProposedQuantity > listing.reported.Int64) {
 			var recentOrderPoll bool

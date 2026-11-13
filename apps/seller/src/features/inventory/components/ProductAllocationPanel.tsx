@@ -869,6 +869,7 @@ export function ProductAllocationPanel({ product, canExecute, onRefreshProduct }
     >
       {preview && summary ? <div className="grid gap-4">
         <PreviewSummaryDetails preview={preview} summary={summary} />
+        {preview.items.some((item) => item.channel_code === 'lazada' && item.will_participate && item.change === 'increase') ? <p role="status" className="rounded-control border border-amber-300 bg-amber-50 px-3 py-2 font-body text-body-sm text-amber-950">Khi xác nhận, máy chủ sẽ đọc tồn Lazada, gửi phần chênh lệch qua API và đọc lại để xác minh. Nếu Lazada chưa cho đọc đơn, hãy bảo đảm các đơn chưa nhập Core đã được trừ khỏi tồn Core trước khi tăng quota.</p> : null}
         {!canConfirmPlan ? <p role="status" className="rounded-control border border-amber-300 bg-amber-50 px-3 py-2 font-body text-body-sm text-amber-950">{!canExecute ? 'Chỉ ADMIN được xác nhận áp dụng kế hoạch.' : locked ? 'Có thay đổi chưa hoàn tất nên chưa thể áp dụng kế hoạch.' : summary.blockedItems.length > 0 || preview.issues.length > 0 || !preview.can_execute ? 'Kế hoạch còn điểm chặn; xử lý các mục ở trên rồi xem trước lại.' : summary.exceedsAts ? 'Tổng quota dự kiến vượt ngân sách online.' : 'Kế hoạch chưa sẵn sàng để xác nhận.'}</p> : null}
       </div> : null}
     </Modal>

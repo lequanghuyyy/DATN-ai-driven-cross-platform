@@ -250,18 +250,21 @@ func (a *InventoryAdapter) ReadStock(ctx context.Context, listingID string) (syn
 	return a.readRemoteStock(ctx, state)
 }
 
-func (a *InventoryAdapter) safeToIncrease(ctx context.Context, state inventoryListing) error {
+func (a *InventoryAdapter) safeToIncrease(ctx context.Context, state inventoryListing, manuallyConfirmed bool) error {
 	var safe bool
-	err := a.Pool.QueryRow(ctx, `SELECT COALESCE((SELECT last_success_at >= clock_timestamp()-interval '20 minutes'
-		AND last_error_code IS NULL FROM lazada_order_poll_checkpoints WHERE channel_id=$1::uuid),false)
+	err := a.Pool.QueryRow(ctx, `SELECT ($3 OR COALESCE((SELECT last_success_at >= clock_timestamp()-interval '20 minutes'
+		AND last_error_code IS NULL FROM lazada_order_poll_checkpoints WHERE channel_id=$1::uuid),false))
 		AND NOT EXISTS(SELECT 1 FROM lazada_order_receipts r JOIN lazada_order_item_snapshots i
 			ON i.channel_id=r.channel_id AND i.external_order_id=r.external_order_id
 			WHERE r.channel_id=$1::uuid AND i.seller_sku=$2 AND r.ingestion_status NOT IN ('processed','ignored'))`,
-		state.ChannelID, state.ExternalSKU).Scan(&safe)
+		state.ChannelID, state.ExternalSKU, manuallyConfirmed).Scan(&safe)
 	if err != nil {
 		return err
 	}
 	if !safe {
+		if manuallyConfirmed {
+			return &syncing.DeferredError{Reason: "A matching Lazada order is unresolved; inventory increase is deferred", RetryAfter: 2 * time.Minute}
+		}
 		return &syncing.DeferredError{Reason: "Lazada order polling is stale or a matching Lazada order is unresolved; inventory increase is deferred", RetryAfter: 2 * time.Minute}
 	}
 	pending, err := syncing.HasPendingInboundForListing(ctx, a.Pool, state.ListingID)
@@ -272,6 +275,19 @@ func (a *InventoryAdapter) safeToIncrease(ctx context.Context, state inventoryLi
 		return &syncing.DeferredError{Reason: "A matching Lazada order has not finished importing into Core; inventory increase is deferred", RetryAfter: 2 * time.Minute}
 	}
 	return nil
+}
+
+// Only an active allocation step from an interactive ADMIN confirmation can bypass the
+// order-poll freshness gate. The remote stock is still read before and after the adjustment.
+func (a *InventoryAdapter) manuallyConfirmedStep(ctx context.Context, req syncing.PushRequest) (bool, error) {
+	var confirmed bool
+	err := a.Pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM allocation_execution_steps s
+		JOIN allocation_plans p ON p.id=s.plan_id
+		WHERE s.id::text=$1 AND s.listing_id=$2::uuid AND s.status='in_progress'
+		AND s.target_quantity=$3 AND p.variant_id=$4::uuid AND p.allocation_revision=$5
+		AND p.status='applying' AND p.plan_kind='reallocation' AND p.publication_workflow_id IS NULL)`,
+		req.EventID, req.ListingID, req.Quantity, req.VariantID, req.AllocationRevision).Scan(&confirmed)
+	return confirmed, err
 }
 
 // An additive write with a lost response is safe to retry only after a later successful
@@ -330,7 +346,7 @@ func (a *InventoryAdapter) BeforeReconciliationRepair(ctx context.Context, snaps
 		return syncing.ReconciliationDecision{Continue: false, State: "unverified", Action: "skip", Reason: "Lazada stock baseline is unknown; only a verified zero quantity can establish the first baseline"}, nil
 	}
 	if snapshot.Target > snapshot.Observed.Quantity {
-		if err := a.safeToIncrease(ctx, state); err != nil {
+		if err := a.safeToIncrease(ctx, state, false); err != nil {
 			var deferred *syncing.DeferredError
 			if errors.As(err, &deferred) {
 				return syncing.ReconciliationDecision{Continue: false, State: "deferred", Action: "defer_inbound", Reason: deferred.Error()}, nil
@@ -373,7 +389,7 @@ func (a *InventoryAdapter) RecordReconciliationObservation(ctx context.Context, 
 		if snapshot.Observed.Quantity != 0 {
 			return nil
 		}
-		if err := a.safeToIncrease(ctx, state); err != nil {
+		if err := a.safeToIncrease(ctx, state, false); err != nil {
 			var deferred *syncing.DeferredError
 			if errors.As(err, &deferred) {
 				return nil
@@ -467,7 +483,11 @@ func (a *InventoryAdapter) Push(ctx context.Context, req syncing.PushRequest) (s
 		}
 	}
 	if before.Quantity != req.Quantity && req.Quantity > before.Quantity {
-		if err := a.safeToIncrease(ctx, state); err != nil {
+		manual, err := a.manuallyConfirmedStep(ctx, req)
+		if err != nil {
+			return result, err
+		}
+		if err := a.safeToIncrease(ctx, state, manual); err != nil {
 			var deferred *syncing.DeferredError
 			if errors.As(err, &deferred) {
 				result.VerificationStatus, result.EvidenceErrorCode = "DEFERRED", "ORDER_INGESTION_PENDING"
