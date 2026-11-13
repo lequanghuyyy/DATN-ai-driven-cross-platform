@@ -68,7 +68,8 @@ export function LazadaPanel({ channel, tab, canManage, onUpdated, onSettings }: 
         <Field label="Lỗi kết nối" value={status?.connection?.last_error_code ? 'Cần kết nối lại hoặc xác minh quyền Lazada' : 'Không có'} />
         <Field label="Poll đơn gần nhất" value={formatTime(status?.connection?.last_order_poll_at)} />
         <Field label="Lỗi poll" value={status?.connection?.order_poll_error ? 'Lần đọc đơn gần nhất chưa hoàn tất; hệ thống sẽ thử lại' : 'Không có'} />
-        <Field label="Ghi tồn kho Lazada" value={status?.write_enabled ? 'Cờ đã bật; adapter vẫn chặn ghi tồn' : 'Tắt tại server'} />
+        <Field label="Ghi tồn kho Lazada" value={status?.inventory_write_enabled ? 'Đã bật tại server' : 'Tắt tại server'} />
+        <Field label="Bằng chứng ghi tồn" value={status?.connection?.capabilities?.inventory_write ? 'Đã xác minh từ Lazada' : 'Chưa có lần ghi tồn xác minh'} />
       </dl>
       {canManage ? <div className="flex flex-wrap gap-2 border-t border-outline-variant/50 pt-4"><Button size="sm" disabled={!status?.enabled} loading={busy} onClick={() => void act('connect')}>Kết nối lại</Button><Button variant="secondary" size="sm" disabled={status?.connection?.status !== 'connected'} loading={busy} onClick={() => void act('verify')}>Kiểm tra kết nối</Button><Button variant="ghost" size="sm" disabled={status?.connection?.status !== 'connected'} loading={busy} onClick={() => void act('disconnect')}>Ngắt kết nối</Button></div> : null}
     </Card>

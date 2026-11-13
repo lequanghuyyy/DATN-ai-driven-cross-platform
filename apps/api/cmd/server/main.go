@@ -433,9 +433,9 @@ func run(logger *slog.Logger) error {
 			InventoryWriteEnabled: cfg.WooCommerce.InventoryWriteEnabled && cfg.Env != "production"}
 	}
 	if cfg.Lazada.Enabled {
-		lazadaInventoryAdapter := &lazada.InventoryAdapter{Pool: pool, Repo: deps.Lazada.Repo, Client: deps.Lazada.Client}
+		lazadaInventoryAdapter := &lazada.InventoryAdapter{Config: cfg.Lazada, Pool: pool, Repo: deps.Lazada.Repo, Client: deps.Lazada.Client}
 		channelAdapters["lazada"] = syncing.AdapterPair{Environment: "production", Deliverer: lazadaInventoryAdapter, Reader: lazadaInventoryAdapter,
-			InventoryWriteEnabled: false}
+			InventoryWriteEnabled: cfg.Lazada.InventoryWriteEnabled}
 	}
 	newAdapterRouter := func(activeSimulator *syncing.Simulator) *syncing.AdapterRouter {
 		if len(channelAdapters) == 0 && activeSimulator == nil {

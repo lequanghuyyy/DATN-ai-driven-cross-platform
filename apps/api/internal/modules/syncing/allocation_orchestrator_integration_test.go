@@ -5,6 +5,7 @@ package syncing
 import (
 	"context"
 	"errors"
+	"slices"
 	"sync"
 	"testing"
 )
@@ -136,6 +137,88 @@ func TestAllocationPreflightPersistsVerifiedZeroForNewShopifyListing(t *testing.
 	}
 	if reported != 0 || !reportedAt || status != "applying" || phase != "decreasing" {
 		t.Fatalf("preflight did not persist its verified Shopify zero baseline before allocation: reported=%d reportedAt=%v status=%s phase=%s", reported, reportedAt, status, phase)
+	}
+}
+
+func TestAllocationPreflightEstablishesFirstZeroBaseline(t *testing.T) {
+	for _, tc := range []struct{ code, environment, state string }{
+		{"shopify", "sandbox", "participating"},
+		{"lazada", "production", "joining"},
+	} {
+		t.Run(tc.code, func(t *testing.T) {
+			h := newHarness(t)
+			ctx := context.Background()
+			mustExec(t, h.db, `UPDATE channel_listings SET listed=false,allocation_state='excluded' WHERE variant_id=$1::uuid`, v41)
+			mustExec(t, h.db, `INSERT INTO channels(id,shop_id,code,name,type,environment,status)
+				VALUES($1::uuid,$2::uuid,$3,'Baseline Test','marketplace',$4,'connected')`, channelC, shopID, tc.code, tc.environment)
+			mustExec(t, h.db, `UPDATE inventory_balances SET on_hand=7,reserved=0,safety_buffer=0 WHERE variant_id=$1::uuid`, v41)
+			mustExec(t, h.db, `INSERT INTO channel_listings(channel_id,variant_id,external_sku,external_product_id,external_variant_id,
+				external_inventory_item_id,external_location_id,inventory_tracking_enabled,external_verified_at,quantity_basis,listed,allocation_state)
+				VALUES($1::uuid,$2::uuid,$3,'gid://shopify/Product/71','gid://shopify/ProductVariant/72',
+				'gid://shopify/InventoryItem/73','gid://shopify/Location/74',true,clock_timestamp(),'ats',true,$4)`,
+				channelC, v41, sku41, tc.state)
+			if tc.code == "lazada" {
+				mustExec(t, h.db, `INSERT INTO lazada_connections(channel_id,shop_id,seller_id,country,status)
+					VALUES($1::uuid,$2::uuid,'baseline-seller','vn','connected')`, channelC, shopID)
+				mustExec(t, h.db, `UPDATE channel_listings SET external_product_id='71',external_variant_id='72',
+					external_inventory_item_id=NULL,external_location_id=NULL,inventory_tracking_enabled=NULL
+					WHERE channel_id=$1::uuid AND variant_id=$2::uuid`, channelC, v41)
+			} else {
+				mustExec(t, h.db, `INSERT INTO shopify_connections(shop_domain,shop_gid,shop_id,channel_id,shop_name,currency,api_version,webhook_status)
+					VALUES('allocation-baseline.myshopify.com','gid://shopify/Shop/71',$1::uuid,$2::uuid,'Baseline Test','VND','2026-10','configured')`, shopID, channelC)
+				mustExec(t, h.db, `INSERT INTO shopify_order_poll_cursors(channel_id,last_successful_poll_at)
+					VALUES($1::uuid,clock_timestamp())`, channelC)
+			}
+			var listingID string
+			if err := h.pool.QueryRow(ctx, `SELECT id::text FROM channel_listings WHERE channel_id=$1::uuid AND variant_id=$2::uuid`, channelC, v41).Scan(&listingID); err != nil {
+				t.Fatal(err)
+			}
+			adapter := &allocationTestAdapter{base: h.simulator}
+			if tc.code == "lazada" {
+				policy, err := NewQuotaPolicy(nil)
+				if err != nil {
+					t.Fatal(err)
+				}
+				blocked, err := NewInventoryResyncService(h.pool, adapter).WithAllocation(policy).
+					PreviewAllocation(ctx, AllocationPreviewRequest{VariantID: v41, ListingIDs: []string{listingID}})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if blocked.CanExecute || !slices.Contains(blocked.Issues, "LAZADA_ORDER_POLL_NOT_READY") {
+					t.Fatalf("Lazada stock increase was allowed without an order poll: %+v", blocked.Issues)
+				}
+				mustExec(t, h.db, `INSERT INTO lazada_order_poll_checkpoints(channel_id,cursor_at,last_success_at)
+					VALUES($1::uuid,clock_timestamp(),NULL)`, channelC)
+				mustExec(t, h.db, `UPDATE lazada_order_poll_checkpoints SET last_error_code='SellerNotVerified' WHERE channel_id=$1::uuid`, channelC)
+				blocked, err = NewInventoryResyncService(h.pool, adapter).WithAllocation(policy).
+					PreviewAllocation(ctx, AllocationPreviewRequest{VariantID: v41, ListingIDs: []string{listingID}})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if blocked.CanExecute || !slices.Contains(blocked.Issues, "LAZADA_SELLER_NOT_VERIFIED") {
+					t.Fatalf("Lazada seller verification failure was hidden: %+v", blocked.Issues)
+				}
+				mustExec(t, h.db, `UPDATE lazada_order_poll_checkpoints SET last_success_at=clock_timestamp(),last_error_code=NULL
+					WHERE channel_id=$1::uuid`, channelC)
+			}
+			preview := previewAllocationOrFail(t, h, adapter, []string{listingID})
+			orchestrator := NewAllocationOrchestrator(h.pool, adapter, allocationSnapshotReader{listingID: listingID}, nil, nil)
+			if _, err := orchestrator.StartAllocation(ctx, preview.ID); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := orchestrator.Step(ctx); err != nil {
+				t.Fatal(err)
+			}
+			var reported int64
+			var status string
+			if err := h.pool.QueryRow(ctx, `SELECT l.reported_quantity,p.status FROM channel_listings l JOIN allocation_plans p ON p.variant_id=l.variant_id
+				WHERE l.id=$1::uuid AND p.id=$2::uuid`, listingID, preview.ID).Scan(&reported, &status); err != nil {
+				t.Fatal(err)
+			}
+			if reported != 0 || status != "applying" {
+				t.Fatalf("first zero baseline was not established: reported=%d status=%s", reported, status)
+			}
+		})
 	}
 }
 

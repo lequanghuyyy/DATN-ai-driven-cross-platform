@@ -333,11 +333,10 @@ export function LazadaPublicationPanel({
     </Card>
 
     <div className="rounded-lg border border-outline-variant bg-pure-white p-3">
-      <button type="button" className="flex w-full flex-wrap items-center justify-between gap-2 text-left text-sm font-semibold text-on-surface focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-octo-ember" aria-expanded={historyOpen} onClick={() => void openHistory()}>
-        <span>Lịch sử đăng và xác minh Lazada</span>
-        <span aria-hidden="true" className="material-symbols-outlined text-base">{historyOpen ? 'expand_less' : 'expand_more'}</span>
-      </button>
-      {historyOpen ? <div className="mt-3 grid gap-3">
+      <div className="flex justify-end">
+        <Button size="sm" variant="ghost" aria-expanded={historyOpen} aria-controls={`lazada-publication-history-${productId}`} onClick={() => void openHistory()}>{historyOpen ? 'Ẩn lịch sử' : 'Xem lịch sử'}</Button>
+      </div>
+      {historyOpen ? <div id={`lazada-publication-history-${productId}`} className="mt-3 grid gap-3">
         {historyLoading ? <p className="text-xs text-graphite">Đang tải lịch sử…</p> : null}
         {historyError ? <p role="alert" className="text-sm text-error">{historyError}</p> : null}
         {history?.jobs.length ? <div className="overflow-x-auto rounded-lg border border-outline-variant/50">

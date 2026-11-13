@@ -82,6 +82,9 @@ function connectionTone(status: string): StatusTone {
 
 function allocationRecoveryReason(error?: string): string {
   const normalized = error?.toLowerCase() ?? '';
+  if (normalized.includes('channel_superseded')) {
+    return 'Kế hoạch cũ dừng vì mapping hoặc quota Core thay đổi. Hãy xem trước lại để tạo kế hoạch theo tồn Core hiện tại.';
+  }
   if (normalized.includes('inbound_orders_pending')) {
     return 'Kế hoạch cũ dừng khi phát hiện đơn chưa nhập. Bản xem trước mới chỉ bị chặn nếu dòng hàng của đơn trùng SKU đang phân bổ.';
   }
@@ -316,9 +319,14 @@ export function ProductAllocationPanel({ product, canExecute, onRefreshProduct }
   const lazadaRow = channelViews.find(({ channel }) => channel.code === 'lazada')?.row;
 
   const availableListingIds = useMemo(() => channelViews.flatMap((view) => view.row?.listing_id ? [view.row.listing_id] : []), [channelViews]);
+  const planEligibleListingIds = useMemo(() => channelViews.flatMap(({ row }) => {
+    if (!row?.listing_id) return [];
+    const alreadyParticipating = ['participating', 'joining', 'leaving'].includes(row.allocation_state);
+    return row.write_enabled || alreadyParticipating ? [row.listing_id] : [];
+  }), [channelViews]);
   const selectedListingIds = useMemo(
-    () => selectedOverride === null ? availableListingIds : availableListingIds.filter((id) => selectedOverride.has(id)),
-    [availableListingIds, selectedOverride],
+    () => selectedOverride === null ? planEligibleListingIds : planEligibleListingIds.filter((id) => selectedOverride.has(id)),
+    [planEligibleListingIds, selectedOverride],
   );
 
   const selectedListingIdSet = useMemo(() => new Set(selectedListingIds), [selectedListingIds]);
@@ -374,12 +382,21 @@ export function ProductAllocationPanel({ product, canExecute, onRefreshProduct }
     return reasons.length > 0 ? [{ channel, reason: reasons.join('; ') }] : [];
   }), [channelViews]);
 
-  const recoverableTransitions = useMemo(() => channelViews.flatMap((view) => {
-    const row = view.row;
-    if (!row?.listing_id || row.allocation_state !== 'joining' || row.allocation_plan_status === 'applying' ||
-      row.latest_job_status === 'queued' || row.latest_job_status === 'running') return [];
-    return [{ channel: row.channel_name || channelCodeLabel(row.channel_code), status: row.allocation_plan_status, error: row.allocation_plan_error }];
-  }), [channelViews]);
+  const recoverableTransitions = useMemo(() => {
+    const seenPlans = new Set<string>();
+    return channelViews.flatMap((view) => {
+      const row = view.row;
+      if (!row?.listing_id || row.allocation_state !== 'joining' || row.allocation_plan_status === 'applying' ||
+        row.latest_job_status === 'queued' || row.latest_job_status === 'running') return [];
+      if (row.allocation_plan_id) {
+        if (seenPlans.has(row.allocation_plan_id)) return [];
+        seenPlans.add(row.allocation_plan_id);
+      }
+      return [{ key: row.allocation_plan_id || row.listing_id,
+        channel: row.allocation_plan_id ? `Kế hoạch SKU ${row.sku}` : row.channel_name || channelCodeLabel(row.channel_code),
+        status: row.allocation_plan_status, error: row.allocation_plan_error }];
+    });
+  }, [channelViews]);
 
   const applying = execution?.status === 'applying';
   const locked = applying || transitionSignals.length > 0;
@@ -657,7 +674,7 @@ export function ProductAllocationPanel({ product, canExecute, onRefreshProduct }
 
     {recoverableTransitions.length > 0 && !execution && !preview ? <div role="status" className="grid gap-2 rounded-control border border-amber-300 bg-amber-50 px-4 py-3 font-body text-body-sm text-amber-950">
       <strong>{recoverableTransitions.some((item) => item.status === 'blocked') ? 'Kế hoạch trước đã bị chặn' : recoverableTransitions.some((item) => item.status === 'paused') ? 'Kế hoạch trước đã tạm dừng' : 'Listing chưa hoàn tất đưa vào phân bổ'}; quota chưa được xác minh đầy đủ.</strong>
-      <ul className="grid gap-1">{recoverableTransitions.map((item) => <li key={item.channel}><strong>{item.channel}:</strong> {allocationRecoveryReason(item.error)}</li>)}</ul>
+      <ul className="grid gap-1">{recoverableTransitions.map((item) => <li key={item.key}><strong>{item.channel}:</strong> {allocationRecoveryReason(item.error)}</li>)}</ul>
       <p>{recoverableTransitions.some((item) => item.error?.includes('INBOUND_ORDERS_PENDING')) ? 'Hãy tạo bản xem trước mới. Đơn của SKU khác không chặn việc phân bổ sản phẩm này.' : 'Chọn từng SKU và xem trước kế hoạch mới. Máy chủ sẽ đọc lại listing trước khi gửi tồn.'}</p>
     </div> : null}
     {versionSignals.length > 0 && !execution ? <div role="status" className="grid gap-2 rounded-control border border-amber-300 bg-amber-50 px-4 py-3 font-body text-body-sm text-amber-950">
@@ -695,7 +712,8 @@ export function ProductAllocationPanel({ product, canExecute, onRefreshProduct }
 
       <div className="flex flex-wrap items-center justify-between gap-3 border-t border-outline-variant/50 pt-3">
         <div className="flex flex-wrap items-center gap-2">
-          {selectedListingIds.length === 0 && availableListingIds.length > 0 ? <span className="font-body text-caption text-amber-900">Chọn ít nhất một kênh tham gia.</span> : null}
+          {selectedListingIds.length === 0 && planEligibleListingIds.length > 0 ? <span className="font-body text-caption text-amber-900">Chọn ít nhất một kênh tham gia.</span> : null}
+          {planEligibleListingIds.length === 0 && availableListingIds.length > 0 ? <span className="font-body text-caption text-amber-900">Chưa có listing nào được bật quyền ghi tồn từ Core.</span> : null}
           <Button onClick={() => void runPreview()} loading={busy === 'preview'} disabled={!canPreview}>Xem trước phân bổ</Button>
           {preview?.can_execute ? <Button onClick={() => setConfirmationOpen(true)} disabled={!canConfirmPlan}>Xác nhận áp dụng {preview.sku}</Button> : null}
         </div>
@@ -712,6 +730,8 @@ export function ProductAllocationPanel({ product, canExecute, onRefreshProduct }
           const item = row?.listing_id ? previewByListing.get(row.listing_id) : undefined;
           const participation = participationView(item, row);
           const selected = row?.listing_id ? selectedListingIds.includes(row.listing_id) : false;
+          const alreadyParticipating = Boolean(row && ['participating', 'joining', 'leaving'].includes(row.allocation_state));
+          const writeUnavailable = Boolean(row && !row.write_enabled && !alreadyParticipating);
           const current = item?.current_target_quantity ?? row?.target_quantity ?? 0;
           const projected = item ? (item.will_participate ? item.proposed_quantity : 0) : null;
           const reported = item?.reported_quantity ?? row?.reported_quantity ?? null;
@@ -739,9 +759,9 @@ export function ProductAllocationPanel({ product, canExecute, onRefreshProduct }
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-control bg-surface-container-low px-3 py-2">
               <Checkbox
                 label={`Cho ${row?.channel_name || channel.name} tham gia phân bổ`}
-                description={row?.listing_id ? 'Kênh được chọn sẽ nhận quota theo chính sách; bỏ chọn sẽ thu hồi quota hiện tại.' : channel.code === 'lazada' ? 'Đọc catalog và nhập mapping SKU Lazada trước khi lập quota cho SKU này.' : 'Kênh này chưa có listing đã mapping cho SKU đang chọn.'}
+                description={writeUnavailable ? `${channel.name} chưa bật quyền ghi tồn từ Core nên được bỏ khỏi kế hoạch mặc định.` : row?.listing_id ? 'Kênh được chọn sẽ nhận quota theo chính sách; bỏ chọn sẽ thu hồi quota hiện tại.' : channel.code === 'lazada' ? 'Đọc catalog và nhập mapping SKU Lazada trước khi lập quota cho SKU này.' : 'Kênh này chưa có listing đã mapping cho SKU đang chọn.'}
                 checked={selected}
-                disabled={!row?.listing_id || locked || busy !== null}
+                disabled={!row?.listing_id || (writeUnavailable && !selected) || locked || busy !== null}
                 onChange={(event) => row?.listing_id ? toggleListing(row.listing_id, event.target.checked) : undefined}
               />
               <StatusBadge tone={row ? (row.listed ? 'success' : 'neutral') : 'warning'}>{row ? (row.listed ? 'Đã đăng bán' : 'Chưa đăng') : rowError ? 'Chưa tải listing' : 'Chưa mapping SKU'}</StatusBadge>

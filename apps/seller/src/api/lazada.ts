@@ -11,7 +11,7 @@ export type LazadaConnection = {
 };
 export type LazadaStatus = {
   enabled: boolean; configured: boolean; country: string;
-  write_enabled: boolean; product_write_enabled: boolean; order_write_enabled: boolean;
+  write_enabled: boolean; product_write_enabled: boolean; inventory_write_enabled: boolean; order_write_enabled: boolean;
   connection: LazadaConnection | null;
 };
 export type LazadaSKU = { SkuId?: number | string; SellerSku?: string; Status?: string; price?: number | string; quantity?: number; Available?: number; sellableQuantity?: number };

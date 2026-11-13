@@ -68,9 +68,9 @@ type Config struct {
 
 // LazadaConfig contains server-only credentials. Never serialize or log it.
 type LazadaConfig struct {
-	Enabled, WriteEnabled, ProductWriteEnabled, OrderWriteEnabled bool
-	AppKey, AppSecret, CallbackURL, Country                       string
-	TokenEncryptionKey                                            []byte
+	Enabled, WriteEnabled, ProductWriteEnabled, InventoryWriteEnabled, OrderWriteEnabled bool
+	AppKey, AppSecret, CallbackURL, Country                                              string
+	TokenEncryptionKey                                                                   []byte
 }
 
 // ShopifyConfig contains credentials only in process memory. Callers must never serialize or
@@ -322,7 +322,7 @@ func parseLazadaConfig(get func(string) string) (LazadaConfig, error) {
 	for _, flag := range []struct {
 		name   string
 		target *bool
-	}{{"LAZADA_ENABLED", &c.Enabled}, {"LAZADA_WRITE_ENABLED", &c.WriteEnabled}, {"LAZADA_PRODUCT_WRITE_ENABLED", &c.ProductWriteEnabled}, {"LAZADA_ORDER_WRITE_ENABLED", &c.OrderWriteEnabled}} {
+	}{{"LAZADA_ENABLED", &c.Enabled}, {"LAZADA_WRITE_ENABLED", &c.WriteEnabled}, {"LAZADA_PRODUCT_WRITE_ENABLED", &c.ProductWriteEnabled}, {"LAZADA_INVENTORY_WRITE_ENABLED", &c.InventoryWriteEnabled}, {"LAZADA_ORDER_WRITE_ENABLED", &c.OrderWriteEnabled}} {
 		value := strings.TrimSpace(get(flag.name))
 		if value == "" {
 			value = "false"
@@ -333,7 +333,7 @@ func parseLazadaConfig(get func(string) string) (LazadaConfig, error) {
 		}
 		*flag.target = parsed
 	}
-	if c.ProductWriteEnabled && !c.WriteEnabled || c.OrderWriteEnabled && !c.WriteEnabled || c.WriteEnabled && !c.Enabled {
+	if c.ProductWriteEnabled && !c.WriteEnabled || c.InventoryWriteEnabled && !c.WriteEnabled || c.OrderWriteEnabled && !c.WriteEnabled || c.WriteEnabled && !c.Enabled {
 		return c, fmt.Errorf("Lazada write flags require LAZADA_ENABLED and LAZADA_WRITE_ENABLED")
 	}
 	key := strings.TrimSpace(get("LAZADA_TOKEN_ENCRYPTION_KEY"))

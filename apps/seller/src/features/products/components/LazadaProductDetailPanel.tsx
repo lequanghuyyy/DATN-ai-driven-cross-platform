@@ -4,7 +4,7 @@ import { ErrorState, LoadingState } from '../../../components/common/ScreenState
 import { Button } from '../../../components/ui/Button';
 import { Drawer } from '../../../components/ui/Drawer';
 import { StatusBadge } from '../../../components/common/StatusBadge';
-import { ProductChannelActionCard, ProductChannelNotice } from './ProductChannelUi';
+import { ProductChannelNotice } from './ProductChannelUi';
 import { LazadaPublicationPanel } from '../../channels/components/LazadaPublicationPanel';
 import { LazadaProductPreflightPanel, type LazadaSetupSummary } from '../../channels/components/LazadaProductPreflightPanel';
 import type { ProductApiDetail } from '../product.detail.api';
@@ -66,11 +66,6 @@ export function LazadaProductDetailPanel({ product, canWrite }: { product: Produ
         Đăng sản phẩm Lazada đang tắt trên server. Bạn vẫn xem được trạng thái và lịch sử; bật quyền ghi sản phẩm trước khi tạo hoặc cập nhật listing.
       </ProductChannelNotice> : null}
 
-      <section className="grid gap-3 rounded-lg bg-channel-paper p-4" aria-label="Thao tác với Lazada">
-        <ProductChannelActionCard title="Thiết lập bán hàng" description="Ngành hàng, thương hiệu, thuộc tính, ảnh và kiện hàng được lưu riêng theo gian hàng Lazada.">
-          <Button variant="secondary" size="sm" className="justify-self-start" onClick={openSetup}>Thiết lập thông tin Lazada</Button>
-        </ProductChannelActionCard>
-      </section>
       <Drawer open={setupOpen} onClose={() => { if (!publishing) setSetupOpen(false); }} title="Thông tin riêng cho Lazada" description="Chọn ngành hàng và thương hiệu Lazada, kiểm tra thuộc tính, ảnh và kiện hàng trước khi đăng." className="max-w-4xl">
         <LazadaProductPreflightPanel
           channelId={channelId}

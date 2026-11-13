@@ -475,7 +475,7 @@ type allocationRunItem struct {
 	plannedState, allocationState, publicationState, quantityBasis                                string
 	currentlyParticipating, willParticipate, listed, trackingReady, mappingVerified, writeEnabled bool
 	reported, target                                                                              pgtype.Int8
-	proposed                                                                                      int64
+	proposed, pushedVersion                                                                       int64
 }
 
 type allocationRunStep struct {
@@ -579,7 +579,7 @@ func (o *AllocationOrchestrator) preparePlan(ctx context.Context, verifyLease fu
 			return err
 		}
 		var snapshot ChannelStockSnapshot
-		identityMismatch, invalidQuantity := false, false
+		identityMismatch, invalidQuantity, baselineEstablished := false, false, false
 		err := withListingLease(ctx, o.pool, item.listingID, func(verifyListing func(context.Context) error) error {
 			if err := verifyListing(ctx); err != nil {
 				return err
@@ -597,12 +597,18 @@ func (o *AllocationOrchestrator) preparePlan(ctx context.Context, verifyLease fu
 				invalidQuantity = true
 				return nil
 			}
-			if item.plannedState == "joining" && item.channelCode == "shopify" && snapshot.Quantity == 0 && !item.reported.Valid {
+			if snapshot.Quantity == 0 && !item.reported.Valid && item.pushedVersion == 0 &&
+				((item.plannedState == "joining" && (item.channelCode == "shopify" || item.channelCode == "lazada")) ||
+					(item.plannedState == "continuing" && item.channelCode == "shopify")) {
 				if snapshot.ListingID != item.listingID {
 					identityMismatch = true
 					return nil
 				}
-				return o.recordShopifyJoiningBaseline(ctx, plan, item)
+				if err := o.recordZeroPreflightBaseline(ctx, plan, item); err != nil {
+					return err
+				}
+				baselineEstablished = true
+				return nil
 			}
 			return nil
 		})
@@ -634,7 +640,7 @@ func (o *AllocationOrchestrator) preparePlan(ctx context.Context, verifyLease fu
 				}
 				return o.pauseAllocationPlan(ctx, plan.id, "REMOTE_CHANGED_AFTER_PREVIEW", "Remote inventory changed after the plan preview; refresh the plan")
 			}
-		} else if item.plannedState != "joining" || snapshot.Quantity != 0 {
+		} else if !baselineEstablished {
 			return o.pauseAllocationPlan(ctx, plan.id, "REMOTE_BASELINE_UNKNOWN", "A listing has no verified baseline quantity; refresh or reconcile it before allocation")
 		}
 	}
@@ -674,28 +680,34 @@ func (o *AllocationOrchestrator) preparePlan(ctx context.Context, verifyLease fu
 	return tx.Commit(ctx)
 }
 
-// recordShopifyJoiningBaseline saves the zero quantity observed by the allocation
-// preflight for a newly published listing. A joining listing has never received Core
-// inventory, so an independently verified zero cannot represent a sale that Core missed.
-// The adapter still requires configured order webhooks and checks pending inbound orders
-// before it can increase the quantity.
-func (o *AllocationOrchestrator) recordShopifyJoiningBaseline(ctx context.Context, plan allocationPlanRun, item allocationRunItem) error {
+// A verified zero is the first baseline only when Core has never pushed stock to this listing.
+// Adapters still check order recovery and pending orders before increasing remote inventory.
+func (o *AllocationOrchestrator) recordZeroPreflightBaseline(ctx context.Context, plan allocationPlanRun, item allocationRunItem) error {
 	tag, err := o.pool.Exec(ctx, `UPDATE channel_listings l SET reported_quantity=0,reported_at=clock_timestamp(),updated_at=clock_timestamp()
 		FROM channels c,product_variants v,products product,inventory_balances b,variant_allocation_state a,allocation_plans p
 		WHERE l.id=$1::uuid AND l.variant_id=$2::uuid AND l.channel_id=$3::uuid
-		AND c.id=l.channel_id AND c.code='shopify' AND c.environment='sandbox' AND c.status='connected'
+		AND c.id=l.channel_id AND c.code=$9 AND c.status='connected'
+		AND ((c.code='shopify' AND c.environment='sandbox' AND l.inventory_tracking_enabled
+			AND l.external_inventory_item_id IS NOT NULL AND l.external_location_id IS NOT NULL
+			AND (l.allocation_state='joining' OR EXISTS(
+				SELECT 1 FROM shopify_connections sc WHERE sc.channel_id=c.id AND sc.webhook_status='configured')))
+			OR (c.code='lazada' AND c.environment='production' AND l.external_product_id IS NOT NULL AND l.external_variant_id IS NOT NULL))
 		AND v.id=l.variant_id AND v.is_active AND product.id=v.product_id AND product.status='active'
-		AND l.listed AND l.allocation_state='joining' AND l.inventory_tracking_enabled
+		AND l.listed AND l.allocation_state=$10
 		AND l.external_verified_at IS NOT NULL AND l.external_sku=v.sku
-		AND l.external_inventory_item_id IS NOT NULL AND l.external_location_id IS NOT NULL AND l.quantity_basis='ats'
+		AND l.quantity_basis='ats' AND l.pushed_version=0
 		AND l.pushed_quantity IS NULL AND l.pushed_at IS NULL
+		AND (c.code<>'shopify' OR l.allocation_state='joining' OR EXISTS(
+			SELECT 1 FROM shopify_order_poll_cursors pc WHERE pc.channel_id=c.id
+			AND pc.last_successful_poll_at >= clock_timestamp()-interval '5 minutes' AND pc.last_error_code IS NULL))
 		AND b.variant_id=v.id AND b.version=$4 AND a.variant_id=v.id AND a.current_revision=$5
 		AND p.id=$6::uuid AND p.variant_id=v.id AND p.status='applying' AND p.core_version=$4 AND p.base_allocation_revision=$5
 		AND p.allocation_revision=$7 AND l.target_version<=$4 AND l.target_allocation_revision<=$7
 		AND l.reported_quantity IS NULL AND l.reported_at IS NULL
 		AND EXISTS(SELECT 1 FROM allocation_plan_items i WHERE i.plan_id=p.id AND i.listing_id=l.id
-			AND i.planned_state='joining' AND i.proposed_quantity=$8)`,
-		item.listingID, plan.variantID, item.channelID, plan.coreVersion, plan.baseRevision, plan.id, plan.allocationRevision, item.proposed)
+			AND i.planned_state=$11 AND i.proposed_quantity=$8)`,
+		item.listingID, plan.variantID, item.channelID, plan.coreVersion, plan.baseRevision, plan.id, plan.allocationRevision, item.proposed,
+		item.channelCode, item.allocationState, item.plannedState)
 	if err != nil {
 		return err
 	}
@@ -704,9 +716,9 @@ func (o *AllocationOrchestrator) recordShopifyJoiningBaseline(ctx context.Contex
 	}
 	var baselineMatches bool
 	err = o.pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM channel_listings l JOIN channels c ON c.id=l.channel_id
-		WHERE l.id=$1::uuid AND l.variant_id=$2::uuid AND l.channel_id=$3::uuid AND c.code='shopify'
-		AND l.listed AND l.allocation_state='joining' AND l.reported_quantity=0 AND l.reported_at IS NOT NULL)`,
-		item.listingID, plan.variantID, item.channelID).Scan(&baselineMatches)
+		WHERE l.id=$1::uuid AND l.variant_id=$2::uuid AND l.channel_id=$3::uuid AND c.code=$4
+		AND l.listed AND l.allocation_state=$5 AND l.reported_quantity=0 AND l.reported_at IS NOT NULL)`,
+		item.listingID, plan.variantID, item.channelID, item.channelCode, item.allocationState).Scan(&baselineMatches)
 	if err != nil {
 		return err
 	}
@@ -775,13 +787,14 @@ func (o *AllocationOrchestrator) validateAllocationPlan(ctx context.Context, pla
 			CASE WHEN l.listed THEN 'published' ELSE 'not_exported' END),
 		CASE c.code WHEN 'shopify' THEN COALESCE(l.inventory_tracking_enabled AND l.external_inventory_item_id IS NOT NULL AND l.external_location_id IS NOT NULL,false)
 			WHEN 'woocommerce' THEN COALESCE(l.woocommerce_stock_managed,false)
-			WHEN 'ebay' THEN l.external_offer_id IS NOT NULL AND l.external_marketplace_id IS NOT NULL AND l.merchant_location_key IS NOT NULL ELSE false END,
+			WHEN 'ebay' THEN l.external_offer_id IS NOT NULL AND l.external_marketplace_id IS NOT NULL AND l.merchant_location_key IS NOT NULL
+			WHEN 'lazada' THEN COALESCE(l.external_verified_at IS NOT NULL AND l.external_product_id IS NOT NULL AND l.external_variant_id IS NOT NULL AND l.external_sku=v.sku AND l.quantity_basis='ats',false) ELSE false END,
 		(l.external_verified_at IS NOT NULL AND l.external_sku=v.sku
 			AND (NULLIF(l.external_product_id,'') IS NOT NULL OR NULLIF(l.external_offer_id,'') IS NOT NULL OR NULLIF(l.external_listing_id,'') IS NOT NULL)
 			AND NOT EXISTS(SELECT 1 FROM shopify_mapping_issues x WHERE x.channel_id=l.channel_id AND x.external_variant_id=l.external_variant_id
 				UNION ALL SELECT 1 FROM woocommerce_mapping_issues x WHERE x.channel_id=l.channel_id AND x.external_variant_id=l.external_variant_id
 				UNION ALL SELECT 1 FROM ebay_mapping_issues x WHERE x.channel_id=l.channel_id AND x.inventory_item_sku=l.external_sku AND x.marketplace_id=l.external_marketplace_id)),
-		i.reported_quantity,i.current_target_quantity,i.proposed_quantity
+		i.reported_quantity,i.current_target_quantity,i.proposed_quantity,l.pushed_version
 		FROM allocation_plan_items i JOIN channel_listings l ON l.id=i.listing_id
 		JOIN channels c ON c.id=l.channel_id JOIN product_variants v ON v.id=l.variant_id JOIN products p ON p.id=v.product_id
 		LEFT JOIN channel_product_publications sp ON sp.channel_id=l.channel_id AND sp.product_id=v.product_id AND c.code='shopify'
@@ -801,7 +814,7 @@ func (o *AllocationOrchestrator) validateAllocationPlan(ctx context.Context, pla
 			&item.channelID, &item.channelCode, &item.environment, &item.externalSKU, &item.canonicalSKU,
 			&item.plannedState, &item.allocationState, &item.currentlyParticipating, &item.willParticipate, &item.listed,
 			&item.quantityBasis, &item.publicationState, &item.trackingReady, &item.mappingVerified,
-			&item.reported, &item.target, &item.proposed); err != nil {
+			&item.reported, &item.target, &item.proposed, &item.pushedVersion); err != nil {
 			return nil, err
 		}
 		if plannedChannelID != item.channelID || plannedChannelCode != item.channelCode || plannedExternalSKU != item.externalSKU {
