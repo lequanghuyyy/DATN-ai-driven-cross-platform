@@ -748,7 +748,7 @@ func (p *ProductPublisher) processQC(ctx context.Context, job PublishJob) error 
 	}
 	entries, err := p.Client.GetQCStatus(ctx, token, sellerSKUs)
 	if err != nil {
-		return p.retryJob(ctx, job, "qc_pending", publishAPIErrorCode(err), publishQCDelay, "QC_UNAVAILABLE")
+		return p.retryJob(ctx, job, "qc_pending", publishAPIErrorCode(err), qcErrorRetryDelay(err, job.AttemptCount), "QC_UNAVAILABLE")
 	}
 	statusBySKU := map[string]qcEntry{}
 	for _, entry := range entries {
@@ -790,6 +790,17 @@ func (p *ProductPublisher) processQC(ctx context.Context, job PublishJob) error 
 	default:
 		return p.retryJob(ctx, job, "qc_pending", "QC_PENDING", publishQCDelay, "QC_PENDING")
 	}
+}
+
+func qcErrorRetryDelay(err error, attempt int) time.Duration {
+	if publishAPIErrorCode(err) == "ApiCallLimit" {
+		delay := publishRetryDelay(attempt)
+		if delay > 5*time.Minute {
+			return 5 * time.Minute
+		}
+		return delay
+	}
+	return publishQCDelay
 }
 
 func reasonCodeOr(value, fallback string) string {

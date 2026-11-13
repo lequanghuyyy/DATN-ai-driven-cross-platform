@@ -104,6 +104,18 @@ func TestPublishRetryDelayIsBounded(t *testing.T) {
 	}
 }
 
+func TestQCErrorRetryDelayHonorsLazadaRateLimit(t *testing.T) {
+	if got := qcErrorRetryDelay(&APIError{Code: "ApiCallLimit"}, 1); got != 30*time.Second {
+		t.Fatalf("first rate-limit delay: %v", got)
+	}
+	if got := qcErrorRetryDelay(&APIError{Code: "ApiCallLimit"}, 10); got != 5*time.Minute {
+		t.Fatalf("repeated rate-limit delay should be capped: %v", got)
+	}
+	if got := qcErrorRetryDelay(errors.New("network"), 1); got != publishQCDelay {
+		t.Fatalf("other QC errors should keep the normal delay: %v", got)
+	}
+}
+
 func TestPublishAPIErrorCodeIsStableAndSafe(t *testing.T) {
 	if got := publishAPIErrorCode(nil); got != "" {
 		t.Fatalf("nil error: %q", got)

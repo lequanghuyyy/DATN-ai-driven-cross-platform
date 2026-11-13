@@ -72,6 +72,7 @@ export const lazadaIssueText: Record<string, string> = {
   CHANNEL_TOKEN_UNAVAILABLE: 'Không lấy được access token đã xác minh của Lazada.',
   LAZADA_PRODUCT_API_FORBIDDEN: 'Ứng dụng Lazada chưa được cấp quyền Product API cho gian hàng này.',
   LAZADA_PRODUCT_API_THROTTLED: 'Lazada đang giới hạn tần suất; thử lại sau.',
+  ApiCallLimit: 'Lazada đang giới hạn tần suất kiểm tra QC; OctoFlow sẽ tự kiểm tra lại sau thời gian chờ.',
   LAZADA_PRODUCT_API_UNAVAILABLE: 'Tạm thời không đọc được ngành hàng hoặc thuộc tính từ Lazada.',
   LISTING_OWNERSHIP_CONFLICT: 'SKU đang thuộc một sản phẩm hoặc gian hàng khác trên Lazada.',
   LAZADA_LISTING_EXISTS: 'Sản phẩm đã có listing Lazada. Hãy quản lý hoặc cập nhật listing hiện có, không tạo mới.',

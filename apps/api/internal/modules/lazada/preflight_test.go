@@ -183,6 +183,20 @@ func TestPreflightChecksEachSKUAndCategoryAttributes(t *testing.T) {
 	}
 }
 
+func TestPreflightDoesNotRequireSalePropsForSingleSKU(t *testing.T) {
+	input := testPreflightInput()
+	input.ProductWriteEnabled = true
+	input.Category = testCategory(
+		categoryAttribute{Name: "color", Type: "sku", Mandatory: json.RawMessage(`1`), SaleProp: json.RawMessage(`1`)},
+		categoryAttribute{Name: "size", Type: "sku", Mandatory: json.RawMessage(`1`), SaleProp: json.RawMessage(`1`)},
+	)
+	result := evaluatePreflight(input)
+	if !result.PublishReady || hasPreflightIssue(result, "SKU_ATTRIBUTE_REQUIRED", "color", preflightVariantID) ||
+		hasPreflightIssue(result, "SKU_ATTRIBUTE_REQUIRED", "size", preflightVariantID) {
+		t.Fatalf("sale properties should be optional for a single SKU: %+v", result.Issues)
+	}
+}
+
 func TestPreflightUsesCoreInheritedValues(t *testing.T) {
 	input := testPreflightInput()
 	input.Core.Description = "Core description"

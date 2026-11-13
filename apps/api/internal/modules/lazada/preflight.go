@@ -736,6 +736,9 @@ func evaluatePreflight(input preflightInput) ProductPreflight {
 					add("CATEGORY_ATTRIBUTE_INVALID", attribute.Name, "")
 				}
 			} else if attribute.Type == "sku" {
+				if len(core.Variants) == 1 && requiredFlag(attribute.SaleProp) {
+					continue // Sale properties are optional when a Lazada item has only one SKU.
+				}
 				if isSpecialSKUAttribute(attribute.Name) {
 					continue // Price, package, SKU identity and images have dedicated validation paths.
 				}

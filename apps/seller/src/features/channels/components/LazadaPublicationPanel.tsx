@@ -148,6 +148,7 @@ export function LazadaPublicationPanel({
       const result = await getLazadaPublication(channelId, productId, signal);
       if (signal?.aborted) return;
       setPublication(result);
+      setActionError('');
       publicationChangeRef.current?.(result);
     } catch (cause) {
       if (!signal?.aborted && !quiet) setError(cause);
@@ -208,7 +209,13 @@ export function LazadaPublicationPanel({
         ? 'Đã tiếp nhận yêu cầu thử lại an toàn. Trạng thái sẽ tiếp tục được cập nhật.'
         : 'Đã tiếp nhận yêu cầu cập nhật listing Lazada hiện có.');
     } catch (cause) {
-      setActionError(lazadaErrorText(cause instanceof Error && 'code' in cause ? String((cause as { code: unknown }).code) : undefined));
+      const code = cause instanceof Error && 'code' in cause ? String((cause as { code: unknown }).code) : undefined;
+      if (code === 'LAZADA_PRODUCT_NOT_READY') {
+        setActionError('Còn thông tin Lazada bắt buộc chưa hoàn tất. Bổ sung trường được đánh dấu, kiểm tra lại rồi xác nhận gửi.');
+        onEditFields?.();
+      } else {
+        setActionError(lazadaErrorText(code));
+      }
     } finally {
       setBusy(null);
     }
@@ -261,6 +268,10 @@ export function LazadaPublicationPanel({
         <strong className="block">Lazada từ chối sản phẩm</strong>
         <span className="mt-1 block">{publication.qc_reason || lazadaErrorText(publication.qc_reason_code)}</span>
         <span className="mt-1 block">{lazadaQCHint(publication.qc_reason, publication.qc_reason_code)}</span>
+      </ProductChannelNotice> : null}
+
+      {publication.state === 'qc_pending' && publication.latest_job?.last_error_code === 'ApiCallLimit' ? <ProductChannelNotice kind="info">
+        {lazadaErrorText(publication.latest_job.last_error_code)}
       </ProductChannelNotice> : null}
 
       {['failed', 'blocked', 'needs_reconciliation', 'superseded'].includes(publication.state) ? <ProductChannelNotice kind="warning">

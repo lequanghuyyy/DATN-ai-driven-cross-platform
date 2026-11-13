@@ -120,6 +120,22 @@ func TestBuildProductPayloadSingleSKUUsesSavedStateAndZeroQuantity(t *testing.T)
 	}
 }
 
+func TestBuildProductPayloadOmitsSalePropsForSingleSKU(t *testing.T) {
+	input := payloadInput(t)
+	input.Core.Variants[0].Color, input.Core.Variants[0].Size = "AZ", "24"
+	input.CategoryAttributes = []categoryAttribute{salePropAttribute("color"), salePropAttribute("size")}
+	sku := payloadSKUs(t, payloadJSON(t, input))[0]
+	if _, exists := sku["saleProp"]; exists {
+		t.Fatalf("single-SKU product must not define Lazada variation axes: %+v", sku)
+	}
+	if _, exists := sku["color"]; exists {
+		t.Fatalf("single-SKU sale property must not be sent as a SKU attribute: %+v", sku)
+	}
+	if _, exists := sku["size"]; exists {
+		t.Fatalf("single-SKU sale property must not be sent as a SKU attribute: %+v", sku)
+	}
+}
+
 func TestBuildProductPayloadUsesBrandIDAndSkipsOptionalImageAttributes(t *testing.T) {
 	input := payloadInput(t)
 	input.Core.Variants[0].Color, input.Core.Variants[0].Size = "AZ", "24"

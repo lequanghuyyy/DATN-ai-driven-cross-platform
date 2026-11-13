@@ -322,7 +322,17 @@ func buildProductPayload(input publishBuildInput) (createProductPayload, error) 
 		}
 	}
 
-	saleProps := categorySaleProps(input.CategoryAttributes)
+	variantAttributes := input.CategoryAttributes
+	if len(core.Variants) == 1 {
+		variantAttributes = make([]categoryAttribute, 0, len(input.CategoryAttributes))
+		for _, attribute := range input.CategoryAttributes {
+			if attribute.Type == "sku" && requiredFlag(attribute.SaleProp) {
+				continue
+			}
+			variantAttributes = append(variantAttributes, attribute)
+		}
+	}
+	saleProps := categorySaleProps(variantAttributes)
 	if len(core.Variants) > 1 && len(saleProps) == 0 {
 		return payload, fmt.Errorf("%w: SALE_PROP_UNAVAILABLE", ErrPublishPayload)
 	}
@@ -349,7 +359,7 @@ func buildProductPayload(input publishBuildInput) (createProductPayload, error) 
 		if !ok {
 			return payload, fmt.Errorf("%w: PACKAGE_MEASURE_REQUIRED", ErrPublishPayload)
 		}
-		variantAttributes, err := buildVariantAttributes(variant, sku, input.CategoryAttributes)
+		variantValues, err := buildVariantAttributes(variant, sku, variantAttributes)
 		if err != nil {
 			return payload, err
 		}
@@ -377,13 +387,13 @@ func buildProductPayload(input publishBuildInput) (createProductPayload, error) 
 		}
 		saleValues := map[string]string{}
 		for _, name := range saleProps {
-			value := strings.TrimSpace(variantAttributes[name])
+			value := strings.TrimSpace(variantValues[name])
 			if value == "" {
 				return payload, fmt.Errorf("%w: SALE_PROP_REQUIRED", ErrPublishPayload)
 			}
 			saleValues[name] = value
 		}
-		for name, value := range variantAttributes {
+		for name, value := range variantValues {
 			if _, isSaleProp := saleValues[name]; !isSaleProp {
 				remote[name] = value
 			}
