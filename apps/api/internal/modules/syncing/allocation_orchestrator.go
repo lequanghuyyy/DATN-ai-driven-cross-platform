@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -73,6 +74,10 @@ type AllocationOrchestrator struct {
 	Lease           time.Duration
 	MaxAttempts     int32
 	coreSyncEnabled bool
+	triggerMode     string
+	shadowMu        sync.Mutex
+	shadowLast      AllocationCandidateComparison
+	shadowRuns      int64
 }
 
 func NewAllocationOrchestrator(pool *pgxpool.Pool, deliverer Deliverer, reader StockReader, policy *QuotaPolicy, logger *slog.Logger) *AllocationOrchestrator {
@@ -84,7 +89,8 @@ func NewAllocationOrchestrator(pool *pgxpool.Pool, deliverer Deliverer, reader S
 	}
 	capability, _ := deliverer.(InventoryWriteCapability)
 	return &AllocationOrchestrator{pool: pool, deliverer: deliverer, reader: reader, capability: capability,
-		policy: policy, logger: logger, Interval: 2 * time.Second, Lease: 30 * time.Second, MaxAttempts: 8, coreSyncEnabled: true}
+		policy: policy, logger: logger, Interval: 2 * time.Second, Lease: 30 * time.Second, MaxAttempts: 8,
+		coreSyncEnabled: true, triggerMode: AllocationTriggerScan}
 }
 
 // WithCoreSync controls automatic Core-change plans independently from explicit allocation
@@ -373,10 +379,19 @@ func (o *AllocationOrchestrator) Run(ctx context.Context) error {
 // Step advances one persisted plan phase or one listing step, making the worker deterministic
 // for recovery and integration tests. Applying-plan execution always takes priority over new
 // plan creation, even when automatic Core Sync is disabled.
+//
+// In shadow mode the legacy scan remains the only plan source. Event candidates are observed
+// before the step mutates state, because the legacy scan's own new projected plan changes the
+// candidate set; comparing after the mutation would compare two different questions. Any
+// shadow failure is logged rather than allowed to disturb legacy planning or execution.
 func (o *AllocationOrchestrator) Step(ctx context.Context) (int, error) {
 	if o == nil || o.pool == nil || o.deliverer == nil || o.reader == nil {
 		return 0, ErrUnavailable
 	}
+	if err := o.validateTriggerMode(); err != nil {
+		return 0, err
+	}
+	o.observeAllocationCandidatesShadow(ctx)
 	planID, variantID, err := o.nextApplyingPlan(ctx)
 	if errors.Is(err, pgx.ErrNoRows) {
 		if !o.coreSyncEnabled {

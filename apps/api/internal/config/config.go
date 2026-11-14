@@ -39,8 +39,13 @@ type Config struct {
 	SyncBatch    int32
 	// InventorySyncMode makes the benchmark mechanisms mutually exclusive. Running event
 	// delivery and polling against the same listing would measure their race, not either mode.
-	InventorySyncMode      string
-	PollInterval           time.Duration
+	InventorySyncMode string
+	PollInterval      time.Duration
+	// AllocationTriggerMode selects how the allocation orchestrator discovers Core changes.
+	// scan keeps the legacy balance scan; shadow keeps that scan as the only plan source and
+	// additionally observes event-derived candidates without creating work; event is reserved
+	// for the phase that switches plan creation to the outbox.
+	AllocationTriggerMode  string
 	AllocationWeights      map[string]int64
 	ReconciliationEnabled  bool
 	ReconciliationInterval time.Duration
@@ -190,6 +195,18 @@ func From(get func(string) string) (Config, error) {
 	case "eda", "polling", "disabled":
 	default:
 		return c, fmt.Errorf("INVENTORY_SYNC_MODE must be eda, polling or disabled")
+	}
+	// Phase 02 adds the event selector and shadow comparison, not the switch of the plan
+	// source. event is deliberately rejected at startup instead of silently behaving like
+	// scan: an operator who asks for event-triggered allocation must not get the legacy scan
+	// and believe the new path is running.
+	c.AllocationTriggerMode = value("ALLOCATION_TRIGGER_MODE", "scan")
+	switch c.AllocationTriggerMode {
+	case "scan", "shadow":
+	case "event":
+		return c, fmt.Errorf("ALLOCATION_TRIGGER_MODE=event is reserved for event-triggered plan creation and is not enabled in this release")
+	default:
+		return c, fmt.Errorf("ALLOCATION_TRIGGER_MODE must be scan or shadow (event is reserved)")
 	}
 	c.PollInterval, err = time.ParseDuration(value("POLL_INTERVAL", "5s"))
 	if err != nil || c.PollInterval < 0 || c.PollInterval > 10*time.Minute {

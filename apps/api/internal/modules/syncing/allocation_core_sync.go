@@ -153,13 +153,18 @@ func (o *AllocationOrchestrator) scheduleCoreSync(ctx context.Context) (int, err
 	return 1, nil
 }
 
-// coreSyncCandidate describes one active variant that needs a Core snapshot published. The
-// predicate is shared by discovery and the locked recheck so the two can never drift apart.
-const coreSyncCandidatePredicate = `(COALESCE(s.core_version,0)<b.version OR EXISTS (
+// coreAllocationPendingMembership is true when a listing is waiting to join or leave the
+// allocation. Membership changes do not necessarily bump the Core balance version, so they
+// are an independent trigger in both the legacy and event-driven predicates.
+const coreAllocationPendingMembership = `EXISTS (
 			SELECT 1 FROM channel_listings pending
 			WHERE pending.variant_id=b.variant_id AND pending.listed
-			  AND pending.allocation_state IN ('joining','leaving')))
-	  AND EXISTS (
+			  AND pending.allocation_state IN ('joining','leaving'))`
+
+// coreAllocationEligibility is the part of candidate selection that does not depend on how a
+// Core change was discovered. Discovery, the locked recheck and the event selector all use
+// this exact fragment so their eligibility rules cannot drift apart.
+const coreAllocationEligibility = `EXISTS (
 			SELECT 1 FROM channel_listings l
 			WHERE l.variant_id=b.variant_id AND l.listed
 			  AND l.allocation_state IN ('participating','joining','leaving'))
@@ -175,6 +180,11 @@ const coreSyncCandidatePredicate = `(COALESCE(s.core_version,0)<b.version OR EXI
 			SELECT 1 FROM allocation_plans x
 			WHERE x.variant_id=b.variant_id
 			  AND x.plan_kind IN ('core_sync','core_reallocation') AND x.status='projected')`
+
+// coreSyncCandidate describes one active variant that needs a Core snapshot published. The
+// predicate is shared by discovery and the locked recheck so the two can never drift apart.
+const coreSyncCandidatePredicate = `(COALESCE(s.core_version,0)<b.version OR ` + coreAllocationPendingMembership + `)
+	  AND ` + coreAllocationEligibility
 
 const coreSyncCandidateFrom = `FROM inventory_balances b
 		JOIN product_variants v ON v.id=b.variant_id AND v.is_active

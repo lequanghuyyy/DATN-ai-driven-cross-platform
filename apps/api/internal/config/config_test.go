@@ -537,3 +537,64 @@ func TestShopifyRequestedScopesAreCanonicalAndSandboxWriteIsEnvironmentGated(t *
 		t.Fatal("configuration error leaked Shopify credentials")
 	}
 }
+
+func TestAllocationTriggerModeConfig(t *testing.T) {
+	read := func(mode string) func(string) string {
+		return func(key string) string {
+			switch key {
+			case "DB_PASSWORD":
+				return "db-secret-fixture"
+			case "ALLOCATION_TRIGGER_MODE":
+				return mode
+			}
+			return ""
+		}
+	}
+	for _, tc := range []struct {
+		mode    string
+		want    string
+		wantErr string
+	}{
+		{mode: "", want: "scan"},
+		{mode: "scan", want: "scan"},
+		{mode: "shadow", want: "shadow"},
+		{mode: "event", wantErr: "not enabled"},
+		{mode: "bogus", wantErr: "scan or shadow"},
+	} {
+		t.Run(tc.mode, func(t *testing.T) {
+			cfg, err := From(read(tc.mode))
+			if tc.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+					t.Fatalf("mode %q error = %v, want %q", tc.mode, err, tc.wantErr)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if cfg.AllocationTriggerMode != tc.want {
+				t.Fatalf("mode %q = %q, want %q", tc.mode, cfg.AllocationTriggerMode, tc.want)
+			}
+		})
+	}
+}
+
+func TestAllocationTriggerModeDoesNotChangeInventorySyncMode(t *testing.T) {
+	cfg, err := From(func(key string) string {
+		switch key {
+		case "DB_PASSWORD":
+			return "db-secret-fixture"
+		case "INVENTORY_SYNC_MODE":
+			return "disabled"
+		case "ALLOCATION_TRIGGER_MODE":
+			return "shadow"
+		}
+		return ""
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.InventorySyncMode != "disabled" || cfg.AllocationTriggerMode != "shadow" {
+		t.Fatalf("unexpected modes: inventory=%q allocation=%q", cfg.InventorySyncMode, cfg.AllocationTriggerMode)
+	}
+}
