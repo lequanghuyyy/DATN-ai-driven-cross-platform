@@ -371,11 +371,28 @@ func (o *AllocationOrchestrator) Run(ctx context.Context) error {
 }
 
 // Step advances one persisted plan phase or one listing step, making the worker deterministic
-// for recovery and integration tests.
+// for recovery and integration tests. Applying-plan execution always takes priority over new
+// plan creation, even when automatic Core Sync is disabled.
 func (o *AllocationOrchestrator) Step(ctx context.Context) (int, error) {
 	if o == nil || o.pool == nil || o.deliverer == nil || o.reader == nil {
 		return 0, ErrUnavailable
 	}
+	planID, variantID, err := o.nextApplyingPlan(ctx)
+	if errors.Is(err, pgx.ErrNoRows) {
+		if !o.coreSyncEnabled {
+			return 0, nil
+		}
+		return o.startOrScheduleCoreSync(ctx)
+	}
+	if err != nil {
+		return 0, err
+	}
+	return o.executeApplyingPlan(ctx, planID, variantID)
+}
+
+// nextApplyingPlan selects the next durable applying plan whose current phase can make
+// progress. An empty result means the executor has no work and the caller may create a plan.
+func (o *AllocationOrchestrator) nextApplyingPlan(ctx context.Context) (string, string, error) {
 	var planID, variantID string
 	err := o.pool.QueryRow(ctx, `SELECT id::text,variant_id::text FROM allocation_plans
 		WHERE status='applying' AND (
@@ -394,17 +411,14 @@ func (o *AllocationOrchestrator) Step(ctx context.Context) (int, error) {
 					AND s.direction='increase' AND s.status IN ('pending','in_progress','awaiting_verification')
 					AND s.next_attempt_at<=clock_timestamp() AND (s.lease_until IS NULL OR s.lease_until<clock_timestamp())))))
 		ORDER BY started_at,id LIMIT 1`).Scan(&planID, &variantID)
-	if errors.Is(err, pgx.ErrNoRows) {
-		if !o.coreSyncEnabled {
-			return 0, nil
-		}
-		return o.startOrScheduleCoreSync(ctx)
-	}
-	if err != nil {
-		return 0, err
-	}
+	return planID, variantID, err
+}
+
+// executeApplyingPlan advances one plan under the variant lease. Remote writes stay in
+// advancePlan and remain governed by the persisted execution phase and step evidence.
+func (o *AllocationOrchestrator) executeApplyingPlan(ctx context.Context, planID, variantID string) (int, error) {
 	advanced := false
-	err = withAllocationVariantLease(ctx, o.pool, variantID, func(verify func(context.Context) error) error {
+	err := withAllocationVariantLease(ctx, o.pool, variantID, func(verify func(context.Context) error) error {
 		if err := verify(ctx); err != nil {
 			return err
 		}

@@ -361,8 +361,10 @@ func (d *Dispatcher) deliverUnderVariantLease(ctx context.Context, event dbgen.C
 		if approvedCoreVersion < event.Version {
 			return d.deferEvent(ctx, event, &DeferredError{Reason: "waiting for the current allocation plan", RetryAfter: 2 * time.Second}, 2*time.Second)
 		}
-		// Core outbox rows wake the durable allocation planner; they are never independent
-		// quota decisions or direct connector writes. The plan execution owns the read-back.
+		// Core outbox rows are delivered only after the approved Core version caught up with
+		// this event. They are never independent quota decisions or direct connector writes:
+		// automatic plan creation comes from the planner's periodic Core-state scan, and plan
+		// execution owns the read-back.
 		return d.delivered(ctx, event)
 	}
 	listings, err := d.queries.ListListingsForVariant(ctx, event.VariantID)
