@@ -558,8 +558,8 @@ func TestAllocationTriggerModeConfig(t *testing.T) {
 		{mode: "", want: "scan"},
 		{mode: "scan", want: "scan"},
 		{mode: "shadow", want: "shadow"},
-		{mode: "event", wantErr: "not enabled"},
-		{mode: "bogus", wantErr: "scan or shadow"},
+		{mode: "event", want: "event"},
+		{mode: "bogus", wantErr: "scan, shadow or event"},
 	} {
 		t.Run(tc.mode, func(t *testing.T) {
 			cfg, err := From(read(tc.mode))
@@ -596,5 +596,64 @@ func TestAllocationTriggerModeDoesNotChangeInventorySyncMode(t *testing.T) {
 	}
 	if cfg.InventorySyncMode != "disabled" || cfg.AllocationTriggerMode != "shadow" {
 		t.Fatalf("unexpected modes: inventory=%q allocation=%q", cfg.InventorySyncMode, cfg.AllocationTriggerMode)
+	}
+}
+
+func TestAllocationTriggerModeCompatibilityMatrix(t *testing.T) {
+	// The matrix is deliberately explicit. eda with SYNC_INTERVAL=0 keeps the dispatcher off
+	// but the outbox writer and allocation executor alive, so all trigger modes remain valid
+	// one-shot/tool settings. polling is a delivery mode, not a plan source, so it composes
+	// with every trigger mode. disabled removes automatic core planning and therefore cannot
+	// host event discovery; scan/shadow stay valid and simply produce no automatic work.
+	for _, tc := range []struct {
+		syncMode string
+		interval string
+		trigger  string
+		wantErr  string
+	}{
+		{syncMode: "eda", interval: "1s", trigger: "scan"},
+		{syncMode: "eda", interval: "1s", trigger: "shadow"},
+		{syncMode: "eda", interval: "1s", trigger: "event"},
+		{syncMode: "eda", interval: "0", trigger: "scan"},
+		{syncMode: "eda", interval: "0", trigger: "shadow"},
+		{syncMode: "eda", interval: "0", trigger: "event"},
+		{syncMode: "polling", interval: "", trigger: "scan"},
+		{syncMode: "polling", interval: "", trigger: "shadow"},
+		{syncMode: "polling", interval: "", trigger: "event"},
+		{syncMode: "disabled", interval: "", trigger: "scan"},
+		{syncMode: "disabled", interval: "", trigger: "shadow"},
+		{syncMode: "disabled", interval: "", trigger: "event", wantErr: "requires INVENTORY_SYNC_MODE"},
+	} {
+		name := tc.syncMode + "/" + tc.trigger
+		if tc.interval != "" {
+			name += "/interval=" + tc.interval
+		}
+		t.Run(name, func(t *testing.T) {
+			cfg, err := From(func(key string) string {
+				switch key {
+				case "DB_PASSWORD":
+					return "db-secret-fixture"
+				case "INVENTORY_SYNC_MODE":
+					return tc.syncMode
+				case "SYNC_INTERVAL":
+					return tc.interval
+				case "ALLOCATION_TRIGGER_MODE":
+					return tc.trigger
+				}
+				return ""
+			})
+			if tc.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+					t.Fatalf("combination %s error = %v, want %q", name, err, tc.wantErr)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("combination %s was rejected: %v", name, err)
+			}
+			if cfg.InventorySyncMode != tc.syncMode || cfg.AllocationTriggerMode != tc.trigger {
+				t.Fatalf("combination %s parsed as inventory=%q allocation=%q", name, cfg.InventorySyncMode, cfg.AllocationTriggerMode)
+			}
+		})
 	}
 }

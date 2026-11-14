@@ -21,10 +21,7 @@ const (
 	allocationCandidateShadowLimit = 1000
 )
 
-var (
-	ErrAllocationTriggerModeInvalid     = errors.New("allocation trigger mode is invalid")
-	ErrAllocationTriggerModeUnavailable = errors.New("allocation trigger mode is not available in this release")
-)
+var ErrAllocationTriggerModeInvalid = errors.New("allocation trigger mode is invalid")
 
 // AllocationCandidate is one coalesced reason to ask the planner to read the current Core
 // state. LatestEventVersion is the newest outbox version newer than the recorded watermark,
@@ -54,8 +51,9 @@ type AllocationCandidateComparison struct {
 }
 
 // WithTriggerMode selects candidate discovery. scan preserves the legacy behaviour; shadow
-// keeps that behaviour as the only plan source and observes event candidates; event is
-// reserved for the phase that switches plan creation and is rejected by Step here.
+// keeps that behaviour as the only plan source and observes event candidates; event makes the
+// outbox selector the source of new Core Sync plans while projected-plan activation and
+// execution continue through the same orchestrator.
 func (o *AllocationOrchestrator) WithTriggerMode(mode string) *AllocationOrchestrator {
 	if o != nil {
 		if mode == "" {
@@ -68,10 +66,8 @@ func (o *AllocationOrchestrator) WithTriggerMode(mode string) *AllocationOrchest
 
 func (o *AllocationOrchestrator) validateTriggerMode() error {
 	switch o.triggerMode {
-	case "", AllocationTriggerScan, AllocationTriggerShadow:
+	case "", AllocationTriggerScan, AllocationTriggerShadow, AllocationTriggerEvent:
 		return nil
-	case AllocationTriggerEvent:
-		return fmt.Errorf("%w: %s", ErrAllocationTriggerModeUnavailable, AllocationTriggerEvent)
 	default:
 		return fmt.Errorf("%w: %q", ErrAllocationTriggerModeInvalid, o.triggerMode)
 	}
@@ -100,13 +96,15 @@ const coreEventCandidateLateral = `LEFT JOIN LATERAL (
 const coreEventCandidatePredicate = `(ev.latest_version IS NOT NULL OR ` + coreAllocationPendingMembership + `)
 	  AND ` + coreAllocationEligibility
 
+const coreEventCandidateFrom = coreSyncCandidateFrom + `
+		` + coreEventCandidateLateral
+
 const coreEventCandidateSelect = `SELECT b.variant_id::text,
 			COALESCE(ev.latest_version,0)::bigint,
 			b.version,
 			COALESCE(s.core_version,0)::bigint,
 			(ev.latest_version IS NOT NULL)
-		` + coreSyncCandidateFrom + `
-		` + coreEventCandidateLateral + `
+		` + coreEventCandidateFrom + `
 		WHERE ` + coreEventCandidatePredicate + `
 		ORDER BY b.updated_at,b.variant_id
 		LIMIT $1`
@@ -165,6 +163,31 @@ func queryLegacyCandidates(ctx context.Context, q allocationCandidateQuerier, li
 		candidates = append(candidates, variantID)
 	}
 	return candidates, rows.Err()
+}
+
+// discoverCoreSyncEventCandidate returns the oldest Core change that still has an outbox
+// reason newer than the approved Core watermark. It is read-only and takes no lease; the
+// per-variant planning path rechecks the same predicate under the variant lease.
+func (o *AllocationOrchestrator) discoverCoreSyncEventCandidate(ctx context.Context) (string, error) {
+	var variantID string
+	err := o.pool.QueryRow(ctx, `SELECT b.variant_id::text `+coreEventCandidateFrom+`
+		WHERE `+coreEventCandidatePredicate+`
+		ORDER BY b.updated_at,b.variant_id LIMIT 1`).Scan(&variantID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", nil
+	}
+	return variantID, err
+}
+
+// coreEventCandidateStillEligible is the locked recheck for event mode. It uses the exact
+// event selector predicate rather than the legacy Core-version predicate, so an event that
+// was superseded during preview remains a candidate until final verification advances the
+// watermark, while a plan created by another worker removes the variant from this pass.
+func (o *AllocationOrchestrator) coreEventCandidateStillEligible(ctx context.Context, variantID string) (bool, error) {
+	var eligible bool
+	err := o.pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 `+coreEventCandidateFrom+`
+		WHERE b.variant_id=$1::uuid AND `+coreEventCandidatePredicate+`)`, variantID).Scan(&eligible)
+	return eligible, err
 }
 
 // ObserveAllocationCandidates reads both candidate sets without writing anything. It is the

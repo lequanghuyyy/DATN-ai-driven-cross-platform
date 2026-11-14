@@ -158,10 +158,20 @@ type InboundCommands interface {
 }
 
 type InboundService struct {
-	pool *pgxpool.Pool
+	pool   *pgxpool.Pool
+	events func(*dbgen.Queries) outbox.Recorder
 }
 
 func NewInboundService(pool *pgxpool.Pool) *InboundService { return &InboundService{pool: pool} }
+
+func (s *InboundService) WithEvents(factory func(*dbgen.Queries) outbox.Recorder) *InboundService {
+	if s == nil {
+		return nil
+	}
+	copied := *s
+	copied.events = factory
+	return &copied
+}
 
 func validateInboundEvent(event CanonicalOrderEvent) error {
 	if !validUUID(event.ShopID) || !validUUID(event.ChannelID) ||
@@ -754,7 +764,11 @@ func (s *InboundService) createInboundOrder(ctx context.Context, tx pgx.Tx, q *d
 		DeliveryMethod:  event.DeliveryMethod,
 		Lines:           lines,
 	}
-	return NewService(s.pool).sellWithIdentity(ctx, tx, q, input, pgxText(event.ShopID), pgxText(event.ChannelID), outbox.SourceOrders, "")
+	svc := NewService(s.pool)
+	if s.events != nil {
+		svc = svc.WithEvents(s.events)
+	}
+	return svc.sellWithIdentity(ctx, tx, q, input, pgxText(event.ShopID), pgxText(event.ChannelID), outbox.SourceOrders, "")
 }
 
 func persistExternalSnapshot(ctx context.Context, tx pgx.Tx, order Order, event CanonicalOrderEvent) error {

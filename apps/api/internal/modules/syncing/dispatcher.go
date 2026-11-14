@@ -335,7 +335,7 @@ func (d *Dispatcher) deliver(ctx context.Context, event dbgen.ClaimSyncEventsRow
 			return err
 		}
 		if open {
-			return d.deferEvent(ctx, event, &DeferredError{Reason: "allocation plan owns this variant", RetryAfter: 5 * time.Second}, 5*time.Second)
+			return d.deferAllocationWait(ctx, event, "waiting for the current allocation plan", 5*time.Second)
 		}
 		return d.deliverUnderVariantLease(ctx, event, verifyVariant)
 	})
@@ -359,7 +359,7 @@ func (d *Dispatcher) deliverUnderVariantLease(ctx context.Context, event dbgen.C
 			return d.delivered(ctx, event)
 		}
 		if approvedCoreVersion < event.Version {
-			return d.deferEvent(ctx, event, &DeferredError{Reason: "waiting for the current allocation plan", RetryAfter: 2 * time.Second}, 2*time.Second)
+			return d.deferAllocationWait(ctx, event, "waiting for the current allocation plan", 2*time.Second)
 		}
 		// Core outbox rows are delivered only after the approved Core version caught up with
 		// this event. They are never independent quota decisions or direct connector writes:
@@ -681,6 +681,31 @@ func (d *Dispatcher) deferEvent(ctx context.Context, event dbgen.ClaimSyncEvents
 		delay = 24 * time.Hour
 	}
 	return d.deferDelivery(ctx, event, "", &DeferredError{Reason: cause.Error(), RetryAfter: delay})
+}
+
+// deferAllocationWait reschedules an event that is blocked on allocation, without charging
+// the transport retry budget. The event stays failed-but-claimable until final verification
+// advances the Core watermark; it is never marked delivered or dead here, and no sync_jobs
+// row is created because this path runs before per-channel job creation.
+func (d *Dispatcher) deferAllocationWait(ctx context.Context, event dbgen.ClaimSyncEventsRow, reason string, delay time.Duration) error {
+	if delay < 250*time.Millisecond {
+		delay = 250 * time.Millisecond
+	}
+	if delay > 24*time.Hour {
+		delay = 24 * time.Hour
+	}
+	message := truncate(reason, 500)
+	if err := d.queries.DeferSyncEventForAllocation(ctx, dbgen.DeferSyncEventForAllocationParams{
+		ID: event.ID, LastError: message, Delay: delay.String(),
+	}); err != nil {
+		return err
+	}
+	// A manual resync waiting on allocation has not failed; keep its request queued so the
+	// operator still sees an in-flight retry rather than a dead one.
+	if err := d.finishManualRetry(ctx, event, "queued", reason); err != nil {
+		return err
+	}
+	return &DeferredError{Reason: reason, RetryAfter: delay}
 }
 
 func (d *Dispatcher) startJob(ctx context.Context, channelID, eventID string) (dbgen.StartSyncJobRow, error) {
@@ -1033,7 +1058,8 @@ func (d *Dispatcher) deferDelivery(ctx context.Context, event dbgen.ClaimSyncEve
 	}
 	var state string
 	err := d.pool.QueryRow(ctx, `UPDATE sync_events SET
-		state=CASE WHEN retry_attempts >= $2 THEN 'dead' ELSE 'failed' END,
+		state=CASE WHEN retry_attempts + 1 >= $2 THEN 'dead' ELSE 'failed' END,
+		retry_attempts=retry_attempts + 1,
 		last_error=$3,next_attempt_at=clock_timestamp()+$4::interval,lease_until=NULL
 		WHERE id=$1 AND state IN ('pending','failed') RETURNING state`, event.ID, d.MaxAttempts,
 		truncate(deferred.Error(), 500), delay.String()).Scan(&state)

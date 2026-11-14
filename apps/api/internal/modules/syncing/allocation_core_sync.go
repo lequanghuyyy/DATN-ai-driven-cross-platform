@@ -90,6 +90,31 @@ func calculateCoreSyncTargets(onlineBudget int64, current []coreAllocationTarget
 	return targets, changed, nil
 }
 
+// scheduleCoreSyncByMode is the idle-work router. Applying plans have already been handled
+// by Step, so this decides which plan source may run and whether projected activation is
+// allowed.
+//
+// Projected Core plans are activation work, not new discovery. Event mode must keep activating
+// one even when automatic Core discovery is disabled, because a plan projected by an explicit
+// workflow or by an earlier tick must not be stranded. New event work remains gated by
+// coreSyncEnabled, exactly like the legacy scan.
+func (o *AllocationOrchestrator) scheduleCoreSyncByMode(ctx context.Context) (int, error) {
+	if o.triggerMode == AllocationTriggerEvent {
+		activated, err := o.activateProjectedCoreSync(ctx)
+		if err != nil || activated > 0 {
+			return activated, err
+		}
+		if !o.coreSyncEnabled {
+			return 0, nil
+		}
+		return o.scheduleCoreSyncEvent(ctx)
+	}
+	if !o.coreSyncEnabled {
+		return 0, nil
+	}
+	return o.startOrScheduleCoreSync(ctx)
+}
+
 // startOrScheduleCoreSync keeps a projected Core plan in front of a new candidate. Activation
 // is attempted only when a projected Core plan already exists; otherwise the tick discovers
 // one candidate and plans that variant. This preserves the original ordering: an unstarted
@@ -147,6 +172,20 @@ func (o *AllocationOrchestrator) scheduleCoreSync(ctx context.Context) (int, err
 		return 0, err
 	}
 	planned, err := o.planCoreSyncVariant(ctx, variantID)
+	if err != nil || !planned {
+		return 0, err
+	}
+	return 1, nil
+}
+
+// scheduleCoreSyncEvent selects at most one event-backed candidate per step. It uses the same
+// preview/prepare/activation path as the legacy scan; only the discovery predicate differs.
+func (o *AllocationOrchestrator) scheduleCoreSyncEvent(ctx context.Context) (int, error) {
+	variantID, err := o.discoverCoreSyncEventCandidate(ctx)
+	if err != nil || variantID == "" {
+		return 0, err
+	}
+	planned, err := o.planCoreSyncEventVariant(ctx, variantID)
 	if err != nil || !planned {
 		return 0, err
 	}
@@ -221,12 +260,24 @@ func (o *AllocationOrchestrator) coreSyncCandidateStillEligible(ctx context.Cont
 // themselves. That is deliberate: the outer lease owns it once on a dedicated connection, and
 // re-acquiring it from another connection inside the callback would self-deadlock.
 func (o *AllocationOrchestrator) planCoreSyncVariant(ctx context.Context, variantID string) (bool, error) {
+	return o.planCoreSyncVariantWithEligibility(ctx, variantID, o.coreSyncCandidateStillEligible)
+}
+
+// planCoreSyncEventVariant is the same planning path with the outbox predicate as its locked
+// recheck. Discovery and preparation share every other step, so scan and event mode cannot
+// drift in how they read Core, POS or listing state.
+func (o *AllocationOrchestrator) planCoreSyncEventVariant(ctx context.Context, variantID string) (bool, error) {
+	return o.planCoreSyncVariantWithEligibility(ctx, variantID, o.coreEventCandidateStillEligible)
+}
+
+func (o *AllocationOrchestrator) planCoreSyncVariantWithEligibility(ctx context.Context, variantID string,
+	stillEligible func(context.Context, string) (bool, error)) (bool, error) {
 	planned := false
 	err := withAllocationVariantLease(ctx, o.pool, variantID, func(verify func(context.Context) error) error {
 		if err := verify(ctx); err != nil {
 			return err
 		}
-		eligible, err := o.coreSyncCandidateStillEligible(ctx, variantID)
+		eligible, err := stillEligible(ctx, variantID)
 		if err != nil {
 			return err
 		}

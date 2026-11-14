@@ -196,17 +196,29 @@ func From(get func(string) string) (Config, error) {
 	default:
 		return c, fmt.Errorf("INVENTORY_SYNC_MODE must be eda, polling or disabled")
 	}
-	// Phase 02 adds the event selector and shadow comparison, not the switch of the plan
-	// source. event is deliberately rejected at startup instead of silently behaving like
-	// scan: an operator who asks for event-triggered allocation must not get the legacy scan
-	// and believe the new path is running.
+	// Allocation trigger modes and inventory sync modes share the same allocation state:
+	//   scan   - legacy Core watermark scan creates plans. Works with eda, polling and
+	//            disabled; disabled means explicit/manual plans still execute but no automatic
+	//            Core work is created.
+	//   shadow - scan remains the only plan source and event candidates are observed read-only.
+	//            Same compatibility as scan; with disabled there is no automatic observation.
+	//   event  - outbox candidates create plans. It is a server-side planning path, so it
+	//            requires an inventory mode that keeps that state healthy. polling is allowed
+	//            because the poller consumes the approved targets the orchestrator writes.
+	//            disabled is rejected: silently running a selector whose Core Sync gate is off
+	//            would look enabled while creating nothing.
+	// SYNC_INTERVAL=0 keeps the dispatcher off but does not disable the outbox or the
+	// allocation executor, so eda with a zero interval remains a valid one-shot/tool setting
+	// for all three trigger modes. polling ignores SYNC_INTERVAL and is validated separately
+	// by POLL_INTERVAL.
 	c.AllocationTriggerMode = value("ALLOCATION_TRIGGER_MODE", "scan")
 	switch c.AllocationTriggerMode {
-	case "scan", "shadow":
-	case "event":
-		return c, fmt.Errorf("ALLOCATION_TRIGGER_MODE=event is reserved for event-triggered plan creation and is not enabled in this release")
+	case "scan", "shadow", "event":
 	default:
-		return c, fmt.Errorf("ALLOCATION_TRIGGER_MODE must be scan or shadow (event is reserved)")
+		return c, fmt.Errorf("ALLOCATION_TRIGGER_MODE must be scan, shadow or event")
+	}
+	if c.AllocationTriggerMode == "event" && c.InventorySyncMode == "disabled" {
+		return c, fmt.Errorf("ALLOCATION_TRIGGER_MODE=event requires INVENTORY_SYNC_MODE=eda or polling")
 	}
 	c.PollInterval, err = time.ParseDuration(value("POLL_INTERVAL", "5s"))
 	if err != nil || c.PollInterval < 0 || c.PollInterval > 10*time.Minute {

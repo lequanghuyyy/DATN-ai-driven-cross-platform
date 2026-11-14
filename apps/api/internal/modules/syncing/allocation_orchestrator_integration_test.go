@@ -8,6 +8,7 @@ import (
 	"slices"
 	"sync"
 	"testing"
+	"time"
 )
 
 type allocationTestAdapter struct {
@@ -37,7 +38,17 @@ func (a *allocationTestAdapter) Push(ctx context.Context, request PushRequest) (
 	if request.ChannelID == a.failChannel {
 		return PushResult{}, errors.New("allocation test write failed")
 	}
-	return a.base.Push(ctx, request)
+	res, err := a.base.Push(ctx, request)
+	if err == nil {
+		res.VerificationStatus = "VERIFIED"
+		res.EvidenceAvailable = true
+		res.RemoteAfterKnown = true
+		res.RemoteBeforeKnown = true
+		res.RemoteBefore = res.Reported
+		res.MutationAcknowledged = true
+		res.VerifiedAt = time.Now().UTC()
+	}
+	return res, err
 }
 
 func (a *allocationTestAdapter) ReadStock(ctx context.Context, listingID string) (ChannelStockSnapshot, error) {

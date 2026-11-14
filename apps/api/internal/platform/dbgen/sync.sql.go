@@ -221,6 +221,30 @@ func (q *Queries) CountSyncJobsByStatus(ctx context.Context) ([]CountSyncJobsByS
 	return items, nil
 }
 
+const deferSyncEventForAllocation = `-- name: DeferSyncEventForAllocation :exec
+UPDATE sync_events
+SET state = 'failed',
+    last_error = $1::text,
+    next_attempt_at = clock_timestamp() + $2::text::interval,
+    lease_until = NULL
+WHERE id = $3::bigint
+  AND state IN ('pending','failed')
+`
+
+type DeferSyncEventForAllocationParams struct {
+	LastError string `json:"last_error"`
+	Delay     string `json:"delay"`
+	ID        int64  `json:"id"`
+}
+
+// Waiting for an allocation plan is progress, not a transport failure. The event stays
+// undelivered and claimable, keeps its retry budget, and is never made dead here. The
+// selector/executor owns plan finalization; the dispatcher only records why it came back.
+func (q *Queries) DeferSyncEventForAllocation(ctx context.Context, arg DeferSyncEventForAllocationParams) error {
+	_, err := q.db.Exec(ctx, deferSyncEventForAllocation, arg.LastError, arg.Delay, arg.ID)
+	return err
+}
+
 const deliverSyncEvent = `-- name: DeliverSyncEvent :exec
 UPDATE sync_events
 SET state = 'delivered', delivered_at = clock_timestamp(), lease_until = NULL, last_error = NULL
@@ -250,7 +274,8 @@ func (q *Queries) FailAllExpiredLeases(ctx context.Context) error {
 
 const failSyncEvent = `-- name: FailSyncEvent :one
 UPDATE sync_events
-SET state = CASE WHEN retry_attempts >= $1::integer THEN 'dead' ELSE 'failed' END,
+SET state = CASE WHEN retry_attempts + 1 >= $1::integer THEN 'dead' ELSE 'failed' END,
+    retry_attempts = retry_attempts + 1,
     last_error = $2::text,
     next_attempt_at = clock_timestamp()
                        + ($3::double precision
@@ -278,7 +303,9 @@ type FailSyncEventRow struct {
 
 // state is computed, not supplied: 'failed' while attempts remain and 'dead' once they do not,
 // so no caller can mark an event dead early or keep retrying one that has exhausted its
-// budget. The backoff grows with each attempt and the jitter keeps a burst of events that all
+// budget. The retry counter increments here rather than at claim time so allocation waits,
+// which are deferred through DeferSyncEventForAllocation, never consume transport budget.
+// The backoff grows with each attempt and the jitter keeps a burst of events that all
 // failed together from retrying on the same tick.
 func (q *Queries) FailSyncEvent(ctx context.Context, arg FailSyncEventParams) (FailSyncEventRow, error) {
 	row := q.db.QueryRow(ctx, failSyncEvent,
@@ -502,8 +529,7 @@ func (q *Queries) GetSyncEvent(ctx context.Context, eventID string) (GetSyncEven
 const leaseSyncEvents = `-- name: LeaseSyncEvents :exec
 UPDATE sync_events
 SET lease_until = clock_timestamp() + $1::interval,
-    attempts = attempts + 1,
-    retry_attempts = retry_attempts + 1
+    attempts = attempts + 1
 WHERE id = ANY($2::bigint[])
 `
 
@@ -512,6 +538,10 @@ type LeaseSyncEventsParams struct {
 	Ids   []int64         `json:"ids"`
 }
 
+// A claim costs an attempt, not a retry. The retry budget belongs to actual delivery
+// failures (transport errors and channel deferrals); waiting for an allocation plan must not
+// exhaust it, because a plan may legitimately hold the variant for longer than any reasonable
+// transport backoff. attempts still counts every claim for the audit trail.
 func (q *Queries) LeaseSyncEvents(ctx context.Context, arg LeaseSyncEventsParams) error {
 	_, err := q.db.Exec(ctx, leaseSyncEvents, arg.Lease, arg.Ids)
 	return err

@@ -28,11 +28,12 @@ type eventExecer interface {
 
 func insertAllocationEventValue(ctx context.Context, q eventExecer, variantID, sku, operation, state string, version int64) (int64, error) {
 	var id int64
+	snapshot := `{"on_hand":50,"reserved":0,"safety_buffer":0,"available_to_sell":50}`
 	err := q.QueryRow(ctx, `INSERT INTO sync_events
 		(variant_id,sku,operation,source,before,after,version,state,delivered_at)
-		VALUES($1::uuid,$2,$3,'adjust','{}'::jsonb,'{}'::jsonb,$4,$5::varchar,
+		VALUES($1::uuid,$2,$3,'adjust',$6::jsonb,$6::jsonb,$4,$5::varchar,
 			CASE WHEN $5::varchar='delivered' THEN clock_timestamp() ELSE NULL END)
-		RETURNING id`, variantID, sku, operation, version, state).Scan(&id)
+		RETURNING id`, variantID, sku, operation, version, state, snapshot).Scan(&id)
 	return id, err
 }
 
@@ -663,32 +664,50 @@ func TestScanModeDoesNotObserveCandidates(t *testing.T) {
 	}
 }
 
-func TestEventTriggerModeIsRejectedWithoutPlanning(t *testing.T) {
-	for _, tc := range []struct {
-		mode string
-		want error
-	}{
-		{AllocationTriggerEvent, ErrAllocationTriggerModeUnavailable},
-		{"bogus", ErrAllocationTriggerModeInvalid},
-	} {
-		t.Run(tc.mode, func(t *testing.T) {
-			h, adapter, _ := prepareAllocationOrchestratorHarness(t, false)
-			ctx := context.Background()
-			markAllocationSynced(t, h, v42)
-			orchestrator := newCoreSyncTestOrchestrator(h, adapter).WithTriggerMode(tc.mode)
+func TestEventTriggerModePlansFromOutbox(t *testing.T) {
+	h, adapter, _ := prepareAllocationOrchestratorHarness(t, false)
+	ctx := context.Background()
+	markAllocationSynced(t, h, v42)
+	// A Core version bump without an outbox event is not an event-mode reason to plan.
+	bumpCoreVersion(t, h, v41)
+	orchestrator := newCoreSyncTestOrchestrator(h, adapter).WithTriggerMode(AllocationTriggerEvent)
 
-			if _, err := orchestrator.Step(ctx); !errors.Is(err, tc.want) {
-				t.Fatalf("Step error = %v, want %v", err, tc.want)
-			}
-			if count := countCorePlans(t, h, v41, ""); count != 0 {
-				t.Fatalf("mode %q created %d plans", tc.mode, count)
-			}
-			if pushes := adapter.pushes(); len(pushes) != 0 {
-				t.Fatalf("mode %q wrote to a channel: %v", tc.mode, pushes)
-			}
-			if _, runs := orchestrator.LastAllocationCandidateComparison(); runs != 0 {
-				t.Fatalf("mode %q ran %d observations", tc.mode, runs)
-			}
-		})
+	if advanced, err := orchestrator.Step(ctx); err != nil || advanced != 0 {
+		t.Fatalf("event mode planned without an outbox event: advanced=%d err=%v", advanced, err)
+	}
+	if count := countCorePlans(t, h, v41, ""); count != 0 {
+		t.Fatalf("event mode created %d plans without an event", count)
+	}
+
+	version := bumpCoreVersion(t, h, v41)
+	insertAllocationEvent(t, h, v41, sku41, "adjusted", "pending", version)
+	if advanced, err := orchestrator.Step(ctx); err != nil || advanced != 1 {
+		t.Fatalf("event mode did not plan the outbox candidate: advanced=%d err=%v", advanced, err)
+	}
+	if count := countCorePlans(t, h, v41, "projected"); count != 1 {
+		t.Fatalf("event mode projected Core plans = %d, want 1", count)
+	}
+	if pushes := adapter.pushes(); len(pushes) != 0 {
+		t.Fatalf("planning wrote to a channel before activation: %v", pushes)
+	}
+}
+
+func TestUnknownTriggerModeIsRejectedWithoutPlanning(t *testing.T) {
+	h, adapter, _ := prepareAllocationOrchestratorHarness(t, false)
+	ctx := context.Background()
+	markAllocationSynced(t, h, v42)
+	orchestrator := newCoreSyncTestOrchestrator(h, adapter).WithTriggerMode("bogus")
+
+	if _, err := orchestrator.Step(ctx); !errors.Is(err, ErrAllocationTriggerModeInvalid) {
+		t.Fatalf("Step error = %v, want %v", err, ErrAllocationTriggerModeInvalid)
+	}
+	if count := countCorePlans(t, h, v41, ""); count != 0 {
+		t.Fatalf("unknown mode created %d plans", count)
+	}
+	if pushes := adapter.pushes(); len(pushes) != 0 {
+		t.Fatalf("unknown mode wrote to a channel: %v", pushes)
+	}
+	if _, runs := orchestrator.LastAllocationCandidateComparison(); runs != 0 {
+		t.Fatalf("unknown mode ran %d observations", runs)
 	}
 }

@@ -384,6 +384,11 @@ func (o *AllocationOrchestrator) Run(ctx context.Context) error {
 // before the step mutates state, because the legacy scan's own new projected plan changes the
 // candidate set; comparing after the mutation would compare two different questions. Any
 // shadow failure is logged rather than allowed to disturb legacy planning or execution.
+//
+// In event mode the outbox selector is the only source of new Core Sync work, but projected
+// plan activation and plan execution are unchanged. A projected plan is activated even when
+// WithCoreSync(false) disables new discovery, so event mode can never strand work that an
+// explicit workflow or an earlier tick already projected.
 func (o *AllocationOrchestrator) Step(ctx context.Context) (int, error) {
 	if o == nil || o.pool == nil || o.deliverer == nil || o.reader == nil {
 		return 0, ErrUnavailable
@@ -393,16 +398,13 @@ func (o *AllocationOrchestrator) Step(ctx context.Context) (int, error) {
 	}
 	o.observeAllocationCandidatesShadow(ctx)
 	planID, variantID, err := o.nextApplyingPlan(ctx)
-	if errors.Is(err, pgx.ErrNoRows) {
-		if !o.coreSyncEnabled {
-			return 0, nil
-		}
-		return o.startOrScheduleCoreSync(ctx)
+	if err == nil {
+		return o.executeApplyingPlan(ctx, planID, variantID)
 	}
-	if err != nil {
+	if !errors.Is(err, pgx.ErrNoRows) {
 		return 0, err
 	}
-	return o.executeApplyingPlan(ctx, planID, variantID)
+	return o.scheduleCoreSyncByMode(ctx)
 }
 
 // nextApplyingPlan selects the next durable applying plan whose current phase can make

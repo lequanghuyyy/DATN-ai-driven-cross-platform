@@ -96,10 +96,13 @@ FOR UPDATE SKIP LOCKED
 LIMIT sqlc.arg(batch_size)::integer;
 
 -- name: LeaseSyncEvents :exec
+-- A claim costs an attempt, not a retry. The retry budget belongs to actual delivery
+-- failures (transport errors and channel deferrals); waiting for an allocation plan must not
+-- exhaust it, because a plan may legitimately hold the variant for longer than any reasonable
+-- transport backoff. attempts still counts every claim for the audit trail.
 UPDATE sync_events
 SET lease_until = clock_timestamp() + sqlc.arg(lease)::interval,
-    attempts = attempts + 1,
-    retry_attempts = retry_attempts + 1
+    attempts = attempts + 1
 WHERE id = ANY(sqlc.arg(ids)::bigint[]);
 
 -- name: DeliverSyncEvent :exec
@@ -110,10 +113,13 @@ WHERE id = sqlc.arg(id)::bigint AND state IN ('pending','failed');
 -- name: FailSyncEvent :one
 -- state is computed, not supplied: 'failed' while attempts remain and 'dead' once they do not,
 -- so no caller can mark an event dead early or keep retrying one that has exhausted its
--- budget. The backoff grows with each attempt and the jitter keeps a burst of events that all
+-- budget. The retry counter increments here rather than at claim time so allocation waits,
+-- which are deferred through DeferSyncEventForAllocation, never consume transport budget.
+-- The backoff grows with each attempt and the jitter keeps a burst of events that all
 -- failed together from retrying on the same tick.
 UPDATE sync_events
-SET state = CASE WHEN retry_attempts >= sqlc.arg(max_attempts)::integer THEN 'dead' ELSE 'failed' END,
+SET state = CASE WHEN retry_attempts + 1 >= sqlc.arg(max_attempts)::integer THEN 'dead' ELSE 'failed' END,
+    retry_attempts = retry_attempts + 1,
     last_error = sqlc.arg(last_error)::text,
     next_attempt_at = clock_timestamp()
                        + (sqlc.arg(backoff_seconds)::double precision
@@ -123,6 +129,18 @@ SET state = CASE WHEN retry_attempts >= sqlc.arg(max_attempts)::integer THEN 'de
 WHERE id = sqlc.arg(id)::bigint
   AND state IN ('pending','failed')
 RETURNING id, state, attempts, next_attempt_at;
+
+-- name: DeferSyncEventForAllocation :exec
+-- Waiting for an allocation plan is progress, not a transport failure. The event stays
+-- undelivered and claimable, keeps its retry budget, and is never made dead here. The
+-- selector/executor owns plan finalization; the dispatcher only records why it came back.
+UPDATE sync_events
+SET state = 'failed',
+    last_error = sqlc.arg(last_error)::text,
+    next_attempt_at = clock_timestamp() + sqlc.arg(delay)::text::interval,
+    lease_until = NULL
+WHERE id = sqlc.arg(id)::bigint
+  AND state IN ('pending','failed');
 
 -- name: StartSyncJob :one
 -- One job per (channel, event), reopened on every attempt. DO UPDATE rather than DO NOTHING:
