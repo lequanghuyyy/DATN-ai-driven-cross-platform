@@ -1,96 +1,101 @@
-# Architecture: Outbox-Triggered Core Allocation
+# Allocation triggered by the transactional Outbox
 
-Tài liệu này mô tả implementation hiện tại trên nhánh migration. Outbox ghi durable signal cho Core stock và membership; event mode vẫn kiểm tra Core state, coalesce theo variant và chạy theo ticker trong cùng API process. Không có worker service hay allocation worklist mới.
+Tài liệu này mô tả implementation hiện tại trên nhánh `feat/outbox-event-triggered-allocation`. Inventory Core là nguồn tồn có thẩm quyền. Mọi thay đổi tồn được ghi cùng transactional Outbox; Allocation Orchestrator polling Outbox để chọn variant cần lập plan. Hệ thống không có Recovery Scanner hoặc worker service riêng.
 
 ## 1. Luồng xử lý
 
-~~~mermaid
+```mermaid
 flowchart LR
-    subgraph CoreTx["Core transaction"]
-        Writers["Adjust / Orders / Receiving / POS"]
+    subgraph Tx["Inventory transaction"]
+        Writers["Inventory / Orders / Receiving / Reservations / POS"]
         Balances[("inventory_balances")]
-        Outbox[("sync_events")]
+        Events[("sync_events")]
+        Membership["Membership revision"]
         Writers -->|"cùng transaction"| Balances
-        Writers -->|"cùng transaction"| Outbox
+        Writers -->|"cùng transaction"| Events
+        Writers -->|"listing thay đổi"| Membership
+        Membership -->|"cùng transaction"| Events
     end
 
     subgraph API["AllocationOrchestrator trong API process"]
-        StepLoop["Run / Step ticker"]
-        EventSelector["Event Candidate Selector<br/>balances + watermark + outbox"]
-        Recovery["Recovery Scanner<br/>startup pass + cadence loop"]
-        Planner["Allocation Planner<br/>live Core / POS / policy"]
+        Run["Run ticker → Step"]
+        Applying["Resume applying plan"]
+        Selector["Event Candidate Selector\nSQL polling"]
+        Planner["Allocation Planner\nlive Core / POS / policy"]
         Projected[("Durable projected plan")]
-        Executor["Allocation Executor<br/>decrease before increase"]
-        Verify["Remote read-back<br/>and final verification"]
-        StepLoop --> EventSelector
-        StepLoop --> Executor
-        EventSelector --> Planner
-        Recovery --> Planner
+        Executor["Allocation Executor\ndecrease before increase"]
+        Readback["Marketplace read-back"]
+        Final["Final verification\nadvance Core / membership watermark"]
+        Run --> Applying
+        Run --> Selector
+        Selector --> Planner
         Planner --> Projected
         Projected --> Executor
-        Executor --> Verify
-        Verify --> Balances
+        Applying --> Executor
+        Executor --> Readback --> Final
     end
 
-    subgraph Channels["Adapters and dispatcher"]
-        Adapters["Shopify / WooCommerce / Lazada / other adapters"]
-        Dispatcher["Sync Dispatcher"]
+    subgraph External["Delivery và marketplace"]
+        Dispatcher["Dispatcher"]
+        Adapter["Shopify / WooCommerce / Lazada / eBay adapters"]
         Reconcile["Reconciliation"]
     end
-    Balances -.-> EventSelector
-    Outbox -.-> EventSelector
-    Balances -.-> Recovery
-    Verify --> Adapters
-    Outbox --> Dispatcher
-    Dispatcher -.->|"waits for approved Core watermark"| Verify
-    Reconcile <--> Adapters
-    Reconcile --> Balances
-~~~
 
-Thứ tự trong worker: xử lý plan đang applying trước; sau đó kích hoạt projected Core plan cũ nhất; nếu không có plan cần kích hoạt mới tìm candidate. Event mode chỉ đổi nguồn discovery. Planner, executor, quota policy và verification tiếp tục dùng đường hiện có.
+    Balances -.-> Selector
+    Events -.-> Selector
+    Membership -.-> Selector
+    Events --> Dispatcher
+    Dispatcher -.->|"chờ allocation watermark"| Final
+    Readback --> Adapter
+    Reconcile <--> Adapter
+```
 
-## 2. Trách nhiệm và ranh giới
+`Run()` gọi `Step()` theo `AllocationOrchestrator.Interval` (mặc định 2 giây). Mỗi bước ưu tiên plan đang `applying`; nếu không có thì kích hoạt projected Core plan cũ nhất; sau đó mới hỏi Event Candidate Selector. Việc gọi selector là polling theo ticker, không phải push ngay sau commit. Một bước đang chờ remote API có thể làm chậm bước tiếp theo.
 
-- **Inventory Core** cập nhật balance version và ghi sync event trong cùng transaction. Event payload là lý do lập plan, không phải snapshot để tính target quantity.
-- **Event Candidate Selector** bắt đầu từ inventory balances, join variant/product đang active và allocation watermark. Stock event được so với Core watermark; membership signal dùng revision bền vững được ghi cùng row outbox. Nó không phải pure outbox tail consumer.
-- **Coalescing** trả tối đa một candidate cho mỗi variant; Core version hoặc membership revision mới nhất chỉ là tín hiệu. Planner đọc lại Core state hiện tại.
-- **Joining/leaving** không đổi Core version. Listing transaction ghi `listed`/`delisted` với `membership_revision`; selector chỉ kiểm tra `membership_revision > membership_applied_revision`, không dò `allocation_state` để tự tạo trigger. Plan chụp revision và final verification mới nâng membership watermark. Recovery/scan vẫn giữ predicate trạng thái trong Phase 01 làm fallback.
-- **Allocation Planner** dùng live Core ATS, calculateCoreSyncTargets, sold-by-channel attribution, POS quota/revision và allocation revision. POS dedicated giữ lại quota theo nghiệp vụ.
-- **Variant lease** là PostgreSQL session-level advisory lock trên dedicated connection qua pg_advisory_lock/pg_advisory_unlock. Đây không phải transaction-level advisory lock. Lease bao phủ kiểm tra eligibility và tạo/chuẩn bị plan; transaction không bao trùm marketplace I/O.
-- **Allocation Executor** tiếp tục plan đã lưu, giảm trước rồi mới tăng. Adapter write được kiểm tra bằng remote read-back; chỉ final verification mới cập nhật variant_allocation_state.core_version.
-- **Dispatcher** quản lý transport delivery riêng. Stock event chờ allocation watermark; việc chờ không tăng retry_attempts. sync_events.state không phải allocation completion.
-- **Reconciliation** vẫn là đường kiểm tra remote drift độc lập với candidate discovery.
+## 2. Thành phần và giới hạn
 
-## 2.1. Bảng nguồn kích hoạt
+- **Inventory Core** ghi balance, version và Outbox event trong cùng transaction. Event payload chỉ là tín hiệu; planner không dùng snapshot trong event để tính số lượng đích.
+- **Transactional Outbox** giữ lịch sử event bền vững. Candidate selector không lọc theo `sync_events.state`: `pending`, `delivered`, `failed` và `dead` đều có thể là bằng chứng allocation nếu version còn mới hơn watermark. Event `resync` bị loại khỏi Core allocation vì đó là yêu cầu đẩy riêng một listing.
+- **Event Candidate Selector** đọc balance, variant/product đang hoạt động, allocation watermark và event mới hơn watermark. Nó trả một candidate cho mỗi variant; burst được coalesce. Membership signal dùng revision được ghi cùng transaction với event membership.
+- **Allocation Planner** đọc Core, POS quota/revision, listing và policy đang có. Planner kiểm tra eligibility lại khi giữ variant lease và dùng live state để tạo plan.
+- **Variant lease** là PostgreSQL session-level advisory lock trên dedicated connection (`pg_advisory_lock` / `pg_advisory_unlock`), không phải transaction-level advisory lock. Lease bao phủ kiểm tra và lập plan; không bao trùm marketplace I/O.
+- **Durable Allocation Plan** giữ targets, revisions, plan kind và execution steps. Plan `projected` và `applying` còn lại sau restart được Orchestrator tiếp tục xử lý.
+- **Allocation Executor** giảm remote stock trước khi tăng. Adapter write cần remote read-back; chỉ final verification mới cập nhật `variant_allocation_state.core_version` và `membership_applied_revision`.
+- **Dispatcher** xử lý trạng thái gửi event riêng. Stock event chờ allocation watermark; trạng thái chờ không tiêu hao transport retry budget. `sync_events.state` không phải allocation completion.
+- **Marketplace Adapter** thực hiện thao tác từ plan và đọc lại kết quả. Simulator test không thay thế nghiệm thu API marketplace thật.
+- **Reconciliation** dò drift từ remote marketplace độc lập với allocation discovery; nó không thay thế Outbox và không tự chứng minh mọi Core write có event.
 
-| Nghiệp vụ | Có đổi Core version? | Durable event / plan | Trigger hiện tại | Xử lý Phase 01 |
-|---|---:|---|---|---|
-| Điều chỉnh tồn, bulk adjustment, receiving và restock return | Có | `sync_events` trong cùng transaction | Event selector theo Core version; recovery fallback | Giữ nguyên writer và planner |
-| POS checkout, marketplace order, reservation, cancel/restore và expiry | Có | Outbox trong transaction; POS `Consume`/`Restore` cùng transaction đơn hàng | Event selector theo Core version; POS quota là đầu vào của planner | Giữ nguyên |
-| Shopify publish / inventory activation đưa listing sang `joining` | Không | `listed` event và membership revision cùng transaction | Trước đây selector dò trạng thái; giờ selector đọc revision bền vững | Bổ sung event có correlation theo job |
-| WooCommerce publish / activation đưa listing sang `joining` | Không | `listed` event và membership revision cùng transaction | Trước đây event cùng Core version bị watermark bỏ qua | Thay event cũ bằng membership revision; phát hiện transition trong transaction |
-| eBay publish đưa listing sang `joining` | Không | `listed` event và membership revision cùng transaction với cập nhật publication | Trước đây recovery scan | Gom cập nhật listing/publication/event vào một transaction |
-| Lazada QC được duyệt và remote state xác nhận `live` | Không | `listed` event và membership revision cùng transaction cập nhật listing live | Trước đây không có trigger membership rõ ràng | Chỉ chuyển sang `joining` sau QC/live read-back; không lập plan sớm khi còn QC pending |
-| Shopify/Woo/eBay withdrawal đưa listing sang `leaving` | Không | `delisted` event và membership revision cùng transaction | Trước đây selector dò trạng thái + recovery | Ghi event từ `RequestProductAllocationWithdrawal`; listing chỉ bị unlist sau verified zero |
-| POS desired quota transition | Không | Durable allocation plan; quota chỉ được áp dụng ở `StartAllocation`/final verification | Business command gọi planner trực tiếp | Giữ nguyên, không ép thành stock event |
-| Coordinated publication workflow | Không nhất thiết | Durable workflow lưu allocation plan ID và gọi planner/executor | Workflow worker | Giữ nguyên; candidate selector bỏ qua variant đang thuộc workflow |
-| Manual allocation preview | Không | Durable plan từ `PreviewAllocation` | Người dùng gọi planner trực tiếp | Giữ nguyên |
-| Manual resync | Không | Targeted `resync` event | Dispatcher xử lý listing đích | Độc lập với Core allocation |
-| WooCommerce mapping import/refresh | Không | `delisted`/`listed` membership event cùng transaction khi listing cũ không còn hoặc được bật lại và state trước đó đang tham gia allocation | Không tự join mapping mới hoặc row `excluded`; event chỉ giữ cho membership đã có | Giữ row excluded; phát trigger khi mapping change làm đổi membership đang hoạt động |
-| Channel reconnect / remote reconciliation | Không | Connection/reconciliation state riêng | Reconciliation hoặc thao tác vận hành | Không tạo allocation plan tự động |
-| Policy/weights | Không | Lưu trong plan snapshot; không có command cập nhật policy bền vững | Plan tiếp theo hoặc workflow | Không thêm API/config trigger mới; ghi nhận đây không phải mutation workflow hiện có |
+### Membership changes
 
-Membership revision được tăng dưới row lock của `variant_allocation_state`; các transaction cho cùng variant vì vậy không phụ thuộc thứ tự `sync_events.id` hay thứ tự commit toàn cục. Duplicate retry cùng correlation id không tăng revision lần nữa. Event `state` vẫn thuộc Dispatcher và không đánh dấu allocation hoàn tất.
+Joining/leaving không nhất thiết thay đổi Core version. Writer tăng `membership_revision` dưới row lock của `variant_allocation_state` và ghi `listed`/`delisted` event trong cùng transaction. Selector kiểm tra revision yêu cầu lớn hơn `membership_applied_revision`; nó không dò trạng thái `joining`/`leaving` như một nguồn trigger độc lập. Plan đọc lại listing hiện tại và final verification mới nâng membership watermark. Migration 00102 backfill event cho membership đang chờ từ phiên bản trước.
 
-## 3. Event Candidate Selector và kết quả PostgreSQL
+## 3. Nguồn trigger và kiểm chứng
 
-Query hiện tại có dạng:
+Plan tự động chỉ được tạo khi có Core event hoặc membership revision chưa được áp dụng và variant đủ điều kiện. Remote write xảy ra nếu execution plan cần thay đổi remote target; plan không có thay đổi có thể hoàn tất qua verification mà không ghi remote. Manual command và durable publication workflow có thể gọi planner trực tiếp theo nghiệp vụ.
 
-~~~sql
-FROM inventory_balances b
-JOIN product_variants v ON v.id = b.variant_id AND v.is_active
-JOIN products p ON p.id = v.product_id AND p.status = 'active'
-LEFT JOIN variant_allocation_state s ON s.variant_id = b.variant_id
+| Nguồn | Durable trigger / workflow | Plan và remote write | Hoàn tất và restart | Kiểm chứng trong repo |
+|---|---|---|---|---|
+| POS sale | `sold` Outbox event trong transaction của order; dedicated quota được tiêu thụ cùng checkout | Event selector lập plan nếu online target cần đổi; dedicated quota không bị phân lại cho marketplace | Final verification; order, event và plan đều durable | `TestEventMode_POSDedicatedCheckout_LeavesOnlineTargetUnchangedAndProducesNoPush`, POS quota integration tests |
+| Shopify inbound order | Inbound receipt/order và `sold` event trong transaction qua `InboundService` | Selector coalesce event; channel attribution giữ ở Core planner; write nếu target đổi | Receipt idempotent; applying plan tiếp tục sau restart | `TestEventMode_ShopifyInboundSale_AttributesToChannelAndDecreasesRemote`, Shopify webhook tests |
+| WooCommerce inbound order | Adapter chuyển event cho shared `InboundService`; receipt và Core event durable | Cùng selector và planner; write nếu target đổi | Adapter receipt và plan durable | WooCommerce webhook/polling integration test. Chưa có allocation end-to-end riêng cho Woo inbound |
+| Lazada inbound order | Adapter chuyển event cho shared `InboundService`; receipt và Core event durable | Cùng selector và planner; write nếu target đổi | Adapter receipt và plan durable | Lazada inbound flow chưa có allocation end-to-end riêng |
+| Receiving | `received` Outbox event cùng transaction với receipt/balance | Selector lập plan từ live ATS; executor ghi nếu target đổi | Receipt, event, plan và step được lưu bền vững | `TestEventMode_Receiving_PlansAndExecutesToCompletion`, receiving integration tests |
+| Inventory adjustment / bulk adjustment | `adjusted` event cùng transaction với balance/version | Selector lập plan; write theo delta target | Plan hoàn tất sau remote read-back và final verification | `TestEventMode_SingleAdjustment_PlansAndExecutesToCompletion`, inventory outbox tests |
+| Reservation release/cancel/expiry | `released`, `cancelled` hoặc `expired` event cùng transaction khi hold được trả | Selector lập plan nếu ATS làm target thay đổi | Reservation transition, event và plan durable | `TestEventMode_OrderCancellationAndReservationReleaseRemainTriggers`, reservations lifecycle tests |
+| Order cancellation / return | `restored` event cùng transaction với stock restore và transition row | Selector lập plan theo live Core state; không dựa event snapshot | Order replay-safe; applying plan resume sau restart | `TestEventMode_OrderCancellationAndReservationReleaseRemainTriggers`, order cancellation outbox tests |
+| Listing joining/leaving | `listed`/`delisted` event và membership revision cùng transaction | Selector tạo một coalesced reallocation; membership state/eligibility được đọc lại | Final verification mới áp dụng membership revision | `TestEventMode_JoiningAndLeavingMembership_PlansReallocationWithoutStockChange`, membership writer tests |
+| POS quota transition | Durable allocation preview/plan và POS revision; không phải stock Outbox event | Command/workflow chủ động gọi planner; adapter write chỉ theo confirmed plan | POS revision guard, plan state và final verification durable | POS quota repository tests; preview revision guards. Không đi qua Event Candidate Selector |
+| Publication workflow | Durable workflow/job và allocation plan ID | Workflow worker gọi planner/executor; selector bỏ qua variant đang workflow-owned | Workflow và plan có thể tiếp tục sau restart | `TestEventMode_PublicationWorkflow_PostponesAutomaticPlanning`, publication workflow tests |
+| Manual allocation | Durable preview plan do người dùng yêu cầu | Manual activation gọi `StartAllocation`; không phải automatic discovery | Projected/applying plan durable | `TestEventMode_ManualAllocationPreviewsRemainIndependent` |
+| Manual resync | Targeted `resync` event | Dispatcher đẩy listing đích; không tạo Core allocation plan | Event/job có retry riêng của Dispatcher | `TestEventMode_ManualResyncEvent_IsExcludedFromCorePlanningAndPushedDirectly` |
+
+Kết quả test phản ánh Simulator và fixture PostgreSQL. Chúng không chứng minh timing, rate limit, eventual consistency hoặc write safety của marketplace API thật.
+
+## 4. Candidate query, index và fairness
+
+Query tự động vẫn bắt đầu từ `inventory_balances`, join product/variant và allocation state, rồi dùng lateral lookup trên Outbox:
+
+```sql
 LEFT JOIN LATERAL (
     SELECT max(e.version) AS latest_version
     FROM sync_events e
@@ -99,76 +104,39 @@ LEFT JOIN LATERAL (
       AND e.operation <> 'resync'
 ) ev ON true
 WHERE (ev.latest_version IS NOT NULL OR
-       COALESCE(s.membership_revision,0)>COALESCE(s.membership_applied_revision,0))
+       COALESCE(s.membership_revision, 0) > COALESCE(s.membership_applied_revision, 0))
   AND allocation_eligibility
 ORDER BY b.updated_at, b.variant_id
 LIMIT 1
-~~~
+```
 
-Index sync_events_variant_version trên (variant_id, version) hỗ trợ lookup range theo Core watermark. Index không lọc theo delivery state: pending, delivered, failed và dead đều có thể là allocation evidence nếu version còn lớn hơn watermark. `resync` bị loại vì đó là yêu cầu channel-local, không phải Core stock change. Membership candidate lấy revision từ row state đã được cập nhật atomically với membership event, nên không thêm probe lịch sử Outbox cho mỗi variant idle.
+Index `(variant_id, version)` giúp tìm version mới hơn watermark. PostgreSQL 17 fixture trước đây dùng `Limit + Index Scan Backward` cho `MAX(version)`; phép thử `ORDER BY version DESC LIMIT 1` không cho thấy plan tốt hơn. Query vẫn có thể xét phần lớn balance rows khi idle và làm index probes theo số variant đủ điều kiện. Đây không phải pure Outbox tail consumer và không bảo đảm giảm shared buffer/CPU trong mọi fixture.
 
-PostgreSQL 17 đã biến aggregate MAX(version) trong fixture thành Limit + Index Scan Backward trên sync_events_variant_version. Việc viết lại thành ORDER BY version DESC LIMIT 1 không cho thấy kế hoạch tốt hơn trong phép đo; không có thay đổi SQL được giữ lại.
+Đo lịch sử trước khi loại scan/shadow đã ghi trong `evidence/allocation-outbox-phase02/` và `evidence/allocation-outbox-phase04/`. Các số đó là kết quả trên fixture cũ, không phải benchmark trước/sau của code event-only hiện tại. Query-level benchmark đối chứng legacy vẫn có trong `allocation_candidate_scaling_integration_test.go` và `allocation_event_candidates_explain_integration_test.go`; runtime scan-vs-event benchmark đã được bỏ vì runtime không còn scan mode.
 
-EXPLAIN (ANALYZE, BUFFERS) trên fixture 20.000 variants, 2.000 candidates và 242.000 event rows ở baseline trước membership revision cho thấy:
+`ORDER BY b.updated_at, b.variant_id` ưu tiên balance được cập nhật lâu hơn và dùng UUID làm tie-breaker; đây không phải FIFO theo commit. Một variant có burst được coalesce. Không có bảo đảm chống starvation tuyệt đối nếu tốc độ phát sinh/hoàn tất plan không cân bằng.
 
-| Query, LIMIT 2100 để trả toàn bộ candidate set | Không có index | Có index |
-|---|---:|---:|
-| Outbox-driven GROUP BY variant (test-only) | 183.2 ms / 583,846 root buffer hits | 109.0 ms / 343,885 |
-| Selector hiện tại, Core + LATERAL | 215.3 ms / 538,293 | 103.2 ms / 298,293 |
-| Legacy Core scan | 76.8 ms / 199,829 | 63.6 ms / 199,829 |
+## 5. Event-only discovery, cấu hình và rollback
 
-Index giảm rõ rệt chi phí selector LATERAL so với cùng selector không có index, nhưng selector vẫn chậm hơn legacy scan trong fixture này. Khi đo idle với 20.000 variants và 30 lần gọi, baseline selector có p50 86.63 ms và p95 110.47 ms. EXPLAIN chỉ ra khoảng 20.030 lần lookup balance/state/eligibility và 20.030 event index probes; vì vậy idle cost tăng theo số variant đủ điều kiện kiểm tra, không theo tổng số event lịch sử. Membership revision được thêm sau phép đo baseline; không dùng các số này làm phép đo trước/sau cho thay đổi đó. Tăng history từ 242.000 lên 302.000 rows giữ nguyên root buffer hits (290.143) và p50 gần như không đổi trong fixture đó.
+- `AllocationOrchestrator` mặc định dùng Event Candidate Selector. Không còn `scheduleCoreSync`, `discoverCoreSyncCandidate`, startup recovery pass, Recovery Scanner goroutine hoặc recovery cadence.
+- Legacy Core-state candidate SQL chỉ còn làm query comparator trong benchmark; nó không được gọi từ `Run()` hoặc `Step()`.
+- `ALLOCATION_TRIGGER_MODE` và `ALLOCATION_RECOVERY_INTERVAL` đã bị xóa khỏi Config, `.env.example` và `compose.yaml`. Nếu vẫn được đặt khác rỗng, API báo lỗi cấu hình rõ ràng để tránh hiểu nhầm.
+- `INVENTORY_SYNC_MODE=eda|polling|disabled` chọn Dispatcher delivery. `SYNC_INTERVAL=0` tắt EDA Dispatcher background loop, không xóa Outbox. `POLL_INTERVAL` áp dụng cho polling mode. Server truyền `disabled` vào `WithCoreSync(false)`, nên chế độ đó không discovery Core allocation tự động; explicit allocation plan vẫn có thể chạy.
+- `AllocationOrchestrator.Interval` mặc định 2 giây. Outbox discovery là polling, vì vậy độ trễ phụ thuộc ticker và thời gian Step trước đó. Không dùng `LISTEN/NOTIFY`.
+- Không reset watermark, xóa event, hay replay event đã qua watermark khi chuyển phiên bản. Plan projected/applying hiện có tiếp tục được xử lý; migration 00102 phát tín hiệu cho pending membership cũ. Nếu writer bỏ sót event sau rollout, selector không tự phát hiện Core state đó.
+- Không còn chuyển mode event → scan bằng env ở phiên bản này. Rollback phần mềm cần deploy lại bản trước và cấu hình của bản đó. Outbox history, watermark và durable plans vẫn được giữ nguyên.
 
-Buffer count trong bảng trên là counter ở root node của EXPLAIN. Các node con hiển thị counter tích lũy giống root; cộng mọi dòng Buffers sẽ đếm lặp cùng page và tạo ra số sai. Phase 04 JSON cũ có lỗi cộng dồn này ở trường buffers_hit/buffers_read; không dùng các trường đó làm buffer/page count mỗi query. Bản đo đã sửa và raw plan nằm trong evidence/allocation-outbox-optimization/.
+Thiếu event là giới hạn được chấp nhận có điều kiện: cần điều tra qua audit/log và thực hiện workflow/manual allocation phù hợp. Không có background scan tự chữa thiếu event. Event-only không tự loại bỏ overselling.
 
-### Vì sao giữ query
+## 6. Regression coverage và giới hạn
 
-1. Tối ưu query hiện tại: MAX đã dùng min/max index optimization trên PostgreSQL 17. Selector vẫn phải đánh giá danh sách balance/eligibility và làm sort theo updated_at; hiện chưa có index hợp lệ theo cross-table watermark để bỏ qua mọi variant idle.
-2. Outbox-driven GROUP BY: quét/group history append-only; phép đo test-only chậm hơn selector hiện tại khi có index. Membership signal có revision riêng, không cần GROUP BY event history hoặc nhánh dò trạng thái `joining/leaving` trong Event Selector. Index (variant_id, version) không tạo global commit-ordered tail.
-3. Cursor theo MAX(id) không an toàn cho commit out-of-order. Không thêm cursor hay bảng worklist trong task.
-4. LISTEN/NOTIFY có thể làm tín hiệu đánh thức giảm idle polling, nhưng cần xử lý reconnect/mất notification và fallback scanner ở mọi instance. Hiện chưa có bằng chứng lợi ích đủ bù cho phần vận hành đó.
-5. Giữ ticker 2 giây hiện tại. Không nới cadence để che idle cost vì sẽ làm tăng độ trễ event. Không tạo partial index so sánh sang watermark ở bảng khác.
+Nhóm event allocation bao gồm coalescing/burst, duplicate/out-of-order event, concurrent candidate reads, concurrent auto-planning, membership không đổi Core version, POS dedicated checkout, inbound Shopify, receiving, adjustment, manual allocation/resync, publication workflow, paused/blocked plans và applying-plan restart. Một test runtime xác nhận missing event không được phát hiện bởi ticker, còn event được commit sau đó được Run loop phát hiện.
 
-ORDER BY b.updated_at,b.variant_id ưu tiên các balance update cũ hơn và có UUID làm tie-breaker. Đây là thứ tự phục vụ thực tế, không phải cam kết FIFO theo commit timestamp. Một variant có burst được coalesce thành một candidate; nếu tốc độ thay đổi vượt tốc độ lập/hoàn tất plan thì không có giới hạn starvation tuyệt đối.
+Các giới hạn còn lại:
 
-## 4. Recovery Scanner
-
-Trong event mode, Run thực hiện một recovery pass khi khởi động; sau đó một goroutine trong cùng Go process chạy pass theo ALLOCATION_RECOVERY_INTERVAL. Ticker recovery riêng với execution loop. Pass dùng legacy Core predicate và scheduleCoreSync, chỉ tạo/chuẩn bị plan qua planner chuẩn; không gọi adapter và không ghi tồn lên marketplace.
-
-Phase 01 cố ý giữ scanner này để phục hồi các row membership cũ hoặc writer chưa phát event. Chỉ gỡ ở Phase 02 sau khi test chứng minh các business writer đang phát đủ durable signal.
-
-Step có thể đang chờ remote API trong khi recovery loop tiếp tục. Cả hai đường đều dùng variant lease và locked eligibility recheck, nên hai API instances hoặc event/recovery race không tạo duplicate projected auto-plan. Mỗi pass chạy tuần tự; nếu pass kéo dài, lần kế tiếp đợi đến hết interval sau khi pass hoàn tất. Context cancellation dừng loop và chờ goroutine kết thúc. Không có transaction mở trong lúc remote I/O.
-
-Recovery giữ nguyên predicate eligibility: active variant/product, listing participating/joining/leaving, không có plan applying/paused/blocked hoặc projected Core plan khác, và không nằm trong publication workflow. Pass không tự activate projected plan; activation vẫn do Orchestrator Step xử lý.
-
-Giới hạn: Recovery interval 30s không đồng nghĩa mọi lỗi được sửa trong tối đa 30s. Khi có thiếu event, phát hiện chờ đến pass kế tiếp; sau đó planner, executor, remote API và final verification vẫn cần thời gian riêng.
-
-## 5. Modes, cấu hình và rollback
-
-- ALLOCATION_TRIGGER_MODE mặc định scan. scan dùng Core watermark query; shadow giữ scan là plan source và chạy Event Selector trong REPEATABLE READ READ ONLY để quan sát; event dùng selector event cho discovery.
-- Event mode vẫn kích hoạt projected plan và tiếp tục applying plan kể cả khi WithCoreSync(false) chặn discovery mới.
-- INVENTORY_SYNC_MODE=disabled không tương thích ALLOCATION_TRIGGER_MODE=event; config validation từ chối tổ hợp này. scan/shadow có thể khởi chạy nhưng automatic Core discovery bị gate tắt.
-- ALLOCATION_RECOVERY_INTERVAL mặc định 30s, giá trị 0 tắt recovery loop. scan/shadow đã dùng Core scan làm plan source.
-- AllocationOrchestrator.Interval mặc định 2s trong constructor. SYNC_INTERVAL điều khiển dispatcher EDA, không set allocation interval. SYNC_INTERVAL=0 tắt background dispatcher EDA nhưng không tắt allocation loop; polling dùng POLL_INTERVAL.
-- Đổi mode qua environment cần restart API. Khi rollback về scan, plan projected vẫn được kích hoạt, plan applying tiếp tục từ durable steps, outbox history không bị xóa và dispatcher vẫn quản lý delivery state riêng. Stock event cũ không tự tạo lại allocation plan nếu Core watermark đã qua version đó.
-
-## 6. Benchmark và cách diễn giải
-
-- Query profiling trong allocation_event_candidates_explain_integration_test.go dùng PostgreSQL 17, fixture 20k variants / 242k historical events. Raw output đã lưu ở evidence/allocation-outbox-optimization/explain-before.txt.
-- Query performance suite đo p50/p95 cho selector idle, history lớn, burst cùng SKU, nhiều candidate và low-change. Cỡ mẫu thường 20–30 lần, đủ mô tả fixture nhưng không đủ để tuyên bố cải thiện p95 ổn định.
-- allocation_mode_benchmark_integration_test.go gọi Step chủ động. Nó đo chi phí xử lý sau khi gọi worker, không tính độ trễ ticker của Run; dùng làm diagnostic scan/event trên Simulator.
-- allocation_worker_runtime_integration_test.go chạy Run loop thực tế cho scan/event với cùng fixture 5.000 variants, 20 listing Simulator, interval test 100ms và recovery test interval 2s. Hai interval này được ghi trong raw output và đã tăng tốc so với production defaults (2s và 30s). Mỗi mode có 10 sample; số p95 chỉ mang tính mô tả, không dùng kết luận thống kê.
-- Simulator không đại diện thời gian, quota, lỗi hoặc eventual consistency của Shopify/WooCommerce/Lazada thật. Không có marketplace write thật trong benchmark.
-
-Reproduction commands và raw samples: evidence/allocation-outbox-optimization/README.md.
-
-## 7. Giới hạn còn lại
-
-- Remote read/write race F04 vẫn là giới hạn riêng, chưa được giải quyết bởi outbox migration hay recovery split.
-- Idle selector tiếp tục có work tỷ lệ với số variant đủ điều kiện; đo 20k variants không chứng minh mức tải ở 100k.
-- Nhiều API instances cùng chạy recovery sẽ cạnh tranh DB và variant lease; correctness được serialize, nhưng database scaling cần đo trên topology production.
-- Chưa nghiệm thu với API marketplace thật. Không khẳng định event mode luôn nhanh hơn scan hoặc loại bỏ overselling.
-
-## 8. Vận hành
-
-Giữ ALLOCATION_TRIGGER_MODE=scan cho đến khi event mode được nghiệm thu bằng test/cấu hình triển khai phù hợp. Bật event mode cần INVENTORY_SYNC_MODE=eda hoặc polling và một recovery interval khác 0 theo quyết định vận hành. Rollback: đặt ALLOCATION_TRIGGER_MODE=scan rồi restart API. Không cần xóa hoặc sửa sync_events.
+- Shopify/WooCommerce/Lazada inbound không đều có test allocation end-to-end riêng; từng adapter dùng chung `InboundService`, nhưng coverage trực tiếp còn khác nhau như bảng trên.
+- Remote read/write race F04 vẫn là giới hạn riêng. Chưa nghiệm thu write lên marketplace API thật.
+- Idle query vẫn chịu chi phí theo số balance/variant cần xét. Đo fixture 20k không chứng minh tải ở 100k variants.
+- Nhiều API instances dùng session-level variant lease để tránh duplicate projected plan; correctness đã được test theo luồng concurrent, nhưng chưa có benchmark database scale production.
+- Remote call dài trong `Step()` trì hoãn các lần poll kế tiếp; không có recovery loop độc lập.
+- Không tuyên bố Event Mode luôn nhanh hơn scan, giảm latency trong mọi tình huống, hoặc tự ngăn overselling.

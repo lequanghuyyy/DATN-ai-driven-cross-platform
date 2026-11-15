@@ -90,41 +90,18 @@ func calculateCoreSyncTargets(onlineBudget int64, current []coreAllocationTarget
 	return targets, changed, nil
 }
 
-// scheduleCoreSyncByMode is the idle-work router. Applying plans have already been handled
-// by Step, so this decides which plan source may run and whether projected activation is
-// allowed.
-//
-// Projected Core plans are activation work, not new discovery. Event mode must keep activating
-// one even when automatic Core discovery is disabled, because a plan projected by an explicit
-// workflow or by an earlier tick must not be stranded. New event work remains gated by
-// coreSyncEnabled, exactly like the legacy scan.
-func (o *AllocationOrchestrator) scheduleCoreSyncByMode(ctx context.Context) (int, error) {
-	if o.triggerMode == AllocationTriggerEvent {
-		activated, err := o.activateProjectedCoreSync(ctx)
-		if err != nil || activated > 0 {
-			return activated, err
-		}
-		if !o.coreSyncEnabled {
-			return 0, nil
-		}
-		return o.scheduleCoreSyncEvent(ctx)
-	}
-	if !o.coreSyncEnabled {
-		return 0, nil
-	}
-	return o.startOrScheduleCoreSync(ctx)
-}
-
-// startOrScheduleCoreSync keeps a projected Core plan in front of a new candidate. Activation
-// is attempted only when a projected Core plan already exists; otherwise the tick discovers
-// one candidate and plans that variant. This preserves the original ordering: an unstarted
-// Core plan is always the first thing the worker tries to activate.
-func (o *AllocationOrchestrator) startOrScheduleCoreSync(ctx context.Context) (int, error) {
+// scheduleCoreSyncEvent activates any existing projected Core plan before discovering one new
+// outbox-backed candidate. Activation remains available when automatic discovery is disabled,
+// so a previously projected durable plan is never stranded.
+func (o *AllocationOrchestrator) scheduleCoreSyncEvent(ctx context.Context) (int, error) {
 	activated, err := o.activateProjectedCoreSync(ctx)
 	if err != nil || activated > 0 {
 		return activated, err
 	}
-	return o.scheduleCoreSync(ctx)
+	if !o.coreSyncEnabled {
+		return 0, nil
+	}
+	return o.scheduleEventCandidate(ctx)
 }
 
 // activateProjectedCoreSync is the projected-plan activation responsibility. Starting the
@@ -163,24 +140,9 @@ func (o *AllocationOrchestrator) activateProjectedCoreSync(ctx context.Context) 
 	return 1, nil
 }
 
-// scheduleCoreSync is the Core-state candidate scan. Discovery is deliberately a cheap hint:
-// the scan reads one variant without a lock, then planCoreSyncVariant rechecks the same
-// predicate under the variant lease before any plan is inserted.
-func (o *AllocationOrchestrator) scheduleCoreSync(ctx context.Context) (int, error) {
-	variantID, err := o.discoverCoreSyncCandidate(ctx)
-	if err != nil || variantID == "" {
-		return 0, err
-	}
-	planned, err := o.planCoreSyncVariant(ctx, variantID)
-	if err != nil || !planned {
-		return 0, err
-	}
-	return 1, nil
-}
-
-// scheduleCoreSyncEvent selects at most one event-backed candidate per step. It uses the same
-// preview/prepare/activation path as the legacy scan; only the discovery predicate differs.
-func (o *AllocationOrchestrator) scheduleCoreSyncEvent(ctx context.Context) (int, error) {
+// scheduleEventCandidate selects at most one event-backed candidate per step and uses the
+// existing preview and plan preparation path.
+func (o *AllocationOrchestrator) scheduleEventCandidate(ctx context.Context) (int, error) {
 	variantID, err := o.discoverCoreSyncEventCandidate(ctx)
 	if err != nil || variantID == "" {
 		return 0, err
@@ -192,17 +154,16 @@ func (o *AllocationOrchestrator) scheduleCoreSyncEvent(ctx context.Context) (int
 	return 1, nil
 }
 
-// coreAllocationPendingMembership is true when a listing is waiting to join or leave the
-// allocation. Membership changes do not necessarily bump the Core balance version, so they
-// are an independent trigger in both the legacy and event-driven predicates.
+// coreAllocationPendingMembership and coreSyncCandidatePredicate are retained only for
+// counterfactual SQL benchmarks that compare the previous Core-state scan with event
+// discovery. They are never used by AllocationOrchestrator runtime code.
 const coreAllocationPendingMembership = `EXISTS (
 			SELECT 1 FROM channel_listings pending
 			WHERE pending.variant_id=b.variant_id AND pending.listed
 			  AND pending.allocation_state IN ('joining','leaving'))`
 
-// coreAllocationEligibility is the part of candidate selection that does not depend on how a
-// Core change was discovered. Discovery, the locked recheck and the event selector all use
-// this exact fragment so their eligibility rules cannot drift apart.
+// coreAllocationEligibility keeps listing and open-plan guards shared by event discovery and
+// its locked recheck.
 const coreAllocationEligibility = `EXISTS (
 			SELECT 1 FROM channel_listings l
 			WHERE l.variant_id=b.variant_id AND l.listed
@@ -220,8 +181,8 @@ const coreAllocationEligibility = `EXISTS (
 			WHERE x.variant_id=b.variant_id
 			  AND x.plan_kind IN ('core_sync','core_reallocation') AND x.status='projected')`
 
-// coreSyncCandidate describes one active variant that needs a Core snapshot published. The
-// predicate is shared by discovery and the locked recheck so the two can never drift apart.
+// coreSyncCandidatePredicate describes the previous state-scanning query and is used only by
+// query comparison benchmarks. It is not an automatic planning predicate.
 const coreSyncCandidatePredicate = `(COALESCE(s.core_version,0)<b.version OR ` + coreAllocationPendingMembership + `)
 	  AND ` + coreAllocationEligibility
 
@@ -230,42 +191,15 @@ const coreSyncCandidateFrom = `FROM inventory_balances b
 		JOIN products p ON p.id=v.product_id AND p.status='active'
 		LEFT JOIN variant_allocation_state s ON s.variant_id=b.variant_id`
 
-// discoverCoreSyncCandidate returns the oldest Core change that is still eligible for an
-// automatic plan, or an empty id when none exists. It is read-only and takes no lease.
-func (o *AllocationOrchestrator) discoverCoreSyncCandidate(ctx context.Context) (string, error) {
-	var variantID string
-	err := o.pool.QueryRow(ctx, `SELECT b.variant_id::text `+coreSyncCandidateFrom+`
-		WHERE `+coreSyncCandidatePredicate+`
-		ORDER BY b.updated_at,b.variant_id LIMIT 1`).Scan(&variantID)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return "", nil
-	}
-	return variantID, err
-}
-
-// coreSyncCandidateStillEligible rechecks the discovery predicate after the variant lease has
-// been acquired. This is what turns two racing workers into one projected plan.
-func (o *AllocationOrchestrator) coreSyncCandidateStillEligible(ctx context.Context, variantID string) (bool, error) {
-	var eligible bool
-	err := o.pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 `+coreSyncCandidateFrom+`
-		WHERE b.variant_id=$1::uuid AND `+coreSyncCandidatePredicate+`)`, variantID).Scan(&eligible)
-	return eligible, err
-}
-
-// planCoreSyncVariant is the per-variant Core Sync planning responsibility. The outer variant
+// planCoreSyncEventVariant is the per-variant Core Sync planning responsibility. The outer variant
 // lease spans the eligibility recheck, preview insertion and preview preparation, so two
 // automatic workers cannot both create a projected Core plan for the same snapshot.
 //
 // PreviewAllocation and prepareCoreSyncPreviewUnderLease never take the variant advisory lock
 // themselves. That is deliberate: the outer lease owns it once on a dedicated connection, and
 // re-acquiring it from another connection inside the callback would self-deadlock.
-func (o *AllocationOrchestrator) planCoreSyncVariant(ctx context.Context, variantID string) (bool, error) {
-	return o.planCoreSyncVariantWithEligibility(ctx, variantID, o.coreSyncCandidateStillEligible)
-}
-
-// planCoreSyncEventVariant is the same planning path with the outbox predicate as its locked
-// recheck. Discovery and preparation share every other step, so scan and event mode cannot
-// drift in how they read Core, POS or listing state.
+// It acquires the variant lease, rechecks the event predicate and runs the shared planner
+// against live Core, POS and listing state.
 func (o *AllocationOrchestrator) planCoreSyncEventVariant(ctx context.Context, variantID string) (bool, error) {
 	return o.planCoreSyncVariantWithEligibility(ctx, variantID, o.coreEventCandidateStillEligible)
 }

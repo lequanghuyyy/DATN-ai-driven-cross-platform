@@ -35,13 +35,22 @@ func countCorePlans(t *testing.T, h *harness, variantID, status string) int64 {
 	return count
 }
 
-func TestCoreSyncDiscoveryFindsOnlyUnsyncedVariant(t *testing.T) {
+func recordCoreSyncEvent(t *testing.T, h *harness, variantID, sku string) int64 {
+	t.Helper()
+	version := bumpCoreVersion(t, h, variantID)
+	insertAllocationEvent(t, h, variantID, sku, "adjusted", "pending", version)
+	return version
+}
+
+func TestCoreSyncDiscoveryFindsOnlyEventBackedVariant(t *testing.T) {
 	h, adapter, _ := prepareAllocationOrchestratorHarness(t, false)
 	ctx := context.Background()
+	markAllocationSynced(t, h, v41)
 	markAllocationSynced(t, h, v42)
+	recordCoreSyncEvent(t, h, v41, sku41)
 	orchestrator := newCoreSyncTestOrchestrator(h, adapter)
 
-	candidate, err := orchestrator.discoverCoreSyncCandidate(ctx)
+	candidate, err := orchestrator.discoverCoreSyncEventCandidate(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -50,7 +59,7 @@ func TestCoreSyncDiscoveryFindsOnlyUnsyncedVariant(t *testing.T) {
 	}
 
 	markAllocationSynced(t, h, v41)
-	candidate, err = orchestrator.discoverCoreSyncCandidate(ctx)
+	candidate, err = orchestrator.discoverCoreSyncEventCandidate(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -64,7 +73,9 @@ func TestCoreSyncDiscoverySkipsPublicationWorkflow(t *testing.T) {
 		t.Run(state, func(t *testing.T) {
 			h, adapter, _ := prepareAllocationOrchestratorHarness(t, false)
 			ctx := context.Background()
+			markAllocationSynced(t, h, v41)
 			markAllocationSynced(t, h, v42)
+			recordCoreSyncEvent(t, h, v41, sku41)
 			mustExec(t, h.db, `INSERT INTO users(id,email,password_hash,role)
 				VALUES ($1::uuid,'core-sync-workflow@example.com',repeat('x',32),'ADMIN')`, coreSyncTestActor)
 			mustExec(t, h.db, `INSERT INTO channel_publication_workflows
@@ -73,7 +84,7 @@ func TestCoreSyncDiscoverySkipsPublicationWorkflow(t *testing.T) {
 				coreSyncTestActor, `["`+v41+`"]`, state, "core-sync-workflow-"+state)
 			orchestrator := newCoreSyncTestOrchestrator(h, adapter)
 
-			candidate, err := orchestrator.discoverCoreSyncCandidate(ctx)
+			candidate, err := orchestrator.discoverCoreSyncEventCandidate(ctx)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -87,14 +98,13 @@ func TestCoreSyncDiscoverySkipsPublicationWorkflow(t *testing.T) {
 func TestCoreSyncPlanningCreatesProjectedPlan(t *testing.T) {
 	h, adapter, _ := prepareAllocationOrchestratorHarness(t, false)
 	ctx := context.Background()
+	markAllocationSynced(t, h, v41)
+	markAllocationSynced(t, h, v42)
+	recordCoreSyncEvent(t, h, v41, sku41)
 	orchestrator := newCoreSyncTestOrchestrator(h, adapter)
 
-	planned, err := orchestrator.planCoreSyncVariant(ctx, v41)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !planned {
-		t.Fatal("an eligible Core change was not planned")
+	if planned, err := orchestrator.Step(ctx); err != nil || planned != 1 {
+		t.Fatalf("automatic event discovery planned=%d err=%v", planned, err)
 	}
 	var planID, status string
 	var coreVersion, liveVersion int64
@@ -122,6 +132,9 @@ func TestCoreSyncPlanningCreatesProjectedPlan(t *testing.T) {
 func TestCoreSyncConcurrentPlanningCreatesOneProjectedPlan(t *testing.T) {
 	h, adapter, _ := prepareAllocationOrchestratorHarness(t, false)
 	ctx := context.Background()
+	markAllocationSynced(t, h, v41)
+	markAllocationSynced(t, h, v42)
+	recordCoreSyncEvent(t, h, v41, sku41)
 	orchestrator := newCoreSyncTestOrchestrator(h, adapter)
 
 	start := make(chan struct{})
@@ -133,7 +146,7 @@ func TestCoreSyncConcurrentPlanningCreatesOneProjectedPlan(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			<-start
-			planned, err := orchestrator.planCoreSyncVariant(ctx, v41)
+			planned, err := orchestrator.planCoreSyncEventVariant(ctx, v41)
 			results <- planned
 			errs <- err
 		}()
@@ -169,12 +182,15 @@ func TestCoreSyncProjectedPlanActivatesAndExecutesToCompletion(t *testing.T) {
 	mustExec(t, h.db, `UPDATE channel_listings SET listed=false,allocation_state='excluded',
 		target_quantity=NULL,pushed_quantity=NULL,pushed_on_hand=NULL,reported_quantity=NULL,reported_on_hand=NULL
 		WHERE id=$1::uuid`, listings[channelB])
+	markAllocationSynced(t, h, v41)
+	markAllocationSynced(t, h, v42)
+	recordCoreSyncEvent(t, h, v41, sku41)
 	orchestrator := newCoreSyncTestOrchestrator(h, adapter)
 
-	if planned, err := orchestrator.planCoreSyncVariant(ctx, v41); err != nil || !planned {
+	if planned, err := orchestrator.Step(ctx); err != nil || planned != 1 {
 		t.Fatalf("plan Core sync: planned=%v err=%v", planned, err)
 	}
-	if activated, err := orchestrator.startOrScheduleCoreSync(ctx); err != nil || activated != 1 {
+	if activated, err := orchestrator.Step(ctx); err != nil || activated != 1 {
 		t.Fatalf("activate projected Core plan: activated=%d err=%v", activated, err)
 	}
 	var planID string
@@ -211,7 +227,7 @@ func TestCoreSyncProjectedPlanActivatesAndExecutesToCompletion(t *testing.T) {
 	if approvedCoreVersion != execution.CoreVersion {
 		t.Fatalf("approved Core version = %d, plan version = %d", approvedCoreVersion, execution.CoreVersion)
 	}
-	candidate, err := orchestrator.discoverCoreSyncCandidate(ctx)
+	candidate, err := orchestrator.discoverCoreSyncEventCandidate(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -228,20 +244,22 @@ func TestCoreSyncPlanningSkipsOpenPlan(t *testing.T) {
 		t.Run(tc.status, func(t *testing.T) {
 			h, adapter, listings := prepareAllocationOrchestratorHarness(t, false)
 			ctx := context.Background()
+			markAllocationSynced(t, h, v41)
 			markAllocationSynced(t, h, v42)
+			recordCoreSyncEvent(t, h, v41, sku41)
 			preview := previewAllocationOrFail(t, h, adapter, []string{listings[channelA]})
 			mustExec(t, h.db, `UPDATE allocation_plans SET status=$2,execution_phase=$3 WHERE id=$1::uuid`,
 				preview.ID, tc.status, tc.phase)
 			orchestrator := newCoreSyncTestOrchestrator(h, adapter)
 
-			candidate, err := orchestrator.discoverCoreSyncCandidate(ctx)
+			candidate, err := orchestrator.discoverCoreSyncEventCandidate(ctx)
 			if err != nil {
 				t.Fatal(err)
 			}
 			if candidate != "" {
 				t.Fatalf("a %s plan did not remove the variant from discovery: %q", tc.status, candidate)
 			}
-			planned, err := orchestrator.planCoreSyncVariant(ctx, v41)
+			planned, err := orchestrator.planCoreSyncEventVariant(ctx, v41)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -262,18 +280,17 @@ func TestCoreSyncPlanningHandlesJoiningAndLeaving(t *testing.T) {
 			ctx := context.Background()
 			markAllocationSynced(t, h, v41)
 			markAllocationSynced(t, h, v42)
-			mustExec(t, h.db, `UPDATE channel_listings SET allocation_state=$2 WHERE id=$1::uuid`,
-				listings[channelA], state)
+			recordAllocationMembershipChange(t, h, listings[channelA], channelA, v41, sku41, state, coreSyncTestActor)
 			orchestrator := newCoreSyncTestOrchestrator(h, adapter)
 
-			candidate, err := orchestrator.discoverCoreSyncCandidate(ctx)
+			candidate, err := orchestrator.discoverCoreSyncEventCandidate(ctx)
 			if err != nil {
 				t.Fatal(err)
 			}
 			if candidate != v41 {
 				t.Fatalf("a %s listing did not become a candidate: %q", state, candidate)
 			}
-			planned, err := orchestrator.planCoreSyncVariant(ctx, v41)
+			planned, err := orchestrator.planCoreSyncEventVariant(ctx, v41)
 			if err != nil || !planned {
 				t.Fatalf("plan %s membership: planned=%v err=%v", state, planned, err)
 			}

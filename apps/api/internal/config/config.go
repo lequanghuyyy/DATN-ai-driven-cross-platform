@@ -37,23 +37,14 @@ type Config struct {
 	// has no credential for.
 	SyncInterval time.Duration
 	SyncBatch    int32
-	// InventorySyncMode makes the benchmark mechanisms mutually exclusive. Running event
-	// delivery and polling against the same listing would measure their race, not either mode.
-	InventorySyncMode string
-	PollInterval      time.Duration
-	// AllocationTriggerMode selects how the allocation orchestrator discovers Core changes.
-	// scan keeps the legacy balance scan; shadow keeps that scan as the only plan source and
-	// additionally observes event-derived candidates without creating work; event uses the
-	// transactional outbox as the source of new Core Sync plans.
-	AllocationTriggerMode string
-	// AllocationRecoveryInterval is how often event mode also runs the legacy Core-state scan
-	// as a recovery pass. Recovery is independent from event work: a continuous event stream
-	// must not postpone it. Zero disables recovery.
-	AllocationRecoveryInterval time.Duration
-	AllocationWeights          map[string]int64
-	ReconciliationEnabled      bool
-	ReconciliationInterval     time.Duration
-	ReconciliationBatch        int
+	// InventorySyncMode selects Dispatcher delivery. The server also gates automatic Core
+	// discovery when this is disabled; explicit allocation plans remain available.
+	InventorySyncMode      string
+	PollInterval           time.Duration
+	AllocationWeights      map[string]int64
+	ReconciliationEnabled  bool
+	ReconciliationInterval time.Duration
+	ReconciliationBatch    int
 	// ReplayRetention and PruneInterval control the replay ledger's retention. They default to
 	// ON, unlike every write route: pruning completed idempotency rows deletes no sales
 	// history and no live state, and a table that grows without bound eventually stops taking
@@ -146,6 +137,11 @@ func From(get func(string) string) (Config, error) {
 		}
 		return fallback
 	}
+	for _, removed := range []string{"ALLOCATION_TRIGGER_MODE", "ALLOCATION_RECOVERY_INTERVAL"} {
+		if strings.TrimSpace(get(removed)) != "" {
+			return Config{}, fmt.Errorf("%s is no longer supported; automatic allocation discovery is event-triggered", removed)
+		}
+	}
 	c := Config{Env: value("APP_ENV", "development"), HTTPAddr: value("HTTP_ADDR", "127.0.0.1:8080"), DBHost: value("DB_HOST", "127.0.0.1"), DBName: value("DB_NAME", "datt"), DBUser: value("DB_USER", "datt"), DBPassword: get("DB_PASSWORD"), DBSSLMode: value("DB_SSLMODE", "disable")}
 	if c.Env != "development" && c.Env != "test" && c.Env != "production" {
 		return c, fmt.Errorf("APP_ENV must be development, test or production")
@@ -200,38 +196,7 @@ func From(get func(string) string) (Config, error) {
 	default:
 		return c, fmt.Errorf("INVENTORY_SYNC_MODE must be eda, polling or disabled")
 	}
-	// Allocation trigger modes and inventory sync modes share the same allocation state:
-	//   scan   - legacy Core watermark scan creates plans. Works with eda, polling and
-	//            disabled; disabled means explicit/manual plans still execute but no automatic
-	//            Core work is created.
-	//   shadow - scan remains the only plan source and event candidates are observed read-only.
-	//            Same compatibility as scan; with disabled there is no automatic observation.
-	//   event  - outbox candidates create plans. It is a server-side planning path, so it
-	//            requires an inventory mode that keeps that state healthy. polling is allowed
-	//            because the poller consumes the approved targets the orchestrator writes.
-	//            disabled is rejected: silently running a selector whose Core Sync gate is off
-	//            would look enabled while creating nothing.
-	// SYNC_INTERVAL=0 keeps the dispatcher off but does not disable the outbox or the
-	// allocation executor, so eda with a zero interval remains a valid one-shot/tool setting
-	// for all three trigger modes. polling ignores SYNC_INTERVAL and is validated separately
-	// by POLL_INTERVAL.
-	c.AllocationTriggerMode = value("ALLOCATION_TRIGGER_MODE", "scan")
-	switch c.AllocationTriggerMode {
-	case "scan", "shadow", "event":
-	default:
-		return c, fmt.Errorf("ALLOCATION_TRIGGER_MODE must be scan, shadow or event")
-	}
-	if c.AllocationTriggerMode == "event" && c.InventorySyncMode == "disabled" {
-		return c, fmt.Errorf("ALLOCATION_TRIGGER_MODE=event requires INVENTORY_SYNC_MODE=eda or polling")
-	}
-	// Recovery is the legacy Core-state scan kept as a safety net for event mode. It runs on
-	// its own cadence so a busy outbox cannot starve it, and it never bypasses the planner:
-	// it reuses the same candidate/eligibility/plan path. Zero disables it for deployments
-	// that have proven the outbox never misses an event.
-	c.AllocationRecoveryInterval, err = time.ParseDuration(value("ALLOCATION_RECOVERY_INTERVAL", "30s"))
-	if err != nil || c.AllocationRecoveryInterval < 0 || c.AllocationRecoveryInterval > time.Hour {
-		return c, fmt.Errorf("ALLOCATION_RECOVERY_INTERVAL must be >=0 and <=1h")
-	}
+	// Automatic Core allocation discovery uses durable outbox and membership-revision signals.
 	c.PollInterval, err = time.ParseDuration(value("POLL_INTERVAL", "5s"))
 	if err != nil || c.PollInterval < 0 || c.PollInterval > 10*time.Minute {
 		return c, fmt.Errorf("POLL_INTERVAL must be >=0 and <=10m")

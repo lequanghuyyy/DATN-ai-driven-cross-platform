@@ -4,7 +4,6 @@ package syncing
 
 import (
 	"context"
-	"errors"
 	"sort"
 	"sync"
 	"testing"
@@ -122,7 +121,7 @@ func TestEventCandidateDiscoveryFindsNewEvent(t *testing.T) {
 	ctx := context.Background()
 	markAllocationSynced(t, h, v41)
 	markAllocationSynced(t, h, v42)
-	orchestrator := newCoreSyncTestOrchestrator(h, adapter).WithTriggerMode(AllocationTriggerShadow)
+	orchestrator := newCoreSyncTestOrchestrator(h, adapter)
 	version := bumpCoreVersion(t, h, v41)
 	insertAllocationEvent(t, h, v41, sku41, "adjusted", "delivered", version)
 
@@ -332,7 +331,7 @@ func TestEventCandidateDiscoveryDoesNotPollMembershipState(t *testing.T) {
 	markAllocationSynced(t, h, v41)
 	markAllocationSynced(t, h, v42)
 	mustExec(t, h.db, `UPDATE channel_listings SET allocation_state='joining' WHERE id=$1::uuid`, listings[channelA])
-	orchestrator := newCoreSyncTestOrchestrator(h, adapter).WithTriggerMode(AllocationTriggerEvent)
+	orchestrator := newCoreSyncTestOrchestrator(h, adapter)
 
 	events, err := orchestrator.DiscoverEventCandidates(ctx, 100)
 	if err != nil {
@@ -347,7 +346,7 @@ func TestEventCandidateDiscoveryDoesNotPollMembershipState(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(legacy) != 1 || legacy[0] != v41 {
-		t.Fatalf("recovery scanner no longer sees un-signaled membership: %v", legacy)
+		t.Fatalf("legacy benchmark query no longer sees un-signaled membership: %v", legacy)
 	}
 	if revision := recordAllocationMembershipChange(t, h, listings[channelA], channelA, v41, sku41, "joining", coreSyncTestActor); revision != 1 {
 		t.Fatalf("membership revision = %d, want 1", revision)
@@ -790,151 +789,30 @@ func TestEventCandidateDiscoverySupportsConcurrentReaders(t *testing.T) {
 	}
 }
 
-func TestShadowObservationCreatesNoPlansOrRemoteWrites(t *testing.T) {
-	h, adapter, _ := prepareAllocationOrchestratorHarness(t, false)
-	ctx := context.Background()
-	markAllocationSynced(t, h, v41)
-	markAllocationSynced(t, h, v42)
-	version := bumpCoreVersion(t, h, v41)
-	eventID := insertAllocationEvent(t, h, v41, sku41, "adjusted", "delivered", version)
-	orchestrator := newCoreSyncTestOrchestrator(h, adapter).WithTriggerMode(AllocationTriggerShadow)
-
-	comparison, err := orchestrator.ObserveAllocationCandidates(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if comparison.LegacyCount != 1 || comparison.EventCount != 1 || comparison.MatchedCount != 1 {
-		t.Fatalf("shadow comparison did not see the same candidate: %+v", comparison)
-	}
-	if count := countCorePlans(t, h, v41, ""); count != 0 {
-		t.Fatalf("shadow observation created %d Core plans", count)
-	}
-	var allPlans, syncJobs, watermark int64
-	if err := h.pool.QueryRow(ctx, `SELECT count(*) FROM allocation_plans WHERE variant_id=$1::uuid`, v41).Scan(&allPlans); err != nil {
-		t.Fatal(err)
-	}
-	if allPlans != 0 {
-		t.Fatalf("shadow observation created %d allocation plans of any kind", allPlans)
-	}
-	if err := h.pool.QueryRow(ctx, `SELECT count(*) FROM sync_jobs`).Scan(&syncJobs); err != nil {
-		t.Fatal(err)
-	}
-	if syncJobs != 0 {
-		t.Fatalf("shadow observation persisted %d delivery jobs", syncJobs)
-	}
-	if err := h.pool.QueryRow(ctx, `SELECT core_version FROM variant_allocation_state WHERE variant_id=$1::uuid`, v41).
-		Scan(&watermark); err != nil {
-		t.Fatal(err)
-	}
-	if watermark != version-1 {
-		t.Fatalf("shadow observation advanced the Core watermark from %d to %d", version-1, watermark)
-	}
-	if pushes := adapter.pushes(); len(pushes) != 0 {
-		t.Fatalf("shadow observation wrote to channels: %v", pushes)
-	}
-	var state string
-	var attempts int
-	var leaseSet bool
-	if err := h.pool.QueryRow(ctx, `SELECT state,attempts,lease_until IS NOT NULL FROM sync_events WHERE id=$1`, eventID).
-		Scan(&state, &attempts, &leaseSet); err != nil {
-		t.Fatal(err)
-	}
-	if state != "delivered" || attempts != 0 || leaseSet {
-		t.Fatalf("shadow observation changed delivery state: state=%s attempts=%d lease=%v", state, attempts, leaseSet)
-	}
-	last, runs := orchestrator.LastAllocationCandidateComparison()
-	if runs != 1 || last.LegacyCount != 1 || last.EventCount != 1 {
-		t.Fatalf("shadow observation was not recorded: runs=%d comparison=%+v", runs, last)
-	}
-}
-
-func TestShadowModeKeepsLegacyPlanningAsPlanSource(t *testing.T) {
+func TestAutomaticAllocationDiscoveryPlansFromOutbox(t *testing.T) {
 	h, adapter, _ := prepareAllocationOrchestratorHarness(t, false)
 	ctx := context.Background()
 	markAllocationSynced(t, h, v42)
-	orchestrator := newCoreSyncTestOrchestrator(h, adapter).WithTriggerMode(AllocationTriggerShadow)
-
-	advanced, err := orchestrator.Step(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if advanced != 1 {
-		t.Fatalf("shadow mode did not advance the legacy scan: %d", advanced)
-	}
-	if count := countCorePlans(t, h, v41, "projected"); count != 1 {
-		t.Fatalf("legacy scan created %d projected Core plans, want 1", count)
-	}
-	if pushes := adapter.pushes(); len(pushes) != 0 {
-		t.Fatalf("shadow planning wrote to a channel: %v", pushes)
-	}
-	last, runs := orchestrator.LastAllocationCandidateComparison()
-	if runs != 1 || last.LegacyCount != 1 || last.EventCount != 0 || len(last.LegacyOnly) != 1 || last.LegacyOnly[0] != v41 {
-		t.Fatalf("shadow did not record the legacy-only candidate: runs=%d comparison=%+v", runs, last)
-	}
-}
-
-func TestScanModeDoesNotObserveCandidates(t *testing.T) {
-	h, adapter, _ := prepareAllocationOrchestratorHarness(t, false)
-	ctx := context.Background()
-	markAllocationSynced(t, h, v42)
+	// A Core version bump without an outbox event is not an automatic planning reason.
+	bumpCoreVersion(t, h, v41)
 	orchestrator := newCoreSyncTestOrchestrator(h, adapter)
 
-	advanced, err := orchestrator.Step(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if advanced != 1 {
-		t.Fatalf("scan mode did not advance the legacy scan: %d", advanced)
-	}
-	if _, runs := orchestrator.LastAllocationCandidateComparison(); runs != 0 {
-		t.Fatalf("scan mode ran %d shadow observations", runs)
-	}
-}
-
-func TestEventTriggerModePlansFromOutbox(t *testing.T) {
-	h, adapter, _ := prepareAllocationOrchestratorHarness(t, false)
-	ctx := context.Background()
-	markAllocationSynced(t, h, v42)
-	// A Core version bump without an outbox event is not an event-mode reason to plan.
-	bumpCoreVersion(t, h, v41)
-	orchestrator := newCoreSyncTestOrchestrator(h, adapter).WithTriggerMode(AllocationTriggerEvent)
-
 	if advanced, err := orchestrator.Step(ctx); err != nil || advanced != 0 {
-		t.Fatalf("event mode planned without an outbox event: advanced=%d err=%v", advanced, err)
+		t.Fatalf("automatic discovery planned without an outbox event: advanced=%d err=%v", advanced, err)
 	}
 	if count := countCorePlans(t, h, v41, ""); count != 0 {
-		t.Fatalf("event mode created %d plans without an event", count)
+		t.Fatalf("automatic discovery created %d plans without an event", count)
 	}
 
 	version := bumpCoreVersion(t, h, v41)
 	insertAllocationEvent(t, h, v41, sku41, "adjusted", "pending", version)
 	if advanced, err := orchestrator.Step(ctx); err != nil || advanced != 1 {
-		t.Fatalf("event mode did not plan the outbox candidate: advanced=%d err=%v", advanced, err)
+		t.Fatalf("automatic discovery did not plan the outbox candidate: advanced=%d err=%v", advanced, err)
 	}
 	if count := countCorePlans(t, h, v41, "projected"); count != 1 {
-		t.Fatalf("event mode projected Core plans = %d, want 1", count)
+		t.Fatalf("projected Core plans = %d, want 1", count)
 	}
 	if pushes := adapter.pushes(); len(pushes) != 0 {
 		t.Fatalf("planning wrote to a channel before activation: %v", pushes)
-	}
-}
-
-func TestUnknownTriggerModeIsRejectedWithoutPlanning(t *testing.T) {
-	h, adapter, _ := prepareAllocationOrchestratorHarness(t, false)
-	ctx := context.Background()
-	markAllocationSynced(t, h, v42)
-	orchestrator := newCoreSyncTestOrchestrator(h, adapter).WithTriggerMode("bogus")
-
-	if _, err := orchestrator.Step(ctx); !errors.Is(err, ErrAllocationTriggerModeInvalid) {
-		t.Fatalf("Step error = %v, want %v", err, ErrAllocationTriggerModeInvalid)
-	}
-	if count := countCorePlans(t, h, v41, ""); count != 0 {
-		t.Fatalf("unknown mode created %d plans", count)
-	}
-	if pushes := adapter.pushes(); len(pushes) != 0 {
-		t.Fatalf("unknown mode wrote to a channel: %v", pushes)
-	}
-	if _, runs := orchestrator.LastAllocationCandidateComparison(); runs != 0 {
-		t.Fatalf("unknown mode ran %d observations", runs)
 	}
 }

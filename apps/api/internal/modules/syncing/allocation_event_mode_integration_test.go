@@ -16,6 +16,7 @@ import (
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/inventory"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/orders"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/receiving"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/reservations"
 )
 
 func currentBalanceVersion(t *testing.T, h *harness, variantID string) int64 {
@@ -97,7 +98,7 @@ func TestEventMode_SingleAdjustment_PlansAndExecutesToCompletion(t *testing.T) {
 	ctx := context.Background()
 	markAllocationSynced(t, h, v41)
 	markAllocationSynced(t, h, v42)
-	orchestrator := newCoreSyncTestOrchestrator(h, adapter).WithTriggerMode(AllocationTriggerEvent)
+	orchestrator := newCoreSyncTestOrchestrator(h, adapter)
 
 	_, newVer := adjustStock(t, h, v41, sku41, 3, "goods-in")
 
@@ -160,7 +161,7 @@ func TestEventMode_BurstCoalescing_CreatesSinglePlanForLatestVersion(t *testing.
 	ctx := context.Background()
 	markAllocationSynced(t, h, v41)
 	markAllocationSynced(t, h, v42)
-	orchestrator := newCoreSyncTestOrchestrator(h, adapter).WithTriggerMode(AllocationTriggerEvent)
+	orchestrator := newCoreSyncTestOrchestrator(h, adapter)
 
 	adjustStock(t, h, v41, sku41, 1, "burst-1")
 	adjustStock(t, h, v41, sku41, 2, "burst-2")
@@ -213,7 +214,7 @@ func TestEventMode_CoreVersionChangeDuringPreview_SupersedesAndReplans(t *testin
 	ctx := context.Background()
 	markAllocationSynced(t, h, v41)
 	markAllocationSynced(t, h, v42)
-	orchestrator := newCoreSyncTestOrchestrator(h, adapter).WithTriggerMode(AllocationTriggerEvent)
+	orchestrator := newCoreSyncTestOrchestrator(h, adapter)
 
 	// Adjustment 1 creates V1 outbox event.
 	_, v1 := adjustStock(t, h, v41, sku41, 1, "first-change")
@@ -270,7 +271,7 @@ func TestEventMode_ConcurrentPlanning_CreatesSingleProjectedPlan(t *testing.T) {
 	ctx := context.Background()
 	markAllocationSynced(t, h, v41)
 	markAllocationSynced(t, h, v42)
-	orchestrator := newCoreSyncTestOrchestrator(h, adapter).WithTriggerMode(AllocationTriggerEvent)
+	orchestrator := newCoreSyncTestOrchestrator(h, adapter)
 
 	adjustStock(t, h, v41, sku41, 2, "concurrent-trigger")
 
@@ -324,7 +325,7 @@ func TestEventMode_ProjectedActivationWithCoreSyncDisabled(t *testing.T) {
 	preview := previewAllocationOrFail(t, h, adapter, []string{listings[channelA]})
 	mustExec(t, h.db, `UPDATE allocation_plans SET plan_kind='core_sync' WHERE id=$1::uuid`, preview.ID)
 
-	orchestrator := newCoreSyncTestOrchestrator(h, adapter).WithTriggerMode(AllocationTriggerEvent).WithCoreSync(false)
+	orchestrator := newCoreSyncTestOrchestrator(h, adapter).WithCoreSync(false)
 
 	// Step must activate the projected plan!
 	advanced, err := orchestrator.Step(ctx)
@@ -346,7 +347,7 @@ func TestEventMode_ApplyingPlanRestart_ContinuesExecution(t *testing.T) {
 	ctx := context.Background()
 	markAllocationSynced(t, h, v41)
 	markAllocationSynced(t, h, v42)
-	orchestrator1 := newCoreSyncTestOrchestrator(h, adapter).WithTriggerMode(AllocationTriggerEvent)
+	orchestrator1 := newCoreSyncTestOrchestrator(h, adapter)
 
 	adjustStock(t, h, v41, sku41, 3, "restart-trigger")
 	if _, err := orchestrator1.Step(ctx); err != nil {
@@ -361,7 +362,7 @@ func TestEventMode_ApplyingPlanRestart_ContinuesExecution(t *testing.T) {
 	}
 
 	// Construct new orchestrator instance simulating restart.
-	orchestrator2 := newCoreSyncTestOrchestrator(h, adapter).WithTriggerMode(AllocationTriggerEvent)
+	orchestrator2 := newCoreSyncTestOrchestrator(h, adapter)
 	completed := advancePlanToCompletion(t, orchestrator2, planID)
 	if completed.Status != "completed" {
 		t.Fatalf("restarted plan did not complete: %+v", completed)
@@ -389,7 +390,7 @@ func TestEventMode_PausedAndBlockedPlans_ExcludeVariantFromDiscoveryAndDispatch(
 			version := bumpCoreVersion(t, h, v41)
 			insertAllocationEvent(t, h, v41, sku41, "adjusted", "pending", version)
 
-			orchestrator := newCoreSyncTestOrchestrator(h, adapter).WithTriggerMode(AllocationTriggerEvent)
+			orchestrator := newCoreSyncTestOrchestrator(h, adapter)
 
 			// Event mode Step must do nothing.
 			advanced, err := orchestrator.Step(ctx)
@@ -425,7 +426,7 @@ func TestEventMode_ShopifyInboundSale_AttributesToChannelAndDecreasesRemote(t *t
 	h, adapter, listings := prepareSingleParticipantHarness(t)
 	ctx := context.Background()
 	markAllocationSynced(t, h, v42)
-	orchestrator := newCoreSyncTestOrchestrator(h, adapter).WithTriggerMode(AllocationTriggerEvent)
+	orchestrator := newCoreSyncTestOrchestrator(h, adapter)
 
 	// Baseline: on_hand=7, channelA has target 7, pushed 7, reported 7 at core_version=1.
 	mustExec(t, h.db, `UPDATE channel_listings SET target_quantity=7, target_version=1, target_allocation_revision=0, target_at=clock_timestamp(),
@@ -507,7 +508,7 @@ func TestEventMode_POSDedicatedCheckout_LeavesOnlineTargetUnchangedAndProducesNo
 	h, adapter, listings := prepareSingleParticipantHarness(t)
 	ctx := context.Background()
 	markAllocationSynced(t, h, v42)
-	orchestrator := newCoreSyncTestOrchestrator(h, adapter).WithTriggerMode(AllocationTriggerEvent)
+	orchestrator := newCoreSyncTestOrchestrator(h, adapter)
 
 	// ATS = 7. Dedicated quota = 3. Online budget = 4.
 	mustExec(t, h.db, `INSERT INTO variant_pos_allocations
@@ -581,7 +582,7 @@ func TestEventMode_Receiving_PlansAndExecutesToCompletion(t *testing.T) {
 	ctx := context.Background()
 	markAllocationSynced(t, h, v41)
 	markAllocationSynced(t, h, v42)
-	orchestrator := newCoreSyncTestOrchestrator(h, adapter).WithTriggerMode(AllocationTriggerEvent)
+	orchestrator := newCoreSyncTestOrchestrator(h, adapter)
 
 	mustExec(t, h.db, `INSERT INTO users(id,email,password_hash,role)
 		VALUES ($1::uuid,'receiving-actor@example.com',repeat('x',32),'ADMIN') ON CONFLICT DO NOTHING`, coreSyncTestActor)
@@ -640,6 +641,72 @@ func TestEventMode_Receiving_PlansAndExecutesToCompletion(t *testing.T) {
 	}
 }
 
+func TestEventMode_OrderCancellationAndReservationReleaseRemainTriggers(t *testing.T) {
+	t.Run("order cancellation", func(t *testing.T) {
+		h, adapter, _ := prepareSingleParticipantHarness(t)
+		ctx := context.Background()
+		markAllocationSynced(t, h, v41)
+		markAllocationSynced(t, h, v42)
+		order, err := h.orders.Create(ctx, "cancel-allocation-trigger", orders.CreateRequest{
+			Reference: "cancel-trigger-01", ChannelCode: "pos",
+			Lines: []orders.Line{{SKU: sku41, Quantity: 1}},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := h.orders.Transition(ctx, order.ID, "cancel-allocation-trigger", orders.TransitionRequest{
+			Status: "cancelled", Reason: "allocation trigger integration test",
+		}); err != nil {
+			t.Fatal(err)
+		}
+		var restored int
+		if err := h.pool.QueryRow(ctx, `SELECT count(*) FROM sync_events
+			WHERE variant_id=$1::uuid AND operation='restored' AND correlation_id=$2::uuid`, v41, order.ID).Scan(&restored); err != nil {
+			t.Fatal(err)
+		}
+		if restored != 1 {
+			t.Fatalf("cancellation wrote %d restored events, want 1", restored)
+		}
+		if advanced, err := newCoreSyncTestOrchestrator(h, adapter).Step(ctx); err != nil || advanced != 1 {
+			t.Fatalf("cancellation event was not planned: advanced=%d err=%v", advanced, err)
+		}
+		if count := countCorePlans(t, h, v41, "projected"); count != 1 {
+			t.Fatalf("cancellation created %d projected plans, want 1", count)
+		}
+	})
+
+	t.Run("reservation release", func(t *testing.T) {
+		h, adapter, _ := prepareSingleParticipantHarness(t)
+		ctx := context.Background()
+		markAllocationSynced(t, h, v41)
+		markAllocationSynced(t, h, v42)
+		service := reservations.NewService(h.pool).WithEvents(recorder)
+		hold, err := service.Reserve(ctx, "allocation-trigger-hold", reservations.ReserveRequest{
+			SKU: sku41, OrderID: "50000000-0000-4000-8000-0000000000f2", Quantity: 1,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := service.Release(ctx, "allocation-trigger-release", reservations.LifecycleRequest{ReservationID: hold.ID}); err != nil {
+			t.Fatal(err)
+		}
+		var released int
+		if err := h.pool.QueryRow(ctx, `SELECT count(*) FROM sync_events
+			WHERE variant_id=$1::uuid AND operation='released' AND correlation_id=$2::uuid`, v41, hold.ID).Scan(&released); err != nil {
+			t.Fatal(err)
+		}
+		if released != 1 {
+			t.Fatalf("reservation release wrote %d released events, want 1", released)
+		}
+		if advanced, err := newCoreSyncTestOrchestrator(h, adapter).Step(ctx); err != nil || advanced != 1 {
+			t.Fatalf("reservation release event was not planned: advanced=%d err=%v", advanced, err)
+		}
+		if count := countCorePlans(t, h, v41, "projected"); count != 1 {
+			t.Fatalf("reservation release created %d projected plans, want 1", count)
+		}
+	})
+}
+
 // 11. Joining/Leaving membership: a listing transitioning to joining or leaving without any
 // stock change is selected by event mode and planned as core_reallocation.
 func TestEventMode_JoiningAndLeavingMembership_PlansReallocationWithoutStockChange(t *testing.T) {
@@ -653,7 +720,7 @@ func TestEventMode_JoiningAndLeavingMembership_PlansReallocationWithoutStockChan
 			// Commit a membership signal without changing inventory_balances.version.
 			recordAllocationMembershipChange(t, h, listings[channelA], channelA, v41, sku41, state, coreSyncTestActor)
 
-			orchestrator := newCoreSyncTestOrchestrator(h, adapter).WithTriggerMode(AllocationTriggerEvent)
+			orchestrator := newCoreSyncTestOrchestrator(h, adapter)
 
 			// Step must discover the membership candidate and create a projected plan!
 			advanced, err := orchestrator.Step(ctx)
@@ -700,7 +767,7 @@ func TestEventMode_ManualAllocationPreviewsRemainIndependent(t *testing.T) {
 	ctx := context.Background()
 	markAllocationSynced(t, h, v41)
 	markAllocationSynced(t, h, v42)
-	orchestrator := newCoreSyncTestOrchestrator(h, adapter).WithTriggerMode(AllocationTriggerEvent)
+	orchestrator := newCoreSyncTestOrchestrator(h, adapter)
 
 	policy, err := NewQuotaPolicy(nil)
 	if err != nil {
@@ -730,7 +797,7 @@ func TestEventMode_PublicationWorkflow_PostponesAutomaticPlanning(t *testing.T) 
 	ctx := context.Background()
 	markAllocationSynced(t, h, v41)
 	markAllocationSynced(t, h, v42)
-	orchestrator := newCoreSyncTestOrchestrator(h, adapter).WithTriggerMode(AllocationTriggerEvent)
+	orchestrator := newCoreSyncTestOrchestrator(h, adapter)
 
 	// An adjustment creates an outbox event.
 	version := bumpCoreVersion(t, h, v41)
@@ -767,7 +834,7 @@ func TestEventMode_ManualResyncEvent_IsExcludedFromCorePlanningAndPushedDirectly
 	ctx := context.Background()
 	markAllocationSynced(t, h, v41)
 	markAllocationSynced(t, h, v42)
-	orchestrator := newCoreSyncTestOrchestrator(h, adapter).WithTriggerMode(AllocationTriggerEvent)
+	orchestrator := newCoreSyncTestOrchestrator(h, adapter)
 
 	// Listing has approved target at current core_version=1, current_revision=0.
 	mustExec(t, h.db, `UPDATE channel_listings SET target_quantity=7, target_version=1, target_allocation_revision=0, target_at=clock_timestamp(),
@@ -815,7 +882,7 @@ func TestEventMode_NoOpTarget_AdvancesWatermarkWithoutRemotePush(t *testing.T) {
 	ctx := context.Background()
 	markAllocationSynced(t, h, v41)
 	markAllocationSynced(t, h, v42)
-	orchestrator := newCoreSyncTestOrchestrator(h, adapter).WithTriggerMode(AllocationTriggerEvent)
+	orchestrator := newCoreSyncTestOrchestrator(h, adapter)
 
 	// Initial on_hand is 7. Target is 7.
 	mustExec(t, h.db, `UPDATE channel_listings SET target_quantity=7, target_version=1, target_allocation_revision=0, target_at=clock_timestamp(),
@@ -1006,7 +1073,7 @@ func TestEventMode_NoRemoteStaleOverwrite_PausesWhenRemoteChangedExternally(t *t
 	ctx := context.Background()
 	markAllocationSynced(t, h, v41)
 	markAllocationSynced(t, h, v42)
-	orchestrator := newCoreSyncTestOrchestrator(h, adapter).WithTriggerMode(AllocationTriggerEvent)
+	orchestrator := newCoreSyncTestOrchestrator(h, adapter)
 
 	// An adjustment triggers planning.
 	adjustStock(t, h, v41, sku41, 1, "stale-overwrite-trigger")
