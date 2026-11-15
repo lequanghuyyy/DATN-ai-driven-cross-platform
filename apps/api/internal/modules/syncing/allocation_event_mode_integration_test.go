@@ -91,6 +91,19 @@ func prepareSingleParticipantHarness(t *testing.T) (*harness, *allocationTestAda
 	return h, adapter, listings
 }
 
+type cancelAfterPushAdapter struct {
+	*allocationTestAdapter
+	cancel context.CancelFunc
+}
+
+func (a *cancelAfterPushAdapter) Push(ctx context.Context, request PushRequest) (PushResult, error) {
+	result, err := a.allocationTestAdapter.Push(ctx, request)
+	if err == nil && result.Accepted {
+		a.cancel()
+	}
+	return result, err
+}
+
 // 1. Single event: an adjustment creates an outbox event, event mode plans it, activates it,
 // executes to completion, updates remote stock and Core watermark, and the dispatcher delivers it.
 func TestEventMode_SingleAdjustment_PlansAndExecutesToCompletion(t *testing.T) {
@@ -341,7 +354,7 @@ func TestEventMode_ProjectedActivationWithCoreSyncDisabled(t *testing.T) {
 	advancePlanToCompletion(t, orchestrator, preview.ID)
 }
 
-// 6. Applying plan restart: an applying plan survives service restart and completes.
+// 6. Projected and applying plans survive separate worker restarts.
 func TestEventMode_ApplyingPlanRestart_ContinuesExecution(t *testing.T) {
 	h, adapter, _ := prepareSingleParticipantHarness(t)
 	ctx := context.Background()
@@ -353,7 +366,8 @@ func TestEventMode_ApplyingPlanRestart_ContinuesExecution(t *testing.T) {
 	if _, err := orchestrator1.Step(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := orchestrator1.Step(ctx); err != nil {
+	orchestrator2 := newCoreSyncTestOrchestrator(h, adapter)
+	if _, err := orchestrator2.Step(ctx); err != nil {
 		t.Fatal(err)
 	}
 	planID, status, _, _, _, _, found := findLatestCorePlan(t, h, v41)
@@ -362,10 +376,103 @@ func TestEventMode_ApplyingPlanRestart_ContinuesExecution(t *testing.T) {
 	}
 
 	// Construct new orchestrator instance simulating restart.
-	orchestrator2 := newCoreSyncTestOrchestrator(h, adapter)
-	completed := advancePlanToCompletion(t, orchestrator2, planID)
+	orchestrator3 := newCoreSyncTestOrchestrator(h, adapter)
+	completed := advancePlanToCompletion(t, orchestrator3, planID)
 	if completed.Status != "completed" {
 		t.Fatalf("restarted plan did not complete: %+v", completed)
+	}
+}
+
+func TestEventMode_NewEventWhileApplyingPausesStalePlan(t *testing.T) {
+	h, adapter, _ := prepareSingleParticipantHarness(t)
+	ctx := context.Background()
+	markAllocationSynced(t, h, v41)
+	markAllocationSynced(t, h, v42)
+	orchestrator := newCoreSyncTestOrchestrator(h, adapter)
+
+	adjustStock(t, h, v41, sku41, 1, "first-applying-event")
+	for i := 0; i < 2; i++ {
+		if _, err := orchestrator.Step(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	planID, status, _, _, _, _, found := findLatestCorePlan(t, h, v41)
+	if !found || status != "applying" {
+		t.Fatalf("initial plan status=%q found=%t, want applying", status, found)
+	}
+	adjustStock(t, h, v41, sku41, 2, "second-applying-event")
+	if _, err := orchestrator.Step(ctx); err != nil {
+		t.Fatal(err)
+	}
+	execution, err := orchestrator.GetAllocationExecution(ctx, planID)
+	if err != nil || execution.Status != "paused" || len(adapter.pushes()) != 0 {
+		t.Fatalf("stale applying plan was not paused before remote write: execution=%+v pushes=%v err=%v", execution, adapter.pushes(), err)
+	}
+	var oldWatermark, liveVersion int64
+	if err := h.pool.QueryRow(ctx, `SELECT s.core_version,b.version FROM variant_allocation_state s
+		JOIN inventory_balances b ON b.variant_id=s.variant_id WHERE s.variant_id=$1::uuid`, v41).
+		Scan(&oldWatermark, &liveVersion); err != nil {
+		t.Fatal(err)
+	}
+	if oldWatermark >= liveVersion {
+		t.Fatalf("stale plan advanced watermark %d to live version %d", oldWatermark, liveVersion)
+	}
+	candidates, err := orchestrator.DiscoverEventCandidates(ctx, 10)
+	if err != nil || len(candidates) != 0 {
+		t.Fatalf("paused plan did not guard new automatic planning: candidates=%+v err=%v", candidates, err)
+	}
+}
+
+func TestEventMode_RestartAfterRemoteWriteBeforeReadBackDoesNotPushAgain(t *testing.T) {
+	h, adapter, listings := prepareSingleParticipantHarness(t)
+	ctx := context.Background()
+	markAllocationSynced(t, h, v41)
+	markAllocationSynced(t, h, v42)
+	orchestrator := newCoreSyncTestOrchestrator(h, adapter)
+	_, version := adjustStock(t, h, v41, sku41, 3, "write-before-restart")
+	for i := 0; i < 2; i++ {
+		if _, err := orchestrator.Step(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	planID, status, _, _, _, _, found := findLatestCorePlan(t, h, v41)
+	if !found || status != "applying" {
+		t.Fatalf("plan status=%q found=%t, want applying", status, found)
+	}
+
+	pushCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	interrupted := NewAllocationOrchestrator(h.pool, &cancelAfterPushAdapter{adapter, cancel}, adapter, nil, nil)
+	for i := 0; i < 20 && pushCtx.Err() == nil; i++ {
+		if _, err := interrupted.Step(pushCtx); err != nil && !errors.Is(err, context.Canceled) {
+			t.Fatal(err)
+		}
+	}
+	if pushCtx.Err() == nil || len(adapter.pushes()) != 1 {
+		t.Fatalf("remote write was not interrupted at read-back: canceled=%t pushes=%v", pushCtx.Err() != nil, adapter.pushes())
+	}
+	var target int64
+	var stepStatus string
+	if err := h.pool.QueryRow(ctx, `SELECT target_quantity,status FROM allocation_execution_steps
+		WHERE plan_id=$1::uuid AND direction IN ('increase','decrease')`, planID).Scan(&target, &stepStatus); err != nil {
+		t.Fatal(err)
+	}
+	if stepStatus != "in_progress" {
+		t.Fatalf("interrupted step status=%q, want in_progress", stepStatus)
+	}
+	var observed ChannelStockSnapshot
+	observed, err := adapter.ReadStock(ctx, listings[channelA])
+	if err != nil || observed.Quantity != target {
+		t.Fatalf("remote write did not land before restart: observed=%+v target=%d err=%v", observed, target, err)
+	}
+	if _, err := h.pool.Exec(ctx, `UPDATE allocation_execution_steps SET lease_until=clock_timestamp()-interval '1 second'
+		WHERE plan_id=$1::uuid AND status='in_progress'`, planID); err != nil {
+		t.Fatal(err)
+	}
+	restarted := newCoreSyncTestOrchestrator(h, adapter)
+	completed := advancePlanToCompletion(t, restarted, planID)
+	if completed.CoreVersion != version || len(adapter.pushes()) != 1 {
+		t.Fatalf("restart repeated a remote write or lost the version: version=%d pushes=%v", completed.CoreVersion, adapter.pushes())
 	}
 }
 

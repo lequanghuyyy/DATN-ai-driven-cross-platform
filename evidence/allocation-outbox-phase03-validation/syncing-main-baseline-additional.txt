@@ -1,0 +1,19 @@
+--- FAIL: TestLateAcknowledgementCannotOverwriteNewerReportedQuantity (4.59s)
+    syncing_integration_test.go:1188: no rows in result set
+--- FAIL: TestPushAndAcknowledgementPersistAtomically (3.16s)
+    syncing_integration_test.go:1233: retry valid push/report for version 5: listing version superseded before acknowledgement was recorded
+--- FAIL: TestSupersededSnapshotHasDistinctNonSuccessJobStatus (3.04s)
+    syncing_integration_test.go:1248: invalid stock adjustment
+--- FAIL: TestMixedSupersededAndAcknowledgedJobsCountOnlyAcknowledgement (3.23s)
+    syncing_integration_test.go:1283: invalid stock adjustment
+--- FAIL: TestInventoryPublicationLogsOutcomeAndVersion (3.38s)
+    syncing_integration_test.go:1318: invalid stock adjustment
+--- FAIL: TestLatencyCoversOnlyEventsThatActuallyReachedAChannel (2.93s)
+    syncing_integration_test.go:1360: invalid stock adjustment
+--- FAIL: TestAnExpiredLeaseIsReturnedToTheQueue (2.89s)
+    syncing_integration_test.go:1410: invalid stock adjustment
+--- FAIL: TestAnEventWithAnUnreadableSnapshotIsNotRenderedAsAHistoryRow (3.19s)
+    syncing_integration_test.go:1426: invalid stock adjustment
+FAIL
+FAIL	github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/syncing	26.624s
+FAIL

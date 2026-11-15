@@ -32,21 +32,25 @@ flowchart LR
         Planner --> Projected
         Projected --> Executor
         Applying --> Executor
-        Executor --> Readback --> Final
+        Readback --> Final
     end
 
-    subgraph External["Delivery và marketplace"]
+    subgraph Delivery["Delivery và adapter trong API process"]
         Dispatcher["Dispatcher"]
         Adapter["Shopify / WooCommerce / Lazada / eBay adapters"]
         Reconcile["Reconciliation"]
     end
+    Remote[("Marketplace API / Simulator")]
 
     Balances -.-> Selector
     Events -.-> Selector
     Membership -.-> Selector
     Events --> Dispatcher
     Dispatcher -.->|"chờ allocation watermark"| Final
-    Readback --> Adapter
+    Executor -->|"ghi target"| Adapter
+    Adapter -->|"đọc lại"| Readback
+    Dispatcher -->|"delivery / manual resync"| Adapter
+    Adapter <--> Remote
     Reconcile <--> Adapter
 ```
 
@@ -121,16 +125,18 @@ Index `(variant_id, version)` giúp tìm version mới hơn watermark. PostgreSQ
 - `AllocationOrchestrator` mặc định dùng Event Candidate Selector. Không còn `scheduleCoreSync`, `discoverCoreSyncCandidate`, startup recovery pass, Recovery Scanner goroutine hoặc recovery cadence.
 - Legacy Core-state candidate SQL chỉ còn làm query comparator trong benchmark; nó không được gọi từ `Run()` hoặc `Step()`.
 - `ALLOCATION_TRIGGER_MODE` và `ALLOCATION_RECOVERY_INTERVAL` đã bị xóa khỏi Config, `.env.example` và `compose.yaml`. Nếu vẫn được đặt khác rỗng, API báo lỗi cấu hình rõ ràng để tránh hiểu nhầm.
-- `INVENTORY_SYNC_MODE=eda|polling|disabled` chọn Dispatcher delivery. `SYNC_INTERVAL=0` tắt EDA Dispatcher background loop, không xóa Outbox. `POLL_INTERVAL` áp dụng cho polling mode. Server truyền `disabled` vào `WithCoreSync(false)`, nên chế độ đó không discovery Core allocation tự động; explicit allocation plan vẫn có thể chạy.
+- `INVENTORY_SYNC_MODE=eda|polling|disabled` chọn đường delivery. `SYNC_INTERVAL=0` tắt EDA Dispatcher background loop, không xóa Outbox. `POLL_INTERVAL` áp dụng cho Poller: nó quét các listing có target đã được lập và đủ điều kiện để đẩy, không quét Core version để tạo plan. Server truyền `disabled` vào `WithCoreSync(false)`, nên chế độ đó không discovery Core allocation tự động; explicit allocation plan vẫn có thể chạy.
 - `AllocationOrchestrator.Interval` mặc định 2 giây. Outbox discovery là polling, vì vậy độ trễ phụ thuộc ticker và thời gian Step trước đó. Không dùng `LISTEN/NOTIFY`.
 - Không reset watermark, xóa event, hay replay event đã qua watermark khi chuyển phiên bản. Plan projected/applying hiện có tiếp tục được xử lý; migration 00102 phát tín hiệu cho pending membership cũ. Nếu writer bỏ sót event sau rollout, selector không tự phát hiện Core state đó.
 - Không còn chuyển mode event → scan bằng env ở phiên bản này. Rollback phần mềm cần deploy lại bản trước và cấu hình của bản đó. Outbox history, watermark và durable plans vẫn được giữ nguyên.
 
 Thiếu event là giới hạn được chấp nhận có điều kiện: cần điều tra qua audit/log và thực hiện workflow/manual allocation phù hợp. Không có background scan tự chữa thiếu event. Event-only không tự loại bỏ overselling.
 
+Nếu Core version đổi sau khi một plan đã vào `applying`, guard đánh dấu plan cũ `paused` trước remote write tiếp theo. Event mới vẫn còn trong Outbox, nhưng selector bỏ qua variant đang có plan `paused`; người vận hành phải xử lý hoặc supersede plan cũ rồi mới cho phép lập plan mới. Đây là giới hạn về liveness có chủ ý để tránh ghi đè từ snapshot cũ.
+
 ## 6. Regression coverage và giới hạn
 
-Nhóm event allocation bao gồm coalescing/burst, duplicate/out-of-order event, concurrent candidate reads, concurrent auto-planning, membership không đổi Core version, POS dedicated checkout, inbound Shopify, receiving, adjustment, manual allocation/resync, publication workflow, paused/blocked plans và applying-plan restart. Một test runtime xác nhận missing event không được phát hiện bởi ticker, còn event được commit sau đó được Run loop phát hiện.
+Nhóm event allocation bao gồm coalescing/burst, duplicate/out-of-order event, concurrent candidate reads, concurrent auto-planning, membership không đổi Core version, POS dedicated checkout, inbound Shopify, receiving, adjustment, manual allocation/resync, publication workflow và paused/blocked plans. Test restart kiểm tra cả projected và applying plan, cùng trường hợp worker dừng sau remote write nhưng trước orchestrator read-back. Test runtime xác nhận missing event không được phát hiện bởi ticker, còn event được commit sau đó được Run loop phát hiện. Ma trận trigger, raw log và đối chiếu lỗi với `origin/main` nằm trong `evidence/allocation-outbox-phase03-validation/README.md`.
 
 Các giới hạn còn lại:
 

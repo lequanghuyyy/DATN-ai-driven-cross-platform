@@ -1,0 +1,5 @@
+--- FAIL: TestCreateAndGetOrderUseStableCanonicalItemOrder (2.91s)
+    orders_integration_test.go:468: item 0 changed between create and read: create={ID: VariantID:20000000-0000-4000-8000-000000000001 ReservationID:449f99b4-a6a7-476a-94aa-9e98b7f9ee96 ProductID:<nil> SKU:SHOE-001-BLK-41 Name:Running Shoe 001 Color:<nil> Size:<nil> PrimaryMediaID:<nil> Quantity:2 UnitPriceMinor:990000 LineTotalMinor:1980000 ReturnedQuantity:0} read={ID:e26e8879-f463-47e2-9bfb-f624328703a6 VariantID:20000000-0000-4000-8000-000000000001 ReservationID:449f99b4-a6a7-476a-94aa-9e98b7f9ee96 ProductID:0x1c21fa1e7290 SKU:SHOE-001-BLK-41 Name:Running Shoe 001 Color:0x1c21fa1e72a0 Size:0x1c21fa1e72b0 PrimaryMediaID:<nil> Quantity:2 UnitPriceMinor:990000 LineTotalMinor:1980000 ReturnedQuantity:0}
+FAIL
+FAIL	github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/orders	3.025s
+FAIL

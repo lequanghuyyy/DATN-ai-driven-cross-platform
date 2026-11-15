@@ -1,0 +1,63 @@
+--- FAIL: TestAllocationOrchestratorPausesForUnimportedWooCommerceOrder (2.80s)
+    allocation_orchestrator_integration_test.go:386: pending WooCommerce order did not stop the plan before writes: status=applying error="" pushes=[]
+--- FAIL: TestReconcilerRepairsIndependentSimulatorDriftAtSameVersion (2.35s)
+    reconciler_integration_test.go:37: can't scan into dest[0] (col: target_quantity): cannot scan NULL into *int64
+--- FAIL: TestReconcilerDefersDriftUntilInboundOrderIsProcessed (2.67s)
+    reconciler_integration_test.go:157: deferred audit count = 0, want 1
+--- FAIL: TestReconcilerUsesReadBackAfterAckTimeoutFollowingRemoteSuccess (2.25s)
+    reconciler_integration_test.go:198: recovered 0 listings, want 1
+--- FAIL: TestReconcilerRepairsZeroATSWithoutChangingCore (2.74s)
+    reconciler_integration_test.go:238: fixed 0 listings, want 1
+--- FAIL: TestConcurrentReconcilersRepairOneListingOnce (2.24s)
+    reconciler_integration_test.go:296: concurrent workers reported 0 repairs, want one
+--- FAIL: TestManualInventoryResyncIsIdempotentAndTargetsOnlyTheRequestedListing (2.60s)
+    reconciler_integration_test.go:320: inventory resync conflicts with current state
+--- FAIL: TestInventoryPreviewUsesDispatcherAllocationAndStopsChangedTarget (2.21s)
+    reconciler_integration_test.go:402: preview missing: [{ListingID:12b7d4eb-b43e-4f68-8d47-64e55d591373 SKU:SHOE-001-BLK-41 HasBalance:true OnHand:50 Reserved:0 SafetyBuffer:0 AvailableToSell:50 ChannelCode:shop-a ChannelName:Simulator A ShopName:Test Shop ChannelStatus:connected MappingStatus:verified MappingIssueReason: ExternalSKU:SHOE-001-BLK-41 ExternalProductID: ExternalVariantID: ExternalInventoryID:gid://shopify/InventoryItem/1 ExternalLocationID:gid://shopify/Location/1 Listed:true AllocationState:participating InventoryTracked:true QuantityBasis:ats MappingVerifiedAt:2026-11-15T14:24:03.80634Z TargetAt: ReportedAt: TargetQuantity:<nil> PreviewQuantity:<nil> TargetVersion:0 TargetAllocationRevision:0 CurrentAllocationRevision:0 AllocationCoreVersion:0 PreviewIssue:LISTING_NOT_READY PreviewDelta:<nil> CoreVersion:1 ReportedQuantity:<nil> HasBaseline:false LatestSyncStatus: LatestSyncVerifiedAt: LatestSyncAttemptAt: LatestSyncErrorCode: BlockingOrderReference: LatestSyncJobID: LatestJobID: LatestJobStatus: AllocationPlanStatus: AllocationPlanID: AllocationPlanError: WriteEnabled:true Ready:false} {ListingID:8fba52ec-7c85-4430-8c1f-05100db39494 SKU:SHOE-001-BLK-42 HasBalance:true OnHand:50 Reserved:0 SafetyBuffer:0 AvailableToSell:50 ChannelCode:shop-a ChannelName:Simulator A ShopName:Test Shop ChannelStatus:connected MappingStatus:unverified MappingIssueReason: ExternalSKU:SKU-A-002 ExternalProductID: ExternalVariantID: ExternalInventoryID: ExternalLocationID: Listed:true AllocationState:participating InventoryTracked:false QuantityBasis:legacy MappingVerifiedAt: TargetAt: ReportedAt: TargetQuantity:<nil> PreviewQuantity:<nil> TargetVersion:0 TargetAllocationRevision:0 CurrentAllocationRevision:0 AllocationCoreVersion:0 PreviewIssue:TRACKING_NOT_READY PreviewDelta:<nil> CoreVersion:1 ReportedQuantity:<nil> HasBaseline:false LatestSyncStatus: LatestSyncVerifiedAt: LatestSyncAttemptAt: LatestSyncErrorCode: BlockingOrderReference: LatestSyncJobID: LatestJobID: LatestJobStatus: AllocationPlanStatus: AllocationPlanID: AllocationPlanError: WriteEnabled:true Ready:false} {ListingID: SKU:SHOE-001-CRM-39 HasBalance:true OnHand:0 Reserved:0 SafetyBuffer:0 AvailableToSell:0 ChannelCode:shop-a ChannelName:Simulator A ShopName:Test Shop ChannelStatus:connected MappingStatus:unmapped MappingIssueReason: ExternalSKU: ExternalProductID: ExternalVariantID: ExternalInventoryID: ExternalLocationID: Listed:false AllocationState:excluded InventoryTracked:false QuantityBasis: MappingVerifiedAt: TargetAt: ReportedAt: TargetQuantity:<nil> PreviewQuantity:<nil> TargetVersion:0 TargetAllocationRevision:0 CurrentAllocationRevision:0 AllocationCoreVersion:0 PreviewIssue:MAPPING_INVALID PreviewDelta:<nil> CoreVersion:1 ReportedQuantity:<nil> HasBaseline:false LatestSyncStatus: LatestSyncVerifiedAt: LatestSyncAttemptAt: LatestSyncErrorCode: BlockingOrderReference: LatestSyncJobID: LatestJobID: LatestJobStatus: AllocationPlanStatus: AllocationPlanID: AllocationPlanError: WriteEnabled:true Ready:false} {ListingID: SKU:SHOE-001-WHT-41 HasBalance:true OnHand:7 Reserved:0 SafetyBuffer:0 AvailableToSell:7 ChannelCode:shop-a ChannelName:Simulator A ShopName:Test Shop ChannelStatus:connected MappingStatus:unmapped MappingIssueReason: ExternalSKU: ExternalProductID: ExternalVariantID: ExternalInventoryID: ExternalLocationID: Listed:false AllocationState:excluded InventoryTracked:false QuantityBasis: MappingVerifiedAt: TargetAt: ReportedAt: TargetQuantity:<nil> PreviewQuantity:<nil> TargetVersion:0 TargetAllocationRevision:0 CurrentAllocationRevision:0 AllocationCoreVersion:0 PreviewIssue:MAPPING_INVALID PreviewDelta:<nil> CoreVersion:1 ReportedQuantity:<nil> HasBaseline:false LatestSyncStatus: LatestSyncVerifiedAt: LatestSyncAttemptAt: LatestSyncErrorCode: BlockingOrderReference: LatestSyncJobID: LatestJobID: LatestJobStatus: AllocationPlanStatus: AllocationPlanID: AllocationPlanError: WriteEnabled:true Ready:false} {ListingID: SKU:SHOE-001-WHT-42 HasBalance:true OnHand:3 Reserved:0 SafetyBuffer:0 AvailableToSell:3 ChannelCode:shop-a ChannelName:Simulator A ShopName:Test Shop ChannelStatus:connected MappingStatus:unmapped MappingIssueReason: ExternalSKU: ExternalProductID: ExternalVariantID: ExternalInventoryID: ExternalLocationID: Listed:false AllocationState:excluded InventoryTracked:false QuantityBasis: MappingVerifiedAt: TargetAt: ReportedAt: TargetQuantity:<nil> PreviewQuantity:<nil> TargetVersion:0 TargetAllocationRevision:0 CurrentAllocationRevision:0 AllocationCoreVersion:0 PreviewIssue:MAPPING_INVALID PreviewDelta:<nil> CoreVersion:1 ReportedQuantity:<nil> HasBaseline:false LatestSyncStatus: LatestSyncVerifiedAt: LatestSyncAttemptAt: LatestSyncErrorCode: BlockingOrderReference: LatestSyncJobID: LatestJobID: LatestJobStatus: AllocationPlanStatus: AllocationPlanID: AllocationPlanError: WriteEnabled:true Ready:false}]
+--- FAIL: TestManualInventoryResyncSupersedesWhenCoreVersionChangesBeforeDispatch (2.74s)
+    reconciler_integration_test.go:450: inventory resync conflicts with current state
+--- FAIL: TestManualInventoryResyncStopsIfWriteCapabilityClosesBeforeDispatch (2.37s)
+    reconciler_integration_test.go:488: inventory resync conflicts with current state
+--- FAIL: TestShopifyVerificationEvidenceCommitsAtomicallyWithListingState (2.40s)
+    shopify_evidence_integration_test.go:69: listing version superseded before acknowledgement was recorded
+--- FAIL: TestAnAdjustmentIsRecordedInTheSameTransactionAsTheChange (2.34s)
+    syncing_integration_test.go:253: invalid stock adjustment
+--- FAIL: TestManualRetryReopensDeadDeliveryWithoutRepeatingInventoryBusinessWork (2.75s)
+    syncing_integration_test.go:280: invalid stock adjustment
+--- FAIL: TestEbayWriteDisabledDoesNotBlockShopifyFanout (2.77s)
+    syncing_integration_test.go:413: invalid stock adjustment
+--- FAIL: TestAnEventReachesEveryChannelThatListsTheSKU (2.44s)
+    syncing_integration_test.go:503: invalid stock adjustment
+--- FAIL: TestAVariantNoChannelListsIsRecordedRatherThanDropped (2.33s)
+    syncing_integration_test.go:537: invalid stock adjustment
+--- FAIL: TestATransportFailureIsRetriedAndThenDelivered (2.15s)
+    syncing_integration_test.go:554: invalid stock adjustment
+--- FAIL: TestScopedSimulatorFaultAffectsOnlySelectedChannelAndSKU (2.24s)
+    syncing_integration_test.go:584: invalid stock adjustment
+--- FAIL: TestRetryDoesNotRepeatPreviouslyAcknowledgedChannel (2.29s)
+    syncing_integration_test.go:645: invalid stock adjustment
+--- FAIL: TestEbayRateLimitDoesNotBlockOrRepeatShopifyDelivery (2.52s)
+    syncing_integration_test.go:676: invalid stock adjustment
+--- FAIL: TestConcurrentDispatchersKeepRetryableChannelClaimedOnce (2.43s)
+    syncing_integration_test.go:717: invalid stock adjustment
+--- FAIL: TestARefusalIsNotRetried (2.46s)
+    syncing_integration_test.go:771: invalid stock adjustment
+--- FAIL: TestAStalePushNeverMovesAListingBackwards (2.29s)
+    syncing_integration_test.go:822: invalid stock adjustment
+--- FAIL: TestThePushAllocatesAvailableToSellInsteadOfRepeatingIt (2.87s)
+    syncing_integration_test.go:860: invalid stock adjustment
+--- FAIL: TestPollingPublishesVerifiableQuotaExample (2.70s)
+    syncing_integration_test.go:955: processed 0 listings, want 5
+--- FAIL: TestSaleOnChannelAIsVisibleOnBAfterPolling (2.32s)
+    syncing_integration_test.go:988: invalid order input
+--- FAIL: TestPollingRejectsStaleSnapshotVersion (2.32s)
+    syncing_integration_test.go:1036: stale candidate processed=false err=ERROR: invalid input syntax for type uuid: "" (SQLSTATE 22P02)
+--- FAIL: TestPollingFailureIsRecordedAndRecovers (2.33s)
+    syncing_integration_test.go:1059: failed attempts=0 err=<nil>
+--- FAIL: TestPollingSkipsInvalidMappingsAndNonSimulatedChannels (2.38s)
+    syncing_integration_test.go:1092: processed=0 err=<nil>
+--- FAIL: TestPollingAndEDATargetsMatchForTheSameSnapshot (2.44s)
+    syncing_integration_test.go:1124: can't scan into dest[1] (col: target_quantity): cannot scan NULL into *int64
+FAIL
+FAIL	github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/syncing	73.869s
+FAIL
