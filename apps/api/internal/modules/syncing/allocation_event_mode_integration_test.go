@@ -650,9 +650,8 @@ func TestEventMode_JoiningAndLeavingMembership_PlansReallocationWithoutStockChan
 			markAllocationSynced(t, h, v41)
 			markAllocationSynced(t, h, v42)
 
-			// Transition allocation_state without changing inventory balances.
-			mustExec(t, h.db, `UPDATE channel_listings SET allocation_state=$2 WHERE id=$1::uuid`,
-				listings[channelA], state)
+			// Commit a membership signal without changing inventory_balances.version.
+			recordAllocationMembershipChange(t, h, listings[channelA], channelA, v41, sku41, state, coreSyncTestActor)
 
 			orchestrator := newCoreSyncTestOrchestrator(h, adapter).WithTriggerMode(AllocationTriggerEvent)
 
@@ -674,6 +673,22 @@ func TestEventMode_JoiningAndLeavingMembership_PlansReallocationWithoutStockChan
 			}
 			if plannedState != state {
 				t.Fatalf("planned_state = %s, want %s", plannedState, state)
+			}
+			advancePlanToCompletion(t, orchestrator, planID)
+			var requestedRevision, appliedRevision int64
+			if err := h.pool.QueryRow(ctx, `SELECT membership_revision,membership_applied_revision
+				FROM variant_allocation_state WHERE variant_id=$1::uuid`, v41).Scan(&requestedRevision, &appliedRevision); err != nil {
+				t.Fatal(err)
+			}
+			if appliedRevision != requestedRevision || requestedRevision < 1 {
+				t.Fatalf("membership watermark after final verification = %d/%d, want equal positive revisions", appliedRevision, requestedRevision)
+			}
+			candidates, err := orchestrator.DiscoverEventCandidates(ctx, 100)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(candidates) != 0 {
+				t.Fatalf("completed membership event remained a candidate: %+v", candidates)
 			}
 		})
 	}

@@ -15,7 +15,7 @@ import (
 func TestWooCommerceMappingPreviewImportRefreshAndConflictSafety(t *testing.T) {
 	db := testdb.NewWithMigrationVersions(t,
 		1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17,
-		22, 24, 28, 33, 39, 41, 42, 50, 51,
+		22, 24, 28, 33, 39, 41, 42, 50, 51, 84, 102,
 	)
 	ctx := context.Background()
 	shopID := "10000000-0000-4000-8000-0000000000f2"
@@ -65,7 +65,7 @@ func TestWooCommerceMappingPreviewImportRefreshAndConflictSafety(t *testing.T) {
 		case "/wp-json/wc/v3/products/402/variations":
 			rows := `[{"id":501,"parent_id":402,"status":"publish","sku":"HD-BLK-S","price":"250000","manage_stock":true,"stock_quantity":2,"backorders":"no","attributes":[{"name":"Color","options":["Black"]},{"name":"Size","options":["S"]}]},
 			{"id":502,"parent_id":402,"status":"publish","sku":"HD-BLK-M","price":"250000","manage_stock":true,"stock_quantity":3,"backorders":"no","attributes":[{"name":"Color","options":["Black"]},{"name":"Size","options":["M"]}]}`
-			if mode == "full" {
+			if mode == "full" || mode == "changed" {
 				rows += `,{"id":503,"parent_id":402,"status":"publish","sku":"HD-GRY-L","price":"250000","manage_stock":true,"stock_quantity":1,"backorders":"no","attributes":[{"name":"Color","options":["Black"]},{"name":"Size","options":["L"]}]}`
 			}
 			if mode == "changed" {
@@ -104,6 +104,12 @@ func TestWooCommerceMappingPreviewImportRefreshAndConflictSafety(t *testing.T) {
 	if err := db.Pool.QueryRow(ctx, `SELECT count(*) FROM channel_listings l JOIN channels c ON c.id=l.channel_id WHERE c.code='woocommerce' AND l.listed AND l.quantity_basis='ats' AND l.external_verified_at IS NOT NULL`).Scan(&count); err != nil || count != 4 {
 		t.Fatalf("verified WooCommerce mappings=%d, err=%v", count, err)
 	}
+	if err := db.Pool.QueryRow(ctx, `SELECT count(*) FROM channel_listings WHERE allocation_state<>'excluded'`).Scan(&count); err != nil || count != 0 {
+		t.Fatalf("mapping import joined %d new listings into allocation, err=%v", count, err)
+	}
+	if err := db.Pool.QueryRow(ctx, `SELECT count(*) FROM sync_events WHERE membership_revision IS NOT NULL`).Scan(&count); err != nil || count != 0 {
+		t.Fatalf("mapping import without a prior allocation membership wrote %d membership events, err=%v", count, err)
+	}
 
 	// A remote SKU rename cannot silently overwrite the stored mapping, even if it now
 	// happens to resemble another canonical SKU.
@@ -121,6 +127,13 @@ func TestWooCommerceMappingPreviewImportRefreshAndConflictSafety(t *testing.T) {
 		t.Fatalf("changed SKU did not create an explicit mapping conflict: %+v", changed)
 	}
 
+	// A valid remote refresh can reactivate a previously participating listing. Keep the
+	// mapping-only import from joining excluded listings, but persist a trigger when it does
+	// change allocation membership.
+	if _, err := db.Pool.Exec(ctx, `UPDATE channel_listings SET allocation_state='participating'
+		WHERE external_variant_id='wc:v:402:503'`); err != nil {
+		t.Fatal(err)
+	}
 	mode = "stale"
 	stale, err := service.RefreshMappings(ctx)
 	if err != nil {
@@ -134,6 +147,33 @@ func TestWooCommerceMappingPreviewImportRefreshAndConflictSafety(t *testing.T) {
 	issues, err := repo.MappingIssues(ctx)
 	if err != nil || !strings.Contains(issueReasons(issues), "remote_product_missing") {
 		t.Fatalf("stale mapping issue missing: issues=%+v err=%v", issues, err)
+	}
+	var membershipEvents int
+	if err := db.Pool.QueryRow(ctx, `SELECT count(*) FROM sync_events WHERE variant_id=$1::uuid
+		AND membership_revision IS NOT NULL AND operation='delisted'`, coreSKUs["HD-GRY-L"]).Scan(&membershipEvents); err != nil {
+		t.Fatal(err)
+	}
+	if membershipEvents != 1 {
+		t.Fatalf("mapping disappearance membership events=%d, want one", membershipEvents)
+	}
+
+	mode = "full"
+	if _, err := service.RefreshMappings(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Pool.QueryRow(ctx, `SELECT count(*) FROM sync_events WHERE variant_id=$1::uuid
+		AND membership_revision IS NOT NULL`, coreSKUs["HD-GRY-L"]).Scan(&membershipEvents); err != nil {
+		t.Fatal(err)
+	}
+	if membershipEvents != 2 {
+		t.Fatalf("mapping reactivation membership events=%d, want delisted+listed", membershipEvents)
+	}
+	var allocationState string
+	if err := db.Pool.QueryRow(ctx, `SELECT allocation_state FROM channel_listings WHERE external_variant_id='wc:v:402:503'`).Scan(&allocationState); err != nil {
+		t.Fatal(err)
+	}
+	if allocationState != "participating" {
+		t.Fatalf("mapping refresh changed prior allocation state to %q", allocationState)
 	}
 }
 

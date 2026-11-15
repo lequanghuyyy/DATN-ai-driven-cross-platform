@@ -198,12 +198,13 @@ func TestWooProductLifecycleQueuesVersionedIdempotentJobsAndProtectsMigrationHis
 	}
 	var listingEvents int
 	if err := db.Pool.QueryRow(ctx, `SELECT count(*) FROM sync_events WHERE channel_id=(SELECT channel_id FROM woocommerce_product_publications
-		WHERE product_id=$1::uuid) AND variant_id=$2::uuid AND operation='listed' AND source='admin'
-		AND after->>'available_to_sell'='5'`, productID, variantID).Scan(&listingEvents); err != nil {
+		WHERE product_id=$1::uuid) AND variant_id=$2::uuid AND operation='listed' AND source='channel'
+		AND correlation_id=$3::uuid AND membership_revision IS NOT NULL AND after->>'available_to_sell'='5'`,
+		productID, variantID, publish.ID).Scan(&listingEvents); err != nil {
 		t.Fatal(err)
 	}
 	if listingEvents != 1 {
-		t.Fatalf("publish should queue one Core inventory delivery, got %d", listingEvents)
+		t.Fatalf("publish should persist one idempotent membership event, got %d", listingEvents)
 	}
 	state, err := lifecycle.State(ctx, productID)
 	if err != nil || !state.ChannelConnected || state.LatestJob == nil || state.LatestJob.ID != publish.ID {

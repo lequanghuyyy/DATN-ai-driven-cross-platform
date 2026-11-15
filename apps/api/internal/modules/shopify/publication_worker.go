@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/syncing"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/outbox"
 )
 
 const shopifyLifecycleLease = 2 * time.Minute
@@ -257,7 +258,7 @@ func (w *ShopifyLifecycleWorker) process(ctx context.Context, job shopifyLifecyc
 		if !publicationGIDPattern.MatchString(publicationID) || publicationID != storedPublicationID {
 			return w.completeErr(ctx, job, &ClientError{Code: "REMOTE_OWNERSHIP_CONFLICT"})
 		}
-		ready, err := syncing.RequestProductAllocationWithdrawal(ctx, w.Pool, job.ChannelID, job.ProductID)
+		ready, err := syncing.RequestProductAllocationWithdrawal(ctx, w.Pool, job.ChannelID, job.ProductID, job.ID)
 		if err != nil {
 			return err
 		}
@@ -411,8 +412,32 @@ func (w *ShopifyLifecycleWorker) enableListings(ctx context.Context, job shopify
 		return err
 	}
 	defer func() { _ = tx.Rollback(context.Background()) }()
+	rows, err := tx.Query(ctx, `SELECT l.variant_id::text,v.sku FROM channel_listings l
+		JOIN product_variants v ON v.id=l.variant_id
+	WHERE l.channel_id=$1::uuid AND l.variant_id IN (SELECT id FROM product_variants WHERE product_id=$2::uuid AND is_active)
+		AND l.external_product_id=$3 AND l.inventory_tracking_enabled=true AND l.external_location_id=$4 AND l.external_sku=v.sku
+		AND (NOT l.listed OR l.allocation_state NOT IN ('joining','participating'))
+	ORDER BY l.variant_id FOR UPDATE OF l`, job.ChannelID, job.ProductID, remoteProductID, w.Adapter.config.LocationGID)
+	if err != nil {
+		return err
+	}
+	type membershipVariant struct{ id, sku string }
+	joining := make([]membershipVariant, 0)
+	for rows.Next() {
+		var item membershipVariant
+		if err := rows.Scan(&item.id, &item.sku); err != nil {
+			rows.Close()
+			return err
+		}
+		joining = append(joining, item)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return err
+	}
+	rows.Close()
 	updated, err := tx.Exec(ctx, `UPDATE channel_listings l SET listed=true,allocation_state=CASE
-		WHEN l.allocation_state='participating' THEN 'participating' ELSE 'joining' END,
+		WHEN l.listed AND l.allocation_state='participating' THEN 'participating' ELSE 'joining' END,
 		reported_quantity=CASE WHEN l.allocation_state='participating' THEN l.reported_quantity ELSE 0 END,
 		reported_at=CASE WHEN l.allocation_state='participating' THEN l.reported_at ELSE clock_timestamp() END,
 		external_verified_at=clock_timestamp(),updated_at=clock_timestamp()
@@ -428,6 +453,14 @@ func (w *ShopifyLifecycleWorker) enableListings(ctx context.Context, job shopify
 	}
 	if int64(updated.RowsAffected()) != count {
 		return &ClientError{Code: "SHOPIFY_MAPPING_NOT_READY"}
+	}
+	for _, item := range joining {
+		if err := outbox.RecordMembershipChange(ctx, tx, outbox.MembershipChange{
+			ChannelID: job.ChannelID, VariantID: item.id, SKU: item.sku, Operation: outbox.OpListed,
+			Source: outbox.SourceChannel, CorrelationID: job.ID,
+		}); err != nil {
+			return err
+		}
 	}
 	if _, err := tx.Exec(ctx, `UPDATE channel_product_publications SET publication_state='published',inventory_sync_state='sync_pending',remote_publication_id=$3,
 		mapping_state='mapped',last_error_code=NULL,updated_at=clock_timestamp() WHERE channel_id=$1::uuid AND product_id=$2::uuid`,

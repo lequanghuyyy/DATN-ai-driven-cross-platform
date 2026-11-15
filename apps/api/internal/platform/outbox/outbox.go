@@ -19,6 +19,8 @@ import (
 	"encoding/json"
 	"errors"
 
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/dbgen"
 )
@@ -86,6 +88,90 @@ type Event struct {
 	After         Snapshot
 	Version       int64
 	CorrelationID string
+}
+
+// MembershipChange is a durable allocation signal for a listing entering or leaving
+// allocation. It carries the current Core snapshot for the Sync Center, but its independent
+// revision—not Version—determines whether allocation has processed the change.
+type MembershipChange struct {
+	ChannelID     string
+	VariantID     string
+	SKU           string
+	Operation     string
+	Source        string
+	CorrelationID string
+}
+
+type membershipEventQuerier interface {
+	Exec(context.Context, string, ...any) (pgconn.CommandTag, error)
+	QueryRow(context.Context, string, ...any) pgx.Row
+}
+
+// RecordMembershipChange writes the listing signal and increments its per-variant revision
+// on the caller's transaction. Retrying the same correlated business command is idempotent.
+// The state-row lock serializes revisions across concurrent transactions; sync_events.id is
+// deliberately not used as an ordering cursor.
+func RecordMembershipChange(ctx context.Context, q membershipEventQuerier, change MembershipChange) error {
+	if q == nil || change.ChannelID == "" || change.VariantID == "" || change.SKU == "" ||
+		(change.Operation != OpListed && change.Operation != OpDelisted) || !validMembershipSource(change.Source) {
+		return ErrInvalidEvent
+	}
+	if _, err := q.Exec(ctx, `INSERT INTO variant_allocation_state(variant_id)
+		VALUES($1::uuid) ON CONFLICT(variant_id) DO NOTHING`, change.VariantID); err != nil {
+		return err
+	}
+	var currentRevision int64
+	if err := q.QueryRow(ctx, `SELECT membership_revision FROM variant_allocation_state
+		WHERE variant_id=$1::uuid FOR UPDATE`, change.VariantID).Scan(&currentRevision); err != nil {
+		return err
+	}
+	if change.CorrelationID != "" {
+		var existingRevision int64
+		err := q.QueryRow(ctx, `SELECT membership_revision FROM sync_events
+			WHERE channel_id=$1::uuid AND variant_id=$2::uuid AND operation=$3
+			AND correlation_id=$4::uuid AND membership_revision IS NOT NULL`,
+			change.ChannelID, change.VariantID, change.Operation, change.CorrelationID).Scan(&existingRevision)
+		if err == nil {
+			return nil
+		}
+		if !errors.Is(err, pgx.ErrNoRows) {
+			return err
+		}
+	}
+	var revision int64
+	if err := q.QueryRow(ctx, `UPDATE variant_allocation_state
+		SET membership_revision=membership_revision+1,updated_at=clock_timestamp()
+		WHERE variant_id=$1::uuid RETURNING membership_revision`, change.VariantID).Scan(&revision); err != nil {
+		return err
+	}
+	var version, onHand, reserved, safetyBuffer int64
+	if err := q.QueryRow(ctx, `SELECT version,on_hand,reserved,safety_buffer FROM inventory_balances
+		WHERE variant_id=$1::uuid`, change.VariantID).Scan(&version, &onHand, &reserved, &safetyBuffer); err != nil {
+		return err
+	}
+	if onHand < 0 || reserved < 0 || safetyBuffer < 0 || reserved > onHand || safetyBuffer > onHand-reserved {
+		return ErrInvalidEvent
+	}
+	snapshot, err := json.Marshal(Snapshot{OnHand: onHand, Reserved: reserved, SafetyBuffer: safetyBuffer,
+		AvailableToSell: onHand - reserved - safetyBuffer})
+	if err != nil {
+		return err
+	}
+	_, err = q.Exec(ctx, `INSERT INTO sync_events
+		(channel_id,variant_id,sku,operation,source,before,after,version,correlation_id,membership_revision)
+		VALUES($1::uuid,$2::uuid,$3,$4,$5,$6::jsonb,$6::jsonb,$7,NULLIF($8,'')::uuid,$9)`,
+		change.ChannelID, change.VariantID, change.SKU, change.Operation, change.Source, snapshot,
+		version, change.CorrelationID, revision)
+	return err
+}
+
+func validMembershipSource(source string) bool {
+	switch source {
+	case SourcePOS, SourceOrders, SourceAdjust, SourceReservation, SourceChannel, SourceSweeper, SourceAdmin, SourceReceiving:
+		return true
+	default:
+		return false
+	}
 }
 
 // Recorder is what the stock movers depend on. It is an interface so the engine does not

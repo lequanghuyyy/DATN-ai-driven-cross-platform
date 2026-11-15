@@ -14,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/outbox"
 )
 
 const (
@@ -74,6 +75,7 @@ type coreSKU struct {
 type storedListing struct {
 	listingID, variantID, externalSKU, externalProductID, externalVariantID string
 	listed                                                                  bool
+	allocationState                                                         string
 }
 
 func (c *APIClient) ReadCatalog(ctx context.Context) ([]CatalogListing, int, error) {
@@ -282,9 +284,9 @@ func (s *Service) planMappings(ctx context.Context, commit bool) (MappingReport,
 				}
 				if inserted.RowsAffected() == 0 {
 					var listing storedListing
-					err := tx.QueryRow(ctx, `SELECT id::text,variant_id::text,external_sku,COALESCE(external_product_id,''),COALESCE(external_variant_id,''),listed
-						FROM channel_listings WHERE channel_id=$1::uuid AND external_variant_id=$2`, channelID, row.Identity).
-						Scan(&listing.listingID, &listing.variantID, &listing.externalSKU, &listing.externalProductID, &listing.externalVariantID, &listing.listed)
+					err := tx.QueryRow(ctx, `SELECT id::text,variant_id::text,external_sku,COALESCE(external_product_id,''),COALESCE(external_variant_id,''),listed,allocation_state
+						FROM channel_listings WHERE channel_id=$1::uuid AND external_variant_id=$2 FOR UPDATE`, channelID, row.Identity).
+						Scan(&listing.listingID, &listing.variantID, &listing.externalSKU, &listing.externalProductID, &listing.externalVariantID, &listing.listed, &listing.allocationState)
 					if errors.Is(err, pgx.ErrNoRows) || err == nil && (listing.variantID != cores[row.SKU][0].variantID || listing.externalSKU != row.SKU || listing.externalProductID != strconv.FormatInt(row.ProductID, 10)) {
 						issue = issueFor(row, "mapping_conflict")
 					} else if err != nil {
@@ -294,6 +296,14 @@ func (s *Service) planMappings(ctx context.Context, commit bool) (MappingReport,
 							WHERE id=$1::uuid AND channel_id=$2::uuid AND variant_id=$3::uuid`, listing.listingID, channelID, listing.variantID)
 						if err != nil {
 							return MappingReport{}, err
+						}
+						if !listing.listed && listing.allocationState != "excluded" {
+							if err := outbox.RecordMembershipChange(ctx, tx, outbox.MembershipChange{
+								ChannelID: channelID, VariantID: listing.variantID, SKU: row.SKU,
+								Operation: outbox.OpListed, Source: outbox.SourceChannel,
+							}); err != nil {
+								return MappingReport{}, err
+							}
 						}
 					}
 				}
@@ -380,7 +390,7 @@ func loadCoreSKUs(ctx context.Context, q mappingQueryer, skus []string) (map[str
 }
 
 func loadStoredListings(ctx context.Context, q mappingQueryer, channelID string) (map[string]storedListing, error) {
-	rows, err := q.Query(ctx, `SELECT id::text,variant_id::text,external_sku,COALESCE(external_product_id,''),COALESCE(external_variant_id,''),listed
+	rows, err := q.Query(ctx, `SELECT id::text,variant_id::text,external_sku,COALESCE(external_product_id,''),COALESCE(external_variant_id,''),listed,allocation_state
 		FROM channel_listings WHERE channel_id=$1::uuid AND external_variant_id LIKE 'wc:%'`, channelID)
 	if err != nil {
 		return nil, err
@@ -389,7 +399,7 @@ func loadStoredListings(ctx context.Context, q mappingQueryer, channelID string)
 	result := make(map[string]storedListing)
 	for rows.Next() {
 		var row storedListing
-		if err := rows.Scan(&row.listingID, &row.variantID, &row.externalSKU, &row.externalProductID, &row.externalVariantID, &row.listed); err != nil {
+		if err := rows.Scan(&row.listingID, &row.variantID, &row.externalSKU, &row.externalProductID, &row.externalVariantID, &row.listed, &row.allocationState); err != nil {
 			return nil, err
 		}
 		result[row.externalVariantID] = row
@@ -480,10 +490,29 @@ func saveWooIssue(ctx context.Context, q mappingQueryer, shopID, channelID strin
 }
 
 func deactivateWooListing(ctx context.Context, q mappingQueryer, channelID, listingID string) error {
-	_, err := q.Exec(ctx, `UPDATE channel_listings SET listed=false,external_verified_at=NULL,woocommerce_stock_managed=NULL,
+	var variantID, sku, allocationState string
+	var listed bool
+	err := q.QueryRow(ctx, `SELECT l.variant_id::text,v.sku,l.listed,l.allocation_state FROM channel_listings l
+		JOIN product_variants v ON v.id=l.variant_id WHERE l.id=$1::uuid AND l.channel_id=$2::uuid FOR UPDATE OF l`,
+		listingID, channelID).Scan(&variantID, &sku, &listed, &allocationState)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if _, err := q.Exec(ctx, `UPDATE channel_listings SET listed=false,external_verified_at=NULL,woocommerce_stock_managed=NULL,
 		pushed_on_hand=NULL,reported_on_hand=NULL,pushed_quantity=NULL,reported_quantity=NULL,target_quantity=NULL,target_at=NULL,
-		updated_at=clock_timestamp() WHERE id=$1::uuid AND channel_id=$2::uuid`, listingID, channelID)
-	return err
+		updated_at=clock_timestamp() WHERE id=$1::uuid AND channel_id=$2::uuid`, listingID, channelID); err != nil {
+		return err
+	}
+	if listed && allocationState != "excluded" {
+		return outbox.RecordMembershipChange(ctx, q, outbox.MembershipChange{
+			ChannelID: channelID, VariantID: variantID, SKU: sku,
+			Operation: outbox.OpDelisted, Source: outbox.SourceChannel,
+		})
+	}
+	return nil
 }
 
 func (r *Repository) MappingIssues(ctx context.Context) ([]MappingIssue, error) {

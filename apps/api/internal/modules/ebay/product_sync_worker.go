@@ -17,6 +17,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/config"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/syncing"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/outbox"
 )
 
 const (
@@ -227,7 +228,7 @@ func (w *EbayProductSyncWorker) process(ctx context.Context, job ebayProductJob)
 	}
 	var listingID string
 	if job.Operation == string(EbayProductWithdraw) {
-		ready, err := syncing.RequestProductAllocationWithdrawal(ctx, w.Pool, job.ChannelID, job.ProductID)
+		ready, err := syncing.RequestProductAllocationWithdrawal(ctx, w.Pool, job.ChannelID, job.ProductID, job.ID)
 		if err != nil {
 			return err
 		}
@@ -845,16 +846,55 @@ func (w *EbayProductSyncWorker) publish(ctx context.Context, job ebayProductJob,
 	if result.ListingID == "" {
 		return "", &ebayLifecycleFailure{Code: "PUBLISH_LISTING_ID_MISSING", State: "conflict"}
 	}
-	if _, err := w.Pool.Exec(ctx, `UPDATE channel_listings SET listed=true,allocation_state=CASE
-		WHEN allocation_state='participating' THEN 'participating' ELSE 'joining' END,
+	tx, err := w.Pool.Begin(ctx)
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = tx.Rollback(context.Background()) }()
+	rows, err := tx.Query(ctx, `SELECT l.variant_id::text,v.sku FROM channel_listings l
+		JOIN product_variants v ON v.id=l.variant_id
+		WHERE l.channel_id=$1::uuid AND v.product_id=$2::uuid AND v.is_active
+		AND (NOT l.listed OR l.allocation_state NOT IN ('joining','participating'))
+		ORDER BY l.variant_id FOR UPDATE OF l`, job.ChannelID, job.ProductID)
+	if err != nil {
+		return "", err
+	}
+	type membershipVariant struct{ id, sku string }
+	joining := make([]membershipVariant, 0)
+	for rows.Next() {
+		var item membershipVariant
+		if err := rows.Scan(&item.id, &item.sku); err != nil {
+			rows.Close()
+			return "", err
+		}
+		joining = append(joining, item)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return "", err
+	}
+	rows.Close()
+	if _, err := tx.Exec(ctx, `UPDATE channel_listings SET listed=true,allocation_state=CASE
+		WHEN listed AND allocation_state='participating' THEN 'participating' ELSE 'joining' END,
 		external_listing_id=$3,external_verified_at=clock_timestamp(),updated_at=clock_timestamp()
 		WHERE channel_id=$1::uuid AND variant_id IN (SELECT id FROM product_variants WHERE product_id=$2::uuid AND is_active)`, job.ChannelID, job.ProductID, result.ListingID); err != nil {
 		return "", err
 	}
-	if _, err := w.Pool.Exec(ctx, `UPDATE ebay_product_publications SET publication_state='published',mapping_state='verified',catalog_sync_state='verified',
+	for _, item := range joining {
+		if err := outbox.RecordMembershipChange(ctx, tx, outbox.MembershipChange{
+			ChannelID: job.ChannelID, VariantID: item.id, SKU: item.sku, Operation: outbox.OpListed,
+			Source: outbox.SourceChannel, CorrelationID: job.ID,
+		}); err != nil {
+			return "", err
+		}
+	}
+	if _, err := tx.Exec(ctx, `UPDATE ebay_product_publications SET publication_state='published',mapping_state='verified',catalog_sync_state='verified',
 		inventory_sync_state=CASE WHEN EXISTS(SELECT 1 FROM channel_listings WHERE channel_id=$1::uuid AND listed AND allocation_state='joining'
 			AND variant_id IN (SELECT id FROM product_variants WHERE product_id=$2::uuid)) THEN 'sync_pending' ELSE inventory_sync_state END,remote_listing_id=$3,
 		product_version=$4,last_error_code=NULL,updated_at=clock_timestamp() WHERE channel_id=$1::uuid AND product_id=$2::uuid`, job.ChannelID, job.ProductID, result.ListingID, product.Version); err != nil {
+		return "", err
+	}
+	if err := tx.Commit(ctx); err != nil {
 		return "", err
 	}
 	return result.ListingID, nil

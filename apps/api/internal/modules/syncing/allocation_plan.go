@@ -84,6 +84,7 @@ type AllocationPlanPreview struct {
 	OnlineBudget           int64                    `json:"online_budget"`
 	Unallocated            int64                    `json:"unallocated"`
 	CoreVersion            int64                    `json:"core_version"`
+	MembershipRevision     int64                    `json:"-"`
 	BaseAllocationRevision int64                    `json:"base_allocation_revision"`
 	AllocationRevision     int64                    `json:"allocation_revision"`
 	Policy                 AllocationPolicySnapshot `json:"policy"`
@@ -157,10 +158,11 @@ func (s *InventoryResyncService) PreviewAllocation(ctx context.Context, request 
 	}
 	defer func() { _ = tx.Rollback(context.Background()) }()
 
-	var baseRevision int64
-	err = tx.QueryRow(ctx, `SELECT current_revision FROM variant_allocation_state WHERE variant_id=$1::uuid`, request.VariantID).Scan(&baseRevision)
+	var baseRevision, membershipRevision int64
+	err = tx.QueryRow(ctx, `SELECT current_revision,membership_revision FROM variant_allocation_state WHERE variant_id=$1::uuid`, request.VariantID).
+		Scan(&baseRevision, &membershipRevision)
 	if errors.Is(err, pgx.ErrNoRows) {
-		baseRevision, err = 0, nil
+		baseRevision, membershipRevision, err = 0, 0, nil
 	}
 	if err != nil {
 		return AllocationPlanPreview{}, err
@@ -254,6 +256,7 @@ func (s *InventoryResyncService) PreviewAllocation(ctx context.Context, request 
 		if plan.VariantID == "" {
 			plan.VariantID, plan.SKU = variantID, sku
 			plan.CoreVersion = item.coreVersion
+			plan.MembershipRevision = membershipRevision
 			plan.POSRevision = quota.Revision
 			plan.POSMode = quota.Mode
 			plan.DesiredPOSMode = plannedQuota.DesiredMode
@@ -498,11 +501,11 @@ func (s *InventoryResyncService) PreviewAllocation(ctx context.Context, request 
 	}
 	var createdAt time.Time
 	err = tx.QueryRow(ctx, `INSERT INTO allocation_plans
-		(variant_id,core_version,base_allocation_revision,allocation_revision,available_to_sell,pos_revision,pos_expected_revision,
+		(variant_id,core_version,membership_revision,base_allocation_revision,allocation_revision,available_to_sell,pos_revision,pos_expected_revision,
 		 pos_remaining,online_budget,pos_target_mode,pos_target_quota,pos_target_explicit,pos_actor_user_id,
 		 policy_type,policy_weights,status,can_execute,issues,publication_workflow_id,publication_workflow_generation)
-		VALUES($1::uuid,$2,$3,$4,$5,$6,$6,$7,$8,$9,$10,$11,NULLIF($12,'')::uuid,$13,$14::jsonb,'projected',$15,$16::jsonb,NULLIF($17,'')::uuid,$18)
-		RETURNING id::text,created_at`, request.VariantID, plan.CoreVersion, baseRevision, allocationRevision,
+		VALUES($1::uuid,$2,$3,$4,$5,$6,$7,$7,$8,$9,$10,$11,$12,NULLIF($13,'')::uuid,$14,$15::jsonb,'projected',$16,$17::jsonb,NULLIF($18,'')::uuid,$19)
+		RETURNING id::text,created_at`, request.VariantID, plan.CoreVersion, plan.MembershipRevision, baseRevision, allocationRevision,
 		plan.AvailableToSell, plan.POSRevision, plan.PlannedPOSRemaining, plan.OnlineBudget,
 		string(plan.DesiredPOSMode), plan.DesiredPOSQuota, request.DesiredPOSMode != nil, request.ActorUserID,
 		policyType, weightsJSON, plan.CanExecute, issuesJSON, request.WorkflowID, request.WorkflowGeneration).Scan(&plan.ID, &createdAt)

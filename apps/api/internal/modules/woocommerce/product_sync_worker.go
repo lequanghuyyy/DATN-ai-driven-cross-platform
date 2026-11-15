@@ -22,6 +22,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/config"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/syncing"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/outbox"
 )
 
 const (
@@ -258,7 +259,7 @@ func (w *WooProductSyncWorker) process(ctx context.Context, job wooProductJob) e
 					return w.finishError(ctx, job, &ClientError{Code: "PUBLISHED_LISTING_MAPPING_INCOMPLETE"}, "conflict")
 				}
 			}
-			ready, err := syncing.RequestProductAllocationWithdrawal(ctx, w.Pool, job.ChannelID, job.ProductID)
+			ready, err := syncing.RequestProductAllocationWithdrawal(ctx, w.Pool, job.ChannelID, job.ProductID, job.ID)
 			if err != nil {
 				return err
 			}
@@ -1214,19 +1215,6 @@ func (w *WooProductSyncWorker) finishSuccess(ctx context.Context, job wooProduct
 		_ = tx.Rollback(ctx)
 		return w.finishError(ctx, job, err, "conflict")
 	}
-	if listed && job.Operation == string(WooProductPublish) {
-		// Listing a product does not change its Core balance, so stock change events
-		// alone would leave WooCommerce at its safe initial quantity indefinitely.
-		_, err := tx.Exec(ctx, `INSERT INTO sync_events(channel_id,variant_id,sku,operation,source,before,after,version,correlation_id)
-			SELECT $1::uuid,v.id,v.sku,'listed','admin',stock.snapshot,stock.snapshot,b.version,$2::uuid
-			FROM product_variants v JOIN inventory_balances b ON b.variant_id=v.id
-			CROSS JOIN LATERAL (SELECT jsonb_build_object('on_hand',b.on_hand,'reserved',b.reserved,
-				'safety_buffer',b.safety_buffer,'available_to_sell',b.on_hand-b.reserved-b.safety_buffer) AS snapshot) stock
-			WHERE v.product_id=$3::uuid AND v.is_active AND b.version>0`, job.ChannelID, job.ID, job.ProductID)
-		if err != nil {
-			return err
-		}
-	}
 	if _, err := tx.Exec(ctx, `INSERT INTO woocommerce_product_publications(
 		channel_id,product_id,remote_product_id,product_version,publication_state,mapping_state,catalog_sync_state,
 		inventory_activation_state,inventory_sync_state,last_error_code,updated_at)
@@ -1276,6 +1264,19 @@ func persistWooListings(ctx context.Context, tx pgx.Tx, job wooProductJob, produ
 			return &ClientError{Code: "MAPPING_CONFLICT"}
 		}
 		seen[remote.CoreVariantID] = struct{}{}
+		needsMembershipEvent := false
+		var priorListed bool
+		var priorState string
+		priorErr := tx.QueryRow(ctx, `SELECT listed,allocation_state FROM channel_listings
+			WHERE channel_id=$1::uuid AND variant_id=$2::uuid FOR UPDATE`, job.ChannelID, remote.CoreVariantID).
+			Scan(&priorListed, &priorState)
+		if errors.Is(priorErr, pgx.ErrNoRows) {
+			needsMembershipEvent = listed
+		} else if priorErr != nil {
+			return priorErr
+		} else {
+			needsMembershipEvent = listed && (!priorListed || priorState != "joining" && priorState != "participating")
+		}
 		var reported any
 		if listed && result.InventoryOn && remote.StockQuantity != nil &&
 			(job.Operation == string(WooProductPublish) || job.Operation == string(WooProductInventoryActivate)) {
@@ -1288,7 +1289,7 @@ func persistWooListings(ctx context.Context, tx pgx.Tx, job wooProductJob, produ
 			ON CONFLICT(channel_id,variant_id) DO UPDATE SET external_sku=EXCLUDED.external_sku,
 			external_product_id=EXCLUDED.external_product_id,external_variant_id=EXCLUDED.external_variant_id,
 			listed=EXCLUDED.listed,allocation_state=CASE WHEN NOT EXCLUDED.listed THEN 'excluded'
-				WHEN channel_listings.allocation_state='participating' THEN 'participating' ELSE 'joining' END,
+				WHEN channel_listings.listed AND channel_listings.allocation_state='participating' THEN 'participating' ELSE 'joining' END,
 			quantity_basis='ats',woocommerce_stock_managed=EXCLUDED.woocommerce_stock_managed,
 			external_verified_at=clock_timestamp(),
 		reported_on_hand=CASE WHEN EXCLUDED.listed THEN COALESCE(EXCLUDED.reported_on_hand,channel_listings.reported_on_hand) ELSE NULL END,
@@ -1312,6 +1313,14 @@ func persistWooListings(ctx context.Context, tx pgx.Tx, job wooProductJob, produ
 		}
 		if tag.RowsAffected() != 1 {
 			return &ClientError{Code: "MAPPING_CONFLICT"}
+		}
+		if needsMembershipEvent {
+			if err := outbox.RecordMembershipChange(ctx, tx, outbox.MembershipChange{
+				ChannelID: job.ChannelID, VariantID: remote.CoreVariantID, SKU: remote.SKU,
+				Operation: outbox.OpListed, Source: outbox.SourceChannel, CorrelationID: job.ID,
+			}); err != nil {
+				return err
+			}
 		}
 	}
 	return nil

@@ -31,9 +31,9 @@ const (
 
 // coreOutboxDrivenCandidateSelect is query A from the phase brief: start at the outbox and
 // group its rows down to one candidate per variant. It is deliberately test-only. An
-// outbox-driven selector cannot discover a joining/leaving membership change at all, because
-// that change may bump no Core version and writes no sync_events row; covering it needs a
-// second branch that starts from channel_listings. The lateral shape already handles both.
+// outbox-driven selector cannot discover a membership event whose Core version is already at
+// the allocation watermark; it ignores the independent membership revision. The production
+// selector covers that signal without scanning the append-only event history for every variant.
 const coreOutboxDrivenCandidateSelect = `SELECT b.variant_id::text,
 		max(e.version)::bigint,
 		b.version,

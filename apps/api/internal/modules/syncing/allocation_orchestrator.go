@@ -595,8 +595,8 @@ func withAllocationVariantLease(ctx context.Context, pool *pgxpool.Pool, variant
 }
 
 type allocationPlanRun struct {
-	id, variantID, status, phase                                                                        string
-	coreVersion, baseRevision, allocationRevision, ats, onHand, posRevision, posRemaining, onlineBudget int64
+	id, variantID, status, phase                                                                                            string
+	coreVersion, membershipRevision, baseRevision, allocationRevision, ats, onHand, posRevision, posRemaining, onlineBudget int64
 }
 
 type allocationRunItem struct {
@@ -684,12 +684,12 @@ func (o *AllocationOrchestrator) advancePlan(ctx context.Context, verifyLease fu
 
 func (o *AllocationOrchestrator) loadAllocationRun(ctx context.Context, planID string) (allocationPlanRun, error) {
 	var plan allocationPlanRun
-	err := o.pool.QueryRow(ctx, `SELECT p.id::text,p.variant_id::text,p.status,p.execution_phase,p.core_version,
+	err := o.pool.QueryRow(ctx, `SELECT p.id::text,p.variant_id::text,p.status,p.execution_phase,p.core_version,p.membership_revision,
 		p.base_allocation_revision,p.allocation_revision,p.available_to_sell,b.on_hand,
 		p.pos_revision,p.pos_remaining,p.online_budget
 		FROM allocation_plans p JOIN inventory_balances b ON b.variant_id=p.variant_id WHERE p.id=$1::uuid`, planID).
 		Scan(&plan.id, &plan.variantID, &plan.status, &plan.phase, &plan.coreVersion,
-			&plan.baseRevision, &plan.allocationRevision, &plan.ats, &plan.onHand,
+			&plan.membershipRevision, &plan.baseRevision, &plan.allocationRevision, &plan.ats, &plan.onHand,
 			&plan.posRevision, &plan.posRemaining, &plan.onlineBudget)
 	return plan, err
 }
@@ -1409,8 +1409,10 @@ func (o *AllocationOrchestrator) finalVerifyPlan(ctx context.Context, verifyVari
 		return err
 	}
 	updated, err := tx.Exec(ctx, `UPDATE variant_allocation_state SET current_revision=$2,
-		core_version=$4,next_revision=GREATEST(next_revision,$2::bigint+1),updated_at=clock_timestamp()
-		WHERE variant_id=$1::uuid AND current_revision=$3`, plan.variantID, plan.allocationRevision, plan.baseRevision, plan.coreVersion)
+		core_version=$4,membership_applied_revision=GREATEST(membership_applied_revision,$5),
+		next_revision=GREATEST(next_revision,$2::bigint+1),updated_at=clock_timestamp()
+		WHERE variant_id=$1::uuid AND current_revision=$3`, plan.variantID, plan.allocationRevision, plan.baseRevision,
+		plan.coreVersion, plan.membershipRevision)
 	if err != nil {
 		return err
 	}

@@ -14,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/config"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/outbox"
 )
 
 const (
@@ -865,6 +866,31 @@ func (p *ProductPublisher) processLive(ctx context.Context, job PublishJob, toke
 	}
 	defer tx.Rollback(context.Background())
 	listed := nextState == "live"
+	type joiningVariant struct{ id, sku string }
+	joining := make([]joiningVariant, 0)
+	if listed {
+		rows, err := tx.Query(ctx, `SELECT cl.variant_id::text,v.sku FROM channel_listings cl
+			JOIN product_variants v ON v.id=cl.variant_id
+			WHERE cl.channel_id=$1::uuid AND v.product_id=$2::uuid AND cl.external_product_id=$3
+				AND (NOT cl.listed OR cl.allocation_state NOT IN ('joining','participating'))
+			ORDER BY cl.variant_id FOR UPDATE OF cl`, job.ChannelID, job.ProductID, publication.RemoteItemID)
+		if err != nil {
+			return err
+		}
+		for rows.Next() {
+			var item joiningVariant
+			if err := rows.Scan(&item.id, &item.sku); err != nil {
+				rows.Close()
+				return err
+			}
+			joining = append(joining, item)
+		}
+		if err := rows.Err(); err != nil {
+			rows.Close()
+			return err
+		}
+		rows.Close()
+	}
 	if _, err := tx.Exec(ctx, `UPDATE lazada_product_publications SET state=$3,remote_product_status=$4,
 		qc_status=CASE WHEN $3='qc_rejected' THEN 'rejected' ELSE qc_status END,
 		live_at=CASE WHEN $3='live' THEN COALESCE(live_at,clock_timestamp()) ELSE live_at END,
@@ -877,11 +903,21 @@ func (p *ProductPublisher) processLive(ctx context.Context, job PublishJob, toke
 		retry_after=clock_timestamp(),updated_at=clock_timestamp() WHERE id=$1::uuid`, job.ID, nextState); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx, `UPDATE channel_listings cl SET listed=$3,updated_at=clock_timestamp()
+	if _, err := tx.Exec(ctx, `UPDATE channel_listings cl SET listed=$3,
+		allocation_state=CASE WHEN $3 THEN CASE WHEN cl.listed AND cl.allocation_state='participating'
+			THEN 'participating' ELSE 'joining' END ELSE cl.allocation_state END,updated_at=clock_timestamp()
 		FROM product_variants v WHERE cl.variant_id=v.id AND cl.channel_id=$1::uuid AND v.product_id=$2::uuid
 			AND cl.external_product_id=$4`,
 		job.ChannelID, job.ProductID, listed, publication.RemoteItemID); err != nil {
 		return err
+	}
+	for _, item := range joining {
+		if err := outbox.RecordMembershipChange(ctx, tx, outbox.MembershipChange{
+			ChannelID: job.ChannelID, VariantID: item.id, SKU: item.sku,
+			Operation: outbox.OpListed, Source: outbox.SourceChannel, CorrelationID: job.ID,
+		}); err != nil {
+			return err
+		}
 	}
 	if _, err := tx.Exec(ctx, `UPDATE lazada_listing_metadata lm SET last_qc_status=$3,last_synced_at=clock_timestamp()
 		FROM channel_listings cl JOIN product_variants v ON v.id=cl.variant_id

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/outbox"
 )
 
 func insertAllocationEvent(t *testing.T, h *harness, variantID, sku, operation, state string, version int64) int64 {
@@ -74,6 +75,37 @@ func bumpCoreVersionTx(t *testing.T, tx pgx.Tx, variantID string) int64 {
 		t.Fatal(err)
 	}
 	return version
+}
+
+func recordAllocationMembershipChange(t *testing.T, h *harness, listingID, channelID, variantID, sku, state, correlationID string) int64 {
+	t.Helper()
+	operation := outbox.OpListed
+	if state == "leaving" {
+		operation = outbox.OpDelisted
+	}
+	tx, err := h.pool.Begin(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(context.Background()) }()
+	if _, err := tx.Exec(context.Background(), `UPDATE channel_listings SET listed=true,allocation_state=$2
+		WHERE id=$1::uuid`, listingID, state); err != nil {
+		t.Fatal(err)
+	}
+	if err := outbox.RecordMembershipChange(context.Background(), tx, outbox.MembershipChange{
+		ChannelID: channelID, VariantID: variantID, SKU: sku, Operation: operation,
+		Source: outbox.SourceChannel, CorrelationID: correlationID,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var revision int64
+	if err := tx.QueryRow(context.Background(), `SELECT membership_revision FROM variant_allocation_state WHERE variant_id=$1::uuid`, variantID).Scan(&revision); err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Commit(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	return revision
 }
 
 func candidateIDs(candidates []AllocationCandidate) []string {
@@ -279,18 +311,213 @@ func TestEventCandidateDiscoveryIncludesJoiningAndLeavingMembership(t *testing.T
 			ctx := context.Background()
 			markAllocationSynced(t, h, v41)
 			markAllocationSynced(t, h, v42)
-			mustExec(t, h.db, `UPDATE channel_listings SET allocation_state=$2 WHERE id=$1::uuid`,
-				listings[channelA], state)
+			revision := recordAllocationMembershipChange(t, h, listings[channelA], channelA, v41, sku41, state, coreSyncTestActor)
 
 			candidates, err := newCoreSyncTestOrchestrator(h, adapter).DiscoverEventCandidates(ctx, 100)
 			if err != nil {
 				t.Fatal(err)
 			}
 			if len(candidates) != 1 || candidates[0].VariantID != v41 ||
-				candidates[0].EventTriggered || candidates[0].LatestEventVersion != 0 {
+				!candidates[0].EventTriggered || candidates[0].LatestEventVersion != 0 ||
+				candidates[0].LatestMembershipRevision != revision {
 				t.Fatalf("a %s listing was not discovered as membership work: %+v", state, candidates)
 			}
 		})
+	}
+}
+
+func TestEventCandidateDiscoveryDoesNotPollMembershipState(t *testing.T) {
+	h, adapter, listings := prepareAllocationOrchestratorHarness(t, false)
+	ctx := context.Background()
+	markAllocationSynced(t, h, v41)
+	markAllocationSynced(t, h, v42)
+	mustExec(t, h.db, `UPDATE channel_listings SET allocation_state='joining' WHERE id=$1::uuid`, listings[channelA])
+	orchestrator := newCoreSyncTestOrchestrator(h, adapter).WithTriggerMode(AllocationTriggerEvent)
+
+	events, err := orchestrator.DiscoverEventCandidates(ctx, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(events) != 0 {
+		t.Fatalf("event selector treated database membership state as a durable trigger: %+v", events)
+	}
+
+	legacy, err := queryLegacyCandidates(ctx, h.pool, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(legacy) != 1 || legacy[0] != v41 {
+		t.Fatalf("recovery scanner no longer sees un-signaled membership: %v", legacy)
+	}
+	if revision := recordAllocationMembershipChange(t, h, listings[channelA], channelA, v41, sku41, "joining", coreSyncTestActor); revision != 1 {
+		t.Fatalf("membership revision = %d, want 1", revision)
+	}
+	events, err = orchestrator.DiscoverEventCandidates(ctx, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(events) != 1 || events[0].VariantID != v41 || events[0].LatestMembershipRevision != 1 {
+		t.Fatalf("committed membership outbox event was not discovered: %+v", events)
+	}
+}
+
+func TestProductWithdrawalRecordsOneMembershipEventWithoutChangingCoreVersion(t *testing.T) {
+	h, _, _ := prepareAllocationOrchestratorHarness(t, false)
+	ctx := context.Background()
+	var productID string
+	if err := h.pool.QueryRow(ctx, `SELECT product_id::text FROM product_variants WHERE id=$1::uuid`, v41).Scan(&productID); err != nil {
+		t.Fatal(err)
+	}
+	var coreVersion int64
+	if err := h.pool.QueryRow(ctx, `SELECT version FROM inventory_balances WHERE variant_id=$1::uuid`, v41).Scan(&coreVersion); err != nil {
+		t.Fatal(err)
+	}
+	for attempt := 0; attempt < 2; attempt++ {
+		ready, err := RequestProductAllocationWithdrawal(ctx, h.pool, channelA, productID, coreSyncTestActor)
+		if err != nil || !ready {
+			t.Fatalf("withdrawal attempt %d ready=%t err=%v", attempt+1, ready, err)
+		}
+	}
+	var state string
+	if err := h.pool.QueryRow(ctx, `SELECT allocation_state FROM channel_listings
+		WHERE channel_id=$1::uuid AND variant_id=$2::uuid`, channelA, v41).Scan(&state); err != nil {
+		t.Fatal(err)
+	}
+	if state != "leaving" {
+		t.Fatalf("withdrawal listing state=%q, want leaving", state)
+	}
+	var eventCount int
+	if err := h.pool.QueryRow(ctx, `SELECT count(*) FROM sync_events WHERE channel_id=$1::uuid AND variant_id=$2::uuid
+		AND operation='delisted' AND membership_revision IS NOT NULL AND correlation_id=$3::uuid`,
+		channelA, v41, coreSyncTestActor).Scan(&eventCount); err != nil {
+		t.Fatal(err)
+	}
+	if eventCount != 1 {
+		t.Fatalf("withdrawal retry wrote %d membership events, want one", eventCount)
+	}
+	var afterVersion int64
+	if err := h.pool.QueryRow(ctx, `SELECT version FROM inventory_balances WHERE variant_id=$1::uuid`, v41).Scan(&afterVersion); err != nil {
+		t.Fatal(err)
+	}
+	if afterVersion != coreVersion {
+		t.Fatalf("membership withdrawal changed Core version from %d to %d", coreVersion, afterVersion)
+	}
+}
+
+func TestMembershipEventIsIdempotentAcrossRetryAndCoalesced(t *testing.T) {
+	h, adapter, listings := prepareAllocationOrchestratorHarness(t, false)
+	ctx := context.Background()
+	markAllocationSynced(t, h, v41)
+	markAllocationSynced(t, h, v42)
+	recordAllocationMembershipChange(t, h, listings[channelA], channelA, v41, sku41, "joining", coreSyncTestActor)
+	recordAllocationMembershipChange(t, h, listings[channelA], channelA, v41, sku41, "joining", coreSyncTestActor)
+	var eventCount int
+	if err := h.pool.QueryRow(ctx, `SELECT count(*) FROM sync_events WHERE variant_id=$1::uuid AND membership_revision IS NOT NULL`, v41).Scan(&eventCount); err != nil {
+		t.Fatal(err)
+	}
+	if eventCount != 1 {
+		t.Fatalf("duplicate command persisted %d membership events, want one", eventCount)
+	}
+	_, _ = h.pool.Exec(ctx, `UPDATE sync_events SET state='delivered',delivered_at=clock_timestamp() WHERE variant_id=$1::uuid AND membership_revision IS NOT NULL`, v41)
+	candidates, err := newCoreSyncTestOrchestrator(h, adapter).DiscoverEventCandidates(ctx, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(candidates) != 1 || candidates[0].LatestMembershipRevision != 1 {
+		t.Fatalf("membership delivery state hid or duplicated the candidate: %+v", candidates)
+	}
+}
+
+func TestConcurrentMembershipChangesUseVariantRevisionOrder(t *testing.T) {
+	h, adapter, listings := prepareAllocationOrchestratorHarness(t, false)
+	ctx := context.Background()
+	markAllocationSynced(t, h, v41)
+	markAllocationSynced(t, h, v42)
+	tx1, err := h.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx1.Rollback(context.Background()) }()
+	if _, err := tx1.Exec(ctx, `UPDATE channel_listings SET allocation_state='joining' WHERE id=$1::uuid`, listings[channelA]); err != nil {
+		t.Fatal(err)
+	}
+	if err := outbox.RecordMembershipChange(ctx, tx1, outbox.MembershipChange{
+		ChannelID: channelA, VariantID: v41, SKU: sku41, Operation: outbox.OpListed,
+		Source: outbox.SourceChannel, CorrelationID: coreSyncTestActor,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	type result struct {
+		err error
+	}
+	done := make(chan result, 1)
+	go func() {
+		tx2, beginErr := h.pool.Begin(ctx)
+		if beginErr != nil {
+			done <- result{err: beginErr}
+			return
+		}
+		defer func() { _ = tx2.Rollback(context.Background()) }()
+		if _, execErr := tx2.Exec(ctx, `UPDATE channel_listings SET allocation_state='leaving' WHERE id=$1::uuid`, listings[channelB]); execErr != nil {
+			done <- result{err: execErr}
+			return
+		}
+		if recordErr := outbox.RecordMembershipChange(ctx, tx2, outbox.MembershipChange{
+			ChannelID: channelB, VariantID: v41, SKU: sku41, Operation: outbox.OpDelisted,
+			Source: outbox.SourceChannel, CorrelationID: "50000000-0000-4000-8000-000000000102",
+		}); recordErr != nil {
+			done <- result{err: recordErr}
+			return
+		}
+		done <- result{err: tx2.Commit(ctx)}
+	}()
+
+	if err := tx1.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case completed := <-done:
+		if completed.err != nil {
+			t.Fatal(completed.err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("concurrent membership writer did not finish after the first transaction committed")
+	}
+	var requested, applied int64
+	if err := h.pool.QueryRow(ctx, `SELECT membership_revision,membership_applied_revision FROM variant_allocation_state WHERE variant_id=$1::uuid`, v41).Scan(&requested, &applied); err != nil {
+		t.Fatal(err)
+	}
+	if requested != 2 || applied != 0 {
+		t.Fatalf("membership revisions = requested %d applied %d, want 2/0", requested, applied)
+	}
+	var revisions []int64
+	rows, err := h.pool.Query(ctx, `SELECT membership_revision FROM sync_events WHERE variant_id=$1::uuid AND membership_revision IS NOT NULL ORDER BY membership_revision`, v41)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for rows.Next() {
+		var revision int64
+		if err := rows.Scan(&revision); err != nil {
+			rows.Close()
+			t.Fatal(err)
+		}
+		revisions = append(revisions, revision)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		t.Fatal(err)
+	}
+	rows.Close()
+	if len(revisions) != 2 || revisions[0] != 1 || revisions[1] != 2 {
+		t.Fatalf("membership event revisions = %v, want [1 2]", revisions)
+	}
+	candidates, err := newCoreSyncTestOrchestrator(h, adapter).DiscoverEventCandidates(ctx, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(candidates) != 1 || candidates[0].LatestMembershipRevision != 2 {
+		t.Fatalf("concurrent signals did not coalesce to the committed latest revision: %+v", candidates)
 	}
 }
 
