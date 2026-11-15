@@ -466,7 +466,8 @@ func run(logger *slog.Logger) error {
 	if delivery != nil && stockReader != nil {
 		allocationOrchestrator = syncing.NewAllocationOrchestrator(pool, delivery, stockReader, allocation, logger).
 			WithCoreSync(cfg.InventorySyncMode != "disabled").
-			WithTriggerMode(cfg.AllocationTriggerMode)
+			WithTriggerMode(cfg.AllocationTriggerMode).
+			WithRecoveryInterval(cfg.AllocationRecoveryInterval)
 		deps.SyncAllocation = allocationOrchestrator
 		allocationCtx, cancelAllocation := context.WithCancel(context.Background())
 		allocationDone := make(chan struct{})

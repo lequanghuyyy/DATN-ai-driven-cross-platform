@@ -43,13 +43,17 @@ type Config struct {
 	PollInterval      time.Duration
 	// AllocationTriggerMode selects how the allocation orchestrator discovers Core changes.
 	// scan keeps the legacy balance scan; shadow keeps that scan as the only plan source and
-	// additionally observes event-derived candidates without creating work; event is reserved
-	// for the phase that switches plan creation to the outbox.
-	AllocationTriggerMode  string
-	AllocationWeights      map[string]int64
-	ReconciliationEnabled  bool
-	ReconciliationInterval time.Duration
-	ReconciliationBatch    int
+	// additionally observes event-derived candidates without creating work; event uses the
+	// transactional outbox as the source of new Core Sync plans.
+	AllocationTriggerMode string
+	// AllocationRecoveryInterval is how often event mode also runs the legacy Core-state scan
+	// as a recovery pass. Recovery is independent from event work: a continuous event stream
+	// must not postpone it. Zero disables recovery.
+	AllocationRecoveryInterval time.Duration
+	AllocationWeights          map[string]int64
+	ReconciliationEnabled      bool
+	ReconciliationInterval     time.Duration
+	ReconciliationBatch        int
 	// ReplayRetention and PruneInterval control the replay ledger's retention. They default to
 	// ON, unlike every write route: pruning completed idempotency rows deletes no sales
 	// history and no live state, and a table that grows without bound eventually stops taking
@@ -219,6 +223,14 @@ func From(get func(string) string) (Config, error) {
 	}
 	if c.AllocationTriggerMode == "event" && c.InventorySyncMode == "disabled" {
 		return c, fmt.Errorf("ALLOCATION_TRIGGER_MODE=event requires INVENTORY_SYNC_MODE=eda or polling")
+	}
+	// Recovery is the legacy Core-state scan kept as a safety net for event mode. It runs on
+	// its own cadence so a busy outbox cannot starve it, and it never bypasses the planner:
+	// it reuses the same candidate/eligibility/plan path. Zero disables it for deployments
+	// that have proven the outbox never misses an event.
+	c.AllocationRecoveryInterval, err = time.ParseDuration(value("ALLOCATION_RECOVERY_INTERVAL", "30s"))
+	if err != nil || c.AllocationRecoveryInterval < 0 || c.AllocationRecoveryInterval > time.Hour {
+		return c, fmt.Errorf("ALLOCATION_RECOVERY_INTERVAL must be >=0 and <=1h")
 	}
 	c.PollInterval, err = time.ParseDuration(value("POLL_INTERVAL", "5s"))
 	if err != nil || c.PollInterval < 0 || c.PollInterval > 10*time.Minute {

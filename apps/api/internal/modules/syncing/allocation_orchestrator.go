@@ -75,9 +75,15 @@ type AllocationOrchestrator struct {
 	MaxAttempts     int32
 	coreSyncEnabled bool
 	triggerMode     string
-	shadowMu        sync.Mutex
-	shadowLast      AllocationCandidateComparison
-	shadowRuns      int64
+	// recoveryInterval is the independent cadence for the legacy Core-state recovery scan in
+	// event mode. It is deliberately separate from Interval: interval is how often the worker
+	// looks for work, recovery is how often it checks whether event discovery missed any.
+	recoveryInterval time.Duration
+	recoveryMu       sync.Mutex
+	lastRecovery     time.Time
+	shadowMu         sync.Mutex
+	shadowLast       AllocationCandidateComparison
+	shadowRuns       int64
 }
 
 func NewAllocationOrchestrator(pool *pgxpool.Pool, deliverer Deliverer, reader StockReader, policy *QuotaPolicy, logger *slog.Logger) *AllocationOrchestrator {
@@ -90,7 +96,7 @@ func NewAllocationOrchestrator(pool *pgxpool.Pool, deliverer Deliverer, reader S
 	capability, _ := deliverer.(InventoryWriteCapability)
 	return &AllocationOrchestrator{pool: pool, deliverer: deliverer, reader: reader, capability: capability,
 		policy: policy, logger: logger, Interval: 2 * time.Second, Lease: 30 * time.Second, MaxAttempts: 8,
-		coreSyncEnabled: true, triggerMode: AllocationTriggerScan}
+		coreSyncEnabled: true, triggerMode: AllocationTriggerScan, recoveryInterval: 30 * time.Second}
 }
 
 // WithCoreSync controls automatic Core-change plans independently from explicit allocation
@@ -99,6 +105,16 @@ func NewAllocationOrchestrator(pool *pgxpool.Pool, deliverer Deliverer, reader S
 func (o *AllocationOrchestrator) WithCoreSync(enabled bool) *AllocationOrchestrator {
 	if o != nil {
 		o.coreSyncEnabled = enabled
+	}
+	return o
+}
+
+// WithRecoveryInterval sets how often event mode runs the legacy Core-state scan as a
+// recovery pass. Zero disables it. It is a no-op for scan and shadow modes, where the legacy
+// scan is already the primary plan source.
+func (o *AllocationOrchestrator) WithRecoveryInterval(interval time.Duration) *AllocationOrchestrator {
+	if o != nil {
+		o.recoveryInterval = interval
 	}
 	return o
 }
@@ -358,6 +374,11 @@ func (o *AllocationOrchestrator) GetAllocationExecution(ctx context.Context, pla
 
 // Run retries durable allocation work on a bounded interval. All progress is in PostgreSQL,
 // so process restart only resumes reads and unfinished step states.
+//
+// Event mode also runs the legacy Core-state scan on its own recovery cadence. The check is
+// made before every Step rather than only after an empty event result: a continuous stream of
+// outbox events must never starve the safety net that catches a missing event, a watermark
+// that drifted, a membership change, or a publication workflow transition.
 func (o *AllocationOrchestrator) Run(ctx context.Context) error {
 	if o == nil || o.pool == nil || o.deliverer == nil || o.reader == nil || o.Interval <= 0 {
 		return ErrUnavailable
@@ -365,6 +386,7 @@ func (o *AllocationOrchestrator) Run(ctx context.Context) error {
 	ticker := time.NewTicker(o.Interval)
 	defer ticker.Stop()
 	for {
+		o.runRecoveryIfDue(ctx)
 		if _, err := o.Step(ctx); err != nil && !errors.Is(err, context.Canceled) {
 			o.logger.Error("allocation orchestration step failed", "error", err)
 		}
@@ -374,6 +396,48 @@ func (o *AllocationOrchestrator) Run(ctx context.Context) error {
 		case <-ticker.C:
 		}
 	}
+}
+
+// runRecoveryIfDue advances the recovery cadence using the wall clock. Production uses the
+// wall clock; tests call recoveryIfDue with an explicit instant so the cadence is deterministic.
+func (o *AllocationOrchestrator) runRecoveryIfDue(ctx context.Context) {
+	o.recoveryIfDue(ctx, time.Now())
+}
+
+// recoveryIfDue runs at most one legacy Core-state recovery scan when the cadence has elapsed.
+// It returns the number of plans created (0 or 1) and is independent of event work: the
+// caller checks it on every tick, not only when the event selector is empty.
+//
+// Recovery intentionally calls scheduleCoreSync, the same per-variant planning path used by
+// scan mode. It only discovers a candidate; planning, preview preparation, activation and
+// execution stay with their existing owners. The legacy predicate is exactly the safety net:
+// it compares Core version with the allocation watermark and includes pending membership, so
+// it can find work that wrote no sync_events row at all.
+func (o *AllocationOrchestrator) recoveryIfDue(ctx context.Context, now time.Time) int {
+	if o == nil || o.triggerMode != AllocationTriggerEvent || !o.coreSyncEnabled || o.recoveryInterval <= 0 {
+		return 0
+	}
+	o.recoveryMu.Lock()
+	due := o.lastRecovery.IsZero() || now.Sub(o.lastRecovery) >= o.recoveryInterval
+	if due {
+		o.lastRecovery = now
+	}
+	o.recoveryMu.Unlock()
+	if !due {
+		return 0
+	}
+	planned, err := o.scheduleCoreSync(ctx)
+	if errors.Is(err, context.Canceled) {
+		return 0
+	}
+	if err != nil {
+		o.logger.Error("allocation recovery scan failed", "error", err)
+		return 0
+	}
+	if planned > 0 {
+		o.logger.Info("allocation recovery planned a Core change that event discovery missed", "plans", planned)
+	}
+	return planned
 }
 
 // Step advances one persisted plan phase or one listing step, making the worker deterministic

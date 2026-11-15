@@ -599,6 +599,49 @@ func TestAllocationTriggerModeDoesNotChangeInventorySyncMode(t *testing.T) {
 	}
 }
 
+func TestAllocationRecoveryIntervalConfig(t *testing.T) {
+	// Recovery is the event-mode safety net. A zero value disables it explicitly; the default
+	// is deliberately short enough to catch a missed event within one operator-visible window.
+	for _, tc := range []struct {
+		name    string
+		value   string
+		want    time.Duration
+		wantErr string
+	}{
+		{name: "default", value: "", want: 30 * time.Second},
+		{name: "disabled", value: "0", want: 0},
+		{name: "custom", value: "45s", want: 45 * time.Second},
+		{name: "maximum", value: "1h", want: time.Hour},
+		{name: "negative", value: "-1s", wantErr: "ALLOCATION_RECOVERY_INTERVAL"},
+		{name: "too large", value: "2h", wantErr: "ALLOCATION_RECOVERY_INTERVAL"},
+		{name: "invalid", value: "often", wantErr: "ALLOCATION_RECOVERY_INTERVAL"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg, err := From(func(key string) string {
+				switch key {
+				case "DB_PASSWORD":
+					return "db-secret-fixture"
+				case "ALLOCATION_RECOVERY_INTERVAL":
+					return tc.value
+				}
+				return ""
+			})
+			if tc.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+					t.Fatalf("value %q error = %v, want %q", tc.value, err, tc.wantErr)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("value %q was rejected: %v", tc.value, err)
+			}
+			if cfg.AllocationRecoveryInterval != tc.want {
+				t.Fatalf("AllocationRecoveryInterval = %v, want %v", cfg.AllocationRecoveryInterval, tc.want)
+			}
+		})
+	}
+}
+
 func TestAllocationTriggerModeCompatibilityMatrix(t *testing.T) {
 	// The matrix is deliberately explicit. eda with SYNC_INTERVAL=0 keeps the dispatcher off
 	// but the outbox writer and allocation executor alive, so all trigger modes remain valid
