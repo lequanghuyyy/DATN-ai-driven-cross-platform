@@ -144,6 +144,13 @@ func TestAllocationCandidateQueryPlans(t *testing.T) {
 		explainCandidateQuery(t, h.pool, coreOutboxDrivenCandidateSelect, explainCandidateLimit),
 		explainCandidateQuery(t, h.pool, coreEventCandidateSelect, explainCandidateLimit),
 		explainCandidateQuery(t, h.pool, coreLegacyCandidateSelect, explainCandidateLimit))
+	// Production discovers one variant per Step. The larger limit above makes the candidate
+	// sets comparable, while this second sample records the actual LIMIT 1 shape and whether the
+	// updated_at ordering can stop work early in the idle/low-change case.
+	t.Logf("with sync_events_variant_version, production LIMIT 1\nquery A (outbox-driven):\n%s\nquery B (Core watermark, lateral):\n%s\nlegacy balance scan:\n%s",
+		explainCandidateQuery(t, h.pool, coreOutboxDrivenCandidateSelect, 1),
+		explainCandidateQuery(t, h.pool, coreEventCandidateSelect, 1),
+		explainCandidateQuery(t, h.pool, coreLegacyCandidateSelect, 1))
 }
 
 func seedAllocationExplainFixture(t *testing.T, h *harness, ctx context.Context) {

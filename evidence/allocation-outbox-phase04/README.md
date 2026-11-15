@@ -1,5 +1,21 @@
 # Evidence: Allocation Outbox Recovery & Performance Validation (Phase 04)
 
+> ## Cập nhật diễn giải sau Phase 04
+>
+> Các artifact bên dưới là kết quả lịch sử trên Simulator. Benchmark scan/event gọi Step trực
+> tiếp, không đo cadence của Run loop; không dùng chúng để khẳng định event nhanh hơn trong mọi
+> workload hoặc để suy ra p95 production. Số mẫu 3–10 ở nhiều kịch bản chỉ mang tính mô tả.
+>
+> Trong outbox-performance.json, buffers_hit/buffers_read được parser cũ cộng qua mọi node
+> EXPLAIN, dù counter ở node con là counter tích lũy của node cha. Vì vậy các giá trị hàng triệu
+> không phải số buffer mỗi query và không được dùng làm bằng chứng. Bản đo mới parse counter ở
+> root node tại [allocation-outbox-optimization](../allocation-outbox-optimization/README.md).
+>
+> Tại commit Phase 04, Run gọi recovery đồng bộ trước Step nên remote I/O dài có thể trì hoãn
+> recovery pass kế tiếp. Follow-up đã tách recovery cadence thành goroutine trong cùng API
+> process; nó chạy pass khi startup, sau đó theo timer riêng và dừng theo context. Không phải
+> worker/service độc lập.
+
 Ngày chạy: 2026-11-15.
 Môi trường kiểm thử: PostgreSQL 17 trong container `datt-db-1` trên máy phát triển cục bộ, schema cơ sở dữ liệu cô lập do `internal/testdb` khởi tạo ngẫu nhiên cho từng lượt chạy; hoàn toàn không sử dụng dữ liệu production hoặc tài khoản sàn thương mại điện tử thật.
 

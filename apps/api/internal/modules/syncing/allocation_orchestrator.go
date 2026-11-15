@@ -375,18 +375,29 @@ func (o *AllocationOrchestrator) GetAllocationExecution(ctx context.Context, pla
 // Run retries durable allocation work on a bounded interval. All progress is in PostgreSQL,
 // so process restart only resumes reads and unfinished step states.
 //
-// Event mode also runs the legacy Core-state scan on its own recovery cadence. The check is
-// made before every Step rather than only after an empty event result: a continuous stream of
-// outbox events must never starve the safety net that catches a missing event, a watermark
-// that drifted, a membership change, or a publication workflow transition.
+// Event mode runs the legacy Core-state recovery scan once on startup and then on its own
+// in-process cadence. It is separate from the execution loop so a slow marketplace call in
+// Step cannot delay the scan that catches a missing event, a watermark that drifted, or a
+// pending membership change.
 func (o *AllocationOrchestrator) Run(ctx context.Context) error {
 	if o == nil || o.pool == nil || o.deliverer == nil || o.reader == nil || o.Interval <= 0 {
 		return ErrUnavailable
 	}
 	ticker := time.NewTicker(o.Interval)
 	defer ticker.Stop()
+	// Preserve the startup recovery pass before the execution loop begins. Recovery planning is
+	// database-only; remote reads and writes remain owned by Step and never run on this loop.
+	o.runRecoveryIfDue(ctx)
+	var recoveryDone chan struct{}
+	if o.triggerMode == AllocationTriggerEvent && o.coreSyncEnabled && o.recoveryInterval > 0 {
+		recoveryDone = make(chan struct{})
+		go func() {
+			defer close(recoveryDone)
+			o.runRecoveryLoop(ctx)
+		}()
+		defer func() { <-recoveryDone }()
+	}
 	for {
-		o.runRecoveryIfDue(ctx)
 		if _, err := o.Step(ctx); err != nil && !errors.Is(err, context.Canceled) {
 			o.logger.Error("allocation orchestration step failed", "error", err)
 		}
@@ -398,6 +409,29 @@ func (o *AllocationOrchestrator) Run(ctx context.Context) error {
 	}
 }
 
+// runRecoveryLoop keeps the fallback scan independent from the execution loop. It waits one
+// full interval after each completed pass, so a slow pass cannot cause an immediate retry loop.
+// The context owns the goroutine lifetime and every database operation.
+func (o *AllocationOrchestrator) runRecoveryLoop(ctx context.Context) {
+	if o == nil || o.recoveryInterval <= 0 {
+		return
+	}
+	timer := time.NewTimer(o.recoveryInterval)
+	defer timer.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-timer.C:
+			o.runRecoveryIfDue(ctx)
+			if ctx.Err() != nil {
+				return
+			}
+			timer.Reset(o.recoveryInterval)
+		}
+	}
+}
+
 // runRecoveryIfDue advances the recovery cadence using the wall clock. Production uses the
 // wall clock; tests call recoveryIfDue with an explicit instant so the cadence is deterministic.
 func (o *AllocationOrchestrator) runRecoveryIfDue(ctx context.Context) {
@@ -405,8 +439,8 @@ func (o *AllocationOrchestrator) runRecoveryIfDue(ctx context.Context) {
 }
 
 // recoveryIfDue runs at most one legacy Core-state recovery scan when the cadence has elapsed.
-// It returns the number of plans created (0 or 1) and is independent of event work: the
-// caller checks it on every tick, not only when the event selector is empty.
+// It returns the number of plans created (0 or 1). The recovery timer runs independently from
+// event work, so sustained event traffic cannot postpone the fallback pass.
 //
 // Recovery intentionally calls scheduleCoreSync, the same per-variant planning path used by
 // scan mode. It only discovers a candidate; planning, preview preparation, activation and

@@ -11,17 +11,18 @@
 -- history, this one serves the planner's version range. It also is not a replacement for
 -- the dispatcher's partial sync_events_pending index, which is keyed on retry time.
 --
--- Measured with ALLOCATION_EXPLAIN=1 on 20,000 variants / 242,000 events (91 MB table,
--- 2,000 candidates): the Core-watermark lateral selector fell from 214.3 ms / 538,293
--- shared buffers to 97.6 ms / 298,293 buffers. Without this index it read all 12 historical
--- events per variant (242,000 heap blocks); with it, one backward index probe per variant
--- plus the few rows above the watermark. The effect grows as the append-only outbox ages,
--- because the gap between "all events" and "events after the watermark" only widens.
+-- Measured with ALLOCATION_EXPLAIN=1 on PostgreSQL 17 and 20,000 variants / 242,000 events
+-- (91 MB table, 2,000 candidates): the Core-watermark lateral selector fell from 215.3 ms /
+-- 538,293 root shared-buffer hits to 103.2 ms / 298,293 root hits. The plan used a backward
+-- index scan for the newest version above each watermark. In that fixture the legacy Core
+-- scan was still faster (63.6 ms / 199,829 root hits); this index improves the event selector
+-- versus its no-index shape, but does not establish that event discovery beats Core scanning.
+-- The result also depends on PostgreSQL version, cache state and candidate density.
 --
--- The outbox-driven alternative (group sync_events by variant, then compare to the
--- watermark) took 187.7 ms / 583,846 buffers without this index and 110.6 ms / 343,885 with
--- it, and cannot discover a joining/leaving membership change that writes no event. The
--- lateral shape plus this index is both faster and complete.
+-- The test-only outbox-driven GROUP BY shape measured 183.2 ms / 583,846 root hits without
+-- this index and 109.0 ms / 343,885 with it. It is not a complete selector by itself because
+-- joining/leaving membership may write no stock event; completeness requires the separate
+-- membership branch present in production candidate predicates.
 CREATE INDEX sync_events_variant_version ON sync_events(variant_id,version);
 
 -- +goose Down

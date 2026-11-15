@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"math"
 	"os"
 	"regexp"
 	"sort"
@@ -44,6 +45,8 @@ func TestAllocationOutboxQueryPerformance(t *testing.T) {
 
 	report := allocationPerfReport{
 		GeneratedAt: time.Now().UTC().Format(time.RFC3339),
+		Commit:      os.Getenv("ALLOCATION_BENCHMARK_COMMIT"),
+		PostgreSQL:  os.Getenv("ALLOCATION_BENCHMARK_POSTGRES"),
 		Fixture:     "20,000 active variants, 2,000 changed, 242,000 historical events",
 	}
 	measurePerf := func(name string, limit, runs, wantRows int, expectLatest int64) {
@@ -146,6 +149,8 @@ func TestAllocationOutboxQueryPerformance(t *testing.T) {
 
 type allocationPerfReport struct {
 	GeneratedAt       string                `json:"generated_at"`
+	Commit            string                `json:"commit"`
+	PostgreSQL        string                `json:"postgresql"`
 	Fixture           string                `json:"fixture"`
 	HistoryRowsBefore int64                 `json:"history_rows_before"`
 	HistoryRowsAfter  int64                 `json:"history_rows_after"`
@@ -222,7 +227,8 @@ func summariseAllocationPerf(durations []time.Duration) allocationPerfStat {
 		if len(values) == 0 {
 			return 0
 		}
-		index := int(percent*float64(len(values))) - 1
+		// Nearest-rank percentile: the p95 of ten samples is the maximum, not the ninth.
+		index := int(math.Ceil(percent*float64(len(values)))) - 1
 		if index < 0 {
 			index = 0
 		}
@@ -271,13 +277,14 @@ func explainAllocationQuery(t *testing.T, h *harness, query string, limit int) a
 	if match := allocationExecutionTimePattern.FindStringSubmatch(text); len(match) == 2 {
 		stats.ExecutionMS, _ = strconv.ParseFloat(match[1], 64)
 	}
-	for _, match := range allocationSharedHitPattern.FindAllStringSubmatch(text, -1) {
-		value, _ := strconv.ParseInt(match[1], 10, 64)
-		stats.BuffersHit += value
+	// EXPLAIN reports cumulative buffers on every node. Sum them and each child page is
+	// counted repeatedly; the first Buffers line belongs to the root Limit and is the query
+	// total we want to compare.
+	if match := allocationSharedHitPattern.FindStringSubmatch(text); len(match) == 2 {
+		stats.BuffersHit, _ = strconv.ParseInt(match[1], 10, 64)
 	}
-	for _, match := range allocationSharedReadPattern.FindAllStringSubmatch(text, -1) {
-		value, _ := strconv.ParseInt(match[1], 10, 64)
-		stats.BuffersRead += value
+	if match := allocationSharedReadPattern.FindStringSubmatch(text); len(match) == 2 {
+		stats.BuffersRead, _ = strconv.ParseInt(match[1], 10, 64)
 	}
 	return stats
 }

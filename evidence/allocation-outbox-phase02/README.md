@@ -1,5 +1,10 @@
 # Evidence: Outbox Candidate Discovery (Phase 02)
 
+> Cập nhật diễn giải: các số A/B bên dưới so sánh selector có và không có index trên cùng
+> fixture; chúng không chứng minh event selector nhanh hơn legacy Core scan. Đo lại trên
+> PostgreSQL 17 cho thấy selector với index vẫn chậm hơn legacy scan ở fixture 20k variants.
+> Xem [bằng chứng tối ưu hiện tại](../allocation-outbox-optimization/README.md) và raw plan mới.
+
 Ngày chạy: 2026-11-14. PostgreSQL 17 trong container `datt-db-1`, schema ngẫu nhiên do
 `internal/testdb` tạo; không dùng dữ liệu production hay kênh thật.
 

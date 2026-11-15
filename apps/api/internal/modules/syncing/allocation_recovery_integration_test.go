@@ -5,9 +5,34 @@ package syncing
 import (
 	"context"
 	"errors"
+	"sync"
 	"testing"
 	"time"
 )
+
+type blockingAllocationPushAdapter struct {
+	*allocationTestAdapter
+	entered chan struct{}
+	release chan struct{}
+	once    sync.Once
+}
+
+func (a *blockingAllocationPushAdapter) Push(ctx context.Context, request PushRequest) (PushResult, error) {
+	blocked := false
+	a.once.Do(func() {
+		blocked = true
+		close(a.entered)
+	})
+	if blocked {
+		select {
+		case <-a.release:
+			return PushResult{}, errors.New("simulated marketplace timeout")
+		case <-ctx.Done():
+			return PushResult{}, ctx.Err()
+		}
+	}
+	return a.allocationTestAdapter.Push(ctx, request)
+}
 
 // configureAllocationVariantForChannelA gives a second demo variant the same mapping and
 // participating listing shape the allocation harness gives v41. The existing v42 listing is a
@@ -65,6 +90,59 @@ func TestRecoveryScanFindsCoreChangeWithoutOutboxEvent(t *testing.T) {
 	// Recovery is discovery only: it must not activate, execute or write to a channel.
 	if pushes := adapter.pushes(); len(pushes) != 0 {
 		t.Fatalf("recovery wrote to a channel before activation: %v", pushes)
+	}
+}
+
+// Recovery uses the same planner as scan/event allocation, so a missing event must still honor
+// a dedicated POS quota when calculating the online target and must not mutate the quota row.
+func TestRecoveryScanPreservesPOSQuotaAndOnlineBudget(t *testing.T) {
+	h, adapter, listings := prepareSingleParticipantHarness(t)
+	ctx := context.Background()
+	markAllocationSynced(t, h, v41)
+	markAllocationSynced(t, h, v42)
+	mustExec(t, h.db, `INSERT INTO variant_pos_allocations
+		(variant_id,mode,desired_mode,desired_quota,active_quota,remaining_quota,revision,transition_state)
+		VALUES ($1::uuid,'dedicated','dedicated',3,3,3,1,'stable')
+		ON CONFLICT (variant_id) DO UPDATE SET mode='dedicated',desired_mode='dedicated',
+		desired_quota=3,active_quota=3,remaining_quota=3,revision=1,transition_state='stable'`, v41)
+	if err := h.simulator.Report(ctx, channelA, sku41, 4); err != nil {
+		t.Fatal(err)
+	}
+	mustExec(t, h.db, `UPDATE channel_listings SET target_quantity=4,target_version=1,
+		target_allocation_revision=0,target_at=clock_timestamp(),pushed_quantity=4,pushed_version=1,
+		pushed_allocation_revision=0,reported_quantity=4,reported_at=clock_timestamp()
+		WHERE id=$1::uuid`, listings[channelA])
+	bumpCoreVersion(t, h, v41) // Core change with no Outbox row.
+
+	orchestrator := newCoreSyncTestOrchestrator(h, adapter).
+		WithTriggerMode(AllocationTriggerEvent).
+		WithRecoveryInterval(30 * time.Second)
+	if planned := orchestrator.recoveryIfDue(ctx, time.Now()); planned != 1 {
+		t.Fatalf("recovery planned %d variants, want 1", planned)
+	}
+	planID := latestPlanIDForVariant(t, h, v41)
+	var target int64
+	if err := h.pool.QueryRow(ctx, `SELECT proposed_quantity FROM allocation_plan_items
+		WHERE plan_id=$1::uuid AND listing_id=$2::uuid`, planID, listings[channelA]).Scan(&target); err != nil {
+		t.Fatal(err)
+	}
+	if target != 4 {
+		t.Fatalf("recovery proposed online target %d, want ATS minus dedicated quota = 4", target)
+	}
+	var mode, desiredMode, transition string
+	var desiredQuota, activeQuota, remaining, revision int64
+	if err := h.pool.QueryRow(ctx, `SELECT mode,desired_mode,desired_quota,active_quota,remaining_quota,revision,transition_state
+		FROM variant_pos_allocations WHERE variant_id=$1::uuid`, v41).
+		Scan(&mode, &desiredMode, &desiredQuota, &activeQuota, &remaining, &revision, &transition); err != nil {
+		t.Fatal(err)
+	}
+	if mode != "dedicated" || desiredMode != "dedicated" || desiredQuota != 3 || activeQuota != 3 ||
+		remaining != 3 || revision != 1 || transition != "stable" {
+		t.Fatalf("recovery changed POS quota: mode=%s desired=%s/%d active=%d remaining=%d revision=%d transition=%s",
+			mode, desiredMode, desiredQuota, activeQuota, remaining, revision, transition)
+	}
+	if pushes := adapter.pushes(); len(pushes) != 0 {
+		t.Fatalf("recovery wrote to a channel before plan activation: %v", pushes)
 	}
 }
 
@@ -271,6 +349,205 @@ func TestRecoveryRunLoopCatchesMissingEvent(t *testing.T) {
 	}
 	cancel()
 	<-done
+}
+
+// The execution loop may be waiting on a remote write when recovery is due. Recovery planning
+// must keep running in its own in-process loop and only create a projected plan; it cannot
+// write to the marketplace itself.
+func TestRecoveryRunsWhileExecutionStepIsBlockedOnRemoteWrite(t *testing.T) {
+	h, adapter, _ := prepareSingleParticipantHarness(t)
+	markAllocationSynced(t, h, v41)
+	markAllocationSynced(t, h, v42)
+	configureAllocationVariantForChannelA(t, h, v42, sku42, 50)
+	adjustStock(t, h, v41, sku41, 3, "recovery-remote-timeout")
+
+	blocked := &blockingAllocationPushAdapter{allocationTestAdapter: adapter,
+		entered: make(chan struct{}), release: make(chan struct{})}
+	orchestrator := NewAllocationOrchestrator(h.pool, blocked, blocked, nil, nil).
+		WithTriggerMode(AllocationTriggerEvent).
+		WithRecoveryInterval(30 * time.Millisecond)
+	orchestrator.Interval = 5 * time.Millisecond
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() {
+		err := orchestrator.Run(ctx)
+		done <- err
+		close(done)
+	}()
+	var releaseOnce sync.Once
+	defer func() {
+		releaseOnce.Do(func() { close(blocked.release) })
+		cancel()
+		select {
+		case <-done:
+		case <-time.After(2 * time.Second):
+			t.Error("orchestrator did not stop after cancellation")
+		}
+	}()
+
+	select {
+	case <-blocked.entered:
+	case <-time.After(2 * time.Second):
+		t.Fatal("execution did not reach the simulated remote write")
+	}
+	// This change has no outbox row. The recovery cadence must still discover it while v41's
+	// execution Step is blocked inside Push.
+	bumpCoreVersion(t, h, v42)
+	deadline := time.Now().Add(2 * time.Second)
+	for countCorePlans(t, h, v42, "projected") == 0 {
+		if time.Now().After(deadline) {
+			t.Fatal("recovery did not create a projected plan while a remote write was blocked")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	if pushes := adapter.pushes(); len(pushes) != 0 {
+		t.Fatalf("recovery performed a remote write: %v", pushes)
+	}
+
+	releaseOnce.Do(func() { close(blocked.release) })
+	cancel()
+	select {
+	case err := <-done:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("Run returned %v, want context cancellation", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("orchestrator did not stop after the blocked write was released")
+	}
+}
+
+// Each API process runs its own recovery cadence. The shared variant session lease and locked
+// eligibility recheck must leave only one projected plan when two processes recover together.
+func TestRecoveryAcrossOrchestratorInstancesCreatesOnePlan(t *testing.T) {
+	h, adapter, _ := prepareSingleParticipantHarness(t)
+	markAllocationSynced(t, h, v41)
+	markAllocationSynced(t, h, v42)
+	bumpCoreVersion(t, h, v41)
+
+	workers := []*AllocationOrchestrator{
+		newCoreSyncTestOrchestrator(h, adapter).WithTriggerMode(AllocationTriggerEvent).WithRecoveryInterval(time.Second),
+		newCoreSyncTestOrchestrator(h, adapter).WithTriggerMode(AllocationTriggerEvent).WithRecoveryInterval(time.Second),
+	}
+	start := make(chan struct{})
+	results := make(chan int, len(workers))
+	var wg sync.WaitGroup
+	now := time.Now()
+	for _, worker := range workers {
+		wg.Add(1)
+		go func(worker *AllocationOrchestrator) {
+			defer wg.Done()
+			<-start
+			results <- worker.recoveryIfDue(context.Background(), now)
+		}(worker)
+	}
+	close(start)
+	wg.Wait()
+	close(results)
+	planned := 0
+	for count := range results {
+		planned += count
+	}
+	if planned != 1 || countCorePlans(t, h, v41, "projected") != 1 {
+		t.Fatalf("concurrent recovery created %d plans; projected plans=%d, want one", planned,
+			countCorePlans(t, h, v41, "projected"))
+	}
+}
+
+// A recovery pass blocked on a variant lease must observe cancellation, release its database
+// connection, and leave the missing Core change discoverable by the restarted process.
+func TestRecoveryLoopShutdownAndRestartWhileWaitingForLease(t *testing.T) {
+	h, adapter, _ := prepareSingleParticipantHarness(t)
+	markAllocationSynced(t, h, v41)
+	markAllocationSynced(t, h, v42)
+
+	orchestrator := newCoreSyncTestOrchestrator(h, adapter).
+		WithTriggerMode(AllocationTriggerEvent).
+		WithRecoveryInterval(40 * time.Millisecond)
+	orchestrator.Interval = 5 * time.Millisecond
+	ctx, cancel := context.WithCancel(context.Background())
+	runDone := make(chan error, 1)
+	go func() {
+		runDone <- orchestrator.Run(ctx)
+		close(runDone)
+	}()
+	locked := make(chan struct{})
+	release := make(chan struct{})
+	var releaseOnce sync.Once
+	leaseDone := make(chan error, 1)
+	defer func() {
+		releaseOnce.Do(func() { close(release) })
+		cancel()
+		select {
+		case <-runDone:
+		case <-time.After(2 * time.Second):
+			t.Error("Run did not stop after cancellation")
+		}
+		select {
+		case err := <-leaseDone:
+			if err != nil {
+				t.Errorf("test lease owner returned %v", err)
+			}
+		case <-time.After(2 * time.Second):
+			t.Error("test lease owner did not stop")
+		}
+	}()
+
+	time.Sleep(20 * time.Millisecond) // allow Run's startup pass to finish before the fault
+	go func() {
+		leaseDone <- withAllocationVariantLease(context.Background(), h.pool, v41, func(func(context.Context) error) error {
+			close(locked)
+			<-release
+			return nil
+		})
+		close(leaseDone)
+	}()
+	select {
+	case <-locked:
+	case <-time.After(2 * time.Second):
+		t.Fatal("test could not acquire variant lease")
+	}
+	bumpCoreVersion(t, h, v41)
+
+	// Wait until the recovery goroutine is blocked inside pg_advisory_lock before shutdown.
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		var waiting int
+		if err := h.pool.QueryRow(context.Background(), `SELECT count(*) FROM pg_stat_activity
+			WHERE datname=current_database() AND wait_event_type='Lock' AND wait_event='advisory'
+			  AND query LIKE '%inventory-allocation-variant:%'`).Scan(&waiting); err != nil {
+			t.Fatal(err)
+		}
+		if waiting > 0 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("recovery did not wait on the held variant lease")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	cancel()
+	select {
+	case err := <-runDone:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("Run returned %v after shutdown, want context cancellation", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("Run leaked while recovery waited on a lease")
+	}
+	releaseOnce.Do(func() { close(release) })
+	if err := <-leaseDone; err != nil {
+		t.Fatal(err)
+	}
+
+	restarted := newCoreSyncTestOrchestrator(h, adapter).
+		WithTriggerMode(AllocationTriggerEvent).
+		WithRecoveryInterval(time.Second)
+	if planned := restarted.recoveryIfDue(context.Background(), time.Now()); planned != 1 {
+		t.Fatalf("restarted recovery planned %d variants, want 1", planned)
+	}
+	if count := countCorePlans(t, h, v41, "projected"); count != 1 {
+		t.Fatalf("restart produced %d projected plans, want one", count)
+	}
 }
 
 // 7. Config rollback: switch from event to scan while a projected plan exists. The scan worker
