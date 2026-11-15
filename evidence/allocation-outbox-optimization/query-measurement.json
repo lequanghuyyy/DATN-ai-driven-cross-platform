@@ -1,0 +1,124 @@
+{
+  "generated_at": "2026-11-15T04:58:07Z",
+  "commit": "0af7245293558e7deb3a67ae043e50b903eeea8c",
+  "postgresql": "17.11",
+  "fixture": "20,000 active variants, 2,000 changed, 242,000 historical events",
+  "history_rows_before": 242000,
+  "history_rows_after": 302000,
+  "scenarios": [
+    {
+      "name": "idle_no_new_events",
+      "limit": 1,
+      "runs": 30,
+      "rows": 0,
+      "latency_ms": {
+        "p50": 86.6286,
+        "p95": 110.469,
+        "min": 80.5821,
+        "max": 118.3683
+      },
+      "explain_execution_ms": 98.45,
+      "buffers_hit": 290143,
+      "buffers_read": 0,
+      "index_used": true,
+      "index_scan_delta": 400600,
+      "database_buffer_hits_delta": 5989788,
+      "database_buffer_reads_delta": 31
+    },
+    {
+      "name": "large_history_no_new_events",
+      "limit": 1,
+      "runs": 30,
+      "rows": 0,
+      "latency_ms": {
+        "p50": 86.4128,
+        "p95": 105.7316,
+        "min": 80.4778,
+        "max": 138.1073
+      },
+      "explain_execution_ms": 110.58,
+      "buffers_hit": 290143,
+      "buffers_read": 0,
+      "index_used": true,
+      "index_scan_delta": 420630,
+      "database_buffer_hits_delta": 6104230,
+      "database_buffer_reads_delta": 0
+    },
+    {
+      "name": "thousands_events_one_sku",
+      "limit": 1,
+      "runs": 20,
+      "rows": 1,
+      "latency_ms": {
+        "p50": 96.5575,
+        "p95": 115.6624,
+        "min": 85.41,
+        "max": 440.3816
+      },
+      "explain_execution_ms": 110.816,
+      "buffers_hit": 61795,
+      "buffers_read": 0,
+      "index_used": true,
+      "index_scan_delta": 340482,
+      "database_buffer_hits_delta": 4743860,
+      "database_buffer_reads_delta": 3184
+    },
+    {
+      "name": "many_concurrent_skus_limit1",
+      "limit": 1,
+      "runs": 20,
+      "rows": 1,
+      "latency_ms": {
+        "p50": 81.3426,
+        "p95": 97.0043,
+        "min": 70.8738,
+        "max": 102.3362
+      },
+      "explain_execution_ms": 102.709,
+      "buffers_hit": 63794,
+      "buffers_read": 0,
+      "index_used": true,
+      "index_scan_delta": 460046,
+      "database_buffer_hits_delta": 1603809,
+      "database_buffer_reads_delta": 0
+    },
+    {
+      "name": "many_concurrent_skus_limit1000",
+      "limit": 1000,
+      "runs": 10,
+      "rows": 1000,
+      "latency_ms": {
+        "p50": 79.6667,
+        "p95": 124.8662,
+        "min": 74.5023,
+        "max": 124.8662
+      },
+      "explain_execution_ms": 87.228,
+      "buffers_hit": 63794,
+      "buffers_read": 0,
+      "index_used": true,
+      "index_scan_delta": 240024,
+      "database_buffer_hits_delta": 766945,
+      "database_buffer_reads_delta": 0
+    },
+    {
+      "name": "many_variants_low_change_rate",
+      "limit": 1,
+      "runs": 20,
+      "rows": 1,
+      "latency_ms": {
+        "p50": 78.3508,
+        "p95": 113.4269,
+        "min": 69.7967,
+        "max": 120.7016
+      },
+      "explain_execution_ms": 88.216,
+      "buffers_hit": 62039,
+      "buffers_read": 0,
+      "index_used": true,
+      "index_scan_delta": 180018,
+      "database_buffer_hits_delta": 717217,
+      "database_buffer_reads_delta": 5
+    }
+  ]
+}

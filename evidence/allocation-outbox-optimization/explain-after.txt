@@ -1,0 +1,708 @@
+=== RUN   TestAllocationCandidateQueryPlans
+    allocation_event_candidates_explain_integration_test.go:103: fixture: 20000 variants, 242000 sync_events rows, sync_events total size 92 MB, 2000 candidates
+    allocation_event_candidates_explain_integration_test.go:111: without sync_events_variant_version
+        query A (outbox-driven):
+        Limit  (cost=1041.86..1042.37 rows=201 width=89) (actual time=608.462..608.836 rows=2000 loops=1)
+          Buffers: shared hit=583846
+          ->  Sort  (cost=1041.86..1042.37 rows=201 width=89) (actual time=608.457..608.714 rows=2000 loops=1)
+                Sort Key: b.updated_at, b.variant_id
+                Sort Method: quicksort  Memory: 314kB
+                Buffers: shared hit=583846
+                ->  HashAggregate  (cost=1031.16..1034.17 rows=201 width=89) (actual time=601.364..602.643 rows=2000 loops=1)
+                      Group Key: b.variant_id, s.core_version
+                      Batches: 1  Memory Usage: 385kB
+                      Buffers: shared hit=583846
+                      ->  Hash Anti Join  (cost=441.57..1029.65 rows=201 width=48) (actual time=3.475..587.919 rows=2000 loops=1)
+                            Hash Cond: (b.variant_id = x.variant_id)
+                            Buffers: shared hit=583846
+                            ->  Nested Loop Anti Join  (cost=430.30..1015.83 rows=201 width=48) (actual time=3.248..586.538 rows=2000 loops=1)
+                                  Join Filter: (x_1.variant_id = b.variant_id)
+                                  Buffers: shared hit=583845
+                                  ->  Nested Loop  (cost=430.30..1000.87 rows=201 width=48) (actual time=2.986..585.287 rows=2000 loops=1)
+                                        Join Filter: (e.version > COALESCE(s.core_version, '0'::bigint))
+                                        Rows Removed by Join Filter: 240000
+                                        Buffers: shared hit=583845
+                                        ->  Nested Loop Semi Join  (cost=429.88..890.86 rows=50 width=72) (actual time=2.609..284.138 rows=20002 loops=1)
+                                              Buffers: shared hit=281839
+                                              ->  Nested Loop Left Join  (cost=429.59..869.88 rows=50 width=56) (actual time=2.338..213.467 rows=20030 loops=1)
+                                                    Buffers: shared hit=221777
+                                                    ->  Nested Loop Anti Join  (cost=429.30..851.97 rows=50 width=48) (actual time=2.184..158.236 rows=20030 loops=1)
+                                                          Buffers: shared hit=161715
+                                                          ->  Nested Loop  (cost=428.88..823.20 rows=50 width=48) (actual time=1.567..78.762 rows=20030 loops=1)
+                                                                Buffers: shared hit=61565
+                                                                ->  Hash Join  (cost=428.59..813.42 rows=12 width=16) (actual time=1.104..21.639 rows=20030 loops=1)
+                                                                      Hash Cond: (v.product_id = p.id)
+                                                                      Buffers: shared hit=675
+                                                                      ->  Seq Scan on product_variants v  (cost=0.00..378.35 rows=2468 width=32) (actual time=0.119..11.212 rows=20034 loops=1)
+                                                                            Filter: is_active
+                                                                            Buffers: shared hit=329
+                                                                      ->  Hash  (cost=428.18..428.18 rows=33 width=16) (actual time=0.783..0.786 rows=14 loops=1)
+                                                                            Buckets: 1024  Batches: 1  Memory Usage: 9kB
+                                                                            Buffers: shared hit=346
+                                                                            ->  Seq Scan on products p  (cost=0.00..428.18 rows=33 width=16) (actual time=0.036..0.600 rows=14 loops=1)
+                                                                                  Filter: (status = 'active'::text)
+                                                                                  Rows Removed by Filter: 1
+                                                                                  Buffers: shared hit=346
+                                                                ->  Index Scan using inventory_balances_pkey on inventory_balances b  (cost=0.29..0.82 rows=1 width=32) (actual time=0.002..0.002 rows=1 loops=20030)
+                                                                      Index Cond: (variant_id = v.id)
+                                                                      Buffers: shared hit=60490
+                                                          ->  Nested Loop  (cost=0.42..0.57 rows=1 width=16) (actual time=0.003..0.003 rows=0 loops=20030)
+                                                                Buffers: shared hit=100150
+                                                                ->  Index Scan using product_variants_pkey on product_variants selected  (cost=0.28..0.38 rows=1 width=32) (actual time=0.002..0.002 rows=1 loops=20030)
+                                                                      Index Cond: (id = b.variant_id)
+                                                                      Buffers: shared hit=60090
+                                                                ->  Index Scan using channel_publication_workflows_product_history on channel_publication_workflows workflow  (cost=0.14..0.17 rows=1 width=16) (actual time=0.001..0.001 rows=0 loops=20030)
+                                                                      Index Cond: (product_id = selected.product_id)
+                                                                      Filter: ((state)::text = ANY ('{queued,preparing,publishing,allocating}'::text[]))
+                                                                      Buffers: shared hit=40060
+                                                    ->  Index Scan using variant_allocation_state_pkey on variant_allocation_state s  (cost=0.29..0.36 rows=1 width=24) (actual time=0.002..0.002 rows=1 loops=20030)
+                                                          Index Cond: (variant_id = b.variant_id)
+                                                          Buffers: shared hit=60062
+                                              ->  Index Scan using channel_listings_variant on channel_listings l  (cost=0.29..0.41 rows=1 width=16) (actual time=0.003..0.003 rows=1 loops=20030)
+                                                    Index Cond: (variant_id = b.variant_id)
+                                                    Filter: (listed AND ((allocation_state)::text = ANY ('{participating,joining,leaving}'::text[])))
+                                                    Buffers: shared hit=60062
+                                        ->  Index Scan using sync_events_variant_recent on sync_events e  (cost=0.42..2.05 rows=12 width=24) (actual time=0.004..0.013 rows=12 loops=20002)
+                                              Index Cond: (variant_id = b.variant_id)
+                                              Filter: ((operation)::text <> 'resync'::text)
+                                              Buffers: shared hit=302006
+                                  ->  Materialize  (cost=0.00..11.96 rows=1 width=16) (actual time=0.000..0.000 rows=0 loops=2000)
+                                        ->  Seq Scan on allocation_plans x_1  (cost=0.00..11.95 rows=1 width=16) (actual time=0.023..0.023 rows=0 loops=1)
+                                              Filter: (((plan_kind)::text = ANY ('{core_sync,core_reallocation}'::text[])) AND ((status)::text = 'projected'::text))
+                            ->  Hash  (cost=11.24..11.24 rows=3 width=16) (actual time=0.033..0.035 rows=0 loops=1)
+                                  Buckets: 1024  Batches: 1  Memory Usage: 8kB
+                                  Buffers: shared hit=1
+                                  ->  Bitmap Heap Scan on allocation_plans x  (cost=4.13..11.24 rows=3 width=16) (actual time=0.032..0.033 rows=0 loops=1)
+                                        Recheck Cond: ((status)::text = ANY ('{applying,paused,blocked}'::text[]))
+                                        Buffers: shared hit=1
+                                        ->  Bitmap Index Scan on allocation_plans_one_open_per_variant  (cost=0.00..4.13 rows=3 width=0) (actual time=0.019..0.019 rows=0 loops=1)
+                                              Buffers: shared hit=1
+        Planning:
+          Buffers: shared hit=84
+        Planning Time: 27.296 ms
+        Execution Time: 615.137 ms
+        query B (Core watermark, lateral):
+        Limit  (cost=3910.64..3910.76 rows=50 width=81) (actual time=445.847..446.070 rows=2000 loops=1)
+          Buffers: shared hit=538293
+          ->  Sort  (cost=3910.64..3910.76 rows=50 width=81) (actual time=445.844..445.964 rows=2000 loops=1)
+                Sort Key: b.updated_at, b.variant_id
+                Sort Method: quicksort  Memory: 314kB
+                Buffers: shared hit=538293
+                ->  Nested Loop Anti Join  (cost=461.79..3909.23 rows=50 width=81) (actual time=17.341..444.239 rows=2000 loops=1)
+                      Buffers: shared hit=538293
+                      ->  Nested Loop Anti Join  (cost=461.64..3900.47 rows=50 width=48) (actual time=17.321..442.085 rows=2000 loops=1)
+                            Buffers: shared hit=534293
+                            ->  Nested Loop Semi Join  (cost=461.52..3893.21 rows=50 width=48) (actual time=17.293..440.467 rows=2000 loops=1)
+                                  Join Filter: (v.id = l.variant_id)
+                                  Buffers: shared hit=530293
+                                  ->  Nested Loop Left Join  (cost=461.23..3872.11 rows=50 width=64) (actual time=17.215..436.101 rows=2000 loops=1)
+                                        Filter: (((max(e.version)) IS NOT NULL) OR (ANY (b.variant_id = (hashed SubPlan 2).col1)))
+                                        Rows Removed by Filter: 18030
+                                        Buffers: shared hit=524293
+                                        ->  Nested Loop Left Join  (cost=410.20..904.23 rows=50 width=56) (actual time=7.441..154.067 rows=20030 loops=1)
+                                              Buffers: shared hit=221777
+                                              ->  Nested Loop Anti Join  (cost=409.91..886.32 rows=50 width=48) (actual time=7.419..117.595 rows=20030 loops=1)
+                                                    Buffers: shared hit=161715
+                                                    ->  Nested Loop  (cost=409.49..857.55 rows=50 width=48) (actual time=7.364..57.196 rows=20030 loops=1)
+                                                          Buffers: shared hit=61565
+                                                          ->  Hash Join  (cost=409.20..847.77 rows=12 width=16) (actual time=7.261..14.377 rows=20030 loops=1)
+                                                                Hash Cond: (p.id = v.product_id)
+                                                                Buffers: shared hit=675
+                                                                ->  Seq Scan on products p  (cost=0.00..428.18 rows=33 width=16) (actual time=0.040..0.680 rows=14 loops=1)
+                                                                      Filter: (status = 'active'::text)
+                                                                      Rows Removed by Filter: 1
+                                                                      Buffers: shared hit=346
+                                                                ->  Hash  (cost=378.35..378.35 rows=2468 width=32) (actual time=7.156..7.165 rows=20034 loops=1)
+                                                                      Buckets: 32768 (originally 4096)  Batches: 1 (originally 1)  Memory Usage: 1509kB
+                                                                      Buffers: shared hit=329
+                                                                      ->  Seq Scan on product_variants v  (cost=0.00..378.35 rows=2468 width=32) (actual time=0.012..3.407 rows=20034 loops=1)
+                                                                            Filter: is_active
+                                                                            Buffers: shared hit=329
+                                                          ->  Index Scan using inventory_balances_pkey on inventory_balances b  (cost=0.29..0.82 rows=1 width=32) (actual time=0.002..0.002 rows=1 loops=20030)
+                                                                Index Cond: (variant_id = v.id)
+                                                                Buffers: shared hit=60490
+                                                    ->  Nested Loop  (cost=0.42..0.57 rows=1 width=16) (actual time=0.003..0.003 rows=0 loops=20030)
+                                                          Buffers: shared hit=100150
+                                                          ->  Index Scan using product_variants_pkey on product_variants selected  (cost=0.28..0.38 rows=1 width=32) (actual time=0.001..0.002 rows=1 loops=20030)
+                                                                Index Cond: (id = b.variant_id)
+                                                                Buffers: shared hit=60090
+                                                          ->  Index Scan using channel_publication_workflows_product_history on channel_publication_workflows workflow  (cost=0.14..0.17 rows=1 width=16) (actual time=0.000..0.000 rows=0 loops=20030)
+                                                                Index Cond: (product_id = selected.product_id)
+                                                                Filter: ((state)::text = ANY ('{queued,preparing,publishing,allocating}'::text[]))
+                                                                Buffers: shared hit=40060
+                                              ->  Index Scan using variant_allocation_state_pkey on variant_allocation_state s  (cost=0.29..0.36 rows=1 width=24) (actual time=0.001..0.001 rows=1 loops=20030)
+                                                    Index Cond: (variant_id = b.variant_id)
+                                                    Buffers: shared hit=60062
+                                        ->  Aggregate  (cost=51.03..51.04 rows=1 width=8) (actual time=0.013..0.013 rows=1 loops=20030)
+                                              Buffers: shared hit=302090
+                                              ->  Bitmap Heap Scan on sync_events e  (cost=4.51..51.02 rows=4 width=8) (actual time=0.012..0.012 rows=0 loops=20030)
+                                                    Recheck Cond: (variant_id = b.variant_id)
+                                                    Filter: ((version > COALESCE(s.core_version, '0'::bigint)) AND ((operation)::text <> 'resync'::text))
+                                                    Rows Removed by Filter: 12
+                                                    Heap Blocks: exact=242000
+                                                    Buffers: shared hit=302090
+                                                    ->  Bitmap Index Scan on sync_events_variant_recent  (cost=0.00..4.51 rows=12 width=0) (actual time=0.003..0.003 rows=12 loops=20030)
+                                                          Index Cond: (variant_id = b.variant_id)
+                                                          Buffers: shared hit=60090
+                                        SubPlan 2
+                                          ->  Seq Scan on channel_listings pending  (cost=0.00..676.05 rows=1 width=16) (actual time=8.276..8.277 rows=0 loops=1)
+                                                Filter: (listed AND ((allocation_state)::text = ANY ('{joining,leaving}'::text[])))
+                                                Rows Removed by Filter: 20004
+                                                Buffers: shared hit=426
+                                  ->  Index Scan using channel_listings_variant on channel_listings l  (cost=0.29..0.41 rows=1 width=16) (actual time=0.002..0.002 rows=1 loops=2000)
+                                        Index Cond: (variant_id = b.variant_id)
+                                        Filter: (listed AND ((allocation_state)::text = ANY ('{participating,joining,leaving}'::text[])))
+                                        Buffers: shared hit=6000
+                            ->  Index Only Scan using allocation_plans_one_open_per_variant on allocation_plans x  (cost=0.12..0.14 rows=1 width=16) (actual time=0.000..0.000 rows=0 loops=2000)
+                                  Index Cond: (variant_id = b.variant_id)
+                                  Heap Fetches: 0
+                                  Buffers: shared hit=4000
+                      ->  Index Scan using allocation_plans_variant_snapshot_revision on allocation_plans x_1  (cost=0.14..0.17 rows=1 width=16) (actual time=0.001..0.001 rows=0 loops=2000)
+                            Index Cond: (variant_id = b.variant_id)
+                            Filter: (((plan_kind)::text = ANY ('{core_sync,core_reallocation}'::text[])) AND ((status)::text = 'projected'::text))
+                            Buffers: shared hit=4000
+        Planning:
+          Buffers: shared hit=72
+        Planning Time: 3.740 ms
+        Execution Time: 448.037 ms
+        legacy balance scan:
+        Limit  (cost=1301.44..1301.52 rows=33 width=56) (actual time=166.364..167.013 rows=2000 loops=1)
+          Buffers: shared hit=199829
+          ->  Sort  (cost=1301.44..1301.52 rows=33 width=56) (actual time=166.356..166.868 rows=2000 loops=1)
+                Sort Key: b.updated_at, b.variant_id
+                Sort Method: quicksort  Memory: 314kB
+                Buffers: shared hit=199829
+                ->  Nested Loop Anti Join  (cost=430.15..1300.61 rows=33 width=56) (actual time=1.359..163.520 rows=2000 loops=1)
+                      Buffers: shared hit=199829
+                      ->  Nested Loop Anti Join  (cost=430.00..1294.82 rows=33 width=24) (actual time=1.320..161.690 rows=2000 loops=1)
+                            Buffers: shared hit=195829
+                            ->  Nested Loop Semi Join  (cost=429.88..1290.02 rows=33 width=24) (actual time=1.273..159.977 rows=2000 loops=1)
+                                  Join Filter: (v.id = l.variant_id)
+                                  Buffers: shared hit=191829
+                                  ->  Nested Loop Anti Join  (cost=429.59..1276.10 rows=33 width=40) (actual time=1.000..154.988 rows=2028 loops=1)
+                                        Buffers: shared hit=185773
+                                        ->  Nested Loop Left Join  (cost=429.16..1257.11 rows=33 width=40) (actual time=0.953..149.673 rows=2028 loops=1)
+                                              Filter: ((COALESCE(s.core_version, '0'::bigint) < b.version) OR EXISTS(SubPlan 1))
+                                              Rows Removed by Filter: 18002
+                                              Buffers: shared hit=175633
+                                              ->  Nested Loop  (cost=428.88..823.20 rows=50 width=48) (actual time=0.859..61.418 rows=20030 loops=1)
+                                                    Buffers: shared hit=61565
+                                                    ->  Hash Join  (cost=428.59..813.42 rows=12 width=16) (actual time=0.783..14.566 rows=20030 loops=1)
+                                                          Hash Cond: (v.product_id = p.id)
+                                                          Buffers: shared hit=675
+                                                          ->  Seq Scan on product_variants v  (cost=0.00..378.35 rows=2468 width=32) (actual time=0.053..7.897 rows=20034 loops=1)
+                                                                Filter: is_active
+                                                                Buffers: shared hit=329
+                                                          ->  Hash  (cost=428.18..428.18 rows=33 width=16) (actual time=0.698..0.703 rows=14 loops=1)
+                                                                Buckets: 1024  Batches: 1  Memory Usage: 9kB
+                                                                Buffers: shared hit=346
+                                                                ->  Seq Scan on products p  (cost=0.00..428.18 rows=33 width=16) (actual time=0.019..0.676 rows=14 loops=1)
+                                                                      Filter: (status = 'active'::text)
+                                                                      Rows Removed by Filter: 1
+                                                                      Buffers: shared hit=346
+                                                    ->  Index Scan using inventory_balances_pkey on inventory_balances b  (cost=0.29..0.82 rows=1 width=32) (actual time=0.002..0.002 rows=1 loops=20030)
+                                                          Index Cond: (variant_id = v.id)
+                                                          Buffers: shared hit=60490
+                                              ->  Index Scan using variant_allocation_state_pkey on variant_allocation_state s  (cost=0.29..0.36 rows=1 width=24) (actual time=0.002..0.002 rows=1 loops=20030)
+                                                    Index Cond: (variant_id = b.variant_id)
+                                                    Buffers: shared hit=60062
+                                              SubPlan 1
+                                                ->  Index Scan using channel_listings_variant on channel_listings pending  (cost=0.29..8.31 rows=1 width=0) (actual time=0.002..0.002 rows=0 loops=18002)
+                                                      Index Cond: (variant_id = b.variant_id)
+                                                      Filter: (listed AND ((allocation_state)::text = ANY ('{joining,leaving}'::text[])))
+                                                      Rows Removed by Filter: 1
+                                                      Buffers: shared hit=54006
+                                        ->  Nested Loop  (cost=0.42..0.57 rows=1 width=16) (actual time=0.002..0.002 rows=0 loops=2028)
+                                              Buffers: shared hit=10140
+                                              ->  Index Scan using product_variants_pkey on product_variants selected  (cost=0.28..0.38 rows=1 width=32) (actual time=0.001..0.001 rows=1 loops=2028)
+                                                    Index Cond: (id = b.variant_id)
+                                                    Buffers: shared hit=6084
+                                              ->  Index Scan using channel_publication_workflows_product_history on channel_publication_workflows workflow  (cost=0.14..0.17 rows=1 width=16) (actual time=0.000..0.000 rows=0 loops=2028)
+                                                    Index Cond: (product_id = selected.product_id)
+                                                    Filter: ((state)::text = ANY ('{queued,preparing,publishing,allocating}'::text[]))
+                                                    Buffers: shared hit=4056
+                                  ->  Index Scan using channel_listings_variant on channel_listings l  (cost=0.29..0.41 rows=1 width=16) (actual time=0.002..0.002 rows=1 loops=2028)
+                                        Index Cond: (variant_id = b.variant_id)
+                                        Filter: (listed AND ((allocation_state)::text = ANY ('{participating,joining,leaving}'::text[])))
+                                        Buffers: shared hit=6056
+                            ->  Index Only Scan using allocation_plans_one_open_per_variant on allocation_plans x  (cost=0.12..0.14 rows=1 width=16) (actual time=0.001..0.001 rows=0 loops=2000)
+                                  Index Cond: (variant_id = b.variant_id)
+                                  Heap Fetches: 0
+                                  Buffers: shared hit=4000
+                      ->  Index Scan using allocation_plans_variant_snapshot_revision on allocation_plans x_1  (cost=0.14..0.17 rows=1 width=16) (actual time=0.000..0.000 rows=0 loops=2000)
+                            Index Cond: (variant_id = b.variant_id)
+                            Filter: (((plan_kind)::text = ANY ('{core_sync,core_reallocation}'::text[])) AND ((status)::text = 'projected'::text))
+                            Buffers: shared hit=4000
+        Planning:
+          Buffers: shared hit=60
+        Planning Time: 4.120 ms
+        Execution Time: 168.100 ms
+    allocation_event_candidates_explain_integration_test.go:142: with sync_events_variant_version (index size 2464 kB)
+        query A (outbox-driven):
+        Limit  (cost=1016.00..1016.49 rows=199 width=89) (actual time=173.767..173.978 rows=2000 loops=1)
+          Buffers: shared hit=343885
+          ->  Sort  (cost=1016.00..1016.49 rows=199 width=89) (actual time=173.765..173.877 rows=2000 loops=1)
+                Sort Key: b.updated_at, b.variant_id
+                Sort Method: quicksort  Memory: 314kB
+                Buffers: shared hit=343885
+                ->  HashAggregate  (cost=1005.41..1008.40 rows=199 width=89) (actual time=172.721..173.225 rows=2000 loops=1)
+                      Group Key: b.variant_id, s.core_version
+                      Batches: 1  Memory Usage: 385kB
+                      Buffers: shared hit=343885
+                      ->  Hash Anti Join  (cost=441.57..1003.92 rows=199 width=48) (actual time=1.478..170.367 rows=2000 loops=1)
+                            Hash Cond: (b.variant_id = x.variant_id)
+                            Buffers: shared hit=343885
+                            ->  Nested Loop Anti Join  (cost=430.30..990.13 rows=199 width=48) (actual time=1.452..169.721 rows=2000 loops=1)
+                                  Join Filter: (x_1.variant_id = b.variant_id)
+                                  Buffers: shared hit=343884
+                                  ->  Nested Loop  (cost=430.30..975.19 rows=199 width=48) (actual time=1.413..169.070 rows=2000 loops=1)
+                                        Buffers: shared hit=343884
+                                        ->  Nested Loop Semi Join  (cost=429.88..890.86 rows=50 width=72) (actual time=0.972..139.656 rows=20002 loops=1)
+                                              Buffers: shared hit=281839
+                                              ->  Nested Loop Left Join  (cost=429.59..869.88 rows=50 width=56) (actual time=0.939..107.625 rows=20030 loops=1)
+                                                    Buffers: shared hit=221777
+                                                    ->  Nested Loop Anti Join  (cost=429.30..851.97 rows=50 width=48) (actual time=0.916..79.560 rows=20030 loops=1)
+                                                          Buffers: shared hit=161715
+                                                          ->  Nested Loop  (cost=428.88..823.20 rows=50 width=48) (actual time=0.858..38.232 rows=20030 loops=1)
+                                                                Buffers: shared hit=61565
+                                                                ->  Hash Join  (cost=428.59..813.42 rows=12 width=16) (actual time=0.779..9.579 rows=20030 loops=1)
+                                                                      Hash Cond: (v.product_id = p.id)
+                                                                      Buffers: shared hit=675
+                                                                      ->  Seq Scan on product_variants v  (cost=0.00..378.35 rows=2468 width=32) (actual time=0.058..4.750 rows=20034 loops=1)
+                                                                            Filter: is_active
+                                                                            Buffers: shared hit=329
+                                                                      ->  Hash  (cost=428.18..428.18 rows=33 width=16) (actual time=0.666..0.667 rows=14 loops=1)
+                                                                            Buckets: 1024  Batches: 1  Memory Usage: 9kB
+                                                                            Buffers: shared hit=346
+                                                                            ->  Seq Scan on products p  (cost=0.00..428.18 rows=33 width=16) (actual time=0.024..0.640 rows=14 loops=1)
+                                                                                  Filter: (status = 'active'::text)
+                                                                                  Rows Removed by Filter: 1
+                                                                                  Buffers: shared hit=346
+                                                                ->  Index Scan using inventory_balances_pkey on inventory_balances b  (cost=0.29..0.82 rows=1 width=32) (actual time=0.001..0.001 rows=1 loops=20030)
+                                                                      Index Cond: (variant_id = v.id)
+                                                                      Buffers: shared hit=60490
+                                                          ->  Nested Loop  (cost=0.42..0.57 rows=1 width=16) (actual time=0.002..0.002 rows=0 loops=20030)
+                                                                Buffers: shared hit=100150
+                                                                ->  Index Scan using product_variants_pkey on product_variants selected  (cost=0.28..0.38 rows=1 width=32) (actual time=0.001..0.001 rows=1 loops=20030)
+                                                                      Index Cond: (id = b.variant_id)
+                                                                      Buffers: shared hit=60090
+                                                                ->  Index Scan using channel_publication_workflows_product_history on channel_publication_workflows workflow  (cost=0.14..0.17 rows=1 width=16) (actual time=0.000..0.000 rows=0 loops=20030)
+                                                                      Index Cond: (product_id = selected.product_id)
+                                                                      Filter: ((state)::text = ANY ('{queued,preparing,publishing,allocating}'::text[]))
+                                                                      Buffers: shared hit=40060
+                                                    ->  Index Scan using variant_allocation_state_pkey on variant_allocation_state s  (cost=0.29..0.36 rows=1 width=24) (actual time=0.001..0.001 rows=1 loops=20030)
+                                                          Index Cond: (variant_id = b.variant_id)
+                                                          Buffers: shared hit=60062
+                                              ->  Index Scan using channel_listings_variant on channel_listings l  (cost=0.29..0.41 rows=1 width=16) (actual time=0.001..0.001 rows=1 loops=20030)
+                                                    Index Cond: (variant_id = b.variant_id)
+                                                    Filter: (listed AND ((allocation_state)::text = ANY ('{participating,joining,leaving}'::text[])))
+                                                    Buffers: shared hit=60062
+                                        ->  Index Scan using sync_events_variant_version on sync_events e  (cost=0.42..1.65 rows=4 width=24) (actual time=0.001..0.001 rows=0 loops=20002)
+                                              Index Cond: ((variant_id = b.variant_id) AND (version > COALESCE(s.core_version, '0'::bigint)))
+                                              Filter: ((operation)::text <> 'resync'::text)
+                                              Buffers: shared hit=62045
+                                  ->  Materialize  (cost=0.00..11.96 rows=1 width=16) (actual time=0.000..0.000 rows=0 loops=2000)
+                                        ->  Seq Scan on allocation_plans x_1  (cost=0.00..11.95 rows=1 width=16) (actual time=0.010..0.010 rows=0 loops=1)
+                                              Filter: (((plan_kind)::text = ANY ('{core_sync,core_reallocation}'::text[])) AND ((status)::text = 'projected'::text))
+                            ->  Hash  (cost=11.24..11.24 rows=3 width=16) (actual time=0.008..0.010 rows=0 loops=1)
+                                  Buckets: 1024  Batches: 1  Memory Usage: 8kB
+                                  Buffers: shared hit=1
+                                  ->  Bitmap Heap Scan on allocation_plans x  (cost=4.13..11.24 rows=3 width=16) (actual time=0.007..0.009 rows=0 loops=1)
+                                        Recheck Cond: ((status)::text = ANY ('{applying,paused,blocked}'::text[]))
+                                        Buffers: shared hit=1
+                                        ->  Bitmap Index Scan on allocation_plans_one_open_per_variant  (cost=0.00..4.13 rows=3 width=0) (actual time=0.005..0.005 rows=0 loops=1)
+                                              Buffers: shared hit=1
+        Planning:
+          Buffers: shared hit=84
+        Planning Time: 9.483 ms
+        Execution Time: 174.699 ms
+        query B (Core watermark, lateral):
+        Limit  (cost=1596.56..1596.69 rows=50 width=81) (actual time=155.979..156.166 rows=2000 loops=1)
+          Buffers: shared hit=298293
+          ->  Sort  (cost=1596.56..1596.69 rows=50 width=81) (actual time=155.978..156.056 rows=2000 loops=1)
+                Sort Key: b.updated_at, b.variant_id
+                Sort Method: quicksort  Memory: 314kB
+                Buffers: shared hit=298293
+                ->  Nested Loop Anti Join  (cost=435.58..1595.15 rows=50 width=81) (actual time=3.765..154.631 rows=2000 loops=1)
+                      Buffers: shared hit=298293
+                      ->  Nested Loop Anti Join  (cost=435.44..1586.39 rows=50 width=48) (actual time=3.750..153.058 rows=2000 loops=1)
+                            Buffers: shared hit=294293
+                            ->  Nested Loop Semi Join  (cost=435.31..1579.14 rows=50 width=48) (actual time=3.708..151.486 rows=2000 loops=1)
+                                  Join Filter: (v.id = l.variant_id)
+                                  Buffers: shared hit=290293
+                                  ->  Nested Loop Left Join  (cost=435.02..1558.04 rows=50 width=64) (actual time=3.662..147.425 rows=2000 loops=1)
+                                        Filter: ((((InitPlan 3).col1) IS NOT NULL) OR (ANY (b.variant_id = (hashed SubPlan 2).col1)))
+                                        Rows Removed by Filter: 18030
+                                        Buffers: shared hit=284293
+                                        ->  Nested Loop Left Join  (cost=429.59..869.88 rows=50 width=56) (actual time=0.368..105.713 rows=20030 loops=1)
+                                              Buffers: shared hit=221777
+                                              ->  Nested Loop Anti Join  (cost=429.30..851.97 rows=50 width=48) (actual time=0.357..78.414 rows=20030 loops=1)
+                                                    Buffers: shared hit=161715
+                                                    ->  Nested Loop  (cost=428.88..823.20 rows=50 width=48) (actual time=0.339..36.024 rows=20030 loops=1)
+                                                          Buffers: shared hit=61565
+                                                          ->  Hash Join  (cost=428.59..813.42 rows=12 width=16) (actual time=0.313..8.345 rows=20030 loops=1)
+                                                                Hash Cond: (v.product_id = p.id)
+                                                                Buffers: shared hit=675
+                                                                ->  Seq Scan on product_variants v  (cost=0.00..378.35 rows=2468 width=32) (actual time=0.022..4.013 rows=20034 loops=1)
+                                                                      Filter: is_active
+                                                                      Buffers: shared hit=329
+                                                                ->  Hash  (cost=428.18..428.18 rows=33 width=16) (actual time=0.282..0.283 rows=14 loops=1)
+                                                                      Buckets: 1024  Batches: 1  Memory Usage: 9kB
+                                                                      Buffers: shared hit=346
+                                                                      ->  Seq Scan on products p  (cost=0.00..428.18 rows=33 width=16) (actual time=0.006..0.273 rows=14 loops=1)
+                                                                            Filter: (status = 'active'::text)
+                                                                            Rows Removed by Filter: 1
+                                                                            Buffers: shared hit=346
+                                                          ->  Index Scan using inventory_balances_pkey on inventory_balances b  (cost=0.29..0.82 rows=1 width=32) (actual time=0.001..0.001 rows=1 loops=20030)
+                                                                Index Cond: (variant_id = v.id)
+                                                                Buffers: shared hit=60490
+                                                    ->  Nested Loop  (cost=0.42..0.57 rows=1 width=16) (actual time=0.002..0.002 rows=0 loops=20030)
+                                                          Buffers: shared hit=100150
+                                                          ->  Index Scan using product_variants_pkey on product_variants selected  (cost=0.28..0.38 rows=1 width=32) (actual time=0.001..0.001 rows=1 loops=20030)
+                                                                Index Cond: (id = b.variant_id)
+                                                                Buffers: shared hit=60090
+                                                          ->  Index Scan using channel_publication_workflows_product_history on channel_publication_workflows workflow  (cost=0.14..0.17 rows=1 width=16) (actual time=0.000..0.000 rows=0 loops=20030)
+                                                                Index Cond: (product_id = selected.product_id)
+                                                                Filter: ((state)::text = ANY ('{queued,preparing,publishing,allocating}'::text[]))
+                                                                Buffers: shared hit=40060
+                                              ->  Index Scan using variant_allocation_state_pkey on variant_allocation_state s  (cost=0.29..0.36 rows=1 width=24) (actual time=0.001..0.001 rows=1 loops=20030)
+                                                    Index Cond: (variant_id = b.variant_id)
+                                                    Buffers: shared hit=60062
+                                        ->  Result  (cost=5.44..5.45 rows=1 width=8) (actual time=0.002..0.002 rows=1 loops=20030)
+                                              Buffers: shared hit=62090
+                                              InitPlan 3
+                                                ->  Limit  (cost=0.42..5.44 rows=1 width=8) (actual time=0.001..0.001 rows=0 loops=20030)
+                                                      Buffers: shared hit=62090
+                                                      ->  Index Scan Backward using sync_events_variant_version on sync_events e  (cost=0.42..20.48 rows=4 width=8) (actual time=0.001..0.001 rows=0 loops=20030)
+                                                            Index Cond: ((variant_id = b.variant_id) AND (version > COALESCE(s.core_version, '0'::bigint)))
+                                                            Filter: ((operation)::text <> 'resync'::text)
+                                                            Buffers: shared hit=62090
+                                        SubPlan 2
+                                          ->  Seq Scan on channel_listings pending  (cost=0.00..676.05 rows=1 width=16) (actual time=3.051..3.052 rows=0 loops=1)
+                                                Filter: (listed AND ((allocation_state)::text = ANY ('{joining,leaving}'::text[])))
+                                                Rows Removed by Filter: 20004
+                                                Buffers: shared hit=426
+                                  ->  Index Scan using channel_listings_variant on channel_listings l  (cost=0.29..0.41 rows=1 width=16) (actual time=0.002..0.002 rows=1 loops=2000)
+                                        Index Cond: (variant_id = b.variant_id)
+                                        Filter: (listed AND ((allocation_state)::text = ANY ('{participating,joining,leaving}'::text[])))
+                                        Buffers: shared hit=6000
+                            ->  Index Only Scan using allocation_plans_one_open_per_variant on allocation_plans x  (cost=0.12..0.14 rows=1 width=16) (actual time=0.000..0.000 rows=0 loops=2000)
+                                  Index Cond: (variant_id = b.variant_id)
+                                  Heap Fetches: 0
+                                  Buffers: shared hit=4000
+                      ->  Index Scan using allocation_plans_variant_snapshot_revision on allocation_plans x_1  (cost=0.14..0.17 rows=1 width=16) (actual time=0.000..0.000 rows=0 loops=2000)
+                            Index Cond: (variant_id = b.variant_id)
+                            Filter: (((plan_kind)::text = ANY ('{core_sync,core_reallocation}'::text[])) AND ((status)::text = 'projected'::text))
+                            Buffers: shared hit=4000
+        Planning:
+          Buffers: shared hit=68
+        Planning Time: 2.991 ms
+        Execution Time: 157.677 ms
+        legacy balance scan:
+        Limit  (cost=1301.44..1301.52 rows=33 width=56) (actual time=103.035..103.226 rows=2000 loops=1)
+          Buffers: shared hit=199829
+          ->  Sort  (cost=1301.44..1301.52 rows=33 width=56) (actual time=103.030..103.112 rows=2000 loops=1)
+                Sort Key: b.updated_at, b.variant_id
+                Sort Method: quicksort  Memory: 314kB
+                Buffers: shared hit=199829
+                ->  Nested Loop Anti Join  (cost=430.15..1300.61 rows=33 width=56) (actual time=0.643..102.186 rows=2000 loops=1)
+                      Buffers: shared hit=199829
+                      ->  Nested Loop Anti Join  (cost=430.00..1294.82 rows=33 width=24) (actual time=0.632..100.968 rows=2000 loops=1)
+                            Buffers: shared hit=195829
+                            ->  Nested Loop Semi Join  (cost=429.88..1290.02 rows=33 width=24) (actual time=0.618..99.843 rows=2000 loops=1)
+                                  Join Filter: (v.id = l.variant_id)
+                                  Buffers: shared hit=191829
+                                  ->  Nested Loop Anti Join  (cost=429.59..1276.10 rows=33 width=40) (actual time=0.489..97.126 rows=2028 loops=1)
+                                        Buffers: shared hit=185773
+                                        ->  Nested Loop Left Join  (cost=429.16..1257.11 rows=33 width=40) (actual time=0.465..93.545 rows=2028 loops=1)
+                                              Filter: ((COALESCE(s.core_version, '0'::bigint) < b.version) OR EXISTS(SubPlan 1))
+                                              Rows Removed by Filter: 18002
+                                              Buffers: shared hit=175633
+                                              ->  Nested Loop  (cost=428.88..823.20 rows=50 width=48) (actual time=0.418..37.009 rows=20030 loops=1)
+                                                    Buffers: shared hit=61565
+                                                    ->  Hash Join  (cost=428.59..813.42 rows=12 width=16) (actual time=0.390..8.419 rows=20030 loops=1)
+                                                          Hash Cond: (v.product_id = p.id)
+                                                          Buffers: shared hit=675
+                                                          ->  Seq Scan on product_variants v  (cost=0.00..378.35 rows=2468 width=32) (actual time=0.027..4.026 rows=20034 loops=1)
+                                                                Filter: is_active
+                                                                Buffers: shared hit=329
+                                                          ->  Hash  (cost=428.18..428.18 rows=33 width=16) (actual time=0.325..0.326 rows=14 loops=1)
+                                                                Buckets: 1024  Batches: 1  Memory Usage: 9kB
+                                                                Buffers: shared hit=346
+                                                                ->  Seq Scan on products p  (cost=0.00..428.18 rows=33 width=16) (actual time=0.011..0.314 rows=14 loops=1)
+                                                                      Filter: (status = 'active'::text)
+                                                                      Rows Removed by Filter: 1
+                                                                      Buffers: shared hit=346
+                                                    ->  Index Scan using inventory_balances_pkey on inventory_balances b  (cost=0.29..0.82 rows=1 width=32) (actual time=0.001..0.001 rows=1 loops=20030)
+                                                          Index Cond: (variant_id = v.id)
+                                                          Buffers: shared hit=60490
+                                              ->  Index Scan using variant_allocation_state_pkey on variant_allocation_state s  (cost=0.29..0.36 rows=1 width=24) (actual time=0.001..0.001 rows=1 loops=20030)
+                                                    Index Cond: (variant_id = b.variant_id)
+                                                    Buffers: shared hit=60062
+                                              SubPlan 1
+                                                ->  Index Scan using channel_listings_variant on channel_listings pending  (cost=0.29..8.31 rows=1 width=0) (actual time=0.001..0.001 rows=0 loops=18002)
+                                                      Index Cond: (variant_id = b.variant_id)
+                                                      Filter: (listed AND ((allocation_state)::text = ANY ('{joining,leaving}'::text[])))
+                                                      Rows Removed by Filter: 1
+                                                      Buffers: shared hit=54006
+                                        ->  Nested Loop  (cost=0.42..0.57 rows=1 width=16) (actual time=0.002..0.002 rows=0 loops=2028)
+                                              Buffers: shared hit=10140
+                                              ->  Index Scan using product_variants_pkey on product_variants selected  (cost=0.28..0.38 rows=1 width=32) (actual time=0.001..0.001 rows=1 loops=2028)
+                                                    Index Cond: (id = b.variant_id)
+                                                    Buffers: shared hit=6084
+                                              ->  Index Scan using channel_publication_workflows_product_history on channel_publication_workflows workflow  (cost=0.14..0.17 rows=1 width=16) (actual time=0.000..0.000 rows=0 loops=2028)
+                                                    Index Cond: (product_id = selected.product_id)
+                                                    Filter: ((state)::text = ANY ('{queued,preparing,publishing,allocating}'::text[]))
+                                                    Buffers: shared hit=4056
+                                  ->  Index Scan using channel_listings_variant on channel_listings l  (cost=0.29..0.41 rows=1 width=16) (actual time=0.001..0.001 rows=1 loops=2028)
+                                        Index Cond: (variant_id = b.variant_id)
+                                        Filter: (listed AND ((allocation_state)::text = ANY ('{participating,joining,leaving}'::text[])))
+                                        Buffers: shared hit=6056
+                            ->  Index Only Scan using allocation_plans_one_open_per_variant on allocation_plans x  (cost=0.12..0.14 rows=1 width=16) (actual time=0.000..0.000 rows=0 loops=2000)
+                                  Index Cond: (variant_id = b.variant_id)
+                                  Heap Fetches: 0
+                                  Buffers: shared hit=4000
+                      ->  Index Scan using allocation_plans_variant_snapshot_revision on allocation_plans x_1  (cost=0.14..0.17 rows=1 width=16) (actual time=0.000..0.000 rows=0 loops=2000)
+                            Index Cond: (variant_id = b.variant_id)
+                            Filter: (((plan_kind)::text = ANY ('{core_sync,core_reallocation}'::text[])) AND ((status)::text = 'projected'::text))
+                            Buffers: shared hit=4000
+        Planning:
+          Buffers: shared hit=60
+        Planning Time: 4.626 ms
+        Execution Time: 103.913 ms
+    allocation_event_candidates_explain_integration_test.go:150: with sync_events_variant_version, production LIMIT 1
+        query A (outbox-driven):
+        Limit  (cost=1009.39..1009.39 rows=1 width=89) (actual time=263.479..263.509 rows=1 loops=1)
+          Buffers: shared hit=343885
+          ->  Sort  (cost=1009.39..1009.89 rows=199 width=89) (actual time=263.475..263.502 rows=1 loops=1)
+                Sort Key: b.updated_at, b.variant_id
+                Sort Method: top-N heapsort  Memory: 25kB
+                Buffers: shared hit=343885
+                ->  HashAggregate  (cost=1005.41..1008.40 rows=199 width=89) (actual time=262.017..262.949 rows=2000 loops=1)
+                      Group Key: b.variant_id, s.core_version
+                      Batches: 1  Memory Usage: 385kB
+                      Buffers: shared hit=343885
+                      ->  Hash Anti Join  (cost=441.57..1003.92 rows=199 width=48) (actual time=2.198..256.308 rows=2000 loops=1)
+                            Hash Cond: (b.variant_id = x.variant_id)
+                            Buffers: shared hit=343885
+                            ->  Nested Loop Anti Join  (cost=430.30..990.13 rows=199 width=48) (actual time=2.142..255.617 rows=2000 loops=1)
+                                  Join Filter: (x_1.variant_id = b.variant_id)
+                                  Buffers: shared hit=343884
+                                  ->  Nested Loop  (cost=430.30..975.19 rows=199 width=48) (actual time=2.102..254.993 rows=2000 loops=1)
+                                        Buffers: shared hit=343884
+                                        ->  Nested Loop Semi Join  (cost=429.88..890.86 rows=50 width=72) (actual time=1.895..212.989 rows=20002 loops=1)
+                                              Buffers: shared hit=281839
+                                              ->  Nested Loop Left Join  (cost=429.59..869.88 rows=50 width=56) (actual time=1.853..157.228 rows=20030 loops=1)
+                                                    Buffers: shared hit=221777
+                                                    ->  Nested Loop Anti Join  (cost=429.30..851.97 rows=50 width=48) (actual time=1.818..119.111 rows=20030 loops=1)
+                                                          Buffers: shared hit=161715
+                                                          ->  Nested Loop  (cost=428.88..823.20 rows=50 width=48) (actual time=1.740..57.700 rows=20030 loops=1)
+                                                                Buffers: shared hit=61565
+                                                                ->  Hash Join  (cost=428.59..813.42 rows=12 width=16) (actual time=1.483..15.190 rows=20030 loops=1)
+                                                                      Hash Cond: (v.product_id = p.id)
+                                                                      Buffers: shared hit=675
+                                                                      ->  Seq Scan on product_variants v  (cost=0.00..378.35 rows=2468 width=32) (actual time=0.039..8.222 rows=20034 loops=1)
+                                                                            Filter: is_active
+                                                                            Buffers: shared hit=329
+                                                                      ->  Hash  (cost=428.18..428.18 rows=33 width=16) (actual time=0.309..0.312 rows=14 loops=1)
+                                                                            Buckets: 1024  Batches: 1  Memory Usage: 9kB
+                                                                            Buffers: shared hit=346
+                                                                            ->  Seq Scan on products p  (cost=0.00..428.18 rows=33 width=16) (actual time=0.015..0.275 rows=14 loops=1)
+                                                                                  Filter: (status = 'active'::text)
+                                                                                  Rows Removed by Filter: 1
+                                                                                  Buffers: shared hit=346
+                                                                ->  Index Scan using inventory_balances_pkey on inventory_balances b  (cost=0.29..0.82 rows=1 width=32) (actual time=0.001..0.001 rows=1 loops=20030)
+                                                                      Index Cond: (variant_id = v.id)
+                                                                      Buffers: shared hit=60490
+                                                          ->  Nested Loop  (cost=0.42..0.57 rows=1 width=16) (actual time=0.003..0.003 rows=0 loops=20030)
+                                                                Buffers: shared hit=100150
+                                                                ->  Index Scan using product_variants_pkey on product_variants selected  (cost=0.28..0.38 rows=1 width=32) (actual time=0.002..0.002 rows=1 loops=20030)
+                                                                      Index Cond: (id = b.variant_id)
+                                                                      Buffers: shared hit=60090
+                                                                ->  Index Scan using channel_publication_workflows_product_history on channel_publication_workflows workflow  (cost=0.14..0.17 rows=1 width=16) (actual time=0.000..0.000 rows=0 loops=20030)
+                                                                      Index Cond: (product_id = selected.product_id)
+                                                                      Filter: ((state)::text = ANY ('{queued,preparing,publishing,allocating}'::text[]))
+                                                                      Buffers: shared hit=40060
+                                                    ->  Index Scan using variant_allocation_state_pkey on variant_allocation_state s  (cost=0.29..0.36 rows=1 width=24) (actual time=0.001..0.001 rows=1 loops=20030)
+                                                          Index Cond: (variant_id = b.variant_id)
+                                                          Buffers: shared hit=60062
+                                              ->  Index Scan using channel_listings_variant on channel_listings l  (cost=0.29..0.41 rows=1 width=16) (actual time=0.002..0.002 rows=1 loops=20030)
+                                                    Index Cond: (variant_id = b.variant_id)
+                                                    Filter: (listed AND ((allocation_state)::text = ANY ('{participating,joining,leaving}'::text[])))
+                                                    Buffers: shared hit=60062
+                                        ->  Index Scan using sync_events_variant_version on sync_events e  (cost=0.42..1.65 rows=4 width=24) (actual time=0.002..0.002 rows=0 loops=20002)
+                                              Index Cond: ((variant_id = b.variant_id) AND (version > COALESCE(s.core_version, '0'::bigint)))
+                                              Filter: ((operation)::text <> 'resync'::text)
+                                              Buffers: shared hit=62045
+                                  ->  Materialize  (cost=0.00..11.96 rows=1 width=16) (actual time=0.000..0.000 rows=0 loops=2000)
+                                        ->  Seq Scan on allocation_plans x_1  (cost=0.00..11.95 rows=1 width=16) (actual time=0.013..0.013 rows=0 loops=1)
+                                              Filter: (((plan_kind)::text = ANY ('{core_sync,core_reallocation}'::text[])) AND ((status)::text = 'projected'::text))
+                            ->  Hash  (cost=11.24..11.24 rows=3 width=16) (actual time=0.013..0.016 rows=0 loops=1)
+                                  Buckets: 1024  Batches: 1  Memory Usage: 8kB
+                                  Buffers: shared hit=1
+                                  ->  Bitmap Heap Scan on allocation_plans x  (cost=4.13..11.24 rows=3 width=16) (actual time=0.013..0.015 rows=0 loops=1)
+                                        Recheck Cond: ((status)::text = ANY ('{applying,paused,blocked}'::text[]))
+                                        Buffers: shared hit=1
+                                        ->  Bitmap Index Scan on allocation_plans_one_open_per_variant  (cost=0.00..4.13 rows=3 width=0) (actual time=0.002..0.002 rows=0 loops=1)
+                                              Buffers: shared hit=1
+        Planning:
+          Buffers: shared hit=84
+        Planning Time: 19.502 ms
+        Execution Time: 264.370 ms
+        query B (Core watermark, lateral):
+        Limit  (cost=1595.40..1595.41 rows=1 width=81) (actual time=435.869..435.934 rows=1 loops=1)
+          Buffers: shared hit=298293
+          ->  Sort  (cost=1595.40..1595.53 rows=50 width=81) (actual time=435.866..435.929 rows=1 loops=1)
+                Sort Key: b.updated_at, b.variant_id
+                Sort Method: top-N heapsort  Memory: 25kB
+                Buffers: shared hit=298293
+                ->  Nested Loop Anti Join  (cost=435.58..1595.15 rows=50 width=81) (actual time=3.542..435.438 rows=2000 loops=1)
+                      Buffers: shared hit=298293
+                      ->  Nested Loop Anti Join  (cost=435.44..1586.39 rows=50 width=48) (actual time=3.517..434.050 rows=2000 loops=1)
+                            Buffers: shared hit=294293
+                            ->  Nested Loop Semi Join  (cost=435.31..1579.14 rows=50 width=48) (actual time=3.496..432.268 rows=2000 loops=1)
+                                  Join Filter: (v.id = l.variant_id)
+                                  Buffers: shared hit=290293
+                                  ->  Nested Loop Left Join  (cost=435.02..1558.04 rows=50 width=64) (actual time=3.448..429.450 rows=2000 loops=1)
+                                        Filter: ((((InitPlan 3).col1) IS NOT NULL) OR (ANY (b.variant_id = (hashed SubPlan 2).col1)))
+                                        Rows Removed by Filter: 18030
+                                        Buffers: shared hit=284293
+                                        ->  Nested Loop Left Join  (cost=429.59..869.88 rows=50 width=56) (actual time=0.485..345.129 rows=20030 loops=1)
+                                              Buffers: shared hit=221777
+                                              ->  Nested Loop Anti Join  (cost=429.30..851.97 rows=50 width=48) (actual time=0.474..243.955 rows=20030 loops=1)
+                                                    Buffers: shared hit=161715
+                                                    ->  Nested Loop  (cost=428.88..823.20 rows=50 width=48) (actual time=0.447..175.533 rows=20030 loops=1)
+                                                          Buffers: shared hit=61565
+                                                          ->  Hash Join  (cost=428.59..813.42 rows=12 width=16) (actual time=0.429..91.491 rows=20030 loops=1)
+                                                                Hash Cond: (v.product_id = p.id)
+                                                                Buffers: shared hit=675
+                                                                ->  Seq Scan on product_variants v  (cost=0.00..378.35 rows=2468 width=32) (actual time=0.025..83.569 rows=20034 loops=1)
+                                                                      Filter: is_active
+                                                                      Buffers: shared hit=329
+                                                                ->  Hash  (cost=428.18..428.18 rows=33 width=16) (actual time=0.344..0.348 rows=14 loops=1)
+                                                                      Buckets: 1024  Batches: 1  Memory Usage: 9kB
+                                                                      Buffers: shared hit=346
+                                                                      ->  Seq Scan on products p  (cost=0.00..428.18 rows=33 width=16) (actual time=0.006..0.310 rows=14 loops=1)
+                                                                            Filter: (status = 'active'::text)
+                                                                            Rows Removed by Filter: 1
+                                                                            Buffers: shared hit=346
+                                                          ->  Index Scan using inventory_balances_pkey on inventory_balances b  (cost=0.29..0.82 rows=1 width=32) (actual time=0.003..0.003 rows=1 loops=20030)
+                                                                Index Cond: (variant_id = v.id)
+                                                                Buffers: shared hit=60490
+                                                    ->  Nested Loop  (cost=0.42..0.57 rows=1 width=16) (actual time=0.003..0.003 rows=0 loops=20030)
+                                                          Buffers: shared hit=100150
+                                                          ->  Index Scan using product_variants_pkey on product_variants selected  (cost=0.28..0.38 rows=1 width=32) (actual time=0.002..0.002 rows=1 loops=20030)
+                                                                Index Cond: (id = b.variant_id)
+                                                                Buffers: shared hit=60090
+                                                          ->  Index Scan using channel_publication_workflows_product_history on channel_publication_workflows workflow  (cost=0.14..0.17 rows=1 width=16) (actual time=0.000..0.000 rows=0 loops=20030)
+                                                                Index Cond: (product_id = selected.product_id)
+                                                                Filter: ((state)::text = ANY ('{queued,preparing,publishing,allocating}'::text[]))
+                                                                Buffers: shared hit=40060
+                                              ->  Index Scan using variant_allocation_state_pkey on variant_allocation_state s  (cost=0.29..0.36 rows=1 width=24) (actual time=0.004..0.004 rows=1 loops=20030)
+                                                    Index Cond: (variant_id = b.variant_id)
+                                                    Buffers: shared hit=60062
+                                        ->  Result  (cost=5.44..5.45 rows=1 width=8) (actual time=0.003..0.003 rows=1 loops=20030)
+                                              Buffers: shared hit=62090
+                                              InitPlan 3
+                                                ->  Limit  (cost=0.42..5.44 rows=1 width=8) (actual time=0.003..0.003 rows=0 loops=20030)
+                                                      Buffers: shared hit=62090
+                                                      ->  Index Scan Backward using sync_events_variant_version on sync_events e  (cost=0.42..20.48 rows=4 width=8) (actual time=0.003..0.003 rows=0 loops=20030)
+                                                            Index Cond: ((variant_id = b.variant_id) AND (version > COALESCE(s.core_version, '0'::bigint)))
+                                                            Filter: ((operation)::text <> 'resync'::text)
+                                                            Buffers: shared hit=62090
+                                        SubPlan 2
+                                          ->  Seq Scan on channel_listings pending  (cost=0.00..676.05 rows=1 width=16) (actual time=2.747..2.748 rows=0 loops=1)
+                                                Filter: (listed AND ((allocation_state)::text = ANY ('{joining,leaving}'::text[])))
+                                                Rows Removed by Filter: 20004
+                                                Buffers: shared hit=426
+                                  ->  Index Scan using channel_listings_variant on channel_listings l  (cost=0.29..0.41 rows=1 width=16) (actual time=0.001..0.001 rows=1 loops=2000)
+                                        Index Cond: (variant_id = b.variant_id)
+                                        Filter: (listed AND ((allocation_state)::text = ANY ('{participating,joining,leaving}'::text[])))
+                                        Buffers: shared hit=6000
+                            ->  Index Only Scan using allocation_plans_one_open_per_variant on allocation_plans x  (cost=0.12..0.14 rows=1 width=16) (actual time=0.000..0.000 rows=0 loops=2000)
+                                  Index Cond: (variant_id = b.variant_id)
+                                  Heap Fetches: 0
+                                  Buffers: shared hit=4000
+                      ->  Index Scan using allocation_plans_variant_snapshot_revision on allocation_plans x_1  (cost=0.14..0.17 rows=1 width=16) (actual time=0.000..0.000 rows=0 loops=2000)
+                            Index Cond: (variant_id = b.variant_id)
+                            Filter: (((plan_kind)::text = ANY ('{core_sync,core_reallocation}'::text[])) AND ((status)::text = 'projected'::text))
+                            Buffers: shared hit=4000
+        Planning:
+          Buffers: shared hit=68
+        Planning Time: 3.975 ms
+        Execution Time: 438.129 ms
+        legacy balance scan:
+        Limit  (cost=1300.77..1300.78 rows=1 width=56) (actual time=236.128..236.143 rows=1 loops=1)
+          Buffers: shared hit=199829
+          ->  Sort  (cost=1300.77..1300.86 rows=33 width=56) (actual time=236.124..236.137 rows=1 loops=1)
+                Sort Key: b.updated_at, b.variant_id
+                Sort Method: top-N heapsort  Memory: 25kB
+                Buffers: shared hit=199829
+                ->  Nested Loop Anti Join  (cost=430.15..1300.61 rows=33 width=56) (actual time=7.453..235.310 rows=2000 loops=1)
+                      Buffers: shared hit=199829
+                      ->  Nested Loop Anti Join  (cost=430.00..1294.82 rows=33 width=24) (actual time=7.326..233.210 rows=2000 loops=1)
+                            Buffers: shared hit=195829
+                            ->  Nested Loop Semi Join  (cost=429.88..1290.02 rows=33 width=24) (actual time=7.122..231.127 rows=2000 loops=1)
+                                  Join Filter: (v.id = l.variant_id)
+                                  Buffers: shared hit=191829
+                                  ->  Nested Loop Anti Join  (cost=429.59..1276.10 rows=33 width=40) (actual time=6.400..224.223 rows=2028 loops=1)
+                                        Buffers: shared hit=185773
+                                        ->  Nested Loop Left Join  (cost=429.16..1257.11 rows=33 width=40) (actual time=6.076..213.863 rows=2028 loops=1)
+                                              Filter: ((COALESCE(s.core_version, '0'::bigint) < b.version) OR EXISTS(SubPlan 1))
+                                              Rows Removed by Filter: 18002
+                                              Buffers: shared hit=175633
+                                              ->  Nested Loop  (cost=428.88..823.20 rows=50 width=48) (actual time=5.879..79.038 rows=20030 loops=1)
+                                                    Buffers: shared hit=61565
+                                                    ->  Hash Join  (cost=428.59..813.42 rows=12 width=16) (actual time=5.391..26.247 rows=20030 loops=1)
+                                                          Hash Cond: (v.product_id = p.id)
+                                                          Buffers: shared hit=675
+                                                          ->  Seq Scan on product_variants v  (cost=0.00..378.35 rows=2468 width=32) (actual time=0.077..12.683 rows=20034 loops=1)
+                                                                Filter: is_active
+                                                                Buffers: shared hit=329
+                                                          ->  Hash  (cost=428.18..428.18 rows=33 width=16) (actual time=5.245..5.246 rows=14 loops=1)
+                                                                Buckets: 1024  Batches: 1  Memory Usage: 9kB
+                                                                Buffers: shared hit=346
+                                                                ->  Seq Scan on products p  (cost=0.00..428.18 rows=33 width=16) (actual time=0.098..5.064 rows=14 loops=1)
+                                                                      Filter: (status = 'active'::text)
+                                                                      Rows Removed by Filter: 1
+                                                                      Buffers: shared hit=346
+                                                    ->  Index Scan using inventory_balances_pkey on inventory_balances b  (cost=0.29..0.82 rows=1 width=32) (actual time=0.002..0.002 rows=1 loops=20030)
+                                                          Index Cond: (variant_id = v.id)
+                                                          Buffers: shared hit=60490
+                                              ->  Index Scan using variant_allocation_state_pkey on variant_allocation_state s  (cost=0.29..0.36 rows=1 width=24) (actual time=0.002..0.002 rows=1 loops=20030)
+                                                    Index Cond: (variant_id = b.variant_id)
+                                                    Buffers: shared hit=60062
+                                              SubPlan 1
+                                                ->  Index Scan using channel_listings_variant on channel_listings pending  (cost=0.29..8.31 rows=1 width=0) (actual time=0.004..0.004 rows=0 loops=18002)
+                                                      Index Cond: (variant_id = b.variant_id)
+                                                      Filter: (listed AND ((allocation_state)::text = ANY ('{joining,leaving}'::text[])))
+                                                      Rows Removed by Filter: 1
+                                                      Buffers: shared hit=54006
+                                        ->  Nested Loop  (cost=0.42..0.57 rows=1 width=16) (actual time=0.005..0.005 rows=0 loops=2028)
+                                              Buffers: shared hit=10140
+                                              ->  Index Scan using product_variants_pkey on product_variants selected  (cost=0.28..0.38 rows=1 width=32) (actual time=0.003..0.003 rows=1 loops=2028)
+                                                    Index Cond: (id = b.variant_id)
+                                                    Buffers: shared hit=6084
+                                              ->  Index Scan using channel_publication_workflows_product_history on channel_publication_workflows workflow  (cost=0.14..0.17 rows=1 width=16) (actual time=0.001..0.001 rows=0 loops=2028)
+                                                    Index Cond: (product_id = selected.product_id)
+                                                    Filter: ((state)::text = ANY ('{queued,preparing,publishing,allocating}'::text[]))
+                                                    Buffers: shared hit=4056
+                                  ->  Index Scan using channel_listings_variant on channel_listings l  (cost=0.29..0.41 rows=1 width=16) (actual time=0.003..0.003 rows=1 loops=2028)
+                                        Index Cond: (variant_id = b.variant_id)
+                                        Filter: (listed AND ((allocation_state)::text = ANY ('{participating,joining,leaving}'::text[])))
+                                        Buffers: shared hit=6056
+                            ->  Index Only Scan using allocation_plans_one_open_per_variant on allocation_plans x  (cost=0.12..0.14 rows=1 width=16) (actual time=0.001..0.001 rows=0 loops=2000)
+                                  Index Cond: (variant_id = b.variant_id)
+                                  Heap Fetches: 0
+                                  Buffers: shared hit=4000
+                      ->  Index Scan using allocation_plans_variant_snapshot_revision on allocation_plans x_1  (cost=0.14..0.17 rows=1 width=16) (actual time=0.001..0.001 rows=0 loops=2000)
+                            Index Cond: (variant_id = b.variant_id)
+                            Filter: (((plan_kind)::text = ANY ('{core_sync,core_reallocation}'::text[])) AND ((status)::text = 'projected'::text))
+                            Buffers: shared hit=4000
+        Planning:
+          Buffers: shared hit=60
+        Planning Time: 17.326 ms
+        Execution Time: 236.854 ms
+--- PASS: TestAllocationCandidateQueryPlans (99.88s)
+PASS
+ok  	github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/syncing	100.070s

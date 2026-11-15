@@ -1,0 +1,20 @@
+=== RUN   TestAllocationOutboxQueryPerformance
+    allocation_outbox_performance_integration_test.go:67: idle_no_new_events: rows=0 p50=86.63ms p95=110.47ms explain=98.45ms buffers hit=290143 read=0 index=true idx_scan_delta=400600
+    allocation_outbox_performance_integration_test.go:85: large_history_no_new_events: rows=0 p50=86.41ms p95=105.73ms explain=110.58ms buffers hit=290143 read=0 index=true idx_scan_delta=420630
+    allocation_outbox_performance_integration_test.go:103: thousands_events_one_sku: rows=1 p50=96.56ms p95=115.66ms explain=110.82ms buffers hit=61795 read=0 index=true idx_scan_delta=340482
+    allocation_outbox_performance_integration_test.go:109: many_concurrent_skus_limit1: rows=1 p50=81.34ms p95=97.00ms explain=102.71ms buffers hit=63794 read=0 index=true idx_scan_delta=460046
+    allocation_outbox_performance_integration_test.go:110: many_concurrent_skus_limit1000: rows=1000 p50=79.67ms p95=124.87ms explain=87.23ms buffers hit=63794 read=0 index=true idx_scan_delta=240024
+    allocation_outbox_performance_integration_test.go:135: many_variants_low_change_rate: rows=1 p50=78.35ms p95=113.43ms explain=88.22ms buffers hit=62039 read=0 index=true idx_scan_delta=180018
+    allocation_outbox_performance_integration_test.go:145: wrote D:\DATNCNTT\DATT-ai-driven-cross-platform\evidence\allocation-outbox-optimization\query-measurement.json
+    allocation_outbox_performance_integration_test.go:147: 
+        | Scenario | Limit | Rows | p50 ms | p95 ms | Explain ms | Shared hit | Shared read | Index | idx_scan delta |
+        |---|---:|---:|---:|---:|---:|---:|---:|---|---:|
+        | idle_no_new_events | 1 | 0 | 86.63 | 110.47 | 98.45 | 290143 | 0 | true | 400600 |
+        | large_history_no_new_events | 1 | 0 | 86.41 | 105.73 | 110.58 | 290143 | 0 | true | 420630 |
+        | thousands_events_one_sku | 1 | 1 | 96.56 | 115.66 | 110.82 | 61795 | 0 | true | 340482 |
+        | many_concurrent_skus_limit1 | 1 | 1 | 81.34 | 97.00 | 102.71 | 63794 | 0 | true | 460046 |
+        | many_concurrent_skus_limit1000 | 1000 | 1000 | 79.67 | 124.87 | 87.23 | 63794 | 0 | true | 240024 |
+        | many_variants_low_change_rate | 1 | 1 | 78.35 | 113.43 | 88.22 | 62039 | 0 | true | 180018 |
+--- PASS: TestAllocationOutboxQueryPerformance (46.94s)
+PASS
+ok  	github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/syncing	47.137s
