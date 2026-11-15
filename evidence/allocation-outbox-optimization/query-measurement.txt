@@ -6,7 +6,7 @@
     allocation_outbox_performance_integration_test.go:110: many_concurrent_skus_limit1000: rows=1000 p50=79.67ms p95=124.87ms explain=87.23ms buffers hit=63794 read=0 index=true idx_scan_delta=240024
     allocation_outbox_performance_integration_test.go:135: many_variants_low_change_rate: rows=1 p50=78.35ms p95=113.43ms explain=88.22ms buffers hit=62039 read=0 index=true idx_scan_delta=180018
     allocation_outbox_performance_integration_test.go:145: wrote D:\DATNCNTT\DATT-ai-driven-cross-platform\evidence\allocation-outbox-optimization\query-measurement.json
-    allocation_outbox_performance_integration_test.go:147: 
+    allocation_outbox_performance_integration_test.go:147:
         | Scenario | Limit | Rows | p50 ms | p95 ms | Explain ms | Shared hit | Shared read | Index | idx_scan delta |
         |---|---:|---:|---:|---:|---:|---:|---:|---|---:|
         | idle_no_new_events | 1 | 0 | 86.63 | 110.47 | 98.45 | 290143 | 0 | true | 400600 |
