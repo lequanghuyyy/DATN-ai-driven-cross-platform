@@ -153,6 +153,10 @@ func (p *OrderPoller) Step(ctx context.Context) (int, error) {
 // RetryOrder re-reads one durable receipt after an operator resolves its SKU mapping.
 // It shares the poller's advisory lock and the Core inbound idempotency boundary.
 func (p *OrderPoller) RetryOrder(ctx context.Context, channelID, orderID string) error {
+	return p.readOrder(ctx, channelID, orderID, true)
+}
+
+func (p *OrderPoller) readOrder(ctx context.Context, channelID, orderID string, requireReceipt bool) error {
 	if p == nil || p.Pool == nil || p.Inbound == nil || orderID == "" || len(orderID) > 32 || strings.IndexFunc(orderID, func(r rune) bool { return r < '0' || r > '9' }) >= 0 {
 		return ErrNotConnected
 	}
@@ -174,9 +178,9 @@ func (p *OrderPoller) RetryOrder(ctx context.Context, channelID, orderID string)
 		_, _ = lock.Exec(releaseCtx, `SELECT pg_advisory_unlock(hashtextextended($1,0))`, "lazada-orders:"+channelID)
 	}()
 	var shopID string
-	err = p.Pool.QueryRow(ctx, `SELECT c.shop_id::text FROM lazada_order_receipts r
-		JOIN lazada_connections l ON l.channel_id=r.channel_id JOIN channels c ON c.id=l.channel_id
-		WHERE r.channel_id=$1::uuid AND r.external_order_id=$2 AND c.code='lazada' AND c.status='connected' AND l.status='connected'`, channelID, orderID).Scan(&shopID)
+	err = p.Pool.QueryRow(ctx, `SELECT c.shop_id::text FROM lazada_connections l JOIN channels c ON c.id=l.channel_id
+		WHERE c.id=$1::uuid AND c.code='lazada' AND c.status='connected' AND l.status='connected'
+		AND (NOT $3 OR EXISTS (SELECT 1 FROM lazada_order_receipts r WHERE r.channel_id=c.id AND r.external_order_id=$2))`, channelID, orderID, requireReceipt).Scan(&shopID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrNotConnected
 	}

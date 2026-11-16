@@ -288,6 +288,7 @@ func NewWithConfig(h health.Handler, cfg RouterConfig, logger *slog.Logger, depe
 		r.Post("/api/v1/webhooks/shopify", deps.Shopify.Webhook.Receive)
 	}
 	if deps.Lazada != nil {
+		r.Post("/api/v1/webhooks/lazada", deps.Lazada.ReceivePush)
 		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/integrations/lazada/status", deps.Lazada.Status)
 		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/integrations/lazada/connect", deps.Lazada.Connect)
 		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/integrations/lazada/test-token", deps.Lazada.ImportTestToken)

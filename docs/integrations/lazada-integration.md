@@ -6,7 +6,7 @@ Connector dành cho Seller In-house APP tại Việt Nam. OctoFlow đã có OAut
 
 Luồng tạo sản phẩm chỉ chạy khi `LAZADA_PRODUCT_WRITE_ENABLED=true`, kết nối seller đang `connected` và preflight đã đạt `publish_ready`. Một request tạo sản phẩm trả `202` cùng job đang chờ; UI không được coi enqueue là đồng bộ thành công. Item chỉ được coi là đã tạo khi có `item_id` đọc lại từ Lazada, mapping từng SKU khớp và trạng thái QC/remote tương ứng.
 
-Ghi tiến trình đơn hỗ trợ **Pack** và **ReadyToShip** cho đơn seller-fulfilled thông thường, qua nút riêng ở chi tiết đơn. Các lệnh này mặc định tắt và chỉ chạy khi bật cả `LAZADA_WRITE_ENABLED` và `LAZADA_ORDER_WRITE_ENABLED`. Ghi tồn và Push webhook vẫn chưa triển khai. Cần kiểm chứng quyền Products write, seller model và QC trên gian hàng thật trước khi bật cờ sản phẩm ở production.
+Ghi tiến trình đơn hỗ trợ **Pack** và **ReadyToShip** cho đơn seller-fulfilled thông thường, qua nút riêng ở chi tiết đơn. Các lệnh này mặc định tắt và chỉ chạy khi bật cả `LAZADA_WRITE_ENABLED` và `LAZADA_ORDER_WRITE_ENABLED`. Push đơn cần được đăng ký và xác minh trong Lazada Open Platform. Cần kiểm chứng quyền Products write, seller model và QC trên gian hàng thật trước khi bật cờ sản phẩm ở production.
 
 ## Kiến trúc và dữ liệu
 
@@ -72,14 +72,14 @@ Không ghi secret/token vào log, tài liệu hoặc frontend. Nếu đổi khó
 | --- | --- | --- |
 | Publication đa kênh sang Lazada | Đã triển khai CreateProduct/UpdateProduct, job bền vững, mapping read-back và polling QC sau cờ `LAZADA_PRODUCT_WRITE_ENABLED` | Xác minh quyền Products write, seller model (`standard`/`market_ease`) và QC trên gian hàng thật; chỉ bật production sau khi read-back item/SKU/giá/QC khớp |
 | Gửi target allocation | `BLOCKED_BY_PLATFORM_PERMISSION` | Xác minh model kho và quyền viết của seller; pre-read, kiểm tra inbound chưa xử lý, read-back, chặn upward repair không giải thích được; tích hợp tuần tự thu hồi trước cấp thêm |
-| Push webhook | `BLOCKED_BY_PLATFORM_PERMISSION` | Lazada cấp quyền Push, xác minh URL và chữ ký theo tài liệu, lưu receipt bền vững trước ACK; hiện dùng recovery polling |
+| Push webhook | Đã triển khai, cần đăng ký trong Lazada Open Platform | Đăng ký URL HTTPS `/api/v1/webhooks/lazada`, xác minh URL và chọn Order Status Change. Thông báo được xác thực chữ ký và lưu hàng đợi trước ACK; polling vẫn đối soát đơn bị lỡ. |
 | Ghi tiến trình đơn | Pack/ReadyToShip đã triển khai, tắt mặc định | Bật hai cờ ghi, xác minh quyền trên seller test bằng đơn mua thật; digital, DBS, FBL và yêu cầu đã giao riêng chưa hỗ trợ |
 
 Lazada phân biệt stock bán được, withheld, occupied, FBL và nhiều kho. `/product/price_quantity/update`, `/product/stock/sellable/update`, `/product/stock/sellable/adjust` không dùng chung cho mọi seller. Không bật production write chỉ từ OAuth. Với API không có compare-and-swap, pre-read/read-back vẫn không thể bảo vệ tuyệt đối một giao dịch mua phát sinh đúng lúc gửi tồn; cần quyết định chính sách giảm an toàn và đối soát trước khi mở.
 
 ## Callback và Cloudflare Tunnel
 
-Trong môi trường phát triển, có thể đưa API ra HTTPS bằng Cloudflare Tunnel: chạy API tại cổng 8080, cấu hình tunnel hostname công khai trỏ tới `http://localhost:8080`, rồi đăng ký URL callback trên hostname đó. Đồng thời đặt `LAZADA_CALLBACK_URL` trùng tuyệt đối với console và cấu hình `WEB_ORIGINS` về origin HTTPS của frontend. Dùng hostname cố định; tunnel URL thay đổi sẽ làm callback mismatch. Chỉ mở path callback cần thiết qua tunnel và bảo vệ các API quản trị bằng auth/CSRF hiện có. Chưa có Push URL để khai báo; không đăng ký một URL Push giả.
+Trong môi trường phát triển, có thể đưa API ra HTTPS bằng Cloudflare Tunnel: cấu hình hostname công khai trỏ tới cổng API trên máy chủ, rồi đăng ký URL OAuth callback trên hostname đó. Đặt `LAZADA_CALLBACK_URL` trùng tuyệt đối với console và cấu hình `WEB_ORIGINS` về origin HTTPS của frontend. Đăng ký riêng đường dẫn `/api/v1/webhooks/lazada` trong Push Mechanism, xác minh và bật Order Status Change. Dùng hostname cố định và chỉ mở các path cần thiết qua tunnel.
 
 ## Kiểm chứng thực tế
 

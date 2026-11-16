@@ -296,6 +296,9 @@ func run(logger *slog.Logger) error {
 		pollDone := make(chan struct{})
 		go func() { defer close(pollDone); _ = lazadaPoller.Run(signals) }()
 		defer func() { <-pollDone }()
+		pushDone := make(chan struct{})
+		go func() { defer close(pushDone); lazadaPoller.RunPushWorker(signals) }()
+		defer func() { <-pushDone }()
 
 		// Product creation is a remote side effect. It runs only when the product-write
 		// capability is explicitly enabled; the read-only order poller above stays separate.
