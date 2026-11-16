@@ -21,6 +21,7 @@ export type PublicationRequestResult = components['schemas']['PublicationRequest
 export type ProductPublicationHistory = components['schemas']['ProductPublicationHistory'];
 
 export type ChannelVariantPrice = {
+  channel_name?: string;
   channel_id: string; channel_code: string; variant_id: string; sku: string;
   core_price_minor?: number; core_currency: string; currency: string; override_amount?: string;
   desired_amount: string; last_pushed_amount?: string; last_verified_amount?: string;

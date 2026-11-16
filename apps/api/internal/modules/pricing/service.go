@@ -44,6 +44,7 @@ func (s *Service) WithWriteAvailability(shopify, woocommerce, ebay bool) *Servic
 type ChannelVariantPrice struct {
 	ChannelID          string     `json:"channel_id"`
 	ChannelCode        string     `json:"channel_code"`
+	ChannelName        string     `json:"channel_name,omitempty"`
 	VariantID          string     `json:"variant_id"`
 	SKU                string     `json:"sku"`
 	CorePriceMinor     *int64     `json:"core_price_minor,omitempty"`
@@ -74,7 +75,7 @@ func (s *Service) List(ctx context.Context, productID string) (PriceList, error)
 		return PriceList{}, ErrInvalid
 	}
 	result := PriceList{ProductID: strings.ToLower(productID), Prices: []ChannelVariantPrice{}}
-	rows, err := s.pool.Query(ctx, `SELECT c.id::text,c.code,v.id::text,v.sku,v.price_minor,p.currency,
+	rows, err := s.pool.Query(ctx, `SELECT c.id::text,c.code,c.name,v.id::text,v.sku,v.price_minor,p.currency,
 		COALESCE(cp.currency,p.currency),cp.override_amount::text,COALESCE(cp.desired_amount::text,''),
 		cp.last_pushed_amount::text,cp.last_verified_amount::text,COALESCE(cp.revision,0),COALESCE(cp.sync_state,'unconfigured'),
 		COALESCE(cp.last_error_code,''),cp.last_pushed_at,cp.last_verified_at
@@ -90,7 +91,7 @@ func (s *Service) List(ctx context.Context, productID string) (PriceList, error)
 		var item ChannelVariantPrice
 		var corePrice *int64
 		var overrideAmount, pushed, verified *string
-		if err := rows.Scan(&item.ChannelID, &item.ChannelCode, &item.VariantID, &item.SKU, &corePrice, &item.CoreCurrency, &item.Currency,
+		if err := rows.Scan(&item.ChannelID, &item.ChannelCode, &item.ChannelName, &item.VariantID, &item.SKU, &corePrice, &item.CoreCurrency, &item.Currency,
 			&overrideAmount, &item.DesiredAmount, &pushed, &verified, &item.Revision, &item.SyncState, &item.LastErrorCode, &item.LastPushedAt, &item.LastVerifiedAt); err != nil {
 			return result, err
 		}
