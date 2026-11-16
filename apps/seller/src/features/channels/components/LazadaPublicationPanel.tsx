@@ -270,6 +270,9 @@ export function LazadaPublicationPanel({
         <span className="mt-1 block">{lazadaQCHint(publication.qc_reason, publication.qc_reason_code)}</span>
       </ProductChannelNotice> : null}
 
+      {Boolean(publication.pending_variant_count) ? <ProductChannelNotice kind="info">
+        {publication.pending_variant_count} SKU đang chờ đồng bộ Lazada.{publication.pending_variant_error === 'PUBLICATION_BUSY' ? ' Hệ thống sẽ gửi sau khi tác vụ trước được Lazada xác minh.' : ['PRODUCT_SPEC_REQUIRED', 'PRODUCT_NOT_READY'].includes(publication.pending_variant_error ?? '') ? ' Hãy cập nhật thông tin Lazada và kiểm tra thuộc tính, giá, ảnh và kiện hàng của SKU.' : publication.pending_variant_error === 'CHANNEL_NOT_CONNECTED' ? ' Hãy kết nối lại gian hàng.' : publication.pending_variant_error ? ` Mã xử lý: ${publication.pending_variant_error}.` : ''}
+      </ProductChannelNotice> : null}
       {publication.state === 'qc_pending' && publication.latest_job?.last_error_code === 'ApiCallLimit' ? <ProductChannelNotice kind="info">
         {lazadaErrorText(publication.latest_job.last_error_code)}
       </ProductChannelNotice> : null}

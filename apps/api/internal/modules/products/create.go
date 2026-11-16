@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -26,12 +27,21 @@ type CreateProductRequest struct {
 	Variants []CreateVariantRequest `json:"variants"`
 }
 
+type VariantPackage struct {
+	Length string `json:"length_cm"`
+	Width  string `json:"width_cm"`
+	Height string `json:"height_cm"`
+	Weight string `json:"weight_kg"`
+}
+
 type CreateVariantRequest struct {
-	SKU        string  `json:"sku"`
-	Color      string  `json:"color"`
-	Size       string  `json:"size"`
-	PriceMinor *int64  `json:"price_minor,omitempty"`
-	Barcode    *string `json:"barcode,omitempty"`
+	SKU           string          `json:"sku"`
+	Color         string          `json:"color"`
+	Size          string          `json:"size"`
+	PriceMinor    *int64          `json:"price_minor,omitempty"`
+	Barcode       *string         `json:"barcode,omitempty"`
+	Package       *VariantPackage `json:"package,omitempty"`
+	AwaitingImage bool            `json:"awaiting_image,omitempty"`
 }
 
 func (v CreateVariantRequest) normalized() (CreateVariantRequest, error) {
@@ -49,7 +59,34 @@ func (v CreateVariantRequest) normalized() (CreateVariantRequest, error) {
 		}
 		v.Barcode = &barcode
 	}
+	if v.Package != nil {
+		pkg := *v.Package
+		for _, value := range []*string{&pkg.Length, &pkg.Width, &pkg.Height, &pkg.Weight} {
+			*value = strings.TrimSpace(*value)
+			if !regexp.MustCompile(`^[0-9]+(\.[0-9]{1,2})?$`).MatchString(*value) || len(*value) > 12 {
+				return v, ErrValidation
+			}
+			n, err := strconv.ParseFloat(*value, 64)
+			if err != nil || n <= 0 || n > 100000 {
+				return v, ErrValidation
+			}
+		}
+		v.Package = &pkg
+	}
 	return v, nil
+}
+
+func saveVariantDetails(ctx context.Context, tx pgx.Tx, id string, variant CreateVariantRequest) error {
+	metadata := []byte(`{}`)
+	if variant.Package != nil {
+		var err error
+		metadata, err = json.Marshal(variant.Package)
+		if err != nil {
+			return err
+		}
+	}
+	_, err := tx.Exec(ctx, `UPDATE product_variants SET package_metadata=$2::jsonb,awaiting_image=$3 WHERE id=$1::uuid`, id, metadata, variant.AwaitingImage)
+	return err
 }
 
 func (r CreateProductRequest) normalized() (CreateProductRequest, error) {
@@ -165,7 +202,7 @@ func (s *Service) Create(ctx context.Context, key string, input CreateProductReq
 		return Detail{}, err
 	}
 	for _, variant := range input.Variants {
-		_, err = q.CreateProductVariant(ctx, dbgen.CreateProductVariantParams{
+		variantID, err := q.CreateProductVariant(ctx, dbgen.CreateProductVariantParams{
 			ProductID: productID, SKU: variant.SKU, Color: variant.Color, Size: variant.Size,
 			PriceMinor: optionalInt64(variant.PriceMinor), Barcode: narg(variant.Barcode),
 		})
@@ -173,6 +210,9 @@ func (s *Service) Create(ctx context.Context, key string, input CreateProductReq
 			if isUniqueViolation(err) {
 				return Detail{}, ErrProductConflict
 			}
+			return Detail{}, err
+		}
+		if err := saveVariantDetails(ctx, tx, variantID, variant); err != nil {
 			return Detail{}, err
 		}
 	}

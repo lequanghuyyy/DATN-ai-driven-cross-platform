@@ -94,6 +94,8 @@ type PublicationView struct {
 	CanCreate           bool             `json:"can_create"`
 	CanRetry            bool             `json:"can_retry"`
 	CanUpdate           bool             `json:"can_update"`
+	PendingVariantCount int              `json:"pending_variant_count"`
+	PendingVariantError string           `json:"pending_variant_error,omitempty"`
 }
 
 type PublicationHistory struct {
@@ -365,6 +367,13 @@ func (r *Repository) ProductPublication(ctx context.Context, channelID, productI
 		return PublicationView{}, err
 	}
 	view.SellerModel = sellerModel
+	if err := r.pool.QueryRow(ctx, `SELECT count(*)::int,COALESCE((SELECT last_error_code
+		FROM lazada_variant_sync_requests WHERE channel_id=$1::uuid AND product_id=$2::uuid
+		AND state='pending' AND last_error_code IS NOT NULL ORDER BY updated_at DESC LIMIT 1),'')
+		FROM lazada_variant_sync_requests WHERE channel_id=$1::uuid AND product_id=$2::uuid AND state='pending'`, channelID, productID).
+		Scan(&view.PendingVariantCount, &view.PendingVariantError); err != nil {
+		return PublicationView{}, err
+	}
 	view.UpdatedAt = &updatedAt
 	if view.ProductVersion == 0 {
 		view.ProductVersion = productVersion

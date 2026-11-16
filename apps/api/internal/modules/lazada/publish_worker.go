@@ -92,7 +92,130 @@ func (p *ProductPublisher) Step(ctx context.Context) (int, error) {
 			firstErr = err
 		}
 	}
+	queued, err := p.queuePendingVariant(ctx)
+	if err != nil && firstErr == nil {
+		firstErr = err
+	}
+	processed += queued
 	return processed, firstErr
+}
+
+// queuePendingVariant turns the durable Core event into the existing serialized publication job.
+func (p *ProductPublisher) queuePendingVariant(ctx context.Context) (int, error) {
+	var channelID, productID, variantID string
+	err := p.Pool.QueryRow(ctx, `UPDATE lazada_variant_sync_requests SET lease_until=clock_timestamp()+interval '2 minutes',updated_at=clock_timestamp()
+		WHERE (channel_id,variant_id)=(SELECT channel_id,variant_id FROM lazada_variant_sync_requests
+			WHERE state='pending' AND next_attempt_at<=clock_timestamp() AND (lease_until IS NULL OR lease_until<clock_timestamp())
+			AND NOT EXISTS(SELECT 1 FROM product_variants v WHERE v.product_id=lazada_variant_sync_requests.product_id AND v.awaiting_image)
+			ORDER BY next_attempt_at,created_at FOR UPDATE SKIP LOCKED LIMIT 1)
+		RETURNING channel_id::text,product_id::text,variant_id::text`).Scan(&channelID, &productID, &variantID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	var mapped bool
+	var coreVersion, metadataVersion int64
+	err = p.Pool.QueryRow(ctx, `SELECT p.shopify_sync_version,COALESCE(spec.metadata_version,0),EXISTS(
+		SELECT 1 FROM channel_listings l JOIN lazada_product_publications pub ON pub.channel_id=l.channel_id AND pub.product_id=p.id
+		WHERE l.channel_id=$1::uuid AND l.variant_id=$3::uuid AND l.external_verified_at IS NOT NULL
+		AND l.external_product_id=pub.remote_item_id AND NULLIF(l.external_variant_id,'') IS NOT NULL)
+		FROM products p LEFT JOIN lazada_product_specifications spec ON spec.channel_id=$1::uuid AND spec.product_id=p.id
+		WHERE p.id=$2::uuid`, channelID, productID, variantID).Scan(&coreVersion, &metadataVersion, &mapped)
+	if err == nil && mapped {
+		_, err = p.Pool.Exec(ctx, `UPDATE lazada_variant_sync_requests SET state='queued',lease_until=NULL,last_error_code=NULL,
+			updated_at=clock_timestamp() WHERE channel_id=$1::uuid AND variant_id=$2::uuid AND state='pending'`, channelID, variantID)
+		return 1, err
+	}
+	if err == nil && metadataVersion == 0 {
+		err = ErrPublishNotReady
+	}
+	if err == nil && !mapped {
+		images, imageErr := p.Repo.ProductImageState(ctx, channelID, productID)
+		if imageErr == nil {
+			pendingVariants := map[string]bool{}
+			rows, queryErr := p.Pool.Query(ctx, `SELECT variant_id::text FROM lazada_variant_sync_requests WHERE channel_id=$1::uuid AND product_id=$2::uuid AND state='pending'`, channelID, productID)
+			if queryErr != nil {
+				imageErr = queryErr
+			} else {
+				for rows.Next() {
+					var id string
+					if scanErr := rows.Scan(&id); scanErr != nil {
+						imageErr = scanErr
+						break
+					}
+					pendingVariants[id] = true
+				}
+				if imageErr == nil {
+					imageErr = rows.Err()
+				}
+				rows.Close()
+			}
+			needsUpload := false
+			for _, image := range images.Items {
+				if pendingVariants[image.VariantID] && image.Status != "ready" {
+					needsUpload = true
+					break
+				}
+			}
+			if imageErr == nil && needsUpload {
+				images, imageErr = p.Repo.PrepareProductImages(ctx, channelID, productID, p.Client)
+				if imageErr == nil {
+					for _, image := range images.Items {
+						if pendingVariants[image.VariantID] && image.Status != "ready" {
+							imageErr = errors.New("IMAGE_NOT_READY")
+							break
+						}
+					}
+				}
+			}
+		}
+		if imageErr != nil {
+			err = imageErr
+		}
+	}
+	key := fmt.Sprintf("variant-auto-%s-v%d-m%d", variantID, coreVersion, metadataVersion)
+	var existingState, existingError string
+	if err == nil {
+		lookupErr := p.Pool.QueryRow(ctx, `SELECT state,COALESCE(last_error_code,'') FROM lazada_product_publish_jobs
+			WHERE channel_id=$1::uuid AND request_key=$2`, channelID, key).Scan(&existingState, &existingError)
+		if lookupErr != nil && !errors.Is(lookupErr, pgx.ErrNoRows) {
+			err = lookupErr
+		}
+	}
+	if err == nil && existingState == "" {
+		_, err = p.Repo.QueueProductPublish(ctx, PublishQueueInput{ChannelID: channelID, ProductID: productID,
+			RequestKey: key, Operation: publishOperationUpdate, ExpectedProductVersion: coreVersion,
+			ExpectedMetadataVersion: metadataVersion, ProductWriteEnabled: p.Config.ProductWriteEnabled})
+	}
+	if err != nil {
+		code := "AUTO_VARIANT_QUEUE_FAILED"
+		if errors.Is(err, ErrPublishBusy) {
+			code = "PUBLICATION_BUSY"
+		}
+		if errors.Is(err, ErrPublishNotReady) {
+			code = "PRODUCT_SPEC_REQUIRED"
+		}
+		if errors.Is(err, ErrNotConnected) {
+			code = "CHANNEL_NOT_CONNECTED"
+		}
+		_, updateErr := p.Pool.Exec(ctx, `UPDATE lazada_variant_sync_requests SET lease_until=NULL,
+			next_attempt_at=clock_timestamp()+interval '1 minute',last_error_code=$3,updated_at=clock_timestamp()
+			WHERE channel_id=$1::uuid AND variant_id=$2::uuid AND state='pending'`, channelID, variantID, code)
+		return 0, updateErr
+	}
+	code := "PUBLICATION_BUSY"
+	if existingError != "" {
+		code = existingError
+	}
+	_, err = p.Pool.Exec(ctx, `UPDATE lazada_variant_sync_requests SET lease_until=NULL,last_error_code=$3,
+		next_attempt_at=clock_timestamp()+interval '1 minute',updated_at=clock_timestamp()
+		WHERE channel_id=$1::uuid AND variant_id=$2::uuid AND state='pending'`, channelID, variantID, code)
+	if existingState != "" {
+		return 0, err
+	}
+	return 1, err
 }
 
 func (p *ProductPublisher) claim(ctx context.Context) (PublishJob, error) {
@@ -258,6 +381,7 @@ func (p *ProductPublisher) processSubmit(ctx context.Context, job PublishJob) er
 		return p.retryJob(ctx, job, "queued", "CATEGORY_ATTRIBUTES_UNAVAILABLE", publishReadbackDelay, "CATEGORY_ATTRIBUTES_UNAVAILABLE")
 	}
 	itemID, remoteSKUIDs := "", map[string]string{}
+	automaticVariant := job.Operation == publishOperationUpdate && strings.HasPrefix(job.RequestKey, "variant-auto-")
 	if job.Operation == publishOperationUpdate {
 		publication, err := p.publicationRow(ctx, job.ChannelID, job.ProductID)
 		if err != nil {
@@ -265,12 +389,56 @@ func (p *ProductPublisher) processSubmit(ctx context.Context, job PublishJob) er
 		}
 		itemID = publication.RemoteItemID
 		remoteSKUIDs = publication.skuIDs()
+		if automaticVariant {
+			remote, err := p.Client.GetProduct(ctx, token, itemID)
+			if err != nil {
+				return p.retryJob(ctx, job, "queued", publishAPIErrorCode(err), publishReadbackDelay, "READBACK_UNAVAILABLE")
+			}
+			if remote.itemID() != itemID {
+				return p.failJob(ctx, job, "blocked", "REMOTE_IDENTITY_MISMATCH", "REMOTE_IDENTITY_MISMATCH")
+			}
+			observed := make(map[string]string, len(remote.SKUs))
+			for _, sku := range remote.SKUs {
+				if sku.sellerSKU() == "" || !numericRemoteID(sku.id()) || observed[sku.sellerSKU()] != "" {
+					return p.failJob(ctx, job, "blocked", "SKU_MAPPING_CONFLICT", "SKU_MAPPING_CONFLICT")
+				}
+				observed[sku.sellerSKU()] = sku.id()
+			}
+			for sku, id := range remoteSKUIDs {
+				if observed[sku] != id {
+					return p.failJob(ctx, job, "blocked", "SKU_MAPPING_CONFLICT", "SKU_MAPPING_CONFLICT")
+				}
+			}
+			remoteSKUIDs = observed
+			missing := 0
+			for _, variant := range core.Variants {
+				if !variant.Active || remoteSKUIDs[variant.SKU] != "" {
+					continue
+				}
+				var requested bool
+				if err := p.Pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM lazada_variant_sync_requests
+					WHERE channel_id=$1::uuid AND product_id=$2::uuid AND variant_id=$3::uuid)`, job.ChannelID, job.ProductID, variant.ID).Scan(&requested); err != nil {
+					return p.retryJob(ctx, job, "queued", "PRODUCT_STATE_UNAVAILABLE", publishReadbackDelay, "PRODUCT_STATE_UNAVAILABLE")
+				}
+				if !requested {
+					return p.failJob(ctx, job, "blocked", "SKU_MAPPING_CONFLICT", "SKU_MAPPING_CONFLICT")
+				}
+				missing++
+			}
+			if missing == 0 {
+				job.RemoteItemID = itemID
+				return p.processReadback(ctx, job)
+			}
+		}
 	}
 	payload, err := buildProductPayload(publishBuildInput{Core: core, Spec: persisted.Spec,
 		CategoryAttributes: attributes, Images: images, Prices: prices, SellerModel: sellerModel,
 		Operation: job.Operation, ItemID: itemID, RemoteSKUIDs: remoteSKUIDs})
 	if err != nil {
 		return p.failJob(ctx, job, "failed", "PRODUCT_NOT_READY", publishAPIErrorCode(err))
+	}
+	if automaticVariant {
+		payload = variantOnlyUpdatePayload(payload)
 	}
 	if _, err := p.Pool.Exec(ctx, `UPDATE lazada_product_publish_jobs SET submitted_at=clock_timestamp(),
 		updated_at=clock_timestamp() WHERE id=$1::uuid`, job.ID); err != nil {
@@ -290,6 +458,9 @@ func (p *ProductPublisher) processSubmit(ctx context.Context, job PublishJob) er
 	}
 	if err != nil {
 		code := publishAPIErrorCode(err)
+		if automaticVariant && (code == "ApiCallLimit" || code == "SellerCallLimit") {
+			return p.retryJob(ctx, job, "queued", code, qcErrorRetryDelay(err, job.AttemptCount), "UPDATE_RATE_LIMITED")
+		}
 		if productWriteRejected(err) {
 			return p.failJob(ctx, job, "failed", code, code)
 		}
@@ -313,6 +484,19 @@ func (p *ProductPublisher) processSubmit(ctx context.Context, job PublishJob) er
 	job.RemoteItemID = remoteItemID
 	job.State = "mapping_verification_pending"
 	return p.processReadback(ctx, job)
+}
+
+func variantOnlyUpdatePayload(payload createProductPayload) createProductPayload {
+	payload.Request.Product.Attributes = map[string]string{}
+	payload.Request.Product.Images = nil
+	newSKUs := make([]map[string]any, 0)
+	for _, sku := range payload.Request.Product.Skus.Sku {
+		if _, exists := sku["SkuId"]; !exists {
+			newSKUs = append(newSKUs, sku)
+		}
+	}
+	payload.Request.Product.Skus.Sku = newSKUs
+	return payload
 }
 
 type publicationRecord struct {
@@ -539,6 +723,18 @@ func (p *ProductPublisher) processReadback(ctx context.Context, job PublishJob) 
 	for sku := range expected {
 		remote, ok := remoteBySKU[sku]
 		if !ok {
+			// A later SKU has its own durable request and was not part of this job's snapshot.
+			if core.Version != job.ProductVersion {
+				var addedLater bool
+				if err := p.Pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM lazada_variant_sync_requests
+					WHERE channel_id=$1::uuid AND variant_id=$2::uuid AND created_at>$3)`, job.ChannelID, expected[sku].ID, job.CreatedAt).Scan(&addedLater); err != nil {
+					return p.retryJob(ctx, job, "mapping_verification_pending", "PRODUCT_STATE_UNAVAILABLE", publishReadbackDelay, "PRODUCT_STATE_UNAVAILABLE")
+				}
+				if addedLater {
+					delete(expected, sku)
+					continue
+				}
+			}
 			missing = append(missing, sku)
 			continue
 		}

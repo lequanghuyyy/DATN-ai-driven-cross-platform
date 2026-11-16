@@ -86,6 +86,7 @@ export type LazadaPublication = {
   skus: LazadaPublicationSKU[]; latest_job?: LazadaPublishJob; history: LazadaPublishEvent[];
   product_write_enabled: boolean; seller_model: string;
   can_create: boolean; can_retry: boolean; can_update: boolean;
+  pending_variant_count?: number; pending_variant_error?: string;
 };
 export type LazadaPublicationHistory = { jobs: LazadaPublishJob[]; events: LazadaPublishEvent[] };
 export type LazadaPublishResult = { job: LazadaPublishJob; publication: LazadaPublication };

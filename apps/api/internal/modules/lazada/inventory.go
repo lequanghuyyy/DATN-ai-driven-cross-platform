@@ -96,11 +96,14 @@ func (a *InventoryAdapter) loadListing(ctx context.Context, listingID string) (i
 	return state, err
 }
 
-func (s inventoryListing) validMapping() bool {
+func (s inventoryListing) validReadMapping() bool {
 	return s.Listed && s.Verified && s.VariantActive && s.ProductActive &&
 		s.QuantityBasis == "ats" && s.CoreSKU != "" && s.ExternalSKU == s.CoreSKU &&
-		s.ItemID != "" && s.SKUID != "" &&
-		(s.AllocationState == "participating" || s.AllocationState == "joining" || s.AllocationState == "leaving")
+		s.ItemID != "" && s.SKUID != ""
+}
+
+func (s inventoryListing) validMapping() bool {
+	return s.validReadMapping() && (s.AllocationState == "participating" || s.AllocationState == "joining" || s.AllocationState == "leaving")
 }
 
 func validPushState(s inventoryListing, req syncing.PushRequest) bool {
@@ -244,7 +247,7 @@ func (a *InventoryAdapter) ReadStock(ctx context.Context, listingID string) (syn
 	if err != nil {
 		return syncing.ChannelStockSnapshot{}, err
 	}
-	if !state.validMapping() {
+	if !state.validReadMapping() {
 		return syncing.ChannelStockSnapshot{}, &syncing.RefusedError{Channel: "lazada", Reason: "MAPPING_UNVERIFIED"}
 	}
 	return a.readRemoteStock(ctx, state)

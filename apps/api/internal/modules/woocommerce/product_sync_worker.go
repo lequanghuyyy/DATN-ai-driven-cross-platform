@@ -61,10 +61,11 @@ type wooCoreVariant struct {
 }
 
 type wooCoreMedia struct {
-	ID       string
-	Position int
-	Primary  bool
-	MimeType string
+	ID        string
+	VariantID string
+	Position  int
+	Primary   bool
+	MimeType  string
 }
 
 type wooCoreProduct struct {
@@ -177,6 +178,7 @@ func (w *WooProductSyncWorker) claim(ctx context.Context) (wooProductJob, error)
 		FROM woocommerce_product_sync_jobs j
 		WHERE ((j.state IN ('pending','retrying') AND j.next_attempt_at<=clock_timestamp())
 			OR (j.state='processing' AND j.lease_until<clock_timestamp()))
+		AND NOT EXISTS(SELECT 1 FROM product_variants v WHERE v.product_id=j.product_id AND v.awaiting_image)
 		AND NOT EXISTS(SELECT 1 FROM woocommerce_product_sync_jobs newer
 			WHERE newer.channel_id=j.channel_id AND newer.product_id=j.product_id
 			AND newer.product_version>j.product_version AND newer.state<>'superseded')
@@ -329,11 +331,11 @@ func (w *WooProductSyncWorker) process(ctx context.Context, job wooProductJob) e
 		return w.finishError(ctx, job, &ClientError{Code: "PRODUCT_STATUS_CONFLICT"}, "conflict")
 	}
 	if result.Parent.Status == "publish" && result.InventoryOn {
-		complete, checkErr := w.allListingsParticipating(ctx, job, product)
+		safe, checkErr := w.unallocatedVariantsAreZero(ctx, job, result)
 		if checkErr != nil {
 			return w.finishError(ctx, job, checkErr, "")
 		}
-		if !complete && !wooVariantStocksAreZero(result) {
+		if !safe {
 			return w.finishError(ctx, job, &ClientError{Code: "PUBLISHED_LISTING_REQUIRES_REVIEW"}, "conflict")
 		}
 	}
@@ -426,13 +428,13 @@ func (w *WooProductSyncWorker) loadProduct(ctx context.Context, channelID, produ
 	}
 	rows.Close()
 	product.Media = make([]wooCoreMedia, 0)
-	mediaRows, err := tx.Query(ctx, `SELECT id::text,position,is_primary,mime_type FROM product_media WHERE product_id=$1::uuid ORDER BY position,id`, productID)
+	mediaRows, err := tx.Query(ctx, `SELECT id::text,COALESCE(variant_id::text,''),position,is_primary,mime_type FROM product_media WHERE product_id=$1::uuid ORDER BY position,id`, productID)
 	if err != nil {
 		return wooCoreProduct{}, err
 	}
 	for mediaRows.Next() {
 		var item wooCoreMedia
-		if err := mediaRows.Scan(&item.ID, &item.Position, &item.Primary, &item.MimeType); err != nil {
+		if err := mediaRows.Scan(&item.ID, &item.VariantID, &item.Position, &item.Primary, &item.MimeType); err != nil {
 			mediaRows.Close()
 			return wooCoreProduct{}, err
 		}
@@ -587,6 +589,17 @@ func (w *WooProductSyncWorker) syncRemoteProduct(ctx context.Context, job wooPro
 	for index, variant := range product.Variants {
 		remote, exists := byCoreID[variant.ID]
 		payload := wooVariationPayload(variant, variantAttrs[index])
+		for _, media := range product.Media {
+			if media.VariantID == variant.ID && media.Primary {
+				for _, img := range parent.Images {
+					if img.Alt == wooMediaMarker+media.ID && img.ID > 0 {
+						payload["image"] = map[string]any{"id": img.ID}
+						break
+					}
+				}
+				break
+			}
+		}
 		if exists {
 			if remote.ParentID != parent.ID {
 				return wooProductSyncResult{}, &ClientError{Code: "VARIATION_PARENT_CONFLICT"}
@@ -594,6 +607,14 @@ func (w *WooProductSyncWorker) syncRemoteProduct(ctx context.Context, job wooPro
 			remote, err = w.Client.UpdateVariation(ctx, parent.ID, remote.ID, payload)
 		} else {
 			result.NewVariant = true
+			if parent.Status == "publish" {
+				if !w.Config.InventoryWriteEnabled {
+					return wooProductSyncResult{}, ErrProductActionDisabled
+				}
+				payload["manage_stock"] = true
+				payload["stock_quantity"] = 0
+				payload["backorders"] = "no"
+			}
 			remote, err = w.Client.CreateVariation(ctx, parent.ID, payload)
 		}
 		if err != nil {
@@ -1125,28 +1146,21 @@ func (w *WooProductSyncWorker) verifyPublishedAtZero(ctx context.Context, result
 	return result, nil
 }
 
-func wooVariantStocksAreZero(result wooProductSyncResult) bool {
+func (w *WooProductSyncWorker) unallocatedVariantsAreZero(ctx context.Context, job wooProductJob, result wooProductSyncResult) (bool, error) {
 	if len(result.Variants) == 0 {
-		return false
+		return false, nil
 	}
 	for _, variant := range result.Variants {
-		if variant.StockQuantity == nil || *variant.StockQuantity != 0 {
-			return false
+		var participating bool
+		if err := w.Pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM channel_listings
+			WHERE channel_id=$1::uuid AND variant_id=$2::uuid AND listed AND allocation_state='participating')`, job.ChannelID, variant.CoreVariantID).Scan(&participating); err != nil {
+			return false, err
+		}
+		if !participating && (variant.StockQuantity == nil || *variant.StockQuantity != 0) {
+			return false, nil
 		}
 	}
-	return true
-}
-
-func (w *WooProductSyncWorker) allListingsParticipating(ctx context.Context, job wooProductJob, product wooCoreProduct) (bool, error) {
-	var active, participating int64
-	err := w.Pool.QueryRow(ctx, `SELECT count(*) FILTER (WHERE v.is_active),
-		count(*) FILTER (WHERE v.is_active AND l.listed AND l.allocation_state='participating')
-		FROM product_variants v LEFT JOIN channel_listings l ON l.variant_id=v.id AND l.channel_id=$1::uuid
-		WHERE v.product_id=$2::uuid`, job.ChannelID, product.ID).Scan(&active, &participating)
-	if err != nil {
-		return false, err
-	}
-	return active > 0 && active == participating, nil
+	return true, nil
 }
 
 func (w *WooProductSyncWorker) allListingsPresent(ctx context.Context, job wooProductJob, product wooCoreProduct) (bool, error) {
@@ -1284,7 +1298,7 @@ func persistWooListings(ctx context.Context, tx pgx.Tx, job wooProductJob, produ
 		}
 		var reported any
 		if listed && result.InventoryOn && remote.StockQuantity != nil &&
-			(job.Operation == string(WooProductPublish) || job.Operation == string(WooProductInventoryActivate)) {
+			(job.Operation == string(WooProductPublish) || job.Operation == string(WooProductInventoryActivate) || needsMembershipEvent && *remote.StockQuantity == 0) {
 			reported = *remote.StockQuantity
 		}
 		tag, err := tx.Exec(ctx, `INSERT INTO channel_listings(

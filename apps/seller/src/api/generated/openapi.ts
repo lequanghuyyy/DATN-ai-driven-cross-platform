@@ -4143,6 +4143,13 @@ export interface components {
              */
             price_minor?: number;
             barcode?: string;
+            package?: {
+                length_cm: string;
+                width_cm: string;
+                height_cm: string;
+                weight_kg: string;
+            };
+            awaiting_image?: boolean;
         };
         CreateProductDraftVariantRequest: {
             sku: string;

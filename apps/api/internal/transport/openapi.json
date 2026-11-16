@@ -11518,7 +11518,19 @@
           "barcode": {
             "type": "string",
             "pattern": "^[0-9]{8,14}$"
-          }
+          },
+          "package": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["length_cm", "width_cm", "height_cm", "weight_kg"],
+            "properties": {
+              "length_cm": {"type": "string"},
+              "width_cm": {"type": "string"},
+              "height_cm": {"type": "string"},
+              "weight_kg": {"type": "string"}
+            }
+          },
+          "awaiting_image": {"type": "boolean"}
         }
       },
       "CreateProductDraftVariantRequest": {
