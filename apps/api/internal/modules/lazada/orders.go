@@ -26,15 +26,19 @@ type orderHeader struct {
 	Currency    string   `json:"currency"`
 }
 type orderItem struct {
-	ID        remoteID   `json:"order_item_id"`
-	OrderID   remoteID   `json:"order_id"`
-	SKUID     remoteID   `json:"sku_id"`
-	SellerSKU string     `json:"sku"`
-	ProductID remoteID   `json:"product_id"`
-	Status    string     `json:"status"`
-	Name      string     `json:"name"`
-	FBL       remoteFlag `json:"is_fbl"`
-	BizGroup  remoteID   `json:"biz_group"`
+	ID             remoteID   `json:"order_item_id"`
+	OrderID        remoteID   `json:"order_id"`
+	SKUID          remoteID   `json:"sku_id"`
+	SellerSKU      string     `json:"sku"`
+	ProductID      remoteID   `json:"product_id"`
+	Status         string     `json:"status"`
+	Name           string     `json:"name"`
+	FBL            remoteFlag `json:"is_fbl"`
+	BizGroup       remoteID   `json:"biz_group"`
+	PackageID      string     `json:"package_id"`
+	TrackingNumber string     `json:"tracking_code"`
+	Digital        remoteFlag `json:"is_digital"`
+	SOF            remoteFlag `json:"delivery_option_sof"`
 }
 
 type remoteFlag bool
@@ -86,11 +90,33 @@ func (p *OrderPoller) Run(ctx context.Context) error {
 	}
 }
 func (p *OrderPoller) Step(ctx context.Context) (int, error) {
-	connection, err := p.Repo.Status(ctx)
-	if err != nil || connection == nil || connection.Status != "connected" {
+	rows, err := p.Pool.Query(ctx, `SELECT l.channel_id::text FROM lazada_connections l JOIN channels c ON c.id=l.channel_id
+		WHERE c.code='lazada' AND c.status='connected' AND l.status='connected' ORDER BY l.channel_id`)
+	if err != nil {
 		return 0, err
 	}
-	return p.PollChannel(ctx, connection.ChannelID)
+	channelIDs := []string{}
+	for rows.Next() {
+		var id string
+		if err = rows.Scan(&id); err != nil {
+			rows.Close()
+			return 0, err
+		}
+		channelIDs = append(channelIDs, id)
+	}
+	err = rows.Err()
+	rows.Close()
+	if err != nil {
+		return 0, err
+	}
+	processed := 0
+	var pollErr error
+	for _, id := range channelIDs {
+		count, err := p.PollChannel(ctx, id)
+		processed += count
+		pollErr = errors.Join(pollErr, err)
+	}
+	return processed, pollErr
 }
 
 // RetryOrder re-reads one durable receipt after an operator resolves its SKU mapping.
@@ -339,7 +365,7 @@ func classifyItems(orderID string, items []orderItem) (string, string) {
 		status = value
 	}
 	switch status {
-	case "unpaid", "pending", "topack", "toship", "packed", "ready_to_ship", "shipped", "shipping", "delivered", "canceled":
+	case "unpaid", "pending", "repacked", "topack", "toship", "packed", "ready_to_ship", "shipped", "shipping", "delivered", "canceled":
 		return status, ""
 	}
 	return status, "UNSUPPORTED_ITEM_STATUS"
@@ -412,9 +438,12 @@ func (p *OrderPoller) saveReceipt(ctx context.Context, channelID, orderID string
 		return false, err
 	}
 	for _, item := range items {
-		command, execErr := tx.Exec(ctx, `INSERT INTO lazada_order_item_snapshots(channel_id,external_order_id,external_order_item_id,sku_id,seller_sku,native_status)
-			VALUES($1::uuid,$2,$3,$4,$5,$6) ON CONFLICT(channel_id,external_order_item_id) DO UPDATE SET native_status=excluded.native_status,observed_at=clock_timestamp()
-			WHERE lazada_order_item_snapshots.external_order_id=excluded.external_order_id AND lazada_order_item_snapshots.sku_id=excluded.sku_id AND lazada_order_item_snapshots.seller_sku=excluded.seller_sku`, channelID, orderID, string(item.ID), string(item.SKUID), item.SellerSKU, item.Status)
+		command, execErr := tx.Exec(ctx, `INSERT INTO lazada_order_item_snapshots(channel_id,external_order_id,external_order_item_id,sku_id,seller_sku,native_status,package_id,tracking_number)
+			VALUES($1::uuid,$2,$3,$4,$5,$6,NULLIF($7,''),NULLIF($8,'')) ON CONFLICT(channel_id,external_order_item_id) DO UPDATE SET native_status=excluded.native_status,
+			package_id=CASE WHEN lower(excluded.native_status) IN ('repacked','canceled') THEN NULL ELSE COALESCE(excluded.package_id,lazada_order_item_snapshots.package_id) END,
+			tracking_number=CASE WHEN lower(excluded.native_status) IN ('repacked','canceled') THEN NULL ELSE COALESCE(excluded.tracking_number,lazada_order_item_snapshots.tracking_number) END,
+			observed_at=clock_timestamp()
+			WHERE lazada_order_item_snapshots.external_order_id=excluded.external_order_id AND lazada_order_item_snapshots.sku_id=excluded.sku_id AND lazada_order_item_snapshots.seller_sku=excluded.seller_sku`, channelID, orderID, string(item.ID), string(item.SKUID), item.SellerSKU, item.Status, item.PackageID, item.TrackingNumber)
 		err = execErr
 		if err != nil {
 			return false, err
@@ -442,7 +471,7 @@ func (p *OrderPoller) setReceipt(ctx context.Context, channelID, orderID, status
 func (r *Repository) Orders(ctx context.Context, channelID string) ([]map[string]any, error) {
 	rows, err := r.pool.Query(ctx, `SELECT r.external_order_id,COALESCE(r.core_order_id::text,''),r.native_status,r.ingestion_status,COALESCE(r.safe_error_code,''),r.last_seen_at,
 		COALESCE(o.status,''),COALESCE(o.fulfillment_status,''),
-		COALESCE((SELECT jsonb_agg(jsonb_build_object('order_item_id',i.external_order_item_id,'sku_id',i.sku_id,'seller_sku',i.seller_sku,'native_status',i.native_status) ORDER BY i.external_order_item_id)
+		COALESCE((SELECT jsonb_agg(jsonb_build_object('order_item_id',i.external_order_item_id,'sku_id',i.sku_id,'seller_sku',i.seller_sku,'native_status',i.native_status,'package_id',COALESCE(i.package_id,''),'tracking_number',COALESCE(i.tracking_number,'')) ORDER BY i.external_order_item_id)
 		FROM lazada_order_item_snapshots i WHERE i.channel_id=r.channel_id AND i.external_order_id=r.external_order_id),'[]'::jsonb)
 		FROM lazada_order_receipts r LEFT JOIN orders o ON o.id=r.core_order_id
 		WHERE r.channel_id=$1::uuid ORDER BY r.last_seen_at DESC LIMIT 100`, channelID)

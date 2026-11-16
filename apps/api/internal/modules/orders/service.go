@@ -473,6 +473,20 @@ func (s *Service) Transition(ctx context.Context, orderID, key string, input Tra
 	if err := lockOrderLifecycle(ctx, tx, strings.ToLower(orderID)); err != nil {
 		return Order{}, err
 	}
+	if input.Status != "cancelled" {
+		var channelCode string
+		err = tx.QueryRow(ctx, `SELECT channel_code FROM orders WHERE id=$1::uuid`, strings.ToLower(orderID)).Scan(&channelCode)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return Order{}, ErrNotFound
+		}
+		if err != nil {
+			return Order{}, err
+		}
+		// Lazada lifecycle is observed through order polling after the remote fulfillment API accepts it.
+		if channelCode == "lazada" {
+			return Order{}, ErrStateConflict
+		}
+	}
 	// Same claim-first discipline as Create: a unique conflict waits for the winner, so a
 	// committed status change can never exist without its stock movement.
 	claimed, err := q.ClaimInventoryCommand(ctx, dbgen.ClaimInventoryCommandParams{
@@ -1972,19 +1986,19 @@ ON CONFLICT(operation,request_key) DO NOTHING RETURNING 1`, key, hash).Scan(&cla
 			return BulkShipResult{}, err
 		}
 	}
-	rows, err := tx.Query(ctx, `SELECT id::text,status FROM orders WHERE id=ANY($1::uuid[]) ORDER BY id FOR UPDATE`, input.OrderIDs)
+	rows, err := tx.Query(ctx, `SELECT id::text,status,channel_code FROM orders WHERE id=ANY($1::uuid[]) ORDER BY id FOR UPDATE`, input.OrderIDs)
 	if err != nil {
 		return BulkShipResult{}, err
 	}
 	count, eligible := 0, true
 	for rows.Next() {
-		var id, status string
-		if err = rows.Scan(&id, &status); err != nil {
+		var id, status, channelCode string
+		if err = rows.Scan(&id, &status, &channelCode); err != nil {
 			rows.Close()
 			return BulkShipResult{}, err
 		}
 		count++
-		if status != "packed" {
+		if status != "packed" || channelCode == "lazada" {
 			eligible = false
 		}
 	}

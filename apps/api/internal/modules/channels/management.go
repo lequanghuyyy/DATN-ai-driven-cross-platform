@@ -35,6 +35,7 @@ type RuntimeFeatures struct {
 	WooCommerceOrderWrite     bool
 	LazadaOrderPolling        bool
 	LazadaProductWrite        bool
+	LazadaOrderWrite          bool
 }
 
 var productStates = map[string]bool{
@@ -606,7 +607,7 @@ func (r *Repository) Settings(ctx context.Context, channelID string) (ConnectorS
 			"order_polling":   featureState(true, true, r.features.LazadaOrderPolling, settings.ConnectionState, boolEvidence(reads["orders_read"])),
 			"product_write":   featureState(true, true, r.features.LazadaProductWrite, settings.ConnectionState, boolEvidence(reads["products_write"])),
 			"inventory_write": featureState(true, false, false, settings.ConnectionState, "BLOCKED_BY_PLATFORM_PERMISSION"),
-			"fulfillment":     featureState(true, false, false, settings.ConnectionState, "BLOCKED_BY_PLATFORM_PERMISSION"),
+			"fulfillment":     featureState(true, true, r.features.LazadaOrderWrite, settings.ConnectionState, boolEvidence(reads["fulfillment_write"])),
 		}
 	default:
 		settings.Capabilities = map[string]any{"catalog_read": featureState(false, false, false, channel.Status, "NOT_SUPPORTED")}
@@ -630,7 +631,7 @@ func (r *Repository) latestConnectorCapabilities(ctx context.Context, connector,
 			WHERE channel_id=$1::uuid`
 	case "lazada":
 		query = `SELECT capability_key,CASE WHEN capabilities->capability_key='true'::jsonb THEN 'VERIFIED' ELSE 'NOT_VERIFIED' END
-			FROM lazada_connections CROSS JOIN (VALUES('products_read'),('orders_read'),('products_write')) AS capability(capability_key)
+			FROM lazada_connections CROSS JOIN (VALUES('products_read'),('orders_read'),('products_write'),('fulfillment_write')) AS capability(capability_key)
 			WHERE channel_id=$1::uuid`
 	default:
 		return map[string]string{}, nil

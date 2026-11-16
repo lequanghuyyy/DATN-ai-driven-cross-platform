@@ -19,7 +19,7 @@ export function LazadaPanel({ channel, tab, canManage, onUpdated, onSettings }: 
   const [mapping, setMapping] = useState<LazadaMappingReport | null>(null);
   useEffect(() => {
     const controller = new AbortController();
-    void getLazadaStatus(controller.signal).then((value) => { if (!controller.signal.aborted) setStatus(value); })
+    void getLazadaStatus(controller.signal, channelId).then((value) => { if (!controller.signal.aborted) setStatus(value); })
       .catch(() => { if (!controller.signal.aborted) setError('Không đọc được trạng thái Lazada.'); });
     return () => controller.abort();
   }, [channelId]);
@@ -37,7 +37,7 @@ export function LazadaPanel({ channel, tab, canManage, onUpdated, onSettings }: 
       if (action === 'connect') { window.location.assign(await startLazadaOAuth()); return; }
       if (action === 'verify') { await verifyLazada(channelId); setMessage('Quyền đọc sản phẩm đã được API Lazada xác minh.'); }
       else { await disconnectLazada(channelId); setMessage('Đã ngắt kết nối và xóa token đã lưu.'); }
-      setStatus(await getLazadaStatus()); onUpdated();
+      setStatus(await getLazadaStatus(undefined, channelId)); onUpdated();
     } catch { setError(action === 'verify' ? 'Chưa xác minh được quyền đọc sản phẩm.' : 'Thao tác kết nối Lazada chưa hoàn tất.'); }
     finally { setBusy(false); }
   };
@@ -64,7 +64,7 @@ export function LazadaPanel({ channel, tab, canManage, onUpdated, onSettings }: 
         <Field label="Ghi sản phẩm" value={status?.product_write_enabled ? 'Đã bật tại server' : 'Tắt tại server'} />
         <Field label="Bằng chứng ghi sản phẩm" value={status?.connection?.capabilities?.products_write ? 'Đã xác minh từ Lazada' : 'Chưa có bằng chứng từ Lazada'} />
         <Field label="Xác minh gần nhất" value={formatTime(status?.connection?.last_verified_at)} />
-        <Field label="Token" value={status?.connection?.status === 'connected' ? `Đã mã hóa · access hết hạn ${formatTime(status.connection.access_token_expires_at)}` : 'Không khả dụng'} />
+        <Field label="Token" value={status?.connection?.status === 'connected' ? status.connection.access_token_expires_at ? `Đã mã hóa · access hết hạn ${formatTime(status.connection.access_token_expires_at)}` : 'Đã mã hóa · token nhập thủ công, cần ủy quyền lại khi hết hạn' : 'Không khả dụng'} />
         <Field label="Lỗi kết nối" value={status?.connection?.last_error_code ? 'Cần kết nối lại hoặc xác minh quyền Lazada' : 'Không có'} />
         <Field label="Poll đơn gần nhất" value={formatTime(status?.connection?.last_order_poll_at)} />
         <Field label="Lỗi poll" value={status?.connection?.order_poll_error ? 'Lần đọc đơn gần nhất chưa hoàn tất; hệ thống sẽ thử lại' : 'Không có'} />

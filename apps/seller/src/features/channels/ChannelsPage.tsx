@@ -1,4 +1,4 @@
-import { useContext, useDeferredValue, useEffect, useMemo, useState } from 'react';
+import { useContext, useDeferredValue, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { href, navigate } from '../../app/routes';
 import { EmptyState, ErrorState, LoadingState } from '../../components/common/ScreenState';
 import { Button } from '../../components/ui/Button';
@@ -13,7 +13,7 @@ import { ChannelsHeader } from './components/ChannelsHeader';
 import { getEbayStatus, startEbayOAuth } from '../../api/ebay';
 import { AuthContext } from '../auth/AuthProvider';
 import { connectWooCommerceStore, getWooCommerceStatus, type WooCommerceStatus } from '../../api/woocommerce';
-import { getLazadaStatus, startLazadaOAuth, type LazadaStatus } from '../../api/lazada';
+import { getLazadaStatus, importLazadaTestToken, startLazadaOAuth, type LazadaStatus } from '../../api/lazada';
 import type { ChannelFilters } from './channel.types';
 import { filterChannels, initialChannelFilters } from './channel.utils';
 import type { SalesChannel } from './channel.types';
@@ -44,6 +44,10 @@ export function ChannelsPage({ mode }: { mode: DemoMode }) {
   const [lazadaStatus, setLazadaStatus] = useState<LazadaStatus | null>(null);
   const [lazadaError, setLazadaError] = useState<string | null>(null);
   const [lazadaConnecting, setLazadaConnecting] = useState(false);
+  const [testSellerId, setTestSellerId] = useState('');
+  const [testAccessToken, setTestAccessToken] = useState('');
+  const [testImporting, setTestImporting] = useState(false);
+  const [testImportError, setTestImportError] = useState('');
   const [oauthResult] = useState(() => new URLSearchParams(window.location.search).get('ebay_oauth'));
   const [lazadaOAuthResult] = useState(() => new URLSearchParams(window.location.search).get('lazada_oauth'));
   const deferredQuery = useDeferredValue(filters.query);
@@ -108,6 +112,20 @@ export function ChannelsPage({ mode }: { mode: DemoMode }) {
     setLazadaConnecting(true); setLazadaError(null);
     try { window.location.assign(await startLazadaOAuth()); }
     catch (cause) { setLazadaError(cause instanceof Error ? cause.message : 'Không thể mở trang ủy quyền Lazada.'); setLazadaConnecting(false); }
+  };
+
+  const connectLazadaTest = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (auth?.user?.role !== 'ADMIN' || !lazadaStatus?.enabled || testImporting) return;
+    setTestImporting(true); setTestImportError('');
+    try {
+      const connection = await importLazadaTestToken(testAccessToken.trim(), testSellerId.trim());
+      setTestAccessToken('');
+      await page.refresh();
+      navigate(href({ name: 'channel-detail', id: connection.channel_id }));
+    } catch {
+      setTestImportError('Không xác minh được token với seller ID này, hoặc seller đã kết nối bằng OAuth. Kiểm tra app key và thử lại.');
+    } finally { setTestImporting(false); }
   };
 
   const connectEbay = async () => {
@@ -175,6 +193,20 @@ export function ChannelsPage({ mode }: { mode: DemoMode }) {
     <ChannelsHeader onRefresh={page.refresh} refreshing={page.loading || page.loadingMore} canManage={auth?.user?.role === 'ADMIN'} ebayEnabled={ebayEnabled} ebayConnections={ebayConnections} ebayConnecting={ebayConnecting} onConnectEbay={() => void connectEbay()} woocommerceStatus={mode === 'default' ? woocommerceStatus : null} woocommerceStatusError={woocommerceStatusError} woocommerceConnecting={woocommerceConnecting} onConnectWooCommerce={() => void connectWooCommerce()} onOpenWooCommerce={() => woocommerceStatus?.channel_id && navigate(href({ name: 'channel-detail', id: woocommerceStatus.channel_id }))} lazadaStatus={mode === 'default' ? lazadaStatus : null} lazadaConnecting={lazadaConnecting} onConnectLazada={() => void connectLazada()} onOpenLazada={() => lazadaStatus?.connection?.channel_id && navigate(href({ name: 'channel-detail', id: lazadaStatus.connection.channel_id }))} />
     {lazadaOAuthResult ? <Card role="status" className="border border-outline-variant/50 p-3 text-sm text-on-surface">{lazadaOAuthResult === 'connected' ? 'Lazada VN đã ủy quyền. Hãy mở kênh để xác minh quyền đọc sản phẩm.' : `Kết nối Lazada chưa hoàn tất (${lazadaOAuthResult}). Kiểm tra seller whitelist, callback và quyền ứng dụng.`}</Card> : null}
     {lazadaError ? <p role="alert" className="rounded-control border border-error/40 bg-error/5 p-3 text-sm text-error">{lazadaError}</p> : null}
+    {mode === 'default' && auth?.user?.role === 'ADMIN' && lazadaStatus?.enabled ? <details className="rounded-lg border border-outline-variant bg-pure-white p-4 sm:p-5">
+      <summary className="cursor-pointer text-sm font-semibold text-on-surface">Kết nối seller Lazada test bằng Access Token</summary>
+      <form className="mt-4 grid gap-4 sm:max-w-xl" onSubmit={(event) => void connectLazadaTest(event)}>
+        <p className="text-sm text-graphite">OctoFlow xác minh seller qua Lazada trước khi lưu token mã hóa. Token nhập thủ công không tự gia hạn.</p>
+        <label className="grid gap-1 text-sm font-medium text-on-surface">Seller ID
+          <input className="rounded-control border border-outline-variant bg-pure-white px-3 py-2 font-mono text-sm" inputMode="numeric" pattern="[0-9]+" required value={testSellerId} onChange={(event) => setTestSellerId(event.target.value)} autoComplete="off" />
+        </label>
+        <label className="grid gap-1 text-sm font-medium text-on-surface">Access Token
+          <input className="rounded-control border border-outline-variant bg-pure-white px-3 py-2 text-sm" type="password" required value={testAccessToken} onChange={(event) => setTestAccessToken(event.target.value)} autoComplete="off" />
+        </label>
+        {testImportError ? <p role="alert" className="text-sm text-error">{testImportError}</p> : null}
+        <div><Button type="submit" size="sm" loading={testImporting}>Xác minh và kết nối seller test</Button></div>
+      </form>
+    </details> : null}
     {oauthResult ? <Card role="status" className={`border p-3 text-sm leading-5 ${oauthResult === 'connected' ? 'border-success/40 bg-success/5 text-on-surface' : 'border-apricot/60 bg-apricot/5 text-on-surface'}`}>{oauthResult === 'connected' ? 'eBay Sandbox đã hoàn tất ủy quyền. Danh sách kênh đang được tải lại.' : oauthResult === 'denied' ? 'Bạn đã từ chối quyền eBay. Có thể bắt đầu kết nối lại bất cứ lúc nào.' : `Kết nối eBay chưa hoàn tất (${oauthResult}). Kiểm tra RuName, quyền ứng dụng và cấu hình Sandbox rồi thử lại.`}</Card> : null}
     {ebayStatusError && mode === 'default' ? <p role="status" className="text-caption text-graphite">Chưa đọc được trạng thái kết nối eBay: {ebayStatusError}</p> : null}
     {ebayConnectError ? <p role="alert" className="rounded-control border border-error/40 bg-error/5 p-3 text-sm text-error">{ebayConnectError}</p> : null}

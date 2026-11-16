@@ -98,7 +98,15 @@ async function request<T>(path: string, method = 'GET', signal?: AbortSignal): P
   }
   return response.json() as Promise<T>;
 }
-export const getLazadaStatus = (signal?: AbortSignal) => request<LazadaStatus>('/api/v1/integrations/lazada/status', 'GET', signal);
+export const getLazadaStatus = (signal?: AbortSignal, channelId?: string) => request<LazadaStatus>(`/api/v1/integrations/lazada/status${channelId ? `?channel_id=${encodeURIComponent(channelId)}` : ''}`, 'GET', signal);
+export async function importLazadaTestToken(accessToken: string, expectedSellerId: string): Promise<LazadaConnection> {
+  const response = await apiFetch('/api/v1/integrations/lazada/test-token', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ access_token: accessToken, expected_seller_id: expectedSellerId }), cache: 'no-store',
+  });
+  if (!response.ok) { const body: unknown = await response.json().catch(() => null); throw new ApiRequestError(parseApiError(body), response.status); }
+  return (await response.json() as { connection: LazadaConnection }).connection;
+}
 export async function startLazadaOAuth(): Promise<string> {
   const result = await request<{ authorization_url: string }>('/api/v1/integrations/lazada/connect', 'POST');
   const url = new URL(result.authorization_url);
@@ -137,6 +145,22 @@ export async function preflightLazadaProduct(channelId: string, productId: strin
 }
 export const getLazadaOrders = (channelId: string, signal?: AbortSignal) => request<{ items: LazadaOrderReceipt[] }>(`/api/v1/channels/${encodeURIComponent(channelId)}/lazada/orders`, 'GET', signal);
 export const retryLazadaOrder = (channelId: string, orderId: string) => request<{ status: string }>(`/api/v1/channels/${encodeURIComponent(channelId)}/lazada/orders/${encodeURIComponent(orderId)}/retry`, 'POST');
+export type LazadaFulfillment = {
+  write_enabled: boolean;
+  items: Array<{ order_item_id: string; native_status: string; package_id: string; tracking_number: string }>;
+  platform_default: boolean;
+  providers: Array<{ code: string; name: string }>;
+  pack_attempt: string;
+  ready_attempt: string;
+};
+export const getLazadaFulfillment = (channelId: string, orderId: string, signal?: AbortSignal) =>
+  request<LazadaFulfillment>(`/api/v1/channels/${encodeURIComponent(channelId)}/lazada/orders/${encodeURIComponent(orderId)}/fulfillment`, 'GET', signal);
+export async function submitLazadaFulfillment(channelId: string, orderId: string, action: 'pack' | 'ready_to_ship', providerCode = ''): Promise<void> {
+  const response = await apiFetch(`/api/v1/channels/${encodeURIComponent(channelId)}/lazada/orders/${encodeURIComponent(orderId)}/fulfillment/${action}`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ provider_code: providerCode }), cache: 'no-store',
+  });
+  if (!response.ok) { const body: unknown = await response.json().catch(() => null); throw new ApiRequestError(parseApiError(body), response.status); }
+}
 export async function previewLazadaMappings(channelId: string): Promise<LazadaMappingReport> {
   return request<LazadaMappingReport>(`/api/v1/channels/${encodeURIComponent(channelId)}/lazada/mappings/preview`, 'POST');
 }

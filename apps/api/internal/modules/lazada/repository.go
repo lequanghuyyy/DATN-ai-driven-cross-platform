@@ -72,11 +72,17 @@ func (r *Repository) SetStateOutcome(ctx context.Context, state, outcome string)
 }
 
 func (r *Repository) Status(ctx context.Context) (*Connection, error) {
+	return r.StatusForChannel(ctx, "")
+}
+
+func (r *Repository) StatusForChannel(ctx context.Context, channelID string) (*Connection, error) {
 	var c Connection
 	var capabilities []byte
 	err := r.pool.QueryRow(ctx, `SELECT l.channel_id::text,l.seller_id,l.country,l.status,l.access_token_expires_at,l.refresh_token_expires_at,l.last_verified_at,l.last_error_code,p.last_success_at,p.last_error_code,l.capabilities
-		FROM lazada_connections l LEFT JOIN lazada_order_poll_checkpoints p ON p.channel_id=l.channel_id
-		ORDER BY l.connected_at DESC NULLS LAST LIMIT 1`).Scan(&c.ChannelID, &c.SellerID, &c.Country, &c.Status, &c.AccessExpiresAt, &c.RefreshExpiresAt, &c.LastVerifiedAt, &c.LastErrorCode, &c.LastOrderPollAt, &c.OrderPollError, &capabilities)
+		FROM lazada_connections l JOIN channels ch ON ch.id=l.channel_id
+		LEFT JOIN lazada_order_poll_checkpoints p ON p.channel_id=l.channel_id
+		WHERE ch.code='lazada' AND ($1='' OR l.channel_id::text=$1)
+		ORDER BY l.connected_at DESC NULLS LAST LIMIT 1`, channelID).Scan(&c.ChannelID, &c.SellerID, &c.Country, &c.Status, &c.AccessExpiresAt, &c.RefreshExpiresAt, &c.LastVerifiedAt, &c.LastErrorCode, &c.LastOrderPollAt, &c.OrderPollError, &capabilities)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
@@ -130,9 +136,9 @@ func (r *Repository) SaveConnection(ctx context.Context, t Tokens, country strin
 	}
 	shopID = shops[0]
 	var channelID, existingSeller string
-	err = tx.QueryRow(ctx, `SELECT c.id::text,COALESCE(l.seller_id,'') FROM channels c LEFT JOIN lazada_connections l ON l.channel_id=c.id WHERE c.shop_id=$1::uuid AND c.code='lazada' FOR UPDATE OF c`, shopID).Scan(&channelID, &existingSeller)
+	err = tx.QueryRow(ctx, `SELECT c.id::text,COALESCE(l.seller_id,'') FROM channels c LEFT JOIN lazada_connections l ON l.channel_id=c.id WHERE c.shop_id=$1::uuid AND c.code='lazada' AND l.seller_id=$2 FOR UPDATE OF c`, shopID, t.SellerID(country)).Scan(&channelID, &existingSeller)
 	if errors.Is(err, pgx.ErrNoRows) {
-		err = tx.QueryRow(ctx, `INSERT INTO channels(shop_id,code,name,type,environment,status) VALUES($1::uuid,'lazada','Lazada VN','marketplace','production','connected') RETURNING id::text`, shopID).Scan(&channelID)
+		err = tx.QueryRow(ctx, `INSERT INTO channels(shop_id,code,name,type,environment,status) VALUES($1::uuid,'lazada',$2,'marketplace','production','connected') RETURNING id::text`, shopID, "Lazada VN · "+t.SellerID(country)).Scan(&channelID)
 		if err != nil {
 			return nil, err
 		}
@@ -157,7 +163,58 @@ func (r *Repository) SaveConnection(ctx context.Context, t Tokens, country strin
 	if err = tx.Commit(ctx); err != nil {
 		return nil, err
 	}
-	return r.Status(ctx)
+	return r.StatusForChannel(ctx, channelID)
+}
+
+// SaveAccessToken registers a short-lived manual grant. Its expiry cannot be inferred from the
+// bearer token; a later OAuth authorization is required for automatic refresh.
+func (r *Repository) SaveAccessToken(ctx context.Context, sellerID, token string) (*Connection, error) {
+	if len(r.key) != 32 || sellerID == "" || token == "" {
+		return nil, ErrNotConnected
+	}
+	access, err := seal(r.key, "access:"+sellerID, token)
+	if err != nil {
+		return nil, err
+	}
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback(context.Background())
+	var shopID string
+	err = tx.QueryRow(ctx, `SELECT id::text FROM shops ORDER BY id LIMIT 1 FOR UPDATE`).Scan(&shopID)
+	if err != nil {
+		return nil, err
+	}
+	var channelID string
+	var hasRefresh bool
+	err = tx.QueryRow(ctx, `SELECT l.channel_id::text,l.refresh_token_ciphertext IS NOT NULL FROM lazada_connections l
+		WHERE l.shop_id=$1::uuid AND l.seller_id=$2 AND l.country='vn' FOR UPDATE`, shopID, sellerID).Scan(&channelID, &hasRefresh)
+	if errors.Is(err, pgx.ErrNoRows) {
+		err = tx.QueryRow(ctx, `INSERT INTO channels(shop_id,code,name,type,environment,status)
+			VALUES($1::uuid,'lazada','Lazada VN · seller test','marketplace','production','connected') RETURNING id::text`, shopID).Scan(&channelID)
+		if err != nil {
+			return nil, err
+		}
+		_, err = tx.Exec(ctx, `INSERT INTO lazada_connections(channel_id,shop_id,seller_id,country,status,access_token_ciphertext,connected_at,last_verified_at)
+			VALUES($1::uuid,$2::uuid,$3,'vn','connected',$4,clock_timestamp(),clock_timestamp())`, channelID, shopID, sellerID, access)
+	} else if err == nil && !hasRefresh {
+		_, err = tx.Exec(ctx, `UPDATE lazada_connections SET status='connected',access_token_ciphertext=$2,
+			access_token_expires_at=NULL,refresh_token_ciphertext=NULL,refresh_token_expires_at=NULL,
+			last_error_code=NULL,last_verified_at=clock_timestamp(),updated_at=clock_timestamp() WHERE channel_id=$1::uuid`, channelID, access)
+		if err == nil {
+			_, err = tx.Exec(ctx, `UPDATE channels SET status='connected',last_error=NULL,updated_at=clock_timestamp() WHERE id=$1::uuid`, channelID)
+		}
+	} else if err == nil {
+		return nil, ErrSellerConflict
+	}
+	if err != nil {
+		return nil, err
+	}
+	if err = tx.Commit(ctx); err != nil {
+		return nil, err
+	}
+	return r.StatusForChannel(ctx, channelID)
 }
 
 // AccessToken holds a row lock through refresh, serializing token rotation across API instances.
@@ -172,7 +229,7 @@ func (r *Repository) AccessToken(ctx context.Context, channelID string, client *
 	defer tx.Rollback(context.Background())
 	var seller, status string
 	var access, refresh []byte
-	var accessExpiry, refreshExpiry time.Time
+	var accessExpiry, refreshExpiry *time.Time
 	err = tx.QueryRow(ctx, `SELECT seller_id,status,access_token_ciphertext,refresh_token_ciphertext,access_token_expires_at,refresh_token_expires_at
 		FROM lazada_connections WHERE channel_id=$1::uuid FOR UPDATE`, channelID).Scan(&seller, &status, &access, &refresh, &accessExpiry, &refreshExpiry)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -184,10 +241,16 @@ func (r *Repository) AccessToken(ctx context.Context, channelID string, client *
 	if status != "connected" {
 		return "", ErrNotConnected
 	}
-	if time.Until(accessExpiry) > 30*time.Minute {
+	if accessExpiry == nil && len(refresh) == 0 && len(access) > 0 {
 		return open(r.key, "access:"+seller, access)
 	}
-	if time.Until(refreshExpiry) <= 0 {
+	if accessExpiry == nil || refreshExpiry == nil {
+		return "", ErrNotConnected
+	}
+	if time.Until(*accessExpiry) > 30*time.Minute {
+		return open(r.key, "access:"+seller, access)
+	}
+	if time.Until(*refreshExpiry) <= 0 {
 		if _, err := tx.Exec(ctx, `UPDATE lazada_connections SET status='reauthorization_required',last_error_code='REFRESH_EXPIRED',updated_at=clock_timestamp() WHERE channel_id=$1::uuid`, channelID); err != nil {
 			return "", err
 		}

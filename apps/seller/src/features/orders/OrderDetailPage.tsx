@@ -337,7 +337,7 @@ export function OrderDetailPage({ id, mode }: { id: string; mode: DemoMode }) {
                   wooPaymentKey.current = null;
                   setPaymentModalOpen(true);
                 }}
-                onShopifyUpdated={() => { page.revalidate(); page.refresh(); }}
+                onOrderUpdated={() => { page.revalidate(); page.refresh(); }}
                 busy={busy}
               />
             ) : null}

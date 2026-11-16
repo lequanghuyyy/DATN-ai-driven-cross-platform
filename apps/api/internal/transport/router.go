@@ -290,6 +290,7 @@ func NewWithConfig(h health.Handler, cfg RouterConfig, logger *slog.Logger, depe
 	if deps.Lazada != nil {
 		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/integrations/lazada/status", deps.Lazada.Status)
 		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/integrations/lazada/connect", deps.Lazada.Connect)
+		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/integrations/lazada/test-token", deps.Lazada.ImportTestToken)
 		r.Get("/api/v1/integrations/lazada/oauth/callback", deps.Lazada.Callback)
 		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/channels/{channelId}/lazada/verify", deps.Lazada.Verify)
 		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/channels/{channelId}/lazada/disconnect", deps.Lazada.Disconnect)
@@ -311,6 +312,8 @@ func NewWithConfig(h health.Handler, cfg RouterConfig, logger *slog.Logger, depe
 		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/channels/{channelId}/lazada/mappings/preview", deps.Lazada.PreviewMappings)
 		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/channels/{channelId}/lazada/mappings/import", deps.Lazada.ImportMappings)
 		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/channels/{channelId}/lazada/orders", deps.Lazada.Orders)
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/channels/{channelId}/lazada/orders/{orderId}/fulfillment", deps.Lazada.Fulfillment)
+		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/channels/{channelId}/lazada/orders/{orderId}/fulfillment/{action}", deps.Lazada.FulfillOrder)
 		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/channels/{channelId}/lazada/orders/{orderId}/retry", deps.Lazada.RetryOrder)
 	}
 	if deps.Ebay != nil {

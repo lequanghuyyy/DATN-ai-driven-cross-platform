@@ -120,6 +120,7 @@ func run(logger *slog.Logger) error {
 		WooCommerceOrderWrite:     cfg.WooCommerce.Enabled && cfg.WooCommerce.OrderWriteEnabled,
 		LazadaOrderPolling:        cfg.Lazada.Enabled,
 		LazadaProductWrite:        cfg.Lazada.Enabled && cfg.Lazada.ProductWriteEnabled,
+		LazadaOrderWrite:          cfg.Lazada.Enabled && cfg.Lazada.WriteEnabled && cfg.Lazada.OrderWriteEnabled,
 	})
 	deps.Channels = channelRepository
 	deps.OrderPollRequests = channelRepository

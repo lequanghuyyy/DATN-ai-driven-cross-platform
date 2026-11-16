@@ -560,7 +560,7 @@ func (s *InboundService) enrichShopifyOrderContact(ctx context.Context, tx pgx.T
 	return err
 }
 
-// applyObservedLifecycle only advances a Core order after the complete Shopify line set has
+// applyObservedLifecycle only advances a Core order after the complete external line set has
 // already been mapped and matched. Confirmation and shipment do not touch inventory; order
 // creation remains the one and only inbound stock deduction.
 func (s *InboundService) applyObservedLifecycle(ctx context.Context, tx pgx.Tx, q *dbgen.Queries, order Order, event CanonicalOrderEvent) (Order, bool, error) {
