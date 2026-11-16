@@ -319,6 +319,7 @@ function wooOperationLabel(operation: string) {
 function wooStateLabel(state: string) { return jobLabels[state] ?? 'Đang cập nhật'; }
 
 export function wooJobError(code: string, priceReady = false): string {
+  if (code === 'ALLOCATION_REBALANCING_TIMEOUT') return 'Không thể hoàn tất đưa sản phẩm ra khỏi phân bổ sau 30 phút. Kế hoạch tồn vẫn chưa được xác minh; hãy kiểm tra trạng thái phân bổ trước khi thử lại.';
   if (code === 'CORE_PRICE_MISSING') return priceReady
     ? 'Lần thử trước chưa dùng được giá riêng đã lưu. Hãy tạo lại bản nháp để máy chủ kiểm tra và đồng bộ giá.'
     : 'SKU chưa có giá Core hoặc giá riêng WooCommerce. Sau khi lưu giá, hãy tạo lại bản nháp.';

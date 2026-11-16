@@ -339,7 +339,9 @@ func (s *InventoryResyncService) PreviewAllocation(ctx context.Context, request 
 	items := make([]AllocationPlanItem, 0, len(listings))
 	for _, listing := range listings {
 		willParticipate := requested[listing.id]
-		if !willParticipate && !listing.currentlyParticipating && listing.state != "joining" {
+		// An allocation plan only owns listings the seller selected. Leave all other
+		// channels untouched; their connection or publication state cannot block this plan.
+		if !willParticipate {
 			continue
 		}
 		previewCapability := s.previewCapability

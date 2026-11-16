@@ -1313,7 +1313,9 @@ func (o *AllocationOrchestrator) finalVerifyPlan(ctx context.Context, verifyVari
 			return o.pauseAllocationPlan(ctx, plan.id, "POS_ALLOCATION_CHANGED", "POS quota changed before the allocation was committed")
 		case errors.Is(err, posquota.ErrCoreQuotaExceeded):
 			return o.pauseAllocationPlan(ctx, plan.id, "POS_QUOTA_EXCEEDS_CORE_ATS", "Reduce the desired POS quota before activating it")
-		case errors.Is(err, posquota.ErrOnlineBudgetConflict), errors.Is(err, posquota.ErrRemoteNotObserved):
+		case errors.Is(err, posquota.ErrOnlineBudgetConflict):
+			return o.pauseAllocationPlan(ctx, plan.id, "POS_ONLINE_BUDGET_CONFLICT", "Verified online stock exceeds the POS-adjusted inventory budget")
+		case errors.Is(err, posquota.ErrRemoteNotObserved):
 			return o.pauseAllocationPlan(ctx, plan.id, "POS_REMOTE_ALLOCATION_UNVERIFIED", "Online targets or remote observations do not fit the POS-adjusted budget")
 		default:
 			return err

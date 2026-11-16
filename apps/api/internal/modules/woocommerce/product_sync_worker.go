@@ -28,6 +28,7 @@ import (
 const (
 	wooProductSyncLease       = 2 * time.Minute
 	wooProductSyncMaxAttempts = 8
+	wooAllocationWaitLimit    = 30 * time.Minute
 	wooMediaURLTTL            = 10 * time.Minute
 )
 
@@ -233,11 +234,11 @@ func (w *WooProductSyncWorker) process(ctx context.Context, job wooProductJob) e
 		if err != nil {
 			return w.finishError(ctx, job, err, "")
 		}
-		listed, err := w.hasListedProductListings(ctx, job, product)
-		if err != nil {
-			return w.finishError(ctx, job, err, "")
-		}
 		if found && remote.Status == "publish" {
+			listed, err := w.hasListedProductListings(ctx, job, product)
+			if err != nil {
+				return w.finishError(ctx, job, err, "")
+			}
 			var mapped bool
 			mappingErr := w.Pool.QueryRow(ctx, `SELECT COALESCE(remote_product_id=$3 AND mapping_state='mapped',false)
 				FROM woocommerce_product_publications WHERE channel_id=$1::uuid AND product_id=$2::uuid`,
@@ -248,16 +249,12 @@ func (w *WooProductSyncWorker) process(ctx context.Context, job wooProductJob) e
 			if !mapped || !listed {
 				return w.finishError(ctx, job, &ClientError{Code: "PUBLISHED_PRODUCT_REQUIRES_REVIEW"}, "conflict")
 			}
-		}
-		if (found && remote.Status == "publish") || listed {
-			if found && remote.Status == "publish" {
-				complete, checkErr := w.allListingsPresent(ctx, job, product)
-				if checkErr != nil {
-					return w.finishError(ctx, job, checkErr, "")
-				}
-				if !complete {
-					return w.finishError(ctx, job, &ClientError{Code: "PUBLISHED_LISTING_MAPPING_INCOMPLETE"}, "conflict")
-				}
+			complete, checkErr := w.allListingsPresent(ctx, job, product)
+			if checkErr != nil {
+				return w.finishError(ctx, job, checkErr, "")
+			}
+			if !complete {
+				return w.finishError(ctx, job, &ClientError{Code: "PUBLISHED_LISTING_MAPPING_INCOMPLETE"}, "conflict")
 			}
 			ready, err := syncing.RequestProductAllocationWithdrawal(ctx, w.Pool, job.ChannelID, job.ProductID, job.ID)
 			if err != nil {
@@ -1172,15 +1169,23 @@ func (w *WooProductSyncWorker) hasListedProductListings(ctx context.Context, job
 }
 
 func (w *WooProductSyncWorker) deferDraftForAllocation(ctx context.Context, job wooProductJob) error {
-	if _, err := w.Pool.Exec(ctx, `UPDATE woocommerce_product_sync_jobs SET state='pending',attempt_count=GREATEST(0,attempt_count-1),
-		lease_until=NULL,next_attempt_at=clock_timestamp()+interval '5 seconds',finished_at=NULL,
-		safe_error_code='ALLOCATION_REBALANCING',updated_at=clock_timestamp() WHERE id=$1::uuid AND state='processing'`, job.ID); err != nil {
+	var state, code string
+	err := w.Pool.QueryRow(ctx, `UPDATE woocommerce_product_sync_jobs SET
+		state=CASE WHEN started_at<=clock_timestamp()-$2::bigint*interval '1 second' THEN 'blocked' ELSE 'pending' END,
+		attempt_count=CASE WHEN started_at<=clock_timestamp()-$2::bigint*interval '1 second' THEN attempt_count ELSE GREATEST(0,attempt_count-1) END,
+		lease_until=NULL,next_attempt_at=CASE WHEN started_at<=clock_timestamp()-$2::bigint*interval '1 second' THEN next_attempt_at ELSE clock_timestamp()+interval '5 seconds' END,
+		finished_at=CASE WHEN started_at<=clock_timestamp()-$2::bigint*interval '1 second' THEN clock_timestamp() ELSE NULL END,
+		safe_error_code=CASE WHEN started_at<=clock_timestamp()-$2::bigint*interval '1 second' THEN 'ALLOCATION_REBALANCING_TIMEOUT' ELSE 'ALLOCATION_REBALANCING' END,
+		updated_at=clock_timestamp() WHERE id=$1::uuid AND state='processing' RETURNING state,safe_error_code`,
+		job.ID, int64(wooAllocationWaitLimit/time.Second)).Scan(&state, &code)
+	if err != nil {
 		return err
 	}
-	_, err := w.Pool.Exec(ctx, `UPDATE woocommerce_product_publications SET inventory_sync_state=CASE
+	_, err = w.Pool.Exec(ctx, `UPDATE woocommerce_product_publications SET inventory_sync_state=CASE
+		WHEN $3='blocked' THEN 'blocked'
 		WHEN inventory_sync_state IN ('blocked','conflict','sync_failed') THEN inventory_sync_state ELSE 'syncing' END,
-		last_error_code='ALLOCATION_REBALANCING',updated_at=clock_timestamp() WHERE channel_id=$1::uuid AND product_id=$2::uuid`,
-		job.ChannelID, job.ProductID)
+		last_error_code=$4,updated_at=clock_timestamp() WHERE channel_id=$1::uuid AND product_id=$2::uuid`,
+		job.ChannelID, job.ProductID, state, code)
 	return err
 }
 
