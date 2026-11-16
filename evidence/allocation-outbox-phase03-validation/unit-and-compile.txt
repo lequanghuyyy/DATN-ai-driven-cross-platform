@@ -1,0 +1,4 @@
+ok  	github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/config	0.038s
+ok  	github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/syncing	0.207s
+?   	github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/cmd/server	[no test files]
+ok  	github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/syncing	(cached) [no tests to run]

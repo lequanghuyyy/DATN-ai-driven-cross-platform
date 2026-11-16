@@ -1,0 +1,8 @@
+=== RUN   TestEventMode_ApplyingPlanRestart_ContinuesExecution
+--- PASS: TestEventMode_ApplyingPlanRestart_ContinuesExecution (3.87s)
+=== RUN   TestEventMode_NewEventWhileApplyingPausesStalePlan
+--- PASS: TestEventMode_NewEventWhileApplyingPausesStalePlan (3.07s)
+=== RUN   TestEventMode_RestartAfterRemoteWriteBeforeReadBackDoesNotPushAgain
+--- PASS: TestEventMode_RestartAfterRemoteWriteBeforeReadBackDoesNotPushAgain (3.77s)
+PASS
+ok  	github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/syncing	10.826s

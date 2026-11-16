@@ -39,7 +39,7 @@ func TestPublishSafetyChecksRemoteMappingPolicyAndStock(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			product := makeProduct()
 			test.change(&product)
-			err := validateRemotePublishSafety(product, []lifecycleInventoryMapping{item}, true)
+			err := validateRemotePublishSafety(product, []lifecycleInventoryMapping{item}, true, "")
 			if test.code == "" && err != nil {
 				t.Fatal(err)
 			}
@@ -50,6 +50,26 @@ func TestPublishSafetyChecksRemoteMappingPolicyAndStock(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestPublishSafetyAllowsExistingStockOnlyAtManagedLocation(t *testing.T) {
+	item := lifecycleInventoryMapping{SKU: "SKU-1", ShopifyVariantID: "gid://shopify/ProductVariant/1", InventoryItemID: "gid://shopify/InventoryItem/1"}
+	var product sandboxShopProduct
+	variant := sandboxProductVariant{ID: item.ShopifyVariantID, SKU: item.SKU, InventoryPolicy: "DENY"}
+	variant.InventoryItem.ID = item.InventoryItemID
+	variant.InventoryItem.Tracked = true
+	variant.InventoryItem.InventoryLevels.Nodes = []InventoryLevel{{Location: Location{ID: "gid://shopify/Location/1"}, Quantities: []InventoryQuantity{{Name: "available", Quantity: 5}}}}
+	product.Variants.Nodes = []sandboxProductVariant{variant}
+	if err := validateRemotePublishSafety(product, []lifecycleInventoryMapping{item}, true, "gid://shopify/Location/1"); err != nil {
+		t.Fatalf("existing managed stock rejected: %v", err)
+	}
+	if err := validateRemotePublishSafety(product, []lifecycleInventoryMapping{item}, true, "gid://shopify/Location/2"); err == nil {
+		t.Fatal("stock at an unmanaged location must be rejected")
+	}
+	product.Variants.Nodes[0].InventoryItem.InventoryLevels.Nodes[0].Quantities[0].Quantity = -1
+	if err := validateRemotePublishSafety(product, []lifecycleInventoryMapping{item}, true, "gid://shopify/Location/1"); err == nil {
+		t.Fatal("negative stock must be rejected")
 	}
 }
 

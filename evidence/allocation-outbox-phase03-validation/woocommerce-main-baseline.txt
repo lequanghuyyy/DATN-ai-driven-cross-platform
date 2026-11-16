@@ -1,0 +1,5 @@
+--- FAIL: TestWooOrderWebhookAndPollingAreIdempotentAndCancelOnce (1.96s)
+    orders_integration_test.go:82: ERROR: relation "order_external_snapshots" does not exist (SQLSTATE 42P01)
+FAIL
+FAIL	github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/woocommerce	2.086s
+FAIL

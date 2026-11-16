@@ -31,12 +31,58 @@ type Handler struct {
 func (h Handler) Status(w http.ResponseWriter, req *http.Request) {
 	ctx, cancel := context.WithTimeout(req.Context(), 5*time.Second)
 	defer cancel()
-	connection, err := h.Repo.Status(ctx)
+	connection, err := h.Repo.StatusForChannel(ctx, req.URL.Query().Get("channel_id"))
 	if err != nil {
 		h.fail(w, http.StatusServiceUnavailable, "STATUS_UNAVAILABLE")
 		return
 	}
 	h.write(w, map[string]any{"enabled": h.Config.Enabled, "configured": h.Config.Enabled && h.Client != nil, "country": h.Config.Country, "write_enabled": h.Config.WriteEnabled, "product_write_enabled": h.Config.ProductWriteEnabled, "inventory_write_enabled": h.Config.InventoryWriteEnabled, "order_write_enabled": h.Config.OrderWriteEnabled, "connection": connection})
+}
+
+// ImportTestToken verifies the seller on Lazada before storing a manual, access-only grant.
+func (h Handler) ImportTestToken(w http.ResponseWriter, req *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	if !h.Config.Enabled || h.Client == nil {
+		h.fail(w, http.StatusServiceUnavailable, "NOT_CONFIGURED")
+		return
+	}
+	var input struct {
+		AccessToken      string `json:"access_token"`
+		ExpectedSellerID string `json:"expected_seller_id"`
+	}
+	decoder := json.NewDecoder(http.MaxBytesReader(w, req.Body, 1024))
+	decoder.DisallowUnknownFields()
+	if decoder.Decode(&input) != nil || len(input.AccessToken) < 40 || len(input.AccessToken) > 256 ||
+		len(input.ExpectedSellerID) == 0 || len(input.ExpectedSellerID) > 32 ||
+		strings.IndexFunc(input.AccessToken, func(r rune) bool {
+			return !((r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9'))
+		}) >= 0 ||
+		strings.IndexFunc(input.ExpectedSellerID, func(r rune) bool { return r < '0' || r > '9' }) >= 0 {
+		h.fail(w, http.StatusBadRequest, "INVALID_INPUT")
+		return
+	}
+	ctx, cancel := context.WithTimeout(req.Context(), 20*time.Second)
+	defer cancel()
+	var result struct {
+		Data struct {
+			SellerID remoteID `json:"seller_id"`
+			Status   string   `json:"status"`
+		} `json:"data"`
+	}
+	if err := h.Client.Get(ctx, "/seller/get", input.AccessToken, nil, &result); err != nil {
+		h.fail(w, http.StatusBadGateway, "SELLER_VERIFY_FAILED")
+		return
+	}
+	if string(result.Data.SellerID) != input.ExpectedSellerID || result.Data.Status != "ACTIVE" {
+		h.fail(w, http.StatusConflict, "SELLER_MISMATCH")
+		return
+	}
+	connection, err := h.Repo.SaveAccessToken(ctx, input.ExpectedSellerID, input.AccessToken)
+	if err != nil {
+		h.fail(w, http.StatusConflict, "TOKEN_IMPORT_FAILED")
+		return
+	}
+	h.write(w, map[string]any{"connection": connection})
 }
 
 func (h Handler) Connect(w http.ResponseWriter, req *http.Request) {

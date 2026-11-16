@@ -5,12 +5,14 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"strings"
 	"sync/atomic"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/syncing"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/outbox"
 )
 
 const shopifyLifecycleLease = 2 * time.Minute
@@ -216,7 +218,49 @@ func (w *ShopifyLifecycleWorker) process(ctx context.Context, job shopifyLifecyc
 		if err != nil {
 			return w.completeErr(ctx, job, err)
 		}
-		if err := validateRemotePublishSafety(*owned.Product, items, false); err != nil {
+		// An already live, previously allocated listing needs readback, not a new publication.
+		live, err := w.Adapter.client.readPublishableState(ctx, remoteProductID, job.PublicationID)
+		if err != nil {
+			return w.completeErr(ctx, job, err)
+		}
+		if strings.EqualFold(live.Status, "ACTIVE") && live.PublishedOnPublication {
+			var allParticipating bool
+			if err := w.Pool.QueryRow(ctx, `SELECT count(*) > 0 AND bool_and(COALESCE(l.listed AND l.allocation_state='participating',false))
+				FROM product_variants v LEFT JOIN channel_listings l ON l.variant_id=v.id AND l.channel_id=$1::uuid
+				WHERE v.product_id=$2::uuid`, job.ChannelID, job.ProductID).Scan(&allParticipating); err != nil {
+				return w.completeErr(ctx, job, err)
+			}
+			if allParticipating {
+				if err := validateRemotePublishSafety(*owned.Product, items, true, w.Adapter.config.LocationGID); err != nil {
+					return w.completeErr(ctx, job, err)
+				}
+				if err := w.validatePublishMappings(ctx, job, remoteProductID); err != nil {
+					return w.completeErr(ctx, job, err)
+				}
+				live, err = w.Adapter.client.readPublishableState(ctx, remoteProductID, job.PublicationID)
+				if err != nil {
+					return w.completeErr(ctx, job, err)
+				}
+				if !strings.EqualFold(live.Status, "ACTIVE") || !live.PublishedOnPublication {
+					return w.completeErr(ctx, job, &ClientError{Code: "PRODUCT_READBACK_MISMATCH"})
+				}
+				updated, err := w.Pool.Exec(ctx, `UPDATE channel_product_publications SET inventory_sync_state='sync_pending',
+					last_error_code=NULL,updated_at=clock_timestamp()
+					WHERE channel_id=$1::uuid AND product_id=$2::uuid AND remote_product_id=$3
+					AND NOT EXISTS (SELECT 1 FROM product_variants v LEFT JOIN channel_listings l
+						ON l.variant_id=v.id AND l.channel_id=$1::uuid
+						WHERE v.product_id=$2::uuid AND NOT COALESCE(l.listed AND l.allocation_state='participating'
+							AND l.external_product_id=$3 AND l.external_sku=v.sku,false))`, job.ChannelID, job.ProductID, remoteProductID)
+				if err != nil {
+					return w.completeErr(ctx, job, err)
+				}
+				if updated.RowsAffected() != 1 {
+					return w.completeErr(ctx, job, &ClientError{Code: "MAPPING_CONFLICT"})
+				}
+				return w.finish(ctx, job, "published", "", remoteProductID, job.PublicationID)
+			}
+		}
+		if err := validateRemotePublishSafety(*owned.Product, items, false, ""); err != nil {
 			return w.completeErr(ctx, job, err)
 		}
 		for _, item := range items {
@@ -242,7 +286,7 @@ func (w *ShopifyLifecycleWorker) process(ctx context.Context, job shopifyLifecyc
 		if owned.Product == nil || owned.Product.ID != remoteProductID {
 			return w.completeErr(ctx, job, &ClientError{Code: "REMOTE_OWNERSHIP_CONFLICT"})
 		}
-		if err := validateRemotePublishSafety(*owned.Product, items, true); err != nil {
+		if err := validateRemotePublishSafety(*owned.Product, items, true, ""); err != nil {
 			return w.completeErr(ctx, job, err)
 		}
 		if err := w.Adapter.client.PublishProduct(ctx, remoteProductID, job.PublicationID); err != nil {
@@ -257,7 +301,7 @@ func (w *ShopifyLifecycleWorker) process(ctx context.Context, job shopifyLifecyc
 		if !publicationGIDPattern.MatchString(publicationID) || publicationID != storedPublicationID {
 			return w.completeErr(ctx, job, &ClientError{Code: "REMOTE_OWNERSHIP_CONFLICT"})
 		}
-		ready, err := syncing.RequestProductAllocationWithdrawal(ctx, w.Pool, job.ChannelID, job.ProductID)
+		ready, err := syncing.RequestProductAllocationWithdrawal(ctx, w.Pool, job.ChannelID, job.ProductID, job.ID)
 		if err != nil {
 			return err
 		}
@@ -307,7 +351,7 @@ func (w *ShopifyLifecycleWorker) process(ctx context.Context, job shopifyLifecyc
 
 type lifecycleInventoryMapping struct{ VariantID, SKU, ShopifyVariantID, InventoryItemID string }
 
-func validateRemotePublishSafety(product sandboxShopProduct, items []lifecycleInventoryMapping, requireTracked bool) error {
+func validateRemotePublishSafety(product sandboxShopProduct, items []lifecycleInventoryMapping, requireTracked bool, existingLocation string) error {
 	if product.Variants.PageInfo.HasNextPage || len(product.Variants.Nodes) != len(items) {
 		return &ClientError{Code: "MAPPING_CONFLICT"}
 	}
@@ -333,7 +377,7 @@ func validateRemotePublishSafety(product sandboxShopProduct, items []lifecycleIn
 			if !locationGIDPattern.MatchString(level.Location.ID) || len(level.Quantities) != 1 || level.Quantities[0].Name != "available" {
 				return &ClientError{Code: "PRODUCT_READBACK_INVALID"}
 			}
-			if level.Quantities[0].Quantity != 0 {
+			if level.Quantities[0].Quantity < 0 || level.Quantities[0].Quantity != 0 && level.Location.ID != existingLocation {
 				return &ClientError{Code: "SHOPIFY_EXISTING_STOCK_REQUIRES_REVIEW"}
 			}
 		}
@@ -411,8 +455,32 @@ func (w *ShopifyLifecycleWorker) enableListings(ctx context.Context, job shopify
 		return err
 	}
 	defer func() { _ = tx.Rollback(context.Background()) }()
+	rows, err := tx.Query(ctx, `SELECT l.variant_id::text,v.sku FROM channel_listings l
+		JOIN product_variants v ON v.id=l.variant_id
+	WHERE l.channel_id=$1::uuid AND l.variant_id IN (SELECT id FROM product_variants WHERE product_id=$2::uuid AND is_active)
+		AND l.external_product_id=$3 AND l.inventory_tracking_enabled=true AND l.external_location_id=$4 AND l.external_sku=v.sku
+		AND (NOT l.listed OR l.allocation_state NOT IN ('joining','participating'))
+	ORDER BY l.variant_id FOR UPDATE OF l`, job.ChannelID, job.ProductID, remoteProductID, w.Adapter.config.LocationGID)
+	if err != nil {
+		return err
+	}
+	type membershipVariant struct{ id, sku string }
+	joining := make([]membershipVariant, 0)
+	for rows.Next() {
+		var item membershipVariant
+		if err := rows.Scan(&item.id, &item.sku); err != nil {
+			rows.Close()
+			return err
+		}
+		joining = append(joining, item)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return err
+	}
+	rows.Close()
 	updated, err := tx.Exec(ctx, `UPDATE channel_listings l SET listed=true,allocation_state=CASE
-		WHEN l.allocation_state='participating' THEN 'participating' ELSE 'joining' END,
+		WHEN l.listed AND l.allocation_state='participating' THEN 'participating' ELSE 'joining' END,
 		reported_quantity=CASE WHEN l.allocation_state='participating' THEN l.reported_quantity ELSE 0 END,
 		reported_at=CASE WHEN l.allocation_state='participating' THEN l.reported_at ELSE clock_timestamp() END,
 		external_verified_at=clock_timestamp(),updated_at=clock_timestamp()
@@ -428,6 +496,14 @@ func (w *ShopifyLifecycleWorker) enableListings(ctx context.Context, job shopify
 	}
 	if int64(updated.RowsAffected()) != count {
 		return &ClientError{Code: "SHOPIFY_MAPPING_NOT_READY"}
+	}
+	for _, item := range joining {
+		if err := outbox.RecordMembershipChange(ctx, tx, outbox.MembershipChange{
+			ChannelID: job.ChannelID, VariantID: item.id, SKU: item.sku, Operation: outbox.OpListed,
+			Source: outbox.SourceChannel, CorrelationID: job.ID,
+		}); err != nil {
+			return err
+		}
 	}
 	if _, err := tx.Exec(ctx, `UPDATE channel_product_publications SET publication_state='published',inventory_sync_state='sync_pending',remote_publication_id=$3,
 		mapping_state='mapped',last_error_code=NULL,updated_at=clock_timestamp() WHERE channel_id=$1::uuid AND product_id=$2::uuid`,
@@ -509,7 +585,7 @@ func (w *ShopifyLifecycleWorker) finish(ctx context.Context, job shopifyLifecycl
 		evidenceType = "refusal"
 	}
 	evidence, _ := json.Marshal(map[string]any{"operation": job.Operation, "state": state, "safe_error_code": code,
-		"remote_product_id": remoteProductID, "publication_id": publicationID, "inventory_activation_initial_quantity": 0})
+		"remote_product_id": remoteProductID, "publication_id": publicationID})
 	tx, err := w.Pool.Begin(ctx)
 	if err != nil {
 		return err

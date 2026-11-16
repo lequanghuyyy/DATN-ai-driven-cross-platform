@@ -312,7 +312,7 @@ func (r *Repository) ApplyVerifiedPlan(ctx context.Context, variantID, planID st
 	if currentCoreVersion != coreVersion {
 		return State{}, ErrRevisionConflict
 	}
-	approved, observed, missing, err := r.onlineQuantities(ctx, variantID, coreVersion)
+	approved, observed, missing, err := r.onlinePlanQuantities(ctx, variantID, coreVersion, planID)
 	if err != nil {
 		return State{}, err
 	}
@@ -430,6 +430,19 @@ func (r *Repository) onlineQuantities(ctx context.Context, variantID string, cor
 			l.target_allocation_revision<>COALESCE(s.current_revision,0))::bigint
 		FROM channel_listings l LEFT JOIN variant_allocation_state s ON s.variant_id=l.variant_id
 		WHERE l.variant_id=$1::uuid AND l.listed`, variantID, coreVersion).
+		Scan(&approved, &observed, &missing)
+	return
+}
+
+func (r *Repository) onlinePlanQuantities(ctx context.Context, variantID string, coreVersion int64, planID string) (approved, observed, missing int64, err error) {
+	err = r.db.QueryRow(ctx, `SELECT COALESCE(sum(l.target_quantity),0)::bigint,
+		COALESCE(sum(l.reported_quantity),0)::bigint,
+		count(*) FILTER (WHERE l.target_quantity IS NULL OR l.reported_quantity IS NULL OR
+			($2<>0 AND l.target_version IS DISTINCT FROM $2) OR
+			l.target_allocation_revision<>COALESCE(s.current_revision,0))::bigint
+		FROM channel_listings l LEFT JOIN variant_allocation_state s ON s.variant_id=l.variant_id
+		WHERE l.variant_id=$1::uuid AND l.listed AND EXISTS (
+			SELECT 1 FROM allocation_plan_items i WHERE i.plan_id=$3::uuid AND i.listing_id=l.id)`, variantID, coreVersion, planID).
 		Scan(&approved, &observed, &missing)
 	return
 }

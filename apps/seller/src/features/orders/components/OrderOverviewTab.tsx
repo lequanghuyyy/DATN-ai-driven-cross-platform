@@ -7,6 +7,7 @@ import { OrderFinancialPaymentSection } from './OrderFinancialPaymentSection';
 import { OrderUnifiedShippingSection } from './OrderUnifiedShippingSection';
 import { ShopifyFulfillmentPanel } from './ShopifyFulfillmentPanel';
 import { EbayFulfillmentPanel } from './EbayFulfillmentPanel';
+import { LazadaFulfillmentPanel } from './LazadaFulfillmentPanel';
 import { WooCommerceOrderLifecyclePanel } from './WooCommerceOrderLifecyclePanel';
 import { formatOrderTime } from '../order.utils';
 import {
@@ -21,7 +22,7 @@ export interface OrderOverviewTabProps {
   onNextAction: (target: ApiOrderTransitionTarget) => void;
   onOpenCancelModal: () => void;
   onOpenPaymentModal: () => void;
-  onShopifyUpdated?: () => void;
+  onOrderUpdated?: () => void;
   busy?: boolean;
 }
 
@@ -53,6 +54,7 @@ function stepIndex(status: ApiOrderStatus): number {
 }
 
 function getNextActionMeta(order: OrderApiRow) {
+	if (order.channelCode === 'lazada') return null;
   const isPos = order.channelCode === 'pos';
   switch (order.status) {
     case 'placed':
@@ -95,7 +97,7 @@ export function OrderOverviewTab({
   onNextAction,
   onOpenCancelModal,
   onOpenPaymentModal,
-  onShopifyUpdated,
+  onOrderUpdated,
   busy = false,
 }: OrderOverviewTabProps) {
   const currentStep = stepIndex(order.status);
@@ -383,7 +385,7 @@ export function OrderOverviewTab({
 
         {/* Marketplace Remote Fulfillment Action Controls */}
         {order.channelCode === 'shopify' ? (
-          <ShopifyFulfillmentPanel orderId={order.id} coreStatus={order.status} onUpdated={onShopifyUpdated} />
+          <ShopifyFulfillmentPanel orderId={order.id} coreStatus={order.status} onUpdated={onOrderUpdated} />
         ) : null}
 
         {order.channelCode === 'woocommerce' ? <WooCommerceOrderLifecyclePanel orderId={order.id} coreStatus={order.status} /> : null}
@@ -395,6 +397,10 @@ export function OrderOverviewTab({
             externalLines={order.externalLines ?? []}
             coreStatus={order.status}
           />
+        ) : null}
+
+        {order.channelCode === 'lazada' && order.channelId && order.externalId ? (
+          <LazadaFulfillmentPanel channelId={order.channelId} externalOrderId={order.externalId} onUpdated={onOrderUpdated} />
         ) : null}
 
         {/* 4. Thông tin kênh bán & Mã đối soát */}

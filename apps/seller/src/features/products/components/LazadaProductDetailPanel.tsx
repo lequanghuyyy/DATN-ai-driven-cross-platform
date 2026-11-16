@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { getLazadaStatus, type LazadaStatus } from '../../../api/lazada';
+import { listChannels, type Channel } from '../../../api/channels';
 import { ErrorState, LoadingState } from '../../../components/common/ScreenState';
 import { Button } from '../../../components/ui/Button';
 import { Drawer } from '../../../components/ui/Drawer';
@@ -10,6 +11,46 @@ import { LazadaProductPreflightPanel, type LazadaSetupSummary } from '../../chan
 import type { ProductApiDetail } from '../product.detail.api';
 
 export function LazadaProductDetailPanel({ product, canWrite }: { product: ProductApiDetail; canWrite: boolean }) {
+  const [channels, setChannels] = useState<Channel[]>([]);
+  const [selected, setSelected] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<unknown>(null);
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    const controller = new AbortController();
+    setLoading(true);
+    setError(null);
+    void (async () => {
+      const found: Channel[] = [];
+      let cursor: string | undefined;
+      do {
+        const page = await listChannels({ limit: 100, ...(cursor ? { cursor } : {}) }, controller.signal);
+        found.push(...page.items.filter((channel) => channel.code === 'lazada' && channel.status === 'connected'));
+        cursor = page.nextCursor ?? undefined;
+      } while (cursor && !controller.signal.aborted);
+      if (!controller.signal.aborted) {
+        setChannels(found);
+        setSelected((current) => found.some((channel) => channel.id === current) ? current : found[0]?.id ?? '');
+      }
+    })().catch((cause: unknown) => { if (!controller.signal.aborted) setError(cause); })
+      .finally(() => { if (!controller.signal.aborted) setLoading(false); });
+    return () => controller.abort();
+  }, [attempt]);
+
+  if (loading) return <LoadingState label="Đang tải gian hàng Lazada…" />;
+  if (error) return <ErrorState error={error} retry={() => setAttempt((value) => value + 1)} />;
+  if (!selected) return <ProductChannelNotice kind="info">Chưa có gian hàng Lazada được kết nối.</ProductChannelNotice>;
+  return <div className="grid gap-4">
+    <label className="grid gap-1 text-body-sm text-on-surface">Gian hàng Lazada
+      <select className="rounded-control border border-outline-variant bg-pure-white p-2" value={selected} onChange={(event) => setSelected(event.target.value)}>
+        {channels.map((channel) => <option key={channel.id} value={channel.id}>{channel.name}</option>)}
+      </select>
+    </label>
+    <LazadaConnectedProductPanel key={selected} product={product} canWrite={canWrite} selectedChannelId={selected} />
+  </div>;
+}
+
+function LazadaConnectedProductPanel({ product, canWrite, selectedChannelId }: { product: ProductApiDetail; canWrite: boolean; selectedChannelId: string }) {
   const [status, setStatus] = useState<LazadaStatus | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<unknown>(null);
@@ -25,13 +66,13 @@ export function LazadaProductDetailPanel({ product, canWrite }: { product: Produ
     const controller = new AbortController();
     setLoading(true);
     setError(null);
-    void getLazadaStatus(controller.signal).then(setStatus).catch((cause: unknown) => {
+    void getLazadaStatus(controller.signal, selectedChannelId).then(setStatus).catch((cause: unknown) => {
       if (!controller.signal.aborted) setError(cause);
     }).finally(() => {
       if (!controller.signal.aborted) setLoading(false);
     });
     return () => controller.abort();
-  }, [attempt]);
+  }, [attempt, selectedChannelId]);
 
   const channelId = status?.connection?.channel_id;
   const connected = Boolean(status?.enabled && status.configured && status.connection?.status === 'connected' && channelId);

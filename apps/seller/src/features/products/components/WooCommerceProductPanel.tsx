@@ -144,6 +144,10 @@ export function WooCommerceProductPanel({ product, canWrite, wizardMode = false,
   const writable = canWrite && Boolean(state?.channel_connected && state.product_write_enabled) && ready && !loading && !busy && !inProgress;
   const mapped = Boolean(state?.remote_product_id && state.mapping_state === 'mapped');
   const hasExistingListing = Boolean(state?.remote_product_id || state?.allocation_states?.length);
+  // A status conflict on an already mapped product is recoverable: the worker
+  // verifies the ownership marker before restoring that same WooCommerce record.
+  const canRestoreStatusConflict = Boolean(state?.remote_product_id && state.mapping_state === 'mapped' &&
+    state.publication_state === 'conflict' && state.last_error_code === 'PRODUCT_STATUS_CONFLICT');
   const currentOperation = selectedOperation ?? (mapped ? state?.catalog_sync_state !== 'verified' || state?.publication_state === 'published' ? 'sync' : 'publish' : 'create_draft');
   const issuesFor = (operation: UiOperation): string[] => {
     const issues: string[] = [];
@@ -157,7 +161,7 @@ export function WooCommerceProductPanel({ product, canWrite, wizardMode = false,
     else if (!state.channel_connected) issues.push('WooCommerce chưa được kết nối hoặc xác minh.');
     else if (!state.product_write_enabled) issues.push('Tài khoản hiện chưa cho phép OctoFlow tạo sản phẩm trên WooCommerce.');
     if (inProgress) issues.push('Một yêu cầu đang xử lý. Chờ WooCommerce xác minh kết quả trước khi gửi tiếp.');
-    if (operation === 'create_draft' && (hasExistingListing || state?.publication_state === 'published')) issues.push('Sản phẩm đã có trên WooCommerce. Hãy đối soát liên kết trước để tránh tạo trùng hoặc ngừng bán ngoài ý muốn.');
+    if (operation === 'create_draft' && ((hasExistingListing && !canRestoreStatusConflict) || state?.publication_state === 'published')) issues.push('Sản phẩm đã có trên WooCommerce. Hãy đối soát liên kết trước để tránh tạo trùng hoặc ngừng bán ngoài ý muốn.');
     if (operation === 'sync' && !mapped) issues.push('Hãy tạo và xác minh bản nháp trước khi cập nhật thông tin và giá.');
     if (operation === 'publish') {
       if (!mapped || state?.catalog_sync_state !== 'verified') issues.push('Hãy xác minh bản nháp, mã sản phẩm và thông tin giá trước khi đăng bán.');
@@ -177,15 +181,16 @@ export function WooCommerceProductPanel({ product, canWrite, wizardMode = false,
         : error ? 'Không đọc được trạng thái WooCommerce. Hãy tải lại rồi kiểm tra lại.'
           : !state?.channel_connected ? 'WooCommerce chưa được kết nối hoặc xác minh.'
             : !state.product_write_enabled ? 'Tài khoản hiện chưa cho phép OctoFlow tạo sản phẩm trên WooCommerce.'
-              : hasExistingListing || state.publication_state === 'published' ? 'Sản phẩm đã có trên website. Hãy đối soát liên kết hiện tại để tránh tạo trùng.'
+              : (hasExistingListing && !canRestoreStatusConflict) || state.publication_state === 'published' ? 'Sản phẩm đã có trên website. Hãy đối soát liên kết hiện tại để tránh tạo trùng.'
                 : '';
 
   useEffect(() => {
     if (wizardMode) {
-      onDraftReadinessChange?.(Boolean(checkedReady && writable && !hasExistingListing), draftBlocker || undefined);
-      onDraftSubmitReady?.(checkedReady && writable && !hasExistingListing ? () => execute('create_draft') : null);
+      const canSubmitDraft = checkedReady && writable && (!hasExistingListing || canRestoreStatusConflict);
+      onDraftReadinessChange?.(Boolean(canSubmitDraft), draftBlocker || undefined);
+      onDraftSubmitReady?.(canSubmitDraft ? () => execute('create_draft') : null);
     }
-  }, [checkedReady, draftBlocker, hasExistingListing, onDraftReadinessChange, onDraftSubmitReady, wizardMode, writable]);
+  }, [canRestoreStatusConflict, checkedReady, draftBlocker, hasExistingListing, onDraftReadinessChange, onDraftSubmitReady, wizardMode, writable]);
 
   const execute = async (action: PendingAction) => {
     if (!action || !state || busy) return;
@@ -269,7 +274,9 @@ export function WooCommerceProductPanel({ product, canWrite, wizardMode = false,
         {checked?.operation === (wizardMode ? 'create_draft' : currentOperation) ? <div role="region" className="grid gap-3 rounded-lg border border-sandstone bg-pure-white p-4" aria-label="Kết quả kiểm tra WooCommerce">
           <div className="flex flex-wrap items-center justify-between gap-2"><div><p className="font-body text-caption text-graphite">{actionLabels[checked.operation]}</p><h4 className="mt-1 font-body text-base font-semibold text-on-surface">{checkedReady ? checked.operation === 'create_draft' ? 'Đủ điều kiện tạo bản nháp' : 'Có thể tiếp tục' : 'Cần xử lý trước khi tiếp tục'}</h4></div><StatusBadge tone={checkedReady ? 'success' : 'danger'}>{checkedReady ? 'Có thể gửi' : 'Cần kiểm tra'}</StatusBadge></div>
           {checkedIssues.map((issue) => <p key={issue} className="text-body-sm leading-5 text-error">{issue}</p>)}
-          {checkedReady && checked.operation === 'create_draft' ? <p className="text-caption leading-5 text-graphite">Dữ liệu hiện tại đủ điều kiện để gửi. Kết quả kiểm tra này chưa xóa lỗi lần gửi trước; sau khi xác nhận, OctoFlow sẽ tạo bản nháp và đọc lại trạng thái WooCommerce.</p> : null}
+          {checkedReady && checked.operation === 'create_draft' ? <p className="text-caption leading-5 text-graphite">{canRestoreStatusConflict
+            ? 'Sản phẩm đã liên kết đang có trạng thái không hỗ trợ. OctoFlow sẽ xác minh quyền sở hữu rồi khôi phục chính sản phẩm đó về bản nháp, không tạo sản phẩm mới.'
+            : 'Dữ liệu hiện tại đủ điều kiện để gửi. Kết quả kiểm tra này chưa xóa lỗi lần gửi trước; sau khi xác nhận, OctoFlow sẽ tạo bản nháp và đọc lại trạng thái WooCommerce.'}</p> : null}
           {checkedReady && !wizardMode ? <div className="flex flex-wrap items-center justify-between gap-3 border-t border-outline-variant/50 pt-3"><p className="text-caption text-graphite">Xác nhận để gửi thao tác lên kênh.</p><Button size="sm" disabled={!canWrite || busy || inProgress} onClick={() => setPending(currentOperation)}>Xác nhận {actionLabels[currentOperation].toLocaleLowerCase('vi')}</Button></div> : null}
         </div> : null}
       </section>
@@ -298,7 +305,9 @@ export function WooCommerceProductPanel({ product, canWrite, wizardMode = false,
     </section> : null}
 
     <Modal open={pending !== null} onClose={() => { if (!busy) setPending(null); }} title={pending === 'retry' ? 'Thử lại yêu cầu?' : pending === 'create_draft' ? 'Tạo bản nháp?' : pending === 'publish' ? 'Đăng bán sản phẩm?' : pending === 'unpublish' ? 'Ngừng bán sản phẩm?' : 'Cập nhật thông tin và giá?'} description="OctoFlow sẽ kiểm tra kết quả trực tiếp trên WooCommerce và cập nhật trạng thái tại đây." footer={<><Button variant="ghost" disabled={busy} onClick={() => setPending(null)}>Hủy</Button><Button loading={busy} variant={pending === 'unpublish' ? 'danger' : 'primary'} onClick={() => void submit()}>Xác nhận</Button></>}>
-      <p className="text-sm leading-6 text-graphite">{pending === 'create_draft' ? 'Sản phẩm sẽ được tạo trên WooCommerce ở trạng thái bản nháp. Khách hàng chưa thể mua sản phẩm này.' : pending === 'publish' ? 'OctoFlow sẽ tự chuẩn bị theo dõi tồn kho, xác minh WooCommerce rồi mở bán. Sau đó hệ thống đồng bộ hạn mức tồn từ Core.' : pending === 'unpublish' ? 'Sản phẩm sẽ ngừng bán trên WooCommerce và chuyển về bản nháp.' : pending === 'sync' ? 'OctoFlow sẽ gửi lại thông tin và giá từ Core. Trạng thái bán hiện tại được giữ nguyên.' : 'Tác vụ lỗi sẽ được gửi lại và xác minh kết quả.'}</p>
+      <p className="text-sm leading-6 text-graphite">{pending === 'create_draft' ? canRestoreStatusConflict
+        ? 'OctoFlow sẽ xác minh mã liên kết rồi chuyển chính sản phẩm WooCommerce hiện có về bản nháp. Nếu không xác minh được quyền sở hữu, tác vụ sẽ dừng để tránh sửa nhầm sản phẩm.'
+        : 'Sản phẩm sẽ được tạo trên WooCommerce ở trạng thái bản nháp. Khách hàng chưa thể mua sản phẩm này.' : pending === 'publish' ? 'OctoFlow sẽ tự chuẩn bị theo dõi tồn kho, xác minh WooCommerce rồi mở bán. Sau đó hệ thống đồng bộ hạn mức tồn từ Core.' : pending === 'unpublish' ? 'Sản phẩm sẽ ngừng bán trên WooCommerce và chuyển về bản nháp.' : pending === 'sync' ? 'OctoFlow sẽ gửi lại thông tin và giá từ Core. Trạng thái bán hiện tại được giữ nguyên.' : 'Tác vụ lỗi sẽ được gửi lại và xác minh kết quả.'}</p>
     </Modal>
   </Card>;
 }
@@ -310,6 +319,7 @@ function wooOperationLabel(operation: string) {
 function wooStateLabel(state: string) { return jobLabels[state] ?? 'Đang cập nhật'; }
 
 export function wooJobError(code: string, priceReady = false): string {
+  if (code === 'ALLOCATION_REBALANCING_TIMEOUT') return 'Không thể hoàn tất đưa sản phẩm ra khỏi phân bổ sau 30 phút. Kế hoạch tồn vẫn chưa được xác minh; hãy kiểm tra trạng thái phân bổ trước khi thử lại.';
   if (code === 'CORE_PRICE_MISSING') return priceReady
     ? 'Lần thử trước chưa dùng được giá riêng đã lưu. Hãy tạo lại bản nháp để máy chủ kiểm tra và đồng bộ giá.'
     : 'SKU chưa có giá Core hoặc giá riêng WooCommerce. Sau khi lưu giá, hãy tạo lại bản nháp.';
@@ -324,7 +334,7 @@ export function wooJobError(code: string, priceReady = false): string {
   if (code === 'CORE_SKU_CONFLICT') return 'Có SKU Core trùng hoặc không còn duy nhất. Sửa mã mẫu mã trước khi gửi lại.';
   if (code === 'PRODUCT_TYPE_CONFLICT') return 'Loại sản phẩm WooCommerce hiện tại không khớp số mẫu mã Core. Kiểm tra sản phẩm đã liên kết trước khi đồng bộ.';
   if (code === 'VARIATION_OWNERSHIP_CONFLICT' || code === 'VARIATION_PARENT_CONFLICT') return 'Một mẫu mã trên WooCommerce đã thuộc sản phẩm hoặc liên kết khác. Đối soát ID mẫu mã và SKU trước khi gửi lại.';
-  if (code === 'PRODUCT_STATUS_CONFLICT') return 'Trạng thái sản phẩm WooCommerce không thuộc các trạng thái OctoFlow hỗ trợ. Kiểm tra trực tiếp trên cửa hàng.';
+  if (code === 'PRODUCT_STATUS_CONFLICT') return 'Sản phẩm đã liên kết đang ở trạng thái WooCommerce OctoFlow không hỗ trợ (có thể đang trong thùng rác). Chạy thao tác Tạo bản nháp để xác minh quyền sở hữu và khôi phục đúng sản phẩm hiện có.';
   if (code === 'PUBLISHED_LISTING_REQUIRES_REVIEW') return 'Sản phẩm đang bán nhưng liên kết tồn kho chưa đủ an toàn để đồng bộ. Kiểm tra listing và số lượng từng SKU.';
   if (code === 'EXISTING_STOCK_REQUIRES_REVIEW') return 'WooCommerce đang có tồn khác 0. Kiểm tra tồn và đơn đang mở trước khi đăng bán.';
   if (code === 'UPSTREAM_HTTP_ERROR') return 'WooCommerce chưa hoàn tất yêu cầu. Kiểm tra kết nối cửa hàng rồi thử đồng bộ lại.';

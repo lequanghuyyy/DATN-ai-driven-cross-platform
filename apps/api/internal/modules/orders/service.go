@@ -473,6 +473,20 @@ func (s *Service) Transition(ctx context.Context, orderID, key string, input Tra
 	if err := lockOrderLifecycle(ctx, tx, strings.ToLower(orderID)); err != nil {
 		return Order{}, err
 	}
+	if input.Status != "cancelled" {
+		var channelCode string
+		err = tx.QueryRow(ctx, `SELECT channel_code FROM orders WHERE id=$1::uuid`, strings.ToLower(orderID)).Scan(&channelCode)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return Order{}, ErrNotFound
+		}
+		if err != nil {
+			return Order{}, err
+		}
+		// Lazada lifecycle is observed through order polling after the remote fulfillment API accepts it.
+		if channelCode == "lazada" {
+			return Order{}, ErrStateConflict
+		}
+	}
 	// Same claim-first discipline as Create: a unique conflict waits for the winner, so a
 	// committed status change can never exist without its stock movement.
 	claimed, err := q.ClaimInventoryCommand(ctx, dbgen.ClaimInventoryCommandParams{
@@ -974,7 +988,11 @@ func (s *Service) hydrate(ctx context.Context, q *dbgen.Queries, db dbgen.DBTX, 
 
 func loadExternalOrderEvidence(ctx context.Context, db dbgen.DBTX, order *Order) error {
 	var custEmail, recipName, recipPhone, delivAddr, delivNote, delivMethod pgtype.Text
-	if err := db.QueryRow(ctx, `SELECT subtotal_minor,discount_minor,customer_email,recipient_name,recipient_phone,delivery_address,delivery_note,delivery_method FROM orders WHERE id=$1::uuid`, order.ID).Scan(&order.SubtotalMinor, &order.DiscountMinor, &custEmail, &recipName, &recipPhone, &delivAddr, &delivNote, &delivMethod); err != nil {
+	if err := db.QueryRow(ctx, `SELECT subtotal_minor,discount_minor,customer_email,recipient_name,recipient_phone,delivery_address,delivery_note,delivery_method,
+EXISTS(SELECT 1 FROM channels c JOIN lazada_connections l ON l.channel_id=c.id
+       WHERE c.id=orders.channel_id AND c.code='lazada' AND c.name='Lazada VN · seller test'
+         AND c.status='connected' AND l.status='connected' AND l.refresh_token_ciphertext IS NULL)
+FROM orders WHERE id=$1::uuid`, order.ID).Scan(&order.SubtotalMinor, &order.DiscountMinor, &custEmail, &recipName, &recipPhone, &delivAddr, &delivNote, &delivMethod, &order.ManualPaymentConfirmationAllowed); err != nil {
 		return err
 	}
 	if custEmail.Valid && custEmail.String != "" {
@@ -1813,7 +1831,10 @@ func (s *Service) ConfirmPayment(ctx context.Context, orderID, key string, input
 	if err != nil {
 		return Order{}, err
 	}
-	hash, err := fingerprint(struct{ OrderID, ActorID, Note string }{strings.ToLower(orderID), strings.ToLower(principal.ID), input.Note})
+	hash, err := fingerprint(struct {
+		OrderID, ActorID string
+		Input            PaymentConfirmRequest
+	}{strings.ToLower(orderID), strings.ToLower(principal.ID), input})
 	if err != nil {
 		return Order{}, err
 	}
@@ -1854,9 +1875,35 @@ VALUES ('order_payment',$1,$2) ON CONFLICT (operation,request_key) DO NOTHING RE
 	if err != nil {
 		return Order{}, err
 	}
+	var channelCode string
+	var internalOrder, testLazadaOrder, platformAlreadyPaid bool
+	err = tx.QueryRow(ctx, `SELECT o.channel_code,o.channel_id IS NULL,
+EXISTS(SELECT 1 FROM channels c JOIN lazada_connections l ON l.channel_id=c.id
+       WHERE c.id=o.channel_id AND c.code='lazada' AND c.name='Lazada VN · seller test'
+         AND c.status='connected' AND l.status='connected' AND l.refresh_token_ciphertext IS NULL),
+lower(COALESCE(e.payment_status,'')) IN ('paid','success','succeeded')
+FROM orders o LEFT JOIN order_external_snapshots e ON e.order_id=o.id
+WHERE o.id=$1::uuid FOR UPDATE OF o`, strings.ToLower(orderID)).Scan(&channelCode, &internalOrder, &testLazadaOrder, &platformAlreadyPaid)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Order{}, ErrNotFound
+	}
+	if err != nil {
+		return Order{}, err
+	}
+	if !internalOrder && (channelCode != "lazada" || !testLazadaOrder || platformAlreadyPaid) {
+		return Order{}, ErrStateConflict
+	}
+	if testLazadaOrder && (!input.ConfirmReceived || input.TransactionReference == "") {
+		return Order{}, ErrValidation
+	}
 	var exists bool
 	err = tx.QueryRow(ctx, `UPDATE orders SET payment_status='paid',updated_at=clock_timestamp()
-WHERE id=$1::uuid AND channel_id IS NULL AND payment_status='pending' AND status<>'cancelled' RETURNING true`, strings.ToLower(orderID)).Scan(&exists)
+WHERE id=$1::uuid AND payment_status='pending' AND status<>'cancelled' AND
+(channel_id IS NULL OR (channel_code='lazada' AND EXISTS(
+  SELECT 1 FROM channels c JOIN lazada_connections l ON l.channel_id=c.id
+  WHERE c.id=orders.channel_id AND c.code='lazada' AND c.name='Lazada VN · seller test'
+    AND c.status='connected' AND l.status='connected' AND l.refresh_token_ciphertext IS NULL
+))) RETURNING true`, strings.ToLower(orderID)).Scan(&exists)
 	if errors.Is(err, pgx.ErrNoRows) {
 		var found bool
 		if e := tx.QueryRow(ctx, `SELECT true FROM orders WHERE id=$1::uuid`, strings.ToLower(orderID)).Scan(&found); errors.Is(e, pgx.ErrNoRows) {
@@ -1878,8 +1925,8 @@ WHERE id=$1::uuid AND channel_id IS NULL AND payment_status='pending' AND status
 	if err = tx.QueryRow(ctx, `SELECT total_minor,currency FROM orders WHERE id=$1::uuid`, strings.ToLower(orderID)).Scan(&paidAmount, &paidCurrency); err != nil {
 		return Order{}, err
 	}
-	if _, err = tx.Exec(ctx, `INSERT INTO order_payment_observations(order_id,source,external_status,currency,amount_paid,observed_at,actor_user_id,evidence_fingerprint)
-VALUES($1::uuid,'manual','confirmed',$2,$3,clock_timestamp(),$4::uuid,$5) ON CONFLICT(order_id,evidence_fingerprint) DO NOTHING`, strings.ToLower(orderID), paidCurrency, paidAmount, strings.ToLower(principal.ID), hash); err != nil {
+	if _, err = tx.Exec(ctx, `INSERT INTO order_payment_observations(order_id,source,external_status,currency,amount_paid,transaction_reference,note,observed_at,actor_user_id,evidence_fingerprint)
+VALUES($1::uuid,'manual','confirmed',$2,$3,NULLIF($4,''),$5,clock_timestamp(),$6::uuid,$7) ON CONFLICT(order_id,evidence_fingerprint) DO NOTHING`, strings.ToLower(orderID), paidCurrency, paidAmount, input.TransactionReference, input.Note, strings.ToLower(principal.ID), hash); err != nil {
 		return Order{}, err
 	}
 	row, err := dbgen.New(tx).GetOrder(ctx, strings.ToLower(orderID))
@@ -1972,19 +2019,19 @@ ON CONFLICT(operation,request_key) DO NOTHING RETURNING 1`, key, hash).Scan(&cla
 			return BulkShipResult{}, err
 		}
 	}
-	rows, err := tx.Query(ctx, `SELECT id::text,status FROM orders WHERE id=ANY($1::uuid[]) ORDER BY id FOR UPDATE`, input.OrderIDs)
+	rows, err := tx.Query(ctx, `SELECT id::text,status,channel_code FROM orders WHERE id=ANY($1::uuid[]) ORDER BY id FOR UPDATE`, input.OrderIDs)
 	if err != nil {
 		return BulkShipResult{}, err
 	}
 	count, eligible := 0, true
 	for rows.Next() {
-		var id, status string
-		if err = rows.Scan(&id, &status); err != nil {
+		var id, status, channelCode string
+		if err = rows.Scan(&id, &status, &channelCode); err != nil {
 			rows.Close()
 			return BulkShipResult{}, err
 		}
 		count++
-		if status != "packed" {
+		if status != "packed" || channelCode == "lazada" {
 			eligible = false
 		}
 	}

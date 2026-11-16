@@ -120,6 +120,7 @@ func run(logger *slog.Logger) error {
 		WooCommerceOrderWrite:     cfg.WooCommerce.Enabled && cfg.WooCommerce.OrderWriteEnabled,
 		LazadaOrderPolling:        cfg.Lazada.Enabled,
 		LazadaProductWrite:        cfg.Lazada.Enabled && cfg.Lazada.ProductWriteEnabled,
+		LazadaOrderWrite:          cfg.Lazada.Enabled && cfg.Lazada.WriteEnabled && cfg.Lazada.OrderWriteEnabled,
 	})
 	deps.Channels = channelRepository
 	deps.OrderPollRequests = channelRepository
@@ -185,7 +186,7 @@ func run(logger *slog.Logger) error {
 		deps.BulkAdjust = inventory.NewBulkAdjustService(pool).WithEvents(recorder)
 		deps.InventoryExport = inventory.NewExportService(pool)
 		deps.Orders = orders.NewService(pool).WithEvents(recorder)
-		deps.Inbound = orders.NewInboundService(pool)
+		deps.Inbound = orders.NewInboundService(pool).WithEvents(recorder)
 		deps.Receiving = receiving.NewService(pool).WithEvents(recorder)
 		// The catalogue lifecycle writer sits in the same gate. It moves no stock, but
 		// archiving a product removes it from LookupReservableVariant and there is no
@@ -295,6 +296,9 @@ func run(logger *slog.Logger) error {
 		pollDone := make(chan struct{})
 		go func() { defer close(pollDone); _ = lazadaPoller.Run(signals) }()
 		defer func() { <-pollDone }()
+		pushDone := make(chan struct{})
+		go func() { defer close(pushDone); lazadaPoller.RunPushWorker(signals) }()
+		defer func() { <-pushDone }()
 
 		// Product creation is a remote side effect. It runs only when the product-write
 		// capability is explicitly enabled; the read-only order poller above stays separate.

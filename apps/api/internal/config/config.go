@@ -37,8 +37,8 @@ type Config struct {
 	// has no credential for.
 	SyncInterval time.Duration
 	SyncBatch    int32
-	// InventorySyncMode makes the benchmark mechanisms mutually exclusive. Running event
-	// delivery and polling against the same listing would measure their race, not either mode.
+	// InventorySyncMode selects Dispatcher delivery. The server also gates automatic Core
+	// discovery when this is disabled; explicit allocation plans remain available.
 	InventorySyncMode      string
 	PollInterval           time.Duration
 	AllocationWeights      map[string]int64
@@ -137,6 +137,11 @@ func From(get func(string) string) (Config, error) {
 		}
 		return fallback
 	}
+	for _, removed := range []string{"ALLOCATION_TRIGGER_MODE", "ALLOCATION_RECOVERY_INTERVAL"} {
+		if strings.TrimSpace(get(removed)) != "" {
+			return Config{}, fmt.Errorf("%s is no longer supported; automatic allocation discovery is event-triggered", removed)
+		}
+	}
 	c := Config{Env: value("APP_ENV", "development"), HTTPAddr: value("HTTP_ADDR", "127.0.0.1:8080"), DBHost: value("DB_HOST", "127.0.0.1"), DBName: value("DB_NAME", "datt"), DBUser: value("DB_USER", "datt"), DBPassword: get("DB_PASSWORD"), DBSSLMode: value("DB_SSLMODE", "disable")}
 	if c.Env != "development" && c.Env != "test" && c.Env != "production" {
 		return c, fmt.Errorf("APP_ENV must be development, test or production")
@@ -191,6 +196,7 @@ func From(get func(string) string) (Config, error) {
 	default:
 		return c, fmt.Errorf("INVENTORY_SYNC_MODE must be eda, polling or disabled")
 	}
+	// Automatic Core allocation discovery uses durable outbox and membership-revision signals.
 	c.PollInterval, err = time.ParseDuration(value("POLL_INTERVAL", "5s"))
 	if err != nil || c.PollInterval < 0 || c.PollInterval > 10*time.Minute {
 		return c, fmt.Errorf("POLL_INTERVAL must be >=0 and <=10m")

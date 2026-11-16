@@ -8,6 +8,7 @@ import (
 	"slices"
 	"sync"
 	"testing"
+	"time"
 )
 
 type allocationTestAdapter struct {
@@ -37,7 +38,17 @@ func (a *allocationTestAdapter) Push(ctx context.Context, request PushRequest) (
 	if request.ChannelID == a.failChannel {
 		return PushResult{}, errors.New("allocation test write failed")
 	}
-	return a.base.Push(ctx, request)
+	res, err := a.base.Push(ctx, request)
+	if err == nil {
+		res.VerificationStatus = "VERIFIED"
+		res.EvidenceAvailable = true
+		res.RemoteAfterKnown = true
+		res.RemoteBeforeKnown = true
+		res.RemoteBefore = res.Reported
+		res.MutationAcknowledged = true
+		res.VerifiedAt = time.Now().UTC()
+	}
+	return res, err
 }
 
 func (a *allocationTestAdapter) ReadStock(ctx context.Context, listingID string) (ChannelStockSnapshot, error) {
@@ -336,6 +347,71 @@ func TestAllocationOrchestratorPersistsReduceBeforeIncreaseAndResumesAfterRestar
 	}
 }
 
+func TestAllocationOnlyChecksAndUpdatesSelectedChannels(t *testing.T) {
+	t.Run("unselected broken channel is ignored", func(t *testing.T) {
+		h, adapter, listings := prepareAllocationOrchestratorHarness(t, true)
+		ctx := context.Background()
+		mustExec(t, h.db, `UPDATE inventory_balances SET on_hand=8 WHERE variant_id=$1::uuid`, v41)
+		mustExec(t, h.db, `UPDATE channels SET status='disconnected' WHERE id=$1::uuid`, channelC)
+		mustExec(t, h.db, `UPDATE channel_listings SET allocation_state='participating' WHERE id=$1::uuid`, listings[channelC])
+		preview := previewAllocationOrFail(t, h, adapter, []string{listings[channelA]})
+		if len(preview.Items) != 1 || preview.Items[0].ListingID != listings[channelA] {
+			t.Fatalf("preview included unselected listing: %+v", preview.Items)
+		}
+		orchestrator := NewAllocationOrchestrator(h.pool, adapter, adapter, nil, nil)
+		if _, err := orchestrator.StartAllocation(ctx, preview.ID); err != nil {
+			t.Fatal(err)
+		}
+		for i := 0; i < 30; i++ {
+			if _, err := orchestrator.Step(ctx); err != nil {
+				t.Fatal(err)
+			}
+			execution, err := orchestrator.GetAllocationExecution(ctx, preview.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if execution.Status == "completed" {
+				if !slices.Equal(adapter.pushes(), []string{channelA}) {
+					t.Fatalf("updated channels = %v", adapter.pushes())
+				}
+				var state, target string
+				if err := h.pool.QueryRow(ctx, `SELECT allocation_state,COALESCE(target_quantity::text,'') FROM channel_listings WHERE id=$1::uuid`, listings[channelC]).Scan(&state, &target); err != nil {
+					t.Fatal(err)
+				}
+				if state != "participating" || target != "" {
+					t.Fatalf("unselected listing changed: state=%s target=%s", state, target)
+				}
+				return
+			}
+			if execution.Status == "paused" || execution.Status == "blocked" {
+				t.Fatalf("unexpected failure: %+v", execution)
+			}
+		}
+		t.Fatal("allocation did not complete")
+	})
+	t.Run("selected broken channel remains blocked", func(t *testing.T) {
+		h, adapter, listings := prepareAllocationOrchestratorHarness(t, true)
+		mustExec(t, h.db, `UPDATE channels SET status='disconnected' WHERE id=$1::uuid`, channelC)
+		policy, err := NewQuotaPolicy(nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		service := NewInventoryResyncService(h.pool, adapter).WithAllocation(policy)
+		preview, err := service.PreviewAllocation(context.Background(), AllocationPreviewRequest{VariantID: v41, ListingIDs: []string{listings[channelA], listings[channelC]}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if preview.CanExecute || len(preview.Items) != 2 {
+			t.Fatalf("selected broken channel did not block preview: %+v", preview)
+		}
+		for _, item := range preview.Items {
+			if item.ListingID == listings[channelC] && !slices.Contains(item.Issues, "CHANNEL_UNAVAILABLE") {
+				t.Fatalf("selected channel has no blocker: %+v", item)
+			}
+		}
+	})
+}
+
 func TestAllocationOrchestratorBlocksIncreaseWhenDecreaseFails(t *testing.T) {
 	h, adapter, listings := prepareAllocationOrchestratorHarness(t, false)
 	adapter.failChannel = channelA
@@ -370,7 +446,7 @@ func TestAllocationOrchestratorPausesForUnimportedWooCommerceOrder(t *testing.T)
 	preview := previewAllocationOrFail(t, h, adapter, []string{listings[channelA], listings[channelB], listings[channelC]})
 	mustExec(t, h.db, `INSERT INTO inbound_order_events
 		(shop_id,channel_id,external_order_id,external_event_id,event_type,external_status,event_timestamp,currency,payload,payload_fingerprint,status)
-		VALUES ($1::uuid,$2::uuid,'pending-woo-order','pending-woo-event','created','processing',clock_timestamp(),'VND','{}'::jsonb,repeat('0',64),'received')`, shopID, channelC)
+		VALUES ($1::uuid,$2::uuid,'pending-woo-order','pending-woo-event','created','processing',clock_timestamp(),'VND',jsonb_build_object('lines',jsonb_build_array(jsonb_build_object('sku',$3::text))),repeat('0',64),'received')`, shopID, channelC, sku41)
 	orchestrator := NewAllocationOrchestrator(h.pool, adapter, adapter, nil, nil)
 	if _, err := orchestrator.StartAllocation(context.Background(), preview.ID); err != nil {
 		t.Fatal(err)

@@ -6,6 +6,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/outbox"
 )
 
 type allocationPublicationExec interface {
@@ -77,38 +78,43 @@ func refreshProductInventorySyncState(ctx context.Context, exec allocationPublic
 
 // RequestProductAllocationWithdrawal records a leaving intent only when no plan currently
 // owns the variant. The published listing stays addressable until its zero target is verified.
-func RequestProductAllocationWithdrawal(ctx context.Context, pool *pgxpool.Pool, channelID, productID string) (bool, error) {
+func RequestProductAllocationWithdrawal(ctx context.Context, pool *pgxpool.Pool, channelID, productID string, correlationIDs ...string) (bool, error) {
 	if pool == nil || !uuidPattern.MatchString(channelID) || !uuidPattern.MatchString(productID) {
 		return false, ErrValidation
 	}
-	rows, err := pool.Query(ctx, `SELECT l.variant_id::text FROM channel_listings l JOIN product_variants v ON v.id=l.variant_id
+	correlationID := ""
+	if len(correlationIDs) > 0 {
+		correlationID = correlationIDs[0]
+	}
+	rows, err := pool.Query(ctx, `SELECT l.variant_id::text,v.sku FROM channel_listings l JOIN product_variants v ON v.id=l.variant_id
 		WHERE l.channel_id=$1::uuid AND v.product_id=$2::uuid AND l.listed
 		AND l.allocation_state IN ('participating','joining','leaving') ORDER BY l.variant_id`, channelID, productID)
 	if err != nil {
 		return false, err
 	}
-	variants := make([]string, 0)
+	type withdrawalVariant struct{ id, sku string }
+	variants := make([]withdrawalVariant, 0)
 	for rows.Next() {
-		var variantID string
-		if err := rows.Scan(&variantID); err != nil {
+		var variant withdrawalVariant
+		if err := rows.Scan(&variant.id, &variant.sku); err != nil {
 			rows.Close()
 			return false, err
 		}
-		variants = append(variants, variantID)
+		variants = append(variants, variant)
 	}
 	if err := rows.Err(); err != nil {
 		rows.Close()
 		return false, err
 	}
 	rows.Close()
-	sort.Strings(variants)
+	sort.Slice(variants, func(i, j int) bool { return variants[i].id < variants[j].id })
 	ready := true
-	for _, variantID := range variants {
-		err := withAllocationVariantLease(ctx, pool, variantID, func(verify func(context.Context) error) error {
+	for _, variant := range variants {
+		err := withAllocationVariantLease(ctx, pool, variant.id, func(verify func(context.Context) error) error {
 			if err := verify(ctx); err != nil {
 				return err
 			}
-			open, err := allocationVariantOpen(ctx, pool, variantID)
+			open, err := allocationVariantOpen(ctx, pool, variant.id)
 			if err != nil {
 				return err
 			}
@@ -116,15 +122,31 @@ func RequestProductAllocationWithdrawal(ctx context.Context, pool *pgxpool.Pool,
 				ready = false
 				return nil
 			}
-			if _, err := pool.Exec(ctx, `UPDATE allocation_plans SET status='superseded',execution_phase='blocked',
-				last_error='A product withdrawal superseded an unstarted allocation preview',finished_at=clock_timestamp(),updated_at=clock_timestamp()
-				WHERE variant_id=$1::uuid AND status='projected'`, variantID); err != nil {
+			tx, err := pool.Begin(ctx)
+			if err != nil {
 				return err
 			}
-			_, err = pool.Exec(ctx, `UPDATE channel_listings SET allocation_state='leaving',updated_at=clock_timestamp()
+			defer func() { _ = tx.Rollback(context.Background()) }()
+			if _, err := tx.Exec(ctx, `UPDATE allocation_plans SET status='superseded',execution_phase='blocked',
+				last_error='A product withdrawal superseded an unstarted allocation preview',finished_at=clock_timestamp(),updated_at=clock_timestamp()
+				WHERE variant_id=$1::uuid AND status='projected'`, variant.id); err != nil {
+				return err
+			}
+			updated, err := tx.Exec(ctx, `UPDATE channel_listings SET allocation_state='leaving',updated_at=clock_timestamp()
 				WHERE channel_id=$1::uuid AND variant_id=$2::uuid AND listed
-				AND allocation_state IN ('participating','joining','leaving')`, channelID, variantID)
-			return err
+				AND allocation_state IN ('participating','joining')`, channelID, variant.id)
+			if err != nil {
+				return err
+			}
+			if updated.RowsAffected() == 1 {
+				if err := outbox.RecordMembershipChange(ctx, tx, outbox.MembershipChange{
+					ChannelID: channelID, VariantID: variant.id, SKU: variant.sku,
+					Operation: outbox.OpDelisted, Source: outbox.SourceChannel, CorrelationID: correlationID,
+				}); err != nil {
+					return err
+				}
+			}
+			return tx.Commit(ctx)
 		})
 		if err != nil {
 			return false, err

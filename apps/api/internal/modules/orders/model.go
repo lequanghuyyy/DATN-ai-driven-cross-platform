@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5/pgconn"
@@ -125,38 +126,39 @@ type Item struct {
 // Order carries money as integer minor units. Clients must not perform money
 // arithmetic in floating point; the minor unit is the smallest indivisible amount.
 type Order struct {
-	ID                        string                        `json:"id"`
-	Reference                 string                        `json:"reference"`
-	ShopID                    *string                       `json:"shop_id,omitempty"`
-	ChannelID                 *string                       `json:"channel_id,omitempty"`
-	ExternalID                *string                       `json:"external_id,omitempty"`
-	ChannelCode               string                        `json:"channel_code"`
-	Status                    string                        `json:"status"`
-	PaymentStatus             string                        `json:"payment_status"`
-	FulfillmentStatus         string                        `json:"fulfillment_status"`
-	CustomerName              *string                       `json:"customer_name,omitempty"`
-	CustomerPhone             *string                       `json:"customer_phone,omitempty"`
-	CustomerEmail             *string                       `json:"customer_email,omitempty"`
-	RecipientName             *string                       `json:"recipient_name,omitempty"`
-	RecipientPhone            *string                       `json:"recipient_phone,omitempty"`
-	DeliveryAddress           *string                       `json:"delivery_address,omitempty"`
-	DeliveryNote              *string                       `json:"delivery_note,omitempty"`
-	DeliveryMethod            *string                       `json:"delivery_method,omitempty"`
-	Currency                  string                        `json:"currency"`
-	ItemCount                 int32                         `json:"item_count"`
-	TotalMinor                int64                         `json:"total_minor"`
-	SubtotalMinor             int64                         `json:"subtotal_minor"`
-	DiscountMinor             int64                         `json:"discount_minor"`
-	POSPayment                *POSPaymentDetails            `json:"pos_payment,omitempty"`
-	ManualPaymentConfirmation *ManualPaymentConfirmation    `json:"manual_payment_confirmation,omitempty"`
-	PlacedAt                  time.Time                     `json:"placed_at"`
-	UpdatedAt                 time.Time                     `json:"updated_at"`
-	Items                     []Item                        `json:"items,omitempty"`
-	ExternalSnapshot          *ExternalOrderSnapshot        `json:"external_snapshot,omitempty"`
-	ExternalLines             []ExternalOrderLine           `json:"external_lines,omitempty"`
-	PaymentObservations       []PaymentObservation          `json:"payment_observations,omitempty"`
-	UnifiedShipping           *UnifiedShippingDetails       `json:"unified_shipping,omitempty"`
-	CancellationGuard         *MarketplaceCancellationGuard `json:"cancellation_guard,omitempty"`
+	ID                               string                        `json:"id"`
+	Reference                        string                        `json:"reference"`
+	ShopID                           *string                       `json:"shop_id,omitempty"`
+	ChannelID                        *string                       `json:"channel_id,omitempty"`
+	ExternalID                       *string                       `json:"external_id,omitempty"`
+	ChannelCode                      string                        `json:"channel_code"`
+	ManualPaymentConfirmationAllowed bool                          `json:"manual_payment_confirmation_allowed,omitempty"`
+	Status                           string                        `json:"status"`
+	PaymentStatus                    string                        `json:"payment_status"`
+	FulfillmentStatus                string                        `json:"fulfillment_status"`
+	CustomerName                     *string                       `json:"customer_name,omitempty"`
+	CustomerPhone                    *string                       `json:"customer_phone,omitempty"`
+	CustomerEmail                    *string                       `json:"customer_email,omitempty"`
+	RecipientName                    *string                       `json:"recipient_name,omitempty"`
+	RecipientPhone                   *string                       `json:"recipient_phone,omitempty"`
+	DeliveryAddress                  *string                       `json:"delivery_address,omitempty"`
+	DeliveryNote                     *string                       `json:"delivery_note,omitempty"`
+	DeliveryMethod                   *string                       `json:"delivery_method,omitempty"`
+	Currency                         string                        `json:"currency"`
+	ItemCount                        int32                         `json:"item_count"`
+	TotalMinor                       int64                         `json:"total_minor"`
+	SubtotalMinor                    int64                         `json:"subtotal_minor"`
+	DiscountMinor                    int64                         `json:"discount_minor"`
+	POSPayment                       *POSPaymentDetails            `json:"pos_payment,omitempty"`
+	ManualPaymentConfirmation        *ManualPaymentConfirmation    `json:"manual_payment_confirmation,omitempty"`
+	PlacedAt                         time.Time                     `json:"placed_at"`
+	UpdatedAt                        time.Time                     `json:"updated_at"`
+	Items                            []Item                        `json:"items,omitempty"`
+	ExternalSnapshot                 *ExternalOrderSnapshot        `json:"external_snapshot,omitempty"`
+	ExternalLines                    []ExternalOrderLine           `json:"external_lines,omitempty"`
+	PaymentObservations              []PaymentObservation          `json:"payment_observations,omitempty"`
+	UnifiedShipping                  *UnifiedShippingDetails       `json:"unified_shipping,omitempty"`
+	CancellationGuard                *MarketplaceCancellationGuard `json:"cancellation_guard,omitempty"`
 	// CancelledReason is the text a person supplied when cancelling. It is present only on a
 	// cancelled order, and orders_cancelled_reason_matches_status enforces that both ways in
 	// the database rather than trusting a writer here.
@@ -301,7 +303,9 @@ type OrderHistory struct {
 }
 
 type PaymentConfirmRequest struct {
-	Note string `json:"note,omitempty"`
+	Note                 string `json:"note,omitempty"`
+	TransactionReference string `json:"transaction_reference,omitempty"`
+	ConfirmReceived      bool   `json:"confirm_received,omitempty"`
 }
 
 type BulkShipRequest struct {
@@ -474,7 +478,9 @@ type ReturnsSummary struct {
 
 func (r PaymentConfirmRequest) normalized() (PaymentConfirmRequest, error) {
 	r.Note = strings.TrimSpace(r.Note)
-	if utf8.RuneCountInString(r.Note) > 500 {
+	r.TransactionReference = strings.TrimSpace(r.TransactionReference)
+	if utf8.RuneCountInString(r.Note) > 500 || utf8.RuneCountInString(r.TransactionReference) > 128 ||
+		strings.IndexFunc(r.TransactionReference, unicode.IsControl) >= 0 {
 		return r, ErrValidation
 	}
 	return r, nil

@@ -86,6 +86,31 @@ func TestSetChannelPriceWaitsForFirstShopifyDraftWithoutMovingInventory(t *testi
 	}
 }
 
+func TestListChannelPricesIncludesShopNames(t *testing.T) {
+	db, ctx := channelPriceFixture(t)
+	const first = "50000000-0000-4000-8000-000000000211"
+	const second = "50000000-0000-4000-8000-000000000212"
+	_, err := db.Pool.Exec(ctx, `INSERT INTO channels(id,shop_id,code,name,type,environment,status) VALUES
+		($1::uuid,$3::uuid,'lazada','Lazada VN','marketplace','production','connected'),
+		($2::uuid,$3::uuid,'lazada','Lazada VN · seller test','marketplace','production','connected')`, first, second, priceShopID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	prices, err := NewService(db.Pool).List(ctx, priceProductID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	names := map[string]string{}
+	for _, price := range prices.Prices {
+		if price.VariantID == priceVariantID {
+			names[price.ChannelID] = price.ChannelName
+		}
+	}
+	if names[first] != "Lazada VN" || names[second] != "Lazada VN · seller test" {
+		t.Fatalf("Lazada names = %v", names)
+	}
+}
+
 func TestSetChannelPriceRejectsStaleRevisionAndCurrencyMismatch(t *testing.T) {
 	db, ctx := channelPriceFixture(t)
 	service := NewService(db.Pool).WithWriteAvailability(true, true, true)

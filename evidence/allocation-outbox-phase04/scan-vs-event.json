@@ -1,0 +1,867 @@
+{
+  "generated_at": "2026-11-15T02:34:51Z",
+  "dataset": "5000 active benchmark variants, 20 participating listings, POS quota and simulator shared",
+  "note": "Latency is measured from the stock commit to the first plan creation/activation/completion in the same process. Both modes are driven by the same Step calls, so this isolates discovery/execution work from the production tick interval. Query counts come from the pgx tracer on the orchestrator pool; one plan-state metadata query per Step uses an uninstrumented pool and is excluded.",
+  "scenarios": [
+    {
+      "scenario": "idle_no_transactions",
+      "mode": "scan",
+      "samples": 10,
+      "commit_to_discovered_ms": {
+        "p50": 0,
+        "p95": 0,
+        "min": 0,
+        "max": 0
+      },
+      "commit_to_started_ms": {
+        "p50": 0,
+        "p95": 0,
+        "min": 0,
+        "max": 0
+      },
+      "commit_to_remote_verification_ms": {
+        "p50": 0,
+        "p95": 0,
+        "min": 0,
+        "max": 0
+      },
+      "step_wall_ms": {
+        "p50": 2.3018,
+        "p95": 3.8264,
+        "min": 1.5053,
+        "max": 27.0453
+      },
+      "recovery_ms": {
+        "p50": 0,
+        "p95": 0,
+        "min": 0,
+        "max": 0
+      },
+      "queries": 30,
+      "query_ms": 40.92719999999999,
+      "buffer_hits": 37,
+      "buffer_reads": 0,
+      "plans_created": 0,
+      "plans_superseded": 0,
+      "remote_api_writes": 0,
+      "retry_attempts": 0
+    },
+    {
+      "scenario": "idle_no_transactions",
+      "mode": "event",
+      "samples": 10,
+      "commit_to_discovered_ms": {
+        "p50": 0,
+        "p95": 0,
+        "min": 0,
+        "max": 0
+      },
+      "commit_to_started_ms": {
+        "p50": 0,
+        "p95": 0,
+        "min": 0,
+        "max": 0
+      },
+      "commit_to_remote_verification_ms": {
+        "p50": 0,
+        "p95": 0,
+        "min": 0,
+        "max": 0
+      },
+      "step_wall_ms": {
+        "p50": 1.3787,
+        "p95": 2.5103,
+        "min": 1.2342,
+        "max": 26.157
+      },
+      "recovery_ms": {
+        "p50": 0,
+        "p95": 0,
+        "min": 0,
+        "max": 0
+      },
+      "queries": 30,
+      "query_ms": 36.443,
+      "buffer_hits": 37,
+      "buffer_reads": 0,
+      "plans_created": 0,
+      "plans_superseded": 0,
+      "remote_api_writes": 0,
+      "retry_attempts": 0
+    },
+    {
+      "scenario": "single_sku_change",
+      "mode": "scan",
+      "samples": 10,
+      "commit_to_discovered_ms": {
+        "p50": 30.2715,
+        "p95": 57.0613,
+        "min": 22.7121,
+        "max": 120.345
+      },
+      "commit_to_started_ms": {
+        "p50": 56.5651,
+        "p95": 99.4719,
+        "min": 42.6016,
+        "max": 196.3161
+      },
+      "commit_to_remote_verification_ms": {
+        "p50": 325.8299,
+        "p95": 423.6579,
+        "min": 232.7052,
+        "max": 562.9813
+      },
+      "step_wall_ms": {
+        "p50": 313.7431,
+        "p95": 413.146,
+        "min": 227.8278,
+        "max": 546.587
+      },
+      "recovery_ms": {
+        "p50": 0,
+        "p95": 0,
+        "min": 0,
+        "max": 0
+      },
+      "queries": 2230,
+      "query_ms": 2619.8831,
+      "buffer_hits": 48549,
+      "buffer_reads": 33,
+      "plans_created": 10,
+      "plans_superseded": 0,
+      "remote_api_writes": 10,
+      "retry_attempts": 0
+    },
+    {
+      "scenario": "single_sku_change",
+      "mode": "event",
+      "samples": 10,
+      "commit_to_discovered_ms": {
+        "p50": 30.1994,
+        "p95": 63.4494,
+        "min": 20.4642,
+        "max": 108.4441
+      },
+      "commit_to_started_ms": {
+        "p50": 58.5817,
+        "p95": 98.5103,
+        "min": 39.2074,
+        "max": 155.0819
+      },
+      "commit_to_remote_verification_ms": {
+        "p50": 345.0381,
+        "p95": 453.128,
+        "min": 220.0799,
+        "max": 544.4257
+      },
+      "step_wall_ms": {
+        "p50": 336.3376,
+        "p95": 442.8382,
+        "min": 214.3304,
+        "max": 532.8071
+      },
+      "recovery_ms": {
+        "p50": 0,
+        "p95": 0,
+        "min": 0,
+        "max": 0
+      },
+      "queries": 2230,
+      "query_ms": 2590.8931000000002,
+      "buffer_hits": 109117,
+      "buffer_reads": 7043,
+      "plans_created": 10,
+      "plans_superseded": 0,
+      "remote_api_writes": 10,
+      "retry_attempts": 0
+    },
+    {
+      "scenario": "many_skus_change",
+      "mode": "scan",
+      "samples": 5,
+      "commit_to_discovered_ms": {
+        "p50": 25.7913,
+        "p95": 54.6283,
+        "min": 22.994,
+        "max": 69.83
+      },
+      "commit_to_started_ms": {
+        "p50": 59.6486,
+        "p95": 100.5807,
+        "min": 41.5061,
+        "max": 103.6305
+      },
+      "commit_to_remote_verification_ms": {
+        "p50": 3033.5699,
+        "p95": 3472.0206,
+        "min": 2951.8459,
+        "max": 4289.9145
+      },
+      "step_wall_ms": {
+        "p50": 2977.0888,
+        "p95": 3387.3567,
+        "min": 2890.8952,
+        "max": 4189.5733
+      },
+      "recovery_ms": {
+        "p50": 0,
+        "p95": 0,
+        "min": 0,
+        "max": 0
+      },
+      "queries": 11190,
+      "query_ms": 12587.4843,
+      "buffer_hits": 210356,
+      "buffer_reads": 33,
+      "plans_created": 50,
+      "plans_superseded": 0,
+      "remote_api_writes": 50,
+      "retry_attempts": 0
+    },
+    {
+      "scenario": "many_skus_change",
+      "mode": "event",
+      "samples": 5,
+      "commit_to_discovered_ms": {
+        "p50": 21.7439,
+        "p95": 23.5494,
+        "min": 21.6548,
+        "max": 79.8055
+      },
+      "commit_to_started_ms": {
+        "p50": 42.3283,
+        "p95": 62.7441,
+        "min": 40.4208,
+        "max": 118.7181
+      },
+      "commit_to_remote_verification_ms": {
+        "p50": 2738.8509,
+        "p95": 2900.1337,
+        "min": 2557.8084,
+        "max": 3199.6085
+      },
+      "step_wall_ms": {
+        "p50": 2682.4235,
+        "p95": 2829.4869,
+        "min": 2503.4156,
+        "max": 3127.5375
+      },
+      "recovery_ms": {
+        "p50": 0,
+        "p95": 0,
+        "min": 0,
+        "max": 0
+      },
+      "queries": 11190,
+      "query_ms": 10454.4703,
+      "buffer_hits": 209798,
+      "buffer_reads": 33,
+      "plans_created": 50,
+      "plans_superseded": 0,
+      "remote_api_writes": 50,
+      "retry_attempts": 0
+    },
+    {
+      "scenario": "burst_same_sku",
+      "mode": "scan",
+      "samples": 5,
+      "commit_to_discovered_ms": {
+        "p50": 41.1281,
+        "p95": 72.333,
+        "min": 26.8544,
+        "max": 97.505
+      },
+      "commit_to_started_ms": {
+        "p50": 67.8282,
+        "p95": 127.1254,
+        "min": 47.8832,
+        "max": 155.3677
+      },
+      "commit_to_remote_verification_ms": {
+        "p50": 385.7693,
+        "p95": 477.7015,
+        "min": 239.157,
+        "max": 484.3206
+      },
+      "step_wall_ms": {
+        "p50": 379.4785,
+        "p95": 467.7709,
+        "min": 235.0283,
+        "max": 470.7573
+      },
+      "recovery_ms": {
+        "p50": 0,
+        "p95": 0,
+        "min": 0,
+        "max": 0
+      },
+      "queries": 1115,
+      "query_ms": 1512.0161,
+      "buffer_hits": 52648,
+      "buffer_reads": 33,
+      "plans_created": 5,
+      "plans_superseded": 0,
+      "remote_api_writes": 5,
+      "retry_attempts": 0
+    },
+    {
+      "scenario": "burst_same_sku",
+      "mode": "event",
+      "samples": 5,
+      "commit_to_discovered_ms": {
+        "p50": 25.1254,
+        "p95": 54.1695,
+        "min": 24.9103,
+        "max": 146.7602
+      },
+      "commit_to_started_ms": {
+        "p50": 46.6048,
+        "p95": 99.7146,
+        "min": 45.7085,
+        "max": 207.1238
+      },
+      "commit_to_remote_verification_ms": {
+        "p50": 235.6174,
+        "p95": 431.5569,
+        "min": 234.502,
+        "max": 530.8695
+      },
+      "step_wall_ms": {
+        "p50": 229.6286,
+        "p95": 424.1037,
+        "min": 228.5956,
+        "max": 517.8404
+      },
+      "recovery_ms": {
+        "p50": 0,
+        "p95": 0,
+        "min": 0,
+        "max": 0
+      },
+      "queries": 1115,
+      "query_ms": 1336.67,
+      "buffer_hits": 49731,
+      "buffer_reads": 28,
+      "plans_created": 5,
+      "plans_superseded": 0,
+      "remote_api_writes": 5,
+      "retry_attempts": 0
+    },
+    {
+      "scenario": "pos_dedicated_checkout",
+      "mode": "scan",
+      "samples": 5,
+      "commit_to_discovered_ms": {
+        "p50": 25.6437,
+        "p95": 33.357999,
+        "min": 24.8537,
+        "max": 84.2545
+      },
+      "commit_to_started_ms": {
+        "p50": 47.2731,
+        "p95": 53.6062,
+        "min": 46.3177,
+        "max": 122.9382
+      },
+      "commit_to_remote_verification_ms": {
+        "p50": 193.7678,
+        "p95": 283.503,
+        "min": 174.0893,
+        "max": 304.0413
+      },
+      "step_wall_ms": {
+        "p50": 188.5674,
+        "p95": 270.5921,
+        "min": 169.3553,
+        "max": 297.9028
+      },
+      "recovery_ms": {
+        "p50": 0,
+        "p95": 0,
+        "min": 0,
+        "max": 0
+      },
+      "queries": 890,
+      "query_ms": 907.1531,
+      "buffer_hits": 26349,
+      "buffer_reads": 42,
+      "plans_created": 5,
+      "plans_superseded": 0,
+      "remote_api_writes": 0,
+      "retry_attempts": 0
+    },
+    {
+      "scenario": "pos_dedicated_checkout",
+      "mode": "event",
+      "samples": 5,
+      "commit_to_discovered_ms": {
+        "p50": 29.8027,
+        "p95": 44.4033,
+        "min": 25.448,
+        "max": 131.7398
+      },
+      "commit_to_started_ms": {
+        "p50": 53.9888,
+        "p95": 95.6184,
+        "min": 50.7922,
+        "max": 200.9312
+      },
+      "commit_to_remote_verification_ms": {
+        "p50": 235.647,
+        "p95": 350.2402,
+        "min": 188.5956,
+        "max": 378.2178
+      },
+      "step_wall_ms": {
+        "p50": 230.2384,
+        "p95": 338.3012,
+        "min": 183.9665,
+        "max": 366.92
+      },
+      "recovery_ms": {
+        "p50": 0,
+        "p95": 0,
+        "min": 0,
+        "max": 0
+      },
+      "queries": 890,
+      "query_ms": 1161.4202999999998,
+      "buffer_hits": 26482,
+      "buffer_reads": 42,
+      "plans_created": 5,
+      "plans_superseded": 0,
+      "remote_api_writes": 0,
+      "retry_attempts": 0
+    },
+    {
+      "scenario": "marketplace_inbound_order",
+      "mode": "scan",
+      "samples": 5,
+      "commit_to_discovered_ms": {
+        "p50": 36.5492,
+        "p95": 44.9034,
+        "min": 25.0791,
+        "max": 96.6031
+      },
+      "commit_to_started_ms": {
+        "p50": 64.3964,
+        "p95": 78.8025,
+        "min": 46.2442,
+        "max": 132.532
+      },
+      "commit_to_remote_verification_ms": {
+        "p50": 342.5996,
+        "p95": 410.4419,
+        "min": 336.7709,
+        "max": 455.3529
+      },
+      "step_wall_ms": {
+        "p50": 335.7969,
+        "p95": 402.2056,
+        "min": 328.6288,
+        "max": 445.3925
+      },
+      "recovery_ms": {
+        "p50": 0,
+        "p95": 0,
+        "min": 0,
+        "max": 0
+      },
+      "queries": 1080,
+      "query_ms": 1447.6124,
+      "buffer_hits": 33430,
+      "buffer_reads": 40,
+      "plans_created": 5,
+      "plans_superseded": 0,
+      "remote_api_writes": 5,
+      "retry_attempts": 0
+    },
+    {
+      "scenario": "marketplace_inbound_order",
+      "mode": "event",
+      "samples": 5,
+      "commit_to_discovered_ms": {
+        "p50": 27.648,
+        "p95": 49.5358,
+        "min": 27.431,
+        "max": 134.6224
+      },
+      "commit_to_started_ms": {
+        "p50": 52.051,
+        "p95": 78.4531,
+        "min": 49.4171,
+        "max": 194.1281
+      },
+      "commit_to_remote_verification_ms": {
+        "p50": 288.7374,
+        "p95": 418.75,
+        "min": 263.5852,
+        "max": 459.8066
+      },
+      "step_wall_ms": {
+        "p50": 284.1721,
+        "p95": 406.6443,
+        "min": 258.6068,
+        "max": 448.2987
+      },
+      "recovery_ms": {
+        "p50": 0,
+        "p95": 0,
+        "min": 0,
+        "max": 0
+      },
+      "queries": 1080,
+      "query_ms": 1362.4783,
+      "buffer_hits": 32482,
+      "buffer_reads": 40,
+      "plans_created": 5,
+      "plans_superseded": 0,
+      "remote_api_writes": 5,
+      "retry_attempts": 0
+    },
+    {
+      "scenario": "adapter_timeout",
+      "mode": "scan",
+      "samples": 3,
+      "commit_to_discovered_ms": {
+        "p50": 41.0213,
+        "p95": 46.723,
+        "min": 41.0213,
+        "max": 123.251
+      },
+      "commit_to_started_ms": {
+        "p50": 70.4102,
+        "p95": 94.8654,
+        "min": 70.4102,
+        "max": 191.4023
+      },
+      "commit_to_remote_verification_ms": {
+        "p50": 1458.1694,
+        "p95": 1471.7102,
+        "min": 1458.1694,
+        "max": 1653.3451
+      },
+      "step_wall_ms": {
+        "p50": 639.8933,
+        "p95": 666.3808,
+        "min": 639.8933,
+        "max": 863.4479
+      },
+      "recovery_ms": {
+        "p50": 0,
+        "p95": 0,
+        "min": 0,
+        "max": 0
+      },
+      "queries": 1113,
+      "query_ms": 1827.647,
+      "buffer_hits": 59899,
+      "buffer_reads": 33,
+      "plans_created": 3,
+      "plans_superseded": 0,
+      "remote_api_writes": 6,
+      "retry_attempts": 3
+    },
+    {
+      "scenario": "adapter_timeout",
+      "mode": "event",
+      "samples": 3,
+      "commit_to_discovered_ms": {
+        "p50": 23.6195,
+        "p95": 37.7053,
+        "min": 23.6195,
+        "max": 84.426
+      },
+      "commit_to_started_ms": {
+        "p50": 44.4472,
+        "p95": 80.1079,
+        "min": 44.4472,
+        "max": 113.9787
+      },
+      "commit_to_remote_verification_ms": {
+        "p50": 1285.6099,
+        "p95": 1407.4181,
+        "min": 1285.6099,
+        "max": 1429.7574
+      },
+      "step_wall_ms": {
+        "p50": 508.5271,
+        "p95": 608.831,
+        "min": 508.5271,
+        "max": 631.0764
+      },
+      "recovery_ms": {
+        "p50": 0,
+        "p95": 0,
+        "min": 0,
+        "max": 0
+      },
+      "queries": 1104,
+      "query_ms": 1508.6827,
+      "buffer_hits": 66412,
+      "buffer_reads": 33,
+      "plans_created": 3,
+      "plans_superseded": 0,
+      "remote_api_writes": 6,
+      "retry_attempts": 3
+    },
+    {
+      "scenario": "worker_restart",
+      "mode": "scan",
+      "samples": 5,
+      "commit_to_discovered_ms": {
+        "p50": 33.7644,
+        "p95": 43.5096,
+        "min": 31.1559,
+        "max": 109.8936
+      },
+      "commit_to_started_ms": {
+        "p50": 68.7804,
+        "p95": 81.4133,
+        "min": 58.748,
+        "max": 163.0521
+      },
+      "commit_to_remote_verification_ms": {
+        "p50": 331.1001,
+        "p95": 443.7081,
+        "min": 305.6839,
+        "max": 698.8452
+      },
+      "step_wall_ms": {
+        "p50": 292.208,
+        "p95": 391.8204,
+        "min": 266.517999,
+        "max": 576.7761
+      },
+      "recovery_ms": {
+        "p50": 0,
+        "p95": 0,
+        "min": 0,
+        "max": 0
+      },
+      "queries": 985,
+      "query_ms": 1412.0393,
+      "buffer_hits": 29653,
+      "buffer_reads": 33,
+      "plans_created": 5,
+      "plans_superseded": 0,
+      "remote_api_writes": 5,
+      "retry_attempts": 0
+    },
+    {
+      "scenario": "worker_restart",
+      "mode": "event",
+      "samples": 5,
+      "commit_to_discovered_ms": {
+        "p50": 42.9207,
+        "p95": 49.5751,
+        "min": 39.0894,
+        "max": 135.6167
+      },
+      "commit_to_started_ms": {
+        "p50": 79.4003,
+        "p95": 99.7514,
+        "min": 74.1086,
+        "max": 223.7724
+      },
+      "commit_to_remote_verification_ms": {
+        "p50": 403.8718,
+        "p95": 466.6157,
+        "min": 360.9931,
+        "max": 606.6312
+      },
+      "step_wall_ms": {
+        "p50": 350.2039,
+        "p95": 406.9719,
+        "min": 315.3525,
+        "max": 458.6245
+      },
+      "recovery_ms": {
+        "p50": 0,
+        "p95": 0,
+        "min": 0,
+        "max": 0
+      },
+      "queries": 985,
+      "query_ms": 1496.3463000000002,
+      "buffer_hits": 27381,
+      "buffer_reads": 28,
+      "plans_created": 5,
+      "plans_superseded": 0,
+      "remote_api_writes": 5,
+      "retry_attempts": 0
+    },
+    {
+      "scenario": "core_version_change_while_planning",
+      "mode": "scan",
+      "samples": 5,
+      "commit_to_discovered_ms": {
+        "p50": 57.7676,
+        "p95": 76.8782,
+        "min": 55.4327,
+        "max": 84.4945
+      },
+      "commit_to_started_ms": {
+        "p50": 92.0206,
+        "p95": 126.4301,
+        "min": 91.6281,
+        "max": 136.1507
+      },
+      "commit_to_remote_verification_ms": {
+        "p50": 410.9565,
+        "p95": 495.526,
+        "min": 409.4759,
+        "max": 596.4514
+      },
+      "step_wall_ms": {
+        "p50": 401.8989,
+        "p95": 486.9459,
+        "min": 399.4843,
+        "max": 585.0901
+      },
+      "recovery_ms": {
+        "p50": 0,
+        "p95": 0,
+        "min": 0,
+        "max": 0
+      },
+      "queries": 1175,
+      "query_ms": 1820.7599,
+      "buffer_hits": 76519,
+      "buffer_reads": 6541,
+      "plans_created": 5,
+      "plans_superseded": 5,
+      "remote_api_writes": 5,
+      "retry_attempts": 0
+    },
+    {
+      "scenario": "core_version_change_while_planning",
+      "mode": "event",
+      "samples": 5,
+      "commit_to_discovered_ms": {
+        "p50": 78.8315,
+        "p95": 104.1637,
+        "min": 58.0862,
+        "max": 119.156
+      },
+      "commit_to_started_ms": {
+        "p50": 143.0515,
+        "p95": 155.8743,
+        "min": 88.8025,
+        "max": 189.6453
+      },
+      "commit_to_remote_verification_ms": {
+        "p50": 562.0369,
+        "p95": 632.9221,
+        "min": 389.4061,
+        "max": 647.4711
+      },
+      "step_wall_ms": {
+        "p50": 548.3341,
+        "p95": 619.7181,
+        "min": 380.6377,
+        "max": 633.7105
+      },
+      "recovery_ms": {
+        "p50": 0,
+        "p95": 0,
+        "min": 0,
+        "max": 0
+      },
+      "queries": 1175,
+      "query_ms": 2237.089,
+      "buffer_hits": 34171,
+      "buffer_reads": 33,
+      "plans_created": 5,
+      "plans_superseded": 5,
+      "remote_api_writes": 5,
+      "retry_attempts": 0
+    },
+    {
+      "scenario": "recovery_missing_event",
+      "mode": "scan",
+      "samples": 5,
+      "commit_to_discovered_ms": {
+        "p50": 44.2857,
+        "p95": 58.6395,
+        "min": 43.6566,
+        "max": 116.8478
+      },
+      "commit_to_started_ms": {
+        "p50": 92.6361,
+        "p95": 112.5591,
+        "min": 80.5464,
+        "max": 185.8976
+      },
+      "commit_to_remote_verification_ms": {
+        "p50": 336.06,
+        "p95": 404.407,
+        "min": 315.0503,
+        "max": 464.9084
+      },
+      "step_wall_ms": {
+        "p50": 326.3699,
+        "p95": 394.2827,
+        "min": 307.6245,
+        "max": 451.3779
+      },
+      "recovery_ms": {
+        "p50": 0,
+        "p95": 0,
+        "min": 0,
+        "max": 0
+      },
+      "queries": 890,
+      "query_ms": 1507.9932000000001,
+      "buffer_hits": 21995,
+      "buffer_reads": 30,
+      "plans_created": 5,
+      "plans_superseded": 0,
+      "remote_api_writes": 0,
+      "retry_attempts": 0
+    },
+    {
+      "scenario": "recovery_missing_event",
+      "mode": "event",
+      "samples": 5,
+      "commit_to_discovered_ms": {
+        "p50": 128.138299,
+        "p95": 149.2802,
+        "min": 112.9822,
+        "max": 180.2168
+      },
+      "commit_to_started_ms": {
+        "p50": 128.138299,
+        "p95": 149.2802,
+        "min": 112.9822,
+        "max": 180.2168
+      },
+      "commit_to_remote_verification_ms": {
+        "p50": 453.3081,
+        "p95": 509.1308,
+        "min": 419.7538,
+        "max": 523.5734
+      },
+      "step_wall_ms": {
+        "p50": 364.7077,
+        "p95": 419.2645,
+        "min": 340.0576,
+        "max": 447.5572
+      },
+      "recovery_ms": {
+        "p50": 65.8101,
+        "p95": 79.5741,
+        "min": 49.2197,
+        "max": 105.8142
+      },
+      "queries": 760,
+      "query_ms": 1568.243,
+      "buffer_hits": 18417,
+      "buffer_reads": 25,
+      "plans_created": 5,
+      "plans_superseded": 0,
+      "remote_api_writes": 0,
+      "retry_attempts": 0
+    }
+  ]
+}

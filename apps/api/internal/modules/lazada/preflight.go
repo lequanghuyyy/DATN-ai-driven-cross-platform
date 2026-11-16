@@ -192,9 +192,10 @@ type corePublicationProduct struct {
 	Variants                            []corePublicationVariant
 }
 type corePublicationVariant struct {
-	ID, SKU, Color, Size string
-	Active               bool
-	Price                *int64
+	ID, SKU, Color, Size                                      string
+	Active                                                    bool
+	Price                                                     *int64
+	PackageLength, PackageWidth, PackageHeight, PackageWeight string
 }
 
 type coreCatalogMetadata struct {
@@ -230,14 +231,14 @@ func (r *Repository) corePublicationProduct(ctx context.Context, productID strin
 	if product.Attributes == nil {
 		product.Attributes = map[string]string{}
 	}
-	rows, err := r.pool.Query(ctx, `SELECT id::text,sku,color,size,is_active,price_minor FROM product_variants WHERE product_id=$1::uuid ORDER BY sku,id`, productID)
+	rows, err := r.pool.Query(ctx, `SELECT id::text,sku,color,size,is_active,price_minor,COALESCE(package_metadata->>'length_cm',''),COALESCE(package_metadata->>'width_cm',''),COALESCE(package_metadata->>'height_cm',''),COALESCE(package_metadata->>'weight_kg','') FROM product_variants WHERE product_id=$1::uuid ORDER BY sku,id`, productID)
 	if err != nil {
 		return product, err
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var variant corePublicationVariant
-		if err := rows.Scan(&variant.ID, &variant.SKU, &variant.Color, &variant.Size, &variant.Active, &variant.Price); err != nil {
+		if err := rows.Scan(&variant.ID, &variant.SKU, &variant.Color, &variant.Size, &variant.Active, &variant.Price, &variant.PackageLength, &variant.PackageWidth, &variant.PackageHeight, &variant.PackageWeight); err != nil {
 			return product, err
 		}
 		product.Variants = append(product.Variants, variant)
@@ -680,7 +681,7 @@ func evaluatePreflight(input preflightInput) ProductPreflight {
 			add("SKU_SPEC_REQUIRED", "skus", variant.ID)
 			continue
 		}
-		pkg, packageOK := resolvePublishPackage(core, sku)
+		pkg, packageOK := resolvePublishPackage(core, variant, sku)
 		if !packageOK {
 			add("PACKAGE_MEASURE_REQUIRED", "package", variant.ID)
 		} else if !packageValuesComplete(pkg.Length, pkg.Width, pkg.Height, pkg.Weight) {
@@ -818,7 +819,7 @@ func evaluatePreflight(input preflightInput) ProductPreflight {
 			add("CHANNEL_PRICE_CURRENCY", "price", variant.ID)
 		}
 		sku := byVariant[variant.ID]
-		pkg, packageOK := resolvePublishPackage(core, sku)
+		pkg, packageOK := resolvePublishPackage(core, variant, sku)
 		detail := PreflightSKU{VariantID: variant.ID, SKU: variant.SKU, Price: price.Amount,
 			Currency: price.Currency, PriceSource: price.Source, PackageReady: packageOK}
 		if packageOK {

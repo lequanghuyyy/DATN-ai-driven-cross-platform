@@ -1,0 +1,218 @@
+=== RUN   TestCoreSyncDiscoveryFindsOnlyUnsyncedVariant
+--- PASS: TestCoreSyncDiscoveryFindsOnlyUnsyncedVariant (13.99s)
+=== RUN   TestCoreSyncDiscoverySkipsPublicationWorkflow
+=== RUN   TestCoreSyncDiscoverySkipsPublicationWorkflow/publishing
+=== RUN   TestCoreSyncDiscoverySkipsPublicationWorkflow/allocating
+--- PASS: TestCoreSyncDiscoverySkipsPublicationWorkflow (16.10s)
+    --- PASS: TestCoreSyncDiscoverySkipsPublicationWorkflow/publishing (8.36s)
+    --- PASS: TestCoreSyncDiscoverySkipsPublicationWorkflow/allocating (7.74s)
+=== RUN   TestCoreSyncPlanningCreatesProjectedPlan
+--- PASS: TestCoreSyncPlanningCreatesProjectedPlan (9.74s)
+=== RUN   TestCoreSyncConcurrentPlanningCreatesOneProjectedPlan
+--- PASS: TestCoreSyncConcurrentPlanningCreatesOneProjectedPlan (7.64s)
+=== RUN   TestCoreSyncProjectedPlanActivatesAndExecutesToCompletion
+--- PASS: TestCoreSyncProjectedPlanActivatesAndExecutesToCompletion (7.02s)
+=== RUN   TestCoreSyncPlanningSkipsOpenPlan
+=== RUN   TestCoreSyncPlanningSkipsOpenPlan/paused
+=== RUN   TestCoreSyncPlanningSkipsOpenPlan/blocked
+--- PASS: TestCoreSyncPlanningSkipsOpenPlan (12.10s)
+    --- PASS: TestCoreSyncPlanningSkipsOpenPlan/paused (6.23s)
+    --- PASS: TestCoreSyncPlanningSkipsOpenPlan/blocked (5.87s)
+=== RUN   TestCoreSyncPlanningHandlesJoiningAndLeaving
+=== RUN   TestCoreSyncPlanningHandlesJoiningAndLeaving/joining
+=== RUN   TestCoreSyncPlanningHandlesJoiningAndLeaving/leaving
+--- PASS: TestCoreSyncPlanningHandlesJoiningAndLeaving (10.40s)
+    --- PASS: TestCoreSyncPlanningHandlesJoiningAndLeaving/joining (5.99s)
+    --- PASS: TestCoreSyncPlanningHandlesJoiningAndLeaving/leaving (4.41s)
+=== RUN   TestCoreSyncPreviewSupersedesStaleCoreVersion
+--- PASS: TestCoreSyncPreviewSupersedesStaleCoreVersion (2.62s)
+=== RUN   TestCoreSyncPreviewSupersedesStalePOSRevision
+--- PASS: TestCoreSyncPreviewSupersedesStalePOSRevision (2.50s)
+=== RUN   TestEventCandidateDiscoveryFindsNewEvent
+--- PASS: TestEventCandidateDiscoveryFindsNewEvent (2.42s)
+=== RUN   TestEventCandidateDiscoveryCoalescesMultipleEvents
+--- PASS: TestEventCandidateDiscoveryCoalescesMultipleEvents (2.66s)
+=== RUN   TestEventCandidateDiscoveryFindsMultipleVariants
+--- PASS: TestEventCandidateDiscoveryFindsMultipleVariants (2.91s)
+=== RUN   TestEventCandidateDiscoveryDeduplicatesSameVersion
+--- PASS: TestEventCandidateDiscoveryDeduplicatesSameVersion (2.29s)
+=== RUN   TestEventCandidateDiscoveryKeepsNewestVersionWhenOlderArrivesLater
+--- PASS: TestEventCandidateDiscoveryKeepsNewestVersionWhenOlderArrivesLater (2.52s)
+=== RUN   TestEventCandidateDiscoveryIncludesDeliveredAndDeadEvents
+=== RUN   TestEventCandidateDiscoveryIncludesDeliveredAndDeadEvents/delivered
+=== RUN   TestEventCandidateDiscoveryIncludesDeliveredAndDeadEvents/dead
+--- PASS: TestEventCandidateDiscoveryIncludesDeliveredAndDeadEvents (5.47s)
+    --- PASS: TestEventCandidateDiscoveryIncludesDeliveredAndDeadEvents/delivered (2.22s)
+    --- PASS: TestEventCandidateDiscoveryIncludesDeliveredAndDeadEvents/dead (3.25s)
+=== RUN   TestEventCandidateDiscoveryIgnoresHistoricalVersionZeroAudit
+--- PASS: TestEventCandidateDiscoveryIgnoresHistoricalVersionZeroAudit (3.75s)
+=== RUN   TestEventCandidateDiscoveryRequiresNewerVersion
+--- PASS: TestEventCandidateDiscoveryRequiresNewerVersion (3.67s)
+=== RUN   TestEventCandidateDiscoveryRequiresParticipatingListing
+--- PASS: TestEventCandidateDiscoveryRequiresParticipatingListing (3.41s)
+=== RUN   TestEventCandidateDiscoveryIncludesJoiningAndLeavingMembership
+=== RUN   TestEventCandidateDiscoveryIncludesJoiningAndLeavingMembership/joining
+=== RUN   TestEventCandidateDiscoveryIncludesJoiningAndLeavingMembership/leaving
+--- PASS: TestEventCandidateDiscoveryIncludesJoiningAndLeavingMembership (6.78s)
+    --- PASS: TestEventCandidateDiscoveryIncludesJoiningAndLeavingMembership/joining (3.42s)
+    --- PASS: TestEventCandidateDiscoveryIncludesJoiningAndLeavingMembership/leaving (3.36s)
+=== RUN   TestEventCandidateDiscoverySkipsOpenPlans
+=== RUN   TestEventCandidateDiscoverySkipsOpenPlans/applying
+=== RUN   TestEventCandidateDiscoverySkipsOpenPlans/paused
+=== RUN   TestEventCandidateDiscoverySkipsOpenPlans/blocked
+--- PASS: TestEventCandidateDiscoverySkipsOpenPlans (10.33s)
+    --- PASS: TestEventCandidateDiscoverySkipsOpenPlans/applying (3.74s)
+    --- PASS: TestEventCandidateDiscoverySkipsOpenPlans/paused (3.78s)
+    --- PASS: TestEventCandidateDiscoverySkipsOpenPlans/blocked (2.81s)
+=== RUN   TestEventCandidateDiscoverySkipsProjectedCorePlan
+--- PASS: TestEventCandidateDiscoverySkipsProjectedCorePlan (4.01s)
+=== RUN   TestEventCandidateDiscoverySkipsActivePublicationWorkflowAndInactiveCatalog
+=== RUN   TestEventCandidateDiscoverySkipsActivePublicationWorkflowAndInactiveCatalog/publication_workflow
+=== RUN   TestEventCandidateDiscoverySkipsActivePublicationWorkflowAndInactiveCatalog/inactive_variant
+--- PASS: TestEventCandidateDiscoverySkipsActivePublicationWorkflowAndInactiveCatalog (5.54s)
+    --- PASS: TestEventCandidateDiscoverySkipsActivePublicationWorkflowAndInactiveCatalog/publication_workflow (2.73s)
+    --- PASS: TestEventCandidateDiscoverySkipsActivePublicationWorkflowAndInactiveCatalog/inactive_variant (2.81s)
+=== RUN   TestEventCandidateDiscoveryExcludesResyncEvents
+--- PASS: TestEventCandidateDiscoveryExcludesResyncEvents (2.92s)
+=== RUN   TestEventCandidateDiscoverySurvivesOutOfOrderCommits
+--- PASS: TestEventCandidateDiscoverySurvivesOutOfOrderCommits (3.35s)
+=== RUN   TestEventCandidateDiscoverySerializesSameVariantVersions
+--- PASS: TestEventCandidateDiscoverySerializesSameVariantVersions (3.12s)
+=== RUN   TestEventCandidateDiscoverySupportsConcurrentReaders
+--- PASS: TestEventCandidateDiscoverySupportsConcurrentReaders (3.12s)
+=== RUN   TestShadowObservationCreatesNoPlansOrRemoteWrites
+--- PASS: TestShadowObservationCreatesNoPlansOrRemoteWrites (2.93s)
+=== RUN   TestShadowModeKeepsLegacyPlanningAsPlanSource
+2026/11/15 12:27:28 WARN allocation candidate sources disagree legacy_candidates=1 event_candidates=0 matched=0 legacy_only=1 event_only=0 legacy_duration=7.7127ms event_duration=7.3352ms at_limit=false
+--- PASS: TestShadowModeKeepsLegacyPlanningAsPlanSource (2.86s)
+=== RUN   TestScanModeDoesNotObserveCandidates
+--- PASS: TestScanModeDoesNotObserveCandidates (2.87s)
+=== RUN   TestEventTriggerModePlansFromOutbox
+--- PASS: TestEventTriggerModePlansFromOutbox (3.10s)
+=== RUN   TestUnknownTriggerModeIsRejectedWithoutPlanning
+--- PASS: TestUnknownTriggerModeIsRejectedWithoutPlanning (2.97s)
+=== RUN   TestEventMode_SingleAdjustment_PlansAndExecutesToCompletion
+--- PASS: TestEventMode_SingleAdjustment_PlansAndExecutesToCompletion (3.83s)
+=== RUN   TestEventMode_BurstCoalescing_CreatesSinglePlanForLatestVersion
+--- PASS: TestEventMode_BurstCoalescing_CreatesSinglePlanForLatestVersion (4.73s)
+=== RUN   TestEventMode_CoreVersionChangeDuringPreview_SupersedesAndReplans
+--- PASS: TestEventMode_CoreVersionChangeDuringPreview_SupersedesAndReplans (3.18s)
+=== RUN   TestEventMode_ConcurrentPlanning_CreatesSingleProjectedPlan
+--- PASS: TestEventMode_ConcurrentPlanning_CreatesSingleProjectedPlan (2.96s)
+=== RUN   TestEventMode_ProjectedActivationWithCoreSyncDisabled
+--- PASS: TestEventMode_ProjectedActivationWithCoreSyncDisabled (2.78s)
+=== RUN   TestEventMode_ApplyingPlanRestart_ContinuesExecution
+--- PASS: TestEventMode_ApplyingPlanRestart_ContinuesExecution (3.25s)
+=== RUN   TestEventMode_PausedAndBlockedPlans_ExcludeVariantFromDiscoveryAndDispatch
+=== RUN   TestEventMode_PausedAndBlockedPlans_ExcludeVariantFromDiscoveryAndDispatch/paused
+=== RUN   TestEventMode_PausedAndBlockedPlans_ExcludeVariantFromDiscoveryAndDispatch/blocked
+--- PASS: TestEventMode_PausedAndBlockedPlans_ExcludeVariantFromDiscoveryAndDispatch (4.93s)
+    --- PASS: TestEventMode_PausedAndBlockedPlans_ExcludeVariantFromDiscoveryAndDispatch/paused (2.45s)
+    --- PASS: TestEventMode_PausedAndBlockedPlans_ExcludeVariantFromDiscoveryAndDispatch/blocked (2.48s)
+=== RUN   TestEventMode_ShopifyInboundSale_AttributesToChannelAndDecreasesRemote
+--- PASS: TestEventMode_ShopifyInboundSale_AttributesToChannelAndDecreasesRemote (2.94s)
+=== RUN   TestEventMode_POSDedicatedCheckout_LeavesOnlineTargetUnchangedAndProducesNoPush
+--- PASS: TestEventMode_POSDedicatedCheckout_LeavesOnlineTargetUnchangedAndProducesNoPush (2.48s)
+=== RUN   TestEventMode_Receiving_PlansAndExecutesToCompletion
+--- PASS: TestEventMode_Receiving_PlansAndExecutesToCompletion (2.52s)
+=== RUN   TestEventMode_JoiningAndLeavingMembership_PlansReallocationWithoutStockChange
+=== RUN   TestEventMode_JoiningAndLeavingMembership_PlansReallocationWithoutStockChange/joining
+=== RUN   TestEventMode_JoiningAndLeavingMembership_PlansReallocationWithoutStockChange/leaving
+--- PASS: TestEventMode_JoiningAndLeavingMembership_PlansReallocationWithoutStockChange (5.12s)
+    --- PASS: TestEventMode_JoiningAndLeavingMembership_PlansReallocationWithoutStockChange/joining (2.61s)
+    --- PASS: TestEventMode_JoiningAndLeavingMembership_PlansReallocationWithoutStockChange/leaving (2.51s)
+=== RUN   TestEventMode_ManualAllocationPreviewsRemainIndependent
+--- PASS: TestEventMode_ManualAllocationPreviewsRemainIndependent (2.78s)
+=== RUN   TestEventMode_PublicationWorkflow_PostponesAutomaticPlanning
+--- PASS: TestEventMode_PublicationWorkflow_PostponesAutomaticPlanning (2.34s)
+=== RUN   TestEventMode_ManualResyncEvent_IsExcludedFromCorePlanningAndPushedDirectly
+2026/11/15 12:28:24 INFO inventory publication applied event_id=23e52607-f7de-42bf-977a-0631040d7291 listing_id=4ed06785-f395-4853-8bee-df8f5669091e variant_id=20000000-0000-4000-8000-000000000001 sku=SHOE-001-BLK-41 channel=shopify incoming_version=1 pushed_version=1 result=applied attempt=1 latency_ms=111
+--- PASS: TestEventMode_ManualResyncEvent_IsExcludedFromCorePlanningAndPushedDirectly (2.73s)
+=== RUN   TestEventMode_NoOpTarget_AdvancesWatermarkWithoutRemotePush
+--- PASS: TestEventMode_NoOpTarget_AdvancesWatermarkWithoutRemotePush (2.75s)
+=== RUN   TestDispatcher_AllocationWait_DoesNotConsumeRetryBudget
+2026/11/15 12:28:29 WARN sync delivery did not complete event_id=2cb4c2f3-0d20-48fd-8b56-d4212d76f9d2 correlation_id="" sku=SHOE-001-BLK-41 incoming_version=10 attempt=1 result=retry error="waiting for the current allocation plan"
+2026/11/15 12:28:29 WARN sync delivery did not complete event_id=2cb4c2f3-0d20-48fd-8b56-d4212d76f9d2 correlation_id="" sku=SHOE-001-BLK-41 incoming_version=10 attempt=2 result=retry error="waiting for the current allocation plan"
+2026/11/15 12:28:29 WARN sync delivery did not complete event_id=2cb4c2f3-0d20-48fd-8b56-d4212d76f9d2 correlation_id="" sku=SHOE-001-BLK-41 incoming_version=10 attempt=3 result=retry error="waiting for the current allocation plan"
+2026/11/15 12:28:29 WARN sync delivery did not complete event_id=2cb4c2f3-0d20-48fd-8b56-d4212d76f9d2 correlation_id="" sku=SHOE-001-BLK-41 incoming_version=10 attempt=4 result=retry error="waiting for the current allocation plan"
+2026/11/15 12:28:29 WARN sync delivery did not complete event_id=2cb4c2f3-0d20-48fd-8b56-d4212d76f9d2 correlation_id="" sku=SHOE-001-BLK-41 incoming_version=10 attempt=5 result=retry error="waiting for the current allocation plan"
+2026/11/15 12:28:29 WARN sync delivery did not complete event_id=2cb4c2f3-0d20-48fd-8b56-d4212d76f9d2 correlation_id="" sku=SHOE-001-BLK-41 incoming_version=10 attempt=6 result=retry error="waiting for the current allocation plan"
+2026/11/15 12:28:29 WARN sync delivery did not complete event_id=2cb4c2f3-0d20-48fd-8b56-d4212d76f9d2 correlation_id="" sku=SHOE-001-BLK-41 incoming_version=10 attempt=7 result=retry error="waiting for the current allocation plan"
+2026/11/15 12:28:29 WARN sync delivery did not complete event_id=2cb4c2f3-0d20-48fd-8b56-d4212d76f9d2 correlation_id="" sku=SHOE-001-BLK-41 incoming_version=10 attempt=8 result=retry error="waiting for the current allocation plan"
+2026/11/15 12:28:29 WARN sync delivery did not complete event_id=2cb4c2f3-0d20-48fd-8b56-d4212d76f9d2 correlation_id="" sku=SHOE-001-BLK-41 incoming_version=10 attempt=9 result=retry error="waiting for the current allocation plan"
+2026/11/15 12:28:29 WARN sync delivery did not complete event_id=2cb4c2f3-0d20-48fd-8b56-d4212d76f9d2 correlation_id="" sku=SHOE-001-BLK-41 incoming_version=10 attempt=10 result=retry error="waiting for the current allocation plan"
+2026/11/15 12:28:29 WARN sync delivery did not complete event_id=2cb4c2f3-0d20-48fd-8b56-d4212d76f9d2 correlation_id="" sku=SHOE-001-BLK-41 incoming_version=10 attempt=11 result=retry error="waiting for the current allocation plan"
+2026/11/15 12:28:29 WARN sync delivery did not complete event_id=2cb4c2f3-0d20-48fd-8b56-d4212d76f9d2 correlation_id="" sku=SHOE-001-BLK-41 incoming_version=10 attempt=12 result=retry error="waiting for the current allocation plan"
+2026/11/15 12:28:29 WARN sync delivery did not complete event_id=2cb4c2f3-0d20-48fd-8b56-d4212d76f9d2 correlation_id="" sku=SHOE-001-BLK-41 incoming_version=10 attempt=13 result=retry error="waiting for the current allocation plan"
+--- PASS: TestDispatcher_AllocationWait_DoesNotConsumeRetryBudget (2.46s)
+=== RUN   TestDispatcher_ManualRetry_StaysQueuedThroughAllocationWait
+2026/11/15 12:28:32 WARN sync delivery did not complete event_id=0a415235-b4a4-4715-8885-aa6fbb782b29 correlation_id="" sku=SHOE-001-BLK-41 incoming_version=5 attempt=9 result=retry error="waiting for the current allocation plan"
+--- PASS: TestDispatcher_ManualRetry_StaysQueuedThroughAllocationWait (3.10s)
+=== RUN   TestEventMode_NoRemoteStaleOverwrite_PausesWhenRemoteChangedExternally
+--- PASS: TestEventMode_NoRemoteStaleOverwrite_PausesWhenRemoteChangedExternally (2.71s)
+=== RUN   TestRecoveryScanFindsCoreChangeWithoutOutboxEvent
+2026/11/15 12:28:37 INFO allocation recovery planned a Core change that event discovery missed plans=1
+--- PASS: TestRecoveryScanFindsCoreChangeWithoutOutboxEvent (2.39s)
+=== RUN   TestRecoveryScanPreservesPOSQuotaAndOnlineBudget
+2026/11/15 12:28:40 INFO allocation recovery planned a Core change that event discovery missed plans=1
+--- PASS: TestRecoveryScanPreservesPOSQuotaAndOnlineBudget (2.30s)
+=== RUN   TestRecoveryScanHonorsIndependentCadence
+2026/11/15 12:28:42 INFO allocation recovery planned a Core change that event discovery missed plans=1
+2026/11/15 12:28:42 INFO allocation recovery planned a Core change that event discovery missed plans=1
+--- PASS: TestRecoveryScanHonorsIndependentCadence (2.85s)
+=== RUN   TestRecoveryScanNotStarvedByContinuousEventWork
+2026/11/15 12:28:45 INFO allocation recovery planned a Core change that event discovery missed plans=1
+--- PASS: TestRecoveryScanNotStarvedByContinuousEventWork (2.89s)
+=== RUN   TestRecoveryScanObeysPlanAndWorkflowExclusions
+=== RUN   TestRecoveryScanObeysPlanAndWorkflowExclusions/projected
+=== RUN   TestRecoveryScanObeysPlanAndWorkflowExclusions/paused
+=== RUN   TestRecoveryScanObeysPlanAndWorkflowExclusions/blocked
+=== RUN   TestRecoveryScanObeysPlanAndWorkflowExclusions/publication_workflow
+--- PASS: TestRecoveryScanObeysPlanAndWorkflowExclusions (11.11s)
+    --- PASS: TestRecoveryScanObeysPlanAndWorkflowExclusions/projected (2.56s)
+    --- PASS: TestRecoveryScanObeysPlanAndWorkflowExclusions/paused (3.24s)
+    --- PASS: TestRecoveryScanObeysPlanAndWorkflowExclusions/blocked (2.85s)
+    --- PASS: TestRecoveryScanObeysPlanAndWorkflowExclusions/publication_workflow (2.46s)
+=== RUN   TestRecoveryScanIsScopedToEnabledEventMode
+=== RUN   TestRecoveryScanIsScopedToEnabledEventMode/scan_mode
+=== RUN   TestRecoveryScanIsScopedToEnabledEventMode/shadow_mode
+=== RUN   TestRecoveryScanIsScopedToEnabledEventMode/event_core_sync_disabled
+=== RUN   TestRecoveryScanIsScopedToEnabledEventMode/event_recovery_disabled
+--- PASS: TestRecoveryScanIsScopedToEnabledEventMode (10.28s)
+    --- PASS: TestRecoveryScanIsScopedToEnabledEventMode/scan_mode (2.53s)
+    --- PASS: TestRecoveryScanIsScopedToEnabledEventMode/shadow_mode (2.58s)
+    --- PASS: TestRecoveryScanIsScopedToEnabledEventMode/event_core_sync_disabled (2.90s)
+    --- PASS: TestRecoveryScanIsScopedToEnabledEventMode/event_recovery_disabled (2.26s)
+=== RUN   TestRecoveryRunLoopCatchesMissingEvent
+2026/11/15 12:29:10 INFO allocation recovery planned a Core change that event discovery missed plans=1
+--- PASS: TestRecoveryRunLoopCatchesMissingEvent (2.76s)
+=== RUN   TestRecoveryRunsWhileExecutionStepIsBlockedOnRemoteWrite
+2026/11/15 12:29:12 INFO allocation recovery planned a Core change that event discovery missed plans=1
+2026/11/15 12:29:12 INFO allocation recovery planned a Core change that event discovery missed plans=1
+--- PASS: TestRecoveryRunsWhileExecutionStepIsBlockedOnRemoteWrite (2.85s)
+=== RUN   TestRecoveryAcrossOrchestratorInstancesCreatesOnePlan
+2026/11/15 12:29:15 INFO allocation recovery planned a Core change that event discovery missed plans=1
+--- PASS: TestRecoveryAcrossOrchestratorInstancesCreatesOnePlan (3.18s)
+=== RUN   TestRecoveryLoopShutdownAndRestartWhileWaitingForLease
+2026/11/15 12:29:19 INFO allocation recovery planned a Core change that event discovery missed plans=1
+--- PASS: TestRecoveryLoopShutdownAndRestartWhileWaitingForLease (3.29s)
+=== RUN   TestModeRollbackEventToScanContinuesProjectedPlan
+--- PASS: TestModeRollbackEventToScanContinuesProjectedPlan (3.01s)
+=== RUN   TestModeRollbackEventToScanResumesApplyingPlan
+--- PASS: TestModeRollbackEventToScanResumesApplyingPlan (3.35s)
+=== RUN   TestModeRollbackDoesNotReplayDeliveredOrDeadEvents
+--- PASS: TestModeRollbackDoesNotReplayDeliveredOrDeadEvents (2.39s)
+=== RUN   TestModeRollbackPreservesPOSQuota
+--- PASS: TestModeRollbackPreservesPOSQuota (3.60s)
+=== RUN   TestCoreSyncPreservesUnaffectedListingsForAccountedSale
+--- PASS: TestCoreSyncPreservesUnaffectedListingsForAccountedSale (0.00s)
+=== RUN   TestCoreSyncAllocatesRestockAfterAccountingForSales
+--- PASS: TestCoreSyncAllocatesRestockAfterAccountingForSales (0.00s)
+=== RUN   TestCoreSyncAddsOnlyNewATSAndKeepsUnspecifiedWeightsZero
+--- PASS: TestCoreSyncAddsOnlyNewATSAndKeepsUnspecifiedWeightsZero (0.00s)
+=== RUN   TestCoreSyncShrinksUnsafeTargetsWithoutIncreasingAnyListing
+--- PASS: TestCoreSyncShrinksUnsafeTargetsWithoutIncreasingAnyListing (0.00s)
+=== RUN   TestCoreSyncUsesOnlineBudgetAndKeepsSalesWithTheirChannel
+--- PASS: TestCoreSyncUsesOnlineBudgetAndKeepsSalesWithTheirChannel (0.00s)
+PASS
+ok  	github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/syncing	279.425s

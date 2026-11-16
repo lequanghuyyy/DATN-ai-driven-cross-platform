@@ -537,3 +537,46 @@ func TestShopifyRequestedScopesAreCanonicalAndSandboxWriteIsEnvironmentGated(t *
 		t.Fatal("configuration error leaked Shopify credentials")
 	}
 }
+
+func TestRemovedAllocationTriggerConfigIsRejected(t *testing.T) {
+	for _, key := range []string{"ALLOCATION_TRIGGER_MODE", "ALLOCATION_RECOVERY_INTERVAL"} {
+		t.Run(key, func(t *testing.T) {
+			_, err := From(func(name string) string {
+				if name == "DB_PASSWORD" {
+					return "db-secret-fixture"
+				}
+				if name == key {
+					return "legacy-value"
+				}
+				return ""
+			})
+			if err == nil || !strings.Contains(err.Error(), key+" is no longer supported") {
+				t.Fatalf("legacy allocation config error = %v, want explicit unsupported-setting error", err)
+			}
+		})
+	}
+}
+
+func TestInventorySyncModeDoesNotSelectDiscoveryMechanism(t *testing.T) {
+	for _, mode := range []string{"eda", "polling", "disabled"} {
+		t.Run(mode, func(t *testing.T) {
+			cfg, err := From(func(key string) string {
+				switch key {
+				case "DB_PASSWORD":
+					return "db-secret-fixture"
+				case "INVENTORY_SYNC_MODE":
+					return mode
+				case "SYNC_INTERVAL":
+					return "0"
+				}
+				return ""
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if cfg.InventorySyncMode != mode || cfg.SyncInterval != 0 {
+				t.Fatalf("dispatcher config = mode %q interval %s", cfg.InventorySyncMode, cfg.SyncInterval)
+			}
+		})
+	}
+}

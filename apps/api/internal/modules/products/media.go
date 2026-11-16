@@ -237,8 +237,19 @@ func (s *MediaService) Upload(ctx context.Context, productID, requestKey string,
 		VALUES($1::uuid,$2::uuid,$3,$4,$5,$6,$7,$8,$9::uuid)`, productID, varID, position, primary, mimeType, len(data), digest, data, actor); err != nil {
 		return ProductMediaCollection{}, err
 	}
+	if variantID != "" {
+		if _, err := tx.Exec(ctx, `UPDATE product_variants SET awaiting_image=false WHERE id=$1::uuid AND product_id=$2::uuid`, variantID, productID); err != nil {
+			return ProductMediaCollection{}, err
+		}
+	}
 	if _, err := bumpMediaProductVersion(ctx, tx, productID); err != nil {
 		return ProductMediaCollection{}, err
+	}
+	if variantID != "" {
+		if _, err := tx.Exec(ctx, `UPDATE woocommerce_product_sync_jobs SET product_version=$3,updated_at=clock_timestamp()
+			WHERE product_id=$1::uuid AND idempotency_key=$2 AND product_version=$3-1 AND state IN ('pending','retrying')`, productID, "variant-create-"+variantID, version+1); err != nil {
+			return ProductMediaCollection{}, err
+		}
 	}
 	after, err := loadMediaScope(ctx, tx, productID, variantID)
 	if err != nil {

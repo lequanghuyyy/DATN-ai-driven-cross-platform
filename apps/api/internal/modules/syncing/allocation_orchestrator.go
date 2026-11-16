@@ -84,7 +84,8 @@ func NewAllocationOrchestrator(pool *pgxpool.Pool, deliverer Deliverer, reader S
 	}
 	capability, _ := deliverer.(InventoryWriteCapability)
 	return &AllocationOrchestrator{pool: pool, deliverer: deliverer, reader: reader, capability: capability,
-		policy: policy, logger: logger, Interval: 2 * time.Second, Lease: 30 * time.Second, MaxAttempts: 8, coreSyncEnabled: true}
+		policy: policy, logger: logger, Interval: 2 * time.Second, Lease: 30 * time.Second, MaxAttempts: 8,
+		coreSyncEnabled: true}
 }
 
 // WithCoreSync controls automatic Core-change plans independently from explicit allocation
@@ -371,11 +372,29 @@ func (o *AllocationOrchestrator) Run(ctx context.Context) error {
 }
 
 // Step advances one persisted plan phase or one listing step, making the worker deterministic
-// for recovery and integration tests.
+// for recovery and integration tests. Applying-plan execution always takes priority over new
+// plan creation, even when automatic Core Sync is disabled.
+//
+// The outbox selector is the only source of new automatic Core Sync work. Projected plan
+// activation and plan execution are unchanged. A projected plan is activated even when
+// WithCoreSync(false) disables new discovery, so explicit workflow work is never stranded.
 func (o *AllocationOrchestrator) Step(ctx context.Context) (int, error) {
 	if o == nil || o.pool == nil || o.deliverer == nil || o.reader == nil {
 		return 0, ErrUnavailable
 	}
+	planID, variantID, err := o.nextApplyingPlan(ctx)
+	if err == nil {
+		return o.executeApplyingPlan(ctx, planID, variantID)
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return 0, err
+	}
+	return o.scheduleCoreSyncEvent(ctx)
+}
+
+// nextApplyingPlan selects the next durable applying plan whose current phase can make
+// progress. An empty result means the executor has no work and the caller may create a plan.
+func (o *AllocationOrchestrator) nextApplyingPlan(ctx context.Context) (string, string, error) {
 	var planID, variantID string
 	err := o.pool.QueryRow(ctx, `SELECT id::text,variant_id::text FROM allocation_plans
 		WHERE status='applying' AND (
@@ -394,17 +413,14 @@ func (o *AllocationOrchestrator) Step(ctx context.Context) (int, error) {
 					AND s.direction='increase' AND s.status IN ('pending','in_progress','awaiting_verification')
 					AND s.next_attempt_at<=clock_timestamp() AND (s.lease_until IS NULL OR s.lease_until<clock_timestamp())))))
 		ORDER BY started_at,id LIMIT 1`).Scan(&planID, &variantID)
-	if errors.Is(err, pgx.ErrNoRows) {
-		if !o.coreSyncEnabled {
-			return 0, nil
-		}
-		return o.startOrScheduleCoreSync(ctx)
-	}
-	if err != nil {
-		return 0, err
-	}
+	return planID, variantID, err
+}
+
+// executeApplyingPlan advances one plan under the variant lease. Remote writes stay in
+// advancePlan and remain governed by the persisted execution phase and step evidence.
+func (o *AllocationOrchestrator) executeApplyingPlan(ctx context.Context, planID, variantID string) (int, error) {
 	advanced := false
-	err = withAllocationVariantLease(ctx, o.pool, variantID, func(verify func(context.Context) error) error {
+	err := withAllocationVariantLease(ctx, o.pool, variantID, func(verify func(context.Context) error) error {
 		if err := verify(ctx); err != nil {
 			return err
 		}
@@ -466,8 +482,8 @@ func withAllocationVariantLease(ctx context.Context, pool *pgxpool.Pool, variant
 }
 
 type allocationPlanRun struct {
-	id, variantID, status, phase                                                                        string
-	coreVersion, baseRevision, allocationRevision, ats, onHand, posRevision, posRemaining, onlineBudget int64
+	id, variantID, status, phase                                                                                            string
+	coreVersion, membershipRevision, baseRevision, allocationRevision, ats, onHand, posRevision, posRemaining, onlineBudget int64
 }
 
 type allocationRunItem struct {
@@ -555,12 +571,12 @@ func (o *AllocationOrchestrator) advancePlan(ctx context.Context, verifyLease fu
 
 func (o *AllocationOrchestrator) loadAllocationRun(ctx context.Context, planID string) (allocationPlanRun, error) {
 	var plan allocationPlanRun
-	err := o.pool.QueryRow(ctx, `SELECT p.id::text,p.variant_id::text,p.status,p.execution_phase,p.core_version,
+	err := o.pool.QueryRow(ctx, `SELECT p.id::text,p.variant_id::text,p.status,p.execution_phase,p.core_version,p.membership_revision,
 		p.base_allocation_revision,p.allocation_revision,p.available_to_sell,b.on_hand,
 		p.pos_revision,p.pos_remaining,p.online_budget
 		FROM allocation_plans p JOIN inventory_balances b ON b.variant_id=p.variant_id WHERE p.id=$1::uuid`, planID).
 		Scan(&plan.id, &plan.variantID, &plan.status, &plan.phase, &plan.coreVersion,
-			&plan.baseRevision, &plan.allocationRevision, &plan.ats, &plan.onHand,
+			&plan.membershipRevision, &plan.baseRevision, &plan.allocationRevision, &plan.ats, &plan.onHand,
 			&plan.posRevision, &plan.posRemaining, &plan.onlineBudget)
 	return plan, err
 }
@@ -1280,8 +1296,10 @@ func (o *AllocationOrchestrator) finalVerifyPlan(ctx context.Context, verifyVari
 		return err
 	}
 	updated, err := tx.Exec(ctx, `UPDATE variant_allocation_state SET current_revision=$2,
-		core_version=$4,next_revision=GREATEST(next_revision,$2::bigint+1),updated_at=clock_timestamp()
-		WHERE variant_id=$1::uuid AND current_revision=$3`, plan.variantID, plan.allocationRevision, plan.baseRevision, plan.coreVersion)
+		core_version=$4,membership_applied_revision=GREATEST(membership_applied_revision,$5),
+		next_revision=GREATEST(next_revision,$2::bigint+1),updated_at=clock_timestamp()
+		WHERE variant_id=$1::uuid AND current_revision=$3`, plan.variantID, plan.allocationRevision, plan.baseRevision,
+		plan.coreVersion, plan.membershipRevision)
 	if err != nil {
 		return err
 	}
@@ -1295,7 +1313,9 @@ func (o *AllocationOrchestrator) finalVerifyPlan(ctx context.Context, verifyVari
 			return o.pauseAllocationPlan(ctx, plan.id, "POS_ALLOCATION_CHANGED", "POS quota changed before the allocation was committed")
 		case errors.Is(err, posquota.ErrCoreQuotaExceeded):
 			return o.pauseAllocationPlan(ctx, plan.id, "POS_QUOTA_EXCEEDS_CORE_ATS", "Reduce the desired POS quota before activating it")
-		case errors.Is(err, posquota.ErrOnlineBudgetConflict), errors.Is(err, posquota.ErrRemoteNotObserved):
+		case errors.Is(err, posquota.ErrOnlineBudgetConflict):
+			return o.pauseAllocationPlan(ctx, plan.id, "POS_ONLINE_BUDGET_CONFLICT", "Verified online stock exceeds the POS-adjusted inventory budget")
+		case errors.Is(err, posquota.ErrRemoteNotObserved):
 			return o.pauseAllocationPlan(ctx, plan.id, "POS_REMOTE_ALLOCATION_UNVERIFIED", "Online targets or remote observations do not fit the POS-adjusted budget")
 		default:
 			return err

@@ -61,12 +61,16 @@ export function OrderFinancialPaymentSection({
   const posPayment = order.posPayment;
   const isPos = Boolean(posPayment) || order.channelCode === 'pos';
   const isWooCommerce = order.channelCode === 'woocommerce';
+  const isLazada = order.channelCode === 'lazada';
   const isMarketplace = !isPos && Boolean(external || order.channelId || order.externalId);
   const latestExternalPayment = order.paymentObservations.find((entry) => entry.source === 'webhook' || entry.source === 'polling');
   const wooManualPayment = isWooCommerce ? order.paymentObservations.find((entry) =>
     entry.source === 'manual' && entry.external_status === 'paid') : undefined;
+  const lazadaManualPayment = isLazada ? order.paymentObservations.find((entry) =>
+    entry.source === 'manual' && entry.external_status === 'confirmed') : undefined;
   const latestManualPayment = order.paymentObservations.find((entry) => entry.source === 'manual' && entry.amount_paid != null);
-  const marketStatus = wooManualPayment?.external_status ?? latestExternalPayment?.external_status ?? external?.payment_status;
+  const sourcePaymentStatus = latestExternalPayment?.external_status ?? external?.payment_status;
+  const marketStatus = wooManualPayment?.external_status ?? sourcePaymentStatus;
   const marketPaid = wooManualPayment?.amount_paid ?? (latestExternalPayment ? latestExternalPayment.amount_paid : external?.amount_paid);
   const marketDue = wooManualPayment?.amount_due ?? (latestExternalPayment ? latestExternalPayment.amount_due : external?.amount_due);
   const marketMethod = wooManualPayment?.payment_method ?? (latestExternalPayment ? latestExternalPayment.payment_method : external?.payment_method);
@@ -75,7 +79,9 @@ export function OrderFinancialPaymentSection({
   const wooStatus = external?.external_status?.toLowerCase();
   const canConfirmWooPayment = isWooCommerce && !wooManualPayment && !sourceSaysPaid && order.status !== 'cancelled' &&
     (!wooStatus || ['pending', 'on-hold', 'processing', 'failed'].includes(wooStatus));
-  const canConfirmPayment = canConfirmWooPayment || (!isMarketplace && !order.channelId && order.paymentStatus === 'pending' && order.status !== 'cancelled');
+  const canConfirmLazadaPayment = isLazada && order.manualPaymentConfirmationAllowed && !lazadaManualPayment && !sourceSaysPaid &&
+    order.paymentStatus === 'pending' && order.status !== 'cancelled';
+  const canConfirmPayment = canConfirmWooPayment || canConfirmLazadaPayment || (!isMarketplace && !order.channelId && order.paymentStatus === 'pending' && order.status !== 'cancelled');
   const showWooPaymentAction = canConfirmWooPayment;
   const coreStatusTone = order.paymentStatus === 'paid' ? 'success' : order.paymentStatus === 'pending' ? 'warning' : 'neutral';
   const manualConfirmation = order.manualPaymentConfirmation;
@@ -88,7 +94,7 @@ export function OrderFinancialPaymentSection({
           <h3 className="mt-0.5 font-display text-base font-bold text-on-surface">Thanh toán đơn hàng</h3>
         </div>
         {isMarketplace ? (
-          <StatusBadge tone={paymentTone(marketStatus)}>{wooManualPayment ? 'Đã nhận tiền · nhân viên xác nhận' : platformPaymentLabel(marketStatus)}</StatusBadge>
+          <StatusBadge tone={wooManualPayment || lazadaManualPayment ? 'success' : paymentTone(marketStatus)}>{wooManualPayment || lazadaManualPayment ? 'Đã nhận tiền · nhân viên xác nhận' : platformPaymentLabel(marketStatus)}</StatusBadge>
         ) : (
           <StatusBadge tone={coreStatusTone}>{paymentLabel(order.paymentStatus)}</StatusBadge>
         )}
@@ -130,12 +136,18 @@ export function OrderFinancialPaymentSection({
               <Amount label="Còn phải thu theo nguồn" value={marketDue == null ? null : `${marketDue} ${latestExternalPayment?.currency ?? external.currency}`} />
               <Amount label="Phương thức" value={marketMethod === 'bacs_no_payment_test' ? 'Offline test (mô phỏng)' : marketMethod} />
               <Amount label="Nhà cung cấp thanh toán" value={marketProvider} />
+              <Amount label={`Trạng thái ghi nhận từ ${channelName(order.channelCode)}`} value={sourcePaymentStatus ? platformPaymentLabel(sourcePaymentStatus) : null} />
               <Amount label="Trạng thái quyết toán từ nguồn" value={external.settlement_status ?? null} />
               {wooManualPayment ? <Amount label="Mã giao dịch / tham chiếu" value={wooManualPayment.transaction_reference} /> : null}
               {wooManualPayment ? <Amount label="Người ghi nhận" value={wooManualPayment.actor_email} /> : null}
+              {lazadaManualPayment ? <Amount label="OctoFlow xác nhận đã thu" value={lazadaManualPayment.amount_paid == null ? null : `${lazadaManualPayment.amount_paid} ${lazadaManualPayment.currency}`} /> : null}
+              {lazadaManualPayment ? <Amount label="Mã giao dịch / tham chiếu" value={lazadaManualPayment.transaction_reference} /> : null}
+              {lazadaManualPayment ? <Amount label="Người ghi nhận" value={lazadaManualPayment.actor_email} /> : null}
             </dl>
             {wooManualPayment?.note ? <p className="font-body text-caption text-graphite">Ghi chú đối chiếu: <strong className="text-on-surface">{wooManualPayment.note}</strong></p> : null}
+            {lazadaManualPayment?.note ? <p className="font-body text-caption text-graphite">Ghi chú xác nhận: <strong className="text-on-surface">{lazadaManualPayment.note}</strong></p> : null}
             {wooManualPayment ? <p className="font-body text-caption text-graphite">OctoFlow đã ghi nhận thanh toán thủ công và cập nhật WooCommerce sang Processing.</p> : null}
+            {lazadaManualPayment ? <p className="font-body text-caption text-graphite">Xác nhận này chỉ cập nhật thanh toán Core; không gửi trạng thái paid lên Lazada. Pack vẫn bị khóa khi Lazada báo unpaid.</p> : null}
           </section>
         </>
       ) : isPos ? (
@@ -174,8 +186,8 @@ export function OrderFinancialPaymentSection({
 
       {(canConfirmPayment || showWooPaymentAction) && onOpenPaymentModal ? (
         <div className="flex flex-wrap items-center justify-between gap-3 border-t border-outline-variant/50 pt-3">
-          <p className="max-w-2xl font-body text-caption text-graphite">{canConfirmWooPayment ? 'Ghi nhận thanh toán cho đơn WooCommerce; OctoFlow sẽ lưu người xác nhận và mã tham chiếu, rồi cập nhật WooCommerce sang Processing mà không đổi tiến trình giao hàng.' : 'Chỉ ghi nhận sau khi nhân viên đã nhận tiền. Thao tác lưu xác nhận thủ công và không thay đổi trạng thái giao hàng.'}</p>
-          <Button size="sm" variant="secondary" onClick={onOpenPaymentModal} disabled={busy}>{canConfirmWooPayment ? 'Ghi nhận đã nhận tiền' : 'Ghi nhận đã thu tiền'}</Button>
+          <p className="max-w-2xl font-body text-caption text-graphite">{canConfirmWooPayment ? 'Ghi nhận thanh toán cho đơn WooCommerce; OctoFlow sẽ lưu người xác nhận và mã tham chiếu, rồi cập nhật WooCommerce sang Processing mà không đổi tiến trình giao hàng.' : canConfirmLazadaPayment ? 'Chỉ dùng cho seller test: ghi nhận đã nhận tiền trong Core để đối chiếu. Lazada không nhận trạng thái thanh toán từ thao tác này.' : 'Chỉ ghi nhận sau khi nhân viên đã nhận tiền. Thao tác lưu xác nhận thủ công và không thay đổi trạng thái giao hàng.'}</p>
+          <Button size="sm" variant="secondary" onClick={onOpenPaymentModal} disabled={busy}>{canConfirmWooPayment || canConfirmLazadaPayment ? 'Ghi nhận đã nhận tiền' : 'Ghi nhận đã thu tiền'}</Button>
         </div>
       ) : null}
     </Card>

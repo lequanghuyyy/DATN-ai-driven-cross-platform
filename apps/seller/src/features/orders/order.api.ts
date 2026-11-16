@@ -70,6 +70,7 @@ export interface OrderApiRow {
    *  here: this screen has no channel lookup, and inventing a display name for a code it
    *  cannot verify is how a POS sale ends up captioned as a marketplace order. */
   channelCode: string;
+  manualPaymentConfirmationAllowed: boolean;
   status: ApiOrderStatus;
   paymentStatus: string;
   fulfillmentStatus: ApiFulfillmentStatus;
@@ -113,6 +114,7 @@ export function toOrderApiRow(order: ApiOrder): OrderApiRow {
     reference: order.reference,
     externalId: order.external_id ?? '',
     channelCode: order.channel_code,
+    manualPaymentConfirmationAllowed: order.manual_payment_confirmation_allowed ?? false,
     status: order.status,
     paymentStatus: order.payment_status,
     fulfillmentStatus: order.fulfillment_status,

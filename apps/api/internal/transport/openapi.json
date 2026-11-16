@@ -3010,7 +3010,7 @@
       "post": {
         "operationId": "confirmOrderPayment",
         "summary": "Record manual payment confirmation",
-        "description": "Staff records an internal manual confirmation. This is not verification by a payment provider and does not change inventory or fulfillment. The order must not be cancelled or already paid. The confirmation, actor audit, and idempotency response commit together.",
+        "description": "Staff records a manual confirmation; this is not payment-provider verification. Internal orders and eligible access-token Lazada test seller orders are supported. Lazada test confirmation requires a transaction reference and explicit received-payment acknowledgement; it updates Core only and preserves Lazada's observed unpaid status. Actor audit and idempotency response commit together.",
         "parameters": [
           {
             "$ref": "#/components/parameters/CSRFToken"
@@ -3047,6 +3047,15 @@
                   "note": {
                     "type": "string",
                     "maxLength": 500
+                  },
+                  "transaction_reference": {
+                    "type": "string",
+                    "maxLength": 128,
+                    "description": "Required only for eligible Lazada test seller orders."
+                  },
+                  "confirm_received": {
+                    "type": "boolean",
+                    "description": "Required only for eligible Lazada test seller orders."
                   }
                 }
               }
@@ -11509,7 +11518,19 @@
           "barcode": {
             "type": "string",
             "pattern": "^[0-9]{8,14}$"
-          }
+          },
+          "package": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["length_cm", "width_cm", "height_cm", "weight_kg"],
+            "properties": {
+              "length_cm": {"type": "string"},
+              "width_cm": {"type": "string"},
+              "height_cm": {"type": "string"},
+              "weight_kg": {"type": "string"}
+            }
+          },
+          "awaiting_image": {"type": "boolean"}
         }
       },
       "CreateProductDraftVariantRequest": {
@@ -12417,6 +12438,10 @@
           "channel_code": {
             "type": "string",
             "description": "The key string the write arrived with, recorded verbatim. It is NOT resolved against a channel here: a client that wants a display name must read GET /api/v1/channels, and inventing one from the code would let a POS sale be captioned as a marketplace order."
+          },
+          "manual_payment_confirmation_allowed": {
+            "type": "boolean",
+            "description": "True only for an active Lazada test seller connected with an access-only token."
           },
           "status": {
             "type": "string",

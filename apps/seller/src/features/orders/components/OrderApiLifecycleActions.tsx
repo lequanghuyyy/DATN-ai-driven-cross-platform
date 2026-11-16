@@ -39,6 +39,7 @@ function stepIndex(status: ApiOrderStatus): number {
 }
 
 function getNextActionMeta(order: OrderApiRow) {
+  if (order.channelCode === 'lazada') return null;
   const isPos = order.channelCode === 'pos';
   switch (order.status) {
     case 'placed':

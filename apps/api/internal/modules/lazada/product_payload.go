@@ -67,7 +67,7 @@ func packageValuesComplete(length, width, height, weight string) bool {
 // not entered one, Core catalogue metadata is used so the normal publishing flow does not ask
 // for dimensions the catalogue already knows. Manual values without an explicit source are
 // rejected rather than treated as trusted.
-func resolvePublishPackage(core corePublicationProduct, sku SKUSpec) (resolvedPackage, bool) {
+func resolvePublishPackage(core corePublicationProduct, variant corePublicationVariant, sku SKUSpec) (resolvedPackage, bool) {
 	manual := strings.TrimSpace(sku.PackageLength) != "" || strings.TrimSpace(sku.PackageWidth) != "" ||
 		strings.TrimSpace(sku.PackageHeight) != "" || strings.TrimSpace(sku.PackageWeight) != ""
 	if sku.PackageSource == "manual" || sku.PackageSource == "core_confirmed" {
@@ -80,6 +80,9 @@ func resolvePublishPackage(core corePublicationProduct, sku SKUSpec) (resolvedPa
 	}
 	if manual {
 		return resolvedPackage{}, false
+	}
+	if packageValuesComplete(variant.PackageLength, variant.PackageWidth, variant.PackageHeight, variant.PackageWeight) {
+		return resolvedPackage{Length: variant.PackageLength, Width: variant.PackageWidth, Height: variant.PackageHeight, Weight: variant.PackageWeight, Source: "core_confirmed"}, true
 	}
 	if core.PackageLengthMM > 0 && core.PackageWidthMM > 0 && core.PackageHeightMM > 0 && core.PackageWeightGrams > 0 {
 		length, width := millimetresToCentimetres(core.PackageLengthMM), millimetresToCentimetres(core.PackageWidthMM)
@@ -126,6 +129,7 @@ type lazadaImages struct {
 type lazadaProductPayload struct {
 	PrimaryCategory string            `json:"PrimaryCategory,omitempty"`
 	ItemID          string            `json:"ItemId,omitempty"`
+	AssociatedSKU   string            `json:"AssociatedSku,omitempty"`
 	Attributes      map[string]string `json:"Attributes"`
 	Images          *lazadaImages     `json:"Images,omitempty"`
 	Skus            struct {
@@ -320,6 +324,27 @@ func buildProductPayload(input publishBuildInput) (createProductPayload, error) 
 		if payload.Request.Product.ItemID == "" {
 			return payload, fmt.Errorf("%w: ITEM_ID_REQUIRED", ErrPublishPayload)
 		}
+		newSKU := false
+		for _, variant := range core.Variants {
+			if strings.TrimSpace(input.RemoteSKUIDs[variant.SKU]) == "" {
+				newSKU = true
+				break
+			}
+		}
+		if newSKU {
+			var existingIDs []string
+			for _, variant := range core.Variants {
+				id := strings.TrimSpace(input.RemoteSKUIDs[variant.SKU])
+				if numericRemoteID(id) {
+					existingIDs = append(existingIDs, id)
+				}
+			}
+			if len(existingIDs) == 0 {
+				return payload, fmt.Errorf("%w: ASSOCIATED_SKU_REQUIRED", ErrPublishPayload)
+			}
+			sort.Strings(existingIDs)
+			payload.Request.Product.AssociatedSKU = existingIDs[0]
+		}
 	}
 
 	variantAttributes := input.CategoryAttributes
@@ -355,7 +380,7 @@ func buildProductPayload(input publishBuildInput) (createProductPayload, error) 
 		if !ok || price.Currency != "VND" {
 			return payload, fmt.Errorf("%w: CHANNEL_PRICE_REQUIRED", ErrPublishPayload)
 		}
-		pkg, ok := resolvePublishPackage(core, sku)
+		pkg, ok := resolvePublishPackage(core, variant, sku)
 		if !ok {
 			return payload, fmt.Errorf("%w: PACKAGE_MEASURE_REQUIRED", ErrPublishPayload)
 		}
@@ -380,8 +405,8 @@ func buildProductPayload(input publishBuildInput) (createProductPayload, error) 
 			remote["price"] = price.Amount
 		}
 		if input.Operation == publishOperationUpdate {
-			delete(remote, "quantity")
 			if skuID := strings.TrimSpace(input.RemoteSKUIDs[variant.SKU]); skuID != "" {
+				delete(remote, "quantity")
 				remote["SkuId"] = skuID
 			}
 		}
@@ -422,9 +447,10 @@ type fingerprintPrice struct {
 	VariantID, SKU, Amount, Currency, Source string
 }
 type fingerprintSKU struct {
-	VariantID, SKU, Color, Size, PriceMinor string
-	Active                                  bool
-	Spec                                    SKUSpec
+	VariantID, SKU, Color, Size, PriceMinor                   string
+	PackageLength, PackageWidth, PackageHeight, PackageWeight string
+	Active                                                    bool
+	Spec                                                      SKUSpec
 }
 type fingerprintImage struct {
 	MediaID, VariantID, Scope string
@@ -454,7 +480,7 @@ func publishIntentFingerprint(channelID, productID, operation, sellerModel strin
 			priceMinor = strconv.FormatInt(*variant.Price, 10)
 		}
 		input.Variants = append(input.Variants, fingerprintSKU{VariantID: variant.ID, SKU: variant.SKU, Color: variant.Color,
-			Size: variant.Size, PriceMinor: priceMinor, Active: variant.Active})
+			Size: variant.Size, PriceMinor: priceMinor, Active: variant.Active, PackageLength: variant.PackageLength, PackageWidth: variant.PackageWidth, PackageHeight: variant.PackageHeight, PackageWeight: variant.PackageWeight})
 	}
 	for _, sku := range spec.SKUs {
 		input.Variants = append(input.Variants, fingerprintSKU{VariantID: sku.VariantID, Spec: sku})

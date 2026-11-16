@@ -1,0 +1,5 @@
+--- FAIL: TestABalanceCanBeCountedPastTwoPointOneBillion (4.84s)
+    adjust_integration_test.go:708: a receipt crossing the old int32 ceiling was refused: invalid stock adjustment
+FAIL
+FAIL	github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/inventory	53.542s
+FAIL

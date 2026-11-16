@@ -59,3 +59,10 @@ func TestOrderItemFBLAcceptsProviderFlagFormats(t *testing.T) {
 		}
 	}
 }
+
+func TestRepackedItemCanReturnToPack(t *testing.T) {
+	status, reason := classifyItems("100", []orderItem{{ID: "1", OrderID: "100", SKUID: "11", SellerSKU: "CORE-A", Status: "repacked"}})
+	if status != "repacked" || reason != "" {
+		t.Fatalf("classification = %q, %q", status, reason)
+	}
+}

@@ -1,0 +1,43 @@
+--- FAIL: TestAdjustReceiptRaisesAvailableToSell (2.94s)
+    adjust_integration_test.go:61: invalid stock adjustment
+--- FAIL: TestAdjustReplayWithTheSameKeyDoesNotApplyTwice (2.52s)
+    adjust_integration_test.go:76: invalid stock adjustment
+--- FAIL: TestAdjustKeyReuseWithADifferentDeltaIsAnIdempotencyConflict (2.36s)
+    adjust_integration_test.go:100: invalid stock adjustment
+--- FAIL: TestAdjustIssueCannotStrandReservedOrSafetyBuffer (2.33s)
+    adjust_integration_test.go:124: expected buffer refusal, got invalid stock adjustment
+--- FAIL: TestAdjustStoresTheReasonTheOperatorGave (2.26s)
+    adjust_integration_test.go:161: invalid stock adjustment
+--- FAIL: TestAdjustTruncatesRatherThanRefusesAnOverlongReason (2.48s)
+    adjust_integration_test.go:208: an overlong reason refused the whole movement: invalid stock adjustment
+--- FAIL: TestAdjustClippingAMultiByteReasonDoesNotStoreAHalfCharacter (2.78s)
+    adjust_integration_test.go:266: fixture is 576 bytes / 504 runes; byte 500 splits a character
+    adjust_integration_test.go:272: a multi-byte reason was refused outright: invalid stock adjustment
+--- FAIL: TestAdjustReasonRollsBackWithTheMovement (2.61s)
+    adjust_integration_test.go:309: expected buffer refusal, got invalid stock adjustment
+--- FAIL: TestAdjustReasonIsStoredWhereTheColumnCannotAcceptABlankString (2.69s)
+    adjust_integration_test.go:334: invalid stock adjustment
+--- FAIL: TestAdjustClipsAVietnameseReasonOnACharacterNotAByte (2.73s)
+    adjust_integration_test.go:376: a Vietnamese reason was refused outright: invalid stock adjustment
+--- FAIL: TestAdjustRejectsAnUnknownSKUWithoutTouchingStock (2.89s)
+    adjust_integration_test.go:412: expected ErrNotFound, got invalid stock adjustment
+--- FAIL: TestAdjustOnAnInactiveProductIsRefused (2.50s)
+    adjust_integration_test.go:421: expected refusal, got invalid stock adjustment
+--- FAIL: TestListCarriesTheProductPrimaryImage (2.55s)
+panic: runtime error: index out of range [0] with length 0 [recovered, repanicked]
+
+goroutine 177 [running]:
+testing.tRunner.func1.2({0x7ff63cb84ca0, 0x1a5bd6771200})
+	C:/Users/admin/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.26.8.windows-amd64/src/testing/testing.go:1974 +0x239
+testing.tRunner.func1()
+	C:/Users/admin/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.26.8.windows-amd64/src/testing/testing.go:1977 +0x349
+panic({0x7ff63cb84ca0?, 0x1a5bd6771200?})
+	C:/Users/admin/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.26.8.windows-amd64/src/runtime/panic.go:860 +0x13a
+github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/inventory.TestListCarriesTheProductPrimaryImage(0x1a5bd6402a00)
+	C:/Users/admin/.codex/worktrees/baseline-allocation-main/DATT-ai-driven-cross-platform/apps/api/internal/modules/inventory/adjust_integration_test.go:662 +0x585
+testing.tRunner(0x1a5bd6402a00, 0x7ff63cbf0700)
+	C:/Users/admin/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.26.8.windows-amd64/src/testing/testing.go:2036 +0xc3
+created by testing.(*T).Run in goroutine 1
+	C:/Users/admin/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.26.8.windows-amd64/src/testing/testing.go:2101 +0x4a9
+FAIL	github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/inventory	33.781s
+FAIL

@@ -114,6 +114,8 @@ const issueMessages: Record<string, string> = {
   RECLAIMED_STOCK_CHANGED: 'Phần tồn đã thu hồi lại thay đổi trước khi tăng quota.',
   FINAL_REMOTE_READ_UNVERIFIED: 'Chưa đọc lại được tồn kho trong lần xác minh cuối.',
   FINAL_QUANTITY_MISMATCH: 'Số lượng trên kênh không còn khớp mục tiêu sau khi áp dụng.',
+  POS_REMOTE_ALLOCATION_UNVERIFIED: 'Chưa đối soát đủ tồn trên các kênh với hạn mức POS. Kiểm tra trạng thái từng kênh và tính lại kế hoạch.',
+  POS_ONLINE_BUDGET_CONFLICT: 'Tổng tồn đã xác minh trên các kênh vượt hạn mức POS đã chọn. Giảm quota kênh hoặc xem trước kế hoạch mới.',
   CORE_SYNC_NOT_EXECUTABLE: 'Kế hoạch đồng bộ tự động của Core không thể thực thi.',
 };
 

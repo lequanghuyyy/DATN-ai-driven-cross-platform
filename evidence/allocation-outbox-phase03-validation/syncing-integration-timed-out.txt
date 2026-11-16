@@ -1,0 +1,173 @@
+2026/11/15 18:00:22 INFO inventory publication applied event_id=fc209213-98ba-4d7e-8467-a60812bf0a56 listing_id=cbbce427-b976-4187-b272-9e21fb8f0c9a variant_id=20000000-0000-4000-8000-000000000001 sku=SHOE-001-BLK-41 channel=shopify incoming_version=1 pushed_version=1 result=applied attempt=1 latency_ms=135
+2026/11/15 18:00:27 WARN sync delivery did not complete event_id=7bc80fef-b40e-4f6b-a26f-1556a0cbdd9f correlation_id="" sku=SHOE-001-BLK-41 incoming_version=10 attempt=1 result=retry error="waiting for the current allocation plan"
+2026/11/15 18:00:27 WARN sync delivery did not complete event_id=7bc80fef-b40e-4f6b-a26f-1556a0cbdd9f correlation_id="" sku=SHOE-001-BLK-41 incoming_version=10 attempt=2 result=retry error="waiting for the current allocation plan"
+2026/11/15 18:00:27 WARN sync delivery did not complete event_id=7bc80fef-b40e-4f6b-a26f-1556a0cbdd9f correlation_id="" sku=SHOE-001-BLK-41 incoming_version=10 attempt=3 result=retry error="waiting for the current allocation plan"
+2026/11/15 18:00:27 WARN sync delivery did not complete event_id=7bc80fef-b40e-4f6b-a26f-1556a0cbdd9f correlation_id="" sku=SHOE-001-BLK-41 incoming_version=10 attempt=4 result=retry error="waiting for the current allocation plan"
+2026/11/15 18:00:27 WARN sync delivery did not complete event_id=7bc80fef-b40e-4f6b-a26f-1556a0cbdd9f correlation_id="" sku=SHOE-001-BLK-41 incoming_version=10 attempt=5 result=retry error="waiting for the current allocation plan"
+2026/11/15 18:00:28 WARN sync delivery did not complete event_id=7bc80fef-b40e-4f6b-a26f-1556a0cbdd9f correlation_id="" sku=SHOE-001-BLK-41 incoming_version=10 attempt=6 result=retry error="waiting for the current allocation plan"
+2026/11/15 18:00:28 WARN sync delivery did not complete event_id=7bc80fef-b40e-4f6b-a26f-1556a0cbdd9f correlation_id="" sku=SHOE-001-BLK-41 incoming_version=10 attempt=7 result=retry error="waiting for the current allocation plan"
+2026/11/15 18:00:28 WARN sync delivery did not complete event_id=7bc80fef-b40e-4f6b-a26f-1556a0cbdd9f correlation_id="" sku=SHOE-001-BLK-41 incoming_version=10 attempt=8 result=retry error="waiting for the current allocation plan"
+2026/11/15 18:00:28 WARN sync delivery did not complete event_id=7bc80fef-b40e-4f6b-a26f-1556a0cbdd9f correlation_id="" sku=SHOE-001-BLK-41 incoming_version=10 attempt=9 result=retry error="waiting for the current allocation plan"
+2026/11/15 18:00:28 WARN sync delivery did not complete event_id=7bc80fef-b40e-4f6b-a26f-1556a0cbdd9f correlation_id="" sku=SHOE-001-BLK-41 incoming_version=10 attempt=10 result=retry error="waiting for the current allocation plan"
+2026/11/15 18:00:28 WARN sync delivery did not complete event_id=7bc80fef-b40e-4f6b-a26f-1556a0cbdd9f correlation_id="" sku=SHOE-001-BLK-41 incoming_version=10 attempt=11 result=retry error="waiting for the current allocation plan"
+2026/11/15 18:00:28 WARN sync delivery did not complete event_id=7bc80fef-b40e-4f6b-a26f-1556a0cbdd9f correlation_id="" sku=SHOE-001-BLK-41 incoming_version=10 attempt=12 result=retry error="waiting for the current allocation plan"
+2026/11/15 18:00:28 WARN sync delivery did not complete event_id=7bc80fef-b40e-4f6b-a26f-1556a0cbdd9f correlation_id="" sku=SHOE-001-BLK-41 incoming_version=10 attempt=13 result=retry error="waiting for the current allocation plan"
+2026/11/15 18:00:30 WARN sync delivery did not complete event_id=638ee17b-b496-42fa-a998-abfaf3c51052 correlation_id="" sku=SHOE-001-BLK-41 incoming_version=5 attempt=9 result=retry error="waiting for the current allocation plan"
+--- FAIL: TestAllocationOrchestratorPausesForUnimportedWooCommerceOrder (2.47s)
+    allocation_orchestrator_integration_test.go:397: pending WooCommerce order did not stop the plan before writes: status=applying error="" pushes=[]
+--- FAIL: TestReconcilerRepairsIndependentSimulatorDriftAtSameVersion (2.45s)
+    reconciler_integration_test.go:37: can't scan into dest[0] (col: target_quantity): cannot scan NULL into *int64
+--- FAIL: TestReconcilerDefersDriftUntilInboundOrderIsProcessed (2.73s)
+    reconciler_integration_test.go:157: deferred audit count = 0, want 1
+--- FAIL: TestReconcilerUsesReadBackAfterAckTimeoutFollowingRemoteSuccess (2.32s)
+    reconciler_integration_test.go:198: recovered 0 listings, want 1
+--- FAIL: TestReconcilerRepairsZeroATSWithoutChangingCore (2.32s)
+    reconciler_integration_test.go:238: fixed 0 listings, want 1
+--- FAIL: TestConcurrentReconcilersRepairOneListingOnce (2.44s)
+    reconciler_integration_test.go:296: concurrent workers reported 0 repairs, want one
+--- FAIL: TestManualInventoryResyncIsIdempotentAndTargetsOnlyTheRequestedListing (2.37s)
+    reconciler_integration_test.go:320: inventory resync conflicts with current state
+--- FAIL: TestInventoryPreviewUsesDispatcherAllocationAndStopsChangedTarget (2.53s)
+    reconciler_integration_test.go:402: preview missing: [{ListingID:06fb31b6-e513-4c76-8074-00de8f6c813d SKU:SHOE-001-BLK-41 HasBalance:true OnHand:50 Reserved:0 SafetyBuffer:0 AvailableToSell:50 ChannelCode:shop-a ChannelName:Simulator A ShopName:Test Shop ChannelStatus:connected MappingStatus:verified MappingIssueReason: ExternalSKU:SHOE-001-BLK-41 ExternalProductID: ExternalVariantID: ExternalInventoryID:gid://shopify/InventoryItem/1 ExternalLocationID:gid://shopify/Location/1 Listed:true AllocationState:participating InventoryTracked:true QuantityBasis:ats MappingVerifiedAt:2026-11-15T11:01:38.911537Z TargetAt: ReportedAt: TargetQuantity:<nil> PreviewQuantity:<nil> TargetVersion:0 TargetAllocationRevision:0 CurrentAllocationRevision:0 AllocationCoreVersion:0 PreviewIssue:LISTING_NOT_READY PreviewDelta:<nil> CoreVersion:1 ReportedQuantity:<nil> HasBaseline:false LatestSyncStatus: LatestSyncVerifiedAt: LatestSyncAttemptAt: LatestSyncErrorCode: BlockingOrderReference: LatestSyncJobID: LatestJobID: LatestJobStatus: AllocationPlanStatus: AllocationPlanID: AllocationPlanError: WriteEnabled:true Ready:false} {ListingID:d0d711b9-bf83-4a97-88cb-2148580ce6cd SKU:SHOE-001-BLK-42 HasBalance:true OnHand:50 Reserved:0 SafetyBuffer:0 AvailableToSell:50 ChannelCode:shop-a ChannelName:Simulator A ShopName:Test Shop ChannelStatus:connected MappingStatus:unverified MappingIssueReason: ExternalSKU:SKU-A-002 ExternalProductID: ExternalVariantID: ExternalInventoryID: ExternalLocationID: Listed:true AllocationState:participating InventoryTracked:false QuantityBasis:legacy MappingVerifiedAt: TargetAt: ReportedAt: TargetQuantity:<nil> PreviewQuantity:<nil> TargetVersion:0 TargetAllocationRevision:0 CurrentAllocationRevision:0 AllocationCoreVersion:0 PreviewIssue:TRACKING_NOT_READY PreviewDelta:<nil> CoreVersion:1 ReportedQuantity:<nil> HasBaseline:false LatestSyncStatus: LatestSyncVerifiedAt: LatestSyncAttemptAt: LatestSyncErrorCode: BlockingOrderReference: LatestSyncJobID: LatestJobID: LatestJobStatus: AllocationPlanStatus: AllocationPlanID: AllocationPlanError: WriteEnabled:true Ready:false} {ListingID: SKU:SHOE-001-CRM-39 HasBalance:true OnHand:0 Reserved:0 SafetyBuffer:0 AvailableToSell:0 ChannelCode:shop-a ChannelName:Simulator A ShopName:Test Shop ChannelStatus:connected MappingStatus:unmapped MappingIssueReason: ExternalSKU: ExternalProductID: ExternalVariantID: ExternalInventoryID: ExternalLocationID: Listed:false AllocationState:excluded InventoryTracked:false QuantityBasis: MappingVerifiedAt: TargetAt: ReportedAt: TargetQuantity:<nil> PreviewQuantity:<nil> TargetVersion:0 TargetAllocationRevision:0 CurrentAllocationRevision:0 AllocationCoreVersion:0 PreviewIssue:MAPPING_INVALID PreviewDelta:<nil> CoreVersion:1 ReportedQuantity:<nil> HasBaseline:false LatestSyncStatus: LatestSyncVerifiedAt: LatestSyncAttemptAt: LatestSyncErrorCode: BlockingOrderReference: LatestSyncJobID: LatestJobID: LatestJobStatus: AllocationPlanStatus: AllocationPlanID: AllocationPlanError: WriteEnabled:true Ready:false} {ListingID: SKU:SHOE-001-WHT-41 HasBalance:true OnHand:7 Reserved:0 SafetyBuffer:0 AvailableToSell:7 ChannelCode:shop-a ChannelName:Simulator A ShopName:Test Shop ChannelStatus:connected MappingStatus:unmapped MappingIssueReason: ExternalSKU: ExternalProductID: ExternalVariantID: ExternalInventoryID: ExternalLocationID: Listed:false AllocationState:excluded InventoryTracked:false QuantityBasis: MappingVerifiedAt: TargetAt: ReportedAt: TargetQuantity:<nil> PreviewQuantity:<nil> TargetVersion:0 TargetAllocationRevision:0 CurrentAllocationRevision:0 AllocationCoreVersion:0 PreviewIssue:MAPPING_INVALID PreviewDelta:<nil> CoreVersion:1 ReportedQuantity:<nil> HasBaseline:false LatestSyncStatus: LatestSyncVerifiedAt: LatestSyncAttemptAt: LatestSyncErrorCode: BlockingOrderReference: LatestSyncJobID: LatestJobID: LatestJobStatus: AllocationPlanStatus: AllocationPlanID: AllocationPlanError: WriteEnabled:true Ready:false} {ListingID: SKU:SHOE-001-WHT-42 HasBalance:true OnHand:3 Reserved:0 SafetyBuffer:0 AvailableToSell:3 ChannelCode:shop-a ChannelName:Simulator A ShopName:Test Shop ChannelStatus:connected MappingStatus:unmapped MappingIssueReason: ExternalSKU: ExternalProductID: ExternalVariantID: ExternalInventoryID: ExternalLocationID: Listed:false AllocationState:excluded InventoryTracked:false QuantityBasis: MappingVerifiedAt: TargetAt: ReportedAt: TargetQuantity:<nil> PreviewQuantity:<nil> TargetVersion:0 TargetAllocationRevision:0 CurrentAllocationRevision:0 AllocationCoreVersion:0 PreviewIssue:MAPPING_INVALID PreviewDelta:<nil> CoreVersion:1 ReportedQuantity:<nil> HasBaseline:false LatestSyncStatus: LatestSyncVerifiedAt: LatestSyncAttemptAt: LatestSyncErrorCode: BlockingOrderReference: LatestSyncJobID: LatestJobID: LatestJobStatus: AllocationPlanStatus: AllocationPlanID: AllocationPlanError: WriteEnabled:true Ready:false}]
+--- FAIL: TestManualInventoryResyncSupersedesWhenCoreVersionChangesBeforeDispatch (2.50s)
+    reconciler_integration_test.go:450: inventory resync conflicts with current state
+--- FAIL: TestManualInventoryResyncStopsIfWriteCapabilityClosesBeforeDispatch (2.42s)
+    reconciler_integration_test.go:488: inventory resync conflicts with current state
+--- FAIL: TestShopifyVerificationEvidenceCommitsAtomicallyWithListingState (2.42s)
+    shopify_evidence_integration_test.go:69: listing version superseded before acknowledgement was recorded
+--- FAIL: TestAnAdjustmentIsRecordedInTheSameTransactionAsTheChange (2.97s)
+    syncing_integration_test.go:253: invalid stock adjustment
+--- FAIL: TestManualRetryReopensDeadDeliveryWithoutRepeatingInventoryBusinessWork (2.65s)
+    syncing_integration_test.go:280: invalid stock adjustment
+--- FAIL: TestEbayWriteDisabledDoesNotBlockShopifyFanout (3.97s)
+    syncing_integration_test.go:413: invalid stock adjustment
+2026/11/15 18:02:01 WARN sync delivery did not complete event_id=c9446fc9-b008-4f6b-b5a0-1fed25edf778 correlation_id=0059f7f3-3cf2-49e4-9169-4f9637307f82 sku=SHOE-001-BLK-41 incoming_version=2 attempt=1 result=retry error="waiting for the current allocation plan"
+2026/11/15 18:02:01 WARN sync delivery did not complete event_id=3ab0477b-f869-44ee-aecf-ea2ddd4dfc99 correlation_id=cdb12e9a-63b7-446f-8d03-9edc0892c2ff sku=SHOE-001-BLK-41 incoming_version=3 attempt=1 result=retry error="waiting for the current allocation plan"
+--- FAIL: TestAnEventReachesEveryChannelThatListsTheSKU (2.41s)
+    syncing_integration_test.go:503: invalid stock adjustment
+--- FAIL: TestAVariantNoChannelListsIsRecordedRatherThanDropped (2.39s)
+    syncing_integration_test.go:537: invalid stock adjustment
+--- FAIL: TestATransportFailureIsRetriedAndThenDelivered (2.61s)
+    syncing_integration_test.go:554: invalid stock adjustment
+--- FAIL: TestScopedSimulatorFaultAffectsOnlySelectedChannelAndSKU (2.51s)
+    syncing_integration_test.go:584: invalid stock adjustment
+--- FAIL: TestRetryDoesNotRepeatPreviouslyAcknowledgedChannel (2.48s)
+    syncing_integration_test.go:645: invalid stock adjustment
+--- FAIL: TestEbayRateLimitDoesNotBlockOrRepeatShopifyDelivery (2.82s)
+    syncing_integration_test.go:676: invalid stock adjustment
+--- FAIL: TestConcurrentDispatchersKeepRetryableChannelClaimedOnce (3.15s)
+    syncing_integration_test.go:717: invalid stock adjustment
+--- FAIL: TestARefusalIsNotRetried (2.78s)
+    syncing_integration_test.go:771: invalid stock adjustment
+--- FAIL: TestAStalePushNeverMovesAListingBackwards (2.35s)
+    syncing_integration_test.go:822: invalid stock adjustment
+--- FAIL: TestThePushAllocatesAvailableToSellInsteadOfRepeatingIt (2.50s)
+    syncing_integration_test.go:860: invalid stock adjustment
+--- FAIL: TestPollingPublishesVerifiableQuotaExample (2.43s)
+    syncing_integration_test.go:955: processed 0 listings, want 5
+--- FAIL: TestSaleOnChannelAIsVisibleOnBAfterPolling (2.29s)
+    syncing_integration_test.go:988: invalid order input
+--- FAIL: TestPollingRejectsStaleSnapshotVersion (2.32s)
+    syncing_integration_test.go:1036: stale candidate processed=false err=ERROR: invalid input syntax for type uuid: "" (SQLSTATE 22P02)
+--- FAIL: TestPollingFailureIsRecordedAndRecovers (2.89s)
+    syncing_integration_test.go:1059: failed attempts=0 err=<nil>
+--- FAIL: TestPollingSkipsInvalidMappingsAndNonSimulatedChannels (2.50s)
+    syncing_integration_test.go:1092: processed=0 err=<nil>
+--- FAIL: TestPollingAndEDATargetsMatchForTheSameSnapshot (3.92s)
+    syncing_integration_test.go:1124: can't scan into dest[1] (col: target_quantity): cannot scan NULL into *int64
+panic: test timed out after 10m0s
+	running tests:
+		TestASupersededPushEchoesTheHeldQuantityNotTheVersion (3h14m8s)
+
+goroutine 1600 [running]:
+testing.(*M).startAlarm.func1()
+	C:/Users/admin/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.26.8.windows-amd64/src/testing/testing.go:2802 +0x354
+created by time.goFunc
+	C:/Users/admin/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.26.8.windows-amd64/src/time/sleep.go:215 +0x2d
+
+goroutine 1 [chan receive]:
+testing.(*T).Run(0x30f1cfdaa000, {0x7ff6bb5387a2?, 0x7ff6baf693ee?}, 0x7ff6bb577e78)
+	C:/Users/admin/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.26.8.windows-amd64/src/testing/testing.go:2109 +0x4c7
+testing.runTests.func1(0x30f1cfdaa000)
+	C:/Users/admin/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.26.8.windows-amd64/src/testing/testing.go:2585 +0x3e
+testing.tRunner(0x30f1cfdaa000, 0x30f1cfcffc58)
+	C:/Users/admin/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.26.8.windows-amd64/src/testing/testing.go:2036 +0xc3
+testing.runTests({0x7ff6bb53d1a9, 0x3e}, {0x7ff6bb5454c2, 0x57}, 0x30f1cb9c8120, {0x7ff6bba8ba40, 0x85, 0x85}, {0xc2b6827f199356c0, 0x8bb6f88545, ...})
+	C:/Users/admin/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.26.8.windows-amd64/src/testing/testing.go:2583 +0x4f0
+testing.(*M).Run(0x30f1cfda23c0)
+	C:/Users/admin/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.26.8.windows-amd64/src/testing/testing.go:2443 +0x6ac
+main.main()
+	_testmain.go:310 +0x9b
+
+goroutine 1611 [syscall]:
+syscall.syscalln(0x0?, 0x0?, {0x30f1cbcbac60?, 0x4?, 0x0?})
+	C:/Users/admin/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.26.8.windows-amd64/src/runtime/syscall_windows.go:431 +0x4e
+syscall.SyscallN(0x30f1cbcbac58?, {0x30f1cbcbac60?, 0x1f?, 0x3?})
+	C:/Users/admin/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.26.8.windows-amd64/src/syscall/dll_windows.go:99 +0x1e
+syscall.WaitForSingleObject(0x438, 0xffffffff)
+	C:/Users/admin/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.26.8.windows-amd64/src/syscall/zsyscall_windows.go:1159 +0x6a
+os.(*Process).wait(0x30f1cba5c400)
+	C:/Users/admin/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.26.8.windows-amd64/src/os/exec_windows.go:28 +0x89
+os.(*Process).Wait(...)
+	C:/Users/admin/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.26.8.windows-amd64/src/os/exec.go:346
+os/exec.(*Cmd).Wait(0x30f1cbb701a0)
+	C:/Users/admin/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.26.8.windows-amd64/src/os/exec/exec.go:930 +0x45
+os/exec.(*Cmd).Run(0x30f1cbb701a0)
+	C:/Users/admin/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.26.8.windows-amd64/src/os/exec/exec.go:632 +0x2d
+os/exec.(*Cmd).CombinedOutput(0x30f1cbb701a0)
+	C:/Users/admin/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.26.8.windows-amd64/src/os/exec/exec.go:1047 +0x85
+github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/testdb.(*Database).Migrate(0x30f1cfc88640, {0x30f1d051f9c0, 0x40}, {0x7ff6bb51681a, 0x2})
+	D:/DATNCNTT/DATT-ai-driven-cross-platform/apps/api/internal/testdb/database_integration.go:157 +0x36c
+github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/testdb.newDatabase(0x30f1cbbc0200, {0x0, 0x0, 0x0?})
+	D:/DATNCNTT/DATT-ai-driven-cross-platform/apps/api/internal/testdb/database_integration.go:117 +0xafe
+github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/testdb.New(...)
+	D:/DATNCNTT/DATT-ai-driven-cross-platform/apps/api/internal/testdb/database_integration.go:35
+github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/syncing.newHarness(0x30f1cbbc0200)
+	D:/DATNCNTT/DATT-ai-driven-cross-platform/apps/api/internal/modules/syncing/syncing_integration_test.go:169 +0x3e
+github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/syncing.TestASupersededPushEchoesTheHeldQuantityNotTheVersion(0x30f1cbbc0200)
+	D:/DATNCNTT/DATT-ai-driven-cross-platform/apps/api/internal/modules/syncing/syncing_integration_test.go:1148 +0x2a
+testing.tRunner(0x30f1cbbc0200, 0x7ff6bb577e78)
+	C:/Users/admin/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.26.8.windows-amd64/src/testing/testing.go:2036 +0xc3
+created by testing.(*T).Run in goroutine 1
+	C:/Users/admin/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.26.8.windows-amd64/src/testing/testing.go:2101 +0x4a9
+
+goroutine 1612 [select]:
+github.com/jackc/pgx/v5/pgxpool.(*Pool).checkHealth(0x30f1cbb900e0)
+	C:/Users/admin/go/pkg/mod/github.com/jackc/pgx/v5@v5.10.0/pgxpool/pool.go:518 +0x91
+github.com/jackc/pgx/v5/pgxpool.(*Pool).backgroundHealthCheck(0x30f1cbb900e0)
+	C:/Users/admin/go/pkg/mod/github.com/jackc/pgx/v5@v5.10.0/pgxpool/pool.go:499 +0xf4
+github.com/jackc/pgx/v5/pgxpool.NewWithConfig.func5()
+	C:/Users/admin/go/pkg/mod/github.com/jackc/pgx/v5@v5.10.0/pgxpool/pool.go:336 +0x3d
+created by github.com/jackc/pgx/v5/pgxpool.NewWithConfig in goroutine 1611
+	C:/Users/admin/go/pkg/mod/github.com/jackc/pgx/v5@v5.10.0/pgxpool/pool.go:333 +0x43e
+
+goroutine 1615 [select]:
+github.com/jackc/pgx/v5/pgxpool.(*Pool).backgroundHealthCheck(0x30f1cbb902a0)
+	C:/Users/admin/go/pkg/mod/github.com/jackc/pgx/v5@v5.10.0/pgxpool/pool.go:493 +0xc8
+github.com/jackc/pgx/v5/pgxpool.NewWithConfig.func5()
+	C:/Users/admin/go/pkg/mod/github.com/jackc/pgx/v5@v5.10.0/pgxpool/pool.go:336 +0x3d
+created by github.com/jackc/pgx/v5/pgxpool.NewWithConfig in goroutine 1611
+	C:/Users/admin/go/pkg/mod/github.com/jackc/pgx/v5@v5.10.0/pgxpool/pool.go:333 +0x43e
+
+goroutine 1628 [runnable]:
+syscall.syscalln(0x0?, 0x0?, {0x30f1d0abfa70?, 0x7ff6bba9bae0?, 0x0?})
+	C:/Users/admin/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.26.8.windows-amd64/src/runtime/syscall_windows.go:431 +0x4e
+syscall.SyscallN(0x30f1d0abfa80?, {0x30f1d0abfa70?, 0x205d32f1b88?, 0x30f1d0abfad0?})
+	C:/Users/admin/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.26.8.windows-amd64/src/syscall/dll_windows.go:99 +0x1e
+syscall.readFile(0x3dc, {0x30f1cbafca94?, 0x56c, 0x7ff6baf0cc5f?}, 0x7ff6bb411f40?, 0x7ff6baf0ccd7?)
+	C:/Users/admin/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.26.8.windows-amd64/src/syscall/zsyscall_windows.go:1030 +0xba
+syscall.ReadFile(...)
+	C:/Users/admin/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.26.8.windows-amd64/src/syscall/syscall_windows.go:510
+internal/poll.(*FD).Read.func1(0x7ff6bba81ba0?)
+	C:/Users/admin/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.26.8.windows-amd64/src/internal/poll/fd_windows.go:586 +0x4a
+internal/poll.(*FD).execIO(0x30f1cbd0a0c0, 0x72, 0x30f1d0abfc90)
+	C:/Users/admin/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.26.8.windows-amd64/src/internal/poll/fd_windows.go:304 +0x2c9
+internal/poll.(*FD).Read(0x30f1cbd0a0c0, {0x30f1cbafca94, 0x56c, 0x56c})
+	C:/Users/admin/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.26.8.windows-amd64/src/internal/poll/fd_windows.go:585 +0x290
+os.(*File).read(...)
+	C:/Users/admin/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.26.8.windows-amd64/src/os/file_posix.go:30
+os.(*File).Read(0x30f1cfba2040, {0x30f1cbafca94?, 0x70?, 0x62a?})
+	C:/Users/admin/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.26.8.windows-amd64/src/os/file.go:144 +0x4f
+*** Test killed: ran too long (11m0s).
+FAIL	github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/syncing	11959.829s
+FAIL
