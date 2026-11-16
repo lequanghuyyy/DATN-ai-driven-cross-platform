@@ -208,7 +208,8 @@ export function OrderDetailPage({ id, mode }: { id: string; mode: DemoMode }) {
   const handleConfirmPayment = async () => {
     if (!row) return;
     const isWooCommerce = row.channelCode === 'woocommerce';
-    if (isWooCommerce && (!paymentTransactionReference.trim() || !paymentReceivedChecked)) return;
+    const isLazadaTestPayment = row.channelCode === 'lazada' && row.manualPaymentConfirmationAllowed;
+    if ((isWooCommerce || isLazadaTestPayment) && (!paymentTransactionReference.trim() || !paymentReceivedChecked)) return;
     setBusy(true);
     setTransitionError(null);
     try {
@@ -221,6 +222,12 @@ export function OrderDetailPage({ id, mode }: { id: string; mode: DemoMode }) {
           note: paymentNote.trim(),
         }, idempotencyKey);
         wooPaymentKey.current = null;
+      } else if (isLazadaTestPayment) {
+        await confirmOrderPayment(row.id, {
+          transaction_reference: paymentTransactionReference.trim(),
+          confirm_received: true,
+          note: paymentNote.trim(),
+        }, `lazada-payment-${row.id}-${Date.now()}`);
       } else {
         const idempotencyKey = `payment-manual-${row.id}-${Date.now()}`;
         await confirmOrderPayment(row.id, paymentNote.trim(), idempotencyKey);
@@ -480,19 +487,21 @@ export function OrderDetailPage({ id, mode }: { id: string; mode: DemoMode }) {
                 wooPaymentKey.current = null;
               }
             }}
-            title={row.channelCode === 'woocommerce' ? 'Ghi nhận WooCommerce đã nhận tiền' : 'Xác nhận thanh toán thủ công'}
+            title={row.channelCode === 'woocommerce' ? 'Ghi nhận WooCommerce đã nhận tiền' : row.channelCode === 'lazada' && row.manualPaymentConfirmationAllowed ? 'Xác nhận đã nhận tiền đơn Lazada test' : 'Xác nhận thanh toán thủ công'}
             description={row.channelCode === 'woocommerce'
               ? 'Xác nhận khi đã ghi nhận khoản thanh toán của đơn, bao gồm giao dịch mô phỏng. OctoFlow lưu người xác nhận và mã tham chiếu, sau đó cập nhật WooCommerce sang Processing mà không đổi tiến trình đơn.'
-              : 'Xác nhận thủ công của nhân viên sau khi đã nhận tiền. Thao tác này không xác minh ngân hàng hoặc cổng thanh toán và không thay đổi trạng thái giao hàng.'}
+              : row.channelCode === 'lazada' && row.manualPaymentConfirmationAllowed
+                ? 'Chỉ dành cho seller test. Xác nhận này ghi nhận tiền trong Core để đối chiếu, không cập nhật paid lên Lazada. Lazada chỉ cho đóng gói khi trạng thái nguồn chuyển sang pending hoặc repacked.'
+                : 'Xác nhận thủ công của nhân viên sau khi đã nhận tiền. Thao tác này không xác minh ngân hàng hoặc cổng thanh toán và không thay đổi trạng thái giao hàng.'}
             footer={
               <div className="flex flex-wrap justify-end gap-2.5">
                 <Button variant="secondary" size="sm" disabled={busy} onClick={() => setPaymentModalOpen(false)}>
                   Quay lại
                 </Button>
                 <Button variant="primary" size="sm" loading={busy}
-                  disabled={busy || (row.channelCode === 'woocommerce' && (!paymentTransactionReference.trim() || !paymentReceivedChecked))}
+                  disabled={busy || ((row.channelCode === 'woocommerce' || (row.channelCode === 'lazada' && row.manualPaymentConfirmationAllowed)) && (!paymentTransactionReference.trim() || !paymentReceivedChecked))}
                   onClick={handleConfirmPayment}>
-                  {row.channelCode === 'woocommerce' ? 'Xác nhận đã nhận tiền' : 'Xác nhận đã thu tiền'}
+                  {row.channelCode === 'woocommerce' || (row.channelCode === 'lazada' && row.manualPaymentConfirmationAllowed) ? 'Xác nhận đã nhận tiền' : 'Xác nhận đã thu tiền'}
                 </Button>
               </div>
             }
@@ -502,12 +511,12 @@ export function OrderDetailPage({ id, mode }: { id: string; mode: DemoMode }) {
                 {transitionError instanceof Error ? transitionError.message : 'Không thể xác nhận khoản thanh toán.'}
               </p> : null}
               <div className="rounded-control bg-surface-container-low p-3 font-body text-caption text-graphite">
-                {row.channelCode === 'woocommerce' ? 'Tổng đơn WooCommerce cần đối chiếu: ' : 'Tổng đơn Core để đối chiếu: '}
+                {row.channelCode === 'woocommerce' ? 'Tổng đơn WooCommerce cần đối chiếu: ' : row.channelCode === 'lazada' && row.manualPaymentConfirmationAllowed ? 'Tổng đơn Core để đối chiếu (Lazada vẫn báo unpaid): ' : 'Tổng đơn Core để đối chiếu: '}
                 <strong className="font-display text-base font-bold text-channel-accent">{row.channelCode === 'woocommerce'
                   ? `${row.externalSnapshot?.marketplace_total ?? 'Chưa có tổng nguồn'} ${row.externalSnapshot?.currency ?? row.currency}`
                   : row.totalFormatted}</strong>
               </div>
-              {row.channelCode === 'woocommerce' ? <>
+              {row.channelCode === 'woocommerce' || (row.channelCode === 'lazada' && row.manualPaymentConfirmationAllowed) ? <>
                 <label htmlFor={`woo-transaction-reference-${row.id}`} className="grid gap-1.5 font-body text-caption font-semibold text-on-surface">
                   Mã giao dịch / tham chiếu <span className="text-danger">*</span>
                   <input
@@ -525,7 +534,7 @@ export function OrderDetailPage({ id, mode }: { id: string; mode: DemoMode }) {
                   checked={paymentReceivedChecked}
                   disabled={busy}
                   onChange={(event) => { setPaymentReceivedChecked(event.target.checked); wooPaymentKey.current = null; }}
-                  label="Tôi xác nhận đã ghi nhận đủ tiền cho đơn hàng này"
+                  label={row.channelCode === 'woocommerce' ? 'Tôi xác nhận đã ghi nhận đủ tiền cho đơn hàng này' : 'Tôi xác nhận đã nhận tiền cho đơn Lazada test này'}
                 />
               </> : null}
               <label className="grid gap-1.5 font-body text-caption font-semibold text-on-surface">

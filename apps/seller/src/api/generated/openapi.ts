@@ -794,7 +794,7 @@ export interface paths {
         put?: never;
         /**
          * Record manual payment confirmation
-         * @description Staff records an internal manual confirmation. This is not verification by a payment provider and does not change inventory or fulfillment. The order must not be cancelled or already paid. The confirmation, actor audit, and idempotency response commit together.
+         * @description Staff records a manual confirmation; this is not payment-provider verification. Internal orders and eligible access-token Lazada test seller orders are supported. Lazada test confirmation requires a transaction reference and explicit received-payment acknowledgement; it updates Core only and preserves Lazada's observed unpaid status. Actor audit and idempotency response commit together.
          */
         post: operations["confirmOrderPayment"];
         delete?: never;
@@ -4780,6 +4780,8 @@ export interface components {
             channel_id?: string | null;
             /** @description The key string the write arrived with, recorded verbatim. It is NOT resolved against a channel here: a client that wants a display name must read GET /api/v1/channels, and inventing one from the code would let a POS sale be captioned as a marketplace order. */
             channel_code: string;
+            /** @description True only for an active Lazada test seller connected with an access-only token. */
+            manual_payment_confirmation_allowed?: boolean;
             /** @enum {string} */
             status: "placed" | "confirmed" | "packed" | "shipped" | "delivered" | "cancelled";
             /**
@@ -9407,6 +9409,10 @@ export interface operations {
             content: {
                 "application/json": {
                     note?: string;
+                    /** @description Required only for eligible Lazada test seller orders. */
+                    transaction_reference?: string;
+                    /** @description Required only for eligible Lazada test seller orders. */
+                    confirm_received?: boolean;
                 };
             };
         };

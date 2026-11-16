@@ -411,7 +411,7 @@ func (s *InboundService) processInboundTx(ctx context.Context, tx pgx.Tx, q *dbg
 		if !s.inboundOrderMatches(ctx, q, order.ID, mapped) {
 			return s.updateInbound(ctx, q, eventRowID, InboundConflict, reasonExternalOrderConflict, "external order already exists with different lines", nil, nil)
 		}
-		if err := s.enrichShopifyOrderContact(ctx, tx, order, event); err != nil {
+		if err := s.enrichMarketplaceOrderContact(ctx, tx, order, event); err != nil {
 			return InboundResult{}, err
 		}
 	}
@@ -463,7 +463,7 @@ func (s *InboundService) processInboundOrderUpdate(ctx context.Context, tx pgx.T
 		return InboundResult{}, err
 	}
 	if event.LifecycleTarget == "" {
-		if err := s.enrichShopifyOrderContact(ctx, tx, order, event); err != nil {
+		if err := s.enrichMarketplaceOrderContact(ctx, tx, order, event); err != nil {
 			return InboundResult{}, err
 		}
 		// Statuses such as Shopify On hold have no Core lifecycle equivalent. Still persist
@@ -485,7 +485,7 @@ func (s *InboundService) processInboundOrderUpdate(ctx context.Context, tx pgx.T
 		return s.updateInbound(ctx, q, eventRowID, InboundConflict, reasonExternalOrderConflict,
 			"external order update does not match the imported Core order lines", nil, nil)
 	}
-	if err := s.enrichShopifyOrderContact(ctx, tx, order, event); err != nil {
+	if err := s.enrichMarketplaceOrderContact(ctx, tx, order, event); err != nil {
 		return InboundResult{}, err
 	}
 	order, conflict, err := s.applyObservedLifecycle(ctx, tx, q, order, event)
@@ -504,9 +504,9 @@ func (s *InboundService) processInboundOrderUpdate(ctx context.Context, tx pgx.T
 
 // Customer enrichment is independent of Core fulfillment and inventory. The identity
 // was resolved through GetInboundOrder under the inbound advisory lock. Only blank
-// fields are filled, so existing webhook values and merchant edits remain authoritative.
-func (s *InboundService) enrichShopifyOrderContact(ctx context.Context, tx pgx.Tx, order Order, event CanonicalOrderEvent) error {
-	if order.ChannelCode != "shopify" || (event.Source != "webhook" && event.Source != "polling") {
+// fields are filled, so existing source values and merchant edits remain authoritative.
+func (s *InboundService) enrichMarketplaceOrderContact(ctx context.Context, tx pgx.Tx, order Order, event CanonicalOrderEvent) error {
+	if (order.ChannelCode != "shopify" && order.ChannelCode != "lazada") || (event.Source != "webhook" && event.Source != "polling") {
 		return nil
 	}
 	if event.CustomerName == "" && event.CustomerPhone == "" && event.CustomerEmail == "" &&
@@ -526,14 +526,16 @@ func (s *InboundService) enrichShopifyOrderContact(ctx context.Context, tx pgx.T
 	if latest.Valid && observedAt.Before(latest.Time) {
 		return nil
 	}
-	var latestShopify pgtype.Timestamptz
-	err = tx.QueryRow(ctx, `SELECT event_timestamp FROM shopify_order_external_status
-		WHERE channel_id=$1::uuid AND external_order_id=$2`, event.ChannelID, event.ExternalOrderID).Scan(&latestShopify)
-	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-		return err
-	}
-	if latestShopify.Valid && observedAt.Before(latestShopify.Time) {
-		return nil
+	if order.ChannelCode == "shopify" {
+		var latestShopify pgtype.Timestamptz
+		err = tx.QueryRow(ctx, `SELECT event_timestamp FROM shopify_order_external_status
+			WHERE channel_id=$1::uuid AND external_order_id=$2`, event.ChannelID, event.ExternalOrderID).Scan(&latestShopify)
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return err
+		}
+		if latestShopify.Valid && observedAt.Before(latestShopify.Time) {
+			return nil
+		}
 	}
 	_, err = tx.Exec(ctx, `UPDATE orders SET
 		customer_name=COALESCE(NULLIF(BTRIM(customer_name),''),NULLIF(BTRIM($2::text),'')),

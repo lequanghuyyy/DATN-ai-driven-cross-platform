@@ -3,6 +3,7 @@ package lazada
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -151,6 +152,10 @@ func (h Handler) remoteFulfillmentItems(ctx context.Context, channelID, orderID 
 		Data []orderItem `json:"data"`
 	}
 	if err = h.Client.Get(ctx, "/order/items/get", token, url.Values{"order_id": {orderID}}, &response); err != nil {
+		var apiErr *APIError
+		if errors.As(err, &apiErr) {
+			return nil, "REMOTE_READ_FAILED_" + apiErr.Code
+		}
 		return nil, "REMOTE_READ_FAILED"
 	}
 	_, reason := classifyItems(orderID, response.Data)
@@ -251,7 +256,7 @@ func (h Handler) fulfillmentView(ctx context.Context, channelID, orderID string)
 			break
 		}
 	}
-	if view.WriteEnabled && view.PackAttempt == "" && packable {
+	if view.WriteEnabled && (view.PackAttempt == "" || view.PackAttempt == "needs_reconciliation") && packable {
 		token, err := h.Repo.AccessToken(ctx, channelID, h.Client)
 		if err != nil {
 			return fulfillmentView{}, "TOKEN_UNAVAILABLE"
@@ -366,7 +371,8 @@ func (h Handler) fulfillOrder(ctx context.Context, channelID, orderID, action, p
 		param = "readyToShipReq"
 	}
 	command, err := h.OrderPoller.Pool.Exec(ctx, `INSERT INTO lazada_order_fulfillment_attempts(channel_id,external_order_id,action,state)
-		VALUES($1::uuid,$2,$3,'submitting') ON CONFLICT DO NOTHING`, channelID, orderID, action)
+		VALUES($1::uuid,$2,$3,'submitting') ON CONFLICT(channel_id,external_order_id,action) DO UPDATE SET state='submitting',updated_at=clock_timestamp()
+		WHERE lazada_order_fulfillment_attempts.state='needs_reconciliation'`, channelID, orderID, action)
 	if err != nil {
 		return "ATTEMPT_UNAVAILABLE"
 	}
@@ -374,7 +380,7 @@ func (h Handler) fulfillOrder(ctx context.Context, channelID, orderID, action, p
 		return "ATTEMPT_ALREADY_EXISTS"
 	}
 	var response fulfillmentResult
-	// One POST only: a timeout may mean Lazada accepted it, so automatic retry is unsafe.
+	// Retry only follows a fresh read above that still satisfies the action's precondition.
 	err = h.Client.call(ctx, h.Client.apiBase, http.MethodPost, path, token, url.Values{param: {string(payload)}}, &response)
 	if err != nil {
 		h.markFulfillmentAttempt(channelID, orderID, action, "needs_reconciliation")

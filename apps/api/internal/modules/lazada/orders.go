@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -19,11 +20,40 @@ import (
 )
 
 type orderHeader struct {
-	ID          remoteID `json:"order_id"`
-	OrderNumber string   `json:"order_number"`
-	UpdatedAt   string   `json:"updated_at"`
-	CreatedAt   string   `json:"created_at"`
-	Currency    string   `json:"currency"`
+	ID                remoteID        `json:"order_id"`
+	OrderNumber       remoteID        `json:"order_number"`
+	UpdatedAt         string          `json:"updated_at"`
+	CreatedAt         string          `json:"created_at"`
+	Currency          string          `json:"currency"`
+	CustomerFirstName string          `json:"customer_first_name"`
+	CustomerLastName  string          `json:"customer_last_name"`
+	CustomerPhone     string          `json:"customer_phone"`
+	CustomerEmail     string          `json:"customer_email"`
+	Email             string          `json:"email"`
+	RecipientInfo     lazadaRecipient `json:"recipient_info"`
+	AddressShipping   lazadaAddress   `json:"address_shipping"`
+	BuyerNote         string          `json:"buyer_note"`
+	DeliveryInfo      string          `json:"delivery_info"`
+	ShippingType      string          `json:"shipping_type"`
+}
+
+type lazadaRecipient struct {
+	Name  string `json:"name"`
+	Phone string `json:"phone"`
+}
+
+type lazadaAddress struct {
+	FirstName string `json:"first_name"`
+	LastName  string `json:"last_name"`
+	Name      string `json:"name"`
+	Phone     string `json:"phone"`
+	Phone2    string `json:"phone2"`
+	Address   string `json:"address"`
+	Address1  string `json:"address1"`
+	Address2  string `json:"address2"`
+	Address3  string `json:"address3"`
+	Address4  string `json:"address4"`
+	Address5  string `json:"address5"`
 }
 type orderItem struct {
 	ID             remoteID   `json:"order_item_id"`
@@ -33,6 +63,7 @@ type orderItem struct {
 	ProductID      remoteID   `json:"product_id"`
 	Status         string     `json:"status"`
 	Name           string     `json:"name"`
+	Currency       string     `json:"currency"`
 	FBL            remoteFlag `json:"is_fbl"`
 	BizGroup       remoteID   `json:"biz_group"`
 	PackageID      string     `json:"package_id"`
@@ -284,8 +315,26 @@ func (p *OrderPoller) processOrder(ctx context.Context, channelID, shopID, token
 		return err
 	}
 	status, reason := classifyItems(orderID, details.Data)
-	if reason == "" && latest.Data.Currency != "VND" {
-		reason = "ORDER_CURRENCY_UNVERIFIED"
+	if reason == "" {
+		currency := strings.ToUpper(strings.TrimSpace(latest.Data.Currency))
+		if currency == "" {
+			currency = strings.ToUpper(strings.TrimSpace(header.Currency))
+		}
+		for _, item := range details.Data {
+			itemCurrency := strings.ToUpper(strings.TrimSpace(item.Currency))
+			if itemCurrency == "" {
+				continue
+			}
+			if currency != "" && currency != itemCurrency {
+				reason = "ORDER_CURRENCY_UNVERIFIED"
+				break
+			}
+			currency = itemCurrency
+		}
+		if currency != "VND" {
+			reason = "ORDER_CURRENCY_UNVERIFIED"
+		}
+		latest.Data.Currency = currency
 	}
 	current, err := p.saveReceipt(ctx, channelID, orderID, updated, status, reason, details.Data)
 	if err != nil {
@@ -385,7 +434,35 @@ func makeOrderEvent(shopID, channelID string, header orderHeader, updated time.T
 	status, _ := classifyItems(string(header.ID), items)
 	items = append([]orderItem(nil), items...)
 	sort.Slice(items, func(i, j int) bool { return items[i].ID < items[j].ID })
-	event := orders.CanonicalOrderEvent{ShopID: shopID, ChannelID: channelID, ExternalOrderID: string(header.ID), EventType: eventType, ExternalStatus: status, Source: "polling", EventTimestamp: updated, Currency: header.Currency, ExternalOrderNumber: header.OrderNumber, ExternalUpdatedAt: &updated, ExternalRevision: updated.Format(time.RFC3339Nano), LifecycleTarget: stage}
+	address := strings.TrimSpace(header.AddressShipping.Address)
+	if address == "" {
+		address = joinRemoteText(", ", header.AddressShipping.Address1, header.AddressShipping.Address2, header.AddressShipping.Address3, header.AddressShipping.Address4, header.AddressShipping.Address5)
+	}
+	customerEmail := header.CustomerEmail
+	if customerEmail == "" {
+		customerEmail = header.Email
+	}
+	recipientName := header.RecipientInfo.Name
+	if recipientName == "" {
+		recipientName = header.AddressShipping.Name
+	}
+	if recipientName == "" {
+		recipientName = joinRemoteText(" ", header.AddressShipping.FirstName, header.AddressShipping.LastName)
+	}
+	recipientPhone := header.RecipientInfo.Phone
+	if recipientPhone == "" {
+		recipientPhone = header.AddressShipping.Phone
+	}
+	if recipientPhone == "" {
+		recipientPhone = header.AddressShipping.Phone2
+	}
+	deliveryMethod := header.ShippingType
+	if deliveryMethod == "" {
+		deliveryMethod = header.DeliveryInfo
+	}
+	event := orders.CanonicalOrderEvent{ShopID: shopID, ChannelID: channelID, ExternalOrderID: string(header.ID), EventType: eventType, ExternalStatus: status, Source: "polling", EventTimestamp: updated, Currency: header.Currency, ExternalOrderNumber: string(header.OrderNumber), ExternalUpdatedAt: &updated, ExternalRevision: updated.Format(time.RFC3339Nano), LifecycleTarget: stage,
+		CustomerName: limitText(joinRemoteText(" ", header.CustomerFirstName, header.CustomerLastName), 200), CustomerPhone: limitText(header.CustomerPhone, 64), CustomerEmail: limitText(customerEmail, 200),
+		RecipientName: limitText(recipientName, 200), RecipientPhone: limitText(recipientPhone, 64), DeliveryAddress: limitText(address, 500), DeliveryNote: limitText(header.BuyerNote, 500), DeliveryMethod: limitText(deliveryMethod, 100)}
 	if eventType == orders.InboundCancelled {
 		event.Reason = "Lazada item status canceled"
 	}
@@ -393,14 +470,44 @@ func makeOrderEvent(shopID, channelID string, header orderHeader, updated time.T
 		event.Lines = append(event.Lines, orders.CanonicalOrderLine{ExternalLineID: string(item.ID), ExternalProductID: string(item.ProductID), ExternalListingID: item.SellerSKU, ExternalVariantID: string(item.SKUID), SKU: item.SellerSKU, ProductName: item.Name, Quantity: 1})
 	}
 	encoded, _ := json.Marshal(struct {
-		Type    string
-		Order   string
-		Updated string
-		Items   []orderItem
-	}{eventType, string(header.ID), event.ExternalRevision, items})
+		Type           string
+		Order          string
+		Updated        string
+		Items          []orderItem
+		Customer       string
+		Phone          string
+		Email          string
+		Recipient      string
+		RecipientPhone string
+		Address        string
+		Note           string
+		Method         string
+	}{eventType, string(header.ID), event.ExternalRevision, items, event.CustomerName, event.CustomerPhone, event.CustomerEmail, event.RecipientName, event.RecipientPhone, event.DeliveryAddress, event.DeliveryNote, event.DeliveryMethod})
 	digest := sha256.Sum256(encoded)
 	event.EventID = "lzd." + hex.EncodeToString(digest[:16])
 	return event
+}
+
+func joinRemoteText(separator string, values ...string) string {
+	parts := make([]string, 0, len(values))
+	for _, value := range values {
+		if value = strings.TrimSpace(value); value != "" {
+			parts = append(parts, value)
+		}
+	}
+	return strings.Join(parts, separator)
+}
+
+func limitText(value string, maxBytes int) string {
+	value = strings.TrimSpace(value)
+	if len(value) <= maxBytes {
+		return value
+	}
+	value = value[:maxBytes]
+	for !utf8.ValidString(value) {
+		value = value[:len(value)-1]
+	}
+	return strings.TrimSpace(value)
 }
 
 type canonicalAdapter struct{}

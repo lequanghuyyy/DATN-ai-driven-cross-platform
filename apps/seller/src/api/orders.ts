@@ -191,11 +191,15 @@ export async function getOrderHistory(orderId: string, signal?: AbortSignal): Pr
   return data;
 }
 
-export async function confirmOrderPayment(orderId: string, note: string, idempotencyKey: string): Promise<Order> {
+export async function confirmOrderPayment(
+  orderId: string,
+  input: string | { note?: string; transaction_reference?: string; confirm_received?: boolean },
+  idempotencyKey: string,
+): Promise<Order> {
   const client = createApiClient();
   const { data, error, response } = await client.POST('/api/v1/orders/{orderId}/payment/confirm', {
     params: { path: { orderId }, header: { 'Idempotency-Key': idempotencyKey } },
-    body: { note },
+    body: typeof input === 'string' ? { note: input } : input,
     cache: 'no-store',
   });
   if (!response.ok) {

@@ -75,7 +75,7 @@ func (h Handler) ConfirmPayment(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var input PaymentConfirmRequest
-	if !httpjson.Object(w, r, &input, map[string]bool{"note": true}, func(s int, c, m string) { httpjson.WriteError(w, s, c, m) }) {
+	if !httpjson.Object(w, r, &input, map[string]bool{"note": true, "transaction_reference": true, "confirm_received": true}, func(s int, c, m string) { httpjson.WriteError(w, s, c, m) }) {
 		return
 	}
 	if h.Payments == nil {
