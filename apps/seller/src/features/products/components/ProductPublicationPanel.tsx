@@ -13,7 +13,6 @@ import {
   type PublicationActionInput,
 } from '../../../api/products';
 import { listShopifyPublications, type ShopifyPublicationOption } from '../../../api/shopify';
-import type { ProductInventoryRow } from '../../../api/channel-operations';
 import { StatusBadge } from '../../../components/common/StatusBadge';
 import { Button } from '../../../components/ui/Button';
 import { ChannelBrandIcon } from '../../../components/common/ChannelBrandIcon';
@@ -119,66 +118,6 @@ function tone(state: string): 'neutral' | 'success' | 'warning' | 'danger' {
   return 'neutral';
 }
 
-type PublishStageState = 'done' | 'active' | 'pending' | 'error';
-type PublishStage = { label: string; detail: string; state: PublishStageState };
-
-function stageState(done: boolean, active: boolean, failed: boolean): PublishStageState {
-  return failed ? 'error' : done ? 'done' : active ? 'active' : 'pending';
-}
-
-function shopifyProgressStages(channel: ProductChannelPublication, rows: ProductInventoryRow[]): PublishStage[] {
-  const publicationState = channel.publication_state;
-  const working = ['queued', 'publishing'].includes(publicationState);
-  const published = ['published', 'sync_pending', 'verification_pending', 'verified'].includes(publicationState);
-  const failed = ['sync_failed', 'conflict', 'blocked'].includes(publicationState);
-  const listedRows = rows.filter((row) => row.listed);
-  const targetRows = listedRows.filter((row) => row.target_quantity != null);
-  const verifiedRows = listedRows.filter((row) => row.latest_sync_status === 'VERIFIED');
-  const inventoryErrors = listedRows.filter((row) => Boolean(row.latest_sync_error_code) || ['failed', 'dead'].includes(row.latest_job_status ?? ''));
-  const allTargets = listedRows.length > 0 && targetRows.length === listedRows.length;
-  const allVerified = listedRows.length > 0 && verifiedRows.length === listedRows.length;
-  const trackingReady = published || channel.inventory_sync_state !== 'not_synced' || rows.some((row) => row.inventory_tracking_enabled);
-  return [
-    {
-      label: 'Kiểm tra Shopify',
-      detail: publicationState === 'preflight_failed' ? 'Còn điều kiện chưa đạt; xem lỗi bên dưới.' : working ? 'Đang kiểm tra điều kiện sản phẩm và kết nối.' : publicationState === 'not_exported' || publicationState === 'draft' ? 'Chưa gửi yêu cầu đăng bán.' : 'Điều kiện sản phẩm và kết nối đã được kiểm tra.',
-      state: stageState(!working && publicationState !== 'not_exported' && publicationState !== 'draft', working, publicationState === 'preflight_failed'),
-    },
-    {
-      label: 'Chuẩn bị quản lý tồn kho',
-      detail: published ? 'Shopify đã bật theo dõi tồn tự động trong cùng yêu cầu đăng bán.' : working ? 'Đang bật theo dõi tồn và xác minh vị trí kho.' : trackingReady ? 'Theo dõi tồn đã được ghi nhận.' : 'Chưa bắt đầu; không cần thao tác thủ công.',
-      state: stageState(trackingReady, working, failed || publicationState === 'preflight_failed'),
-    },
-    {
-      label: 'Đăng sản phẩm',
-      detail: published ? (channel.remote_product_id ? `Đã tạo sản phẩm ${channel.remote_product_id}.` : 'Shopify đã xác nhận sản phẩm.') : working ? 'Đang tạo sản phẩm trên Shopify.' : failed ? 'Shopify chưa xác nhận đăng bán.' : 'Chưa bắt đầu.',
-      state: stageState(published, working, failed || publicationState === 'preflight_failed'),
-    },
-    {
-      label: 'Phân bổ tồn kho',
-      detail: allTargets ? `${targetRows.length} SKU đã có hạn mức từ Core.` : published ? 'Đang chờ Core tính hạn mức cho từng SKU đang bán.' : 'Chỉ tính sau khi sản phẩm được đăng bán.',
-      state: stageState(allTargets, published, inventoryErrors.length > 0),
-    },
-    {
-      label: 'Đồng bộ tồn Shopify',
-      detail: allVerified ? `${verifiedRows.length}/${listedRows.length} SKU đã được Shopify đọc lại.` : inventoryErrors.length ? 'Có SKU chưa đồng bộ được; xem lỗi trong phần tồn kho bên dưới.' : allTargets ? 'Đang gửi hạn mức và chờ Shopify đọc lại.' : 'Chưa có hạn mức để gửi.',
-      state: stageState(allVerified, allTargets && !allVerified, inventoryErrors.length > 0),
-    },
-    {
-      label: 'Sẵn sàng bán',
-      detail: published && allVerified ? 'Tồn trên Shopify đã được xác minh cho mọi SKU đang bán.' : published ? 'Chưa thể kết luận sẵn sàng bán cho tới khi tồn được đọc lại đúng.' : 'Chưa bắt đầu.',
-      state: stageState(published && allVerified, published && !allVerified, false),
-    },
-  ];
-}
-
-const publishStageTone: Record<PublishStageState, 'neutral' | 'success' | 'warning' | 'danger'> = {
-  done: 'success', active: 'warning', pending: 'neutral', error: 'danger',
-};
-const publishStageLabel: Record<PublishStageState, string> = {
-  done: 'Hoàn tất', active: 'Đang chạy', pending: 'Chưa bắt đầu', error: 'Cần xử lý',
-};
-
 export function ProductPublicationPanel({ productId, productVersion, canWrite, channelFilter, channelCodeFilter, draftOnly = false, wizardMode = false, readOnlyWhileProcessing = false, onDraftPreview, onDraftSubmitReady, onDraftQueued }: {
   productId: string;
   productVersion: number;
@@ -201,7 +140,6 @@ export function ProductPublicationPanel({ productId, productVersion, canWrite, c
   const [previews, setPreviews] = useState<Record<string, PublicationPreview>>({});
   const [selectedOperations, setSelectedOperations] = useState<Record<string, PublicationActionInput['operation']>>({});
   const [selectedPublicationIDs, setSelectedPublicationIDs] = useState<Record<string, string>>({});
-  const [inventoryRows, setInventoryRows] = useState<Record<string, ProductInventoryRow[]>>({});
   const [histories, setHistories] = useState<Record<string, ProductPublicationHistory | undefined>>({});
   const [historyOpen, setHistoryOpen] = useState<Record<string, boolean>>({});
   const [busyChannel, setBusyChannel] = useState<string | null>(null);
@@ -215,17 +153,12 @@ export function ProductPublicationPanel({ productId, productVersion, canWrite, c
     setStatusLoadError(null);
   }, [productId]);
 
-  const receiveInventoryRows = useCallback((channelId: string, rows: ProductInventoryRow[]) => {
-    setInventoryRows((current) => current[channelId] === rows ? current : { ...current, [channelId]: rows });
-  }, []);
-
   useEffect(() => {
     const controller = new AbortController();
     setCollection(null);
     setStatusLoadError(null);
     setShopifyPublications([]);
     setPreviews({});
-    setInventoryRows({});
     setHistories({});
     setHistoryOpen({});
     setSelectedOperations({});
@@ -521,9 +454,6 @@ export function ProductPublicationPanel({ productId, productVersion, canWrite, c
           const showWorkingIndicator = processing;
           const previewTone = selectedPreview?.ready ? 'success' : selectedPreview?.supported ? 'danger' : 'neutral';
           const showPublication = channel.channel_code === 'shopify' && ['publish', 'unpublish'].includes(selectedOperation);
-          const channelInventory = inventoryRows[channel.channel_id] ?? [];
-          const progressStages = channel.channel_code === 'shopify' ? shopifyProgressStages(channel, channelInventory) : [];
-          const showProgress = channel.channel_code === 'shopify' && !draftOnly && channel.publication_state === 'published' && !processing;
           const canCreateSelectedDraft = selectedOperation !== 'draft' || channel.can_create_draft;
           const canConfirm = Boolean(selectedPreview?.supported && selectedPreview.ready && canWrite && canCreateSelectedDraft && !isBusy && !processing);
           return (
@@ -550,17 +480,6 @@ export function ProductPublicationPanel({ productId, productVersion, canWrite, c
               ]} />
 
               {lazadaReadOnly && channel.remote_product_id ? <p className="text-caption text-graphite">Mã sản phẩm Lazada: <code className="break-all font-mono text-on-surface">{channel.remote_product_id}</code></p> : null}
-
-              {showProgress ? <section className="grid gap-2 rounded-lg border border-outline-variant/60 bg-surface-container-low p-3" aria-label={`Tiến trình đăng bán ${channel.channel_name}`}>
-                <div className="flex flex-wrap items-baseline justify-between gap-2">
-                  <h4 className="font-body text-sm font-semibold text-on-surface">Tiến trình đăng bán</h4>
-                </div>
-                <ol className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">{progressStages.map((stage, index) => <li key={stage.label} className={`flex min-w-0 items-start gap-2 rounded-control border bg-pure-white p-2.5 ${stage.state === 'error' ? 'border-error/30' : stage.state === 'done' ? 'border-badge-progress-text/25' : 'border-outline-variant/60'}`}>
-                  <span aria-hidden="true" className={`material-symbols-outlined mt-0.5 text-base ${stage.state === 'done' ? 'text-badge-progress-text' : stage.state === 'error' ? 'text-error' : stage.state === 'active' ? 'text-badge-blocked-text motion-safe:animate-spin' : 'text-graphite'}`}>{stage.state === 'done' ? 'check_circle' : stage.state === 'error' ? 'error' : stage.state === 'active' ? 'progress_activity' : 'radio_button_unchecked'}</span>
-                  <div className="min-w-0 flex-1"><p className="text-xs font-semibold text-on-surface">Bước {index + 1} · {stage.label}</p><p className="mt-0.5 text-caption leading-4 text-graphite">{stage.detail}</p></div>
-                  <StatusBadge tone={publishStageTone[stage.state]}>{publishStageLabel[stage.state]}</StatusBadge>
-                </li>)}</ol>
-              </section> : null}
 
               {showWorkingIndicator ? <ProductChannelProgressNotice channelName={channel.channel_name} refreshing={isBusy} onRefresh={() => void refreshProgress(channel)} detail={channel.publication_state === 'queued' ? 'Yêu cầu đang chờ worker tiếp nhận.' : channel.publication_state === 'sync_pending' ? 'Lần gửi chưa hoàn tất; hệ thống đang tự thử lại.' : channel.publication_state === 'verification_pending' ? 'Đang đọc lại kết quả từ Shopify.' : 'Shopify đang tạo hoặc cập nhật sản phẩm.'} /> : null}
 
@@ -631,7 +550,7 @@ export function ProductPublicationPanel({ productId, productVersion, canWrite, c
                 </div> : null}
               </section>}
 
-              {!draftOnly && channel.channel_code === 'shopify' ? <ProductInventorySync channelId={channel.channel_id} productId={productId} canWrite={canWrite && !processing} onRowsChange={(rows) => receiveInventoryRows(channel.channel_id, rows)} /> : null}
+              {!draftOnly && channel.channel_code === 'shopify' ? <ProductInventorySync channelId={channel.channel_id} productId={productId} canWrite={canWrite && !processing} /> : null}
 
               {!lazadaReadOnly ? <footer className="flex justify-end border-t border-outline-variant/50 pt-3">
                 <Button size="sm" variant="ghost" aria-expanded={historyOpen[channel.channel_id] ?? false} disabled={isBusy} onClick={() => void toggleHistory(channel)}>

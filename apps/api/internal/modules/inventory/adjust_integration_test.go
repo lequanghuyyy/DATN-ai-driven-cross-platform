@@ -575,11 +575,14 @@ func TestListRefusesToHideAMissingBalance(t *testing.T) {
 		t.Fatal(err)
 	}
 	repo := NewRepository(d.Pool)
-	// Delete one balance row. Returning the other three would show a catalogue that is
-	// silently short one variant; returning all four with zeros would claim the missing
-	// row is genuinely sold out. Neither is true, so the whole page fails.
+	// Delete one balance row. Returning it with zeros would claim the missing row is
+	// genuinely sold out; dropping it would show a catalogue that is silently short one
+	// variant. Neither is true, so the page that contains it must fail.
 	mustExec(t, d, `DELETE FROM inventory_balances WHERE variant_id=$1::uuid`, v42)
-	if _, err := repo.List(context.Background(), ListParams{}); !errors.Is(err, ErrInconsistent) {
+	// The catalogue is newest-first, so the first page is not guaranteed to include this
+	// seeded variant. Ask for it by SKU: the integrity rule is about the rows a page does
+	// return, not about reaching into pages the caller never requested.
+	if _, err := repo.List(context.Background(), ListParams{Query: sku42}); !errors.Is(err, ErrInconsistent) {
 		t.Fatalf("missing balance was not reported, got %v", err)
 	}
 	// The single-SKU route has always refused this too; it must not regress into zeros.
@@ -624,6 +627,50 @@ func TestListFiltersBySkuSearch(t *testing.T) {
 	}
 }
 
+func TestListOrdersNewestVariantsFirst(t *testing.T) {
+	d := testdb.New(t)
+	if err := seed.Apply(context.Background(), d.Pool, "test"); err != nil {
+		t.Fatal(err)
+	}
+	// A variant created after the seeded catalogue must be the first row an operator sees.
+	// Ordering by SKU would have buried it behind every older row, which is the bug this
+	// order exists to prevent.
+	mustExec(t, d, `INSERT INTO products (id,name,category,currency,status) VALUES
+	  ('10000000-0000-4000-8000-000000009901','Freshly Created','FOOTWEAR','VND','active')`)
+	mustExec(t, d, `INSERT INTO product_variants (id,product_id,sku,color,size,price_minor,created_at) VALUES
+	  ('20000000-0000-4000-8000-000000009901','10000000-0000-4000-8000-000000009901','NEW-NEWEST-01','BLACK','41',990000, now() + interval '1 hour')`)
+	mustExec(t, d, `INSERT INTO inventory_balances (variant_id,on_hand) VALUES ('20000000-0000-4000-8000-000000009901',5)`)
+
+	list, err := NewRepository(d.Pool).List(context.Background(), ListParams{Limit: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list.Rows) != 1 || list.Rows[0].SKU != "NEW-NEWEST-01" {
+		t.Fatalf("first page = %+v, want the newest variant", list.Rows)
+	}
+}
+
+func TestListSearchMatchesProductName(t *testing.T) {
+	d := testdb.New(t)
+	if err := seed.Apply(context.Background(), d.Pool, "test"); err != nil {
+		t.Fatal(err)
+	}
+	// Typing a product's name used to return nothing because the SQL only matched SKUs,
+	// while the API described the query as a SKU-or-name search.
+	list, err := NewRepository(d.Pool).List(context.Background(), ListParams{Query: "Performance Grip"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list.Rows) != 2 {
+		t.Fatalf("name search returned %d rows, want 2", len(list.Rows))
+	}
+	for _, row := range list.Rows {
+		if row.ProductName != "Performance Grip Socks (3-Pack)" {
+			t.Fatalf("name search leaked %s (%s)", row.SKU, row.ProductName)
+		}
+	}
+}
+
 // TestListCarriesTheProductPrimaryImage keeps the inventory ledger's thumbnail honest: the
 // list response must name the same authenticated media the product screen uses, and a product
 // with no image must stay empty rather than borrowing another product's picture.
@@ -654,7 +701,7 @@ func TestListCarriesTheProductPrimaryImage(t *testing.T) {
 		t.Fatalf("primary_media_id = %q, want %q", list.Rows[0].PrimaryMediaID, mediaID)
 	}
 
-	other, err := NewRepository(d.Pool).List(context.Background(), ListParams{Query: "SCK-GRIP-OSZ-M-BLK"})
+	other, err := NewRepository(d.Pool).List(context.Background(), ListParams{Query: "SCK-GRIP-BLK"})
 	if err != nil {
 		t.Fatal(err)
 	}
