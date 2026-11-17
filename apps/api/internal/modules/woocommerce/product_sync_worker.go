@@ -671,13 +671,39 @@ func (w *WooProductSyncWorker) findOwnedProduct(ctx context.Context, job wooProd
 	if err != nil {
 		return WooProduct{}, false, err
 	}
-	if len(items) == 0 {
-		return WooProduct{}, false, nil
+	if len(items) > 0 {
+		if len(items) != 1 || items[0].Slug != slug || !wooMetaEquals(items[0].MetaData, wooCoreProductMarker, product.ID) {
+			return WooProduct{}, false, &ClientError{Code: "PRODUCT_OWNERSHIP_CONFLICT"}
+		}
+		return items[0], true, nil
 	}
-	if len(items) != 1 || items[0].Slug != slug || !wooMetaEquals(items[0].MetaData, wooCoreProductMarker, product.ID) {
-		return WooProduct{}, false, &ClientError{Code: "PRODUCT_OWNERSHIP_CONFLICT"}
+	for _, variant := range product.Variants {
+		trashed, err := w.Client.FindTrashedProductsBySKU(ctx, variant.SKU)
+		if err != nil {
+			return WooProduct{}, false, err
+		}
+		if len(trashed) == 0 {
+			continue
+		}
+		if len(trashed) != 1 {
+			return WooProduct{}, false, &ClientError{Code: "PRODUCT_OWNERSHIP_CONFLICT"}
+		}
+		remote := trashed[0]
+		if remote.ParentID > 0 {
+			remote, err = w.Client.GetProduct(ctx, remote.ParentID)
+			if err != nil || remote.Status != "trash" {
+				if err == nil {
+					err = &ClientError{Code: "PRODUCT_OWNERSHIP_CONFLICT"}
+				}
+				return WooProduct{}, false, err
+			}
+		}
+		if !wooMetaEquals(remote.MetaData, wooCoreProductMarker, product.ID) {
+			return WooProduct{}, false, &ClientError{Code: "PRODUCT_OWNERSHIP_CONFLICT"}
+		}
+		return remote, true, nil
 	}
-	return items[0], true, nil
+	return WooProduct{}, false, nil
 }
 
 func (w *WooProductSyncWorker) readAllVariations(ctx context.Context, parentID int64) ([]WooProduct, error) {

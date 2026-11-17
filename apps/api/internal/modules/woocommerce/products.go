@@ -392,6 +392,34 @@ func (c *APIClient) FindProductsBySlug(ctx context.Context, slug string) ([]WooP
 	return items, nil
 }
 
+// FindTrashedProductsBySKU recovers a Core-owned product whose SKU remains reserved after
+// the product was moved to the WooCommerce trash. The caller verifies ownership before restore.
+func (c *APIClient) FindTrashedProductsBySKU(ctx context.Context, sku string) ([]WooProduct, error) {
+	if strings.TrimSpace(sku) == "" || len([]rune(sku)) > 128 {
+		return nil, &ClientError{Code: "INVALID_REQUEST"}
+	}
+	query := url.Values{"sku": {sku}, "status": {"trash"}, "per_page": {"100"}}
+	var payload json.RawMessage
+	_, err := c.getPath(ctx, []string{"products"}, query, &payload)
+	if err != nil {
+		return nil, err
+	}
+	trimmed := bytes.TrimSpace(payload)
+	if len(trimmed) == 0 || trimmed[0] != '[' {
+		return nil, &ClientError{Code: "INVALID_RESPONSE"}
+	}
+	var items []WooProduct
+	if err := json.Unmarshal(trimmed, &items); err != nil {
+		return nil, &ClientError{Code: "INVALID_RESPONSE"}
+	}
+	for _, item := range items {
+		if item.ID < 1 || item.SKU != sku || item.Status != "trash" {
+			return nil, &ClientError{Code: "INVALID_RESPONSE"}
+		}
+	}
+	return items, nil
+}
+
 func (c *APIClient) CreateProduct(ctx context.Context, input map[string]any) (WooProduct, error) {
 	return c.writeProduct(ctx, http.MethodPost, []string{"products"}, input)
 }

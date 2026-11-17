@@ -337,7 +337,7 @@ export function wooJobError(code: string, priceReady = false): string {
   if (code === 'PRODUCT_STATUS_CONFLICT') return 'Sản phẩm đã liên kết đang ở trạng thái WooCommerce OctoFlow không hỗ trợ (có thể đang trong thùng rác). Chạy thao tác Tạo bản nháp để xác minh quyền sở hữu và khôi phục đúng sản phẩm hiện có.';
   if (code === 'PUBLISHED_LISTING_REQUIRES_REVIEW') return 'Sản phẩm đang bán nhưng liên kết tồn kho chưa đủ an toàn để đồng bộ. Kiểm tra listing và số lượng từng SKU.';
   if (code === 'EXISTING_STOCK_REQUIRES_REVIEW') return 'WooCommerce đang có tồn khác 0. Kiểm tra tồn và đơn đang mở trước khi đăng bán.';
-  if (code === 'UPSTREAM_HTTP_ERROR') return 'WooCommerce chưa hoàn tất yêu cầu. Kiểm tra kết nối cửa hàng rồi thử đồng bộ lại.';
+  if (code === 'UPSTREAM_HTTP_ERROR') return 'WooCommerce từ chối yêu cầu. Kiểm tra SKU, trạng thái sản phẩm và lịch sử đồng bộ trên cửa hàng rồi thử lại.';
   if (code === 'INVENTORY_READBACK_MISMATCH' || code === 'INVENTORY_TRACKING_DRIFT') return 'WooCommerce chưa xác nhận quản lý tồn kho. Hãy kiểm tra trạng thái bán và số lượng trên cửa hàng trước khi thử lại.';
   return productWriteErrorForCode(code) ?? 'Thao tác chưa được xác minh. Hãy kiểm tra trạng thái kết nối và sản phẩm trên cửa hàng.';
 }
