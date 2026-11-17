@@ -218,6 +218,18 @@ afterEach(() => {
 });
 
 describe('ProductAllocationPanel', () => {
+  it('shows why an automatic plan is blocked and names excess online quota', () => {
+    mockLoaded(inventoryRow({ target_quantity: 9, target_version: 6, allocation_core_version: 6,
+      allocation_plan_status: 'blocked', allocation_plan_id: 'plan-1',
+      allocation_plan_error: 'CORE_SYNC_NOT_EXECUTABLE', allocation_plan_issues: ['PUBLICATION_NOT_READY'] }));
+    render(<ProductAllocationPanel product={product} canExecute />);
+
+    expect(screen.getByText('Listing chưa được đăng bán.')).toBeInTheDocument();
+    const stats = screen.getByLabelText('Tổng quan phân bổ SHOE-001-BLK-41');
+    expect(within(stats).getByText('Vượt ngân sách online').parentElement).toHaveTextContent('2');
+    expect(screen.getByText(/OctoFlow đồng bộ tự động khi đủ điều kiện/)).toBeInTheDocument();
+  });
+
   it('previews without writing and only executes after the confirmation dialog', async () => {
     previewAllocation.mockResolvedValue(preview());
     executeAllocation.mockResolvedValue(applyingExecution);

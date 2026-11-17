@@ -90,6 +90,30 @@ func calculateCoreSyncTargets(onlineBudget int64, current []coreAllocationTarget
 	return targets, changed, nil
 }
 
+func coreSalesByChannel(ctx context.Context, tx pgx.Tx, variantID string, oldVersion, liveVersion int64) (map[string]int64, error) {
+	rows, err := tx.Query(ctx, `SELECT e.channel_id::text,COALESCE(sum(oi.quantity),0)::bigint
+		FROM sync_events e JOIN order_items oi ON oi.reservation_id=e.correlation_id
+		WHERE e.variant_id=$1::uuid AND e.operation='sold' AND e.source='orders'
+		  AND e.channel_id IS NOT NULL AND e.version>$2 AND e.version<=$3
+		GROUP BY e.channel_id`, variantID, oldVersion, liveVersion)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	sold := map[string]int64{}
+	for rows.Next() {
+		var channelID string
+		var quantity int64
+		if err := rows.Scan(&channelID, &quantity); err != nil {
+			return nil, err
+		}
+		if quantity > 0 {
+			sold[channelID] += quantity
+		}
+	}
+	return sold, rows.Err()
+}
+
 // scheduleCoreSyncEvent activates any existing projected Core plan before discovering one new
 // outbox-backed candidate. Activation remains available when automatic discovery is disabled,
 // so a previously projected durable plan is never stranded.
@@ -101,7 +125,152 @@ func (o *AllocationOrchestrator) scheduleCoreSyncEvent(ctx context.Context) (int
 	if !o.coreSyncEnabled {
 		return 0, nil
 	}
+	recovered, err := o.recoverCorePlanBeforeWrite(ctx)
+	if err != nil || recovered > 0 {
+		return recovered, err
+	}
 	return o.scheduleEventCandidate(ctx)
+}
+
+// Plans without execution steps have not written stock and may be replanned after a fresh read.
+func (o *AllocationOrchestrator) recoverCorePlanBeforeWrite(ctx context.Context) (int, error) {
+	var planID, variantID string
+	err := o.pool.QueryRow(ctx, `SELECT p.id::text,p.variant_id::text FROM allocation_plans p
+		WHERE p.plan_kind IN ('core_sync','core_reallocation') AND
+		  ((p.status='blocked' AND p.last_error='CORE_SYNC_NOT_EXECUTABLE' AND p.started_at IS NULL)
+		   OR (p.status='paused' AND (p.last_error LIKE 'REMOTE_READ_UNVERIFIED:%'
+		     OR p.last_error LIKE 'REMOTE_CHANGED_AFTER_PREVIEW:%' OR p.last_error LIKE 'PLAN_STALE:%'
+		     OR p.last_error LIKE 'POS_ALLOCATION_STALE:%')))
+		  AND p.updated_at < clock_timestamp()-interval '1 minute'
+		  AND NOT EXISTS (SELECT 1 FROM allocation_execution_steps s WHERE s.plan_id=p.id)
+		ORDER BY p.updated_at,p.id LIMIT 1`).Scan(&planID, &variantID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	recovered := false
+	err = withAllocationVariantLease(ctx, o.pool, variantID, func(verify func(context.Context) error) error {
+		if err := verify(ctx); err != nil {
+			return err
+		}
+		var stillBlocked bool
+		if err := o.pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM allocation_plans p
+			WHERE p.id=$1::uuid AND p.plan_kind IN ('core_sync','core_reallocation') AND
+			((p.status='blocked' AND p.last_error='CORE_SYNC_NOT_EXECUTABLE' AND p.started_at IS NULL)
+			 OR (p.status='paused' AND (p.last_error LIKE 'REMOTE_READ_UNVERIFIED:%'
+			   OR p.last_error LIKE 'REMOTE_CHANGED_AFTER_PREVIEW:%' OR p.last_error LIKE 'PLAN_STALE:%'
+			   OR p.last_error LIKE 'POS_ALLOCATION_STALE:%')))
+			AND NOT EXISTS (SELECT 1 FROM allocation_execution_steps s WHERE s.plan_id=p.id))`, planID).Scan(&stillBlocked); err != nil {
+			return err
+		}
+		if !stillBlocked {
+			return nil
+		}
+		if _, err := o.pool.Exec(ctx, `UPDATE allocation_plans SET updated_at=clock_timestamp()
+			WHERE id=$1::uuid AND status IN ('blocked','paused')`, planID); err != nil {
+			return err
+		}
+		rows, err := o.pool.Query(ctx, `SELECT l.id::text FROM channel_listings l
+			JOIN product_variants v ON v.id=l.variant_id
+			WHERE l.variant_id=$1::uuid AND v.is_active AND l.listed
+			AND l.allocation_state IN ('participating','joining') ORDER BY l.id`, variantID)
+		if err != nil {
+			return err
+		}
+		ids := []string{}
+		for rows.Next() {
+			var id string
+			if err := rows.Scan(&id); err != nil {
+				rows.Close()
+				return err
+			}
+			ids = append(ids, id)
+		}
+		if err := rows.Err(); err != nil {
+			rows.Close()
+			return err
+		}
+		rows.Close()
+		service := NewInventoryResyncService(o.pool, o.capability).WithAllocation(o.policy).WithAllocationCapability(o.capability)
+		preview, err := service.PreviewAllocation(ctx, AllocationPreviewRequest{
+			VariantID: variantID, ListingIDs: ids, automaticCore: true, checkOnly: true,
+		})
+		if err != nil {
+			return err
+		}
+		if err := verify(ctx); err != nil {
+			return err
+		}
+		if !preview.CanExecute {
+			return nil
+		}
+		ready, err := o.coreRecoveryBaselinesReady(ctx, preview)
+		if err != nil || !ready {
+			return err
+		}
+		if err := verify(ctx); err != nil {
+			return err
+		}
+		tag, err := o.pool.Exec(ctx, `UPDATE allocation_plans SET status='superseded',
+			last_error='Automatic allocation conditions recovered',finished_at=clock_timestamp(),updated_at=clock_timestamp()
+			WHERE id=$1::uuid AND status IN ('blocked','paused')
+			AND NOT EXISTS (SELECT 1 FROM allocation_execution_steps s WHERE s.plan_id=allocation_plans.id)`, planID)
+		recovered = err == nil && tag.RowsAffected() == 1
+		return err
+	})
+	if recovered {
+		return 1, err
+	}
+	return 0, err
+}
+
+func (o *AllocationOrchestrator) coreRecoveryBaselinesReady(ctx context.Context, preview AllocationPlanPreview) (bool, error) {
+	plan := allocationPlanRun{variantID: preview.VariantID, coreVersion: preview.CoreVersion, kind: "core_reallocation"}
+	for _, item := range preview.Items {
+		var snapshot ChannelStockSnapshot
+		err := withListingLease(ctx, o.pool, item.ListingID, func(verify func(context.Context) error) error {
+			if err := verify(ctx); err != nil {
+				return err
+			}
+			var err error
+			snapshot, err = o.reader.ReadStock(ctx, item.ListingID)
+			return err
+		})
+		if err != nil && ctx.Err() != nil {
+			return false, ctx.Err()
+		}
+		if err != nil || (snapshot.ListingID != "" && snapshot.ListingID != item.ListingID) || snapshot.Quantity < 0 {
+			return false, nil
+		}
+		if item.ReportedQuantity == nil {
+			if snapshot.Quantity != 0 {
+				return false, nil
+			}
+			continue
+		}
+		if snapshot.Quantity == *item.ReportedQuantity {
+			continue
+		}
+		runItem := allocationRunItem{listingID: item.ListingID, channelID: item.ChannelID, proposed: item.ProposedQuantity, reportedAt: item.reportedAt}
+		if snapshot.Quantity < *item.ReportedQuantity && snapshot.Quantity == item.ProposedQuantity {
+			matched, err := o.coreSaleDecreaseMatches(ctx, plan, runItem, *item.ReportedQuantity-snapshot.Quantity)
+			if err != nil || !matched {
+				return false, err
+			}
+			continue
+		}
+		if snapshot.Quantity > *item.ReportedQuantity {
+			matched, err := o.coreCancellationIncreaseMatches(ctx, plan, runItem, snapshot.Quantity-*item.ReportedQuantity)
+			if err != nil || !matched {
+				return false, err
+			}
+			continue
+		}
+		return false, nil
+	}
+	return true, nil
 }
 
 // activateProjectedCoreSync is the projected-plan activation responsibility. Starting the
@@ -233,7 +402,7 @@ func (o *AllocationOrchestrator) planCoreSyncVariantWithEligibility(ctx context.
 		}
 		service := NewInventoryResyncService(o.pool, o.capability).
 			WithAllocation(o.policy).WithAllocationCapability(o.capability)
-		preview, err := service.PreviewAllocation(ctx, AllocationPreviewRequest{VariantID: variantID, ListingIDs: listingIDs})
+		preview, err := service.PreviewAllocation(ctx, AllocationPreviewRequest{VariantID: variantID, ListingIDs: listingIDs, automaticCore: true})
 		if err != nil {
 			return err
 		}
@@ -343,33 +512,10 @@ func (o *AllocationOrchestrator) prepareCoreSyncPreviewUnderLease(ctx context.Co
 			return ErrInconsistent
 		}
 
-		// Attribute imported sales to the listing channel from which they were sold. The
-		// reservation id on a sold outbox row resolves to the durable order line quantity.
-		rows, err := tx.Query(ctx, `SELECT e.channel_id::text,COALESCE(sum(oi.quantity),0)::bigint
-			FROM sync_events e JOIN order_items oi ON oi.reservation_id=e.correlation_id
-			WHERE e.variant_id=$1::uuid AND e.operation='sold' AND e.source='orders'
-			  AND e.channel_id IS NOT NULL AND e.version>$2 AND e.version<=$3
-			GROUP BY e.channel_id`, variantID, oldCoreVersion, liveCoreVersion)
+		soldByChannel, err := coreSalesByChannel(ctx, tx, variantID, oldCoreVersion, liveCoreVersion)
 		if err != nil {
 			return err
 		}
-		soldByChannel := map[string]int64{}
-		for rows.Next() {
-			var channelID string
-			var quantity int64
-			if err := rows.Scan(&channelID, &quantity); err != nil {
-				rows.Close()
-				return err
-			}
-			if quantity > 0 {
-				soldByChannel[channelID] += quantity
-			}
-		}
-		if err := rows.Err(); err != nil {
-			rows.Close()
-			return err
-		}
-		rows.Close()
 
 		proposed, changed, err = calculateCoreSyncTargets(preview.OnlineBudget, currentTargets, soldByChannel, policy)
 		if err != nil {

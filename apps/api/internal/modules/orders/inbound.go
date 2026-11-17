@@ -607,17 +607,16 @@ func (s *InboundService) applyObservedLifecycle(ctx context.Context, tx pgx.Tx, 
 	currentIndex, targetIndex := -1, -1
 	if current == "placed" {
 		currentIndex = 0
-	} else {
-		for index, step := range stepsByStatus {
-			if current == step {
-				currentIndex = index + 1
-			}
-			if event.LifecycleTarget == step {
-				targetIndex = index + 1
-			}
+	}
+	for index, step := range stepsByStatus {
+		if current == step {
+			currentIndex = index + 1
+		}
+		if event.LifecycleTarget == step {
+			targetIndex = index + 1
 		}
 	}
-	if targetIndex < 0 {
+	if currentIndex < 0 || targetIndex < 0 {
 		return Order{}, false, ErrValidation
 	}
 	var steps []string

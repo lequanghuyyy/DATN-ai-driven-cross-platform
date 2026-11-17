@@ -803,6 +803,11 @@ func prepareShopifyTarget(t *testing.T, pool *pgxpool.Pool, quantity int64) (str
 		FROM inventory_balances b WHERE l.id=$1::uuid AND b.variant_id=l.variant_id`, listingID, quantity); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := pool.Exec(ctx, `INSERT INTO variant_allocation_state(variant_id,current_revision,next_revision,core_version)
+		SELECT variant_id,0,1,$2 FROM channel_listings WHERE id=$1::uuid
+		ON CONFLICT(variant_id) DO UPDATE SET core_version=EXCLUDED.core_version`, listingID, version); err != nil {
+		t.Fatal(err)
+	}
 	return listingID, version
 }
 

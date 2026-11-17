@@ -482,7 +482,7 @@ func withAllocationVariantLease(ctx context.Context, pool *pgxpool.Pool, variant
 }
 
 type allocationPlanRun struct {
-	id, variantID, status, phase                                                                                            string
+	id, variantID, status, phase, kind                                                                                      string
 	coreVersion, membershipRevision, baseRevision, allocationRevision, ats, onHand, posRevision, posRemaining, onlineBudget int64
 }
 
@@ -491,6 +491,7 @@ type allocationRunItem struct {
 	plannedState, allocationState, publicationState, quantityBasis                                string
 	currentlyParticipating, willParticipate, listed, trackingReady, mappingVerified, writeEnabled bool
 	reported, target                                                                              pgtype.Int8
+	reportedAt                                                                                    pgtype.Timestamptz
 	proposed, pushedVersion                                                                       int64
 }
 
@@ -571,11 +572,11 @@ func (o *AllocationOrchestrator) advancePlan(ctx context.Context, verifyLease fu
 
 func (o *AllocationOrchestrator) loadAllocationRun(ctx context.Context, planID string) (allocationPlanRun, error) {
 	var plan allocationPlanRun
-	err := o.pool.QueryRow(ctx, `SELECT p.id::text,p.variant_id::text,p.status,p.execution_phase,p.core_version,p.membership_revision,
+	err := o.pool.QueryRow(ctx, `SELECT p.id::text,p.variant_id::text,p.status,p.execution_phase,p.plan_kind,p.core_version,p.membership_revision,
 		p.base_allocation_revision,p.allocation_revision,p.available_to_sell,b.on_hand,
 		p.pos_revision,p.pos_remaining,p.online_budget
 		FROM allocation_plans p JOIN inventory_balances b ON b.variant_id=p.variant_id WHERE p.id=$1::uuid`, planID).
-		Scan(&plan.id, &plan.variantID, &plan.status, &plan.phase, &plan.coreVersion,
+		Scan(&plan.id, &plan.variantID, &plan.status, &plan.phase, &plan.kind, &plan.coreVersion,
 			&plan.membershipRevision, &plan.baseRevision, &plan.allocationRevision, &plan.ats, &plan.onHand,
 			&plan.posRevision, &plan.posRemaining, &plan.onlineBudget)
 	return plan, err
@@ -647,6 +648,15 @@ func (o *AllocationOrchestrator) preparePlan(ctx context.Context, verifyLease fu
 			if snapshot.Quantity != item.reported.Int64 {
 				if snapshot.Quantity < item.reported.Int64 && snapshot.Quantity == item.proposed {
 					accounted, accountErr := o.coreSaleDecreaseMatches(ctx, plan, item, item.reported.Int64-snapshot.Quantity)
+					if accountErr != nil {
+						return accountErr
+					}
+					if accounted {
+						continue
+					}
+				}
+				if snapshot.Quantity > item.reported.Int64 && (plan.kind == "core_sync" || plan.kind == "core_reallocation") {
+					accounted, accountErr := o.coreCancellationIncreaseMatches(ctx, plan, item, snapshot.Quantity-item.reported.Int64)
 					if accountErr != nil {
 						return accountErr
 					}
@@ -763,6 +773,28 @@ func (o *AllocationOrchestrator) coreSaleDecreaseMatches(ctx context.Context, pl
 	return err == nil && accounted == decrease, err
 }
 
+func (o *AllocationOrchestrator) coreCancellationIncreaseMatches(ctx context.Context, plan allocationPlanRun, item allocationRunItem, increase int64) (bool, error) {
+	if increase < 1 || item.channelID == "" || !item.reportedAt.Valid {
+		return false, nil
+	}
+	var accounted int64
+	var interveningSale bool
+	err := o.pool.QueryRow(ctx, `SELECT
+		COALESCE((SELECT sum((e.after->>'on_hand')::bigint-(e.before->>'on_hand')::bigint)
+			FROM sync_events e JOIN orders o ON o.id=e.correlation_id
+			JOIN variant_allocation_state s ON s.variant_id=e.variant_id
+			WHERE e.variant_id=$1::uuid AND o.channel_id=$2::uuid AND o.status='cancelled'
+			  AND e.operation='restored' AND e.source='orders' AND e.occurred_at>$3
+			  AND e.version>s.core_version AND e.version<=$4
+			  AND (e.after->>'on_hand')::bigint-(e.before->>'on_hand')::bigint =
+			      (SELECT COALESCE(sum(oi.quantity),0) FROM order_items oi
+			       WHERE oi.order_id=o.id AND oi.variant_id=e.variant_id)),0)::bigint,
+		EXISTS(SELECT 1 FROM sync_events e WHERE e.variant_id=$1::uuid AND e.channel_id=$2::uuid
+			AND e.operation='sold' AND e.source='orders' AND e.occurred_at>$3 AND e.version<=$4)`,
+		plan.variantID, item.channelID, item.reportedAt.Time, plan.coreVersion).Scan(&accounted, &interveningSale)
+	return err == nil && !interveningSale && accounted == increase, err
+}
+
 func (o *AllocationOrchestrator) validateAllocationPlan(ctx context.Context, plan allocationPlanRun) ([]allocationRunItem, error) {
 	var onHand, reserved, buffer, coreVersion, currentRevision int64
 	var variantActive, productActive bool
@@ -810,7 +842,7 @@ func (o *AllocationOrchestrator) validateAllocationPlan(ctx context.Context, pla
 			AND NOT EXISTS(SELECT 1 FROM shopify_mapping_issues x WHERE x.channel_id=l.channel_id AND x.external_variant_id=l.external_variant_id
 				UNION ALL SELECT 1 FROM woocommerce_mapping_issues x WHERE x.channel_id=l.channel_id AND x.external_variant_id=l.external_variant_id
 				UNION ALL SELECT 1 FROM ebay_mapping_issues x WHERE x.channel_id=l.channel_id AND x.inventory_item_sku=l.external_sku AND x.marketplace_id=l.external_marketplace_id)),
-		i.reported_quantity,i.current_target_quantity,i.proposed_quantity,l.pushed_version
+		i.reported_quantity,i.reported_at,i.current_target_quantity,i.proposed_quantity,l.pushed_version
 		FROM allocation_plan_items i JOIN channel_listings l ON l.id=i.listing_id
 		JOIN channels c ON c.id=l.channel_id JOIN product_variants v ON v.id=l.variant_id JOIN products p ON p.id=v.product_id
 		LEFT JOIN channel_product_publications sp ON sp.channel_id=l.channel_id AND sp.product_id=v.product_id AND c.code='shopify'
@@ -830,7 +862,7 @@ func (o *AllocationOrchestrator) validateAllocationPlan(ctx context.Context, pla
 			&item.channelID, &item.channelCode, &item.environment, &item.externalSKU, &item.canonicalSKU,
 			&item.plannedState, &item.allocationState, &item.currentlyParticipating, &item.willParticipate, &item.listed,
 			&item.quantityBasis, &item.publicationState, &item.trackingReady, &item.mappingVerified,
-			&item.reported, &item.target, &item.proposed, &item.pushedVersion); err != nil {
+			&item.reported, &item.reportedAt, &item.target, &item.proposed, &item.pushedVersion); err != nil {
 			return nil, err
 		}
 		if plannedChannelID != item.channelID || plannedChannelCode != item.channelCode || plannedExternalSKU != item.externalSKU {

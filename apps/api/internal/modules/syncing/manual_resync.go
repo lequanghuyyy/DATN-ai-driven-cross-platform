@@ -30,55 +30,57 @@ type InventoryResyncService struct {
 type ResyncExpectation struct{ Quantity, CoreVersion int64 }
 
 type ProductInventoryRow struct {
-	ListingID                 string `json:"listing_id"`
-	SKU                       string `json:"sku"`
-	HasBalance                bool   `json:"has_balance"`
-	OnHand                    int64  `json:"on_hand"`
-	Reserved                  int64  `json:"reserved"`
-	SafetyBuffer              int64  `json:"safety_buffer"`
-	AvailableToSell           int64  `json:"available_to_sell"`
-	ChannelCode               string `json:"channel_code"`
-	ChannelName               string `json:"channel_name"`
-	ShopName                  string `json:"shop_name"`
-	ChannelStatus             string `json:"channel_status"`
-	MappingStatus             string `json:"mapping_status"`
-	MappingIssueReason        string `json:"issue_reason,omitempty"`
-	ExternalSKU               string `json:"external_sku,omitempty"`
-	ExternalProductID         string `json:"external_product_id,omitempty"`
-	ExternalVariantID         string `json:"external_variant_id,omitempty"`
-	ExternalInventoryID       string `json:"external_inventory_item_id,omitempty"`
-	ExternalLocationID        string `json:"external_location_id,omitempty"`
-	Listed                    bool   `json:"listed"`
-	AllocationState           string `json:"allocation_state"`
-	InventoryTracked          bool   `json:"inventory_tracking_enabled"`
-	QuantityBasis             string `json:"quantity_basis,omitempty"`
-	MappingVerifiedAt         string `json:"mapping_verified_at,omitempty"`
-	TargetAt                  string `json:"target_at,omitempty"`
-	ReportedAt                string `json:"reported_at,omitempty"`
-	TargetQuantity            *int64 `json:"target_quantity"`
-	PreviewQuantity           *int64 `json:"preview_quantity"`
-	TargetVersion             int64  `json:"target_version"`
-	TargetAllocationRevision  int64  `json:"target_allocation_revision"`
-	CurrentAllocationRevision int64  `json:"current_allocation_revision"`
-	AllocationCoreVersion     int64  `json:"allocation_core_version"`
-	PreviewIssue              string `json:"preview_issue,omitempty"`
-	PreviewDelta              *int64 `json:"preview_delta"`
-	CoreVersion               int64  `json:"core_version"`
-	ReportedQuantity          *int64 `json:"reported_quantity"`
-	HasBaseline               bool   `json:"has_baseline"`
-	LatestSyncStatus          string `json:"latest_sync_status,omitempty"`
-	LatestSyncVerifiedAt      string `json:"latest_sync_verified_at,omitempty"`
-	LatestSyncAttemptAt       string `json:"latest_sync_attempt_at,omitempty"`
-	LatestSyncErrorCode       string `json:"latest_sync_error_code,omitempty"`
-	BlockingOrderReference    string `json:"blocking_order_reference,omitempty"`
-	LatestSyncJobID           string `json:"latest_sync_job_id,omitempty"`
-	LatestJobID               string `json:"latest_job_id,omitempty"`
-	LatestJobStatus           string `json:"latest_job_status,omitempty"`
-	AllocationPlanStatus      string `json:"allocation_plan_status,omitempty"`
-	AllocationPlanID          string `json:"allocation_plan_id,omitempty"`
-	AllocationPlanError       string `json:"allocation_plan_error,omitempty"`
-	WriteEnabled              bool   `json:"write_enabled"`
-	Ready                     bool   `json:"ready"`
+	ListingID                 string   `json:"listing_id"`
+	SKU                       string   `json:"sku"`
+	HasBalance                bool     `json:"has_balance"`
+	OnHand                    int64    `json:"on_hand"`
+	Reserved                  int64    `json:"reserved"`
+	SafetyBuffer              int64    `json:"safety_buffer"`
+	AvailableToSell           int64    `json:"available_to_sell"`
+	ChannelCode               string   `json:"channel_code"`
+	ChannelName               string   `json:"channel_name"`
+	ShopName                  string   `json:"shop_name"`
+	ChannelStatus             string   `json:"channel_status"`
+	MappingStatus             string   `json:"mapping_status"`
+	MappingIssueReason        string   `json:"issue_reason,omitempty"`
+	ExternalSKU               string   `json:"external_sku,omitempty"`
+	ExternalProductID         string   `json:"external_product_id,omitempty"`
+	ExternalVariantID         string   `json:"external_variant_id,omitempty"`
+	ExternalInventoryID       string   `json:"external_inventory_item_id,omitempty"`
+	ExternalLocationID        string   `json:"external_location_id,omitempty"`
+	Listed                    bool     `json:"listed"`
+	AllocationState           string   `json:"allocation_state"`
+	InventoryTracked          bool     `json:"inventory_tracking_enabled"`
+	QuantityBasis             string   `json:"quantity_basis,omitempty"`
+	MappingVerifiedAt         string   `json:"mapping_verified_at,omitempty"`
+	TargetAt                  string   `json:"target_at,omitempty"`
+	ReportedAt                string   `json:"reported_at,omitempty"`
+	TargetQuantity            *int64   `json:"target_quantity"`
+	PreviewQuantity           *int64   `json:"preview_quantity"`
+	TargetVersion             int64    `json:"target_version"`
+	TargetAllocationRevision  int64    `json:"target_allocation_revision"`
+	CurrentAllocationRevision int64    `json:"current_allocation_revision"`
+	AllocationCoreVersion     int64    `json:"allocation_core_version"`
+	PreviewIssue              string   `json:"preview_issue,omitempty"`
+	PreviewDelta              *int64   `json:"preview_delta"`
+	CoreVersion               int64    `json:"core_version"`
+	ReportedQuantity          *int64   `json:"reported_quantity"`
+	HasBaseline               bool     `json:"has_baseline"`
+	LatestSyncStatus          string   `json:"latest_sync_status,omitempty"`
+	LatestSyncVerifiedAt      string   `json:"latest_sync_verified_at,omitempty"`
+	LatestSyncAttemptAt       string   `json:"latest_sync_attempt_at,omitempty"`
+	LatestSyncErrorCode       string   `json:"latest_sync_error_code,omitempty"`
+	BlockingOrderReference    string   `json:"blocking_order_reference,omitempty"`
+	LatestSyncJobID           string   `json:"latest_sync_job_id,omitempty"`
+	LatestJobID               string   `json:"latest_job_id,omitempty"`
+	LatestJobStatus           string   `json:"latest_job_status,omitempty"`
+	AllocationPlanStatus      string   `json:"allocation_plan_status,omitempty"`
+	AllocationPlanID          string   `json:"allocation_plan_id,omitempty"`
+	AllocationPlanError       string   `json:"allocation_plan_error,omitempty"`
+	AllocationPlanKind        string   `json:"allocation_plan_kind,omitempty"`
+	AllocationPlanIssues      []string `json:"allocation_plan_issues,omitempty"`
+	WriteEnabled              bool     `json:"write_enabled"`
+	Ready                     bool     `json:"ready"`
 }
 
 func (s *InventoryResyncService) ProductInventory(ctx context.Context, channelID, productID string) ([]ProductInventoryRow, error) {
@@ -97,6 +99,8 @@ func (s *InventoryResyncService) ProductInventory(ctx context.Context, channelID
 		COALESCE(allocation_plan.status,''),
 		COALESCE(allocation_plan.id::text,''),
 		COALESCE(allocation_plan.last_error,''),
+		COALESCE(allocation_plan.plan_kind,''),
+		COALESCE((SELECT i.issues FROM allocation_plan_items i WHERE i.plan_id=allocation_plan.id AND i.listing_id=l.id),'[]'::jsonb),
 		COALESCE(c.code,''),COALESCE(c.name,''),COALESCE(sh.name,''),COALESCE(c.status,''),
 		COALESCE(l.external_sku,''),COALESCE(l.external_product_id,''),COALESCE(l.external_variant_id,''),
 		COALESCE(l.external_inventory_item_id,''),COALESCE(l.external_location_id,''),COALESCE(l.listed,false),COALESCE(l.allocation_state,'excluded'),
@@ -124,7 +128,7 @@ func (s *InventoryResyncService) ProductInventory(ctx context.Context, channelID
 		LEFT JOIN LATERAL (SELECT jobs.id,jobs.status FROM sync_events events
 			JOIN sync_jobs jobs ON jobs.event_id=events.event_id AND jobs.channel_id=events.channel_id
 			WHERE events.target_listing_id=l.id AND events.operation='resync' ORDER BY events.id DESC LIMIT 1) j ON true
-		LEFT JOIN LATERAL (SELECT id,status,last_error FROM allocation_plans WHERE variant_id=v.id
+		LEFT JOIN LATERAL (SELECT id,status,last_error,plan_kind FROM allocation_plans WHERE variant_id=v.id
 			AND status IN ('applying','paused','blocked') ORDER BY updated_at DESC,created_at DESC,id DESC LIMIT 1) allocation_plan ON true
 		LEFT JOIN LATERAL (
 			SELECT issue.reason FROM (
@@ -146,6 +150,7 @@ func (s *InventoryResyncService) ProductInventory(ctx context.Context, channelID
 	for rows.Next() {
 		var item ProductInventoryRow
 		var variantID string
+		var planIssues []byte
 		var mappingVerifiedAt, targetAt, reportedAt, syncVerifiedAt, syncAttemptAt pgtype.Timestamptz
 		if err := rows.Scan(&item.ListingID, &variantID, &item.SKU, &item.HasBalance, &item.OnHand, &item.Reserved, &item.SafetyBuffer, &item.CoreVersion,
 			&item.TargetQuantity, &item.TargetVersion, &item.TargetAllocationRevision, &item.CurrentAllocationRevision, &item.AllocationCoreVersion,
@@ -154,10 +159,14 @@ func (s *InventoryResyncService) ProductInventory(ctx context.Context, channelID
 			&item.AllocationPlanStatus,
 			&item.AllocationPlanID,
 			&item.AllocationPlanError,
+			&item.AllocationPlanKind, &planIssues,
 			&item.ChannelCode, &item.ChannelName, &item.ShopName, &item.ChannelStatus,
 			&item.ExternalSKU, &item.ExternalProductID, &item.ExternalVariantID, &item.ExternalInventoryID, &item.ExternalLocationID,
 			&item.Listed, &item.AllocationState, &item.InventoryTracked, &item.QuantityBasis,
 			&mappingVerifiedAt, &targetAt, &reportedAt, &syncVerifiedAt, &syncAttemptAt, &item.Ready, &item.MappingIssueReason); err != nil {
+			return nil, err
+		}
+		if err := json.Unmarshal(planIssues, &item.AllocationPlanIssues); err != nil {
 			return nil, err
 		}
 		if mappingVerifiedAt.Valid {

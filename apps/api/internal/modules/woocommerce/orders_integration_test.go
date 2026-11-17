@@ -19,10 +19,7 @@ import (
 )
 
 func TestWooOrderWebhookAndPollingAreIdempotentAndCancelOnce(t *testing.T) {
-	db := testdb.NewWithMigrationVersions(t,
-		1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17,
-		22, 23, 24, 25, 28, 33, 36, 39, 41, 42, 50, 51, 52,
-	)
+	db := testdb.New(t)
 	ctx := context.Background()
 	shopID := "10000000-0000-4000-8000-0000000000f3"
 	if _, err := db.Pool.Exec(ctx, `INSERT INTO shops(id,name,currency) VALUES($1::uuid,'Woo Order Test','VND')`, shopID); err != nil {
@@ -85,10 +82,14 @@ func TestWooOrderWebhookAndPollingAreIdempotentAndCancelOnce(t *testing.T) {
 	if err := db.Pool.QueryRow(ctx, `SELECT count(*) FROM woocommerce_webhook_receipts WHERE channel_id=$1::uuid AND external_order_id='901' AND state='processed'`, connection.ChannelID).Scan(&processedReceipts); err != nil || processedReceipts != 1 {
 		t.Fatalf("processed webhook receipts=%d err=%v, want one", processedReceipts, err)
 	}
-	assertWooOrderStock(t, ctx, db, connection.ChannelID, "901", variantID, "placed", 4, 1)
+	assertWooOrderStock(t, ctx, db, connection.ChannelID, "901", variantID, "confirmed", 4, 1)
 	var eventCount int
 	if err := db.Pool.QueryRow(ctx, `SELECT count(*) FROM inbound_order_events WHERE channel_id=$1::uuid AND external_order_id='901' AND status='processed'`, connection.ChannelID).Scan(&eventCount); err != nil || eventCount != 2 {
 		t.Fatalf("processed creation event count=%d err=%v, want webhook and polling evidence without a second stock debit", eventCount, err)
+	}
+	var pollStatus, pollError string
+	if err := db.Pool.QueryRow(ctx, `SELECT ingestion_status,COALESCE(safe_error_code,'') FROM woocommerce_order_poll_receipts WHERE channel_id=$1::uuid AND external_order_id='901'`, connection.ChannelID).Scan(&pollStatus, &pollError); err != nil || pollStatus != "imported" {
+		t.Fatalf("polling receipt status=%q code=%q err=%v, want imported", pollStatus, pollError, err)
 	}
 
 	// WooCommerce timestamps can have coarse resolution. A status transition with
@@ -101,7 +102,7 @@ func TestWooOrderWebhookAndPollingAreIdempotentAndCancelOnce(t *testing.T) {
 	if err := db.Pool.QueryRow(ctx, `SELECT external_status FROM woocommerce_order_poll_receipts WHERE channel_id=$1::uuid AND external_order_id='901'`, connection.ChannelID).Scan(&polledStatus); err != nil || polledStatus != "completed" {
 		t.Fatalf("same-timestamp poll status=%q err=%v, want completed", polledStatus, err)
 	}
-	assertWooOrderStock(t, ctx, db, connection.ChannelID, "901", variantID, "placed", 4, 1)
+	assertWooOrderStock(t, ctx, db, connection.ChannelID, "901", variantID, "confirmed", 4, 1)
 
 	remoteOrder.Status = "cancelled"
 	remoteOrder.DateModifiedGMT = now.Add(time.Minute)

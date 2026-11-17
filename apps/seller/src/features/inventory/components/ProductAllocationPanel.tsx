@@ -386,8 +386,14 @@ export function ProductAllocationPanel({ product, canExecute, onRefreshProduct }
     const seenPlans = new Set<string>();
     return channelViews.flatMap((view) => {
       const row = view.row;
-      if (!row?.listing_id || row.allocation_state !== 'joining' || row.allocation_plan_status === 'applying' ||
+      const stopped = row?.allocation_plan_status === 'blocked' || row?.allocation_plan_status === 'paused';
+      if (!row?.listing_id || (!stopped && row.allocation_state !== 'joining') || row.allocation_plan_status === 'applying' ||
         row.latest_job_status === 'queued' || row.latest_job_status === 'running') return [];
+      if (row.allocation_plan_issues?.length) {
+        return [{ key: `${row.allocation_plan_id}-${row.listing_id}`,
+          channel: row.channel_name || channelCodeLabel(row.channel_code),
+          status: row.allocation_plan_status, error: row.allocation_plan_issues.map(allocationIssueMessage).join(' ') }];
+      }
       if (row.allocation_plan_id) {
         if (seenPlans.has(row.allocation_plan_id)) return [];
         seenPlans.add(row.allocation_plan_id);
@@ -438,8 +444,8 @@ export function ProductAllocationPanel({ product, canExecute, onRefreshProduct }
     if (transitionSignals.length > 0) return { label: 'Đang chuyển đổi', tone: 'warning' };
     if (posState?.pos_transition_state === 'pending') return { label: 'POS đang chuyển quota', tone: 'warning' };
     if (preview) return preview.can_execute ? { label: 'Sẵn sàng áp dụng', tone: 'success' } : { label: 'Có điểm chặn', tone: 'danger' };
-    if (recoverableTransitions.length > 0) return { label: 'Cần xem trước lại', tone: 'warning' };
-    if (versionSignals.length > 0) return { label: 'Cần xem trước lại', tone: 'warning' };
+    if (recoverableTransitions.length > 0) return { label: 'Cần xử lý', tone: 'warning' };
+    if (versionSignals.length > 0) return { label: 'Chưa đồng bộ', tone: 'warning' };
     if (currentTotal > effectiveOnlineBudget) return { label: 'Vượt ngân sách online', tone: 'danger' };
     if (currentTotal === 0) return { label: 'Chưa phân bổ', tone: 'neutral' };
     if (currentTotal === effectiveOnlineBudget) return { label: 'Đã phân bổ đủ ngân sách online', tone: 'success' };
@@ -651,7 +657,7 @@ export function ProductAllocationPanel({ product, canExecute, onRefreshProduct }
         {hasLazadaChannel ? <Stat label="Quota Lazada" value={lazadaListingExists ? allocationQuantity(targetForChannel('lazada')) : '—'} detail={lazadaListingExists ? lazadaRow?.write_enabled ? (preview ? 'Mục tiêu xem trước' : 'Target Core hiện tại') : 'Đã có listing; ghi tồn Lazada chưa được cấp quyền' : 'Ghép SKU Lazada trước khi lập quota'} tone={lazadaListingExists && !lazadaRow?.write_enabled ? 'danger' : 'default'} /> : null}
         <Stat label="Tổng quota hiện tại" value={allocationQuantity(currentTotal)} detail="Tổng quota listing Core đang giữ" />
         <Stat label="Tổng quota dự kiến" value={projectedTotal === null ? '—' : allocationQuantity(projectedTotal)} detail={projectedTotal === null ? 'Chưa có kế hoạch xem trước' : 'Theo kế hoạch đang xem trước'} />
-        <Stat label="Chưa phân bổ" value={allocationQuantity(unallocated)} detail="Ngân sách online − tổng target listing" tone={unallocated !== null && unallocated < 0 ? 'danger' : 'default'} />
+        <Stat label={unallocated !== null && unallocated < 0 ? 'Vượt ngân sách online' : 'Chưa phân bổ'} value={allocationQuantity(unallocated !== null && unallocated < 0 ? -unallocated : unallocated)} detail="Ngân sách online − tổng target listing" tone={unallocated !== null && unallocated < 0 ? 'danger' : 'default'} />
         <Stat label="Trạng thái phân bổ" value={allocationStatus.label} detail={preview ? policyLabel(preview) : 'Theo dữ liệu listing hiện tại'} />
         <Stat label="Xác minh gần nhất" value={allocationDateTime(latestVerifiedAt)} detail="Lần đọc lại tồn gần nhất từ kênh online" />
       </dl> : null}
@@ -675,12 +681,12 @@ export function ProductAllocationPanel({ product, canExecute, onRefreshProduct }
     {recoverableTransitions.length > 0 && !execution && !preview ? <div role="status" className="grid gap-2 rounded-control border border-amber-300 bg-amber-50 px-4 py-3 font-body text-body-sm text-amber-950">
       <strong>{recoverableTransitions.some((item) => item.status === 'blocked') ? 'Kế hoạch trước đã bị chặn' : recoverableTransitions.some((item) => item.status === 'paused') ? 'Kế hoạch trước đã tạm dừng' : 'Listing chưa hoàn tất đưa vào phân bổ'}; quota chưa được xác minh đầy đủ.</strong>
       <ul className="grid gap-1">{recoverableTransitions.map((item) => <li key={item.key}><strong>{item.channel}:</strong> {allocationRecoveryReason(item.error)}</li>)}</ul>
-      <p>{recoverableTransitions.some((item) => item.error?.includes('INBOUND_ORDERS_PENDING')) ? 'Hãy tạo bản xem trước mới. Đơn của SKU khác không chặn việc phân bổ sản phẩm này.' : 'Chọn từng SKU và xem trước kế hoạch mới. Máy chủ sẽ đọc lại listing trước khi gửi tồn.'}</p>
+      <p>Hãy xử lý lý do được nêu. Khi đồng bộ tự động được bật, kế hoạch tự động chưa ghi lên kênh sẽ được kiểm tra lại; các kế hoạch đã ghi dở có thể cần đối soát trước.</p>
     </div> : null}
     {versionSignals.length > 0 && !execution ? <div role="status" className="grid gap-2 rounded-control border border-amber-300 bg-amber-50 px-4 py-3 font-body text-body-sm text-amber-950">
       <strong>Phiên bản quota trên kênh đang cũ so với tồn Core.</strong>
       <ul className="grid gap-1">{versionSignals.map((signal, index) => <li key={`${signal.channel}-${index}`}>{signal.channel}: {signal.reason}.</li>)}</ul>
-      <p>{preview ? `Bản xem trước dùng Core v${preview.core_version}; chưa gửi thay đổi lên kênh.` : 'Bấm “Xem trước phân bổ” để tính theo tồn Core mới. Bản xem trước chưa gửi thay đổi; chỉ xác nhận mới bắt đầu đồng bộ.'}</p>
+      <p>{preview ? `Bản xem trước dùng Core v${preview.core_version}; chưa gửi thay đổi lên kênh.` : 'OctoFlow đồng bộ tự động khi đủ điều kiện. Để chủ động thay đổi phân bổ, hãy xem trước và xác nhận kế hoạch.'}</p>
     </div> : null}
     {locked ? <div role="status" className="grid gap-2 rounded-control border border-amber-300 bg-amber-50 px-4 py-3 font-body text-body-sm text-amber-950">
       <strong>{applying ? 'Kế hoạch đang được áp dụng; tạm khóa thay đổi.' : 'Có lần đồng bộ hoặc chuyển listing đang chạy; tạm khóa phân bổ.'}</strong>
