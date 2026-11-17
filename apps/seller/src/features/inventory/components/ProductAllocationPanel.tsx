@@ -47,6 +47,8 @@ type BusyAction = 'preview' | 'execute' | 'progress' | null;
 const allocationErrorMessages: Record<string, string> = {
   ALLOCATION_PLAN_BLOCKED: 'Kế hoạch còn điều kiện chưa đạt nên máy chủ chưa cho thực thi.',
   ALLOCATION_PLAN_STALE: 'Kế hoạch đã cũ hoặc dữ liệu đã thay đổi. Hãy xem trước lại.',
+  PLAN_STALE: 'Tồn trên kênh chưa cập nhật theo tồn kho mới. Hãy làm mới và chờ đồng bộ trước khi điều chỉnh.',
+  VALIDATION_ERROR: 'Số lượng hoặc kênh được chọn chưa hợp lệ. Hãy kiểm tra số đang phân bổ và số chưa phân bổ.',
   ALLOCATION_PLAN_NOT_FOUND: 'Không tìm thấy kế hoạch phân bổ.',
   ALLOCATION_INPUT_NOT_FOUND: 'Không tìm thấy biến thể hoặc một listing đã chọn.',
   ALLOCATION_PREVIEW_FAILED: 'Máy chủ chưa thể tạo kế hoạch xem trước.',
@@ -286,7 +288,10 @@ function AllocationStep({ step }: { step: AllocationExecutionStep }) {
 
 export function ProductAllocationPanel({ product, canExecute, onRefreshProduct }: { product: ProductApiDetail; canExecute: boolean; onRefreshProduct?: () => void }) {
   const { entries, error: loadError, loading, refresh, refreshing } = useProductChannelAllocations(product.id);
-  const [variantId, setVariantId] = useState(product.variants[0]?.id ?? '');
+  const [variantId, setVariantId] = useState(() => {
+    const requestedSKU = new URLSearchParams(window.location.search).get('sku');
+    return product.variants.find((item) => item.sku === requestedSKU)?.id ?? product.variants[0]?.id ?? '';
+  });
   const variant = product.variants.find((item) => item.id === variantId) ?? product.variants[0];
   const { snapshot: posState, loading: posLoading, error: posLoadError, refresh: refreshPOSState } = usePOSAllocation(variant?.sku);
   const [desiredPOSMode, setDesiredPOSMode] = useState<POSMode>('shared');
@@ -294,6 +299,10 @@ export function ProductAllocationPanel({ product, canExecute, onRefreshProduct }
   const [selectedOverride, setSelectedOverride] = useState<Set<string> | null>(null);
   const [policyMode, setPolicyMode] = useState<PolicyMode>('current');
   const [weightInputs, setWeightInputs] = useState<Record<string, string>>({});
+  const [adjustmentType, setAdjustmentType] = useState<'transfer' | 'add' | 'withdraw' | ''>('');
+  const [sourceListing, setSourceListing] = useState('');
+  const [destinationListing, setDestinationListing] = useState('');
+  const [adjustmentQuantity, setAdjustmentQuantity] = useState('');
   const [preview, setPreview] = useState<AllocationPlanPreview | null>(null);
   const [execution, setExecution] = useState<AllocationExecution | null>(null);
   const [busy, setBusy] = useState<BusyAction>(null);
@@ -303,6 +312,7 @@ export function ProductAllocationPanel({ product, canExecute, onRefreshProduct }
   const [confirmationOpen, setConfirmationOpen] = useState(false);
   const refreshedPlanRef = useRef('');
   const previewRunRef = useRef(0);
+  const adjustmentRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (!posState) return;
@@ -391,7 +401,7 @@ export function ProductAllocationPanel({ product, canExecute, onRefreshProduct }
       if (row.allocation_plan_issues?.length) {
         return [{ key: `${row.allocation_plan_id}-${row.listing_id}`,
           channel: row.channel_name || channelCodeLabel(row.channel_code),
-          status: row.allocation_plan_status, error: row.allocation_plan_issues.map(allocationIssueMessage).join(' ') }];
+          status: row.allocation_plan_status, error: row.allocation_plan_issues.map(allocationIssueMessage).join(' '), friendly: true }];
       }
       if (row.allocation_plan_id) {
         if (seenPlans.has(row.allocation_plan_id)) return [];
@@ -399,7 +409,7 @@ export function ProductAllocationPanel({ product, canExecute, onRefreshProduct }
       }
       return [{ key: row.allocation_plan_id || row.listing_id,
         channel: row.allocation_plan_id ? `Kế hoạch SKU ${row.sku}` : row.channel_name || channelCodeLabel(row.channel_code),
-        status: row.allocation_plan_status, error: row.allocation_plan_error }];
+        status: row.allocation_plan_status, error: row.allocation_plan_error, friendly: false }];
     });
   }, [channelViews]);
 
@@ -463,6 +473,10 @@ export function ProductAllocationPanel({ product, canExecute, onRefreshProduct }
   const changeVariant = (id: string) => {
     previewRunRef.current += 1;
     setVariantId(id);
+    setAdjustmentType('');
+    setSourceListing('');
+    setDestinationListing('');
+    setAdjustmentQuantity('');
     setSelectedOverride(null);
     setPreview(null);
     setExecution(null);
@@ -498,7 +512,22 @@ export function ProductAllocationPanel({ product, canExecute, onRefreshProduct }
     onRefreshProduct?.();
   };
 
-  const canPreview = Boolean(variant && posState && !posLoading && !posLoadError && quotaInputValid && !loading && availableListingIds.length > 0 && selectedListingIds.length > 0 && !locked && busy === null && weightIsValid);
+  const adjustmentAmount = Number(adjustmentQuantity);
+  const sourceTarget = channelViews.find(({ row }) => row?.listing_id === sourceListing)?.row?.target_quantity;
+  let adjustmentProblem = '';
+  if (adjustmentType) {
+    if (!/^[1-9]\d*$/.test(adjustmentQuantity) || !Number.isSafeInteger(adjustmentAmount) ||
+      (adjustmentType !== 'add' && !selectedListingIds.includes(sourceListing)) ||
+      (adjustmentType !== 'withdraw' && !selectedListingIds.includes(destinationListing)) || sourceListing === destinationListing) {
+      adjustmentProblem = 'Chọn kênh phù hợp và nhập số lượng nguyên lớn hơn 0.';
+    } else if (adjustmentType !== 'add' && (sourceTarget == null || adjustmentAmount > sourceTarget)) {
+      adjustmentProblem = 'Số lượng vượt quá số đang phân bổ cho kênh thu hồi.';
+    } else if (adjustmentType === 'add' && adjustmentAmount > Math.max(0, effectiveOnlineBudget - currentTotal)) {
+      adjustmentProblem = 'Số lượng chưa phân bổ không đủ. Hãy giảm số lượng hoặc chuyển từ kênh khác.';
+    }
+  }
+  const adjustmentValid = !adjustmentProblem;
+  const canPreview = Boolean(variant && posState && !posLoading && !posLoadError && quotaInputValid && !loading && availableListingIds.length > 0 && selectedListingIds.length > 0 && !locked && busy === null && (adjustmentType ? adjustmentValid : weightIsValid));
   const canConfirmPlan = Boolean(preview && summary && canExecute && preview.can_execute && preview.issues.length === 0 && summary.blockedItems.length === 0 && !summary.exceedsAts && !locked && busy !== 'execute' && execution?.plan_id !== preview.id);
 
   const runPreview = async () => {
@@ -511,13 +540,16 @@ export function ProductAllocationPanel({ product, canExecute, onRefreshProduct }
     setProgressError(null);
     try {
       const input: AllocationPreviewInput = { variant_id: variant.id, listing_ids: selectedListingIds };
-      if (canExecute && posState && desiredQuotaNumber !== null) {
+      if (!adjustmentType && canExecute && posState && desiredQuotaNumber !== null) {
         input.pos_revision = posState.pos_revision;
         input.desired_pos_mode = desiredPOSMode;
         input.desired_pos_quota = desiredQuotaNumber;
       }
-      if (policyMode === 'equal') input.weights = {};
-      if (policyMode === 'weighted' && parsedWeights) input.weights = parsedWeights;
+      if (adjustmentType) input.adjustment = { type: adjustmentType, quantity: Number(adjustmentQuantity),
+        ...(adjustmentType !== 'add' ? { source_listing_id: sourceListing } : {}),
+        ...(adjustmentType !== 'withdraw' ? { destination_listing_id: destinationListing } : {}) };
+      else if (policyMode === 'equal') input.weights = {};
+      else if (policyMode === 'weighted' && parsedWeights) input.weights = parsedWeights;
       const plan = await previewAllocation(input);
       // A variant change, policy edit, or channel refresh while this request was in flight
       // makes the answer describe a plan the seller is no longer looking at.
@@ -626,7 +658,7 @@ export function ProductAllocationPanel({ product, canExecute, onRefreshProduct }
         <p className="font-body text-caption font-semibold uppercase tracking-[0.12em] text-octo-ember">PHÂN BỔ TỒN KHO</p>
         <h2 className="mt-1 font-display text-xl font-bold text-on-surface">Quota theo kênh bán</h2>
       </div>
-      <StatusBadge tone={allocationStatus.tone}>{allocationStatus.label}</StatusBadge>
+      <div className="flex flex-wrap items-center gap-2"><StatusBadge tone={allocationStatus.tone}>{allocationStatus.label}</StatusBadge><Button variant="secondary" onClick={() => adjustmentRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>Điều chỉnh tồn theo kênh</Button></div>
     </header>
 
     {loadError && entries.length > 0 ? <div role="status" className="flex flex-wrap items-center justify-between gap-3 rounded-control border border-amber-300 bg-amber-50 px-4 py-3 font-body text-body-sm text-amber-950"><span>Không thể làm mới danh sách kênh. Dữ liệu đã tải trước đó vẫn hiển thị.</span><Button size="sm" variant="secondary" onClick={refreshData} loading={refreshing}>Thử tải lại</Button></div> : null}
@@ -657,7 +689,7 @@ export function ProductAllocationPanel({ product, canExecute, onRefreshProduct }
         <Stat label="Tổng quota hiện tại" value={allocationQuantity(currentTotal)} detail="Tổng quota listing Core đang giữ" />
         <Stat label="Tổng quota dự kiến" value={projectedTotal === null ? '—' : allocationQuantity(projectedTotal)} detail={projectedTotal === null ? 'Chưa có kế hoạch xem trước' : 'Theo kế hoạch đang xem trước'} />
         <Stat label={unallocated !== null && unallocated < 0 ? 'Vượt ngân sách online' : 'Chưa phân bổ'} value={allocationQuantity(unallocated !== null && unallocated < 0 ? -unallocated : unallocated)} detail="Ngân sách online − tổng target listing" tone={unallocated !== null && unallocated < 0 ? 'danger' : 'default'} />
-        <Stat label="Trạng thái phân bổ" value={allocationStatus.label} detail={preview ? policyLabel(preview) : 'Theo dữ liệu listing hiện tại'} />
+        <Stat label="Trạng thái phân bổ" value={allocationStatus.label} detail={preview ? (adjustmentType ? 'Điều chỉnh theo kênh' : policyLabel(preview)) : 'Theo dữ liệu listing hiện tại'} />
         <Stat label="Xác minh gần nhất" value={allocationDateTime(latestVerifiedAt)} detail="Lần đọc lại tồn gần nhất từ kênh online" />
       </dl> : null}
 
@@ -679,7 +711,7 @@ export function ProductAllocationPanel({ product, canExecute, onRefreshProduct }
 
     {recoverableTransitions.length > 0 && !execution && !preview ? <div role="status" className="grid gap-2 rounded-control border border-amber-300 bg-amber-50 px-4 py-3 font-body text-body-sm text-amber-950">
       <strong>{recoverableTransitions.some((item) => item.status === 'blocked') ? 'Lần cập nhật tồn trước chưa thể tiếp tục.' : recoverableTransitions.some((item) => item.status === 'paused') ? 'Lần cập nhật tồn trước đã tạm dừng.' : 'Sản phẩm chưa được phân bổ xong.'}</strong>
-      <ul className="grid gap-1">{recoverableTransitions.map((item) => <li key={item.key}><strong>{item.channel}:</strong> {allocationRecoveryReason(item.error)}</li>)}</ul>
+      <ul className="grid gap-1">{recoverableTransitions.map((item) => <li key={item.key}><strong>{item.channel}:</strong> {item.friendly ? item.error : allocationRecoveryReason(item.error)}</li>)}</ul>
       <p>Kiểm tra lý do trên. Nếu đã bật đồng bộ tự động, OctoFlow sẽ thử lại khi có thể. Nếu một phần cập nhật đã được gửi lên kênh, bạn có thể cần kiểm tra lại tồn trước khi tiếp tục.</p>
     </div> : null}
     {versionSignals.length > 0 && !execution ? <div role="status" className="grid gap-2 rounded-control border border-amber-300 bg-amber-50 px-4 py-3 font-body text-body-sm text-amber-950">
@@ -694,6 +726,20 @@ export function ProductAllocationPanel({ product, canExecute, onRefreshProduct }
     </div> : null}
 
     <Card className="grid gap-4 p-5">
+      <div ref={adjustmentRef} className="grid scroll-mt-4 gap-3 rounded-control border border-outline-variant bg-surface-container-low p-4">
+        <div><h3 className="font-display text-lg font-bold text-on-surface">Điều chỉnh tồn theo kênh</h3><p className="font-body text-caption text-graphite">Chọn thao tác và số lượng. Tồn thực tế trong kho không thay đổi.</p></div>
+        <Select label="Thao tác" value={adjustmentType} disabled={locked || busy !== null} onChange={(event) => { setAdjustmentType(event.target.value as typeof adjustmentType); setSourceListing(''); setDestinationListing(''); invalidatePreview(); }}>
+          <option value="">Phân bổ theo chính sách</option><option value="transfer">Chuyển giữa các kênh</option><option value="add">Cấp thêm cho kênh</option><option value="withdraw">Thu hồi từ kênh</option>
+        </Select>
+        {adjustmentType ? <div className="grid gap-3 sm:grid-cols-3">
+          {adjustmentType !== 'add' ? <Select label="Kênh thu hồi" value={sourceListing} onChange={(event) => { setSourceListing(event.target.value); invalidatePreview(); }}><option value="">Chọn kênh</option>{channelViews.filter(({ row }) => row?.listing_id && selectedListingIds.includes(row.listing_id)).map(({ channel, row }) => <option key={row!.listing_id} value={row!.listing_id}>{row?.channel_name || channel.name} · {row?.target_quantity ?? 0}</option>)}</Select> : null}
+          {adjustmentType !== 'withdraw' ? <Select label="Kênh nhận" value={destinationListing} onChange={(event) => { setDestinationListing(event.target.value); invalidatePreview(); }}><option value="">Chọn kênh</option>{channelViews.filter(({ row }) => row?.listing_id && selectedListingIds.includes(row.listing_id)).map(({ channel, row }) => <option key={row!.listing_id} value={row!.listing_id}>{row?.channel_name || channel.name} · {row?.target_quantity ?? 0}</option>)}</Select> : null}
+          <Input label="Số lượng" type="number" min={1} step={1} value={adjustmentQuantity} onChange={(event) => { setAdjustmentQuantity(event.target.value); invalidatePreview(); }} />
+          <p className="font-body text-caption text-graphite sm:col-span-3">Số lượng thu hồi được giữ chưa phân bổ. Khi có tồn mới, OctoFlow tiếp tục áp dụng chính sách hiện tại.</p>
+          {adjustmentProblem ? <p role="status" className="font-body text-caption text-amber-900 sm:col-span-3">{adjustmentProblem}</p> : null}
+        </div> : null}
+      </div>
+      {!adjustmentType ? <>
       <fieldset className="grid gap-3">
         <legend className="font-body text-sm font-semibold text-on-surface">Chính sách phân bổ</legend>
         <div className="grid gap-2 sm:grid-cols-3">
@@ -714,6 +760,7 @@ export function ProductAllocationPanel({ product, canExecute, onRefreshProduct }
           {weightCodes.map((code) => <Input key={code} label={`Trọng số ${channelCodeLabel(code)}`} type="number" min={1} max={1_000_000} step={1} value={weightInputs[code] ?? '1'} disabled={locked || busy !== null} onChange={(event) => changeWeight(code, event.target.value)} hint={weightIsValid ? undefined : 'Trọng số phải là số nguyên dương và tổng không quá 1.000.000.'} />)}
         </div>}
       </div> : null}
+      </> : null}
 
       <div className="flex flex-wrap items-center justify-between gap-3 border-t border-outline-variant/50 pt-3">
         <div className="flex flex-wrap items-center gap-2">
@@ -817,7 +864,7 @@ export function ProductAllocationPanel({ product, canExecute, onRefreshProduct }
         <div>
           <p className="font-body text-caption font-semibold uppercase tracking-[0.12em] text-octo-ember">KẾ HOẠCH DỰ KIẾN</p>
           <h3 className="mt-1 font-display text-lg font-bold text-on-surface">Xem trước phân bổ {preview.sku}</h3>
-          <p className="mt-1 font-body text-caption text-graphite">Core ATS {allocationQuantity(preview.available_to_sell)} · Online budget {allocationQuantity(preview.online_budget ?? preview.available_to_sell)} · POS remaining sau xác minh {allocationQuantity(preview.planned_pos_remaining ?? preview.desired_pos_quota ?? 0)} · {policyLabel(preview)} · Tạo lúc {allocationDateTime(preview.created_at)}</p>
+          <p className="mt-1 font-body text-caption text-graphite">Core ATS {allocationQuantity(preview.available_to_sell)} · Online budget {allocationQuantity(preview.online_budget ?? preview.available_to_sell)} · POS remaining sau xác minh {allocationQuantity(preview.planned_pos_remaining ?? preview.desired_pos_quota ?? 0)} · {adjustmentType ? 'Điều chỉnh theo kênh' : policyLabel(preview)} · Tạo lúc {allocationDateTime(preview.created_at)}</p>
         </div>
         <StatusBadge tone={preview.can_execute ? 'success' : 'danger'}>{preview.can_execute ? 'Đủ điều kiện' : 'Có điểm chặn'}</StatusBadge>
       </header>

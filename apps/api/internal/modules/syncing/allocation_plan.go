@@ -16,14 +16,15 @@ import (
 // AllocationPreviewRequest describes the complete listing set the caller wants to allocate.
 // A nil Weights map uses the configured policy; an empty map explicitly requests equal shares.
 type AllocationPreviewRequest struct {
-	VariantID       string           `json:"variant_id"`
-	ListingIDs      []string         `json:"listing_ids"`
-	Weights         map[string]int64 `json:"weights,omitempty"`
-	POSRevision     *int64           `json:"pos_revision,omitempty"`
-	DesiredPOSMode  *posquota.Mode   `json:"desired_pos_mode,omitempty"`
-	DesiredPOSQuota *int64           `json:"desired_pos_quota,omitempty"`
-	ActorUserID     string           `json:"-"`
-	Interactive     bool             `json:"-"`
+	VariantID       string                `json:"variant_id"`
+	ListingIDs      []string              `json:"listing_ids"`
+	Weights         map[string]int64      `json:"weights,omitempty"`
+	Adjustment      *AllocationAdjustment `json:"adjustment,omitempty"`
+	POSRevision     *int64                `json:"pos_revision,omitempty"`
+	DesiredPOSMode  *posquota.Mode        `json:"desired_pos_mode,omitempty"`
+	DesiredPOSQuota *int64                `json:"desired_pos_quota,omitempty"`
+	ActorUserID     string                `json:"-"`
+	Interactive     bool                  `json:"-"`
 	automaticCore   bool
 	checkOnly       bool
 	// WorkflowID tags the persisted plan with the coordinated publication workflow that asked
@@ -32,6 +33,13 @@ type AllocationPreviewRequest struct {
 	// WorkflowGeneration makes plan creation idempotent across worker restarts while allowing
 	// an explicit retry to create a later immutable plan for the same workflow and variant.
 	WorkflowGeneration int `json:"workflow_generation,omitempty"`
+}
+
+type AllocationAdjustment struct {
+	Type                 string `json:"type"`
+	SourceListingID      string `json:"source_listing_id,omitempty"`
+	DestinationListingID string `json:"destination_listing_id,omitempty"`
+	Quantity             int64  `json:"quantity"`
 }
 
 type AllocationPolicySnapshot struct {
@@ -85,6 +93,7 @@ type AllocationPlanPreview struct {
 	PlannedPOSRemaining    int64                    `json:"planned_pos_remaining"`
 	OnlineBudget           int64                    `json:"online_budget"`
 	Unallocated            int64                    `json:"unallocated"`
+	HeldOnline             int64                    `json:"held_online"`
 	CoreVersion            int64                    `json:"core_version"`
 	MembershipRevision     int64                    `json:"-"`
 	BaseAllocationRevision int64                    `json:"base_allocation_revision"`
@@ -160,9 +169,9 @@ func (s *InventoryResyncService) PreviewAllocation(ctx context.Context, request 
 	}
 	defer func() { _ = tx.Rollback(context.Background()) }()
 
-	var baseRevision, membershipRevision, approvedCoreVersion int64
-	err = tx.QueryRow(ctx, `SELECT current_revision,membership_revision,core_version FROM variant_allocation_state WHERE variant_id=$1::uuid`, request.VariantID).
-		Scan(&baseRevision, &membershipRevision, &approvedCoreVersion)
+	var baseRevision, membershipRevision, approvedCoreVersion, heldOnline int64
+	err = tx.QueryRow(ctx, `SELECT current_revision,membership_revision,core_version,held_online FROM variant_allocation_state WHERE variant_id=$1::uuid`, request.VariantID).
+		Scan(&baseRevision, &membershipRevision, &approvedCoreVersion, &heldOnline)
 	if errors.Is(err, pgx.ErrNoRows) {
 		baseRevision, membershipRevision, err = 0, 0, nil
 	}
@@ -317,6 +326,22 @@ func (s *InventoryResyncService) PreviewAllocation(ctx context.Context, request 
 			return AllocationPlanPreview{}, ErrNotFound
 		}
 	}
+	if request.Adjustment != nil {
+		a := request.Adjustment
+		source, destination := strings.ToLower(a.SourceListingID), strings.ToLower(a.DestinationListingID)
+		if (a.Type == "add" && source != "") || (a.Type == "withdraw" && destination != "") {
+			return AllocationPlanPreview{}, ErrValidation
+		}
+		if (source != "" && !requested[source]) || (destination != "" && !requested[destination]) {
+			return AllocationPlanPreview{}, ErrValidation
+		}
+		requested = make(map[string]bool)
+		for _, listing := range listings {
+			if listing.currentlyParticipating || listing.id == source || listing.id == destination {
+				requested[listing.id] = true
+			}
+		}
+	}
 
 	participants := make([]AllocationListing, 0, len(requested))
 	for _, listing := range listings {
@@ -324,7 +349,12 @@ func (s *InventoryResyncService) PreviewAllocation(ctx context.Context, request 
 			participants = append(participants, AllocationListing{ID: listing.id, ChannelCode: listing.channelCode})
 		}
 	}
-	targets, err := policy.Allocate(plan.OnlineBudget, participants)
+	allocationBudget := plan.OnlineBudget
+	if request.automaticCore || (request.Adjustment == nil && request.Weights == nil) {
+		plan.HeldOnline = min(heldOnline, allocationBudget)
+		allocationBudget -= plan.HeldOnline
+	}
+	targets, err := policy.Allocate(allocationBudget, participants)
 	if err != nil {
 		return AllocationPlanPreview{}, err
 	}
@@ -345,10 +375,61 @@ func (s *InventoryResyncService) PreviewAllocation(ctx context.Context, request 
 			if err != nil {
 				return AllocationPlanPreview{}, err
 			}
-			targets, _, err = calculateCoreSyncTargets(plan.OnlineBudget, current, sold, policy)
+			targets, _, err = calculateCoreSyncTargets(allocationBudget, current, sold, policy)
 			if err != nil {
 				return AllocationPlanPreview{}, err
 			}
+		}
+	}
+	if request.Adjustment != nil {
+		if request.automaticCore || request.Weights != nil || request.DesiredPOSMode != nil {
+			return AllocationPlanPreview{}, ErrValidation
+		}
+		a := request.Adjustment
+		if a.Quantity <= 0 || (a.Type != "transfer" && a.Type != "add" && a.Type != "withdraw") {
+			return AllocationPlanPreview{}, ErrValidation
+		}
+		var existingTotal int64
+		for _, listing := range listings {
+			if listing.currentlyParticipating && (!requested[listing.id] || !listing.currentTarget.Valid || listing.targetVersion != plan.CoreVersion || listing.targetAllocationRevision != baseRevision) {
+				return AllocationPlanPreview{}, ErrAllocationPlanConflict
+			}
+			if requested[listing.id] {
+				targets[listing.id] = 0
+				if listing.currentlyParticipating {
+					targets[listing.id] = listing.currentTarget.Int64
+				}
+				if targets[listing.id] < 0 || targets[listing.id] > plan.OnlineBudget-existingTotal {
+					return AllocationPlanPreview{}, ErrValidation
+				}
+				existingTotal += targets[listing.id]
+			}
+		}
+		if existingTotal > plan.OnlineBudget || a.Quantity > plan.OnlineBudget {
+			return AllocationPlanPreview{}, ErrValidation
+		}
+		source, destination := strings.ToLower(a.SourceListingID), strings.ToLower(a.DestinationListingID)
+		if (a.Type == "transfer" || a.Type == "withdraw") && (!requested[source] || targets[source] < a.Quantity) {
+			return AllocationPlanPreview{}, ErrValidation
+		}
+		if (a.Type == "transfer" || a.Type == "add") && (!requested[destination] || destination == source) {
+			return AllocationPlanPreview{}, ErrValidation
+		}
+		if a.Type == "add" && a.Quantity > plan.OnlineBudget-existingTotal {
+			return AllocationPlanPreview{}, ErrValidation
+		}
+		if a.Type == "transfer" || a.Type == "withdraw" {
+			targets[source] -= a.Quantity
+		}
+		if a.Type == "transfer" || a.Type == "add" {
+			targets[destination] += a.Quantity
+		}
+		plan.HeldOnline = plan.OnlineBudget - existingTotal
+		if a.Type == "withdraw" {
+			plan.HeldOnline += a.Quantity
+		}
+		if a.Type == "add" {
+			plan.HeldOnline -= a.Quantity
 		}
 	}
 	var allocatedOnline int64
@@ -533,12 +614,12 @@ func (s *InventoryResyncService) PreviewAllocation(ctx context.Context, request 
 	err = tx.QueryRow(ctx, `INSERT INTO allocation_plans
 		(variant_id,core_version,membership_revision,base_allocation_revision,allocation_revision,available_to_sell,pos_revision,pos_expected_revision,
 		 pos_remaining,online_budget,pos_target_mode,pos_target_quota,pos_target_explicit,pos_actor_user_id,
-		 policy_type,policy_weights,status,can_execute,issues,publication_workflow_id,publication_workflow_generation)
-		VALUES($1::uuid,$2,$3,$4,$5,$6,$7,$7,$8,$9,$10,$11,$12,NULLIF($13,'')::uuid,$14,$15::jsonb,'projected',$16,$17::jsonb,NULLIF($18,'')::uuid,$19)
+		 policy_type,policy_weights,status,can_execute,issues,publication_workflow_id,publication_workflow_generation,held_online)
+		VALUES($1::uuid,$2,$3,$4,$5,$6,$7,$7,$8,$9,$10,$11,$12,NULLIF($13,'')::uuid,$14,$15::jsonb,'projected',$16,$17::jsonb,NULLIF($18,'')::uuid,$19,$20)
 		RETURNING id::text,created_at`, request.VariantID, plan.CoreVersion, plan.MembershipRevision, baseRevision, allocationRevision,
 		plan.AvailableToSell, plan.POSRevision, plan.PlannedPOSRemaining, plan.OnlineBudget,
 		string(plan.DesiredPOSMode), plan.DesiredPOSQuota, request.DesiredPOSMode != nil, request.ActorUserID,
-		policyType, weightsJSON, plan.CanExecute, issuesJSON, request.WorkflowID, request.WorkflowGeneration).Scan(&plan.ID, &createdAt)
+		policyType, weightsJSON, plan.CanExecute, issuesJSON, request.WorkflowID, request.WorkflowGeneration, plan.HeldOnline).Scan(&plan.ID, &createdAt)
 	if err != nil {
 		return AllocationPlanPreview{}, err
 	}

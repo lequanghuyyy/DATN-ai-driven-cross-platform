@@ -203,16 +203,25 @@ async function openVariantEditor(sku: string) {
 }
 
 describe('ProductDetailPage · live API', () => {
+  it('opens allocation from the product information tab', async () => {
+    const pid = '10000000-0000-4000-8000-000000000001';
+    window.history.replaceState({}, '', `/products/${pid}`);
+    apiResolves(apiDetail());
+    render(<ProductDetailPage id={pid} mode="default" canManageCatalog />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Điều chỉnh tồn theo kênh' }));
+    await waitFor(() => expect(allocationPanelMock).toHaveBeenCalledWith(expect.objectContaining({ product: expect.objectContaining({ id: pid }), canExecute: true })));
+  });
+
   it('opens the allocation workspace from an operations deep link', async () => {
     const pid = '10000000-0000-4000-8000-000000000001';
     apiResolves(apiDetail());
     window.history.replaceState({}, '', `/products/${pid}?tab=operations&allocation=1`);
     render(<ProductDetailPage id={pid} mode="default" canManageCatalog />);
 
-    await waitFor(() => expect(allocationPanelMock).toHaveBeenCalledWith({
+    await waitFor(() => expect(allocationPanelMock).toHaveBeenCalledWith(expect.objectContaining({
       product: expect.objectContaining({ id: pid }),
       canExecute: true,
-    }));
+    })));
     expect(screen.getByRole('tab', { name: 'Kênh bán & quản lý' })).toHaveAttribute('aria-selected', 'true');
   });
 

@@ -517,7 +517,7 @@ func (o *AllocationOrchestrator) prepareCoreSyncPreviewUnderLease(ctx context.Co
 			return err
 		}
 
-		proposed, changed, err = calculateCoreSyncTargets(preview.OnlineBudget, currentTargets, soldByChannel, policy)
+		proposed, changed, err = calculateCoreSyncTargets(preview.OnlineBudget-preview.HeldOnline, currentTargets, soldByChannel, policy)
 		if err != nil {
 			return err
 		}

@@ -61,7 +61,7 @@ export function ProductDetailPage({ id, mode, canManageCatalog = false }: { id: 
   );
   const [activeTab, setActiveTab] = useState<ProductDetailTab>('variants');
   const [activeApiTab, setActiveApiTab] = useState<ApiProductTab>(readApiProductTab);
-  const [allocationDeepLink] = useState(readAllocationDeepLink);
+  const [allocationDeepLink, setAllocationDeepLink] = useState(readAllocationDeepLink);
   const [editingVariantId, setEditingVariantId] = useState<string | null>(null);
   const [channelPriceRevision, setChannelPriceRevision] = useState(0);
   const system = useSystemSnapshot();
@@ -93,6 +93,7 @@ export function ProductDetailPage({ id, mode, canManageCatalog = false }: { id: 
     return shell(<>
       <Tabs items={apiProductTabs} value={activeApiTab} onValueChange={setActiveApiTab} ariaLabel="Khu vực chi tiết sản phẩm" idPrefix="api-product" />
       {activeApiTab === 'product' ? <div id="api-product-panel-product" role="tabpanel" aria-labelledby="api-product-tab-product" className="grid gap-5">
+        <Button variant="secondary" className="justify-self-start" onClick={() => { setAllocationDeepLink(true); setActiveApiTab('operations'); }}>Điều chỉnh tồn theo kênh</Button>
         <ProductApiDetailView product={apiProduct} onEditVariant={setEditingVariantId} />
         {editingVariantId ? (() => {
           const variant = apiProduct.variants.find((item) => item.id === editingVariantId);
@@ -120,7 +121,7 @@ export function ProductDetailPage({ id, mode, canManageCatalog = false }: { id: 
             </OperationDisclosure>
           </div>
         </OperationDisclosure>
-        <OperationDisclosure title="Phân bổ tồn đa kênh" description="" defaultOpen={allocationDeepLink}>
+        <OperationDisclosure title="Phân bổ tồn đa kênh" description="Chuyển, cấp thêm hoặc thu hồi tồn theo kênh" defaultOpen={allocationDeepLink}>
           <ProductAllocationPanel product={apiProduct} canExecute={canManageCatalog} onRefreshProduct={page.revalidate} />
         </OperationDisclosure>
         <OperationDisclosure title="Vòng đời và tác vụ danh mục" description="Trạng thái, thêm SKU và nhập CSV">

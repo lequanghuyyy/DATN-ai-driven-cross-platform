@@ -218,6 +218,27 @@ afterEach(() => {
 });
 
 describe('ProductAllocationPanel', () => {
+  it('previews a manual transfer without changing the allocation policy', async () => {
+    const second = '60000000-0000-4000-8000-000000000002';
+    useProductChannelAllocations.mockReturnValue({ entries: [
+      { channel, rows: [inventoryRow()] },
+      { channel: { ...channel, id: '30000000-0000-4000-8000-000000000002', code: 'woocommerce', name: 'WooCommerce' },
+        rows: [inventoryRow({ listing_id: second, channel_code: 'woocommerce', channel_name: 'WooCommerce', target_quantity: 2 })] },
+    ], error: null, loading: false, refreshing: false, refresh: stableRefresh });
+    previewAllocation.mockResolvedValue(preview());
+    render(<ProductAllocationPanel product={product} canExecute />);
+    fireEvent.change(screen.getByLabelText('Thao tác'), { target: { value: 'transfer' } });
+    fireEvent.change(screen.getByLabelText('Kênh thu hồi'), { target: { value: '60000000-0000-4000-8000-000000000001' } });
+    fireEvent.change(screen.getByLabelText('Kênh nhận'), { target: { value: second } });
+    fireEvent.change(screen.getByLabelText('Số lượng'), { target: { value: '2' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Xem trước phân bổ' }));
+    await waitFor(() => expect(previewAllocation).toHaveBeenCalledWith({ variant_id: 'v-1',
+      listing_ids: ['60000000-0000-4000-8000-000000000001', second], adjustment: {
+        type: 'transfer', source_listing_id: '60000000-0000-4000-8000-000000000001', destination_listing_id: second, quantity: 2,
+      } }));
+    expect(executeAllocation).not.toHaveBeenCalled();
+  });
+
   it('shows why an automatic plan is blocked and names excess online quota', () => {
     mockLoaded(inventoryRow({ target_quantity: 9, target_version: 6, allocation_core_version: 6,
       allocation_plan_status: 'blocked', allocation_plan_id: 'plan-1',

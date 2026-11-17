@@ -1329,9 +1329,10 @@ func (o *AllocationOrchestrator) finalVerifyPlan(ctx context.Context, verifyVari
 	}
 	updated, err := tx.Exec(ctx, `UPDATE variant_allocation_state SET current_revision=$2,
 		core_version=$4,membership_applied_revision=GREATEST(membership_applied_revision,$5),
+		held_online=(SELECT held_online FROM allocation_plans WHERE id=$6::uuid),
 		next_revision=GREATEST(next_revision,$2::bigint+1),updated_at=clock_timestamp()
 		WHERE variant_id=$1::uuid AND current_revision=$3`, plan.variantID, plan.allocationRevision, plan.baseRevision,
-		plan.coreVersion, plan.membershipRevision)
+		plan.coreVersion, plan.membershipRevision, plan.id)
 	if err != nil {
 		return err
 	}

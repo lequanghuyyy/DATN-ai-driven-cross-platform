@@ -129,6 +129,7 @@ export interface AllocationPreviewInput {
   desired_pos_quota?: number;
   /** Omit to use the saved policy. `{}` explicitly asks for equal shares. */
   weights?: Record<string, number>;
+  adjustment?: { type: 'transfer' | 'add' | 'withdraw'; source_listing_id?: string; destination_listing_id?: string; quantity: number };
 }
 
 function errorFromBody(body: unknown, status: number): never {

@@ -340,7 +340,18 @@
                 "properties": {
                   "variant_id": { "type": "string", "format": "uuid" },
                   "listing_ids": { "type": "array", "maxItems": 500, "items": { "type": "string", "format": "uuid" } },
-                  "weights": { "type": "object", "additionalProperties": { "type": "integer", "minimum": 1 } }
+                  "weights": { "type": "object", "additionalProperties": { "type": "integer", "minimum": 1 } },
+                  "adjustment": {
+                    "type": "object",
+                    "description": "Adjust one SKU by transferring, adding from unallocated stock, or withdrawing to unallocated stock. Cannot be combined with weights or POS changes.",
+                    "required": ["type", "quantity"],
+                    "properties": {
+                      "type": { "type": "string", "enum": ["transfer", "add", "withdraw"] },
+                      "source_listing_id": { "type": "string", "format": "uuid" },
+                      "destination_listing_id": { "type": "string", "format": "uuid" },
+                      "quantity": { "type": "integer", "format": "int64", "minimum": 1 }
+                    }
+                  }
                 }
               }
             }
@@ -351,6 +362,7 @@
           "400": { "$ref": "#/components/responses/WriteBadRequest" },
           "401": { "$ref": "#/components/responses/Unauthenticated" },
           "403": { "$ref": "#/components/responses/Forbidden" },
+          "409": { "description": "Inventory or allocation changed; refresh the preview", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "503": { "$ref": "#/components/responses/WriteUnavailable" }
         }
       }

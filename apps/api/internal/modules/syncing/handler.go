@@ -145,7 +145,7 @@ func (h Handler) PreviewAllocation(w http.ResponseWriter, r *http.Request) {
 	var request AllocationPreviewRequest
 	if !httpjson.Object(w, r, &request, map[string]bool{
 		"variant_id": true, "listing_ids": true, "weights": true, "pos_revision": true,
-		"desired_pos_mode": true, "desired_pos_quota": true,
+		"desired_pos_mode": true, "desired_pos_quota": true, "adjustment": true,
 	}, fail) {
 		return
 	}
@@ -168,6 +168,8 @@ func (h Handler) PreviewAllocation(w http.ResponseWriter, r *http.Request) {
 		fail(http.StatusBadRequest, "VALIDATION_ERROR", "Provide a valid POS mode, quota, and revision")
 	case errors.Is(err, posquota.ErrRevisionConflict):
 		fail(http.StatusConflict, "POS_ALLOCATION_STALE", "The POS quota changed; refresh the allocation preview")
+	case errors.Is(err, ErrAllocationPlanConflict):
+		fail(http.StatusConflict, "PLAN_STALE", "Inventory allocation changed; refresh before adjusting")
 	case errors.Is(err, posquota.ErrNotFound):
 		fail(http.StatusNotFound, "POS_ALLOCATION_NOT_FOUND", "The POS allocation was not found for this variant")
 	case errors.Is(err, ErrNotFound):
