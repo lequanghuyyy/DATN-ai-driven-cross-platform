@@ -94,7 +94,7 @@ function allocationRecoveryReason(error?: string): string {
   if (normalized.includes('remote_read_unverified')) {
     return 'Máy chủ chưa đọc được tồn hiện tại từ Shopify; kế hoạch mới sẽ thử đọc lại trước khi ghi.';
   }
-  return error || 'Kế hoạch cũ chưa hoàn tất; cần đọc lại listing trước khi tiếp tục.';
+  return allocationRuntimeError(error)?.message || 'Lần cập nhật trước chưa hoàn tất. Hãy làm mới trạng thái và kiểm tra lại.';
 }
 
 const syncLabels: Record<string, string> = {
@@ -279,8 +279,8 @@ function AllocationStep({ step }: { step: AllocationExecutionStep }) {
       <div><dt className="text-graphite">Số lần thử</dt><dd className="mt-0.5 font-semibold tabular-nums text-on-surface">{step.attempt_count.toLocaleString('vi-VN')}</dd></div>
     </dl>
     <p className="font-body text-caption text-graphite">Xác minh lúc: {allocationDateTime(step.verified_at)} {step.final_verified_at ? `· Xác minh cuối: ${allocationDateTime(step.final_verified_at)}` : ''}</p>
-    {error ? <p role="status" className="rounded-control bg-amber-50 px-2 py-1.5 font-body text-caption text-amber-950">{error.message} {error.detail ? <span className="block break-words">{error.detail}</span> : null} <code className="break-all font-mono text-[11px]">{error.code}</code></p> : null}
-    {finalError ? <p role="status" className="rounded-control bg-error-container/40 px-2 py-1.5 font-body text-caption text-error">{finalError.message} <code className="break-all font-mono text-[11px]">{finalError.code}</code></p> : null}
+    {error ? <p role="status" className="rounded-control bg-amber-50 px-2 py-1.5 font-body text-caption text-amber-950">{error.message}</p> : null}
+    {finalError ? <p role="status" className="rounded-control bg-error-container/40 px-2 py-1.5 font-body text-caption text-error">{finalError.message}</p> : null}
   </article>;
 }
 
@@ -375,11 +375,10 @@ export function ProductAllocationPanel({ product, canExecute, onRefreshProduct }
     const participating = !recoverableJoining && (['participating', 'joining', 'leaving'].includes(row.allocation_state) || row.target_quantity !== null);
     if (!participating) return [];
     const channel = row.channel_name || channelCodeLabel(row.channel_code);
-    const reasons: string[] = [];
-    if (row.target_quantity !== null && row.target_version !== row.core_version) reasons.push(`quota Core v${row.target_version} · tồn Core v${row.core_version}`);
-    if (row.target_quantity !== null && row.current_allocation_revision > 0 && row.target_allocation_revision !== row.current_allocation_revision) reasons.push(`revision listing ${row.target_allocation_revision} · revision Core ${row.current_allocation_revision}`);
-    if (row.allocation_core_version > 0 && row.allocation_core_version !== row.core_version) reasons.push(`phân bổ Core v${row.allocation_core_version} · tồn Core v${row.core_version}`);
-    return reasons.length > 0 ? [{ channel, reason: reasons.join('; ') }] : [];
+    const outdated = (row.target_quantity !== null && row.target_version !== row.core_version) ||
+      (row.target_quantity !== null && row.current_allocation_revision > 0 && row.target_allocation_revision !== row.current_allocation_revision) ||
+      (row.allocation_core_version > 0 && row.allocation_core_version !== row.core_version);
+    return outdated ? [{ channel }] : [];
   }), [channelViews]);
 
   const recoverableTransitions = useMemo(() => {
@@ -679,14 +678,14 @@ export function ProductAllocationPanel({ product, canExecute, onRefreshProduct }
     </Card>
 
     {recoverableTransitions.length > 0 && !execution && !preview ? <div role="status" className="grid gap-2 rounded-control border border-amber-300 bg-amber-50 px-4 py-3 font-body text-body-sm text-amber-950">
-      <strong>{recoverableTransitions.some((item) => item.status === 'blocked') ? 'Kế hoạch trước đã bị chặn' : recoverableTransitions.some((item) => item.status === 'paused') ? 'Kế hoạch trước đã tạm dừng' : 'Listing chưa hoàn tất đưa vào phân bổ'}; quota chưa được xác minh đầy đủ.</strong>
+      <strong>{recoverableTransitions.some((item) => item.status === 'blocked') ? 'Lần cập nhật tồn trước chưa thể tiếp tục.' : recoverableTransitions.some((item) => item.status === 'paused') ? 'Lần cập nhật tồn trước đã tạm dừng.' : 'Sản phẩm chưa được phân bổ xong.'}</strong>
       <ul className="grid gap-1">{recoverableTransitions.map((item) => <li key={item.key}><strong>{item.channel}:</strong> {allocationRecoveryReason(item.error)}</li>)}</ul>
-      <p>Hãy xử lý lý do được nêu. Khi đồng bộ tự động được bật, kế hoạch tự động chưa ghi lên kênh sẽ được kiểm tra lại; các kế hoạch đã ghi dở có thể cần đối soát trước.</p>
+      <p>Kiểm tra lý do trên. Nếu đã bật đồng bộ tự động, OctoFlow sẽ thử lại khi có thể. Nếu một phần cập nhật đã được gửi lên kênh, bạn có thể cần kiểm tra lại tồn trước khi tiếp tục.</p>
     </div> : null}
     {versionSignals.length > 0 && !execution ? <div role="status" className="grid gap-2 rounded-control border border-amber-300 bg-amber-50 px-4 py-3 font-body text-body-sm text-amber-950">
-      <strong>Phiên bản quota trên kênh đang cũ so với tồn Core.</strong>
-      <ul className="grid gap-1">{versionSignals.map((signal, index) => <li key={`${signal.channel}-${index}`}>{signal.channel}: {signal.reason}.</li>)}</ul>
-      <p>{preview ? `Bản xem trước dùng Core v${preview.core_version}; chưa gửi thay đổi lên kênh.` : 'OctoFlow đồng bộ tự động khi đủ điều kiện. Để chủ động thay đổi phân bổ, hãy xem trước và xác nhận kế hoạch.'}</p>
+      <strong>Số lượng phân bổ cho các kênh chưa cập nhật theo tồn kho mới.</strong>
+      <ul className="grid gap-1">{versionSignals.map((signal, index) => <li key={`${signal.channel}-${index}`}>{signal.channel}</li>)}</ul>
+      <p>{preview ? 'Đây là số lượng dự kiến; thay đổi chưa được gửi lên các kênh.' : 'Nếu đã bật đồng bộ tự động, OctoFlow sẽ cập nhật khi các kênh sẵn sàng. Bạn cũng có thể xem trước và xác nhận để thay đổi phân bổ.'}</p>
     </div> : null}
     {locked ? <div role="status" className="grid gap-2 rounded-control border border-amber-300 bg-amber-50 px-4 py-3 font-body text-body-sm text-amber-950">
       <strong>{applying ? 'Kế hoạch đang được áp dụng; tạm khóa thay đổi.' : 'Có lần đồng bộ hoặc chuyển listing đang chạy; tạm khóa phân bổ.'}</strong>
@@ -852,7 +851,7 @@ export function ProductAllocationPanel({ product, canExecute, onRefreshProduct }
 
       {execution.last_error ? (() => {
         const runtime = allocationRuntimeError(execution.last_error);
-        return runtime ? <div role="alert" className="rounded-control border border-error/20 bg-error-container/40 px-3 py-2 font-body text-body-sm text-error"><strong>{runtime.message}</strong>{runtime.detail ? <p className="mt-1">{runtime.detail}</p> : null}<code className="mt-1 block break-all font-mono text-[11px]">{runtime.code}</code></div> : null;
+        return runtime ? <div role="alert" className="rounded-control border border-error/20 bg-error-container/40 px-3 py-2 font-body text-body-sm text-error"><strong>{runtime.message}</strong></div> : null;
       })() : null}
       {progressError ? <p role="status" className="rounded-control border border-amber-300 bg-amber-50 px-3 py-2 font-body text-caption text-amber-950">{progressError} Trạng thái bên dưới là lần đọc thành công gần nhất.</p> : null}
 

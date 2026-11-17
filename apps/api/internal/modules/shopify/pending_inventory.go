@@ -46,26 +46,29 @@ func (r *Repository) LockInventoryWrite(ctx context.Context, channelID, listingI
 
 func (r *Repository) PendingInventoryGuard(ctx context.Context, tx pgx.Tx, channelID, variantID string) (PendingOrderGuard, error) {
 	rows, err := tx.Query(ctx, `
-		SELECT 'inbound',external_order_id,payload::text::bytea FROM inbound_order_events
+		SELECT 'inbound',external_order_id,payload::text::bytea,false FROM inbound_order_events
 		WHERE channel_id=$1::uuid AND status IN ('received','quarantined')
 		UNION ALL
-		SELECT 'webhook',COALESCE(external_order_id,''),payload FROM shopify_webhook_receipts
+		SELECT 'webhook',COALESCE(external_order_id,''),payload,false FROM shopify_webhook_receipts
 		WHERE channel_id=$1::uuid AND topic IN ('orders/create','orders/cancelled','orders/updated') AND state<>'processed'
 		UNION ALL
-		SELECT 'poll',external_order_id,COALESCE(line_scope::text::bytea,''::bytea) FROM shopify_order_poll_receipts
+		SELECT 'poll',external_order_id,COALESCE(line_scope::text::bytea,''::bytea),
+		       ingestion_status='dead' AND COALESCE(safe_error_code,'')='REMOTE_ORDER_INVALID' AND cancelled_at IS NULL
+		FROM shopify_order_poll_receipts
 		WHERE channel_id=$1::uuid AND ingestion_status<>'imported'`, channelID)
 	if err != nil {
 		return PendingOrderGuard{}, err
 	}
 	defer rows.Close()
 	type receipt struct {
-		kind, orderID string
-		raw           []byte
+		kind, orderID  string
+		raw            []byte
+		checkAccounted bool
 	}
 	var receipts []receipt
 	for rows.Next() {
 		var item receipt
-		if err := rows.Scan(&item.kind, &item.orderID, &item.raw); err != nil {
+		if err := rows.Scan(&item.kind, &item.orderID, &item.raw, &item.checkAccounted); err != nil {
 			return PendingOrderGuard{}, err
 		}
 		receipts = append(receipts, item)
@@ -79,6 +82,7 @@ func (r *Repository) PendingInventoryGuard(ctx context.Context, tx pgx.Tx, chann
 		if !complete {
 			return PendingOrderGuard{Blocked: true, Unknown: true, Reference: ref}, nil
 		}
+		quantities := make(map[string]int64)
 		for _, line := range lines {
 			var mappedID, mappedSKU string
 			var count int
@@ -91,12 +95,46 @@ func (r *Repository) PendingInventoryGuard(ctx context.Context, tx pgx.Tx, chann
 			if count != 1 || mappedSKU != line.SKU {
 				return PendingOrderGuard{Blocked: true, Unknown: true, Reference: ref}, nil
 			}
-			if mappedID == variantID {
-				return PendingOrderGuard{Blocked: true, Reference: ref}, nil
+			quantities[mappedID] += line.Quantity
+		}
+		if _, affectsVariant := quantities[variantID]; !affectsVariant {
+			continue
+		}
+		if item.checkAccounted {
+			accounted, err := pendingOrderAlreadyAccounted(ctx, tx, channelID, item.orderID, quantities)
+			if err != nil {
+				return PendingOrderGuard{}, err
+			}
+			if accounted {
+				continue
 			}
 		}
+		return PendingOrderGuard{Blocked: true, Reference: ref}, nil
 	}
 	return PendingOrderGuard{}, nil
+}
+
+func pendingOrderAlreadyAccounted(ctx context.Context, tx pgx.Tx, channelID, orderID string, quantities map[string]int64) (bool, error) {
+	rows, err := tx.Query(ctx, `SELECT oi.variant_id::text,oi.quantity,r.quantity,r.status
+		FROM orders o JOIN order_items oi ON oi.order_id=o.id JOIN reservations r ON r.id=oi.reservation_id
+		WHERE o.channel_id=$1::uuid AND o.external_id=$2 AND o.status<>'cancelled'`, channelID, orderID)
+	if err != nil {
+		return false, err
+	}
+	defer rows.Close()
+	matched := 0
+	for rows.Next() {
+		var variant, status string
+		var quantity, reserved int64
+		if err := rows.Scan(&variant, &quantity, &reserved, &status); err != nil {
+			return false, err
+		}
+		if status != "CONFIRMED" || quantities[variant] != quantity || reserved != quantity {
+			return false, nil
+		}
+		matched++
+	}
+	return matched > 0 && matched == len(quantities), rows.Err()
 }
 
 func pendingReceiptLines(kind string, raw []byte) ([]pendingOrderLine, bool) {

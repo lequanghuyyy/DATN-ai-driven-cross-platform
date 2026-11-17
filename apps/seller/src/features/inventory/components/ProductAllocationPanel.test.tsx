@@ -227,7 +227,7 @@ describe('ProductAllocationPanel', () => {
     expect(screen.getByText('Listing chưa được đăng bán.')).toBeInTheDocument();
     const stats = screen.getByLabelText('Tổng quan phân bổ SHOE-001-BLK-41');
     expect(within(stats).getByText('Vượt ngân sách online').parentElement).toHaveTextContent('2');
-    expect(screen.getByText(/OctoFlow đồng bộ tự động khi đủ điều kiện/)).toBeInTheDocument();
+    expect(screen.getByText(/OctoFlow sẽ cập nhật khi các kênh sẵn sàng/)).toBeInTheDocument();
   });
 
   it('previews without writing and only executes after the confirmation dialog', async () => {
@@ -375,7 +375,7 @@ describe('ProductAllocationPanel', () => {
     }));
     render(<ProductAllocationPanel product={product} canExecute />);
 
-    expect(await screen.findByText(/Kế hoạch trước đã bị chặn/)).toBeInTheDocument();
+    expect(await screen.findByText(/Lần cập nhật tồn trước chưa thể tiếp tục/)).toBeInTheDocument();
     expect(screen.getByText(/Chưa có mốc tồn Shopify đã xác minh/)).toBeInTheDocument();
     expect(screen.getByRole('radio', { name: /Chia đều/ })).toBeEnabled();
     fireEvent.click(screen.getByRole('button', { name: 'Xem trước phân bổ' }));
@@ -406,7 +406,7 @@ describe('ProductAllocationPanel', () => {
     });
     render(<ProductAllocationPanel product={product} canExecute />);
 
-    const notice = (await screen.findByText(/Kế hoạch trước đã tạm dừng/)).closest('[role="status"]');
+    const notice = (await screen.findByText(/Lần cập nhật tồn trước đã tạm dừng/)).closest('[role="status"]');
     expect(notice).not.toBeNull();
     expect(within(notice as HTMLElement).getAllByRole('listitem')).toHaveLength(1);
     expect(within(notice as HTMLElement).getByText(/Kế hoạch SKU SHOE-001-BLK-41/)).toBeInTheDocument();

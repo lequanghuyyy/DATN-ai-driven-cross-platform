@@ -70,9 +70,12 @@ func TestAutomaticCancellationRecognizesOnlyMatchingRemoteRestock(t *testing.T) 
 		name       string
 		remote     int64
 		wantStatus string
+		manual     bool
 	}{
-		{"matching restock", 7, "completed"},
-		{"unexplained extra stock", 8, "paused"},
+		{"matching restock", 7, "completed", false},
+		{"unexplained extra stock", 8, "paused", false},
+		{"manual matching restock", 7, "completed", true},
+		{"manual unexplained extra stock", 8, "paused", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			h, adapter, listings := prepareSingleParticipantHarness(t)
@@ -110,10 +113,20 @@ func TestAutomaticCancellationRecognizesOnlyMatchingRemoteRestock(t *testing.T) 
 			event.EventTimestamp = time.Now().UTC()
 			receive(event)
 			mustExec(t, h.db, `UPDATE simulated_channel_inventory SET actual_quantity=$2 WHERE listing_id=$1::uuid`, listings[channelA], tc.remote)
-			if _, err := orchestrator.Step(ctx); err != nil {
-				t.Fatal(err)
+			var planID string
+			if tc.manual {
+				preview := previewAllocationOrFail(t, h, adapter, []string{listings[channelA]})
+				orchestrator = NewAllocationOrchestrator(h.pool, adapter, adapter, nil, nil)
+				if _, err := orchestrator.StartAllocation(ctx, preview.ID); err != nil {
+					t.Fatal(err)
+				}
+				planID = preview.ID
+			} else {
+				if _, err := orchestrator.Step(ctx); err != nil {
+					t.Fatal(err)
+				}
+				planID, _, _, _, _, _, _ = findLatestCorePlan(t, h, v41)
 			}
-			planID, _, _, _, _, _, _ := findLatestCorePlan(t, h, v41)
 			if _, err := orchestrator.Step(ctx); err != nil {
 				t.Fatal(err)
 			}

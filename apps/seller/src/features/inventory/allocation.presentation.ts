@@ -91,7 +91,7 @@ const issueMessages: Record<string, string> = {
   REMOTE_READ_UNVERIFIED: 'Chưa đọc lại được tồn kho từ kênh.',
   REMOTE_IDENTITY_MISMATCH: 'Kênh trả về tồn kho của một listing khác.',
   REMOTE_QUANTITY_INVALID: 'Kênh trả về số lượng tồn không hợp lệ.',
-  REMOTE_CHANGED_AFTER_PREVIEW: 'Tồn trên kênh đã thay đổi sau khi xem trước. Hãy xem trước lại.',
+  REMOTE_CHANGED_AFTER_PREVIEW: 'Số lượng trên kênh đã thay đổi nên chưa thể cập nhật. Hãy làm mới dữ liệu, kiểm tra đơn hàng và tồn kho, sau đó xem trước phân bổ lại.',
   REMOTE_BASELINE_UNKNOWN: 'Listing chưa có số lượng nền đã xác minh. Hãy đối soát listing trước.',
   PLAN_STALE: 'Tồn Core hoặc phiên bản phân bổ đã thay đổi. Hãy tính kế hoạch mới.',
   LISTING_MAPPING_CHANGED: 'Mapping kênh hoặc SKU bên ngoài đã thay đổi sau khi xem trước.',
@@ -129,7 +129,10 @@ export function allocationRuntimeError(error?: string): { code: string; message:
   const separator = error.indexOf(':');
   const code = separator === -1 ? error.trim() : error.slice(0, separator).trim();
   const detail = separator === -1 ? '' : error.slice(separator + 1).trim();
-  return { code, detail, message: allocationIssueMessage(code) };
+  const message = code === 'CHANNEL_DEFERRED' && detail.includes('pending order is fully imported')
+    ? 'Shopify có đơn hàng chưa được xử lý xong. Hãy kiểm tra đơn hàng cần xử lý; OctoFlow sẽ tiếp tục cập nhật tồn sau đó.'
+    : allocationIssueMessage(code);
+  return { code, detail, message };
 }
 
 const channelLabels: Record<string, string> = {

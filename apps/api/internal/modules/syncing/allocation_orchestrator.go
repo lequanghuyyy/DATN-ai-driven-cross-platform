@@ -655,7 +655,7 @@ func (o *AllocationOrchestrator) preparePlan(ctx context.Context, verifyLease fu
 						continue
 					}
 				}
-				if snapshot.Quantity > item.reported.Int64 && (plan.kind == "core_sync" || plan.kind == "core_reallocation") {
+				if snapshot.Quantity > item.reported.Int64 {
 					accounted, accountErr := o.coreCancellationIncreaseMatches(ctx, plan, item, snapshot.Quantity-item.reported.Int64)
 					if accountErr != nil {
 						return accountErr
