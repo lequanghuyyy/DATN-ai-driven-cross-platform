@@ -89,9 +89,9 @@ export function SyncApiMetrics({ metrics }: { metrics: SyncMetrics }) {
     },
     {
       id: 'p95',
-      label: 'Độ trễ chậm nhất',
+      label: 'Độ trễ ở mức 95%',
       value: ms(metrics.sync_latency_p95_ms),
-      detail: delivered === 0 ? 'Chưa có lượt kênh xác nhận để đo' : `Tính trên ${delivered} lượt kênh xác nhận`,
+      detail: delivered === 0 ? 'Chưa có lượt kênh xác nhận để đo' : `95% lượt xác nhận trong khoảng thời gian này · ${delivered} lượt`,
       icon: 'timer',
       tone: 'neutral',
     },

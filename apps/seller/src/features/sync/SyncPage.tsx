@@ -14,9 +14,8 @@ import { SyncApiEventLedger, SyncApiJobLedger, SyncApiMetrics } from './componen
 import { SyncEventLedger } from './components/SyncEventLedger';
 import { SyncFiltersPanel } from './components/SyncFiltersPanel';
 import { SyncHeader } from './components/SyncHeader';
-import { ShopifyIntegrationPanel } from '../channels/components/ShopifyIntegrationPanel';
 import { SyncMetricGrid } from './components/SyncMetricGrid';
-import { SyncNodeStrip } from './components/SyncNodeStrip';
+import { SyncChannels } from './components/SyncChannels';
 import type { SyncFilters, SyncSection } from './sync.types';
 import { filterSyncEvents, initialSyncFilters } from './sync.utils';
 
@@ -353,13 +352,12 @@ export function SyncPage({ mode }: { mode: DemoMode }) {
   return (
     <section className="mx-auto flex w-full max-w-[1240px] flex-col gap-7 py-8">
       <SyncHeader />
-      {isApi ? <ShopifyIntegrationPanel canManage={canRetry} /> : null}
+      <SyncChannels mode={mode} canManage={canRetry} />
       {isApi
         ? (metrics ? <><SyncApiMetrics metrics={metrics} />{metricsError ? <p role="status" className="font-body text-caption text-amber-800">Một số dữ liệu đang dùng snapshot gần nhất; lần xác minh mới nhất thất bại.</p> : null}</> : metricsError ? <ErrorState error={metricsError} retry={() => refreshSidecars()} /> : <LoadingState label="Đang đo độ trễ đồng bộ…" />)
         : (fixture ? <SyncMetricGrid events={fixture.events} /> : null)}
       <Tabs ariaLabel="Các phần của trang Đồng bộ" className="w-fit max-w-full" idPrefix="sync" items={sections} value={section} onValueChange={setSection} />
       <div aria-labelledby={`sync-tab-${section}`} id={`sync-panel-${section}`} role="tabpanel" tabIndex={0} className="grid gap-5">
-        {fixture && !isApi && section === 'overview' ? <SyncNodeStrip nodes={fixture.nodes} /> : null}
         <SyncFiltersPanel filters={filters} onChange={setFilters} live={mode === 'default'} errorsOnly={section === 'errors'} />
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <p aria-label="Kết quả đồng bộ" className="font-body text-body-sm text-graphite">
@@ -368,7 +366,6 @@ export function SyncPage({ mode }: { mode: DemoMode }) {
           <div className="flex flex-wrap gap-2">
             {filtersActive ? <Button size="sm" variant="ghost" onClick={() => setFilters(initialSyncFilters)}>Đặt lại bộ lọc</Button> : null}
             {isApi && canRetry && section === 'errors' ? <Button size="sm" variant="secondary" disabled={selected.size === 0 || selected.size > 10} onClick={() => setRetryDialogOpen(true)}>Thử lại mục đã chọn{selected.size ? ` · ${selected.size}` : ''}</Button> : null}
-            <Button size="sm" disabled title="Hệ thống tự gửi số lượng mới lên các kênh">Gửi lại tồn kho</Button>
           </div>
         </div>
         {page.loading ? <LoadingState label={'Đang tải nhật ký đồng bộ…'} /> : null}
@@ -382,7 +379,7 @@ export function SyncPage({ mode }: { mode: DemoMode }) {
         ) : null}
         {isApi && section === 'errors' && errorJobsPage.error ? <ErrorState error={errorJobsPage.error} retry={errorJobsPage.refresh} /> : null}
         {isApi && section === 'errors' && errorJobsPage.loading ? <LoadingState label="Đang tải tác vụ lỗi từ máy chủ…" /> : null}
-        {isApi && section === 'errors' && !errorJobsPage.loading && !errorJobsPage.error && errorJobs.length === 0 ? <EmptyState title="Không có tác vụ lỗi" detail="Không có job ở trạng thái failed/dead khớp bộ lọc hiện tại." /> : null}
+        {isApi && section === 'errors' && !errorJobsPage.loading && !errorJobsPage.error && errorJobs.length === 0 ? <EmptyState title="Không có tác vụ lỗi" detail="Không có tác vụ cần xử lý phù hợp với bộ lọc hiện tại." /> : null}
         {!reconciliationLivesElsewhere && section !== 'errors' && !page.loading && !page.fixtureError && filtered.length === 0 ? <EmptyState title="Không có sự kiện phù hợp" detail="Thử đổi tab, từ khoá hoặc bộ lọc." /> : null}
         {!page.loading && !page.fixtureError && filtered.length > 0 && isApi ? (
           <div className="grid gap-5">
