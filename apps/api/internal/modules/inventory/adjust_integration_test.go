@@ -575,11 +575,14 @@ func TestListRefusesToHideAMissingBalance(t *testing.T) {
 		t.Fatal(err)
 	}
 	repo := NewRepository(d.Pool)
-	// Delete one balance row. Returning the other three would show a catalogue that is
-	// silently short one variant; returning all four with zeros would claim the missing
-	// row is genuinely sold out. Neither is true, so the whole page fails.
+	// Delete one balance row. Returning it with zeros would claim the missing row is
+	// genuinely sold out; dropping it would show a catalogue that is silently short one
+	// variant. Neither is true, so the page that contains it must fail.
 	mustExec(t, d, `DELETE FROM inventory_balances WHERE variant_id=$1::uuid`, v42)
-	if _, err := repo.List(context.Background(), ListParams{}); !errors.Is(err, ErrInconsistent) {
+	// The catalogue is newest-first, so the first page is not guaranteed to include this
+	// seeded variant. Ask for it by SKU: the integrity rule is about the rows a page does
+	// return, not about reaching into pages the caller never requested.
+	if _, err := repo.List(context.Background(), ListParams{Query: sku42}); !errors.Is(err, ErrInconsistent) {
 		t.Fatalf("missing balance was not reported, got %v", err)
 	}
 	// The single-SKU route has always refused this too; it must not regress into zeros.
