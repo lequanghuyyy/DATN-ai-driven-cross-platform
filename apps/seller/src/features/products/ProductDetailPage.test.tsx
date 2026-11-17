@@ -203,6 +203,18 @@ async function openVariantEditor(sku: string) {
 }
 
 describe('ProductDetailPage · live API', () => {
+  it('does not show eBay under channel presence', async () => {
+    const pid = '10000000-0000-4000-8000-000000000001';
+    window.history.replaceState({}, '', `/products/${pid}`);
+    apiResolves(apiDetail());
+    render(<ProductDetailPage id={pid} mode="default" canManageCatalog />);
+    await openOperations('Giá và hiện diện trên kênh');
+    expect(await screen.findByText('Shopify')).toBeInTheDocument();
+    expect(screen.getByText('WooCommerce')).toBeInTheDocument();
+    expect(screen.getByText('Lazada')).toBeInTheDocument();
+    expect(screen.queryByText('eBay')).not.toBeInTheDocument();
+  });
+
   it('opens allocation from the product information tab', async () => {
     const pid = '10000000-0000-4000-8000-000000000001';
     window.history.replaceState({}, '', `/products/${pid}`);

@@ -218,6 +218,24 @@ afterEach(() => {
 });
 
 describe('ProductAllocationPanel', () => {
+  it('hides the specified channels from the sales channel list', () => {
+    const hidden = [
+      { code: 'ebay', name: 'eBay · testuser' },
+      { code: 'shop-a', name: 'Simulator A' },
+      { code: 'shop-b', name: 'Simulator B' },
+      { code: 'web', name: 'Seller Web Storefront' },
+    ];
+    useProductChannelAllocations.mockReturnValue({ entries: [
+      { channel, rows: [inventoryRow()] },
+      ...hidden.map((item, index) => ({ channel: { ...channel, ...item, id: `hidden-${index}` }, rows: [] })),
+    ], error: null, loading: false, refreshing: false, refresh: stableRefresh });
+    render(<ProductAllocationPanel product={product} canExecute />);
+    const list = screen.getByLabelText('Danh sách kênh tham gia phân bổ');
+    expect(within(list).getByLabelText('Kênh Shopify Dev Store')).toBeInTheDocument();
+    for (const item of hidden) expect(within(list).queryByLabelText(`Kênh ${item.name}`)).not.toBeInTheDocument();
+    expect(within(list).getByText('1 listing')).toBeInTheDocument();
+  });
+
   it('previews a manual transfer without changing the allocation policy', async () => {
     const second = '60000000-0000-4000-8000-000000000002';
     useProductChannelAllocations.mockReturnValue({ entries: [

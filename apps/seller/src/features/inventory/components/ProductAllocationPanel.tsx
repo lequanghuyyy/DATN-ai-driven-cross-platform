@@ -324,6 +324,8 @@ export function ProductAllocationPanel({ product, canExecute, onRefreshProduct }
     const row = variant ? entry.rows.find((item) => item.sku === variant.sku) : undefined;
     return { channel: entry.channel, error: entry.error, row };
   }), [entries, variant]);
+  const visibleChannelViews = useMemo(() => channelViews.filter(({ channel }) =>
+    !['ebay', 'shop-a', 'shop-b', 'web'].includes(channel.code.toLowerCase())), [channelViews]);
   const hasLazadaChannel = channelViews.some(({ channel }) => channel.code === 'lazada');
   const lazadaListingExists = channelViews.some(({ channel, row }) => channel.code === 'lazada' && Boolean(row?.listing_id));
   const lazadaRow = channelViews.find(({ channel }) => channel.code === 'lazada')?.row;
@@ -775,10 +777,10 @@ export function ProductAllocationPanel({ product, canExecute, onRefreshProduct }
     <section className="grid gap-3" aria-label="Danh sách kênh tham gia phân bổ">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div><h3 className="font-display text-lg font-bold text-on-surface">Kênh bán</h3></div>
-        <StatusBadge tone="neutral">{availableListingIds.length.toLocaleString('vi-VN')} listing</StatusBadge>
+        <StatusBadge tone="neutral">{visibleChannelViews.filter(({ row }) => row?.listing_id).length.toLocaleString('vi-VN')} listing</StatusBadge>
       </div>
-      {channelViews.length === 0 ? <EmptyState title="Chưa có kênh bán" detail="Kết nối kênh bán và mapping SKU trước khi phân bổ." /> : <div className="grid gap-3">
-        {channelViews.map(({ channel, error: rowError, row }) => {
+      {visibleChannelViews.length === 0 ? <EmptyState title="Chưa có kênh bán" detail="Kết nối kênh bán và mapping SKU trước khi phân bổ." /> : <div className="grid gap-3">
+        {visibleChannelViews.map(({ channel, error: rowError, row }) => {
           const item = row?.listing_id ? previewByListing.get(row.listing_id) : undefined;
           const participation = participationView(item, row);
           const selected = row?.listing_id ? selectedListingIds.includes(row.listing_id) : false;

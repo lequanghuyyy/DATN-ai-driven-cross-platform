@@ -27,7 +27,6 @@ import { ProductMediaManager } from './components/ProductMediaManager';
 import { ProductPublicationPanel } from './components/ProductPublicationPanel';
 import { LazadaProductDetailPanel } from './components/LazadaProductDetailPanel';
 import { WooCommerceProductPanel } from './components/WooCommerceProductPanel';
-import { EbayProductPanel } from './components/EbayProductPanel';
 import { ChannelPriceManager } from './components/ChannelPriceManager';
 import { ProductAllocationPanel } from '../inventory/components/ProductAllocationPanel';
 
@@ -112,9 +111,6 @@ export function ProductDetailPage({ id, mode, canManageCatalog = false }: { id: 
             </OperationDisclosure>
             <OperationDisclosure title="WooCommerce" description="Thông tin sản phẩm, bán hàng và tồn kho">
               <WooCommerceProductPanel product={apiProduct} canWrite={canManageCatalog} priceRefreshKey={channelPriceRevision} />
-            </OperationDisclosure>
-            <OperationDisclosure title="eBay" description="Thông tin listing, giá marketplace và lịch sử">
-              <EbayProductPanel product={apiProduct} canWrite={canManageCatalog} />
             </OperationDisclosure>
             <OperationDisclosure title="Lazada" description="SKU đã ghép và trạng thái gian hàng">
               <LazadaProductDetailPanel product={apiProduct} canWrite={canManageCatalog} />
