@@ -12,8 +12,13 @@ test('POS checkout stays usable from 320px through desktop widths without writin
   const addShoe = page.getByRole('button', { name: 'Thêm SHOE-001-BLK-42 vào giỏ' });
   await expect(addShoe).toBeVisible();
   await addShoe.click();
+  // Adding a line no longer jumps away from the catalogue. On narrow screens the running
+  // order appears in a sticky bar above the bottom navigation.
+  if (initialWidth < 1024) {
+    await expect(page.getByRole('button', { name: /Mở giỏ hàng đang bán/ })).toContainText('1 sản phẩm');
+    await page.getByRole('tab', { name: /^Giỏ hàng/ }).click();
+  }
   await expect(page.getByLabel('Danh sách sản phẩm trong giỏ')).toContainText('SHOE-001-BLK-42');
-  if (initialWidth < 1024) await page.getByRole('button', { name: /^Giỏ hàng/ }).click();
   await expect(checkout).toBeDisabled(); // A basket alone is not a payment confirmation.
   await page.getByRole('textbox', { name: 'Tiền khách đưa' }).fill('999999999');
   await expect(checkout).toBeEnabled();
@@ -22,7 +27,7 @@ test('POS checkout stays usable from 320px through desktop widths without writin
     await page.setViewportSize({ width, height: 900 });
     await expect(page.getByRole('heading', { name: 'Bán tại quầy' })).toBeVisible();
     if (width < 1024) {
-      await page.getByRole('button', { name: /^Giỏ hàng/ }).click();
+      await page.getByRole('tab', { name: /^Giỏ hàng/ }).click();
       await expect(page.getByLabel('Giỏ hàng và thanh toán')).toBeVisible();
     }
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);

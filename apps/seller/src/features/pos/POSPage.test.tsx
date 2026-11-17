@@ -67,11 +67,25 @@ const orderPaid = { ...orderPending, payment_status: 'paid' };
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+  vi.unstubAllGlobals();
   window.localStorage.clear();
   window.sessionStorage.clear();
   window.history.replaceState({}, '', '/pos');
   vi.stubGlobal('navigator', window.navigator);
 });
+
+function stubDesktopViewport() {
+  vi.stubGlobal('matchMedia', vi.fn((query: string) => ({
+    matches: query.includes('min-width: 64rem'),
+    media: query,
+    onchange: null,
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+    addListener: vi.fn(),
+    removeListener: vi.fn(),
+    dispatchEvent: vi.fn(),
+  })));
+}
 
 async function renderLive(rows = [inventoryRow()], snapshots: Record<string, ReturnType<typeof inventoryRow>> = {}, canManageAllocation = false) {
   listInventory.mockResolvedValue({ items: rows, nextCursor: null });
@@ -82,6 +96,11 @@ async function renderLive(rows = [inventoryRow()], snapshots: Record<string, Ret
 
 function addShoe() {
   fireEvent.click(screen.getByRole('button', { name: 'Thêm SHOE-001-BLK-42 vào giỏ' }));
+}
+
+function openCart() {
+  const tab = screen.getByRole('tab', { name: /^Giỏ hàng/ });
+  if (tab.getAttribute('aria-selected') !== 'true') fireEvent.click(tab);
 }
 
 function enterCash(value = '1000000') {
@@ -103,7 +122,7 @@ describe('POSPage', () => {
     expect(screen.getByRole('button', { name: 'Xác nhận đã nhận tiền và tạo đơn' })).toBeDisabled();
   });
 
-  it('switches between the catalogue and the basket at every width', async () => {
+  it('switches between the catalogue and the basket on narrow screens', async () => {
     await renderLive();
     fireEvent.click(screen.getByRole('tab', { name: 'Giỏ hàng (0)' }));
     expect(screen.getByRole('tab', { name: 'Giỏ hàng (0)' })).toHaveAttribute('aria-selected', 'true');
@@ -112,6 +131,35 @@ describe('POSPage', () => {
     fireEvent.click(screen.getByRole('tab', { name: 'Sản phẩm (1)' }));
     expect(screen.getByRole('region', { name: 'Danh mục sản phẩm' })).toBeVisible();
     expect(screen.queryByRole('complementary', { name: 'Giỏ hàng và thanh toán' })).not.toBeInTheDocument();
+  });
+
+  it('keeps the catalogue open after adding a line and offers the running order in a sticky bar', async () => {
+    await renderLive();
+    addShoe();
+
+    expect(screen.getByRole('tab', { name: 'Sản phẩm (1)' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('region', { name: 'Danh mục sản phẩm' })).toBeVisible();
+    const orderBar = screen.getByRole('button', { name: /Mở giỏ hàng đang bán, 1 sản phẩm/ });
+    expect(orderBar).toHaveTextContent('990.000');
+    fireEvent.click(orderBar);
+
+    expect(screen.getByRole('tab', { name: 'Giỏ hàng (1)' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('complementary', { name: 'Giỏ hàng và thanh toán' })).toBeVisible();
+    expect(screen.getByLabelText('Danh sách sản phẩm trong giỏ')).toHaveTextContent('SHOE-001-BLK-42');
+    expect(screen.queryByRole('button', { name: /Mở giỏ hàng đang bán/ })).not.toBeInTheDocument();
+  });
+
+  it('shows the catalogue and the current order side by side on desktop', async () => {
+    stubDesktopViewport();
+    await renderLive();
+    expect(screen.queryByRole('tablist')).not.toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Danh mục sản phẩm' })).toBeVisible();
+    expect(screen.getByRole('complementary', { name: 'Giỏ hàng và thanh toán' })).toBeVisible();
+
+    addShoe();
+    // No pane switch is needed: the order updates in the column beside the catalogue.
+    expect(screen.getByLabelText('Danh sách sản phẩm trong giỏ')).toHaveTextContent('SHOE-001-BLK-42');
+    expect(screen.queryByRole('button', { name: /Mở giỏ hàng đang bán/ })).not.toBeInTheDocument();
   });
 
   it('caps a Dedicated POS basket at backend POS remaining, not Core ATS', async () => {
@@ -132,6 +180,7 @@ describe('POSPage', () => {
     expect(stock).toHaveTextContent('Core ATS18');
     expect(stock).toHaveTextContent('POS được phép bán2');
     addShoe();
+    openCart();
     fireEvent.click(screen.getByRole('button', { name: 'Tăng số lượng SHOE-001-BLK-42' }));
     expect(screen.getByRole('button', { name: 'Tăng số lượng SHOE-001-BLK-42' })).toBeDisabled();
     expect(screen.getByLabelText('Danh sách sản phẩm trong giỏ')).toHaveTextContent('2');
@@ -190,10 +239,9 @@ describe('POSPage', () => {
     const usd = inventoryRow({ variant_id: '20000000-0000-4000-8000-000000000002', sku: 'BAG-USD-01', product_name: 'USD Bag', category: 'ACCESSORIES', price_minor: 1200, currency: 'USD' });
     await renderLive([inventoryRow(), usd]);
     addShoe();
-    // Adding a line moves the POS to the basket pane; the catalogue tab has to bring it back.
-    fireEvent.click(screen.getByRole('tab', { name: 'Sản phẩm (2)' }));
+    // Adding a line keeps the catalogue open so the cashier can pick the next product.
     fireEvent.click(screen.getByRole('button', { name: 'Thêm BAG-USD-01 vào giỏ' }));
-    fireEvent.click(screen.getByRole('tab', { name: 'Giỏ hàng (1)' }));
+    openCart();
 
     expect(screen.getByRole('alert')).toHaveTextContent('Không thể thêm BAG-USD-01');
     expect(screen.getByLabelText('Danh sách sản phẩm trong giỏ')).toHaveTextContent('Running Shoe 001');
@@ -206,7 +254,7 @@ describe('POSPage', () => {
     await waitFor(() => expect(screen.getByLabelText('Danh mục sản phẩm')).toBeInTheDocument());
     addShoe();
     expect(screen.getByText(/Dữ liệu minh họa · không thể bán/)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('tab', { name: /Giỏ hàng/ }));
+    openCart();
     expect(screen.getByRole('button', { name: 'Xác nhận đã nhận tiền và tạo đơn' })).toBeDisabled();
     expect(createOrder).not.toHaveBeenCalled();
   });
@@ -216,6 +264,7 @@ describe('POSPage', () => {
     confirmOrderPayment.mockResolvedValue(orderPaid);
     await renderLive();
     addShoe();
+    openCart();
     enterCash();
     expect(screen.getByText(/Tiền thừa:/)).toHaveTextContent('10.000');
     confirmSale();
@@ -234,6 +283,7 @@ describe('POSPage', () => {
   it('does not create an order until cash received covers the total', async () => {
     await renderLive();
     addShoe();
+    openCart();
     enterCash('500000');
     expect(screen.getByText('Tiền khách đưa chưa đủ để thanh toán.')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Xác nhận đã nhận tiền và tạo đơn' })).toBeDisabled();
@@ -244,6 +294,7 @@ describe('POSPage', () => {
     const reducedStock = inventoryRow({ available_to_sell: 1, pos_sellable: 1, on_hand: 6, reserved: 3, safety_buffer: 2 });
     await renderLive([inventoryRow()], { 'SHOE-001-BLK-42': reducedStock });
     addShoe();
+    openCart();
     fireEvent.click(screen.getByRole('button', { name: 'Tăng số lượng SHOE-001-BLK-42' }));
     enterCash('2000000');
     confirmSale();
@@ -263,6 +314,7 @@ describe('POSPage', () => {
     const repriced = inventoryRow({ price_minor: 1050000 });
     await renderLive([inventoryRow()], { 'SHOE-001-BLK-42': repriced });
     addShoe();
+    openCart();
     enterCash('1000000');
     confirmSale();
 
@@ -282,6 +334,7 @@ describe('POSPage', () => {
     getOrder.mockResolvedValue(orderPending);
     await renderLive();
     addShoe();
+    openCart();
     enterCash();
     confirmSale();
     await waitFor(() => expect(confirmOrderPayment).toHaveBeenCalledTimes(1));
@@ -304,6 +357,7 @@ describe('POSPage', () => {
     createOrder.mockResolvedValue(repriced);
     await renderLive([inventoryRow()]);
     addShoe();
+    openCart();
     enterCash('1200000');
     confirmSale();
 
@@ -319,6 +373,7 @@ describe('POSPage', () => {
     confirmOrderPayment.mockResolvedValue(orderPaid);
     await renderLive();
     addShoe();
+    openCart();
     enterCash();
     confirmSale();
     expect(await screen.findByText('Chưa xác định được kết quả tạo đơn.')).toBeInTheDocument();
@@ -339,6 +394,7 @@ describe('POSPage', () => {
     render(<POSPage mode="default" userId="user-1" />);
     await waitFor(() => expect(screen.getByLabelText('Danh mục sản phẩm')).toBeInTheDocument());
     addShoe();
+    openCart();
     enterCash();
     confirmSale();
 
@@ -363,6 +419,7 @@ describe('POSPage', () => {
     createOrder.mockRejectedValue(new ApiRequestError({ code: 'POS_QUOTA_INSUFFICIENT', message: 'insufficient', request_id: 'req-pos' }, 409));
     await renderLive([dedicated]);
     addShoe();
+    openCart();
     enterCash();
     confirmSale();
 
@@ -386,6 +443,7 @@ describe('POSPage', () => {
   it('does not create new sales while offline', async () => {
     await renderLive();
     addShoe();
+    openCart();
     enterCash();
     act(() => { window.dispatchEvent(new Event('offline')); });
     expect(screen.getByText('Mất kết nối mạng.')).toBeInTheDocument();
