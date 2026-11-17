@@ -20,6 +20,10 @@ import type { InventoryFilters, InventoryLedgerRow } from './inventory.types';
 import { filterInventoryRows, initialInventoryFilters } from './inventory.utils';
 
 const INVENTORY_PAGE_SIZE = 20;
+// The client pages over what it has already loaded, so it asks the API for a full screenful of
+// the catalogue in one go: at 20 rows a newly created variant could sit on page two and look
+// "missing" even though the list is correctly ordered newest-first.
+const INVENTORY_FETCH_LIMIT = 100;
 
 export function InventoryPage({ mode = 'default' }: { mode?: DemoMode }) {
   // The loader is inline on purpose: useApiPage holds it in a ref, so its identity changing
@@ -31,12 +35,12 @@ export function InventoryPage({ mode = 'default' }: { mode?: DemoMode }) {
   // which shape it is holding.
   const page = useApiPage<InventoryLedgerRow>(
     async (cursor, signal) => {
-      const response = await listInventory({ limit: INVENTORY_PAGE_SIZE, ...(cursor === null ? {} : { cursor }) }, signal);
+      const response = await listInventory({ limit: INVENTORY_FETCH_LIMIT, ...(cursor === null ? {} : { cursor }) }, signal);
       return { items: response.items.map((row) => toInventoryLedgerRow(row, 'api')), nextCursor: response.nextCursor };
     },
     loadFixture,
     mode,
-    INVENTORY_PAGE_SIZE,
+    INVENTORY_FETCH_LIMIT,
   );
 
   useRealtimeRefresh(['inventory'], page.revalidate, { pollWhileDegradedMs: 15_000 });
@@ -79,7 +83,7 @@ export function InventoryPage({ mode = 'default' }: { mode?: DemoMode }) {
   const filteredRows = filterInventoryRows(rows, { ...filters, query: deferredQuery });
   const totalPages = Math.max(1, Math.ceil(filteredRows.length / INVENTORY_PAGE_SIZE));
   const visibleRows = filteredRows.slice((currentPage - 1) * INVENTORY_PAGE_SIZE, currentPage * INVENTORY_PAGE_SIZE);
-  const filtersActive = filters.query.trim() !== '' || filters.product !== 'all' || filters.status !== 'all' || filters.channel !== 'all' || filters.location !== 'all' || filters.quick !== 'all';
+  const filtersActive = filters.query.trim() !== '' || filters.status !== 'all' || filters.channel !== 'all' || filters.quick !== 'all';
 
   useEffect(() => {
     if (currentPage > totalPages) setCurrentPage(totalPages);
@@ -169,7 +173,7 @@ export function InventoryPage({ mode = 'default' }: { mode?: DemoMode }) {
           retry is not a broken screen — `useApiPage` keeps those two apart for this reason. */}
       {!page.loading && page.fixtureError ? <ErrorState error={page.fixtureError} retry={page.refresh} /> : null}
       {!page.loading && !page.fixtureError && rows.length === 0 ? <EmptyState title="Chưa có SKU nào" detail="Cửa hàng chưa có sản phẩm hay biến thể nào trong kho." /> : null}
-      {!page.loading && !page.fixtureError && rows.length > 0 && filteredRows.length === 0 ? <div className="grid gap-3"><EmptyState title="Không có SKU phù hợp" detail="Thử đổi từ khoá, vị trí hoặc bộ lọc nhanh." /><Button variant="secondary" onClick={resetFilters} className="justify-self-start">Đặt lại bộ lọc</Button></div> : null}
+      {!page.loading && !page.fixtureError && rows.length > 0 && filteredRows.length === 0 ? <div className="grid gap-3"><EmptyState title="Không có SKU phù hợp" detail="Thử đổi từ khoá, trạng thái hoặc bộ lọc nhanh." /><Button variant="secondary" onClick={resetFilters} className="justify-self-start">Đặt lại bộ lọc</Button></div> : null}
       {!page.loading && !page.fixtureError && filteredRows.length > 0 ? (
         <InventoryLedger
           rows={visibleRows}

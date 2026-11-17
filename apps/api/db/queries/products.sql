@@ -77,8 +77,13 @@ WHERE v.sku = sqlc.arg(sku)::text;
 -- name: ListInventoryRows :many
 -- Every variant gets a row. A missing balance is reported via has_balance so the caller
 -- can refuse the whole page (see the plan, D9) rather than inventing a zero-stock record.
+--
+-- Newest variants first: the inventory screen is where an operator checks a product they
+-- have just created, and a SKU-ordered walk can bury it pages deep behind older stock.
+-- (created_at, id) is a total order, so the keyset cursor can resume without skipping or
+-- repeating a row even when a whole product is inserted in one transaction.
 SELECT v.id::text AS variant_id, v.product_id::text AS product_id, v.sku, v.color, v.size,
-       p.name AS product_name, p.category, v.price_minor, p.currency,
+       v.created_at, p.name AS product_name, p.category, v.price_minor, p.currency,
        COALESCE((SELECT media.id::text
         FROM product_media media
         WHERE media.product_id = v.product_id
@@ -118,9 +123,11 @@ FROM product_variants v
 JOIN products p ON p.id = v.product_id
 LEFT JOIN inventory_balances b ON b.variant_id = v.id
 LEFT JOIN variant_pos_allocations pos ON pos.variant_id = v.id
-WHERE (v.sku, v.id) > (sqlc.arg(cursor_sku)::text, sqlc.arg(cursor_id)::text::uuid)
-  AND (sqlc.narg(query)::text IS NULL OR v.sku ILIKE '%' || sqlc.narg(query)::text || '%')
-ORDER BY v.sku, v.id
+WHERE (v.created_at, v.id) < (sqlc.arg(cursor_created_at)::timestamptz, sqlc.arg(cursor_id)::text::uuid)
+  AND (sqlc.narg(query)::text IS NULL
+       OR v.sku ILIKE '%' || sqlc.narg(query)::text || '%'
+       OR p.name ILIKE '%' || sqlc.narg(query)::text || '%')
+ORDER BY v.created_at DESC, v.id DESC
 LIMIT sqlc.arg(page_limit)::integer;
 
 -- name: AdjustOnHand :one

@@ -150,20 +150,21 @@ describe('inventory status derived from the API row', () => {
   });
 });
 
-describe('filterInventoryRows with the location filter', () => {
-  // Imported here rather than at the top so the D12 intent reads in one place.
-  it('keeps every row when no location is chosen', async () => {
+describe('filterInventoryRows with the remaining filters', () => {
+  // Imported here rather than at the top so the intent reads in one place.
+  it('keeps every row by default and no longer offers product or location filters', async () => {
     const { filterInventoryRows, initialInventoryFilters } = await import('./inventory.utils');
     const rows: InventoryLedgerRow[] = inventoryManagementRows;
-    expect(initialInventoryFilters.location).toBe('all');
     expect(filterInventoryRows(rows, initialInventoryFilters)).toHaveLength(rows.length);
+    expect('product' in initialInventoryFilters).toBe(false);
+    expect('location' in initialInventoryFilters).toBe(false);
   });
 
-  it('still narrows to a chosen location', async () => {
+  it('narrows to a channel only the rows actually carry', async () => {
     const { filterInventoryRows, initialInventoryFilters } = await import('./inventory.utils');
-    // A location the fixture does not have must return nothing, or the dropdown would look
-    // like it works when it does not.
-    expect(filterInventoryRows(inventoryManagementRows, { ...initialInventoryFilters, location: 'east' })).toHaveLength(0);
-    expect(filterInventoryRows(inventoryManagementRows, { ...initialInventoryFilters, location: 'central' })).toHaveLength(inventoryManagementRows.length);
+    const posRows = inventoryManagementRows.filter((row) => row.channels.some((channel) => channel.id === 'pos'));
+    // Only two fixture rows sell at the counter; the rest must drop out.
+    expect(posRows).toHaveLength(2);
+    expect(filterInventoryRows(inventoryManagementRows, { ...initialInventoryFilters, channel: 'pos' })).toHaveLength(2);
   });
 });

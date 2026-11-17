@@ -267,27 +267,24 @@ describe('InventoryPage on live API data', () => {
     expect(within(screen.getByRole('table')).getByRole('columnheader', { name: 'Giá' })).toBeInTheDocument();
   });
 
-  it('asks the API for the first page by keyset cursor', async () => {
+  it('asks the API for a 100-row first page by keyset cursor', async () => {
     listInventory.mockResolvedValue({ items: apiRows, nextCursor: 'cursor-2' });
     render(<InventoryPage />);
 
-    await waitFor(() => expect(listInventory).toHaveBeenCalledWith({ limit: 50 }, expect.any(AbortSignal)));
+    await waitFor(() => expect(listInventory).toHaveBeenCalledWith({ limit: 100 }, expect.any(AbortSignal)));
     // next_cursor arrives as "cursor-2" and goes back out as the query's cursor.
-    fireEvent.click(screen.getByRole('button', { name: 'Tải thêm' }));
-    await waitFor(() => expect(listInventory).toHaveBeenCalledWith({ limit: 50, cursor: 'cursor-2' }, expect.any(AbortSignal)));
+    fireEvent.click(screen.getByRole('button', { name: 'Trang sau' }));
+    await waitFor(() => expect(listInventory).toHaveBeenCalledWith({ limit: 100, cursor: 'cursor-2' }, expect.any(AbortSignal)));
   });
 
-  it('hides the load-more button on the last page instead of disabling it', async () => {
+  it('disables forward paging on the last page', async () => {
     listInventory.mockResolvedValue({ items: apiRows, nextCursor: null });
     render(<InventoryPage />);
 
     await waitFor(() => expect(screen.getByRole('heading', { name: 'Danh sách tồn kho' })).toBeInTheDocument());
-    // A button that is present but permanently disabled cannot be told apart from "the next
-    // page has not loaded yet"; omitting next_cursor means the walk is over and the control
-    // goes away.
-    expect(screen.queryByRole('button', { name: 'Tải thêm' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Trang sau' })).toBeNull();
-    expect(screen.getByText('Đã hiển thị hết.')).toBeInTheDocument();
+    // A live page with no next cursor cannot move forward, and the footer says where it is.
+    expect(screen.getByText('Trang 1 / 1')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Trang sau' })).toBeDisabled();
   });
 
   it('keeps the rows already shown when the next page fails', async () => {
@@ -296,7 +293,7 @@ describe('InventoryPage on live API data', () => {
     render(<InventoryPage />);
 
     await waitFor(() => expect(screen.getByRole('heading', { name: 'Danh sách tồn kho' })).toBeInTheDocument());
-    fireEvent.click(screen.getByRole('button', { name: 'Tải thêm' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Trang sau' }));
 
     await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Không tải thêm được. Các dòng ở trên vẫn đúng.'));
     // The live rows are still the ones on screen. A fallback here would replace one shop's
@@ -304,16 +301,19 @@ describe('InventoryPage on live API data', () => {
     expect(screen.getByRole('table')).toHaveTextContent('Running Shoe 001');
   });
 
-  it('keeps every API row when no location filter is chosen', async () => {
+  it('keeps every API row and offers no product or location filter', async () => {
     listInventory.mockResolvedValue({ items: apiRows, nextCursor: null });
     render(<InventoryPage />);
 
     await waitFor(() => expect(screen.getByRole('heading', { name: 'Danh sách tồn kho' })).toBeInTheDocument());
-    // D12. GET /api/v1/inventory has no location column, so an exact match against a
-    // warehouse name filtered out all 34 seeded variants and left the fallback showing.
+    // GET /api/v1/inventory has no location column, and the product dropdown duplicated the
+    // search box; both are gone rather than filtering the whole catalogue out.
     expect(screen.getByRole('table')).toHaveTextContent('SCK-GRIP-OSZ-M-BLK');
     expect(screen.getByRole('table')).toHaveTextContent('WLT-ZIP-TAN-01');
-    expect(screen.getByLabelText('Vị trí')).toHaveValue('all');
+    expect(screen.queryByLabelText('Vị trí')).toBeNull();
+    expect(screen.queryByLabelText('Sản phẩm')).toBeNull();
+    // API rows carry no channel binding yet, so the channel filter is not advertised either.
+    expect(screen.queryByLabelText('Kênh')).toBeNull();
   });
 
   it('counts the quick filters from the visible rows rather than quoting the catalogue', async () => {
