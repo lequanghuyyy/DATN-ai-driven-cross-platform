@@ -79,10 +79,11 @@ export function useProductChannelAllocations(productId: string) {
   }, [attempt, productId]);
 
   useEffect(() => {
-    if (!entries.some((entry) => entry.rows.some((row) =>
-      ['queued', 'running'].includes(row.latest_job_status ?? '') || row.allocation_plan_status === 'applying',
-    ))) return;
-    const timer = window.setInterval(() => setAttempt((value) => value + 1), 3000);
+    const rows = entries.flatMap((entry) => entry.rows);
+    const active = rows.some((row) => ['queued', 'running'].includes(row.latest_job_status ?? '') || row.allocation_plan_status === 'applying');
+    const recovering = rows.some((row) => row.allocation_plan_status === 'blocked' && row.allocation_plan_error === 'CORE_SYNC_NOT_EXECUTABLE');
+    if (!active && !recovering) return;
+    const timer = window.setInterval(() => setAttempt((value) => value + 1), active ? 3000 : 10000);
     return () => window.clearInterval(timer);
   }, [entries]);
 

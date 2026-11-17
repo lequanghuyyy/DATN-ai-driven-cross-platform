@@ -428,7 +428,7 @@ func (q *Queries) GetVariantForUpdate(ctx context.Context, variantID string) (Ge
 
 const listInventoryRows = `-- name: ListInventoryRows :many
 SELECT v.id::text AS variant_id, v.product_id::text AS product_id, v.sku, v.color, v.size,
-       p.name AS product_name, p.category, v.price_minor, p.currency,
+       v.created_at, p.name AS product_name, p.category, v.price_minor, p.currency,
        COALESCE((SELECT media.id::text
         FROM product_media media
         WHERE media.product_id = v.product_id
@@ -468,53 +468,61 @@ FROM product_variants v
 JOIN products p ON p.id = v.product_id
 LEFT JOIN inventory_balances b ON b.variant_id = v.id
 LEFT JOIN variant_pos_allocations pos ON pos.variant_id = v.id
-WHERE (v.sku, v.id) > ($1::text, $2::text::uuid)
-  AND ($3::text IS NULL OR v.sku ILIKE '%' || $3::text || '%')
-ORDER BY v.sku, v.id
+WHERE (v.created_at, v.id) < ($1::timestamptz, $2::text::uuid)
+  AND ($3::text IS NULL
+       OR v.sku ILIKE '%' || $3::text || '%'
+       OR p.name ILIKE '%' || $3::text || '%')
+ORDER BY v.created_at DESC, v.id DESC
 LIMIT $4::integer
 `
 
 type ListInventoryRowsParams struct {
-	CursorSKU string      `json:"cursor_sku"`
-	CursorID  string      `json:"cursor_id"`
-	Query     pgtype.Text `json:"query"`
-	PageLimit int32       `json:"page_limit"`
+	CursorCreatedAt pgtype.Timestamptz `json:"cursor_created_at"`
+	CursorID        string             `json:"cursor_id"`
+	Query           pgtype.Text        `json:"query"`
+	PageLimit       int32              `json:"page_limit"`
 }
 
 type ListInventoryRowsRow struct {
-	VariantID          string      `json:"variant_id"`
-	ProductID          string      `json:"product_id"`
-	SKU                string      `json:"sku"`
-	Color              string      `json:"color"`
-	Size               string      `json:"size"`
-	ProductName        string      `json:"product_name"`
-	Category           string      `json:"category"`
-	PriceMinor         pgtype.Int8 `json:"price_minor"`
-	Currency           string      `json:"currency"`
-	PrimaryMediaID     string      `json:"primary_media_id"`
-	HasBalance         bool        `json:"has_balance"`
-	OnHand             int64       `json:"on_hand"`
-	Reserved           int64       `json:"reserved"`
-	SafetyBuffer       int64       `json:"safety_buffer"`
-	AvailableToSell    int64       `json:"available_to_sell"`
-	Version            int64       `json:"version"`
-	HasPosAllocation   bool        `json:"has_pos_allocation"`
-	PosMode            string      `json:"pos_mode"`
-	DesiredPosMode     string      `json:"desired_pos_mode"`
-	DesiredPosQuota    int64       `json:"desired_pos_quota"`
-	ActivePosQuota     int64       `json:"active_pos_quota"`
-	PosRemaining       int64       `json:"pos_remaining"`
-	PosRevision        int64       `json:"pos_revision"`
-	PosTransitionState string      `json:"pos_transition_state"`
-	OnlineBudget       int64       `json:"online_budget"`
-	PosSellable        int64       `json:"pos_sellable"`
+	VariantID          string             `json:"variant_id"`
+	ProductID          string             `json:"product_id"`
+	SKU                string             `json:"sku"`
+	Color              string             `json:"color"`
+	Size               string             `json:"size"`
+	CreatedAt          pgtype.Timestamptz `json:"created_at"`
+	ProductName        string             `json:"product_name"`
+	Category           string             `json:"category"`
+	PriceMinor         pgtype.Int8        `json:"price_minor"`
+	Currency           string             `json:"currency"`
+	PrimaryMediaID     string             `json:"primary_media_id"`
+	HasBalance         bool               `json:"has_balance"`
+	OnHand             int64              `json:"on_hand"`
+	Reserved           int64              `json:"reserved"`
+	SafetyBuffer       int64              `json:"safety_buffer"`
+	AvailableToSell    int64              `json:"available_to_sell"`
+	Version            int64              `json:"version"`
+	HasPosAllocation   bool               `json:"has_pos_allocation"`
+	PosMode            string             `json:"pos_mode"`
+	DesiredPosMode     string             `json:"desired_pos_mode"`
+	DesiredPosQuota    int64              `json:"desired_pos_quota"`
+	ActivePosQuota     int64              `json:"active_pos_quota"`
+	PosRemaining       int64              `json:"pos_remaining"`
+	PosRevision        int64              `json:"pos_revision"`
+	PosTransitionState string             `json:"pos_transition_state"`
+	OnlineBudget       int64              `json:"online_budget"`
+	PosSellable        int64              `json:"pos_sellable"`
 }
 
 // Every variant gets a row. A missing balance is reported via has_balance so the caller
 // can refuse the whole page (see the plan, D9) rather than inventing a zero-stock record.
+//
+// Newest variants first: the inventory screen is where an operator checks a product they
+// have just created, and a SKU-ordered walk can bury it pages deep behind older stock.
+// (created_at, id) is a total order, so the keyset cursor can resume without skipping or
+// repeating a row even when a whole product is inserted in one transaction.
 func (q *Queries) ListInventoryRows(ctx context.Context, arg ListInventoryRowsParams) ([]ListInventoryRowsRow, error) {
 	rows, err := q.db.Query(ctx, listInventoryRows,
-		arg.CursorSKU,
+		arg.CursorCreatedAt,
 		arg.CursorID,
 		arg.Query,
 		arg.PageLimit,
@@ -532,6 +540,7 @@ func (q *Queries) ListInventoryRows(ctx context.Context, arg ListInventoryRowsPa
 			&i.SKU,
 			&i.Color,
 			&i.Size,
+			&i.CreatedAt,
 			&i.ProductName,
 			&i.Category,
 			&i.PriceMinor,

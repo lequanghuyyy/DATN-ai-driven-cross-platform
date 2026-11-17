@@ -18,10 +18,7 @@ import (
 )
 
 func TestWooInventoryWriteUsesATSAndRequiresIndependentReadback(t *testing.T) {
-	db := testdb.NewWithMigrationVersions(t,
-		1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17,
-		22, 23, 24, 25, 28, 33, 36, 39, 41, 42, 50, 51, 52,
-	)
+	db := testdb.New(t)
 	ctx := context.Background()
 	shopID := "10000000-0000-4000-8000-0000000000f4"
 	if _, err := db.Pool.Exec(ctx, `INSERT INTO shops(id,name,currency) VALUES($1::uuid,'Woo Inventory Test','VND')`, shopID); err != nil {
@@ -92,6 +89,10 @@ func TestWooInventoryWriteUsesATSAndRequiresIndependentReadback(t *testing.T) {
 	if err := db.Pool.QueryRow(ctx, `SELECT version FROM inventory_balances WHERE variant_id=$1::uuid`, variantID).Scan(&coreVersion); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := db.Pool.Exec(ctx, `INSERT INTO variant_allocation_state(variant_id,current_revision,next_revision,core_version)
+		VALUES($1::uuid,0,1,$2) ON CONFLICT(variant_id) DO UPDATE SET core_version=EXCLUDED.core_version`, variantID, coreVersion); err != nil {
+		t.Fatal(err)
+	}
 	req := syncing.PushRequest{ChannelID: connection.ChannelID, ListingID: listingID, VariantID: variantID,
 		SKU: "TEE-001", ExternalSKU: "TEE-001", Quantity: 7, OnHand: 10, Version: coreVersion, ChannelCode: "woocommerce"}
 	result, err := adapter.Push(ctx, req)
@@ -158,6 +159,9 @@ func TestWooInventoryWriteUsesATSAndRequiresIndependentReadback(t *testing.T) {
 	if _, err := db.Pool.Exec(ctx, `UPDATE channel_listings SET target_quantity=7,target_version=$2,target_at=clock_timestamp() WHERE id=$1::uuid`, listingID, versionAfterOrder); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := db.Pool.Exec(ctx, `UPDATE variant_allocation_state SET core_version=$2 WHERE variant_id=$1::uuid`, variantID, versionAfterOrder); err != nil {
+		t.Fatal(err)
+	}
 	remoteQuantity = 4
 	mode = "apply"
 	accountedReq := req
@@ -182,6 +186,9 @@ func TestWooInventoryWriteUsesATSAndRequiresIndependentReadback(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := db.Pool.Exec(ctx, `UPDATE channel_listings SET target_quantity=8,target_version=$2,target_at=clock_timestamp() WHERE id=$1::uuid`, listingID, versionAfterCancel); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Pool.Exec(ctx, `UPDATE variant_allocation_state SET core_version=$2 WHERE variant_id=$1::uuid`, variantID, versionAfterCancel); err != nil {
 		t.Fatal(err)
 	}
 	remoteQuantity = 4

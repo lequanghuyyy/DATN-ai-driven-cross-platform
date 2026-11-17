@@ -93,13 +93,25 @@ function confirmSale() {
 }
 
 describe('POSPage', () => {
-  it('renders a live catalogue, mobile pane controls, and an empty disabled checkout', async () => {
+  it('renders a live catalogue, pane tabs, and an empty disabled checkout', async () => {
     await renderLive();
     expect(screen.getByRole('heading', { level: 1, name: 'Bán tại quầy' })).toBeInTheDocument();
     expect(screen.getByLabelText('Danh mục sản phẩm')).toHaveTextContent('990.000');
-    expect(screen.getByRole('button', { name: 'Danh mục (1)' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Giỏ hàng (0)' })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Sản phẩm (1)' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('tab', { name: 'Giỏ hàng (0)' })).toHaveAttribute('aria-selected', 'false');
+    fireEvent.click(screen.getByRole('tab', { name: 'Giỏ hàng (0)' }));
     expect(screen.getByRole('button', { name: 'Xác nhận đã nhận tiền và tạo đơn' })).toBeDisabled();
+  });
+
+  it('switches between the catalogue and the basket at every width', async () => {
+    await renderLive();
+    fireEvent.click(screen.getByRole('tab', { name: 'Giỏ hàng (0)' }));
+    expect(screen.getByRole('tab', { name: 'Giỏ hàng (0)' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('complementary', { name: 'Giỏ hàng và thanh toán' })).toBeVisible();
+    expect(screen.queryByRole('region', { name: 'Danh mục sản phẩm' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('tab', { name: 'Sản phẩm (1)' }));
+    expect(screen.getByRole('region', { name: 'Danh mục sản phẩm' })).toBeVisible();
+    expect(screen.queryByRole('complementary', { name: 'Giỏ hàng và thanh toán' })).not.toBeInTheDocument();
   });
 
   it('caps a Dedicated POS basket at backend POS remaining, not Core ATS', async () => {
@@ -178,7 +190,10 @@ describe('POSPage', () => {
     const usd = inventoryRow({ variant_id: '20000000-0000-4000-8000-000000000002', sku: 'BAG-USD-01', product_name: 'USD Bag', category: 'ACCESSORIES', price_minor: 1200, currency: 'USD' });
     await renderLive([inventoryRow(), usd]);
     addShoe();
+    // Adding a line moves the POS to the basket pane; the catalogue tab has to bring it back.
+    fireEvent.click(screen.getByRole('tab', { name: 'Sản phẩm (2)' }));
     fireEvent.click(screen.getByRole('button', { name: 'Thêm BAG-USD-01 vào giỏ' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Giỏ hàng (1)' }));
 
     expect(screen.getByRole('alert')).toHaveTextContent('Không thể thêm BAG-USD-01');
     expect(screen.getByLabelText('Danh sách sản phẩm trong giỏ')).toHaveTextContent('Running Shoe 001');
@@ -191,6 +206,7 @@ describe('POSPage', () => {
     await waitFor(() => expect(screen.getByLabelText('Danh mục sản phẩm')).toBeInTheDocument());
     addShoe();
     expect(screen.getByText(/Dữ liệu minh họa · không thể bán/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('tab', { name: /Giỏ hàng/ }));
     expect(screen.getByRole('button', { name: 'Xác nhận đã nhận tiền và tạo đơn' })).toBeDisabled();
     expect(createOrder).not.toHaveBeenCalled();
   });

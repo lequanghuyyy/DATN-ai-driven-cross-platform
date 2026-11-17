@@ -312,7 +312,10 @@ func TestManualInventoryResyncIsIdempotentAndTargetsOnlyTheRequestedListing(t *t
 	if err := h.pool.QueryRow(ctx, `SELECT id::text FROM channel_listings WHERE channel_id=$1::uuid AND variant_id=$2::uuid`, channelA, v41).Scan(&listingID); err != nil {
 		t.Fatal(err)
 	}
-	mustExec(t, h.db, `UPDATE channel_listings SET quantity_basis='ats',external_verified_at=clock_timestamp() WHERE id=$1::uuid`, listingID)
+	mustExec(t, h.db, `UPDATE channel_listings l SET quantity_basis='ats',external_verified_at=clock_timestamp(),
+		target_quantity=25,target_version=b.version,target_at=clock_timestamp()
+		FROM inventory_balances b WHERE l.id=$1::uuid AND b.variant_id=l.variant_id`, listingID)
+	markAllocationSynced(t, h, v41)
 	writeRouter := NewAdapterRouter(h.pool, h.simulator, h.simulator, nil)
 	service := NewInventoryResyncService(h.pool, writeRouter)
 	request, err := service.RequestInventoryResync(ctx, channelA, listingID, "manual-resync-001", resyncTestActorID)

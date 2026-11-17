@@ -89,7 +89,7 @@ export function POSPage({ mode, userId, canDiscount = false, canManageAllocation
   const [externalVerified, setExternalVerified] = useState(() => attempt.payment?.method === 'external');
   const [discountInput, setDiscountInput] = useState('');
   const [discountReason, setDiscountReason] = useState('');
-  const [mobilePane, setMobilePane] = useState<'catalog' | 'cart'>('catalog');
+  const [pane, setPane] = useState<'catalog' | 'cart'>('catalog');
   const confirmLock = useRef(false);
   const checkoutRef = useRef<HTMLDivElement>(null);
   const scrollToCheckoutAfterAdd = useRef(false);
@@ -208,7 +208,7 @@ export function POSPage({ mode, userId, canDiscount = false, canManageAllocation
     setSale(null);
     attempt.reset();
     scrollToCheckoutAfterAdd.current = true;
-    setMobilePane('cart');
+    setPane('cart');
     setCart((current) => {
       const currentLine = current.find((item) => item.sku === product.sku);
       if (currentLine) {
@@ -353,7 +353,7 @@ export function POSPage({ mode, userId, canDiscount = false, canManageAllocation
     setExternalVerified(false);
     setDiscountInput('');
     setDiscountReason('');
-    setMobilePane('catalog');
+    setPane('catalog');
   };
 
   const resolveConflict = () => {
@@ -362,7 +362,7 @@ export function POSPage({ mode, userId, canDiscount = false, canManageAllocation
     setStockReview(null);
   };
 
-  const catalogVisible = mobilePane === 'catalog';
+  const catalogVisible = pane === 'catalog';
   const cartCount = cart.reduce((sum, item) => sum + item.qty, 0);
   const hasProducts = products.length > 0;
 
@@ -376,12 +376,15 @@ export function POSPage({ mode, userId, canDiscount = false, canManageAllocation
       {!page.loading && !page.fixtureError && hasProducts ? (
         <>
           {canSell ? null : <SimulatorSwitcher mode={simMode} onModeChange={setSimMode} onResolveConflict={resolveConflict} canSell={canSell} />}
-          <div className="grid grid-cols-2 gap-2 rounded-control bg-surface-container-low p-1 lg:hidden" aria-label="Chuyển giữa danh mục và giỏ hàng">
-            <button type="button" aria-pressed={catalogVisible} aria-controls="pos-catalog" className={`min-h-11 rounded-control px-3 font-body text-body-sm font-semibold ${catalogVisible ? 'bg-pure-white text-on-surface shadow-card' : 'text-graphite'}`} onClick={() => setMobilePane('catalog')}>Danh mục ({products.length})</button>
-            <button type="button" aria-pressed={!catalogVisible} aria-controls="pos-cart" className={`min-h-11 rounded-control px-3 font-body text-body-sm font-semibold ${!catalogVisible ? 'bg-pure-white text-on-surface shadow-card' : 'text-graphite'}`} onClick={() => setMobilePane('cart')}>Giỏ hàng ({cartCount})</button>
+          {/* The switcher stays available at every width. Two independent scroll areas side by
+              side made the wheel pick whichever pane the pointer happened to be over; one pane
+              at a time lets the page itself scroll the whole catalogue or the whole basket. */}
+          <div className="grid grid-cols-2 gap-2 rounded-control bg-surface-container-low p-1" role="tablist" aria-label="Chuyển giữa sản phẩm và giỏ hàng">
+            <button type="button" role="tab" aria-selected={catalogVisible} aria-controls="pos-catalog" className={`min-h-11 rounded-control px-3 font-body text-body-sm font-semibold ${catalogVisible ? 'bg-pure-white text-on-surface shadow-card' : 'text-graphite'}`} onClick={() => setPane('catalog')}>Sản phẩm ({products.length})</button>
+            <button type="button" role="tab" aria-selected={!catalogVisible} aria-controls="pos-cart" className={`min-h-11 rounded-control px-3 font-body text-body-sm font-semibold ${!catalogVisible ? 'bg-pure-white text-on-surface shadow-card' : 'text-graphite'}`} onClick={() => setPane('cart')}>Giỏ hàng ({cartCount})</button>
           </div>
-          <div className="grid min-w-0 gap-6 lg:grid-cols-12">
-            <div id="pos-catalog" className={`${catalogVisible ? '' : 'hidden lg:block'} min-w-0 lg:col-span-7`}>
+          <div className="grid min-w-0 gap-6">
+            <div id="pos-catalog" role="tabpanel" hidden={!catalogVisible} className="min-w-0">
               <ProductCatalogPanel
                 products={products}
                 search={search}
@@ -395,7 +398,7 @@ export function POSPage({ mode, userId, canDiscount = false, canManageAllocation
                 onLoadMore={page.loadMore}
               />
             </div>
-            <div id="pos-cart" className={`${catalogVisible ? 'hidden lg:block' : ''} min-w-0 lg:col-span-5`}>
+            <div id="pos-cart" role="tabpanel" hidden={catalogVisible} className="min-w-0">
               <CurrentSalePanel
                 items={cart}
                 currency={currency}

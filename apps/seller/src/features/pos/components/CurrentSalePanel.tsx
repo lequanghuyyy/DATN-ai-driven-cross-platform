@@ -105,7 +105,7 @@ export function CurrentSalePanel({
       : null;
 
   return (
-    <aside className="grid min-w-0 gap-5 rounded-lg border border-metric-ink bg-pure-white p-5 shadow-metric lg:sticky lg:top-6" aria-label="Giỏ hàng và thanh toán">
+    <aside className="grid min-w-0 gap-5 rounded-lg border border-metric-ink bg-pure-white p-5 shadow-metric" aria-label="Giỏ hàng và thanh toán">
       <div className="grid gap-3 border-b border-outline-variant/50 pb-4">
         <div className="flex min-w-0 items-start justify-between gap-3">
           <div className="min-w-0">
@@ -117,7 +117,7 @@ export function CurrentSalePanel({
         </div>
       </div>
 
-      <ul className="max-h-96 overflow-y-auto pr-1" aria-label="Danh sách sản phẩm trong giỏ">
+      <ul aria-label="Danh sách sản phẩm trong giỏ">
         {items.length ? items.map((item) => <CartItemRow disabled={cartLocked} item={item} key={item.sku} onQtyChange={onQtyChange} onRemove={onRemove} />) : (
           <li className="rounded-control bg-surface-container-low p-5 text-center font-body text-body-sm text-graphite">Giỏ hàng đang trống. Chọn sản phẩm ở danh mục để bắt đầu.</li>
         )}

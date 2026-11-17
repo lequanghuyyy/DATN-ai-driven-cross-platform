@@ -26,11 +26,15 @@ const maxQuery = 64
 
 // Row is one variant on the inventory screen: identity plus its live balance.
 type Row struct {
-	VariantID   string `json:"variant_id"`
-	ProductID   string `json:"product_id"`
-	SKU         string `json:"sku"`
-	ProductName string `json:"product_name,omitempty"`
-	Category    string `json:"category,omitempty"`
+	VariantID string `json:"variant_id"`
+	ProductID string `json:"product_id"`
+	SKU       string `json:"sku"`
+	// CreatedAt orders the list newest-first. It is deliberately not serialized: the
+	// contract orders the rows and the cursor is opaque, so a client that sorts by a field
+	// the API never promised would be inventing a rule of its own.
+	CreatedAt   time.Time `json:"-"`
+	ProductName string    `json:"product_name,omitempty"`
+	Category    string    `json:"category,omitempty"`
 	// PrimaryMediaID is the authenticated image the catalogue already shows for the product,
 	// so the inventory ledger can render the same picture without a second product request.
 	PrimaryMediaID string `json:"primary_media_id,omitempty"`
@@ -79,17 +83,18 @@ func (r *Repository) List(ctx context.Context, page ListParams) (InventoryList, 
 		limit = 25
 	}
 	args := dbgen.ListInventoryRowsParams{PageLimit: int32(limit)}
-	// An absent cursor means "start at the beginning", which the keyset predicate
-	// expresses as a SKU that sorts before every real one.
+	// An absent cursor means "start at the beginning", which for a newest-first keyset is a
+	// timestamp after every real row. A zero UUID guarantees the id tiebreaker cannot exclude
+	// a row that happens to share the sentinel instant.
 	if page.Cursor == "" {
-		args.CursorSKU = ""
+		args.CursorCreatedAt = pgtype.Timestamptz{Time: time.Date(9999, 12, 31, 23, 59, 59, 0, time.UTC), Valid: true}
 		args.CursorID = "00000000-0000-0000-0000-000000000000"
 	} else {
-		sku, id, err := cursor.DecodeString(page.Cursor)
+		createdAt, id, err := cursor.DecodeTime(page.Cursor)
 		if err != nil {
 			return InventoryList{}, err
 		}
-		args.CursorSKU = sku
+		args.CursorCreatedAt = pgtype.Timestamptz{Time: createdAt, Valid: true}
 		args.CursorID = id
 	}
 	if query := strings.TrimSpace(page.Query); query != "" {
@@ -107,7 +112,7 @@ func (r *Repository) List(ctx context.Context, page ListParams) (InventoryList, 
 		// A missing balance row is an integrity gap, not zero stock. The whole page fails
 		// rather than dropping the row — a client that silently lost one variant would
 		// still show it as sellable. See TestMissingBalanceIsNotFakeZeroStock.
-		if !row.HasBalance || !row.HasPosAllocation {
+		if !row.HasBalance || !row.HasPosAllocation || !row.CreatedAt.Valid {
 			return InventoryList{}, ErrInconsistent
 		}
 		b := Balance{OnHand: row.OnHand, Reserved: row.Reserved, SafetyBuffer: row.SafetyBuffer}
@@ -117,6 +122,7 @@ func (r *Repository) List(ctx context.Context, page ListParams) (InventoryList, 
 		}
 		item := Row{
 			VariantID: row.VariantID, ProductID: row.ProductID, SKU: row.SKU,
+			CreatedAt:   row.CreatedAt.Time.UTC(),
 			ProductName: row.ProductName, Category: row.Category, PrimaryMediaID: row.PrimaryMediaID,
 			Color: row.Color, Size: row.Size, Currency: row.Currency, Balance: b,
 			AvailableToSell: ats, Version: row.Version,
@@ -134,7 +140,7 @@ func (r *Repository) List(ctx context.Context, page ListParams) (InventoryList, 
 	// row returned, which is why the keyset order must be total.
 	if len(rows) == limit {
 		last := rows[len(rows)-1]
-		list.NextCursor = cursor.Encode(last.SKU, last.VariantID)
+		list.NextCursor = cursor.Encode(last.CreatedAt.Time.UTC().Format(time.RFC3339Nano), last.VariantID)
 	}
 	return list, nil
 }

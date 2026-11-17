@@ -24,6 +24,8 @@ type AllocationPreviewRequest struct {
 	DesiredPOSQuota *int64           `json:"desired_pos_quota,omitempty"`
 	ActorUserID     string           `json:"-"`
 	Interactive     bool             `json:"-"`
+	automaticCore   bool
+	checkOnly       bool
 	// WorkflowID tags the persisted plan with the coordinated publication workflow that asked
 	// for it. It is optional: interactive allocation keeps its original untagged behaviour.
 	WorkflowID string `json:"workflow_id,omitempty"`
@@ -158,9 +160,9 @@ func (s *InventoryResyncService) PreviewAllocation(ctx context.Context, request 
 	}
 	defer func() { _ = tx.Rollback(context.Background()) }()
 
-	var baseRevision, membershipRevision int64
-	err = tx.QueryRow(ctx, `SELECT current_revision,membership_revision FROM variant_allocation_state WHERE variant_id=$1::uuid`, request.VariantID).
-		Scan(&baseRevision, &membershipRevision)
+	var baseRevision, membershipRevision, approvedCoreVersion int64
+	err = tx.QueryRow(ctx, `SELECT current_revision,membership_revision,core_version FROM variant_allocation_state WHERE variant_id=$1::uuid`, request.VariantID).
+		Scan(&baseRevision, &membershipRevision, &approvedCoreVersion)
 	if errors.Is(err, pgx.ErrNoRows) {
 		baseRevision, membershipRevision, err = 0, 0, nil
 	}
@@ -326,6 +328,29 @@ func (s *InventoryResyncService) PreviewAllocation(ctx context.Context, request 
 	if err != nil {
 		return AllocationPlanPreview{}, err
 	}
+	if request.automaticCore && plan.CanExecute && len(participants) > 0 {
+		current := make([]coreAllocationTarget, 0, len(participants))
+		membershipChanged := false
+		for _, listing := range listings {
+			membershipChanged = membershipChanged || (listing.listed && listing.state == "leaving")
+			if !requested[listing.id] {
+				continue
+			}
+			membershipChanged = membershipChanged || !listing.currentlyParticipating
+			current = append(current, coreAllocationTarget{listingID: listing.id, channelID: listing.channelID,
+				channelCode: listing.channelCode, current: listing.currentTarget.Int64, currentValid: listing.currentTarget.Valid})
+		}
+		if !membershipChanged {
+			sold, err := coreSalesByChannel(ctx, tx, request.VariantID, approvedCoreVersion, plan.CoreVersion)
+			if err != nil {
+				return AllocationPlanPreview{}, err
+			}
+			targets, _, err = calculateCoreSyncTargets(plan.OnlineBudget, current, sold, policy)
+			if err != nil {
+				return AllocationPlanPreview{}, err
+			}
+		}
+	}
 	var allocatedOnline int64
 	for _, target := range targets {
 		allocatedOnline += target
@@ -341,7 +366,7 @@ func (s *InventoryResyncService) PreviewAllocation(ctx context.Context, request 
 		willParticipate := requested[listing.id]
 		// An allocation plan only owns listings the seller selected. Leave all other
 		// channels untouched; their connection or publication state cannot block this plan.
-		if !willParticipate {
+		if !willParticipate && !(request.automaticCore && listing.listed && listing.state == "leaving") {
 			continue
 		}
 		previewCapability := s.previewCapability
@@ -481,6 +506,9 @@ func (s *InventoryResyncService) PreviewAllocation(ctx context.Context, request 
 	plan.Items = items
 	plan.Policy = AllocationPolicySnapshot{Type: policyType, Weights: weights}
 	plan.Status = "projected"
+	if request.checkOnly {
+		return plan, nil
+	}
 
 	var allocationRevision int64
 	err = tx.QueryRow(ctx, `INSERT INTO variant_allocation_state(variant_id,current_revision,next_revision)
