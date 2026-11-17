@@ -1,4 +1,3 @@
-import type { RefObject } from 'react';
 import { Button } from '../../../components/ui/Button';
 import { formatMinor } from '../../../lib/money';
 import type { CartItem, PosSale, SalePaymentInstruction, SalePaymentMethod } from '../pos.types';
@@ -48,7 +47,6 @@ export function CurrentSalePanel({
   stockChecking,
   onAcceptStockReview,
   onDismissSaleError,
-  checkoutRef,
 }: {
   items: CartItem[];
   onQtyChange: (sku: string, qty: number) => void;
@@ -90,7 +88,6 @@ export function CurrentSalePanel({
   stockChecking: boolean;
   onAcceptStockReview: () => void;
   onDismissSaleError: () => void;
-  checkoutRef?: RefObject<HTMLDivElement | null>;
 }) {
   const itemCount = items.reduce((total, item) => total + item.qty, 0);
   const cashChange = totalMinor !== null && cashReceivedMinor !== null ? cashReceivedMinor - totalMinor : null;
@@ -240,7 +237,7 @@ export function CurrentSalePanel({
       {cartError ? <div role="alert" className="rounded-control bg-error-container p-4 font-body text-caption text-on-error-container">{cartError}</div> : null}
       {saleError && attemptStatus !== 'rejected' && attemptStatus !== 'blocked' ? <p role="alert" className="rounded-control bg-error-container p-4 font-body text-caption text-on-error-container">{saleError instanceof Error ? saleError.message : 'Máy chủ chưa xác nhận thao tác.'}</p> : null}
 
-      <div ref={checkoutRef} className="grid scroll-mb-6 gap-2">
+      <div className="grid gap-2">
         <Button
           disabled={submitting || attemptStatus === 'blocked' || stockChecking || (!checkoutEnabled && !recoveryEnabled)}
           loading={submitting || stockChecking}

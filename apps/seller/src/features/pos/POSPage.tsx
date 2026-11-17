@@ -3,6 +3,9 @@ import { ApiRequestError } from '../../core/api-error';
 import { href, navigate } from '../../app/routes';
 import { EmptyState, ErrorState, LoadingState } from '../../components/common/ScreenState';
 import { getInventoryRowBySku, listInventory } from '../../api/inventory';
+import { cn } from '../../lib/cn';
+import { formatMinor } from '../../lib/money';
+import { useMediaQuery } from '../../lib/useMediaQuery';
 import { getPosFixture, type DemoMode } from '../../mocks/mock-api';
 import { useRealtimeRefresh } from '../realtime/RealtimeProvider';
 import { useApiPage } from '../shared/useApiPage';
@@ -90,18 +93,23 @@ export function POSPage({ mode, userId, canDiscount = false, canManageAllocation
   const [discountInput, setDiscountInput] = useState('');
   const [discountReason, setDiscountReason] = useState('');
   const [pane, setPane] = useState<'catalog' | 'cart'>('catalog');
+  // At 1024px and wider the catalogue and the current order sit side by side, so a cashier
+  // never loses sight of the basket while adding the next line. Below that only one pane is
+  // rendered at a time, with a sticky order bar keeping the running total one tap away.
+  const isDesktop = useMediaQuery('(min-width: 64rem)');
   const confirmLock = useRef(false);
-  const checkoutRef = useRef<HTMLDivElement>(null);
-  const scrollToCheckoutAfterAdd = useRef(false);
+  const paneTopRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
-    if (!scrollToCheckoutAfterAdd.current) return;
-    scrollToCheckoutAfterAdd.current = false;
-    const target = checkoutRef.current;
-    if (!target || typeof target.scrollIntoView !== 'function') return;
-    const frame = window.requestAnimationFrame(() => target.scrollIntoView({ behavior: 'smooth', block: 'end' }));
-    return () => window.cancelAnimationFrame(frame);
-  }, [cart]);
+  const showPane = useCallback((next: 'catalog' | 'cart') => {
+    setPane(next);
+    if (isDesktop) return;
+    // Switching tabs replaces the content under the same scroll offset. Without resetting it,
+    // opening the basket from deep in the catalogue lands halfway down the payment section.
+    window.requestAnimationFrame(() => {
+      const target = paneTopRef.current;
+      if (target && typeof target.scrollIntoView === 'function') target.scrollIntoView({ block: 'start' });
+    });
+  }, [isDesktop]);
 
   useEffect(() => {
     if (attempt.pendingCart) setCart(attempt.pendingCart);
@@ -207,8 +215,9 @@ export function POSPage({ mode, userId, canDiscount = false, canManageAllocation
     setCartError(null);
     setSale(null);
     attempt.reset();
-    scrollToCheckoutAfterAdd.current = true;
-    setPane('cart');
+    // Stay on the catalogue: a cashier adding several lines should not be pulled into the
+    // basket and have to walk back for every item. The sticky order bar shows the running
+    // count and total, and opens the basket in one tap when the order is ready.
     setCart((current) => {
       const currentLine = current.find((item) => item.sku === product.sku);
       if (currentLine) {
@@ -353,7 +362,7 @@ export function POSPage({ mode, userId, canDiscount = false, canManageAllocation
     setExternalVerified(false);
     setDiscountInput('');
     setDiscountReason('');
-    setPane('catalog');
+    showPane('catalog');
   };
 
   const resolveConflict = () => {
@@ -365,9 +374,11 @@ export function POSPage({ mode, userId, canDiscount = false, canManageAllocation
   const catalogVisible = pane === 'catalog';
   const cartCount = cart.reduce((sum, item) => sum + item.qty, 0);
   const hasProducts = products.length > 0;
+  const orderTotalLabel = totalMinor === null || !currency ? '—' : formatMinor(totalMinor, currency);
+  const showOrderDock = !isDesktop && catalogVisible && cartCount > 0;
 
   return (
-    <section className="mx-auto flex w-full max-w-[1280px] min-w-0 flex-col gap-6 py-8">
+    <section className={cn('mx-auto flex w-full max-w-[1280px] min-w-0 flex-col gap-6 py-8', showOrderDock ? 'pb-32' : null)}>
       <POSHeader status={runtimeStatus} />
       {!online ? <div role="alert" className="rounded-card border border-outline-variant/60 bg-error-container p-4 font-body text-body-sm text-on-error-container"><strong className="block font-display text-base">Mất kết nối mạng.</strong>Không tạo đơn mới khi đang ngoại tuyến. Giao dịch đang chờ vẫn giữ nguyên để đối soát sau khi kết nối lại.</div> : null}
       {page.loading ? <LoadingState label="Đang tải danh mục sản phẩm…" /> : null}
@@ -376,15 +387,16 @@ export function POSPage({ mode, userId, canDiscount = false, canManageAllocation
       {!page.loading && !page.fixtureError && hasProducts ? (
         <>
           {canSell ? null : <SimulatorSwitcher mode={simMode} onModeChange={setSimMode} onResolveConflict={resolveConflict} canSell={canSell} />}
-          {/* The switcher stays available at every width. Two independent scroll areas side by
-              side made the wheel pick whichever pane the pointer happened to be over; one pane
-              at a time lets the page itself scroll the whole catalogue or the whole basket. */}
-          <div className="grid grid-cols-2 gap-2 rounded-control bg-surface-container-low p-1" role="tablist" aria-label="Chuyển giữa sản phẩm và giỏ hàng">
-            <button type="button" role="tab" aria-selected={catalogVisible} aria-controls="pos-catalog" className={`min-h-11 rounded-control px-3 font-body text-body-sm font-semibold ${catalogVisible ? 'bg-pure-white text-on-surface shadow-card' : 'text-graphite'}`} onClick={() => setPane('catalog')}>Sản phẩm ({products.length})</button>
-            <button type="button" role="tab" aria-selected={!catalogVisible} aria-controls="pos-cart" className={`min-h-11 rounded-control px-3 font-body text-body-sm font-semibold ${!catalogVisible ? 'bg-pure-white text-on-surface shadow-card' : 'text-graphite'}`} onClick={() => setPane('cart')}>Giỏ hàng ({cartCount})</button>
-          </div>
-          <div className="grid min-w-0 gap-6">
-            <div id="pos-catalog" role="tabpanel" hidden={!catalogVisible} className="min-w-0">
+          {isDesktop ? null : (
+            <div className="sticky top-0 z-30 -mx-5 bg-pure-white/95 px-5 py-2 backdrop-blur md:-mx-7 xl:-mx-11">
+              <div className="grid grid-cols-2 gap-2 rounded-control bg-surface-container-low p-1" role="tablist" aria-label="Chuyển giữa sản phẩm và giỏ hàng">
+                <button id="pos-tab-catalog" type="button" role="tab" aria-selected={catalogVisible} aria-controls="pos-catalog" className={`min-h-11 rounded-control px-3 font-body text-body-sm font-semibold ${catalogVisible ? 'bg-pure-white text-on-surface shadow-card' : 'text-graphite'}`} onClick={() => showPane('catalog')}>Sản phẩm ({products.length})</button>
+                <button id="pos-tab-cart" type="button" role="tab" aria-selected={!catalogVisible} aria-controls="pos-cart" className={`min-h-11 rounded-control px-3 font-body text-body-sm font-semibold ${!catalogVisible ? 'bg-pure-white text-on-surface shadow-card' : 'text-graphite'}`} onClick={() => showPane('cart')}>Giỏ hàng ({cartCount})</button>
+              </div>
+            </div>
+          )}
+          <div ref={paneTopRef} className={cn('grid min-w-0 scroll-mt-24 gap-6', isDesktop ? 'lg:grid-cols-12 lg:items-start' : null)}>
+            <div id="pos-catalog" role={isDesktop ? undefined : 'tabpanel'} aria-labelledby={isDesktop ? undefined : 'pos-tab-catalog'} hidden={!isDesktop && !catalogVisible} className={cn('min-w-0', isDesktop ? 'lg:col-span-7' : null)}>
               <ProductCatalogPanel
                 products={products}
                 search={search}
@@ -398,7 +410,7 @@ export function POSPage({ mode, userId, canDiscount = false, canManageAllocation
                 onLoadMore={page.loadMore}
               />
             </div>
-            <div id="pos-cart" role="tabpanel" hidden={catalogVisible} className="min-w-0">
+            <div id="pos-cart" role={isDesktop ? undefined : 'tabpanel'} aria-labelledby={isDesktop ? undefined : 'pos-tab-cart'} hidden={!isDesktop && catalogVisible} className={cn('min-w-0', isDesktop ? 'lg:col-span-5 lg:sticky lg:top-4 lg:max-h-[calc(100dvh-2rem)] lg:overflow-y-auto lg:overscroll-contain lg:pr-1' : null)}>
               <CurrentSalePanel
                 items={cart}
                 currency={currency}
@@ -445,10 +457,28 @@ export function POSPage({ mode, userId, canDiscount = false, canManageAllocation
                   setCart((current) => current.filter((item) => item.sku !== sku));
                 }}
                 onClear={clearCart}
-                checkoutRef={checkoutRef}
               />
             </div>
           </div>
+          {showOrderDock ? (
+            <div className="fixed inset-x-0 bottom-[calc(4.25rem+env(safe-area-inset-bottom))] z-30 mx-auto w-full max-w-xl px-4 lg:hidden">
+              <button
+                type="button"
+                aria-label={`Mở giỏ hàng đang bán, ${cartCount} sản phẩm, ${orderTotalLabel}`}
+                className="flex w-full items-center gap-3 rounded-full bg-carbon px-4 py-3 text-left text-pure-white shadow-artifact transition-colors hover:bg-charcoal"
+                onClick={() => showPane('cart')}
+              >
+                <span className="grid size-10 shrink-0 place-items-center rounded-full bg-pure-white/15">
+                  <span className="material-symbols-outlined text-xl" aria-hidden="true">shopping_bag</span>
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block font-body text-[10px] font-bold uppercase tracking-[0.14em] text-pure-white/70">Đơn hiện tại</span>
+                  <span aria-live="polite" className="mt-0.5 block truncate font-body text-sm font-semibold">{cartCount} sản phẩm · {orderTotalLabel}</span>
+                </span>
+                <span className="shrink-0 rounded-full bg-pure-white px-3 py-2 font-body text-caption font-bold text-carbon">Xem đơn</span>
+              </button>
+            </div>
+          ) : null}
         </>
       ) : null}
     </section>
