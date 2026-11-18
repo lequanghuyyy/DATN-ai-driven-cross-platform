@@ -10,13 +10,13 @@ import { useAuth } from '../auth/AuthProvider';
 import { Modal } from '../../components/ui/Modal';
 import type { SyncFixture } from './sync.types';
 import { useApiPage } from '../shared/useApiPage';
-import { SyncApiEventLedger, SyncApiJobLedger, SyncApiMetrics } from './components/SyncApiLedger';
+import { SyncApiJobLedger, SyncApiMetrics } from './components/SyncApiLedger';
 import { SyncEventLedger } from './components/SyncEventLedger';
+import { SyncLiveLedgers } from './components/SyncLiveLedgers';
 import { SyncFiltersPanel } from './components/SyncFiltersPanel';
 import { SyncHeader } from './components/SyncHeader';
-import { ShopifyIntegrationPanel } from '../channels/components/ShopifyIntegrationPanel';
 import { SyncMetricGrid } from './components/SyncMetricGrid';
-import { SyncNodeStrip } from './components/SyncNodeStrip';
+import { SyncChannels } from './components/SyncChannels';
 import type { SyncFilters, SyncSection } from './sync.types';
 import { filterSyncEvents, initialSyncFilters } from './sync.utils';
 
@@ -27,7 +27,6 @@ export function SyncPage({ mode }: { mode: DemoMode }) {
   const [inspectedId, setInspectedId] = useState<string | null>(null);
   const [metrics, setMetrics] = useState<SyncMetrics | null>(null);
   const [metricsError, setMetricsError] = useState<unknown>(null);
-  const [jobs, setJobs] = useState<SyncJob[]>([]);
   const [retryDialogOpen, setRetryDialogOpen] = useState(false);
   const [retryReason, setRetryReason] = useState('');
   const [retrying, setRetrying] = useState(false);
@@ -46,6 +45,7 @@ export function SyncPage({ mode }: { mode: DemoMode }) {
   // ledger and printing a fabricated `before → after`.
   const page = useApiPage<SyncEvent, SyncFixture>(
     async (cursor, signal) => {
+      if (section !== 'errors') return { items: [], nextCursor: null };
       const response = await listSyncEvents({
         limit: 50,
         ...(section === 'errors' ? { errors_only: true } : {}),
@@ -61,6 +61,7 @@ export function SyncPage({ mode }: { mode: DemoMode }) {
   const errorJobStatus = filters.status === 'failed' || filters.status === 'dead' ? filters.status : 'failed,dead';
   const errorJobsPage = useApiPage<SyncJob>(
     async (cursor, signal) => {
+      if (section !== 'errors') return { items: [], nextCursor: null };
       const response = await listSyncJobs({ limit: 50, status: errorJobStatus, ...(cursor ? { cursor } : {}) }, signal);
       return { items: response.items, nextCursor: response.nextCursor };
     },
@@ -72,9 +73,7 @@ export function SyncPage({ mode }: { mode: DemoMode }) {
   const apiEvents = isApi ? (page.rows as SyncEvent[]) : [];
   const fixtureState = isApi ? undefined : (page.rows[0] as SyncFixture | undefined);
 
-  // Metrics and jobs are read separately from the event page. They are separate endpoints for
-  // a reason: the latency percentile covers EVERY delivered event, not the fifty on screen, and
-  // computing it from the page would report the latency of whatever the reader is looking at.
+  // Metrics cover all deliveries, not just the current page.
   const sidecarRequest = useRef<AbortController | null>(null);
   const sidecarGeneration = useRef(0);
   const refreshSidecars = useCallback(() => {
@@ -82,28 +81,14 @@ export function SyncPage({ mode }: { mode: DemoMode }) {
     const controller = new AbortController();
     sidecarRequest.current = controller;
     const generation = ++sidecarGeneration.current;
-    const jobsPromise = section === 'errors'
-      ? Promise.all([
-          listSyncJobs({ limit: 100, status: 'failed' }, controller.signal),
-          listSyncJobs({ limit: 100, status: 'dead' }, controller.signal),
-        ]).then(([failed, dead]) => ({ items: [...new Map([...failed.items, ...dead.items].map((job) => [job.id, job])).values()] }))
-      : listSyncJobs({ limit: 50 }, controller.signal);
-    void Promise.allSettled([
-      getSyncMetrics(undefined, controller.signal),
-      jobsPromise,
-    ]).then(([metricsResult, jobsResult]) => {
+    void getSyncMetrics(undefined, controller.signal).then((value) => {
       if (controller.signal.aborted || generation !== sidecarGeneration.current) return;
-      if (metricsResult.status === 'fulfilled') {
-        setMetrics(metricsResult.value);
-        setMetricsError(null);
-      } else {
-        // Keep the last successful metrics visible, but leave an explicit degraded signal.
-        setMetricsError(metricsResult.reason);
-      }
-      if (jobsResult.status === 'fulfilled') setJobs(jobsResult.value.items);
-      else setMetricsError(jobsResult.reason);
+      setMetrics(value);
+      setMetricsError(null);
+    }).catch((error: unknown) => {
+      if (!controller.signal.aborted && generation === sidecarGeneration.current) setMetricsError(error);
     });
-  }, [section]);
+  }, []);
 
   useEffect(() => {
     if (isApi) refreshSidecars();
@@ -112,48 +97,20 @@ export function SyncPage({ mode }: { mode: DemoMode }) {
   useEffect(() => () => sidecarRequest.current?.abort(), []);
   useEffect(() => setSelected(new Set()), [section]);
 
-  // Live updates arrive through the shared manager, and re-read the same rows already shown —
-  // the ledger is never patched from a pushed payload,
-  // because a delivery event says "something changed" and not what the row now says.
-  const [liveAt, setLiveAt] = useState<string | null>(null);
-  const awaitingRealtimeSnapshot = useRef<number | null>(null);
   useRealtimeRefresh(['sync'], () => {
-    // Ready/resync and change notifications are hints to re-read. This also runs
-    // while the first API request is degraded and fixture rows are being shown,
-    // so a recovered backend can replace them without a manual refresh.
-    if (mode === 'default') {
-      awaitingRealtimeSnapshot.current = page.apiSnapshotVersion;
-      page.revalidate();
-      if (isApi) {
-        errorJobsPage.revalidate();
-        refreshSidecars();
-      }
-    }
+    if (mode !== 'default') return;
+    if (section === 'errors') { page.revalidate(); errorJobsPage.revalidate(); }
+    refreshSidecars();
   });
 
   useEffect(() => {
-    const requestedAfter = awaitingRealtimeSnapshot.current;
-    if (requestedAfter !== null && page.apiSnapshotVersion > requestedAfter && page.source === 'api' && page.apiUpdatedAt) {
-      awaitingRealtimeSnapshot.current = null;
-      setLiveAt(page.apiUpdatedAt);
-    }
-  }, [page.apiSnapshotVersion, page.apiUpdatedAt, page.source]);
-
-  // While the stream is degraded, keep the same read-only snapshot contract on a slow timer.
-  // It never writes anything and it stops the moment the live stream recovers, so a reconnect
-  // does not leave two refresh loops running.
-  useEffect(() => {
     if (mode !== 'default' || !realtime.available || realtime.status === 'live' || realtime.status === 'disabled') return;
     const timer = setInterval(() => {
-      awaitingRealtimeSnapshot.current = page.apiSnapshotVersion;
-      page.revalidate();
-      if (isApi) {
-        errorJobsPage.revalidate();
-        refreshSidecars();
-      }
+      if (section === 'errors') { page.revalidate(); errorJobsPage.revalidate(); }
+      refreshSidecars();
     }, 15_000);
     return () => clearInterval(timer);
-  }, [errorJobsPage.revalidate, isApi, mode, page.apiSnapshotVersion, page.revalidate, realtime.available, realtime.status, refreshSidecars]);
+  }, [errorJobsPage.revalidate, mode, page.revalidate, realtime.available, realtime.status, refreshSidecars, section]);
 
   // One event, read by id. A 404 is reported as itself rather than swapped for a row from the
   // list: putting a DIFFERENT event on screen under the id the reader clicked is the failure
@@ -197,36 +154,13 @@ export function SyncPage({ mode }: { mode: DemoMode }) {
     { value: 'errors', label: errorCount === undefined ? 'Lỗi' : `Lỗi · ${errorCount}` },
     { value: 'reconciliation', label: 'Đối soát' },
   ];
-  const filteredApi = useMemo(() => {
-    const query = filters.query.trim().toLocaleLowerCase('vi');
-    return apiEvents.filter((event) => {
-      const matchesQuery = !query || [event.sku, event.event_id, event.source, event.operation,
-        ...(event.channel_code ? [event.channel_code] : []), ...event.delivered_channels]
-        .some((value) => value.toLocaleLowerCase('vi').includes(query));
-      // The prototype's section tabs describe fixture categories. Two of them map onto a real
-      // server concept and one does not, and the one that does not is NOT faked: "errors"
-      // means rows in failed or dead, because that is the state the API has, and
-      // "reconciliation" is handled below rather than given a fake predicate.
-      const matchesSection =
-        section === 'overview'
-          ? true
-          : section === 'activity'
-            ? event.state === 'pending' || event.state === 'delivered'
-          : section === 'errors'
-            ? true // The server-side errors_only query pages over every failed and dead event.
-            : false;
-      const matchesStatus = filters.status === 'all' || event.state === filters.status;
-      const matchesChannel = filters.channel === 'all' || event.delivered_channels.includes(filters.channel);
-      return matchesQuery && matchesSection && matchesStatus && matchesChannel;
-    });
-  }, [apiEvents, filters, section]);
-
   // Reconciliation is not derivable from an event row: drift is a property of a CHANNEL
   // LISTING, and the API exposes it on GET /api/v1/channels/{id}/mappings. Inventing a
   // predicate over event fields to fill that tab would produce a plausible-looking answer to a
   // question the event log cannot answer.
   const reconciliationLivesElsewhere = isApi && section === 'reconciliation';
-  const filtered = reconciliationLivesElsewhere || (isApi && section === 'errors') ? [] : (isApi ? filteredApi : filteredFixture);
+  const showLiveLedgers = isApi && (section === 'overview' || section === 'activity');
+  const filtered = isApi ? [] : filteredFixture;
   const filtersActive = filters.query.trim() !== '' || (isApi ? filters.status !== 'all' : filters.channel !== 'all' || filters.status !== 'all' || filters.kind !== 'all' || filters.health !== 'all');
   const toggle = (id: string) => setSelected((current) => { const next = new Set(current); if (next.has(id)) next.delete(id); else next.add(id); return next; });
   const toggleAll = () => setSelected((current) => {
@@ -353,26 +287,24 @@ export function SyncPage({ mode }: { mode: DemoMode }) {
   return (
     <section className="mx-auto flex w-full max-w-[1240px] flex-col gap-7 py-8">
       <SyncHeader />
-      {isApi ? <ShopifyIntegrationPanel canManage={canRetry} /> : null}
+      <SyncChannels mode={mode} canManage={canRetry} />
       {isApi
         ? (metrics ? <><SyncApiMetrics metrics={metrics} />{metricsError ? <p role="status" className="font-body text-caption text-amber-800">Một số dữ liệu đang dùng snapshot gần nhất; lần xác minh mới nhất thất bại.</p> : null}</> : metricsError ? <ErrorState error={metricsError} retry={() => refreshSidecars()} /> : <LoadingState label="Đang đo độ trễ đồng bộ…" />)
         : (fixture ? <SyncMetricGrid events={fixture.events} /> : null)}
       <Tabs ariaLabel="Các phần của trang Đồng bộ" className="w-fit max-w-full" idPrefix="sync" items={sections} value={section} onValueChange={setSection} />
       <div aria-labelledby={`sync-tab-${section}`} id={`sync-panel-${section}`} role="tabpanel" tabIndex={0} className="grid gap-5">
-        {fixture && !isApi && section === 'overview' ? <SyncNodeStrip nodes={fixture.nodes} /> : null}
-        <SyncFiltersPanel filters={filters} onChange={setFilters} live={mode === 'default'} errorsOnly={section === 'errors'} />
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        {!showLiveLedgers ? <SyncFiltersPanel filters={filters} onChange={setFilters} live={mode === 'default'} errorsOnly={section === 'errors'} /> : null}
+        {!showLiveLedgers ? <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <p aria-label="Kết quả đồng bộ" className="font-body text-body-sm text-graphite">
             <strong className="text-on-surface">{isApi && section === 'errors' ? errorJobs.length : filtered.length}</strong> {isApi && section === 'errors' ? 'tác vụ lỗi đang hiển thị' : 'sự kiện phù hợp'}
           </p>
           <div className="flex flex-wrap gap-2">
             {filtersActive ? <Button size="sm" variant="ghost" onClick={() => setFilters(initialSyncFilters)}>Đặt lại bộ lọc</Button> : null}
             {isApi && canRetry && section === 'errors' ? <Button size="sm" variant="secondary" disabled={selected.size === 0 || selected.size > 10} onClick={() => setRetryDialogOpen(true)}>Thử lại mục đã chọn{selected.size ? ` · ${selected.size}` : ''}</Button> : null}
-            <Button size="sm" disabled title="Hệ thống tự gửi số lượng mới lên các kênh">Gửi lại tồn kho</Button>
           </div>
-        </div>
-        {page.loading ? <LoadingState label={'Đang tải nhật ký đồng bộ…'} /> : null}
-        {!page.loading && page.fixtureError ? <ErrorState error={page.fixtureError} retry={page.refresh} /> : null}
+        </div> : null}
+        {!showLiveLedgers && page.loading ? <LoadingState label={'Đang tải nhật ký đồng bộ…'} /> : null}
+        {!showLiveLedgers && !page.loading && page.fixtureError ? <ErrorState error={page.fixtureError} retry={page.refresh} /> : null}
         {!page.loading && !page.fixtureError && !isApi && !fixture ? <EmptyState title="Chưa có dữ liệu đồng bộ" detail="Hiện chưa có sự kiện hay kênh nào." /> : null}
         {reconciliationLivesElsewhere ? (
           <EmptyState
@@ -382,39 +314,13 @@ export function SyncPage({ mode }: { mode: DemoMode }) {
         ) : null}
         {isApi && section === 'errors' && errorJobsPage.error ? <ErrorState error={errorJobsPage.error} retry={errorJobsPage.refresh} /> : null}
         {isApi && section === 'errors' && errorJobsPage.loading ? <LoadingState label="Đang tải tác vụ lỗi từ máy chủ…" /> : null}
-        {isApi && section === 'errors' && !errorJobsPage.loading && !errorJobsPage.error && errorJobs.length === 0 ? <EmptyState title="Không có tác vụ lỗi" detail="Không có job ở trạng thái failed/dead khớp bộ lọc hiện tại." /> : null}
-        {!reconciliationLivesElsewhere && section !== 'errors' && !page.loading && !page.fixtureError && filtered.length === 0 ? <EmptyState title="Không có sự kiện phù hợp" detail="Thử đổi tab, từ khoá hoặc bộ lọc." /> : null}
-        {!page.loading && !page.fixtureError && filtered.length > 0 && isApi ? (
-          <div className="grid gap-5">
-            <SyncApiEventLedger
-              events={filteredApi}
-              totalRows={apiEvents.length}
-              hasMore={page.hasMore}
-              loadingMore={page.loadingMore}
-              onLoadMore={page.loadMore}
-              selected={selected}
-              onToggle={(eventId) => toggle(eventId)}
-              canSelectRetry={false}
-              onInspect={(eventId) => void inspect(eventId)}
-            />
-            {inspected ? (
-              <div role="status" className="rounded-card border border-line bg-white p-4 font-body text-body-sm">
-                <strong className="text-on-surface">{inspected.sku}</strong> · {inspected.event_id}
-                <span className="mt-1 block text-caption text-graphite">
-                  Có thể bán {inspected.before.available_to_sell} → {inspected.after.available_to_sell} · phiên bản {inspected.version}
-                  {inspected.correlation_id ? ` · liên kết ${inspected.correlation_id}` : ''}
-                </span>
-              </div>
-            ) : null}
-            {inspectError ? (
-              <p role="alert" className="rounded-card bg-badge-blocked-bg px-4 py-3 font-body text-body-sm text-badge-blocked-text">{inspectError}</p>
-            ) : null}
-            <SyncApiJobLedger jobs={jobs} />
-            <p className="font-body text-caption text-graphite">
-              {liveAt ? <>Cập nhật trực tiếp lúc {liveAt.slice(11, 19)}.</> : 'Đang chờ sự kiện mới…'}
-            </p>
-          </div>
-        ) : null}
+        {isApi && section === 'errors' && !errorJobsPage.loading && !errorJobsPage.error && errorJobs.length === 0 ? <EmptyState title="Không có tác vụ lỗi" detail="Không có tác vụ cần xử lý phù hợp với bộ lọc hiện tại." /> : null}
+        {!showLiveLedgers && !reconciliationLivesElsewhere && section !== 'errors' && !page.loading && !page.fixtureError && filtered.length === 0 ? <EmptyState title="Không có sự kiện phù hợp" detail="Thử đổi tab, từ khoá hoặc bộ lọc." /> : null}
+        {showLiveLedgers ? <>
+          <SyncLiveLedgers onInspect={(eventId) => void inspect(eventId)} />
+          {inspected ? <div role="status" className="rounded-card border border-line bg-white p-4 font-body text-body-sm"><strong className="text-on-surface">{inspected.sku}</strong> · {inspected.event_id}<span className="mt-1 block text-caption text-graphite">Có thể bán {inspected.before.available_to_sell} → {inspected.after.available_to_sell} · phiên bản {inspected.version}{inspected.correlation_id ? ` · liên kết ${inspected.correlation_id}` : ''}</span></div> : null}
+          {inspectError ? <p role="alert" className="rounded-card bg-badge-blocked-bg px-4 py-3 font-body text-body-sm text-badge-blocked-text">{inspectError}</p> : null}
+        </> : null}
         {isApi && section === 'errors' && !errorJobsPage.loading && !errorJobsPage.error && errorJobs.length > 0 ? <SyncApiJobLedger
           jobs={errorJobs} selected={selected} onToggle={canRetry ? toggle : undefined} canRetry={canRetry}
           onHistory={(eventId) => void inspectRetryHistory(eventId)}

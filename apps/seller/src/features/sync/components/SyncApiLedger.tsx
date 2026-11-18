@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { Card } from '../../../components/ui/Card';
 import { StatusBadge } from '../../../components/common/StatusBadge';
 import { MetricCard } from '../../../components/common/MetricCard';
@@ -89,9 +90,9 @@ export function SyncApiMetrics({ metrics }: { metrics: SyncMetrics }) {
     },
     {
       id: 'p95',
-      label: 'Độ trễ chậm nhất',
+      label: 'Độ trễ ở mức 95%',
       value: ms(metrics.sync_latency_p95_ms),
-      detail: delivered === 0 ? 'Chưa có lượt kênh xác nhận để đo' : `Tính trên ${delivered} lượt kênh xác nhận`,
+      detail: delivered === 0 ? 'Chưa có lượt kênh xác nhận để đo' : `95% lượt xác nhận trong khoảng thời gian này · ${delivered} lượt`,
       icon: 'timer',
       tone: 'neutral',
     },
@@ -125,23 +126,17 @@ export function SyncApiMetrics({ metrics }: { metrics: SyncMetrics }) {
  */
 export function SyncApiEventLedger({
   events,
-  totalRows,
-  hasMore,
-  loadingMore,
-  onLoadMore,
   onInspect,
   selected,
   onToggle,
   canSelectRetry = false,
+  pagination,
 }: {
   events: SyncEvent[];
-  totalRows: number;
-  hasMore: boolean;
-  loadingMore: boolean;
-  onLoadMore: () => void;
   selected: ReadonlySet<string>;
   onToggle: (eventId: string) => void;
   canSelectRetry?: boolean;
+  pagination: ReactNode;
   /** Reads one event by id, for a row the reader is looking at but the page does not hold. */
   onInspect: (eventId: string) => void;
 }) {
@@ -151,7 +146,7 @@ export function SyncApiEventLedger({
         <div>
           <h2 className="font-display text-lg font-bold text-on-surface">Nhật ký thay đổi tồn</h2>
           <p className="mt-1 font-body text-caption text-graphite">
-            {events.length} / {totalRows} sự kiện
+            {events.length} sự kiện trên trang
           </p>
         </div>
       </header>
@@ -230,12 +225,7 @@ export function SyncApiEventLedger({
           </tbody>
         </table>
       </div>
-      <footer className="flex flex-col justify-between gap-3 border-t border-outline-variant/50 bg-surface-container-low/50 px-5 py-4 sm:flex-row sm:items-center">
-        <p className="font-body text-caption text-graphite">
-          Đang hiển thị {events.length} trên {totalRows} sự kiện đã tải. Bấm "Tải thêm" để xem các sự kiện cũ hơn.
-        </p>
-        <Button variant="secondary" size="sm" disabled={!hasMore} loading={loadingMore} onClick={onLoadMore}>Tải thêm</Button>
-      </footer>
+      {pagination}
     </Card>
   );
 }
@@ -266,7 +256,7 @@ const jobStatusTone: Record<string, 'neutral' | 'success' | 'warning' | 'danger'
  * job that has not finished and renders as "—", because a real zero in a latency column is a
  * claim that a delivery was instantaneous.
  */
-export function SyncApiJobLedger({ jobs, selected = new Set(), onToggle, onHistory, canRetry = false, hasMore = false, loadingMore = false, onLoadMore }: {
+export function SyncApiJobLedger({ jobs, selected = new Set(), onToggle, onHistory, canRetry = false, hasMore = false, loadingMore = false, onLoadMore, pagination }: {
   jobs: SyncJob[];
   selected?: Set<string>;
   onToggle?: (jobId: string) => void;
@@ -275,6 +265,7 @@ export function SyncApiJobLedger({ jobs, selected = new Set(), onToggle, onHisto
   hasMore?: boolean;
   loadingMore?: boolean;
   onLoadMore?: () => void;
+  pagination?: ReactNode;
 }) {
   return (
     <Card className="overflow-hidden p-0">
@@ -323,7 +314,7 @@ export function SyncApiJobLedger({ jobs, selected = new Set(), onToggle, onHisto
           </tbody>
         </table>
       </div>
-      {onLoadMore ? <footer className="flex justify-between border-t border-outline-variant/50 bg-surface-container-low/50 px-5 py-4"><span className="text-caption text-graphite">Đang hiển thị {jobs.length} tác vụ lỗi. Thử lại được nhóm theo sự kiện.</span><Button size="sm" variant="secondary" disabled={!hasMore} loading={loadingMore} onClick={onLoadMore}>Tải thêm</Button></footer> : null}
+      {pagination ?? (onLoadMore ? <footer className="flex justify-between border-t border-outline-variant/50 bg-surface-container-low/50 px-5 py-4"><span className="text-caption text-graphite">Đang hiển thị {jobs.length} tác vụ lỗi. Thử lại được nhóm theo sự kiện.</span><Button size="sm" variant="secondary" disabled={!hasMore} loading={loadingMore} onClick={onLoadMore}>Tải thêm</Button></footer> : null)}
     </Card>
   );
 }

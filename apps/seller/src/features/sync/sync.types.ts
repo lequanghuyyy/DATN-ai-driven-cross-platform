@@ -1,7 +1,7 @@
 export type SyncEventStatus = 'confirmed' | 'processing' | 'conflict' | 'retrying' | 'failed' | 'pending' | 'delivered' | 'dead';
 export type SyncEventHealth = 'optimal' | 'degraded' | 'discrepancy';
 export type SyncEventKind = 'inventory_changed' | 'order_reserved' | 'buffer_adjusted' | 'mass_push' | 'sku_ingestion' | 'stock_depleted';
-export type SyncChannel = 'shopee' | 'tiktok' | 'lazada' | 'pos' | 'shopify';
+export type SyncChannel = 'lazada' | 'shopify' | 'woocommerce';
 export type SyncSection = 'overview' | 'activity' | 'errors' | 'reconciliation';
 
 export interface SyncEventFixture {
@@ -22,20 +22,8 @@ export interface SyncEventFixture {
   evidence: string;
 }
 
-export interface SyncNodeFixture {
-  id: string;
-  name: string;
-  environment: string;
-  state: 'fixture-active' | 'fixture-alert' | 'not-deployed';
-  latencyDisplay: string;
-  queueDisplay: string;
-  coverageDisplay: string;
-  icon: string;
-}
-
 export interface SyncFixture {
   events: SyncEventFixture[];
-  nodes: SyncNodeFixture[];
 }
 
 export interface SyncFilters {
