@@ -21,8 +21,10 @@ Tất cả mô hình **chỉ đưa ra gợi ý hoặc cảnh báo; không mô h�
 * Hợp đồng đầu vào/đầu ra có test cho đầu vào sai (giá trị âm, NaN, ngày sai, vượt giới hạn kích thước). Mã chạy lại được: các lệnh trong `apps/ai/README.md`, seed cố định.
 
 ## Việc chưa làm (ghi rõ để không tính là hoàn thành)
+* Bản tổng hợp chức năng và trạng thái đúng nhất: **`docs/ai/FEATURES.md`** (2026-11-17). Đọc tài liệu đó trước khi trích bất kỳ số nào dưới đây.
 * EX02 đã chạy (2026-10-25): LSTM nhỏ thắng SES trên M5 (6/6 seed, ~7%) và H&M (6/6 seed, ~26–29%); là ứng viên của cổng chọn mô hình, xem `docs/ai/forecast/RESULTS_EX02.md`. Chưa tích hợp API provider ngoài.
-* Nối Go với dịch vụ Python (adapter local provider, kiểm đầu ra, audit, UI) chưa làm; chưa có dữ liệu doanh số thật.
+* Chưa có doanh số thật của shop Việt Nam (dữ liệu đang dùng là H&M công khai và mô phỏng).
+* Chưa có chức năng phân bổ thông minh (`ai.allocation`): chưa có mã, chưa có thực nghiệm.
 * EX04 (bật/tắt từng module), EX06 (SKU mới và nhu cầu bị che), EX08 (chi phí mô hình) chưa chạy.
 
 ## Tích hợp vào ứng dụng (cập nhật 2026-10-26)
